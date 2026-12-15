@@ -880,6 +880,15 @@
   "chat.headerMembers": {
     "value": "{{who}}. See who is here"
   },
+  "chat.inPortrait": {
+    "value": "In the picture"
+  },
+  "chat.otherParticipants": {
+    "value": "Other participants ({{count}})"
+  },
+  "chat.seeParticipants": {
+    "value": "See all participants ({{count}})"
+  },
   "chat.switchHint": {
     "value": "Hold to switch conversations"
   },

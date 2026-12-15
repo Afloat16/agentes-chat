@@ -854,6 +854,18 @@ const DAY_GREETING: Shot[] = [
   DG("Chat", "Conversation", "The day's greeting", main("chat/[channelId].tsx"), `/chat/${ENG_ID}`),
 ];
 
+/** The same group in the conversation list and on the channel's bar. */
+const GROUP_FACES: Shot[] = [
+  inWorld("group-faces")("Chat", "Chats", "Group portraits and mosaics", main("(tabs)/(chats)/index.tsx"), "/"),
+  inWorld("group-faces")(
+    "Chat",
+    "Conversation",
+    "Group with more members",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
+];
+
 /** Calls (ADR 0297): a recap in #eng, a call on in Ada's DM, Atlas calling, joining one, an agent's voice. */
 const CALLS: Shot[] = [
   inWorld("grouped")("Chat", "Conversation", "Grouped messages", main("chat/[channelId].tsx"), `/chat/${ENG_ID}`),
@@ -1406,6 +1418,7 @@ export const SHOTS: Shot[] = [
   ...FAILING,
   ...FIRST_RUN,
   ...STEPS,
+  ...GROUP_FACES,
   ...CALLS,
   ...STATUS,
   ...DAY_GREETING,

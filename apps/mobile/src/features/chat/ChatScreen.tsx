@@ -675,9 +675,7 @@ function Chat({
   const barHeight = useContext(HeaderHeightContext) ?? 0;
   // On iOS's own bar a DM's and a channel's name hangs under the bar (`NamePill`): the conversation starts below it.
   const nameDrop =
-    Platform.OS === "ios" && !pane && !isThread && (dm || channel)
-      ? nameDropOf(insets.top, barHeight, !dm && !group)
-      : 0;
+    Platform.OS === "ios" && !pane && !isThread && (dm || channel) ? nameDropOf(insets.top, barHeight, !dm) : 0;
   const headerHeight = peeking ? 0 : barHeight + nameDrop;
   const { band: topBand, hold: topHold } = headerFade(headerHeight, insets.top, isThread);
   // Android: the bar's own band, exactly its height, the same over a background, a pinned card or the conversation.

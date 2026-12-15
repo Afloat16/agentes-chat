@@ -13009,6 +13009,10 @@ html:not([data-pointer]) .ac-filter__option:focus-visible {
   image-rendering: pixelated;
   pointer-events: none;
 }
+/* The agent's night (`NightGround`): under everything else its parent holds, in the parent's own stacking context. */
+.ac-night {
+  z-index: var(--z-under);
+}
 /* Where a workspace lives, drawn (`HostingScene`): the team, a trail of pixels and the computer that keeps them up. */
 .ac-hosting {
   position: relative;
