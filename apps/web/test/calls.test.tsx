@@ -98,7 +98,8 @@ describe("calls in a conversation", () => {
     const tile = () => stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`) as HTMLElement;
     expect(within(tile()).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
     const menu = async () => {
-      await act(async () => void fireEvent.contextMenu(tile(), { clientX: 40, clientY: 60 }));
+      const face = tile().querySelector(".ac-call-tile") as HTMLElement;
+      await act(async () => void fireEvent.contextMenu(face, { clientX: 40, clientY: 60 }));
       await settle(4);
     };
     await menu();
