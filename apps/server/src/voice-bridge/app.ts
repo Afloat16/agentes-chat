@@ -166,8 +166,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       tags,
       summary: "Which agents answer a person's turn, in order",
       description:
-        "The router's fast judge reads the turn, what was said before it and who is in the call. Recorded as router " +
-        "usage. Answers 409 (`call.who_failed`) when it can't answer in time: the service then decides alone.",
+        "The model `VOICE_WHO_MODEL` names reads the turn, what was said before it and who is in the call. Recorded " +
+        "as router usage. Answers 409 (`call.who_failed`) when it can't answer in time: nobody answers that turn.",
       request: { body: body(VoiceWho) },
       responses: { 200: json(VoiceWhoAnswer), ...errors },
     }),

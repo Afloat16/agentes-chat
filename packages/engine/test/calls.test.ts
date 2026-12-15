@@ -29,6 +29,8 @@ import {
   voiceBackOn,
   voiceContext,
   voiceReply,
+  voiceWho,
+  WHO_SYSTEM,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -39,6 +41,8 @@ const RECAP = {
 };
 
 let f: Fixture;
+/** What the fake model answers the "who answers" question with (`voiceWho` on the calls' reply model). */
+let whoReply: () => { chunks: string[]; hold?: Promise<unknown> } | Error = () => ({ chunks: ['{"answer": []}'] });
 let voice: FakeVoiceService;
 let calls: CallsEngine;
 let clock = new Date("2026-12-12T15:00:00Z");
@@ -47,9 +51,11 @@ beforeAll(async () => {
   f = await setup({
     rightHand: true,
     reply: (request) =>
-      String(request.system).includes("recap of a call")
-        ? { chunks: [JSON.stringify(RECAP)] }
-        : { chunks: ["Sure, ", "on it."] },
+      request.system === WHO_SYSTEM
+        ? whoReply()
+        : String(request.system).includes("recap of a call")
+          ? { chunks: [JSON.stringify(RECAP)] }
+          : { chunks: ["Sure, ", "on it."] },
   });
 });
 afterAll(() => f.close());
@@ -619,3 +625,78 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   expect(f.provider.calls.at(-1)?.request.model).toBe(sentId);
   expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(3);
 });
+
+test("who answers a turn on the calls' reply model: a short JSON list, recorded as router usage; slow or failing is a conflict", async () => {
+  // The workspace's small model here; the server's own (`VOICE_REPLY_*`) goes the same way, as spoken answers do.
+  const deps = { ...calls, whoModel: "reply" as const };
+  const room = await channel("who-room");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(deps, f.owner.id, f.org.id, room.id);
+  await inviteAgent(deps, f.owner.id, f.org.id, call.id, f.agent.id);
+  const max = crypto.randomUUID();
+  const ask = (turn: string) =>
+    voiceWho(deps, {
+      callId: call.id,
+      agentId: f.agent.id,
+      speaker: "Walter Demo",
+      turn,
+      recent: [{ from: "Walter Demo", text: "bom dia" }],
+      agents: [
+        { agentId: f.agent.id, name: "Ada", role: "finance", lastSpokeS: 2, lastSpokeTo: "Walter Demo" },
+        { agentId: max, name: "Max", role: "infra", lastSpokeS: null, lastSpokeTo: null },
+      ],
+      people: ["Walter Demo"],
+    });
+
+  // "A, ask B": both answer, A first; an unknown id or a stray sentence around the JSON is ignored.
+  whoReply = () => ({ chunks: ['Here: {"answer": ', '["a1", "a2", "a7"]}'] });
+  expect((await ask("ada pergunta pro max se o backup rodou")).answer).toEqual([f.agent.id, max]);
+  const sent = f.provider.calls.at(-1);
+  expect(sent?.request.model).toBe(f.agent.model);
+  // No thinking, a small cap, no structured output; the call's agents and people cached, the turn after them.
+  expect(sent?.request).toMatchObject({ system: WHO_SYSTEM, effort: "none", maxTokens: 150 });
+  expect(sent?.request.outputSchema).toBeUndefined();
+  const content = sent?.request.messages[0]?.content as { text: string; cache?: boolean }[];
+  expect(content[0]).toMatchObject({ cache: true });
+  expect(content[0]?.text).toContain("- id: a2 | name: Max | role: infra");
+  expect(content[0]?.text).not.toContain("backup");
+  expect(content[1]?.cache).toBeUndefined();
+  expect(content[1]?.text).toContain('New line from Walter Demo: "ada pergunta pro max se o backup rodou"');
+
+  const rows = await f.db
+    .select()
+    .from(schema.usageRecords)
+    .where(and(eq(schema.usageRecords.orgId, f.org.id), eq(schema.usageRecords.kind, "router")));
+  expect(rows.at(-1)).toMatchObject({ agentId: f.agent.id, model: f.agent.model });
+  expect(rows.at(-1)?.costNanoUsd).toBeGreaterThan(0);
+
+  whoReply = () => ({ chunks: ['{"answer": []}'] });
+  expect((await ask("kkk")).answer).toEqual([]);
+
+  // A failing or slow model: a conflict, and the service has nobody answer.
+  whoReply = () => new Error("provider down");
+  await expect(ask("max o site caiu")).rejects.toMatchObject({ code: "call.who_failed" });
+  whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(1700) });
+  await expect(ask("max o site caiu")).rejects.toMatchObject({ code: "call.who_failed" });
+
+  // No model to decide with: off. The router's judge instead, when so configured: none here, so off too.
+  await expect(voiceWho({ ...deps, replyModel: async () => null }, await whoInput(call.id))).rejects.toMatchObject({
+    code: "call.who_off",
+  });
+  await expect(voiceWho({ ...deps, whoModel: "router" }, { ...(await whoInput(call.id)) })).rejects.toMatchObject({
+    code: "call.who_off",
+  });
+  await endCall(deps, call.id, "empty");
+});
+
+async function whoInput(callId: string) {
+  return {
+    callId,
+    agentId: f.agent.id,
+    speaker: "Walter Demo",
+    turn: "ada?",
+    recent: [],
+    agents: [{ agentId: f.agent.id, name: "Ada", role: "", lastSpokeS: null, lastSpokeTo: null }],
+    people: ["Walter Demo"],
+  };
+}

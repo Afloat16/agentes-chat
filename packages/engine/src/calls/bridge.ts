@@ -22,7 +22,18 @@ import {
   publishCall,
 } from "./calls";
 import type { VoiceEvent } from "./types";
-import { WHO_KIND, WHO_TIMEOUT_MS, type WhoInput, whoAnswer, whoQuestion } from "./who";
+import {
+  parseWho,
+  WHO_KIND,
+  WHO_MAX_TOKENS,
+  WHO_SYSTEM,
+  WHO_TIMEOUT_MS,
+  type WhoInput,
+  type WhoModel,
+  whoAnswer,
+  whoPrompt,
+  whoQuestion,
+} from "./who";
 
 const { calls, callParticipants, callUtterances, channels, agents, users, organizations, messages, outbox } = schema;
 
@@ -32,8 +43,10 @@ export interface BridgeDeps extends CallsDeps {
   replyModel: (orgId: string) => Promise<string | null>;
   /** This server's own model for calls (`VOICE_REPLY_*`): the spoken answers and the recap, ahead of the workspace's. */
   serverModel?: ServerModel;
-  /** The router's judge: who answers each person's turn (`voiceWho`). Absent: the voice service decides alone. */
+  /** The router's judge: who answers each person's turn when `whoModel` is `router`. */
   judge?: Pick<Judge, "ask">;
+  /** Which model decides who answers each person's turn (`voiceWho`, `VOICE_WHO_MODEL`); absent: `router`. */
+  whoModel?: WhoModel;
 }
 
 /** Everything calls need on the server: the routes, the bridge and the jobs. */
@@ -349,13 +362,47 @@ export async function voiceReply(
 }
 
 /**
- * Who answers a person's turn (`who.ts`): only the router's calibrated judge, which answers in a few hundred ms; the
- * slower fallback model would come after the voice service stopped waiting. Recorded as `router` usage with the
- * workspace and `agentId` (the agent the service expects to answer), within the workspace's standing and its platform
- * AI for the month. A failure throws, and the service decides with its rules.
+ * Who answers a person's turn (`who.ts`), by the model `whoModel` names: the calls' reply model (the server's
+ * `VOICE_REPLY_*` one, else the workspace's small model) through the Model Gateway, or the router's calibrated judge.
+ * Either is recorded as `router` usage with the workspace and `agentId` (the agent the service expects to answer),
+ * within the workspace's standing. No answer within `WHO_TIMEOUT_MS` is a conflict, and nobody answers the turn.
  */
 export async function voiceWho(deps: BridgeDeps, input: WhoInput & { callId: string; agentId: string }) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  // No key, a timeout, the platform cap: expected, and answered as a conflict, not logged as a server error.
+  const failed = (error: unknown): never => {
+    throw new ConflictError(`No answer on who answers: ${(error as Error)?.message ?? error}`, "call.who_failed");
+  };
+  if ((deps.whoModel ?? "router") === "reply") {
+    const server = deps.serverModel;
+    const model = server?.model ?? (await deps.replyModel(call.orgId));
+    if (!model) throw new ConflictError("This workspace has no model to decide with", "call.who_off");
+    const { call: roster, turn, keys } = whoPrompt(input);
+    const result = await deps.gateway
+      .complete({
+        orgId: call.orgId,
+        agentId: input.agentId,
+        kind: "router",
+        model,
+        ...(server ? { server } : {}),
+        effort: "none",
+        system: WHO_SYSTEM,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: roster, cache: true },
+              { type: "text", text: turn },
+            ],
+          },
+        ],
+        maxTokens: WHO_MAX_TOKENS,
+        signal: AbortSignal.timeout(WHO_TIMEOUT_MS),
+      })
+      .catch(failed);
+    const answer = parseWho(result.text, keys);
+    return { answer, reason: `reply ${answer.length}` };
+  }
   if (!deps.judge) throw new ConflictError("No judge for calls on this server", "call.who_off");
   const { state, questions, keys } = whoQuestion(input);
   const answers = await deps.judge
@@ -368,10 +415,7 @@ export async function voiceWho(deps: BridgeDeps, input: WhoInput & { callId: str
       calibrated: true,
       timeoutMs: WHO_TIMEOUT_MS,
     })
-    .catch((error: unknown) => {
-      // No key, a timeout, the platform cap: expected, and answered as a conflict, not logged as a server error.
-      throw new ConflictError(`No answer on who answers: ${(error as Error)?.message ?? error}`, "call.who_failed");
-    });
+    .catch(failed);
   return whoAnswer(
     answers.to,
     keys,

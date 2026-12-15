@@ -180,7 +180,7 @@ test("work asked out loud is posted as the person, naming the agent, and starts 
   expect(chat.status).toBe(200);
 });
 
-test("who answers a turn: the router's judge picks among the agents in the call, everyone or nobody", async () => {
+test("who answers a turn: by default the router's judge picks among the agents in the call, everyone or nobody", async () => {
   const other = crypto.randomUUID();
   const who = (turn: string, agentId = org.agentId) =>
     call(`${VOICE_PREFIX}/who`, VOICE, {
@@ -201,10 +201,18 @@ test("who answers a turn: the router's judge picks among the agents in the call,
   expect(await answer("Tá, Dev, você consegue compartilhar a tela aí?")).toEqual([org.agentId]);
   expect(await answer("o Dev me mandou mensagem no privado")).toEqual([]);
   expect(await answer("Bom dia, pessoal!")).toEqual([org.agentId, other]);
-  // Asked of the calibrated judge alone, for the workspace and the agent expected to answer.
-  expect(whoAsked[0]).toMatchObject({ kind: WHO_KIND, orgId: org.orgId, agentId: org.agentId, calibrated: true });
+  expect(t.engine.calls?.whoModel).toBe("router");
+  // With no reply model of the server's own, the router's calibrated judge decides, for the workspace and the agent
+  // expected to answer, and waits up to 1.4 s.
+  expect(whoAsked[0]).toMatchObject({
+    kind: WHO_KIND,
+    orgId: org.orgId,
+    agentId: org.agentId,
+    calibrated: true,
+    timeoutMs: 1400,
+  });
   expect(whoAsked[0]?.state).toMatchObject({ turn: "Tá, Dev, você consegue compartilhar a tela aí?" });
-  // No answer in time: a conflict, and the service decides with its rules.
+  // No answer in time: a conflict, and nobody answers the turn.
   const slow = await who("slow");
   expect(slow.status).toBe(409);
   expect(((await slow.json()) as { error: { code: string } }).error.code).toBe("call.who_failed");

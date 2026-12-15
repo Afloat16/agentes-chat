@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
-import { WHO_INSTRUCTIONS, type WhoInput, whoAnswer, whoQuestion } from "../src/calls/who";
+import {
+  parseWho,
+  WHO_INSTRUCTIONS,
+  WHO_SYSTEM,
+  type WhoInput,
+  whoAnswer,
+  whoPrompt,
+  whoQuestion,
+} from "../src/calls/who";
 
-/** Who answers a person's turn in a call: the judge's question and how its pick becomes the agents that answer. */
+/** Who answers a person's turn in a call: both deciders' questions and how their answers become the agents. */
 
 const agents: WhoInput["agents"] = [
   { agentId: "id-ada", name: "Ada", role: "Ops", lastSpokeS: 4, lastSpokeTo: "Walter Demo" },
@@ -17,7 +25,56 @@ const input = {
   people: ["Walter Demo", "Maya Demo"],
 };
 
-test("one choice over the agents, everyone and nobody; the turn and the call in the state", () => {
+test("the reply model's prompt: the call's agents and people in the cached part, the turn alone after it", () => {
+  const { call, turn, keys } = whoPrompt(input);
+  expect(call).toBe(
+    "Agents in the call:\n- id: a1 | name: Ada | role: Ops\n- id: a2 | name: Bruno | role: none\nPeople in the call: Walter Demo, Maya Demo",
+  );
+  // What changes from turn to turn (the turn, the recent lines, when an agent last spoke) stays out of the cached part.
+  expect(call).not.toContain("Anotei");
+  expect(call).not.toContain("4");
+  expect(turn).toContain('Ada: Anotei os números.\n\nNew line from Walter Demo: "Ada onde você anotou?"');
+  expect([...keys]).toEqual([
+    ["a1", "id-ada"],
+    ["a2", "id-bruno"],
+  ]);
+  expect(whoPrompt({ ...input, recent: [] }).turn).toContain("(nothing yet: this is the first line)");
+});
+
+test("the reply is read from its first {...}: known agents only, in order, once each; anything else is nobody", () => {
+  const { keys } = whoPrompt(input);
+  expect(parseWho('{"answer": ["a2", "a1"]}', keys)).toEqual(["id-bruno", "id-ada"]);
+  expect(parseWho('Sure. {"answer": ["a1", "a1", "a9", 3]} and {"answer": ["a2"]}', keys)).toEqual(["id-ada"]);
+  expect(parseWho('{"answer": []}', keys)).toEqual([]);
+  for (const bad of ["", "Ada should answer", '{"answer": "a1"}', '{"answer": [a1]}', '{"who": ["a1"]}'])
+    expect(parseWho(bad, keys)).toEqual([]);
+});
+
+test("the rules every decider reads, with examples in three languages", () => {
+  for (const text of [WHO_SYSTEM, WHO_INSTRUCTIONS]) {
+    for (const rule of [
+      "goes to the agent that just spoke when it doubts, corrects, decides, approves or answers",
+      "A reaction or a conclusion said aloud",
+      "Being called by role counts as being named",
+      "A line that names a person (one of the people) is for that person",
+      "Pronouns refer back to the names in the recent lines",
+      "opening a standup",
+      "A asks B aloud, then B answers aloud",
+      "a nickname",
+    ])
+      expect(text).toContain(rule);
+    for (const example of ["morning all", "ada pergunta pro max", "oye maks"]) expect(text).toContain(example);
+  }
+  // "A, ask B": both, A first; misheard names count; a standup's opening is nobody's.
+  expect(WHO_SYSTEM).toContain('"ada pergunta pro max quanto custou o servidor novo" → {"answer":["a1","a2"]}');
+  expect(WHO_SYSTEM).toContain('"oye maks se cayó la web otra vez" → {"answer":["a2"]}');
+  expect(WHO_SYSTEM).toContain('"bora gente rapidinho cada um fala o que fez ontem" → {"answer":[]}');
+  expect(WHO_SYSTEM.endsWith("Reply with the JSON only.")).toBe(true);
+  expect(WHO_INSTRUCTIONS).toContain('"ada pergunta pro max quanto custou o servidor novo" → Ada, then Max');
+  expect(WHO_INSTRUCTIONS).toContain('"morning all can everyone hear me" → everyone');
+});
+
+test("the router's judge: one choice over the agents, everyone and nobody; the turn and the call in the state", () => {
   const { state, questions, keys } = whoQuestion(input);
   expect(questions.to.type).toBe("choice");
   expect(Object.keys((questions.to as { criteria: Record<string, string> }).criteria)).toEqual([
@@ -27,11 +84,15 @@ test("one choice over the agents, everyone and nobody; the turn and the call in 
     "nobody",
   ]);
   expect(keys.get("Bruno")).toBe("id-bruno");
-  expect(state).toMatchObject({
+  expect(state).toEqual({
     speaker: "Walter Demo",
     turn: "Ada onde você anotou?",
     recent: ["Ada: Anotei os números."],
-    agents: [{ name: "Ada", role: "Ops", last_spoke_s_ago: 4, last_spoke_to: "Walter Demo" }, { name: "Bruno" }],
+    agents: [
+      { name: "Ada", role: "Ops" },
+      { name: "Bruno", role: null },
+    ],
+    people: ["Walter Demo", "Maya Demo"],
   });
 });
 
@@ -47,7 +108,7 @@ test("two agents with one name, or named like an option, keep one option each", 
   expect([...keys.keys()]).toEqual(["Ada", "Ada (2)", "nobody (2)"]);
 });
 
-test("the pick becomes the agents that answer, in order", () => {
+test("the judge's pick becomes the agents that answer, in order", () => {
   const { keys } = whoQuestion(input);
   expect(whoAnswer({ choice: "Ada", probabilities: { Ada: 0.9 } }, keys, ids).answer).toEqual(["id-ada"]);
   expect(whoAnswer({ choice: "nobody" }, keys, ids).answer).toEqual([]);
@@ -61,11 +122,4 @@ test("the pick becomes the agents that answer, in order", () => {
   expect(whoAnswer({ choice: "Bruno", probabilities: { Bruno: 0.8, Ada: 0.1 } }, keys, ids).answer).toEqual([
     "id-bruno",
   ]);
-});
-
-test("the instructions carry examples in Portuguese and English for each kind of answer, and stay small", () => {
-  for (const s of ["→ Lia", "→ Max", "→ everyone", "→ nobody", "Bom dia", "Good morning", "ask Max"])
-    expect(WHO_INSTRUCTIONS).toContain(s);
-  // About 4 characters a token: the instructions stay well under half the ~700-token request.
-  expect(WHO_INSTRUCTIONS.length).toBeLessThan(2000);
 });
