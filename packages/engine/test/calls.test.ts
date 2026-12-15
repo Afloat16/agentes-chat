@@ -265,6 +265,15 @@ test("a DM's call rings only its own people; one who declined rings again, on a 
   await invitePerson(calls, f.owner.id, f.org.id, live.call.id, lu.id);
   const state = async () => (await participants(live.call.id)).find((p) => p.userId === lu.id)?.state;
   expect(await state()).toBe("ringing");
+  const rings = async () =>
+    (
+      await f.db
+        .select()
+        .from(schema.notifications)
+        .where(and(eq(schema.notifications.userId, lu.id), eq(schema.notifications.kind, "call_incoming")))
+    ).map((n) => n.doneAt === null);
+  // The second ring notifies (and so pushes) again; the declined one stays done.
+  expect((await rings()).sort()).toEqual([false, true]);
   // The first ring's timer finds the newer ring and leaves it be; the second's makes it missed.
   later(RING_MS - 10_000);
   await ringTimedOut(calls, live.call.id, lu.id, firstRing);
@@ -272,6 +281,7 @@ test("a DM's call rings only its own people; one who declined rings again, on a 
   later(10_000);
   await ringTimedOut(calls, live.call.id, lu.id, new Date(clock.getTime() - RING_MS));
   expect(await state()).toBe("missed");
+  expect(await rings()).toEqual([false, false]);
 });
 
 test("agents come in by the rules of talking to them, and get a voice of their own", async () => {

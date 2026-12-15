@@ -305,7 +305,9 @@ async function ring(deps: CallsDeps, call: CallRow, channel: ChannelRow, userId:
     orgId: call.orgId,
     userIds: [userId],
     kind: "call_incoming",
-    groupKey: `call:${call.id}`,
+    // Per ring: the key of an earlier ring of this person (declined or missed, so done) would swallow this one and
+    // its push, as a non-merging kind notifies once per key.
+    groupKey: `call:${call.id}:${now.getTime()}`,
     waiting: true,
     actor: { type: "user", id: from },
     source: { callId: call.id, channelId: channel.id, dmId: channel.kind === "dm" ? channel.id : undefined },
@@ -326,7 +328,8 @@ async function stopRinging(
     reason,
   });
   await resolveNotifications(deps, call.orgId, {
-    groupKey: `call:${call.id}`,
+    // Every ring of this call, and rows keyed `call:<id>` alone from before rings had keys of their own.
+    groupKeyPrefix: `call:${call.id}`,
     userIds: [userId],
     kind: "call_incoming",
   }).catch(() => 0);
