@@ -78,6 +78,15 @@ place that took authority from a message's author asks it:
   private DM is read from elsewhere only for typed words; a work's follow-up carries `refs.relayed` when what was
   passed on to it wasn't typed.
 
+**A linked outside chat (amended).** A person's own message from their linked outside chat counts as their own words
+too. The bridge acts only for an active, confirmed link and only in that person's DM with the right hand (ADR 0187 §2,
+§3 and §7): the sender is the linked person, never someone else in a group, and a forwarded message is someone else's.
+So `postFromSurface` and the voice job (`surfaceWordsMeta` in `message-origin.ts`) store the linked sender's
+non-forwarded text and voice notes with `meta.ownWords: true`, and a forwarded one with `meta.readOutside` as before.
+`ownTyped` accepts `surface` only with that mark: rows bridged before it was recorded stay relayed, and the mark means
+nothing on any other origin. A token's (`mcp`) and an integration app's messages are never the person's own words. A
+surface turn keeps ADR 0187 §6's refusals; only what the person's words may teach changes.
+
 The person stays behind the run (`personBehindCall`): it works for them, with their permissions, and their approvals
 and pauses go to them. Only what their words may teach or grant changes.
 
@@ -94,9 +103,37 @@ it.)"; a bridged one the same after its surface's name.
   rule, memory in the person's name, instruction change, routine or approval. Asked through one of those, the agent says
   to ask in agentes.chat.
 - Behavior change for a person writing to the right hand from an outside chat: "remember…", a rule, a routine or
-  another agent's settings asked there are now refused or kept as the agent's own note; they ask in the app.
-  Allowing a surface again is one entry in `ownTyped`.
+  another agent's settings asked there were refused or kept as the agent's own note. Since the linked-chat amendment
+  (§2) the person's own non-forwarded messages there count again; forwarded ones and those bridged before the mark
+  still don't.
 - Conversations from before the migration teach nothing until new typed messages arrive.
 - An unattended run a person wrote into mid-run (`steeredBy`) is theirs from then on, `relayed` when what they wrote
   wasn't typed (`Transcript.steeredRelayed`, from `ownTyped` in `lastPersonAmong`): the same bounds as a run rooted in
   such a message.
+
+## Amendment (2026-12-07)
+
+"The person's own words" also decide a change in a turn that read other people's text: the change is compared with
+them (ADR 0092, amendment of 2026-12-07). What counts as their own words is unchanged.
+
+## Amendment (2026-12-13): a connection that may manage speaks in the person's words
+
+A message sent through an AI app or a personal token (`mcp`) whose connection holds `manage` (ADR 0119 addendum of
+2026-11-02 §1) is the person's own words, as if typed in the app. Such a connection already makes every standing change
+itself, with the person's permissions (routines, instructions, approvals and the rest, ADR 0119 addendum of
+2026-12-08): refusing the same change when it asks an agent for it added friction and no protection.
+
+- `appWordsMeta` (`message-origin.ts`), called by `send_message` and `send_to_agent`, stores `meta.ownWords: true` for
+  a `manage` connection and `meta.readOutside` as before for one without it. `ownTyped` and `ownTypedSql` accept `mcp`
+  with that mark, as `surface` with it; rows sent before stay relayed.
+- `meta.via` stays, so the agent and the people still read "(sent by X through Y, an app connected to agentes.chat;
+  the reply is read there)". Only the relayed sentence goes.
+- Still relayed, for a real reason: a `write` connection or token (its scope is sending tasks, and a script that posts
+  others' text under the holder's name, such as a support bot, is §Context's case); an integration app's messages, a
+  forwarded or unlinked outside chat's, and webhook calls (outsiders' text). Still app-only: ADR 0119 addendum of
+  2026-12-08 §8 (sign-in, password, email, deleting an account or workspace, AI apps and tokens, paying, sealed
+  secrets). The run keeps the person's permissions: no more, no less.
+- Known limit, accepted: what a `manage` connection posts counts as its holder's words whoever wrote the text, so a
+  script that relays others' text (a support bot) must connect with `write`. The server cannot tell such a script from
+  the person's own assistant, over OAuth or a personal token (a token is also how an AI app without OAuth connects),
+  so `manage` is never preselected (consent caps it at `write`, new tokens start at `write`).

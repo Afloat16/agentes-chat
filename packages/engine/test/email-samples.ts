@@ -145,13 +145,33 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     percent: 100,
     url: `${APP}/org/${ORG}/agents/a1?tab=settings&sec=budget`,
   },
+  "disk_full-warning.en": {
+    kind: "disk_full",
+    locale: "en",
+    level: "warning",
+    computerName: "Build box",
+    orgName: "Souza Bakery",
+    usedGb: 172.4,
+    sizeGb: 200,
+    url: `${APP}/org/${ORG}/settings/storage`,
+  },
+  "disk_full-last.pt-BR": {
+    kind: "disk_full",
+    locale: "pt-BR",
+    level: "last",
+    computerName: "Computador da Padaria",
+    orgName: "Padaria Souza",
+    usedGb: 478,
+    sizeGb: 500,
+    biggerGb: 1000,
+    url: `${APP}/org/${ORG}/settings/storage`,
+  },
   "approval_digest-one.en": {
     kind: "approval_digest",
     locale: "en",
     orgName: "Souza Bakery",
     items: [{ agentName: "Theo", title: "Merge pull request #42: new order form", ageHours: 5 }],
     url: `${APP}/org/${ORG}/approvals?open=ap_91`,
-    afterHours: 4,
   },
   "approval_digest-many.en": {
     kind: "approval_digest",
@@ -169,7 +189,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
       },
     ],
     url: `${APP}/org/${ORG}/approvals`,
-    afterHours: 4,
   },
   "approval_digest-many.pt-BR": {
     kind: "approval_digest",
@@ -180,13 +199,11 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
       { agentName: "Lia", agentColor: "rose", title: "Publicar o site em produção", ageHours: 4.6 },
     ],
     url: `${APP}/org/${ORG}/approvals`,
-    afterHours: 4,
   },
   "computer_ready-ai.en": {
     kind: "computer_ready",
     locale: "en",
     orgName: "Souza Bakery",
-    specs: { cpus: 4, memoryGb: 8, diskGb: 100 },
     needsAi: true,
     hasAgents: true,
     crew: [THEO, ADA, LIA, ATLAS],
@@ -196,7 +213,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     kind: "computer_ready",
     locale: "pt-BR",
     orgName: "Padaria Souza",
-    specs: { cpus: 4, memoryGb: 8, diskGb: 100 },
     needsAi: true,
     hasAgents: true,
     url: `${APP}/org/${ORG}`,
@@ -205,7 +221,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     kind: "computer_ready",
     locale: "en",
     orgName: "Souza Bakery",
-    specs: { cpus: 4, memoryGb: 8, diskGb: 100 },
     needsAi: false,
     hasAgents: true,
     crew: [
@@ -215,33 +230,10 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     ],
     url: `${APP}/org/${ORG}`,
   },
-  "computer_down.en": {
-    kind: "computer_down",
-    locale: "en",
-    back: false,
-    orgName: "Souza Bakery",
-    name: "Workspace computer",
-    awayMinutes: 34,
-    runs: 3,
-    calls: 7,
-    url: `${APP}/org/${ORG}/settings/computers/0c5e2b7a-3f41-4d8e-9a26-7b1d4e9f0c33`,
-  },
-  "computer_down-back.pt-BR": {
-    kind: "computer_down",
-    locale: "pt-BR",
-    back: true,
-    orgName: "Padaria Souza",
-    name: "Computador do workspace",
-    awayMinutes: 125,
-    runs: 2,
-    calls: 0,
-    url: `${APP}/org/${ORG}/settings/computers/0c5e2b7a-3f41-4d8e-9a26-7b1d4e9f0c33`,
-  },
   "computer_ready-create.en": {
     kind: "computer_ready",
     locale: "en",
     orgName: "Souza Bakery",
-    specs: null,
     needsAi: true,
     hasAgents: false,
     url: `${APP}/org/${ORG}`,
@@ -340,6 +332,24 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     support: null,
     url: APP,
   },
+  /** A sign-in for an account with no password: the code to type on the sign-in page. */
+  "sign_in_code.en": {
+    kind: "sign_in_code",
+    locale: "en",
+    code: "482913",
+    email: "ana@souzabakery.com",
+    support: "help@agentes.chat",
+    url: APP,
+  },
+  /** The same, on a server with no support address. */
+  "sign_in_code.pt-BR": {
+    kind: "sign_in_code",
+    locale: "pt-BR",
+    code: "482913",
+    email: "ana@padariasouza.com.br",
+    support: null,
+    url: APP,
+  },
   /** To the new address: its link makes it the account's. */
   "email_change_link.en": { kind: "email_change_link", locale: "en", url: VERIFY },
   "email_change_link.pt-BR": { kind: "email_change_link", locale: "pt-BR", url: VERIFY },
@@ -357,6 +367,23 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     email: "ana@padariasouza.com.br",
     newEmail: "ana.souza@example.com",
     url: `${APP}/email-undo?token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  /** A GitHub account linked to the account: "This wasn't me". */
+  "github_linked.en": {
+    kind: "github_linked",
+    locale: "en",
+    login: "ana-gh",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/New_York",
+    url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "github_linked.pt-BR": {
+    kind: "github_linked",
+    locale: "pt-BR",
+    login: "ana-gh",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/Sao_Paulo",
+    url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
   },
   /** An outside chat surface linked: "Not you? Unlink it". */
   "surface_linked.en": {
@@ -390,33 +417,76 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     display: "5511900000001",
     url: APP,
   },
-  /** "Email me a link" or "Forgot your PIN?" on the confirm page (ADR 0226). */
-  "surface_pin_reset.en": {
-    kind: "surface_pin_reset",
+  /** A sender asked, from the surface, to link the account: the button opens the app's settings on the confirm step. */
+  "surface_request.en": {
+    kind: "surface_request",
     locale: "en",
     surface: "Example Chat",
-    url: `${APP}/email-undo?kind=surface-pin&token=Pq4dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+    display: "12025550123",
+    url: `${APP}/org/${ORG}/settings/notifications?link=asked`,
   },
-  "surface_pin_reset.pt-BR": {
-    kind: "surface_pin_reset",
+  "surface_request.pt-BR": {
+    kind: "surface_request",
     locale: "pt-BR",
     surface: "Example Chat",
-    url: `${APP}/email-undo?kind=surface-pin&token=Pq4dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+    display: "5511900000001",
+    url: `${APP}/org/${ORG}/settings/notifications?link=asked`,
   },
-  /** Three wrong PINs on the confirm page: the second lock, an hour (ADR 0226). */
-  "surface_pin_locked.en": {
-    kind: "surface_pin_locked",
+  /** The account's sender was linked to another account too: "Unlink mine" ends this account's own link. */
+  "surface_shared.en": {
+    kind: "surface_shared",
     locale: "en",
     surface: "Example Chat",
-    step: 1,
-    url: `${APP}/org/${ORG}/settings/notifications`,
+    display: "12025550123",
+    url: `${APP}/email-undo?kind=surface&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
   },
-  "surface_pin_locked.pt-BR": {
-    kind: "surface_pin_locked",
+  "surface_shared.pt-BR": {
+    kind: "surface_shared",
     locale: "pt-BR",
     surface: "Example Chat",
-    step: 1,
-    url: `${APP}/org/${ORG}/settings/notifications`,
+    display: "5511900000001",
+    url: `${APP}/email-undo?kind=surface&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "surface_code.en": {
+    kind: "surface_code",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    code: "482913",
+    url: APP,
+  },
+  "surface_code.pt-BR": {
+    kind: "surface_code",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    code: "482913",
+    url: APP,
+  },
+  /** To an account with no workspace: typing it makes the person's workspace and links it. */
+  "surface_code-account.en": {
+    kind: "surface_code",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    code: "482913",
+    url: APP,
+    account: true,
+  },
+  /** A sender asked to link an account whose workspaces' assistants may not talk to it: nothing was linked. */
+  "surface_unavailable.en": {
+    kind: "surface_unavailable",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    url: APP,
+  },
+  "surface_unavailable.pt-BR": {
+    kind: "surface_unavailable",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    url: APP,
   },
   /** To an owner: a button to restore it. */
   "workspace_deleting-owner.en": {
@@ -479,16 +549,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     now: { mode: "everyone", names: [] },
     url: `${APP}/org/${ORG}/settings/usage`,
   },
-  /** An admin gave an agent a teammate's Claude plan (`use_others_plans`). */
-  "plan_lent.pt-BR": {
-    kind: "plan_lent",
-    locale: "pt-BR",
-    orgName: "Padaria Souza",
-    byName: "Carlos Souza",
-    agentName: "Ada",
-    plan: "Claude",
-    url: `${APP}/org/${ORG}/notifications`,
-  },
   /** A team waits for the workspace's first plan: what is ready, and the plans. */
   "plan_waiting.pt-BR": {
     kind: "plan_waiting",
@@ -498,6 +558,41 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     channels: 3,
     routines: 2,
     url: `${APP}/org/${ORG}/settings/billing`,
+  },
+  /**
+   * Its first agent was picked from what the person's own AI proposed (ADR 0264): that agent, ready, and what it
+   * delivers on its first day, instead of the counts.
+   */
+  "plan_waiting-picked.en": {
+    kind: "plan_waiting",
+    locale: "en",
+    orgName: "Souza Bakery",
+    agents: 1,
+    channels: 1,
+    routines: 1,
+    url: `${APP}/org/${ORG}/settings/billing`,
+    picked: {
+      agentName: "Iara",
+      role: "Billing",
+      today: ["The list of who is late", "A reminder ready for each one"],
+      ai: "Claude",
+    },
+  },
+  /** Its second reminder, on the third day: the first day's deliveries that haven't started yet. */
+  "plan_waiting-picked-later.pt-BR": {
+    kind: "plan_waiting",
+    locale: "pt-BR",
+    orgName: "Padaria Souza",
+    agents: 1,
+    channels: 1,
+    routines: 1,
+    url: `${APP}/org/${ORG}/settings/billing`,
+    picked: {
+      agentName: "Caio",
+      role: "Cobrança",
+      today: ["A lista de quem está atrasado", "Um lembrete pronto para cada um"],
+      later: true,
+    },
   },
   /** Deleted by the person: the date, the workspace that closed with it, and how to come back. */
   "account_deleting.en": {
@@ -641,8 +736,6 @@ export const PERSONAL_EMAIL_SAMPLES: Record<string, EmailTemplate> = Object.from
     "approval_digest-many.pt-BR",
     "computer_ready-task.en",
     "computer_ready-ai.pt-BR",
-    "computer_down.en",
-    "computer_down-back.pt-BR",
     "join_request.en",
     "join_answer-joined.en",
     "join_answer-invited.en",
@@ -653,8 +746,9 @@ export const PERSONAL_EMAIL_SAMPLES: Record<string, EmailTemplate> = Object.from
     "workspace_restored.en",
     "app_connected.en",
     "plan_opened.en",
-    "plan_lent.pt-BR",
     "plan_waiting.pt-BR",
+    "plan_waiting-picked.en",
+    "plan_waiting-picked-later.pt-BR",
   ].map((id) => {
     const sample = EMAIL_SAMPLES[id] as EmailTemplate;
     const orgName = sample.locale === "pt-BR" ? "Pessoal" : "Personal";

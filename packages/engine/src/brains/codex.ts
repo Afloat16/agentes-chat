@@ -10,6 +10,7 @@ import {
   CODEX_FOLDER_PROTOCOL,
   CODEX_WINDOWS_PROTOCOL,
   CURSOR_PROTOCOL,
+  DEVIN_PROTOCOL,
   GROK_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   LOCKED_BRAIN_PROTOCOL,
@@ -19,6 +20,7 @@ import {
   parseBrainEvent,
   STEER_PROTOCOL,
 } from "@agenteschat/adapters";
+import { antigravityTakesEffort } from "@agenteschat/providers/plans";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
 import type { MachineCaller } from "../machine-hub";
@@ -28,13 +30,15 @@ import {
   accountFields,
   accountUnavailable,
   busyRefusal,
+  callTurnThroughDrops,
   cliOutdated,
   contextFields,
   speedFields,
   steerOnMachine,
 } from "./claude-code";
 import { noteModelRefusal, skipRefusedModel, withFailureCause } from "./failure-causes";
-import { computerPrompt, systemWithConversation } from "./prompt";
+import { inPhase } from "./phase";
+import { promptFields, systemWithConversation } from "./prompt";
 import {
   askingPermissions,
   type Brain,
@@ -93,6 +97,7 @@ export interface ComputerBrainLink {
       opencode?: { version: string };
       grok?: { version: string };
       antigravity?: { version: string };
+      devin?: { version: string };
       /** Every agent as its own user (`runnerUpdateWay`). */
       mode?: "system";
     };
@@ -112,6 +117,7 @@ export interface ComputerBrainLink {
         opencode?: boolean;
         grok?: boolean;
         antigravity?: boolean;
+        devin?: boolean;
         commands: boolean;
       };
     } | null;
@@ -180,7 +186,7 @@ function channel<T>() {
  * protocol 36, no version gate, no live steering). Everything else, from the request to the events, is shared.
  */
 interface CliBrainSpec {
-  kind: "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+  kind: "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
   name: string;
   /** The runner protocol it needs. */
   protocol: number;
@@ -193,6 +199,7 @@ interface CliBrainSpec {
     opencode?: { version: string };
     grok?: { version: string };
     antigravity?: { version: string };
+    devin?: { version: string };
   }): BrainEvent | null;
 }
 
@@ -279,8 +286,22 @@ const ANTIGRAVITY_CLI: CliBrainSpec = {
         },
 };
 
+const DEVIN_CLI: CliBrainSpec = {
+  kind: "devin",
+  name: "Devin CLI",
+  protocol: DEVIN_PROTOCOL,
+  check: ({ devin }) =>
+    devin
+      ? null
+      : {
+          type: "error",
+          code: "devin_missing",
+          message: "The Devin CLI, Cognition's, is not installed on the computer.",
+          retryable: true,
+        },
+};
 export class CodexBrain implements Brain {
-  readonly kind: "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+  readonly kind: "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
 
   constructor(
     private readonly deps: CodexBrainDeps,
@@ -327,7 +348,7 @@ export class CodexBrain implements Brain {
         : {
             type: "error",
             code: "exec_disabled",
-            message: "Commands are turned off on the computer (its runner was started with --no-exec).",
+            message: "Commands are turned off on the computer (agentes.chat there was started with --no-exec).",
             retryable: true,
           };
       return;
@@ -336,7 +357,7 @@ export class CodexBrain implements Brain {
       yield {
         type: "error",
         code: "runner_outdated",
-        message: `The runner on the computer is too old for agents that think with ${name}. ${runnerUpdateWay(status)}`,
+        message: `The agentes.chat program on the computer is too old for agents that think with ${name}. ${runnerUpdateWay(status)}`,
         retryable: true,
       };
       return;
@@ -347,14 +368,21 @@ export class CodexBrain implements Brain {
       yield {
         type: "error",
         code: "runner_outdated",
-        message: `The runner on the computer is too old for agents that think with ${name} on Windows. ${runnerUpdateWay(status)}`,
+        message: `The agentes.chat program on the computer is too old for agents that think with ${name} on Windows. ${runnerUpdateWay(status)}`,
         retryable: true,
       };
       return;
     }
     // Its runner would refuse every turn there in its own words; refused here, it reads in the person's language.
     if (!brainRunsOn(this.kind, status.os)) {
-      yield { type: "error", code: SYSTEM_REFUSED, message: `${name} doesn't run on this computer's system yet.` };
+      // The Devin CLI's pin has no Windows build (ADR 0253): there it can't keep each account's sign-in apart.
+      const why =
+        this.kind === "devin" && status.os === "windows" ? " There it can't keep each account's sign-in apart." : "";
+      yield {
+        type: "error",
+        code: SYSTEM_REFUSED,
+        message: `${name} doesn't run on this computer's system yet.${why}`,
+      };
       return;
     }
     // Its runner fetches the pinned CLI itself (ADR 0228 §6): not there yet is no reason to refuse the turn.
@@ -392,7 +420,7 @@ export class CodexBrain implements Brain {
       yield {
         type: "error",
         code: "runner_outdated",
-        message: `The runner on the computer is too old to keep ${name} within this agent's permissions. ${runnerUpdateWay(status)}`,
+        message: `The agentes.chat program on the computer is too old to keep ${name} within this agent's permissions. ${runnerUpdateWay(status)}`,
         retryable: true,
       };
       return;
@@ -404,7 +432,7 @@ export class CodexBrain implements Brain {
       yield {
         type: "error",
         code: "runner_outdated",
-        message: `The runner on the computer is too old to keep ${name} to the right hand's tools. ${runnerUpdateWay(status)}`,
+        message: `The agentes.chat program on the computer is too old to keep ${name} to agentes.chat's tools alone. ${runnerUpdateWay(status)}`,
         retryable: true,
       };
       return;
@@ -413,10 +441,11 @@ export class CodexBrain implements Brain {
     // An older runner never finds the agent's checkouts from a Codex turn: it stays in the agent's folder, and in
     // its session, instead of being refused there.
     const checkouts = status.protocol === undefined || status.protocol >= CODEX_FOLDER_PROTOCOL;
+    const prepared = checkouts && !chat ? (turn.code ?? this.deps.prepare?.(turn, io.signal))?.catch(() => null) : null;
     const [mcp, agent, code] = await Promise.all([
       this.deps.mcp(turn),
       this.deps.agent?.(turn),
-      checkouts && !chat ? (turn.code ?? this.deps.prepare?.(turn, io.signal))?.catch(() => null) : null,
+      prepared ? inPhase(io, "code", prepared) : null,
     ]);
     // A kept-alive Codex lists our tools once, as its thread opens: the runner starts it again when a name is new.
     const toolNames = turn.tools.map((t) => t.name).sort();
@@ -427,10 +456,14 @@ export class CodexBrain implements Brain {
       cwd: code?.cwd || session.cwd,
       ...(turn.model ? { model: turn.model } : {}),
       system: systemWithConversation(turn, code?.prompt),
-      prompt: computerPrompt(turn, code?.start),
+      ...promptFields(status.protocol, turn, code?.start),
       mcp: { ...mcp, tools: toolNames.join(" ") },
       ...(agent ? { agent } : {}),
-      ...accountFields(status.protocol, turn),
+      // An Antigravity model that takes no effort fails its turn when sent one (`antigravityTakesEffort`).
+      ...accountFields(
+        status.protocol,
+        this.kind === "antigravity" && !antigravityTakesEffort(turn.model) ? { ...turn, effort: undefined } : turn,
+      ),
       ...contextFields(status.protocol, turn, this.kind),
       ...speedFields(status.protocol, turn),
       ...(permissions ? { permissions } : {}),
@@ -452,7 +485,7 @@ export class CodexBrain implements Brain {
         onEvent: (event) => events.push(event),
       })
       .catch((error: unknown) => {
-        state.failure = error ?? new Error("The runner failed");
+        state.failure = error ?? new Error("agentes.chat on the computer failed");
       })
       .finally(() => events.end());
 
@@ -472,7 +505,12 @@ export class CodexBrain implements Brain {
         if (event.type === "answer") text = "";
         if (event.type === "done") {
           ended = true;
-          yield { type: "done", text: event.text, session: { id: session.id } };
+          yield {
+            type: "done",
+            text: event.text,
+            session: { id: session.id },
+            ...(event.timings ? { timings: event.timings } : {}),
+          };
           continue;
         }
         if (event.type === "error") ended = true;
@@ -558,9 +596,11 @@ export class AntigravityBrain extends CodexBrain {
  * so the turn ends even if a published event is lost.
  */
 export function hubBrainLink(deps: {
-  hub: Pick<MachineCaller, "call" | "status">;
+  hub: Pick<MachineCaller, "call" | "status" | "wake">;
   pubsub: PubSub;
   timeoutMs?: number;
+  /** Tests: `HELD_TURN_WAIT_MS`. */
+  heldTurnWaitMs?: number;
   /** After the request's result, how long to wait for the stream's last events (default 1.5 s). */
   finalGraceMs?: number;
 }): ComputerBrainLink {
@@ -585,11 +625,11 @@ export function hubBrainLink(deps: {
         options.onEvent(withFailureCause(event as BrainEvent));
       });
       try {
-        const reply = await deps.hub.call<"brain.turn">(
-          machineId,
-          { op: "brain.turn", ...request },
-          { signal: options.signal, ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}) },
-        );
+        const reply = await callTurnThroughDrops(deps.hub, machineId, request, {
+          signal: options.signal,
+          ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
+          ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+        });
         if (!streamEnded) {
           await new Promise<void>((resolve) => {
             const timer = setTimeout(resolve, deps.finalGraceMs ?? 1500);
@@ -608,4 +648,15 @@ export function hubBrainLink(deps: {
       }
     },
   };
+}
+
+/**
+ * The Devin brain (ADR 0253): Cognition's Devin CLI (`devin acp`) on the agent's computer with a person's Devin plan,
+ * through the same `brain.turn` as Codex (`kind: "devin"`, runner protocol 89, `brain-devin.ts` there). A person's
+ * messages wait for the turn's end.
+ */
+export class DevinBrain extends CodexBrain {
+  constructor(deps: CodexBrainDeps) {
+    super(deps, DEVIN_CLI);
+  }
 }

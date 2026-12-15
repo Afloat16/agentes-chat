@@ -26,6 +26,7 @@ import { TeamSectors } from "@/components/team/TeamSectors";
 import { TeamUsage } from "@/components/team/TeamUsage";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import "./team.css";
@@ -43,6 +44,7 @@ const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView
 export function TeamPage() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("team.title")]);
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
   const channels = useChannels(org.id);
@@ -92,7 +94,7 @@ export function TeamPage() {
     </>
   );
   return (
-    <div className="page team">
+    <div className="page team ac-bulkbar-room">
       <PageHeader
         title={t("team.title")}
         count={
@@ -140,7 +142,7 @@ export function TeamPage() {
       {view === "list" && archived.length > 0 && (
         <Card className="team-archived">
           <div className="team-archived__head">
-            <Icon name="archive" size={16} />
+            <Icon name="archiveBox" size={16} />
             <h2>{t("team.archived")}</h2>
           </div>
           {archived.map((a) => (

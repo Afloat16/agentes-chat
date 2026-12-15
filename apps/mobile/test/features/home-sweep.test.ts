@@ -28,7 +28,6 @@ describe("headers are the system's own", () => {
     expect(page).toContain("menu: items.map((i) => ({");
     // Android lists the same choices in the app's sheet.
     expect(page).toContain("chooseAction(\n              p.title,");
-    expect(page).not.toContain("barWordText");
   });
 
   test("a wiki page's name comes into the bar as its heading scrolls away", () => {
@@ -43,7 +42,6 @@ describe("headers are the system's own", () => {
     }
     const move = src("wiki/WikiScreen.tsx");
     expect(move).toContain('<GroupedField label={t("wiki.form.title")}>');
-    expect(move).not.toContain("backgroundColor: c.sunken, color: c.ink");
   });
 
   test("New page is the sheet's bar and form fields; who sees never opens a list under a row", () => {
@@ -57,14 +55,14 @@ describe("headers are the system's own", () => {
 
 describe("states: the rows' shape while loading, LoadFailed when it failed", () => {
   test.each([
-    ["chats/ArchivedChannelsScreen.tsx", "<LoadFailed onRetry={() => void list.refetch()} />"],
-    ["chats/ThreadsScreen.tsx", "<LoadFailed onRetry={() => void list.refetch()} />"],
-    ["activity/ActivityScreen.tsx", "<LoadFailed onRetry={() => void list.refetch()} />"],
-    ["wiki/WikiScreen.tsx", "<LoadFailed onRetry={() => void tree.refetch()} />"],
+    ["chats/ArchivedChannelsScreen.tsx", '<LoadFailed onRetry={() => void list.refetch()} size="page" />'],
+    ["chats/ThreadsScreen.tsx", '<LoadFailed onRetry={() => void list.refetch()} size="page" />'],
+    ["activity/ActivityScreen.tsx", '<LoadFailed onRetry={() => void list.refetch()} size="page" />'],
+    ["wiki/WikiScreen.tsx", '<LoadFailed onRetry={() => void tree.refetch()} size="page" />'],
     ["wiki/WikiScreen.tsx", "<LoadFailed onRetry={() => void page.refetch()} />"],
     ["wiki/WikiScreen.tsx", "<LoadFailed onRetry={() => void history.refetch()} />"],
     ["wiki/WikiBulk.tsx", "<LoadFailed onRetry={() => void trash.refetch()} />"],
-    ["memory/MemoryScreen.tsx", "<LoadFailed onRetry={() => void memories.refetch()} />"],
+    ["memory/MemoryScreen.tsx", '<LoadFailed onRetry={() => void memories.refetch()} size="page" />'],
     ["search/SearchFilters.tsx", "<LoadFailed onRetry={() => void hits.refetch()} />"],
   ])("%s says it failed", (file, failed) => {
     expect(src(file)).toContain(failed);
@@ -84,9 +82,11 @@ describe("states: the rows' shape while loading, LoadFailed when it failed", () 
     expect(src("wiki/WikiAudience.tsx")).not.toContain("return null;");
   });
 
-  test("a section loading has no count yet and its header still opens and closes it", () => {
+  test("a section's title stands alone, no count beside it, and its header still opens and closes it", () => {
     const section = src("chats/HomeSection.tsx");
-    expect(section).toContain("count?: number;");
+    // Owner's decision: no count of a section's rows beside its title; closed, only an unread count says what waits.
+    expect(section).not.toContain("count?: number;");
+    expect(section).toContain("{collapsed && unread && unread.count > 0 ? (");
     for (const file of ["chats/ChatsScreen.tsx", "chats/ThreadsScreen.tsx"]) {
       const code = src(file);
       expect({ file, noop: code.includes("onToggle={() => {}}"), zero: code.includes("count={0}") }).toEqual({
@@ -102,7 +102,7 @@ describe("the kit's own parts, not look-alikes", () => {
   test("the channels an administrator isn't in are list rows on the home's plain list", () => {
     const home = src("chats/ChatsScreen.tsx");
     expect(home).not.toContain("<GroupedRow");
-    expect(home).toContain('leading={<Tile icon="lock" size={LIST_AVATAR} />}');
+    expect(home).toContain('leading={<ChannelTile channelId={o.id} icon="lock" size={LIST_AVATAR} />}');
   });
 
   test("the first agent's examples are grouped rows", () => {

@@ -1,4 +1,5 @@
 import { type ComposioClient, composioFile, FileTooLargeError } from "@agenteschat/adapters";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -6,7 +7,7 @@ import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/tran
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
 import { ARTIFACT_LIMITS, type ArtifactDeps, createFileArtifact, fileBytesOf, fileReach } from "../artifacts";
 import { recordAudit } from "../audit";
-import { runAuthorityById } from "../authority";
+import { appConversationOfRun, fedByInbound, fedByWebhook, fromApp, runAuthorityById, UUID } from "../authority";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "../avatars";
 import { CONFIDENTIAL_META_KEY } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
@@ -242,7 +243,7 @@ export const connectOverHttp: McpConnect = async (connection, headers) => {
     mcpSessionOver(
       new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
         requestInit: { headers },
-        fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true })),
+        fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true })),
       }),
     ),
   );
@@ -370,7 +371,12 @@ export function serverInstructionsPrompt(
 }
 
 const LIST_TTL_MS = 60_000;
-/** How old a listed set may get and still be served while a refresh runs: a server's tool changes reach the pins check by then. */
+/**
+ * A process's first listing of a connection (after a restart) waits this long for the server before it starts from
+ * the pinned tools: a server's change still reaches agents with the listing that found it, a slow server holds nobody.
+ */
+const COLD_LIST_WAIT_MS = 500;
+/** A server whose refresh failed this long after its last listing that worked is taken as down: its tools are hidden. */
 const STALE_MAX_MS = 10 * LIST_TTL_MS;
 
 /** Where a tool call's signed caller statement goes in the request's `params._meta` (ADR 0181). */
@@ -406,6 +412,8 @@ export function createConnectorToolSource(
   /** `at` is the last try, `listed` the last listing that worked. */
   const cache = new Map<string, ({ at: number; listed: number } & ServerListing) | { at: number; failed: unknown }>();
   const listing = new Map<string, Promise<ServerListing>>();
+  /** Connections this process listed, whatever their key: a changed one lists again instead of reading its pins. */
+  const listedHere = new Set<string>();
   /** How many times a listing found changed tools and worked out a custom server's levels again. */
   let reclassified = 0;
   const github = { fetch: deps.http ?? fetch, apiUrl: "https://api.github.com", ...deps.githubApp?.http };
@@ -433,9 +441,12 @@ export function createConnectorToolSource(
 
   /**
    * The server's tools (and its instructions), stale-while-revalidate: a list past its TTL is returned at once while
-   * one refresh per connection runs behind it. A connection with no list yet, or one older than `STALE_MAX_MS`, waits
-   * on the network. A failed refresh keeps the last list; a failure with no usable list is kept for the TTL, so a
-   * server that is down isn't asked again on every claim.
+   * one refresh per connection runs behind it, so a server's changes reach the pins check on its next use; once a
+   * refresh failed more than `STALE_MAX_MS` after the last listing that worked, the server is down and its tools are
+   * hidden. A connection this process never listed (it restarted) gets its listing when the server answers within
+   * `COLD_LIST_WAIT_MS`, else its pinned tools, the version agents last read (`connector_tool_pins`), and its kept
+   * instructions while the listing goes on; only one with no pin (its first listing ever) waits on the network. A failed refresh keeps the last list; a failure with no
+   * usable list is kept for the TTL, so a server that is down isn't asked again on every claim.
    */
   async function serverTools(connection: ConnectorConnection): Promise<ServerListing> {
     // A change to the connection lists again at once; a token refresh isn't one (it leaves `updatedAt` as it was).
@@ -443,16 +454,45 @@ export function createConnectorToolSource(
     const hit = cache.get(key);
     const now = Date.now();
     const fresh = hit !== undefined && now - hit.at < LIST_TTL_MS;
-    if (hit && "tools" in hit && now - hit.listed < STALE_MAX_MS) {
+    if (hit && "tools" in hit && (hit.at === hit.listed || now - hit.listed < STALE_MAX_MS)) {
       if (!fresh) refreshTools(connection, key).catch(() => {});
       return hit;
     }
     if (hit && "failed" in hit && fresh) throw hit.failed;
-    return refreshTools(connection, key);
+    // A connection that changed in this process is listed again before it is used: only a restart starts from pins.
+    if (hit || listedHere.has(connection.id)) return refreshTools(connection, key);
+    const pinned = pinnedListing(connection).catch(() => null);
+    const listed = refreshTools(connection, key);
+    const quick = await Promise.race([listed.catch(() => null), Bun.sleep(COLD_LIST_WAIT_MS).then(() => undefined)]);
+    if (quick) return quick;
+    // Slow: the pinned version now, the listing for the next claim. A server that refused has no tools this turn.
+    return (quick === undefined && (await pinned)) || listed;
+  }
+
+  /** The tools agents last read from this connection (its pins) and its kept instructions; null with no pin. */
+  async function pinnedListing(connection: ConnectorConnection): Promise<ServerListing | null> {
+    const pinned = pinnedTool(connection);
+    const rows = await deps.db
+      .select({
+        name: schema.connectorToolPins.toolName,
+        description: schema.connectorToolPins.description,
+        inputSchema: schema.connectorToolPins.inputSchema,
+      })
+      .from(schema.connectorToolPins)
+      .where(
+        and(
+          eq(schema.connectorToolPins.orgId, connection.orgId),
+          eq(schema.connectorToolPins.connectionId, connection.id),
+        ),
+      )
+      .orderBy(schema.connectorToolPins.toolName);
+    const tools = rows.filter((r) => pinned(r.name));
+    return tools.length > 0 ? { tools, instructions: connection.instructions ?? null } : null;
   }
 
   function refreshTools(connection: ConnectorConnection, key: string): Promise<ServerListing> {
     let pending = listing.get(key);
+    listedHere.add(connection.id);
     if (!pending) {
       pending = listNow(connection)
         .then(
@@ -464,6 +504,7 @@ export function createConnectorToolSource(
           (failed: unknown) => {
             const now = Date.now();
             const prev = cache.get(key);
+            // Down past `STALE_MAX_MS`: the failure is what claims read for the TTL, never a wait on the server each.
             cache.set(
               key,
               prev && "tools" in prev && now - prev.listed < STALE_MAX_MS ? { ...prev, at: now } : { at: now, failed },
@@ -530,15 +571,40 @@ export function createConnectorToolSource(
   /**
    * What a tool call to a listed host carries in `params._meta` (ADR 0181): a JWT signed with that host's secret that
    * says which workspace, agent, run and connection is calling, the person the run acts for, what thinks for the run
-   * and the conversation it answers in. Nothing for any other host, nor over http, where anyone on the way could read
-   * it and send it again within its life.
+   * and the conversation it answers in, and `fed` (`webhook`, `app` or `event`: an email or a connector's event) when
+   * text from outside the team feeds the run; `routine`, the id of the routine a run comes from (fed or not), and
+   * `group`, the "Group calls by" value its calls share, when they have one, or an app's run's outside conversation. Nothing for any other host, nor over http, where anyone on the way could read it and
+   * send it again within its life.
    */
   async function callerStatement(connection: ConnectorConnection, ctx: ToolContext) {
     const secret = listedSecret(connection);
     if (!secret) return undefined;
     const url = new URL(connection.serverUrl);
     // Who the audit log's `tool.call` row says is behind the run; a call with no run has nobody.
-    const user = ctx.runId ? (await runAuthorityById(ctx.db, ctx.orgId, ctx.runId)).personId : null;
+    const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
+    const user = authority?.personId ?? null;
+    // Outside text feeds the run (`outsideText`): the server may hold such a call to less than its key allows.
+    const fed = fromApp(authority)
+      ? "app"
+      : fedByWebhook(authority)
+        ? "webhook"
+        : fedByInbound(authority)
+          ? "event"
+          : null;
+    // The routine every routine-rooted run comes from, fed or not (a hook marked as the team's own drops `fed`, and a
+    // server that knows the routine as a desk's still holds it), and the group its calls share (a chat desk's
+    // conversation): a server can keep such a run to that one thing, so what one customer writes never reaches
+    // another's. An app's run: the one outside conversation it relays.
+    const brief = authority && authority.kind !== "person" ? (authority.brief ?? null) : null;
+    const [grouped] =
+      brief && UUID.test(brief.routineRunId)
+        ? await ctx.db
+            .select({ line: sql<string | null>`${schema.routineRuns.event}->>'line'` })
+            .from(schema.routineRuns)
+            .where(and(eq(schema.routineRuns.orgId, ctx.orgId), eq(schema.routineRuns.id, brief.routineRunId)))
+        : fed === "app" && ctx.runId
+          ? [{ line: await appConversationOfRun(ctx.db, ctx.orgId, ctx.runId) }]
+          : [];
     const iat = Math.floor((deps.now?.() ?? new Date()).getTime() / 1000);
     // `model:<provider>`, or the kind of a program on a computer (`ToolContext.thinksWith`).
     const [brain, provider] = (ctx.thinksWith ?? "").split(":");
@@ -550,6 +616,9 @@ export function createConnectorToolSource(
       ...(ctx.runId ? { run: ctx.runId } : {}),
       conn: connection.id,
       ...(user ? { user } : {}),
+      ...(fed ? { fed } : {}),
+      ...(brief?.routineId ? { routine: brief.routineId } : {}),
+      ...(grouped?.line ? { group: grouped.line } : {}),
       ...(brain ? { brain } : {}),
       ...(provider ? { provider } : {}),
       channel: ctx.channelId,
@@ -569,8 +638,8 @@ export function createConnectorToolSource(
   }
 
   /**
-   * A custom server's tools that an admin classified (hidden until then; `off`
-   * never shows). `approval` and sensitive tools ask a person for every call;
+   * A custom server's tools at the level they work at (they come in with one,
+   * ADR 0016 addendum of 2026-12-09; `off` never shows). `approval` and sensitive tools ask a person for every call;
    * `write` tools run on their own and each call goes to the audit log.
    * Composio's executor says which actions each call runs: reads go as the
    * server's reads, and "Aprovar sempre" covers its other actions one by one;

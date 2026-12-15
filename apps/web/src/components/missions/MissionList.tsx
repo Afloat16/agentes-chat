@@ -3,11 +3,10 @@ import { useChannels, useMissionList } from "@agenteschat/client";
 import { formatShortDate, relativeTime } from "@agenteschat/client/lib/format";
 import { isOpenMission, missionCells, missionCellTitles, waitingText } from "@agenteschat/client/lib/missions";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, EmptyState, GroupHeading, Icon, Menu } from "@agenteschat/ui";
+import { Button, EmptyState, GroupHeading, Icon, MoreMenu, Refreshing } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentSpinner } from "@/components/AgentAvatar";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -50,16 +49,19 @@ export function MissionsTab({
   const counts = open.data?.counts ?? closed.data?.counts;
   if (open.isPending || (active.length === 0 && closed.isPending)) return <LoadingList count={3} />;
   if (open.isError && !open.data) return <ErrorState error={open.error} onRetry={() => void open.refetch()} />;
+  const busy = open.isPlaceholderData || closed.isPlaceholderData;
   if (active.length === 0 && ended.length === 0) {
     if (q || filters.agentId || filters.channelId)
       return (
-        <EmptyState
-          size="panel"
-          title={t("threads.empty.noResults")}
-          actions={<Button onClick={onClear}>{t("threads.empty.clear")}</Button>}
-        >
-          {t("threads.empty.noResultsText")}
-        </EmptyState>
+        <Refreshing busy={busy} label={t("common.loading")}>
+          <EmptyState
+            size="panel"
+            title={t("threads.empty.noResults")}
+            actions={<Button onClick={onClear}>{t("threads.empty.clear")}</Button>}
+          >
+            {t("threads.empty.noResultsText")}
+          </EmptyState>
+        </Refreshing>
       );
     const opens = can(org, "post") && can(org, "assign_work");
     return (
@@ -80,34 +82,36 @@ export function MissionsTab({
     );
   }
   return (
-    <div className="ac-groups">
-      {active.length > 0 && (
-        <section>
-          <GroupHeading
-            title={t("missions.list.active")}
-            count={counts?.active ?? active.length}
-            note={
-              (counts?.waitingYou ?? 0) > 0 && t("missions.list.waitingYouCount", { count: counts?.waitingYou ?? 0 })
-            }
-          />
-          <div className="mi-mcs">
-            {active.map((m) => (
-              <MissionCard key={m.id} mission={m} />
-            ))}
-          </div>
-        </section>
-      )}
-      {ended.length > 0 && (
-        <section>
-          <GroupHeading title={t("missions.list.ended")} count={counts?.closed ?? ended.length} />
-          <div className="mi-mcs">
-            {ended.map((m) => (
-              <MissionCard key={m.id} mission={m} />
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
+    <Refreshing busy={busy} label={t("common.loading")}>
+      <div className="ac-groups">
+        {active.length > 0 && (
+          <section>
+            <GroupHeading
+              title={t("missions.list.active")}
+              count={counts?.active ?? active.length}
+              note={
+                (counts?.waitingYou ?? 0) > 0 && t("missions.list.waitingYouCount", { count: counts?.waitingYou ?? 0 })
+              }
+            />
+            <div className="mi-mcs">
+              {active.map((m) => (
+                <MissionCard key={m.id} mission={m} />
+              ))}
+            </div>
+          </section>
+        )}
+        {ended.length > 0 && (
+          <section>
+            <GroupHeading title={t("missions.list.ended")} count={counts?.closed ?? ended.length} />
+            <div className="mi-mcs">
+              {ended.map((m) => (
+                <MissionCard key={m.id} mission={m} />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </Refreshing>
   );
 }
 
@@ -143,6 +147,8 @@ function MissionCard({ mission: m }: { mission: Mission }) {
         ] satisfies MenuEntry[])
       : []),
   ];
+  // Its "…" leaves Open thread to the card's own button under it; the right click keeps every entry.
+  const menu = entries.filter((e) => !(e.kind === "item" && e.id === "thread"));
   return (
     <article
       className="mi-mc"
@@ -165,13 +171,11 @@ function MissionCard({ mission: m }: { mission: Mission }) {
         right={
           <>
             <MissionStatusChip mission={m} />
-            <Menu
-              align="end"
-              label={more}
-              trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={more} />}
-            >
-              <MenuEntries entries={entries} />
-            </Menu>
+            {menu.length > 0 && (
+              <MoreMenu label={more}>
+                <MenuEntries entries={menu} />
+              </MoreMenu>
+            )}
           </>
         }
       />
@@ -197,10 +201,7 @@ function MissionCard({ mission: m }: { mission: Mission }) {
             </button>
           )}
           {m.runningTasks > 0 && (
-            <span className="mi-pill">
-              <AgentSpinner agentId={m.agentId} />
-              {t("missions.list.running", { count: m.runningTasks })}
-            </span>
+            <span className="mi-pill">{t("missions.list.running", { count: m.runningTasks })}</span>
           )}
           {m.machine ? <ExecutorChip mission={m} agentName={agent?.name ?? ""} /> : <MachineChip machine={m.machine} />}
           {m.status === "paused" && m.pausedAt && (

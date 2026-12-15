@@ -1,6 +1,7 @@
 import { type CatchUpClosed, keys, type Message, useApi, useUsageQueue } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { clockAt } from "@agenteschat/client/lib/format";
+import { planOfKind } from "@agenteschat/client/lib/no-ai";
 import {
   answerAnywayOpen,
   mayAnswerAnyway,
@@ -22,21 +23,24 @@ import { openAgentEdit } from "../agents/AgentEditScreen";
 import { AskDone, AskWaiting } from "../chat/asks";
 import { UsageQueueSheet } from "../queue/UsageQueueSheet";
 import { useFailed } from "../routines/hooks";
+import { confirmAction } from "../settings/parts";
 import { useDirectory, useMeId, useNow } from "../shared/hooks";
 import { useSheetIfAny } from "../shared/SheetHost";
 import { openAgentAi } from "./AgentAiScreen";
+import { openConnectAi } from "./NoAiCard";
 
 /**
  * "Don't run it" on what waits for a plan's or budget's limit (the web's): cancels the run, so nothing runs when the
  * limit is back; the agent's status and its queue follow.
  */
 function useDontRun(runId: string | null) {
+  const { t } = useTranslation();
   const api = useApi();
   const qc = useQueryClient();
   const { orgId } = useOrg();
   const failed = useFailed();
   const [pending, setPending] = useState(false);
-  const go = async () => {
+  const cancel = async () => {
     if (!runId) return;
     setPending(true);
     try {
@@ -47,6 +51,17 @@ function useDontRun(runId: string | null) {
       setPending(false);
       void qc.invalidateQueries({ queryKey: keys.agentStatus(orgId) });
     }
+  };
+  // Asked first: the work it drops doesn't come back when the limit does.
+  const go = () => {
+    if (!runId) return;
+    confirmAction({
+      title: t("mobile.ai.dontRunTitle"),
+      text: t("mobile.ai.dontRunText"),
+      action: t("usageCard.dontRun"),
+      cancel: t("common.cancel"),
+      onConfirm: () => void cancel(),
+    });
   };
   return { pending, go };
 }
@@ -66,7 +81,7 @@ export function DontRunButton({ runId, may, count = 1 }: { runId: string | null;
       label={count > 1 ? t("usageCard.dontRunThese", { count }) : t("usageCard.dontRun")}
       loading={pending}
       disabled={!may}
-      onPress={() => void go()}
+      onPress={go}
     />
   );
 }
@@ -147,6 +162,14 @@ export function UsageWaitCancel({ message: m }: { message: Message }) {
       ? "usageCard.dontRunForbidden"
       : null;
   const fix = !skipped && m.author.id ? usageWaitFix(m.meta, { admin, owner: owner === meId }) : null;
+  // At a plan's limit, one more account of its AI for it, on that plan's page when it is Claude's or ChatGPT's.
+  const brain = author?.brain;
+  const plan = !brain?.provider && (brain?.kind === "claude_code" || brain?.kind === "codex") ? brain.kind : null;
+  const openFix = () => {
+    const agentId = m.author.id ?? "";
+    if (fix === "addAccount") openConnectAi({ agentId, ...(plan ? { plan: planOfKind(plan) } : {}) });
+    else (fix === "raiseBudget" ? openAgentEdit : openAgentAi)(agentId);
+  };
   return (
     <View style={styles.acts}>
       {checked ? (
@@ -154,15 +177,9 @@ export function UsageWaitCancel({ message: m }: { message: Message }) {
           {checked}
         </Text>
       ) : null}
+      {/* The fix on a line of its own, the words-only actions together under it: three in one line wrapped one alone. */}
+      {fix ? <Button variant="secondary" size="sm" label={t(`usageCard.${fix}`)} onPress={openFix} /> : null}
       <View style={styles.textActs}>
-        {fix ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            label={t(`usageCard.${fix}`)}
-            onPress={() => (fix === "raiseBudget" ? openAgentEdit : openAgentAi)(m.author.id ?? "")}
-          />
-        ) : null}
         {skipped ? (
           <AnswerAnywayButton runId={wait.runId} agentId={m.author.id ?? null} closed={skipped} />
         ) : (
@@ -257,7 +274,7 @@ export function UsagePauseCard({ message: m }: { message: Message }) {
                   label={t("usageCard.dontRun")}
                   loading={dontRun.pending}
                   disabled={busy}
-                  onPress={() => void dontRun.go()}
+                  onPress={dontRun.go}
                 />
               ) : null,
             ]

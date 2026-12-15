@@ -3,7 +3,7 @@ import { domWindow, setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { ComputerDevice, PhoneDevice } from "@agenteschat/client";
+import { ApiError, type ComputerDevice, type PhoneDevice } from "@agenteschat/client";
 import {
   ANDROID_SLOW_MS,
   ANDROID_USB_DRIVERS,
@@ -11,6 +11,7 @@ import {
   SETUP_STALL_MS,
 } from "@agenteschat/client/lib/devices";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { deviceTarget } from "@/components/devices/DeviceNotice";
 import { createFakeApi, ENG_ID, fakeDevicesOf, fakeMachinesOf } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { ANA, acmeDevices, acmeState, BUILD_PC, IMAC, IPHONE, LIA, MAC, ORG_ID, PIXEL, RUI } from "./fixtures/devices";
@@ -87,6 +88,163 @@ async function open(
 }
 
 describe("Settings › Devices", () => {
+  const installer = () => screen().getByRole("link", { name: "Download extension" });
+  const download = async () => {
+    const link = installer();
+    expect(link.getAttribute("href")).toBe("/downloads/agentes-chat-chromium.zip");
+    expect(link.getAttribute("download")).toBe("agentes-chat-chromium.zip");
+    link.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    await click(link);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(screen().getByText(/Turn on Developer mode/)).toBeTruthy();
+    expect(screen().getByText(/Click Load unpacked/)).toBeTruthy();
+  };
+
+  test("the first screen groups the two choices and only the guide has a way back", async () => {
+    const { state } = await open(`/org/${ORG_ID}/settings/devices`);
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /^Browser/ }));
+    expect(screen().queryByRole("button", { name: "Back" })).toBeNull();
+    const installed = () => screen().getByRole("button", { name: "I’ve installed it" });
+    expect(installer().closest(".ac-dialog__body")).toBeTruthy();
+    expect(installed().closest(".ac-dialog__body")).toBeTruthy();
+    await download();
+    expect(screen().getByRole("button", { name: "Back" }).closest(".ac-dialog__foot")).toBeTruthy();
+    expect(installed().closest(".ac-dialog__foot")).toBeTruthy();
+    await download();
+    await click(screen().getByRole("button", { name: "Back" }));
+    expect(screen().queryByText(/Turn on Developer mode/)).toBeNull();
+    expect(installer()).toBeTruthy();
+    expect(screen().queryByRole("button", { name: "Back" })).toBeNull();
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(0);
+  });
+
+  test("a browser on the Devices page can confirm without showing a code or preparing a second one", async () => {
+    const path = `/org/${ORG_ID}/settings/devices`;
+    servedAt(`https://example.com${path}`);
+    const { state } = await open(path);
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /^Browser/ }));
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    const dialog = screen().getByRole("dialog");
+    const pairing = () =>
+      dialog.querySelector("[data-agentes-browser-pairing]")?.getAttribute("data-agentes-browser-pairing");
+    const text = pairing();
+    if (!text) throw new Error("Missing pairing data on the Devices dialog");
+    expect(text).toContain("https://example.com acbp_");
+    expect(dialog.textContent).not.toContain("acbp_");
+    await download();
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    expect(pairing()).toBe(text);
+    await click(screen().getByRole("button", { name: "Use a code" }));
+    expect(dialog.textContent).toContain(text);
+    await download();
+    await click(screen().getByRole("button", { name: "Back" }));
+    expect(dialog.textContent).toContain(text);
+    await click(screen().getByRole("button", { name: "Back" }));
+    expect(dialog.textContent).not.toContain("acbp_");
+    expect(pairing()).toBe(text);
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(1);
+  });
+
+  test("on a phone the installer link is safe to share even with a private code on screen", async () => {
+    const path = `/org/${ORG_ID}/settings/devices`;
+    servedAt(`https://example.com${path}`);
+    const copied: string[] = [];
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value: string) => copied.push(value) },
+    });
+    try {
+      const { state } = await open(path);
+      await click(screen().getByRole("button", { name: "Connect a device" }));
+      await click(screen().getByRole("button", { name: /^Browser/ }));
+      const copyLink = () => click(screen().getByRole("button", { name: "Copy extension link" }));
+      await copyLink();
+      expect(calls(state, "devices.pairBrowser")).toHaveLength(0);
+      await click(screen().getByRole("button", { name: "Generate code" }));
+      expect(screen().getByRole("dialog").textContent).toContain("acbp_");
+      await copyLink();
+      const url = "https://example.com/downloads/agentes-chat-chromium.zip";
+      expect(copied).toEqual([url, url]);
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgent");
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  test("a delayed code cannot skip the installation guide and only expiry requires a new code", async () => {
+    const path = `/org/${ORG_ID}/settings/devices`;
+    servedAt(`https://example.com${path}`);
+    const { state, api } = await open(path);
+    const issue = api.devices.pairBrowser;
+    const pending = Promise.withResolvers<void>();
+    api.devices.pairBrowser = async (orgId) => {
+      await pending.promise;
+      return issue(orgId);
+    };
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /^Browser/ }));
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    await download();
+    await act(async () => pending.resolve());
+    await settle(4);
+    expect(screen().getByText(/Turn on Developer mode/)).toBeTruthy();
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    expect(screen().getByRole("button", { name: "Use a code" })).toBeTruthy();
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(1);
+    setSystemTime(new Date(Date.now() + 301_000));
+    await act(async () => fireEvent(document, new Event("visibilitychange")));
+    await settle(4);
+    expect(screen().getByText(/This code expired/)).toBeTruthy();
+    expect(installer()).toBeTruthy();
+    await click(screen().getByRole("button", { name: "Generate code" }));
+    expect(screen().getByRole("button", { name: "Use a code" })).toBeTruthy();
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(2);
+  });
+
+  test("one browser code opens only its profile, then lets the owner choose an agent and disconnect", async () => {
+    const { state, devices, services } = await open(`/org/${ORG_ID}/settings/devices`);
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /^Browser/ }));
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    expect(screen().getByRole("dialog").textContent).toContain("https://example.com acbp_");
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(1);
+    const profile = {
+      id: "unrelated",
+      name: "Office",
+      agentIds: [] as string[],
+      online: true,
+      paused: false,
+      lastSeenAt: null,
+    };
+    const list = { devices: [], requests: [], browserAgents: [{ id: "guide", name: "Guide" }], browsers: [profile] };
+    devices.set(list);
+    await refetch(services);
+    expect(screen().getByRole("dialog").textContent).toContain("acbp_");
+    devices.set({ ...list, browsers: [{ ...profile, id: "browser-pair" }] });
+    await refetch(services);
+    const dialog = within(screen().getByRole("dialog", { name: "Choose your agents" }));
+    const grant = dialog.getByRole("switch", { name: "Guide" });
+    expect(grant.getAttribute("aria-checked")).toBe("false");
+    expect(dialog.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    expect(dialog.queryByRole("button", { name: "Remove" })).toBeNull();
+    await click(grant);
+    await click(dialog.getByRole("button", { name: "Save" }));
+    expect(devices.list().browsers?.[0]?.agentIds).toEqual(["guide"]);
+    await click(screen().getByRole("radio", { name: /Browsers/ }));
+    await click(screen().getByRole("button", { name: "Office" }));
+    const edit = within(screen().getByRole("dialog"));
+    await click(edit.getByRole("button", { name: "Remove" }));
+    expect(calls(state, "devices.removeBrowser")).toHaveLength(0);
+    await click(edit.getByRole("button", { name: "Remove" }));
+    expect(devices.list().browsers).toEqual([]);
+    expect(screen().queryByRole("dialog")).toBeNull();
+  });
+
   test("old Computers links land on Devices, and so does the desktop app's ?open=devices", async () => {
     const { router } = await open(`/org/${ORG_ID}/settings/computers`);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices`);
@@ -110,17 +268,20 @@ describe("Settings › Devices", () => {
       "Ana's iMac",
       "Ana's iPhone 15",
     ]);
+    // Whose it is and who can use it: one icon, its hint's words.
+    const access = (r: Element | undefined) => r?.querySelector(".dv-row__people [hidden]")?.textContent;
+    expect(rows[2]?.querySelector(".dv-row__people button")?.getAttribute("aria-label")).toBe("Who can use it");
     const pixel = rows[2] as HTMLElement;
     expect(pixel.classList.contains("dv-row--child")).toBe(true);
     expect(pixel.querySelector(".dv-status")?.textContent).toBe("In use by Lia");
     expect(pixel.querySelector(".dv-row__detail")?.textContent).toMatch(/^for Rui since /);
-    expect(pixel.querySelector(".dv-row__who")?.textContent).toBe("Everyone, phone only");
+    expect(access(pixel)).toEndWith("Everyone, phone only");
     const iphone = rows[3] as HTMLElement;
     expect(iphone.querySelector(".dv-status")?.getAttribute("data-status")).toBe("needs");
     expect(iphone.querySelector(".dv-row__detail")?.textContent).toBe("Turn on Developer Mode");
-    expect(iphone.querySelector(".dv-row__who")?.textContent).toBe("Same as its Mac");
+    expect(access(iphone)).toEndWith("Same as its Mac");
     expect(rows[4]?.querySelector(".dv-status")?.textContent).toBe("Busy 1/1");
-    expect(rows[4]?.querySelector(".dv-row__owner")?.textContent).toBe("Workspace");
+    expect(access(rows[4])).toStartWith("Workspace");
     expect(rows[6]?.querySelector(".dv-row__detail")?.textContent).toMatch(/^last seen /);
     expect(rows[7]?.querySelector(".dv-row__detail")?.textContent).toBe("with Ana's iMac");
     // The workspace computer has no menu.
@@ -164,18 +325,99 @@ describe("Settings › Devices", () => {
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices/phones/${PIXEL}`);
   });
 
-  test("a computer's page: its system at a glance; its size and toolchains behind Details, closed", async () => {
-    await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
+  test("a simulator's menu: Start when it's off, Shut down once it runs, and the Mac's refusal in words", async () => {
+    const sim: PhoneDevice = {
+      id: "p-sim",
+      platform: "ios",
+      phoneKind: "simulator",
+      name: "iPhone 17 Pro",
+      model: "iPhone 17 Pro",
+      osVersion: "26.2",
+      hostMachineId: MAC,
+      ownerUserId: "u-sam",
+      audience: null,
+      status: { kind: "offline", lastSeenAt: "2026-11-09T12:00:00.000Z" },
+      transport: "local",
+      lastSeenAt: "2026-11-09T12:00:00.000Z",
+      mayUse: true,
+      mayManage: false,
+    };
+    const { state, devices } = await open(`/org/${ORG_ID}/settings/devices`, (d) => {
+      const list = acmeDevices();
+      list.devices.find((c) => c.id === MAC)?.phones.push(sim);
+      d.set(list);
+    });
+    let menu = await openMenu(screen().getByRole("button", { name: "iPhone 17 Pro actions" }));
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Settings", "Start"]);
+    await click(within(menu).getByRole("menuitem", { name: "Start" }));
+    expect(calls(state, "devices.powerPhone").map((c) => c.args)).toEqual([[ORG_ID, "p-sim", true]]);
+    expect(screen().getByText("iPhone 17 Pro is starting. It's ready in a moment.")).toBeTruthy();
+    menu = await openMenu(screen().getByRole("button", { name: "iPhone 17 Pro actions" }));
+    expect(within(menu).getByRole("menuitem", { name: "Shut down" })).toBeTruthy();
+    // The Mac without Xcode: why, and the one way out.
+    devices.client.powerPhone = async () => {
+      throw new ApiError(409, "device.power_tool_missing", "", { platform: "ios", computer: "Sam's MacBook Pro" });
+    };
+    await click(within(menu).getByRole("menuitem", { name: "Shut down" }));
+    expect(
+      screen().getByText(
+        "Sam's MacBook Pro needs Xcode to run simulators. Install Xcode from the App Store on that Mac.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("a computer's page: its system, processor, size and toolchains behind Details, closed", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/${MAC}`, (devices) => {
+      const list = acmeDevices();
+      const mac = list.devices.find((d) => d.id === MAC) as ComputerDevice | undefined;
+      if (!mac) throw new Error("fixture");
+      Object.assign(mac, { cpus: 14, cores: 14, cpuModel: "Apple M4 Pro", system: "macOS 26.1" });
+      devices.set(list);
+    });
     const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
-    const glance = card.querySelector(":scope > .dv-facts") as HTMLElement;
-    expect([...glance.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["System"]);
+    expect(card.querySelector(":scope > .dv-facts")).toBeNull();
     const more = card.querySelector("details.ac-disclosure") as HTMLDetailsElement;
     expect(more.open).toBe(false);
     expect(more.querySelector("summary")?.textContent).toBe("Details");
-    expect([...more.querySelectorAll(".dv-facts dt")].map((d) => d.textContent)).toEqual([
-      "CPU",
-      "Memory",
-      "Toolchains found",
+    const facts = [...more.querySelectorAll(".dv-facts > div")].map((f) => [
+      f.querySelector("dt")?.textContent,
+      f.querySelector("dd")?.textContent,
+    ]);
+    expect(facts.slice(0, 3)).toEqual([
+      ["System", "macOS 26.1"],
+      // The cores in a tooltip, and for a screen reader after the name.
+      ["Processor", "Apple M4 Pro, 14 cores"],
+      ["Memory", "36 GB"],
+    ]);
+    expect(facts[3]?.[0]).toBe("Toolchains found");
+  });
+
+  test("a computer's page from an older runner: the system's family, and the processor as its threads", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
+    const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
+    const facts = [...card.querySelectorAll("details .dv-facts > div")].map((f) => f.textContent);
+    expect(facts.slice(0, 2)).toEqual(["SystemmacOS", "Processor12 threads"]);
+  });
+
+  test("a computer waiting on an OS permission: what, where, the one place it is allowed, and who asked for what", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/${MAC}`, (devices) => {
+      const list = acmeDevices();
+      const mac = list.devices.find((d) => d.id === MAC) as ComputerDevice | undefined;
+      if (!mac) throw new Error("fixture");
+      mac.permissions = [
+        { permission: "disk", trigger: "ls ~/Desktop", agentId: LIA, since: "2026-11-26T18:00:00.000Z" },
+        { permission: "screen", trigger: "screencapture -x screen.png", since: "2026-11-26T18:01:00.000Z" },
+      ];
+      devices.set(list);
+    });
+    const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
+    expect([...card.querySelectorAll(".dv-permission")].map((a) => a.textContent)).toEqual([
+      "Waiting for Full Disk Access on Sam's MacBook ProAllow it in the agentes.chat app there.Asked by Lia to run ls ~/Desktop",
+      "Waiting for Screen Recording on Sam's MacBook ProAllow it in the agentes.chat app there.Needed to run screencapture -x screen.png",
     ]);
   });
 
@@ -231,7 +473,7 @@ describe("Settings › Devices", () => {
     expect(screen().getByText("Busy · 9 running")).toBeTruthy();
     expect(
       screen().getByText(
-        "No room for another task right now: 1.4 GB of memory free. The next one starts when one ends.",
+        "No room for another task right now: 1.4 GB of memory free. Another can start once a running task ends or is canceled.",
       ),
     ).toBeTruthy();
     expect(screen().getByText("Automatic · 9 running · full for now")).toBeTruthy();
@@ -318,7 +560,7 @@ describe("Connect a device", () => {
     expect(joined.textContent).toContain("Everyone in Acme");
   });
 
-  test("the computers: this one, another one, a server or VPS", async () => {
+  test("connect this computer, another one, a server or a personal browser", async () => {
     await open(`/org/${ORG_ID}/settings/devices`);
     await click(screen().getByRole("button", { name: "Connect a device" }));
     const computers = screen().getByRole("region", { name: "Computers" });
@@ -326,6 +568,7 @@ describe("Connect a device", () => {
       "This computer",
       "Another computer",
       "A server or VPS",
+      "Browser",
     ]);
     // Served over plain http here: the app wouldn't take a link to it, so this computer gets its one line.
     await click(screen().getByRole("button", { name: /This computer/ }));
@@ -641,10 +884,11 @@ describe("Connect a device", () => {
     expect(screen().getByRole("dialog", { name: "Galaxy S24 is connected" })).toBeTruthy();
   });
 
-  test("over Wi-Fi in the app on that very Mac: a Local Network failure opens that setting", async () => {
+  test("over Wi-Fi on that very Mac: Local Network is asked as pairing starts, and from its failure", async () => {
     const win = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
     const asked: Record<string, unknown>[] = [];
-    win.__agentesDesktop = { version: "0.8.6", platform: "mac" };
+    win.__agentesDesktop = { version: "0.20.0", platform: "mac", settings: 1 };
+    localStorage.removeItem("agentes.thisMac.localNetworkAsked");
     win.__TAURI_INTERNALS__ = {
       invoke: async (cmd: string, args: { request?: Record<string, unknown> }) => {
         if (cmd !== "this_mac" || !args.request) return {};
@@ -659,14 +903,27 @@ describe("Connect a device", () => {
       await click(screen().getByRole("button", { name: "Connect a device" }));
       await click(screen().getByRole("button", { name: /Android phone/ }));
       const dialog = screen().getByRole("dialog", { name: "Connect an Android phone" });
+      const localNetwork = () => asked.filter((r) => r.kind === "localNetwork");
+      expect(localNetwork()).toEqual([]);
+      // Just in time (ADR 0265): the system's question as Wi-Fi pairing starts on this very Mac, once.
       await click(within(dialog).getByRole("radio", { name: "Over Wi-Fi" }));
+      await settle(4);
+      expect(localNetwork()).toEqual([{ kind: "localNetwork" }]);
+      // The next start asks no more: after the system's question, the app would open System Settings.
+      // The cable's option carries its "Recommended" note in its name.
+      await click(within(dialog).getByRole("radio", { name: /^With a cable/ }));
+      await click(within(dialog).getByRole("radio", { name: "Over Wi-Fi" }));
+      await settle(4);
+      expect(localNetwork()).toHaveLength(1);
       devices.setPairing({ state: "failed", reason: "same_wifi" });
       await act(async () => {
         await services.queryClient.invalidateQueries({ queryKey: ["wifi-pair-state"] });
       });
       await refetch(services);
+      expect(localNetwork()).toHaveLength(1);
       await click(within(dialog).getByRole("button", { name: "Open Local Network" }));
-      expect(asked).toContainEqual({ kind: "privacy", pane: "network" });
+      expect(localNetwork()).toHaveLength(2);
+      expect(asked.some((r) => r.kind === "privacy")).toBe(false);
       // A cause that setting has nothing to do with gets no such button.
       devices.setPairing({ state: "failed", reason: "refused" });
       await act(async () => {
@@ -677,6 +934,7 @@ describe("Connect a device", () => {
     } finally {
       delete win.__agentesDesktop;
       delete win.__TAURI_INTERNALS__;
+      localStorage.removeItem("agentes.thisMac.localNetworkAsked");
     }
   });
 
@@ -734,17 +992,16 @@ describe("Connect a device", () => {
     const dialog = () => screen().getByRole("dialog", { name: "Connect an iPhone" });
     const step = () => dialog().querySelector('.dv-step[data-state="current"], .dv-step[data-state="needs"]');
     const inStep = () => within(step() as HTMLElement);
-    // The button first, saying the password window opens on that Mac; no "Install Xcode".
+    // What is wrong in one line, the button first; no "Install Xcode".
     expect(step()?.querySelector(".dv-step__title")?.textContent).toBe("Xcode is installed but not in use");
-    expect(step()?.textContent).toContain(
-      "The Mac still uses the Command Line Tools. Fixing it asks for the Mac's password, in a window that opens on that Mac.",
-    );
+    expect(step()?.textContent).toContain("The Mac still uses the Command Line Tools.");
     expect(inStep().queryByRole("link", { name: "Get Xcode" })).toBeNull();
     expect(step()?.querySelector(".machine-command")).toBeNull();
     const fixIt = inStep().getByRole("button", { name: "Fix it for me" });
     const terminal = inStep().getByRole("button", { name: "I'd rather use Terminal" });
     expect(fixIt.className).toContain("ac-btn--sm");
-    expect(terminal.className).toContain("ac-btn--sm");
+    // The other way is a quiet link beside the button.
+    expect(terminal.className).toContain("ac-link");
 
     // The Terminal way: one paste for both causes, and the window goes on by itself.
     await click(terminal);
@@ -1070,7 +1327,9 @@ describe("iPhones over Wi-Fi", () => {
       devices.set(wifiIphoneAs({ kind: "ready" })),
     );
     expect(document.querySelector(".dv-facts")?.textContent).toContain("ConnectionWi-Fi");
-    await click(screen().getByRole("button", { name: "Stop using over Wi-Fi" }));
+    // Letting it go is in the page's ⋯, not a red button under it.
+    const menu = await openMenu(screen().getByRole("button", { name: "Sam's iPhone 16 actions" }));
+    await click(within(menu).getByRole("menuitem", { name: "Stop using over Wi-Fi" }));
     const dialog = screen().getByRole("dialog", { name: "Stop using Sam's iPhone 16 over Wi-Fi?" });
     expect(dialog.textContent).toContain("Agents can't reach it any more. Pick it again on its Mac to use it.");
     await click(within(dialog).getByRole("button", { name: "Stop using over Wi-Fi" }));
@@ -1148,29 +1407,94 @@ describe("A device's page", () => {
     }
   });
 
-  test("an iPhone follows its Mac", async () => {
-    await open(`/org/${ORG_ID}/settings/devices/phones/${IPHONE}`);
-    expect(document.querySelector(".settings-rows")?.textContent).toContain("Same as Sam's MacBook Pro");
+  test("control that doesn't start in its wait goes back to watching, says why, and Take control is there again", async () => {
+    const drawn = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = (async () => ({ width: 1080, height: 2400, close() {} })) as never;
+    try {
+      const { sockets } = await open(`/org/${ORG_ID}/settings/devices/phones/${PIXEL}`);
+      const screens = () => sockets.sockets.filter((s) => s.url.includes("/api/phone-screen"));
+      const card = screen().getByRole("region", { name: "Screen" });
+      const watch = screens().at(-1) as (typeof sockets.sockets)[number];
+      await act(async () => watch.open());
+      await act(async () => {
+        watch.onmessage?.({ data: new ArrayBuffer(8) });
+      });
+      await settle(4);
+      await click(within(card).getByRole("button", { name: "Take control" }));
+      const control = screens().at(-1) as (typeof sockets.sockets)[number];
+      await act(async () => control.open());
+      expect(card.textContent).toContain("Opening the screen…");
+      // The server's wait ran out before any picture: no new control socket behind the same spinner.
+      await act(async () => control.drop(4408));
+      await settle(4);
+      expect(document.body.textContent).toContain(
+        "Control didn't start in time. Sam's MacBook Pro is still getting Pixel 8 ready: try again in a minute.",
+      );
+      expect(screens().at(-1)?.url).toContain("mode=watch");
+      expect(screens().filter((s) => s.url.includes("mode=control"))).toHaveLength(1);
+    } finally {
+      globalThis.createImageBitmap = drawn;
+    }
   });
 
-  test("a brought computer offline for a known cause: its way out names the command as code", async () => {
-    const app = await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, (devices) => {
+  test("an iPhone follows its Mac", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/phones/${IPHONE}`);
+    expect(document.querySelector(".ac-setrows")?.textContent).toContain("Same as Sam's MacBook Pro");
+  });
+
+  test("a brought computer offline for a known cause: plain words, the command only under Technical details", async () => {
+    const page = async (app: boolean) => {
+      cleanup();
+      const opened = await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, (devices) => {
+        const list = acmeDevices();
+        const imac = list.devices.find((d) => d.id === IMAC);
+        if (imac?.status.kind !== "offline") throw new Error("fixture");
+        imac.status = { ...imac.status, cause: "stopped" };
+        devices.set(list);
+      });
+      fakeMachinesOf.get(opened.api)?.pair({ id: IMAC, name: "Ana's iMac", os: "linux", app, canManage: true });
+      await refetch(opened.services);
+      return opened;
+    };
+    const line = () => document.querySelector(".dv-statusline__text")?.textContent ?? "";
+    const tech = () =>
+      [...document.querySelectorAll("details.ac-disclosure")].find(
+        (d) => d.querySelector("summary")?.textContent === "Technical details",
+      );
+    await page(true);
+    expect(line()).toMatch(/^The agentes\.chat app stopped on this computer at .+\. Open the app again\.$/);
+    expect(tech()).toBeUndefined();
+    const app = await page(false);
+    expect(line()).toMatch(/^agentes\.chat stopped on this computer at .+\. Start it again there\.$/);
+    expect(line()).not.toContain("runner");
+    const folded = tech() as HTMLDetailsElement;
+    expect(folded.open).toBe(false);
+    expect(folded.textContent).toContain("To see why, run this on it:");
+    expect(folded.querySelector(".machine-command code")?.textContent).toBe("agentes-runner doctor");
+    // The longest translation says it in its words, with no command and no backticks in the line.
+    await showIn(app.services, "ru");
+    await settle(4);
+    expect(line()).not.toContain("`");
+    expect(line()).not.toContain("agentes-runner");
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
+  test("offline, a computer's line says when it was last seen; one gone to another workspace says that, the time in a fact", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/${IMAC}`);
+    expect(document.querySelector(".dv-statusline__text")?.textContent).toMatch(/^Last seen .+\./);
+    expect(screen().queryByText("Last seen")).toBeNull();
+    cleanup();
+    await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, (devices) => {
       const list = acmeDevices();
       const imac = list.devices.find((d) => d.id === IMAC);
       if (imac?.status.kind !== "offline") throw new Error("fixture");
-      imac.status = { ...imac.status, cause: "unresponsive" };
+      imac.status = { ...imac.status, elsewhere: true };
       devices.set(list);
     });
-    const line = document.querySelector(".dv-statusline__text");
-    expect(line?.textContent).toContain("Run agentes-runner doctor on it.");
-    expect(line?.querySelector("code.ac-inlinecode")?.textContent).toBe("agentes-runner doctor");
-    // The longest translation keeps the command whole, with its own backticks never shown.
-    await showIn(app.services, "ru");
-    await settle(4);
-    const ru = document.querySelector(".dv-statusline__text");
-    expect(ru?.querySelector("code.ac-inlinecode")?.textContent).toBe("agentes-runner doctor");
-    expect(ru?.textContent).not.toContain("`");
-    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+    expect(document.querySelector(".dv-statusline__text")?.textContent).toBe(
+      "Connected to another workspace. Agents wait for it to come back.",
+    );
+    expect(screen().getByText("Last seen")).toBeTruthy();
   });
 
   test("a computer moving to another server: moving on its pill and its line, never offline", async () => {
@@ -1178,13 +1502,80 @@ describe("A device's page", () => {
       const list = acmeDevices();
       const imac = list.devices.find((d) => d.id === IMAC);
       if (!imac) throw new Error("fixture");
-      imac.status = { kind: "moving", since: new Date(Date.now() - 5 * 60_000).toISOString() };
+      const since = new Date(Date.now() - 5 * 60_000).toISOString();
+      imac.status = {
+        kind: "moving",
+        since,
+        maintenance: { kind: "moving", since, eta: null, detail: null, away: true },
+      };
       devices.set(list);
     });
     const line = document.querySelector(".dv-statusline__text");
     expect(line?.textContent).toContain("Moving to a new server… back in a few minutes");
     expect(document.body.textContent).toContain("Moving servers");
     expect(line?.textContent).not.toContain("offline");
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
+  test("a computer we restarted because it stopped answering: restarting, about when it is back, why behind its ⓘ", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, (devices) => {
+      const list = acmeDevices();
+      const imac = list.devices.find((d) => d.id === IMAC);
+      if (!imac) throw new Error("fixture");
+      const since = new Date(Date.now() - 60_000).toISOString();
+      const maintenance = {
+        kind: "restarting",
+        since,
+        eta: new Date(Date.now() + 2 * 60_000 + 10_000).toISOString(),
+        detail: "unresponsive",
+        away: true,
+      };
+      imac.status = { kind: "moving", since, maintenance };
+      imac.maintenance = maintenance;
+      devices.set(list);
+    });
+    const line = document.querySelector(".dv-statusline__text");
+    expect(line?.textContent).toContain("Restarting… back in about 2 min");
+    expect(document.body.textContent).toContain("Restarting");
+    expect(document.body.textContent).toContain("It stopped answering, so we restarted it automatically.");
+    expect(document.body.textContent).toContain("Messages to its agents wait and go on by themselves when it's back.");
+    expect(line?.textContent).not.toMatch(/offline/i);
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
+  test("a brought computer just gone: Reconnecting on its row and page, back by itself, never offline", async () => {
+    const name = "Ana Beatriz Figueiredo's iMac Pro in the third floor design studio";
+    const reconnecting = (devices: NonNullable<ReturnType<typeof fakeDevicesOf.get>>) => {
+      const list = acmeDevices();
+      const imac = list.devices.find((d) => d.id === IMAC);
+      if (!imac) throw new Error("fixture");
+      const since = new Date(Date.now() - 20_000).toISOString();
+      const maintenance = {
+        kind: "reconnecting",
+        since,
+        eta: new Date(Date.now() + 100_000).toISOString(),
+        detail: null,
+        away: true,
+      };
+      imac.name = name;
+      imac.status = { kind: "moving", since, maintenance };
+      imac.maintenance = maintenance;
+      devices.set(list);
+    };
+    await open(`/org/${ORG_ID}/settings/devices`, reconnecting);
+    const row = [...document.querySelectorAll(".dv-row")].find((r) => r.textContent?.includes(name));
+    expect(row?.textContent).toContain("Reconnecting");
+    expect(row?.textContent).toContain("back in about 2 min");
+    expect(row?.textContent).not.toMatch(/offline/i);
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+    cleanup();
+
+    await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, reconnecting);
+    const line = document.querySelector(".dv-statusline__text");
+    expect(line?.textContent).toContain("Reconnecting… back in about 2 min");
+    expect(document.body.textContent).toContain("Its connection dropped for a moment. It comes back by itself.");
+    expect(document.body.textContent).toContain("Messages to its agents wait and go on by themselves when it's back.");
+    expect(line?.textContent).not.toMatch(/offline/i);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 
@@ -1212,19 +1603,29 @@ describe("A device's page", () => {
     expect(calls(state, "devices.updateComputer").map((c) => c.args.at(-1))).toEqual([{ spill: { own: false } }]);
   });
 
-  test("its owner may use their own computer for their agents' work; someone else's computer has no such switch", async () => {
+  test("its owner makes one choice for its help: never, only as backup, or first for their own agents' work", async () => {
     const { state } = await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
-    const first = screen().getByRole("switch", { name: "Use this computer for my agents' work" });
-    expect(first.getAttribute("aria-checked")).toBe("false");
-    await click(first);
+    expect(screen().queryByRole("switch", { name: "Help when the team's computer is full or away" })).toBeNull();
+    const use = screen().getByRole("combobox", { name: "How it helps your agents" });
+    expect(use.textContent).toBe("Only as backup");
+    use.focus();
+    await act(async () => fireEvent.keyDown(use, { key: "Enter" }));
+    expect(
+      screen()
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Doesn't help", "Only as backup", "First for my agents"]);
+    await click(screen().getByRole("option", { name: "First for my agents" }));
     await settle(4);
-    expect(calls(state, "devices.updateComputer").map((c) => c.args.at(-1))).toEqual([{ spill: { first: true } }]);
+    expect(calls(state, "devices.updateComputer").map((c) => c.args.at(-1))).toEqual([
+      { spill: { own: true, first: true } },
+    ]);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 
-  test("someone else's computer: no switch to use it for the viewer's agents' work", async () => {
+  test("someone else's computer: no choice to use it for the viewer's agents' work", async () => {
     await open(`/org/${ORG_ID}/settings/devices/${IMAC}`);
-    expect(screen().queryByRole("switch", { name: "Use this computer for my agents' work" })).toBeNull();
+    expect(screen().queryByRole("combobox", { name: "How it helps your agents" })).toBeNull();
   });
 
   test("agents use this computer's internet: on, says which computer they use now, picks this one, turns off", async () => {
@@ -1250,6 +1651,89 @@ describe("A device's page", () => {
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 
+  test("use only this computer's internet: nested under the switch while it lends, its owner's to turn on", async () => {
+    const { state } = await open(`/org/${ORG_ID}/settings/devices/${MAC}`, (devices) => {
+      const list = acmeDevices();
+      for (const d of list.devices) if (d.id === MAC) d.shareInternet = { on: true, inUse: true, only: false };
+      devices.set(list);
+    });
+    const only = screen().getByRole("switch", { name: "Use only this computer's internet" });
+    expect(only.getAttribute("aria-checked")).toBe("false");
+    expect(only.closest(".ac-setrow")?.classList.contains("ac-setrow--nested")).toBe(true);
+    await click(only);
+    await settle(4);
+    expect(
+      screen().getByRole("switch", { name: "Use only this computer's internet" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+    // Lending off: the choice under it goes with it.
+    await click(screen().getByRole("switch", { name: "Agents use this computer's internet" }));
+    await settle(4);
+    expect(screen().queryByRole("switch", { name: "Use only this computer's internet" })).toBeNull();
+    expect(calls(state, "devices.updateComputer").map((c) => c.args.at(-1))).toEqual([
+      { internetOnly: true },
+      { shareInternet: false },
+    ]);
+  });
+
+  test("an older server with no such choice shows none", async () => {
+    await open(`/org/${ORG_ID}/settings/devices/${MAC}`, (devices) => {
+      const list = acmeDevices();
+      for (const d of list.devices) if (d.id === MAC) d.shareInternet = { on: true, inUse: true };
+      devices.set(list);
+    });
+    expect(screen().getByRole("switch", { name: "Agents use this computer's internet" })).toBeTruthy();
+    expect(screen().queryByRole("switch", { name: "Use only this computer's internet" })).toBeNull();
+  });
+
+  test("on a self-hosted server: a computer that joins hears it will lend its internet, with no workspace computer", async () => {
+    const line = "The agents will also go online through this computer's internet";
+    // No workspace computer: nothing borrows where the server lends none (the Cloud's rule).
+    const own = () => {
+      const list = acmeDevices();
+      return { ...list, devices: list.devices.filter((d) => d.machineKind !== "managed") };
+    };
+    await open(`/org/${ORG_ID}/settings/devices`, (devices) => devices.set({ ...own(), lendsInternet: false }));
+    await click(
+      within(screen().getByRole("list", { name: "Asking to join" })).getByRole("button", { name: "Let it join" }),
+    );
+    expect(screen().getByRole("dialog", { name: "ci-runner wants to join Acme" }).textContent).not.toContain(line);
+    cleanup();
+    await open(`/org/${ORG_ID}/settings/devices`, (devices) => devices.set({ ...own(), lendsInternet: true }));
+    await click(
+      within(screen().getByRole("list", { name: "Asking to join" })).getByRole("button", { name: "Let it join" }),
+    );
+    expect(screen().getByRole("dialog", { name: "ci-runner wants to join Acme" }).textContent).toContain(line);
+  });
+
+  test("this server's own computer says, on its page, whose internet its agents use (ADR 0237)", async () => {
+    const state = acmeState();
+    const api = createFakeApi(state);
+    const host = fakeMachinesOf.get(api)?.pair({
+      name: "Rented VPS",
+      kind: "host",
+      online: true,
+      egressVia: { machineId: MAC, name: "Sam's MacBook", userName: "Sam Rivera" },
+    });
+    if (!host) throw new Error("no machines fake");
+    const list = acmeDevices();
+    const mac = list.devices.find((d) => d.id === MAC) as ComputerDevice;
+    list.devices.push({
+      ...mac,
+      id: host.id,
+      machineKind: "host",
+      name: "Rented VPS",
+      phones: [],
+      shareInternet: null,
+    });
+    fakeDevicesOf.get(api)?.set(list);
+    const app = await renderApp(`/org/${ORG_ID}/settings/devices/${host.id}`, { api });
+    await settle(6);
+    await showIn(app.services, "en");
+    expect(domWindow().document.body.textContent).toContain("Agents use the internet of Sam's MacBook");
+    expect(domWindow().document.querySelector('[title="Connected by Sam Rivera"]')?.textContent).toBe("Sam's MacBook");
+  });
+
   test("someone else's computer that lends its internet: an admin may turn it off, never on", async () => {
     await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, (devices) => {
       const list = acmeDevices();
@@ -1264,7 +1748,7 @@ describe("A device's page", () => {
 
   test("an admin turns every computer's help off for the workspace from the devices list", async () => {
     const { state } = await open(`/org/${ORG_ID}/settings/devices`);
-    const all = screen().getByRole("switch", { name: "Computers help when the team's is full or away" });
+    const all = screen().getByRole("switch", { name: "Computers help when the team's computer is full or away" });
     expect(all.getAttribute("aria-checked")).toBe("true");
     await click(all);
     await settle(4);
@@ -1385,6 +1869,42 @@ describe("In the chat and the inbox", () => {
     const read = document.querySelector(".ib-read") as HTMLElement;
     await click(within(read).getByRole("button", { name: "Allow once" }));
     expect(calls(state, "devices.decideAccess")[0]?.args).toEqual([ORG_ID, "ar-1", "once"]);
+    expect(document.body.textContent).toContain("Allowed once.");
+    expect(read.textContent).not.toContain("code session");
+  });
+
+  test("asked in a code session: who sees the phone, Allow for this session, still a yes once (ADR 0215 §18)", async () => {
+    const state = acmeState();
+    const asked = notification({
+      id: "n-dev",
+      kind: "device.access_request" as never,
+      waiting: true,
+      actors: [{ type: "agent", id: LIA }],
+      source: {
+        requestId: "ar-1",
+        phoneId: IPHONE,
+        label: "Sam's iPhone 16",
+        userId: RUI,
+        runId: "run-2",
+        codeSessionId: "cs-1",
+      } as never,
+      latest: { title: "Rui", text: "Record the checkout" },
+    });
+    state.notifications = [asked];
+    await open(`/org/${ORG_ID}/notifications`, undefined, state);
+    // The notice still opens the phone, not the session.
+    expect(deviceTarget(asked)).toBe(`phones/${IPHONE}`);
+    await click(document.querySelector('[data-n="n-dev"]') as HTMLElement);
+    const read = document.querySelector(".ib-read") as HTMLElement;
+    expect(read.textContent).toContain("Lia (for Rui) asks to use Sam's iPhone 16");
+    // Said above the decision, in the open item's own text style.
+    expect([...read.querySelectorAll(".ib-read__say")].map((p) => p.textContent)).toContain(
+      "It's for a code session: everyone in it, now or later, sees its screen while the session is open.",
+    );
+    expect(within(read).queryByRole("button", { name: "Allow once" })).toBeNull();
+    await click(within(read).getByRole("button", { name: "Allow for this session" }));
+    expect(calls(state, "devices.decideAccess")[0]?.args).toEqual([ORG_ID, "ar-1", "once"]);
+    expect(document.body.textContent).toContain("Allowed for this session.");
   });
 
   test("an agent waits for a folder on my computer: No from the inbox, never a yes", async () => {
@@ -1408,6 +1928,31 @@ describe("In the chat and the inbox", () => {
     expect(calls(state, "machines.refuseFolder").map((c) => c.args)).toEqual([[ORG_ID, MAC, "fr-1"]]);
   });
 
+  test("an agent waits for a folder on my computer with the app: Allow on the computer opens the request there", async () => {
+    const state = acmeState();
+    state.notifications = [
+      notification({
+        id: "n-folder",
+        kind: "device.folder_request" as never,
+        waiting: true,
+        actors: [{ type: "agent", id: LIA }],
+        source: { machineId: MAC, label: "Sam's MacBook Pro", agentId: LIA, requestId: "fr-1" } as never,
+        latest: { title: "/Users/sam/Contracts", text: "read the contracts" },
+      }),
+    ];
+    const api = createFakeApi(state);
+    fakeMachinesOf.get(api)?.pair({ id: MAC, name: "Sam's MacBook Pro", os: "darwin", folderPick: true });
+    const app = await renderApp(`/org/${ORG_ID}/notifications`, { api });
+    await settle(6);
+    await showIn(app.services, "en");
+    await click(document.querySelector('[data-n="n-folder"]') as HTMLElement);
+    const read = document.querySelector(".ib-read") as HTMLElement;
+    await click(within(read).getByRole("button", { name: "Allow on the computer" }));
+    await settle(4);
+    expect(calls(state, "machines.askFolder").map((c) => c.args)).toEqual([[ORG_ID, MAC, { requestId: "fr-1" }]]);
+    expect(document.body.textContent).toContain("Opened on Sam's MacBook Pro. Allow it there.");
+  });
+
   test("my computer paired before lends its internet now: the inbox says so plainly, with Turn off", async () => {
     const state = acmeState();
     state.notifications = [
@@ -1423,7 +1968,8 @@ describe("In the chat and the inbox", () => {
     expect(row.textContent).toContain("Agents now open websites through the internet of Sam's MacBook Pro");
     await click(row);
     const read = document.querySelector(".ib-read") as HTMLElement;
-    expect(read.textContent).toContain("only websites, up to 5 GB a day");
+    expect(read.textContent).toContain("never anything on its own network, never email on port 25");
+    expect(read.textContent).not.toContain("GB");
     await click(within(read).getByRole("button", { name: "Turn off" }));
     await settle(4);
     expect(calls(state, "devices.updateComputer").map((c) => c.args)).toEqual([

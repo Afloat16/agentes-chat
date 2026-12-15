@@ -28,12 +28,15 @@ import {
   type ToolContext,
   toTurns,
 } from "../src";
+import { saveTools } from "../src/context/tool-history";
 import {
   compactToolResults,
   cutOldToolSteps,
   cutResultIds,
+  estimateRequestTokens,
   fitContextWindow,
   KEEP_TOOL_STEPS,
+  sentToolSteps,
 } from "../src/context-budget";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -197,7 +200,7 @@ test("B8: a cut history starts at an anchor that stays while the window slides",
   for (const [k, id] of starts.entries()) expect(ids.indexOf(id as string) - k).toBeLessThan(12);
 });
 
-test("B9: long messages before the last eight read cut, with the id expand reopens them by", async () => {
+test("B9: long messages before the last eight read cut, with the id expand reopens them by; a person's stay whole up to a bound", async () => {
   const at = Date.now() - 60_000;
   const long = "relatório ".repeat(400);
   const history = Array.from(
@@ -205,26 +208,32 @@ test("B9: long messages before the last eight read cut, with the id expand reope
     (_, i) =>
       ({
         id: `00000000-0000-7000-8000-0000000000${String(i).padStart(2, "0")}`,
-        authorType: "person",
-        authorUserId: "u1",
-        authorAgentId: null,
-        body: i === 1 || i === 10 ? long : `m${i}`,
+        ...(i === 1
+          ? { authorType: "agent", authorUserId: null, authorAgentId: "a2" }
+          : { authorType: "person", authorUserId: "u1", authorAgentId: null }),
+        body: i === 1 || i === 2 || i === 10 ? long : i === 3 ? long.repeat(3) : `m${i}`,
         meta: {},
         createdAt: new Date(at + i * 1000),
       }) as unknown as Message,
   );
-  const names = new Map([["u1", "Ana"]]);
+  const names = new Map([
+    ["u1", "Ana"],
+    ["a2", "Bia"],
+  ]);
   const text = JSON.stringify(toTurns(history, "agent", names, history.at(-1)?.id, { cutOld: true }));
   expect(text).toContain(`more characters; expand ${history[1]?.id} reopens it`);
-  // In the last eight: whole.
+  // A person's own message, however old, and any in the last eight: whole.
+  expect(text).not.toContain(`expand ${history[2]?.id}`);
   expect(text).not.toContain(`expand ${history[10]?.id}`);
-  expect(text.split(long).length - 1).toBe(1);
+  expect(text.split(long).length - 1).toBe(2);
+  // Except a pasted log or document past LONG_OLD_PERSON_MESSAGE: it would ride whole in every later run.
+  expect(text).toContain(`more characters; expand ${history[3]?.id} reopens it`);
   // The cut moves at anchors, a few messages at a time: the cached history changes on few runs, not on every one.
   const reports = Array.from(
     { length: 40 },
     (_, i) =>
       ({
-        ...history[0],
+        ...history[1],
         id: `00000000-0000-7000-8000-${i.toString(16).padStart(12, "0")}`,
         body: long,
         createdAt: new Date(at + i * 1000),
@@ -286,7 +295,7 @@ const toolRun = (steps: number): ModelMessage[] => [
     ];
   }).flat(),
 ];
-const withExpand = [{ name: "expand" }, { name: "read_log" }];
+const withExpand = ["expand", "read_log"].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
 
 test("B12: old tool calls and results read cut, reopened by expand; the last steps, errors and answers whole", () => {
   const steps = 14;
@@ -332,6 +341,15 @@ test("B12: old tool calls and results read cut, reopened by expand; the last ste
   expect(size(cut)).toBeLessThan(size(run) * 0.8);
 });
 
+test("B12: another provider's run reads every tool result whole until it passes a quarter of its window", () => {
+  const run = toolRun(14);
+  expect(sentToolSteps(run, withExpand, "gpt-6-sol")).toBe(run);
+  // The agent's smaller limit is the window it reads.
+  const tight = 2 * estimateRequestTokens({ system: [], messages: run });
+  expect(sentToolSteps(run, withExpand, "gpt-6-sol", tight)).toEqual(cutOldToolSteps(run, withExpand));
+  expect(sentToolSteps(run, withExpand, "claude-sonnet-5-5", tight)).toBe(run);
+});
+
 test("B12: a compaction that removes old results keeps every cut one's text whole for expand", async () => {
   const run = toolRun(14);
   // A screenshot on a cut result: the only part of it a compaction may still take.
@@ -359,7 +377,13 @@ test("B12: a compaction that removes old results keeps every cut one's text whol
   for (const id of cut) expect(results.get(id)?.content, id).toBe(`linha ${id.slice(6)} `.repeat(400));
   expect(results.get("toolu_0")?.images).toBeUndefined();
   // A result the view shows whole may still go, with the placeholder.
-  expect([...(fitted?.removed ?? [])].some((id) => results.get(id)?.content.startsWith("[Result removed"))).toBe(true);
+  const placeholder = [...(fitted?.removed ?? [])]
+    .map((id) => results.get(id)?.content ?? "")
+    .find((c) => c.includes("[Removed to save space"));
+  // Its start and end, the call's name, and that only a new call brings the middle back.
+  expect(placeholder).toMatch(
+    /^.{500}\n\[…\]\n.{100}\n\[Removed to save space: \d+ of this \w+ result's \d+ characters, in the middle\. They can't be reopened: call the tool again only if you need them\.\]$/s,
+  );
 });
 
 /** Fixture @dev thinking with an OpenAI model (`f.openaiProvider` answers). */
@@ -375,7 +399,7 @@ async function devOnOpenAi(fx: Fixture) {
     .where(eq(schema.agents.id, fx.agent.id));
 }
 
-const logPage = (i: number) => `log ${i}: ${"erro de conexão ".repeat(300)}`;
+const logPage = (i: number) => `log ${i}: ${"erro de conexão ".repeat(1300)}`;
 
 /** An agent with a tool that reads long deploy log pages. */
 const logReads = () => ({
@@ -430,8 +454,9 @@ test("B12: an agent that needs a cut tool result calls expand and reads it whole
           ? { chunks: [], toolUses: [{ id: "toolu_expand", name: "expand", input: { item_id: "toolu_read_1" } }] }
           : { chunks: ["ok"] },
   });
-  // Claude's own API never cuts (above): another provider's does.
+  // Claude's own API never cuts (above): another provider's does, once the run passes a quarter of its window.
   await devOnOpenAi(f);
+  await f.db.update(schema.agents).set({ contextTokens: 200_000 }).where(eq(schema.agents.id, f.agent.id));
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
     body: "@dev lê os logs",
   });
@@ -493,7 +518,8 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
       triggerMessageId: said.id,
     };
   };
-  await runOf("session-a", toolRun(9));
+  const original = toolRun(9);
+  const first = await runOf("session-a", original);
   const later = await runOf("session-a", toolRun(0));
   const other = await runOf("session-b", toolRun(0));
   const expand = async (ctx: ToolContext) => {
@@ -504,6 +530,19 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
     `Tool call read_log {"note":"xxxxxxxxxx","page":4}\n\nResult:\n${"linha 4 ".repeat(400)}`,
   );
   expect(await expand(other)).toMatchObject({ isError: true, content: "Not found." });
+  if (!first.runId) throw new Error("missing first run");
+  const ids = new Set(["toolu_4"]);
+  const messages = compactToolResults(original, ids, new Set(), ids);
+  const savedTools = saveTools([], original, ids);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ transcript: { messages, savedTools } })
+    .where(eq(schema.agentRuns.id, first.runId));
+  expect((await expand(first))?.content).toContain("linha 4 ".repeat(400));
+  expect(await expand(later)).toMatchObject({ isError: true, content: "Not found." });
+  // An evicted call must not tell the model to expand the same id again.
+  await f.db.update(schema.agentRuns).set({ transcript: { messages } }).where(eq(schema.agentRuns.id, first.runId));
+  expect(await expand(first)).toMatchObject({ isError: true, content: "Not found." });
 });
 
 test("B10: while the person is still typing, the first call's prompt is pre-warmed: the same request with no output", async () => {
@@ -654,6 +693,7 @@ const ruleLines = (t: BrainTurn) =>
             l &&
             l !== "This conversation" &&
             l !== "Options to pick from" &&
+            l !== "How you work here" &&
             !l.startsWith('"# This turn" and "# This conversation"'),
         ),
     ),
@@ -703,10 +743,11 @@ test("Claude Code: two sessions of one agent list the same tools, every one it h
   // The line before slow work (ADR 0207) is in hand from the first round, never behind a computer brain's tool search.
   const upFront = (JSON.parse(dmTurn.tools) as { name: string; upFront?: boolean }[]).filter((t) => t.upFront);
   expect(upFront.map((t) => t.name)).toEqual(["say_now"]);
-  // "What you can do" names them all, and how to search them.
-  expect(dmTurn.turn.system).toContain("`list_issues`");
-  expect(dmTurn.turn.system).toContain("- Search all your tools by what you need with `find_tools`");
-  expect(dmTurn.turn.system).not.toContain("- On demand:");
+  // "What you can do" names them all, and how to search them, once per session: it follows the run's tools.
+  expect(conversationOf(dmTurn.turn)).toContain("`list_issues`");
+  expect(conversationOf(dmTurn.turn)).toContain("- Search all your tools by what you need with `find_tools`");
+  expect(conversationOf(dmTurn.turn)).not.toContain("- On demand:");
+  expect(dmTurn.turn.system).not.toContain("# What you can do");
 
   // Listed in a run nobody can answer a card in or move to the background: each says why, and what to do instead.
   const [run] = await f.db.select().from(schema.agentRuns).orderBy(asc(schema.agentRuns.createdAt)).limit(1);
@@ -746,7 +787,12 @@ test("Claude Code: the system text is the same in every conversation; what holds
   expect(channelTurn.tools.length + channelTurn.turn.system.length).toBeGreaterThan(30_000);
   for (const t of [dmTurn, channelTurn]) {
     const conversation = conversationOf(t.turn);
-    expect(conversation).toStartWith("# This conversation\n\n## Your team\n");
+    expect(conversation).toStartWith("# This conversation\n\n## How you work here\n- Before work that takes");
+    expect(conversation).toContain("\n\n## What you can do\nYou can:\n");
+    // Its limit counts the computer's own tools, there too.
+    expect(conversation).toContain("Beyond this list and your computer's own tools, you can't.");
+    expect(conversation).not.toContain("Beyond this, you can't.");
+    expect(conversation).toContain("\n\n## Your team\n");
     // Under a heading of its own, not read as part of "## Your team".
     expect(conversation).toContain("\n\n## Options to pick from\n- When you end by asking the person to pick");
     expect(t.turn.system).not.toContain("# Your team");

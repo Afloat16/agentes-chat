@@ -2,18 +2,19 @@ import { ApiError } from "../api/http";
 import type { ChoiceQuestion } from "../api/types";
 
 /**
- * Choice cards (ADR 0124), the same on the web and the phone: options lettered A, B, C…, then "Outra resposta" (a
- * written answer, picked as the index past the last option), one question at a time with Back and Next, and the answer
- * sent once every question has its pick. Pure.
+ * Choice cards (ADR 0124), the same on the web and the phone: options numbered 1, 2, 3… as an agent's question's
+ * answers are, then "Another answer" (a written answer, picked as the index past the last option), one question at a
+ * time with Back and Next, and the answer sent once every question has its pick. Pure.
  */
 
-export const choiceLetter = (i: number) => String.fromCharCode(65 + i);
+/** An option's mark on the card: its number (0 → "1"), the key that picks it. */
+export const choiceLetter = (i: number) => String(i + 1);
 
-/** The option a letter key picks ("b" → 1), or null when the key names none of `count` options. */
+/** The option a number key picks ("2" → 1), or null when the key names none of `count` options (1 to 9 only). */
 export function choiceOfKey(key: string, count: number): number | null {
-  if (key.length !== 1) return null;
-  const i = key.toUpperCase().charCodeAt(0) - 65;
-  return i >= 0 && i < count ? i : null;
+  if (!/^[1-9]$/.test(key)) return null;
+  const i = Number(key) - 1;
+  return i < count ? i : null;
 }
 
 export interface ChoiceDraft {
@@ -34,6 +35,15 @@ export const emptyDraft = (questions: readonly ChoiceQuestion[]): ChoiceDraft =>
   picks: questions.map(() => null),
   others: questions.map(() => null),
 });
+
+/**
+ * An option's quiet line under its words: the agent's mark on its recommended one first ("Recommended", or "Going with
+ * this" on a card it went on with), then its description.
+ */
+export function choiceDetail(option: ChoiceQuestion["options"][number], mark: string): string | undefined {
+  if (!option.recommended) return option.description;
+  return option.description ? `${mark} · ${option.description}` : mark;
+}
 
 /** The pick that is "Outra resposta" on a question: the one past its last option. */
 export const otherChoice = (q: ChoiceQuestion) => q.options.length;
@@ -86,6 +96,31 @@ export function choiceSummary(
 
 /** The person's reply as its compact line shows it: without the agent's @handle the server put in front. */
 export const choiceReplyLine = (body: string) => body.replace(/^@[\w.-]+\s+/, "");
+
+export interface ChoiceReplyRow {
+  question: string;
+  answer: string;
+}
+
+/**
+ * The reply's questions and answers apart (`meta.choiceReply.answers`), so the question reads quiet and the answer
+ * stands out; null when the message doesn't carry them or its words no longer say them (then it is one line).
+ */
+export function choiceReplyRows(
+  body: string,
+  meta: Record<string, unknown> | null | undefined,
+): ChoiceReplyRow[] | null {
+  const reply = meta?.choiceReply as { answers?: unknown } | undefined;
+  const answers = reply?.answers;
+  if (!Array.isArray(answers) || answers.length === 0) return null;
+  const rows = answers.filter(
+    (a): a is ChoiceReplyRow =>
+      typeof a === "object" && a !== null && typeof a.question === "string" && typeof a.answer === "string",
+  );
+  if (rows.length !== answers.length) return null;
+  const said = rows.map((r) => `${r.question} ${r.answer}`).join("\n");
+  return said === choiceReplyLine(body) ? rows : null;
+}
 
 /** Someone answered first (409 `choices.answered`): not a failure to retry, the card just shows their pick. */
 export const answeredFirst = (e: unknown) => e instanceof ApiError && e.code === "choices.answered";

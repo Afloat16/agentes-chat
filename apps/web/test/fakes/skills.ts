@@ -190,7 +190,10 @@ export function createFakeSkills(
     };
     const all = [...clone(eventsOf.get(s.id) ?? []).reverse(), ...agents, origin];
     // As the server: Desfazer takes back the newest change while the skill still is at the version it made.
-    const newest = all.find((e) => e.kind === "agent" || e.kind === "rewritten" || e.kind === "link");
+    const newest = all.find(
+      (e) =>
+        e.kind === "agent" || e.kind === "rewritten" || e.kind === "link" || (e.kind === "edited" && e.after !== null),
+    );
     if (newest && s.lastUpdate && !newest.undone) newest.undoable = true;
     return all;
   };
@@ -294,6 +297,8 @@ export function createFakeSkills(
         return { choices: await marked(orgId, CHOICES), skipped: clone(SKIPPED), ...via };
       }
       if (url && "list" in input && input.list) return { choices: await marked(orgId, CHOICES.slice(0, 1)), ...via };
+      // A .zip sent in a conversation (an agent's card) is listed to pick, as a link is.
+      if ("fileId" in input) return { choices: await marked(orgId, CHOICES.slice(0, 1)) };
       // A .zip of several skills (its bytes say so here) lists them to pick, as a link does.
       if ("zipBase64" in input && atob(input.zipBase64).includes(SEVERAL_SKILLS)) {
         return { choices: await marked(orgId, CHOICES) };
@@ -333,6 +338,34 @@ export function createFakeSkills(
             source: "url",
             sourceUrl: `${url}/tree/HEAD/${path}`,
             ...(url.includes("/contoso/") ? { sourceVia: "github" as const } : {}),
+            defaultForNewAgents: false,
+            files: [{ path: "SKILL.md", size: 10, mime: "text/markdown", status: "stored" }],
+          }),
+        );
+      }
+      return installed;
+    },
+    importPickedFile: async (orgId, fileId, paths, forAgentId, personal) => {
+      log(
+        "skills.importPickedFile",
+        orgId,
+        fileId,
+        paths,
+        ...(forAgentId ? [forAgentId] : []),
+        ...(personal ? [personal] : []),
+      );
+      const installed: SkillDetail[] = [];
+      for (const path of paths) {
+        const choice = CHOICES.find((c) => c.path === path);
+        if (!choice) throw new MockNotFoundError("Skill não encontrada.");
+        installed.push(
+          await make(orgId, {
+            ...(await ownerOf(personal)),
+            name: choice.name,
+            description: choice.description,
+            body: `# ${choice.name}`,
+            source: "upload",
+            sourceUrl: null,
             defaultForNewAgents: false,
             files: [{ path: "SKILL.md", size: 10, mime: "text/markdown", status: "stored" }],
           }),
@@ -495,21 +528,35 @@ export function createFakeSkills(
       for (const agentId of agentIds) assigned.set(agentId, new Set(assigned.get(agentId)).add(made.id));
       return detail(orgId, made.id);
     },
-    rewrite: async (orgId, id, words) => {
-      log("skills.rewrite", orgId, id, words);
+    // Lodi's proposal adds the asked words as a last step; nothing changes until it is saved.
+    propose: async (orgId, id, words) => {
+      log("skills.propose", orgId, id, words);
       const change = words.trim();
       if (!change) throw new ApiError(400, "skill.change_empty", "Say what to change.");
       const s = await find(orgId, id);
+      return { description: s.description, body: `${s.body}\n\n${change}`, version: s.version };
+    },
+    saveText: async (orgId, id, input) => {
+      log("skills.saveText", orgId, id, input);
+      const s = await find(orgId, id);
+      if (s.version !== input.version)
+        throw new ApiError(409, "skill.changed_meanwhile", "The skill changed meanwhile.", { version: s.version });
       const me = (await ctx.lookup.me())?.user.id ?? null;
       const before = s.body;
       asked.set(id, before);
       Object.assign(s, {
-        body: `${before}\n\n${change}`,
+        body: input.body,
+        description: input.description,
         version: s.version + 1,
         lastUpdate: { fromVersion: s.version, at: ctx.now().toISOString(), agentId: null, byUserId: me },
         updatedAt: ctx.now().toISOString(),
       });
-      await remember(id, { kind: "rewritten", words: change, before, after: s.body });
+      await remember(id, {
+        kind: input.words ? "rewritten" : "edited",
+        words: input.words ?? null,
+        before,
+        after: s.body,
+      });
       return detail(orgId, id);
     },
     suggestions: async (orgId, agentId) =>

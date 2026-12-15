@@ -13,6 +13,10 @@ export const strings: Partial<PushStrings> = {
   questionBody: "Yanıtlamak için dokunun.",
   mentionTitle: (a) => `${a} sizden bahsetti`,
   replyTitle: (a) => `${a} yanıt verdi`,
+  callIncomingTitle: (a) => `${a} sizi arıyor`,
+  callIncomingBody: "Cevaplamak için dokunun.",
+  callMissedTitle: (a) => `${a} kişisinden cevapsız arama`,
+  callMissedBody: "Geri aramak için dokunun.",
   missionStoppedTitle: "Bir misyon durdu",
   routineFailedTitle: "Bir rutin tamamlanamadı",
   runFailedTitle: (a) => `${a} işi bitiremedi`,
@@ -32,10 +36,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "Çalışma alanına yeni bir bilgisayar katıldı",
   computerReadyTitle: "Çalışma alanınızın bilgisayarı hazır",
   computerReadyBody: "Canlı görmek için bir ajanın sayfasını açın.",
-  computerDownTitle: (n) => `${n} yanıt vermiyor`,
-  computerDownBody: "Ajanlarınızın bu bilgisayardaki işi bekliyor. Ne yapabileceğinizi görmek için dokunun.",
-  computerBackTitle: (n) => `${n} geri geldi`,
-  computerBackBody: (away) => `${away} boyunca ulaşılamadı. Bekleyen iş şimdi devam ediyor.`,
+  noInternetTitle: "Ajanların interneti yok",
+  noInternetLentOffline: (c) => `Yalnızca ${c} bilgisayarının internetini kullanıyorlar ve o çevrimdışı.`,
+  noInternetLentStalled: (c) => `Yalnızca ${c} bilgisayarının internetini kullanıyorlar ve şu anda paylaşmıyor.`,
+  noInternetOwn: (c) => `${c} bilgisayarında internet yok. Bağlantısını kontrol edin.`,
+  diskFullTitle: (c) => `${c} bilgisayarının diski neredeyse dolu`,
+  diskFullBody: "Bir ajandan kimsenin kullanmadığı önbellekleri ve dosyaları silmesini isteyin.",
   browserHandoffTitle: (a) => `${a} tarayıcıda size ihtiyaç duyuyor`,
   browserHandoffReminderTitle: (a) => `${a} tarayıcıda hâlâ size ihtiyaç duyuyor`,
   browserHandoffBody: "Ekranı açmak için dokunun.",
@@ -69,9 +75,12 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Katılmasına izin vermek ya da reddetmek için dokunun.",
   waitingTitle: "Sizi bekleyen bir şey var",
   openBody: "Açmak için dokunun.",
+  cutBody: "Bitirmeden durdu. Devam etmek için yeniden sorun.",
+  movedBody: "Bu biraz sürecek, o yüzden arka planda devam ediyorum.",
   sentGif: "Bir GIF gönderdi",
   sentSticker: "Bir çıkartma gönderdi",
   sentVoice: "Bir sesli mesaj gönderdi",
+  onBehalfOf: (p) => `${p} adına`,
   usageWarningTitle: (p) => `Bu ayki limitinizin %${p} kadarını kullandınız`,
   usageReachedMineTitle: "Bu ayki kullanım limitinize ulaştınız",
   usageMineBody: "Kullanımınızı görmek için dokunun.",
@@ -87,6 +96,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a} (${p} için) ${d} cihazınızı kullanmak istiyor` : `${a}, ${d} cihazınızı kullanmak istiyor`,
   deviceAccessBody: "Bir kez ya da her zaman izin vermek veya hayır demek için dokunun.",
+  talkRequestTitle: (p, a) => `${p}, ${a} ile konuşmak istiyor`,
+  talkRequestBody: "Bu seferlik, her zaman ya da şimdi değil diye yanıtlayın.",
   deviceToolTitle: (a, d) => `${a}, ${d} cihazınızda bir aracı açmanızı istiyor`,
   deviceToolBody: "Tek tıkla açmak için dokunun.",
   deviceCliTitle: (a, d) => `${a}, ${d} cihazınıza bir program kurmanızı istiyor`,
@@ -95,11 +106,13 @@ export const strings: Partial<PushStrings> = {
     f ? `${a}, ${d} cihazınızda ${f} istiyor` : `${a}, ${d} cihazınızda bir klasör istiyor`,
   deviceFolderBody: "O bilgisayardaki uygulamadan izin verin.",
   adminAskTitle: (a, what, l) =>
-    what === "channel_agent"
-      ? `${a}, #${l} kanalına bir ajan eklemenizi istiyor`
-      : what === "create_agents"
-        ? `${a}, ajan oluşturabilmek istiyor`
-        : `${a}, rutinler için ${l} webhook'unu kurmanızı istiyor`,
+    what === "voice"
+      ? `${a}, sesli mesajları açmanızı istiyor`
+      : what === "channel_agent"
+        ? `${a}, #${l} kanalına bir ajan eklemenizi istiyor`
+        : what === "create_agents"
+          ? `${a}, ajan oluşturabilmek istiyor`
+          : `${a}, rutinler için ${l} webhook'unu kurmanızı istiyor`,
   deviceWaitingTitle: (p, d) => `${p} için çalışan ajan ${d} cihazınızı bekliyor`,
   deviceWaitingBody: "Cihaz geri geldiğinde başlar.",
   teamWeekReady: "Ekibinin haftası hazır",

@@ -1,5 +1,6 @@
 import {
   type Approval,
+  MISSIONS_WAITING_COUNT,
   useApprovals,
   useChannels,
   useDms,
@@ -7,8 +8,10 @@ import {
   useNotificationCount,
   useTasksUnread,
   useThreadList,
+  useUnreadThreads as useThreadMarksOf,
   useWorkingRuns,
 } from "@agenteschat/client";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import * as Notifications from "expo-notifications";
 import { useEffect, useMemo, useRef } from "react";
 import { useOrg } from "@/providers/org";
@@ -20,7 +23,6 @@ import {
   type ConversationRow,
   hiddenAgentIds,
   unreadConversationCount,
-  unreadThreadCount,
 } from "../chats/logic";
 import { useDirectory, useNow, useOrgId } from "./hooks";
 
@@ -37,6 +39,9 @@ interface Kept<R> {
 
 /** Stands for an input not loaded yet (undefined or null), as a key. */
 const UNREAD = {};
+/** A workspace's mode as a key: a personal one's channels are listed as group conversations (ADR 0159). */
+const PERSONAL = {};
+const TEAM = {};
 
 /**
  * `make()`'s result for these inputs (the query cache's objects, new only when their contents change), made once and
@@ -61,7 +66,6 @@ const activeWork: Kept<WorkItem[]> = { next: new WeakMap() };
 const workingOnly: Kept<WorkItem[]> = { next: new WeakMap() };
 const hiddenAgents: Kept<Set<string>> = { next: new WeakMap() };
 const conversations: Kept<ConversationRow[]> = { next: new WeakMap() };
-const unreadThreads: Kept<number> = { next: new WeakMap() };
 
 /**
  * Everything agents are on: active missions, then agent runs in progress in the
@@ -81,8 +85,8 @@ export function useWorkingNow() {
   return keptBy(workingOnly, [all], () => all.filter((w) => !w.waiting));
 }
 
-/** My threads and missions, the latest 50 (Conversas' rows and the Threads tab). */
-const THREAD_LIST = { tab: "all", mine: true, limit: 50 } as const;
+/** My threads and missions, the latest 50 (Conversas' rows and the Threads list). */
+export const THREAD_LIST = { tab: "all", mine: true, limit: 50 } as const;
 
 /**
  * The agents whose DMs my conversation lists leave out (`hiddenAgentIds`: their DM wouldn't open for me), and whether
@@ -106,14 +110,20 @@ export function useConversations() {
   const threads = useThreadList(orgId, THREAD_LIST);
   const work = useWorkingNow();
   const { hidden, loading: agentsLoading } = useHiddenAgents();
-  const rows = keptBy(conversations, [channels.data, dms.data, threads.data, work, hidden], () =>
-    buildConversations({
-      channels: channels.data ?? [],
-      dms: dms.data ?? [],
-      threads: threads.data?.pages.flatMap((p) => p.threads) ?? [],
-      workingChannels: busyChannels(work),
-      hiddenAgents: hidden,
-    }),
+  // A personal workspace's channels are group conversations, shown by their agents (ADR 0159).
+  const personal = isPersonal(useOrg().org);
+  const rows = keptBy(
+    conversations,
+    [channels.data, dms.data, threads.data, work, hidden, personal ? PERSONAL : TEAM],
+    () =>
+      buildConversations({
+        channels: channels.data ?? [],
+        dms: dms.data ?? [],
+        threads: threads.data?.pages.flatMap((p) => p.threads) ?? [],
+        workingChannels: busyChannels(work),
+        hiddenAgents: hidden,
+        personal,
+      }),
   );
   const lists = [channels, dms];
   return {
@@ -128,7 +138,7 @@ export function useConversations() {
   };
 }
 
-/** The badge of Conversas: channels and DMs with something unread (the home's Recent list; threads have their tab). */
+/** The badge of Conversas: channels and DMs with something unread (the home's Recent list; threads count in You). */
 export function useUnreadConversations() {
   const orgId = useOrgId();
   const channels = useChannels(orgId);
@@ -161,16 +171,15 @@ export function useAppIconBadge() {
   useEffect(() => () => void Notifications.setBadgeCountAsync(0).catch(() => {}), []);
 }
 
-/** The badge of Threads: thread and mission rows with something unread. */
-export function useUnreadThreads() {
+/**
+ * Threads' row in You › Work (ADR 0035, addendum of 2026-11-29), counted as the web's Threads entry: the threads and
+ * missions waiting on you (its red count), and the threads you follow with a reply you haven't read (a dot alone).
+ */
+export function useThreadMarks() {
   const orgId = useOrgId();
-  // The same query as Conversas' list (shared cache); channels and DMs aren't needed for these rows.
-  const threads = useThreadList(orgId, THREAD_LIST);
-  return keptBy(unreadThreads, [threads.data], () =>
-    unreadThreadCount(
-      buildConversations({ channels: [], dms: [], threads: threads.data?.pages.flatMap((p) => p.threads) ?? [] }),
-    ),
-  );
+  const marks = useThreadMarksOf(orgId).data;
+  const missions = useMissionList(orgId, MISSIONS_WAITING_COUNT).data;
+  return { waiting: (marks?.waiting ?? 0) + (missions?.counts.waitingYou ?? 0), unread: marks?.count ?? 0 };
 }
 
 /** Tarefas in Você: bold for a reply you haven't read in a task's conversation, its badge for a mention of you there. */

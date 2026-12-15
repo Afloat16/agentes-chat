@@ -1,4 +1,4 @@
-import { type AppNotification, useRefuseFolderRequest } from "@agenteschat/client";
+import { type AppNotification, useAskMachineFolder, useMachines, useRefuseFolderRequest } from "@agenteschat/client";
 import { type DeviceNotice, deviceNoticeOf, joinFacts } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
@@ -115,7 +115,8 @@ export function deviceNoticeLine(t: TFunction, n: AppNotification): string | nul
 /**
  * A device notice's own decision, in the row: Let it join or Deny a computer, Stop an agent on the person's phone,
  * Allow once, Always or No to someone's agent asking for a device, Turn off a computer's internet lent to the agents,
- * No to a folder an agent waits for (it is allowed only on the computer itself).
+ * No to a folder an agent waits for, and where the agentes.chat app runs that computer, Allow on the computer, which
+ * opens the request there (it is allowed only on the computer itself).
  */
 export function DeviceNoticeActions({ n, inline = false }: { n: AppNotification; inline?: boolean }) {
   const { t } = useTranslation();
@@ -127,18 +128,26 @@ export function DeviceNoticeActions({ n, inline = false }: { n: AppNotification;
   const decide = useDecideAccess(org.id);
   const update = useUpdateComputer(org.id);
   const refuse = useRefuseFolderRequest(org.id);
+  const show = useAskMachineFolder(org.id);
   const [joining, setJoining] = useState(false);
   const d = deviceNoticeOf(n);
+  const folderAsk = d?.kind === "device.folder_request" && !n.doneAt;
+  const computer = useMachines(org.id, folderAsk).data?.find((m) => m.id === d?.machineId);
   if (!d || n.doneAt) return null;
   const fail = (err: unknown) => toast.show(errorText(t, err), "error");
-  const busy = deny.isPending || stop.isPending || decide.isPending || update.isPending || refuse.isPending;
+  const busy =
+    deny.isPending || stop.isPending || decide.isPending || update.isPending || refuse.isPending || show.isPending;
   const request = d.requestId ? devices.data?.requests.find((r) => r.id === d.requestId) : undefined;
-  const answer = (decision: "once" | "always" | "no") =>
-    d.requestId &&
+  // Asked in a code session (ADR 0215 §18): its "once" lets the agent use the phone while that session is open.
+  const inSession = d.kind === "device.access_request" && Boolean(d.codeSessionId);
+  const answer = (decision: "once" | "always" | "no") => {
+    if (!d.requestId) return;
+    const said = decision === "once" && inSession ? "onceSession" : decision;
     decide.mutate(
       { id: d.requestId, decision },
-      { onSuccess: () => toast.show(t(`devices.notice.decided.${decision}`, { deviceName: d.device })), onError: fail },
+      { onSuccess: () => toast.show(t(`devices.notice.decided.${said}`, { deviceName: d.device })), onError: fail },
     );
+  };
   // Clicks here are the row's own: they never open it.
   const keep = (e: React.MouseEvent) => e.stopPropagation();
   if (d.kind === "device.join_request" && d.requestId && request)
@@ -225,6 +234,28 @@ export function DeviceNoticeActions({ n, inline = false }: { n: AppNotification;
   if (d.kind === "device.folder_request" && d.machineId && d.requestId)
     return (
       <Wrap inline={inline} onClick={keep}>
+        {computer?.folderPick && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon="computer"
+            loading={show.isPending}
+            disabled={busy}
+            onClick={() =>
+              d.machineId &&
+              d.requestId &&
+              show.mutate(
+                { machineId: d.machineId, requestId: d.requestId },
+                {
+                  onSuccess: () => toast.show(t("devices.notice.folderShown", { deviceName: d.device })),
+                  onError: fail,
+                },
+              )
+            }
+          >
+            {t("devices.notice.folderOnComputer")}
+          </Button>
+        )}
         <Button
           size="sm"
           loading={refuse.isPending}
@@ -244,17 +275,21 @@ export function DeviceNoticeActions({ n, inline = false }: { n: AppNotification;
     );
   if (d.kind === "device.access_request" && d.requestId)
     return (
-      <Wrap inline={inline} onClick={keep}>
-        <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => answer("once")}>
-          {t("devices.notice.once")}
-        </Button>
-        <Button size="sm" icon="check" disabled={busy} onClick={() => answer("always")}>
-          {t("devices.notice.always")}
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => answer("no")}>
-          {t("devices.notice.no")}
-        </Button>
-      </Wrap>
+      <>
+        {/* Everyone in the session watches the phone: said above the decision, never in a card's foot. */}
+        {inSession && !inline && <p className="ib-read__say">{t("devices.notice.sessionLine")}</p>}
+        <Wrap inline={inline} onClick={keep}>
+          <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => answer("once")}>
+            {t(inSession ? "devices.notice.onceSession" : "devices.notice.once")}
+          </Button>
+          <Button size="sm" icon="check" disabled={busy} onClick={() => answer("always")}>
+            {t("devices.notice.always")}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => answer("no")}>
+            {t("devices.notice.no")}
+          </Button>
+        </Wrap>
+      </>
     );
   return null;
 }

@@ -12,7 +12,7 @@ export interface VoiceTake {
 }
 
 /** What the app says in its own words when a recording doesn't go. */
-export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "deleted" | "noPlayback";
+export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "noPlayback";
 
 export type VoicePhase = "idle" | "starting" | "rec" | "paused";
 
@@ -49,6 +49,11 @@ export function peaksOf(levels: readonly number[], n = PEAKS): number[] {
   });
 }
 
+let recordings = 0;
+
+/** A voice note is being recorded (or paused, not yet sent) somewhere on the page: a reload would lose it. */
+export const recordingVoice = () => recordings > 0;
+
 /** One recording: the microphone, what it heard, and listening back while paused. */
 class Recording {
   readonly levels: number[] = [];
@@ -80,6 +85,7 @@ class Recording {
     };
     recorder.start(1000);
     this.t0 = performance.now();
+    recordings++;
   }
 
   static async open() {
@@ -226,15 +232,22 @@ class Recording {
     this.release();
   }
 
+  private released = false;
+
   private release() {
+    if (!this.released) recordings--;
+    this.released = true;
     for (const track of this.stream.getTracks()) track.stop();
     void this.ac.close().catch(() => undefined);
   }
 }
 
 export interface VoiceRecorderOptions {
-  /** Asked before the microphone opens: false stops there (the app says why). */
-  allowed?: () => Promise<boolean>;
+  /**
+   * Asked before the microphone opens: false stops there (the app says why). `"tap"`: the app asked the person first
+   * (a dialog), so a press held meanwhile records hands free instead of ending with its release.
+   */
+  allowed?: () => Promise<boolean | "tap">;
   onTake: (take: VoiceTake) => void;
   onNotice: (notice: VoiceNotice) => void;
   /** Each second it records, never while starting or paused: the others see "gravando áudio…". */
@@ -278,22 +291,20 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
     else latest.current?.onTake(take);
   }, [idle]);
 
-  const discard = useCallback(
-    (say: boolean) => {
-      const rec = current.current;
-      if (!rec) {
-        if (opening.current) dropped.current = true;
-        return;
-      }
-      rec.cancel();
-      idle();
-      if (say) latest.current?.onNotice("deleted");
-    },
-    [idle],
-  );
+  // Deleting says nothing: the take leaving the composer is the answer, as a phone's chat apps do.
+  const discard = useCallback(() => {
+    const rec = current.current;
+    if (!rec) {
+      if (opening.current) dropped.current = true;
+      return;
+    }
+    rec.cancel();
+    idle();
+  }, [idle]);
 
   const start = useCallback(
-    async (holding: boolean) => {
+    async (pressHeld: boolean) => {
+      let holding = pressHeld;
       if (current.current || opening.current) return;
       opening.current = true;
       released.current = false;
@@ -301,9 +312,15 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
       setPhase("starting");
       setHold(holding);
       try {
-        if ((latest.current?.allowed && !(await latest.current.allowed())) || dropped.current) {
+        const ok = latest.current?.allowed ? await latest.current.allowed() : true;
+        if (!ok || dropped.current) {
           idle();
           return;
+        }
+        if (ok === "tap" && holding) {
+          holding = false;
+          released.current = false;
+          setHold(false);
         }
         stopVoicePlayback();
         const rec = await Recording.open();
@@ -403,7 +420,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        discard(true);
+        discard();
       } else if (e.key === "Enter" && !held) {
         e.preventDefault();
         e.stopPropagation();
@@ -474,7 +491,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
           if (pressTimer.current) clearTimeout(pressTimer.current);
           if (holding) {
             released.current = true;
-            discard(false);
+            discard();
           }
         };
         window.addEventListener("pointerup", up);

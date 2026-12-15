@@ -13,6 +13,10 @@ export const strings: Partial<PushStrings> = {
   questionBody: "탭해서 답하세요.",
   mentionTitle: (a) => `${a} 님이 나를 멘션했어요`,
   replyTitle: (a) => `${a} 님이 답장했어요`,
+  callIncomingTitle: (a) => `${a}님이 전화하고 있어요`,
+  callIncomingBody: "탭해서 받기",
+  callMissedTitle: (a) => `${a}님의 부재중 전화`,
+  callMissedBody: "탭해서 다시 걸기",
   missionStoppedTitle: "미션이 멈췄어요",
   routineFailedTitle: "루틴이 끝나지 못했어요",
   runFailedTitle: (a) => `${a} 님이 작업을 끝내지 못했어요`,
@@ -32,10 +36,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "새 컴퓨터가 워크스페이스에 연결됐어요",
   computerReadyTitle: "워크스페이스 컴퓨터가 준비됐어요",
   computerReadyBody: "에이전트 페이지를 열어 실시간으로 보세요.",
-  computerDownTitle: (n) => `${n}이(가) 응답하지 않아요`,
-  computerDownBody: "이 컴퓨터에서 에이전트의 작업이 기다리고 있어요. 눌러서 할 일을 확인하세요.",
-  computerBackTitle: (n) => `${n}이(가) 다시 연결됐어요`,
-  computerBackBody: (away) => `${away} 동안 연결이 끊겼어요. 기다리던 작업이 이제 계속돼요.`,
+  noInternetTitle: "에이전트에 인터넷이 없어요",
+  noInternetLentOffline: (c) => `${c}의 인터넷만 사용하는데, 오프라인 상태예요.`,
+  noInternetLentStalled: (c) => `${c}의 인터넷만 사용하는데, 지금은 공유되지 않고 있어요.`,
+  noInternetOwn: (c) => `${c}에 인터넷이 없어요. 연결을 확인해 주세요.`,
+  diskFullTitle: (c) => `${c}의 디스크가 거의 다 찼어요`,
+  diskFullBody: "아무도 쓰지 않는 캐시와 파일을 지워 달라고 에이전트에게 부탁하세요.",
   browserHandoffTitle: (a) => `${a} 님이 브라우저에서 도움을 기다려요`,
   browserHandoffReminderTitle: (a) => `${a} 님이 아직 브라우저에서 기다려요`,
   browserHandoffBody: "탭해서 화면을 여세요.",
@@ -69,9 +75,12 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "탭해서 참여를 허용하거나 거절하세요.",
   waitingTitle: "확인할 일이 있어요",
   openBody: "탭해서 여세요.",
+  cutBody: "끝내기 전에 멈췄어요. 계속하려면 다시 요청하세요.",
+  movedBody: "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요.",
   sentGif: "GIF를 보냈어요",
   sentSticker: "스티커를 보냈어요",
   sentVoice: "음성 메시지를 보냈어요",
+  onBehalfOf: (p) => `${p} 님을 대신해`,
   usageWarningTitle: (p) => `이번 달 한도의 ${p}%를 사용했어요`,
   usageReachedMineTitle: "이번 달 사용 한도에 도달했어요",
   usageMineBody: "탭해서 사용량을 확인하세요.",
@@ -87,6 +96,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a}이(가) ${p} 님을 위해 내 ${d} 사용을 요청해요` : `${a}이(가) 내 ${d} 사용을 요청해요`,
   deviceAccessBody: "탭해서 한 번 허용, 항상 허용 또는 거절을 선택하세요.",
+  talkRequestTitle: (p, a) => `${p} 님이 ${a}와 대화하고 싶어 해요`,
+  talkRequestBody: "이번만 허용, 항상 허용, 또는 지금은 안 함을 선택하세요.",
   deviceToolTitle: (a, d) => `${a} 님이 ${d}의 도구를 켜 달라고 요청합니다`,
   deviceToolBody: "탭해서 한 번에 켜세요.",
   deviceCliTitle: (a, d) => `${a} 님이 ${d}에 프로그램을 설치해 달라고 요청합니다`,
@@ -95,11 +106,13 @@ export const strings: Partial<PushStrings> = {
     f ? `${a}님이 회원님의 ${d}에서 ${f}을(를) 요청합니다` : `${a}님이 회원님의 ${d}에서 폴더를 요청합니다`,
   deviceFolderBody: "그 컴퓨터의 앱에서 허용하세요.",
   adminAskTitle: (a, what, l) =>
-    what === "channel_agent"
-      ? `${a} 님이 #${l}에 에이전트를 추가해 달라고 요청합니다`
-      : what === "create_agents"
-        ? `${a} 님이 에이전트를 만들 수 있게 해 달라고 요청합니다`
-        : `${a} 님이 루틴용 ${l} 웹훅을 설정해 달라고 요청합니다`,
+    what === "voice"
+      ? `${a} 님이 음성 메시지를 켜 달라고 요청합니다`
+      : what === "channel_agent"
+        ? `${a} 님이 #${l}에 에이전트를 추가해 달라고 요청합니다`
+        : what === "create_agents"
+          ? `${a} 님이 에이전트를 만들 수 있게 해 달라고 요청합니다`
+          : `${a} 님이 루틴용 ${l} 웹훅을 설정해 달라고 요청합니다`,
   deviceWaitingTitle: (p, d) => `${p} 님의 에이전트가 내 ${d}을(를) 기다리고 있어요`,
   deviceWaitingBody: "돌아오면 시작해요.",
   teamWeekReady: "팀의 한 주 정리가 준비됐어요",

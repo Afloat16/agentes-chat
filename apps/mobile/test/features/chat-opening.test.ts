@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { whenIdle } from "../../src/features/chat/screen/reach";
+import { PAGE_AHEAD_SCREENS } from "@agenteschat/client";
+import { firstListFrame, initialListFrame, whenIdle } from "../../src/features/chat/screen/reach";
 import { chatScreenPiece, chatScreenSource } from "./chat-screen-source";
 
 const chatFile = readFileSync(join(import.meta.dir, "../../src/features/chat/ChatScreen.tsx"), "utf8");
@@ -20,7 +21,9 @@ describe("a conversation opening", () => {
   test("what its first frame doesn't show waits for it: the read mark, the channel's greeting, the peeking face", () => {
     const chat = chatScreenSource();
     expect(chat).toMatch(/\{settled \? \(\s*<ReadMark/);
-    expect(chat).toContain("{channel && !dm && !isThread && member && showList && settled ? (");
+    expect(chat).toContain(
+      "const greets = channel && !dm && !isThread && member && showList && settled ? channel : null;",
+    );
     expect(chat).toContain("{peekAgentId && showList && settled ? <ChatPeek");
     expect(chat).toContain("const pull = usePullPastEnd(listScroll, peekAgentId !== null && settled);");
   });
@@ -50,9 +53,96 @@ describe("a conversation opening", () => {
     const place = chatScreenPiece("ChatList.tsx");
     const reveal = place.slice(
       place.indexOf("const revealList = useCallback("),
-      place.indexOf("const readFrom = useRef"),
+      place.indexOf("opensAtEnd.current = openFrom"),
     );
     expect(reveal).not.toContain("settled");
+  });
+
+  test("iOS reuses the first real screen layout to measure the rows, once", () => {
+    const waiting = { listUp: false, size: null };
+    const size = { width: 430, height: 932 };
+    expect(firstListFrame(waiting, { ...size, width: 0 })).toBe(waiting);
+    expect(firstListFrame(waiting, { ...size, height: 0 })).toBe(waiting);
+    const open = firstListFrame(waiting, size);
+    expect(open).toEqual({ listUp: true, size });
+    expect(firstListFrame(open, { width: 932, height: 430 })).toBe(open);
+    expect(firstListFrame(open, null)).toBe(open);
+  });
+
+  test("a missed layout and a list already mounted on Android keep the list's own measurement", () => {
+    const open = firstListFrame({ listUp: false, size: null }, null);
+    expect(open).toEqual({ listUp: true, size: null });
+    expect(firstListFrame(open, { width: 390, height: 844 })).toBe(open);
+  });
+
+  test("a full iPhone push mounts its list with the screen and only trusts a usable window", () => {
+    const size = { width: 390, height: 844 };
+    expect(initialListFrame(true, true, () => size)).toEqual({ listUp: true, size });
+    const rotating = initialListFrame(true, true, () => ({ ...size, height: 0 }));
+    expect(rotating).toEqual({ listUp: false, size: null });
+    expect(firstListFrame(rotating, size)).toEqual({ listUp: true, size });
+  });
+
+  test("a preview, explicit target or pane measures its own room, as does Android", () => {
+    const noWindow = (): never => {
+      throw new Error("The window isn't the list's viewport");
+    };
+    expect(initialListFrame(true, false, noWindow)).toEqual({ listUp: false, size: null });
+    expect(initialListFrame(false, true, noWindow)).toEqual({ listUp: true, size: null });
+    expect(initialListFrame(false, false, noWindow)).toEqual({ listUp: true, size: null });
+  });
+
+  test("the push starts on the bar, the composer and the background", () => {
+    expect(chatFile).toMatch(/\{listUp \? \(\s*<ChatList\b/);
+    // What places the list and listens to it starts with it; a message to go to is scrolled to once it is there.
+    expect(chatFile).toContain("const listShows = showList && listUp;");
+    expect(chatFile).toContain("showList: listShows,");
+    expect(chatScreenPiece("useConversationActions.tsx")).toMatch(/if \(index >= 0\) \{\s*if \(!listUp\) return;/);
+    // The requests waiting out of view are read with it (their line shows only once it is placed).
+    expect(chatFile).toContain("{listUp ? <AskProbes messages={shownMessages} /> : null}");
+    // An empty conversation's greeting, the skeleton and the dock never wait for it.
+    expect(chatFile).toContain("{showList ? null : (");
+    expect(chatFile).toContain("const skeleton = loading || (showList && !placed && !cachedSlide);");
+    expect(chatFile).toContain("{skeleton ? (");
+    expect(chatFile).toContain("showList={showList}");
+  });
+
+  test("the background is in the first frame of an iPhone's push, from the window it fills", () => {
+    expect(chatFile).toContain('walled && Platform.OS === "ios" && !peeking && pane === null ? windowSize() : null');
+    expect(chatFile).toContain('const { width, height } = Dimensions.get("window");');
+    // The screen's own layout still corrects it, and the same size draws nothing again.
+    expect(chatFile).toContain(
+      "setWallSize((now) => (now && now.width === width && now.height === height ? now : { width, height }));",
+    );
+  });
+
+  test("a skeleton that a held conversation never shows starts no pulse", () => {
+    const skeleton = readFileSync(join(import.meta.dir, "../../src/features/chat/ChatSkeleton.tsx"), "utf8");
+    expect(skeleton).toContain("return late ? <Bones {...props} /> : null;");
+    const outer = skeleton.slice(
+      skeleton.indexOf("export function ChatSkeleton("),
+      skeleton.indexOf("function Bones("),
+    );
+    expect(outer).not.toContain("usePulse");
+    expect(skeleton.slice(skeleton.indexOf("function Bones("))).toContain("const pulse = usePulse();");
+  });
+
+  test("measuring builds time each part of the first render and the task that hands it over; others skip the marks", () => {
+    const chat = chatScreenSource();
+    for (const stage of ["data", "rows", "follow", "send", "actions", "hooks", "header", "dock", "composer", "voice"])
+      expect({ stage, marked: chat.includes(`if (PERF_BENCH) markChatOpening("${stage}");`) }).toEqual({
+        stage,
+        marked: true,
+      });
+    for (const at of ["wall", "body", "renderEnd"])
+      expect(chat).toContain(`{PERF_BENCH ? <OpeningMark at="${at}" /> : null}`);
+    expect(chat).toContain('{PERF_BENCH ? <OpeningMark at="commitStart" commit /> : null}');
+    expect(chatFile).toContain('markChatOpeningAfter("taskEnd", "frame");');
+    expect(chatScreenPiece("ChatList.tsx")).toContain('setTimeout(() => markChatOpening("listTask"), 0);');
+    const bench = readFileSync(join(import.meta.dir, "../../src/lib/perf-bench.ts"), "utf8");
+    expect(bench).toMatch(
+      /export function markChatOpeningAfter\(task: string, frame: string\) \{\s*if \(!PERF_BENCH\) return;/,
+    );
   });
 
   test("an idle step runs once after its gap, and never once cancelled", async () => {
@@ -75,9 +165,9 @@ describe("a conversation opening", () => {
 });
 
 describe("the conversation's pieces", () => {
-  test("the routes still open `ChatScreen` from its file, with the same props", () => {
+  test("only the stack route opts into handing off the push before the body", () => {
     expect(chatFile).toMatch(
-      /export function ChatScreen\(\{\s*channelId,\s*threadId,\s*handoffId,\s*focusId,\s*\}: \{\s*channelId: string;\s*threadId\?: string \| null;\s*handoffId\?: string \| null;/,
+      /export function ChatScreen\(\{\s*channelId,\s*threadId,\s*handoffId,\s*focusId,\s*openAtEnd = false,\s*pushed = false,\s*\}: \{\s*channelId: string;\s*threadId\?: string \| null;\s*handoffId\?: string \| null;/,
     );
   });
 
@@ -104,6 +194,13 @@ describe("the conversation's pieces", () => {
     expect(header).toContain("useDmAgentTasks(member && !isThread ? dmAgentId : null)");
     expect(chatFile).not.toContain("setComputerWords");
     expect(chatFile).not.toContain("useAgentsQueue");
+  });
+
+  test("older and newer pages load three screens before the list's edge, as on the web, so a quick scroll never waits there", () => {
+    const list = chatScreenPiece("ChatList.tsx");
+    expect(PAGE_AHEAD_SCREENS).toBe(3);
+    expect(list).toContain("onStartReachedThreshold={PAGE_AHEAD_SCREENS}");
+    expect(list).toContain("onEndReachedThreshold={PAGE_AHEAD_SCREENS}");
   });
 
   test("the list's reach, growing, redraws the list alone", () => {

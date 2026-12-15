@@ -1,5 +1,6 @@
 import type { StorageConfig, StoragePlatform, StorageProvider, StorageTestResult } from "@agenteschat/client";
 import {
+  useMachines,
   useSaveStorage,
   useStartMigration,
   useStorage,
@@ -7,7 +8,11 @@ import {
   useTestStorage,
   useWorkspaceLimits,
 } from "@agenteschat/client";
+import { mayAsk } from "@agenteschat/client/lib/audience";
+import { formatBytes } from "@agenteschat/client/lib/files";
+import { COMPUTER_DISK_LAST, computerStorage } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
+import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
   AWS_REGIONS,
   awsBucketPolicy,
@@ -25,6 +30,7 @@ import {
   Alert,
   Button,
   Card,
+  CardHeader,
   Checkbox,
   Chip,
   Dialog,
@@ -43,18 +49,23 @@ import {
   RadioGroup,
   Select,
   SettingNote,
+  UsageSwatch,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { StorageMeter } from "@/components/Limits";
+import { AskAgentButton } from "@/components/AskAgentButton";
+import { BillingLinkButton } from "@/components/BillingLinkButton";
+import { StorageMeter, useBillingAccess } from "@/components/Limits";
 import { LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useRevealsFiles } from "@/components/ThisMac";
-import { useComputerEdition } from "@/components/WorkspaceComputer";
+import { managedOf, useComputerEdition } from "@/components/WorkspaceComputer";
+import { useDirectory } from "@/hooks/useDirectory";
 import { copyText } from "@/lib/context-menu";
 import { thisMac } from "@/lib/desktop";
 import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
+import "./plan-usage.css";
 import "./storage.css";
 
 type Choice = "agentes" | "s3";
@@ -163,82 +174,186 @@ export function StorageSection() {
   const cloud = edition === "cloud";
   const place = t(cloud ? "storage.place.agentes" : "storage.place.server");
   return (
-    // The page's title names the card: a title of its own would say it twice.
-    <Card aria-label={t("storage.title")}>
-      <StorageMeter />
-      {(storage.isLoading || (storage.data && !edition)) && <LoadingCards count={2} />}
-      {config && (
-        <>
-          <RadioGroup
-            value={choice}
-            onValueChange={(v) => setChoice(v as Choice)}
-            aria-label={t("storage.options")}
-            className="stack-4"
-            style={{ gap: 8 }}
-          >
-            {(["agentes", "s3"] as const).map((k) => (
-              <RadioCard
-                key={k}
-                value={k}
-                id={`storage-${k}`}
-                checked={choice === k}
-                title={t(k === "s3" ? "storage.s3" : cloud ? "storage.agentes" : "storage.server")}
-                description={
-                  k === "s3" ? (
-                    config.kind === "s3" ? (
-                      <InUseLine config={config} />
+    <>
+      {/* The page's title names the card: a title of its own would say it twice. */}
+      <Card aria-label={t("storage.title")}>
+        <StorageMeter />
+        {(storage.isLoading || (storage.data && !edition)) && <LoadingCards count={2} />}
+        {config && (
+          <>
+            <RadioGroup
+              value={choice}
+              onValueChange={(v) => setChoice(v as Choice)}
+              aria-label={t("storage.options")}
+              className="stack-4"
+              style={{ gap: 8 }}
+            >
+              {(["agentes", "s3"] as const).map((k) => (
+                <RadioCard
+                  key={k}
+                  value={k}
+                  id={`storage-${k}`}
+                  checked={choice === k}
+                  title={t(k === "s3" ? "storage.s3" : cloud ? "storage.agentes" : "storage.server")}
+                  description={
+                    k === "s3" ? (
+                      config.kind === "s3" ? (
+                        <InUseLine config={config} />
+                      ) : (
+                        t("storage.s3Text")
+                      )
+                    ) : cloud ? (
+                      t("storage.agentesText")
                     ) : (
-                      t("storage.s3Text")
+                      <PlatformLine platform={config.platform} />
                     )
-                  ) : cloud ? (
-                    t("storage.agentesText")
-                  ) : (
-                    <PlatformLine platform={config.platform} />
-                  )
-                }
-                aside={
-                  // The radio says which is in use until another is picked: then this says it.
-                  config.kind === k && choice !== k ? <Chip icon="check">{t("storage.current")}</Chip> : undefined
-                }
-                detail={
-                  config.kind === k && !(k === "agentes" && metered)
-                    ? storageUsageLine(t, i18n.language, config)
-                    : undefined
-                }
-              />
-            ))}
-          </RadioGroup>
-          {/* Under the options, not in one: each option is a label, which can't hold a button. */}
-          {!cloud && reveals && config.platform.folder && (
-            <div className="row">
-              <Button size="sm" variant="ghost" onClick={() => void thisMac.revealFiles().catch(() => {})}>
-                {t("storage.showFolder")}
-              </Button>
-            </div>
-          )}
-          {config.kind === "s3" ? (
-            <InUse config={config} place={place} onEdit={() => setConnect("edit")} />
-          ) : (
-            choice === "s3" && (
-              // `ac-acts` straight in the card: on a phone its lone button takes the card's width.
-              <div className="ac-acts">
-                <Button variant="primary" onClick={() => setConnect("new")}>
-                  {t("storage.connect.open")}
+                  }
+                  aside={
+                    // The radio says which is in use until another is picked: then this says it.
+                    config.kind === k && choice !== k ? <Chip icon="check">{t("storage.current")}</Chip> : undefined
+                  }
+                  detail={
+                    config.kind === k && !(k === "agentes" && metered)
+                      ? storageUsageLine(t, i18n.language, config)
+                      : undefined
+                  }
+                />
+              ))}
+            </RadioGroup>
+            {/* Under the options, not in one: each option is a label, which can't hold a button. */}
+            {!cloud && reveals && config.platform.folder && (
+              <div className="row">
+                <Button variant="link" onClick={() => void thisMac.revealFiles().catch(() => {})}>
+                  {t("storage.showFolder")}
                 </Button>
               </div>
-            )
-          )}
-          <ConnectDialog
-            open={connect !== null}
-            editing={connect === "edit"}
-            config={config}
-            onOpenChange={(open) => {
-              if (!open) setConnect(null);
-            }}
-          />
-        </>
+            )}
+            {config.kind === "s3" ? (
+              <InUse config={config} place={place} onEdit={() => setConnect("edit")} />
+            ) : (
+              choice === "s3" && (
+                // `ac-acts` straight in the card: on a phone its lone button takes the card's width.
+                <div className="ac-acts">
+                  <Button variant="primary" onClick={() => setConnect("new")}>
+                    {t("storage.connect.open")}
+                  </Button>
+                </div>
+              )
+            )}
+            <ConnectDialog
+              open={connect !== null}
+              editing={connect === "edit"}
+              config={config}
+              onOpenChange={(open) => {
+                if (!open) setConnect(null);
+              }}
+            />
+          </>
+        )}
+      </Card>
+      <ComputerStorageCard />
+    </>
+  );
+}
+
+/**
+ * The workspace's own Cloud computer's disk: what takes it by kind, as a bar with its legend (each kind's name and
+ * amount, then what is free), and near full the way out: an agent clears caches and temporary files. Under a storage
+ * limit the storage bar above is the one bar, the computer one of its parts: here only what takes that part, by kind,
+ * with no bar or colors of its own (they'd clash with the storage bar's) and no size or free space.
+ */
+function ComputerStorageCard() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const storage = computerStorage(managedOf(useMachines(org.id).data)?.disk ?? null);
+  const counted = useWorkspaceLimits(org.id).data?.storage.limitBytes != null;
+  const lodi = rightHandOf(useDirectory(org.id).agents);
+  if (!storage) return null;
+  const size = (gb: number) => formatBytes(i18n.language, gb * 2 ** 30);
+  return (
+    <Card aria-labelledby="storage-computer">
+      <CardHeader
+        id="storage-computer"
+        title={t("storage.computer.title")}
+        subtitle={
+          counted
+            ? t("storage.computer.inUse", { used: size(storage.usedGb) })
+            : t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })
+        }
+      />
+      {!counted && (
+        <Meter
+          value={storage.usedGb}
+          max={storage.sizeGb}
+          label={t("storage.computer.bar")}
+          segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, deep: p.light, light: p.dark }))}
+        />
       )}
+      {storage.parts.length > 0 ? (
+        <div className="plan-legend storage-legend">
+          {storage.parts.map((p) => (
+            <span
+              key={p.key}
+              className="plan-legend__item"
+              style={{ "--seg-deep": p.light, "--seg-light": p.dark } as CSSProperties}
+            >
+              {!counted && <UsageSwatch />}
+              {t(`storage.computer.part.${p.key}`)} <b>{size(p.gb)}</b>
+            </span>
+          ))}
+          {!counted && (
+            <span className="plan-legend__item storage-legend__free">
+              <UsageSwatch />
+              {t("storage.computer.part.free")} <b>{size(storage.freeGb)}</b>
+            </span>
+          )}
+        </div>
+      ) : (
+        <p className="small muted">{t("storage.computer.measuring")}</p>
+      )}
+      {storage.full && (
+        <SettingNote
+          icon="alert"
+          action={
+            lodi && mayAsk(org, lodi) ? <AskAgentButton agent={lodi} draft={t("storage.computer.ask")} /> : undefined
+          }
+        >
+          {t("storage.computer.full", { free: size(storage.freeGb) })}
+        </SettingNote>
+      )}
+      {storage.usedGb / storage.sizeGb >= COMPUTER_DISK_LAST && <BiggerDisk />}
     </Card>
+  );
+}
+
+/**
+ * Almost no room left: the disk another plan gives (`biggerDisk`, set by the billing service alone, so never on a
+ * self-hosted server), the way to it for whoever pays, whom to ask for other owners and admins. Web only: the phone
+ * offers nothing to buy (App Store 3.1.1).
+ */
+function BiggerDisk() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const limits = useWorkspaceLimits(org.id).data;
+  const billing = useBillingAccess();
+  const bigger = limits?.biggerDisk;
+  if (!bigger) return null;
+  const payer = limits.members.payer;
+  const offer = t("storage.computer.bigger", { gb: new Intl.NumberFormat(i18n.language).format(bigger.gb) });
+  const ask = payer?.name ? t("queue.bigger.askPayer", { payer: payer.name }) : t("queue.bigger.ask");
+  return (
+    <SettingNote
+      icon="drive"
+      action={
+        billing && payer?.you ? (
+          <BillingLinkButton orgId={org.id} from="disk_full" size="sm">
+            {t("queue.bigger.open")}
+          </BillingLinkButton>
+        ) : undefined
+      }
+    >
+      {billing && !payer?.you ? t("common.joinSentences", { a: offer, b: ask }) : offer}
+    </SettingNote>
   );
 }
 
@@ -264,7 +379,7 @@ function InUse({ config, place, onEdit }: { config: StorageConfig; place: string
         title={t("storage.backTitle", { place })}
         description={t("storage.backText", { place })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
@@ -366,9 +481,7 @@ function ConnectDialog({
         open={open}
         onOpenChange={onOpenChange}
         title={t("storage.connect.pickTitle")}
-        description={t("storage.connect.pickText")}
         closeLabel={t("common.close")}
-        width={560}
       >
         <DialogBody>
           <OptionLinks
@@ -490,7 +603,8 @@ function ProviderSteps({
       </Field>
     );
   };
-  const keys = (keyName: string, secretName: string) => (
+  // Cloudflare names them as the labels do: no line under them to say it again.
+  const keys = (keyName?: string, secretName?: string) => (
     <>
       {text("accessKeyId", t("storage.connect.accessKeyId"), keyName, true)}
       {text("secretAccessKey", t("storage.connect.secret"), secretName, true)}
@@ -505,7 +619,6 @@ function ProviderSteps({
       title={t(`storage.connect.${editing ? "editTitle" : "title"}.${provider}`)}
       description={editing ? t("storage.connect.editLede") : t(`storage.connect.lede.${provider}`)}
       closeLabel={t("common.close")}
-      width={560}
       unsaved={dirty}
     >
       <DialogBody>
@@ -522,7 +635,7 @@ function ProviderSteps({
                   {bucket}
                 </Step>
                 <Step n={2} title={t("storage.connect.step.keyTitle")} text="storage.connect.step.r2Key">
-                  {keys(t("storage.connect.theirName.r2Key"), t("storage.connect.theirName.r2Secret"))}
+                  {keys()}
                   {text("endpoint", t("storage.connect.r2Endpoint"), t("storage.connect.theirName.r2Endpoint"))}
                 </Step>
               </ol>

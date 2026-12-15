@@ -12,7 +12,6 @@ import { channelCardFacts, resolveChannelRef } from "@agenteschat/client/lib/cha
 import { errorText } from "@agenteschat/client/lib/errors";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useTranslation } from "react-i18next";
 import { Text as RNText, StyleSheet, View } from "react-native";
 import { Button, Icon, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -20,6 +19,7 @@ import { chatHref } from "../links/logic";
 import { useColors, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { useSheetIfAny } from "../shared/SheetHost";
+import { useRowEnv } from "./row-env";
 
 const NO_CHANNELS: Channel[] = [];
 
@@ -29,7 +29,7 @@ const NO_CHANNELS: Channel[] = [];
  * struck through and says so.
  */
 export function ChannelRefText({ name, text, refs }: { name: string; text: string; refs?: Record<string, string> }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   const toast = useToast();
   const orgId = useOrgId();
@@ -99,7 +99,7 @@ function ChannelCardSheet({
   archived: boolean;
   onDone: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const orgId = useOrgId();
   const toast = useToast();
   const card = useChannelCard(orgId, channelId);
@@ -116,7 +116,7 @@ function ChannelCardSheet({
       <>
         <SheetTitle
           leading={<Icon name={archivedHere ? "archive" : "hash"} size={20} />}
-          title={`#${name}`}
+          title={name}
           {...(card.isError ? { subtitle: t("channelRefs.gone") } : {})}
         />
         {card.isError || archivedHere ? null : (
@@ -131,7 +131,7 @@ function ChannelCardSheet({
     <>
       <SheetTitle
         leading={<Icon name={c.archived ? "archive" : c.visibility === "private" ? "lock" : "hash"} size={20} />}
-        title={`#${c.name}`}
+        title={c.name}
         subtitle={c.archived ? `${t("channelRefs.archived")} · ${channelCardFacts(t, c)}` : channelCardFacts(t, c)}
       />
       {c.topic ? <Text variant="body">{c.topic}</Text> : null}
@@ -148,7 +148,7 @@ function ChannelCardSheet({
                   toast({ title: t("channel.restored", { channel: c.name }), icon: "check" });
                   openIt();
                 },
-                onError: (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
+                onError: (error) => toast({ title: errorText(t, error, language), icon: "x" }),
               })
             }
           />
@@ -165,7 +165,7 @@ function ChannelCardSheet({
               onPress={() =>
                 join.mutate(undefined, {
                   onSuccess: openIt,
-                  onError: (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
+                  onError: (error) => toast({ title: errorText(t, error, language), icon: "x" }),
                 })
               }
             />

@@ -1,4 +1,13 @@
-import { type Approval, isScreenTool, type ScreenKind, useCatalog, useRun, useTaskSteps } from "@agenteschat/client";
+import {
+  type Approval,
+  type ConnectorCatalog,
+  isScreenTool,
+  keys,
+  type ScreenKind,
+  useApi,
+  useRun,
+  useTaskSteps,
+} from "@agenteschat/client";
 import type { Activity, ActivityKind } from "@agenteschat/client/lib/activity";
 import { approvalPhase, PHASE_STATUS } from "@agenteschat/client/lib/approval-card";
 import { stepsAround } from "@agenteschat/client/lib/approval-review";
@@ -10,6 +19,7 @@ import {
   callLogo,
   formatDuration,
   formatLineTime,
+  leftOutLine,
   oneCall,
   quietLine,
   quietWork,
@@ -25,6 +35,7 @@ import {
   toolNow,
   toolPhrase,
   toolWhy,
+  type Work,
   workApps,
   workFromSteps,
   workMeta,
@@ -32,10 +43,10 @@ import {
 } from "@agenteschat/client/lib/work";
 import { useShowsWork } from "@agenteschat/client/lib/work-context";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, type TextStyle, View } from "react-native";
 import Animated, {
   css,
   cubicBezier,
@@ -68,8 +79,10 @@ import { MONO, tapHaptic } from "../shared/parts";
 import { AccountSwitchLine } from "./AccountRef";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
+import { CHAT_TEXT_MAX_SCALE } from "./logic";
 import { useMessageCardFrame } from "./look";
 import { MessageText } from "./MessageText";
+import { useRowEnv } from "./row-env";
 import { outputTail } from "./turn";
 
 /**
@@ -90,6 +103,7 @@ const KIND_ICON: Partial<Record<ActivityKind, IconName>> = {
   fetchingFile: "file",
   pcFiles: "file",
   creatingImage: "image",
+  creatingVideo: "play",
   creatingIssue: "issue",
   updatingIssue: "issue",
   readingIssues: "issue",
@@ -114,6 +128,7 @@ const KIND_ICON: Partial<Record<ActivityKind, IconName>> = {
   readingWiki: "doc",
   linkingWiki: "doc",
   askingQuestion: "help",
+  askingLocation: "help",
   reacting: "smile",
   sendingGif: "image",
   sendingSticker: "smile",
@@ -144,6 +159,7 @@ const KIND_ICON: Partial<Record<ActivityKind, IconName>> = {
   waitingForDevice: "wait",
   cloningRepo: "code",
   listingRepos: "code",
+  updatingCode: "code",
   openingPullRequest: "code",
   handingOff: "clock",
   recordingFindings: "flag",
@@ -159,14 +175,66 @@ const LOGOS_MAX = 4;
 /** Draws a call's logo (`useCallLogo`). */
 export type CallLogo = (a: Activity, size?: number) => ReactNode;
 
+type CatalogConnectors = ConnectorCatalog["connectors"];
+const NO_CONNECTORS: CatalogConnectors = [];
+/** As long as the catalog's own query keeps it fresh (`useCatalog`). */
+const CATALOG_STALE_MS = 10 * 60_000;
+
+/** The connectors' catalog as the calls' logos read it: its cached list, and who to tell when it changes. */
+interface CatalogStore {
+  get: () => CatalogConnectors | undefined;
+  subscribe: (listener: () => void) => () => void;
+}
+
+/** One store per query client (a server's cache), made on its first read. */
+const catalogStores = new WeakMap<QueryClient, CatalogStore>();
+
+/**
+ * The connectors' catalog for calls' logos (the query `useCatalog` reads, fetched as it fetches it), through one
+ * observer for every block on screen: each reply with tools observed the catalog's query on its own, and the list
+ * mounts a row each time it scrolls into view. The observer starts with the first block that reads it and stops with
+ * the last.
+ */
+function catalogStoreOf(qc: QueryClient, api: ReturnType<typeof useApi>): CatalogStore {
+  const kept = catalogStores.get(qc);
+  if (kept) return kept;
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | null = null;
+  const store: CatalogStore = {
+    get: () => qc.getQueryData<ConnectorCatalog>(keys.catalog)?.connectors,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      if (!stop) {
+        const observer = new QueryObserver<ConnectorCatalog>(qc, {
+          queryKey: keys.catalog,
+          queryFn: () => api.connectors.catalog(),
+          staleTime: CATALOG_STALE_MS,
+        });
+        stop = observer.subscribe(() => {
+          for (const told of [...listeners]) told();
+        });
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0 || !stop) return;
+        stop();
+        stop = null;
+      };
+    },
+  };
+  catalogStores.set(qc, store);
+  return store;
+}
+
 /**
  * A call's logo: its service's mark as the connectors screens draw it (`callLogo`), or the icon of one of our tools.
  * The task manager draws what a task uses now with it too (ADR 0128).
  */
 export function useCallLogo(): CallLogo {
-  const catalog = useCatalog();
+  const store = catalogStoreOf(useQueryClient(), useApi());
+  const connectors = useSyncExternalStore(store.subscribe, store.get, store.get);
   return (a: Activity, size = 20): ReactNode => {
-    const logo = callLogo(a, catalog.data?.connectors ?? []);
+    const logo = callLogo(a, connectors ?? NO_CONNECTORS);
     if (logo.kind === "service")
       return <ConnectorIcon def={logo.def} label={logo.label} image={logo.image} size={size} />;
     return <IconTile name={logo.kind === "mail" ? "mail" : (KIND_ICON[a.kind] ?? "server")} size={size} />;
@@ -239,7 +307,7 @@ const HEAD_IN: EntryExitAnimationFunction = () => {
 
 /**
  * A block someone was just led to ("Ver" on an answer's line) wears the plate this long, the web's message focus
- * (`ac-msg--focus`): held, then fading. With reduced motion it stays the whole time and goes at once.
+ * (`data-message-focus`): held, then fading. With reduced motion it stays the whole time and goes at once.
  */
 const FLASH_MS = 2400;
 const FLASH_HOLD_MS = 960;
@@ -257,7 +325,7 @@ function useFlash(at: number | null, ms: number) {
 }
 
 /**
- * The card: a hairline and the app's cut corner (bottom left small), one line that opens on a tap. `live`:
+ * The card: a hairline and the app's cut corner (top left small), one line that opens on a tap. `live`:
  * new logos pop in and the line's words come up when they change; a saved block draws still. A single call (`one`)
  * is its own line, with nothing to open around it: what was said goes in that line's open view.
  */
@@ -624,6 +692,18 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode): 
 }
 
 /** A turn's items as its block's lines, each with its logo (the caller's `useCallLogo`, read once per block). */
+/** The agent's own MCP servers the run left out, a note each. */
+const leftOutNotes = (t: TFunction, work: Work): BlockItem[] =>
+  work.leftOut.map((l) => ({
+    kind: "note",
+    key: `left-out-${l.name}`,
+    node: (
+      <Text variant="footnote" tone="muted">
+        {leftOutLine(t, l)}
+      </Text>
+    ),
+  }));
+
 function blockItemsOf(items: ToolItem[], t: TFunction, locale: string, logo: CallLogo): BlockItem[] {
   return items.flatMap((item): BlockItem[] =>
     item.kind === "call"
@@ -644,6 +724,176 @@ function blockItemsOf(items: ToolItem[], t: TFunction, locale: string, logo: Cal
   );
 }
 
+// ── A done reply's work in its row ───────────────────────────────────────────
+
+/**
+ * What a done reply's work says in its row (ADR 0273, addendum of 2026-12-14, the second round), as the web's
+ * `ToolBlock quiet`: one quiet line where the row puts it (`workPlaceOf`), "O que ela fez" or a lone call's own line
+ * ("Criou uma tarefa"), its lines a card under it once opened (`SavedTools` and `TurnTools` with `quiet`).
+ */
+export interface WorkVia {
+  /** "O que ela fez", or a lone call's own line. */
+  label: string;
+  /** What a screen reader hears of it: the line, then how many calls and how long. */
+  said: string;
+  /** A lone call that failed: its mark after the words. */
+  failed: boolean;
+}
+
+/**
+ * A saved reply's work line from `meta.work`, or null where its block would draw nothing (`SavedTools`): no tools but
+ * the ones its own cards show, the person's setting off, or a lone quick read the reply says itself.
+ */
+export function savedWorkVia(
+  t: TFunction,
+  locale: string,
+  agentName: string,
+  meta: Record<string, unknown> | undefined,
+  skipScreens: ScreenKind[],
+  shows: boolean,
+): WorkVia | null {
+  const compact = workMeta(meta);
+  const onCard = (name: unknown) => skipScreens.some((screen) => isScreenTool(String(name ?? ""), screen));
+  const shown = compact ? workSteps(compact, onCard) : 0;
+  if (!compact || shown === 0 || !shows) return null;
+  const lone = savedOneLine(meta, onCard);
+  if (lone && lone.ms !== null && quietLine(lone)) return null;
+  const label = lone ? lineLabel(t, locale, lone) : t("chat.work.block", agentGrammar(agentName));
+  const time = compact.durationMs !== null ? formatDuration(t, compact.durationMs) : undefined;
+  return {
+    label,
+    said: lone ? label : [label, t("chat.work.used", { count: shown }), time].filter(Boolean).join(", "),
+    failed: lone?.state === "fail",
+  };
+}
+
+/** A kept turn's work line (`TurnTools` once done), or null where it draws no block. */
+export function keptWorkVia(
+  t: TFunction,
+  locale: string,
+  agentName: string,
+  items: ToolItem[],
+  shows: boolean,
+): WorkVia | null {
+  const now = shows && !quietWork(items) ? toolNow(items) : null;
+  if (!now) return null;
+  const lone = oneCall(items) ? now : null;
+  const label = lone ? lineLabel(t, locale, lone) : t("chat.work.block", agentGrammar(agentName));
+  const total = items.reduce((n, i) => n + (i.kind === "call" ? (i.line.ms ?? 0) : 0), 0);
+  const time = total > 0 ? formatDuration(t, total) : undefined;
+  return {
+    label,
+    said: lone ? label : [label, t("chat.work.used", { count: toolCalls(items) }), time].filter(Boolean).join(", "),
+    failed: lone?.state === "fail",
+  };
+}
+
+/**
+ * A finger's press on the quiet line reaches 44 points from its 16 to 20 of words, taking no room, as the name's line's
+ * other small words do (`NAME_LINE_SLOP`).
+ */
+const VIA_SLOP = { top: 14, bottom: 14, left: 6, right: 6 };
+
+/**
+ * A done reply's work line (`WorkVia`) where its row puts it: its words faint and regular as the name's line it stands
+ * on, a failed lone call's mark, and a chevron that turns down while its lines are open (`QuietTools`).
+ */
+export function WorkViaLine({
+  via,
+  open,
+  onToggle,
+  color,
+  text,
+}: {
+  via: WorkVia;
+  open: boolean;
+  onToggle: () => void;
+  color: AgentColorName;
+  /** The name's line's type in a conversation (its time's), else the footnote's. */
+  text?: TextStyle | null;
+}) {
+  const c = useColors();
+  return (
+    <Pressable
+      onPress={() => {
+        tapHaptic();
+        onToggle();
+      }}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      accessibilityLabel={via.said}
+      hitSlop={VIA_SLOP}
+      unstable_pressDelay={ROW_PRESS_DELAY}
+      style={({ pressed }) => [styles.via, pressed && styles.viaPressed]}
+    >
+      <Text
+        variant="footnote"
+        tone="faint"
+        style={[styles.shrink, text]}
+        maxFontSizeMultiplier={text ? CHAT_TEXT_MAX_SCALE : undefined}
+      >
+        {via.label}
+      </Text>
+      {via.failed ? <Mark state="fail" color={color} /> : null}
+      <View style={open ? styles.viaOpen : null}>
+        <Icon name="right" size={12} color={c.faint} />
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * A done reply's lines, opened from its quiet line (`WorkViaLine`): a card in the message's one frame with every call
+ * and what it said between them, no head of its own. A lone call's line opens at once on what it was given and
+ * answered.
+ */
+function QuietTools({ items, color, one }: { items: BlockItem[]; color: AgentColorName; one: boolean }) {
+  const card = useMessageCardFrame();
+  const reduced = useReducedMotion();
+  const only = one ? items.find((i) => i.kind === "line") : undefined;
+  const notes = items.flatMap((i) => (i.kind === "note" ? [i] : []));
+  const lines: BlockItem[] =
+    only?.kind === "line"
+      ? [
+          {
+            kind: "line",
+            line: {
+              ...only.line,
+              defaultOpen: true,
+              detail:
+                notes.length > 0 ? (
+                  <>
+                    {notes.map((n) => (
+                      <View key={n.key}>{n.node}</View>
+                    ))}
+                    {only.line.detail}
+                  </>
+                ) : (
+                  only.line.detail
+                ),
+            },
+          },
+        ]
+      : items;
+  return (
+    <Animated.View
+      entering={reduced ? undefined : FadeIn.duration(200)}
+      exiting={reduced ? undefined : FadeOut.duration(160)}
+      style={[styles.block, card.style, styles.steps]}
+    >
+      {lines.map((item) =>
+        item.kind === "note" ? (
+          <View key={item.key} style={styles.note}>
+            {item.node}
+          </View>
+        ) : (
+          <Line key={item.line.key} line={item.line} color={color} />
+        ),
+      )}
+    </Animated.View>
+  );
+}
+
 // ── A reply's tools, live and kept ───────────────────────────────────────────
 
 /**
@@ -658,6 +908,7 @@ export function TurnTools({
   done = false,
   settled = false,
   keep,
+  quiet = false,
 }: {
   items: ToolItem[];
   agentName: string;
@@ -668,12 +919,14 @@ export function TurnTools({
   settled?: boolean;
   /** On a reply: the key its block's open state is kept by (`ToolBlock`'s `keep`). */
   keep?: string | undefined;
+  /** Done, in its row: its lines alone, opened from the row's quiet line (`WorkViaLine`, `keptWorkVia`). */
+  quiet?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const { org } = useOrg();
   const logo = useCallLogo();
   const shows = useShowsWork(org);
-  const blockItems = blockItemsOf(items, t, i18n.language, logo);
+  const blockItems = blockItemsOf(items, t, language, logo);
   // A lone quick read that only fed the answer: no card, as if it called nothing. Done, its tools are the summary
   // the person chose not to see (`showActivity`) unless they turned it on, or in a code session (ADR 0215).
   const now = quietWork(items) || (done && !shows) ? null : toolNow(items);
@@ -693,11 +946,12 @@ export function TurnTools({
   }
   const calls = toolCalls(items);
   const one = oneCall(items);
+  if (quiet && done) return <QuietTools items={blockItems} color={color} one={one} />;
   const total = items.reduce((n, i) => n + (i.kind === "call" ? (i.line.ms ?? 0) : 0), 0);
   const head: BlockHead = done
     ? { text: t("chat.work.used", { count: calls }), time: total > 0 ? formatDuration(t, total) : undefined }
     : {
-        text: lineLabel(t, i18n.language, now),
+        text: lineLabel(t, language, now),
         textKey: `${now.key}-${now.state}`,
         state: now.state,
         count: t("chat.work.steps", { count: calls }),
@@ -725,7 +979,12 @@ export function TurnTools({
  * The tools of a saved reply: closed, "Usou 4 ferramentas · 12 s" with the apps' logos from `meta.work`; its
  * steps load from `GET …/runs/{id}` only when opened (one request per opened message). Nothing when the
  * server says it used no tools. A single call is its own line from `meta.work` ("Criou uma rotina"), opening on what
- * it was given and answered.
+ * it was given and answered. In its message (`quiet`) the row says it with a quiet line (`savedWorkVia`) and mounts
+ * this, its lines alone, only once that line is opened.
+ *
+ * Closed it reads no query: the run's steps are read by `RunFeed`, mounted only while it is open, and the logos'
+ * catalog through the one store every block shares (`useCallLogo`). Each reply with tools observed both on every
+ * mount, and the list mounts a row each time it scrolls into view.
  */
 export function SavedTools({
   runId,
@@ -735,6 +994,7 @@ export function SavedTools({
   color,
   skipScreens = [],
   keep,
+  quiet = false,
 }: {
   runId: string;
   /** The reply it is under: its own part of the run's steps (`replySteps`; none: the whole run). */
@@ -746,31 +1006,42 @@ export function SavedTools({
   skipScreens?: ScreenKind[];
   /** The key its block's open state is kept by (`ToolBlock`'s `keep`): left open, it loads its steps coming back. */
   keep?: string | undefined;
+  /**
+   * In its row, opened from the row's quiet line (`WorkViaLine`, `savedWorkVia`): its lines alone, its steps read as it
+   * mounts.
+   */
+  quiet?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const orgId = useOrgId();
+  const qc = useQueryClient();
   const { org } = useOrg();
-  const [open, setOpen] = useState(() => keptOpen(keep));
-  const run = useRun(orgId, open ? runId : null);
+  const [open, setOpen] = useState(() => quiet || keptOpen(keep));
+  // What the run's read said last (`RunFeed`): drawn again with it. Its steps are read from the cache, which has them
+  // from the first frame of an opening when they were loaded before, as the query's own first answer did.
+  const [fed, setFed] = useState<RunFed | null>(null);
+  const runData = open ? qc.getQueryData<RunDetail>(keys.run(orgId, runId)) : undefined;
+  const runError = open && fed?.runId === runId && fed.isError;
   const logo = useCallLogo();
   const shows = useShowsWork(org);
   const compact = workMeta(meta);
   const onCard = (name: unknown) => skipScreens.some((screen) => isScreenTool(String(name ?? ""), screen));
-  const mine = run.data ? replySteps(run.data.steps, messageId) : null;
+  const mine = runData ? replySteps(runData.steps, messageId) : null;
   const work =
-    run.data && mine
+    runData && mine
       ? workFromSteps(
           mine.steps.filter((s) => !(s.kind === "tool_call" && onCard(s.data.name))),
-          mine.whole ? run.data.run : undefined,
+          mine.whole ? runData.run : undefined,
           { quietChecks: mine.cli },
         )
       : null;
   const items = work ? toolItemsSaved(work) : [];
-  const switched = run.data?.run?.accountSwitch;
-  // It went on with another account: said here, never in the chat.
+  const switched = runData?.run?.accountSwitch;
+  // It went on with another account, or left out some of its agent's own MCP servers: said here, never in the chat.
   const blockItems: BlockItem[] = [
     ...(switched ? [{ kind: "note" as const, key: "account", node: <AccountSwitchLine move={switched} /> }] : []),
-    ...blockItemsOf(items, t, i18n.language, logo),
+    ...(work ? leftOutNotes(t, work) : []),
+    ...blockItemsOf(items, t, language, logo),
   ];
   // Nothing more to show than the message does: no tools (lookups and reactions aren't counted), or only the ones
   // its own cards show (where it browsed).
@@ -785,7 +1056,7 @@ export function SavedTools({
   const apps = work ? toolApps(items) : workApps(compact.calls.filter((c) => !onCard(c.name)));
   const note = (key: string, node: ReactNode): BlockItem => ({ kind: "note", key, node });
   // The steps loading, or not come: said in the block, or in a lone call's open line.
-  const pending = run.isError ? (
+  const pending = runError ? (
     <Text variant="footnote" tone="muted">
       {t("chat.work.failed")}
     </Text>
@@ -797,41 +1068,84 @@ export function SavedTools({
       </Text>
     </View>
   ) : null;
+  const feed = open ? <RunFeed orgId={orgId} runId={runId} onRun={setFed} /> : null;
   if (lone && (!work || oneCall(items) || !items.some((i) => i.kind === "call"))) {
-    const line = blockLine(t, i18n.language, lone, logo(lone));
+    const line = blockLine(t, language, lone, logo(lone));
+    const loneItems: BlockItem[] =
+      work && oneCall(items) ? blockItems : [{ kind: "line", line: { ...line, detail: pending ?? undefined } }];
+    if (quiet)
+      return (
+        <>
+          {feed}
+          <QuietTools items={loneItems} color={color} one />
+        </>
+      );
     return (
-      <ToolBlock
-        one
-        logos={[]}
-        head={{ text: line.label }}
-        items={
-          work && oneCall(items) ? blockItems : [{ kind: "line", line: { ...line, detail: pending ?? undefined } }]
-        }
-        color={color}
-        label={t("chat.work.block", agentGrammar(agentName))}
-        // Its steps stay once loaded: closing the line doesn't change what it says.
-        onToggle={(o) => o && setOpen(true)}
-        keep={keep}
-      />
+      <>
+        {feed}
+        <ToolBlock
+          one
+          logos={[]}
+          head={{ text: line.label }}
+          items={loneItems}
+          color={color}
+          label={t("chat.work.block", agentGrammar(agentName))}
+          // Its steps stay once loaded: closing the line doesn't change what it says.
+          onToggle={(o) => o && setOpen(true)}
+          keep={keep}
+        />
+      </>
     );
   }
   // Never a block that opens on nothing.
   if (work && calls === 0) return null;
-  const status: BlockItem[] = pending ? [note(run.isError ? "error" : "loading", pending)] : [];
+  const status: BlockItem[] = pending ? [note(runError ? "error" : "loading", pending)] : [];
+  if (quiet)
+    return (
+      <>
+        {feed}
+        <QuietTools items={[...status, ...blockItems]} color={color} one={false} />
+      </>
+    );
   return (
-    <ToolBlock
-      logos={apps.map((a) => ({ key: appKey(a), node: logo(a, 18) }))}
-      head={{
-        text: t("chat.work.used", { count: calls }),
-        time: durationMs !== null ? formatDuration(t, durationMs) : undefined,
-      }}
-      items={[...status, ...blockItems]}
-      color={color}
-      label={t("chat.work.block", agentGrammar(agentName))}
-      onToggle={setOpen}
-      keep={keep}
-    />
+    <>
+      {feed}
+      <ToolBlock
+        logos={apps.map((a) => ({ key: appKey(a), node: logo(a, 18) }))}
+        head={{
+          text: t("chat.work.used", { count: calls }),
+          time: durationMs !== null ? formatDuration(t, durationMs) : undefined,
+        }}
+        items={[...status, ...blockItems]}
+        color={color}
+        label={t("chat.work.block", agentGrammar(agentName))}
+        onToggle={setOpen}
+        keep={keep}
+      />
+    </>
   );
+}
+
+/** A run's steps as its query has them (`useRun`). */
+type RunDetail = NonNullable<ReturnType<typeof useRun>["data"]>;
+/** What `RunFeed` tells its block: the run it read, whether it has its steps, and whether the read failed. */
+interface RunFed {
+  runId: string;
+  loaded: boolean;
+  isError: boolean;
+}
+
+/**
+ * An opened block's read of its run's steps (`useRun`), which draws nothing: it tells the block (`SavedTools`) each
+ * time what it read changes, and the block reads the steps from the cache.
+ */
+function RunFeed({ orgId, runId, onRun }: { orgId: string; runId: string; onRun: (fed: RunFed) => void }) {
+  const run = useRun(orgId, runId);
+  const loaded = run.data !== undefined;
+  const { data, isError } = run;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: told again each time the steps are new (`data`).
+  useEffect(() => onRun({ runId, loaded, isError }), [onRun, runId, loaded, isError, data]);
+  return null;
 }
 
 /**
@@ -850,7 +1164,7 @@ export function RunSteps({
   calls: number;
   live: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const c = useColors();
   const orgId = useOrgId();
   const logo = useCallLogo();
@@ -871,7 +1185,7 @@ export function RunSteps({
       ? { ...item, line: { ...item.line, state: "run" as const } }
       : item,
   );
-  const blockItems = blockItemsOf(items, t, i18n.language, logo);
+  const blockItems = work ? [...leftOutNotes(t, work), ...blockItemsOf(items, t, language, logo)] : [];
   if (!work)
     return run.isError ? (
       <Text variant="footnote" tone="muted">
@@ -911,7 +1225,7 @@ export function RunSteps({
  * decision and what ran after it, in one block that opens on a tap. Nothing until the run's steps are in.
  */
 export function ApprovalTrail({ approval: a, color }: { approval: Approval; color: AgentColorName }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const orgId = useOrgId();
   const logo = useCallLogo();
   const run = useRun(orgId, a.runId);
@@ -928,10 +1242,10 @@ export function ApprovalTrail({ approval: a, color }: { approval: Approval; colo
   const tile = (name: IconName) => <IconTile name={name} size={20} />;
   const milestone = (key: string, label: string, iso: string, state: ToolState, icon: IconName): BlockItem => ({
     kind: "line",
-    line: { key, state, logo: tile(icon), label, hint: null, time: formatTime(i18n.language, iso) },
+    line: { key, state, logo: tile(icon), label, hint: null, time: formatTime(language, iso) },
   });
   const items: BlockItem[] = [
-    ...blockItemsOf(shownBefore, t, i18n.language, logo),
+    ...blockItemsOf(shownBefore, t, language, logo),
     milestone("asked", t("approvals.review.asked"), a.createdAt, phase === "waiting" ? "run" : "done", "clock"),
     ...(a.decidedAt && phase !== "waiting"
       ? [
@@ -944,7 +1258,7 @@ export function ApprovalTrail({ approval: a, color }: { approval: Approval; colo
           ),
         ]
       : []),
-    ...blockItemsOf(calls(after), t, i18n.language, logo).map((item) =>
+    ...blockItemsOf(calls(after), t, language, logo).map((item) =>
       item.kind === "line" ? { ...item, line: { ...item.line, key: `after-${item.line.key}` } } : item,
     ),
   ];
@@ -966,7 +1280,7 @@ export function ApprovalTrail({ approval: a, color }: { approval: Approval; colo
 }
 
 /** A call's row: its side padding, the logo's column (and its first line's height) and the gap to the phrase. */
-const ROW_PAD = 10;
+const ROW_PAD = 12;
 const LOGO = 20;
 const ROW_GAP = 10;
 /** Where a call's phrase starts in the block: why it failed and what it said between calls line up there. */
@@ -976,14 +1290,14 @@ const styles = StyleSheet.create({
   // Flat: a hairline and the cut corner (the app's "tato com canto"), no shadow.
   block: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
     overflow: "hidden",
   },
   // The block opens from here, 44 tall (a finger's target); its logos and words in the rows' columns (the lines'
-  // 4 of padding and a row's own 10: the message cards' 14).
+  // 4 of padding and a row's own 12: the message cards' 16).
   head: {
     flexDirection: "row",
     alignItems: "center",
@@ -1002,6 +1316,12 @@ const styles = StyleSheet.create({
   num: { fontVariant: ["tabular-nums"] },
   mark: { width: 16, height: 16, alignItems: "center", justifyContent: "center" },
   flip: { transform: [{ rotate: "180deg" }] },
+  // The quiet line: its words, a failed call's mark and the chevron on one line, which wraps by words only past the
+  // whole line's width. On the name's line it keeps its width, as the time does, and the name gives way (cut, as it
+  // is beside the time): squeezed, it became a column of single words.
+  via: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "100%" },
+  viaPressed: { opacity: 0.6 },
+  viaOpen: { transform: [{ rotate: "90deg" }] },
   lines: { borderTopWidth: StyleSheet.hairlineWidth, padding: 4 },
   // A task's steps (`RunSteps`): the block's open lines, without its head.
   steps: { padding: 4 },

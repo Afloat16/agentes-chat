@@ -6,6 +6,8 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
 import { registerDeviceActions, runDeviceAction } from "@/features/devices/push";
+import { useAfterLaunch } from "@/features/launch/after-launch";
+import { landsOnRoot } from "@/features/links/landing";
 import { hrefForPush, notificationWebPath, pushAsNotification } from "@/features/links/logic";
 import { openWebPath } from "@/features/links/open-web";
 import { openWorkspace } from "@/features/server";
@@ -13,6 +15,7 @@ import { pushOpens } from "@/lib/org-choice";
 import {
   configureForegroundPush,
   ensureAndroidChannel,
+  ensureCallsChannel,
   type PushPermission,
   pushPermission,
   pushTurnedOff,
@@ -23,7 +26,7 @@ import { readPushData } from "@/lib/push-payload";
 import { placeAccounts, placeKey, signedInServers } from "@/lib/server";
 import { pushPlace } from "@/lib/server-choice";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
-import { router } from "@/ui/navigation";
+import { closeToHome, router } from "@/ui/navigation";
 import { useOrgMaybe } from "./org";
 
 interface PushApi {
@@ -52,15 +55,21 @@ let afterSwitch: Notifications.NotificationResponse | null = null;
 /**
  * Push for a signed-in person with an organization: registers silently when already allowed, says when our
  * sheet should come before the system's prompt (`@agenteschat/client/lib/push-offer`; never at launch, never inside a
- * conversation: Conversas opens it), and opens what a tapped notification is about.
+ * conversation: Conversas opens it), and opens what a tapped notification is about. The notification the app was
+ * opened with opens at once; registering (the permission, the token, the server's call, the lock screen's buttons)
+ * waits until the app is in view (`useAfterLaunch`), out of the first screen's way.
  */
 export function PushProvider({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation();
   const org = useOrgMaybe();
   const ready = Boolean(org);
+  const later = useAfterLaunch();
+  const registering = ready && later;
   const setOrgId = org?.setOrgId;
   const setOrgRef = useRef(setOrgId);
   setOrgRef.current = setOrgId;
+  const orgIdRef = useRef(org?.orgId);
+  orgIdRef.current = org?.orgId;
   const locale = i18n.language;
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -89,10 +98,11 @@ export function PushProvider({ children }: { children: ReactNode }) {
   // Register when already allowed; read what the phone allows again when the app comes back to the front
   // (Ajustes may have changed it), registering if it became allowed there.
   useEffect(() => {
-    if (!ready) return;
+    if (!registering) return;
     let alive = true;
     let was: PushPermission | null = null;
     void ensureAndroidChannel(t("mobile.push.channel"), t("mobile.push.channelDescription"));
+    void ensureCallsChannel(t("mobile.phoneCall.channel"), t("mobile.phoneCall.channelDescription"));
     const check = async () => {
       const now = await pushPermission();
       const off = await pushTurnedOff();
@@ -110,18 +120,18 @@ export function PushProvider({ children }: { children: ReactNode }) {
       alive = false;
       sub.remove();
     };
-  }, [ready, locale, t]);
+  }, [registering, locale, t]);
 
   // A device notification's buttons on the lock screen, in the person's language.
   useEffect(() => {
-    if (ready) void registerDeviceActions(t);
-  }, [ready, t]);
+    if (registering) void registerDeviceActions(t);
+  }, [registering, t]);
 
   // The system may hand the app a new token while it runs; it's registered again (ADR 0152, ADR 0178).
   useEffect(() => {
-    if (!ready) return;
+    if (!registering) return;
     return watchPushToken(() => localeRef.current);
-  }, [ready]);
+  }, [registering]);
 
   // A tapped notification opens its screen (after switching to its organization).
   useEffect(() => {
@@ -155,7 +165,8 @@ export function PushProvider({ children }: { children: ReactNode }) {
       }
       const orgId = data.orgId;
       if (orgId && !pushOpens(qc.getQueryData<Me | null>(keys.me)?.organizations ?? [], orgId)) return;
-      if (orgId) setOrgRef.current?.(orgId);
+      // Another workspace of this server: it comes on screen with the notification's screen, in one change (below).
+      const switching = Boolean(orgId && orgId !== orgIdRef.current);
       // A button pressed on the notification (Stop, Let it join…): done first, then its screen opens as a tap would.
       if (orgId && response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER)
         runDeviceAction(api, orgId, data, response.actionIdentifier);
@@ -174,7 +185,20 @@ export function PushProvider({ children }: { children: ReactNode }) {
         const href = hrefForPush(data, status);
         // No screen of its own in the app (the workspace's billing hold): its page on the web, in the in-app browser.
         const web = href || !orgId ? null : notificationWebPath(pushAsNotification(data), orgId);
-        setTimeout(() => (web ? openWebPath(web) : router.push(href ?? "/activity")), 0);
+        const to = href ?? "/activity";
+        // A tap that launches the app pushes before the app's stacks are up, and expo-router builds a stack that
+        // isn't up yet with the pushed screen alone: no screen under it, no back button. With its anchor the screen
+        // comes with the tabs under it, as from a tap inside the app. A tab's root is its stack's bottom already.
+        const anchor = landsOnRoot(to) ? undefined : { withAnchor: true };
+        setTimeout(() => {
+          // The workspace on screen leaves with its screens, as choosing another one in the workspaces list does
+          // (`closeToHome`): left under the notification's screen, Back landed on them read in the new workspace, a
+          // conversation with no name and no messages. The switch, the close and the push go in one change.
+          if (orgId) setOrgRef.current?.(orgId);
+          if (switching) closeToHome();
+          if (web) openWebPath(web);
+          else router.push(to, anchor);
+        }, 0);
       });
     };
     if (afterSwitch) {

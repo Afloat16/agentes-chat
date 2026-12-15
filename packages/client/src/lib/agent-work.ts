@@ -44,6 +44,15 @@ export function agentWork(
   };
 }
 
+/** Availability and waits follow the agent. A scheduled return belongs to the conversation where it will land. */
+export function workForConversation(
+  work: AgentWork | null | undefined,
+  channelId: string | null | undefined,
+): AgentWork | null {
+  if (work?.state === "later" && (!channelId || work.channelId !== channelId || work.threadId !== null)) return null;
+  return work ?? null;
+}
+
 /**
  * What a hand-off's run (`runId`, the list's) waits on the viewer for, from its agent's work for them: only when that
  * work is this run, since another run of the agent may be the one that waits on them.
@@ -70,15 +79,23 @@ export interface WorkPlaceNames {
   here?: string | null;
 }
 
-/** A list's line: its words, a shorter form for when they don't fit, the time and the tone. */
+/**
+ * A list's line: its status (the lists draw it as a badge), a shorter form for when it doesn't fit, where the work is,
+ * the time and the tone.
+ */
 export interface WorkLine {
-  /** "ajudando a Ada", "#vendas", "aqui", "esperando você", "esperando aprovação", "na fila". */
+  /** The status: "working", "waiting on you", "waiting for approval", "in line", "back at 00:32". */
   text: string;
   /** "trabalhando", "esperando", "na fila". */
   short: string;
   /** "22 min"; null in the first minute. */
   time: string | null;
   tone: WorkTone;
+  /**
+   * Where it works or for whom, while it works ("helping Ada", "#sales", "here", "in a routine"): the row's title
+   * and the profile say it, never the status. None when nothing more than "working" is known.
+   */
+  place?: string;
 }
 
 /** A neutral wait in a list's words: "esperando aprovação", "esperando o computador", "IA não responde". */
@@ -109,7 +126,10 @@ function workPlace(t: TFunction, work: AgentWork, names: WorkPlaceNames): string
   return channel ? `#${channel}` : t("agentWork.working");
 }
 
-/** An agent's line in a list (the sidebar, the members column, the phone's rows), or null with no work. */
+/**
+ * An agent's line in a list (the sidebar, the members column, the phone's rows), or null with no work: a status, never
+ * a place, so every row reads the same way.
+ */
 export function workLine(
   t: TFunction,
   locale: string,
@@ -123,8 +143,11 @@ export function workLine(
   switch (work.state) {
     case "you":
       return { text: t("agentWork.you"), short: t("agentWork.waiting"), time, tone };
-    case "working":
-      return { text: workPlace(t, work, names), short: t("agentWork.working"), time, tone };
+    case "working": {
+      const word = t("agentWork.working");
+      const place = workPlace(t, work, names);
+      return { text: word, short: word, time, tone, ...(place !== word ? { place } : {}) };
+    }
     case "queued":
       return { text: t("agentWork.queued"), short: t("agentWork.queued"), time, tone };
     // A return says when, never for how long.

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import type {
   Agent,
   AgentBrain,
@@ -11,6 +11,7 @@ import type {
 } from "@agenteschat/client";
 import { ApiError, applyMachineEvent, keys } from "@agenteschat/client";
 import { LOGIN_RECONNECT_MS } from "@agenteschat/client/lib/machines";
+import { CATCH_UP_MS } from "@agenteschat/client/lib/no-ai";
 import { LOGIN_PER_AGENT } from "@agenteschat/client/lib/plans";
 import { en } from "@agenteschat/i18n";
 import { icons } from "@agenteschat/ui";
@@ -342,6 +343,7 @@ describe("Conectar uma IA: one picker, plans first", () => {
       "Gemini",
       "Grok",
       "Cursor",
+      "Devin",
       "OpenCode",
       "GLM Coding",
       "Kimi Code",
@@ -354,6 +356,7 @@ describe("Conectar uma IA: one picker, plans first", () => {
       "gemini",
       "grok",
       "cursor",
+      "devin",
       "opencode",
       "zai",
       "kimi",
@@ -364,7 +367,9 @@ describe("Conectar uma IA: one picker, plans first", () => {
     const panel = within(dialog).getByRole("region", { name: "Seu plano do Claude" });
     // Right under the select: nothing comes between a choice and its steps.
     expect(select.closest(".ac-select")?.nextElementSibling).toBe(panel);
-    expect(panel.textContent).toContain("Pro, Max, Ultra, Team ou Enterprise");
+    // Named alone: no plans under its name (`planTiers`).
+    expect(panel.querySelector(".ai-panel__sub")).toBeNull();
+    expect(panel.textContent).not.toContain("Pro, Max");
     expect(within(panel).getByRole("button", { name: "Entrar com Claude" })).toBeTruthy();
     // The sign-in step is its title, its ⓘ and its button: the title names the account, the button the sign-in,
     // and the ⓘ says what to do on the wrong account and where the account stays. Its one step takes no number.
@@ -443,13 +448,11 @@ describe("Conectar uma IA: one picker, plans first", () => {
     expect(within(panel).getByRole("link", { name: "Abrir z.ai" }).getAttribute("href")).toBe(
       "https://z.ai/manage-apikey/apikey-list",
     );
-    // Each step is its title and its control: the team plan's key and where the key goes are their ⓘ, and the
-    // field is described by its own.
+    // Each step is its title and its control: the team plan's key is its ⓘ, and the field has none.
     expect(hintOf("Crie a chave do seu plano", panel).text).toBe(
       "Num plano de equipe, use a chave da página Team\u00a0Plan.",
     );
-    const safe = hintOf("Cole a chave aqui", panel);
-    expect(safe.text).toBe("A chave vai criptografada para o MacBook e\u00a0fica\u00a0só\u00a0lá.");
+    expect(shownText(panel)).not.toMatch(/criptografad|cifrad/);
     // The foot names the plan, and its terms are the plan's maker's.
     const foot = panel.querySelector(".ac-card__foot") as HTMLElement;
     expect(shownText(foot)).toBe("Atende outras pessoasA Ada só atende você, pelo seu plano GLM Coding.");
@@ -457,9 +460,6 @@ describe("Conectar uma IA: one picker, plans first", () => {
       "Z.ai diz que o plano é só de quem assina. Deixar outras pessoas usarem o seu é uma zona cinzenta nos termos do plano.",
     );
     expect(shownText(panel)).not.toMatch(/Fica em|Num plano de equipe|criptografada|só de quem assina/);
-    expect(within(panel).getByLabelText("Chave do GLM Coding").getAttribute("aria-describedby")).toBe(
-      safe.button.getAttribute("aria-describedby"),
-    );
     // Z.ai publishes no prefix for its keys: no example in the field, never a bare "…". Colar sits inside the field,
     // and sending waits for a key: no greyed button under an empty field.
     expect(within(panel).getByLabelText("Chave do GLM Coding").hasAttribute("placeholder")).toBe(false);
@@ -533,7 +533,7 @@ describe("Conectar uma IA: one picker, plans first", () => {
     await settle(4);
     expect(calls(state, "machines.beginAccountLogin")).toHaveLength(0);
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
-    expect(panel.textContent).toContain("Plus, Pro, Business ou Enterprise");
+    expect(panel.textContent).not.toContain("Plus, Pro, Business");
     expect(panel.textContent).toContain("Permita o login com código no ChatGPT");
     expect(within(panel).getByRole("link", { name: "Abrir as configurações do ChatGPT" }).getAttribute("href")).toBe(
       "https://chatgpt.com/#settings/Security",
@@ -1111,6 +1111,31 @@ describe("Conectar uma IA: one picker, plans first", () => {
     expect(calls(state, "machines.checkClis")).toHaveLength(1);
   });
 
+  test("Codex only for root on a computer whose agents are users of their own: why, and the install for all of them", async () => {
+    const options = fakeAgentBrain(ADA_ID).options.map((o) =>
+      o.kind === "codex" ? { ...o, available: false, reason: "cant_start" as const } : o,
+    );
+    const name = "srv-1";
+    const { dialog, choose, state } = await connect({
+      machine: {
+        os: "linux",
+        name,
+        mode: "system",
+        cliInstall: true,
+        cliErrors: { codex: "home_only" },
+        cliFetchable: ["claude", "codex"],
+      },
+      brain: { computer: { machineId: "machine_1", name, online: true }, options },
+    });
+    await choose("ChatGPT");
+    const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
+    expect(panel.textContent).toContain("O Codex está instalado só para o root no srv-1, onde os agentes não chegam.");
+    expect(panel.textContent).not.toContain("home_only");
+    await click(within(panel).getByRole("button", { name: "Instalar o Codex para mim" }));
+    await settle(4);
+    expect(calls(state, "machines.cliInstall").map((c) => c.args.at(-1))).toContain("start");
+  });
+
   test("on a Windows PC: OpenCode that won't start says what it printed", async () => {
     const said = "Error: Cannot find module 'opencode-windows-x64/package.json'";
     const name = "Estudio-PC";
@@ -1210,7 +1235,16 @@ describe("Conectar uma IA: one picker, plans first", () => {
     api.machines.computerSetup = () => new Promise(() => {});
     await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
     await settle(6);
-    await click(screen().getByRole("button", { name: "Adicionar conta" }));
+    // What it opens on waits for that answer, then shows anyway after `CATCH_UP_MS`.
+    jest.useFakeTimers();
+    try {
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Adicionar conta" })));
+      expect(screen().queryByRole("dialog", { name: "Conectar uma IA" })).toBeNull();
+      await act(async () => jest.advanceTimersByTime(CATCH_UP_MS));
+    } finally {
+      jest.useRealTimers();
+    }
+    await settle(3);
     const dialog = screen().getByRole("dialog", { name: "Conectar uma IA" });
     expect(within(dialog).queryByRole("button", { name: "Conectar um computador" })).toBeNull();
     expect(dialog.textContent).not.toMatch(/Conecte um seu|computador conectado/);
@@ -1333,7 +1367,7 @@ describe("Conectar uma IA: one picker, plans first", () => {
     expect(panel.textContent).not.toContain("sendo instalado");
   });
 
-  test("on the Cloud, a program that never arrived: no promise of an install, and a key is the way on", async () => {
+  test("on the Cloud, a program that never arrived: not installed, on our side, and a key is the way on", async () => {
     const options = fakeAgentBrain(ADA_ID).options.map((o) =>
       o.kind === "codex" ? { ...o, available: false, reason: "not_installed" as const } : o,
     );
@@ -1344,7 +1378,9 @@ describe("Conectar uma IA: one picker, plans first", () => {
     });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
-    expect(panel.textContent).toContain("não vai mudar sozinho");
+    expect(panel.textContent).toContain(
+      "O Codex não está instalado no Computador da Acme. Isso é do nosso lado, não do seu plano.",
+    );
     expect(panel.textContent).not.toContain("sendo instalado");
     expect(within(panel).getByRole("button", { name: "Usar uma chave de API agora" })).toBeTruthy();
   });
@@ -1437,10 +1473,9 @@ describe("Conectar uma IA: one picker, plans first", () => {
     // Right under its select; Claude's panel is gone from above it.
     expect(aiSelect(dialog, "Provedor").closest(".ac-select")?.nextElementSibling).toBe(panel);
     expect(within(dialog).queryByRole("region", { name: "Seu plano do Claude" })).toBeNull();
-    // The way to pay just chosen already names it: no head again, and who charges for it, once.
+    // The way to pay just chosen already names it: no head again.
     expect(panel.querySelector(".ai-panel__head")).toBeNull();
-    expect(shownText(panel).split("Você paga pelo uso, direto ao provedor.")).toHaveLength(2);
-    expect(shownText(panel)).toContain("Todo agente sem plano pensa com ela.");
+    expect(shownText(panel)).not.toContain("pensa com ela");
     // Every maker, the most used first; a workspace's own endpoint last (ADR 0146).
     const makers = await openAiSelect(dialog, "Provedor");
     expect(makers.map((o) => o.textContent)).toEqual([
@@ -1501,9 +1536,11 @@ describe("Conectar uma IA: one picker, plans first", () => {
     await click(within(panel).getByRole("button", { name: "Salvar chave" }));
     await settle(4);
     expect(calls(state, "agents.addCredential")).toHaveLength(1);
-    // The workspace already thinks with another key: said, with the way to switch.
-    expect(panel.textContent).toContain("Salva. Os agentes ainda pensam com Claude da Acme.");
-    expect(within(panel).getByRole("button", { name: "Usar esta chave para todos" })).toBeTruthy();
+    // The workspace already thinks with another key: said in place of the key's steps, with the way to switch.
+    expect(panel.isConnected).toBe(false);
+    expect(dialog.textContent).toContain("Chave Claude salva");
+    expect(dialog.textContent).toContain("Seus agentes ainda pensam com Claude da Acme.");
+    expect(within(dialog).getByRole("button", { name: "Usar esta chave para todos" })).toBeTruthy();
   });
 
   test("while a key saves, nothing that belongs to it moves: the way to pay, its maker, the field", async () => {
@@ -1747,33 +1784,21 @@ describe("Atende outras pessoas, in the plan's panel", () => {
 });
 
 describe("All agents: one plan for the team, a login per agent", () => {
-  test("the team's first screen: whom on one line, the AIs as the list, a plan asking one login per agent says so", async () => {
+  test("the team's first screen: whom on one line, the AIs as the list, one line each; the footer's note and Not now", async () => {
     const { dialog } = await connect({ crew: true });
     expect(inBand(dialog)).toBe(true);
     expect(shownText(dialog)).toContain("Conectar uma IA para o time");
     const line = dialog.querySelector(".arrival-forline") as HTMLElement;
     expect(line.querySelectorAll(".ac-avatar")).toHaveLength(3);
     expect(shownText(line)).toBe("3 agentes sem IAEscolher");
-    // No tabs and no select: the AIs are the list. On the MacBook each agent signs in to Claude on its own.
+    // No tabs and no select: the AIs are the list, a name each and nothing beside it. A plan that signs in once per
+    // agent there says so on its steps, one agent at a time.
     expect(dialog.querySelector(".ai-picker")).toBeNull();
-    const tag = (name: RegExp) =>
-      within(dialog).getByRole("button", { name }).closest(".ac-optrow")?.querySelector(".ac-optrow__side");
-    expect(tag(/^Claude/)?.textContent).toBe("Um login por agente");
-    expect(tag(/^ChatGPT/)?.textContent).toBe("Um login por agente");
-    // The footer: the quiet note at its start, "Not now" at its end.
-    expect(shownText(dialog.querySelector(".ac-dialog__foot") as HTMLElement)).toBe(
-      "Sem uma IA, os agentes não respondem.Agora não",
-    );
-    cleanup();
-    // Where one sign-in thinks for all of them, nothing to warn about.
-    const SHARING: AiComputer = { ...MAC, shares: { claude_code: true, codex: true, key: true } };
-    const shared = await connect({ crew: true, computers: [SHARING] });
-    expect(
-      within(shared.dialog)
-        .getByRole("button", { name: /^Claude/ })
-        .closest(".ac-optrow")
-        ?.querySelector(".ac-optrow__side"),
-    ).toBeNull();
+    expect(dialog.querySelector(".arrival-opts .ac-optrow__side, .arrival-opts .ac-optrow__desc")).toBeNull();
+    // The footer: "Not now" alone, a plain button.
+    const foot = dialog.querySelector(".ac-dialog__foot") as HTMLElement;
+    expect(shownText(foot)).toBe("Agora não");
+    expect(within(foot).getByRole("button", { name: "Agora não" }).classList.contains("ac-btn--ghost")).toBe(false);
   });
 
   test("Choose: one row per agent, all checked; the footer counts them, and the plan's steps are for those kept", async () => {
@@ -2040,6 +2065,8 @@ describe("All agents: one plan for the team, a login per agent", () => {
     expect(within(panel).queryByLabelText("Chave do GLM Coding")).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Enviar ao MacBook" })).toBeNull();
     expect(shownText(panel)).toContain("Chave enviada. O MacBook está terminando de entrar.");
+    // Opening the key's page is no next step while it lands: the link takes no main button's look back.
+    expect(within(panel).getByRole("link", { name: "Abrir z.ai" }).className).not.toContain("ac-btn--primary");
     for (const n of [2, 3]) {
       land(n);
       const poll = keys.accountLogin(ORG_ID, "machine_1", `login_${n}`);
@@ -2050,6 +2077,31 @@ describe("All agents: one plan for the team, a login per agent", () => {
     expect(shownText(dialog)).toContain("Eles já pensam com o seu GLM Coding");
     expect(calls(state, "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID, ATLAS_ID, LIA_ID]);
     expect(calls(state, "machines.cancelAccountLogin")).toHaveLength(0);
+  });
+
+  test("GLM for all keeps the last login when AI status updates ahead of the directory", async () => {
+    const { state, api, machines, dialog, choose, services } = await connect({ crew: true });
+    const before = structuredClone(await api.agents.list(ORG_ID));
+    api.agents.list = async () => before;
+    serverMoves(state, api, GLM);
+    const land = (n: number) =>
+      machines?.endLogin(`login_${n}`, { state: "done", account: account({ id: `acct_${n}` }) });
+    land(1);
+    land(2);
+    await choose("GLM Coding");
+    const panel = within(dialog).getByRole("region", { name: "GLM Coding Plan" });
+    await type(within(panel).getByLabelText("Chave do GLM Coding"), GLM_KEY);
+    await click(within(panel).getByRole("button", { name: "Enviar ao MacBook" }));
+    await sealed(panel);
+    expect(calls(state, "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID, ATLAS_ID]);
+    expect(calls(state, "machines.cancelAccountLogin")).toHaveLength(0);
+    land(3);
+    const poll = keys.accountLogin(ORG_ID, "machine_1", "login_3");
+    await act(() => services.queryClient.invalidateQueries({ queryKey: poll }));
+    await settle(12);
+    expect(shownText(dialog)).toContain("Eles já pensam com o seu GLM Coding");
+    expect(calls(state, "machines.beginAccountLogin")).toHaveLength(3);
+    expect(calls(state, "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID, ATLAS_ID, LIA_ID]);
   });
 
   test("GLM for all, one login failing: that agent waits, and Try again signs in only that one", async () => {
@@ -2225,11 +2277,15 @@ describe("All agents: one plan for the team, a login per agent", () => {
       machineId: "machine_1",
       computer: "MacBook",
     };
-    const { state, dialog, choose } = await connect({ accounts: [gpt] });
+    const { state, dialog, choose } = await connect({
+      accounts: [gpt],
+      // With an account already there, Settings' Add account is one more account: an agent's Connect offers the old one.
+      path: `/org/${ORG_ID}/settings/keys?connect=ai`,
+    });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
     expect(panel.textContent).toContain(
-      "walt@acme.com saiu da conta aqui. Entre de novo nela e os agentes dela continuam com ela.",
+      "walt@acme.com está desconectada aqui. Entre de novo nela e os agentes dela continuam com ela.",
     );
     await withPopup(() => click(within(panel).getByRole("button", { name: "Entrar com ChatGPT" })));
     await settle(6);
@@ -2251,7 +2307,11 @@ describe("All agents: one plan for the team, a login per agent", () => {
       machineId: "machine_1",
       computer: "MacBook",
     };
-    const { state, dialog, choose } = await connect({ accounts: [gpt] });
+    const { state, dialog, choose } = await connect({
+      accounts: [gpt],
+      // With an account already there, Settings' Add account is one more account: an agent's Connect offers the old one.
+      path: `/org/${ORG_ID}/settings/keys?connect=ai`,
+    });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
     expect(panel.textContent).toContain("Você já tem walt@acme.com aqui. Entre de novo nela, ou use outra conta.");
@@ -2275,7 +2335,11 @@ describe("All agents: one plan for the team, a login per agent", () => {
       machineId: "machine_1",
       computer: "MacBook",
     };
-    const { state, dialog, choose } = await connect({ accounts: [gpt] });
+    const { state, dialog, choose } = await connect({
+      accounts: [gpt],
+      // With an account already there, Settings' Add account is one more account: an agent's Connect offers the old one.
+      path: `/org/${ORG_ID}/settings/keys?connect=ai`,
+    });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
     expect(panel.textContent).not.toContain("Você já tem ChatGPT aqui");
@@ -2301,7 +2365,7 @@ describe("All agents: one plan for the team, a login per agent", () => {
     expect([...panel.querySelectorAll("input")].map((i) => i.getAttribute("aria-label"))).toEqual(["Código do Claude"]);
   });
 
-  test("signing in again as another account: the account stays, both addresses said, Try again signs in to it once more", async () => {
+  test("signing in again as another account: the account stays, both addresses said, Usar offered, Try again signs in to it once more", async () => {
     const out = { ...claudeMax, status: "signed_out" as const, email: "walt@acme.com" };
     const pessoal = { ...claudeMax, id: "acct_pessoal", label: "Pessoal", email: "walt@gmail.com" };
     for (const duplicate of [{ label: "Pessoal", account: pessoal }, undefined]) {
@@ -2319,8 +2383,9 @@ describe("All agents: one plan for the team, a login per agent", () => {
         "O Claude entrou como walt@gmail.com, não como walt@acme.com. Saia na página do Claude e tente de novo.",
       );
       expect(calls(state, "agents.setBrain")).toHaveLength(0);
-      // One the person already connected, free, may think for Ada instead; an account of its own isn't connected.
-      expect(within(dialog).queryByRole("button", { name: "Usar walt@gmail.com" }) !== null).toBe(Boolean(duplicate));
+      // One the person already connected, free, may think for Ada instead; an account of its own is kept for the
+      // account's agents.
+      expect(within(dialog).getByRole("button", { name: "Usar walt@gmail.com" })).toBeTruthy();
       await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
       await withPopup(() => click(within(dialog).getByRole("button", { name: "Entrar com Claude" })));
       await settle(6);
@@ -2348,13 +2413,6 @@ describe("All agents: one plan for the team, a login per agent", () => {
     expect(calls(state, "machines.beginAccountLogin").map((c) => c.args[3])).toEqual([{ accountId: "acct_max" }]);
     expect(within(dialog).getByRole("link", { name: "Abrir de novo" })).toBeTruthy();
     expect(shownText(dialog)).not.toContain("não respondeu");
-  });
-
-  test("the API key's note leads with an agent, not an ⓘ that looks pressable", async () => {
-    const { dialog, choose } = await connect();
-    await choose("Chave de API");
-    const note = within(dialog).getByText("Todo agente sem plano pensa com ela.").closest(".ac-setnote");
-    expect(drawnAs(note?.querySelector("svg"), "agent")).toBe(true);
   });
 });
 

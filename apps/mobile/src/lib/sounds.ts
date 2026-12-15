@@ -1,8 +1,20 @@
-import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
+import {
+  DEFAULT_SOUND_VOLUME,
+  isSoundVolume,
+  SOUND_GROUP_SAMPLE,
+  SOUND_VOLUME_GAIN,
+  type SoundGroup,
+  type SoundName,
+  type SoundVolume,
+  setSoundPlayer,
+  soundGroupOf,
+  soundsOffOf,
+} from "@agenteschat/client/lib/sounds";
 import { DEFAULT_SOUND_STYLE, isSoundStyle, renderSound, SOUNDS, type SoundStyle, wavBytes } from "@agenteschat/ui/sfx";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
+import { afterLaunch } from "./after-launch";
 import { appAudio } from "./audio-mode";
 import { readValueSync, STORED, writeValue } from "./storage";
 import { playSystemSound, systemSounds } from "./voice-session";
@@ -24,6 +36,18 @@ const read = (): SoundChoice => {
   return saved === "off" || isSoundStyle(saved) ? saved : DEFAULT_SOUND_STYLE;
 };
 let choice: SoundChoice = read();
+
+/** How loud, and the kinds turned off: one object, the same until it changes (`useSyncExternalStore`). */
+export interface SoundPrefs {
+  volume: SoundVolume;
+  off: readonly SoundGroup[];
+}
+const savedVolume = readValueSync(STORED.soundVolume);
+let prefs: SoundPrefs = {
+  volume: isSoundVolume(savedVolume) ? savedVolume : DEFAULT_SOUND_VOLUME,
+  off: soundsOffOf(readValueSync(STORED.soundsOff)),
+};
+const volumeNow = () => VOLUME * SOUND_VOLUME_GAIN[prefs.volume];
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
   listeners.add(cb);
@@ -32,6 +56,26 @@ const subscribe = (cb: () => void) => {
 const current = () => choice;
 
 export const useSoundChoice = () => useSyncExternalStore(subscribe, current, current);
+const currentPrefs = () => prefs;
+export const useSoundPrefs = () => useSyncExternalStore(subscribe, currentPrefs, currentPrefs);
+
+/** Saves how loud the sounds play and lets the person hear it. */
+export function setSoundVolume(volume: SoundVolume) {
+  prefs = { ...prefs, volume };
+  void writeValue(STORED.soundVolume, volume);
+  for (const player of players.values()) player.volume = volumeNow();
+  for (const cb of listeners) cb();
+  play("mention");
+}
+
+/** Turns a kind of sound on or off on this phone; turned on, it plays once. */
+export function setSoundGroupOn(group: SoundGroup, on: boolean) {
+  const off = prefs.off.filter((g) => g !== group);
+  prefs = { ...prefs, off: on ? off : [...off, group] };
+  void writeValue(STORED.soundsOff, prefs.off.join(","));
+  for (const cb of listeners) cb();
+  if (on) play(SOUND_GROUP_SAMPLE[group]);
+}
 
 /** Saves the choice and lets the person hear the new style. */
 export function setSoundChoice(next: SoundChoice) {
@@ -73,17 +117,36 @@ function playerFor(style: SoundStyle, name: SoundName) {
   let player = players.get(key);
   if (!player) {
     player = createAudioPlayer({ uri: fileFor(style, name).uri });
-    player.volume = VOLUME;
+    player.volume = volumeNow();
     players.set(key, player);
   }
   return player;
 }
 
+/**
+ * The app's sounds own the audio session (`appAudio`: mixed with the music, silent in silent mode), set once the app is
+ * in view, or before a sound that comes first: a sound in the system's default session would stop the person's music.
+ */
+let session: Promise<void> | null = null;
+const audioSession = () => {
+  session ??= appAudio();
+  return session;
+};
+
 function play(name: SoundName) {
-  if (choice === "off") return;
+  if (choice === "off" || prefs.off.includes(soundGroupOf(name))) return;
   const now = Date.now();
   if (now - (lastPlayed.get(name) ?? 0) < REPEAT_MS) return;
   lastPlayed.set(name, now);
+  if (!session) {
+    void audioSession().then(() => playNow(name));
+    return;
+  }
+  playNow(name);
+}
+
+function playNow(name: SoundName) {
+  if (choice === "off") return;
   try {
     // On iOS, never through the voice's session: it rings in silent mode.
     if (systemSounds && AS_SYSTEM.has(name)) {
@@ -118,15 +181,19 @@ function warm(style: SoundStyle) {
   setTimeout(next, 0);
 }
 
-/** In the signed-in app: the player for the shared code, the audio session, the files made after the start. */
+/**
+ * In the signed-in app: the player for the shared code at once; the audio session and the files once the app is in
+ * view, out of the launch's way.
+ */
 export function useSounds() {
   useEffect(() => {
-    void appAudio();
     setSoundPlayer(play);
+    const stopSession = afterLaunch(() => void audioSession());
     const timer = setTimeout(() => {
       if (choice !== "off") warm(choice);
     }, 3000);
     return () => {
+      stopSession();
       clearTimeout(timer);
       setSoundPlayer(null);
     };

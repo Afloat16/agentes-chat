@@ -66,4 +66,21 @@ describe("offline computers", () => {
     const busy = brainUnavailableOf(note("busy"));
     expect(busy && isOfflineNotice(busy)).toBe(false);
   });
+
+  test("no internet: the computer its agents use only the internet of is offline, said with its name (ADR 0237)", () => {
+    const t = ((key: string, o?: Record<string, unknown>) => `${key} ${o?.computer ?? ""}`) as unknown as TFunction;
+    const meta = {
+      bodyCode: "brain_unavailable",
+      bodyParams: { brain: "Claude Code", computer: "Ana's laptop" },
+      brainUnavailable: { brain: "claude_code", code: "lent_offline", machineId: "m-ana" },
+    };
+    expect(serverBody(t, "…", meta)).toBe("chat.body.brain_unavailable_lent_offline Ana's laptop");
+    const n = brainUnavailableOf(meta);
+    expect(n && isOfflineNotice(n)).toBe(false);
+    // Online but passing nothing on: its own words.
+    const stalled = { ...meta, brainUnavailable: { ...meta.brainUnavailable, code: "lent_stalled" } };
+    expect(serverBody(t, "…", stalled)).toBe("chat.body.brain_unavailable_lent_stalled Ana's laptop");
+    const s = brainUnavailableOf(stalled);
+    expect(s && isOfflineNotice(s)).toBe(false);
+  });
 });

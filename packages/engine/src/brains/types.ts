@@ -13,7 +13,7 @@ import { CLI_PINS, type PinCli } from "@agenteschat/providers/cli-pins";
 import { planOf } from "@agenteschat/providers/plans";
 import type { CodeSetup } from "../git/machine";
 
-export type BrainKind = "model" | "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+export type BrainKind = "model" | "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
 
 /** A brain that runs on the agent's computer with a person's plan (ADR 0114 adds Cursor). */
 export type ComputerBrainKind = Exclude<BrainKind, "model">;
@@ -26,6 +26,7 @@ export const BRAIN_NAMES: Readonly<Record<ComputerBrainKind, string>> = {
   opencode: "OpenCode",
   grok: "Grok Build",
   antigravity: "Antigravity CLI",
+  devin: "Devin CLI",
 };
 
 /** The pin list's name for each computer brain's CLI (`CLI_PINS`). */
@@ -36,6 +37,7 @@ const PIN_OF_BRAIN: Readonly<Record<ComputerBrainKind, PinCli>> = {
   opencode: "opencode",
   grok: "grok",
   antigravity: "antigravity",
+  devin: "devin",
 };
 
 /** `hello.os` as the pin list names systems. */
@@ -43,8 +45,10 @@ const PIN_SYSTEM: Readonly<Record<string, string>> = { darwin: "darwin-", linux:
 
 /**
  * Whether a computer brain runs on a computer's system (`hello.os`): its vendor makes a build of its CLI for that
- * system (`CLI_PINS`, ADR 0228 §6). All six do for macOS, Linux and Windows; on Windows each account's sign-in stays
- * in its own folder (`accountEnv`). A system nobody reported, or one the list doesn't name, passes: the runner says.
+ * system and the pin list carries it (`CLI_PINS`, ADR 0228 §6). Six do for macOS, Linux and Windows; on Windows each
+ * account's sign-in stays in its own folder (`accountEnv`). The Devin CLI's pin has no Windows build: there it doesn't
+ * read an account's folder as its home (ADR 0253). A system nobody reported, or one the list doesn't name, passes: the
+ * runner says.
  */
 export function brainRunsOn(kind: ComputerBrainKind, os: string | null | undefined): boolean {
   const prefix = os ? PIN_SYSTEM[os] : undefined;
@@ -63,6 +67,7 @@ export const BRAIN_PLAN_NAMES: Readonly<Record<ComputerBrainKind, string>> = {
   opencode: "OpenCode",
   grok: "Grok",
   antigravity: "Gemini",
+  devin: "Devin",
 };
 
 /**
@@ -80,7 +85,13 @@ export function askingPermissions(
 
 /** Brains that run on the agent's computer with a person's plan. */
 export const isComputerBrain = (v: unknown): v is ComputerBrainKind =>
-  v === "claude_code" || v === "codex" || v === "cursor" || v === "opencode" || v === "grok" || v === "antigravity";
+  v === "claude_code" ||
+  v === "codex" ||
+  v === "cursor" ||
+  v === "opencode" ||
+  v === "grok" ||
+  v === "antigravity" ||
+  v === "devin";
 
 /**
  * Brains whose shell runs in a sandbox of the CLI's own (ADR 0053 §3, 0114, 0142, 0143), the limit of what their turns
@@ -98,11 +109,13 @@ export function planName(kind: BrainKind, provider?: string): string {
 /** The account a computer brain runs with (ADR 0041): a folder on the agent's machine. */
 export interface BrainAccount {
   id: string;
-  /** What people call it, for messages. */
+  /** What people call it, for messages anyone may read (`accountDisplayName`): never the automatic "Claude 2". */
   label: string;
   status: "active" | "signed_out";
   /** A key account's coding plan (`zai`…), which names the models it runs. */
   provider?: string;
+  /** Its provider holds it (`machine_accounts.provider_hold`): no turn goes to it, with the appeal link if any. */
+  hold?: { appealUrl?: string };
 }
 
 /** A tool as the engine offers it to a brain (same data the Tool Gateway lists for the run). */
@@ -132,6 +145,18 @@ export interface BrainSession {
   ownFolder?: boolean;
   /** A code session's turn (ADR 0215): `cwd` is its worktree. */
   codeSession?: boolean;
+  /**
+   * Resumed from the conversation's last run: what that run's conversation said of the tools and lines here
+   * (`Transcript.sessionParts`; null: nothing kept), so the turn reads them again when they changed.
+   */
+  partsRead?: string | null;
+  /** With `partsRead`: that run's blocks of what it can do here, so the turn says only their changed lines. */
+  refreshRead?: string[];
+  /**
+   * A new session where the conversation had a recent one: why that one wasn't picked up, `size`, and the names of
+   * the parts of its prompt key that changed (`Transcript.promptParts`), else `prompt`.
+   */
+  notPickedUp?: string[];
 }
 
 export interface BrainTurn {
@@ -220,7 +245,12 @@ export interface BrainIO {
    * `null` when it ends. Brains that can't never call it.
    */
   steerable?(steer: ((messages: SteerMessage[]) => Promise<SteerReply>) | null): void;
+  /** A step before the model has the turn (`inPhase`): `null` once it is over. */
+  phase?(phase: BrainPhase | null): void;
 }
+
+/** What a turn waits on before its model: `code`, the agent's checkouts being updated (`prepareAgentCode`). */
+export type BrainPhase = "code";
 
 export type BrainEvent =
   | { type: "text_delta"; text: string }
@@ -263,6 +293,8 @@ export type BrainEvent =
       /** Claude Code (runner protocol 50): why the provider refused or failed it, and its HTTP status. */
       cause?: ProviderFailureCause;
       httpStatus?: number;
+      /** How the turn went until it failed (`done.timings`), from a newer runner. */
+      timings?: BrainTurnTimings;
     }
   /** Messages handed mid-turn (`BrainIO.steerable`) that the turn read, by their `uuid`. */
   | { type: "steer_read"; uuids: string[] }
@@ -273,11 +305,15 @@ export type BrainEvent =
   | { type: "answer"; text: string }
   /** Fast failed (`message`: the provider's words) and this turn answered at standard speed. */
   | { type: "speed_fallback"; message: string }
+  /** Resume was asked, but the computer's CLI started a new session, given the whole conversation (`promptFresh`). */
+  | { type: "session_fresh" }
   /**
    * A computer brain started a call of its own: shown only, its `tool_call` with `executed` follows. `input`: what it
    * was given, from a newer runner (a code session shows its line while it runs, ADR 0215).
    */
   | { type: "tool_started"; id: string; name: string; input?: unknown }
+  /** What a command of the brain's own prints while it runs (Codex's), by its call: shown live in a code session. */
+  | { type: "tool_output"; id: string; stream: "stdout" | "stderr"; text: string }
   /** A file a tool of the brain's own made, in the agent's folder (Codex's image generation): shown with the reply. */
   | { type: "file"; path: string }
   /**
@@ -304,7 +340,8 @@ export interface Brain {
   run(turn: BrainTurn, io: BrainIO): AsyncIterable<BrainEvent>;
   /**
    * The run was claimed: its computer starts the CLI its turn will most likely use now, while the engine builds the
-   * turn (`brain.warm`). Best effort, never fails; `turn` has no words yet.
+   * turn (`brain.warm`). Best effort, never fails; `turn` has no words yet. True: the computer said the session's CLI
+   * is open now, so the turn starts no process.
    */
-  warm?(turn: BrainTurn): Promise<void>;
+  warm?(turn: BrainTurn): Promise<boolean | undefined>;
 }
