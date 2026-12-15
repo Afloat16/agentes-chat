@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
-import type { ModelMessage } from "@agenteschat/providers";
+import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
 import { isConfidential, stubOf } from "../confidential";
@@ -307,7 +307,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
 /**
  * An agent's spoken answer, through the Model Gateway on the server's model for calls, else the workspace's small
  * model: recorded as `voice` usage with the workspace and the agent, never held to the agent's budget. `onDelta` gets
- * the words as they come.
+ * the words as they come. `notes`: what changes from turn to turn (why it speaks now, what its work is doing), read
+ * after the conversation so the system and the transcript before it stay one cached prefix through the call.
  */
 export async function voiceReply(
   deps: BridgeDeps,
@@ -316,6 +317,7 @@ export async function voiceReply(
     agentId: string;
     system: string;
     messages: { role: "user" | "assistant"; content: string }[];
+    notes?: string;
     maxTokens: number;
     screen?: VoiceScreen;
     signal?: AbortSignal;
@@ -324,6 +326,18 @@ export async function voiceReply(
 ) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
   const screen = input.screen ? await screenSeen(deps, call, input.screen) : null;
+  // Next turn sends this same conversation with the reply and new words after it: a cache point on its end.
+  const spoken: ModelMessage[] = input.messages.map((m, i, all) =>
+    i < all.length - 1
+      ? m
+      : {
+          role: m.role,
+          content: [
+            { type: "text" as const, text: m.content, cache: true },
+            ...(input.notes ? [{ type: "text" as const, text: input.notes }] : []),
+          ],
+        },
+  );
   // The workspace's standing is checked by the gateway; an agent on hold is checked here.
   await assertCanWork(deps.db, call.orgId, input.agentId);
   const server = deps.serverModel;
@@ -338,7 +352,7 @@ export async function voiceReply(
     // A spoken answer starts speaking only once thinking ends: the least the model allows.
     effort: "none",
     system: input.system,
-    messages: screen ? withScreen(input.messages, screen) : input.messages,
+    messages: screen ? withScreen(spoken, screen) : spoken,
     ...(screen ? { tools: [SCREEN_TOOL] } : {}),
     maxTokens: input.maxTokens,
     onDelta,
@@ -371,10 +385,9 @@ async function screenSeen(deps: Pick<CallsDeps, "db">, call: CallRow, screen: Vo
 }
 
 /** The talk with the screen's picture as a look's result, put before the last thing a person said. */
-export function withScreen(
-  messages: { role: "user" | "assistant"; content: string }[],
-  screen: VoiceScreen & { name: string },
-): ModelMessage[] {
+export function withScreen(messages: ModelMessage[], screen: VoiceScreen & { name: string }): ModelMessage[] {
+  const blocks = (content: ModelMessage["content"]): ContentBlock[] =>
+    typeof content === "string" ? [{ type: "text", text: content }] : content;
   const last = messages.at(-1);
   if (last?.role !== "user") return messages;
   const id = "call_screen";
@@ -386,7 +399,7 @@ export function withScreen(
   return [
     ...messages.slice(0, -2),
     ...(prev
-      ? [{ role: "assistant" as const, content: [{ type: "text" as const, text: prev.content }, look] }]
+      ? [{ role: "assistant" as const, content: [...blocks(prev.content), look] }]
       : [
           { role: "user" as const, content: "(The call started.)" },
           { role: "assistant" as const, content: [look] },
@@ -400,7 +413,7 @@ export function withScreen(
           content: `What ${screen.name} shares on screen in the call, now. Talk about it only when it helps.`,
           images: [{ mediaType: screen.mediaType, data: screen.data }],
         },
-        { type: "text", text: last.content },
+        ...blocks(last.content),
       ],
     },
   ];
