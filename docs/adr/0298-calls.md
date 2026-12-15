@@ -46,6 +46,15 @@ while it has one free. A voice it picked (`agents.voice_source` `auto`, or null 
 name is picked again on the next join; one a person chose in the agent's settings (`chosen`) never changes. An older
 service ignores both fields and answers the voice the agent has.
 
+**Who answers.** For each person's turn while agents are in the call, the service asks the server who answers it
+(`POST /api/voice/v1/who`): the turn, the last lines said, the agents (name, role, when each last spoke and to whom)
+and the people. The router's calibrated judge picks one agent, every agent, or nobody (`calls/who.ts` holds the
+instructions and examples, in one place), recorded as usage kind `router` with the workspace and the agent the
+service expected, within the workspace's standing and its platform AI for the month. Only the calibrated judge
+answers, within 700 ms: without it, or when it is slow, the route answers 409 `call.who_failed` and the service
+decides with its own rules. The service may start the likely agent's answer while it waits, holding its voice until
+the answer agrees.
+
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
 kind `voice` with the workspace and the agent; it never counts against the agent's budget. Real work asked out loud

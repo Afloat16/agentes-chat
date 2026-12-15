@@ -5,6 +5,7 @@ import { isConfidential, stubOf } from "../confidential";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { publishMessageCreated } from "../events";
 import type { ModelGateway, ServerModel } from "../gateway";
+import type { Judge } from "../judge";
 import { readableBody } from "../message-preview";
 import { insertMessage, messageView, postPersonMessage } from "../messages";
 import { enqueue } from "../outbox";
@@ -21,6 +22,7 @@ import {
   publishCall,
 } from "./calls";
 import type { VoiceEvent } from "./types";
+import { WHO_KIND, WHO_TIMEOUT_MS, type WhoInput, whoAnswer, whoQuestion } from "./who";
 
 const { calls, callParticipants, callUtterances, channels, agents, users, organizations, messages, outbox } = schema;
 
@@ -30,6 +32,8 @@ export interface BridgeDeps extends CallsDeps {
   replyModel: (orgId: string) => Promise<string | null>;
   /** This server's own model for calls (`VOICE_REPLY_*`): the spoken answers and the recap, ahead of the workspace's. */
   serverModel?: ServerModel;
+  /** The router's judge: who answers each person's turn (`voiceWho`). Absent: the voice service decides alone. */
+  judge?: Pick<Judge, "ask">;
 }
 
 /** Everything calls need on the server: the routes, the bridge and the jobs. */
@@ -342,6 +346,37 @@ export async function voiceReply(
     ...(input.signal ? { signal: input.signal } : {}),
   });
   return { costNanoUsd: result.costNanoUsd, usageRecordId: result.usageRecordId };
+}
+
+/**
+ * Who answers a person's turn (`who.ts`): only the router's calibrated judge, which answers in a few hundred ms; the
+ * slower fallback model would come after the voice service stopped waiting. Recorded as `router` usage with the
+ * workspace and `agentId` (the agent the service expects to answer), within the workspace's standing and its platform
+ * AI for the month. A failure throws, and the service decides with its rules.
+ */
+export async function voiceWho(deps: BridgeDeps, input: WhoInput & { callId: string; agentId: string }) {
+  const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  if (!deps.judge) throw new ConflictError("No judge for calls on this server", "call.who_off");
+  const { state, questions, keys } = whoQuestion(input);
+  const answers = await deps.judge
+    .ask({
+      orgId: call.orgId,
+      agentId: input.agentId,
+      kind: WHO_KIND,
+      state,
+      questions,
+      calibrated: true,
+      timeoutMs: WHO_TIMEOUT_MS,
+    })
+    .catch((error: unknown) => {
+      // No key, a timeout, the platform cap: expected, and answered as a conflict, not logged as a server error.
+      throw new ConflictError(`No answer on who answers: ${(error as Error)?.message ?? error}`, "call.who_failed");
+    });
+  return whoAnswer(
+    answers.to,
+    keys,
+    input.agents.map((a) => a.agentId),
+  );
 }
 
 /**

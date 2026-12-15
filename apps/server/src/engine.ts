@@ -977,6 +977,7 @@ export function buildEngine(o: EngineOptions) {
         voice: adapters.voice,
         gateway,
         replyModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
+        judge: context.judge,
         recapModel: (orgId) => resolveSummaryModel(context, orgId),
         ...(config.VOICE_REPLY_URL &&
         config.VOICE_REPLY_API_KEY &&

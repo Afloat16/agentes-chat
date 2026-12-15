@@ -7,12 +7,23 @@ import {
   voiceContext,
   voiceHandoff,
   voiceReply,
+  voiceWho,
 } from "@agenteschat/engine";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, domainErrorResponse, errorResponse, routeOf, validationHook } from "../http/errors";
 import type { Logger } from "../logger";
 import { json } from "../routes/app/context";
-import { VoiceChat, VoiceContext, VoiceEvents, VoiceHandoff, VoiceOk, VoicePosted, VoiceReply } from "./schemas";
+import {
+  VoiceChat,
+  VoiceContext,
+  VoiceEvents,
+  VoiceHandoff,
+  VoiceOk,
+  VoicePosted,
+  VoiceReply,
+  VoiceWho,
+  VoiceWhoAnswer,
+} from "./schemas";
 
 export const VOICE_PREFIX = "/api/voice/v1";
 
@@ -22,7 +33,7 @@ const errors = {
   401: errorResponse("Missing or wrong bridge token"),
   403: errorResponse("Not allowed (`call.agent_not_in`, `call.speaker`)"),
   404: errorResponse("No such call (`call.not_found`)"),
-  409: errorResponse("The call ended (`call.ended`)"),
+  409: errorResponse("The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)"),
 };
 const body = <T extends z.ZodType>(schema: T) => ({ required: true, content: { "application/json": { schema } } });
 
@@ -146,6 +157,21 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
         headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
       }) as never;
     },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: "/who",
+      tags,
+      summary: "Which agents answer a person's turn, in order",
+      description:
+        "The router's fast judge reads the turn, what was said before it and who is in the call. Recorded as router " +
+        "usage. Answers 409 (`call.who_failed`) when it can't answer in time: the service then decides alone.",
+      request: { body: body(VoiceWho) },
+      responses: { 200: json(VoiceWhoAnswer), ...errors },
+    }),
+    async (c) => c.json(await voiceWho(calls, c.req.valid("json")), 200),
   );
 
   api.openapi(

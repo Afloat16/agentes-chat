@@ -96,3 +96,39 @@ export const VoiceChat = z
   .openapi("VoiceChat");
 
 export const VoicePosted = z.object({ messageId: z.uuid() }).openapi("VoicePosted");
+
+const Name = z.string().max(200);
+
+export const VoiceWho = z
+  .object({
+    callId: z.uuid(),
+    agentId: z.uuid().openapi({ description: "The agent the service expects to answer: the usage row's agent." }),
+    speaker: Name,
+    turn: z.string().min(1).max(2000),
+    recent: z
+      .array(z.object({ from: Name, text: z.string().max(1000) }))
+      .max(8)
+      .openapi({ description: "What was said before the turn, oldest first." }),
+    agents: z
+      .array(
+        z.object({
+          agentId: z.uuid(),
+          name: Name,
+          role: z.string().max(300),
+          lastSpokeS: z.number().min(0).max(1e7).nullable(),
+          lastSpokeTo: Name.nullable(),
+        }),
+      )
+      .min(1)
+      .max(12)
+      .openapi({ description: "The agents in the call, in the order they joined." }),
+    people: z.array(Name).max(50),
+  })
+  .openapi("VoiceWho");
+
+export const VoiceWhoAnswer = z
+  .object({
+    answer: z.array(z.uuid()).openapi({ description: "The agents that answer, in order; empty: nobody." }),
+    reason: z.string(),
+  })
+  .openapi("VoiceWhoAnswer");
