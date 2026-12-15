@@ -10,12 +10,15 @@ import {
   and,
   asc,
   type Database,
+  desc,
   type Executor,
   eq,
   gt,
   inArray,
   isNotNull,
   isNull,
+  lt,
+  ne,
   or,
   rowsOf,
   schema,
@@ -24,16 +27,18 @@ import {
 import type { EmbeddingResult } from "@agenteschat/providers";
 import { agentIdsSeen, isPlaybook } from "./audience";
 import { caches } from "./cache";
+import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
 import { personAgentDmKey } from "./dms";
-import { cutText } from "./format";
+import { cutText, wordCount } from "./format";
 import type { ModelGateway } from "./gateway";
 import { mediaOf } from "./media";
 import { readableBody, voiceOf } from "./message-preview";
-import { replyExcerpt } from "./messages";
+import { type Message, replyExcerpt } from "./messages";
 import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey } from "./routine-brief";
 import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
@@ -62,8 +67,9 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
     .select()
     .from(messages)
     .where(and(eq(messages.id, id), eq(messages.orgId, orgId)));
-  // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find.
-  if (!m || m.deletedAt || isQuietNotice(m.meta)) return null;
+  // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
+  // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
+  if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
   return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
 });
 
@@ -341,13 +347,23 @@ async function routineReportChannel(db: Database, orgId: string, agentId: string
   return reads ? channelId : null;
 }
 
-/** Channels a person can read: the ones they belong to and, for an administrator, every channel (never a DM). */
+/**
+ * Channels a person can read: the ones they belong to and, for an administrator, every channel (never a DM).
+ * `archived`: archived ones too; `"code"`: closed code sessions too, whose memory is still recalled where everyone
+ * reads them (ADR 0215 §19), and no other archived channel.
+ */
 export async function userVisibleChannels(
   db: Database,
   orgId: string,
   userId: string,
-  options: { archived?: boolean } = {},
+  options: { archived?: boolean | "code" } = {},
 ) {
+  const archived =
+    options.archived === "code"
+      ? or(isNull(channels.archivedAt), eq(channels.kind, "code"))
+      : options.archived
+        ? undefined
+        : isNull(channels.archivedAt);
   const rows = await db
     .select({ id: channels.id })
     .from(channels)
@@ -355,7 +371,7 @@ export async function userVisibleChannels(
     .where(
       and(
         eq(channels.orgId, orgId),
-        options.archived ? undefined : isNull(channels.archivedAt),
+        archived,
         or(isNotNull(channelMembers.id), adminChannelSql(sql`${orgId}::uuid`, sql`${userId}::text`)),
       ),
     );
@@ -378,21 +394,126 @@ async function issueSearchScopes(db: Database, orgId: string, userId: string) {
 
 /**
  * The files a list shares with this person (ADR 0157), by id: their documents carry their conversation, which they may
- * not read, so they're found by their own id (`visibleFileScopes`).
+ * not read, so they're found by their own id (`visibleFileScopes`). So are the files of the Drive itself not shared
+ * with everyone that they read, whose documents carry their own id (amendment 2026-11-17).
  */
 async function fileSearchScopes(db: Database, orgId: string, userId: string) {
+  const user = sql`${userId}::text`;
   const rows = await db
     .select({ id: schema.artifacts.id })
     .from(schema.artifacts)
     .where(
       and(
         eq(schema.artifacts.orgId, orgId),
-        eq(schema.artifacts.share, "people"),
         isNull(schema.artifacts.deletedAt),
-        fileSharedSql(sql`${userId}::text`),
+        or(
+          and(eq(schema.artifacts.share, "people"), fileSharedSql(user)),
+          and(isNull(schema.artifacts.channelId), ne(schema.artifacts.share, "everyone"), fileSeenSql(user)),
+        ),
       ),
     );
   return rows.map((r) => r.id);
+}
+
+export type QueryEmbedding = Awaited<ReturnType<ModelGateway["embed"]>>;
+
+/**
+ * Retrieval that must say nothing when nothing fits takes a full-text hit only when its matches' density
+ * (`SearchQuery.minTextRank`) reaches this, and it matches two of the words or one in its title: about one match every
+ * 40 words. Measured on a 200-page pt-BR vault (`test/wiki-corpus.ts`): pages about the question pass at 0.003 and up,
+ * long pages that mention it in passing stay under 0.002, and a message that shares one word with a page gets nothing.
+ */
+// ponytail: one fixed floor calibrated on pt/en pages; make it per-workspace if a wiki needs it looser.
+export const MIN_TEXT_RANK = 0.0025;
+
+/** The words of a memory item's kind, which its document's title starts with (`decision: …`, `thread_summary: …`). */
+const KIND_TITLE_WORDS = new Set(schema.contextKindEnum.enumValues.flatMap((k) => k.split("_")));
+
+/**
+ * A query without the words of memory's kinds: searched by any word (`match: "any"`), one of them would match the
+ * title of every item of that kind.
+ */
+export const withoutKindWords = (text: string) =>
+  text
+    .split(/\s+/)
+    .filter((w) => w && !KIND_TITLE_WORDS.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
+    .join(" ");
+
+/** A run's memory and wiki search the first this many characters of its trigger. */
+export const RUN_QUERY_CHARS = 500;
+
+/** Below this many words (mentions aside) a person's message says too little to search by alone ("and now?"). */
+const THIN_QUERY_WORDS = 4;
+/** A message with files and a caption shorter than this (in words) is mostly its files (a screenshot, "see the list"). */
+const CAPTION_WORDS = 30;
+/** How many messages before a thin trigger its search adds. */
+const EARLIER_QUERY_MESSAGES = 3;
+
+const fileTitles = (meta: Record<string, unknown> | null | undefined): string[] =>
+  Array.isArray(meta?.artifacts)
+    ? meta.artifacts.flatMap((f) => (typeof f?.title === "string" && f.title.trim() ? [cutText(f.title, 120)] : []))
+    : [];
+
+/** A person's message whose words alone say too little to search memory by: short, or mostly its files. */
+export function thinTrigger(m: { body: string; authorType: string; meta?: Record<string, unknown> | null }) {
+  // Past `CAPTION_WORDS` the rest can't change the answer: a long message isn't segmented whole on every run.
+  const words = wordCount(m.body.slice(0, 1000).replace(/@\S+/g, " "));
+  return (
+    m.authorType === "person" && (words < THIN_QUERY_WORDS || (words < CAPTION_WORDS && fileTitles(m.meta).length > 0))
+  );
+}
+
+/**
+ * What a run's memory searches by (its wiki shares the vector): its trigger's words (cut to `RUN_QUERY_CHARS` where
+ * searched), or for a thin one (`thinTrigger`) those plus its files' names and the last messages before it in the same
+ * conversation, which say what it continues. Only messages its history shows anyway: the same channel and thread, none
+ * confidential.
+ */
+export async function runQueryText(
+  db: Executor,
+  trigger: Pick<Message, "orgId" | "channelId" | "threadId" | "createdAt" | "body" | "authorType" | "meta">,
+): Promise<string> {
+  const own = trigger.body.trim();
+  if (!thinTrigger(trigger)) return own;
+  const earlier = await db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, trigger.orgId),
+        eq(messages.channelId, trigger.channelId),
+        trigger.threadId
+          ? or(eq(messages.threadId, trigger.threadId), eq(messages.id, trigger.threadId))
+          : isNull(messages.threadId),
+        lt(messages.createdAt, trigger.createdAt),
+        isNull(messages.deletedAt),
+        sql`coalesce(${messages.meta}->>'confidential', '') <> 'true'`,
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(EARLIER_QUERY_MESSAGES)
+    .catch(() => []);
+  return [own, ...fileTitles(trigger.meta), ...earlier.map((m) => cutText(m.body.trim(), 160))]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, RUN_QUERY_CHARS);
+}
+
+/**
+ * One query embedding for several searches of the same words (a run's memory and its wiki both search the trigger
+ * message): asked by the first search that needs it, for every kind they search, then shared.
+ */
+export function sharedQueryEmbedding(
+  deps: Pick<SearchDeps, "gateway">,
+  orgId: string,
+  text: string,
+  kinds: SearchKind[],
+) {
+  let embedded: Promise<QueryEmbedding> | null = null;
+  return () => {
+    embedded ??= deps.gateway.embed({ orgId, texts: [text], inputType: "query", kinds }).catch(() => null);
+    return embedded;
+  };
 }
 
 /** Hybrid search with the query embedded when possible (else full-text only). */
@@ -405,6 +526,13 @@ export async function searchVisible(
     kinds?: SearchKind[];
     limit?: number;
     match?: "all" | "any";
+    /**
+     * The query's words go to no embeddings provider: asked from a confidential thread (ADR 0190), they may repeat
+     * what was read there.
+     */
+    wordsOnly?: boolean;
+    /** The query's embedding from `sharedQueryEmbedding`, in place of its own. */
+    queryEmbedding?: () => Promise<QueryEmbedding>;
   } & Pick<
     SearchQuery,
     "after" | "before" | "messages" | "sort" | "visibleIssueScopes" | "visibleFileScopes" | "minTextRank"
@@ -412,15 +540,16 @@ export async function searchVisible(
 ): Promise<SearchHit[]> {
   // A list by date ranks by no vector: no embedding to pay for. A provider that fails or is slow leaves the words.
   const embedded =
-    input.text.trim() && (input.sort ?? "relevance") === "relevance"
-      ? await deps.gateway
-          .embed({
-            orgId: input.orgId,
-            texts: [input.text],
-            inputType: "query",
-            kinds: input.messages ? ["message"] : input.kinds,
-          })
-          .catch(() => null)
+    !input.wordsOnly && input.text.trim() && (input.sort ?? "relevance") === "relevance"
+      ? await (input.queryEmbedding?.() ??
+          deps.gateway
+            .embed({
+              orgId: input.orgId,
+              texts: [input.text],
+              inputType: "query",
+              kinds: input.messages ? ["message"] : input.kinds,
+            })
+            .catch(() => null))
       : null;
   const index = await deps.search.forOrg(input.orgId);
   return index.query({
@@ -455,7 +584,8 @@ export async function searchForUser(
   deps: SearchDeps,
   userId: string,
   orgId: string,
-  input: { text: string; kinds?: SearchKind[]; limit?: number } & UserSearchFilters,
+  input: { text: string; kinds?: SearchKind[]; limit?: number; wordsOnly?: boolean } & UserSearchFilters &
+    Pick<SearchQuery, "match" | "minTextRank">,
 ) {
   const membership = await requirePermission(deps.db, userId, orgId, "read");
   const { channelIds, reach, ...rest } = input;
@@ -519,7 +649,7 @@ export async function searchForUser(
   // Memory is indexed by channel only: the same rule as `listContextItems` for an agent's and a person's items.
   const items = hits.filter((h) => h.kind === "context_item").map((h) => h.sourceId);
   if (items.length > 0) {
-    const [rows, agentsSeen] = await Promise.all([
+    const [rows, agentsSeen, rightHand] = await Promise.all([
       deps.db
         .select({
           id: contextItems.id,
@@ -532,6 +662,7 @@ export async function searchForUser(
         .from(contextItems)
         .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.id, items))),
       agentIdsSeen(deps.db, userId, orgId),
+      rightHandId(deps.db, orgId),
     ]);
     const reviews = can(membership, "review_memory");
     const shown = new Set(
@@ -540,7 +671,8 @@ export async function searchForUser(
           (r) =>
             (!r.agentId || agentsSeen.details.has(r.agentId)) &&
             (!isPlaybook(r) || agentsSeen.playbook.has(r.agentId ?? "")) &&
-            (reviews || r.scopeType !== "person" || r.scopeId === userId),
+            // What the right hand keeps for one person is theirs alone, reviewers included (ADR 0137).
+            (r.scopeType !== "person" || r.scopeId === userId || (reviews && r.agentId !== rightHand)),
         )
         .map((r) => r.id),
     );
@@ -630,10 +762,16 @@ export async function describeHits<H extends SearchHit>(
     }
     const m = h.kind === "message" ? byId.get(h.sourceId) : undefined;
     if (!m) return { ...h, messageId: null, threadId: null, threadTitle: null, author: null };
-    // A voice message is found by its words, and shows as its audio (ADR 0100).
-    const snippet = readableBody(h.snippet, m.meta);
+    // A voice message is found by its words, and shows as its audio, or as the text typed beside it (ADR 0100).
+    const voice = voiceOf(m.meta);
+    // A hit's snippet is the index's own copy: one made before its thread turned confidential may still be there.
+    const snippet = isConfidential(m.meta)
+      ? CONFIDENTIAL_STUB
+      : voice
+        ? replyExcerpt(readableBody(h.snippet, m.meta))
+        : readableBody(h.snippet, m.meta);
     const media = mediaOf(m.meta);
-    const mediaKind = voiceOf(m.meta) ? ("voice" as const) : media?.kind;
+    const mediaKind = voice ? (voice.text ? undefined : ("voice" as const)) : media?.kind;
     const author =
       m.authorType === "agent" && m.agentId
         ? { type: "agent" as const, id: m.agentId, name: m.agentName ?? "" }

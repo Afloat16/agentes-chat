@@ -58,6 +58,7 @@ function Box({ start = "deploy amanhã", ...rest }: { start?: string } & Partial
       onFiles={() => {}}
       format={FORMAT}
       emoji={EMOJI}
+      add={{ button: "Adicionar" }}
       {...rest}
     />
   );
@@ -72,12 +73,12 @@ const select = (start: number, end: number) =>
   });
 
 describe("the composer's row", () => {
-  test("attach and emoji, the text, send, in that order, and no formatting button without a selection", () => {
+  test("the + button, the text, send, in that order, and no formatting button without a selection", () => {
     render(<Box />);
     const card = box().closest(".ac-composer") as HTMLElement;
     const row = card.querySelector(".ac-composer__row") as HTMLElement;
     const names = Array.from(row.querySelectorAll("button, textarea")).map((el) => el.getAttribute("aria-label"));
-    expect(names).toEqual(["Anexar arquivo", "Emoji", "Mensagem para #eng", "Enviar"]);
+    expect(names).toEqual(["Adicionar", "Mensagem para #eng", "Enviar"]);
     expect(bar()).toBeNull();
     for (const kind of FORMAT_KINDS) expect(body().queryByRole("button", { name: FORMAT[kind] })).toBeNull();
   });
@@ -107,11 +108,14 @@ describe("the composer's row", () => {
         keysHold: "Solte para enviar",
         keysPaused: "Enter envia",
         left: (s: number) => `faltam ${s} s`,
+        askDiscard: "Apagar o áudio? O texto fica.",
+        askDelete: "Apagar",
+        askKeep: "Manter",
       };
       render(<Box voice={{ scope: "c", onTake: () => {}, onNotice: () => {}, labels }} />);
       const row = document.querySelector(".ac-composer__row") as HTMLElement;
       const names = Array.from(row.querySelectorAll("button, textarea")).map((el) => el.getAttribute("aria-label"));
-      expect(names).toEqual(["Anexar arquivo", "Emoji", "Mensagem para #eng", "Gravar áudio", "Enviar"]);
+      expect(names).toEqual(["Adicionar", "Mensagem para #eng", "Gravar áudio", "Enviar"]);
     } finally {
       const back = (on: object, name: string, was?: PropertyDescriptor) =>
         was ? Object.defineProperty(on, name, was) : Reflect.deleteProperty(on, name);
@@ -121,18 +125,14 @@ describe("the composer's row", () => {
     }
   });
 
-  test("pills keep a line over the row, a DM's chip opens the row, and the card's empty room is the text box's", () => {
-    const { unmount } = render(<Box pills={<button type="button">Ada</button>} />);
+  test("pills keep a line over the row, and the card's empty room is the text box's", () => {
+    render(<Box pills={<button type="button">Ada</button>} />);
     const card = box().closest(".ac-composer") as HTMLElement;
     expect(card.querySelector(":scope > .ac-composer__pills")).toBeTruthy();
     expect(fireEvent.mouseDown(card.querySelector(".ac-composer__pills") as HTMLElement)).toBe(false);
     fireEvent.mouseUp(card);
     expect(document.activeElement).toBe(box());
-    unmount();
-    render(<Box inlinePills pills={<span className="ac-composer__agent">Ada</span>} />);
-    const row = document.querySelector(".ac-composer__row") as HTMLElement;
-    expect(row.firstElementChild?.className).toBe("ac-composer__pills");
-    expect(row.firstElementChild?.textContent).toBe("Ada");
+    expect(document.querySelector(".ac-composer__row > .ac-composer__pills")).toBeNull();
   });
 });
 
@@ -264,27 +264,30 @@ describe("where the bar goes (placeOverSelection)", () => {
     expect(at.left).toBe(640 - BAR.width / 2);
   });
 
-  test("320 wide: the wrapped bar (the column's width, two rows) starts at the column's left, inside the window", () => {
+  test("320 wide: the capped bar (the column's width, its row scrolling) starts at the column's left, inside the window", () => {
     const narrow = { left: 10, right: 310 };
-    const wrapped = { width: 300, height: 76 };
-    const at = placeOverSelection({ left: 200, right: 300, top: 500, bottom: 522 }, wrapped, narrow, 320);
+    const capped = { width: 300, height: 44 };
+    const at = placeOverSelection({ left: 200, right: 300, top: 500, bottom: 522 }, capped, narrow, 320);
     expect(at.left).toBeGreaterThanOrEqual(narrow.left);
-    expect(at.left + wrapped.width).toBeLessThanOrEqual(320 - EDGE_ROOM + 2);
-    expect(at.top + wrapped.height).toBe(500 - TIP_GAP);
+    expect(at.left + capped.width).toBeLessThanOrEqual(320 - EDGE_ROOM + 2);
+    expect(at.top + capped.height).toBe(500 - TIP_GAP);
     // One still wider than its column never leaves from the left.
     expect(placeOverSelection({ left: 200, right: 300, top: 500, bottom: 522 }, BAR, narrow, 320).left).toBe(10);
   });
 });
 
 describe("the bar's CSS", () => {
-  test("it fades in and out, still for reduced motion, wraps on a narrow composer and floats over the page", async () => {
+  test("it fades in and out, still for reduced motion, scrolls sideways on a narrow composer and floats over the page", async () => {
     const sheet = await css();
     const rule = (selector: string) => {
       const at = sheet.indexOf(`\n${selector} {`);
       expect(at).toBeGreaterThan(-1);
       return sheet.slice(at, sheet.indexOf("}", at));
     };
-    expect(rule(".ac-formatbar")).toContain("flex-wrap: wrap");
+    // One row that scrolls, its ends faded: wrapped, the last row ended short of the bar's edge.
+    expect(rule(".ac-formatbar__row")).toContain("overflow-x: auto");
+    expect(rule(".ac-formatbar__row")).not.toContain("flex-wrap");
+    expect(rule('.ac-formatbar__row[data-more="end"]')).toContain("mask-image");
     // Unplaced or closed, it stays in the text's cell: a bar as wide as its buttons would scroll a 320px page sideways.
     expect(rule(".ac-formatbar")).toContain("max-width: 100%");
     expect(rule(".ac-formatbar")).toContain("z-index: var(--z-floating)");
@@ -295,7 +298,8 @@ describe("the bar's CSS", () => {
     expect(sheet).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.ac-formatbar,\s*\.ac-formatbar\[data-open\] \{\s*transition: none;/,
     );
-    expect(rule(".ac-formatbar__btn")).toContain("height: var(--control-h-sm)");
+    expect(rule(".ac-formatbar__btn")).toContain("height: var(--fmt-btn)");
+    expect(rule(".ac-formatbar")).toContain("--fmt-btn: 28px");
     // Long unbroken text stays in its column: the text's cell may shrink, the buttons never do.
     expect(rule(".ac-composer__text")).toContain("min-width: 0");
     expect(rule(".ac-composer__tools")).toContain("flex: none");

@@ -18,6 +18,7 @@ import {
   missionPlanOf,
   missionReportOf,
   missionSetupOf,
+  missionSince,
   missionSuggestionOf,
   missionTasks,
   newLineIndexes,
@@ -73,7 +74,6 @@ const mission = (over: Partial<Mission> = {}): Mission => ({
     online: true,
     lentBy: null,
     executors: ["claude", "agent"],
-    codexTooOld: false,
   },
   needsComputer: false,
   role: "owner",
@@ -251,6 +251,13 @@ describe("time and sessions", () => {
     expect(formatSpan(t, 85 * 60)).toBe("1 h 25");
     expect(formatSpan(t, 2 * 3600)).toBe("2 h");
     expect(formatSpan(t, 50 * 3600)).toBe("2 dias");
+  });
+
+  test("a mission just started reads as now, never a clock stuck at 0 s; from its first minute, how long ago", () => {
+    expect(missionSince(t, 0)).toBe("agora");
+    expect(missionSince(t, 59.4)).toBe("agora");
+    expect(missionSince(t, 60)).toBe("há 1 min");
+    expect(missionSince(t, 85 * 60)).toBe("há 1 h 25");
   });
 
   test("a running task's time comes from its start; an ended one from its seconds", () => {

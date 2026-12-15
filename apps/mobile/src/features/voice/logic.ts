@@ -1,5 +1,7 @@
 import type { Message } from "@agenteschat/client";
-import { VOICE_COUNTDOWN_MS, VOICE_MAX_MS, voiceOf } from "@agenteschat/client/lib/voice";
+import { VOICE_COUNTDOWN_MS, VOICE_MAX_MS, VOICE_SPEEDS, voiceParts } from "@agenteschat/client/lib/voice";
+import { contrastOf, mixHex } from "@agenteschat/ui/agent/engine";
+import type { VoiceSend } from "./outbox";
 
 /**
  * Voice messages on the phone (ADR 0100), the part with no device in it: how a recording's gestures read and how
@@ -7,10 +9,31 @@ import { VOICE_COUNTDOWN_MS, VOICE_MAX_MS, voiceOf } from "@agenteschat/client/l
  */
 /** How long a press is held before it records. */
 export const HOLD_MS = 220;
+
+/** Keep the unplayed wave distinguishable from the playhead and the small clock legible on custom bubble colors. */
+export function voiceTones(fill: string, ink: string) {
+  const wave = mixHex(fill, ink, 0.64);
+  const clock = mixHex(fill, ink, 0.78);
+  return {
+    wave: contrastOf(wave, fill) >= 3 ? wave : mixHex(fill, ink, 0.86),
+    clock: contrastOf(clock, fill) >= 4.5 ? clock : ink,
+  };
+}
+
+/**
+ * The take's start sound (`record`) rings for under this long, and the recorder starts after it: the microphone would
+ * take it into the take. Below the time a person takes to start speaking after the haptic.
+ */
+export const START_SOUND_MS = 90;
+/**
+ * Whether the recorder still has to be prepared. Android's refuses a second prepare (`AudioRecorderAlreadyPrepared`),
+ * and a press that never reached the hold leaves it prepared: every take after it failed to start. iOS prepares again,
+ * setting its audio session up as it does.
+ */
+export const mustPrepare = (os: string, status: { canRecord: boolean }) => os !== "android" || !status.canRecord;
 /** How far left deletes, and how far up locks. */
 export const CANCEL_X = -110;
 export const LOCK_Y = -70;
-export const VOICE_SPEEDS = [1, 1.5, 2] as const;
 
 /** A level from 0 to 1 from the recorder's decibels (-160 to 0); what is below -50 is silence. */
 export function levelOf(db: number | undefined): number {
@@ -33,6 +56,59 @@ export function peaksOf(levels: readonly number[], n = 48): number[] {
   return out;
 }
 
+/** The wave's grid (ADR 0100): square cells of 4, columns 6 apart, and the square handle a played wave moves by. */
+export const WAVE_CELL = 4;
+export const WAVE_PITCH = 6;
+export const WAVE_HANDLE = 8;
+
+/** How many columns fit in `width`. */
+export function columnsIn(width: number): number {
+  "worklet";
+  return Math.max(1, Math.floor((width + WAVE_PITCH - WAVE_CELL) / WAVE_PITCH));
+}
+
+/**
+ * A played wave's columns on `width`: how many, and where the first starts. They leave the handle's width and 2 at
+ * both ends, centred on whole points, so at 0:00 the handle stands before the first column and at the end after the
+ * last, flush with the wave's ends: the handle never covers a column at either end.
+ */
+export function playedColumns(width: number): { count: number; start: number } {
+  const count = columnsIn(width - 2 * (WAVE_HANDLE + 2));
+  return { count, start: Math.round((width - (count * WAVE_PITCH - (WAVE_PITCH - WAVE_CELL))) / 2) };
+}
+
+/**
+ * Where a played wave's handle (`handle` wide, the square's by default) starts at `progress`: flush with its left end
+ * at 0:00, with its right end at the end. A worklet takes no default naming a constant: on the UI thread a default is
+ * read before the worklet's captured values, where the constant doesn't exist (a voice message crashed its
+ * conversation), so the default is set in the body.
+ */
+export function handleAt(progress: number, width: number, handle?: number): number {
+  "worklet";
+  return progress * (width - (handle ?? WAVE_HANDLE));
+}
+
+/**
+ * The whole columns a played wave leaves out around its handle (`x`, its left edge), `room` clear on each side of it:
+ * where they start and how wide, 0 wide when none. The handle never sits on the wave, and no column is cut in two.
+ */
+export function handleRoom(x: number, start: number, room: number): { left: number; width: number } {
+  "worklet";
+  const from = Math.floor((x - room - WAVE_CELL - start) / WAVE_PITCH) + 1;
+  const to = Math.ceil((x + WAVE_HANDLE + room - start) / WAVE_PITCH) - 1;
+  if (to < from) return { left: 0, width: 0 };
+  const left = start + from * WAVE_PITCH;
+  return { left, width: start + to * WAVE_PITCH + WAVE_CELL - left };
+}
+
+/** Where `x` falls on a played wave `width` wide: the handle's middle there, up to 0.999 at the end. */
+export function waveAt(x: number, width: number, handle?: number): number {
+  "worklet";
+  // The default in the body (see `handleAt`).
+  const h = handle ?? WAVE_HANDLE;
+  return Math.max(0, Math.min(0.999, (x - h / 2) / (width - h)));
+}
+
 /** A finger's position during a hold: what it asks for now. */
 export function slideIntent(dx: number, dy: number): "cancel" | "lock" | null {
   "worklet";
@@ -50,10 +126,67 @@ export function secondsLeft(ms: number): number | null {
 export const nextSpeed = (speed: number) =>
   VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(speed as (typeof VOICE_SPEEDS)[number]) + 1) % VOICE_SPEEDS.length] ?? 1;
 
-/** Whether a message has words to open: not when no engine could make them out, nor before the server answers. */
-export function hasWords(message: Pick<Message, "body" | "meta" | "local">): boolean {
-  return !message.local && !voiceOf(message.meta)?.noWords && message.body.trim() !== "";
+/**
+ * The words said in a voice message, for its player: not what was typed beside the take, not when no engine could make
+ * them out, nor before the server answers.
+ */
+export function spokenWords(message: Pick<Message, "body" | "meta" | "local">): string | null {
+  return message.local ? null : voiceParts(message).words;
 }
+
+export const hasWords = (message: Pick<Message, "body" | "meta" | "local">) => spokenWords(message) !== null;
+
+/** The upload's form fields besides the recording; an older server ignores `text`, `attachments` and `liveRef`. */
+export function voiceFields(item: VoiceSend): [string, string][] {
+  const fields: [string, string][] = [
+    ["durationMs", String(item.durationMs)],
+    ["peaks", JSON.stringify(item.peaks)],
+    ["clientId", item.clientId],
+  ];
+  if (item.threadId) fields.push(["threadId", item.threadId]);
+  if (item.replyTo) fields.push(["replyTo", item.replyTo]);
+  if (item.language) fields.push(["language", item.language]);
+  if (item.text?.trim()) fields.push(["text", item.text]);
+  if (item.artifacts?.length) fields.push(["attachments", JSON.stringify(item.artifacts.map((a) => a.id))]);
+  if (item.liveRef) {
+    const { artifactId, selection } = item.liveRef;
+    fields.push(["liveRef", JSON.stringify(selection ? { artifactId, selection } : { artifactId })]);
+  }
+  return fields;
+}
+
+/** Tries before the bubble says it didn't go (the first miss is often a blip the next try fixes). */
+const FAILED_AFTER = 2;
+
+/** The bubble until the real message arrives: my audio, not playable yet, no words; what I typed above it, my files. */
+export const localVoiceMessage = (item: VoiceSend): Message => ({
+  id: `local-${item.clientId}`,
+  channelId: item.channelId,
+  threadId: item.threadId,
+  author: { type: "person", id: item.authorId },
+  body: item.text ?? "",
+  mentionedAgentIds: [],
+  agentRunId: null,
+  meta: {
+    voice: {
+      clipId: `local:${item.clientId}`,
+      durationMs: item.durationMs,
+      peaks: item.peaks,
+      ...(item.text ? { text: item.text } : {}),
+    },
+    ...(item.artifacts?.length ? { artifacts: item.artifacts } : {}),
+    ...(item.liveRef ? { liveRef: item.liveRef } : {}),
+    // Why it didn't go yet, under "Não foi enviada" once it failed: a sender is never left guessing.
+    ...(item.lastError ? { sendError: item.lastError } : {}),
+    // The server has it (it answered 202): it posts the message once the words are made out, which can take a moment;
+    // the bubble stops saying "Enviando…" meanwhile (the recording is safe there).
+    ...(item.accepted ? { voiceAccepted: true } : {}),
+  },
+  clientId: item.clientId,
+  ...(item.failure ? { sendFailure: item.failure } : {}),
+  local: item.refused || (item.tries ?? 0) >= FAILED_AFTER ? "failed" : "pending",
+  createdAt: item.createdAt,
+});
 
 /** Waits between upload tries, while the phone has no way through. */
 export function retryDelayMs(attempt: number): number {

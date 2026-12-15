@@ -1,4 +1,6 @@
-import type { DesktopMode, DesktopViewState } from "@agenteschat/client";
+import type { DesktopMode, DesktopOpenWhy, DesktopViewState } from "@agenteschat/client";
+import type { ScreenKey } from "@agenteschat/client/lib/screen-input";
+import type { Seat } from "@agenteschat/client/lib/seat";
 import { originOf } from "@agenteschat/client/lib/server";
 
 /*
@@ -14,7 +16,11 @@ export type ScreenEvent =
   | { type: "changed" }
   /** The stream's session took its mode (a page from before it never says). */
   | { type: "session"; mode: DesktopMode }
-  | { type: "refused"; why: "tooLong" };
+  | { type: "refused"; why: "tooLong" }
+  /** A try to open it failed: why, and whether the page stopped trying by itself (a page from before never says). */
+  | { type: "why"; why: DesktopOpenWhy; gaveUp: boolean };
+
+const OPEN_WHYS: ReadonlySet<string> = new Set<DesktopOpenWhy>(["slow", "late", "dropped", "offline", "refused"]);
 
 const VIEW_STATES: ReadonlySet<string> = new Set<DesktopViewState>([
   "connecting",
@@ -31,9 +37,22 @@ const VIEW_STATES: ReadonlySet<string> = new Set<DesktopViewState>([
   "ended",
 ]);
 
-/** The page's address for one agent. `preview`: a browser card's view, which only watches (ADR 0058 §7). */
-export const screenPageUrl = (server: string, orgId: string, agentId: string, o: { preview?: boolean } = {}) => {
-  const query = new URLSearchParams({ o: orgId, a: agentId, ...(o.preview ? { p: "1" } : {}) });
+/**
+ * The page's address for one agent. `preview`: a browser card's view, which only watches (ADR 0058 §7). `seat`: the
+ * right hand's shared place instead of the viewer's own (ADR 0175).
+ */
+export const screenPageUrl = (
+  server: string,
+  orgId: string,
+  agentId: string,
+  o: { preview?: boolean; seat?: Seat } = {},
+) => {
+  const query = new URLSearchParams({
+    o: orgId,
+    a: agentId,
+    ...(o.preview ? { p: "1" } : {}),
+    ...(o.seat ? { s: o.seat } : {}),
+  });
   return `${server}/screen.html?${query.toString()}`;
 };
 
@@ -68,6 +87,9 @@ export function screenEvent(server: string, from: { url: string; data: string })
   }
   if (m.type === "session" && (m.mode === "watch" || m.mode === "control")) return { type: "session", mode: m.mode };
   if (m.type === "refused" && m.why === "tooLong") return { type: "refused", why: "tooLong" };
+  if (m.type === "why" && typeof m.why === "string" && OPEN_WHYS.has(m.why)) {
+    return { type: "why", why: m.why as DesktopOpenWhy, gaveUp: m.gaveUp === true };
+  }
   return null;
 }
 
@@ -127,94 +149,3 @@ export const pageCall = <K extends keyof PageCalls>(
 ) =>
   (method === "set" || method === "retry" ? sessionCookieScript(session.cookie, session.server) : "") +
   screenCall(method, ...args);
-
-/** The keys a phone keyboard lacks, on the row over it while typing on the screen (`SCREEN_KEYS` on the page). */
-export const SCREEN_ROW_KEYS = ["Escape", "Tab", "ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"] as const;
-export type ScreenRowKey = (typeof SCREEN_ROW_KEYS)[number];
-/** Every key the app presses on the screen: the row's, and the keyboard's own Return and Backspace. */
-export type ScreenKey = ScreenRowKey | "Enter" | "Backspace";
-
-/**
- * What the phone keyboard did to the field nobody sees, from its text before to its text now, as keys on the screen:
- * Backspaces for what went, then what came. Counted in characters, so an emoji is one Backspace. A change in the middle
- * (the keyboard's caret moved) takes back to it and types the rest again, which leaves the screen's text the same.
- */
-export function typedSince(before: string, after: string): { back: number; typed: string } {
-  const was = [...before];
-  const now = [...after];
-  let same = 0;
-  while (same < was.length && same < now.length && was[same] === now[same]) same++;
-  return { back: was.length - same, typed: now.slice(same).join("") };
-}
-
-/** RFB's buttons: the left one, and the wheel's two directions (pressed and let go per notch). */
-export const BUTTON = { none: 0, left: 1, wheelUp: 8, wheelDown: 16 } as const;
-
-/**
- * How often a moving pointer reaches the page: a touch moves far more often than a stream needs to hear. The same pace
- * noVNC keeps for a mouse (`MOUSE_MOVE_DELAY`), so the agent's screen answers a finger as it answers a mouse on the web.
- */
-export const POINTER_MS = 16;
-
-type Send = (x: number, y: number, buttons: number) => void;
-
-/**
- * The pointer on its way to the page. The first move goes at once, so a touch never starts late; while it keeps moving,
- * only the newest goes at each tick. A change of buttons goes at once, and after the move before it, so a click lands
- * where the cursor was seen.
- */
-export class PointerLine {
-  private buttons: number = BUTTON.none;
-  private waiting: { x: number; y: number } | null = null;
-  private tick: ReturnType<typeof setTimeout> | null = null;
-
-  constructor(
-    private readonly send: Send,
-    private readonly schedule: (run: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
-    private readonly unschedule: (id: ReturnType<typeof setTimeout>) => void = clearTimeout,
-  ) {}
-
-  move(x: number, y: number) {
-    this.waiting = { x, y };
-    if (this.tick !== null) return;
-    this.flush();
-    this.wait();
-  }
-
-  /** Presses or lets go of these buttons where the pointer is. */
-  press(x: number, y: number, buttons: number) {
-    this.flush();
-    this.buttons = buttons;
-    this.send(x, y, buttons);
-  }
-
-  /** One click, down and up. */
-  click(x: number, y: number, button: number = BUTTON.left) {
-    this.flush();
-    this.send(x, y, this.buttons | button);
-    this.send(x, y, this.buttons);
-  }
-
-  /** Stops waiting: the view is going. */
-  stop() {
-    if (this.tick !== null) this.unschedule(this.tick);
-    this.tick = null;
-    this.waiting = null;
-  }
-
-  private wait() {
-    this.tick = this.schedule(() => {
-      this.tick = null;
-      if (!this.waiting) return;
-      this.flush();
-      this.wait();
-    }, POINTER_MS);
-  }
-
-  private flush() {
-    if (!this.waiting) return;
-    const { x, y } = this.waiting;
-    this.waiting = null;
-    this.send(x, y, this.buttons);
-  }
-}

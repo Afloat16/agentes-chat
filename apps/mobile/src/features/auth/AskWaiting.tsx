@@ -14,11 +14,11 @@ import { Button, CARD_PAD, Card, haptics, Icon, LineIcon, PixelOrbit, Text, useT
 import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { rememberSignIn } from "@/ui/auth/SocialButtons";
 import { router } from "@/ui/navigation";
-import { LAST_EMAIL } from "./AuthFlow";
-import { arriveIn } from "./arrive";
+import { arriveIn, welcomeNewcomer } from "./arrive";
 import { forgetAsk, rememberInvite } from "./invite";
-import { InviteCrew, Said, useLeaveInvite } from "./invite-parts";
+import { CloseIfFirst, InviteCrew, Said } from "./invite-parts";
 import { type Answer, type Asked, claimAnswer, claimFailedForNow } from "./invite-steps";
+import { LAST_EMAIL } from "./sign-in-parts";
 
 /** How long "Aprovado" shows before the workspace opens: long enough to read it. */
 const ENTER_MOMENT_MS = 1200;
@@ -41,7 +41,6 @@ export function AskWaiting({ asked }: { asked: Asked }) {
   const qc = useQueryClient();
   const session = useSession();
   const gate = useOrgGate();
-  const leave = useLeaveInvite();
   const focused = useIsFocused();
   const started = useRef(false);
   const opened = useRef(false);
@@ -92,6 +91,12 @@ export function AskWaiting({ asked }: { asked: Asked }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: each answer once; signing in starts on the first
   useEffect(() => {
     if (answer !== null || got === undefined) return;
+    // An account that was already there: its invitation, as its email opens it, where it signs in and joins.
+    if (got?.status === "invited") {
+      forgetAsk();
+      router.replace({ pathname: "/invite/[token]", params: { token: got.token, mail: got.mail } });
+      return;
+    }
     const next = claimAnswer(got);
     if (!next) return;
     // Whatever it says, it's the last word: the checks stop, and opening the app no longer returns here.
@@ -112,6 +117,7 @@ export function AskWaiting({ asked }: { asked: Asked }) {
     if (!arrived || !orgId || opened.current) return;
     opened.current = true;
     void qc.invalidateQueries({ queryKey: keys.me }).then(() => {
+      welcomeNewcomer(qc, orgId);
       gate.choose(orgId);
       void arriveIn(api, orgId);
     });
@@ -154,20 +160,16 @@ export function AskWaiting({ asked }: { asked: Asked }) {
         subtitle={t(modeKey(words, "invite.ask.deniedText"), { org })}
         stepKey="denied"
         expression="closed"
-        onBack={leave}
       >
         {answer.reason ? <Said reason={answer.reason} /> : null}
+        <CloseIfFirst />
       </AuthScaffold>
     );
   if (answer?.state === "ended")
     return (
-      <AuthScaffold
-        title={t("invite.ask.endedTitle")}
-        subtitle={t("invite.ask.endedLead")}
-        stepKey="ended"
-        onBack={leave}
-      >
+      <AuthScaffold title={t("invite.ask.endedTitle")} subtitle={t("invite.ask.endedLead")} stepKey="ended">
         <Button variant="primary" wide label={t("auth.signIn")} onPress={() => signInByHand(true)} />
+        <CloseIfFirst />
       </AuthScaffold>
     );
   return (
@@ -176,7 +178,6 @@ export function AskWaiting({ asked }: { asked: Asked }) {
       subtitle={t("mobile.invite.join.waitLeadOpen")}
       stepKey="wait"
       expression="happy"
-      onBack={leave}
       hero={crew(false)}
     >
       <WaitCard
@@ -184,6 +185,8 @@ export function AskWaiting({ asked }: { asked: Asked }) {
         sub={asked.name ? t("invite.ask.waitBy", { name: asked.name, email: asked.email }) : asked.email}
       />
       <LockLine text={t("invite.ask.waitLock")} />
+      {/* Leaving keeps the request waiting: reopening the app returns here. */}
+      <CloseIfFirst />
     </AuthScaffold>
   );
 }
@@ -193,7 +196,7 @@ function WaitCard({ title, sub }: { title: string; sub: string }) {
   return (
     <Card>
       <View style={styles.wait}>
-        <LineIcon variant="subhead" size={16}>
+        <LineIcon variant="subhead" size={16} mark>
           <PixelOrbit color="sky" size={16} />
         </LineIcon>
         <View style={styles.grow}>

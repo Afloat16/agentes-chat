@@ -2,9 +2,10 @@
  * The site in the app's main window asks this computer a few things, relayed by Rust (`this_mac` in
  * main_window.rs, which checked the request and added the asking page's own `origin` and whether agents
  * may work here for it, `agentsHere`): which of its organizations this computer works for, pairing it with
- * one, reconnecting it, Preferences on a tab, the access requests (the popover), and on the server here the
- * folder of its files (Storage's "Show the folder"). The popover answers, since it owns the runners. Pairing
- * starts the device-code sign-in with the page's own server; the site confirms the code with its own session
+ * one, reconnecting it, the access requests (the popover), System Settings on a permission the page was refused,
+ * the Local Network permission an Android phone over Wi-Fi needs, and on the server here the folder of its files
+ * (Storage's "Show the folder"). Rust answers the rest itself (This computer's settings, ADR 0265). The popover
+ * answers, since it owns the runners. Pairing starts the device-code sign-in with the page's own server; the site confirms the code with its own session
  * and the machine's token stays with the runner. Rust already asked the person (the system's own dialog)
  * before a `connect` gets here.
  */
@@ -33,9 +34,16 @@ export type ThisMacRequest =
   | { kind: "reconnect"; orgId: string; origin: string; local?: boolean; also?: string }
   | { kind: "prefs"; tab: PrefsTab }
   | { kind: "requests" }
-  | { kind: "files"; local?: boolean };
+  | { kind: "files"; local?: boolean }
+  /** The page's one way out where macOS refused it something: that permission's own list in System Settings. */
+  | { kind: "privacy"; pane: PrivacyPane }
+  /** An Android phone pairs over Wi-Fi: the Local Network permission, asked just in time (ADR 0265 §7). */
+  | { kind: "localNetwork" };
 
-export type PrefsTab = "folders" | "tools" | "updates";
+export type PrefsTab = "folders" | "tools" | "updates" | "servers";
+/** The microphone (a call or a voice message), the camera (a call), the Local Network list (Wi-Fi pairing of a phone). */
+type PrivacyPane = "microphone" | "camera" | "network";
+const PRIVACY_PANES: readonly string[] = ["microphone", "camera", "network"] satisfies PrivacyPane[];
 
 export interface ThisMacStatus {
   orgs: { orgId: string; machineId: string | null; connection: string }[];
@@ -56,6 +64,10 @@ export interface ThisMacDeps {
   openPrefs(tab: PrefsTab): Promise<void>;
   /** The popover, where access requests are answered. */
   showRequests(): Promise<void>;
+  /** System Settings on a permission's list; absent: the page's request is refused. */
+  openPrivacy?(pane: PrivacyPane): Promise<void>;
+  /** The Local Network permission: the system's prompt the first time, System Settings after; absent: refused. */
+  localNetwork?(): Promise<void>;
   /** The server here's folder (`~/.agentes`), as the app runs it now. */
   localDir(): Promise<string>;
   /** A folder of this computer in Finder or the file manager; rejects when it isn't one. */
@@ -103,6 +115,16 @@ export async function answerThisMac(deps: ThisMacDeps, request: ThisMacRequest):
   }
   if (request.kind === "requests") {
     await deps.showRequests();
+    return {};
+  }
+  if (request.kind === "privacy") {
+    if (!PRIVACY_PANES.includes(request.pane) || !deps.openPrivacy) throw new Error("not_here");
+    await deps.openPrivacy(request.pane);
+    return {};
+  }
+  if (request.kind === "localNetwork") {
+    if (!deps.localNetwork) throw new Error("not_here");
+    await deps.localNetwork();
     return {};
   }
   if (request.kind === "files") {
@@ -222,6 +244,10 @@ export function toolsHere(homes: readonly Home[]): { tools: RunnerTools } {
 export const CLI_INSTALL = {
   claude: "npm i -g @anthropic-ai/claude-code",
   codex: "npm i -g @openai/codex",
+  // Google's installer has no Windows script, and Gemini accounts don't run on Windows yet (ADR 0143).
+  antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+  // Cognition's installer (ADR 0253); Devin accounts don't run on Windows yet.
+  devin: "curl -fsSL https://cli.devin.ai/install.sh | bash",
 } as const;
 
 /**
@@ -236,13 +262,14 @@ export function whenPaired(
 ) {
   const off = store.onEvent((id, event) => {
     if (id !== homeId || (event.kind !== "pair.done" && event.kind !== "pair.failed")) return;
+    clearTimeout(timer);
     off();
     if (event.kind !== "pair.done") return;
     if (chosen) void firstTools(store, homeId, chosen);
     onDone?.(event.org.name);
   });
   // A code nobody confirms expires; stop listening well after.
-  setTimeout(off, 30 * 60_000);
+  const timer = setTimeout(off, 30 * 60_000);
 }
 
 /**

@@ -212,6 +212,13 @@ test("a turn that went wrong: a usage limit, a sign-in that ended, anything else
   expect(new CursorEventMapper().finish({ exitCode: 0, sessionId: SESSION })[0]).toMatchObject({
     code: "cursor_failed",
   });
+  // A failed result with no words of its own: how it ended, never a generic "failed".
+  const bare = new CursorEventMapper();
+  bare.line(JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true }));
+  expect(bare.finish({ exitCode: 0, sessionId: SESSION })[0]).toMatchObject({
+    code: "cursor_failed",
+    message: "Cursor ended the turn with error_max_turns",
+  });
 });
 
 test("our bridge in the agent's .cursor/mcp.json: the run and the token only as env references, any other server and planted hooks dropped", () => {
@@ -379,6 +386,33 @@ test.skipIf(!posix)(
     const second = logOf(log)[1];
     expect(second?.args.join(" ")).toContain(`--resume ${CHAT}`);
     expect(second?.args.at(-1)).toBe("and now?");
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "resume asked but no chat stored: the new chat reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const root = tempDir("brain-cursor-");
+    dirs.push(root);
+    const { ctx } = turnContext(root);
+    mkdirSync(path.join(root, ".cursor"));
+    writeFileSync(path.join(root, ".cursor", "auth.json"), "{}");
+    const log = path.join(root, "cursor.log");
+    process.env.FAKE_CURSOR_LOG = log;
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const frames: { type: string; event?: CodexBrainEvent }[] = [];
+    const scope = { signal: new AbortController().signal, output: () => {}, emit: (f: never) => frames.push(f) };
+    const req = turn({ session: { id: SESSION, resume: true }, prompt: "and now?", promptFresh: whole });
+    await handleRequest(ctx, req, scope as never);
+    expect(logOf(log)[0]?.args.at(-1)).toBe(`You are Dev, the team's developer.\n\n${whole}`);
+    const events = frames.flatMap((f) => (f.type === "brain.event" && f.event ? [f.event] : []));
+    expect(events[0]).toEqual({ type: "session_fresh" });
+    // Stored now: the next turn resumes the chat with only what is new.
+    frames.length = 0;
+    await handleRequest(ctx, { ...req, runId: RUN.replace(/1$/, "2") } as MachineRequest, scope as never);
+    expect(logOf(log)[1]?.args.at(-1)).toBe("and now?");
+    expect(frames.some((f) => f.event?.type === "session_fresh")).toBe(false);
   },
   20_000,
 );

@@ -22,7 +22,6 @@ interface Brain {
   brain: string;
   model: string | null;
   effectiveModel: string | null;
-  fallback: boolean;
   computer: { machineId: string; name: string; online: boolean } | null;
   options: { kind: string; available: boolean; reason?: string; models: { value: string }[] }[];
   machines: { machineId: string; name: string; online: boolean; options: { kind: string; available: boolean }[] }[];
@@ -90,14 +89,16 @@ function pairMac(api: (path: string, init?: Parameters<ReturnType<typeof browser
   return pairComputer(t, api, { ...RUNNER, exec: true }, { name: "mac" });
 }
 
-test("agent brain: defaults, who may, letting others talk to a plan, what the computer has, model and fallback", async () => {
+test("agent brain: defaults, who may, letting others talk to a plan, what the computer has, and the model", async () => {
   const { api, asBia, agentId } = await workspace();
 
-  // Defaults: the model (API), fallback on, nothing to offer without a computer.
+  // Defaults: the model (API), nothing to offer without a computer. The removed switches stay in the view for older
+  // phone builds, read-only and true to what happens: never the API for the computer, extra usage on the own plan.
   const first = await api(`/agents/${agentId}/brain`);
   expect(first.status).toBe(200);
   const fresh = (await first.json()) as Brain;
-  expect(fresh).toMatchObject({ brain: "model", model: null, effectiveModel: null, fallback: true, computer: null });
+  expect(fresh).toMatchObject({ brain: "model", model: null, effectiveModel: null, computer: null });
+  expect(fresh).toMatchObject({ fallback: false, extraUsage: true });
   // Accounts (ADR 0041): none without a computer.
   expect(fresh).toMatchObject({
     account: null,
@@ -117,8 +118,10 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
     ["opencode", false, "no_computer"],
     ["grok", false, "no_computer"],
     ["antigravity", false, "no_computer"],
+    ["devin", false, "no_computer"],
   ]);
   expect(fresh.options.find((o) => o.kind === "claude_code")?.models.map((m) => m.value)).toEqual([
+    "fable",
     "opus",
     "sonnet",
     "haiku",
@@ -193,10 +196,18 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
     "everyone",
   ]);
 
-  // Model and fallback change without confirming again; bad models are refused.
-  const fallbackOff = await api(`/agents/${agentId}/brain`, { method: "PUT", json: { fallback: false } });
-  expect(fallbackOff.status).toBe(200);
-  expect(await fallbackOff.json()).toMatchObject({ brain: "claude_code", model: "opus", fallback: false });
+  // An older app's removed switches are taken and ignored: nothing changes and nothing is audited for them.
+  const stored = (await t.db.select().from(schema.agents).where(eq(schema.agents.id, agentId)))[0];
+  const ignored = await api(`/agents/${agentId}/brain`, {
+    method: "PUT",
+    json: { fallback: false, extraUsage: false },
+  });
+  expect(ignored.status).toBe(200);
+  const ignoredView = (await ignored.json()) as Brain;
+  expect(ignoredView).toMatchObject({ brain: "claude_code", model: "opus" });
+  expect(ignoredView).toMatchObject({ fallback: false, extraUsage: true });
+  expect((await t.db.select().from(schema.agents).where(eq(schema.agents.id, agentId)))[0]).toEqual(stored);
+  // The model changes without confirming again; bad models are refused.
   const sonnet = (await (
     await api(`/agents/${agentId}/brain`, { method: "PUT", json: { model: null } })
   ).json()) as Brain;
@@ -206,16 +217,16 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
 
   // Persisted, and audited.
   const [row] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, agentId));
-  expect(row).toMatchObject({ brain: "claude_code", brainModel: null, brainFallback: false });
+  expect(row).toMatchObject({ brain: "claude_code", brainModel: null });
   const audit = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "agent.brain"));
-  expect(audit.length).toBe(3);
+  expect(audit.length).toBe(2);
   expect(JSON.stringify(audit.map((a) => a.details))).not.toMatch(/acceptedPlanTerms|audience/);
 
   // Codex appears once the computer has a recent one; any model name is taken as typed.
   await t.db
     .update(schema.machines)
     .set({
-      executors: { claude: { version: "2.1.0" }, codex: { version: "codex-cli 0.170.0" }, detectedAt: "2026-10-17" },
+      executors: { claude: { version: "2.1.300" }, codex: { version: "codex-cli 0.170.0" }, detectedAt: "2026-10-17" },
     })
     .where(eq(schema.machines.id, mac.machineId));
   const codex = await api(`/agents/${agentId}/brain`, {
@@ -227,7 +238,7 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
 
   // Back to the API: no confirmation, the model is cleared.
   const back = await api(`/agents/${agentId}/brain`, { method: "PUT", json: { brain: "model" } });
-  expect(await back.json()).toMatchObject({ brain: "model", model: null, fallback: false });
+  expect(await back.json()).toMatchObject({ brain: "model", model: null });
 });
 
 test("Outros agentes podem consultar: the audience carries the switch, on by default, kept when absent", async () => {
@@ -314,19 +325,19 @@ test("the agent list says who thinks: the brain, its model's label, the computer
   // Its owner connected the computer, so the computer's own sign-in thinks for it (named by its plan, not known yet).
   expect((await listed(api))?.brain).toEqual({
     kind: "claude_code",
-    model: "Sonnet",
+    model: "Sonnet 5.5",
     computer: "mac",
     account: "Claude",
   });
   // A member: the brain and its model, not the computer.
-  expect((await listed(asBia))?.brain).toEqual({ kind: "claude_code", model: "Sonnet", account: "Claude" });
+  expect((await listed(asBia))?.brain).toEqual({ kind: "claude_code", model: "Sonnet 5.5", account: "Claude" });
   await api(`/agents/${agentId}/brain`, { method: "PUT", json: { model: "opus" } });
-  expect((await listed(api))?.brain?.model).toBe("Opus");
+  expect((await listed(api))?.brain?.model).toBe("Opus 5.5");
   // An edit answers with it too.
   const edited = (await (
     await api(`/agents/${agentId}`, { method: "PATCH", json: { role: "Marketing" } })
   ).json()) as Listed;
-  expect(edited.brain).toEqual({ kind: "claude_code", model: "Opus", computer: "mac", account: "Claude" });
+  expect(edited.brain).toEqual({ kind: "claude_code", model: "Opus 5.5", computer: "mac", account: "Claude" });
 });
 
 test("the agent list carries a plan agent's account and its last windows, for everyone (ADR 0063 §5)", async () => {
@@ -347,7 +358,7 @@ test("the agent list carries a plan agent's account and its last windows, for ev
   const week = usage("seven_day", 40);
   await t.db
     .update(schema.machines)
-    .set({ executors: { claude: { version: "2.1.0", plan: "max" }, ownUsage: { claude_code: week } } })
+    .set({ executors: { claude: { version: "2.1.300", plan: "max" }, ownUsage: { claude_code: week } } })
     .where(eq(schema.machines.id, mac.machineId));
   expect(await brainOf(api)).toMatchObject({ account: "Claude Max", usage: week });
   expect(await brainOf(asBia)).toMatchObject({ account: "Claude Max", usage: week });
@@ -369,11 +380,12 @@ test("the agent list carries a plan agent's account and its last windows, for ev
   });
   await t.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, agentId));
   const unknown = await brainOf(asBia);
-  expect(unknown?.account).toBe("Claude Team 2");
+  // Someone else's automatic name reads as its maker and plan, never "Claude Team 2".
+  expect(unknown?.account).toBe("Claude · Team");
   expect(unknown && "usage" in unknown).toBe(false);
   const hours = usage("five_hour", 12);
   await t.db.update(schema.machineAccounts).set({ usage: hours }).where(eq(schema.machineAccounts.id, accountId));
-  expect(await brainOf(asBia)).toMatchObject({ account: "Claude Team 2", usage: hours });
+  expect(await brainOf(asBia)).toMatchObject({ account: "Claude · Team", usage: hours });
 
   // Someone else's agent on that computer: its own sign-in isn't theirs, so no plan and nothing to show.
   const [bia] = await t.db
@@ -404,7 +416,7 @@ test("a new agent starts on Automático on every brain; one with a fixed model k
   await t.db
     .update(schema.machines)
     .set({
-      executors: { claude: { version: "2.1.0" }, codex: { version: "codex-cli 0.170.0" }, detectedAt: "2026-10-17" },
+      executors: { claude: { version: "2.1.300" }, codex: { version: "codex-cli 0.170.0" }, detectedAt: "2026-10-17" },
     })
     .where(eq(schema.machines.id, mac.machineId));
   for (const id of [eva.id, fixedId]) {
@@ -451,9 +463,10 @@ test("one agent's setup on others (ADR 0094): a preview keeps nothing, each agen
   const brainOf = async (id: string) => (await (await api(`/agents/${id}/brain`)).json()) as Brain;
   const newAgentSetup = async () => ((await (await api("/agent-setup")).json()) as { setup: unknown }).setup;
   // Dev was created on Sonnet with the workspace's key, Eva on Automático: Dev's is the last pick.
+  // Its key carries over; its model starts on Automático.
   const created = {
     brain: "model",
-    model: "claude-sonnet-5-5",
+    model: "auto",
     key: credentialId,
     contextTokens: null,
     autonomy: null,
@@ -471,17 +484,27 @@ test("one agent's setup on others (ADR 0094): a preview keeps nothing, each agen
   expect(await brainOf(eva.id)).toMatchObject({ brain: "claude_code", model: "opus", effort: "high" });
   expect(await newAgentSetup()).toMatchObject({
     brain: "claude_code",
-    model: "opus",
+    model: "auto",
     computer: { machineId: mac.machineId, name: "mac" },
     account: null,
     ownSignIn: true,
-    effort: "high",
+    effort: "auto",
   });
+  // Desfazer: each one's AI before, back on it, and what new agents start with stays.
+  const kept = await newAgentSetup();
+  const was = (done.results as { agentId: string; before?: Record<string, unknown> }[]).find(
+    (r) => r.agentId === eva.id,
+  );
+  expect(was?.before).toMatchObject({ brain: "model" });
+  const undone = (await (await use({ setup: was?.before, agentIds: [eva.id], remember: false })).json()) as Results;
+  expect(undone.results.map((r) => r.status)).toEqual(["applied"]);
+  expect((await brainOf(eva.id)).brain).toBe("model");
+  expect(await newAgentSetup()).toEqual(kept);
 
-  // A member changes only their own agents, and doesn't create agents.
+  // A member changes only their own agents; creating agents (Todos' by default), she reads what new ones start with.
   const bia = (await (await use({ setup, agentIds: [eva.id] }, asBia)).json()) as Results;
   expect(bia.results).toEqual([{ agentId: eva.id, status: "skipped", reason: "not_allowed" }]);
-  expect((await asBia("/agent-setup")).status).toBe(403);
+  expect((await asBia("/agent-setup")).status).toBe(200);
   expect((await use({ setup, agentIds: [] })).status).toBe(400);
   expect((await use({ setup: { ...setup, effort: "hard" }, agentIds: [eva.id] })).status).toBe(400);
 });
@@ -507,7 +530,8 @@ test("the Autonomia goes with the setup (ADR 0094); a new agent starts with one 
   expect(((await preview.json()) as { results: unknown[] }).results).toEqual(expected);
   expect(await autonomyOf(eva.id)).toBe("always");
   const done = await use({ setup, agentIds: [agentId, eva.id] });
-  expect(((await done.json()) as { results: unknown[] }).results).toEqual(expected);
+  const results = ((await done.json()) as { results: { before?: unknown }[] }).results;
+  expect(results.map(({ before: _, ...r }) => r)).toEqual(expected);
   expect([await autonomyOf(agentId), await autonomyOf(eva.id)]).toEqual(["never", "never"]);
   const last = (await (await api("/agent-setup")).json()) as { setup: { autonomy: string | null } };
   expect(last.setup.autonomy).toBe("never");
@@ -650,6 +674,18 @@ test("someone else's plan (ADR 0059 §3): the workspace's owner gives Bia's to a
     .from(schema.agents)
     .where(eq(schema.agents.id, agentId));
   expect(row).toEqual({ account: null, lentBy: null });
+  // Who it serves is Bia's alone to choose: "Só eu" keeps it to her own agents.
+  const serves = (as: typeof api, to: string) =>
+    as(`/ai-accounts/${accountId}/serves`, { method: "PUT", json: { serves: to } });
+  expect((await serves(api, "owner")).status).toBe(403);
+  const only = await serves(asBia, "owner");
+  expect(only.status).toBe(200);
+  expect(await only.json()).toEqual({ serves: "owner", agentIds: [] });
+  const refused = await api(`/agents/${agentId}/brain`, {
+    method: "PUT",
+    json: { brain: "claude_code", account: accountId },
+  });
+  expect(refused.status).toBe(403);
 });
 
 test("the team's right hand: `mine` is every member's own by default, `workspace` stays the admins'", async () => {
@@ -666,4 +702,26 @@ test("the team's right hand: `mine` is every member's own by default, `workspace
   const workspaceAi = await api(`/agents/${id}/brain?scope=workspace`);
   expect(workspaceAi.status).toBe(200);
   expect(await workspaceAi.json()).toMatchObject({ scope: "workspace" });
+});
+
+test("a new owner who doesn't own the agent's plan: the PATCH says what it thought with before (aiBefore), for Desfazer", async () => {
+  const { api, agentId } = await workspace();
+  const mac = await pairMac(api);
+  const [bia] = await t.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "bia@example.com"));
+  // On the computer's own sign-in: the plan of whoever connected it, the owner.
+  await t.db
+    .update(schema.agents)
+    .set({ machineId: mac.machineId, brain: "claude_code" })
+    .where(eq(schema.agents.id, agentId));
+  const edit = async (json: Record<string, unknown>) =>
+    (await (await api(`/agents/${agentId}`, { method: "PATCH", json })).json()) as Record<string, unknown>;
+  const moved = await edit({ ownerUserId: bia?.id });
+  expect(moved.aiBefore).toMatchObject({ brain: "claude_code", machineId: mac.machineId, account: null });
+  expect(moved.brain).toMatchObject({ kind: "model" });
+  // On the API, with any owner: nothing to put back.
+  expect(await edit({ name: "Nova" })).not.toHaveProperty("aiBefore");
+  expect(await edit({ ownerUserId: null })).not.toHaveProperty("aiBefore");
 });

@@ -18,7 +18,8 @@ import {
  * card out and draws a line, works on no phone and has no keyboard way, hence pointer events.
  *
  * What it reads in the page, under `root`:
- * - `[data-drop="<group>"]`: where cards land; its `[data-slot="<id>"]` elements are the cards, in order;
+ * - `[data-drop="<group>"]`: where cards land; its `[data-slot="<slot>"]` elements are the cards, in order (the slot
+ *   is what `slot` of the hook gives: the item's id, or the item and its group where an item repeats);
  * - `[data-col]` around a drop zone: the box the pointer is measured against (a column, a group of the list);
  * - `[data-card]` inside a slot: what lifts and what gets the focus;
  * - `[data-count="<group>"]`: a group's count, which pops when a card arrives or leaves.
@@ -64,6 +65,11 @@ export interface IssueDragOptions<T extends { id: string }> {
   /** On the board Left and Right go across groups; in the list Up and Down go on into the next one. */
   layout: "board" | "list";
   onDrop: (move: CardMove) => DropResult;
+  /**
+   * The same item shows in several groups (a task under each of who has it): a card is then named by its item and its
+   * group, and one that moves leaves only the group it was taken from.
+   */
+  repeats?: boolean;
   /** What a screen reader hears. */
   words: DragWords<T>;
 }
@@ -74,11 +80,14 @@ type Move =
   /** A card picked with Space: it moves itself with the arrows until Space, Enter or Esc. */
   | { kind: "pick"; id: string; from: string; fromIndex: number; to: string; index: number }
   /** Dropped: shown where it fell until the data has its move. */
-  | { kind: "held"; id: string; to: string; index: number; item: unknown }
+  | { kind: "held"; id: string; from: string; to: string; index: number; item: unknown }
   /** Sent back: hidden in its place until its copy lands there. */
-  | { kind: "home"; id: string };
+  | { kind: "home"; id: string; from: string };
 
 type PickMove = Extract<Move, { kind: "pick" }>;
+
+/** What names a card on screen (`data-slot`): its item, with its group where an item shows in several. */
+const slotKey = (id: string, group: string, repeats?: boolean) => (repeats ? `${id}@${group}` : id);
 
 const HOLD_MS = 260;
 const MOUSE_SLOP = 5;
@@ -292,7 +301,11 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
   const remember = () => {
     flip = rects();
   };
-  const cardOf = (id: string) => ctx.root.current?.querySelector<HTMLElement>(`[data-slot="${id}"] [data-card]`);
+  const slotOf = (id: string, group: string) => slotKey(id, group, ctx.options().repeats);
+  /** Each card's handlers, made once (see `handlers`). */
+  const handlerCache = new Map<string, CardHandlers>();
+  const cardOf = (id: string, group: string) =>
+    ctx.root.current?.querySelector<HTMLElement>(`[data-slot="${slotOf(id, group)}"] [data-card]`);
 
   function start(p: Press, x: number, y: number) {
     const slot = p.card.closest<HTMLElement>("[data-slot]");
@@ -364,8 +377,9 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       else if (r.width > 0 && g.x < r.left + EDGE) board.scrollLeft -= SCROLL_STEP;
       scrolled ||= board.scrollLeft !== was;
     }
-    // A column whose cards scroll on their own (a board that fills the window) scrolls under the card near its ends.
-    for (const list of el?.querySelectorAll<HTMLElement>(".issues-col__cards") ?? []) {
+    // A column whose cards scroll on their own (a board that fills the window), and the list's table where it does,
+    // scroll under the card near their ends.
+    for (const list of el?.querySelectorAll<HTMLElement>(".issues-col__cards, .issue-tablewrap") ?? []) {
       if (list.scrollHeight <= list.clientHeight) continue;
       const r = list.getBoundingClientRect();
       if (g.x < r.left || g.x > r.right || g.y < r.top || g.y > r.bottom) continue;
@@ -442,9 +456,9 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       ctx.setMove(null);
       return;
     }
-    ctx.setMove({ kind: "home", id: g.id });
+    ctx.setMove({ kind: "home", id: g.id, from: g.from });
     after = () =>
-      fly(g.ghost, cardOf(g.id)?.getBoundingClientRect(), 260, () => {
+      fly(g.ghost, cardOf(g.id, g.from)?.getBoundingClientRect(), 260, () => {
         g.ghost.remove();
         ctx.setMove((m) => (m?.kind === "home" && m.id === g.id ? null : m));
       });
@@ -453,19 +467,21 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
   function commit(g: Gesture, spot: DOMRect | undefined) {
     g.ghost.remove();
     const before = rects();
-    if (spot) before.set(g.id, spot);
+    if (spot) before.set(slotOf(g.id, g.to), spot);
     flip = before;
     const item = itemOf(g.id);
     const result = item
       ? ctx.options().onDrop({ id: g.id, from: g.from, to: g.to, index: g.index, fromIndex: g.fromIndex })
       : { changed: false };
-    ctx.setMove(result.changed && item ? { kind: "held", id: g.id, to: g.to, index: g.index, item } : null);
+    ctx.setMove(
+      result.changed && item ? { kind: "held", id: g.id, from: g.from, to: g.to, index: g.index, item } : null,
+    );
     after = () => landed(g.id, g.from, g.to, result);
   }
 
   /** The card settles with a small bounce, the counts pop, a task done gives off its pixels. */
   function landed(id: string, from: string, to: string, result: DropResult) {
-    const card = cardOf(id);
+    const card = cardOf(id, to);
     card?.focus({ preventScroll: true });
     if (!card || reduced()) return;
     animate(card, [{ transform: "scale(1.03)" }, { transform: "scale(.99)" }, { transform: "none" }], {
@@ -509,7 +525,7 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
     }
     remember();
     ctx.setMove({ ...m, to, index });
-    after = () => cardOf(m.id)?.focus();
+    after = () => cardOf(m.id, to)?.focus();
     const item = itemOf(m.id);
     if (item) ctx.say(words.moved(item, to, index + 1, room(to) + 1));
   }
@@ -525,25 +541,44 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
     }
     remember();
     const result = onDrop({ id: m.id, from: m.from, to: m.to, index: m.index, fromIndex: m.fromIndex });
-    ctx.setMove(result.changed ? { kind: "held", id: m.id, to: m.to, index: m.index, item } : null);
+    ctx.setMove(result.changed ? { kind: "held", id: m.id, from: m.from, to: m.to, index: m.index, item } : null);
     after = () => landed(m.id, m.from, m.to, result);
   }
 
   function cancelPick(m: PickMove, refocus: boolean) {
     remember();
     ctx.setMove(null);
-    if (refocus) after = () => cardOf(m.id)?.focus();
+    if (refocus) after = () => cardOf(m.id, m.from)?.focus();
     const item = itemOf(m.id);
     if (item) ctx.say(ctx.options().words.canceled(item));
   }
 
-  return {
-    pointerDown(e: ReactPointerEvent<HTMLElement>, item: T, group: string) {
+  const api = {
+    /**
+     * A card's handlers, the same object every render for the same card in the same group: the cards are memoized, so
+     * a move renders only the few whose place or look changes, not every card of a long column.
+     */
+    handlers(id: string, group: string): CardHandlers {
+      const key = `${id} ${group}`;
+      let h = handlerCache.get(key);
+      if (!h) {
+        h = {
+          draggable: false,
+          onDragStart: (e: ReactDragEvent) => e.preventDefault(),
+          onPointerDown: (e: ReactPointerEvent<HTMLElement>) => api.pointerDown(e, id, group),
+          onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => api.keyDown(e, id, group),
+        };
+        handlerCache.set(key, h);
+      }
+      return h;
+    },
+
+    pointerDown(e: ReactPointerEvent<HTMLElement>, id: string, group: string) {
       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || ctx.move() || gesture) return;
       if (e.target instanceof Element && e.target.closest("button, input, textarea, select")) return;
       if (press) window.clearTimeout(press.timer);
       const p: Press = {
-        id: item.id,
+        id,
         group,
         card: e.currentTarget,
         x: e.clientX,
@@ -562,13 +597,14 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
         }, HOLD_MS);
     },
 
-    keyDown(e: ReactKeyboardEvent<HTMLElement>, item: T, group: string) {
+    keyDown(e: ReactKeyboardEvent<HTMLElement>, id: string, group: string) {
       if (e.key !== " " || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (ctx.move() || gesture) return;
-      const fromIndex = indexIn(group, item.id);
-      if (fromIndex < 0) return;
+      const fromIndex = indexIn(group, id);
+      const item = itemOf(id);
+      if (fromIndex < 0 || !item) return;
       e.preventDefault();
-      ctx.setMove({ kind: "pick", id: item.id, from: group, fromIndex, to: group, index: fromIndex });
+      ctx.setMove({ kind: "pick", id, from: group, fromIndex, to: group, index: fromIndex });
       ctx.say(ctx.options().words.picked(item));
     },
 
@@ -578,8 +614,9 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
         if (gesture) {
           gesture.x = e.clientX;
           gesture.y = e.clientY;
-          lean();
+          // The page's boxes are read before the copy moves: a read after a write would lay the page out again.
           place();
+          lean();
           return;
         }
         const p = press;
@@ -627,7 +664,7 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       const onDown = (e: PointerEvent) => {
         const m = ctx.move();
         if (m?.kind !== "pick") return;
-        if (!(e.target instanceof Node && cardOf(m.id)?.contains(e.target))) cancelPick(m, false);
+        if (!(e.target instanceof Node && cardOf(m.id, m.to)?.contains(e.target))) cancelPick(m, false);
       };
       const onKey = (e: KeyboardEvent) => {
         if (gesture) {
@@ -653,6 +690,10 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       const onMenu = (e: Event) => {
         if (gesture || press?.touch) e.preventDefault();
       };
+      // Text that keeps its own selection (issues.css names only what sets a cursor) starts none under a moving card.
+      const onSelect = (e: Event) => {
+        if (gesture) e.preventDefault();
+      };
       document.addEventListener("pointermove", onMove);
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);
@@ -660,6 +701,7 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       document.addEventListener("keydown", onKey, true);
       document.addEventListener("touchmove", onTouch, { passive: false });
       document.addEventListener("contextmenu", onMenu, true);
+      document.addEventListener("selectstart", onSelect, true);
       window.addEventListener("blur", onCancel);
       return () => {
         document.removeEventListener("pointermove", onMove);
@@ -669,6 +711,7 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
         document.removeEventListener("keydown", onKey, true);
         document.removeEventListener("touchmove", onTouch);
         document.removeEventListener("contextmenu", onMenu, true);
+        document.removeEventListener("selectstart", onSelect, true);
         window.removeEventListener("blur", onCancel);
         unswallow();
         if (press) window.clearTimeout(press.timer);
@@ -688,13 +731,18 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       const before = flip;
       flip = null;
       if (before && !reduced()) {
+        const high = window.innerHeight;
+        const wide = window.innerWidth;
+        const seen = (r: DOMRect) => r.bottom > 0 && r.top < high && r.right > 0 && r.left < wide;
         for (const el of slots()) {
           const b = before.get(el.dataset.slot ?? "");
           if (!b) continue;
           const a = el.getBoundingClientRect();
           const dx = b.left - a.left;
           const dy = b.top - a.top;
-          if (dx || dy)
+          // Only what can be seen slides: a long column (a hundred cards in Feito) would otherwise start an animation
+          // for every card under its fold, each a layer of its own, and the page stalls on them.
+          if ((dx || dy) && (seen(a) || seen(b)))
             animate(el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
               duration: FLIP_MS,
               easing: EASE,
@@ -729,6 +777,7 @@ function createEngine<T extends { id: string }>(ctx: EngineContext<T>) {
       return () => window.clearTimeout(timer);
     },
   };
+  return api;
 }
 
 /**
@@ -774,13 +823,15 @@ export function useIssueDrag<T extends { id: string }>(options: IssueDragOptions
     const card = (item: T, state?: "hidden" | "landing" | "picked"): DragEntry<T> => ({ kind: "card", item, state });
     const m = move;
     if (!m) return items.map((i) => card(i));
-    if (m.kind === "home") return items.map((i) => card(i, i.id === m.id ? "landing" : undefined));
+    // Where an item repeats, only its card in the group it was taken from moves; its others stay as they are.
+    const taken = (i: T) => i.id === m.id && group === m.from;
+    if (m.kind === "home") return items.map((i) => card(i, taken(i) ? "landing" : undefined));
     if (m.kind === "drag") {
       const out: DragEntry<T>[] = [];
       const spot: DragEntry<T> = { kind: "spot", key: `spot:${m.to}:${m.index}`, style: m.style };
       let k = 0;
       for (const i of items) {
-        if (i.id === m.id) {
+        if (taken(i)) {
           out.push(card(i, "hidden"));
           continue;
         }
@@ -793,7 +844,8 @@ export function useIssueDrag<T extends { id: string }>(options: IssueDragOptions
     }
     // Picked or just dropped: the card shows where it goes.
     const item = itemOf(m.id) ?? (m.kind === "held" ? (m.item as T) : undefined);
-    const rest = items.filter((i) => i.id !== m.id);
+    // It shows once where it goes: the card it had there already gives way to it.
+    const rest = group === m.from || group === m.to ? items.filter((i) => i.id !== m.id) : items;
     if (m.to !== group || !item) return rest.map((i) => card(i));
     const at = Math.min(m.index, rest.length);
     return [
@@ -814,13 +866,19 @@ export function useIssueDrag<T extends { id: string }>(options: IssueDragOptions
     /** The group the moving card would land in. */
     over: moving?.to ?? null,
     live,
-    card: (item: T, group: string) => ({
-      draggable: false as const,
-      onDragStart: (e: ReactDragEvent) => e.preventDefault(),
-      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => engine.pointerDown(e, item, group),
-      onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => engine.keyDown(e, item, group),
-    }),
+    /** A card's `data-slot` in a group. */
+    slot: (item: T, group: string) => slotKey(item.id, group, options.repeats),
+    /** A card's handlers: the same object every render for the same card in the same group. */
+    card: (item: T, group: string) => engine.handlers(item.id, group),
   };
+}
+
+/** What a card takes to move with the pointer and the keyboard. */
+export interface CardHandlers {
+  draggable: false;
+  onDragStart: (e: ReactDragEvent) => void;
+  onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
+  onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => void;
 }
 
 export type IssueDrag<T extends { id: string }> = ReturnType<typeof useIssueDrag<T>>;

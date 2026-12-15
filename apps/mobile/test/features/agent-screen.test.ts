@@ -1,19 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
-import { CURSOR_CELLS, cursorCells } from "../../src/features/computer/pixel-cursor";
-import {
-  BUTTON,
-  POINTER_MS,
-  PointerLine,
-  pageCall,
-  screenCall,
-  screenEvent,
-  screenPageStays,
-  screenPageUrl,
-  screenWaits,
-  sessionAnswer,
-  sessionCookieScript,
-  typedSince,
-} from "../../src/features/computer/screen-page";
+import { pointerInView, pointerShare, CURSOR_TAG_BELOW as TAG_BELOW } from "@agenteschat/client";
+import { CURSOR_CELLS, cursorCells } from "@agenteschat/client/lib/pixel-cursor";
+import { BUTTON, POINTER_MS, PointerLine, typedSince } from "@agenteschat/client/lib/screen-input";
 import {
   atDesktopEdge,
   boundCamera,
@@ -33,7 +21,18 @@ import {
   TAP_DRAG_MS,
   toDesktop,
   zoomCamera,
-} from "../../src/features/computer/screen-view";
+} from "@agenteschat/client/lib/screen-view";
+import { pointerStep, watchView } from "../../src/features/computer/agent-pointer";
+import {
+  pageCall,
+  screenCall,
+  screenEvent,
+  screenPageStays,
+  screenPageUrl,
+  screenWaits,
+  sessionAnswer,
+  sessionCookieScript,
+} from "../../src/features/computer/screen-page";
 
 const SERVER = "https://app.example";
 const PHONE = { width: 336, height: 320 };
@@ -54,6 +53,10 @@ describe("the page behind the agent's screen", () => {
     expect(url).toBe("https://app.example/screen.html?o=org&a=ada&p=1");
     expect(screenPageStays(SERVER, url)).toBe(true);
     expect(screenPageUrl(SERVER, "org", "ada", { preview: false })).toBe(screenPageUrl(SERVER, "org", "ada"));
+    // An agent's shared place is asked for by name, and its page is still the server's own.
+    const shared = screenPageUrl(SERVER, "org", "ada", { seat: "shared" });
+    expect(shared).toBe("https://app.example/screen.html?o=org&a=ada&s=shared");
+    expect(screenPageStays(SERVER, shared)).toBe(true);
   });
 
   test("a message counts only from the server's page, and only as what it can say", () => {
@@ -67,6 +70,10 @@ describe("the page behind the agent's screen", () => {
     expect(heard({ type: "size", width: 0, height: 900 })).toBeNull();
     expect(heard({ type: "session", mode: "control" })).toEqual({ type: "session", mode: "control" });
     expect(heard({ type: "session", mode: "drive" })).toBeNull();
+    // A failed try to open the screen: its cause, and whether the page stopped trying.
+    expect(heard({ type: "why", why: "late", gaveUp: false })).toEqual({ type: "why", why: "late", gaveUp: false });
+    expect(heard({ type: "why", why: "dropped", gaveUp: true })).toEqual({ type: "why", why: "dropped", gaveUp: true });
+    expect(heard({ type: "why", why: "asleep" })).toBeNull();
     expect(screenEvent(SERVER, { url, data: "{" })).toBeNull();
     expect(screenEvent(SERVER, { url, data: "null" })).toBeNull();
   });
@@ -456,5 +463,176 @@ describe("typing straight onto the screen", () => {
     // The caret went back to "he" and typed "x": the screen's "hello" becomes "hexllo" too.
     const { back, typed } = typedSince("hello", "hexllo");
     expect("hello".slice(0, 5 - back) + typed).toBe("hexllo");
+  });
+});
+
+describe("the agent's own pointer on its screen", () => {
+  const desk = DEFAULT_DESKTOP;
+  const view = (camera: { x: number; y: number }, s: number) => ({ s, ...camera, ...desk });
+  // The picture draws desktop pixel p at (p - camera) × s: the arrow's tip must land on the same spot.
+  const drawn = (p: { x: number; y: number }, camera: { x: number; y: number }, s: number) => ({
+    x: (p.x - camera.x) * s,
+    y: (p.y - camera.y) * s,
+  });
+  // The agent's computer says its points on a screen of its own size (here twice the desktop's pixels).
+  const said = (x: number, y: number) => pointerShare({ x: x * 2, y: y * 2, width: 2560, height: 1800, act: "move" });
+
+  test("watching the whole screen, upright and sideways, each corner is the picture's corner", () => {
+    for (const box of [PHONE, { width: 932, height: 430 }]) {
+      const s = fitScale(box, desk);
+      const camera = boundCamera(0, 0, s, box, desk);
+      for (const p of [
+        { x: 0, y: 0 },
+        { x: 1280, y: 0 },
+        { x: 0, y: 900 },
+        { x: 1280, y: 900 },
+        { x: 640, y: 450 },
+      ]) {
+        const at = pointerInView(said(p.x, p.y), view(camera, s));
+        const want = drawn(p, camera, s);
+        expect(at.x).toBeCloseTo(want.x, 6);
+        expect(at.y).toBeCloseTo(want.y, 6);
+      }
+    }
+  });
+
+  test("after a pinch the arrow stays on the point under the fingers, and its size never changes", () => {
+    const before = boundCamera(0, 0, fitScale(PHONE, desk), PHONE, desk);
+    const focal = { x: 120, y: 90 };
+    const pixel = toDesktop(focal, before, fitScale(PHONE, desk), desk);
+    const after = zoomCamera(before, fitScale(PHONE, desk), 2, focal, PHONE, desk);
+    const at = pointerInView(said(pixel.x, pixel.y), view(after, 2));
+    expect(at.x).toBeCloseTo(focal.x, 6);
+    expect(at.y).toBeCloseTo(focal.y, 6);
+  });
+
+  test("panned to the desktop's far corner, its far corner is the box's; a point out of view lands outside the box", () => {
+    const s = 2;
+    const camera = boundCamera(9999, 9999, s, PHONE, desk);
+    const corner = pointerInView(said(1280, 900), view(camera, s));
+    expect(corner.x).toBeCloseTo(PHONE.width, 6);
+    expect(corner.y).toBeCloseTo(PHONE.height, 6);
+    const gone = pointerInView(said(0, 0), view(camera, s));
+    expect(gone.x).toBeLessThan(0);
+    expect(gone.y).toBeLessThan(0);
+  });
+
+  test("the card's view of the screen is pinned at its top left, scaled to fit", () => {
+    const box = { width: 336, height: 336 * (900 / 1280) };
+    const w = watchView(box, desk);
+    expect(w).toEqual({ s: fitScale(box, desk), x: 0, y: 0, ...desk, boxWidth: box.width, boxHeight: box.height });
+    const at = pointerInView(said(1280, 900), w);
+    expect(at.x).toBeCloseTo(box.width, 6);
+    expect(at.y).toBeCloseTo(box.height, 6);
+  });
+
+  const card = watchView({ width: 336, height: 336 * (900 / 1280) }, desk);
+  const p = { x: 640, y: 450, width: 1280, height: 900, n: 1, at: 10_000 };
+
+  test("a click rings once, a double click twice, typing shows a caret, a scroll its way; the bubble turns where the right edge is near", () => {
+    expect(pointerStep({ ...p, act: "click" }, card, 10_000)).toEqual({
+      to: { x: 0.5, y: 0.5 },
+      presses: 1,
+      held: false,
+      mark: null,
+      turn: 0,
+      words: "click",
+      flip: false,
+      lift: false,
+      rest: false,
+    });
+    expect(pointerStep({ ...p, act: "double" }, card, 10_000)?.presses).toBe(2);
+    expect(pointerStep({ ...p, act: "move" }, card, 10_000)).toMatchObject({ presses: 0, words: null });
+    expect(pointerStep({ ...p, act: "type" }, card, 10_000)).toMatchObject({
+      presses: 0,
+      mark: "caret",
+      words: "type",
+    });
+    expect(pointerStep({ ...p, act: "scroll-up" }, card, 10_000)).toMatchObject({ mark: "scroll", turn: 180 });
+    expect(pointerStep({ ...p, act: "drag" }, card, 10_000)).toMatchObject({ held: true, words: "drag" });
+    // Shown later, a click is placed at rest: no ring.
+    expect(pointerStep({ ...p, act: "click" }, card, 20_000)).toMatchObject({ presses: 0, rest: true });
+    // The card is 336 wide: the widest bubble needs 152 to the tip's right.
+    expect(pointerStep({ ...p, x: 800, act: "move" }, card, 10_000)?.flip).toBe(true);
+    expect(pointerStep({ ...p, x: 600, act: "move" }, card, 10_000)?.flip).toBe(false);
+  });
+
+  test("zoomed in and panned, the name turns where the tip lands near the box's right edge, not by the desktop", () => {
+    const s = 2;
+    // The desktop's middle panned to the box's right side: x = 0.55 of the desktop lands about 20 pt from its edge.
+    const camera = { x: 0.55 * desk.width - (PHONE.width - 20) / s, y: 0 };
+    const zoomed = { ...view(camera, s), boxWidth: PHONE.width, boxHeight: PHONE.height };
+    const tip = { ...p, x: 0.55 * 1280, act: "click" as const };
+    expect(pointerInView(pointerShare(tip), zoomed).x).toBeCloseTo(PHONE.width - 20, 6);
+    expect(pointerStep(tip, zoomed, 10_000)?.flip).toBe(true);
+    // Panned the other way, a point at 0.9 of the desktop sits on the box's left: the name opens right.
+    const left = { ...view({ x: 0.9 * desk.width - 20 / s, y: 0 }, s), boxWidth: PHONE.width, boxHeight: PHONE.height };
+    expect(pointerStep({ ...tip, x: 0.9 * 1280 }, left, 10_000)?.flip).toBe(false);
+  });
+
+  test("the name opens above the arrow where the tip lands too near the box's bottom for it to fit below", () => {
+    const h = card.boxHeight;
+    const at = (y: number, x = 640) => pointerStep({ ...p, x, y, act: "move" }, card, 10_000);
+    // Top and middle: below, as always.
+    expect(at(10)?.lift).toBe(false);
+    expect(at(450)?.lift).toBe(false);
+    // Room for the whole tag below ends `TAG_BELOW` above the bottom.
+    const edge = ((h - TAG_BELOW) / h) * 900;
+    expect(at(edge - 1)?.lift).toBe(false);
+    expect(at(edge + 1)?.lift).toBe(true);
+    expect(at(0.95 * 900)?.lift).toBe(true);
+    // The bottom right corner turns both ways.
+    expect(at(0.95 * 900, 0.95 * 1280)).toMatchObject({ flip: true, lift: true });
+  });
+
+  test("zoomed in, the name lifts where the tip lands in the box, not by the desktop", () => {
+    const s = 2;
+    // The desktop's middle panned to the box's bottom: y = 0.5 of the desktop lands 10 pt above its bottom edge.
+    const camera = { x: 0, y: 0.5 * desk.height - (PHONE.height - 10) / s };
+    const zoomed = { ...view(camera, s), boxWidth: PHONE.width, boxHeight: PHONE.height };
+    const tip = { ...p, x: 0.1 * 1280, y: 0.5 * 900, act: "move" as const };
+    expect(pointerInView(pointerShare(tip), zoomed).y).toBeCloseTo(PHONE.height - 10, 6);
+    expect(pointerStep(tip, zoomed, 10_000)?.lift).toBe(true);
+    // Unzoomed, the same point is the card's middle: the name stays below.
+    expect(pointerStep(tip, card, 10_000)?.lift).toBe(false);
+  });
+
+  test("a gesture over before the view showed it is placed at rest where it went, never replayed", () => {
+    expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4000)).toMatchObject({ presses: 1, rest: false });
+    const placed = { to: { x: 0.5, y: 0.5 }, presses: 0, flip: false, lift: false, rest: true };
+    expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4001)).toMatchObject(placed);
+    expect(pointerStep({ ...p, act: "double" }, card, 10_000 + 60_000)).toMatchObject(placed);
+    // The server's copy of the last one, sent as the view opened (`at` 0): at rest at once.
+    expect(pointerStep({ ...p, act: "click", at: 0 }, card, 10_000)).toMatchObject(placed);
+  });
+
+  test("its fade ends at the resting look, and the help request's peek of the page draws it too", async () => {
+    const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url)).text();
+    const pointer = await read("computer/AgentPointer.tsx");
+    expect(pointer).toContain("withTiming(CURSOR_REST_OPACITY");
+    expect(pointer).not.toContain("withTiming(0, { duration: FADE_MS })");
+    const peek = (await read("browser/HandoffCard.tsx")).split("function ScreenPeek")[1] ?? "";
+    expect(peek).toMatch(/<FrameView[^>]*cursor=\{/);
+  });
+
+  test("a desktop's last pointer, said as its stream opens and before its picture shows, is heard and then drawn", async () => {
+    const pointer = await Bun.file(new URL("../../src/features/computer/AgentPointer.tsx", import.meta.url)).text();
+    // The hook listens whatever the view shows; the view only decides whether it is drawn.
+    const hook = pointer.split("function useDesktopPointer")[1]?.split("\n}\n")[0] ?? "";
+    expect(hook).toContain("connection.onUserEvent");
+    expect(hook).not.toContain("enabled");
+    expect(pointer).toContain("pointer={enabled ? pointer : null}");
+  });
+
+  test("a resting pointer said before its box was laid out turns and lifts its name once the box has its size", async () => {
+    const corner = { ...p, x: 0.95 * 1280, y: 0.95 * 900, act: "click" as const, at: 0 };
+    const unlaid = watchView({ width: 0, height: 0 }, desk);
+    expect(pointerStep(corner, unlaid, 10_000)).toMatchObject({ flip: false, lift: false, rest: true });
+    expect(pointerStep(corner, card, 10_000)).toMatchObject({ flip: true, lift: true, rest: true });
+    // So the cursor works its look out again for each size the box takes, not only as a gesture starts.
+    const pointer = await Bun.file(new URL("../../src/features/computer/AgentPointer.tsx", import.meta.url)).text();
+    expect(pointer).toMatch(
+      /useAnimatedReaction\(\s*\(\) => \(\{ w: view\.value\.boxWidth, h: view\.value\.boxHeight \}\)/,
+    );
   });
 });

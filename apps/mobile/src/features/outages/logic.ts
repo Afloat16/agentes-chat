@@ -1,3 +1,10 @@
+import type { MachineOutages as ClientOutages, ComputerMaintenance, PlanDropped } from "@agenteschat/client";
+import {
+  maintenanceLine,
+  maintenanceNamed,
+  maintenanceOf,
+  maintenanceShort,
+} from "@agenteschat/client/lib/computer-maintenance";
 import { joinNames } from "@agenteschat/client/lib/format";
 import {
   agentWaitingPhrase,
@@ -37,6 +44,9 @@ export interface MachineOutage {
   /** The workspace's own computer (ADR 0056 §10). */
   managed?: boolean;
   offlineSince: string;
+  /** Away for what we do to it (`maintenance` says what): it comes back by itself. */
+  moving?: boolean;
+  maintenance?: ComputerMaintenance | null;
   agents: MachineOutageAgent[];
   waitingRuns: number;
 }
@@ -45,6 +55,8 @@ export type MachineOutageTarget = OutageTargetLike;
 export interface MachineOutages {
   outages: MachineOutage[];
   targets: MachineOutageTarget[];
+  /** Computers online whose agents have no internet (`noInternetAgents`): never outages, no notice for them. */
+  noInternet?: ClientOutages["noInternet"];
 }
 /** `POST …/machines/{machineId}/move-agents`. */
 export interface MoveAgentsResult {
@@ -52,6 +64,7 @@ export interface MoveAgentsResult {
   skipped: { agentId: string; reason: string }[];
   resumed: number;
   stillWaiting: number;
+  planDropped?: PlanDropped[];
 }
 
 /** How often the outages are asked again while one shows. */
@@ -65,6 +78,7 @@ export const BRAIN_NAME: Record<ComputerBrain, string> = {
   opencode: "OpenCode",
   grok: "Grok Build",
   antigravity: "Antigravity CLI",
+  devin: "Devin CLI",
 };
 
 // ── Words ───────────────────────────────────────────────────────────────────
@@ -79,7 +93,8 @@ export function namesText(t: TFunction, names: readonly string[]): string {
 }
 
 /**
- * The notice: "O MacBook Air desconectou" and "Ada e Theo esperam por ele · 3 tarefas". On the Cloud the
+ * The notice: "O MacBook Air desconectou" and "Ada e Theo esperam por ele" (how many tasks wait is the sheet's to
+ * say, per agent). On the Cloud the
  * workspace's computer isn't answering, and it is being looked after: nothing to do there.
  */
 export function noticeText(t: TFunction, o: OutageLike, cloud = false) {
@@ -89,18 +104,15 @@ export function noticeText(t: TFunction, o: OutageLike, cloud = false) {
     names.length === 1
       ? t("mobile.outage.whoOne", { name: names[0] })
       : t("mobile.outage.whoMany", { names: namesText(t, names) });
-  const sub = [
-    cloud ? t("mobile.outage.cloudSub") : null,
-    who,
-    n.tasks > 0 ? t("mobile.outage.tasks", { count: n.tasks }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const away = maintenanceOf(o);
+  const sub = [cloud && !away ? t("mobile.outage.cloudSub") : null, who].filter(Boolean).join(" · ");
   return {
-    title: cloud
-      ? t("mobile.outage.titleCloud", { computer: n.computer })
-      : t("mobile.outage.title", { computer: n.computer }),
-    a11y: cloud ? t("mobile.outage.a11yCloud") : t("mobile.outage.a11y"),
+    title: away
+      ? maintenanceLine(t, away)
+      : cloud
+        ? t("mobile.outage.titleCloud", { computer: n.computer })
+        : t("mobile.outage.title", { computer: n.computer }),
+    a11y: away ? maintenanceShort(t, away) : cloud ? t("mobile.outage.a11yCloud") : t("mobile.outage.a11y"),
     sub,
   };
 }
@@ -119,16 +131,6 @@ export function dismissedOutages(raw: string | null): string[] {
 export function waitingText(t: TFunction, a: Pick<OutageAgentLike, "waiting">): string {
   const p = agentWaitingPhrase(a);
   return p ? t(`mobile.outage.waiting.${p.kind}`, { count: p.count }) : t("mobile.outage.waiting.none");
-}
-
-/** The sheet's line under its title: who passes to work where. */
-export function sheetDesc(t: TFunction, o: OutageLike, agentIds: ReadonlySet<string>) {
-  const names = o.agents.filter((a) => agentIds.has(a.agentId)).map((a) => a.name);
-  const shown = names.length > 0 ? names : o.agents.map((a) => a.name);
-  return t(shown.length === 1 ? "mobile.outage.sheet.descOne" : "mobile.outage.sheet.descMany", {
-    computer: o.name,
-    names: namesText(t, shown),
-  });
 }
 
 /** The icon of a target or a computer, by its platform. */
@@ -203,7 +205,9 @@ export function waitCardText(
   const line = t("mobile.outage.card.body", { brain: BRAIN_NAME[brain] });
   const p = state.waiting ? agentWaitingPhrase(state.waiting) : null;
   return {
-    title: t("mobile.outage.card.waiting", { computer: state.computer }),
+    title: state.maintenance
+      ? maintenanceNamed(t, state.maintenance, state.computer)
+      : t("mobile.outage.card.waiting", { computer: state.computer }),
     body: p ? `${line} · ${t(`mobile.outage.waiting.${p.kind}`, { count: p.count })}` : `${line}.`,
     done: false,
   };

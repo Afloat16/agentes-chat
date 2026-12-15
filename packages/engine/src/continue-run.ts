@@ -5,6 +5,7 @@ import { runBrainOf } from "./brains/select";
 import { canceledBy, mayStopRun, runRequester } from "./cancel";
 import { catchUpText } from "./catch-up";
 import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
+import { settleHandedWorkTrace } from "./consultations";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { continuedTranscript, type Transcript } from "./executor";
@@ -14,8 +15,10 @@ import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, takeInbox } from "./run-inbox";
-import { continuableEnd } from "./runs";
-import { announceWork, reopenWork, updatesThreadOf } from "./works";
+import { placeAfter } from "./run-scope";
+import { runState } from "./run-state";
+import { continuableEnd, replyThreadOf } from "./runs";
+import { announceWork, progressNoteText, reopenWork, updatesThreadOf } from "./works";
 
 const { agentRuns, agents, messages, channels, users } = schema;
 
@@ -43,6 +46,7 @@ export async function continueRun(
     .select({
       run: agentRuns,
       ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
       requester: runRequester,
       request: messages.body,
       channelKind: channels.kind,
@@ -88,8 +92,10 @@ export async function continueRun(
   if (skipped && !(Date.now() - Date.parse(ended.closed?.at ?? "") < ANSWER_ANYWAY_MS)) throw notContinuable();
 
   // The new run answers where the stopped reply is: its thread, or (flat: a DM) the reply itself. Long work (ADR 0121)
-  // goes on in its own thread, as the same work.
-  const threadRootId = (work ? updatesThreadOf(work) : null) ?? reply.threadId ?? reply.id;
+  // goes on in its own thread, as the same work; a handed one where it was handed the work, not where it reports.
+  const place = placeAfter(stopped, reply);
+  const threadRootId =
+    work?.how === "handed" ? stopped.threadRootId : ((work ? updatesThreadOf(work) : null) ?? place.threadRootId);
   const roots = [...new Set([stopped.threadRootId, threadRootId])];
   // A DM is one conversation; a channel's are its threads.
   const inConversation = row.channelKind === "dm" ? undefined : inArray(agentRuns.threadRootId, roots);
@@ -114,7 +120,9 @@ export async function continueRun(
   const carried = stopped.transcript as unknown as Transcript;
   const line = skipped
     ? await answerAnywayText(db, stopped, carried, ended.closed, person?.name ?? "A person")
-    : `[${person?.name ?? "A person"} asked you to continue from where you stopped.]`;
+    : `[${person?.name ?? "A person"} asked you to continue from where you stopped.]${
+        work?.progressNote ? `\n\n${progressNoteText(work.progressNote)}` : ""
+      }`;
   const transcript = continuedTranscript(carried, line);
   const request = carried.request ?? row.request;
   if (request) transcript.request = request;
@@ -146,6 +154,7 @@ export async function continueRun(
         channelId: stopped.channelId,
         threadRootId,
         triggerMessageId: reply.id,
+        replyInThread: place.replyInThread,
         // Nobody brings it in this time: a person asked for it, so it starts a stretch of its own (ADR 0089).
         trigger: stopped.trigger === "router" ? "mention" : stopped.trigger,
         hop: 1,
@@ -178,7 +187,7 @@ export async function continueRun(
       await tx
         .update(agentRuns)
         .set({
-          transcript: sql`jsonb_set(${agentRuns.transcript}, '{catchUpTriage}', (${agentRuns.transcript}->'catchUpTriage')
+          transcript: sql`jsonb_set(${agentRuns.transcript}, '{catchUpTriage}', (${runState}->'catchUpTriage')
             || jsonb_build_object('overruledBy', ${userId}::text, 'overruledAt', ${new Date().toISOString()}::text))`,
         })
         .where(eq(agentRuns.id, stopped.id));
@@ -201,6 +210,7 @@ export async function continueRun(
   if (!created) throw notContinuable();
   if (work) {
     if (work.issueId) await setWorkIssueState(deps, work, {}).catch(() => null);
+    await settleHandedWorkTrace(deps, work).catch(() => {});
     await announceWork(deps.pubsub, db, orgId, work.id).catch(() => {});
   }
 
@@ -297,7 +307,7 @@ export async function restartAfterStopAndSend(
   const candidates = [...(stopped?.pendingMessageIds ?? []), ...(reply.read ? [reply.read] : [])];
   if (!stopped || !by || candidates.length === 0) return null;
   // A model brain reads a "Parar e mandar" mid-task (its call is cut); only a computer brain is restarted.
-  // The brain the stopped run thought with (a fallback ran on the model brain), the agent's before its first turn.
+  // The brain the stopped run thought with (a mission's may differ), the agent's before its first turn.
   const [agent] = await db.select({ brain: agents.brain }).from(agents).where(eq(agents.id, stopped.agentId));
   if (!agent || runBrainOf(stopped, agent) === "model") return null;
   const [said] = await db
@@ -316,6 +326,8 @@ export async function restartAfterStopAndSend(
   if (!said) return null;
   const [person] = await db.select({ name: users.name }).from(users).where(eq(users.id, by));
   const line = `[${person?.name ?? "A person"} stopped you to say this:]\n\n${said.body}`;
+  // It goes on where the stopped run answers, wherever the message that stopped it is (ADR 0214).
+  const place = placeAfter(stopped, said);
   const newRunId = Bun.randomUUIDv7();
   const created = await db
     .transaction(async (tx) => {
@@ -327,7 +339,7 @@ export async function restartAfterStopAndSend(
           orgId: stopped.orgId,
           agentId: stopped.agentId,
           channelId: stopped.channelId,
-          threadRootId: said.threadId ?? said.id,
+          ...place,
           triggerMessageId: said.id,
           trigger: stopped.trigger === "router" ? "mention" : stopped.trigger,
           // The person's message is its stretch (ADR 0089).
@@ -386,6 +398,7 @@ export async function restartAfterStopAndSend(
     runId: stopped.id,
     messageIds: [said.id],
   });
-  await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, runId: newRunId });
+  const threadId = replyThreadOf({ ...place, triggerMessageId: said.id });
+  await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, threadId, runId: newRunId });
   return newRunId;
 }

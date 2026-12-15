@@ -19,6 +19,7 @@ import { isAutoModel } from "@agenteschat/providers";
 import { autoPlanModel, claudeCodeModel, planOf } from "@agenteschat/providers/plans";
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
+import { WRITE_HOLDING_STATUSES } from "./code-session-write";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { cutText } from "./format";
@@ -32,13 +33,16 @@ import {
   type MachineRow,
   machineOnline,
   publishMachineStatus,
+  shownReconnecting,
 } from "./machines";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { blockedOfTask, missionAllowRules, recordTaskDenials } from "./mission-command-rules";
 import { MISSION_RULES } from "./mission-rules";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
+import { place } from "./places";
 import { lineLocale, personBehindCall } from "./requester";
+import { seatLive } from "./right-hand-seats";
 import { routineBriefOf } from "./routine-brief";
 import { issueRunToolToken } from "./run-tool-tokens";
 import { runnerUpdateWay } from "./runner-update";
@@ -61,11 +65,9 @@ const { machineTasks, agentRuns } = schema;
 export type MachineTaskRow = typeof machineTasks.$inferSelect;
 export type MachineTaskStatus = MachineTaskRow["status"];
 
-/**
- * Running tasks of a machine that went offline become `interrupted` after this (it may just be a network blip
- * or a runner dialing again); it is also when an offline computer becomes an outage people see.
- */
-export const TASK_OFFLINE_GRACE_MS = 2 * 60_000;
+/** Defined in `machines.ts` for `shownStandby` there: that module can't import this one (an import cycle). */
+export { TASK_OFFLINE_GRACE_MS } from "./machines";
+
 /**
  * A start may still be underway on the computer this long after it began (its journal doesn't list the task
  * yet): a hello in that time says nothing about it.
@@ -96,12 +98,12 @@ export const liveTaskSqlAs = (alias: string) =>
 export const isCutStart = (t: Pick<MachineTaskRow, "status" | "startedAt" | "endedAt">) =>
   t.status === "interrupted" && !t.startedAt && !t.endedAt;
 
-/** `checkCutTaskStart` for this task in `inMs`. */
-const enqueueStartCheck = (db: Executor, row: Pick<MachineTaskRow, "id" | "orgId">, inMs: number) =>
+/** `checkCutTaskStart` for this task in `inMs`; `claimedAt`: for one taken from our queue then. */
+const enqueueStartCheck = (db: Executor, row: Pick<MachineTaskRow, "id" | "orgId">, inMs: number, claimedAt?: string) =>
   enqueue(db, {
     orgId: row.orgId,
     kind: "machine.task_start_check",
-    payload: { taskId: row.id },
+    payload: { taskId: row.id, ...(claimedAt ? { claimedAt } : {}) },
     dedupeKey: `machine.task_start_check:${row.id}:${Date.now()}`,
     runAt: new Date(Date.now() + inMs),
   });
@@ -220,9 +222,17 @@ export interface TaskDeps {
   pubsub?: PubSub;
 }
 
+/** The agent as a task's computer knows it: the agent, or the seat its task runs in (`scopeId`). */
+export const taskScope = (task: { agentId: string; scopeId?: string | null }, handle: string) => ({
+  id: task.scopeId ?? task.agentId,
+  handle,
+});
+
 export interface StartTaskInput {
   orgId: string;
   agent: { id: string; handle: string };
+  /** The id the computer knows the agent by when it isn't its own: a seat of the right hand (ADR 0175). */
+  scopeId?: string | null;
   machineId: string;
   /** The runner's protocol (from the machine's last hello): older than 4 can't run tasks. */
   protocol: number;
@@ -265,10 +275,41 @@ export interface StartTaskInput {
   worktreeBranch?: string | null;
   /** A person approved starting this very task: a shell task's command runs even when the computer would hold it. */
   approved?: boolean;
+  /** `TaskStart.pushHarder`: the person asked, in their own message, to push the computer harder for it. */
+  pushHarder?: boolean;
 }
 
 /** What a task waiting in our queue keeps to start later (`machine_tasks.start_request`). */
 export type QueuedTaskStart = Omit<StartTaskInput, "protocol" | "machineName">;
+
+/**
+ * Still waiting in our queue: a start request not yet taken to start. `claimQueuedTask` stamps `claimedAt` on it
+ * instead of clearing it, so a crash before the runner had it loses none of its launch options; the runner taking it
+ * clears it.
+ */
+export const waitsInQueue = (t: Pick<MachineTaskRow, "status" | "startRequest">) =>
+  t.status === "queued" && Boolean(t.startRequest) && !t.startRequest?.claimedAt;
+
+/** When `claimQueuedTask` took it from our queue, while its start isn't confirmed. */
+const claimedAtOf = (t: Pick<MachineTaskRow, "status" | "startRequest">) =>
+  t.status === "queued" && typeof t.startRequest?.claimedAt === "string" ? t.startRequest.claimedAt : undefined;
+
+/** Back in our queue with all it was asked: once per claim, however many hellos or checks say so. */
+async function unclaimTask(db: Executor, taskId: string, claimedAt: string) {
+  const [back] = await db
+    .update(machineTasks)
+    .set({ startRequest: sql`${machineTasks.startRequest} - 'claimedAt'`, updatedAt: new Date() })
+    .where(
+      and(
+        eq(machineTasks.id, taskId),
+        eq(machineTasks.status, "queued"),
+        isNull(machineTasks.endedAt),
+        sql`${machineTasks.startRequest}->>'claimedAt' = ${claimedAt}`,
+      ),
+    )
+    .returning({ id: machineTasks.id });
+  return Boolean(back);
+}
 
 /** A runner older than protocol 4 can't run background tasks: the computer needs an update (`runnerUpdateWay`). */
 export class RunnerOutdatedError extends Error {
@@ -279,8 +320,8 @@ export class RunnerOutdatedError extends Error {
   ) {
     super(
       missions
-        ? `The runner on the computer ${machineName} is too old for missions. ${runnerUpdateWay(computer)}`
-        : `The runner on the computer ${machineName} is too old for background tasks (until then use run_code). ${runnerUpdateWay(computer)}`,
+        ? `The agentes.chat program on the computer ${machineName} is too old for missions. ${runnerUpdateWay(computer)}`
+        : `The agentes.chat program on the computer ${machineName} is too old for background tasks (until then use run_code). ${runnerUpdateWay(computer)}`,
     );
     this.name = "RunnerOutdatedError";
   }
@@ -327,8 +368,8 @@ export async function taskSignIn(
   if (!account && machine.pairedByUserId === null) {
     if (own) {
       throw refuse(
-        `The runner on ${machine.name} is too old to sign tasks in with your ${plan} account.`,
-        "the computer's runner needs an update before tasks can use your account, so try again later",
+        `The agentes.chat program on ${machine.name} is too old to sign tasks in with your ${plan} account.`,
+        "agentes.chat on the computer needs an update before tasks can use your account, so try again later",
       );
     }
     const other = input.executor === "codex" ? "claude" : "codex";
@@ -347,10 +388,16 @@ export async function taskSignIn(
       `your owner can connect a ${plan} account of their own on your page`,
     );
   }
+  if (account?.hold) {
+    throw refuse(
+      `${plan} put your account "${account.label}" on ${machine.name} on hold, so ${cli} can't sign in for this task.`,
+      "your owner can choose another account on your page, or the account's owner can appeal",
+    );
+  }
   if (account?.status === "signed_out") {
     throw refuse(
       `Your ${plan} account "${account.label}" on ${machine.name} is signed out, so ${cli} can't sign in for this task.`,
-      "its owner can sign in to it again in Settings, AI accounts",
+      `its owner can sign in to it again in ${place("ai")}`,
     );
   }
   if (!account && kind === "claude_code" && machine.executors?.claude?.loggedIn === false) {
@@ -408,6 +455,7 @@ async function insertTask(
     .values({
       orgId: input.orgId,
       agentId: input.agent.id,
+      scopeId: input.scopeId ?? null,
       machineId: input.machineId,
       channelId: input.channelId,
       threadRootId: input.threadRootId,
@@ -433,11 +481,22 @@ async function insertTask(
   return row;
 }
 
+/**
+ * The runner's connection had `MAX_IN_FLIGHT` requests in flight: it refuses anything but a person's view with
+ * `internal` / `busy`. Short of capacity, not a failed task.
+ */
+const isConnectionBusy = (error: unknown) =>
+  (error as { code?: unknown })?.code === "internal" && (error as { message?: unknown })?.message === "busy";
+
+/** A queued task its runner's connection had no room for looks again after this: no task end signals room there. */
+export const TASK_BUSY_RETRY_MS = 15_000;
+
 /** The runner said its slots are full, or the computer is away: a queued task waits for the next chance. */
 export const isWaitError = (error: unknown) =>
   error instanceof MachineOfflineError ||
   ["no_slot", "offline", "paused"].includes(String((error as { code?: unknown })?.code ?? "")) ||
-  error instanceof MachinePausedError;
+  error instanceof MachinePausedError ||
+  isConnectionBusy(error);
 
 /**
  * Asks the machine to start a recorded task (status `queued`). `requeue`: a
@@ -464,7 +523,7 @@ export async function launchTask(
         })
       : null;
     const started = await deps.call<"task.start">(input.machineId, {
-      agent: input.agent,
+      agent: input.scopeId ? { ...input.agent, id: input.scopeId } : input.agent,
       op: "task.start",
       taskId: row.id,
       executor: input.executor,
@@ -479,6 +538,7 @@ export async function launchTask(
       ...(input.commit ? { commit: input.commit } : {}),
       ...(input.baseCheck ? { baseCheck: input.baseCheck } : {}),
       ...(input.approved ? { approved: true } : {}),
+      ...(input.pushHarder ? { pushHarder: true } : {}),
       ...signIn,
     });
     const at = new Date(started.startedAt);
@@ -493,6 +553,7 @@ export async function launchTask(
         branch: started.branch ?? (input.branch ? null : (input.worktreeBranch ?? null)),
         startedAt: Number.isNaN(at.getTime()) ? new Date() : at,
         lastEventAt: new Date(),
+        startRequest: null,
         updatedAt: new Date(),
       })
       // A fast task may already have reported its end.
@@ -525,6 +586,16 @@ export async function launchTask(
         .returning();
       if (back) {
         await publishTaskEvent(deps.pubsub, back);
+        if (isConnectionBusy(error)) {
+          const at = Date.now() + TASK_BUSY_RETRY_MS;
+          await enqueue(deps.db, {
+            orgId: back.orgId,
+            kind: "machine.queue_retry",
+            payload: { machineId: back.machineId },
+            dedupeKey: `machine.queue_retry:${back.machineId}:${Math.floor(at / TASK_BUSY_RETRY_MS)}`,
+            runAt: new Date(at),
+          });
+        }
         return { row: back, queued: true };
       }
     }
@@ -568,14 +639,20 @@ export async function queueMachineTask(deps: TaskDeps, input: StartTaskInput) {
  * back) and while a turn of the mission's main session that began before it
  * was queued still runs (that turn may be writing in the folder: the item
  * starts when it ends, `afterMissionRunEnded`; a turn that began after sees
- * the item and only reads). One claim at a time per machine (an advisory
- * lock), so two write items of a mission never start together. Null:
- * nothing may start.
+ * the item and only reads). A code session's write task (Claude Code or
+ * Codex in its worktree, no mission) waits while the session is closed or its
+ * worktree isn't ready, while the session's writer run still holds the
+ * worktree, and while another write task of the session holds it (taken from
+ * the line, or started at once), ADR 0215 §15. One claim at a time per
+ * machine (an advisory lock, the one `claimCodeSessionWrite` takes too), so
+ * two write items of a mission never start together, nor a session's write
+ * task while one of its turns takes the worktree. Null: nothing may start.
  */
 export async function claimQueuedTask(
   db: Database,
   machineId: string,
 ): Promise<{ row: MachineTaskRow; start: QueuedTaskStart } | null> {
+  const holding = sql.raw(WRITE_HOLDING_STATUSES.map((s) => `'${s}'`).join(", "));
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`machine-queue:${machineId}`}))`);
     const [next] = await tx
@@ -585,23 +662,39 @@ export async function claimQueuedTask(
         sql`${machineTasks.id} = (select q.id from ${machineTasks} q
           left join ${schema.missions} m on m.id = q.mission_id
           where q.machine_id = ${machineId}::uuid and q.status = 'queued' and q.ended_at is null
-            and q.start_request is not null
+            and q.start_request is not null and q.start_request->>'claimedAt' is null
             and (q.mission_id is null or q.mode = 'setup' or (m.status in ('active', 'awaiting_close') and m.worktree_state = 'ready'))
             and (q.mode is distinct from 'write' or (
               not exists (select 1 from ${machineTasks} w
                 where w.mission_id = q.mission_id and w.id <> q.id and w.mode = 'write'
-                  and w.start_request is null and ${liveTaskSqlAs("w")})
+                  and (w.start_request is null or w.start_request->>'claimedAt' is not null) and ${liveTaskSqlAs("w")})
               and not exists (select 1 from ${agentRuns} r
                 where r.thread_root_id = m.thread_root_id and r.agent_id = m.agent_id
-                  and r.status = 'running' and r.started_at <= q.created_at)))
+                  and r.status = 'running' and r.started_at <= q.created_at)
+              and (q.mission_id is not null or not exists (select 1 from ${schema.codeSessions} cs
+                where cs.org_id = q.org_id and cs.channel_id = q.channel_id and (
+                  cs.archived_at is not null or cs.worktree_state <> 'ready'
+                  or exists (select 1 from ${agentRuns} r2
+                    where r2.org_id = cs.org_id and r2.id = cs.writer_run_id and r2.channel_id = cs.channel_id
+                      and r2.status in (${holding}))
+                  or exists (select 1 from ${machineTasks} w2
+                    where w2.org_id = q.org_id and w2.channel_id = q.channel_id and w2.mission_id is null
+                      and w2.id <> q.id and w2.mode = 'write'
+                      and (w2.start_request is null or w2.start_request->>'claimedAt' is not null)
+                      and ${liveTaskSqlAs("w2")}))))))
           order by q.created_at, q.id
           limit 1)`,
       );
     if (!next?.startRequest) return null;
     const [row] = await tx
       .update(machineTasks)
-      .set({ startRequest: null, updatedAt: new Date() })
-      .where(and(eq(machineTasks.id, next.id), sql`${machineTasks.startRequest} is not null`))
+      .set({ startRequest: { ...next.startRequest, claimedAt: new Date().toISOString() }, updatedAt: new Date() })
+      .where(
+        and(
+          eq(machineTasks.id, next.id),
+          sql`${machineTasks.startRequest} is not null and ${machineTasks.startRequest}->>'claimedAt' is null`,
+        ),
+      )
       .returning();
     return row ? { row, start: next.startRequest as unknown as QueuedTaskStart } : null;
   });
@@ -889,7 +982,9 @@ export async function settleInterruptedTask(
         .from(schema.missions)
         .where(eq(schema.missions.id, claimed.missionId))
     : [];
-  const resumable = resumesByItself(claimed, machine, mission) && Boolean(deps.start);
+  // A seat's task (ADR 0175) starts again only while the seat is still its person's: never for someone who left.
+  const seated = !claimed.scopeId || (await seatLive(deps.db, claimed.scopeId));
+  const resumable = seated && resumesByItself(claimed, machine, mission) && Boolean(deps.start);
   if (resumable && deps.start && machine) {
     const handle = (await deps.db
       .select({ handle: schema.agents.handle })
@@ -903,6 +998,7 @@ export async function settleInterruptedTask(
       const again = {
         orgId: claimed.orgId,
         agent: { id: claimed.agentId, handle: handle ?? "agent" },
+        scopeId: claimed.scopeId,
         machineId: claimed.machineId,
         protocol: machine.protocol,
         machineName: machine.name,
@@ -1074,6 +1170,18 @@ export async function interruptOfflineMachineTasks(
 ) {
   const machine = await getMachineById(deps.db, machineId);
   if (!machine || machineOnline(machine)) return [];
+  const reconnecting = shownReconnecting(machine);
+  // Still reconnecting (cut off by our own stop, it counts from this server's start): the apps hear when that ends.
+  if (options.statusOnly && reconnecting?.eta) {
+    await enqueue(deps.db, {
+      orgId: machine.orgId,
+      kind: "machine.tasks_offline",
+      payload: { machineId, statusOnly: true },
+      dedupeKey: `machine.tasks_offline:${machineId}:status:${reconnecting.eta}`,
+      runAt: new Date(reconnecting.eta),
+    });
+    return [];
+  }
   // Away past the grace: open apps look again, and it is an outage now (`listMachineOutages`).
   await publishMachineStatus(deps.pubsub, machine.orgId, machineId, false).catch(() => undefined);
   if (options.statusOnly) return [];
@@ -1134,32 +1242,39 @@ export async function interruptOfflineMachineTasks(
 }
 
 /**
- * Stops every live task of a workspace (it was suspended) or of one agent (being deleted), all at once: its
- * computer stops each one it runs, and that task's `task.done` ends the row; one it doesn't run (queued here,
- * its computer offline or not answering) ends `canceled` now, and an interrupted one never resumes. Returns how many.
+ * Stops every live task of a workspace (it was suspended), of one agent (being deleted) or of one conversation (its
+ * code session closed, ADR 0215 §17), all at once: its computer stops each one it runs, and that task's `task.done`
+ * ends the row; one it doesn't run (queued here, its computer offline or not answering) ends `canceled` now, and an
+ * interrupted one never resumes. Returns how many.
  */
 export async function cancelOrgTasks(
   deps: TaskDeps & { call?: TaskCall },
   orgId: string,
   canceledBy: string,
   agentId?: string,
+  channelId?: string,
 ) {
   const rows = await deps.db
     .select({ task: machineTasks, handle: schema.agents.handle })
     .from(machineTasks)
     .innerJoin(schema.agents, eq(schema.agents.id, machineTasks.agentId))
     .where(
-      and(eq(machineTasks.orgId, orgId), liveTaskWhere(), agentId ? eq(machineTasks.agentId, agentId) : undefined),
+      and(
+        eq(machineTasks.orgId, orgId),
+        liveTaskWhere(),
+        agentId ? eq(machineTasks.agentId, agentId) : undefined,
+        channelId ? eq(machineTasks.channelId, channelId) : undefined,
+      ),
     );
   await Promise.all(
     rows.map(async ({ task, handle }) => {
       await deps.db.update(machineTasks).set({ canceledBy, updatedAt: new Date() }).where(eq(machineTasks.id, task.id));
-      // A task with a start request still waits in our queue: its computer never had it.
+      // A task still waiting in our queue: its computer never had it.
       const reply =
-        deps.call && !task.startRequest
+        deps.call && !waitsInQueue(task)
           ? await deps
               .call<"task.cancel">(task.machineId, {
-                agent: { id: task.agentId, handle },
+                agent: taskScope(task, handle),
                 op: "task.cancel",
                 taskId: task.id,
               })
@@ -1214,10 +1329,22 @@ export async function reconcileMachineTasks(
     }
     if (there) continue;
     // Waiting in our queue (ADR 0044): the runner never had it.
-    if (row.status === "queued" && row.startRequest) continue;
+    if (waitsInQueue(row)) continue;
+    // Taken from our queue, and the runner's journal doesn't have it: the start never reached it (the server
+    // stopped in between). Back in the queue with all it was asked.
+    const claimedAt = claimedAtOf(row);
     // Being started right now (its `task.start` may still be on the way). One from our queue began when it was
-    // taken from there, not when it was queued.
-    if (row.status === "queued" && Date.now() - row.updatedAt.getTime() < TASK_START_GRACE_MS) continue;
+    // taken from there, not when it was queued. A server back within that time says hello within it too: one taken
+    // from the queue is looked at again once its start can't still be underway (`checkCutTaskStart`).
+    const age = Date.now() - row.updatedAt.getTime();
+    if (row.status === "queued" && age < TASK_START_GRACE_MS) {
+      if (claimedAt) await enqueueStartCheck(deps.db, row, TASK_START_GRACE_MS - age, claimedAt);
+      continue;
+    }
+    if (claimedAt) {
+      await unclaimTask(deps.db, row.id, claimedAt);
+      continue;
+    }
     await settleInterruptedTask(deps, row);
   }
 }
@@ -1243,7 +1370,9 @@ async function markRunning(deps: TaskDeps, row: MachineTaskRow, there: RunnerTas
  * on the computer says (`task.status`, answered by the process that runs the agent's tasks there): running
  * there is running here; ended there, its `task.done` is on its way; not there, it never started, and it is
  * settled like a task that went away (Claude Code starts with what it was asked, others wake the agent). Its
- * computer away: its next hello asks for this check again.
+ * computer away: its next hello asks for this check again. `claimedAt`: a task taken from our queue at that time
+ * whose start the server may never have sent (a hello came while it could still be underway); not there, it goes
+ * back in the queue with all it was asked.
  */
 export async function checkCutTaskStart(
   deps: TaskDeps & {
@@ -1252,16 +1381,17 @@ export async function checkCutTaskStart(
     startQueued?: (machineId: string) => Promise<unknown>;
   },
   taskId: string,
+  claimedAt?: string,
 ) {
   const row = await getTask(deps.db, taskId);
-  if (!row || !isCutStart(row)) return;
+  if (!row || (claimedAt ? claimedAtOf(row) !== claimedAt : !isCutStart(row))) return;
   const [agent] = await deps.db
     .select({ handle: schema.agents.handle })
     .from(schema.agents)
     .where(eq(schema.agents.id, row.agentId));
   const reply = await deps
     .call<"task.status">(row.machineId, {
-      agent: { id: row.agentId, handle: agent?.handle ?? "agent" },
+      agent: taskScope(row, agent?.handle ?? "agent"),
       op: "task.status",
       taskId: row.id,
     })
@@ -1274,6 +1404,10 @@ export async function checkCutTaskStart(
   const there = reply.tasks.find((t) => t.taskId === row.id);
   if (there?.status === "running") return markRunning(deps, row, there);
   if (there) return;
+  if (claimedAt) {
+    if (await unclaimTask(deps.db, row.id, claimedAt)) await deps.startQueued?.(row.machineId);
+    return;
+  }
   await settleInterruptedTask(deps, row);
 }
 
@@ -1340,6 +1474,8 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
           stretchId: agentRuns.stretchId,
           triggerMessageId: agentRuns.triggerMessageId,
           background: agentRuns.background,
+          threadRootId: agentRuns.threadRootId,
+          replyInThread: agentRuns.replyInThread,
         })
         .from(agentRuns)
         .where(eq(agentRuns.id, row.runId))
@@ -1389,7 +1525,8 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
     });
     const runs =
       !blocked && eligible.length > 0 && !(await hopLimitReached(tx, message, options.maxHops))
-        ? await createAgentRuns(tx, message, [row.agentId], "mention")
+        ? // Where the origin run answered, the agent goes on where it did (ADR 0214).
+          await createAgentRuns(tx, message, [row.agentId], "mention", origin && !report ? { after: origin } : {})
         : [];
     return { message, runs };
   });

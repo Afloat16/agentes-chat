@@ -138,10 +138,13 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
         id: OLD_ACCOUNT,
         kind: "codex",
         label: "ChatGPT",
+        named: false,
         email: null,
         plan: null,
         status: "signed_out",
         statusKnown: true,
+        signedOut: null,
+        hold: null,
         ownerId,
         ownerName: "owner",
         mine: true,
@@ -152,6 +155,12 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
         keyHint: null,
         shared: false,
         providerOrgId: null,
+        serves: "everyone",
+        creditsOn: false,
+        useOrder: null,
+        sameAs: OLD_ACCOUNT,
+        // A login for one agent is never a next account.
+        movable: false,
       },
     ],
     canManage: true,
@@ -192,8 +201,14 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   // Rename; the agent thinks with it, at high effort.
   const renamed = await api(`${base}/accounts/${login.loginId}`, { method: "PATCH", json: { label: "Trabalho" } });
   expect(renamed.status).toBe(200);
-  expect(((await renamed.json()) as Account).label).toBe("Trabalho");
+  const named = (await renamed.json()) as Account & { named?: boolean };
+  expect(named.label).toBe("Trabalho");
+  // A name its owner gave it: the apps title the account by it, not by its email.
+  expect(named.named).toBe(true);
   expect((await api(`${base}/accounts/${login.loginId}`, { method: "PATCH", json: { label: "" } })).status).toBe(400);
+  // "Gerenciar" is its owner's and the administrators' by default; "Só você" keeps them out.
+  const onlyMe = { manage: { mode: "owner", userIds: [], roleIds: [] } };
+  expect((await api(`/ai-accounts/${login.loginId}/permissions`, { method: "PUT", json: onlyMe })).status).toBe(200);
   expect((await asAdmin(`${base}/accounts/${login.loginId}`, { method: "PATCH", json: { label: "Meu" } })).status).toBe(
     403,
   );
@@ -218,6 +233,17 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   const back = await asAdmin(`/agents/${agentId}/brain`, { method: "PUT", json: { account: login.loginId } });
   expect(await back.json()).toMatchObject({ account: login.loginId });
 
+  // Held by Claude: whoever manages it tries it again; the list shows the hold until then.
+  const hold = { at: new Date().toISOString(), appealUrl: "https://claude.ai/restricted?ref=TS-TEST" };
+  await t.db
+    .update(schema.machineAccounts)
+    .set({ providerHold: hold })
+    .where(eq(schema.machineAccounts.id, login.loginId));
+  expect((await asAdmin(`${base}/accounts/${login.loginId}/retry`, { json: {} })).status).toBe(403);
+  const retried = await api(`${base}/accounts/${login.loginId}/retry`, { json: {} });
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toMatchObject({ id: login.loginId, hold: null });
+
   // Remove: signed out on the computer, the agent back on the computer's own sign-in.
   expect((await asAdmin(`${base}/accounts/${login.loginId}`, { method: "DELETE" })).status).toBe(403);
   expect((await api(`${base}/accounts/${login.loginId}`, { method: "DELETE" })).status).toBe(204);
@@ -231,6 +257,12 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   expect(agent?.brainAccountId).toBeNull();
   const after = (await (await api(`${base}/accounts`)).json()) as { accounts: Account[] };
   expect(after.accounts.map((a) => a.id)).toEqual([OLD_ACCOUNT]);
+  // Usar on the account a sign-in again came back as: a removed account is gone.
+  const kept = await api(`${base}/accounts/${login.loginId}/use-signed-in`, {
+    method: "POST",
+    json: { email: "ana@example.com" },
+  });
+  expect(kept.status).toBe(404);
 });
 
 test("an offline computer: no sign-in starts, renaming works, and removing leaves a tombstone until it is back", async () => {
@@ -342,6 +374,7 @@ test("the OpenAPI document lists the account routes", async () => {
   for (const path of [
     "/app/organizations/{orgId}/machines/{machineId}/accounts",
     "/app/organizations/{orgId}/machines/{machineId}/accounts/{accountId}",
+    "/app/organizations/{orgId}/machines/{machineId}/accounts/{accountId}/use-signed-in",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}/code",
@@ -368,6 +401,46 @@ test("refreshing plan usage: 202, the computer is asked to look the caller's acc
   await runner.changed([{ id: OLD_ACCOUNT, kind: "codex", loggedIn: true, usage } as RunnerAccountInfo]);
   const listed = (await (await api(`/machines/${mac.machineId}/accounts`)).json()) as { accounts: Account[] };
   expect(listed.accounts[0]).toMatchObject({ id: OLD_ACCOUNT, ownerId, usage });
+});
+
+test("AI accounts see Codex become available after an executor update on the same connection", async () => {
+  const { api } = await workspace();
+  const computer = { ...RUNNER, os: "windows", arch: "x64", exec: true };
+  const { token, machineId } = await pairComputer(t, api, computer, { name: "PC" });
+  const hub = t.engine.machineHub;
+  const conn = hub.open({ send() {}, close() {} });
+  const report = (version: string) => ({ codex: { version: `codex-cli ${version}` } });
+  await hub.message(
+    conn,
+    JSON.stringify({
+      type: "hello",
+      token,
+      ...computer,
+      executors: {},
+      accounts: [{ id: OLD_ACCOUNT, kind: "codex", loggedIn: true }],
+    }),
+  );
+  const read = async () => {
+    const res = await api("/ai-accounts");
+    expect(res.status).toBe(200);
+    return (await res.json()) as { computers: Record<string, unknown>[] };
+  };
+  expect(await read()).toMatchObject({
+    accounts: [{ id: OLD_ACCOUNT, machineId }],
+    computers: [
+      {
+        machineId,
+        brains: { codex: false },
+        off: { codex: "not_installed" },
+      },
+    ],
+  });
+  await hub.message(conn, JSON.stringify({ type: "executors.changed", executors: report("0.170.0") }));
+  const updated = await read();
+  expect(updated).toMatchObject({
+    accounts: [{ id: OLD_ACCOUNT, machineId }],
+    computers: [{ machineId, brains: { codex: true } }],
+  });
 });
 
 test("Contas de IA: the caller's own accounts with their computer, and where they can add one; an unknown plan is refused", async () => {

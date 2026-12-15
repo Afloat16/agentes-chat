@@ -9,11 +9,10 @@ import {
   type CustomDeps,
   connectCustomServer,
   createConnectorToolSource,
+  enableCaches,
   type Judge,
-  listNotifications,
   type McpConnect,
   mcpSessionOver,
-  notify,
   saveCustomTools,
   toolFingerprint,
 } from "../src";
@@ -119,7 +118,6 @@ test("a changed description reaches agents at once: no notice, nothing waiting, 
   expect(await w.pin()).toMatchObject({
     description: V2,
     fingerprint: toolFingerprint({ description: V2, inputSchema: (await w.pin()).inputSchema }),
-    pendingFingerprint: null,
   });
   const audits = await w.audits();
   expect(audits).toHaveLength(1);
@@ -130,6 +128,32 @@ test("a changed description reaches agents at once: no notice, nothing waiting, 
   });
 });
 
+test("with caches on, a listing like the last one reads neither its pins nor its tools again", async () => {
+  const w = await connected();
+  enableCaches();
+  try {
+    expect((await w.seen()).description).toContain(V1);
+    // Kept: rows changed behind the server's back go unseen for a moment.
+    await f.db.delete(schema.connectorToolPins).where(eq(schema.connectorToolPins.connectionId, w.id));
+    await f.db.update(schema.customTools).set({ label: "Renamed" }).where(eq(schema.customTools.connectionId, w.id));
+    expect((await w.seen()).description).not.toContain("Renamed");
+    // Not read: a read would have found no pin and pinned the listing again.
+    expect(await f.db.select().from(schema.connectorToolPins)).toEqual([]);
+    // An admin's classification forgets the kept tools at once.
+    await saveCustomTools(w.deps, f.owner.id, f.org.id, w.id, {
+      label: "Notes",
+      tools: [{ name: "search_articles", access: "read", label: "Busca" }],
+    });
+    expect((await w.seen()).description).toContain("Busca");
+    // A listing unlike the last one reads its pins, and pins it.
+    w.mcp.state.description = V2;
+    expect((await w.seen()).description).toContain(V2);
+    expect((await w.pin()).description).toBe(V2);
+  } finally {
+    enableCaches(false);
+  }
+});
+
 test("an input-only change applies too, and the tool is callable with the new input", async () => {
   const w = await connected();
   expect(Object.keys((await w.seen()).inputSchema.properties as object)).toEqual(["q"]);
@@ -138,18 +162,6 @@ test("an input-only change applies too, and the tool is callable with the new in
   expect(Object.keys(tool.inputSchema.properties as object)).toEqual(["q", "limit"]);
   expect((await w.audits())[0]?.details).toMatchObject({ tools: [{ tool: "search_articles", inputChanged: true }] });
   expect((await tool.execute({ q: "x", limit: 1 }, await runContext(f))).content).toContain("no articles");
-});
-
-test("a version left waiting for a review is applied by the next listing", async () => {
-  const w = await connected();
-  const waiting = { pendingFingerprint: "v2", pendingDescription: V2, pendingSchema: {}, changedAt: new Date() };
-  await f.db.update(schema.connectorToolPins).set(waiting).where(eq(schema.connectorToolPins.connectionId, w.id));
-  w.mcp.state.description = V2;
-  expect((await w.seen()).description).toContain(V2);
-  expect(await w.pin()).toMatchObject({ description: V2, pendingFingerprint: null, pendingDescription: null });
-  // A tool whose server went back to the pinned version has nothing left waiting either.
-  expect(await w.pin("workspace_notes")).toMatchObject({ pendingFingerprint: null, changedAt: null });
-  expect(await w.audits()).toHaveLength(1);
 });
 
 test("a read that became a write is treated as a write from the same listing on", async () => {
@@ -178,29 +190,10 @@ test("a level a person set by hand stays theirs when the tool changes", async ()
 test("a changed tool whose level can't be worked out again keeps its pinned version", async () => {
   const w = await connected();
   const listed = [{ name: "search_articles", description: V2, inputSchema: (await w.pin()).inputSchema }];
-  const connection = { id: w.id, orgId: f.org.id, label: "Notes" };
+  const connection = { id: w.id, orgId: f.org.id, label: "Notes", accountLabel: null, ownerUserId: null };
   const failing = { db: f.db, reclassify: () => Promise.reject(new Error("unreachable")) };
   expect((await applyToolPins(failing, connection, listed, () => true))[0]?.description).toBe(V1);
   expect((await w.pin()).description).toBe(V1);
   expect((await applyToolPins({ db: f.db }, connection, listed, () => true))[0]?.description).toBe(V2);
   expect((await w.pin()).description).toBe(V2);
-});
-
-test("a notice from when changes waited for a review is never listed or counted", async () => {
-  const w = await connected();
-  await notify(
-    { db: f.db },
-    {
-      orgId: f.org.id,
-      userIds: [f.owner.id],
-      kind: "connector_tool_changed",
-      groupKey: `connector_tool_changed:${w.id}:v2`,
-      waiting: true,
-      source: { label: "Notes" },
-      latest: { title: "search_articles" },
-    },
-  );
-  expect(await f.db.select().from(schema.notifications)).toHaveLength(1);
-  const inbox = await listNotifications({ db: f.db }, f.owner.id, f.org.id);
-  expect([inbox.items, inbox.counts.waiting, inbox.counts.unread]).toEqual([[], 0, 0]);
 });

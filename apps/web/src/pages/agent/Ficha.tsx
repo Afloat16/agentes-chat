@@ -1,11 +1,12 @@
 import type { Routine } from "@agenteschat/client";
-import { useAgentDetail, useAgentSkills, useRoutines, useUsage } from "@agenteschat/client";
-import { audienceSummary, modeOf } from "@agenteschat/client/lib/audience";
-import { formatMonth, formatPercent, formatUsd, whenAt } from "@agenteschat/client/lib/format";
+import { useAgentDetail, useRoutines, useUsage } from "@agenteschat/client";
+import { audienceSummary, editorsMode, editorsOf, editorsSummary, modeOf } from "@agenteschat/client/lib/audience";
+import { formatMonth, formatPercent, formatUsd, upcomingAt } from "@agenteschat/client/lib/format";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { zoneOf } from "@agenteschat/client/lib/routines";
 import {
   Avatar,
   Button,
-  Chip,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -13,32 +14,26 @@ import {
   Icon,
   Meter,
   PlanMeter,
+  RoleMark,
   Switch,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ResourceIcon, resourceName, useConnectedById } from "@/components/AccessLevels";
 import { usd } from "@/components/AgentFields";
-import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import type { Field } from "@/lib/agent-edit";
 import { planMeterText, usageShown } from "@/lib/plan-usage";
-import { useRoutineControls } from "@/pages/RoutinesPage";
-import { AgentAsksLine, agentConnectorTools } from "./AgentTools";
+import { isDoneOnce, useRoutineControls, useWhen } from "@/pages/RoutinesPage";
 import { ComputerNow } from "./ComputerNow";
 import { useAgentEdit } from "./context";
-import { useRepoSuffix } from "./Repos";
-import { AudienceEditor, BudgetEditor, ChannelsEditor, OwnerEditor } from "./SettingsTab";
+import { AudienceEditor, BudgetEditor, ChannelsEditor, EditorsEditor, OwnerEditor } from "./SettingsTab";
 import { Cell, WorkCard } from "./Work";
 
 /** The fact sheet's own dialogs; who thinks, where it works and the browser open the page's (`openWork`). */
-type FichaDialog = "access" | "usage" | "budget" | "owner" | "audience" | "channels" | "routines";
-
-/** How many of what it may use the row names before "and N more". */
-const USES_NAMED = 2;
+type FichaDialog = "usage" | "budget" | "owner" | "audience" | "editors" | "channels" | "routines";
 
 /**
  * The overview's fact sheet ("ficha"): what were the cells under the name and six cards, as two lists of rows (How
@@ -51,21 +46,13 @@ export function Ficha() {
   const locale = i18n.language;
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const { agent, g, viewer, saved, resources, accessState, openWork, workOpen } = useAgentEdit();
+  const { agent, g, viewer, saved, openWork, workOpen } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
   const usage = useUsage(org.id);
   const routines = useRoutines(org.id);
-  const items = useConnectedById();
   const { solo } = usePersonalView();
   const [open, setOpen] = useState<FichaDialog | null>(null);
   const shownOpen = open ?? workOpen;
-
-  /* What it may use: the connectors first, then the workspace's tools. */
-  const levels = saved.levels ?? {};
-  const using = resources.filter((r) => (levels[r.id] ?? "none") !== "none");
-  const named = [...using.filter((r) => r.kind === "connector"), ...using.filter((r) => r.kind === "builtin")].map(
-    (r) => resourceName(t, r, items),
-  );
 
   /* Its usage: its plan's limits, the budget once it spent through the API (ADR 0063 §5). */
   const used = detail.data?.budgetUsedPercent ?? 0;
@@ -78,15 +65,21 @@ export function Ficha() {
     : t("agentPage.numbers.budget", { percent: formatPercent(locale, used) });
 
   const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId) : undefined;
+  // Or the role that answers for it, whoever holds it at the time (ADR 0085, addendum of 2026-11-21).
+  const ownerRole = agent.ownerRoleId ? dir.roleById.get(agent.ownerRoleId) : undefined;
   // Alone in a personal workspace, being its owner and who talks to it say nothing new while they hold what they hold
   // there (the person's, everyone or only them): Settings keeps both, and a list of people always shows (ADR 0159).
   const ownerShown = !(solo && agent.ownerUserId === me.user.id);
   const audienceShown = !solo || modeOf(agent) === "people";
+  // Who edits how it works (ADR 0085 addendum of 2026-11-17), the same way: alone, only once it names someone. Nobody
+  // edits how the right hand works (ADR 0137).
+  const editorsShown = !isRightHand(agent) && (!solo || editorsMode(editorsOf(agent)) === "people");
   const channels = (detail.data?.channels ?? []).filter((c) => saved.channels?.includes(c.id) ?? true);
-  const mine = (routines.data ?? []).filter((r) => r.agentId === agent.id);
+  // A one-off that already fired and finished is past: Routines keeps it under its done ones.
+  const mine = (routines.data ?? []).filter((r) => r.agentId === agent.id && !isDoneOnce(r));
   const next = mine
-    .flatMap((r) => (r.nextRunAt ? [r.nextRunAt] : []))
-    .sort()
+    .flatMap((r) => (r.nextRunAt ? [{ at: r.nextRunAt, zone: zoneOf(r) }] : []))
+    .sort((a, b) => a.at.localeCompare(b.at))
     .at(0);
 
   return (
@@ -97,30 +90,6 @@ export function Ficha() {
         before={<ComputerNow />}
         after={
           <>
-            <Cell
-              row
-              icon={<Icon name="plug" size={16} />}
-              label={t("agentPage.overview.uses")}
-              value={
-                accessState === "loading" ? (
-                  <LoadingLine width={160} />
-                ) : named.length ? (
-                  [
-                    named.slice(0, USES_NAMED).join(", "),
-                    named.length > USES_NAMED
-                      ? t("agentPage.overview.andMore", { count: named.length - USES_NAMED })
-                      : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")
-                ) : (
-                  t("agentPage.overview.noConnectors")
-                )
-              }
-              open={shownOpen === "access"}
-              openLabel={t("agentPage.overview.uses")}
-              onOpen={() => setOpen("access")}
-            />
             {shown.plan ? (
               <Cell
                 row
@@ -170,7 +139,9 @@ export function Ficha() {
             <Cell
               row
               icon={
-                owner ? (
+                ownerRole ? (
+                  <RoleMark color={ownerRole.color} icon={ownerRole.icon} size={18} />
+                ) : owner ? (
                   <Avatar kind="person" size="xs" name={owner.name} imageUrl={owner.image} />
                 ) : (
                   <Icon name="members" size={16} />
@@ -178,12 +149,15 @@ export function Ficha() {
               }
               label={t("newAgent.owner")}
               value={
-                owner
-                  ? owner.userId === me.user.id
-                    ? t("newAgent.you", { name: owner.name })
-                    : owner.name
-                  : t("newAgent.noOwnerOption")
+                ownerRole
+                  ? ownerRole.name
+                  : owner
+                    ? owner.userId === me.user.id
+                      ? t("newAgent.you", { name: owner.name })
+                      : owner.name
+                    : t("newAgent.noOwnerOption")
               }
+              more={ownerRole ? t("audience.roleMembers", { count: ownerRole.people }) : undefined}
               open={shownOpen === "owner"}
               openLabel={t("newAgent.owner")}
               onOpen={() => setOpen("owner")}
@@ -198,6 +172,17 @@ export function Ficha() {
               open={shownOpen === "audience"}
               openLabel={t("audience.section")}
               onOpen={() => setOpen("audience")}
+            />
+          )}
+          {editorsShown && (
+            <Cell
+              row
+              icon={<Icon name="edit" size={16} />}
+              label={t("editors.section")}
+              value={editorsSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName)}
+              open={shownOpen === "editors"}
+              openLabel={t("editors.section")}
+              onOpen={() => setOpen("editors")}
             />
           )}
           <Cell
@@ -217,8 +202,11 @@ export function Ficha() {
               value={mine.map((r) => r.name).join(", ")}
               sub={
                 next
-                  ? t("agentPage.overview.nextRun", { when: whenAt(t, locale, next) })
-                  : t("agentPage.overview.paused")
+                  ? t("agentPage.overview.nextRun", { when: upcomingAt(t, locale, next.at, undefined, next.zone) })
+                  : // One that waits for an event (a PR, an email) has no next time and isn't paused.
+                    mine.some((r) => r.active)
+                    ? null
+                    : t("agentPage.overview.paused")
               }
               open={shownOpen === "routines"}
               openLabel={t("agentPage.overview.routines")}
@@ -228,13 +216,11 @@ export function Ficha() {
         </section>
       </div>
 
-      <AccessDialog open={open === "access"} onClose={() => setOpen(null)} />
       <Dialog
         open={open === "usage"}
         onOpenChange={(o) => !o && setOpen(null)}
         title={t("agentPage.tabs.usage")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <DialogBody>
           <UsageBody />
@@ -257,8 +243,8 @@ export function Ficha() {
         onClose={() => setOpen(null)}
         title={t("newAgent.owner")}
         fields={["owner"]}
-        // Choosing an owner who was in the list takes them out of it (OwnerEditor): Cancel puts both back.
-        reverts={["owner", "audience"]}
+        // Choosing an owner who was in the lists takes them out of them (OwnerEditor): Cancel puts them all back.
+        reverts={["owner", "audience", "editors"]}
       >
         <OwnerEditor />
       </EditDialog>
@@ -269,6 +255,14 @@ export function Ficha() {
         fields={["audience"]}
       >
         <AudienceEditor layout="rows" />
+      </EditDialog>
+      <EditDialog
+        open={open === "editors"}
+        onClose={() => setOpen(null)}
+        title={t("editors.title", g)}
+        fields={["editors"]}
+      >
+        <EditorsEditor layout="rows" />
       </EditDialog>
       <EditDialog
         open={open === "channels"}
@@ -283,7 +277,6 @@ export function Ficha() {
         onOpenChange={(o) => !o && setOpen(null)}
         title={t("agentPage.overview.routines")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <DialogBody>
           <ul className="agp-list">
@@ -301,7 +294,7 @@ export function Ficha() {
 }
 
 /** A tab of the page, from a dialog: the dialog closes first. */
-function GoButton({ tab, label, onGo }: { tab: "usage" | "access"; label: string; onGo: () => void }) {
+function GoButton({ tab, label, onGo }: { tab: "usage"; label: string; onGo: () => void }) {
   const { goTo } = useAgentEdit();
   return (
     <Button
@@ -336,14 +329,19 @@ function EditDialog({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { can, changes, revert, save, saving } = useAgentEdit();
+  const { can, changes, edits, revert, save, saving } = useAgentEdit();
   const editable = fields.some((f) => can(f));
+  // A choice that changes nothing ("Quem pode editar"'s second one with nobody picked) doesn't stay behind either.
+  const dropIdle = () => {
+    for (const f of reverts) if (edits[f] !== undefined && !changes.some((c) => c.field === f)) revert(f);
+  };
   const cancel = () => {
     for (const c of changes) if (reverts.includes(c.field)) revert(c.key);
+    dropIdle();
     onClose();
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && cancel()} title={title} closeLabel={t("common.close")} width={520}>
+    <Dialog open={open} onOpenChange={(o) => !o && cancel()} title={title} closeLabel={t("common.close")}>
       <DialogBody>{children}</DialogBody>
       <DialogFooter>
         {editable ? (
@@ -354,7 +352,9 @@ function EditDialog({
               loading={saving}
               onClick={() =>
                 void save().then((ok) => {
-                  if (ok) onClose();
+                  if (!ok) return;
+                  dropIdle();
+                  onClose();
                 })
               }
             >
@@ -364,101 +364,6 @@ function EditDialog({
         ) : (
           <Button onClick={onClose}>{t("common.close")}</Button>
         )}
-      </DialogFooter>
-    </Dialog>
-  );
-}
-
-/** Can use: each connector at its level, the workspace's tools, its skills and what it asks before; the tab changes them. */
-function AccessDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const { agent, saved, can, resources } = useAgentEdit();
-  const items = useConnectedById();
-  const skills = useAgentSkills(org.id, agent.id);
-  const repoSuffix = useRepoSuffix();
-  const levels = saved.levels ?? {};
-  const using = resources.filter((r) => (levels[r.id] ?? "none") !== "none");
-  const connectors = using.filter((r) => r.kind === "connector");
-  const builtins = using.filter((r) => r.kind === "builtin");
-  const enabledSkills = (skills.data ?? []).filter((s) => s.enabled);
-  const label = can("levels") ? t("agentPage.overview.changeAccess") : t("agentPage.overview.seeAccess");
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title={t("agentPage.overview.uses")}
-      closeLabel={t("common.close")}
-      width={560}
-    >
-      <DialogBody>
-        <div className="agp-kv">
-          <div>
-            <span className="agp-k">{t("access.kind.connectors")}</span>
-            {connectors.length ? (
-              <span className="agp-chips">
-                {connectors.map((r) => {
-                  const n = resourceName(t, r, items);
-                  return (
-                    <span key={r.id} className="ac-chip agp-res">
-                      <ResourceIcon resource={r} items={items} name={n} />
-                      {t(
-                        levels[r.id] === "write"
-                          ? "agentPage.overview.levelWrite"
-                          : levels[r.id] === "custom"
-                            ? "agentPage.overview.levelCustom"
-                            : "agentPage.overview.levelRead",
-                        { name: n },
-                      )}
-                      {r.connector === "github" && repoSuffix}
-                    </span>
-                  );
-                })}
-              </span>
-            ) : (
-              <span className="small muted">{t("agentPage.overview.noConnectors")}</span>
-            )}
-          </div>
-          {builtins.length > 0 && (
-            <div>
-              <span className="agp-k">{t("access.kind.builtin")}</span>
-              <span className="agp-chips">
-                {builtins.map((r) => {
-                  const n = resourceName(t, r, items);
-                  return (
-                    <span key={r.id} className="ac-chip agp-res">
-                      <ResourceIcon resource={r} items={items} name={n} />
-                      {n}
-                    </span>
-                  );
-                })}
-              </span>
-            </div>
-          )}
-          {enabledSkills.length > 0 && (
-            <div>
-              <span className="agp-k">{t("skills.agentTitle")}</span>
-              <span className="agp-chips">
-                {enabledSkills.map((s) => (
-                  <Chip key={s.id} icon="book">
-                    {s.name}
-                  </Chip>
-                ))}
-              </span>
-            </div>
-          )}
-        </div>
-        <AgentAsksLine
-          agentName={agent.name}
-          groups={agentConnectorTools(t, connectors, levels, items)}
-          items={items}
-          canChange={false}
-          onChange={onClose}
-        />
-      </DialogBody>
-      <DialogFooter>
-        <Button onClick={onClose}>{t("common.close")}</Button>
-        <GoButton tab="access" label={label} onGo={onClose} />
       </DialogFooter>
     </Dialog>
   );
@@ -501,6 +406,7 @@ function RoutineLine({ routine: r, onGo }: { routine: Routine; onGo: () => void 
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const controls = useRoutineControls(r);
+  const when = useWhen();
   return (
     <li className="agp-li ac-faceline">
       <span className="agp-ib">
@@ -518,8 +424,13 @@ function RoutineLine({ routine: r, onGo }: { routine: Routine; onGo: () => void 
         </Link>
         <span>
           {r.nextRunAt
-            ? t("agentPage.overview.nextRun", { when: whenAt(t, i18n.language, r.nextRunAt) })
-            : t("agentPage.overview.paused")}
+            ? t("agentPage.overview.nextRun", {
+                when: upcomingAt(t, i18n.language, r.nextRunAt, undefined, zoneOf(r)),
+              })
+            : // On and waiting for its event (a PR, an email): what starts it, never "paused".
+              r.active
+              ? when(r)
+              : t("agentPage.overview.paused")}
         </span>
       </span>
       {r.canManage && (

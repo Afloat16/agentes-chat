@@ -1,10 +1,11 @@
 import type { AgentGroup, Team, TeamAgent } from "@agenteschat/client";
 import { useAgentGroupAction, useRoutines } from "@agenteschat/client";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { sectorGap, sectorLineChanges, sectorReach, sectorSupervisor } from "@agenteschat/client/lib/team-views";
-import { AvatarStack, Button, Card, Icon, Select } from "@agenteschat/ui";
+import { AvatarStack, Button, Card, Icon, Select, Tip } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,9 +30,10 @@ const CARD_ROUTINES = 3;
 
 /**
  * Equipe › Setores (ADR 0148): the agent groups (ADR 0083) as setores, one card each: who leads it and who covers,
- * its agents, the people around them, the channels they are in and their routines. Who manages agents creates,
- * edits, orders and deletes them, picks the lead and the substitute, and drags agents between cards. The sidebar's
- * AGENTES sections are the same groups.
+ * its agents, the people around them, its channels and the ones its agents are in, and their routines. Who holds "Edit agents" creates,
+ * edits, orders and deletes them and picks the lead and the substitute; an agent is dragged between cards, and a
+ * setor's agents get a supervisor, only by who manages them (`TeamAgent.canManage`, ADR 0085 addendum of 2026-11-17).
+ * The sidebar's AGENTES sections are the same groups.
  */
 export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const { t } = useTranslation();
@@ -57,7 +59,8 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
           {t("team.sectors.ask", { name: look.lodi.name })}
         </Button>
       )}
-      {arranges && (
+      {/* With none yet, the empty state's own button makes the first. */}
+      {arranges && groups.length > 0 && (
         <Button variant="primary" icon="plus" onClick={() => setDialog({ mode: "create" })}>
           {t("agentGroups.newGroup")}
         </Button>
@@ -66,10 +69,7 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
   );
   return (
     <section className="team-sectors" aria-label={t("team.view.sectors")}>
-      <div className="team-sectors__bar">
-        <span className="muted">{t("team.sectors.lead")}</span>
-        {actions}
-      </div>
+      {(look.lodi || (arranges && groups.length > 0)) && <div className="team-sectors__bar">{actions}</div>}
       {groups.length === 0 ? (
         <NoSectors lodi={look.lodi} onCreate={arranges ? () => setDialog({ mode: "create" }) : undefined} />
       ) : (
@@ -125,6 +125,7 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
 
 type Drag = ReturnType<typeof useAgentDrag>;
 
+/** A setor's agents as chips; `drag`: the ones the person manages move between setores (the server's `canManage`). */
 function AgentChips({ agents, drag }: { agents: TeamAgent[]; drag: Drag | null }) {
   const { org } = useOrg();
   return (
@@ -136,7 +137,7 @@ function AgentChips({ agents, drag }: { agents: TeamAgent[]; drag: Drag | null }
           params={{ orgId: org.id, agentId: a.id }}
           className="team-who team-who--chip"
           data-agent-row={a.id}
-          {...(drag ? drag.row(a.id) : {})}
+          {...(drag && managesAgent(a) ? drag.row(a.id) : {})}
         >
           <AgentAvatar agentId={a.id} name={a.name} size="xs" />
           {a.name}
@@ -208,7 +209,11 @@ function SectorCard({
       <span className="team-gap">{t("team.sectors.nobody")}</span>
     );
   };
-  const channels = reach.channelIds.flatMap((id) => look.channelById.get(id) ?? []);
+  // The setor's own channels (ADR 0240), then the others its agents are in.
+  const own = [...look.channelById.values()].filter((c) => c.groupId === group.id);
+  const channels = [...own, ...reach.channelIds.flatMap((id) => look.channelById.get(id) ?? [])].filter(
+    (c, i, all) => all.indexOf(c) === i,
+  );
   return (
     <Card
       className="team-sector-card"
@@ -221,20 +226,24 @@ function SectorCard({
           <SectorMark group={group} size={32} />
         </span>
         <div className="ac-mediarow__head team-sector-card__title">
-          <h3>{group.name}</h3>
+          {/* What it lacks (a lead, a substitute): a dot by its name, the words on hover. */}
+          <div className="team-sector-card__name">
+            <h3>{group.name}</h3>
+            {gap && (
+              <Tip look="ac-msg__tip" tip={t(`team.sectors.gap.${gap}`)} tabIndex={0}>
+                <span className="team-sector-card__gap-dot" role="img" aria-label={t(`team.sectors.gap.${gap}`)} />
+              </Tip>
+            )}
+          </div>
         </div>
         {menu && <span className="ac-mediarow__end">{menu}</span>}
-        <span className="ac-mediarow__body muted">
-          {t("team.people", { count: reach.people.length })} · {t("team.agents", { count: reach.agents.length })}
-        </span>
       </header>
       <dl className="team-sector-card__rows">
+        {/* Each in the label column: beside the lead, "Substitute" lost its select to the next line on a phone. */}
         <dt>{t("team.sectors.leadLabel")}</dt>
-        <dd className="team-sector-card__people">
-          {person("leadUserId")}
-          <span className="muted">{t("team.sectors.backupLabel")}</span>
-          {person("backupUserId")}
-        </dd>
+        <dd className="team-sector-card__people">{person("leadUserId")}</dd>
+        <dt>{t("team.sectors.backupLabel")}</dt>
+        <dd className="team-sector-card__people">{person("backupUserId")}</dd>
         <dt>{t("team.sectors.supervisor")}</dt>
         <dd>
           <SectorSupervisor group={group} team={team} groups={groups} arranges={arranges} />
@@ -253,9 +262,7 @@ function SectorCard({
             <span className="team-who">
               <AvatarStack>
                 {reach.people.slice(0, 5).map((id) => (
-                  <span key={id} title={look.personName(id)}>
-                    <PersonAvatar id={id} name={look.personName(id)} size="xs" />
-                  </span>
+                  <PersonAvatar key={id} id={id} name={look.personName(id)} title={look.personName(id)} size="xs" />
                 ))}
               </AvatarStack>
               {reach.people.map((id) => look.personName(id)).join(", ")}
@@ -290,9 +297,9 @@ function SectorCard({
               {routines.slice(0, CARD_ROUTINES).map((r) => (
                 <li key={r.id} className="ac-iconline">
                   <Icon name="routines" size={14} />
-                  <span>
-                    {r.name} · {when(r)}
-                  </span>
+                  <Tip look="ac-msg__tip" tip={when(r)} tabIndex={0}>
+                    {r.name}
+                  </Tip>
                 </li>
               ))}
               {routines.length > CARD_ROUTINES && (
@@ -304,12 +311,6 @@ function SectorCard({
           )}
         </dd>
       </dl>
-      {gap && (
-        <p className="team-sector-card__gap">
-          <span className="team-sector-card__gap-dot" aria-hidden="true" />
-          {t(`team.sectors.gap.${gap}`)}
-        </p>
-      )}
     </Card>
   );
 }
@@ -317,6 +318,10 @@ function SectorCard({
 /**
  * A setor's "Supervisor" (ADR 0148 addendum): the agent its agents report to, set for all of them at once with
  * Desfazer, and "1 agente sem supervisor · Aplicar" when one of them doesn't (an agent moved in later keeps its own).
+ * The server applies all of the lines or none, each only for who manages its agent and the agent it goes under, which
+ * changes too (`setReportsTo`, ADR 0085 addendum of 2026-11-17): the choice is offered to who manages every agent of
+ * the department, among the agents they manage (the current supervisor still named), and Apply to who manages the
+ * ones left and their supervisor.
  */
 function SectorSupervisor({
   group,
@@ -345,9 +350,14 @@ function SectorSupervisor({
     );
   };
   const off = now?.off.length ?? 0;
+  const mine = group.agentIds.flatMap((id) => team.agents.find((a) => a.id === id) ?? []);
+  const picks = arranges && mine.every((a) => managesAgent(a));
+  const applies = arranges && !!now && managesAgent(now.supervisor) && now.off.every((a) => managesAgent(a));
+  // What a department's agents may go under: agents I manage, the one they go under now kept so the picker names it.
+  const choices = team.agents.filter((a) => !look.isLodi(a) && (managesAgent(a) || a.id === now?.supervisor.id));
   return (
     <span className="team-sector-card__sup">
-      {arranges ? (
+      {picks ? (
         <Select
           size="sm"
           aria-label={t("team.sectors.supervisorOf", { name: group.name })}
@@ -355,7 +365,7 @@ function SectorSupervisor({
           onValueChange={(v) => apply(v === NOBODY ? null : v)}
           options={[
             { value: NOBODY, label: t("team.sectors.none") },
-            ...team.agents.filter((a) => !look.isLodi(a)).map((a) => ({ value: a.id, label: a.name })),
+            ...choices.map((a) => ({ value: a.id, label: a.name })),
           ]}
         />
       ) : now ? (
@@ -369,7 +379,7 @@ function SectorSupervisor({
       {now && off > 0 && (
         <span className="team-sector-card__off">
           {t("team.sectors.unsupervised", { count: off })}
-          {arranges && (
+          {applies && (
             <>
               {" · "}
               <button type="button" className="ac-link" onClick={() => apply(now.supervisor.id)}>

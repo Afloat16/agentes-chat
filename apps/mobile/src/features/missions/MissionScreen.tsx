@@ -1,6 +1,14 @@
-import { useMission, useMissionDecisions, useMissionReviews, useThreadInfo, useThreadTasks } from "@agenteschat/client";
+import {
+  ApiError,
+  useMission,
+  useMissionBrain,
+  useMissionDecisions,
+  useMissionReviews,
+  useThreadInfo,
+  useThreadTasks,
+} from "@agenteschat/client";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ComputerIcon, ComputerPortrait, useComputerKind } from "@/computer/ComputerPortrait";
@@ -10,21 +18,32 @@ import {
   Card,
   Chip,
   Count,
+  EmptyState,
   Icon,
-  IconButton,
-  LineIcon,
-  PixelOrbit,
   PlanTrack,
+  RefreshControl,
   SCREEN_X,
   Section,
+  SkeletonList,
   Text,
   useReducedMotion,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { AiChoiceFields } from "../ai/AiChoice";
 import { ThreadOptions } from "../chat/sheets";
 import { chatHref } from "../links/logic";
 import { AgentFace } from "../shared/Face";
-import { useColors, useDirectory, useEdition, useNamesComputers, useNow, useOrgId, useWhen } from "../shared/hooks";
+import { LoadFailed } from "../shared/FirstUse";
+import {
+  useColors,
+  useDirectory,
+  useEdition,
+  useNamesComputers,
+  useNow,
+  useOrgId,
+  usePullRefresh,
+  useWhen,
+} from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { MONO, PushedHeader, Tile } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
@@ -40,11 +59,13 @@ import {
   takenDecisions,
   waitingCards,
 } from "./logic";
+import { PlanSteps } from "./PlanSteps";
 
 /**
- * A mission (ADR 0029): what it is for, how far it got (the plan as pixel
- * cells), its conversation, what waits on you, who works on the computer
- * now, the plan and the decisions taken.
+ * A mission (ADR 0029): "Missão" in the bar with its options (the thread's) as the system's bar button, the mission's
+ * name as the page's heading, how far it got (the plan as pixel cells), its conversation, what waits on you, who works
+ * on the computer now, the plan and the decisions taken. While it loads, the rows' shape; gone, it says so. Pulling
+ * down asks for all of it again.
  */
 export function MissionScreen({ id }: { id: string }) {
   return (
@@ -69,6 +90,9 @@ function Mission({ id }: { id: string }) {
   const tasks = useThreadTasks(orgId, m?.threadId);
   const reviews = useMissionReviews(orgId, id);
   const decisions = useMissionDecisions(orgId, id);
+  const pull = usePullRefresh(() =>
+    Promise.all([mission.refetch(), thread.refetch(), tasks.refetch(), reviews.refetch(), decisions.refetch()]),
+  );
   const computer = useComputerKind(orgId, m?.machine?.id);
   const cloud = useEdition() === "cloud";
   const names = useNamesComputers();
@@ -79,23 +103,28 @@ function Mission({ id }: { id: string }) {
   const layout = reduced ? undefined : LinearTransition.duration(220);
 
   if (!m) {
+    const gone = mission.error instanceof ApiError && mission.error.status === 404;
     return (
-      <View style={[styles.screen, { backgroundColor: c.bg }]}>
-        <PushedHeader title="" solid={false} />
-        <View style={styles.center}>
-          {mission.isError ? (
-            <Text tone="muted">{t("mobile.mission.notFound")}</Text>
+      <View style={[styles.screen, { backgroundColor: c.grouped }]}>
+        <PushedHeader title={t("mobile.mission.kind")} solid={false} grouped />
+        <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.scroll}>
+          {gone ? (
+            <EmptyState size="page" icon="target" title={t("mobile.mission.notFound")} />
+          ) : mission.isError ? (
+            <LoadFailed onRetry={() => void mission.refetch()} />
           ) : (
-            <ActivityIndicator color={c.muted} />
+            // Loading: the rows' own shape, never a spinner.
+            <SkeletonList rows={3} />
           )}
-        </View>
+        </ScrollView>
       </View>
     );
   }
 
   const agent = dir.agentById.get(m.agentId);
   const color = agentLook(agent).color;
-  const { done, total } = planProgress(m);
+  const progress = planProgress(m);
+  const proposed = m.status === "proposed" ? (progress ? "ready" : "planning") : null;
   const hours = hoursSince(m.startedAt, now);
   const sessions = liveSessions(tasks.data, m.id);
   const waiting = m.canAct ? waitingCards(reviews.data, decisions.data) : { reviews: [], decisions: [] };
@@ -109,36 +138,48 @@ function Mission({ id }: { id: string }) {
   const setupFailed = live && m.worktreeState === "failed";
   const where = m.machine ? missionComputerText(t, m.machine, { cloud, names }) : null;
 
+  const hasStatus = where || preparing || setupFailed || (!proposed && m.runningTasks > 0);
+  const face = <AgentFace agentId={m.agentId} size={30} mode={m.status === "active" ? "run" : "idle"} />;
+
   return (
-    <View style={[styles.screen, { backgroundColor: c.bg }]}>
+    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
+      {/* The kind in the bar, the mission's name as the page's heading under it (as a task's number and title). */}
       <PushedHeader
-        title={m.title}
+        title={t("mobile.mission.kind")}
         solid={false}
-        right={
-          thread.data ? (
-            <IconButton
-              icon="more"
-              label={t("mobile.chat.options")}
-              onPress={() => {
-                const info = thread.data;
-                if (info) sheet.open(<ThreadOptions thread={info} mission={m} />);
-              }}
-            />
-          ) : null
-        }
+        grouped
+        {...(thread.data
+          ? {
+              actions: [
+                {
+                  icon: "more" as const,
+                  sf: "ellipsis" as const,
+                  label: t("mobile.chat.options"),
+                  onPress: () => {
+                    const info = thread.data;
+                    if (info) sheet.open(<ThreadOptions thread={info} mission={m} />);
+                  },
+                },
+              ],
+            }
+          : {})}
       />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
       >
         <View style={styles.head}>
-          <View style={styles.row}>
-            <Icon name="target" size={15} color={c.muted} />
-            <Text variant="small" tone="muted" style={[styles.bold, styles.shrink]}>
-              {channelName ? t("mobile.mission.in", { channel: channelName }) : t("mobile.mission.kind")}
-            </Text>
-          </View>
-          <Text variant="display" style={styles.title}>
+          {/* Where it lives: the bar already says it is a mission. */}
+          {channelName ? (
+            <View style={styles.row}>
+              <Icon name="target" size={15} color={c.muted} />
+              <Text variant="small" tone="muted" style={[styles.bold, styles.shrink]}>
+                {`#${channelName}`}
+              </Text>
+            </View>
+          ) : null}
+          <Text variant="display2" accessibilityRole="header" style={styles.title} maxFontSizeMultiplier={1.4}>
             {m.title}
           </Text>
           <Text variant="body" tone="muted">
@@ -146,7 +187,8 @@ function Mission({ id }: { id: string }) {
               agent ? t("mobile.mission.owner", { name: agent.name }) : null,
               m.startedAt ? t("mobile.mission.since", { when: when.short(m.startedAt) }) : null,
               hours !== null && hours > 0 ? t("mobile.mission.hours", { count: hours }) : null,
-              m.status !== "active" ? t(`mobile.mission.status.${m.status}`) : null,
+              // A proposed mission's state is its card's chip alone.
+              m.status !== "active" && !proposed ? t(`mobile.mission.status.${m.status}`) : null,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -165,35 +207,55 @@ function Mission({ id }: { id: string }) {
           ) : null}
         </View>
 
-        <Card style={styles.progCard}>
-          <View style={styles.prog}>
-            <View style={styles.progHead}>
-              <Count value={done} size={22} />
-              <Text variant="small" tone="muted" style={styles.grow}>
-                {t("mobile.mission.itemsDone", { total })}
-              </Text>
-              <AgentFace agentId={m.agentId} size={30} mode={m.status === "active" ? "run" : "idle"} />
+        {proposed || progress || hasStatus ? (
+          <Card style={styles.progCard}>
+            <View style={styles.prog}>
+              {proposed ? (
+                <View style={styles.progHead}>
+                  <View style={styles.grow}>
+                    <Chip
+                      icon={proposed === "ready" ? "clock" : "doc"}
+                      {...(proposed === "ready" && m.role === "owner" ? { tone: "wait" as const } : {})}
+                      label={
+                        proposed === "planning"
+                          ? t("missions.link.status.planning")
+                          : m.role === "owner"
+                            ? t("missions.link.status.ready")
+                            : t("missions.link.status.readyOther")
+                      }
+                    />
+                  </View>
+                  {face}
+                </View>
+              ) : progress ? (
+                <>
+                  <View style={styles.progHead}>
+                    <Count value={progress.done} size={22} />
+                    <Text variant="small" tone="muted" style={styles.grow}>
+                      {t("mobile.mission.itemsDone", { total: progress.total })}
+                    </Text>
+                    {face}
+                  </View>
+                  <PlanTrack color={color} items={missionTrack(m)} />
+                </>
+              ) : null}
+              {/* Its face over them wears its aura at work (ADR 0084 §26): the chips say what goes on in words. */}
+              {hasStatus ? (
+                <View style={styles.chips}>
+                  {progress || proposed ? null : face}
+                  {where ? (
+                    <Chip leading={<ComputerIcon kind={computer} size={13} color={c.muted} />} label={where} />
+                  ) : null}
+                  {preparing ? <Chip label={t("mobile.mission.setup.preparing")} /> : null}
+                  {setupFailed ? <Chip icon="flag" label={t("mobile.mission.setup.failedShort")} /> : null}
+                  {!preparing && !proposed && m.runningTasks > 0 ? (
+                    <Chip label={t("mobile.mission.running", { count: m.runningTasks })} />
+                  ) : null}
+                </View>
+              ) : null}
             </View>
-            <PlanTrack color={color} items={missionTrack(m)} />
-            {where || preparing || setupFailed || m.runningTasks > 0 ? (
-              <View style={styles.chips}>
-                {where ? (
-                  <Chip leading={<ComputerIcon kind={computer} size={13} color={c.muted} />} label={where} />
-                ) : null}
-                {preparing ? (
-                  <Chip leading={<PixelOrbit color={color} size={10} />} label={t("mobile.mission.setup.preparing")} />
-                ) : null}
-                {setupFailed ? <Chip icon="flag" label={t("mobile.mission.setup.failedShort")} /> : null}
-                {!preparing && m.runningTasks > 0 ? (
-                  <Chip
-                    leading={<PixelOrbit color={color} size={10} />}
-                    label={t("mobile.mission.running", { count: m.runningTasks })}
-                  />
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        </Card>
+          </Card>
+        ) : null}
 
         <View style={styles.btn}>
           <Button
@@ -286,51 +348,12 @@ function Mission({ id }: { id: string }) {
         {rows.length > 0 ? (
           <Section title={t("mobile.mission.plan.section")} count={rows.length}>
             <Card>
-              {/* The marks there when the plan shows don't fade in; only a step that moves on does. */}
-              <LayoutAnimationConfig skipEntering>
-                {rows.map((it, i) => (
-                  <View
-                    key={it.id}
-                    style={[
-                      styles.planRow,
-                      i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line },
-                    ]}
-                  >
-                    {/* On the item's first line, however many lines it takes. */}
-                    <LineIcon variant="body" size={18}>
-                      {/* Keyed by the step's state: a step moving on cross-fades its mark. */}
-                      <Animated.View key={it.status} {...fade} style={styles.st}>
-                        {it.status === "done" ? (
-                          <Icon name="check" size={18} color={c.ok} />
-                        ) : it.status === "doing" ? (
-                          <PixelOrbit color={color} size={14} />
-                        ) : it.status === "waiting_you" ? (
-                          <Icon name="clock" size={18} color={c.muted} />
-                        ) : (
-                          <Icon name="circle" size={18} color={c.faint} />
-                        )}
-                      </Animated.View>
-                    </LineIcon>
-                    <View style={styles.grow}>
-                      <Text
-                        variant="body"
-                        tone={it.status === "done" ? "muted" : it.status === "todo" ? "ink2" : "ink"}
-                        style={it.status === "doing" || it.status === "waiting_you" ? styles.bold : undefined}
-                      >
-                        {it.title}
-                      </Text>
-                      {it.status === "doing" || it.status === "waiting_you" ? (
-                        <Text variant="small" tone="muted">
-                          {t(it.status === "doing" ? "mobile.mission.plan.doing" : "mobile.mission.plan.waiting")}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                ))}
-              </LayoutAnimationConfig>
+              <PlanSteps items={rows} agentId={m.agentId} />
             </Card>
           </Section>
         ) : null}
+
+        <MissionAi missionId={id} />
 
         {taken.length > 0 ? (
           <Section title={t("mobile.mission.decisions")} count={taken.length}>
@@ -359,9 +382,30 @@ function Mission({ id }: { id: string }) {
   );
 }
 
+/**
+ * The mission's AI (the web's mission settings, through the one choice): who does the work before Start, its model any
+ * time while it is open. Shown to whoever may change it.
+ */
+function MissionAi({ missionId }: { missionId: string }) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const brain = useMissionBrain(orgId, missionId);
+  if (!brain.data?.canSetModel) return null;
+  return (
+    <Section title={t("mobile.aiHub.missionAi")}>
+      <AiChoiceFields target={{ kind: "mission", missionId }} lockAccount={!brain.data.canSetBrain} />
+      {brain.data.canSetBrain ? null : (
+        <Text variant="footnote" tone="muted" style={styles.aiNote}>
+          {t("mobile.aiHub.missionLocked")}
+        </Text>
+      )}
+    </Section>
+  );
+}
+
 const styles = StyleSheet.create({
+  aiNote: { paddingHorizontal: 16, paddingTop: 6 },
   screen: { flex: 1 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
   scroll: { paddingTop: 4 },
   head: { paddingHorizontal: SCREEN_X, gap: 4 },
   progCard: { marginHorizontal: 16, marginTop: 16 },
@@ -374,8 +418,9 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   prog: { padding: CARD_PAD, gap: 10 },
   progHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 },
-  btn: { flexDirection: "row", paddingHorizontal: 16, marginTop: 16 },
+  chips: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 2 },
+  // A column: the lone main action takes the page's width (in a row its `wide` stretched it only in height).
+  btn: { paddingHorizontal: 16, marginTop: 16 },
   stack: { gap: 8 },
   setup: { paddingHorizontal: 16, marginTop: 8 },
   // The time on the title's first line (its baseline), never centered beside two lines; the portrait centered.
@@ -384,8 +429,6 @@ const styles = StyleSheet.create({
   caret: { width: 2, height: 12 },
   meta: { alignItems: "flex-end", gap: 4, maxWidth: 110 },
   mono: { fontFamily: MONO, fontSize: 12 },
-  planRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
-  st: { width: 22, height: 18, alignItems: "center", justifyContent: "center" },
   dec: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   decText: { fontWeight: "500" },
 });

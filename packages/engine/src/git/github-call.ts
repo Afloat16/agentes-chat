@@ -5,6 +5,7 @@ import {
   connectionHeaders,
   GITHUB_APP_AUTH,
 } from "../connectors/connections";
+import { place } from "../places";
 import {
   type AppPermissions,
   type AppTokenMiss,
@@ -14,6 +15,7 @@ import {
   type GitHubHttp,
   installationToken,
 } from "./github-app";
+import { onSessionRepo, personAccountOfRun } from "./person-account";
 import { reposOfGithubCall } from "./repos";
 
 /** The server's GitHub App as GitHub calls read it: the app now (env or Settings), and GitHub's REST API. */
@@ -89,15 +91,15 @@ const organizationOnly = (call: { tool: string; scope: string }) =>
 export function appMissMessage(target: string, miss: AppTokenMiss | "no_app" | "account_only"): string {
   switch (miss) {
     case "not_installed":
-      return `The agentes.chat GitHub app isn't installed on ${target} for this workspace, so GitHub can't be reached there. Tell the person: an admin adds ${target} to the app in Settings › Connectors › GitHub repositories (Manage on GitHub).`;
+      return `The agentes.chat GitHub app isn't installed on ${target} for this workspace, so GitHub can't be reached there. Tell the person: an admin adds ${target} to the app in ${place("github_repositories")}.`;
     case "refused":
-      return `GitHub didn't let the agentes.chat app do this on ${target}: its installation there hasn't granted that permission. Tell the person: an admin accepts the app's new permissions on GitHub (Settings › Connectors › GitHub repositories › Manage on GitHub), or connects a GitHub account in Settings › Connectors, and agents then do it as that account.`;
+      return `GitHub didn't let the agentes.chat app do this on ${target}: its installation there hasn't granted that permission. Tell the person: an admin accepts the app's new permissions on GitHub (${place("github_repositories")}), or connects a GitHub account in ${place("connectors")}, and agents then do it as that account.`;
     case "unreachable":
       return `GitHub didn't answer about ${target}. Nothing was done: try again in a moment.`;
     case "account_only":
-      return "This needs a GitHub account: the agentes.chat app can't do it. Tell the person: an admin connects a GitHub account in Settings › Connectors.";
+      return `This needs a GitHub account: the agentes.chat app can't do it. Tell the person: an admin connects a GitHub account in ${place("connectors")}.`;
     case "no_app":
-      return "GitHub reaches this workspace only through the agentes.chat GitHub app, and this server has no app now. Tell the person: the server's owner sets the app up again in Settings › Connectors, or an admin connects a GitHub account there.";
+      return `GitHub reaches this workspace only through the agentes.chat GitHub app, and this server has no app now. Tell the person: the server's owner sets the app up again in ${place("connectors")}, or an admin connects a GitHub account there.`;
   }
 }
 
@@ -134,10 +136,23 @@ const bearer = (token: string): GitHubCallAuth => ({ headers: { authorization: `
 export async function githubCallAuth(
   connectors: ConnectorDeps,
   github: GitHubAppAccess | undefined,
-  ctx: { db: Database; orgId: string },
+  ctx: { db: Database; orgId: string; runId?: string | undefined },
   connection: ConnectorConnection,
   call: { tool: string; scope: string; input: Record<string, unknown> },
 ): Promise<GitHubCallAuth> {
+  // What the agent writes on its code session's repository goes as the person who asked, by the account they
+  // connected as their own (ADR 0215 §13): a pull request, a comment, an API commit. Reads, merges and anything on
+  // another repository go as the workspace, below; so does this one when their token doesn't answer.
+  if (call.scope.endsWith(".write")) {
+    const named = reposOfGithubCall(call.input);
+    const person =
+      named?.length === 1 ? await personAccountOfRun(ctx.db, ctx.orgId, ctx.runId).catch(() => null) : null;
+    if (person && named?.[0] && onSessionRepo(person, named[0])) {
+      const headers = await connectionHeaders(connectors, person.connection).catch(() => null);
+      const token = headers?.authorization?.replace(/^Bearer\s+/i, "");
+      if (headers && token) return { headers, token };
+    }
+  }
   const appOnly = connection.authType === GITHUB_APP_AUTH;
   const viaAccount = async (): Promise<GitHubCallAuth> => {
     const headers = await connectionHeaders(connectors, connection);

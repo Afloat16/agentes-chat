@@ -1,7 +1,8 @@
 import { createECDH } from "node:crypto";
+import type { z } from "zod";
 import { type Config, configSchema, envVars } from "./schema";
 
-export { composioAuthConfigs, connectorOAuthApps, githubAppConfig } from "./connectors";
+export { composioAuthConfigs, connectorOAuthApps, githubAppConfig, mcpCallerIdentity } from "./connectors";
 export { type Config, type EnvVarDefinition, type EnvVarName, envVars } from "./schema";
 
 /** agentes.chat's own servers: their legal pages are their own, and their mail goes out from agentes.chat. */
@@ -57,6 +58,69 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (config.SESSION_SCREENING && !config.OPERATOR_API_TOKEN) {
     throw new ConfigError(["SESSION_SCREENING needs OPERATOR_API_TOKEN"]);
   }
+  // The listener exists only with the full token: alone, the read-only one would open nothing, in silence.
+  if (config.OPERATOR_API_READ_TOKEN && !config.OPERATOR_API_TOKEN) {
+    throw new ConfigError(["OPERATOR_API_READ_TOKEN needs OPERATOR_API_TOKEN"]);
+  }
+  // Equal, the token that should only read would hold every operator power.
+  if (config.OPERATOR_API_READ_TOKEN && config.OPERATOR_API_READ_TOKEN === config.OPERATOR_API_TOKEN) {
+    throw new ConfigError(["OPERATOR_API_READ_TOKEN must differ from OPERATOR_API_TOKEN"]);
+  }
+  if (config.OPERATOR_API_REVEAL_TOKEN && !config.OPERATOR_API_TOKEN) {
+    throw new ConfigError(["OPERATOR_API_REVEAL_TOKEN needs OPERATOR_API_TOKEN"]);
+  }
+  // Equal to either, a token that should open one door would open the other's too.
+  for (const other of ["OPERATOR_API_TOKEN", "OPERATOR_API_READ_TOKEN"] as const) {
+    if (config.OPERATOR_API_REVEAL_TOKEN && config.OPERATOR_API_REVEAL_TOKEN === config[other]) {
+      throw new ConfigError([`OPERATOR_API_REVEAL_TOKEN must differ from ${other}`]);
+    }
+  }
+  if (config.SURFACE_BRIDGE_TOKEN && !(config.SURFACE_NAME && config.SURFACE_OPEN_URL)) {
+    throw new ConfigError(["SURFACE_BRIDGE_TOKEN needs SURFACE_NAME and SURFACE_OPEN_URL"]);
+  }
+  if (!config.SURFACE_BRIDGE_TOKEN && (config.SURFACE_NAME || config.SURFACE_OPEN_URL || config.SURFACE_ONLY)) {
+    throw new ConfigError(["SURFACE_NAME, SURFACE_OPEN_URL and SURFACE_ONLY need SURFACE_BRIDGE_TOKEN"]);
+  }
+  // Equal to one of them, a single token would open both doors, and each must reach only its own.
+  for (const other of ["OPERATOR_API_TOKEN", "OPERATOR_API_READ_TOKEN", "OPERATOR_API_REVEAL_TOKEN"] as const) {
+    if (config.SURFACE_BRIDGE_TOKEN && config.SURFACE_BRIDGE_TOKEN === config[other]) {
+      throw new ConfigError([`SURFACE_BRIDGE_TOKEN must differ from ${other}`]);
+    }
+  }
+  const voiceSet = [config.VOICE_SERVICE_URL, config.VOICE_SERVICE_TOKEN, config.VOICE_BRIDGE_TOKEN].filter(Boolean);
+  if (voiceSet.length > 0 && voiceSet.length < 3) {
+    throw new ConfigError([
+      "VOICE_SERVICE_URL, VOICE_SERVICE_TOKEN and VOICE_BRIDGE_TOKEN go together: set all three or none",
+    ]);
+  }
+  const replySet = [
+    config.VOICE_REPLY_URL,
+    config.VOICE_REPLY_API_KEY,
+    config.VOICE_REPLY_MODEL,
+    config.VOICE_REPLY_PRICES,
+  ].filter(Boolean);
+  if (replySet.length > 0 && replySet.length < 4) {
+    throw new ConfigError([
+      "VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES go together: set all four or none",
+    ]);
+  }
+  if (config.VOICE_REPLY_STYLE && replySet.length === 0) {
+    throw new ConfigError([
+      "VOICE_REPLY_STYLE needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
+    ]);
+  }
+  // Each token opens one door: equal to another, the voice service could walk through that one too.
+  for (const other of [
+    "OPERATOR_API_TOKEN",
+    "OPERATOR_API_READ_TOKEN",
+    "OPERATOR_API_REVEAL_TOKEN",
+    "SURFACE_BRIDGE_TOKEN",
+    "VOICE_SERVICE_TOKEN",
+  ] as const) {
+    if (config.VOICE_BRIDGE_TOKEN && config.VOICE_BRIDGE_TOKEN === config[other]) {
+      throw new ConfigError([`VOICE_BRIDGE_TOKEN must differ from ${other}`]);
+    }
+  }
   if (config.MACHINE_PROVISIONING === "external" && config.HOST_COMPUTER_TOKEN) {
     throw new ConfigError([
       "HOST_COMPUTER_TOKEN can't be set with MACHINE_PROVISIONING=external: every workspace gets its own computer, and no other computer joins it",
@@ -64,6 +128,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   if (Boolean(config.BILLING_URL) !== Boolean(config.BILLING_LINK_SECRET)) {
     throw new ConfigError(["BILLING_URL and BILLING_LINK_SECRET go together: set both or neither"]);
+  }
+  // Without a secret no link to the referral service could be signed.
+  if (config.REFERRALS_URL && !referralsLinkSecret(config)) {
+    throw new ConfigError([
+      "REFERRALS_URL needs REFERRALS_LINK_SECRET (or BILLING_LINK_SECRET), which signs the link to the referral service",
+    ]);
   }
   // Only the billing service lifts that hold, through the operator API: without them a new workspace would wait forever.
   if (config.BILLING_HOLD_NEW_WORKSPACES && !(config.BILLING_URL && config.OPERATOR_API_TOKEN)) {
@@ -116,6 +186,74 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return config;
 }
 
+/**
+ * Product analytics as this server runs it (`ANALYTICS_*`): the collector's address, its key (this server's alone,
+ * never sent to an app), the names and domain of the web tracker's cookies, and the web app's extra script. Null: none.
+ */
+export function productAnalyticsOf(
+  config: Pick<
+    Config,
+    | "ANALYTICS_API_URL"
+    | "ANALYTICS_API_KEY"
+    | "ANALYTICS_COOKIE_PREFIX"
+    | "ANALYTICS_COOKIE_DOMAIN"
+    | "ANALYTICS_WEB_SCRIPT_URL"
+  >,
+): ProductAnalyticsSetup | null {
+  if (!config.ANALYTICS_API_URL) return null;
+  return {
+    url: config.ANALYTICS_API_URL,
+    key: config.ANALYTICS_API_KEY ?? null,
+    cookiePrefix: config.ANALYTICS_COOKIE_PREFIX,
+    cookieDomain: config.ANALYTICS_COOKIE_DOMAIN ?? null,
+    webScriptUrl: config.ANALYTICS_WEB_SCRIPT_URL ?? null,
+  };
+}
+
+const ANALYTICS_SETTINGS = [
+  "ANALYTICS_API_URL",
+  "ANALYTICS_API_KEY",
+  "ANALYTICS_COOKIE_PREFIX",
+  "ANALYTICS_COOKIE_DOMAIN",
+  "ANALYTICS_WEB_SCRIPT_URL",
+] as const;
+
+/**
+ * The `ANALYTICS_*` set in `env` that this server leaves unused: not valid (the schema reads them as unset), or with
+ * no collector (`ANALYTICS_API_URL`). Product analytics is optional, so none of them stops the server: it warns.
+ */
+export function unusedAnalyticsSettings(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, (typeof ANALYTICS_SETTINGS)[number]>,
+): string[] {
+  return ANALYTICS_SETTINGS.filter((name) => env[name] && (!config.ANALYTICS_API_URL || config[name] !== env[name]));
+}
+
+export interface ProductAnalyticsSetup {
+  url: string;
+  key: string | null;
+  cookiePrefix: string;
+  cookieDomain: string | null;
+  /** `ANALYTICS_WEB_SCRIPT_URL`. */
+  webScriptUrl: string | null;
+}
+
+/** The support chat (`SUPPORT_CHAT_*`): its origin and tokens, or null unless all three are set. */
+export function supportChatOf(
+  config: Pick<Config, "SUPPORT_CHAT_URL" | "SUPPORT_CHAT_WEBSITE_TOKEN" | "SUPPORT_CHAT_HMAC_TOKEN">,
+) {
+  const {
+    SUPPORT_CHAT_URL: url,
+    SUPPORT_CHAT_WEBSITE_TOKEN: websiteToken,
+    SUPPORT_CHAT_HMAC_TOKEN: hmacToken,
+  } = config;
+  return url && websiteToken && hmacToken ? { url: new URL(url).origin, websiteToken, hmacToken } : null;
+}
+
+/** What signs the link to the referral service (ADR 0192): its own secret, else the billing link's. */
+export const referralsLinkSecret = (config: Pick<Config, "REFERRALS_LINK_SECRET" | "BILLING_LINK_SECRET">) =>
+  config.REFERRALS_LINK_SECRET ?? config.BILLING_LINK_SECRET;
+
 /** Returns a copy of the config safe to log: secret values are masked. */
 export function redactConfig(config: Config): Record<string, unknown> {
   return Object.fromEntries(
@@ -124,6 +262,31 @@ export function redactConfig(config: Config): Record<string, unknown> {
       return [key, def.secret ? "********" : value];
     }),
   );
+}
+
+/** Settings a problem report gives by value: modes, never anything a person typed. */
+const REPORTED_VALUES = new Set(["TELEMETRY", "INSTALL_MODE", "NODE_ENV", "LOG_LEVEL", "MACHINE_PROVISIONING"]);
+
+/**
+ * Which settings differ from their defaults, for a problem report: `config.<NAME>: "set"`, never the value (a few
+ * modes excepted), and `config.publicUrl` as `https`, `http` or `loopback`, never the host.
+ */
+export function configFacts(config: Config): Record<string, string> {
+  const facts: Record<string, string> = {};
+  for (const [key, def] of Object.entries(envVars)) {
+    if (key === "PUBLIC_URL") continue;
+    const value = (config as Record<string, unknown>)[key];
+    const fallback = (def.schema as z.ZodType).safeParse(undefined);
+    const isDefault = fallback.success
+      ? JSON.stringify(fallback.data) === JSON.stringify(value)
+      : value === undefined || value === "";
+    if (isDefault) continue;
+    facts[`config.${key}`] = REPORTED_VALUES.has(key) && typeof value === "string" ? value : "set";
+  }
+  const url = new URL(config.PUBLIC_URL);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  facts["config.publicUrl"] = loopback ? "loopback" : url.protocol === "https:" ? "https" : "http";
+  return facts;
 }
 
 /**

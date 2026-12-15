@@ -1,10 +1,11 @@
-import type { Agent, AgentAudience, AudienceMode } from "@agenteschat/client";
+import type { AgentAudience, AudienceMode } from "@agenteschat/client";
 import { useAgents, useAiStatus, useRoles } from "@agenteschat/client";
 import {
   agentsReach,
-  audienceChip,
   audienceModeKey,
   audienceModeTextKey,
+  type EditorsMode,
+  type EditorsValue,
   offersConsultable,
   reachShortKey,
 } from "@agenteschat/client/lib/audience";
@@ -16,7 +17,6 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Avatar,
   Checkbox,
-  Chip,
   fold,
   HintLine,
   Icon,
@@ -27,6 +27,7 @@ import {
   RadioCard,
   RadioGroup,
   RoleMark,
+  ScrollArea,
   SearchField,
   SettingRow,
   Switch,
@@ -37,11 +38,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { usePersonalView } from "@/hooks/usePersonalView";
 import { RoleChecklist } from "./roles/RoleChecklist";
 
 /** A picture per choice: the whole workspace, the people you pick, only the person responsible. */
-const AUDIENCE_ICON: Record<AudienceMode, IconName> = {
+export const AUDIENCE_ICON: Record<AudienceMode, IconName> = {
   everyone: "audienceEveryone",
   people: "audiencePeople",
   owner: "audienceOwner",
@@ -73,24 +73,7 @@ export function OnlyYouNote({ orgId, viewerId }: { orgId: string; viewerId: stri
 }
 
 /**
- * Chip "Pessoal" / "Restrito" next to the agent's name (nothing when everyone can talk to it). Alone in a personal
- * workspace, nothing either: there is nobody else it could answer (ADR 0159).
- */
-export function AudienceChip({ agent }: { agent: Agent }) {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const { solo } = usePersonalView();
-  const label = audienceChip(t, agent, { org, meId: me.user.id });
-  if (!label || solo) return null;
-  return (
-    <Chip icon="lock" className="audience-chip">
-      {label}
-    </Chip>
-  );
-}
-
-/**
- * The three choices (Todos do workspace / Só algumas pessoas ou papéis / Só o
+ * The three choices (Todos do workspace / Só algumas pessoas ou cargos / Só o
  * responsável), with the roles and people picker under the second, and whether other agents may consult it for
  * the rest (ADR 0085 addendum).
  * `compact`: a segmented control and one line about the choice ("Criar agente").
@@ -101,6 +84,7 @@ export function AudienceChoice({
   value,
   onChange,
   ownerUserId,
+  ownerRoleId = null,
   agentName,
   idPrefix,
   compact,
@@ -111,6 +95,8 @@ export function AudienceChoice({
   value: AgentAudience;
   onChange: (next: AgentAudience) => void;
   ownerUserId: string | null;
+  /** The role that answers for it instead of a person (ADR 0085, addendum of 2026-11-21). */
+  ownerRoleId?: string | null;
   agentName: string;
   idPrefix: string;
   compact?: boolean;
@@ -126,12 +112,18 @@ export function AudienceChoice({
   const dir = useDirectory(org.id);
   const g = agentGrammar(agentName);
   const owner = ownerUserId ? dir.memberById.get(ownerUserId) : undefined;
+  const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
   const reach = agentsReach(value, onPlan, ownerUserId);
+  // "Only the owner" names the role that answers for it: "Only whoever holds Engineering".
+  const modeTitle = (mode: AudienceMode) =>
+    mode === "owner" && ownerRole ? t("audience.mode.ownerRole", { role: ownerRole }) : t(audienceModeKey(org, mode));
   const modeText = (mode: AudienceMode) =>
     mode === "owner"
-      ? owner
-        ? t("audience.modeText.owner", { ...g, owner: owner.name })
-        : t("audience.modeText.noOwner")
+      ? ownerRole
+        ? t("audience.modeText.ownerRole", { ...g, role: ownerRole })
+        : owner
+          ? t("audience.modeText.owner", { ...g, owner: owner.name })
+          : t("audience.modeText.noOwner")
       : t(audienceModeTextKey(org, mode), g);
   return (
     <div className="stack-4" style={{ gap: 12 }}>
@@ -148,7 +140,7 @@ export function AudienceChoice({
                 <Icon name={AUDIENCE_ICON[mode]} size={20} />
               </span>
             ),
-            title: t(audienceModeKey(org, mode)),
+            title: modeTitle(mode),
             description: modeText(mode),
           }))}
         />
@@ -166,8 +158,8 @@ export function AudienceChoice({
               value={mode}
               id={`${idPrefix}-${mode}`}
               checked={value.mode === mode}
-              disabled={mode === "owner" && !ownerUserId}
-              title={t(audienceModeKey(org, mode))}
+              disabled={mode === "owner" && !ownerUserId && !ownerRoleId}
+              title={modeTitle(mode)}
               description={modeText(mode)}
             />
           ))}
@@ -178,6 +170,7 @@ export function AudienceChoice({
           value={value}
           onChange={(next) => onChange({ ...value, ...next })}
           ownerUserId={ownerUserId}
+          ownerRoleId={ownerRoleId}
           idPrefix={idPrefix}
           everyRole={everyRole}
         />
@@ -209,6 +202,97 @@ export function AudienceChoice({
   );
 }
 
+/** A picture per choice of "Quem pode editar": only who looks after it, or the people and roles you pick too. */
+const EDITORS_ICON: Record<EditorsMode, IconName> = {
+  owner: "audienceOwner",
+  people: "audiencePeople",
+};
+
+const EDITORS_MODES: EditorsMode[] = ["owner", "people"];
+
+/**
+ * "Quem pode editar" (ADR 0085 addendum of 2026-11-17), shown as "Quem pode falar" shows its choices: only who looks
+ * after the agent (its owner, the administrators, and who edits agents and talks to it), or some people and roles too,
+ * picked the same way (`AudiencePeoplePicker`). Choosing "owner" keeps the picks in view; saved, it names nobody. The
+ * line under it says what editing changes and what stays with who edits agents.
+ */
+export function EditorsChoice({
+  value,
+  onChange,
+  ownerUserId,
+  ownerRoleId = null,
+  agentName,
+  idPrefix,
+  layout = "cards",
+}: {
+  value: EditorsValue;
+  onChange: (next: EditorsValue) => void;
+  ownerUserId: string | null;
+  /** The role that answers for it instead of a person (ADR 0085, addendum of 2026-11-21). */
+  ownerRoleId?: string | null;
+  agentName: string;
+  idPrefix: string;
+  /** The choices as cards (default) or as rows (a dialog). */
+  layout?: "cards" | "rows";
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const g = agentGrammar(agentName);
+  const owner = ownerUserId ? dir.memberById.get(ownerUserId) : undefined;
+  const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
+  const modeText = (mode: EditorsMode) =>
+    mode === "people"
+      ? t("editors.modeText.people", g)
+      : ownerRole
+        ? t("editors.modeText.ownerRole", { ...g, role: ownerRole })
+        : owner
+          ? t("editors.modeText.owner", { ...g, owner: owner.name })
+          : t("editors.modeText.noOwner", g);
+  return (
+    <div className="stack-4" style={{ gap: 12 }}>
+      <OptionList
+        aria-label={t("editors.title", g)}
+        layout={layout}
+        value={value.mode}
+        onValueChange={(mode) => onChange({ ...value, mode })}
+        options={EDITORS_MODES.map((mode) => ({
+          value: mode,
+          leading: (
+            <span className="audience-card__icon">
+              <Icon name={EDITORS_ICON[mode]} size={20} />
+            </span>
+          ),
+          title: t(`editors.mode.${mode}`, g),
+          description: modeText(mode),
+        }))}
+      />
+      {value.mode === "people" && (
+        <AudiencePeoplePicker
+          value={value}
+          onChange={(next) => onChange({ ...value, ...next })}
+          ownerUserId={ownerUserId}
+          ownerRoleId={ownerRoleId}
+          idPrefix={idPrefix}
+          rolesHint={t("editors.rolesHint")}
+          // Never "Only you, for now": with nobody picked, the administrators and who edits agents and talks to it
+          // still edit (ADR 0085 addendum of 2026-11-17), as the "owner" choice says.
+          ownerLine={
+            ownerRole
+              ? t("audience.ownerRoleAlways", { role: ownerRole })
+              : owner
+                ? t("audience.ownerAlways", { name: owner.name })
+                : undefined
+          }
+          everyRole
+        />
+      )}
+      {/* What editing covers: a dialog says it under the choice; the Settings card has it behind its title's ⓘ. */}
+      {layout === "rows" && <span className="small muted">{t("editors.note", g)}</span>}
+    </div>
+  );
+}
+
 /**
  * The people and roles under "Only some people or roles": who always can (the owner), what's picked as tokens, and a
  * search over the workspace's roles and people with a check each. `within`: only these may be picked (an admin
@@ -218,17 +302,26 @@ export function AudiencePeoplePicker({
   value,
   onChange,
   ownerUserId,
+  ownerRoleId = null,
   idPrefix,
   within,
   rolesHint,
+  ownerLine,
   everyRole = false,
 }: {
   value: { userIds: string[]; roleIds?: string[] };
   onChange: (next: { userIds: string[]; roleIds: string[] }) => void;
   ownerUserId: string | null;
+  /** The role that answers for it: it always counts, so it is never offered (ADR 0085, addendum of 2026-11-21). */
+  ownerRoleId?: string | null;
   idPrefix: string;
   within?: { userIds: string[]; roleIds: string[] };
   rolesHint?: string;
+  /**
+   * The line about the owner, in place of the audience's ("Only you, for now" while nobody is picked): for a list where
+   * others besides the owner always count too ("Who can edit").
+   */
+  ownerLine?: string;
   /** Every role to pick, in a personal workspace too (the agent page's own "Who can talk"). */
   everyRole?: boolean;
 }) {
@@ -236,6 +329,7 @@ export function AudiencePeoplePicker({
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const owner = ownerUserId ? dir.memberById.get(ownerUserId) : undefined;
+  const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
   const roles = useRoles(org.id);
   const [query, setQuery] = useState("");
   const picked = new Set(value.userIds);
@@ -249,7 +343,9 @@ export function AudiencePeoplePicker({
   const allRoles = roles.data?.roles ?? [];
   const roleCandidates =
     everyRole || rolePicksInSight(org, allRoles, value.roleIds ?? [])
-      ? sortRoles(allRoles.filter((r) => !isEveryone(r) && (!within || within.roleIds.includes(r.id))))
+      ? sortRoles(
+          allRoles.filter((r) => !isEveryone(r) && r.id !== ownerRoleId && (!within || within.roleIds.includes(r.id))),
+        )
       : [];
   const q = fold(query.trim());
   const rows = candidates.filter((m) => !q || fold(`${m.name} ${m.email} ${m.handle}`).includes(q));
@@ -265,7 +361,17 @@ export function AudiencePeoplePicker({
   const searchLabel = t(peopleOnly ? "audience.searchPeople" : "audience.search");
   const roleGroup = (
     <>
-      <PickerHeading label={t("audience.roles")} description={rolesHint ?? t("audience.rolesHint")} />
+      {/* What a role grants here, behind the ⓘ: a line of its own over the roles added a third block to the card. */}
+      <PickerHeading
+        label={
+          <span className="ac-hintline">
+            {t("audience.roles")}
+            <InfoHint name={t("common.about", { label: t("audience.roles") })}>
+              {rolesHint ?? t("audience.rolesHint")}
+            </InfoHint>
+          </span>
+        }
+      />
       <RoleChecklist
         roles={roleRows}
         picked={pickedRoles}
@@ -276,14 +382,24 @@ export function AudiencePeoplePicker({
   );
   return (
     <div className="people-picker">
-      {owner && (
+      {ownerRole ? (
         <span className="small muted">
-          {picked.size > 0 || pickedRoles.size > 0
-            ? t("audience.ownerAlways", { name: owner.name })
-            : ownerUserId === me.user.id
-              ? t("audience.onlyYouForNow")
-              : t("audience.onlyOwnerForNow", { name: owner.name })}
+          {ownerLine ??
+            (picked.size > 0 || pickedRoles.size > 0
+              ? t("audience.ownerRoleAlways", { role: ownerRole })
+              : t("audience.onlyOwnerRoleForNow", { role: ownerRole }))}
         </span>
+      ) : (
+        owner && (
+          <span className="small muted">
+            {ownerLine ??
+              (picked.size > 0 || pickedRoles.size > 0
+                ? t("audience.ownerAlways", { name: owner.name })
+                : ownerUserId === me.user.id
+                  ? t("audience.onlyYouForNow")
+                  : t("audience.onlyOwnerForNow", { name: owner.name }))}
+          </span>
+        )
       )}
       {(picked.size > 0 || pickedRoles.size > 0) && (
         <TokenList label={t("audience.picked")}>
@@ -324,8 +440,8 @@ export function AudiencePeoplePicker({
         onClear={() => setQuery("")}
         clearLabel={t("filters.clearSearch")}
       />
-      {/* biome-ignore lint/a11y/useSemanticElements: a scroll region, not a fieldset */}
-      <div className="people-picker__results" role="region" aria-label={searchLabel}>
+      {/* A list taller than its room fades at the edge it goes on past, so a row cut there reads as more to scroll. */}
+      <ScrollArea className="people-picker__results" role="region" aria-label={searchLabel}>
         {rows.length === 0 && roleRows.length === 0 ? (
           <p className="small muted">{t(peopleOnly ? "audience.noMatchPeople" : "audience.noMatch")}</p>
         ) : (
@@ -357,14 +473,15 @@ export function AudiencePeoplePicker({
             {roleRows.length > 0 && personal && roleGroup}
           </>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 }
 
-/** A "people" audience needs someone (a person or a role) besides an absent owner. */
-export const audienceValid = (a: AgentAudience, ownerUserId: string | null) =>
+/**
+ * A "people" audience needs someone (a person or a role) besides an absent owner. `owner`: anything naming one, a
+ * person's id or a role's (ADR 0085, addendum of 2026-11-21), else null.
+ */
+export const audienceValid = (a: AgentAudience, owner: string | null | undefined) =>
   a.mode === "everyone" ||
-  (a.mode === "owner"
-    ? Boolean(ownerUserId)
-    : a.userIds.length > 0 || (a.roleIds?.length ?? 0) > 0 || Boolean(ownerUserId));
+  (a.mode === "owner" ? Boolean(owner) : a.userIds.length > 0 || (a.roleIds?.length ?? 0) > 0 || Boolean(owner));

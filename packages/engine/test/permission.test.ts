@@ -3,6 +3,7 @@ import { and, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
   actionHash,
+  agentStatuses,
   approverIds,
   createRole,
   decideApproval,
@@ -13,9 +14,12 @@ import {
   getApproval,
   listApprovals,
   missingPermissions,
+  notifiedIds,
+  openPersonAgentDm,
   orgOverview,
   postPersonMessage,
   RIGHT_HAND,
+  setAgentAudience,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { runContext } from "./mail-fixtures";
@@ -163,6 +167,49 @@ test("only admins decide it: the agent's owner who isn't one can't give the agen
   expect(await scopes()).toContain("browser:use");
 });
 
+test("an access request waits on its agent's owner when they may give it, never on another admin who may too", async () => {
+  f = await setup({ permissionTools: true, reply });
+  // A teammate who may give any agent access (an admin), outside the owner's DM with its agent.
+  const bia = await addMember(f.db, f.org.id, "admin", "bia");
+  const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "open the site" });
+  await drainOutbox(f.db, f.handlers);
+  const [row] = await f.db.select().from(schema.approvals);
+  if (!row) throw new Error("no approval");
+  expect(row).toMatchObject({ tool: "request_permission", ownerUserId: f.owner.id, channelId: dm.id });
+
+  const workOf = async (userId: string) =>
+    (await agentStatuses(f.db, userId, f.org.id)).find((s) => s.agentId === f.agent.id)?.work ?? null;
+  const toldOf = async () =>
+    (
+      await f.db
+        .select({ userId: schema.notifications.userId })
+        .from(schema.notifications)
+        .where(eq(schema.notifications.kind, "approval"))
+    ).map((n) => n.userId);
+
+  // Its owner gives it on the agent's page: theirs, as any other approval of their agent is. The teammate isn't told,
+  // and the agent doesn't wait on them.
+  expect(await notifiedIds(f.db, row)).toEqual([f.owner.id]);
+  expect(await toldOf()).toEqual([f.owner.id]);
+  expect(await workOf(f.owner.id)).toMatchObject({ state: "you", ask: "approval" });
+  expect(await workOf(bia.id)).toMatchObject({ state: "approval", ask: null, private: true });
+  // Who may decide doesn't change: the teammate still turns it on from Aprovações.
+  const [hers] = await listApprovals(f.db, bia.id, f.org.id, { status: "pending" });
+  expect(hers).toMatchObject({ id: row.id, canDecide: true });
+  expect((await approverIds(f.db, row)).sort()).toEqual([f.owner.id, bia.id].sort());
+
+  // An owner who can't give it (no "Edit agents"): everyone who may is asked, the teammate too.
+  const cleo = await addMember(f.db, f.org.id, "member", "cleo");
+  await f.db.update(schema.agents).set({ ownerUserId: cleo.id }).where(eq(schema.agents.id, f.agent.id));
+  await f.db.update(schema.approvals).set({ ownerUserId: cleo.id }).where(eq(schema.approvals.id, row.id));
+  const theirs = { ...row, ownerUserId: cleo.id };
+  expect((await notifiedIds(f.db, theirs)).sort()).toEqual([f.owner.id, bia.id].sort());
+  expect(await workOf(bia.id)).toMatchObject({ state: "you", ask: "approval" });
+  expect(await workOf(f.owner.id)).toMatchObject({ state: "you", ask: "approval" });
+  expect(await workOf(cleo.id)).toMatchObject({ state: "approval", ask: null });
+});
+
 test("turning on access is decided by who gives it on the agent's page, not by approving actions; the grant is theirs", async () => {
   f = await setup({ permissionTools: true, reply });
   const sup = await addMember(f.db, f.org.id, "member", "sup");
@@ -209,4 +256,35 @@ test("turning on access is decided by who gives it on the agent's page, not by a
     "manage_agents",
     "manage_connectors",
   ]);
+});
+
+test("an access request from someone's private agent goes to who manages it, never to the key alone", async () => {
+  f = await setup({ permissionTools: true, reply });
+  const lead = await addMember(f.db, f.org.id, "member", "lead");
+  const walt = await addMember(f.db, f.org.id, "admin", "walt");
+  const manages = await createRole(f.db, f.owner.id, f.org.id, { name: "Agentes", permissions: ["manage_agents"] });
+  await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: lead.id, roleId: manages.id });
+  // Ana's @dev, kept to her: "Edit agents" doesn't reach it (ADR 0085 addendum of 2026-11-17).
+  await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [] });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev open the site",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const [row] = await f.db.select().from(schema.approvals);
+  if (!row) throw new Error("no approval");
+
+  expect((await approverIds(f.db, row)).sort()).toEqual([f.owner.id, walt.id].sort());
+  expect((await orgOverview(f.db, lead.id, f.org.id)).approvalsWaitingForMe).toBe(0);
+  const [leadView] = await listApprovals(f.db, lead.id, f.org.id, { status: "pending" });
+  expect(leadView?.canDecide ?? false).toBe(false);
+  await expect(
+    decideApproval({ db: f.db, pubsub: f.pubsub }, lead.id, f.org.id, row.id, { decision: "approve" }),
+  ).rejects.toBeInstanceOf(ForbiddenError);
+  expect(await scopes()).not.toContain("browser:use");
+
+  // An administrator manages every agent: theirs to decide.
+  expect((await orgOverview(f.db, walt.id, f.org.id)).approvalsWaitingForMe).toBe(1);
+  await decideApproval({ db: f.db, pubsub: f.pubsub }, walt.id, f.org.id, row.id, { decision: "approve" });
+  await drainOutbox(f.db, f.handlers);
+  expect(await scopes()).toContain("browser:use");
 });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { asc, eq, schema } from "@agenteschat/db";
+import { issuedBy } from "@agenteschat/db/testing";
 import { textOf } from "@agenteschat/providers";
 import {
   actionHash,
@@ -15,6 +16,7 @@ import {
   isSensitive,
   listApprovals,
   listMessages,
+  localizePlaces,
   postPersonMessage,
   setAgentScopes,
   type ToolContext,
@@ -110,8 +112,11 @@ describe("Tool Gateway", () => {
     expect(await call("github_merge_pr", { repo: "a/b", pr: 1 })).toEqual({
       type: "result",
       output: {
-        content:
-          "Not allowed: this agent lacks the scope github:pr.merge, which request_permission can't offer. Only an admin can give it, on the agent's page in Tools and access (in Portuguese, Ferramentas e acesso): say so, never ask the person to try again",
+        content: localizePlaces(
+          "Not allowed: this agent lacks the scope github:pr.merge, which request_permission can't offer. Only an admin can give it, on the agent's page in [Apps](/agents/{agentId}?tab=access): say so, never ask the person to try again",
+          "pt-BR",
+          ctx,
+        ),
         isError: true,
         data: { refusal: "noAccess" },
       },
@@ -130,6 +135,76 @@ describe("Tool Gateway", () => {
     const steps = await f.db.select().from(schema.agentRunSteps).orderBy(asc(schema.agentRunSteps.seq));
     expect(steps.filter((s) => s.kind === "tool_call")).toHaveLength(5);
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(5);
+  });
+
+  test("a tool result arriving after a reset erased the run is discarded", async () => {
+    f = await setup();
+    const ctx = await ctxOf(f);
+    const tool: ToolDefinition = {
+      name: "late_reply",
+      description: "Return after the run is gone",
+      scope: "test:read",
+      inputSchema: { type: "object", properties: {} },
+      async execute() {
+        await f.db.delete(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+        return { content: "The old workspace's answer" };
+      },
+    };
+    const tools = createToolGateway({ sources: [{ name: "test-tools", tools: async () => [tool] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: tool.scope }]);
+    const result = await tools.invoke(ctx, { toolUseId: "late", name: tool.name, input: {} });
+    expect(result).toMatchObject({ type: "result", output: { isError: true, content: "This run was erased." } });
+    expect(await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, ctx.runId))).toEqual([]);
+  });
+
+  test("a call the gateway turns down or that throws keeps why as a code, and the number its error carried", async () => {
+    f = await setup();
+    const throwing = (name: string, error: unknown): ToolDefinition => ({
+      name,
+      description: name,
+      scope: "test:read",
+      inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+      execute: async () => {
+        throw error;
+      },
+    });
+    const tools = createToolGateway({
+      sources: [
+        {
+          name: "test-tools",
+          tools: async () => [
+            throwing("plain", new Error("it broke")),
+            // An MCP client's error says its HTTP status, or the JSON-RPC error's, in `code`; an adapter's in `status`.
+            throwing("unauthorized", Object.assign(new Error("go away"), { code: 401 })),
+            throwing("no_method", Object.assign(new Error("no such method"), { code: -32601 })),
+            throwing("busy", Object.assign(new Error("slow down"), { status: 429 })),
+            throwing("worded", Object.assign(new Error("refused"), { code: "ECONNRESET", status: "503" })),
+            throwing("aborted", Object.assign(new Error("aborted"), { code: 20, status: 0 })),
+          ],
+        },
+      ],
+    });
+    const ctx = await ctxOf(f);
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "test:read" }]);
+    const kept = async (name: string, input: Record<string, unknown> = { q: "x" }) => {
+      const toolUseId = `tu_${name}_${JSON.stringify(input)}`;
+      const outcome = await tools.invoke(ctx, { toolUseId, name, input });
+      const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "tool_result"));
+      const stored = steps.find((s) => (s.data as { toolUseId?: string }).toolUseId === toolUseId);
+      // What the caller gets is what the step keeps.
+      expect(outcome).toMatchObject({ type: "result", output: { isError: true, data: stored?.data.data } });
+      return stored?.data.data;
+    };
+    expect(await kept("rm_rf")).toEqual({ code: "tool.unknown" });
+    expect(await kept("plain", {})).toEqual({ code: "tool.invalid_input" });
+    expect(await kept("plain")).toEqual({ code: "tool.failed" });
+    expect(await kept("unauthorized")).toEqual({ code: "tool.failed", status: 401 });
+    expect(await kept("no_method")).toEqual({ code: "tool.failed", status: -32601 });
+    expect(await kept("busy")).toEqual({ code: "tool.failed", status: 429 });
+    // Only a whole number is a status, never an error's words; and only an HTTP status or a JSON-RPC error's
+    // reserved code, never some other number an error carries.
+    expect(await kept("worded")).toEqual({ code: "tool.failed" });
+    expect(await kept("aborted")).toEqual({ code: "tool.failed" });
   });
 
   test("sensitive calls create an approval bound to the exact action; tampering is caught", async () => {
@@ -387,6 +462,59 @@ describe("approval flow (end to end)", () => {
     });
   });
 
+  test("reads of one turn run side by side, a change alone after them; results go back in the model's order", async () => {
+    const running = new Set<string>();
+    const beside: Record<string, string[]> = {};
+    const spans: Record<string, { from: number; to: number }> = {};
+    const tool = (name: string, scope: string, ms: number): ToolDefinition => ({
+      name,
+      description: `${name} (fake)`,
+      scope,
+      inputSchema: { type: "object" },
+      execute: async () => {
+        beside[name] = [...running];
+        running.add(name);
+        const from = performance.now();
+        await Bun.sleep(ms);
+        spans[name] = { from, to: performance.now() };
+        running.delete(name);
+        return { content: `${name} ok` };
+      },
+    });
+    const tools = [
+      tool("orders_slow", "orders:list.read", 300),
+      tool("orders_quick", "orders:list.read", 250),
+      tool("orders_write", "orders:list.write", 10),
+    ];
+    let results: string[] = [];
+    f = await setup({
+      toolSources: [{ name: "fake-orders", tools: async () => tools }],
+      reply: (req) => {
+        const last = req.messages.at(-1);
+        if (typeof last?.content !== "string" && last?.content.some((b) => b.type === "tool_result")) {
+          results = last.content.flatMap((b) => (b.type === "tool_result" ? [b.content] : []));
+          return { chunks: ["Done."] };
+        }
+        return { chunks: ["Looking."], toolUses: tools.map((t) => ({ name: t.name, input: {} })) };
+      },
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope: "orders:list.read" },
+      { connectionId: null, scope: "orders:list.write" },
+    ]);
+    await post(f, "@dev any news?");
+    await drainOutbox(f.db, f.handlers);
+    expect(beside.orders_quick).toEqual(["orders_slow"]);
+    expect(beside.orders_write).toEqual([]);
+    // Both reads take about the slow one's time (300 ms), not their sum (550 ms).
+    const { orders_slow: slow, orders_quick: quick } = spans;
+    expect(Math.max(slow?.to ?? 0, quick?.to ?? 0) - Math.min(slow?.from ?? 0, quick?.from ?? 0)).toBeLessThan(450);
+    // The quick read ended first; the model still reads the results in the order it called them.
+    expect(results).toEqual(["orders_slow ok", "orders_quick ok", "orders_write ok"]);
+    const steps = await f.db.select().from(schema.agentRunSteps);
+    expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(3);
+  });
+
   test("meta.work names each app once: a connector's many tools or the browser's leave room for the next apps", async () => {
     const tool = (name: string, extra: Partial<ToolDefinition> = {}): ToolDefinition => ({
       name,
@@ -575,11 +703,29 @@ describe("approval flow (end to end)", () => {
     const decidedEvents = events.filter((e) => e.type === "approval.decided");
     expect(decidedEvents).toHaveLength(2);
     expect(decidedEvents[1]).toMatchObject({ approval: { status: "approved", result: { ok: true } } });
+    // A list shows no trail, so it reads none of its runs' steps: only one approval's details do.
+    const listed = await issuedBy(() => listApprovals(f.db, f.owner.id, f.org.id, { status: "decided" }));
+    expect(listed.filter((query) => query.includes('"agent_run_steps"'))).toEqual([]);
     const [ran] = await listApprovals(f.db, f.owner.id, f.org.id, { status: "decided" });
     expect(ran?.executedAt).not.toBeNull();
     expect(ran).toMatchObject({ why: WHY, issue: null });
+    // The turns before its step, never the one after it.
     const detail = await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "");
     expect(detail.trail?.map((s) => s.text)).toEqual(["Let me look at the PR.", "Tests pass, merging."]);
+    // The message its run answers, to open in its conversation; a list reads no messages for it.
+    expect(detail.trigger).toMatchObject({
+      channelId: f.general.id,
+      threadId: null,
+      author: { type: "person", id: f.owner.id },
+      text: "@dev merge PR 42 if the tests pass",
+    });
+    expect(listed.filter((query) => query.includes("trigger_message_id"))).toEqual([]);
+    // A long one is quoted by its start.
+    await f.db
+      .update(schema.messages)
+      .set({ body: "x".repeat(400) })
+      .where(eq(schema.messages.body, "@dev merge PR 42 if the tests pass"));
+    expect((await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "")).trigger?.text).toBe(`${"x".repeat(280)}…`);
   });
 
   test("refused: the model is told why, nothing is merged", async () => {
