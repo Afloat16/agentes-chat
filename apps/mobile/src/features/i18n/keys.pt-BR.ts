@@ -3508,7 +3508,6 @@ export const featureKeysPtBR = {
     ringing: "Ligando para você",
     ringingIn: "Uma chamada em {{place}}",
     decline: "Recusar",
-    reply: "Mensagem",
     answer: "Atender",
     endedTitle: "Chamada encerrada",
     endedRemoved: "Tiraram você da chamada.",
