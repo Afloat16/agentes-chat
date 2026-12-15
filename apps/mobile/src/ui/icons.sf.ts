@@ -150,6 +150,7 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   video: { sf: "video", fill: "video.fill" },
   videoOff: { sf: "video.slash", fill: "video.slash.fill" },
   captions: { sf: "captions.bubble", fill: "captions.bubble.fill" },
+  hand: { sf: "hand.raised", fill: "hand.raised.fill" },
 };
 
 /** The symbol for an icon (its filled form when `filled` and the system has one), or null to draw our own. */

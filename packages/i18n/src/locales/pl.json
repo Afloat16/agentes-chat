@@ -15344,14 +15344,9 @@
     "s3": "Własne miejsce na dane",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 lub inny zgodny z S3.",
     "current": "W użyciu",
-    "split": {
-      "files": "Pliki",
-      "computer": "Komputer przestrzeni roboczej"
-    },
     "computer": {
       "title": "Komputer przestrzeni roboczej",
       "used": "Zajęte: {{used}} z {{size}}",
-      "inUse": "Zajęte: {{used}}",
       "bar": "Dysk komputera przestrzeni roboczej",
       "measuring": "Mierzymy, co zajmuje miejsce.",
       "part": {
@@ -15365,7 +15360,7 @@
       },
       "full": "Prawie pełny, zostało {{free}}. Agent może wyczyścić pamięć podręczną i pliki tymczasowe oraz usunąć to, czego nikt już nie używa.",
       "ask": "Zwolnij miejsce na komputerze przestrzeni roboczej: wyczyść pamięć podręczną i pliki tymczasowe (menedżery pakietów, przeglądarki, narzędzia do budowania), foldery node_modules i obrazy kontenerów, których nikt nie używa, a potem powiedz mi, co jeszcze zajmuje najwięcej miejsca.",
-      "bigger": "Inny plan ma {{gb}} GB miejsca."
+      "bigger": "Inny plan ma dysk {{gb}} GB."
     },
     "usage": {
       "files": "{{size}} plików",
@@ -18535,7 +18530,9 @@
       "ended": "To połączenie się zakończyło. Rozpocznij nowe, aby znów porozmawiać.",
       "unavailable": "Połączenia nie są teraz włączone w tym workspace. Odśwież, aby zobaczyć, jak wygląda teraz.",
       "agentNotHere": "Do połączenia tej rozmowy dołącza tylko jej własny agent. Dzwoń do innych agentów z ich własnych rozmów.",
-      "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało."
+      "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało.",
+      "removeForbidden": "Tylko właściciele i administratorzy mogą usunąć kogoś z rozmowy.",
+      "removeSelf": "Aby samemu opuścić rozmowę, naciśnij Wyjdź."
     },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
@@ -23757,7 +23754,7 @@
     "planMonth": "{{plan}}, miesięczny",
     "planYear": "{{plan}}, roczny",
     "people": "Osoby",
-    "storage": "Miejsce na dane",
+    "files": "Pliki",
     "usedOf": "{{used}} z {{limit}}",
     "seatsPaid_one": "{{count}} opłacone miejsce",
     "seatsPaid_few": "{{count}} opłacone miejsca",
@@ -25470,16 +25467,16 @@
     "onMonth": "Masz plan {{plan}}, miesięczny",
     "onYear": "Masz plan {{plan}}, roczny",
     "room": {
-      "both_one": "Miejsce dla {{people}} osoby i {{files}} miejsca.",
-      "both_few": "Miejsce dla {{people}} osób i {{files}} miejsca.",
-      "both_many": "Miejsce dla {{people}} osób i {{files}} miejsca.",
-      "both_other": "Miejsce dla {{people}} osoby i {{files}} miejsca.",
-      "people_one": "Miejsce dla {{people}} osoby, bez limitu miejsca.",
-      "people_few": "Miejsce dla {{people}} osób, bez limitu miejsca.",
-      "people_many": "Miejsce dla {{people}} osób, bez limitu miejsca.",
-      "people_other": "Miejsce dla {{people}} osoby, bez limitu miejsca.",
-      "files": "Miejsce na dane: {{files}}, bez limitu osób.",
-      "none": "Bez limitu osób i miejsca."
+      "both_one": "Miejsce dla {{people}} osoby i {{files}} na pliki.",
+      "both_few": "Miejsce dla {{people}} osób i {{files}} na pliki.",
+      "both_many": "Miejsce dla {{people}} osób i {{files}} na pliki.",
+      "both_other": "Miejsce dla {{people}} osoby i {{files}} na pliki.",
+      "people_one": "Miejsce dla {{people}} osoby, bez limitu plików.",
+      "people_few": "Miejsce dla {{people}} osób, bez limitu plików.",
+      "people_many": "Miejsce dla {{people}} osób, bez limitu plików.",
+      "people_other": "Miejsce dla {{people}} osoby, bez limitu plików.",
+      "files": "Miejsce na {{files}} plików, bez limitu osób.",
+      "none": "Bez limitu osób i plików."
     },
     "computer": {
       "on": "Twój komputer jest włączony.",
@@ -27633,7 +27630,24 @@
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
     "chip": {
-      "thinking": "Myśli"
+      "thinking": "Myśli",
+      "working": "Pracuje"
+    },
+    "raiseHand": "Podnieś rękę",
+    "popOut": "Otwórz w oknie",
+    "backToApp": "Wróć do aplikacji",
+    "captionPending": "Zapisywanie tego, co mówisz",
+    "quiet": "Nie mówi. {{name}} nadal słucha i odpowiada na czacie.",
+    "tile": {
+      "actions": "Działania: {{name}}",
+      "handRaised": "{{name}}: ręka podniesiona",
+      "lowerHand": "Opuść rękę",
+      "stopSpeaking": "Zatrzymaj mówienie",
+      "letSpeak": "Pozwól znowu mówić",
+      "muteForMe": "Wycisz dla mnie",
+      "unmuteForMe": "Włącz dźwięk dla mnie",
+      "mutedForYou": "Wyciszone dla ciebie",
+      "remove": "Usuń z rozmowy"
     },
     "joiningSoon": "{{name}} zaraz dołączy",
     "capped": "Czas głosu na ten miesiąc się skończył. {{name}} dalej słucha, robi notatki i odpowiada na czacie. Głos wróci {{date}}.",
@@ -27657,6 +27671,7 @@
       "idle": "Rozmowa zakończyła się po 5 minutach ciszy.",
       "ended": "Rozmowa się zakończyła.",
       "left": "Opuszczono rozmowę.",
+      "removed": "Usunięto cię z rozmowy.",
       "again": "Zadzwoń ponownie"
     },
     "problem": {
@@ -27704,6 +27719,11 @@
     "recap": "Podsumowanie",
     "transcript": "Transkrypcja",
     "noTranscript": "Ta rozmowa nie ma transkrypcji.",
-    "due": "Termin: {{date}}"
+    "due": "Termin: {{date}}",
+    "downloadText": "Pobierz tekst",
+    "downloadCsv": "Pobierz CSV",
+    "csvTime": "Czas",
+    "csvSpeaker": "Kto mówi",
+    "csvText": "Wypowiedź"
   }
 }

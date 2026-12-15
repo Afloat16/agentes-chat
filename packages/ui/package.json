@@ -18,7 +18,6 @@
       "default": "./src/agent/engine.js"
     },
     "./agent/aura": "./src/agent/aura.ts",
-    "./agent/group": "./src/agent/group.ts",
     "./agent/stickers": "./src/agent/stickers.ts",
     "./computer/portrait": {
       "types": "./src/computer/portrait.d.ts",

@@ -1,5 +1,7 @@
+import { handValue } from "@agenteschat/client/lib/call-room";
 import { AndroidAudioTypePresets, AudioSession, registerGlobals } from "@livekit/react-native";
 import {
+  DisconnectReason,
   type LocalParticipant,
   type Participant,
   type RemoteParticipant,
@@ -23,7 +25,7 @@ export interface RoomHandlers {
   onMembers: (members: RoomMember[]) => void;
   onLocalSpeech: () => void;
   onData: (topic: string, from: string, text: string) => void;
-  onStatus: (status: "connected" | "reconnecting" | "ended") => void;
+  onStatus: (status: "connected" | "reconnecting" | "ended" | "removed") => void;
 }
 
 export interface RoomControl {
@@ -32,6 +34,10 @@ export interface RoomControl {
   setSpeaker(on: boolean): Promise<void>;
   /** A person's camera, or this phone's own. */
   videoOf(identity: string): VideoTrack | null;
+  /** How loud someone plays on this phone only (0: "Mute for me"). */
+  setVolume(identity: string, volume: number): void;
+  /** Raises or lowers my hand for everyone in the call. */
+  setHand(up: boolean): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -86,9 +92,9 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     h.onStatus("connected");
     members();
   });
-  room.on(RoomEvent.Disconnected, () => {
+  room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
     void AudioSession.stopAudioSession();
-    h.onStatus("ended");
+    h.onStatus(reason === DisconnectReason.PARTICIPANT_REMOVED ? "removed" : "ended");
   });
   await room.connect(url, token);
   if (mic) await room.localParticipant.setMicrophoneEnabled(true);
@@ -120,6 +126,11 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
       identity === room.localParticipant.identity
         ? cameraOf(room.localParticipant)
         : cameraOf(room.remoteParticipants.get(identity)),
+    setVolume: (identity, volume) => room.remoteParticipants.get(identity)?.setVolume(volume),
+    setHand: async (up) => {
+      await room.localParticipant.setAttributes({ hand: handValue(up, Date.now()) });
+      members();
+    },
     disconnect: async () => {
       await room.disconnect();
       await AudioSession.stopAudioSession();

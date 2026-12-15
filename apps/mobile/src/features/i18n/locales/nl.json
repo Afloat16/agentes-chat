@@ -372,9 +372,6 @@
     "headerAgent": "{{who}}. Open het profiel",
     "headerChannel": "{{who}}. Opties",
     "headerMembers": "{{who}}. Bekijk wie er is",
-    "inPortrait": "Op de groepsafbeelding",
-    "otherParticipants": "Andere deelnemers ({{count}})",
-    "seeParticipants": "Alle deelnemers bekijken ({{count}})",
     "switchHint": "Ingedrukt houden om van gesprek te wisselen",
     "switchTitle": "Van gesprek wisselen",
     "switchSearch": "Gesprekken zoeken",
@@ -3339,6 +3336,7 @@
     "speaking": "{{name}} praat",
     "chip": {
       "thinking": "Denkt na",
+      "working": "Aan het werk",
       "ringing": "Gaat over",
       "joining": "{{name}} doet zo mee"
     },
@@ -3359,6 +3357,7 @@
     "reply": "Bericht",
     "answer": "Opnemen",
     "endedTitle": "Gesprek beëindigd",
+    "endedRemoved": "Je bent uit het gesprek gehaald.",
     "endedIdle": "Het gesprek stopte na een stille tijd.",
     "endedLength": "Het duurde {{time}}.",
     "endedOther": "Iedereen heeft het gesprek verlaten.",
@@ -3387,6 +3386,8 @@
       "open": "Samenvatting openen",
       "tabRecap": "Samenvatting",
       "tabTranscript": "Transcriptie",
+      "shareText": "Delen als tekst",
+      "shareCsv": "Delen als CSV",
       "noTranscript": "Dit gesprek heeft geen transcriptie",
       "missing": "Open de samenvatting via het bericht in de chat"
     },

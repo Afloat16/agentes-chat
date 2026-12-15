@@ -13730,14 +13730,9 @@
     "s3": "Penyimpanan milikmu sendiri",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2, atau lainnya yang kompatibel dengan S3.",
     "current": "Sedang dipakai",
-    "split": {
-      "files": "File",
-      "computer": "Komputer ruang kerja"
-    },
     "computer": {
       "title": "Komputer ruang kerja",
       "used": "{{used}} dari {{size}} terpakai",
-      "inUse": "{{used}} terpakai",
       "bar": "Disk komputer ruang kerja",
       "measuring": "Mengukur apa yang memakai ruang.",
       "part": {
@@ -13751,7 +13746,7 @@
       },
       "full": "Hampir penuh, tersisa {{free}}. Agen bisa membersihkan cache dan file sementara serta menghapus yang tidak dipakai lagi.",
       "ask": "Kosongkan ruang di komputer ruang kerja: bersihkan cache dan file sementara (manajer paket, browser, alat build), folder node_modules, dan image kontainer yang tidak dipakai siapa pun, lalu beri tahu saya apa lagi yang paling banyak memakai ruang.",
-      "bigger": "Paket lain punya penyimpanan {{gb}} GB."
+      "bigger": "Paket lain punya disk {{gb}} GB."
     },
     "usage": {
       "files": "{{size}} file",
@@ -16769,7 +16764,9 @@
       "ended": "Panggilan ini sudah berakhir. Mulai yang baru untuk bicara lagi.",
       "unavailable": "Panggilan belum diaktifkan di workspace ini sekarang. Muat ulang untuk melihat keadaannya sekarang.",
       "agentNotHere": "Hanya agen percakapan ini yang bergabung ke panggilannya. Panggil agen lain dari percakapan mereka sendiri.",
-      "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu."
+      "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu.",
+      "removeForbidden": "Hanya pemilik dan admin yang bisa mengeluarkan orang dari panggilan.",
+      "removeSelf": "Untuk keluar sendiri dari panggilan, ketuk Keluar."
     },
     "surface": {
       "off": "Penautan aplikasi chat sudah dimatikan. Muat ulang untuk melihat pengaturanmu yang sekarang.",
@@ -21733,7 +21730,7 @@
     "planMonth": "{{plan}}, bulanan",
     "planYear": "{{plan}}, tahunan",
     "people": "Orang",
-    "storage": "Penyimpanan",
+    "files": "File",
     "usedOf": "{{used}} dari {{limit}}",
     "seatsPaid_other": "{{count}} kursi berbayar",
     "noLimit": "Tanpa batas",
@@ -23359,10 +23356,10 @@
     "onMonth": "Kamu memakai paket {{plan}}, bulanan",
     "onYear": "Kamu memakai paket {{plan}}, tahunan",
     "room": {
-      "both_other": "Ruang untuk {{people}} orang dan penyimpanan {{files}}.",
-      "people_other": "Ruang untuk {{people}} orang, tanpa batas penyimpanan.",
-      "files": "Ruang untuk penyimpanan {{files}}, tanpa batas orang.",
-      "none": "Tanpa batas orang maupun penyimpanan."
+      "both_other": "Ruang untuk {{people}} orang dan {{files}} file.",
+      "people_other": "Ruang untuk {{people}} orang, tanpa batas file.",
+      "files": "Ruang untuk {{files}} file, tanpa batas orang.",
+      "none": "Tanpa batas orang maupun file."
     },
     "computer": {
       "on": "Komputermu sudah menyala.",
@@ -25418,7 +25415,24 @@
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
     "chip": {
-      "thinking": "Berpikir"
+      "thinking": "Berpikir",
+      "working": "Bekerja"
+    },
+    "raiseHand": "Angkat tangan",
+    "popOut": "Buka di jendela",
+    "backToApp": "Kembali ke aplikasi",
+    "captionPending": "Mencatat yang kamu katakan",
+    "quiet": "Berhenti berbicara. {{name}} tetap mendengarkan dan menjawab di chat.",
+    "tile": {
+      "actions": "Tindakan untuk {{name}}",
+      "handRaised": "{{name}} mengangkat tangan",
+      "lowerHand": "Turunkan tangan",
+      "stopSpeaking": "Hentikan bicaranya",
+      "letSpeak": "Izinkan bicara lagi",
+      "muteForMe": "Bisukan untuk saya",
+      "unmuteForMe": "Bunyikan lagi untuk saya",
+      "mutedForYou": "Dibisukan untukmu",
+      "remove": "Keluarkan dari panggilan"
     },
     "joiningSoon": "{{name}} akan bergabung sebentar lagi",
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
@@ -25442,6 +25456,7 @@
       "idle": "Panggilan berakhir setelah 5 menit hening.",
       "ended": "Panggilan berakhir.",
       "left": "Kamu keluar dari panggilan.",
+      "removed": "Kamu dikeluarkan dari panggilan.",
       "again": "Telepon lagi"
     },
     "problem": {
@@ -25483,6 +25498,11 @@
     "recap": "Ringkasan",
     "transcript": "Transkrip",
     "noTranscript": "Panggilan ini tidak punya transkrip.",
-    "due": "Tenggat {{date}}"
+    "due": "Tenggat {{date}}",
+    "downloadText": "Unduh teks",
+    "downloadCsv": "Unduh CSV",
+    "csvTime": "Waktu",
+    "csvSpeaker": "Pembicara",
+    "csvText": "Ucapan"
   }
 }

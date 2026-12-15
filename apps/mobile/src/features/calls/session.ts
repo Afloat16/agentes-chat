@@ -1,4 +1,14 @@
 import {
+  HAND_SPEECH_MS,
+  handComesDown,
+  handOf,
+  MY_SPEECH_IDLE,
+  type MySpeech,
+  mySpeechAfter,
+  mySpeechCaptioned,
+  stampSpeakers,
+} from "@agenteschat/client/lib/call-room";
+import {
   callSoundsBetween,
   RING_BACK_FIRST_MS,
   RING_EVERY_MS,
@@ -37,7 +47,7 @@ import type { CallJoin } from "./types";
  */
 
 export type CallStatus = "connecting" | "connected" | "reconnecting" | "ended";
-export type CallEnd = "left" | "idle" | "ended" | "failed";
+export type CallEnd = "left" | "idle" | "ended" | "failed" | "removed";
 
 export interface FaceState {
   gaze: string | null;
@@ -67,6 +77,12 @@ export interface CallSession {
   idle: IdlePhase;
   /** The microphone was refused: the call goes on listen-only, and the screen offers Settings. */
   micBlocked: boolean;
+  /** Who this phone turned down ("Mute for me"): room identities. */
+  silenced: string[];
+  /** When each room identity last spoke (ms): the call line shows the latest. */
+  spokeAt: Record<string, number>;
+  /** My own speech, for my caption line that waits for its words. */
+  mySpeech: MySpeech;
 }
 
 let current: CallSession | null = null;
@@ -135,7 +151,11 @@ function onData(topic: string, from: string, text: string) {
   if (!current) return;
   if (topic === "captions") {
     const c = captionOf(text);
-    if (c) set({ captionLines: captionsAfter(current.captionLines, c, Date.now()) });
+    if (c)
+      set({
+        captionLines: captionsAfter(current.captionLines, c, Date.now()),
+        mySpeech: c.speaker === current.me ? mySpeechCaptioned(current.mySpeech, Date.now()) : current.mySpeech,
+      });
     return;
   }
   if (topic !== "face") return;
@@ -210,6 +230,9 @@ export async function joinCall(input: {
     lastActiveAt: now,
     idle: "awake",
     micBlocked: false,
+    silenced: [],
+    spokeAt: {},
+    mySpeech: MY_SPEECH_IDLE,
   };
   for (const l of listeners) l();
   const callId = input.callId;
@@ -223,13 +246,23 @@ export async function joinCall(input: {
     const { connectRoom } = require("./room") as typeof import("./room");
     const joined = await connectRoom(input.join.url, input.join.token, mic.granted, {
       onMembers: (members) => {
-        if (!stale()) set({ members });
+        if (stale() || !current) return;
+        const now = Date.now();
+        const mine = members.find((m) => m.identity === current?.me);
+        set({
+          members,
+          spokeAt: stampSpeakers(current.spokeAt, members, now),
+          mySpeech: mySpeechAfter(current.mySpeech, Boolean(mine?.speaking), now),
+        });
+        // Someone who left and came back is a new participant in the room, at full volume again.
+        for (const identity of current.silenced) room?.setVolume(identity, 0);
+        lowerHandAfterSpeech();
       },
       onLocalSpeech: markActive,
       onData,
       onStatus: (status) => {
         if (stale()) return;
-        if (status === "ended") void leaveCall("ended");
+        if (status === "ended" || status === "removed") void leaveCall(status);
         else set({ status });
       },
     });
@@ -255,7 +288,7 @@ export async function leaveCall(reason: CallEnd = "left") {
   const r = room;
   room = null;
   await r?.disconnect().catch(() => undefined);
-  if (reason !== "ended" && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
+  if (reason !== "ended" && reason !== "removed" && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
   stopCallService();
   await endCallAudio();
   await endNotice(reason);
@@ -300,6 +333,45 @@ export async function setSpeaker(on: boolean) {
 export function setCaptions(on: boolean) {
   set({ captions: on });
   markActive();
+}
+
+/** My hand is up: raised or lowered for everyone in the call. */
+export const myHand = (s: CallSession) => handOf(s.members.find((m) => m.identity === s.me)?.attributes.hand);
+
+export async function setHand(up: boolean) {
+  if (!room || !current) return;
+  markActive();
+  await room.setHand(up).catch(() => undefined);
+}
+
+let handTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** My raised hand comes down once I have the floor: speaking a moment after raising it. */
+function lowerHandAfterSpeech() {
+  if (handTimer) clearTimeout(handTimer);
+  handTimer = null;
+  const s = current;
+  if (!s?.mySpeech.speaking || s.mySpeech.since === null) return;
+  const hand = myHand(s);
+  const since = s.mySpeech.since;
+  if (hand === null || since < hand) return;
+  handTimer = setTimeout(
+    () => {
+      handTimer = null;
+      if (current && handComesDown(myHand(current), current.mySpeech.speaking ? since : null, Date.now()))
+        void setHand(false);
+    },
+    Math.max(0, since + HAND_SPEECH_MS - Date.now()),
+  );
+}
+
+/** Turns someone down on this phone only ("Mute for me"), or back up. */
+export function silence(identity: string, on: boolean) {
+  if (!current) return;
+  room?.setVolume(identity, on ? 0 : 1);
+  set({
+    silenced: on ? [...new Set([...current.silenced, identity])] : current.silenced.filter((x) => x !== identity),
+  });
 }
 
 /** A person's camera (or this phone's own) to draw in a tile. */

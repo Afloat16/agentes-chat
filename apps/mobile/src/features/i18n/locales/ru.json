@@ -400,9 +400,6 @@
     "headerAgent": "{{who}}. Открыть профиль",
     "headerChannel": "{{who}}. Параметры",
     "headerMembers": "{{who}}. Посмотреть, кто здесь",
-    "inPortrait": "На аватаре группы",
-    "otherParticipants": "Другие участники ({{count}})",
-    "seeParticipants": "Все участники ({{count}})",
     "switchHint": "Удерживайте, чтобы сменить разговор",
     "switchTitle": "Сменить разговор",
     "switchSearch": "Поиск по разговорам",
@@ -3607,6 +3604,7 @@
     "speaking": "{{name}} говорит",
     "chip": {
       "thinking": "Думает",
+      "working": "Работает",
       "ringing": "Звонит",
       "joining": "{{name}} сейчас присоединится"
     },
@@ -3627,6 +3625,7 @@
     "reply": "Сообщение",
     "answer": "Ответить",
     "endedTitle": "Звонок завершён",
+    "endedRemoved": "Вас убрали из звонка.",
     "endedIdle": "Звонок завершился после долгой тишины.",
     "endedLength": "Он длился {{time}}.",
     "endedOther": "Все вышли из звонка.",
@@ -3661,6 +3660,8 @@
       "open": "Открыть итоги",
       "tabRecap": "Итоги",
       "tabTranscript": "Расшифровка",
+      "shareText": "Поделиться текстом",
+      "shareCsv": "Поделиться CSV",
       "noTranscript": "У этого звонка нет расшифровки",
       "missing": "Откройте итоги из их сообщения в чате"
     },

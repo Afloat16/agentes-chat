@@ -6,6 +6,9 @@ import type {
   CallRecapOwner,
   CallTranscriptItem,
 } from "../calls/types";
+import { toCsv } from "./artifacts";
+import { taskClock } from "./task-manager";
+import { slugify } from "./text";
 
 /**
  * A call's recap card from its message's `meta.callRecap` (ADR 0297), checked field by field: a card from a newer
@@ -95,6 +98,42 @@ export function transcriptTurns(items: readonly CallTranscriptItem[]): CallTrans
     } else out.push({ ...item });
   }
   return out;
+}
+
+/** "1:05", "1:02:10": where in the call a turn starts. */
+const atClock = (ms: number) => taskClock(ms);
+
+/** A cell a spreadsheet would run as a formula (=, +, -, @) reads as the words it is. */
+const plainCell = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+
+/** A transcript's turn as both apps hold it. */
+type Turn = Pick<CallTranscriptItem, "speaker" | "startMs" | "text">;
+
+/**
+ * A call's transcript to keep (the recap's Transcript tab, "Download text"): its title, then one line a turn,
+ * "[1:05] Ada: words". `nameOf`: a speaker identity's name.
+ */
+export function transcriptText(title: string, turns: readonly Turn[], nameOf: (speaker: string) => string) {
+  const lines = turns.map((t) => `[${atClock(t.startMs)}] ${nameOf(t.speaker) || "?"}: ${t.text}`);
+  return [title, "", ...lines, ""].join("\n");
+}
+
+/** The same as a CSV: time, speaker and words, a header row in the reader's words first. */
+export function transcriptCsv(
+  header: [time: string, speaker: string, words: string],
+  turns: readonly Turn[],
+  nameOf: (speaker: string) => string,
+) {
+  return toCsv(
+    header,
+    turns.map((t) => [atClock(t.startMs), plainCell(nameOf(t.speaker)), plainCell(t.text)]),
+  );
+}
+
+/** A file name for a call's transcript: its title made safe, and the day it started ("standup-2026-12-15.csv"). */
+export function transcriptFileName(title: string, startedAt: string, ext: "txt" | "csv") {
+  const base = slugify(title).slice(0, 48) || "call";
+  return `${base}-${startedAt.slice(0, 10)}.${ext}`;
 }
 
 /** When a workspace's voice time comes back after the monthly cap: the first of next month, UTC. */

@@ -19,7 +19,9 @@ import {
   makeRecapTasks,
   openDm,
   postCallRecap,
+  quietAgent,
   RING_MS,
+  removePerson,
   ringTimedOut,
   STALE_END_MS,
   spokenRunEnded,
@@ -226,6 +228,50 @@ test("agents come in by the rules of talking to them, and get a voice of their o
     { id: "e1", type: "agent_state", callId: call.id, agentId: f.agent.id, state: "joined", voice: "on" },
   ]);
   expect((await participants(call.id)).find((p) => p.agentId === f.agent.id)?.state).toBe("in");
+  await endCall(calls, call.id, "empty");
+});
+
+test("quiet an agent by who may talk to it; only owners and admins take a person out, never themselves", async () => {
+  const room = await channel("standup-q");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const ana = await addMember(f.db, f.org.id, "member", "ana-q");
+  const adm = await addMember(f.db, f.org.id, "admin", "adm-q");
+  for (const u of [ana, adm])
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: u.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await startOrJoinCall(calls, ana.id, f.org.id, room.id);
+  await startOrJoinCall(calls, adm.id, f.org.id, room.id);
+  // Not in the call yet: nothing to quiet.
+  await expect(quietAgent(calls, ana.id, f.org.id, call.id, f.agent.id, true)).rejects.toMatchObject({
+    code: "call.agent_not_in_call",
+  });
+  await inviteAgent(calls, ana.id, f.org.id, call.id, f.agent.id);
+  await quietAgent(calls, ana.id, f.org.id, call.id, f.agent.id, true);
+  expect(voice.quiet.has(`${call.id}:${f.agent.id}`)).toBe(true);
+  await quietAgent(calls, ana.id, f.org.id, call.id, f.agent.id, false);
+  expect(voice.quiet.size).toBe(0);
+  // Someone the agent doesn't answer can't quiet it either.
+  await f.db
+    .update(schema.agents)
+    .set({ audienceMode: "owner", ownerUserId: f.owner.id })
+    .where(eq(schema.agents.id, f.agent.id));
+  try {
+    await expect(quietAgent(calls, ana.id, f.org.id, call.id, f.agent.id, true)).rejects.toMatchObject({
+      name: "ForbiddenError",
+    });
+  } finally {
+    await f.db.update(schema.agents).set({ audienceMode: "everyone" }).where(eq(schema.agents.id, f.agent.id));
+  }
+
+  await expect(removePerson(calls, ana.id, f.org.id, call.id, adm.id)).rejects.toMatchObject({
+    code: "call.remove_forbidden",
+  });
+  await expect(removePerson(calls, adm.id, f.org.id, call.id, adm.id)).rejects.toMatchObject({
+    code: "call.remove_self",
+  });
+  const view = await removePerson(calls, adm.id, f.org.id, call.id, ana.id);
+  expect(voice.removed).toEqual([`${call.id}:u:${ana.id}`]);
+  expect(view.participants.find((p) => p.id === ana.id)?.state).toBe("left");
   await endCall(calls, call.id, "empty");
 });
 

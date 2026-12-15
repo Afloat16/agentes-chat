@@ -386,9 +386,6 @@
     "headerAgent": "{{who}}. Apri il profilo",
     "headerChannel": "{{who}}. Opzioni",
     "headerMembers": "{{who}}. Vedi chi c'è",
-    "inPortrait": "Nel mosaico",
-    "otherParticipants": "Altri partecipanti ({{count}})",
-    "seeParticipants": "Vedi tutti i partecipanti ({{count}})",
     "switchHint": "Tieni premuto per cambiare conversazione",
     "switchTitle": "Cambia conversazione",
     "switchSearch": "Cerca conversazioni",
@@ -3463,6 +3460,7 @@
     "speaking": "{{name}} sta parlando",
     "chip": {
       "thinking": "Sta pensando",
+      "working": "Sta lavorando",
       "ringing": "Squilla",
       "joining": "{{name}} si unisce tra un attimo"
     },
@@ -3483,6 +3481,7 @@
     "reply": "Messaggio",
     "answer": "Rispondi",
     "endedTitle": "Chiamata terminata",
+    "endedRemoved": "Qualcuno ti ha tolto dalla chiamata.",
     "endedIdle": "La chiamata è terminata dopo un po' di silenzio.",
     "endedLength": "È durata {{time}}.",
     "endedOther": "Sono usciti tutti dalla chiamata.",
@@ -3514,6 +3513,8 @@
       "open": "Apri il riepilogo",
       "tabRecap": "Riepilogo",
       "tabTranscript": "Trascrizione",
+      "shareText": "Condividi come testo",
+      "shareCsv": "Condividi come CSV",
       "noTranscript": "Questa chiamata non ha una trascrizione",
       "missing": "Apri il riepilogo dal suo messaggio nella chat"
     },

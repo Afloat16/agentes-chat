@@ -358,9 +358,6 @@
     "headerAgent": "{{who}}。プロフィールを開く",
     "headerChannel": "{{who}}。オプション",
     "headerMembers": "{{who}}。参加者を見る",
-    "inPortrait": "グループ画像のメンバー",
-    "otherParticipants": "その他のメンバー（{{count}}人）",
-    "seeParticipants": "メンバー全員を表示（{{count}}人）",
     "switchHint": "長押しで会話を切り替え",
     "switchTitle": "会話を切り替え",
     "switchSearch": "会話を検索",
@@ -3205,6 +3202,7 @@
     "speaking": "{{name}}が話しています",
     "chip": {
       "thinking": "考えています",
+      "working": "作業中",
       "ringing": "呼び出し中",
       "joining": "{{name}}はまもなく参加します"
     },
@@ -3225,6 +3223,7 @@
     "reply": "メッセージ",
     "answer": "応答",
     "endedTitle": "通話が終了しました",
+    "endedRemoved": "通話から外されました。",
     "endedIdle": "しばらく静かだったため通話が終了しました。",
     "endedLength": "通話時間は{{time}}でした。",
     "endedOther": "全員が通話から退出しました。",
@@ -3250,6 +3249,8 @@
       "open": "まとめを開く",
       "tabRecap": "まとめ",
       "tabTranscript": "文字起こし",
+      "shareText": "テキストで共有",
+      "shareCsv": "CSV で共有",
       "noTranscript": "この通話には文字起こしがありません",
       "missing": "チャットのメッセージからまとめを開いてください"
     },

@@ -8,20 +8,27 @@ import {
   parseFaceEvent,
   rmsOfBytes,
 } from "@agenteschat/client/lib/call-faces";
-import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
+import { activityOf, handOf, handValue, quietOf } from "@agenteschat/client/lib/call-room";
+import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
-import { type Participant, type RemoteParticipant, type RemoteTrack, Room, RoomEvent, Track } from "livekit-client";
+import {
+  DisconnectReason,
+  type Participant,
+  type RemoteParticipant,
+  type RemoteTrack,
+  Room,
+  RoomEvent,
+  Track,
+} from "livekit-client";
 import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } from "./media";
 
 /** How often voices' levels are measured (ms). */
 const LEVEL_EVERY_MS = 20;
-const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
 
 function memberOf(p: Participant): CallMember | null {
   const who = parseCallIdentity(p.identity);
   if (!who) return null;
   const agent = who.kind === "agent";
-  const state = p.attributes.state ?? "";
   return {
     identity: p.identity,
     kind: who.kind,
@@ -30,8 +37,10 @@ function memberOf(p: Participant): CallMember | null {
     micOn: p.isMicrophoneEnabled,
     cameraOn: p.isCameraEnabled,
     screenOn: p.isScreenShareEnabled,
-    activity: agent ? (ACTIVITIES.has(state) ? (state as CallAgentActivity) : "listening") : null,
+    activity: agent ? activityOf(p.attributes.state) : null,
     voice: agent ? (p.attributes.voice === "capped" ? "capped" : "on") : null,
+    hand: handOf(p.attributes.hand),
+    quiet: agent && quietOf(p.attributes.quiet),
   };
 }
 
@@ -130,8 +139,8 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
       on.status("connected");
       publish();
     })
-    .on(RoomEvent.Disconnected, () => {
-      if (!leaving) on.status("ended");
+    .on(RoomEvent.Disconnected, (reason) => {
+      if (!leaving) on.status(reason === DisconnectReason.PARTICIPANT_REMOVED ? "removed" : "ended");
     });
 
   const cleanup = () => {
@@ -185,6 +194,12 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
       };
     },
     level: levelRef,
+    setVolume(identity, volume) {
+      room.remoteParticipants.get(identity)?.setVolume(volume);
+    },
+    async setHand(up) {
+      await room.localParticipant.setAttributes({ hand: handValue(up, Date.now()) }).finally(publish);
+    },
     disconnect() {
       leaving = true;
       cleanup();

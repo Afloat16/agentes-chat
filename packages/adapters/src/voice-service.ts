@@ -61,6 +61,10 @@ export interface VoiceService {
   ): Promise<VoiceJoin>;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
+  /** Stops an agent speaking and keeps it quiet (it still listens and answers in the chat), or lets it speak again. */
+  quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<void>;
+  /** Disconnects a person (`u:<userId>`) from the call's room. A person not in the room is no error. */
+  removePerson(orgId: string, callId: string, identity: string): Promise<void>;
   /** Speaks a finished run's reply in the call when the room goes quiet. */
   say(orgId: string, callId: string, agentId: string, text: string): Promise<void>;
   /**
@@ -137,6 +141,14 @@ export function createVoiceService(options: {
       if (!res.ok && res.status !== 404)
         throw new VoiceServiceError(`voice service remove agent: ${res.status}`, res.status);
     },
+    async quietAgent(orgId, callId, agentId, quiet) {
+      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/quiet`, { orgId, body: { quiet } });
+    },
+    async removePerson(orgId, callId, identity) {
+      const res = await send("DELETE", `${call(callId)}/people/${encodeURIComponent(identity)}`, { orgId });
+      if (!res.ok && res.status !== 404)
+        throw new VoiceServiceError(`voice service remove person: ${res.status}`, res.status);
+    },
     async say(orgId, callId, agentId, text) {
       await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/say`, { orgId, body: { text } });
     },
@@ -174,6 +186,10 @@ export type FakeVoiceService = VoiceService & {
   rooms: Set<string>;
   agentsIn: Map<string, Set<string>>;
   said: { callId: string; agentId: string; text: string }[];
+  /** Agents kept quiet, as `callId:agentId`. */
+  quiet: Set<string>;
+  /** People disconnected, as `callId:identity`. */
+  removed: string[];
   tokens: { callId: string; identity: string }[];
 };
 
@@ -190,6 +206,8 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     rooms: new Set(),
     agentsIn: new Map(),
     said: [],
+    quiet: new Set(),
+    removed: [],
     tokens: [],
     setConfig: (next) => {
       config = next;
@@ -220,6 +238,14 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     },
     async removeAgent(_orgId, callId, agentId) {
       fake.agentsIn.get(callId)?.delete(agentId);
+    },
+    async quietAgent(_orgId, callId, agentId, quiet) {
+      if (!fake.agentsIn.get(callId)?.has(agentId)) throw new VoiceServiceError("no such agent in the call", 404);
+      if (quiet) fake.quiet.add(`${callId}:${agentId}`);
+      else fake.quiet.delete(`${callId}:${agentId}`);
+    },
+    async removePerson(_orgId, callId, identity) {
+      fake.removed.push(`${callId}:${identity}`);
     },
     async say(_orgId, callId, agentId, text) {
       fake.said.push({ callId, agentId, text });

@@ -30,6 +30,10 @@ export interface CallsApi {
   activity(orgId: string, callId: string): Promise<void>;
   inviteAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
+  /** Stops an agent speaking in the call for everyone (it still listens and answers in the chat), or lets it speak. */
+  quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<CallView>;
+  /** Takes a person out of the call (owners and admins). */
+  removePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
   transcript(orgId: string, callId: string): Promise<{ items: CallTranscriptItem[] }>;
   /** "Make tasks" on a recap: one task per action item, once. */
   makeTasks(orgId: string, callId: string): Promise<CallRecapCard>;
@@ -57,6 +61,10 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
     inviteAgent: (orgId, callId, agentId) => request<CallView>(`${call(orgId, callId)}/agents`, { json: { agentId } }),
     removeAgent: (orgId, callId, agentId) =>
       request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
+    quietAgent: (orgId, callId, agentId, quiet) =>
+      request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}/quiet`, { json: { quiet } }),
+    removePerson: (orgId, callId, userId) =>
+      request<CallView>(`${call(orgId, callId)}/people/${enc(userId)}`, { method: "DELETE" }),
     transcript: (orgId, callId) => request<{ items: CallTranscriptItem[] }>(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request<CallRecapCard>(`${call(orgId, callId)}/recap/tasks`, { json: {} }),
     voices: (orgId) => request<CallVoiceOption[]>(`${org(orgId)}/voices`),

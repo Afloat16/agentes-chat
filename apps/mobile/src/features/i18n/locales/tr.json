@@ -372,9 +372,6 @@
     "headerAgent": "{{who}}. Profili aç",
     "headerChannel": "{{who}}. Seçenekler",
     "headerMembers": "{{who}}. Kimlerin burada olduğunu gör",
-    "inPortrait": "Grup resmindekiler",
-    "otherParticipants": "Diğer katılımcılar ({{count}})",
-    "seeParticipants": "Tüm katılımcıları gör ({{count}})",
     "switchHint": "Sohbet değiştirmek için basılı tutun",
     "switchTitle": "Sohbet değiştir",
     "switchSearch": "Sohbetlerde ara",
@@ -3339,6 +3336,7 @@
     "speaking": "{{name}} konuşuyor",
     "chip": {
       "thinking": "Düşünüyor",
+      "working": "Çalışıyor",
       "ringing": "Çalıyor",
       "joining": "{{name}} birazdan katılacak"
     },
@@ -3359,6 +3357,7 @@
     "reply": "Mesaj",
     "answer": "Yanıtla",
     "endedTitle": "Arama bitti",
+    "endedRemoved": "Aramadan çıkarıldınız.",
     "endedIdle": "Arama bir süre sessiz kaldıktan sonra bitti.",
     "endedLength": "{{time}} sürdü.",
     "endedOther": "Herkes aramadan ayrıldı.",
@@ -3387,6 +3386,8 @@
       "open": "Özeti aç",
       "tabRecap": "Özet",
       "tabTranscript": "Döküm",
+      "shareText": "Metin olarak paylaş",
+      "shareCsv": "CSV olarak paylaş",
       "noTranscript": "Bu aramanın dökümü yok",
       "missing": "Özeti sohbetteki mesajından aç"
     },

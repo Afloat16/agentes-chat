@@ -400,9 +400,6 @@
     "headerAgent": "{{who}}. Otwórz profil",
     "headerChannel": "{{who}}. Opcje",
     "headerMembers": "{{who}}. Zobacz, kto tu jest",
-    "inPortrait": "Na zdjęciu grupy",
-    "otherParticipants": "Pozostali uczestnicy ({{count}})",
-    "seeParticipants": "Zobacz wszystkich uczestników ({{count}})",
     "switchHint": "Przytrzymaj, aby przełączyć rozmowę",
     "switchTitle": "Przełącz rozmowę",
     "switchSearch": "Szukaj rozmów",
@@ -3607,6 +3604,7 @@
     "speaking": "{{name}} mówi",
     "chip": {
       "thinking": "Myśli",
+      "working": "Pracuje",
       "ringing": "Dzwoni",
       "joining": "{{name}} zaraz dołączy"
     },
@@ -3627,6 +3625,7 @@
     "reply": "Wiadomość",
     "answer": "Odbierz",
     "endedTitle": "Rozmowa zakończona",
+    "endedRemoved": "Usunięto cię z rozmowy.",
     "endedIdle": "Rozmowa zakończyła się po dłuższej ciszy.",
     "endedLength": "Trwała {{time}}.",
     "endedOther": "Wszyscy opuścili rozmowę.",
@@ -3661,6 +3660,8 @@
       "open": "Otwórz podsumowanie",
       "tabRecap": "Podsumowanie",
       "tabTranscript": "Transkrypcja",
+      "shareText": "Udostępnij jako tekst",
+      "shareCsv": "Udostępnij jako CSV",
       "noTranscript": "Ta rozmowa nie ma transkrypcji",
       "missing": "Otwórz podsumowanie z jego wiadomości na czacie"
     },

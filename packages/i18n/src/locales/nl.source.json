@@ -34736,20 +34736,11 @@
   "storage.current": {
     "value": "In use"
   },
-  "storage.split.files": {
-    "value": "Files"
-  },
-  "storage.split.computer": {
-    "value": "Workspace computer"
-  },
   "storage.computer.title": {
     "value": "Workspace computer"
   },
   "storage.computer.used": {
     "value": "{{used}} of {{size}} in use"
-  },
-  "storage.computer.inUse": {
-    "value": "{{used}} in use"
   },
   "storage.computer.bar": {
     "value": "The workspace computer's disk"
@@ -34785,7 +34776,7 @@
     "value": "Free up space on the workspace computer: clear caches and temporary files (package managers, browsers, build tools), node_modules folders and container images nobody uses, then tell me what else takes the most room."
   },
   "storage.computer.bigger": {
-    "value": "Another plan comes with {{gb}} GB of storage."
+    "value": "Another plan comes with a {{gb}} GB disk."
   },
   "storage.usage.files": {
     "value": "{{size}} of files"
@@ -42278,6 +42269,12 @@
   },
   "errors.call.agentNotMember": {
     "value": "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first."
+  },
+  "errors.call.removeForbidden": {
+    "value": "Only owners and admins can take someone out of a call."
+  },
+  "errors.call.removeSelf": {
+    "value": "To leave the call yourself, press Leave."
   },
   "errors.surface.off": {
     "value": "Linking chat apps was turned off. Reload to see your settings as they are now."
@@ -54560,8 +54557,8 @@
   "billing.people": {
     "value": "People"
   },
-  "billing.storage": {
-    "value": "Storage"
+  "billing.files": {
+    "value": "Files"
   },
   "billing.usedOf": {
     "value": "{{used}} of {{limit}}"
@@ -54583,9 +54580,6 @@
   },
   "billing.shareUsed": {
     "value": "{{share}} used"
-  },
-  "billing.files": {
-    "value": "Files"
   },
   "referrals.open": {
     "value": "Affiliates"
@@ -58298,21 +58292,21 @@
   },
   "paidMoment.room.both": {
     "value": {
-      "one": "Room for {{people}} person and {{files}} of storage.",
-      "other": "Room for {{people}} people and {{files}} of storage."
+      "one": "Room for {{people}} person and {{files}} of files.",
+      "other": "Room for {{people}} people and {{files}} of files."
     }
   },
   "paidMoment.room.people": {
     "value": {
-      "one": "Room for {{people}} person, with no limit on storage.",
-      "other": "Room for {{people}} people, with no limit on storage."
+      "one": "Room for {{people}} person, with no limit on files.",
+      "other": "Room for {{people}} people, with no limit on files."
     }
   },
   "paidMoment.room.files": {
-    "value": "Room for {{files}} of storage, with no limit on people."
+    "value": "Room for {{files}} of files, with no limit on people."
   },
   "paidMoment.room.none": {
-    "value": "No limit on people or storage."
+    "value": "No limit on people or files."
   },
   "paidMoment.computer.on": {
     "value": "Your computer is on."
@@ -63505,6 +63499,51 @@
   "call.chip.thinking": {
     "value": "Thinking"
   },
+  "call.chip.working": {
+    "value": "Working"
+  },
+  "call.raiseHand": {
+    "value": "Raise your hand"
+  },
+  "call.popOut": {
+    "value": "Pop out"
+  },
+  "call.backToApp": {
+    "value": "Back to the app"
+  },
+  "call.captionPending": {
+    "value": "Writing down what you say"
+  },
+  "call.quiet": {
+    "value": "Stopped from speaking. {{name}} still listens and answers in the chat."
+  },
+  "call.tile.actions": {
+    "value": "Actions for {{name}}"
+  },
+  "call.tile.handRaised": {
+    "value": "{{name}} raised a hand"
+  },
+  "call.tile.lowerHand": {
+    "value": "Lower your hand"
+  },
+  "call.tile.stopSpeaking": {
+    "value": "Stop speaking"
+  },
+  "call.tile.letSpeak": {
+    "value": "Let speak again"
+  },
+  "call.tile.muteForMe": {
+    "value": "Mute for me"
+  },
+  "call.tile.unmuteForMe": {
+    "value": "Unmute for me"
+  },
+  "call.tile.mutedForYou": {
+    "value": "Muted for you"
+  },
+  "call.tile.remove": {
+    "value": "Remove from the call"
+  },
   "call.joiningSoon": {
     "value": "{{name}} will join in a moment"
   },
@@ -63555,6 +63594,9 @@
   },
   "call.ended.left": {
     "value": "You left the call."
+  },
+  "call.ended.removed": {
+    "value": "You were removed from the call."
   },
   "call.ended.again": {
     "value": "Call again"
@@ -63666,5 +63708,20 @@
   },
   "callRecap.due": {
     "value": "Due {{date}}"
+  },
+  "callRecap.downloadText": {
+    "value": "Download text"
+  },
+  "callRecap.downloadCsv": {
+    "value": "Download CSV"
+  },
+  "callRecap.csvTime": {
+    "value": "Time"
+  },
+  "callRecap.csvSpeaker": {
+    "value": "Speaker"
+  },
+  "callRecap.csvText": {
+    "value": "Words"
   }
 }

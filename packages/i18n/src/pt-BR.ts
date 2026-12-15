@@ -15196,11 +15196,9 @@ export const ptBR = {
     s3: "Seu próprio armazenamento",
     s3Text: "Cloudflare R2, Amazon S3, Backblaze B2 ou outro compatível com S3.",
     current: "Em uso",
-    split: { files: "Arquivos", computer: "Computador do workspace" },
     computer: {
       title: "Computador do workspace",
       used: "{{used}} de {{size}} em uso",
-      inUse: "{{used}} em uso",
       bar: "Disco do computador do workspace",
       measuring: "Medindo o que ocupa o espaço.",
       part: {
@@ -15214,7 +15212,7 @@ export const ptBR = {
       },
       full: "Quase cheio, restam {{free}}. Um agente pode limpar caches e arquivos temporários e apagar o que ninguém usa mais.",
       ask: "Libere espaço no computador do workspace: limpe caches e arquivos temporários (gerenciadores de pacotes, navegadores, ferramentas de build), pastas node_modules e imagens de contêiner que ninguém usa, e me diga o que mais ocupa espaço.",
-      bigger: "Outro plano vem com {{gb}} GB de armazenamento.",
+      bigger: "Outro plano vem com um disco de {{gb}} GB.",
     },
     // What the option in use holds, no-break spaces inside each part: a narrow card breaks the line after its "·".
     usage: {
@@ -18052,6 +18050,8 @@ export const ptBR = {
       agentNotHere: "Só o agente desta conversa entra na chamada dela. Chame outros agentes nas conversas deles.",
       agentNotMember:
         "{{agentName}} não está neste canal, e só quem é dono dele ou um admin pode adicioná-lo. Peça para um deles adicionar antes.",
+      removeForbidden: "Só donos e admins podem tirar alguém de uma chamada.",
+      removeSelf: "Para sair da chamada, toque em Sair.",
     },
     surface: {
       off: "A vinculação de apps de chat foi desligada. Recarregue para ver suas configurações como estão agora.",
@@ -23565,7 +23565,7 @@ export const ptBR = {
     planMonth: "{{plan}}, mensal",
     planYear: "{{plan}}, anual",
     people: "Pessoas",
-    storage: "Armazenamento",
+    files: "Arquivos",
     usedOf: "{{used}} de {{limit}}",
     /** Under the people meter, when it counts against the plan's top rather than the seats paid for. */
     seatsPaid_one: "{{count}} vaga paga",
@@ -25339,12 +25339,12 @@ export const ptBR = {
     onYear: "Você está no plano {{plan}}, anual",
     /** What the plan gives, from its limits: seats (`{{people}}`, a written number) and room for files (`{{files}}`). */
     room: {
-      both_one: "Espaço para {{people}} pessoa e {{files}} de armazenamento.",
-      both_other: "Espaço para {{people}} pessoas e {{files}} de armazenamento.",
-      people_one: "Espaço para {{people}} pessoa, sem limite de armazenamento.",
-      people_other: "Espaço para {{people}} pessoas, sem limite de armazenamento.",
-      files: "Espaço para {{files}} de armazenamento, sem limite de pessoas.",
-      none: "Sem limite de pessoas nem de armazenamento.",
+      both_one: "Espaço para {{people}} pessoa e {{files}} de arquivos.",
+      both_other: "Espaço para {{people}} pessoas e {{files}} de arquivos.",
+      people_one: "Espaço para {{people}} pessoa, sem limite de arquivos.",
+      people_other: "Espaço para {{people}} pessoas, sem limite de arquivos.",
+      files: "Espaço para {{files}} de arquivos, sem limite de pessoas.",
+      none: "Sem limite de pessoas nem de arquivos.",
     },
     /** The workspace's own computer as it is now. `startingTold`: to its owners, who are told when it is on. */
     computer: {
@@ -27440,6 +27440,23 @@ export const ptBR = {
     reconnecting: "Reconectando",
     chip: {
       thinking: "Pensando",
+      working: "Trabalhando",
+    },
+    raiseHand: "Levantar a mão",
+    popOut: "Abrir em janela",
+    backToApp: "Voltar para o app",
+    captionPending: "Anotando o que você diz",
+    quiet: "Parou de falar. {{name}} continua ouvindo e responde no chat.",
+    tile: {
+      actions: "Ações para {{name}}",
+      handRaised: "{{name}} levantou a mão",
+      lowerHand: "Abaixar a mão",
+      stopSpeaking: "Parar de falar",
+      letSpeak: "Deixar falar de novo",
+      muteForMe: "Silenciar para mim",
+      unmuteForMe: "Ativar som para mim",
+      mutedForYou: "Silenciado para você",
+      remove: "Tirar da chamada",
     },
     joiningSoon: "{{name}} entra em instantes",
     capped:
@@ -27464,6 +27481,7 @@ export const ptBR = {
       idle: "A chamada terminou depois de 5 minutos em silêncio.",
       ended: "A chamada terminou.",
       left: "Você saiu da chamada.",
+      removed: "Tiraram você da chamada.",
       again: "Ligar de novo",
     },
     problem: {
@@ -27509,5 +27527,10 @@ export const ptBR = {
     transcript: "Transcrição",
     noTranscript: "Esta chamada não tem transcrição.",
     due: "Prazo {{date}}",
+    downloadText: "Baixar texto",
+    downloadCsv: "Baixar CSV",
+    csvTime: "Hora",
+    csvSpeaker: "Quem falou",
+    csvText: "Fala",
   },
 } satisfies LocaleStrings;

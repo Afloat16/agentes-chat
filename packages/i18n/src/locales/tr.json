@@ -14188,14 +14188,9 @@
     "s3": "Kendi depolama alanınız",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 veya S3 uyumlu başka bir hizmet.",
     "current": "Kullanımda",
-    "split": {
-      "files": "Dosyalar",
-      "computer": "Çalışma alanının bilgisayarı"
-    },
     "computer": {
       "title": "Çalışma alanının bilgisayarı",
       "used": "{{size}} alanın {{used}} kadarı kullanımda",
-      "inUse": "{{used}} kullanımda",
       "bar": "Çalışma alanı bilgisayarının diski",
       "measuring": "Alanı neyin kapladığı ölçülüyor.",
       "part": {
@@ -14209,7 +14204,7 @@
       },
       "full": "Neredeyse dolu, {{free}} kaldı. Bir ajan önbellekleri ve geçici dosyaları temizleyebilir, kimsenin artık kullanmadığını silebilir.",
       "ask": "Çalışma alanının bilgisayarında yer aç: önbellekleri ve geçici dosyaları (paket yöneticileri, tarayıcılar, derleme araçları), kimsenin kullanmadığı node_modules klasörlerini ve kapsayıcı imajlarını temizle, sonra başka neyin en çok yer kapladığını söyle.",
-      "bigger": "Başka bir plan {{gb}} GB depolama ile gelir."
+      "bigger": "Başka bir plan {{gb}} GB disk ile gelir."
     },
     "usage": {
       "files": "{{size}} dosya",
@@ -17275,7 +17270,9 @@
       "ended": "Bu arama bitti. Yeniden konuşmak için yeni bir arama başlatın.",
       "unavailable": "Bu çalışma alanında aramalar şu anda açık değil. Şu anki hâlini görmek için yeniden yükleyin.",
       "agentNotHere": "Bu konuşmanın aramasına yalnızca kendi ajanı katılır. Diğer ajanları kendi konuşmalarından arayın.",
-      "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin."
+      "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin.",
+      "removeForbidden": "Birini aramadan yalnızca sahipler ve yöneticiler çıkarabilir.",
+      "removeSelf": "Aramadan kendiniz ayrılmak için Ayrıl'a dokunun."
     },
     "surface": {
       "off": "Sohbet uygulamalarını bağlama kapatıldı. Ayarlarınızın şu anki halini görmek için sayfayı yenileyin.",
@@ -22300,7 +22297,7 @@
     "planMonth": "{{plan}}, aylık",
     "planYear": "{{plan}}, yıllık",
     "people": "Kişiler",
-    "storage": "Depolama",
+    "files": "Dosyalar",
     "usedOf": "{{used}} / {{limit}}",
     "seatsPaid_one": "{{count}} ücreti ödenmiş yer",
     "seatsPaid_other": "{{count}} ücreti ödenmiş yer",
@@ -23917,12 +23914,12 @@
     "onMonth": "{{plan}} planındasınız, aylık",
     "onYear": "{{plan}} planındasınız, yıllık",
     "room": {
-      "both_one": "{{people}} kişi ve {{files}} depolama için yer var.",
-      "both_other": "{{people}} kişi ve {{files}} depolama için yer var.",
-      "people_one": "{{people}} kişi için yer var, depolamada sınır yok.",
-      "people_other": "{{people}} kişi için yer var, depolamada sınır yok.",
-      "files": "{{files}} depolama için yer var, kişi sayısında sınır yok.",
-      "none": "Kişi ve depolama sınırı yok."
+      "both_one": "{{people}} kişi ve {{files}} dosya için yer var.",
+      "both_other": "{{people}} kişi ve {{files}} dosya için yer var.",
+      "people_one": "{{people}} kişi için yer var, dosyalarda sınır yok.",
+      "people_other": "{{people}} kişi için yer var, dosyalarda sınır yok.",
+      "files": "{{files}} dosya için yer var, kişi sayısında sınır yok.",
+      "none": "Kişi ve dosya sınırı yok."
     },
     "computer": {
       "on": "Bilgisayarınız açık.",
@@ -26007,7 +26004,24 @@
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
     "chip": {
-      "thinking": "Düşünüyor"
+      "thinking": "Düşünüyor",
+      "working": "Çalışıyor"
+    },
+    "raiseHand": "El kaldır",
+    "popOut": "Ayrı pencerede aç",
+    "backToApp": "Uygulamaya dön",
+    "captionPending": "Söyledikleriniz yazılıyor",
+    "quiet": "Konuşması durduruldu. {{name}} dinlemeye devam ediyor ve sohbette yanıtlıyor.",
+    "tile": {
+      "actions": "{{name}} için işlemler",
+      "handRaised": "{{name}} el kaldırdı",
+      "lowerHand": "Eli indir",
+      "stopSpeaking": "Konuşmasını durdur",
+      "letSpeak": "Yeniden konuşsun",
+      "muteForMe": "Benim için sesi kapat",
+      "unmuteForMe": "Benim için sesi aç",
+      "mutedForYou": "Sizin için sesi kapalı",
+      "remove": "Aramadan çıkar"
     },
     "joiningSoon": "{{name}} birazdan katılacak",
     "capped": "Bu ayın ses süresi doldu. {{name}} dinlemeye ve not almaya devam eder, sohbette yanıt verir. Ses {{date}} tarihinde geri gelir.",
@@ -26031,6 +26045,7 @@
       "idle": "Arama 5 dakikalık sessizlikten sonra sona erdi.",
       "ended": "Arama sona erdi.",
       "left": "Aramadan ayrıldınız.",
+      "removed": "Aramadan çıkarıldınız.",
       "again": "Tekrar ara"
     },
     "problem": {
@@ -26074,6 +26089,11 @@
     "recap": "Özet",
     "transcript": "Döküm",
     "noTranscript": "Bu aramanın dökümü yok.",
-    "due": "Son tarih {{date}}"
+    "due": "Son tarih {{date}}",
+    "downloadText": "Metni indir",
+    "downloadCsv": "CSV indir",
+    "csvTime": "Zaman",
+    "csvSpeaker": "Konuşan",
+    "csvText": "Söylenen"
   }
 }

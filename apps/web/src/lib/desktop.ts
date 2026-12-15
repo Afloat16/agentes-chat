@@ -463,6 +463,11 @@ export const thisMac = {
       | { icon: string }
       | { agent: { orgId: string; id: string; name: string; look: object; dock: string; window: string } },
   ) => invoke<{ icon?: string; agent?: unknown }>({ kind: "appIcon", ...pick }),
+  /**
+   * The call in this window alone, small and always on top (`on`), or the window back as it was: the site's "Pop out"
+   * in a call. Only apps that say `callFloat`.
+   */
+  callFloat: (on: boolean) => invoke<unknown>({ kind: "callFloat", on }),
   /** The Dock's badge: how many wait on the person, and unread (a dot when nothing waits). */
   badge: (waiting: number, unread: number) => invoke<unknown>({ kind: "badge", waiting, unread }),
   /** The Mac's Go menu: the person's organizations (⌘⌥1–9). */

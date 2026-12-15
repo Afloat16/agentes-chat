@@ -13745,14 +13745,9 @@
     "s3": "你自己的存储",
     "s3Text": "Cloudflare R2、Amazon S3、Backblaze B2 或其他兼容 S3 的存储。",
     "current": "使用中",
-    "split": {
-      "files": "文件",
-      "computer": "工作区的电脑"
-    },
     "computer": {
       "title": "工作区的电脑",
       "used": "已用 {{used}}，共 {{size}}",
-      "inUse": "已用 {{used}}",
       "bar": "工作区电脑的磁盘",
       "measuring": "正在测量占用空间的内容。",
       "part": {
@@ -13766,7 +13761,7 @@
       },
       "full": "快满了，还剩 {{free}}。智能体可以清理缓存和临时文件，并删除没人再用的内容。",
       "ask": "请释放工作区电脑上的空间：清理缓存和临时文件（包管理器、浏览器、构建工具），以及没人用的 node_modules 文件夹和容器镜像，然后告诉我还有什么占用的空间最多。",
-      "bigger": "另一个套餐带 {{gb}} GB 存储空间。"
+      "bigger": "另一个套餐带 {{gb}} GB 的磁盘。"
     },
     "usage": {
       "files": "{{size}} 文件",
@@ -16780,7 +16775,9 @@
       "ended": "此通话已结束。开始新的通话即可再次交谈。",
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
-      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。"
+      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
+      "removeForbidden": "只有所有者和管理员可以把人移出通话。",
+      "removeSelf": "要自己离开通话，请点按“离开”。"
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -21799,7 +21796,7 @@
     "planMonth": "{{plan}}，按月付费",
     "planYear": "{{plan}}，按年付费",
     "people": "成员",
-    "storage": "存储",
+    "files": "文件",
     "usedOf": "{{used}} / {{limit}}",
     "seatsPaid_other": "已付费 {{count}} 个席位",
     "noLimit": "无限制",
@@ -23439,10 +23436,10 @@
     "onMonth": "你已开通 {{plan}} 套餐，按月付费",
     "onYear": "你已开通 {{plan}} 套餐，按年付费",
     "room": {
-      "both_other": "可容纳 {{people}} 人，存储空间 {{files}}。",
-      "people_other": "可容纳 {{people}} 人，存储空间不限。",
-      "files": "存储空间 {{files}}，人数不限。",
-      "none": "人数和存储空间均不限。"
+      "both_other": "可容纳 {{people}} 人，文件空间 {{files}}。",
+      "people_other": "可容纳 {{people}} 人，文件空间不限。",
+      "files": "文件空间 {{files}}，人数不限。",
+      "none": "人数和文件空间均不限。"
     },
     "computer": {
       "on": "你的电脑已开机。",
@@ -25498,7 +25495,24 @@
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
     "chip": {
-      "thinking": "在思考"
+      "thinking": "在思考",
+      "working": "工作中"
+    },
+    "raiseHand": "举手",
+    "popOut": "在窗口中打开",
+    "backToApp": "返回应用",
+    "captionPending": "正在记录你说的话",
+    "quiet": "已停止发言。{{name}} 仍在听，并会在聊天中回答。",
+    "tile": {
+      "actions": "{{name}} 的操作",
+      "handRaised": "{{name}} 举手了",
+      "lowerHand": "放下手",
+      "stopSpeaking": "让其停止发言",
+      "letSpeak": "允许再次发言",
+      "muteForMe": "为我静音",
+      "unmuteForMe": "为我取消静音",
+      "mutedForYou": "已为你静音",
+      "remove": "移出通话"
     },
     "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
@@ -25522,6 +25536,7 @@
       "idle": "安静 5 分钟后，通话已结束。",
       "ended": "通话已结束。",
       "left": "你已离开通话。",
+      "removed": "你已被移出通话。",
       "again": "再次呼叫"
     },
     "problem": {
@@ -25563,6 +25578,11 @@
     "recap": "总结",
     "transcript": "文字记录",
     "noTranscript": "此通话没有文字记录。",
-    "due": "截止 {{date}}"
+    "due": "截止 {{date}}",
+    "downloadText": "下载文本",
+    "downloadCsv": "下载 CSV",
+    "csvTime": "时间",
+    "csvSpeaker": "发言人",
+    "csvText": "内容"
   }
 }

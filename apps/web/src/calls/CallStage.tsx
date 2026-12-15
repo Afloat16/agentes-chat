@@ -1,9 +1,11 @@
 import { useAgents, useChannelCall, useInviteAgentToCall } from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
+import { myCaptionPending } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { dateFormat } from "@agenteschat/client/lib/format";
+import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
   Dialog,
   DialogBody,
@@ -11,7 +13,9 @@ import {
   CallControls as KitCallControls,
   Locked,
   MediaRowButton,
+  PixelSpinner,
   ScrollArea,
+  useNow,
 } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +27,13 @@ import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
 import { screenShareSupported } from "./media";
+
+/** "3:12" since the call started, ticking. */
+export function CallClock({ since }: { since: string | null }) {
+  const now = useNow(since ? 1000 : false);
+  if (!since) return null;
+  return <span className="call-clock">{taskClock(now - Date.parse(since))}</span>;
+}
 
 /** "January 1": when voice comes back, in the reader's language. */
 export function useVoiceBackOn(): string {
@@ -53,6 +64,8 @@ export function useStageMembers(channelId: string): { members: CallMember[]; joi
         screenOn: false,
         activity: null,
         voice: p.voice,
+        hand: null,
+        quiet: false,
       }));
     return { members, joining };
   }, [members, call]);
@@ -70,7 +83,13 @@ export function CallCaptions() {
   const me = useOrg().me.user.id;
   const box = useRef<HTMLElement>(null);
   const pinned = useRef(true);
-  const shown = on && captions.length > 0;
+  // My own words on their way: my face and the loader while I speak, until the hearing writes them (agents hear).
+  const mySpeech = useCallState((s) => s.mySpeech);
+  const heard = useCallState((s) => s.members.some((m) => m.kind === "agent"));
+  const waiting = on && heard && mySpeech.since !== null && (mySpeech.captionAt ?? 0) < mySpeech.since;
+  const now = useNow(waiting && !mySpeech.speaking ? 1000 : false);
+  const pending = waiting && myCaptionPending(mySpeech, now);
+  const shown = on && (captions.length > 0 || pending);
   // A box that just appeared (captions turned back on) opens on the newest line, whatever was scrolled before.
   useLayoutEffect(() => {
     if (shown) pinned.current = true;
@@ -79,7 +98,7 @@ export function CallCaptions() {
   useLayoutEffect(() => {
     const el = box.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [captions, shown]);
+  }, [captions, shown, pending]);
   if (!shown) return null;
   return (
     <ScrollArea
@@ -105,6 +124,14 @@ export function CallCaptions() {
           </p>
         );
       })}
+      {pending && (
+        <p className="call-captions__line ac-iconline" data-pending>
+          <ActorAvatar actor={{ type: "person", id: me }} name={name("person", me)} size="xs" />
+          <span className="call-captions__words">
+            <b>{t("call.you")}</b> <PixelSpinner size={14} label={t("call.captionPending")} />
+          </span>
+        </p>
+      )}
     </ScrollArea>
   );
 }
@@ -180,18 +207,24 @@ export function CallControls({
   compact = false,
   start,
   end,
+  onPopOut,
 }: {
   compact?: boolean;
   start?: ReactNode;
   end?: ReactNode;
+  /** The small window's own: float the call in a window of its own. */
+  onPopOut?: () => void;
 }) {
   const { t } = useTranslation();
   const calls = useCalls();
   const s = useCallState((x) => x);
+  const me = useOrg().me.user.id;
   const [inviting, setInviting] = useState(false);
   if (!calls || !s.callId) return null;
   const hasAgent = s.members.some((m) => m.kind === "agent");
   const present = new Set(s.members.filter((m) => m.kind === "agent").map((m) => m.id));
+  const meId = `u:${me}`;
+  const handUp = s.members.some((m) => m.identity === meId && m.hand !== null);
   return (
     <>
       <KitCallControls
@@ -203,6 +236,8 @@ export function CallControls({
           cameraOff: t("call.cameraOff"),
           share: t("call.shareOn"),
           captions: t("call.captions"),
+          hand: t("call.raiseHand"),
+          popOut: t("call.popOut"),
           invite: t("call.invite"),
           leave: t("call.leave"),
         }}
@@ -214,6 +249,9 @@ export function CallControls({
         onShare={compact || !screenShareSupported() ? undefined : calls.toggleScreen}
         captions={hasAgent ? s.captionsOn : undefined}
         onCaptions={hasAgent ? calls.toggleCaptions : undefined}
+        hand={compact ? undefined : handUp}
+        onHand={compact ? undefined : calls.toggleHand}
+        onPopOut={onPopOut}
         onInvite={compact ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
         leaving={s.status === "connecting"}
@@ -228,6 +266,7 @@ export function CallStage({ channelId }: { channelId: string }) {
   const { t } = useTranslation();
   const { members, joining } = useStageMembers(channelId);
   const status = useCallState((s) => s.status);
+  const startedAt = useCallState((s) => s.startedAt);
   const me = useOrg().me.user.id;
   const back = useVoiceBackOn();
   const count = members.length + joining.length;
@@ -247,7 +286,8 @@ export function CallStage({ channelId }: { channelId: string }) {
         ))}
       </div>
       <CallCaptions />
-      <CallControls />
+      {/* How long the call has gone on, at the bar's start (the kit drops it under 400 wide). */}
+      <CallControls start={status === "connected" ? <CallClock since={startedAt} /> : undefined} />
     </section>
   );
 }

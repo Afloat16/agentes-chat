@@ -14325,14 +14325,9 @@
     "s3": "Je eigen opslag",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 of een andere S3-compatibele dienst.",
     "current": "In gebruik",
-    "split": {
-      "files": "Bestanden",
-      "computer": "Computer van de werkruimte"
-    },
     "computer": {
       "title": "Computer van de werkruimte",
       "used": "{{used}} van {{size}} in gebruik",
-      "inUse": "{{used}} in gebruik",
       "bar": "Schijf van de computer van de werkruimte",
       "measuring": "Meten wat de ruimte inneemt.",
       "part": {
@@ -14346,7 +14341,7 @@
       },
       "full": "Bijna vol, nog {{free}} over. Een agent kan caches en tijdelijke bestanden legen en verwijderen wat niemand meer gebruikt.",
       "ask": "Maak ruimte vrij op de computer van de werkruimte: leeg caches en tijdelijke bestanden (pakketbeheerders, browsers, buildtools), node_modules-mappen en container-images die niemand gebruikt, en vertel me daarna wat verder de meeste ruimte inneemt.",
-      "bigger": "Een ander abonnement heeft {{gb}} GB opslag."
+      "bigger": "Een ander abonnement heeft een schijf van {{gb}} GB."
     },
     "usage": {
       "files": "{{size}} aan bestanden",
@@ -17412,7 +17407,9 @@
       "ended": "Dit gesprek is beëindigd. Start een nieuw gesprek om weer te praten.",
       "unavailable": "Bellen staat nu niet aan in deze workspace. Laad opnieuw om te zien hoe het er nu voor staat.",
       "agentNotHere": "Alleen de eigen agent van dit gesprek komt in de call. Bel andere agents vanuit hun eigen gesprekken.",
-      "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen."
+      "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen.",
+      "removeForbidden": "Alleen eigenaren en admins kunnen iemand uit een gesprek halen.",
+      "removeSelf": "Wil je zelf het gesprek verlaten, tik dan op Verlaten."
     },
     "surface": {
       "off": "Het koppelen van chat-apps is uitgezet. Laad opnieuw om je instellingen te zien zoals ze nu zijn.",
@@ -22498,7 +22495,7 @@
     "planMonth": "{{plan}}, maandelijks",
     "planYear": "{{plan}}, jaarlijks",
     "people": "Mensen",
-    "storage": "Opslag",
+    "files": "Bestanden",
     "usedOf": "{{used}} van {{limit}}",
     "seatsPaid_one": "{{count}} betaalde plek",
     "seatsPaid_other": "{{count}} betaalde plekken",
@@ -24175,12 +24172,12 @@
     "onMonth": "Je zit op {{plan}}, maandelijks",
     "onYear": "Je zit op {{plan}}, jaarlijks",
     "room": {
-      "both_one": "Ruimte voor {{people}} persoon en {{files}} opslag.",
-      "both_other": "Ruimte voor {{people}} mensen en {{files}} opslag.",
-      "people_one": "Ruimte voor {{people}} persoon, zonder limiet op opslag.",
-      "people_other": "Ruimte voor {{people}} mensen, zonder limiet op opslag.",
-      "files": "Ruimte voor {{files}} opslag, zonder limiet op mensen.",
-      "none": "Geen limiet op mensen of opslag."
+      "both_one": "Ruimte voor {{people}} persoon en {{files}} aan bestanden.",
+      "both_other": "Ruimte voor {{people}} mensen en {{files}} aan bestanden.",
+      "people_one": "Ruimte voor {{people}} persoon, zonder limiet op bestanden.",
+      "people_other": "Ruimte voor {{people}} mensen, zonder limiet op bestanden.",
+      "files": "Ruimte voor {{files}} aan bestanden, zonder limiet op mensen.",
+      "none": "Geen limiet op mensen of bestanden."
     },
     "computer": {
       "on": "Je computer staat aan.",
@@ -26267,7 +26264,24 @@
     "connecting": "Verbinden",
     "reconnecting": "Opnieuw verbinden",
     "chip": {
-      "thinking": "Denkt na"
+      "thinking": "Denkt na",
+      "working": "Aan het werk"
+    },
+    "raiseHand": "Hand opsteken",
+    "popOut": "In eigen venster openen",
+    "backToApp": "Terug naar de app",
+    "captionPending": "Schrijft op wat je zegt",
+    "quiet": "Spreekt niet meer. {{name}} luistert nog en antwoordt in de chat.",
+    "tile": {
+      "actions": "Acties voor {{name}}",
+      "handRaised": "{{name}} heeft een hand opgestoken",
+      "lowerHand": "Hand laten zakken",
+      "stopSpeaking": "Laten stoppen met praten",
+      "letSpeak": "Weer laten praten",
+      "muteForMe": "Dempen voor mij",
+      "unmuteForMe": "Geluid aan voor mij",
+      "mutedForYou": "Gedempt voor jou",
+      "remove": "Uit het gesprek halen"
     },
     "joiningSoon": "{{name}} komt er zo bij",
     "capped": "De spreektijd voor deze maand is op. {{name}} blijft luisteren, maakt notities en antwoordt in de chat. De stem komt terug op {{date}}.",
@@ -26291,6 +26305,7 @@
       "idle": "Het gesprek is gestopt na 5 stille minuten.",
       "ended": "Het gesprek is afgelopen.",
       "left": "Je hebt het gesprek verlaten.",
+      "removed": "Je bent uit het gesprek gehaald.",
       "again": "Opnieuw bellen"
     },
     "problem": {
@@ -26334,6 +26349,11 @@
     "recap": "Samenvatting",
     "transcript": "Transcript",
     "noTranscript": "Dit gesprek heeft geen transcript.",
-    "due": "Deadline {{date}}"
+    "due": "Deadline {{date}}",
+    "downloadText": "Tekst downloaden",
+    "downloadCsv": "CSV downloaden",
+    "csvTime": "Tijd",
+    "csvSpeaker": "Spreker",
+    "csvText": "Gezegd"
   }
 }

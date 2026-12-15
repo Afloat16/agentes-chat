@@ -18,6 +18,7 @@ import {
   callIdleStage,
   callIdleStart,
 } from "@agenteschat/client/lib/call-idle";
+import { HAND_SPEECH_MS, handComesDown, mySpeechCaptioned } from "@agenteschat/client/lib/call-room";
 import {
   callSoundsBetween,
   RING_BACK_FIRST_MS,
@@ -34,6 +35,7 @@ import {
   peopleIn,
   useCallSnapshot,
   withCaption,
+  withMembers,
 } from "@agenteschat/client/lib/call-store";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { stopVoicePlayback } from "@agenteschat/ui";
@@ -56,6 +58,10 @@ export interface CallsValue {
   toggleCamera(): void;
   toggleScreen(): void;
   toggleCaptions(): void;
+  /** Raises or lowers my hand for everyone in the call. */
+  toggleHand(): void;
+  /** Turns someone down on this device only ("Mute for me"), or back up. */
+  silence(identity: string, on: boolean): void;
   setExpanded(expanded: boolean): void;
   /** "Stay" on Still here?, or any tap in the call: it isn't idle. */
   stay(): void;
@@ -183,14 +189,22 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         idle.current = callIdleStart(Date.now());
         const handle = await connect(join, {
           on: {
-            members: (members) => store.set({ members }),
+            members: (members) => {
+              store.set((s) => withMembers(s, members, me, Date.now()));
+              // Someone who left and came back is a new participant in the room, at full volume again.
+              for (const identity of store.get().silenced) media.current?.setVolume(identity, 0);
+            },
             face: (identity, event) =>
               store.set((s) => ({
                 faces: { ...s.faces, [identity]: applyFaceEvent(s.faces[identity] ?? FACE_IDLE, event, Date.now()) },
               })),
-            caption: (caption) => store.set((s) => ({ captions: withCaption(s.captions, caption) })),
+            caption: (caption) =>
+              store.set((s) => ({
+                captions: withCaption(s.captions, caption),
+                mySpeech: caption.speaker === me ? mySpeechCaptioned(s.mySpeech, Date.now()) : s.mySpeech,
+              })),
             status: (status) => {
-              if (status === "ended") finish("ended");
+              if (status === "ended" || status === "removed") finish(status);
               else store.set({ status });
             },
             speaking: () => {
@@ -217,7 +231,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connect, finish, leave, orgId, postActivity, qc, store],
+    [api, clientId, connect, finish, leave, me, orgId, postActivity, qc, store],
   );
 
   // Holds the tab on its version while in a call: an update's reload would drop it.
@@ -284,6 +298,20 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     };
   }, [ringingBack]);
 
+  // My raised hand comes down once I have the floor: speaking for a moment after raising it.
+  const myHand = useCallSnapshot(store, (s) => s.members.find((m) => m.identity === me)?.hand ?? null);
+  const mySpeechSince = useCallSnapshot(store, (s) => (s.mySpeech.speaking ? s.mySpeech.since : null));
+  useEffect(() => {
+    if (myHand === null || mySpeechSince === null || mySpeechSince < myHand) return;
+    const timer = setTimeout(
+      () => {
+        if (handComesDown(myHand, mySpeechSince, Date.now())) void media.current?.setHand(false).catch(() => {});
+      },
+      Math.max(0, mySpeechSince + HAND_SPEECH_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [myHand, mySpeechSince]);
+
   const stay = useCallback(() => {
     idle.current = callIdleActivity(idle.current, Date.now());
     store.set({ idle: "active" });
@@ -339,6 +367,16 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       toggleCamera: () => toggle("cameraOn", (m, on) => m.setCamera(on)),
       toggleScreen: () => toggle("screenOn", (m, on) => m.setScreen(on)),
       toggleCaptions: () => store.set((s) => ({ captionsOn: !s.captionsOn })),
+      toggleHand: () => {
+        const up = store.get().members.find((m) => m.identity === me)?.hand != null;
+        void media.current?.setHand(!up).catch(() => {});
+      },
+      silence: (identity, on) => {
+        media.current?.setVolume(identity, on ? 0 : 1);
+        store.set((s) => ({
+          silenced: on ? [...new Set([...s.silenced, identity])] : s.silenced.filter((x) => x !== identity),
+        }));
+      },
       setExpanded: (expanded) => store.set({ expanded }),
       stay,
       retryMic: () => {
@@ -366,7 +404,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       shown,
       markShown,
     }),
-    [api, available, leave, markShown, orgId, ringing, shown, start, stay, store, toggle],
+    [api, available, leave, markShown, me, orgId, ringing, shown, start, stay, store, toggle],
   );
 
   return <CallsContext.Provider value={value}>{children}</CallsContext.Provider>;

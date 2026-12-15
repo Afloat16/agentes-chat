@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconName, InkOrbit, PressScale, Text, useTheme } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
 import { AgentFace, Face } from "../shared/Face";
@@ -76,7 +76,9 @@ export function CallTile({
   face,
   viewer,
   still,
+  silenced = false,
   onCapped,
+  onMenu,
 }: {
   t: TFunction;
   tile: Tile;
@@ -85,7 +87,11 @@ export function CallTile({
   viewer: string;
   /** Reduced motion: faces keep their eyes and gaze, never a smile that comes and goes. */
   still: boolean;
+  /** Turned down on this phone only ("Mute for me"). */
+  silenced?: boolean;
   onCapped: (agentId: string) => void;
+  /** A long press: what can be done to them (the web's ⋯). */
+  onMenu?: () => void;
 }) {
   const { colors } = useTheme();
   const dir = useDirectory();
@@ -98,10 +104,14 @@ export function CallTile({
   const size = Math.round(width * 0.4);
   const now = Date.now();
   const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
+  const hand = tile.hand !== null ? t("call.tile.handRaised", { name }) : null;
   return (
-    <View
+    <Pressable
       accessible
-      accessibilityLabel={[name, chip].filter(Boolean).join(", ")}
+      accessibilityLabel={[name, hand, chip].filter(Boolean).join(", ")}
+      accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
+      onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
+      onLongPress={onMenu}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
     >
       <View style={[styles.faceRoom, tile.chip === "joining" && styles.joining]}>
@@ -111,8 +121,8 @@ export function CallTile({
           <AgentFace
             agentId={tile.id}
             size={size}
-            mode={tile.chip === "thinking" ? "think" : "idle"}
-            aura={false}
+            mode={tile.atWork ? "think" : "idle"}
+            aura={tile.atWork}
             gaze={gaze}
             expression={!still && face && face.happyUntil > now ? "happy" : undefined}
           />
@@ -126,14 +136,24 @@ export function CallTile({
         </Text>
         {chip ? (
           <View style={styles.chip}>
-            {tile.chip === "thinking" ? <InkOrbit size={12} /> : null}
+            {tile.atWork ? <InkOrbit size={12} /> : null}
             <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
               {chip}
             </Text>
           </View>
         ) : null}
       </View>
-      {tile.muted ? (
+      {hand ? (
+        <View style={[styles.hand, styles.center, { backgroundColor: colors.amber }]}>
+          <Icon name="hand" size={16} color={colors.bg} />
+        </View>
+      ) : null}
+      {silenced ? (
+        <View style={[styles.mark, styles.markSecond, styles.center, { backgroundColor: colors.bg }]}>
+          <Icon name="mute" size={16} color={colors.muted} />
+        </View>
+      ) : null}
+      {tile.muted || tile.quiet ? (
         <View style={[styles.mark, styles.center, { backgroundColor: colors.bg }]}>
           <Icon name="micOff" size={16} color={colors.muted} />
         </View>
@@ -149,7 +169,7 @@ export function CallTile({
           <Icon name="micOff" size={16} color={colors.amberInk} />
         </PressScale>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
@@ -175,6 +195,16 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: SPACE[2],
     right: SPACE[2],
+    width: SPACE[8],
+    height: SPACE[8],
+    borderRadius: SPACE[4],
+  },
+  // Beside the first mark, toward the middle.
+  markSecond: { right: SPACE[2] + SPACE[8] + SPACE[1] },
+  hand: {
+    position: "absolute",
+    top: SPACE[2],
+    left: SPACE[2],
     width: SPACE[8],
     height: SPACE[8],
     borderRadius: SPACE[4],

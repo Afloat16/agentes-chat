@@ -83,6 +83,14 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     json: { voiceId: "v2", callLook: "expressive" },
   });
   expect(((await changed.json()) as { callLook: string }).callLook).toBe("expressive");
+  const quieted = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents/${agentId}/quiet`, {
+    json: { quiet: true },
+  });
+  expect(quieted.status).toBe(200);
+  expect(voice.quiet.has(`${call.id}:${agentId}`)).toBe(true);
+  const out = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/someone-else`, { method: "DELETE" });
+  expect(out.status).toBe(200);
+  expect(voice.removed).toEqual([`${call.id}:u:someone-else`]);
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };

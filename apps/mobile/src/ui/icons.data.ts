@@ -296,6 +296,12 @@ export const ICONS = {
   video: [r(3, 6.5, 12.5, 11, 2.5), p("M15.5 10.5 21 7.5v9l-5.5-3")],
   videoOff: [r(3, 6.5, 12.5, 11, 2.5), p("M15.5 10.5 21 7.5v9l-5.5-3"), p("M3 3.5l18 17")],
   captions: [r(3, 5.5, 18, 13, 2.5), p("M10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6")],
+  // A raised hand in a call: the web's (kit `hand`) on this grid.
+  hand: [
+    p(
+      "M8.4 12.6V6.3a1.5 1.5 0 0 1 3 0v5.1M11.4 10.8v-6a1.5 1.5 0 0 1 3 0v6M14.4 11.4V6.6a1.5 1.5 0 0 1 3 0v7.2c0 3.84-2.52 6.6-6.24 6.6-2.4 0-3.96-1.08-5.28-3l-1.92-3a1.44 1.44 0 0 1 2.4-1.68L8.4 14.4",
+    ),
+  ],
 } satisfies Record<string, IconShape[]>;
 
 export type IconName = keyof typeof ICONS;

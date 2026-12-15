@@ -32,6 +32,12 @@ export interface FakeRoom {
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
   hang?: boolean;
+  /** Raised hands: when each went up (ms). */
+  hands?: Record<string, number>;
+  /** Agents someone stopped from speaking. */
+  quiet?: string[];
+  /** Who speaks now, said once the room is up (my own identity too): for the small window and my caption line. */
+  speakingLater?: string[];
 }
 
 export interface FakeVoiceCalls {
@@ -137,6 +143,15 @@ export function createFakeCalls(
       const call = find(callId);
       return set(call, { participants: call.participants.filter((p) => !(p.kind === "agent" && p.id === agentId)) });
     },
+    quietAgent: async (_orgId, callId, agentId, quiet) => {
+      record("calls.quietAgent", callId, agentId, quiet);
+      return find(callId);
+    },
+    removePerson: async (_orgId, callId, userId) => {
+      record("calls.removePerson", callId, userId);
+      const call = find(callId);
+      return set(call, { participants: call.participants.filter((p) => !(p.kind === "person" && p.id === userId)) });
+    },
     transcript: async (_orgId, callId) => ({ items: calls().transcripts[callId] ?? [] }),
     makeTasks: async (_orgId, callId) => {
       record("calls.makeTasks", callId);
@@ -154,11 +169,14 @@ export function createFakeCalls(
     voices: async () => calls().voices,
     voicePreviewUrl: (orgId, voiceId, lang) => `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}`,
   };
-  fakeRooms.set(client, calls);
+  fakeRooms.set(client, { calls, me });
   return client;
 }
 
-const fakeRooms = new WeakMap<CallsApi, () => FakeVoiceCalls>();
+const fakeRooms = new WeakMap<CallsApi, { calls: () => FakeVoiceCalls; me: () => string }>();
+
+/** What each test's media did on this device: who it turned down ("Mute for me"). */
+export const fakeVolumes = new WeakMap<ApiClient, Record<string, number>>();
 
 /**
  * The media side of calls in tests and stories: the room is the fake server's call (its people and agents "in"),
@@ -166,11 +184,14 @@ const fakeRooms = new WeakMap<CallsApi, () => FakeVoiceCalls>();
  */
 export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
   return async (join, { on }) => {
-    const calls = fakeRooms.get(api.calls)?.();
+    const fake = fakeRooms.get(api.calls);
+    const calls = fake?.calls();
     const call = await api.calls.get("", join.token.replace(/^fake:/, ""));
     const room = calls?.room ?? {};
     if (room.fail) throw new CallMediaError(room.fail);
     if (room.hang) return new Promise<never>(() => {});
+    let speaking = room.speaking ?? [];
+    let hands = { ...room.hands };
     const members = (): CallMember[] =>
       call.participants
         .filter((p) => p.state === "in")
@@ -180,25 +201,43 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
             identity,
             kind: p.kind,
             id: p.id,
-            speaking: room.speaking?.includes(identity) ?? false,
+            speaking: speaking.includes(identity),
             micOn: true,
             cameraOn: room.camera?.includes(identity) ?? false,
             screenOn: false,
             activity: p.kind === "agent" ? (room.activity?.[identity] ?? "listening") : null,
             voice: p.kind === "agent" ? (room.capped ? "capped" : "on") : null,
+            hand: hands[identity] ?? null,
+            quiet: room.quiet?.includes(identity) ?? false,
           };
         });
     queueMicrotask(() => {
       on.members(members());
       for (const caption of room.captions ?? []) on.caption(caption);
+      if (room.speakingLater) {
+        speaking = room.speakingLater;
+        on.members(members());
+      }
     });
     const level = { current: 0 };
+    const volumes: Record<string, number> = {};
+    fakeVolumes.set(api, volumes);
     return {
       setMic: async () => {},
       setCamera: async () => {},
       setScreen: async () => {},
       attachVideo: () => () => {},
       level: () => level,
+      setVolume: (identity, volume) => {
+        volumes[identity] = volume;
+      },
+      setHand: async (up) => {
+        const mine = callIdentity("person", fake?.me() ?? "me");
+        hands = { ...hands };
+        if (up) hands[mine] = Date.now();
+        else delete hands[mine];
+        on.members(members());
+      },
       disconnect: () => {},
     };
   };

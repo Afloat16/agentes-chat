@@ -1,6 +1,8 @@
+import { myCaptionPending } from "@agenteschat/client/lib/call-room";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,10 +16,12 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useOrg } from "@/providers/org";
 import {
   Button,
   haptics,
   IconButton,
+  InkOrbit,
   Notice,
   SheetSurface,
   Text,
@@ -31,9 +35,21 @@ import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
+import { pickOne, showActionSheet } from "../shared/PickerSheet";
 import { useCallPlace, useJoinCall } from "./entry";
-import { agentsIn, callClock, callerOf, columnsFor, identityOf, ringsHere, tilesOf, voiceBackOn } from "./logic";
+import {
+  agentsIn,
+  callClock,
+  callerOf,
+  columnsFor,
+  identityOf,
+  ringsHere,
+  type Tile,
+  type TileAction,
+  tileActions,
+  tilesOf,
+  voiceBackOn,
+} from "./logic";
 import { CallTile, RoundControl } from "./parts";
 import { useCall, useCalls } from "./queries";
 import {
@@ -41,10 +57,13 @@ import {
   forgetCall,
   leaveCall,
   markActive,
+  myHand,
   setCamera,
   setCaptions,
+  setHand,
   setMic,
   setSpeaker,
+  silence,
   useCallSession,
 } from "./session";
 import type { CallView } from "./types";
@@ -217,11 +236,13 @@ function Ended({ session }: { session: CallSession | null }) {
         <Text variant="callout" tone="muted" style={styles.centred}>
           {failed
             ? t("mobile.phoneCall.failedText")
-            : session?.end === "idle"
-              ? t("mobile.phoneCall.endedIdle")
-              : length
-                ? t("mobile.phoneCall.endedLength", { time: length })
-                : t("mobile.phoneCall.endedOther")}
+            : session?.end === "removed"
+              ? t("mobile.phoneCall.endedRemoved")
+              : session?.end === "idle"
+                ? t("mobile.phoneCall.endedIdle")
+                : length
+                  ? t("mobile.phoneCall.endedLength", { time: length })
+                  : t("mobile.phoneCall.endedOther")}
         </Text>
         <Button variant="secondary" wide label={t("mobile.phoneCall.close")} onPress={() => goBack()} />
       </View>
@@ -247,10 +268,13 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const columns = columnsFor(tiles.length);
   const tileWidth = width > 0 ? Math.floor((width - SPACE[2] * (columns - 1)) / columns) : 0;
   const hasAgent = tiles.some((x) => x.kind === "agent");
+  const { org } = useOrg();
   const captions = session.captions ? session.captionLines : [];
+  // My own words on their way: my face and the loader while I speak, until the hearing writes them (agents hear).
+  const pending = session.captions && hasAgent && myCaptionPending(session.mySpeech, Date.now());
   const captionBox = useRef<ScrollViewInstance>(null);
   const captionsPinned = useRef(true);
-  const captionsShown = captions.length > 0;
+  const captionsShown = captions.length > 0 || pending;
   // A caption box that just appeared (captions turned back on) opens on the newest line, whatever was scrolled before.
   useLayoutEffect(() => {
     if (captionsShown) captionsPinned.current = true;
@@ -290,11 +314,57 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       toast({ title: errorText(t, error, i18n.language), icon: "x" });
     }
   };
+  const handUp = myHand(session) !== null;
+  /** A tile's long press: what can be done to them, as the web's ⋯. */
+  const tileMenu = (tile: Tile) => {
+    markActive();
+    const name =
+      tile.kind === "agent" ? (dir.anyAgent(tile.id)?.name ?? "") : dir.nameOf({ type: "person", id: tile.id });
+    const silenced = session.silenced.includes(tile.identity);
+    const failed = (error: unknown) => toast({ title: errorText(t, error, i18n.language), icon: "x" });
+    const may = { talk: dir.anyAgent(tile.id)?.canTalk !== false, manage: can(org, "manage_members") };
+    const offer: Record<TileAction, Parameters<typeof showActionSheet>[1][number]> = {
+      hand: {
+        label: handUp ? t("call.tile.lowerHand") : t("call.raiseHand"),
+        icon: "hand",
+        onPress: () => void setHand(!handUp),
+      },
+      quiet: {
+        label: tile.quiet ? t("call.tile.letSpeak") : t("call.tile.stopSpeaking"),
+        icon: tile.quiet ? "sound" : "stop",
+        onPress: () => void calls.quietAgent(orgId, session.callId, tile.id, !tile.quiet).catch(failed),
+      },
+      silence: {
+        label: silenced ? t("call.tile.unmuteForMe") : t("call.tile.muteForMe"),
+        icon: silenced ? "sound" : "mute",
+        onPress: () => silence(tile.identity, !silenced),
+      },
+      profile: { label: t("profile.viewProfile"), icon: "agent", onPress: () => router.push(`/agent/${tile.id}`) },
+      remove: {
+        label: t("call.tile.remove"),
+        icon: "out",
+        destructive: true,
+        onPress: () =>
+          void (
+            tile.kind === "agent"
+              ? calls.removeAgent(orgId, session.callId, tile.id)
+              : calls.removePerson(orgId, session.callId, tile.id)
+          ).catch(failed),
+      },
+    };
+    const actions = tileActions(tile, may).map((action) => offer[action]);
+    showActionSheet(name || t("mobile.phoneCall.more"), actions);
+  };
   const more = async () => {
     markActive();
     const key = await pickOne({
       title: t("mobile.phoneCall.more"),
       options: [
+        {
+          key: "hand",
+          label: handUp ? t("call.tile.lowerHand") : t("call.raiseHand"),
+          leading: { kind: "icon", name: "hand" },
+        },
         { key: "invite", label: t("mobile.phoneCall.inviteAgent"), leading: { kind: "icon", name: "agent" } },
         ...(hasAgent
           ? [
@@ -308,6 +378,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
         { key: "chat", label: t("mobile.phoneCall.openChat"), leading: { kind: "icon", name: "message" } },
       ],
     });
+    if (key === "hand") void setHand(!handUp);
     if (key === "invite") void invite();
     if (key === "captions") setCaptions(!session.captions);
     if (key === "chat") openChat();
@@ -365,12 +436,14 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                   face={session.faces[tile.identity]}
                   viewer={session.me}
                   still={reduced}
+                  silenced={session.silenced.includes(tile.identity)}
                   onCapped={setTipFor}
+                  onMenu={() => tileMenu(tile)}
                 />
               ))
             : null}
         </ScrollView>
-        {captions.length > 0 ? (
+        {captionsShown ? (
           // About four lines, the newest at the bottom; it follows the newest unless the person scrolled up to read.
           <ScrollView
             ref={captionBox}
@@ -408,6 +481,17 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                 </View>
               );
             })}
+            {pending ? (
+              <View style={styles.captionLine} accessibilityLabel={t("call.captionPending")}>
+                <Face who={{ type: "person", id: meId }} size={CAPTION_FACE} live={false} />
+                <View style={styles.captionPending}>
+                  <Text variant="subhead" style={styles.captionName}>
+                    {t("mobile.phoneCall.you")}
+                  </Text>
+                  <InkOrbit size={12} />
+                </View>
+              </View>
+            ) : null}
           </ScrollView>
         ) : null}
         {tipFor ? (
@@ -483,6 +567,7 @@ const styles = StyleSheet.create({
   captionLine: { flexDirection: "row", alignItems: "flex-start", gap: SPACE[2] },
   captionWords: { flex: 1, minWidth: 0 },
   captionName: { fontWeight: weights.semibold },
+  captionPending: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   // Over the stage: the floating elevation, whose ring is its edge.
   card: { borderRadius: SPACE[4], padding: SPACE[4], gap: SPACE[2] },
   cardActions: { flexDirection: "row", justifyContent: "flex-end", gap: SPACE[2] },
