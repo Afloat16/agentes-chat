@@ -1,5 +1,5 @@
 import { CALL_BACKGROUNDS, type CallBackground } from "@agenteschat/client/lib/call-backgrounds";
-import { Button, Icon, PictureTile, Popover } from "@agenteschat/ui";
+import { Button, PictureTile, Popover } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { paintCallArtOn } from "@/lib/call-art-paint";
@@ -72,7 +72,8 @@ export function BackgroundPicker({ size = "md" }: { size?: "md" | "sm" }) {
               onClick={() => pick(b)}
             >
               {b.kind === "off" ? (
-                <Icon name="close" size={16} />
+                // Its word, not a glyph: a tile of the camera's shape is no icon button.
+                <span className="call-bg__none">{name}</span>
               ) : (
                 <ArtThumb background={b.kind === "art" ? b : BLUR_SAMPLE} />
               )}

@@ -397,6 +397,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
+.call-bg__none {
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+  text-align: center;
+}
 .call-bg__art {
   width: 100%;
   height: 100%;
