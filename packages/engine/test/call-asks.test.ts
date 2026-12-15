@@ -27,7 +27,7 @@ let voice: FakeVoiceService;
 let calls: CallsEngine;
 
 beforeAll(async () => {
-  f = await setup({ reply: { chunks: ["Sure."] } });
+  f = await setup({ reply: () => ({ chunks: ["Sure."] }) });
 });
 afterAll(() => f.close());
 
@@ -130,7 +130,7 @@ test("its answer is spoken in the agent's voice now; a run that stops short only
   await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: call.channelId,
-    author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1, stretchId: null },
+    author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
     body: "It's about four thousand dollars a month, up 5% from last month. The details are in the chat.\n\n- **March:** 3,800\n- **April:** 4,000\n\nhttps://example.com/mrr",
   });
   await sayRunAnswer(calls, { callId: call.id, agentId: f.agent.id, runId: run.id });
