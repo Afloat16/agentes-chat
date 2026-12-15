@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
-import { existsSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { lchown, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -24,9 +24,12 @@ import {
   adbStateOf,
   androidKind,
   androidTransport,
+  avdOf,
   driverlessPhones,
+  emulatorPort,
   FACTS_SHELL,
   findAdb,
+  findEmulator,
   KEYGUARD_SHELL,
   keyguardShowing,
   PNP_SHELL,
@@ -41,6 +44,7 @@ import {
   APPLE_APP,
   appleNeedsYou,
   IOS_MIN,
+  iosBehindSdk,
   needsUsbList,
   parseDevicectl,
   parseLockState,
@@ -55,6 +59,7 @@ import { killTree } from "./exec";
 import { isExecutable } from "./executors";
 import { parseIosFlow, runIosFlow } from "./ios-flow";
 import { readJson, writeJson } from "./json-file";
+import { lastLine } from "./lines";
 import { acquireLock, pidAlive, readLock } from "./lock";
 import { usualDirs } from "./login-path";
 import { isInside } from "./paths";
@@ -89,9 +94,11 @@ export const LOOK_MS = 60_000;
 export const DRIVERLESS_EVERY_MS = 9_000;
 /** How often a known Wi-Fi phone that isn't connected is looked for on the network. */
 export const RECONNECT_MS = 15_000;
-/** The longest screen recording, whatever records it: about 45 MB at 2 Mbps, under the 50 MB file limit. */
+/** The longest screen recording, whatever records it: about 45 MB at 2 Mbps. */
 export const RECORD_MAX_SECONDS = 170;
 export const IPHONE_LOG_MS = 5000;
+/** A started emulator that hasn't exited within this long is starting: a missing system image or a bad AVD ends it sooner. */
+export const EMULATOR_START_MS = 4000;
 const FLOW_MAX_BYTES = 256 * 1024;
 const LOG_MAX_CHARS = 200_000;
 
@@ -204,6 +211,13 @@ export const noDriverWords = (platform: NodeJS.Platform) =>
     ? "Windows has no USB driver for the phone. Install its maker's (Google's for a Pixel, Samsung's for a Galaxy), then plug it in again."
     : "This computer can't open the phone. Add udev rules for it (developer.android.com/studio/run/device), then plug it in again.";
 
+/** The person's steps on the iPhone when iOS refuses UI testing. */
+const UI_STEPS =
+  "On the iPhone: Settings › Privacy & Security › Developer Mode on; Settings › Developer › Enable UI Automation on (off and on again if it already is); enter the passcode when it asks; keep the iPhone unlocked.";
+/** What iOS refusing UI testing is not: the agent was seen asking for a rebuild in Xcode and for terminal access. */
+const UI_NOTHING_ELSE =
+  "Nothing needs rebuilding and no terminal access is needed: this Mac builds and renews the test helper by itself.";
+
 export const REASON_WORDS: Partial<Record<PhoneReason, string>> = {
   unauthorized: "Tap Allow on the phone (check Always allow from this computer first).",
   adb_offline: "The phone shows as offline. Unplug it and plug it back in.",
@@ -222,13 +236,14 @@ export const REASON_WORDS: Partial<Record<PhoneReason, string>> = {
     "Xcode on this Mac isn't signed in to an Apple Account: Xcode › Settings › Apple Accounts, then add one (a free one is enough).",
   apple_team_missing:
     "Xcode is signed in but shows no team yet. In Xcode, make any iOS app, pick your team under Signing & Capabilities and run it on the iPhone once.",
-  ui_not_authorized:
-    "The iPhone refused the test helper's taps. Unlock it and enter its passcode if it asks. If it keeps happening, turn Settings › Developer › Enable UI Automation off and on.",
+  ui_not_authorized: `Screen capture works, but iOS refuses the test helper's taps and other actions (UI Automation isn't allowed). ${UI_STEPS} ${UI_NOTHING_ELSE}`,
   helper_untrusted:
     "The iPhone doesn't trust the test helper yet: on the iPhone, Settings › General › VPN & Device Management, tap the developer, then Trust.",
-  ui_automation_off: "Turn on UI Automation on the iPhone: Settings › Developer › Enable UI Automation.",
+  ui_automation_off: `iOS doesn't allow UI Automation on this iPhone yet. ${UI_STEPS} ${UI_NOTHING_ELSE}`,
   xcode_too_old:
     "This iPhone's iOS is newer than Xcode on this Mac. Install the Xcode matching the iPhone's iOS (27 for iOS 27), then run `xcrun devicectl manage ddis update`.",
+  ios_behind_xcode:
+    "This iPhone's iOS is older than the one Xcode on this Mac is for. Update the iPhone: Settings › General › Software Update.",
   device_support: "Xcode is still preparing the iPhone. Try again in a few minutes.",
   wifi_away: "The iPhone isn't on this Mac's Wi-Fi network. Join the same network on the iPhone, or plug it in.",
   wifi_asleep:
@@ -239,7 +254,10 @@ export const REASON_WORDS: Partial<Record<PhoneReason, string>> = {
     "The iPhone doesn't trust this Mac. Plug it in once, tap Trust and enter its passcode, then pick it over Wi-Fi again.",
 };
 
-/** Helper failures an Xcode older than the iPhone's iOS explains (its device support or test daemon too old). */
+/** A helper that stopped carrying out actions while the screen still answered (`STUCK_AFTER` timeouts in a row). */
+export const STUCK_WORDS = `The iPhone's screen still answers, but the test helper stopped carrying out actions, so it was started fresh. If this keeps happening, iOS is most likely refusing UI actions. ${UI_STEPS} ${UI_NOTHING_ELSE}`;
+
+/** Helper failures an Xcode that doesn't match the iPhone's iOS (older, or newer) explains (its device support or test daemon too old). */
 const OLD_XCODE_SIGNS = new Set<PhoneReason>(["device_support", "ui_not_authorized"]);
 
 /** Reasons only the test helper has: an iPhone still installs, opens apps and reads its log meanwhile. */
@@ -254,8 +272,11 @@ const HELPER_REASONS = new Set<PhoneReason>([
   "ui_not_authorized",
   // devicectl installs and opens apps on an iOS newer than the Mac's SDK: only the helper needs the matching Xcode.
   "xcode_too_old",
+  "ios_behind_xcode",
 ]);
 const NEEDS_HELPER = new Set(["phone.screenshot", "phone.record", "phone.flow"]);
+/** Ops the helper does without acting on the phone: iOS refusing UI actions leaves them working. */
+const WATCHES = new Set(["phone.screenshot", "phone.record"]);
 
 export const TOOL_HELP = {
   adb: "Install Android platform-tools (or Android Studio), then try again.",
@@ -274,7 +295,9 @@ export function phoneNotReady(p: Phone): { title: string; fix: string } | null {
   const fix =
     p.platform === "ios" && p.reason === "os_too_old"
       ? `It runs iOS ${p.osVersion || "16 or older"}, and agents need iOS ${IOS_MIN} or newer.`
-      : ((p.reason && REASON_WORDS[p.reason]) ?? "Try again in a moment.");
+      : p.reason === "ios_behind_xcode" && p.osVersion
+        ? `This iPhone runs iOS ${p.osVersion}, older than the one Xcode on this Mac is for. Update the iPhone: Settings › General › Software Update.`
+        : ((p.reason && REASON_WORDS[p.reason]) ?? "Try again in a moment.");
   return { title: `${labelOf(p)} ${p.state === "unsupported" ? "can't be used" : "isn't ready"}`, fix };
 }
 
@@ -311,6 +334,8 @@ interface Hold {
 interface Tools {
   adb: string | null;
   xcrun: string | null;
+  /** macOS's `open`, to show Simulator. */
+  open: string | null;
   scrcpy: string | null;
   maestro: string | null;
   bundletool: string | null;
@@ -347,6 +372,8 @@ export interface PhoneManagerOptions {
   readOnly?: boolean;
   /** How long a phone's screen may take to open (the server's wait, `STREAM_LIMITS.openTimeoutMs`). */
   openMs?: number;
+  /** The same for an open the server gives a start's wait (`start`: control): `STREAM_LIMITS.startTimeoutMs`. */
+  startMs?: number;
   /** The iPhone test helper (default: one of this OS user's, on a Mac). */
   ios?: IosHelper | null;
   /** What shows and controls an iPhone's screen (default: the test helper's, `ios`). */
@@ -355,6 +382,8 @@ export interface PhoneManagerOptions {
   pairPollMs?: number;
   /** usbmuxd's socket (`USBMUXD_SOCKET`): which iPhones too old for devicectl are plugged in. */
   usbmuxSocket?: string;
+  /** How long a started emulator is watched for an early exit before it counts as starting (`EMULATOR_START_MS`). */
+  emulatorStartMs?: number;
   /** Windows: `PNP_SHELL`'s output (default: PowerShell runs it); null when it couldn't. */
   pnp?: () => Promise<string | null>;
   /** Where the iPhones picked to use over Wi-Fi are kept (`iphonesWifiFileOf`); null, or left out: none is used. */
@@ -467,6 +496,8 @@ export class PhoneManager {
   private reconnecting: Promise<void> | null = null;
   private readonly pairer: WifiPairer;
   private appleSeen: Phone[] | null = null;
+  /** The next look reads the Apple devices whatever the tick, keeping `appleSeen` for a devicectl that fails. */
+  private appleNow = false;
   private appleMisses = 0;
   /** iPhones on this Mac's Wi-Fi that trust it and aren't picked, from the last Apple look. */
   private nearby: WifiIphone[] = [];
@@ -491,6 +522,7 @@ export class PhoneManager {
   private readonly ios: IosHelper | null;
   private readonly iosScreen: IosScreenDriverFactory | null;
   private readonly openMs: number;
+  private readonly startMs: number;
 
   constructor(private readonly opts: PhoneManagerOptions) {
     this.env = opts.env ?? process.env;
@@ -498,6 +530,7 @@ export class PhoneManager {
     this.home = opts.home ?? os.homedir();
     this.now = opts.now ?? Date.now;
     this.openMs = opts.openMs ?? STREAM_LIMITS.openTimeoutMs;
+    this.startMs = opts.startMs ?? STREAM_LIMITS.startTimeoutMs;
     this.tunnels = new AppleTunnels({ env: this.env, log: opts.log, now: this.now });
     this.ios =
       opts.ios !== undefined
@@ -542,12 +575,154 @@ export class PhoneManager {
     });
   }
 
-  /** `phone.look`: a phone guide waits for a phone. True when this computer looks for driverless ones (Windows). */
-  look(): boolean {
+  /**
+   * `phone.look`: a phone guide waits for a phone. A Mac reads its iPhones again now and answers once the list went out
+   * (the iPhone guide's "check again"); Windows looks for driverless phones for the next minute. False elsewhere.
+   */
+  async look(): Promise<boolean> {
+    if (this.platform === "darwin") {
+      this.ios?.recheck();
+      await this.polling;
+      this.appleNow = true;
+      await this.poll();
+      return true;
+    }
     if (this.platform !== "win32") return false;
     this.lookUntil = this.now() + LOOK_MS;
     void this.poll();
     return true;
+  }
+
+  /**
+   * `phone.repair`: an iPhone's test helper stopped and built again with the Xcode installed now (`IosHelper.repair`),
+   * then looked at again. Only a real iPhone on this Mac has one.
+   */
+  async repair(req: { serial?: unknown }): Promise<MachineReplies["phone.repair"]> {
+    const serial = typeof req.serial === "string" && req.serial.length <= 200 ? req.serial : "";
+    if (!serial) throw new RunnerError("bad_request", "phone.repair names its iPhone (serial)");
+    if (!this.ios) throw new RunnerError("unsupported", "Only a Mac has an iPhone test helper to repair.");
+    this.first ??= this.poll();
+    await this.first;
+    const key = `ios:${serial}`;
+    if (!this.seen.has(key)) await this.poll();
+    const phone = this.seen.get(key);
+    if (!phone) throw new RunnerError("phone_missing", "This iPhone isn't connected to this Mac right now.");
+    if (phone.kind !== "device") throw new RunnerError("unsupported", "A simulator's test helper needs no repair.");
+    const tools = await this.tools();
+    if (!tools.xcrun) throw new RunnerError("tool_missing", "iPhones need Xcode on this Mac.");
+    if ((this.holds.get(key)?.busy ?? 0) > 0)
+      throw new RunnerError("phone_busy", `${labelOf(phone)} is in use right now. Try again when it's free.`);
+    await this.ios.repair(serial);
+    this.ios.need(serial, tools.xcrun);
+    this.appleNow = true;
+    await this.polling;
+    await this.poll();
+    return { repairing: true };
+  }
+
+  /**
+   * `phone.power`: starts or shuts down a simulator (a Mac, `simctl`) or an emulator (the Android SDK's `emulator`).
+   * Answers once it is starting or off; the looks after it say when it's ready. A phone in use isn't shut down.
+   */
+  async power(req: {
+    platform?: unknown;
+    serial?: unknown;
+    model?: unknown;
+    on?: unknown;
+  }): Promise<MachineReplies["phone.power"]> {
+    const serial = typeof req.serial === "string" && req.serial.length <= 200 ? req.serial : "";
+    const model = typeof req.model === "string" ? req.model.slice(0, 200) : "";
+    const on = req.on === true;
+    if (!serial || (req.platform !== "ios" && req.platform !== "android"))
+      throw new RunnerError("bad_request", "phone.power names its simulator or emulator (platform, serial)");
+    this.first ??= this.poll();
+    await this.first;
+    const key = `${req.platform}:${serial}`;
+    const seen = this.seen.get(key);
+    const name = seen ? labelOf(seen) : model || "The emulator";
+    if (!on && (this.holds.get(key)?.busy ?? 0) > 0)
+      throw new RunnerError("phone_busy", `${name} is in use right now. Try again when it's free.`);
+    const tools = await this.tools();
+    if (req.platform === "ios") await this.powerSimulator(tools, serial, on);
+    else await this.powerEmulator(tools, serial, model, on, Boolean(seen));
+    this.appleNow = true;
+    await this.polling;
+    await this.poll();
+    return { on };
+  }
+
+  private async powerSimulator(tools: Tools, udid: string, on: boolean) {
+    if (!tools.xcrun) throw new RunnerError("tool_missing", "Simulators need Xcode on this Mac.");
+    const r = await runTool(tools.xcrun, ["simctl", on ? "boot" : "shutdown", udid], {
+      timeoutMs: 150_000,
+      env: this.env,
+    });
+    const said = `${r.stderr}\n${r.stdout.toString("utf8")}`.trim();
+    // Already in the state asked for: simctl refuses with "Unable to … in current state: Booted".
+    if (r.code !== 0 && !/current state: (Booted|Shutdown)/i.test(said)) {
+      if (/Invalid device/i.test(said))
+        throw new RunnerError("phone_missing", "This simulator isn't on this Mac anymore.");
+      throw new RunnerError(
+        "internal",
+        (lastLine(said) ?? "").slice(0, 300) || `simctl ${on ? "boot" : "shutdown"} failed`,
+      );
+    }
+    // The window to watch it in; the simulator runs without it.
+    if (on && tools.open) await runTool(tools.open, ["-a", "Simulator"], { timeoutMs: 15_000, env: this.env });
+  }
+
+  private async powerEmulator(tools: Tools, serial: string, model: string, on: boolean, running: boolean) {
+    const port = emulatorPort(serial);
+    if (!port) throw new RunnerError("bad_request", "Only an emulator starts and shuts down from here.");
+    if (!on) {
+      if (!running) return;
+      if (!tools.adb) throw new RunnerError("tool_missing", "Android emulators need adb on this computer.");
+      await runTool(tools.adb, ["-s", serial, "emu", "kill"], { timeoutMs: 20_000, env: this.env });
+      return;
+    }
+    if (running) return;
+    const emulator = findEmulator(this.env, this.platform, this.home);
+    if (!emulator)
+      throw new RunnerError(
+        "tool_missing",
+        "The Android Emulator isn't installed on this computer (Android Studio › SDK Manager › SDK Tools).",
+      );
+    const listed = await runTool(emulator, ["-list-avds"], { timeoutMs: 20_000, env: this.env });
+    const avd = avdOf(listed.stdout.toString("utf8"), model);
+    if (!avd) throw new RunnerError("phone_missing", `No emulator named ${model} on this computer anymore.`);
+    const log = path.join(
+      path.dirname(this.opts.lockDir ?? path.join(this.home, ".agentes-runner", "phone-locks")),
+      "emulator.log",
+    );
+    mkdirSync(path.dirname(log), { recursive: true });
+    const out = openSync(log, "w");
+    // Its own process group, its output in a file: it outlives this runner, and nothing it writes can block on a pipe.
+    const child = spawn(emulator, ["-avd", avd, "-port", String(port)], {
+      env: this.env,
+      detached: true,
+      stdio: ["ignore", out, out],
+      windowsHide: true,
+    });
+    closeSync(out);
+    const code = await new Promise<number | null | "running">((resolve) => {
+      const timer = setTimeout(() => resolve("running"), this.opts.emulatorStartMs ?? EMULATOR_START_MS);
+      const events = child as unknown as EventEmitter;
+      events.once("error", () => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+      events.once("exit", (c: number | null) => {
+        clearTimeout(timer);
+        resolve(c);
+      });
+    });
+    child.unref();
+    if (code === "running" || code === 0) return;
+    const said = await readFile(log, "utf8").catch(() => "");
+    throw new RunnerError(
+      "internal",
+      (lastLine(said) ?? "").slice(0, 300) || `The emulator stopped as it started (exit code ${code}).`,
+    );
   }
 
   /**
@@ -733,7 +908,10 @@ export class PhoneManager {
     if (tools.adb) found.push(...(await this.scanAndroid(tools.adb, reach)));
     found.push(...(await this.scanDriverless(found)));
     if (tools.xcrun) {
-      if (this.appleSeen === null || this.tick % APPLE_EVERY === 0) this.appleSeen = await this.scanApple(tools);
+      if (this.appleSeen === null || this.appleNow || this.tick % APPLE_EVERY === 0) {
+        this.appleNow = false;
+        this.appleSeen = await this.scanApple(tools);
+      }
       found.push(...this.appleSeen);
     } else this.appleSeen = null;
     this.tick++;
@@ -776,6 +954,7 @@ export class PhoneManager {
       maestro: find("maestro"),
       bundletool: find("bundletool"),
       syslog: find("idevicesyslog"),
+      open: this.platform === "darwin" ? find("open") : null,
       plutil: this.platform === "darwin" ? find("plutil") : null,
       ffmpeg: this.platform === "darwin" ? find("ffmpeg") : null,
     };
@@ -941,8 +1120,14 @@ export class PhoneManager {
       // An iOS newer than this Mac's iPhone SDK often still works (apps open, screenshots), so the version alone
       // turns nothing away: it names the likely cause once the helper itself is stuck.
       // device_support is only "preparing" to the helper, but with an older SDK the person has the way out.
-      const oldXcode = !!need && OLD_XCODE_SIGNS.has(need.reason) && sdkTooOld(phone.osVersion, tools.sdk);
-      const named = oldXcode ? { state: "needs_you" as const, reason: "xcode_too_old" as const } : {};
+      // The reverse too: an iPhone behind the SDK's iOS is named only when the helper is stuck the same way.
+      const signs = !!need && OLD_XCODE_SIGNS.has(need.reason);
+      const named =
+        signs && sdkTooOld(phone.osVersion, tools.sdk)
+          ? { state: "needs_you" as const, reason: "xcode_too_old" as const }
+          : signs && iosBehindSdk(phone.osVersion, tools.sdk)
+            ? { state: "needs_you" as const, reason: "ios_behind_xcode" as const }
+            : {};
       out.push(need ? { ...phone, ...need, ...named } : phone);
     }
     return out;
@@ -1166,8 +1351,12 @@ export class PhoneManager {
     if (!phone) throw new RunnerError("phone_missing", "This phone isn't connected to this computer right now.");
     if (opts.locked && phone.reason === "locked") return phone;
     const helper = phone.reason !== undefined && HELPER_REASONS.has(phone.reason);
-    const problem = helper && opts.op !== undefined && !NEEDS_HELPER.has(opts.op) ? null : phoneNotReady(phone);
+    const watching = phone.reason === "ui_not_authorized" && opts.op !== undefined && WATCHES.has(opts.op);
+    const problem =
+      (helper && opts.op !== undefined && !NEEDS_HELPER.has(opts.op)) || watching ? null : phoneNotReady(phone);
     if (problem) {
+      // The person may have just allowed it: the next look runs the setup check now, not after its wait.
+      if (phone.reason === "ui_not_authorized" || phone.reason === "ui_automation_off") this.ios?.recheck(phone.serial);
       const broken = helper ? this.ios?.unknownFailure(phone.serial) : null;
       if (broken) throw new RunnerError("internal", `The iPhone test helper couldn't be set up on this Mac: ${broken}`);
       throw new RunnerError(
@@ -1182,9 +1371,15 @@ export class PhoneManager {
    * A phone's screen live, for one viewer on the data socket `dial` opens (`stream.open` with `kind: "phone"`):
    * pictures as binary frames, at most `PHONE_VIEW.window` the viewer hasn't acknowledged, an unchanged one not sent
    * again. In control (`takeControl`) its taps, swipes, text and keys go to the phone. Answers once the socket is
-   * ready, with the first picture already taken (a phone that can't show refuses the stream instead).
+   * ready, with the first picture already taken (a phone that can't show refuses the stream instead). `start`: the
+   * server waits a start's time for it (control, whose driver may start first), so this does too.
    */
-  async view(target: PhoneTarget | undefined, mode: DesktopMode, dial: () => Promise<DataSocket>): Promise<void> {
+  async view(
+    target: PhoneTarget | undefined,
+    mode: DesktopMode,
+    dial: () => Promise<DataSocket>,
+    o: { start?: boolean } = {},
+  ): Promise<void> {
     const platform = target?.platform === "android" || target?.platform === "ios" ? target.platform : null;
     const serial = target?.serial;
     if (!platform || typeof serial !== "string" || serial === "" || serial.length > 200) {
@@ -1211,10 +1406,13 @@ export class PhoneManager {
     // longer): the phone goes back, and the build goes on for the next try.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        stop.abort();
-        reject(new RunnerError("phone_not_ready", OPENING_LATE));
-      }, this.openMs);
+      timer = setTimeout(
+        () => {
+          stop.abort();
+          reject(new RunnerError("phone_not_ready", OPENING_LATE));
+        },
+        o.start ? this.startMs : this.openMs,
+      );
     });
     late.catch(() => {});
     try {
@@ -1672,13 +1870,8 @@ export class PhoneManager {
     const run = await this.helper(phone, tools);
     if (phone.kind === "device" && (await run.client.locked().catch(() => false))) {
       // Polls look again (devicectl's lock state) until it's unlocked.
-      const key = keyOf(phone);
-      this.locked.add(key);
-      const lockedNow = (p: Phone): Phone => (keyOf(p) === key ? { ...p, state: "needs_you", reason: "locked" } : p);
-      this.appleSeen = this.appleSeen?.map(lockedNow) ?? null;
-      const seen = this.seen.get(key);
-      if (seen) this.seen.set(key, lockedNow(seen));
-      this.changed();
+      this.locked.add(keyOf(phone));
+      this.needsNow(phone, "locked");
       throw new RunnerError("phone_not_ready", `${labelOf(phone)} is locked. ${REASON_WORDS.locked}`);
     }
     const video = req.record === true ? await this.outFile(io, "flow", "mp4") : null;
@@ -1700,13 +1893,20 @@ export class PhoneManager {
         await writeFile(shot.abs, png);
         return shot.rel;
       },
-    }).catch((err: unknown) => ({
-      passed: false,
-      output: `FAILED  ${err instanceof Error ? err.message : String(err)}`,
-      screenshots: [],
-    }));
+    }).catch((err: unknown) =>
+      // iOS refusing the helper's actions is the phone's state, not the flow's: said as such, not as a failed step.
+      err instanceof RunnerError && err.code === "phone_not_ready"
+        ? err
+        : { passed: false, output: `FAILED  ${err instanceof Error ? err.message : String(err)}`, screenshots: [] },
+    );
     const seconds = Math.round((this.now() - started) / 1000);
     await recorder?.stop();
+    if (result instanceof RunnerError) {
+      const need = phone.kind === "device" ? this.ios?.need(phone.serial, null) : null;
+      if (need?.reason === "ui_not_authorized" || need?.reason === "ui_automation_off")
+        this.needsNow(phone, need.reason);
+      throw result;
+    }
     const log = yaml.rel.replace(/\.yaml$/, ".log");
     const output = [result.output, ...result.screenshots.map((p) => `Screenshot: ${p}`)].join("\n");
     await writeFile(yaml.abs.replace(/\.yaml$/, ".log"), output);
@@ -1718,6 +1918,16 @@ export class PhoneManager {
       ...(kept && video ? { video: video.rel } : {}),
       log,
     } satisfies MachineReplies["phone.flow"];
+  }
+
+  /** The phone shows it needs the person now (`reason`), before the next look says so too. */
+  private needsNow(phone: Phone, reason: PhoneReason) {
+    const key = keyOf(phone);
+    const now = (p: Phone): Phone => (keyOf(p) === key ? { ...p, state: "needs_you", reason } : p);
+    this.appleSeen = this.appleSeen?.map(now) ?? null;
+    const seen = this.seen.get(key);
+    if (seen) this.seen.set(key, now(seen));
+    this.changed();
   }
 
   /** A Maestro flow, recorded around when asked. Its YAML, log and video land in `.agentes/phone/`. */

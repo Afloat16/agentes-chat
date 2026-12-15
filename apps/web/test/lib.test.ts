@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, handoffTimeLeft, type Me } from "@agenteschat/client";
+import { ApiError, type Me } from "@agenteschat/client";
+import { areaLevelText } from "@agenteschat/client/lib/access-levels";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
   clockAt,
@@ -14,6 +15,8 @@ import {
   nextLabel,
   parseDayInput,
   relativeTime,
+  rosterText,
+  sentAtLine,
   shortModel,
   timeLeft,
   whenAt,
@@ -24,6 +27,7 @@ import {
   earlyAccessState,
   INVITATION_MAIL_HEADER,
   INVITATION_TOKEN_HEADER,
+  joinInstead,
   landingFor,
   membershipIn,
   safeRedirect,
@@ -85,6 +89,10 @@ describe("format (pt-BR, machine numbers precise)", () => {
     expect(dayLabel(t, "pt-BR", at(5), now)).toBe("Hoje");
     expect(dayLabel(t, "pt-BR", at(24 * 60), now)).toBe("Ontem");
     expect(whenAt(t, "pt-BR", at(1), now)).toBe("hoje 10:43");
+    // A receipt's last line: when the message went out, for screens with no hover time.
+    expect(sentAtLine(t, "pt-BR", at(1), now)).toBe("Enviada hoje às 10:43");
+    expect(sentAtLine(t, "pt-BR", at(24 * 60), now)).toBe("Enviada ontem às 10:44");
+    expect(sentAtLine(t, "pt-BR", at(3 * 24 * 60), now)).toMatch(/^Enviada em \d+ \S+ às 10:44$/);
   });
   test("12-hour clocks have no leading zero; 24-hour ones keep theirs", () => {
     const morning = new Date(2026, 9, 14, 8, 39).toISOString();
@@ -106,24 +114,6 @@ describe("format (pt-BR, machine numbers precise)", () => {
     expect(timeLeft(t, new Date(now.getTime() + 23 * 3_600_000).toISOString(), now)).toBe("23 h");
     expect(timeLeft(t, new Date(now.getTime() + 5 * 86_400_000).toISOString(), now)).toBe("5 dias");
     expect(timeLeft(t, at(1), now)).toBeNull();
-  });
-  test("a request for help counts down in hours, then minutes, in both languages", () => {
-    const english = createI18n("en");
-    const te = english.t.bind(english) as TFunction;
-    const left = (ms: number) => ({ expiresAt: new Date(now.getTime() + ms).toISOString() });
-    // Just asked: the whole day, not "23 h".
-    expect(handoffTimeLeft(t, left(24 * 3_600_000 - 1000), now.getTime())).toBe("24 h");
-    expect(handoffTimeLeft(t, left(3 * 3_600_000 + 10 * 60_000), now.getTime())).toBe("3 h");
-    expect(handoffTimeLeft(t, left(45 * 60_000), now.getTime())).toBe("45 min");
-    expect(handoffTimeLeft(t, left(20_000), now.getTime())).toBe("1 min");
-    expect(handoffTimeLeft(t, left(-1000), now.getTime())).toBeNull();
-    expect(handoffTimeLeft(t, { expiresAt: null }, now.getTime())).toBeNull();
-    expect(t("browser.card.left", { time: handoffTimeLeft(t, left(24 * 3_600_000), now.getTime()) })).toBe(
-      "24 h restantes",
-    );
-    expect(te("browser.card.left", { time: handoffTimeLeft(te, left(45 * 60_000), now.getTime()) })).toBe(
-      "45 min left",
-    );
   });
   test("a typed day in the language's order", () => {
     const now = new Date(2026, 0, 5);
@@ -150,6 +140,20 @@ describe("format (pt-BR, machine numbers precise)", () => {
       if (more) expect(namesText(tl, ["Ada", "Atlas", "Theo", "Lia"])).toBe(more);
     }
     expect(shortModel("Claude Sonnet 5.5")).toBe("sonnet 5.5");
+  });
+  test("a roster: one agent per line with its role, said once, then how many more", () => {
+    const team = [
+      { name: "Ada", role: "Pesquisadora" },
+      { name: "Lumen · Tradutora", role: "Tradutora" },
+      { name: "Theo", role: "" },
+      ...Array.from({ length: 37 }, (_, i) => ({ name: `Agente ${i + 1}`, role: "Revisor" })),
+    ];
+    const lines = rosterText(t, team).split("\n");
+    expect(lines.slice(0, 3)).toEqual(["Ada · Pesquisadora", "Lumen · Tradutora", "Theo"]);
+    expect(lines).toHaveLength(9);
+    expect(lines[8]).toBe("e mais 32");
+    expect(rosterText(i18n.getFixedT("en") as TFunction, team.slice(0, 9))).toEndWith("\nand 1 more");
+    expect(rosterText(t, team.slice(0, 8)).split("\n")).toHaveLength(8);
   });
 });
 
@@ -246,7 +250,10 @@ describe("grammar", () => {
     expect(te("noAi.agent", ada)).toBe("Ada won't reply because she has no AI\u00a0connected.");
     expect(te("dm.emptyAgent", ada)).toBe("Ask her to remember, forget or work differently.");
     expect(te("agentPage.work.cell.label", ada)).toBe("How she works");
-    expect(te("agentPage.overview.proposes", ada)).toBe("Ada proposes changing her instructions");
+    expect(te("noAi.signedOut", ada)).toBe("Ada won't reply because her AI is signed\u00a0out.");
+    // No gender in these in English: her context falls back to the one line.
+    expect(te("proposals.leftOutBy", ada)).toBe("Left out by Ada");
+    expect(te("proposals.appliedByAgent", ada)).toBe("Applied by Ada");
     expect(te("chat.work.block", theo)).toBe("What he did");
     expect(te("chat.joined.tip", theo)).toBe("Nobody called Theo. He joined to help.");
     expect(te("channelMembers.removeAgentBody", ada)).toBe(
@@ -264,8 +271,12 @@ describe("grammar", () => {
     expect(te("access.areaText.context.read", ada)).toBe("Searches messages, summaries and facts in the channels.");
     expect(te("access.areaText.context.write", ada)).toBe("Searches the context and keeps her own notes.");
     expect(te("access.areaText.browser.write", theo)).toBe(
-      "Browses websites in his own browser, on his computer. Logins are kept per agent.",
+      "Browses websites in his own browser, on his computer. Logins are kept per agent. Can also use tabs someone explicitly shares through the extension.",
     );
+    // The same words behind the area's ⓘ on the web and on the phone, deleting included; none where a level has none.
+    expect(areaLevelText(te, "drive", "write", ada)).toBe("Reads, creates, edits, organizes and deletes Drive files.");
+    expect(areaLevelText(te, "context", "write", ada)).toBe("Searches the context and keeps her own notes.");
+    expect(areaLevelText(te, "skills", "write", ada)).toBe("");
     // Settings › Computers names each agent's own folder as her page does.
     expect(te("agentPage.computer.foldersOwn", ada)).toBe("Only uses her own folder.");
     expect(te("machines.page.agentOwnFolder", ada)).toBe("Only her own folder");
@@ -299,7 +310,6 @@ describe("grammar", () => {
   });
 
   test("providers by name, with no article to agree with", () => {
-    expect(t("newAgent.noKeyFor", { provider: "Claude" })).toBe("Sem chave Claude");
     expect(t("newAgent.modelNeedsKey", { provider: "OpenAI" })).toBe("Precisa de uma chave de API OpenAI");
     expect(t("agentPage.activity.errors.missing_credential", { provider: "Claude" })).toBe(
       "Falta uma chave Claude no workspace.",
@@ -373,6 +383,26 @@ describe("guards and permissions", () => {
     expect(settingUp({ ...mine, role: "member" })).toBe(false);
     expect(landingFor({ ...me, organizations: [{ ...mine, role: "member" }] }, null)).toEqual({ orgId: "n" });
     expect(settingUp({ id: "n", name: "N", role: "owner" })).toBe(false);
+  });
+  test("landing: an invitation waiting for someone with no workspace set up opens instead of a first workspace", () => {
+    const invitations = [
+      { orgId: "x", orgName: "X", token: "newest" },
+      { orgId: "y", orgName: "Y", token: "older" },
+    ];
+    const mine = {
+      id: "n",
+      name: "N",
+      role: "owner" as const,
+      onboarding: { step: "agents" as const, generalChannelId: "g" },
+    };
+    expect(landingFor({ ...me, organizations: [], invitations }, null)).toEqual({ invitation: "newest" });
+    // One they started making on the way in: the invitation still comes first.
+    expect(landingFor({ ...me, organizations: [mine], invitations }, "n")).toEqual({ invitation: "newest" });
+    expect(joinInstead({ ...me, organizations: [mine], invitations })).toBe("newest");
+    // A workspace set up opens as ever; the invitation is offered from there.
+    expect(landingFor({ ...me, invitations }, "b")).toEqual({ orgId: "b" });
+    expect(joinInstead({ ...me, invitations })).toBeNull();
+    expect(joinInstead({ ...me, organizations: [] })).toBeNull();
   });
   test("what a membership may do is what the server resolved from its roles", () => {
     const member = { id: "b", name: "B", role: "member" as const, permissions: ["read", "post"] };

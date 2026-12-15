@@ -1,6 +1,8 @@
-import { listsAgent } from "@agenteschat/client/lib/audience";
+import type { Agent } from "@agenteschat/client";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { listsAgent, managesAgent } from "@agenteschat/client/lib/audience";
 import { joinsChannels } from "@agenteschat/client/lib/right-hand";
-import { Checkbox, InfoHint, SearchField, Token, TokenList } from "@agenteschat/ui";
+import { Checkbox, InfoHint, ScrollArea, SearchField, Token, TokenList } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
@@ -20,20 +22,26 @@ export interface PickRow {
 /**
  * People and agents of the org as pickable rows, minus `exclude`, filtered by `query`. Agents only as far as my lists
  * show them (`listsAgent`), plus the ones in `keep` (already picked), so they can still be taken out. For a channel
- * (`channel`), only the agents that join channels (`joinsChannels`).
+ * (`channel`), only the agents that join channels (`joinsChannels`) and that I may place there: mine, or one I manage
+ * (the server's `requirePlacesAgent`, ADR 0085 addendum of 2026-11-17). I am left out, as a channel adds who creates
+ * it by itself; `me` lists me too, first (a task's assignees); `agents: false` lists people only.
  */
 export function useMemberRows(
   query: string,
   exclude: Set<PickKey> = new Set(),
   keep?: Set<PickKey>,
-  { channel = false }: { channel?: boolean } = {},
+  { channel = false, me: withMe = false, agents = true }: { channel?: boolean; me?: boolean; agents?: boolean } = {},
 ) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const q = query.trim().toLowerCase();
+  // Into a channel: the agents I answer for (myself or through a role, ADR 0085, addendum of 2026-11-21) or manage.
+  const offered = (a: Agent) =>
+    channel ? ownsAgentAs(a, me.user.id, dir.rolesOf(me.user.id)) || managesAgent(a) : listsAgent(org, a);
   const rows: PickRow[] = [
     ...dir.members
-      .filter((m) => m.userId !== me.user.id)
+      .filter((m) => withMe || m.userId !== me.user.id)
+      .sort((a, b) => Number(b.userId === me.user.id) - Number(a.userId === me.user.id))
       .map((m) => ({
         key: `person:${m.userId}` as PickKey,
         kind: "person" as const,
@@ -41,8 +49,8 @@ export function useMemberRows(
         name: m.name,
         sub: m.email,
       })),
-    ...dir.agents
-      .filter((a) => (!channel || joinsChannels(a)) && (listsAgent(org, a) || keep?.has(`agent:${a.id}`)))
+    ...(agents ? dir.agents : [])
+      .filter((a) => (!channel || joinsChannels(a)) && (offered(a) || keep?.has(`agent:${a.id}`)))
       .map((a) => ({
         key: `agent:${a.id}` as PickKey,
         kind: "agent" as const,
@@ -64,7 +72,6 @@ export function MemberPickerRows({
   selected: Set<PickKey>;
   onToggle: (key: PickKey, on: boolean) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       {rows.map((r) => {
@@ -73,11 +80,10 @@ export function MemberPickerRows({
           <label key={r.key} htmlFor={id} className="scope-row">
             <Checkbox id={id} checked={selected.has(r.key)} onCheckedChange={(on) => onToggle(r.key, on)} />
             <ActorAvatar actor={{ type: r.kind, id: r.id }} size="sm" name={r.name} />
+            {/* An agent's face already says it is one: its line is its handle, a person's their email. */}
             <span className="scope-row__text">
               <span>{r.name}</span>
-              <span className="small muted">
-                {r.kind === "agent" ? `${t("channelMembers.agents")} · ${r.sub}` : r.sub}
-              </span>
+              <span className="small muted">{r.sub}</span>
             </span>
           </label>
         );
@@ -102,6 +108,8 @@ export function PeoplePicker({
   selected,
   onChange,
   channel = false,
+  me = false,
+  agents = true,
 }: {
   label: string;
   searchLabel: string;
@@ -112,11 +120,15 @@ export function PeoplePicker({
   onChange: (next: Set<PickKey>) => void;
   /** Picking a channel's members: `useMemberRows`'s `channel`. */
   channel?: boolean;
+  /** I am one of the rows too: `useMemberRows`'s `me`. */
+  me?: boolean;
+  /** Agents are rows too: `useMemberRows`'s `agents`. */
+  agents?: boolean;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const rows = useMemberRows(query, undefined, selected, { channel });
-  const all = useMemberRows("", undefined, selected, { channel });
+  const rows = useMemberRows(query, undefined, selected, { channel, me, agents });
+  const all = useMemberRows("", undefined, selected, { channel, me, agents });
   const picked = all.filter((r) => selected.has(r.key));
   const toggle = (key: PickKey, on: boolean) => {
     const next = new Set(selected);
@@ -162,14 +174,13 @@ export function PeoplePicker({
         onClear={() => setQuery("")}
         clearLabel={t("filters.clearSearch")}
       />
-      {/* biome-ignore lint/a11y/useSemanticElements: a scroll region, not a fieldset */}
-      <div className="people-picker__results" role="region" aria-label={searchLabel}>
+      <ScrollArea className="people-picker__results" role="region" aria-label={searchLabel}>
         {rows.length === 0 ? (
           <p className="small muted">{emptyText(query)}</p>
         ) : (
           <MemberPickerRows rows={rows} selected={selected} onToggle={toggle} />
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 }

@@ -1,29 +1,38 @@
-import { usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
+import { RECENT_PREFETCH, useBoot, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { type ErrorBoundaryProps, Stack } from "expo-router";
+import { Sheet } from "@lodev09/react-native-true-sheet/navigation/expo-router";
+import type { ErrorBoundaryProps } from "expo-router";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { useArrival } from "@/features/arrival/useArrival";
+import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
+import { useCallRings } from "@/features/calls/entry";
 import { NoticeIsland } from "@/features/island/NoticeIsland";
+import { AfterLaunch } from "@/features/launch/after-launch";
+import { Lightbox } from "@/features/lightbox/Lightbox";
+import { noteWorkspaceOnScreen } from "@/features/links/on-screen";
+import { LiveActivityWork } from "@/features/live-activity/LiveActivityWork";
+import { NEW_SHEET_DETENTS } from "@/features/new/sheet";
+import { PushFacesWork } from "@/features/push-faces/PushFacesWork";
 import { ShareInbox } from "@/features/share/ShareInbox";
 import { useConnection, useRememberAgentLooks } from "@/features/shared/hooks";
 import { useAppIconBadge } from "@/features/shared/queries";
+import { ReconnectPill } from "@/features/shared/ReconnectPill";
 import { ScreenError } from "@/features/shared/ScreenError";
 import { useUserEvents } from "@/features/shared/userEvents";
 import { useVaultEvents } from "@/features/vault/live";
 import { useVoiceOutbox } from "@/features/voice/useVoiceOutbox";
+import { useWatchLink } from "@/features/watch/link";
+import { afterLaunch } from "@/lib/after-launch";
 import { useSounds } from "@/lib/sounds";
 import { useOrg, useOrgGate } from "@/providers/org";
-import {
-  coverBarOptions,
-  useFormSheetOptions,
-  usePushedOptions,
-  useScrollUnderPushedOptions,
-  useTheme,
-  useToast,
-} from "@/ui";
+import { useRouteSheetOptions } from "@/ui/Sheet";
+import { useToast } from "@/ui/Toast";
+import { useTheme } from "@/ui/theme";
 
-/** A link straight to a pushed screen or a sheet still has the tabs under it (the back button works). */
-export const unstable_settings = { anchor: "(tabs)" };
+/** A link straight to a sheet still has the app's screens under it (closing it leaves them in sight). */
+export const unstable_settings = { anchor: "(main)" };
 
 /** A screen that breaks while drawing shows what happened and a way back, instead of closing the app. */
 export function ErrorBoundary(props: ErrorBoundaryProps) {
@@ -31,249 +40,168 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 }
 
 /**
- * The signed-in app: the native tabs, and the screens pushed over them with the platform's push (the tab
- * bar hides there; the native back button and the edge swipe go back), Você and its screens among them, and "New"
- * (the "+" of the tabs). Requests and the forms "New" opens are native form sheets over whatever is on screen.
- * Header options are set here so the first frame of a push already has its bar; `PushedHeader` fills in
- * the title and actions.
+ * The signed-in app: its screens (`(main)`: the native tabs and the screens pushed over them), and the sheets that
+ * present over whatever is on screen: requests, "New" (the "+" of the tabs) and the forms it opens, a message's code
+ * or chart opened whole, and on the iPhone a section from its toolbar (`(sheet)`: the same screens, in a sheet). Every
+ * sheet is the system's own through TrueSheet, as the sheets the screens open themselves (`Sheet`): routes here, so a
+ * link or a notification opens one.
  */
 export default function AppLayout() {
   const { colors } = useTheme();
   const org = useOrgGate();
-  // Signed in, the organization not known yet (the splash or `Entering` covers this) or none (the first run, `OnboardingFlow`, covers it):
+  // Signed in, the organization not known yet (the splash or `Entering` covers this) or none (the first run's steps, pushed over this, cover it):
   // the screens need one, so they mount once it's chosen, at the URL the app opened with.
   if (!org.state) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
   return (
     <>
-      <AppStack />
+      <AppSheets />
+      <AppWork />
+      {/* A message's pictures and videos, grown out of their tiles over every screen (a sheet that shows messages has
+          its own, as it presents over this). Mounted at once (it draws nothing while closed): mounted later, it would
+          register after a sheet's own and open pictures behind that sheet. */}
+      <Lightbox />
+      <AfterLaunch>
+        <AfterLaunchWork />
+      </AfterLaunch>
+      {/* The agents at work in the iPhone's Dynamic Island and on its Lock Screen (ADR 0210). */}
+      <LiveActivityWork />
+      {/* The agents' and people's faces, which the phone's pushes show in place of the app's icon. */}
+      <PushFacesWork />
       {/* What reaches me while the app is open, out of the camera's island (ADR 0071 §9). */}
       <NoticeIsland />
+      {/* The live connection down for two minutes: why, and one way out. */}
+      <ReconnectPill />
       {/* What other apps share through the system's share sheet opens "Compartilhar com…". */}
       <ShareInbox />
     </>
   );
 }
 
-function AppStack() {
-  const { colors } = useTheme();
+/**
+ * What the signed-in app keeps doing whatever screen is open, in a leaf that draws nothing: the lists and events it
+ * follows change all the time, and each change redraws this leaf alone, never the sheets' navigator over every screen.
+ */
+function AppWork() {
   useUserEvents();
   // The Vault's screens follow changes made anywhere (ADR 0144).
   useVaultEvents();
   useVoiceOutbox();
+  // A call ringing for me while the app is open comes up over whatever is on screen (ADR 0297).
+  useCallRings();
   useAppIconBadge();
   // The app's sounds (ADR 0070): the player and its audio session.
   useSounds();
   useRememberAgentLooks();
+  // The Apple Watch app gets this session (ADR 0279).
+  useWatchLink();
   const { orgId } = useOrg();
-  // The unread and latest conversations load while the app is idle: opening them is instant.
-  usePrefetchRecent(orgId);
+  // The first screen's lists in one read (ADR 0268), started in this first render so the lists mounting in the same
+  // pass wait for it instead of each asking for its own.
+  useBoot(orgId);
+  // A web link to this workspace opens its screen straight away (`app/+native-intent.tsx`).
+  useEffect(() => {
+    noteWorkspaceOnScreen(orgId);
+    return () => noteWorkspaceOnScreen(null);
+  }, [orgId]);
+  // The moment a plan turned on since this phone last looked (ADR 0079): the web's, after paying.
+  usePlanTurnedOn();
+  // Someone who just arrived here, or a plan that just turned on: the welcome's sheets, one after the other (ADR 0264's
+  // addendum).
+  useArrival();
   // What I sent while the connection was down goes out once it's back, whatever screen is open.
   const { t, i18n } = useTranslation();
   const toast = useToast();
   useSendWaiting(orgId, useConnection(), (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }));
-  const pushed = usePushedOptions();
-  const scrollUnder = useScrollUnderPushedOptions();
-  // A request reads as grouped facts (its white groups on the sheet's gray), as the system's own sheets do.
-  const approvalSheet = useFormSheetOptions([0.64, 1]);
-  const formSheet = useFormSheetOptions([1]);
-  const channelSheet = useFormSheetOptions([0.45, 1]);
-  const switchSheet = useFormSheetOptions([0.8, 1]);
-  const setupSheet = useFormSheetOptions([0.7, 1]);
-  const requestsSheet = useFormSheetOptions([0.7, 1]);
-  const pushSheet = useFormSheetOptions("fitToContents");
-  // The workspaces as a sheet (ADR 0154): tall enough for a few servers, the top detent for many.
-  const workspacesSheet = useFormSheetOptions([0.76, 1]);
-  const wikiSheet = useFormSheetOptions([0.55, 1]);
-  // "New" over the tabs as the system's new message: two thirds at rest, the whole screen once the keyboard is up.
-  const newSheet = useFormSheetOptions([0.66, 1]);
-  const shareSheet = useFormSheetOptions([0.72, 1]);
+  return null;
+}
+
+/**
+ * The conversation's screen, a large part of the app (the chat, its cards, its composer): the launch doesn't load it,
+ * and the first conversation opened paid for loading it, seconds on a slow phone before the push could start. Loaded
+ * at an idle moment once the app is in view, the first opening is as quick as the next. Imports load where they are
+ * first used (metro.config.js), so the screen's main parts are named here too: requiring the screen alone runs only
+ * its own module.
+ */
+const warmChatScreen = () => {
+  require("@/features/chat/ChatScreen");
+  require("@/features/chat/screen/ChatList");
+  require("@/features/chat/screen/ChatHeader");
+  require("@/features/chat/screen/ChatDock");
+  require("@/features/chat/screen/ChatMessage");
+  require("@/features/chat/MessageRow");
+  require("@/ui/Composer");
+};
+
+/**
+ * What the signed-in app does once it is in view (`AfterLaunch`), never in the first screen's way: like `AppWork`, a
+ * leaf that draws nothing.
+ */
+function AfterLaunchWork() {
+  const { orgId } = useOrg();
+  // The unread and latest conversations load while the app is idle, each with what its rows wait for before it shows
+  // (`prefetchConversation`: the threads' links, the agents' questions): opening one is instant.
+  usePrefetchRecent(orgId, RECENT_PREFETCH, { whole: true });
+  useEffect(() => afterLaunch(warmChatScreen), []);
+  return null;
+}
+
+function AppSheets() {
+  // The heights the sheets come up at, as fractions of the screen; each can be dragged to the full height. Made once
+  // per look: the navigator is handed the same options until the theme or the language changes.
+  const sheet = useRouteSheetOptions();
+  const o = useMemo(
+    () => ({
+      auto: sheet(["auto"]),
+      full: sheet([1]),
+      newMessage: sheet(NEW_SHEET_DETENTS),
+      shareTo: sheet([0.72, 1]),
+      switchComputer: sheet([0.8, 1]),
+      computerSetup: sheet([0.7, 1]),
+      workspaces: sheet([0.76, 1]),
+      newChannel: sheet([0.45, 1]),
+      fileShare: sheet([0.7, 1]),
+    }),
+    [sheet],
+  );
+  const { auto, full } = o;
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, gestureEnabled: true }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="chat/[channelId]" options={pushed} />
-      <Stack.Screen name="consultation/[id]" options={pushed} />
-      <Stack.Screen name="block/[id]" options={pushed} />
-      <Stack.Screen name="conversations/[kind]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="channel-category" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="channel-category-new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="sector-new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="sector/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="channel-categories" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="channel-category-edit" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="mission/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent/[id]" options={{ ...pushed, ...coverBarOptions }} />
-      <Stack.Screen name="account-delete" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="ai-accounts" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="usage" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-usage/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-ai/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-model/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-advanced/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-more/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-setup/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-step/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-edit" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-delete" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="new" options={newSheet} />
-      <Stack.Screen name="share-to" options={shareSheet} />
-      <Stack.Screen name="new-agent" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="issues/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="issues/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="issues/new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="drive/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="memory/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="memory/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki/[slug]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki-history" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki-map" options={pushed} />
-      <Stack.Screen name="wiki-move" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki-audience" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="who-sees" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki-trash" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="archived-channels" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki-agents" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="wiki-write" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="routines/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="routines/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="routines/new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="routines/zone" options={{ ...pushed, ...scrollUnder }} />
-      {/* Dashboards (ADR 0135): every screen pushed with back, never a sheet; the list opens from the home. */}
-      <Stack.Screen name="dashboards" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="board/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="board-new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="board-share/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="board-organize/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="board-edit/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="board-edit-roles" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="widget/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="widget-new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-pick" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="widget-pin" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="team" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="proposals" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="task-manager/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="task-manager/[runId]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="agent-tasks/[agentId]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="connectors/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="connectors/tools" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="connectors/[id]" options={{ ...pushed, ...coverBarOptions }} />
-      <Stack.Screen
-        name="connectors/oauth"
-        options={{ animation: "none", contentStyle: { backgroundColor: colors.bg } }}
-      />
-      <Stack.Screen name="approval/[id]" options={approvalSheet} />
-      <Stack.Screen name="join-requests" options={requestsSheet} />
-      <Stack.Screen name="switch-computer/[machineId]" options={switchSheet} />
-      <Stack.Screen name="computer-setup" options={setupSheet} />
-      {/* Connect an AI: pushed screens, one question each, on the grouped gray (its bar counts the steps). */}
-      <Stack.Screen
-        name="connect-ai"
-        options={{ ...pushed, ...scrollUnder, contentStyle: { backgroundColor: colors.grouped } }}
-      />
-      {/* Você: a pushed page with a clear bar over its sky; its screens pushed over it on the grouped gray. */}
-      <Stack.Screen name="me/index" options={{ ...pushed, ...coverBarOptions }} />
-      <Stack.Screen name="me/account" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/status" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/zone" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/workspaces" options={{ ...pushed, ...scrollUnder }} />
-      {/* The same list as a sheet, from a long press on the workspace's mark in the bar (ADR 0154). */}
-      <Stack.Screen name="workspaces-sheet" options={workspacesSheet} />
-      {/* Another workspace, on agentes.chat or the team's own server (ADR 0154): two choices, a short sheet. */}
-      <Stack.Screen name="me/add-workspace" options={pushSheet} />
-      {/* On the sign-in's ruler: its own sky and back circle, no bar. */}
-      <Stack.Screen name="me/team-server" options={{ headerShown: false }} />
-      <Stack.Screen name="me/scan" options={{ headerShown: false }} />
-      <Stack.Screen name="me/members" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="invite-people" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="invite-channels" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="invite-note" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="suggest-person" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/notifications" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/approvals" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/start" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/activity" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/agent-style" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/chat-look" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/sounds" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/appearance" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/language" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="me/about" options={{ ...pushed, ...scrollUnder }} />
-      {/* The workspace's settings: its page under the sky (from Você), then each section on the grouped gray. */}
-      <Stack.Screen name="settings/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/general" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/advanced" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/mode" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/delete" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/right-hand" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/zone" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/telemetry" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/access" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/roles/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/roles/[roleId]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/roles/area" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/roles/add" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/roles/rename" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/roles/new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/skills/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/skills/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/skills/new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/skills/edit" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/[machineId]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/phone/[phoneId]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/audience" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/android-setup" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/iphone-setup" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/devices/connect" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/computers/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/computers/[machineId]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/computers/rename" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/computers/folder" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/computers/agent" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/audit/index" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/audit/[id]" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/apps" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/media" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/storage" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/import" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault-item" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault-new" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault-env" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault-access" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault-connect" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="settings/vault-connection" options={{ ...pushed, ...scrollUnder }} />
-      <Stack.Screen name="push-ask" options={pushSheet} />
-      <Stack.Screen name="wiki-new" options={wikiSheet} />
-      <Stack.Screen name="new-channel" options={channelSheet} />
-      <Stack.Screen name="new-chat" options={formSheet} />
-      <Stack.Screen name="file-share" options={requestsSheet} />
-      <Stack.Screen name="code" options={formSheet} />
-      <Stack.Screen name="chart" options={formSheet} />
-      <Stack.Screen
-        name="images"
-        options={{
-          presentation: "transparentModal",
-          animation: "fade",
-          contentStyle: { backgroundColor: "transparent" },
-        }}
-      />
-      {/* A bare link to a browser request: finds its conversation and replaces itself with it. */}
-      <Stack.Screen name="handoff/[id]" options={{ animation: "none", contentStyle: { backgroundColor: colors.bg } }} />
-      <Stack.Screen name="link" options={{ animation: "none", contentStyle: { backgroundColor: colors.bg } }} />
-      <Stack.Screen
-        name="file/[id]"
-        options={{ presentation: "fullScreenModal", contentStyle: { backgroundColor: colors.bg } }}
-      />
-      <Stack.Screen
-        name="computer/[agentId]"
-        options={{ presentation: "fullScreenModal", contentStyle: { backgroundColor: colors.bg } }}
-      />
-      <Stack.Screen
-        name="browser-profile/[profileId]"
-        options={{ presentation: "fullScreenModal", contentStyle: { backgroundColor: colors.bg } }}
-      />
-    </Stack>
+    <Sheet screenOptions={auto}>
+      <Sheet.Screen name="(main)" />
+      {/* Two agents' conversation, read only, over the one it was asked from (the web's dialog). */}
+      <Sheet.Screen name="consultation/[id]" options={full} />
+      {/* "New" over the tabs as the system's new message: two thirds at rest, the whole screen once typing. */}
+      <Sheet.Screen name="new" options={o.newMessage} />
+      <Sheet.Screen name="share-to" options={o.shareTo} />
+      <Sheet.Screen name="switch-computer/[machineId]" options={o.switchComputer} />
+      <Sheet.Screen name="computer-setup" options={o.computerSetup} />
+      {/* The workspaces as a sheet, from a long press on the workspace's mark in the bar (ADR 0154). */}
+      <Sheet.Screen name="workspaces-sheet" options={o.workspaces} />
+      {/* Another workspace (ADR 0154): a short sheet fitted to its rows. */}
+      <Sheet.Screen name="me/add-workspace" options={auto} />
+      <Sheet.Screen name="push-ask" options={auto} />
+      {/* A request to approve, sized to what it holds, over any screen or a section's sheet; its details and the whole
+          of what it changes over it, each a sheet of its own (a sheet sized to its content holds no stack). */}
+      <Sheet.Screen name="approval/[id]" options={auto} />
+      <Sheet.Screen name="approval-details/[id]" options={full} />
+      <Sheet.Screen name="approval-text/[id]" options={full} />
+      {/* The welcome (ADR 0264's addendum), opened in turn by `useArrival`: each sheet sized to what it holds, the
+          tour as tall as its tallest page (a page of the screen's height left an empty band over its foot). */}
+      <Sheet.Screen name="arrival-ai" options={auto} />
+      <Sheet.Screen name="arrival-photo" options={auto} />
+      <Sheet.Screen name="arrival-permissions" options={auto} />
+      <Sheet.Screen name="arrival-tour" options={auto} />
+      {/* Sized to its form, its button in sight: at half the screen its last choice and its button were under the edge. */}
+      <Sheet.Screen name="wiki-new" options={auto} />
+      <Sheet.Screen name="new-channel" options={o.newChannel} />
+      <Sheet.Screen name="new-chat" options={full} />
+      <Sheet.Screen name="file-share" options={o.fileShare} />
+      <Sheet.Screen name="code" options={full} />
+      <Sheet.Screen name="chart" options={full} />
+      {/* A call (ADR 0297): the whole screen; pulled down, it goes on in the line over the tabs. */}
+      <Sheet.Screen name="call/[callId]" options={full} />
+      {/* A section from the iPhone's toolbar (Drive, Agents, Inbox, Connectors): the app's screens again, inside a
+          sheet with a stack of its own, the section's first (`(main,sheet)/_layout`: the `(sheet)` copy). */}
+      <Sheet.Screen name="(sheet)" options={full} />
+    </Sheet>
   );
 }

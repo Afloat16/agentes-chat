@@ -6,10 +6,13 @@ import i18next, { type TFunction } from "i18next";
 import { ApiError, createFileRequester, createRequester, invitationQuery, NetworkError } from "../src/index";
 import {
   authErrorText,
+  cancelledReturn,
+  deviceFailure,
   errorText,
   hasWordsFor,
   noAnswer,
   oauthReturnText,
+  saveErrorText,
   sendFailureOf,
   sendFailureText,
   sendNeedsEdit,
@@ -49,6 +52,17 @@ describe("a request that got no answer", () => {
     expect(await request("/x").catch((e: unknown) => e)).toBe(stopped);
   });
 
+  test("deviceFailure: the phone's own throws, never the server's answer, the network or a stop", () => {
+    expect(deviceFailure(new Error("Unsupported FormDataPart implementation"))).toBe(true);
+    expect(deviceFailure(new TypeError("Cannot read properties of undefined (reading 'id')"))).toBe(true);
+    expect(deviceFailure(new TypeError("Network request failed"))).toBe(false);
+    expect(deviceFailure(new Error("fetch failed: The Internet connection appears to be offline."))).toBe(false);
+    expect(deviceFailure(new NetworkError(new Error("no answer in 5000 ms")))).toBe(false);
+    expect(deviceFailure(new ApiError(500, "internal_error", "Something went wrong on our side"))).toBe(false);
+    expect(deviceFailure(new ApiError(413, "file.too_large", "Too large"))).toBe(false);
+    expect(deviceFailure(new DOMException("stopped", "AbortError"))).toBe(false);
+  });
+
   test("noAnswer: none at all, or only the proxy's; never the server's own refusal or a bug", () => {
     expect(noAnswer(new NetworkError(new TypeError("Load failed")))).toBe(true);
     for (const status of [502, 503, 504, 520, 522, 524]) {
@@ -80,6 +94,30 @@ function offline<T>(run: () => T): T {
   }
 }
 
+describe("a computer that couldn't start an AI account's sign-in", () => {
+  const t = ((key: string, o?: Record<string, unknown>) => `${key} ${JSON.stringify(o ?? {})}`) as unknown as TFunction;
+  test("Claude's login it can't run yet says to wait; one off says how to connect again; the computer's words stay out", () => {
+    const params = { computer: "MacBook" };
+    expect(errorText(t, new ApiError(409, "account.claude_login_starting", "x", params))).toMatch(
+      /^agentPage\.work\.brain\.add\.notReady .*"computer":"MacBook"/,
+    );
+    expect(errorText(t, new ApiError(409, "account.claude_login_off", "x", params))).toMatch(
+      /^agentPage\.work\.brain\.add\.loginOff .*"computer":"MacBook"/,
+    );
+    expect(errorText(t, new ApiError(503, "machine.internal", "spawn /usr/bin/claude ENOENT"))).toBe(
+      "common.ourSide {}",
+    );
+  });
+  test("every language has both lines", () => {
+    for (const lng of Object.keys(resources)) {
+      const instance = i18next.createInstance();
+      void instance.init({ lng, fallbackLng: false, resources, initAsync: false });
+      for (const key of ["agentPage.work.brain.add.notReady", "agentPage.work.brain.add.loginOff"])
+        expect(instance.exists(key)).toBe(true);
+    }
+  });
+});
+
 describe("a failed request in the person's words (errorText)", () => {
   test("no answer: offline, else the server out of reach; never fetch's or the proxy's own words", () => {
     const network = new NetworkError(new TypeError("Failed to fetch"));
@@ -97,6 +135,27 @@ describe("a failed request in the person's words (errorText)", () => {
     const error = new ApiError(500, "internal_error", "Something went wrong on our side");
     expect(errorText(pt, error)).toBe("common.ourSide");
     expect(errorText(en, error)).toBe("common.ourSide");
+  });
+
+  test("package conflicts name the resource and Drive links explain the next step in the person's language", () => {
+    const instance = i18next.createInstance();
+    void instance.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+    const say = (status: number, code: string, params?: Record<string, unknown>) =>
+      errorText(instance.t, new ApiError(status, code, "Server fallback", params), "pt-BR");
+    for (const code of ["agent_package.column", "agent_package.skill"]) {
+      expect(say(409, code, { name: "roteiro" })).toBe(ptBR.agentPackage.conflict.replace("{{name}}", "roteiro"));
+    }
+    expect(say(409, "agent_package.changed")).toBe(ptBR.agentPackage.changed);
+    expect(say(409, "agent_package.closed")).toBe(ptBR.agentPackage.closed);
+    expect(say(409, "drive.link_changed")).toBe(ptBR.publicLink.review);
+    expect(say(404, "drive.link_unavailable")).toBe(ptBR.publicLink.unavailable);
+  });
+
+  test("the only owner whose others are all outside collaborators hears the way out that works", () => {
+    const refusal = (onlyOutside: boolean) =>
+      new ApiError(409, "sole_owner", "You are the only owner", { organizations: ["Acme"], onlyOutside });
+    expect(errorText(pt, refusal(true))).toBe("errors.said.soleOwnerOutside");
+    expect(errorText(pt, refusal(false))).toBe("errors.said.soleOwner");
   });
 
   test("a computer that can't take it: offline, paused, too slow or commands off in words; its own refusal as said", () => {
@@ -147,6 +206,17 @@ describe("a failed request in the person's words (errorText)", () => {
       "common.notAllowed",
     );
     expect(errorText(pt, new ApiError(403, "bad_origin", "Cross-origin request refused"))).toBe("common.notAllowed");
+  });
+
+  test("a 413 with no code of its own says the request was too big, with the caller's limit when it has one", () => {
+    expect(errorText(pt, new ApiError(413, "too_large", "The request is too large"))).toBe("errors.tooLarge");
+    // A proxy's own page in front of the server: no code at all.
+    expect(errorText(pt, new ApiError(413, "http_413", "Payload Too Large"))).toBe("errors.tooLarge");
+    expect(errorText(pt, new ApiError(413, "too_large", "x"), "pt-BR", { maxMb: 56 })).toBe("errors.tooLargeMax");
+    // The Drive's own code keeps its own words.
+    expect(errorText(pt, new ApiError(413, "artifact.file_too_large", "x"), "pt-BR", { maxMb: 56 })).toBe(
+      "errors.artifact.fileTooLarge",
+    );
   });
 
   test("a runner's internal failure is for the log: the person reads it's on our side", () => {
@@ -303,10 +373,26 @@ test("a provider's sign-in that didn't finish, by Better Auth's code: what the p
   expect(errorText(pt, new ApiError(403, "toString", ""))).toBe("common.notAllowed");
 });
 
+test("a cancel at the provider is news in the cancel's words, by our callbacks' code or OAuth's own", () => {
+  for (const code of ["cancelled", "access_denied"]) {
+    expect(cancelledReturn(code)).toBe(true);
+    expect(oauthReturnText(pt, code)).toBe("oauthReturn.cancelled");
+  }
+  for (const code of ["failed", "requested", "connector.unfinished", "server_error", "", null, undefined])
+    expect(cancelledReturn(code)).toBe(false);
+});
+
 test("a computer that can't connect Claude this way is said in the person's language, not the server's English", () => {
   const said = ((key: string) => key) as unknown as TFunction;
   const refusal = new ApiError(409, "account.method_unsupported", "This computer can't connect Claude this way yet.");
   expect(errorText(said, refusal)).toBe("errors.machine.accountMethodUnsupported");
+});
+
+test("a CLI that doesn't run on the computer's system refuses its sign-in in the person's words", () => {
+  const instance = i18next.createInstance();
+  void instance.init({ lng: "en", resources, initAsync: false });
+  const refusal = new ApiError(409, "account.system", "x", { program: "Grok Build", computer: "PC" });
+  expect(errorText(instance.t, refusal)).toBe("Grok Build doesn't run on PC's system yet.");
 });
 
 test("an agent that doesn't answer this person says whom it answers, in the person's words", () => {
@@ -322,6 +408,15 @@ test("an agent that doesn't answer this person says whom it answers, in the pers
     names: [],
   });
   expect(errorText(instance.t, nobody)).toBe("O Theo não está respondendo a ninguém agora.");
+});
+
+test("a talk ask refused when decided speaks of who asked, not of the decider", () => {
+  const instance = i18next.createInstance();
+  void instance.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
+  expect(errorText(instance.t, new ApiError(409, "talk_ask.kept_out", "x"))).toBe(ptBR.talkAsk.errors.keptOut);
+  expect(errorText(instance.t, new ApiError(409, "talk_ask.not_audience", "x"))).toBe(ptBR.talkAsk.errors.notAudience);
+  const plan = new ApiError(409, "audience.plan_owner_only", "x", { agentId: "a", agentName: "Ada" });
+  expect(errorText(instance.t, plan)).toContain("Ada");
 });
 
 test("a password manager's refusal to connect: in its own words when the app has them, else as any refusal", () => {
@@ -344,6 +439,26 @@ test("the right hand refused a place: its own line, never ask an admin", () => {
   const t = ((key: string) => key) as unknown as TFunction;
   const refused = new ApiError(403, "agent.right_hand_permanent", "The team's right hand can't be added to a channel");
   expect(errorText(t, refused)).toBe("errors.rightHand.permanent");
+  const computer = new ApiError(
+    403,
+    "agent.right_hand_computer",
+    "The team's right hand always uses the workspace's own computer",
+  );
+  expect(errorText(t, computer)).toBe("errors.rightHand.computer");
+});
+
+test("an AI choice the server refused says which part: the model, the effort or the AI", () => {
+  const t = ((key: string) => key) as unknown as TFunction;
+  const said = (code: string) => errorText(t, new ApiError(400, code, "Choose another"));
+  expect(["brain.invalid_model", "brain.invalid_effort", "brain.invalid"].map(said)).toEqual([
+    "errors.brain.invalidModel",
+    "errors.brain.invalidEffort",
+    "errors.brain.invalid",
+  ]);
+  expect(saveErrorText(t, new ApiError(400, "brain.invalid_model", "Choose another"))).toBe(
+    "errors.brain.invalidModel",
+  );
+  expect(saveErrorText(t, new Error("offline"))).toBe("agentPage.work.failed");
 });
 
 test("a provider refused this server's own OAuth app: what's wrong and who fixes it, never 'try again'", () => {
@@ -378,6 +493,90 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
+  // the app's own routes always pass it (`actionServices`).
+  "action.no_service",
+  // "Pedir para falar" (talk asks): `refusalText` words the plan's refusal before `KNOWN`; the apps offer the ask only
+  // on the person's own message.
+  "audience.plan_owner_only",
+  "talk_ask.not_yours",
+  // A DM with an agent my roles don't write to: `refusalText` words it, with the agent's name, before `KNOWN`.
+  "audience.no_dm",
+  // "Usar seus servidores MCP": the switch can't be turned on while its line says why; a key, a server or a computer
+  // that isn't there to pick, or the Vault off, the rows don't offer.
+  "machine.own_mcp_blocked",
+  "machine.own_mcp_invalid",
+  "machine.own_mcp_no_computer",
+  "machine.own_mcp_vault_off",
+  // Calls (ADR 0298): the apps offer a call only in a channel or a DM; the rest only the voice service meets, on its
+  // own bridge routes.
+  "call.not_here",
+  "call.agent_not_in",
+  "call.no_model",
+  "call.speaker",
+  // A proxy card saved twice (ADR 0262): once saved, the card shows it and has no Save left.
+  "proxy.card_saved",
+  // A person's open on a computer whose Google Chrome is too old: the address bar words it (`openRefusalKey`), with
+  // the computer's name.
+  "browser.chrome_outdated",
+  // Integration apps (ADR 0251): refusals of the app's own public API and `/mcp`, read by a program, never by the
+  // apps (a color comes from the swatches, a new webhook secret is offered only with a webhook); a rate limit says
+  // `common.tooMany` by its status.
+  "integration.channel_post",
+  "integration.channel_read",
+  "integration.cursor",
+  "integration.color",
+  "integration.no_webhook",
+  "message.empty",
+  "rate_limited",
+  // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build
+  // its git and file requests themselves, never offer removing who must stay, and retry only a failed worktree.
+  "code_session.empty",
+  "code_session.empty_title",
+  "code_session.commit_sha",
+  "code_session.file_path",
+  "code_session.member_stays",
+  "code_session.not_failed",
+  // A file's conversation (ADR 0199): the apps start one only on a live file, never offer a task's or a file's
+  // conversation to join, leave or rename, and build a message's `liveRef` from the selection themselves.
+  "artifact.no_conversation",
+  // An audio file's wave: kept by the apps on their own after measuring it, silently, and only for an audio file.
+  "artifact.not_audio",
+  "artifact.wave_invalid",
+  "channel.file_conversation",
+  "channel.task_conversation",
+  "message.live_ref",
+  // The apps offer "Agents reply in threads" only in a regular channel's details (ADR 0214).
+  "channel.reply_in_threads",
+  // The apps offer Resolve only on a comment with a pin on a picture, a video or a PDF (ADR 0208).
+  "message.not_comment",
+  // Only an agent writes an SVG picture (ADR 0196 §8): the refusal goes back to its tool call, never to a person.
+  "live.svg_invalid",
+  // Only an agent writes the markup `add_html` lays out (ADR 0220 §4): the refusal goes back to its tool call.
+  "live.html_invalid",
+  "live.html_too_large",
+  // Only the outside chat surface's service meets these, on its own bridge routes (ADR 0187).
+  "surface.approval_gone",
+  "surface.busy",
+  "surface.choose_place",
+  "surface.claim_limit",
+  "surface.file_gone",
+  "surface.no_option",
+  "surface.question_gone",
+  "surface.rate_limited",
+  "surface.unlinked",
+  // A page opened from the outside chat turns the first two into its closing screens (`viewEnd`), and reads only its
+  // own view.
+  "view.gone",
+  "view.done",
+  "view.not_allowed",
+  // Only the operator API ends an outside collaborator's access (ADR 0191): no person in the apps meets its refusal.
+  "outside_access.member",
+  // Only the operator API registers the hosts a server answers on (ADR 0194): no person in the apps meets these.
+  "host.invalid",
+  "host.own",
+  "host.too_many",
+  "host.needs_https",
   // Only an agent names a project by a name that isn't one, and the pickers offer only projects that exist.
   "issue_project.unknown",
   "issue_project.not_found",
@@ -389,6 +588,9 @@ const PLAIN_LINE = new Set([
   "feedback.file_too_large",
   "feedback.file_type",
   "feedback.files_many",
+  // Only the landing page's partner form meets these, and it words them itself.
+  "invalid_name",
+  "invalid_whatsapp",
   // A phone that follows its computer's rule shows the computer's, with no control of its own; only the installer
   // meets a bad connect code.
   "device.follows_host",
@@ -397,6 +599,16 @@ const PLAIN_LINE = new Set([
   "account.invalid_kind",
   "account.invalid_label",
   "account.invalid_plan",
+  // "Quem usa" offers only Todos and Só eu: another value is a client fault.
+  "account.invalid_serves",
+  // The credits switch shows only on a ChatGPT plan: another account is a client fault.
+  "account.no_credits",
+  // An order's place comes from a drag or Move up and Move down, never typed: a bad one is a client fault.
+  "account.invalid_order",
+  // A permission comes from its select (Só você … Todos, the roles and people offered): another value is a client fault.
+  "account.invalid_permission",
+  // The API-key switch sends on or off only.
+  "ai.invalid_key_fallback",
   // A workspace change's card offers Apply, Dismiss and Send on only to whom may (`mayApplyCard`).
   "action_card.not_allowed",
   "action_card.not_requester",
@@ -409,10 +621,7 @@ const PLAIN_LINE = new Set([
   "analytics.range",
   "approval_cover.self",
   "auth",
-  "brain.invalid",
   "brain.invalid_context",
-  "brain.invalid_effort",
-  "brain.invalid_model",
   "brain.invalid_speed",
   "brain.right_hand_account",
   "browser.not_allowed",
@@ -425,7 +634,8 @@ const PLAIN_LINE = new Set([
   "claude_auth.invalid",
   "claude_auth.unknown_org",
   "connector.key_too_short",
-  "connector.oauth_only",
+  // A one-click connection is never offered "Passar para a equipe" (`connectionActs`), so only an API client meets this.
+  "connector.move_one_click",
   "connector.sensitive_tool",
   "context.changes_permissions",
   "database.action",
@@ -437,6 +647,8 @@ const PLAIN_LINE = new Set([
   "endpoint.model_id",
   "endpoint.prices",
   "endpoint.style",
+  // The onboarding keeps the first delivery only of the agent it just made for the person (ADR 0264).
+  "first_delivery.not_yours",
   // The GitHub App: installing is offered only where the server has it, and the manifest's failure comes back as
   // `github_app_error=failed` on the page it returns to.
   "github_app.manifest_failed",
@@ -446,7 +658,11 @@ const PLAIN_LINE = new Set([
   "import.too_many_items",
   "invalid_cursor",
   "invalid_request",
+  // The invite dialog offers only what may go, and words a chip refused in a race by its params (`why`).
+  "invitation.agent",
   "invitation.channel",
+  // The link's choices offer only these lists' values.
+  "invite_link.choice",
   "machine.access_nothing",
   "machine.device_not_found",
   "machine.host_none",
@@ -479,8 +695,20 @@ const PLAIN_LINE = new Set([
   "request_expired",
   "request_unknown",
   "request_used",
+  // Only the operator API's reveal door and its replies refuse with these (ADR 0056): no person in the apps meets them.
+  "reveal.limit_day",
+  "reveal.limit_minute",
+  "reveal.limit_request",
+  "reveal.limit_untold",
+  "reveal.limit_workspace",
+  "reveal.no_email",
+  "reveal.no_error",
+  "reveal.request_old",
   "right_hand.missing",
   "right_hand_approvals.budget",
+  // "Quem pode" sends only the rows and steps the cargo page draws (`areaRows`, `rowMax`): another is a client fault.
+  "role.level_invalid",
+  "role.row_unknown",
   "routine.action_always_asks",
   "routine.action_invalid",
   "routine.connector_hook",
@@ -496,6 +724,8 @@ const PLAIN_LINE = new Set([
   "schedule.unknown_freq",
   "schedule.unknown_timezone",
   "setup.invalid",
+  // Sua conta offers Unlink only on a provider that is linked.
+  "sign_in.not_linked",
   "skill.auto_update_owner_gone",
   "skill.duplicate_path",
   "skill.no_dismissed_update",
@@ -506,6 +736,7 @@ const PLAIN_LINE = new Set([
   "storage.daily_full",
   "storage.full",
   "storage.invalid_bucket",
+  "team_week.no_skip",
   "team_week.own_path",
   "timeout",
   "tls",
@@ -518,7 +749,14 @@ const PLAIN_LINE = new Set([
   "widget.already_updated",
   "widget.failed_why",
   "widget.not_this_run",
+  "widget.read_changed",
   "wiki.no_free_slug",
+  // Clips (ADR 0293): only an agent's `generate_video` meets these, and it tells the people in its own words.
+  "videos.frame",
+  "videos.model",
+  "videos.model_unavailable",
+  "videos.no_model",
+  "videos.too_many",
 ]);
 
 /** Every code the server refuses with: `new XError(message, "code")`. */
@@ -573,6 +811,15 @@ describe("a message past the length limit", () => {
     expect(sendFailureText(t.t, undefined)).toBe("Não enviada. Algo deu errado.");
     expect(sendNeedsEdit(kept)).toBe(true);
     expect(sendNeedsEdit(undefined)).toBe(false);
+  });
+
+  test("a voice take past today's limit says so on its row, never a plain 'too many tries'", () => {
+    const t = i18next.createInstance();
+    void t.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+    for (const code of ["voice_limit", "voice.limit"])
+      expect(sendFailureText(t.t, sendFailureOf(new ApiError(429, code, "Too many voice messages")), "pt-BR")).toBe(
+        `Não enviada. ${ptBR.voice.limit}`,
+      );
   });
 
   test("a message shows whole up to a height, then clipped well short of it", () => {

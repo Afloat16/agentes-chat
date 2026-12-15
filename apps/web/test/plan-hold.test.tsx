@@ -7,7 +7,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import i18next from "i18next";
-import { brainDialog, brainRows, brainScreen, mainButton, openAiSelect, payWith, toScreen } from "./ai-picker";
+import { brainDialog, openAccounts, openAiSelect, payWith } from "./ai-picker";
 import { ADA_ID, createFakeApi, fakeMachinesOf, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
@@ -34,15 +34,17 @@ const COMPUTER: AiComputer = {
   mine: true,
   canAdd: true,
   keys: true,
-  brains: { claude_code: true, codex: true, cursor: true, opencode: true, grok: true, antigravity: true },
+  brains: { claude_code: true, codex: true, cursor: true, opencode: true, grok: true, antigravity: true, devin: true },
 };
 
-const EVERY_PROGRAM = (["claude_code", "codex", "cursor", "opencode", "grok", "antigravity"] as const).map((kind) => ({
-  kind,
-  available: true,
-  models: [],
-  defaultModel: null,
-}));
+const EVERY_PROGRAM = (["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const).map(
+  (kind) => ({
+    kind,
+    available: true,
+    models: [],
+    defaultModel: null,
+  }),
+);
 const NO_COMPUTER = { computer: null, machines: [] };
 
 const click = async (el: Element) => {
@@ -82,7 +84,7 @@ async function open(who: Who, path: string, accounts: AiAccounts["accounts"] = [
     accounts,
     ...(paired ? { options: EVERY_PROGRAM, accountsSupported: true, canManageAccounts: true } : NO_COMPUTER),
   });
-  if (path.endsWith("/usage")) {
+  if (/\/usage(\?|$)/.test(path)) {
     const usageOf = api.orgs.planUsage;
     api.orgs.planUsage = async (orgId) => ({ ...(await usageOf(orgId)), accounts: [] });
   }
@@ -115,6 +117,7 @@ const CARD: Partial<Record<PlanChoice, string>> = {
   cursor: "Cursor",
   grok: "Grok",
   gemini: "Gemini",
+  devin: "Devin",
   zen: "Começar grátis",
 };
 
@@ -176,7 +179,7 @@ describe("a plan with no agentes.chat plan in force", () => {
     }
     await pickCard(dialog, "Chave de API");
     expect(shownText(dialog)).not.toContain(HELD);
-    expect(shownText(dialog)).toContain("Todo agente sem plano pensa com ela.");
+    expect(shownText(dialog)).not.toContain("pensar com ela");
   });
 
   test("Ver planos goes to the real billing page, minted on the click", async () => {
@@ -220,14 +223,14 @@ describe("the other places a plan is chosen", () => {
     expect(screen().queryByText("Use o plano de IA que você já paga")).toBeNull();
   });
 
-  test("Uso with no plan: the hold's lines in the plans' card, no invitation to connect one", async () => {
+  test("Contas de IA with no plan: the hold's lines in the plans' card, no invitation to connect one", async () => {
     const card = () => screen().getByRole("region", { name: "Contas" });
-    await open("owner", `/org/${ORG_ID}/settings/usage`);
+    await open("owner", `/org/${ORG_ID}/settings/usage?tab=accounts`);
     expect(shownText(card())).toContain(WHY);
     expect(buttonNamed(card(), PAY)).not.toBeNull();
     expect(screen().queryByText("Use o plano de IA que você já paga")).toBeNull();
     cleanup();
-    await open("selfhost", `/org/${ORG_ID}/settings/usage`);
+    await open("selfhost", `/org/${ORG_ID}/settings/usage?tab=accounts`);
     expect(shownText(card())).not.toContain(WHY);
     expect(screen().getByText("Use o plano de IA que você já paga")).toBeTruthy();
   });
@@ -240,20 +243,16 @@ describe("the other places a plan is chosen", () => {
     expect(shownText(screen().getByRole("region", { name: "Contas" }))).not.toContain(WHY);
   });
 
-  test("Quem pensa: why and the plans page on its first screen and in Trocar de conta, the key closed, no plan to pick", async () => {
+  test("Quem pensa: why and the plans page on its first screen, the key closed, nothing to add", async () => {
     await open("owner", `/org/${ORG_ID}/agents/${ADA_ID}`);
     const d = await brainDialog("Quem pensa pela Ada");
     expect(shownText(d)).toContain(WHY);
     expect(buttonNamed(d, PAY)).not.toBeNull();
     // Ada thinks with the key, which waits for the plan too.
     expect(shownText(d)).toContain(CLOSED);
-    await toScreen(d, "Trocar de conta");
-    expect(brainScreen(d)).toBe("Trocar a conta da Ada");
-    expect(shownText(d)).toContain(WHY);
-    expect(buttonNamed(d, PAY)).not.toBeNull();
-    // Only the key in use: no plan to sign in to or switch to while the hold lasts, so nothing to switch to.
-    expect(brainRows(d).map((r) => [r.group, r.title])).toEqual([["Em uso", "Chave padrão do workspace"]]);
-    expect(mainButton(d)?.disabled).toBe(true);
+    // While the hold lasts nothing is added: no plan to sign in to, no key.
+    await openAccounts(d);
+    expect(screen().queryByRole("button", { name: /^Adicionar conta/ })).toBeNull();
   });
 
   test("Lodi's settings: why and the way on in place of the plan row", async () => {
@@ -312,10 +311,11 @@ describe("what a plan's panel never says on the Cloud", () => {
     expect(shownText(await panel({ options: off("not_installed") }))).toMatch(INSTALLING);
   });
 
-  test("the same CLI long after the computer was ready: nothing says it's coming", async () => {
+  test("the same CLI long after the computer was ready: nothing says it's coming, and it's on our side", async () => {
     const box = await panel({ options: off("not_installed") }, undefined, { state: "ready", since: null });
     expect(shownText(box)).not.toMatch(INSTALLING);
-    expect(shownText(box)).toContain("não vai mudar sozinho");
+    expect(shownText(box)).toContain("não está instalado");
+    expect(shownText(box)).toContain("do nosso lado");
   });
 
   test("a computer that never reached the agent: nobody connects one on the Cloud, so no such button", async () => {

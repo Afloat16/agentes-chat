@@ -4,34 +4,45 @@ import {
   type MessageConsultation,
   type RunConsultation,
   useConsultationConversation,
-  useConsultations,
 } from "@agenteschat/client";
+import { handoffAsk } from "@agenteschat/client/lib/agent-work";
 import {
-  asExchanges,
   type ConsultLineState,
   type ConsultPairItem,
   consultLineKey,
   consultPair,
+  consultReasonText,
+  consultRows,
   firstOfRun,
-  groupsByRun,
+  newestPerPair,
   openableConsultation,
   pairItemOf,
 } from "@agenteschat/client/lib/consult-group";
-import { consultTimeText } from "@agenteschat/client/lib/consultations";
-import { namesText } from "@agenteschat/client/lib/format";
 import type { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { talkCardFoot, talkCardQuestion, talkCardWorking } from "@agenteschat/client/lib/talk-line";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
-import { Icon, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { consultationHref } from "../links/logic";
-import { AgentFace } from "../shared/Face";
-import { useColors, useDirectory, useOrgId } from "../shared/hooks";
-import { rowBodyInset } from "./logic";
-import { useRhythm, useRowLook } from "./look";
+import { useNow, useOrgId } from "../shared/hooks";
+import { usePresenceOf } from "../status/hooks";
+import { AgentTalkCard } from "./AgentTalkCard";
+import { keepLineItems } from "./logic";
+import { sameItems, useRowConsultsPart, useRowDirectory } from "./row-data";
+
+/** Opens an exchange's screen from a line that stands for `items` (one choice each when two or more). */
+export function openConsultLine(id: string, channelId: string, items: readonly ConsultPairItem[]) {
+  keepLineItems(items);
+  router.push(
+    consultationHref(
+      id,
+      channelId,
+      items.map((x) => x.id),
+    ),
+  );
+}
 
 /** A question's state in words, on the conversation's screen ("A Iris espera uma aprovação"). */
 export const consultLineLabel = (
@@ -41,17 +52,9 @@ export const consultLineLabel = (
   to: ReturnType<typeof agentGrammar>,
 ) => t(consultLineKey(state, c), { name: to.name, context: to.context });
 
-/** A clock for the open questions' times; still once none is out. */
-function useTick(active: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
-}
+/** The open questions' times count by the second; with none out the row's clock barely moves (`useNow`). */
+const OPEN_TICK_MS = 1000;
+const STILL_TICK_MS = 3_600_000;
 
 const NO_ITEMS: ConsultPairItem[] = [];
 const NO_CONSULTED: MessageConsultation[] = [];
@@ -60,8 +63,7 @@ const NO_REACHED: ReadonlySet<string> = new Set();
 
 /**
  * The questions a pair row stands for: those of run `runId` on the run's first message here (`messageId`; null: its
- * live turn, which shows them until the run posts), with the rest of their exchange when `runId` asked first
- * (`asExchanges`), and those a reply's `meta.consulted` names that the list doesn't have. `reached`: hand-offs the
+ * live turn, which shows them until the run posts), and those a reply's `meta.consulted` names that the list doesn't have. `reached`: hand-offs the
  * message's reach lines show (`reachHandoffs`), left out here.
  */
 export function useRunConsults(
@@ -73,12 +75,13 @@ export function useRunConsults(
 ): ConsultPairItem[] {
   const orgId = useOrgId();
   const qc = useQueryClient();
-  const list = useConsultations(orgId, where.channelId, Boolean(runId));
-  const group = useMemo(
-    () => (runId ? groupsByRun(asExchanges(list.data ?? [])).get(runId) : undefined),
-    [list.data, runId],
+  // Grouped once for the conversation (`RowConsults.byRun`, `groupsByRun`), not again in every row.
+  // Only this run's questions, and which of the ones it names the list has: the row draws again when those change, not
+  // on every reload of the conversation's questions (a row with no run follows nothing).
+  const group = useRowConsultsPart(where.channelId, (list) => (runId ? list.byRun.get(runId) : undefined), sameItems);
+  const listed = useRowConsultsPart(where.channelId, (list) =>
+    consulted.map((c) => (list.byId.has(c.consultationId) ? "1" : "0")).join(""),
   );
-  const listed = useMemo(() => new Set((list.data ?? []).map((c) => c.id)), [list.data]);
   const loaded =
     group && runId
       ? [
@@ -91,7 +94,7 @@ export function useRunConsults(
   const draws = group !== undefined && (messageId === null ? first === null : !first || first === messageId);
   return useMemo(() => {
     const run = group ?? NO_ITEMS;
-    const extra = consulted.filter((c) => !listed.has(c.consultationId)).map(pairItemOf);
+    const extra = consulted.filter((_, i) => listed[i] !== "1").map(pairItemOf);
     const mine = !draws ? NO_ITEMS : reached.size === 0 ? run : run.filter((c) => !reached.has(c.id));
     return extra.length === 0 ? mine : [...mine, ...extra];
   }, [group, listed, consulted, draws, reached]);
@@ -103,140 +106,62 @@ export function useRunConsults(
  */
 export function useConsultById(channelId: string, id: string | undefined): RunConsultation | null {
   const orgId = useOrgId();
-  const list = useConsultations(orgId, channelId, Boolean(id));
-  const listed = useMemo(() => (id && list.data?.find((c) => c.id === id)) || null, [list.data, id]);
-  const alone = useConsultationConversation(orgId, channelId, id && list.isSuccess && !listed ? id : null);
+  // That question alone (and whether the list came): the line draws again only when it changes.
+  const listed = useRowConsultsPart(channelId, (list) => (id && list.byId.get(id)) || null);
+  const loaded = useRowConsultsPart(channelId, (list) => list.loaded);
+  const alone = useConsultationConversation(orgId, channelId, id && loaded && !listed ? id : null);
   return listed ?? alone.data?.consultation ?? null;
 }
 
 /**
- * The slim row right before a reply whose agent asked other agents first, as on the web (`ConsultGroup.tsx`): the
- * asker's face and name, ⇄, the consulted agent's (several fold into stacked faces, "Atlas e mais 2"), then how long
- * it took, or while it runs "perguntando 42 s", or "não respondeu". Never what they said: a tap opens the two agents'
- * conversation on a screen of its own, read only (`ConsultationScreen`). The same row stands for an answer whose
- * reply is farther up or not here, and for a hand-off by direct message on a reach line (`inline`).
+ * Questions an agent asked other agents (`ask_agent`) or work it handed them (`tell_agent`), as the one talk card
+ * (`AgentTalkCard`): "Theo › Atlas", the question, the start of each answer and its state ("Respondendo · 12 s",
+ * "Levou 40 s"). Right before the reply of the run that asked, for an answer whose reply is farther up or not here, for
+ * another agent's request in a DM (`handed`: no state until it ends), for a hand-off on a reach line, and for talk rows
+ * folded together (`askers`: each row's asker). A tap opens what the two agents said for it, read only
+ * (`ConsultationScreen`). A second question to the same agent folds into the card once the first was answered, and is a
+ * card of its own otherwise (`consultRows`).
  */
-export function ConsultPairRow({
-  askerId,
-  channelId,
-  items,
-  inline = false,
-  gap,
-}: {
-  askerId: string;
-  /** The conversation that asked: the screen opens from it. */
-  channelId: string;
-  items: readonly ConsultPairItem[];
-  /** Inside a message (its reach lines): it reaches past the row's body to the conversation's width. */
-  inline?: boolean;
-  /** Under what shows above it (a turn's, or a part's under another quiet line). Inline: its margin above. */
-  gap?: number;
-}) {
-  const { t, i18n } = useTranslation();
-  const rhythm = useRhythm();
-  const inset = rowBodyInset(useRowLook());
-  const dir = useDirectory();
-  const c = useColors();
-  const live = items.some((x) => x.status === "open");
-  const now = useTick(live);
-  const pair = consultPair(items, now, askerId);
-  if (!pair) return null;
-  const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("mobile.chat.someone");
-  const from = nameOf(askerId);
-  const names = pair.faces.map((f) => nameOf(f.agentId));
-  const to = names.length === 1 ? (names[0] ?? "") : namesText(t, names, 1);
-  // An old reply's question with no id of its own has no conversation to open.
-  const opens = openableConsultation(pair.opens);
-  return (
-    <View
-      style={[
-        styles.line,
-        inline
-          ? {
-              marginLeft: LINE_INSET - inset.left,
-              marginRight: LINE_INSET - inset.right,
-              // Between turns, as the list's own line: the turn's gap on both sides, of which the body's part is one.
-              marginTop: gap ?? rhythm.turn - rhythm.part,
-              marginBottom: rhythm.turn - rhythm.part,
-            }
-          : { marginTop: gap ?? rhythm.turn, paddingHorizontal: LINE_INSET },
-      ]}
-    >
-      <View style={[styles.rule, { backgroundColor: c.line }]} />
-      <Pressable
-        onPress={() => {
-          if (opens) router.push(consultationHref(opens, channelId));
-        }}
-        disabled={!opens}
-        accessibilityRole="button"
-        // A 28-point row: 8 above and below gives it the 44-point target.
-        hitSlop={{ top: 8, bottom: 8 }}
-        style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.plate }]}
-      >
-        <AgentFace agentId={askerId} size={FACE} live={false} />
-        <Text variant="footnote" tone="ink2" style={styles.name}>
-          {from}
-        </Text>
-        <Icon name="swap" size={13} color={pair.tone === "live" ? c.agent : c.faint} />
-        <View style={styles.faces}>
-          {pair.faces.slice(0, 3).map((f, i) => (
-            <View key={f.agentId} style={[i > 0 && [styles.stacked, { borderColor: c.bg }], f.off && styles.off]}>
-              <AgentFace agentId={f.agentId} size={FACE} live={false} />
-            </View>
-          ))}
-        </View>
-        <Text variant="footnote" tone="ink2" style={styles.name}>
-          {to}
-        </Text>
-        {pair.word || pair.seconds !== null ? (
-          <Text variant="footnote" tone="faint">
-            ·
-          </Text>
-        ) : null}
-        {pair.word ? (
-          <Text variant="footnote" style={[styles.word, { color: pair.tone === "bad" ? c.warn : c.agent }]}>
-            {t(pair.word.key, pair.word.values)}
-          </Text>
-        ) : null}
-        {pair.seconds !== null ? (
-          <Text variant="footnote" tone="faint" style={styles.time}>
-            {consultTimeText(t, i18n.language, live, pair.seconds)}
-          </Text>
-        ) : null}
-      </Pressable>
-      <View style={[styles.rule, { backgroundColor: c.line }]} />
-    </View>
-  );
+export function ConsultPairRow({ items, ...row }: PairRowProps) {
+  // Keyed by its newest: an earlier one folding in leaves the card already on screen where it is.
+  return consultRows(items).map((own) => <PairRow key={own.at(-1)?.id} {...row} items={own} />);
 }
 
-/** The pair's faces. */
-const FACE = 18;
-/** The row's room at each end, where its press lights. */
-const ROW_INSET = 8;
-/** The line's ends, the conversation's "Novas" line's. */
-const LINE_INSET = 16;
+interface PairRowProps {
+  askerId: string;
+  askers?: readonly string[];
+  channelId: string;
+  items: readonly ConsultPairItem[];
+  handed?: boolean;
+}
 
-const styles = StyleSheet.create({
-  // Across the conversation, the two agents on its middle: a line, as the day and "Novas" are.
-  line: { flexDirection: "row", alignItems: "center" },
-  rule: { flex: 1, minWidth: 16, height: StyleSheet.hairlineWidth },
-  // Names never cut: what doesn't fit wraps onto a second line, on the row's middle.
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    alignItems: "center",
-    columnGap: 6,
-    rowGap: 2,
-    minHeight: 28,
-    paddingHorizontal: ROW_INSET,
-    borderRadius: 10,
-    flexShrink: 1,
-  },
-  name: { fontWeight: "600", flexShrink: 1 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  stacked: { marginLeft: -6, borderLeftWidth: 1.5, borderRadius: 6 },
-  off: { opacity: 0.45 },
-  word: { fontWeight: "600", flexShrink: 1 },
-  time: { fontVariant: ["tabular-nums"] },
-});
+function PairRow({ askerId, askers, channelId, items, handed = false }: PairRowProps) {
+  const { t } = useTranslation();
+  const dir = useRowDirectory();
+  const live = items.some((x) => x.status === "open");
+  const now = useNow(live ? OPEN_TICK_MS : STILL_TICK_MS);
+  const presence = usePresenceOf();
+  // Earlier exchanges between the same two, closed, fold into the newest: the card says its state.
+  const shown = newestPerPair(items);
+  const only = shown.length === 1 && shown[0]?.status === "open" ? shown[0] : undefined;
+  const mine = only ? handoffAsk(presence.agent(only.consultedAgentId)?.work, only.consultedRunId) : null;
+  const several = askers && askers.length > 1;
+  const pair = consultPair(shown, now, several ? undefined : askerId, handed ? null : mine);
+  if (!pair) return null;
+  const opens = openableConsultation(pair.opens);
+  const opened = items.find((x) => x.id === pair.opens) ?? items[0];
+  const from = dir.agentById.get(opened?.agentId ?? askerId)?.name ?? t("mobile.chat.someone");
+  // Another agent's request in this DM says nothing of its state until it ends: what it does shows here meanwhile.
+  const quiet = handed && live;
+  return (
+    <AgentTalkCard
+      askers={askers ?? [askerId]}
+      asked={pair.faces.map((f) => f.agentId)}
+      working={quiet ? [] : talkCardWorking(items, pair)}
+      question={talkCardQuestion(items, pair)}
+      foot={quiet ? null : talkCardFoot(t, pair)}
+      onOpen={opens ? () => openConsultLine(opens, channelId, items) : undefined}
+      hint={opened ? consultReasonText(t, opened, from) : null}
+    />
+  );
+}

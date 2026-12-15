@@ -1,22 +1,26 @@
 import type { CatchUpClosed, Message } from "@agenteschat/client";
-import { keys, useApi } from "@agenteschat/client";
+import { keys, useApi, useUsageQueue } from "@agenteschat/client";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt } from "@agenteschat/client/lib/format";
-import { can } from "@agenteschat/client/lib/permissions";
 import {
   answerAnywayOpen,
   mayAnswerAnyway,
   mayContinueUsage,
+  planLimitNote,
   type UsagePauseCard,
   type UsageWait,
+  usageCheckedText,
   usagePauseText,
   usageWaitFix,
 } from "@agenteschat/client/lib/usage-pause";
-import { EventPillAction, Locked } from "@agenteschat/ui";
+import { Button, EventPillAction, Icon, Locked, useNow } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ButtonHTMLAttributes, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { brainLinkFor, useAgentBrainOpener } from "@/components/agent-brain-opener";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestOpen } from "@/components/RequestCard";
 import { SeeUsageQueue } from "@/components/UsageQueue";
@@ -100,20 +104,47 @@ export function DontRunButton({
 }
 
 /**
- * Under an agent's "I'll answer when the plan resets": "Don't run it" ("Não rodar estas 3" for the later turns it
- * speaks for), while the run still waits, and "Ver fila": everything else it picks up when the limit is back.
+ * Under an agent's "I'll answer when the plan resets": the way out for whoever may take it (`usageWaitFix`: another
+ * account of its AI, another model, a higher budget), "Don't run it" ("Não rodar estas 3" for the later turns it speaks
+ * for) while the run still waits, and "Ver fila": everything else it picks up when the limit is back.
  */
 export function UsageWaitCancel({ message, wait }: { message: Message; wait: UsageWait }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const owner = dir.agentById.get(message.author.id ?? "")?.ownerUserId;
-  const admin = can(org, "manage_agents");
-  const may = mayContinueUsage(wait, me.user.id, owner, admin);
-  const fix = usageWaitFix(message.meta, { admin, owner: owner === me.user.id });
+  const agent = dir.agentById.get(message.author.id ?? "");
+  // Its owner: the person, or whoever holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
+  const owns = !!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id));
+  const admin = managesAgent(agent);
+  const may = mayContinueUsage(wait, me.user.id, owns ? me.user.id : null, admin);
+  const fix = usageWaitFix(message.meta, { admin, owner: owns });
+  // At a plan's limit, one more account of its AI, signed in from its "Who thinks" opened in place.
+  const brain = agent?.brain;
+  const openBrain = useAgentBrainOpener();
+  const addAccount =
+    fix === "addAccount"
+      ? openBrain(
+          message.author.id ?? undefined,
+          brainLinkFor(
+            brain?.provider
+              ? undefined
+              : brain?.kind === "claude_code"
+                ? "claude"
+                : brain?.kind === "codex"
+                  ? "chatgpt"
+                  : undefined,
+          ),
+        )
+      : null;
   return (
     <span className="cq__acts">
-      {fix && message.author.id && (
+      {message.author.id && <UsageChecked message={message} agentId={message.author.id} />}
+      {addAccount && (
+        <Button size="sm" onClick={addAccount}>
+          {t("usageCard.addAccount")}
+        </Button>
+      )}
+      {fix && fix !== "addAccount" && message.author.id && (
         <Link
           to="/org/$orgId/agents/$agentId"
           params={{ orgId: org.id, agentId: message.author.id }}
@@ -125,6 +156,22 @@ export function UsageWaitCancel({ message, wait }: { message: Message; wait: Usa
       )}
       <DontRunButton runId={wait.runId} may={may} count={wait.count} />
       {message.author.id && <SeeUsageQueue agentId={message.author.id} />}
+    </span>
+  );
+}
+
+/** "Conferido há 4 min" under a plan limit's wait note: the server reads the plan again by itself, no button. */
+function UsageChecked({ message, agentId }: { message: Message; agentId: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const now = useNow(60_000);
+  const queue = useUsageQueue(org.id, agentId, planLimitNote(message.meta));
+  const text = usageCheckedText(t, message.meta, queue.data?.checkedAt, now);
+  if (!text) return null;
+  return (
+    <span className="cq__checked">
+      <Icon name="waiting" size={14} />
+      {text}
     </span>
   );
 }
@@ -149,8 +196,9 @@ export function AnswerAnywayButton({
   const qc = useQueryClient();
   const toast = useToast();
   const [pending, setPending] = useState(false);
-  const owner = dir.agentById.get(agentId ?? "")?.ownerUserId;
-  const may = mayAnswerAnyway(closed, me.user.id, owner, can(org, "manage_agents"));
+  const agent = dir.agentById.get(agentId ?? "");
+  const owns = !!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id));
+  const may = mayAnswerAnyway(closed, me.user.id, owns ? me.user.id : null, managesAgent(agent));
   if (!answerAnywayOpen(closed)) return null;
   return (
     <TextAction
@@ -203,7 +251,8 @@ export function UsagePauseCardView({ message, card }: { message: Message; card: 
   const agent = dir.agentById.get(card.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
   const { title, line } = usagePauseText(t, i18n.language, card, name);
-  const may = mayContinueUsage(card, me.user.id, agent?.ownerUserId, can(org, "manage_agents"));
+  const owns = !!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id));
+  const may = mayContinueUsage(card, me.user.id, owns ? me.user.id : null, managesAgent(agent));
   const by = card.continuedByUserId;
   const time = card.continuedAt ? clockAt(i18n.language, card.continuedAt) : "";
   const go = async () => {

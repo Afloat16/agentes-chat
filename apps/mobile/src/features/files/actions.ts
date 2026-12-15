@@ -1,25 +1,60 @@
-import { type ArtifactDetail, useApi } from "@agenteschat/client";
+import { type ArtifactDetail, keys, useApi } from "@agenteschat/client";
 import { relativeDay } from "@agenteschat/client/lib/format";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActionSheetIOS, Alert, Platform } from "react-native";
+import { Linking } from "react-native";
 import { useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useOrgId, useWhen } from "../shared/hooks";
 import { whenKind } from "../shared/logic";
 import { successHaptic } from "../shared/parts";
-import { openInDrive, saveToPhotos, shareFile } from "./source";
+import { saveDownload } from "./download";
+import type { FileRef } from "./logic";
+import { downloadFile, localCopy, openInDrive, saveToPhotos, shareFile } from "./source";
 
 /**
- * Compartilhar (who sees it and its link, ADR 0157), Enviar (the system's share sheet with the file), Salvar
- * em Fotos and Ver no Drive for one file, with their toasts; one at a time.
+ * Baixar (a local copy in Files), Compartilhar (who sees it and its link, ADR 0157), Enviar cópia (the system's share sheet with the file), Salvar
+ * em Fotos and Ver no Drive for one file, with their toasts; one at a time. The file screen and the picture viewer
+ * both use these, under the same words and icons.
  */
 export function useFileActions(detail: ArtifactDetail | undefined) {
   const { t } = useTranslation();
   const api = useApi();
   const orgId = useOrgId();
   const toast = useToast();
-  const [busy, setBusy] = useState<"share" | "photos" | null>(null);
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<"download" | "share" | "photos" | null>(null);
+
+  const download = async (ref: FileRef | undefined = detail) => {
+    if (busy || !ref) return;
+    setBusy("download");
+    try {
+      const saved = await saveDownload(
+        async () => {
+          // A long press can beat the tile's request. Join it at the exact version named by the message.
+          const file =
+            detail ??
+            (await qc.ensureQueryData({
+              queryKey: keys.artifact(orgId, ref.id, ref.version),
+              queryFn: () => api.artifacts.get(orgId, ref.id, ref.version),
+            }));
+          if (!file) throw new Error("File unavailable");
+          return localCopy(api, orgId, file);
+        },
+        downloadFile,
+        () => toast({ title: t("mobile.settings.import.preparing"), icon: "down" }),
+      );
+      if (saved) {
+        successHaptic();
+        toast({ title: t("common.saved") });
+      }
+    } catch {
+      toast({ title: t("mobile.settings.import.failed"), icon: "x" });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const share = async () => {
     if (!detail || busy) return;
@@ -40,7 +75,13 @@ export function useFileActions(detail: ArtifactDetail | undefined) {
       if (await saveToPhotos(api, orgId, detail)) {
         successHaptic();
         toast({ title: t("mobile.files.saved"), icon: "photos" });
-      } else toast({ title: t("mobile.files.photosDenied"), subtitle: t("mobile.files.photosDeniedSub"), icon: "x" });
+      } else
+        toast({
+          title: t("mobile.files.photosDenied"),
+          subtitle: t("mobile.files.photosDeniedSub"),
+          icon: "x",
+          action: { label: t("mobile.common.openSettings"), onPress: () => void Linking.openSettings() },
+        });
     } catch {
       toast({ title: t("mobile.files.saveFailed"), icon: "x" });
     } finally {
@@ -57,30 +98,7 @@ export function useFileActions(detail: ArtifactDetail | undefined) {
     if (detail) router.push({ pathname: "/file-share", params: { id: detail.id } });
   };
 
-  /** The "…" of the top bar: the same actions as a native menu. */
-  const more = (withPhotos: boolean) => {
-    const items = [
-      ...(detail?.inDrive !== false ? [{ label: t("share.button"), run: shareSheet }] : []),
-      { label: t("mobile.files.send"), run: share },
-      ...(withPhotos ? [{ label: t("mobile.files.savePhotos"), run: savePhotos }] : []),
-      { label: t("mobile.files.drive"), run: drive },
-    ];
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { options: [...items.map((i) => i.label), t("mobile.common.cancel")], cancelButtonIndex: items.length },
-        (i) => {
-          items[i]?.run();
-        },
-      );
-      return;
-    }
-    Alert.alert(detail?.title ?? "", undefined, [
-      ...items.map((i) => ({ text: i.label, onPress: () => void i.run() })),
-      { text: t("mobile.common.cancel"), style: "cancel" as const },
-    ]);
-  };
-
-  return { share, shareSheet, savePhotos, drive, more, busy };
+  return { download, share, shareSheet, savePhotos, drive, busy };
 }
 
 /** "hoje 10:03", "ontem 18:20", "12 de out. 09:15": when the file was saved. */

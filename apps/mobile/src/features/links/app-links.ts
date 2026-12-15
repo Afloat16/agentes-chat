@@ -1,7 +1,9 @@
 import type { ApiClient, MessageCard } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
+import { liveActivityTargetOf } from "../live-activity/props";
 import { isSafeId } from "../shared/logic";
-import { chatHref, notificationHref } from "./logic";
+import { chatHref, IMPROVEMENTS_HREF, notificationHref } from "./logic";
+import { workspaceOnScreen } from "./on-screen";
 
 /**
  * The web's addresses as the app's screens (iOS universal links, Android App Links): a link to the website that
@@ -24,12 +26,13 @@ export const SETTINGS_SCREENS: Record<string, string> = {
   apps: "/settings/apps",
   general: "/settings/general",
   members: "/me/members",
+  invites: "/settings/invites",
   audit: "/settings/audit",
   access: "/settings/access",
   connectors: "/connectors",
   skills: "/settings/skills",
-  // AI accounts became part of AI and usage: its old address opens that.
-  keys: "/usage",
+  // The old AI accounts address still opens the accounts (ADR 0296).
+  keys: "/ai-accounts",
   storage: "/settings/storage",
   computers: "/settings/devices",
   devices: "/settings/devices",
@@ -106,18 +109,20 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "agents":
       if (id === "new") return "/new-agent";
       if (!isSafeId(id)) return null;
+      if (!sub && q.tab === "usage") return `/agent-usage/${id}`;
       return sub === "memory" ? `/memory?agent=${id}` : `/agent/${id}`;
     case "approvals":
       return open ? `/approval/${open}` : "/activity";
     case "notifications":
-      return open ? { notification: open } : "/activity";
+      if (open) return { notification: open };
+      return q.filter === "proposals" ? IMPROVEMENTS_HREF : "/activity";
     case "issues": {
       const number = id ?? open;
       if (number === undefined || number === null) return "/issues";
       return /^\d{1,9}$/.test(number) ? `/issues/${number}` : null;
     }
     case "proposals":
-      return "/proposals";
+      return IMPROVEMENTS_HREF;
     case "task-manager":
       return isSafeId(q.task) ? `/task-manager/${q.task}` : "/task-manager";
     case "routines":
@@ -128,6 +133,9 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       // A file's link (`filePath`): the file itself, at its version when named.
       if (isSafeId(q.artifact))
         return /^\d{1,9}$/.test(q.v ?? "") ? `/file/${q.artifact}?v=${q.v}` : `/file/${q.artifact}`;
+      // A live file's own page on the web (ADR 0196 §9): the file here, which goes on to its kind's screen; with `m`,
+      // its conversation at that message (ADR 0199).
+      if (id !== undefined) return isSafeId(id) ? (m ? `/file/${id}?m=${m}` : `/file/${id}`) : null;
       return "/drive";
     case "wiki":
       if (id === undefined) return "/wiki";
@@ -137,8 +145,15 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "settings":
       if (id === undefined) return "/settings";
       if (WEB_ONLY_QUERIES.some((key) => key in q)) return null;
-      // A join request's Approve/Deny in its email: that request, on top of the requests.
-      if (id === "members" && isSafeId(q.request)) return `/join-requests?request=${q.request}`;
+      if (id === "usage") {
+        if (isSafeId(q.person)) return `/person-usage/${q.person}`;
+        if (q.tab === "accounts") return "/ai-accounts";
+      }
+      // A join request's Approve/Deny in its email: that request, on top of the requests (Convites on the web now).
+      if ((id === "members" || id === "invites") && isSafeId(q.request)) return `/join-requests?request=${q.request}`;
+      // The outside chat app's link sheet, open (`asked`: from a link request's email, which says when it ran out).
+      if (id === "notifications" && q.link !== undefined)
+        return `/me/notifications?link=${q.link === "asked" ? "asked" : 1}`;
       if ((id === "computers" || id === "devices") && sub !== undefined) {
         // A phone's guide (the web's and the desktop app's QR codes name it `computer`), for the computer it plugs into.
         if (sub === "android-setup" || sub === "iphone-setup") {
@@ -147,6 +162,8 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
         }
         return isSafeId(sub) ? `/settings/devices/${sub}` : null;
       }
+      // The app store over Apps (ADR 0016, addendum of 2026-12-13): the phone's own store screen.
+      if (id === "connectors" && q.apps === "store") return "/connectors/store";
       return SETTINGS_SCREENS[id] ?? null;
     default:
       return null;
@@ -155,9 +172,11 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
 
 /**
  * A URL the app was opened with → where it goes. Only the web's addresses (`https://<host>/…`) change: the app's own
- * scheme (`agenteschat://chat/…`) and paths stay as they are (null).
+ * scheme (`agenteschat://chat/…`) and paths stay as they are (null). A screen of `current` (the workspace on screen)
+ * that needs nothing looked up opens straight away; anything else goes through `/link`, which switches workspace or
+ * asks the server first.
  */
-export function appLinkFromUrl(url: string): AppLink {
+export function appLinkFromUrl(url: string, current: string | null = null): AppLink {
   const match = /^https?:\/\/[^/?#]+(\/[^?#]*)?(?:\?([^#]*))?/i.exec(url.trim());
   if (!match) return null;
   const path = match[1] || "/";
@@ -168,20 +187,24 @@ export function appLinkFromUrl(url: string): AppLink {
   if (parts[0] !== "org" || !isSafeId(parts[1])) return web;
   const screen = workspaceScreen(parts.slice(2), queryOf(query));
   if (screen === null) return web;
+  // The app's own path for it, when it needs nothing looked up first (`/link` opens `to` as it came).
+  const to = typeof screen === "string" ? screen : (screen.to ?? null);
+  if (to !== null && current !== null && parts[1] === current) return { href: to };
   // `web`: the address itself, opened in the browser when the person isn't in that workspace.
   const at = { org: parts[1], web: web.web };
   return { href: linkHref(typeof screen === "string" ? { ...at, to: screen } : { ...at, ...screen }) };
 }
 
 /**
- * A link in a message to a page of this server (`server`): the app's screen for it, through `/link`; null for any other
- * site, or a page the app has no screen for (it opens as a web page).
+ * A link in a message to a page of this server (`server`): the app's screen for it, straight away in `current` (the
+ * workspace on screen), else through `/link`; null for any other site, or a page the app has no screen for (it opens
+ * as a web page).
  */
-export function ownLinkHref(url: string, server: string): string | null {
+export function ownLinkHref(url: string, server: string, current: string | null = workspaceOnScreen()): string | null {
   const origin = (u: string) => /^https?:\/\/[^/?#]+/i.exec(u.trim())?.[0].toLowerCase() ?? null;
   const here = origin(server);
   if (!here || origin(url) !== here) return null;
-  const link = appLinkFromUrl(url);
+  const link = appLinkFromUrl(url, current);
   return link && "href" in link ? link.href : null;
 }
 
@@ -243,4 +266,15 @@ export async function resolveLink(
   if (isSafeId(p.notification))
     return notificationHref(await api.notifications.read(orgId, p.notification, true)) ?? "/activity";
   return "/";
+}
+
+/**
+ * A tap on the agents' island (ADR 0210): the conversation it points at, straight away in `current` (the workspace on
+ * screen), else through `/link`, which switches workspace first. Null for any other link.
+ */
+export function liveActivityLinkHref(url: string, current: string | null = null): string | null {
+  const target = liveActivityTargetOf(url);
+  if (!target || !isSafeId(target.orgId) || !isSafeId(target.channelId)) return null;
+  const to = chatHref(target.channelId, target.threadId, target.messageId);
+  return target.orgId === current ? to : linkHref({ org: target.orgId, to });
 }

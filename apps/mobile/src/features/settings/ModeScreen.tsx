@@ -5,20 +5,9 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  Button,
-  fieldText,
-  GROUPED_ROW,
-  GroupedFooter,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  Text,
-  useToast,
-} from "@/ui";
-import { Note } from "../ai/parts";
+import { Button, fieldText, GROUPED_ROW, GroupedHeader, GroupedList, GroupedRow, Text, useToast } from "@/ui";
 import { useColors } from "../shared/hooks";
 import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { usePersonalView } from "./hooks";
@@ -31,7 +20,8 @@ import { Gap, SettingsPage } from "./parts";
  * Going to a team's it says what comes into sight and asks the workspace's name; going to personal it says what
  * changes and, with other members, that they see it too. What stays is said apart. Only the view changes: every
  * agent, conversation, file and permission stays as it is, and every member's apps reshape on the server's `org.mode`.
- * Done, it goes back where it came from (inviting goes on there, now in a team's words).
+ * Done, it goes back where it came from (inviting goes on there, now in a team's words). The switch is docked under
+ * the page, as a guide's one action.
  */
 export function ModeScreen() {
   const { t } = useTranslation();
@@ -74,23 +64,46 @@ export function ModeScreen() {
   };
 
   return (
-    <SettingsPage title={t(`personalMode.${words}.title`)} locked={update.isPending}>
+    <SettingsPage
+      title={t(`personalMode.${words}.title`)}
+      locked={update.isPending}
+      readOnly={!editable}
+      // The switch is the page's one action: docked under it, in reach however long the list above it.
+      {...(editable
+        ? {
+            bottom: (
+              <Button
+                variant="primary"
+                wide
+                label={t(`personalMode.${words}.confirm`)}
+                disabled={!ready}
+                loading={update.isPending}
+                onPress={submit}
+              />
+            ),
+          }
+        : {})}
+    >
       <Gap />
       <Text variant="body" tone="ink2" style={styles.intro}>
         {t(`personalMode.${words}.lead`)}
       </Text>
-      <Gap />
-      <GroupedList>
-        {modeSwitchLines(to, others ?? 0).map((line) => (
-          <GroupedRow
-            key={line.key}
-            icon={MODE_LINE_ICON[line.icon]}
-            label={t(line.key, { count: line.count })}
-            labelLines={3}
-          />
-        ))}
-      </GroupedList>
-      <GroupedFooter>{t(`personalMode.${words}.stays`)}</GroupedFooter>
+      {/* What changes is for who can switch: a member reads the lead, the lock in the bar says why. */}
+      {editable ? (
+        <>
+          <Gap />
+          <GroupedList>
+            {modeSwitchLines(to, others ?? 0).map((line) => (
+              <GroupedRow
+                key={line.key}
+                icon={MODE_LINE_ICON[line.icon]}
+                label={t(line.key, { count: line.count })}
+                labelLines={3}
+              />
+            ))}
+          </GroupedList>
+        </>
+      ) : null}
       {team && editable ? (
         <>
           <GroupedHeader>{t("personalMode.toTeam.name")}</GroupedHeader>
@@ -111,20 +124,6 @@ export function ModeScreen() {
           </GroupedList>
         </>
       ) : null}
-      <View style={styles.action}>
-        {editable ? (
-          <Button
-            variant="primary"
-            wide
-            label={t(`personalMode.${words}.confirm`)}
-            disabled={!ready}
-            loading={update.isPending}
-            onPress={submit}
-          />
-        ) : (
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        )}
-      </View>
     </SettingsPage>
   );
 }
@@ -136,5 +135,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: GROUPED_ROW.padX,
     paddingVertical: GROUPED_ROW.tallPadY,
   },
-  action: { paddingTop: 24 },
 });

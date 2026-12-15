@@ -27,7 +27,7 @@ per organization in the app (**Settings → API keys**), not in `.env`.
 
 Give development a database of its own, never a production one. To run the production image
 instead, build it and start it with the compose file ([SELF_HOSTING.md](SELF_HOSTING.md), "From
-source"). The phone app builds on EAS ([apps/mobile/README.md](apps/mobile/README.md)) and the
+source"). The phone app builds in the Android and iOS workflows ([apps/mobile/README.md](apps/mobile/README.md)) and the
 desktop app (macOS, Windows and Linux) in the Desktop workflow (`.github/workflows/desktop.yml`).
 
 ## Checks
@@ -59,6 +59,14 @@ app, a package or the Docker files also boots the image with `docker-compose.yml
 
 - **Migrations are immutable.** Change the schema in `packages/db/src/schema`, then run
   `bun run db:generate <name>`. A committed migration never changes; a fix is a new migration.
+  An index of a table written all the time (`outbox`, `agent_run_steps`) is declared with
+  `.concurrently()`, so that building it holds no write. Its migration runs outside a transaction,
+  and all of it runs again after a failure: by hand, give its other statements `IF NOT EXISTS` and
+  put a `DROP INDEX CONCURRENTLY IF EXISTS` before each concurrent build (`migrateInSteps` in
+  `packages/db/src/client.ts`), with its `-- deploy-safe:` comment on the line before
+  (`bun run check:migrations`). Generate such an index in a migration of its own: nothing else in
+  that migration is undone on a failure either. Not on `messages`: Postgres builds no index
+  concurrently on a partitioned table.
 - **Environment variables** are declared only in `packages/config/src/schema.ts`. Then run
   `bun run docs:env`, which regenerates `.env.example`.
 - **Drizzle operators** come from `@agenteschat/db`, never from `drizzle-orm` directly.
@@ -72,6 +80,15 @@ app, a package or the Docker files also boots the image with `docker-compose.yml
   its own keys in `apps/mobile/src/i18n`.
 - **Decisions** that shape the code are recorded in [docs/adr](docs/adr).
 
+## Changing the UI
+
+The product has its own design system: screens are built from its kit, never from generic components. The rules live
+beside the code, each naming the check that enforces it: [AGENTS.md](AGENTS.md), then
+[packages/ui](packages/ui/AGENTS.md) (the kit and its tokens), [apps/web](apps/web/AGENTS.md) (screens, the counters
+that may only go down, the layout checks), [apps/mobile](apps/mobile/AGENTS.md) and
+[apps/desktop](apps/desktop/AGENTS.md). `bun scripts/ui-check.ts <files>` prints what a web change adds against them.
+A pull request that changes a screen fills in the template's UI section: the screens and the phone or web twin.
+
 ## Pull requests
 
 - Open an issue or a discussion before a large change, so we agree on the direction first.
@@ -84,13 +101,19 @@ app, a package or the Docker files also boots the image with `docker-compose.yml
 - agentes.chat is AGPL-3.0-only ([LICENSE](LICENSE)). A package published under MIT says so in
   its own LICENSE, and contributions to it are MIT: today that is the setup CLI, `packages/setup`
   (`@agenteschat/setup`).
-- Inbound = outbound: your contribution is licensed under the license of the code it goes into.
-  Here that is AGPL-3.0-only together with the additional permission under section 7 for app
-  stores (at the top of [NOTICE](NOTICE)), so your code ships in the phone and desktop apps
-  like the rest. [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)
-  (section D.6) already license contributions under the repository's license.
-- There is no contributor license agreement to sign and no DCO sign-off. You keep the copyright in
-  your contribution.
+- Contributions require accepting our [Contributor License Agreement](CLA.md) (CLA). The CLA bot
+  asks in a comment on your first pull request, and you accept by commenting with the sentence it
+  gives; after that it covers your later contributions too. There is no DCO sign-off. The bot goes
+  by each commit's author, so commit with an email linked to your GitHub account. A commit that a bot or
+  an AI tool authored under its own account has nobody to accept for it: make yourself its author.
+- You keep the copyright in your contribution. It is licensed to everyone under the license of the
+  code it goes into: here AGPL-3.0-only together with the additional permission under section 7
+  for app stores (at the top of [NOTICE](NOTICE)), so your code ships in the phone and desktop
+  apps like the rest. Through the CLA you also grant AGENTESCHAT, LLC, which maintains
+  agentes.chat, the right to license it on other terms, commercial ones included
+  ([COMMERCIAL.md](COMMERCIAL.md), [ADR 0180](docs/adr/0180-dual-licensing-and-cla.md)).
+- Contributing for your employer: make sure it allows you to. If you accept the CLA on behalf of a
+  company, you need to be able to bind it, and it then covers the company's contributions.
 - Submit only your own code, or code under MIT, BSD, ISC, Apache-2.0 or MPL-2.0 (whole files, with
   their notices). Never GPL, AGPL, unlicensed or proprietary code.
 - AI-assisted code is fine. You answer for its origin.

@@ -1,7 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryRateLimiter, orgTopic } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+import {
+  type Browser,
+  browser,
+  createTestServer,
+  joinByInvitation,
+  seedOrg,
+  signUp,
+  type TestServer,
+  unconfirm,
+} from "./harness";
 
 let t: TestServer;
 afterEach(() => t.close());
@@ -13,7 +22,6 @@ type Request = {
   email: string;
   note: string | null;
   verified: boolean;
-  confirmed: boolean;
 };
 const DAY = 86_400_000;
 
@@ -125,7 +133,6 @@ test("a link only asks: the same link every time, no sign-up from it, and an app
     email: "ana@example.com",
     note: "Paula's new designer",
     verified: true,
-    confirmed: false,
   });
 
   await t.drain();
@@ -188,7 +195,7 @@ test("a server without email keeps the typed ask: no code, and the same answer w
   expect(await requests(owner, orgId)).toEqual([]);
   await t.drain();
   expect(await requests(owner, orgId)).toEqual([
-    expect.objectContaining({ email: "ana@example.com", verified: false, confirmed: false }),
+    expect.objectContaining({ email: "ana@example.com", verified: false }),
   ]);
 });
 
@@ -301,7 +308,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect((await ask(bia, token, {})).status).toBe(200);
   expect(await preview(bia)).toMatchObject({ request: { status: "pending", reason: null } });
   const [request] = await requests(owner, orgId);
-  expect(request).toMatchObject({ email: "bia@example.com", confirmed: true });
+  expect(request).toMatchObject({ email: "bia@example.com", verified: true });
 
   const admin = await adminRole(owner, orgId);
   const res = await owner(`/api/app/organizations/${orgId}/join-requests/${request?.id}/approve`, {
@@ -332,12 +339,13 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   // Not confirmed: the account's own address proves itself with a code, which never confirms the account.
   const cris = browser(t);
   await signUp(cris, "cris@example.com");
+  await unconfirm(t, "cris@example.com");
   expect(await errorCode(await ask(cris, token, {}))).toBe("join.code_needed");
   const code = await codeFor(cris, token);
   expect(mailTo("cris@example.com").filter((m) => m.subject.startsWith(code))).toHaveLength(1);
   expect((await ask(cris, token, { code })).status).toBe(201);
   const [unconfirmed] = await requests(owner, orgId);
-  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true, confirmed: false });
+  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true });
   const [account] = await t.db.select().from(schema.users).where(eq(schema.users.email, "cris@example.com"));
   expect(account?.emailVerified).toBe(false);
   const invited = await owner(`/api/app/organizations/${orgId}/join-requests/${unconfirmed?.id}/approve`, {
@@ -419,6 +427,7 @@ test("an account that never confirmed its address reads no one else's answer, no
   expect(denied.status).toBe(204);
   const notOtto = browser(t);
   await signUp(notOtto, "otto@corp.com");
+  await unconfirm(t, "otto@corp.com");
   const preview = (await (await notOtto(`/api/app/invitations/${token}`)).json()) as { you?: unknown };
   expect(preview.you).toEqual({ member: false, email: "otto@corp.com", request: null });
   // Asking needs the code from Otto's mailbox.
@@ -539,6 +548,47 @@ test("an ask with a password: approval makes the account, and the asking page si
   expect(signIn.status).toBe(200);
 });
 
+test("an ask for an address whose account was never confirmed: the page opens the invitation; signed in confirmed, it waits in `me`", async () => {
+  const { owner, orgId, token } = await start({ ALLOW_SIGNUP: "true" });
+  const lia = browser(t);
+  await signUp(lia, "lia@example.com");
+  await unconfirm(t, "lia@example.com");
+  // Asked signed out, the address proven with its code, as someone who forgot they had an account does.
+  const anon = browser(t);
+  const code = await codeFor(anon, token, "lia@example.com");
+  const asked = await ask(anon, token, {
+    name: "Lia",
+    email: "lia@example.com",
+    code,
+    password: "correct horse battery",
+  });
+  const { key } = (await asked.json()) as { key: string };
+  const [request] = await requests(owner, orgId);
+  const approved = await owner(`/api/app/organizations/${orgId}/join-requests/${request?.id}/approve`, { json: {} });
+  const { url } = (await approved.json()) as { outcome: string; url: string };
+  const invitation = url.split("/invite/")[1] ?? "";
+  await t.drain();
+  const emailed = mailTo("lia@example.com").flatMap(
+    (m) => m.text.match(/\/invite\/[\w-]+\?mail=([\w-]{43})/)?.[1] ?? [],
+  );
+
+  // The page that asked is handed the invitation as its email links it, once.
+  const claim = () => anon(`/api/app/invitations/${token}/requests/claim`, { json: { key } });
+  expect(await (await claim()).json()).toEqual({ status: "invited", token: invitation, mail: emailed.at(-1) });
+  expect(await (await claim()).json()).toEqual({ status: "closed" });
+
+  // Signed in unconfirmed, nothing is offered: anyone can sign up with an address that isn't theirs.
+  const me = async () => (await (await lia("/api/app/me")).json()) as { invitations?: unknown[] };
+  expect((await me()).invitations).toBeUndefined();
+  // Confirmed (a reset, the confirmation link), the invitation waits for them, and the link's page opens it.
+  await t.db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.email, "lia@example.com"));
+  expect((await me()).invitations).toEqual([{ orgId, orgName: "Acme", token: invitation }]);
+  const preview = (await (await lia(`/api/app/invitations/${token}`)).json()) as { you?: { invitation?: string } };
+  expect(preview.you?.invitation).toBe(invitation);
+  expect((await lia(`/api/app/invitations/${invitation}/accept`, { json: {} })).status).toBe(200);
+  expect((await me()).invitations).toBeUndefined();
+});
+
 test("sign-up from the invitation's email: no 'confirm your email'; from a copied link or none, it goes (ADR 0090)", async () => {
   const { owner, orgId } = await start();
   const invite = async (email: string) => {
@@ -574,6 +624,7 @@ test("sign-up from the invitation's email: no 'confirm your email'; from a copie
   expect((await signUpWith("dani@example.com", { token: dani })).status).toBe(200);
   expect((await signUpWith("bia@example.com", { token: ana, mail })).status).toBe(200);
   expect((await signUpWith("caio@example.com")).status).toBe(200);
+  for (const email of ["ana@example.com", "dani@example.com"]) await unconfirm(t, email);
   await t.drain();
   const confirmations = t.email.sent.filter((m) => m.subject === "Confirme seu e-mail no agentes.chat");
   expect(confirmations.map((m) => m.to[0]).sort()).toEqual(["bia@example.com", "caio@example.com", "dani@example.com"]);
@@ -598,4 +649,109 @@ test("a batch of invitations takes `emails` or `invites`, never both nor neither
   expect(await errorCode(both)).toBe("invalid_request");
   expect((await batch({})).status).toBe(400);
   expect((await batch({ invites: [{ email: "b@example.com" }] })).status).toBe(200);
+});
+
+test("links and invitations carry cargos, channels and agents; a link has a lifetime and a maximum (ADR 0184)", async () => {
+  const { owner, orgId, agentId, link } = await start();
+  const org = (path: string) => `/api/app/organizations/${orgId}${path}`;
+  const { id: suporte } = (await (await owner(org("/roles"), { json: { name: "Suporte" } })).json()) as { id: string };
+
+  // An older app's call, with no choices: the workspace's own link.
+  const bare = await owner(org("/invite-links"), { json: {} });
+  expect(bare.status).toBe(200);
+  expect(((await bare.json()) as Link).id).toBe(link.id);
+  // With choices: a link of its own, shown again in the list with what it gives.
+  const made = await owner(org("/invite-links"), {
+    json: { roleIds: [suporte], agentIds: [agentId], maxUses: 1, expiresIn: "never" },
+  });
+  expect(made.status).toBe(201);
+  const chosen = (await made.json()) as Link & { neverExpires?: true; roleIds: string[]; maxUses: number | null };
+  expect(chosen).toMatchObject({ roleIds: [suporte], agentIds: [agentId], maxUses: 1, neverExpires: true });
+  expect(chosen.url).not.toBe(link.url);
+  const listed = (await (await owner(org("/invite-links"))).json()) as { links: Record<string, unknown>[] };
+  expect(listed.links.find((l) => l.id === chosen.id)).toMatchObject({
+    plain: false,
+    roleIds: [suporte],
+    channelIds: [],
+    agentIds: [agentId],
+    maxUses: 1,
+    uses: 0,
+    neverExpires: true,
+    createdBy: expect.any(String),
+  });
+  // At the defaults, the workspace's link again; values off the lists are refused.
+  const plain = await owner(org("/invite-links"), { json: { expiresIn: "30d" } });
+  expect([plain.status, ((await plain.json()) as Link).id]).toEqual([200, link.id]);
+  const odd = await owner(org("/invite-links"), { json: { maxUses: 3 } });
+  expect([odd.status, await errorCode(odd)]).toEqual([400, "invite_link.choice"]);
+  expect((await owner(org("/invite-links"), { json: { expiresIn: "2d" } })).status).toBe(400);
+
+  // Editing keeps the address; an empty change is refused.
+  const edit = (json: Record<string, unknown>) => owner(org(`/invite-links/${chosen.id}`), { method: "PATCH", json });
+  const edited = await edit({ maxUses: 5 });
+  expect(edited.status).toBe(200);
+  expect(await edited.json()).toMatchObject({ id: chosen.id, url: chosen.url, maxUses: 5 });
+  expect((await edit({})).status).toBe(400);
+
+  // A batch with an agent: the invitation carries it; one that isn't the workspace's is named in the refusal.
+  const batch = (json: Record<string, unknown>) => owner(org("/invitations/batch"), { json });
+  expect((await batch({ emails: ["nina@example.com"], roleIds: [suporte], agentIds: [agentId] })).status).toBe(200);
+  const gone = crypto.randomUUID();
+  const refused = await batch({ emails: ["olga@example.com"], agentIds: [gone] });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: { code: "invitation.agent", params: { agentId: gone, why: "gone" } },
+  });
+  const { invitations } = (await (await owner(org("/invitations/all"))).json()) as {
+    invitations: { id: string; email: string; agentIds: string[] }[];
+  };
+  const nina = invitations.find((i) => i.email === "nina@example.com");
+  expect(nina?.agentIds).toEqual([agentId]);
+  const changed = await owner(org(`/invitations/${nina?.id}`), { method: "PATCH", json: { agentIds: [] } });
+  expect(await changed.json()).toEqual({ roleIds: [suporte], channelIds: [], agentIds: [] });
+  expect((await owner(org(`/invitations/${nina?.id}`), { method: "PATCH", json: {} })).status).toBe(400);
+
+  // Full: the page says so before anyone asks, and asking is refused.
+  await t.db
+    .update(schema.organizationInviteLinks)
+    .set({ uses: 5 })
+    .where(eq(schema.organizationInviteLinks.id, chosen.id));
+  const chosenToken = chosen.url.split("/invite/")[1] ?? "";
+  const anon = browser(t);
+  expect(await (await anon(`/api/app/invitations/${chosenToken}`)).json()).toMatchObject({ kind: "link", full: true });
+  const asked = await ask(anon, chosenToken, { name: "Gus", email: "gus@example.com" });
+  expect([asked.status, await errorCode(asked)]).toEqual([409, "join.link_full"]);
+});
+
+test("accepting an invitation, the device's zone is the person's in the workspace", async () => {
+  const { owner, orgId } = await start();
+  const zoneOf = async (email: string) => {
+    const [row] = await t.db
+      .select({ timezone: schema.organizationMembers.timezone })
+      .from(schema.organizationMembers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.organizationMembers.userId))
+      .where(eq(schema.users.email, email));
+    return row?.timezone;
+  };
+  const invite = async (email: string) => {
+    const res = await owner(`/api/app/organizations/${orgId}/invitations`, { json: { email } });
+    return ((await res.json()) as { url: string }).url.split("/invite/")[1] ?? "";
+  };
+  const ruiToken = await invite("rui@example.com");
+  const rui = browser(t);
+  await signUp(rui, "rui@example.com");
+  expect(
+    (
+      await rui(`/api/app/invitations/${ruiToken}/accept`, {
+        json: { timeZone: "Europe/Lisbon" },
+      })
+    ).status,
+  ).toBe(200);
+  expect(await zoneOf("rui@example.com")).toBe("Europe/Lisbon");
+  // No zone, or one no clock knows: the workspace's.
+  const kaiToken = await invite("kai@example.com");
+  const kai = browser(t);
+  await signUp(kai, "kai@example.com");
+  await kai(`/api/app/invitations/${kaiToken}/accept`, { json: { timeZone: "Mars/Olympus" } });
+  expect(await zoneOf("kai@example.com")).toBeNull();
 });

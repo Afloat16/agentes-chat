@@ -1,8 +1,15 @@
-import type { BrainEffort } from "@agenteschat/adapters";
-import { type ModelMessage, modelProvider, type SystemBlock, type ToolSpec } from "@agenteschat/providers";
+import {
+  agentOutputTokens,
+  type ModelMessage,
+  type ModelRequest,
+  modelInfo,
+  modelProvider,
+  type SystemBlock,
+  type ToolSpec,
+} from "@agenteschat/providers";
 import type { Agent } from "../agents";
 import { turnNotes } from "../context";
-import { cutOldToolSteps } from "../context-budget";
+import { sentToolSteps } from "../context-budget";
 import type { GatewayResult, ModelGateway } from "../gateway";
 import type { Brain, BrainEvent, BrainIO, BrainTurn } from "./types";
 
@@ -25,7 +32,10 @@ export interface ModelBrainOptions {
   gateway: ModelGateway;
   /** The agent row (saves the gateway a lookup). */
   agent: Agent;
-  maxOutputTokens: number;
+  /** The server's cap (`AGENT_MAX_OUTPUT_TOKENS`); absent: the model's own room for the effort (`agentOutputTokens`). */
+  maxOutputTokens?: number;
+  /** The same catalog override as the executor's context fit (tests). */
+  windowTokens?: number;
   /** Read at the start of every turn (the engine appends to the same transcript between turns). */
   conversation(): ModelConversation;
   /** The agent's conversation, the same on each of its calls (`StreamOptions.session`). */
@@ -67,7 +77,13 @@ export class ModelBrain implements Brain {
     const { agent } = this.options;
     const conversation = this.options.conversation();
     const { system, notesAt } = conversation;
-    const messages = cutOldToolSteps(conversation.messages, turn.tools);
+    const effort = turnEffort(agent.model, turn.effort);
+    const maxTokens = this.options.maxOutputTokens ?? agentOutputTokens(agent.model, effort);
+    const messages = sentToolSteps(conversation.messages, turn.tools, agent.model, agent.contextTokens, {
+      system,
+      maxOutputTokens: maxTokens,
+      windowTokens: this.options.windowTokens,
+    });
     const laid = turnNotes(system, notesAt, messages);
     const specs: ToolSpec[] = turn.tools.map((t) => ({
       name: t.name,
@@ -83,10 +99,10 @@ export class ModelBrain implements Brain {
       personId: turn.personId ?? null,
       system: laid.system,
       messages: laid.messages ?? messages,
+      maxTokens,
       ...(laid.notes ? { notes: laid.notes } : {}),
       tools: specs.length > 0 ? specs : undefined,
-      // Only "Automático" sets an effort for the API; the API takes low, medium and high.
-      ...(turn.effort ? { effort: apiEffort(turn.effort) } : {}),
+      ...(effort ? { effort } : {}),
       // The prompt up to the conversation stays cached for an hour: a message after a pause reads it.
       cacheTtl: "1h" as const,
       ...(this.options.session ? { session: this.options.session } : {}),
@@ -103,14 +119,15 @@ export class ModelBrain implements Brain {
   }
 
   private async *turn(turn: BrainTurn, io: BrainIO): AsyncGenerator<BrainEvent> {
-    const { gateway, maxOutputTokens } = this.options;
+    const { gateway } = this.options;
     this.last = null;
     const deltas = eventQueue<BrainEvent>();
+    const request = this.request(turn);
     const call = gateway
       .stream({
-        ...this.request(turn),
-        maxTokens: maxOutputTokens,
+        ...request,
         onDelta: (text) => deltas.push({ type: "text_delta", text }),
+        onNote: (text) => deltas.push({ type: "note", text }),
         signal: io.signal,
       })
       .then(
@@ -142,9 +159,20 @@ export class ModelBrain implements Brain {
   }
 }
 
-/** A brain effort as the providers take it (`ModelRequest.effort`): `xhigh` and `max` are `high`. */
-export const apiEffort = (effort: BrainEffort): "low" | "medium" | "high" =>
-  effort === "low" || effort === "medium" ? effort : "high";
+/**
+ * The effort a turn is sent: the agent's, or "Automático"'s, as set (the provider adapter sends `xhigh` and `max` as
+ * `high` to a model without them). None set: `high` on a model that takes an effort, since some APIs default lower
+ * (Claude Opus 5.5 at medium) and an agent's work is long tool loops; only where the row knows its output limit,
+ * since elsewhere it may turn out small (the gateway learns it from a refusal) and high thinking inside a small
+ * limit cuts replies.
+ */
+export function turnEffort(model: string, effort: BrainTurn["effort"]): ModelRequest["effort"] {
+  if (effort) return effort;
+  const info = modelInfo(model);
+  // Discovering a workspace endpoint's limits must not change an unset effort into an explicit high.
+  if (info?.provider === "custom") return undefined;
+  return info?.maxOutputTokens && (info.efforts?.length || info.reasoning) ? "high" : undefined;
+}
 
 /**
  * Callback → async iterator bridge: pushed items are yielded in order; after

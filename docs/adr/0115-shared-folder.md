@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-01
-- Code: `apps/server/runner/shared-folder.ts` (folder, group, ACLs, `withShared`, `sharedSizeGb`), `apps/server/runner/agent-users.ts` (`joinShared` at an agent's first request, `PATH`), `apps/server/runner/daemon.ts` (`prepareShared`, `access()`, the load report), `apps/server/runner/access.ts` (`foldersFor`), `apps/server/runner/desktop-look.ts` (the file manager's bookmark), `packages/adapters/src/machine-protocol.ts` (`ALL_AGENTS`, `grantedTo`, `sharedFolderOf`, `MachineLoad.diskFreeGb`/`diskUse`/`sharedGb`), `packages/adapters/src/host-stats.ts` (`diskFigures`), `packages/engine/src/context.ts` (`sharedFolderText`), `packages/engine/src/machine-hub.ts` and `notification-producers.ts` (`notifyComputerDiskFull`), `packages/engine/src/machines.ts` (`disk` in the view); web `apps/web/src/components/Machines.tsx` (the row in Pastas liberadas)
+- Code: `apps/server/runner/shared-folder.ts` (folder, group, ACLs, `withShared`, `sharedSizeGb`), `apps/server/runner/agent-users.ts` (`joinShared` at an agent's first request, `PATH`), `apps/server/runner/daemon.ts` (`prepareShared`, `access()`, the load report), `apps/server/runner/access.ts` (`foldersFor`), `apps/server/runner/desktop-look.ts` (the file manager's bookmark), `packages/adapters/src/machine-protocol.ts` (`ALL_AGENTS`, `grantedTo`, `sharedFolderOf`, `MachineLoad.diskFreeGb`/`diskUse`/`sharedGb`), `packages/adapters/src/host-stats.ts` (`diskFigures`), `packages/engine/src/context.ts` (`sharedFolderText`), `packages/engine/src/machine-hub.ts` and `notification-producers.ts` (`notifyComputerDiskFull`), `packages/engine/src/machines.ts` (`disk` in the view), `apps/server/runner/disk-parts.ts` (what takes the disk); web `apps/web/src/components/Machines.tsx` (the row in Pastas liberadas), `apps/web/src/components/StorageSettings.tsx` (the computer's disk by kind)
 
 ## Context
 
@@ -34,3 +34,26 @@ Replaces the `PATH` part of decision 3. In system mode every agent's user can wr
 - The prompt tells agents the folder is not on their `PATH`: read a tool there first, then run it by its full path. They do so on their own, with no approval.
 
 Single-user mode is unchanged: every agent is the same user there, and its `PATH` was never extended.
+
+## Addendum (2026-11-21): files brought in become the group's
+
+The default ACL covers only what is created in the folder. A file moved in keeps its mode and group, and one copied in (`cp`, `tar`, `unzip`, a renderer that copies its output) takes its source's mode, typically 0644. The other agents then can't write it, and only its owner may `chmod` it, so agents ended up running their own `chmod` loops. The prompt's advice (decision 4) wasn't enough.
+
+- Every minute, in system mode, the runner (`shareAgentFiles` in `shared-folder.ts`) lists as root, with `find -P`, the owners of entries in the folder that the group can't change: not of the group, a folder without the setgid bit (made elsewhere, so without the default ACL), or a file without the group's read and write.
+- Each listed agent then fixes its own entries as itself (`runuser`), at the lowest priority: `chgrp -h` to the group, `g+rwxs` and the default ACL on folders, `g+rwX` on files. Root still never changes anything inside the folder.
+- The `find` walk costs a little CPU each minute. When nothing needs fixing, the runner starts no agent process.
+- Computers that already exist are fixed at the first pass after their runner updates.
+
+## Addendum (2026-11-26): what takes the disk, by kind
+
+- In system mode on Linux the runner also measures what takes the workspace disk, by kind (`apps/server/runner/disk-parts.ts`): projects and code (the git cache and the checkouts found up to three folders deep in the workspace and the homes), apps and tools (`/usr/local`, `/opt`, the runner's home, container images, each home's `.local`, `.bun`, `.nvm`, `.cargo`, `.rustup`, `go`, `.pyenv`), the agents' files (the workspace, the agents' homes and sign-in stores, `/home`, `/root`), caches and temporary files (each home's `.cache`, `.npm` and Bun's cache, the agents' disk temp folders, `/var/cache`, `/var/tmp`, `/tmp`) and the system (`/usr`, `/boot`, `/etc`, `/var`). Whatever else is in use shows as Other.
+- One `ionice -c3 nice -n 19 du -skx` over those paths, narrowest first: GNU `du` counts what two of its arguments share once, for the first, so a checkout inside an agent's folder counts as a project and only the rest as the agent's. Only paths on the workspace's disk are passed (an own host's VM keeps the workspace on a data disk of its own). It runs at the session's start and every 6 hours (`DISK_PARTS_MS`), and the result is kept in `disk-parts.json` in the runner's home, so a restart within those hours doesn't walk the disk again.
+- `pong.load` carries it as `diskParts` (GB per kind) with the disk's size (`diskGb`), with no protocol number, as the other disk figures. The view's `disk` gains `sizeGb` and `parts`. Settings › Armazenamento shows the workspace's own computer under the files' storage: a bar by kind with a legend (each kind's amount, then what is free) and, from 85% in use, a line on what to do with a button that opens the right hand's DM with a request to clear caches and temporary files already written.
+
+## Addendum (2026-12-13): two lines, email and push, df's size, a bigger disk
+
+- The disk's size is df's: what is in use plus what may still be written (`blocks - bfree + bavail`), so the blocks a filesystem keeps for root (ext4's reserve, room for the computer's own system writes once agents fill the disk) are neither size nor use. `diskUse` reaches 1 where agents can't write anymore, on the Cloud and on any server people run.
+- Two lines: 85% (`DISK_WARN_USE`) and 95% (`DISK_LAST_USE`). `load.diskWarned` keeps the highest line heard (a stored `true` is the first) and is cleared under 80%, so each line is heard once until then, and a disk past both at once is heard once.
+- Each crossing is a `computer_disk_full` notification and a push (the Computers group of notices, on by default) to who connected the computer, since it is theirs to clear, else (the workspace's own Cloud computer, or a computer whose pairer left) to who configures the workspace. The workspace's own Cloud computer also sends those people an email in each person's language (`disk_full`: what is in use of the size, what usually fills a disk, how to ask an agent to clear it), once a line a day, when the server sends email; a paired computer sends none, since no plan grows it. The Cloud computer's notice and email open Settings › Storage (`latest.storage`); any other computer's notice, its page.
+- At the second line, a Cloud workspace's billing service may name the disk another plan gives (ADR 0079, `biggerDisk`): the email says it, and the web's Storage gives whoever pays the way there and tells other owners and admins whom to ask. Never on the phone, and never on a server people run.
+- The right hand's request names `node_modules` folders and container images nobody uses with the caches.

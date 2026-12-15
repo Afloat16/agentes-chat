@@ -3,6 +3,7 @@ import {
   AGENT_SORTS,
   AGENT_STYLES,
   agentDetail,
+  agentRights,
   agentView,
   announceMembers,
   audienceOf,
@@ -14,18 +15,29 @@ import {
   canViewCost,
   continuePausedRuns,
   continueRun,
+  editorsOf,
   GIF_RATINGS,
   getMembership,
   getOrgSettings,
   getRun,
+  hidesAgentPage,
+  INVITE_CHOICES_MAX,
   INVITE_NOTE_MAX,
+  ISSUE_COLUMN_WIDTHS,
+  type ISSUE_LIST_COLUMNS,
+  ISSUES_DONE,
   ISSUES_GROUPS,
   ISSUES_LAYOUTS,
   ISSUES_SORTS,
   ISSUES_VIEW_ASSIGNEE,
+  ISSUES_VIEW_GROUP,
+  ISSUES_VIEW_LABEL_MAX,
   ISSUES_VIEW_MAX_ASSIGNEES,
+  ISSUES_VIEW_MAX_COLLAPSED,
+  ISSUES_VIEW_MAX_LABELS,
   ISSUES_VIEW_PRIORITIES,
   inviteMany,
+  isAgentesCloud,
   listAgentChannels,
   listInvitationsWithStatus,
   listMembers,
@@ -38,7 +50,9 @@ import {
   mySidebarOrder,
   mySidebarToolOrder,
   mySidebarView,
+  NotFoundError,
   orgOverview,
+  orgSettingsFor,
   pickerEndpoint,
   pickerModels,
   publishWorkspaceMode,
@@ -47,20 +61,27 @@ import {
   resendInvitation,
   rotateCredential,
   runErrorDetail,
+  SIDEBAR_DM_SHOWS,
+  SIDEBAR_FAVORITE_LIMIT,
   SIDEBAR_ITEMS,
   SIDEBAR_PIN_LIMIT,
   SIDEBAR_PLACES,
+  SIDEBAR_SECTION_CHANNELS,
+  SIDEBAR_SECTION_LIMIT,
+  SIDEBAR_SECTION_NAME_MAX,
   SIDEBAR_SECTIONS,
   type SidebarItem,
+  SPEECH_STATES,
   START_PAGES,
   STATUS_EMOJI_MAX,
   STATUS_TEXT_MAX,
   STOP_REASON_MAX,
   seesAgentDetails,
+  seesAgentFactsOnly,
   setAgentChannels,
   setAgentStyle,
   setChatPrefs,
-  setInvitationRoles,
+  setConversationWallpaper,
   setMyIssuesView,
   setMySidebarItem,
   setMySidebarItems,
@@ -70,11 +91,13 @@ import {
   setMyStatus,
   setShowActivity,
   setStartPage,
-  setStopReason,
+  setWorkspaceApprovalsLevel,
   sidebarPlaceAllowed,
   speakerOf,
+  speechOwnerIn,
   taskManager,
   taskSteps,
+  updateInvitation,
   updateMyProfile,
   updateOrgSettings,
   usageReport,
@@ -91,6 +114,7 @@ import {
   json,
   keyTester,
   OrgParams,
+  requestBaseUrl,
   requireSession,
   security,
 } from "./context";
@@ -98,13 +122,21 @@ import { credentialOut } from "./credential-view";
 import {
   AgentAppearance,
   AgentAudience,
+  AgentEditors,
+  ApprovalsLevel,
+  CanceledReturn,
   ChatPrefs,
   Credential,
+  MaintenanceView,
   Model,
   ModelTier,
+  OutsideOf,
+  PendingReturn,
   ProviderId,
   Role,
   StartChoice,
+  Wallpaper,
+  WorkState,
 } from "./schemas";
 
 const usd = (nano: number | null) => (nano === null ? null : nanoUsdToUsd(nano));
@@ -113,11 +145,11 @@ const ModelId = z.string().max(100);
 const SidebarItems = z
   .partialRecord(z.enum(SIDEBAR_ITEMS), z.enum(SIDEBAR_PLACES))
   .refine((items) => Object.entries(items).every(([item, place]) => sidebarPlaceAllowed(item as SidebarItem, place)), {
-    message: "Only approvals and threads have a count, so only they can be `auto`",
+    message: "Only the inbox and threads have a count, so only they can be `auto`",
   })
   .openapi("SidebarItems", {
     description:
-      "Where each tool at the top of the sidebar goes: `always` in the list, `more` only in the More menu, `auto` in the list while its count is above zero (approvals, proposals and threads). A tool left out keeps the app's default.",
+      "Where each tool at the top of the sidebar goes: `always` in the list, `more` only in the More menu, `auto` in the list while its count is above zero (inbox and threads). A tool left out keeps the app's default.",
   });
 
 /** What a card shows besides its number and title (`ISSUE_CARD_FIELDS`). */
@@ -132,6 +164,19 @@ const IssueCardFields = z.object({
   label: z.boolean(),
 });
 
+const columnWidth = (column: (typeof ISSUE_LIST_COLUMNS)[number]) =>
+  z.number().int().min(ISSUE_COLUMN_WIDTHS[column].min).max(ISSUE_COLUMN_WIDTHS[column].max).optional();
+const IssueColumnWidths = {
+  title: columnWidth("title"),
+  project: columnWidth("project"),
+  label: columnWidth("label"),
+  priority: columnWidth("priority"),
+  due: columnWidth("due"),
+  criteria: columnWidth("criteria"),
+  pullRequest: columnWidth("pullRequest"),
+  assignee: columnWidth("assignee"),
+} satisfies Record<(typeof ISSUE_LIST_COLUMNS)[number], unknown>;
+
 const IssuesView = z
   .object({
     layout: z.enum(ISSUES_LAYOUTS),
@@ -140,11 +185,18 @@ const IssuesView = z
     fields: IssueCardFields,
     assignees: z.array(z.string().regex(ISSUES_VIEW_ASSIGNEE)).max(ISSUES_VIEW_MAX_ASSIGNEES),
     priorities: z.array(z.enum(ISSUES_VIEW_PRIORITIES)).max(ISSUES_VIEW_PRIORITIES.length),
+    // Absent from an app of before them: each at its default.
+    labels: z.array(z.string().trim().min(1).max(ISSUES_VIEW_LABEL_MAX)).max(ISSUES_VIEW_MAX_LABELS).default([]),
+    done: z.enum(ISSUES_DONE).default("all"),
     showCanceled: z.boolean(),
+    hideEmpty: z.boolean().default(false),
+    collapsed: z.array(z.string().regex(ISSUES_VIEW_GROUP)).max(ISSUES_VIEW_MAX_COLLAPSED).default([]),
+    // Only the columns the person changed. A column the app doesn't know or a width past its column's ends: refused.
+    widths: z.strictObject(IssueColumnWidths).default({}),
   })
   .openapi("IssuesView", {
     description:
-      "How you look at Tarefas in one workspace: `board` or `list`, grouped by `stage`, `assignee` or `priority`, in `manual` order (the board's) or by `priority` or `due` date, what the cards show (`fields`), the assignee filter (`agent:<id>`, `person:<id>`, `none`) and the priority filter (empty: every task), and whether canceled tasks show.",
+      "How you look at Tarefas in one workspace: `board` or `list`, grouped by `stage`, `assignee` or `priority`, in `manual` order (the board's), by `priority`, by `due` date or by the last change (`updated`), what the cards show (`fields`), the assignee filter (`agent:<id>`, `person:<id>`, `none`), the priority filter and the label filter (empty: every task), which finished tasks show (`all`, `recent`: changed in the last 7 days, `hidden`), whether canceled tasks show, whether groups with no task show (`hideEmpty`), the groups folded shut (`collapsed`: column ids, assignee keys or priorities), and the widths given to the list's columns in pixels (`widths`: `title` and the card fields; only the ones changed, each between its column's least and most).",
   });
 
 const Settings = z
@@ -195,8 +247,31 @@ const Settings = z
       description:
         "Who the workspace is for (ADR 0159): `team` (the default) or `personal`. It changes the apps' defaults and words, never what anyone may do; a change is audited (`organization.mode_changed`) and reaches every member's apps (`org.mode`).",
     }),
+    teamWatch: z.boolean().openapi({
+      description:
+        "The right hand watches for what stops the team (an ended AI sign-in, an app to reconnect) and tells the one person who can fix it. On by default.",
+    }),
+    welcomePeople: z.boolean().openapi({
+      description: "The right hand greets each person who joins the workspace, once. On by default.",
+    }),
+    rightHandLearns: z.boolean().openapi({
+      description:
+        "The right hand learns from conversations on its own, kept where it was said (each person can also turn it off for themselves, `learnOff` in `…/team-week`). Turning it off reveals nobody's memories. On by default.",
+    }),
+    approvalsLevel: ApprovalsLevel.openapi({
+      description:
+        "What every agent without its own choice asks before acting (ADR 0173). `risky` by default. Set with `PUT …/approvals-level`.",
+    }),
     voiceAvailable: z.boolean().openapi({
       description: "Read only: this server has a speech engine now, from its environment or from its owner's Settings.",
+    }),
+    speechState: z.enum(SPEECH_STATES).openapi({
+      description:
+        "Read only: whether voice becomes text on this server. `ready`; `installing` (an engine is on its way); `failed` (the one set up here stopped); `none`. Recording works in every state: without `ready` a voice message goes as audio people play (`noWords`).",
+    }),
+    speechOwner: z.object({ userId: z.string(), name: z.string() }).nullable().openapi({
+      description:
+        "Read only: who chooses what turns voice into text here (the installation's owner, Settings › Voice), when they are a member of this workspace. Null on agentes.chat's servers.",
     }),
     gifsAvailable: z.boolean().openapi({
       description:
@@ -227,16 +302,6 @@ const personView = (
   };
 };
 
-/**
- * Settings as this person may see them: the default budget is money, so admins only; what the agents know of the
- * workspace (`context`) only for who configures it (empty for everyone else).
- */
-const settingsFor = (s: Awaited<ReturnType<typeof getOrgSettings>>, seesCost: boolean, configures: boolean) => {
-  const { defaultAgentBudgetNanoUsd, ...rest } = s;
-  const shown = configures ? rest : { ...rest, context: "" };
-  return seesCost ? { ...shown, defaultAgentBudgetUsd: nanoUsdToUsd(defaultAgentBudgetNanoUsd) } : shown;
-};
-
 const MemberStatus = z
   .object({
     text: z.string(),
@@ -256,6 +321,7 @@ const Person = z
     roleIds: z.array(z.string()).openapi({ description: "Their roles (`org_roles` ids), not `everyone`." }),
     joinedAt: z.string(),
     lastSeenAt: z.string().nullable(),
+    outsideOf: OutsideOf,
     online: z.boolean().openapi({ description: "Seen as connected: `presence` is online, away or busy." }),
     presence: z.enum(["online", "away", "busy", "out", "hidden", "offline"]).openapi({
       description:
@@ -279,7 +345,17 @@ const InvitationWithStatus = z
     role: Role,
     roleIds: z.array(z.string()),
     channelIds: z.array(z.string()).openapi({ description: "Channels it adds them to, besides #general (ADR 0090)." }),
+    agentIds: z.array(z.string()).openapi({ description: "Agents they start with (ADR 0184), pinned on joining." }),
     status: z.enum(["pending", "expired"]),
+    undelivered: z
+      .enum(["suppressed", "rejected"])
+      .nullable()
+      .openapi({
+        description:
+          "Its last email could never be delivered: `suppressed`, the mail provider stopped mailing the address after an " +
+          "earlier bounce (sending it again asks the provider to mail it again first); `rejected`, the address was " +
+          "refused. Null while nothing says so.",
+      }),
     expiresAt: z.string(),
     createdAt: z.string(),
     invitedBy: z.string().nullable().openapi({ description: "Who sent it (their name)." }),
@@ -305,6 +381,7 @@ const AgentDetail = z
     instructions: z.string(),
     model: z.string(),
     ownerUserId: z.string().nullable(),
+    ownerRoleId: z.uuid().nullable().openapi({ description: "A role that answers for it instead of a person." }),
     credentialId: z.uuid().nullable().openapi({ description: "Null = platform key (Cloud)." }),
     budgetUsedPercent: z
       .number()
@@ -325,14 +402,34 @@ const AgentDetail = z
     audience: AgentAudience,
     audienceMode: z.enum(["everyone", "people", "owner"]),
     canTalk: z.boolean(),
+    owns: z.boolean().openapi({ description: "Whether the current person answers for it (as on the agent)." }),
+    canManage: z.boolean().openapi({ description: "Whether the current person manages it (as on the agent)." }),
+    canEdit: z.boolean().openapi({ description: "Whether the current person edits how it works (as on the agent)." }),
+    canManageRoutines: z.boolean().openapi({ description: "Whether the current person sets up its routines." }),
+    editors: AgentEditors,
     seesDetails: z.boolean().openapi({
       description:
-        "Whether the current person sees how it works (its owner, who manages agents, whoever it answers). Without it the instructions are empty and the month's numbers zero: only its public card.",
+        "Whether the current person sees how it works (who edits it and whoever it answers). Without it the instructions are empty and the month's numbers zero: only its public card.",
     }),
+    factsOnly: z.boolean().openapi({
+      description:
+        "A teammate's private agent seen through \"Editar agentes\" (ADR 0085, addendum of 2026-11-24): its facts and this month's numbers, who edits it, who made it and when, never how it works. A private agent whose page the person may not open is a 404.",
+    }),
+    createdByUserId: z.string().nullable().openapi({ description: "Who made it, for who sees its details or facts." }),
+    lastActivityAt: z
+      .string()
+      .nullable()
+      .openapi({ description: "When its last run started, for who sees its details or facts." }),
     appearance: AgentAppearance.nullable(),
     mediaReplies: z.boolean().openapi({
       description:
         "It may send a sticker or a GIF (ADR 0091): when someone asks for one, and after a light reply as often as the workspace's `agentMedia` allows.",
+    }),
+    voiceId: z.string().nullable().openapi({
+      description: "Its voice in calls (ADR 0298), an id of `GET /voices`; null: picked when it first joins a call.",
+    }),
+    callLook: z.enum(["calm", "natural", "expressive"]).openapi({
+      description: "How lively its face is in calls: how often it nods and glances.",
     }),
   })
   .openapi("AgentDetail");
@@ -365,6 +462,22 @@ const Run = z
       .string()
       .nullable()
       .openapi({ description: "GitHub repository it was refused (not in the agent's repositories)." }),
+    accountSwitch: z
+      .object({
+        from: z.object({
+          id: z
+            .string()
+            .openapi({ description: "The account's id, or `own`: the computer's own sign-in, named by its computer." }),
+          name: z.string(),
+        }),
+        to: z.object({ id: z.uuid(), name: z.string() }),
+        cause: z.enum(["limit", "line", "extra", "busy", "signed_out", "not_shared"]),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "It went on with another account than its agent's own: the first it left, the last it moved to, and why (its plan's limit, the pause line of long work, the paid extra usage it would go into, every run the account takes at once already thinking on it, its sign-in ended, or the account not answering the person who asked). Said in its details, never in the chat.",
+      }),
   })
   .openapi("Run");
 
@@ -413,9 +526,27 @@ const ManagedTask = z
           z.object({ kind: z.literal("routine"), name: z.string() }),
           z.object({ kind: z.literal("agent") }),
         ]),
+        from: z
+          .object({
+            channelId: z.uuid(),
+            channelKind: z.enum(["channel", "dm", "task", "file", "code"]),
+            channelName: z.string().nullable(),
+            threadId: z.uuid().nullable(),
+            messageId: z.uuid().nullable(),
+            label: z.string().nullable().openapi({ description: "The thread's title; null without one." }),
+          })
+          .nullable()
+          .openapi({
+            description:
+              "Where it was handed off, when you read that conversation: its thread and the reply that handed it (once posted).",
+          }),
       })
       .nullable()
-      .openapi({ description: "Another agent asked it: who, and what started the chain." }),
+      .openapi({ description: "Another agent asked it: who, what started the chain and where." }),
+    subject: z.string().nullable().openapi({
+      description:
+        "What the latest agent to ask it asked, as one line of at most 120 characters; null unless you read the conversation it was handed off from (`delegation.from`).",
+    }),
     helpers: z
       .number()
       .int()
@@ -463,11 +594,30 @@ const ManagedTask = z
         resetsAt: z.string().nullable(),
         since: z.string().nullable(),
         canContinue: z.boolean(),
+        moving: z
+          .boolean()
+          .optional()
+          .openapi({ description: "Its computer is away for what we do to it (`maintenance`): back by itself." }),
+        maintenance: MaintenanceView.optional(),
       })
       .nullable()
       .openapi({
         description:
           "Why a `waiting_input` run waits: its code, the plan or budget (`key` groups the runs on the same one), how far a pause got, since when it waits on its plan or budget (`since`, null when unknown), when the limit resets, and whether you may press Continuar agora.",
+      }),
+    work: z
+      .object({
+        state: WorkState,
+        since: z.string(),
+        card: z
+          .uuid()
+          .nullable()
+          .openapi({ description: "The card it waits on, when it waits on a person: its message." }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "How it stands for you, as an agent's line says it: `you` (it waits on your decision or answer), `working`, a wait on someone or something else, or `queued`, and since when (a wait from its own start). Null: it waits on its plan or budget (`held`).",
       }),
   })
   .openapi("ManagedTask");
@@ -482,7 +632,13 @@ const EndedTask = z
     routine: Routine,
     startedAt: z.string().nullable(),
     finishedAt: z.string(),
-    stoppedBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
+    stoppedBy: z
+      .object({
+        userId: z.string(),
+        name: z.string(),
+        agentId: z.string().optional().openapi({ description: "The agent that stopped it at their word." }),
+      })
+      .nullable(),
   })
   .openapi("EndedTask");
 
@@ -503,6 +659,15 @@ const TaskManagerView = z
     activity: z
       .record(z.string(), z.array(z.number().int()))
       .openapi({ description: "Per agent: tool calls per minute over the last 60 minutes, oldest first." }),
+    followUps: z
+      .array(PendingReturn)
+      .openapi({ description: '"Retornos": returns agents set, still to come, where you read; the soonest first.' }),
+    canceledFollowUps: z
+      .array(CanceledReturn)
+      .openapi({ description: "Returns canceled since `since`, the latest first." }),
+    doneToday: z.number().int().optional().openapi({
+      description: "Your tasks done since `since`, all of them (`ended` is cut at 50). Only when asked (`doneToday`).",
+    }),
   })
   .openapi("TaskManagerView");
 
@@ -512,10 +677,12 @@ export function managementRoutes(deps: AppDeps) {
   app.use("/organizations/*", requireSession(deps.auth));
   const AgentParams = OrgParams.extend({ agentId: z.uuid() });
   /** What this server can do for GIFs and agents' stickers (ADR 0091 §5), so no switch does nothing. */
-  const mediaAvailable = async () => ({
+  const mediaAvailable = async (orgId: string) => ({
     // The provider follows the installation's key, which its owner may add or remove at any time.
     gifsAvailable: adapters.gifs?.available() ?? false,
     voiceAvailable: deps.extras?.speech?.available() ?? false,
+    speechState: deps.extras?.speech?.state() ?? ("none" as const),
+    speechOwner: isAgentesCloud(config.PUBLIC_URL) ? null : await speechOwnerIn(db, orgId),
     agentMediaAvailable: Boolean((await deps.extras?.jevKey?.view())?.source),
   });
 
@@ -535,7 +702,10 @@ export function managementRoutes(deps: AppDeps) {
       const actor = c.get("user").id;
       const settings = await getOrgSettings(db, actor, orgId);
       const [seesCost, viewer] = await Promise.all([canViewCost(db, actor, orgId), getMembership(db, actor, orgId)]);
-      return c.json({ ...settingsFor(settings, seesCost, can(viewer, "configure")), ...(await mediaAvailable()) }, 200);
+      return c.json(
+        { ...orgSettingsFor(settings, seesCost, can(viewer, "configure")), ...(await mediaAvailable(orgId)) },
+        200,
+      );
     },
   );
 
@@ -578,6 +748,9 @@ export function managementRoutes(deps: AppDeps) {
             agentStickers: z.boolean().optional(),
             agentMedia: z.enum(AGENT_MEDIA_LEVELS).optional(),
             mode: z.enum(WORKSPACE_MODES).optional().openapi({ description: "`team` or `personal` (ADR 0159)." }),
+            teamWatch: z.boolean().optional(),
+            welcomePeople: z.boolean().optional(),
+            rightHandLearns: z.boolean().optional(),
           }),
         ),
       },
@@ -597,7 +770,46 @@ export function managementRoutes(deps: AppDeps) {
       if (input.mode !== undefined) await publishWorkspaceMode(adapters.pubsub, orgId, settings.mode);
       const seesCost = await canViewCost(db, actor, orgId);
       // Only who configures the workspace gets here (`updateOrgSettings`).
-      return c.json({ ...settingsFor(settings, seesCost, true), ...(await mediaAvailable()) }, 200);
+      return c.json({ ...orgSettingsFor(settings, seesCost, true), ...(await mediaAvailable(orgId)) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/approvals-level",
+      tags: ["Organization"],
+      security,
+      summary: "Set how much the workspace's agents ask before acting (owners and administrators)",
+      description:
+        "Every agent that follows the workspace takes the level at once; an agent with its own choice keeps it unless `everyAgent` is true, which clears every agent's own choice.",
+      request: {
+        params: OrgParams,
+        body: body(
+          z.object({
+            level: ApprovalsLevel,
+            everyAgent: z.boolean().optional().openapi({ description: "Also clear every agent's own choice." }),
+          }),
+        ),
+      },
+      responses: {
+        200: json(
+          z.object({
+            level: ApprovalsLevel,
+            ownAgents: z.number().openapi({ description: "Agents that keep their own choice." }),
+          }),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const { level, everyAgent } = c.req.valid("json");
+      const out = await setWorkspaceApprovalsLevel(db, c.get("user").id, orgId, level, {
+        everyAgent,
+        pubsub: adapters.pubsub,
+      });
+      return c.json(out, 200);
     },
   );
 
@@ -622,6 +834,10 @@ export function managementRoutes(deps: AppDeps) {
             approvalsWaitingForMe: z.number(),
             proposalsWaitingForMe: z.number().openapi({
               description: "Open proposals the viewer can see and decide (`GET …/proposals`, `canDecide`).",
+            }),
+            code: z.boolean().openapi({
+              description:
+                "Whether Code has anything for the viewer (ADR 0215): an agent that programs on a computer, or an open session they take part in. The apps offer Code only then.",
             }),
           }),
         ),
@@ -795,7 +1011,47 @@ export function managementRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json(await setChatPrefs(db, c.get("user").id, orgId, c.req.valid("json")), 200);
+      return c.json(await setChatPrefs(db, c.get("user").id, orgId, c.req.valid("json"), adapters.pubsub), 200);
+    },
+  );
+
+  const wallpaperRoute = {
+    path: "/organizations/{orgId}/channels/{channelId}/wallpaper",
+    tags: ["Members"],
+    security,
+    description:
+      'Yours alone, on every device: it wins over `wallpaper` in `chatPrefs` and comes back in `chatPrefs.wallpapers` (by channel id). `{ kind: "none" }` is no background here even where the others have one. A photo has to be one of yours (`PUT …/me/wallpaper-photo`): 400 `wallpaper.photo_not_yours`. Members only. Your other devices hear `chat.prefs`.',
+    responses: { 200: json(ChatPrefs), ...errors },
+  };
+  app.openapi(
+    createRoute({
+      ...wallpaperRoute,
+      method: "put",
+      summary: "Give a conversation you're in a background of its own, for you",
+      request: {
+        params: OrgParams.extend({ channelId: z.uuid() }),
+        body: body(z.object({ wallpaper: Wallpaper })),
+      },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      const { wallpaper } = c.req.valid("json");
+      return c.json(
+        await setConversationWallpaper(db, c.get("user").id, orgId, channelId, wallpaper, adapters.pubsub),
+        200,
+      );
+    },
+  );
+  app.openapi(
+    createRoute({
+      ...wallpaperRoute,
+      method: "delete",
+      summary: "Let a conversation follow your channels' or DMs' background again",
+      request: { params: OrgParams.extend({ channelId: z.uuid() }) },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      return c.json(await setConversationWallpaper(db, c.get("user").id, orgId, channelId, null, adapters.pubsub), 200);
     },
   );
 
@@ -831,7 +1087,7 @@ export function managementRoutes(deps: AppDeps) {
           z
             .object({ item: z.enum(SIDEBAR_ITEMS), place: z.enum(SIDEBAR_PLACES).nullable() })
             .refine(({ item, place }) => place === null || sidebarPlaceAllowed(item, place), {
-              message: "Only approvals and threads have a count, so only they can be `auto`",
+              message: "Only the inbox and threads have a count, so only they can be `auto`",
             }),
         ),
       },
@@ -992,15 +1248,34 @@ export function managementRoutes(deps: AppDeps) {
       agentSort: z.enum(AGENT_SORTS).openapi({
         description: "How AGENTES orders each group: the workspace's order, your agents first, or working first.",
       }),
-      showAllAgents: z.boolean().openapi({
-        description: "Who manages agents also lists the ones that don't talk to them (each says who it talks to).",
-      }),
       pins: z
         .object({ agents: PinIds, channels: PinIds, people: PinIds })
         .nullable()
         .openapi({
-          description: `"Fixar no topo": agent, channel and user ids on top of their own section, at most ${SIDEBAR_PIN_LIMIT} each. \`null\` until you first pin or dismiss: the apps then pin your own agents.`,
+          description: `The pins of before Favoritos (ADR 0260): agent, channel and user ids, at most ${SIDEBAR_PIN_LIMIT} each. Read only to start \`favorites\` while it is \`null\`.`,
         }),
+      favorites: z.array(z.string().min(3).max(80)).max(SIDEBAR_FAVORITE_LIMIT).nullable().optional().openapi({
+        description:
+          "Favoritos, in order: `agent:<id>`, `channel:<id>` or `person:<user id>`. `null` until you first change it: the apps start it from `pins`, else your own agents. Left out: kept as stored.",
+      }),
+      sections: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(64),
+            name: z.string().max(SIDEBAR_SECTION_NAME_MAX * 2),
+            channelIds: z.array(z.string().min(1).max(64)).max(SIDEBAR_SECTION_CHANNELS),
+          }),
+        )
+        .max(SIDEBAR_SECTION_LIMIT)
+        .nullable()
+        .optional()
+        .openapi({
+          description:
+            "Your own channel sections, in order, each with its channels in order (a channel in one at most). A section with no channel or no name is dropped. Left out: kept as stored.",
+        }),
+      dms: z.enum(SIDEBAR_DM_SHOWS).optional().openapi({
+        description: "Mensagens diretas lists everyone (`all`) or only who you talked to (`recent`). Left out: kept.",
+      }),
     })
     .openapi("SidebarView");
 
@@ -1010,7 +1285,7 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/me/sidebar/view",
       tags: ["Members"],
       security,
-      summary: "How your sidebar shows the agents, and what you pinned, in this workspace",
+      summary: "How your sidebar shows the agents, your Favoritos and your channel sections, in this workspace",
       request: { params: OrgParams },
       responses: { 200: json(z.object({ view: SidebarView })), ...errors },
     }),
@@ -1026,8 +1301,9 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/me/sidebar/view",
       tags: ["Members"],
       security,
-      summary: "Keep how your sidebar shows the agents, and what you pinned, in this workspace",
-      description: "Yours alone, on every device. Replaces the view; the tools' places and the orders stay.",
+      summary: "Keep how your sidebar shows the agents, your Favoritos and your channel sections, in this workspace",
+      description:
+        "Yours alone, on every device. Replaces the fields given; a field left out, the tools' places and the orders stay.",
       request: { params: OrgParams, body: body(z.object({ view: SidebarView })) },
       responses: { 200: json(z.object({ view: SidebarView })), ...errors },
     }),
@@ -1037,7 +1313,7 @@ export function managementRoutes(deps: AppDeps) {
     },
   );
 
-  const inviteUrl = (token: string) => `${config.PUBLIC_URL.replace(/\/$/, "")}/invite/${token}`;
+  const inviteUrl = (base: string, token: string) => `${base}/invite/${token}`;
 
   app.openapi(
     createRoute({
@@ -1052,6 +1328,7 @@ export function managementRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const rows = await listInvitationsWithStatus(db, c.get("user").id, orgId, new Date(), config.AGENTES_SECRET);
+      const base = await requestBaseUrl(deps, c.req.raw.headers);
       return c.json(
         {
           invitations: rows.map((i) => ({
@@ -1060,11 +1337,13 @@ export function managementRoutes(deps: AppDeps) {
             role: i.role,
             roleIds: i.roleIds,
             channelIds: i.channelIds,
+            agentIds: i.agentIds,
             status: i.status,
+            undelivered: i.undelivered,
             expiresAt: i.expiresAt.toISOString(),
             createdAt: i.createdAt.toISOString(),
             invitedBy: i.invitedBy,
-            url: i.token ? inviteUrl(i.token) : null,
+            url: i.token ? inviteUrl(base, i.token) : null,
           })),
         },
         200,
@@ -1080,9 +1359,10 @@ export function managementRoutes(deps: AppDeps) {
       security,
       summary: "Invite several emails at once",
       description:
-        "One outcome per email: exactly one of `invites`, each address with its own roles (ADR 0090), or `emails`, " +
-        "all with `roleIds`. `channelIds` and `note` go with every one. Only a hash of each token is stored " +
-        "(7-day expiry); the link can be copied again from the list.",
+        "One outcome per email: exactly one of `emails`, all with `roleIds` (ADR 0184), or `invites`, each address " +
+        "with its own roles (ADR 0090). `channelIds`, `agentIds` and `note` go with every one, checked against the " +
+        "cargos all of them get: `invitation.channel` and `invitation.agent` (400) name the one refused, with `why`. " +
+        "Only a hash of each token is stored (7-day expiry); the link can be copied again from the list.",
       request: {
         params: OrgParams,
         body: body(
@@ -1106,9 +1386,22 @@ export function managementRoutes(deps: AppDeps) {
                 .openapi({ description: "Roles they get on accepting, below your own (ADR 0085)." }),
               channelIds: z
                 .array(z.string().uuid())
-                .max(20)
+                .max(INVITE_CHOICES_MAX)
                 .optional()
-                .openapi({ description: "Channels they join on accepting, besides #general (ADR 0090)." }),
+                .openapi({
+                  description:
+                    "Channels they join on accepting, besides #general (ADR 0090): public ones, ones you are in, and " +
+                    "private ones limited to a cargo they get (ADR 0184).",
+                }),
+              agentIds: z
+                .array(z.string().uuid())
+                .max(INVITE_CHOICES_MAX)
+                .optional()
+                .openapi({
+                  description:
+                    "Agents they start with (ADR 0184): pinned on joining, and a restricted one you may open starts " +
+                    "answering them. Never one holding someone else's mailbox, nor one keeping its plan for its owner.",
+                }),
               note: z
                 .string()
                 .max(INVITE_NOTE_MAX)
@@ -1145,6 +1438,7 @@ export function managementRoutes(deps: AppDeps) {
         ...c.req.valid("json"),
         secret: config.AGENTES_SECRET,
       });
+      const base = await requestBaseUrl(deps, c.req.raw.headers);
       for (const r of results) {
         if (r.status !== "invited") continue;
         await queueInvitationEmail(db, {
@@ -1152,7 +1446,7 @@ export function managementRoutes(deps: AppDeps) {
           invitationId: r.invitationId,
           email: r.email,
           role: "member",
-          url: inviteUrl(r.token),
+          url: inviteUrl(base, r.token),
           inviterId: c.get("user").id,
           secret: config.AGENTES_SECRET,
         });
@@ -1162,7 +1456,7 @@ export function managementRoutes(deps: AppDeps) {
         {
           results: results.map((r) =>
             r.status === "invited"
-              ? { email: r.email, status: r.status, invitationId: r.invitationId, url: inviteUrl(r.token) }
+              ? { email: r.email, status: r.status, invitationId: r.invitationId, url: inviteUrl(base, r.token) }
               : { email: r.email, status: r.status, ...(r.invitationId ? { invitationId: r.invitationId } : {}) },
           ),
         },
@@ -1184,7 +1478,7 @@ export function managementRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, invitationId } = c.req.valid("param");
-      const { invitation, token } = await resendInvitation(
+      const { invitation, token, unsuppress } = await resendInvitation(
         db,
         c.get("user").id,
         orgId,
@@ -1192,17 +1486,19 @@ export function managementRoutes(deps: AppDeps) {
         new Date(),
         config.AGENTES_SECRET,
       );
+      const base = await requestBaseUrl(deps, c.req.raw.headers);
       await queueInvitationEmail(db, {
         orgId,
         invitationId,
         email: invitation.email,
         role: invitation.role,
-        url: inviteUrl(token),
+        url: inviteUrl(base, token),
         inviterId: c.get("user").id,
         secret: config.AGENTES_SECRET,
+        unsuppress,
       });
       deps.wakeWorkers?.();
-      return c.json({ url: inviteUrl(token), expiresAt: invitation.expiresAt.toISOString() }, 200);
+      return c.json({ url: inviteUrl(base, token), expiresAt: invitation.expiresAt.toISOString() }, 200);
     },
   );
 
@@ -1212,16 +1508,34 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/invitations/{invitationId}",
       tags: ["Members"],
       security,
-      summary: "Change the roles a pending invitation gives (ADR 0090): the same link, nothing is sent",
+      summary: "Change what a pending invitation gives (ADR 0090, 0184): the same link, nothing is sent",
+      description:
+        "Its cargos, channels and agents, each checked as when sending it; an omitted one stays. Only while it still " +
+        "works (409 once it ran out: send it again).",
       request: {
         params: OrgParams.extend({ invitationId: z.uuid() }),
-        body: body(z.object({ roleIds: z.array(z.string().uuid()).max(50) })),
+        body: body(
+          z
+            .object({
+              roleIds: z.array(z.string().uuid()).max(50).optional(),
+              channelIds: z.array(z.string().uuid()).max(INVITE_CHOICES_MAX).optional(),
+              agentIds: z.array(z.string().uuid()).max(INVITE_CHOICES_MAX).optional(),
+            })
+            .refine((b) => b.roleIds || b.channelIds || b.agentIds, {
+              message: "Send `roleIds`, `channelIds` or `agentIds`",
+            }),
+        ),
       },
-      responses: { 200: json(z.object({ roleIds: z.array(z.string()) })), ...errors },
+      responses: {
+        200: json(
+          z.object({ roleIds: z.array(z.string()), channelIds: z.array(z.string()), agentIds: z.array(z.string()) }),
+        ),
+        ...errors,
+      },
     }),
     async (c) => {
       const { orgId, invitationId } = c.req.valid("param");
-      const result = await setInvitationRoles(db, c.get("user").id, orgId, invitationId, c.req.valid("json").roleIds);
+      const result = await updateInvitation(db, c.get("user").id, orgId, invitationId, c.req.valid("json"));
       return c.json(result, 200);
     },
   );
@@ -1333,6 +1647,7 @@ export function managementRoutes(deps: AppDeps) {
                 }),
                 endpoint: Model.shape.endpoint,
                 unpriced: Model.shape.unpriced,
+                estimated: Model.shape.estimated,
               }),
             ),
             providers: z.array(
@@ -1364,6 +1679,7 @@ export function managementRoutes(deps: AppDeps) {
             ...(m.pick !== undefined ? { pick: m.pick } : {}),
             ...(m.tier ? { tier: m.tier } : {}),
             ...pickerEndpoint(id, m),
+            ...(m.estimated ? { estimated: true } : {}),
           })),
           providers: providerIds.map((id) => ({
             id,
@@ -1395,7 +1711,11 @@ export function managementRoutes(deps: AppDeps) {
       const v = agentView(d.agent);
       const [seesCost, viewer] = await Promise.all([canViewCost(db, userId, orgId), getMembership(db, userId, orgId)]);
       const seesDetails = seesAgentDetails(d.agent, userId, viewer);
-      const month = seesDetails
+      // A private agent's link opens nothing for who sees neither its details nor its facts.
+      if (hidesAgentPage(d.agent, userId, viewer)) throw new NotFoundError("Agent not found");
+      const factsOnly = seesAgentFactsOnly(d.agent, userId, viewer);
+      const seesUsage = seesDetails || factsOnly;
+      const month = seesUsage
         ? d.month
         : { ...d.month, budgetUsedPercent: 0, tokens: 0, runs: 0, failures: 0, byDay: [] };
       return c.json(
@@ -1407,6 +1727,7 @@ export function managementRoutes(deps: AppDeps) {
           instructions: seesDetails ? v.instructions : "",
           model: v.model,
           ownerUserId: v.ownerUserId,
+          ownerRoleId: v.ownerRoleId ?? null,
           credentialId: seesDetails ? d.agent.credentialId : null,
           budgetUsedPercent: month.budgetUsedPercent,
           ...(seesCost
@@ -1423,11 +1744,18 @@ export function managementRoutes(deps: AppDeps) {
           audience: audienceOf(d.agent),
           audienceMode: d.agent.audienceMode,
           canTalk: canTalkTo(d.agent, userId, speakerOf(viewer)),
+          ...agentRights(d.agent, userId, viewer),
+          editors: seesUsage ? editorsOf(d.agent) : { userIds: [], roleIds: [] },
           seesDetails,
+          factsOnly,
           appearance: v.appearance,
           mediaReplies: v.mediaReplies,
+          voiceId: v.voiceId,
+          callLook: v.callLook,
           channels: d.channels,
           createdAt: v.createdAt.toISOString(),
+          createdByUserId: seesUsage ? d.createdByUserId : null,
+          lastActivityAt: seesUsage ? (d.lastRunAt?.toISOString() ?? null) : null,
         },
         200,
       );
@@ -1613,29 +1941,6 @@ export function managementRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
-      method: "post",
-      path: "/organizations/{orgId}/runs/{runId}/stop-reason",
-      tags: ["Usage"],
-      security,
-      summary: "Say why you stopped an agent's task (ADR 0128): the agent reads it",
-      description:
-        "Only who stopped it, once. The notice in that conversation (`meta.notice.kind = run_stopped`) gets the reason; 404 when the task wasn't stopped by a person.",
-      request: {
-        params: OrgParams.extend({ runId: z.uuid() }),
-        body: body(z.object({ reason: z.string().min(1).max(STOP_REASON_MAX) })),
-      },
-      responses: { 200: json(z.object({ messageId: z.uuid() })), ...errors },
-    }),
-    async (c) => {
-      const { orgId, runId } = c.req.valid("param");
-      const { reason } = c.req.valid("json");
-      const out = await setStopReason({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, runId, reason);
-      return c.json(out, 200);
-    },
-  );
-
-  app.openapi(
-    createRoute({
       method: "get",
       path: "/organizations/{orgId}/task-manager/{runId}/steps",
       tags: ["Usage"],
@@ -1676,13 +1981,23 @@ export function managementRoutes(deps: AppDeps) {
       summary: "The task manager (ADR 0128): what the agents are doing now, what each uses, and what ended",
       description:
         "Tasks in the conversations you are in (the `active-runs` rule), plus routines' background runs and agents' private conversations for admins and the agent's owner; the rest only as counts (`hidden`). No cost. `since` (default: the last 24 h) bounds `ended`.",
-      request: { params: OrgParams, query: z.object({ since: z.iso.datetime().optional() }) },
+      request: {
+        params: OrgParams,
+        query: z.object({
+          since: z.iso.datetime().optional(),
+          doneToday: z
+            .stringbool()
+            .optional()
+            .openapi({ description: "Also count your tasks done since `since` (`doneToday`)." }),
+        }),
+      },
       responses: { 200: json(TaskManagerView), ...errors },
     }),
     async (c) => {
-      const since = c.req.valid("query").since;
+      const { since, doneToday } = c.req.valid("query");
       const view = await taskManager(db, c.get("user").id, c.req.valid("param").orgId, {
         ...(since ? { since: new Date(since) } : {}),
+        doneToday: doneToday ?? false,
       });
       return c.json(view, 200);
     },
@@ -1756,7 +2071,7 @@ export function managementRoutes(deps: AppDeps) {
               .openapi({ description: "Calls the server pays for (Jev), not in the total." }),
             byKind: z.array(
               z.object({
-                kind: z.enum(["agent", "router", "embedding", "summary"]),
+                kind: z.enum(["agent", "router", "embedding", "summary", "image", "video", "voice"]),
                 calls: z.number(),
                 partialCalls: z.number(),
                 inputTokens: z.number(),

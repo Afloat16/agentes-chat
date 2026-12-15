@@ -13,10 +13,17 @@ export function createFakeAuth(
     open?: { requestId: string; code: string } | null;
     requestCode?: string | null;
     oneTime?: AuthResult;
+    /** What `signInCode` answers ("Have a code?"). */
+    code?: AuthResult;
+    /** What `sendEmailCode` and `signInEmailCode` answer (an account with no password). */
+    sendEmailCode?: AuthResult;
+    emailCode?: AuthResult;
     claim?: AuthResult;
     verification?: AuthResult;
     updateName?: AuthResult;
     onSignIn?: () => void;
+    /** What signing out does to the fake server: ending its session, usually (`state.me = null`). */
+    onSignOut?: () => void;
   } = {},
 ) {
   const calls: { method: string; args: unknown[] }[] = [];
@@ -39,6 +46,10 @@ export function createFakeAuth(
       calls.push({ method: "sendVerificationEmail", args: [email] });
       return options.verification ?? { ok: true };
     },
+    linkSocial: async (provider, callbackURL, errorCallbackURL) => {
+      calls.push({ method: "linkSocial", args: [provider, callbackURL, errorCallbackURL] });
+      return { ok: true };
+    },
     signInSocial: async (provider, callbackURL, earlyAccess, errorCallbackURL) => {
       calls.push({
         method: "signInSocial",
@@ -54,12 +65,23 @@ export function createFakeAuth(
       calls.push({ method: "requestPasswordReset", args: withToken(input, humanCheck) });
       return { ok: true };
     },
+    sendEmailCode: async (email, humanCheck) => {
+      calls.push({ method: "sendEmailCode", args: withToken(email, humanCheck) });
+      return options.sendEmailCode ?? { ok: true };
+    },
+    signInEmailCode: async (input) => {
+      calls.push({ method: "signInEmailCode", args: [input] });
+      const result = options.emailCode ?? { ok: true };
+      if (result.ok) options.onSignIn?.();
+      return result;
+    },
     resetPassword: async (input) => {
       calls.push({ method: "resetPassword", args: [input] });
       return options.reset ?? { ok: true };
     },
     signOut: async () => {
       calls.push({ method: "signOut", args: [] });
+      options.onSignOut?.();
     },
     desktopOpen: async (challenge) => {
       calls.push({ method: "desktopOpen", args: [challenge] });
@@ -80,6 +102,10 @@ export function createFakeAuth(
     signInOneTime: async (token) => {
       calls.push({ method: "signInOneTime", args: [token] });
       return options.oneTime ?? { ok: true };
+    },
+    signInCode: async (code) => {
+      calls.push({ method: "signInCode", args: [code] });
+      return options.code ?? { ok: true };
     },
     ownerClaim: async (input) => {
       calls.push({ method: "ownerClaim", args: [input] });

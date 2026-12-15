@@ -17,7 +17,7 @@ import {
   updateMyProfile,
   ValidationError,
 } from "../src";
-import { addMember as addPerson, addUser, type Fixture, setup } from "./fixtures";
+import { addMember as addPerson, addUser, everyoneWithout, type Fixture, SECRET, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -90,7 +90,12 @@ function bundle(over: Partial<MigrationBundle> = {}): MigrationBundle {
   };
 }
 
-const deps = () => ({ db: f.db, blobs: f.artifactDeps.blobs, pubsub: f.pubsub });
+const deps = () => ({
+  db: f.db,
+  blobs: f.artifactDeps.blobs,
+  pubsub: f.pubsub,
+  hooks: { publicUrl: "https://agentes.test", secret: SECRET },
+});
 const run = (input: Partial<ImportInput> & { bundle: MigrationBundle }, actor = f.owner.id) =>
   applyImport(deps(), actor, f.org.id, { dryRun: false, ...input }, { model: DEFAULT_MODEL });
 const byKey = <T extends { kind: string; key: string }>(items: T[]) =>
@@ -419,6 +424,41 @@ describe("planning and applying an import", () => {
     expect(once?.rule).toMatchObject({ freq: "daily", count: 1, start: day, times: ["10:00"] });
   });
 
+  test("a routine another app started by a webhook gets an address of its own; one on a pull request waits for GitHub", async () => {
+    f = await setup();
+    const routine = (key: string, trigger: MigrationBundle["routines"][number]["trigger"]) => ({
+      key,
+      name: key,
+      agent: "scout",
+      prompt: `Faça ${key}.`,
+      channel: null,
+      trigger,
+    });
+    const plan = await run({
+      bundle: bundle({ routines: [routine("hook", { webhook: true }), routine("pr", { event: "github.pr_opened" })] }),
+    });
+    const items = byKey(plan.items);
+    const row = async (key: string) =>
+      (
+        await f.db
+          .select()
+          .from(schema.routines)
+          .where(eq(schema.routines.id, items.get(`routine:${key}`)?.targetId ?? ""))
+      )[0];
+    expect(items.get("routine:hook")?.action).toBe("create");
+    expect(items.get("routine:pr")?.action).toBe("create");
+    const hook = await row("hook");
+    expect(hook).toMatchObject({ triggerType: "event", event: "webhook.received" });
+    // A new address: the other app's never comes.
+    expect(
+      await f.db
+        .select()
+        .from(schema.routineHooks)
+        .where(eq(schema.routineHooks.routineId, hook?.id ?? "")),
+    ).toHaveLength(1);
+    expect(await row("pr")).toMatchObject({ triggerType: "event", event: "github.pr_opened" });
+  });
+
   test("routines past the agent's active limit still arrive, paused, with a note saying why", async () => {
     f = await setup();
     const routines = Array.from({ length: 22 }, (_, i) => ({
@@ -448,9 +488,10 @@ describe("planning and applying an import", () => {
     }
   });
 
-  test("admins only; one apply takes at most 200 writes (a dry run any size)", async () => {
+  test("who may create agents only; one apply takes at most 200 writes (a dry run any size)", async () => {
     f = await setup();
     const member = await addPerson(f.db, f.org.id, "member");
+    await everyoneWithout(f.db, f.org.id, "create_agents");
     await expect(run({ bundle: bundle(), dryRun: true }, member.id)).rejects.toThrow(ForbiddenError);
     await expect(run({ bundle: bundle() }, member.id)).rejects.toThrow(ForbiddenError);
 
@@ -469,6 +510,64 @@ describe("planning and applying an import", () => {
     expect(await counts()).toEqual(before);
     const chunk = await run({ bundle: big, pick: notes.slice(0, 50).map((n) => `note:${n.key}`) });
     expect(chunk.items.every((i) => i.action === "create")).toBe(true);
+  });
+});
+
+describe("how much an imported agent asks", () => {
+  type Agent = MigrationBundle["agents"][number];
+  const asking = (scout: Agent["approvals"], closer: Agent["approvals"]) => {
+    const b = bundle();
+    (b.agents[0] as Agent).approvals = scout;
+    (b.agents[1] as Agent).approvals = closer;
+    return b;
+  };
+  const levels = async (plan: ImportPlan) => {
+    const ids = plan.items.filter((i) => i.kind === "agent").map((i) => i.targetId ?? "");
+    const rows = await f.db
+      .select({ id: schema.agents.id, level: schema.agents.approvalsLevel, own: schema.agents.approvalsLevelOwn })
+      .from(schema.agents)
+      .where(inArray(schema.agents.id, ids));
+    return ids.map((id) => rows.find((r) => r.id === id)).map((r) => [r?.level, r?.own]);
+  };
+
+  test("who manages agents brings the source's level, never-ask included, on create only", async () => {
+    f = await setup();
+    const plan = await run({ bundle: asking("never", "always") });
+    expect(plan.items.filter((i) => i.kind === "agent").map((i) => i.approvals)).toEqual(["never", "always"]);
+    expect(await levels(plan)).toEqual([
+      ["never", true],
+      ["always", true],
+    ]);
+    // Out of the hash, like the model: another level at the source is no change, and an update never touches it.
+    const again = await run({ bundle: asking("always", "never"), dryRun: true });
+    expect(again.items.filter((i) => i.kind === "agent").map((i) => [i.action, i.approvals])).toEqual([
+      ["unchanged", undefined],
+      ["unchanged", undefined],
+    ]);
+    const changed = asking("always", "never");
+    (changed.agents[0] as Agent).instructions = "Ache leads e qualifique.";
+    const update = await run({ bundle: changed });
+    expect(byKey(update.items).get("agent:scout")?.action).toBe("update");
+    expect((await levels(update))[0]).toEqual(["never", true]);
+  });
+
+  test("a member's file may make an agent ask more, never less: never-ask follows the workspace", async () => {
+    f = await setup();
+    const member = await addPerson(f.db, f.org.id, "member");
+    const dry = await run({ bundle: asking("never", "always"), dryRun: true }, member.id);
+    expect(dry.items.filter((i) => i.kind === "agent").map((i) => i.approvals)).toEqual([undefined, "always"]);
+    const plan = await run({ bundle: asking("never", "always") }, member.id);
+    const [scout, closer] = await levels(plan);
+    expect(scout?.[1]).toBe(false);
+    expect(scout?.[0]).not.toBe("never");
+    expect(closer).toEqual(["always", true]);
+    // Set in the agent's own insert, so its creation's audit says it too.
+    const closerId = byKey(plan.items).get("agent:closer")?.targetId ?? "";
+    const [made] = await f.db
+      .select({ details: schema.auditLog.details })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, "agent.created"), eq(schema.auditLog.targetId, closerId)));
+    expect(made?.details).toMatchObject({ approvalsLevel: "always" });
   });
 });
 

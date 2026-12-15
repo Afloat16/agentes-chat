@@ -4,6 +4,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   type MachineReplies,
   type MachineRequest,
+  type OsPermission,
   openSecret,
   type PubSub,
   type SecretRequest,
@@ -103,7 +104,7 @@ export interface FakeRunnerOptions {
     req: Extract<Request, { op: "exec" }>,
     out: (stream: "stdout" | "stderr", chunk: string) => void,
   ) =>
-    | { exitCode: number; stdout: string; stderr: string; timedOut?: boolean }
+    | { exitCode: number; stdout: string; stderr: string; timedOut?: boolean; permission?: OsPermission }
     | "hang"
     /** The runner refuses it (`approval_needed`: its command policy held it). */
     | { fail: { code: string; message: string } };
@@ -115,6 +116,8 @@ export interface FakeRunnerOptions {
   execAllowed?: boolean;
   /** A socket whose close never reaches the hub (a runner killed behind a proxy: half-open). */
   dead?: boolean;
+  /** Answers each `ping` with a `pong` (on a later tick). */
+  pong?: boolean;
   /** Pause a staged secret before answering, for delivery/decline races. */
   onSecretStaged?: (requestId: string) => Promise<void>;
   /** Pause activation before checking the current value, for replacement races. */
@@ -243,6 +246,16 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
       }
       case "list":
         return ok({ entries: [...files.entries()].map(([path, d]) => ({ path, isDir: false, size: d.byteLength })) });
+      case "search": {
+        const under = [...files.entries()].filter(([p]) => !req.path || p === req.path || p.startsWith(`${req.path}/`));
+        const hits = under.flatMap(([p, d]) =>
+          Buffer.from(d)
+            .toString("utf8")
+            .split("\n")
+            .flatMap((text, i) => (text.includes(req.pattern) ? [{ path: p, line: i + 1, text }] : [])),
+        );
+        return ok({ hits: hits.slice(0, req.maxResults), truncated: hits.length > req.maxResults });
+      }
       case "push": {
         const data = files.get(req.path);
         if (!data) return fail("not_found", `no ${req.path}`);
@@ -255,12 +268,16 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
           contentType: "",
         });
       }
+      case "egress.proxy":
+        return ok({ on: req.on });
       case "keep.start":
       case "keep.end": {
         const refused = options.keep?.(req);
         if (refused) return fail(refused.fail.code, refused.fail.message);
         return ok(req.op === "keep.start" ? { held: true } : { ended: true });
       }
+      case "browser.picture":
+        return ok({ picture: { data: Buffer.from("a page").toString("base64"), width: 1, height: 1 } });
       case "pull": {
         try {
           const data = (await options.pull?.(req)) ?? new Uint8Array();
@@ -277,6 +294,7 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
       const frame = JSON.parse(text) as ServerFrame;
       sent.push(frame);
       if (frame.type === "request") setTimeout(() => void handle(frame), 1);
+      if (frame.type === "ping" && options.pong) setTimeout(() => void reply({ type: "pong", at: frame.at }), 1);
       if (frame.type === "cancel") {
         setTimeout(
           () =>
@@ -309,7 +327,7 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
         conn,
         JSON.stringify({ type: "hello", token, ...RUNNER, exec: options.execAllowed !== false, ...extra }),
       ),
-    disconnect: () => hub.close(conn),
+    disconnect: (close?: { code: number; reason: string }) => hub.close(conn, close),
     /** Sends a frame as this runner. */
     frame: (frame: Record<string, unknown>) => reply(frame),
   };
