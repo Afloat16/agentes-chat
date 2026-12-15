@@ -242,18 +242,18 @@ test("a call event carries the whole call: the live list takes it, an ended one 
 
 describe("call invite", () => {
   const people = [{ userId: "me" }, { userId: "ana" }, { userId: "bo" }, { userId: "cy" }, { userId: "di" }];
-  const agents = [{ id: "lia" }, { id: "max" }, { id: "ora" }];
+  const agents = [{ id: "zed" }, { id: "max" }, { id: "ora" }];
   const members = [
     { type: "person", id: "me" },
     { type: "person", id: "ana" },
     { type: "person", id: "bo" },
-    { type: "agent", id: "lia" },
+    { type: "agent", id: "zed" },
   ];
   const participants = [
     { kind: "person", id: "me", state: "in" },
     { kind: "person", id: "bo", state: "ringing" },
     { kind: "person", id: "di", state: "declined" },
-    { kind: "agent", id: "lia", state: "in" },
+    { kind: "agent", id: "zed", state: "in" },
     { kind: "agent", id: "max", state: "left" },
   ];
 
@@ -283,7 +283,7 @@ describe("call invite", () => {
       present: new Set(["ora"]),
     });
     expect(out.people).toEqual([]);
-    expect(out.agents.map((a) => a.id)).toEqual(["lia", "max"]);
+    expect(out.agents.map((a) => a.id)).toEqual(["zed", "max"]);
   });
 
   test("a channel's ring says so; a DM's, or one from a server from before, has no kind or says dm", () => {
