@@ -1,17 +1,23 @@
 import { gradientOf } from "@agenteschat/ui/agent/engine";
+import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import type { TFunction } from "i18next";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { RippleSky } from "@/sky/Sky";
-import { Icon, type IconName, InkOrbit, PressScale, Text, useTheme } from "@/ui";
+import { Icon, type IconName, InkOrbit, PressScale, RowMenu, Text, useTheme } from "@/ui";
+import { withAlpha } from "@/ui/palette";
 import { SPACE } from "@/ui/rhythm";
 import { AgentFace, Face } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
+import { AgentCamera, reactionFace } from "./AgentCamera";
 import { gazeOf, rippleModeOf, type Tile } from "./logic";
-import { type FaceState, videoOf } from "./session";
+import { type FaceState, setAgentCamera, videoOf } from "./session";
 
 /** A round call control: 56 across, its words under it; on while `on` (it keeps its plate), red for leaving. */
 export const CONTROL = 56;
+/** A reaction plays on an agent's face this long (the web's run 1 to 3 s). */
+const REACTION_MS = 2000;
 
 export function RoundControl({
   icon,
@@ -102,32 +108,48 @@ export function CallTile({
   const size = Math.round(width * 0.4);
   const now = Date.now();
   const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const onCamera = tile.agentCamera && tile.chip !== "joining";
+  const scene = cameraSceneMeta(tile.scene) ?? cameraSceneMeta(agent?.cameraScene);
+  const reacting = !still && face?.reaction && now - face.reaction.at < REACTION_MS ? face.reaction.id : undefined;
+  const expression = reactionFace(reacting) ?? (!still && face && face.happyUntil > now ? "happy" : undefined);
   return (
     <View
       accessible
       accessibilityLabel={[name, chip].filter(Boolean).join(", ")}
+      onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
     >
-      {look && !tile.camera ? (
+      {onCamera && tile.kind === "agent" ? (
+        <AgentCamera
+          agentId={tile.id}
+          scene={scene?.id ?? "office"}
+          width={box.width}
+          height={box.height}
+          thinking={tile.chip === "thinking"}
+          gaze={gaze}
+          expression={expression}
+        />
+      ) : look && !tile.camera ? (
         <RippleSky color={look.color} mode={rippleModeOf(tile)} style={StyleSheet.absoluteFill} />
       ) : null}
       <View style={[styles.faceRoom, tile.chip === "joining" && styles.joining]}>
         {tile.camera ? (
           <CallVideo identity={tile.identity} mirror={tile.me} />
-        ) : tile.kind === "agent" ? (
+        ) : onCamera ? null : tile.kind === "agent" ? (
           <AgentFace
             agentId={tile.id}
             size={size}
             mode={tile.chip === "thinking" ? "think" : "idle"}
             aura={false}
             gaze={gaze}
-            expression={!still && face && face.happyUntil > now ? "happy" : undefined}
+            expression={expression}
           />
         ) : (
           <Face who={{ type: "person", id: tile.id }} size={size} />
         )}
       </View>
-      <View style={styles.words}>
+      <View style={[styles.words, onCamera && [styles.wordsOnCamera, { backgroundColor: withAlpha(colors.bg, 0.86) }]]}>
         <Text variant="label" numberOfLines={2}>
           {name}
         </Text>
@@ -140,6 +162,21 @@ export function CallTile({
           </View>
         ) : null}
       </View>
+      {tile.kind === "agent" && tile.chip !== "joining" ? (
+        <View style={styles.menu}>
+          <RowMenu
+            label={t("members.moreOf", { name })}
+            title={name}
+            items={[
+              {
+                label: t(tile.agentCamera ? "call.cameraOffFor" : "call.cameraOnFor", { name }),
+                icon: tile.agentCamera ? "videoOff" : "video",
+                onPress: () => void setAgentCamera(tile.id, !tile.agentCamera),
+              },
+            ]}
+          />
+        </View>
+      ) : null}
       {tile.muted ? (
         <View style={[styles.mark, styles.center, { backgroundColor: colors.bg }]}>
           <Icon name="micOff" size={16} color={colors.muted} />
@@ -176,6 +213,15 @@ const styles = StyleSheet.create({
   faceRoom: { flex: 1, alignItems: "center", justifyContent: "center" },
   joining: { opacity: 0.5 },
   words: { gap: SPACE[1] },
+  // Over a camera's room, the name on a plate of the page's color, so it reads on any room.
+  wordsOnCamera: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    paddingHorizontal: SPACE[2],
+    paddingVertical: SPACE[1],
+    borderRadius: SPACE[2],
+  },
+  menu: { position: "absolute", top: SPACE[1], left: SPACE[1] },
   chip: { flexDirection: "row", alignItems: "center", gap: SPACE[1] },
   chipWords: { flexShrink: 1 },
   mark: {

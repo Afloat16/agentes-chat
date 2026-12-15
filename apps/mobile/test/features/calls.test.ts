@@ -134,6 +134,24 @@ describe("tiles", () => {
     expect(tiles.map((t) => t.capped)).toEqual([true, true]);
   });
 
+  test("an agent is on its camera unless someone turned it off, in the room it changed to here", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "atlas", state: "in", voice: "on" },
+      { kind: "agent", id: "lia", state: "joining", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [member("a:ada", { attributes: { scene: "cafe" } }), member("a:atlas", { attributes: { camera: "off" } })],
+      "me",
+    );
+    expect(tiles.map((t) => [t.agentCamera, t.scene])).toEqual([
+      [true, "cafe"],
+      [false, null],
+      [false, null],
+    ]);
+  });
+
   test("people who left, declined or missed it don't show; one still ringing does", () => {
     const view = call([
       { kind: "person", id: "me", state: "in", voice: null },
@@ -212,6 +230,8 @@ describe("faces and captions", () => {
   test("face events and captions are read whole or not at all", () => {
     expect(faceEventOf('{"k":"nod","amp":0.15}')).toEqual({ k: "nod", amp: 0.15 });
     expect(faceEventOf('{"k":"gaze","to":null}')).toEqual({ k: "gaze", to: null });
+    expect(faceEventOf('{"k":"react","r":"laugh"}')).toEqual({ k: "react", r: "laugh" });
+    expect(faceEventOf('{"k":"react","r":"dance"}')).toBeNull();
     expect(faceEventOf('{"k":"expr","e":"angry","ms":1}')).toBeNull();
     expect(faceEventOf("not json")).toBeNull();
     expect(captionOf('{"id":"1","speaker":"a:ada","text":"Hi","final":true,"lang":"en"}')?.final).toBe(true);

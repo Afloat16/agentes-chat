@@ -1,3 +1,4 @@
+import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
 import type {
@@ -75,6 +76,9 @@ export interface Tile {
   /** A person with their microphone off. */
   muted: boolean;
   camera: boolean;
+  /** An agent on its camera (on unless someone turned it off), and the room it changed to in this call, if any. */
+  agentCamera: boolean;
+  scene: string | null;
   /** An agent whose voice time for the month is used up: it still listens and answers in the chat. */
   capped: boolean;
 }
@@ -121,6 +125,8 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       speaking: Boolean(member?.speaking),
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
+      agentCamera: kind === "agent" && Boolean(member) && member?.attributes.camera !== "off",
+      scene: kind === "agent" ? (member?.attributes.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
     });
   };
@@ -244,6 +250,7 @@ export function faceEventOf(text: string): FaceEvent | null {
   if (e.k === "nod" && typeof e.amp === "number") return { k: "nod", amp: e.amp };
   if (e.k === "speak" && (e.p === "pre" || e.p === "start" || e.p === "end")) return { k: "speak", p: e.p };
   if (e.k === "expr" && e.e === "happy" && typeof e.ms === "number") return { k: "expr", e: "happy", ms: e.ms };
+  if (e.k === "react" && isCameraReaction(e.r)) return { k: "react", r: e.r };
   return null;
 }
 

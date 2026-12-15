@@ -1,3 +1,4 @@
+import { CAMERA_TOPIC } from "@agenteschat/client/lib/call-faces";
 import {
   callSoundsBetween,
   RING_BACK_FIRST_MS,
@@ -45,6 +46,8 @@ export interface FaceState {
   nodAt: number;
   /** Until when it smiles. */
   happyUntil: number;
+  /** Its last reaction and when it came (ms since the epoch). */
+  reaction?: { id: string; at: number };
 }
 
 export interface CallSession {
@@ -150,7 +153,9 @@ function onData(topic: string, from: string, text: string) {
         ? { ...was, nodAt: now }
         : e.k === "expr"
           ? { ...was, happyUntil: now + Math.min(e.ms, 4000) }
-          : was;
+          : e.k === "react"
+            ? { ...was, reaction: { id: e.r, at: now } }
+            : was;
   if (next !== was) set({ faces: { ...current.faces, [from]: next } });
 }
 
@@ -301,6 +306,13 @@ export async function setSpeaker(on: boolean) {
   set({ speaker: on });
   markActive();
   await room.setSpeaker(on).catch(() => set({ speaker: !on }));
+}
+
+/** Turns an agent's camera on or off for everyone in the call: the voice service hears it and every phone follows. */
+export async function setAgentCamera(agentId: string, on: boolean) {
+  if (!room || !current) return;
+  markActive();
+  await room.send(CAMERA_TOPIC, { agentId, on }).catch(() => undefined);
 }
 
 export function setCaptions(on: boolean) {

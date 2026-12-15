@@ -32,6 +32,8 @@ export interface RoomControl {
   setSpeaker(on: boolean): Promise<void>;
   /** A person's camera, or this phone's own. */
   videoOf(identity: string): VideoTrack | null;
+  /** Sends a small JSON packet to the room on `topic` (an agent's camera on or off, for the voice service). */
+  send(topic: string, data: object): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -120,6 +122,12 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
       identity === room.localParticipant.identity
         ? cameraOf(room.localParticipant)
         : cameraOf(room.remoteParticipants.get(identity)),
+    send: async (topic, data) => {
+      await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(data)), {
+        reliable: true,
+        topic,
+      });
+    },
     disconnect: async () => {
       await room.disconnect();
       await AudioSession.stopAudioSession();
