@@ -86,7 +86,8 @@ export const VoiceHandoff = z
     callId: z.uuid(),
     agentId: z.uuid(),
     speaker: z.string().regex(/^u:[A-Za-z0-9_-]{1,64}$/),
-    text: z.string().min(1).max(4000),
+    text: z.string().min(1).max(4000).openapi({ description: "What the person said." }),
+    task: z.string().max(1000).optional().openapi({ description: "What the voice took it to mean, in one sentence." }),
   })
   .openapi("VoiceHandoff");
 

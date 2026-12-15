@@ -23,6 +23,7 @@ const FACE_STATE: Record<NonNullable<CallMember["activity"]>, AgentState> = {
   addressed: "idle",
   thinking: "thinking",
   speaking: "writing",
+  working: "thinking",
 };
 
 /** Where this face looks: toward the tile of whom it looks at, straight out at me, or nowhere. */
@@ -82,7 +83,7 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
   const speaking = member.speaking || member.activity === "speaking";
   const state = joining
     ? "joining"
-    : member.activity === "thinking"
+    : member.activity === "thinking" || member.activity === "working"
       ? "thinking"
       : member.activity === "speaking"
         ? "speaking"

@@ -1854,8 +1854,10 @@ async function executeRunInner(
         addRunStep(db, run, "error", { reason: "stand_in_line", message: String(error) }),
       );
     }
-    if (status === "done" && deps.calls && !run.background) {
-      if (await spokenRunEnded(db, run).catch(() => false)) deps.calls.wake?.();
+    // Work asked out loud in a call: its answer is spoken there, and a run that stopped short or waits on a person
+    // stops showing as at work in the call.
+    if (status !== "waiting_input" && deps.calls && !run.background) {
+      if (await spokenRunEnded(db, run, status).catch(() => false)) deps.calls.wake?.();
     }
     // Done in a thread of its own with nothing waiting there: the thread closes itself, after its last line.
     if (status === "done" && run.replyInThread) await closeDoneTurnThread(db, deps.pubsub, run.id).catch(() => null);

@@ -430,7 +430,13 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 4000
+            "maxLength": 4000,
+            "description": "What the person said."
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "What the voice took it to mean, in one sentence."
           }
         },
         "required": ["callId", "agentId", "speaker", "text"]
@@ -707,7 +713,7 @@
     "/handoff": {
       "post": {
         "tags": ["Voice"],
-        "summary": "Real work asked for out loud: posted as the person who said it, naming the agent",
+        "summary": "Real work asked for out loud: the agent's own run in the call's conversation, for the person who said it, its answer spoken when it ends",
         "requestBody": {
           "required": true,
           "content": {

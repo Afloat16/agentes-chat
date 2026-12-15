@@ -145,18 +145,27 @@ test("a spoken answer streams as NDJSON and is recorded as voice usage with the 
   expect(refused.status).toBe(403);
 });
 
-test("work asked out loud is posted as the person, naming the agent, and starts its run", async () => {
+test("work asked out loud starts the agent's own run, posted as nobody else", async () => {
   const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
   const userId = me.user?.id ?? me.id ?? "";
   const res = await call(`${VOICE_PREFIX}/handoff`, VOICE, {
-    json: { callId, agentId: org.agentId, speaker: `u:${userId}`, text: "check why the deploy failed" },
+    json: {
+      callId,
+      agentId: org.agentId,
+      speaker: `u:${userId}`,
+      text: "why did the deploy fail?",
+      task: "Find why the last deploy failed",
+    },
   });
   expect(res.status).toBe(200);
   const { messageId } = (await res.json()) as { messageId: string };
   const [m] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, messageId));
-  expect(m?.authorUserId).toBe(userId);
-  expect(m?.body).toBe("@dev check why the deploy failed");
-  expect((m?.meta as { spoken?: unknown } | undefined)?.spoken).toEqual({ callId, agentId: org.agentId });
+  expect(m?.authorUserId).toBeNull();
+  expect(m?.authorAgentId).toBe(org.agentId);
+  expect((m?.meta as { notice?: { kind?: string; refs?: Record<string, string> } } | undefined)?.notice).toMatchObject({
+    kind: "call_ask",
+    refs: { personId: userId, callId },
+  });
   const runs = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
   expect(runs).toHaveLength(1);
   const chat = await call(`${VOICE_PREFIX}/chat`, VOICE, { json: { callId, agentId: org.agentId, text: "On it." } });

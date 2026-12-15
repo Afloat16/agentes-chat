@@ -83,7 +83,7 @@ function agentChip(p: CallParticipant | undefined, member: RoomMember | undefine
   if (!member || p?.state === "joining") return "joining";
   const state = member.attributes.state;
   if (member.speaking || state === "speaking") return null;
-  if (state === "thinking") return "thinking";
+  if (state === "thinking" || state === "working") return "thinking";
   return null;
 }
 

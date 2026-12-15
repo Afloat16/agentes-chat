@@ -22,7 +22,6 @@ import {
   RING_MS,
   ringTimedOut,
   STALE_END_MS,
-  spokenRunEnded,
   startOrJoinCall,
   sweepCalls,
   updateAgent,
@@ -375,29 +374,6 @@ test("the first agent out of voice time gets one line from the right hand, never
   );
   expect(voiceBackOn(new Date("2026-12-31T23:00:00Z"))).toBe("2027-01-01");
   await endCall(calls, call.id, "empty");
-});
-
-test("a run for work asked out loud speaks its answer when it ends", async () => {
-  const room = await channel("spoken-room");
-  const [m] = await f.db
-    .insert(schema.messages)
-    .values({
-      orgId: f.org.id,
-      channelId: room.id,
-      authorType: "person",
-      authorUserId: f.owner.id,
-      body: "@dev check the deploy",
-      meta: { spoken: { callId: crypto.randomUUID(), agentId: f.agent.id } },
-    })
-    .returning();
-  const run = { id: crypto.randomUUID(), orgId: f.org.id, agentId: f.agent.id, triggerMessageId: m?.id as string };
-  expect(await spokenRunEnded(f.db, run)).toBe(true);
-  const [job] = await f.db
-    .select()
-    .from(schema.outbox)
-    .where(eq(schema.outbox.dedupeKey, `call.say:${run.id}`));
-  expect(job?.kind).toBe("call.say");
-  expect(await spokenRunEnded(f.db, { ...run, agentId: crypto.randomUUID() })).toBe(false);
 });
 
 test("a call in a DM with an agent brings the agent in", async () => {

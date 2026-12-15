@@ -9,8 +9,11 @@ import type { CallIdleStage } from "./call-idle";
  * `useCallSnapshot(store, select)`. Audio levels never go through it (they are refs read by the faces' loop).
  */
 
-/** An agent's slow state, from its participant attributes. */
-export type CallAgentActivity = "listening" | "addressed" | "thinking" | "speaking";
+/**
+ * An agent's slow state, from its participant attributes. `working`: its own run is doing what someone asked out loud,
+ * and the answer will be spoken when it ends.
+ */
+export type CallAgentActivity = "listening" | "addressed" | "thinking" | "speaking" | "working";
 
 export interface CallMember {
   /** `u:<userId>` / `a:<agentId>`. */
