@@ -3,10 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CallRecapCard, Message } from "@agenteschat/client";
+import type { CallRecapCard, Message, SocketFactory } from "@agenteschat/client";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeBrowserOf, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
+import { fakeSockets } from "./fake-socket";
 import { type FakeRoom, fakeVoiceCalls } from "./fakes/calls";
 import { renderApp, screen, settle } from "./render";
 
@@ -134,16 +135,42 @@ describe("calls in a conversation", () => {
   test("an agent sharing its screen shows its computer on its tile, and sharing mine says agents see it", async () => {
     const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getDisplayMedia: () => {} } });
+    try {
+      const api = createFakeApi(withCall(seedState(), { screens: [`a:${ADA_ID}`] }));
+      fakeBrowserOf.get(api)?.desktops.set(ADA_ID, { available: true, reason: null, running: true });
+      // The screen's socket never connects here: what opens is the point, not the stream.
+      const realtime = fakeSockets();
+      const screens: string[] = [];
+      const createSocket: SocketFactory = (url) => {
+        if (!url.includes("/api/desktop")) return realtime.factory(url);
+        screens.push(url);
+        return { addEventListener() {}, close() {}, binaryType: "blob" } as unknown as ReturnType<SocketFactory>;
+      };
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api, createSocket });
+      await settle(6);
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      await settle(8);
+      const tile = stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`);
+      expect(tile?.textContent).toContain("Ada está compartilhando a tela");
+      expect(tile?.querySelector(".ac-call-tile__video:not([data-hidden]) .dsk-screen")).not.toBeNull();
+      expect(tile?.querySelector(".ac-call-tile__face")).toBeNull();
+      // Watch only, as a browser card's view: never control, never a wake.
+      expect(screens.some((u) => u.includes(ADA_ID) && u.includes("mode=watch") && u.includes("preview"))).toBe(true);
+      expect(within(stage()).getByRole("button", { name: /os agentes da chamada também veem/ })).toBeTruthy();
+    } finally {
+      if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
+      else Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  test("an agent's screen this person can't watch leaves its face, with the screen still trying out of sight", async () => {
     await open(withCall(seedState(), { screens: [`a:${ADA_ID}`] }));
     await click(screen().getByRole("button", { name: "Entrar" }));
+    await settle(8);
     const tile = stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`);
     expect(tile?.textContent).toContain("Ada está compartilhando a tela");
-    await settle(8);
-    expect(tile?.querySelector(".call-tile-slot__screen")).not.toBeNull();
-    expect(within(stage()).getByRole("img", { name: "Tela da Ada, ao vivo" })).toBeTruthy();
-    expect(within(stage()).getByRole("button", { name: /os agentes da chamada também veem/ })).toBeTruthy();
-    if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
-    else Reflect.deleteProperty(navigator, "mediaDevices");
+    expect(tile?.querySelector(".ac-call-tile__video[data-hidden] .dsk-screen")).not.toBeNull();
+    expect(tile?.querySelector(".ac-call-tile__face")).not.toBeNull();
   });
 
   test("the room reads an agent's screen from its attributes, a person's from their track", async () => {

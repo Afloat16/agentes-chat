@@ -16479,6 +16479,9 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   z-index: var(--z-raised);
   background: var(--screen-bg);
 }
+.ac-call-tile__video[data-hidden] {
+  visibility: hidden;
+}
 .ac-call-tile__backdrop > *,
 .ac-call-tile__video > * {
   width: 100%;

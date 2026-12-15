@@ -123,20 +123,20 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         muted={muted}
         backdrop={
           member.kind === "agent" ? (
-            <>
-              <div className="call-tile-slot__sky" style={{ background: `linear-gradient(${top}, ${bottom})` }} />
-              {agentScreen && (
-                // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
-                <Suspense fallback={null}>
-                  <div className="call-tile-slot__screen" data-shown={showScreen || undefined}>
-                    <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
-                  </div>
-                </Suspense>
-              )}
-            </>
+            <div className="call-tile-slot__sky" style={{ background: `linear-gradient(${top}, ${bottom})` }} />
           ) : undefined
         }
-        video={showVideo ? <video ref={video} autoPlay playsInline muted /> : undefined}
+        video={
+          showVideo ? (
+            <video ref={video} autoPlay playsInline muted />
+          ) : agentScreen ? (
+            <Suspense fallback={null}>
+              <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
+            </Suspense>
+          ) : undefined
+        }
+        // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
+        videoHidden={agentScreen && !showScreen}
         face={
           member.kind === "agent" ? (
             <AgentAvatar
