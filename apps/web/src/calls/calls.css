@@ -41,6 +41,28 @@
   height: 100%;
 }
 
+/* An agent's computer on its tile: the whole screen, as tall as the tile, never cut at its top or bottom. */
+.call-agent-screen {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.call-agent-screen .dsk--card,
+.call-agent-screen .dsk-stage {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.call-agent-screen .dsk-screen {
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border-radius: 0;
+}
+
 .call-captions {
   display: flex;
   flex-direction: column;

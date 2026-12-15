@@ -15,16 +15,18 @@ export default function AgentScreen({
   onView: (state: DesktopViewState) => void;
 }) {
   return (
-    <DesktopView
-      preview
-      agentId={agentId}
-      name={name}
-      computer=""
-      // Only its covers read these, and a preview shows none but "opening".
-      edition="selfhost"
-      machine={null}
-      canTakeOver={false}
-      onView={onView}
-    />
+    <div className="call-agent-screen">
+      <DesktopView
+        preview
+        agentId={agentId}
+        name={name}
+        computer=""
+        // Only its covers read these, and a preview shows none but "opening".
+        edition="selfhost"
+        machine={null}
+        canTakeOver={false}
+        onView={onView}
+      />
+    </div>
   );
 }
