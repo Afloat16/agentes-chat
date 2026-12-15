@@ -32,6 +32,9 @@ export interface FakeRoom {
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
   hang?: boolean;
+  /** Camera backgrounds picked on this device, in order; `backgroundFails`: this browser can't run one. */
+  backgrounds?: string[];
+  backgroundFails?: boolean;
 }
 
 export interface FakeVoiceCalls {
@@ -197,6 +200,10 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
       setMic: async () => {},
       setCamera: async () => {},
       setScreen: async () => {},
+      setBackground: async (b) => {
+        if (room.backgroundFails && b.kind !== "off") throw new Error("not supported");
+        room.backgrounds = [...(room.backgrounds ?? []), b.id];
+      },
       attachVideo: () => () => {},
       level: () => level,
       disconnect: () => {},

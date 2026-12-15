@@ -11,7 +11,8 @@ import {
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
 import { type Participant, type RemoteParticipant, type RemoteTrack, Room, RoomEvent, Track } from "livekit-client";
-import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } from "./media";
+import type { CameraTrack } from "./backgrounds";
+import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked, savedBackground } from "./media";
 
 /** How often voices' levels are measured (ms). */
 const LEVEL_EVERY_MS = 20;
@@ -151,6 +152,17 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
   await room.startAudio().catch(() => {});
   publish();
 
+  let background = savedBackground();
+  // The cut-out runs on the camera's own track: picked again each time the camera turns on.
+  const applyBackground = async () => {
+    const track = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track as
+      | (CameraTrack & { getProcessor(): unknown })
+      | undefined;
+    if (!track || (background.kind === "off" && !track.getProcessor())) return;
+    const { applyBackground: apply } = await import("./backgrounds");
+    await apply(track, background);
+  };
+
   const media: CallMedia = {
     async setMic(next) {
       try {
@@ -163,6 +175,12 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
     },
     async setCamera(next) {
       await room.localParticipant.setCameraEnabled(next).finally(publish);
+      // A background that can't run here leaves the plain camera on: the picker says so when it's picked.
+      if (next) await applyBackground().catch(() => {});
+    },
+    async setBackground(next) {
+      background = next;
+      await applyBackground();
     },
     async setScreen(next) {
       await room.localParticipant.setScreenShareEnabled(next, { audio: false }).finally(publish);

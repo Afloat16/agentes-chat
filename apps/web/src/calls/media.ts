@@ -1,4 +1,5 @@
 import type { CallJoin } from "@agenteschat/client";
+import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { createContext } from "react";
@@ -24,6 +25,8 @@ export interface CallMedia {
   setMic(on: boolean): Promise<void>;
   setCamera(on: boolean): Promise<void>;
   setScreen(on: boolean): Promise<void>;
+  /** What shows behind me on my camera, now and whenever it turns on in this call. */
+  setBackground(background: CallBackground): Promise<void>;
   /** Shows a participant's camera or screen in a `<video>`; returns the detach. */
   attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
   /** The smoothed level (0..1) of a participant's voice, read by the faces' loop; never React state. */
@@ -58,3 +61,24 @@ export const connectRoomMedia: ConnectCallMedia = async (join, options) => {
 
 /** How calls reach the media server: the real room, or a test's and a story's stand-in (`AppServices.connectCall`). */
 export const CallMediaContext = createContext<ConnectCallMedia>(connectRoomMedia);
+
+/** The camera background this device keeps between calls. */
+export function savedBackground(): CallBackground {
+  try {
+    return callBackgroundOf(localStorage.getItem(CALL_BACKGROUND_KEY));
+  } catch {
+    return callBackgroundOf(null);
+  }
+}
+
+export function saveBackground(background: CallBackground) {
+  try {
+    localStorage.setItem(CALL_BACKGROUND_KEY, background.id);
+  } catch {
+    // A browser that keeps nothing: this call still has it.
+  }
+}
+
+/** A browser that can cut a person out of their camera (WebGL 2 for the segmentation). */
+export const backgroundsSupported = () =>
+  typeof window !== "undefined" && typeof window.WebGL2RenderingContext === "function";

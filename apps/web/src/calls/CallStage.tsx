@@ -20,9 +20,10 @@ import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
+import { BackgroundPicker } from "./BackgroundPicker";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
-import { screenShareSupported } from "./media";
+import { backgroundsSupported, screenShareSupported } from "./media";
 
 /** "January 1": when voice comes back, in the reader's language. */
 export function useVoiceBackOn(): string {
@@ -210,6 +211,7 @@ export function CallControls({
         onMute={calls.toggleMic}
         cameraOff={compact ? undefined : !s.cameraOn}
         onCamera={compact ? undefined : calls.toggleCamera}
+        afterCamera={compact || !backgroundsSupported() ? undefined : <BackgroundPicker />}
         sharing={compact ? undefined : s.screenOn}
         onShare={compact || !screenShareSupported() ? undefined : calls.toggleScreen}
         captions={hasAgent ? s.captionsOn : undefined}

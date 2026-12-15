@@ -25286,6 +25286,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "배경",
+      "title": "배경",
+      "cameraOff": "카메라가 켜져 있을 때 보여요.",
+      "failed": "이 브라우저에서는 배경을 바꿀 수 없어 카메라가 그대로 유지돼요. 최신 브라우저에서는 바꿀 수 있어요.",
+      "choice": {
+        "off": "없음",
+        "blur-light": "조금 흐리게",
+        "blur-strong": "많이 흐리게",
+        "sky": "낮 하늘",
+        "night": "밤하늘",
+        "dusk": "해질녘",
+        "meadow": "초원",
+        "agents": "에이전트",
+        "agents-night": "밤의 에이전트"
+      }
+    },
     "callName": "{{name}}에게 전화하기",
     "start": "통화 시작",
     "join": "참여",

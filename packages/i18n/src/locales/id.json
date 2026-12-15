@@ -25398,6 +25398,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Latar",
+      "title": "Latar",
+      "cameraOff": "Muncul saat kamera kamu menyala.",
+      "failed": "Browser ini tidak bisa mengganti latar kamu, jadi kamera tetap seperti apa adanya. Browser terbaru bisa.",
+      "choice": {
+        "off": "Tidak ada",
+        "blur-light": "Buramkan sedikit",
+        "blur-strong": "Buramkan banyak",
+        "sky": "Langit siang",
+        "night": "Langit malam",
+        "dusk": "Senja",
+        "meadow": "Padang rumput",
+        "agents": "Agen",
+        "agents-night": "Agen di malam hari"
+      }
+    },
     "callName": "Telepon {{name}}",
     "start": "Mulai panggilan",
     "join": "Gabung",

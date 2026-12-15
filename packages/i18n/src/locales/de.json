@@ -26067,6 +26067,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Hintergrund",
+      "title": "Hintergrund",
+      "cameraOff": "Er erscheint, wenn deine Kamera an ist.",
+      "failed": "Dieser Browser kann deinen Hintergrund nicht ändern, deine Kamera bleibt also, wie sie ist. Ein aktueller Browser kann es.",
+      "choice": {
+        "off": "Keiner",
+        "blur-light": "Leicht weichzeichnen",
+        "blur-strong": "Stark weichzeichnen",
+        "sky": "Tageshimmel",
+        "night": "Nachthimmel",
+        "dusk": "Abenddämmerung",
+        "meadow": "Wiese",
+        "agents": "Agenten",
+        "agents-night": "Agenten bei Nacht"
+      }
+    },
     "callName": "{{name}} anrufen",
     "start": "Anruf starten",
     "join": "Beitreten",

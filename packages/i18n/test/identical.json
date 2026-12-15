@@ -1253,7 +1253,8 @@
       "usageOverview.chart.budgetMoney",
       "settings.sounds.style",
       "settings.sounds.volume",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "call.background.choice.agents"
     ],
     "de": [
       "call.voiceWords.warm",
@@ -2980,7 +2981,8 @@
       "agentPage.tabs.access",
       "newAgent.steps.tools.name",
       "newAgent.steps.tools.title",
-      "settings.sounds.volume"
+      "settings.sounds.volume",
+      "call.background.choice.agents"
     ],
     "ja": [
       "artifacts.versionShort",

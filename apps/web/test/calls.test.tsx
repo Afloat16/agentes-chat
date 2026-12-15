@@ -131,6 +131,44 @@ describe("calls in a conversation", () => {
     expect(stage().textContent).toContain("Atlas entra em instantes");
   });
 
+  test("the camera's background: a pick applies at once and is kept for the next calls", async () => {
+    Object.defineProperty(window, "WebGL2RenderingContext", { configurable: true, value: function WebGL2() {} });
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await click(within(stage()).getByRole("button", { name: "Fundo" }));
+    const picker = screen().getByRole("dialog", { name: "Fundo" });
+    expect(picker.textContent).toContain("Aparece quando sua câmera está ligada.");
+    expect(within(picker).getByRole("button", { name: "Nenhum" }).getAttribute("aria-pressed")).toBe("true");
+    await click(within(picker).getByRole("button", { name: "Desfocar muito" }));
+    expect(state.voiceCalls?.room?.backgrounds).toEqual(["blur-strong"]);
+    expect(within(picker).getByRole("button", { name: "Desfocar muito" }).getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("agentes.call.background")).toBe("blur-strong");
+    expect(within(stage()).getByRole("button", { name: "Fundo" }).getAttribute("aria-pressed")).toBe("true");
+    localStorage.removeItem("agentes.call.background");
+    Reflect.deleteProperty(window, "WebGL2RenderingContext");
+  });
+
+  test("a browser that can't cut a person out says so and keeps the camera as it was", async () => {
+    Object.defineProperty(window, "WebGL2RenderingContext", { configurable: true, value: function WebGL2() {} });
+    const state = withCall(seedState(), { backgroundFails: true });
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await click(within(stage()).getByRole("button", { name: "Fundo" }));
+    const picker = screen().getByRole("dialog", { name: "Fundo" });
+    await click(within(picker).getByRole("button", { name: "Céu à noite" }));
+    expect(screen().getByText(/Este navegador não consegue trocar seu fundo/)).toBeTruthy();
+    expect(within(picker).getByRole("button", { name: "Nenhum" }).getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("agentes.call.background")).toBeNull();
+    Reflect.deleteProperty(window, "WebGL2RenderingContext");
+  });
+
+  test("no background button where the browser can't draw one", async () => {
+    await open(withCall(seedState()));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(within(stage()).queryByRole("button", { name: "Fundo" })).toBeNull();
+  });
+
   test("the header button starts the call; invite an agent asks the server", async () => {
     const state = voiceChannel(seedState());
     state.voiceCalls = fakeVoiceCalls();

@@ -25986,6 +25986,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Arka plan",
+      "title": "Arka plan",
+      "cameraOff": "Kameran açıkken görünür.",
+      "failed": "Bu tarayıcı arka planını değiştiremiyor, bu yüzden kameran olduğu gibi kalıyor. Güncel bir tarayıcı değiştirebilir.",
+      "choice": {
+        "off": "Yok",
+        "blur-light": "Biraz bulanıklaştır",
+        "blur-strong": "Çok bulanıklaştır",
+        "sky": "Gündüz gökyüzü",
+        "night": "Gece gökyüzü",
+        "dusk": "Alacakaranlık",
+        "meadow": "Çayır",
+        "agents": "Ajanlar",
+        "agents-night": "Gece ajanları"
+      }
+    },
     "callName": "{{name}} adlı kişiyi ara",
     "start": "Arama başlat",
     "join": "Katıl",

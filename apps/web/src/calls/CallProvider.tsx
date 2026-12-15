@@ -8,6 +8,7 @@ import {
   useApi,
   useCallsAvailable,
 } from "@agenteschat/client";
+import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import {
   CALL_ACTIVITY_EVERY_MS,
@@ -42,7 +43,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
 import { useRealtimeConnection } from "@/realtime/context";
-import { type CallMedia, CallMediaContext, CallMediaError } from "./media";
+import { type CallMedia, CallMediaContext, CallMediaError, saveBackground } from "./media";
 import "./calls.css";
 
 export interface CallsValue {
@@ -56,6 +57,8 @@ export interface CallsValue {
   toggleCamera(): void;
   toggleScreen(): void;
   toggleCaptions(): void;
+  /** Kept on this device for the next calls; refused (thrown) where the browser can't cut a person out. */
+  setBackground(background: CallBackground): Promise<void>;
   setExpanded(expanded: boolean): void;
   /** "Stay" on Still here?, or any tap in the call: it isn't idle. */
   stay(): void;
@@ -339,6 +342,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       toggleCamera: () => toggle("cameraOn", (m, on) => m.setCamera(on)),
       toggleScreen: () => toggle("screenOn", (m, on) => m.setScreen(on)),
       toggleCaptions: () => store.set((s) => ({ captionsOn: !s.captionsOn })),
+      setBackground: async (background) => {
+        await media.current?.setBackground(background);
+        saveBackground(background);
+      },
       setExpanded: (expanded) => store.set({ expanded }),
       stay,
       retryMic: () => {

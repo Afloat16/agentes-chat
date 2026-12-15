@@ -26912,6 +26912,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Sfondo",
+      "title": "Sfondo",
+      "cameraOff": "Si vede quando la videocamera è accesa.",
+      "failed": "Questo browser non può cambiare lo sfondo, quindi la videocamera resta com'è. Un browser aggiornato può farlo.",
+      "choice": {
+        "off": "Nessuno",
+        "blur-light": "Sfoca un po'",
+        "blur-strong": "Sfoca molto",
+        "sky": "Cielo di giorno",
+        "night": "Cielo di notte",
+        "dusk": "Tramonto",
+        "meadow": "Prato",
+        "agents": "Agenti",
+        "agents-night": "Agenti di notte"
+      }
+    },
     "callName": "Chiama {{name}}",
     "start": "Avvia una chiamata",
     "join": "Partecipa",
