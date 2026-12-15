@@ -35,6 +35,14 @@ its other people (`call.ringing` on their own topic, a `call_incoming` notificat
 `missed` (`call_missed`); a person-to-person DM call whose other person declines or misses it ends. A DM with an agent
 brings that agent in.
 
+**Inviting people.** Invite in a call (`POST …/calls/{id}/people`) rings a person the same way, on every device of
+theirs: the ring dialog and its sound on the web; in the desktop app a notification whose icon keeps calling until
+they come; a push on Android's calls channel, and on an iPhone one whose buttons are Decline and Answer. Only someone
+who may be in the conversation rings: a DM's own people, a channel's members, or someone the caller may add to the
+channel (its creator or an admin), who is added first (else 403 `call.person_not_member`). Someone who declined or
+missed it can be rung again, each ring with its own 45 s. The phone's native call screens (the system's incoming
+call UI and call list) are not used yet: they need a VoIP push token per device.
+
 **Agents.** Bringing an agent into a call follows the rules of talking to it there: its audience, `talk_to_agents`,
 and `dm_agents` in a DM. An agent that isn't in the channel joins it only for someone who may place it there (else
 403 `call.agent_not_member`). The service answers whether the agent is in or will join in a moment (its machines'
