@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
+import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { isConfidential, stubOf } from "../confidential";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -280,6 +281,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       ...(camera ? { camera } : {}),
     },
     org: { name: (org?.name ?? "").slice(0, 200), context: (org?.context ?? "").slice(0, CONTEXT_TEXT) },
+    // Every room it may move to in the call when someone asks.
+    cameraRooms: CAMERA_SCENES.map(({ id, name, line }) => ({ id, name, line })),
     roster: present.map((p) => ({
       identity: p.kind === "person" ? `u:${p.userId}` : `a:${p.agentId}`,
       name: (p.person ?? p.agent ?? "").slice(0, 200),

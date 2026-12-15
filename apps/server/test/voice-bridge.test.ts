@@ -81,6 +81,7 @@ test("the call's context names the agent, the workspace and who is in it", async
   const body = (await res.json()) as {
     call: { orgId: string; kind: string };
     agent: { name: string; camera: { scene: string; name: string; line: string } };
+    cameraRooms: { id: string; name: string; line: string }[];
     org: { context: string };
     roster: { identity: string; kind: string }[];
   };
@@ -89,6 +90,7 @@ test("the call's context names the agent, the workspace and who is in it", async
   // Where its camera shows it, so it can talk about its room.
   expect(cameraSceneMeta(body.agent.camera.scene)?.line).toBe(body.agent.camera.line);
   expect(body.agent.camera.name.length).toBeGreaterThan(0);
+  expect(body.cameraRooms.map((r) => r.id)).toContain(body.agent.camera.scene);
   expect(body.org.context).toBe("Acme builds rockets.");
   expect(body.roster.map((r) => r.kind).sort()).toEqual(["agent", "person"]);
 });
