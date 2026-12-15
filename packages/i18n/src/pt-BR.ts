@@ -27493,6 +27493,12 @@ export const ptBR = {
       bold: "Marcante",
     },
     voiceNumbered: "{{word}} {{n}}",
+    spoken: {
+      question: "{{question}} Você pode responder no chat.",
+      approval: "Preciso do seu OK no chat para continuar.",
+      input: "Preciso de algo seu no chat para continuar.",
+      failed: "Não consegui terminar isso. Me peça de novo daqui a pouco.",
+    },
   },
   callRecap: {
     title: "{{title}} terminou",

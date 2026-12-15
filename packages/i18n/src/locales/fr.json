@@ -26965,7 +26965,13 @@
       "gentle": "Tendre",
       "bold": "Affirmée"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Tu peux répondre dans le chat.",
+      "approval": "J'ai besoin de ton accord dans le chat avant de continuer.",
+      "input": "J'ai besoin de quelque chose de ta part dans le chat avant de continuer.",
+      "failed": "Je n'ai pas pu terminer. Redemande-moi dans un instant."
+    }
   },
   "callRecap": {
     "title": "{{title}} est terminé",

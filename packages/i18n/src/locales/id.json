@@ -25469,7 +25469,13 @@
       "gentle": "Ramah",
       "bold": "Kuat"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Kamu bisa menjawab di chat.",
+      "approval": "Aku perlu persetujuanmu di chat sebelum lanjut.",
+      "input": "Aku perlu sesuatu darimu di chat sebelum lanjut.",
+      "failed": "Aku tidak bisa menyelesaikannya. Minta lagi sebentar lagi, ya."
+    }
   },
   "callRecap": {
     "title": "{{title}} selesai",

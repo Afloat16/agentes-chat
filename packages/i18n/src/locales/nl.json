@@ -26318,7 +26318,13 @@
       "gentle": "Vriendelijk",
       "bold": "Krachtig"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Je kunt in de chat antwoorden.",
+      "approval": "Ik heb je OK in de chat nodig voordat ik verder ga.",
+      "input": "Ik heb iets van je nodig in de chat voordat ik verder ga.",
+      "failed": "Dat lukte me niet. Vraag het me zo nog een keer."
+    }
   },
   "callRecap": {
     "title": "{{title}} is afgelopen",

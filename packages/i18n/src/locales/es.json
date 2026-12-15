@@ -26815,7 +26815,13 @@
       "gentle": "Amable",
       "bold": "Firme y marcada"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Puedes responder en el chat.",
+      "approval": "Necesito tu OK en el chat antes de seguir.",
+      "input": "Necesito algo de ti en el chat antes de seguir.",
+      "failed": "No pude terminar eso. Pídemelo de nuevo en un momento."
+    }
   },
   "callRecap": {
     "title": "{{title}} terminó",

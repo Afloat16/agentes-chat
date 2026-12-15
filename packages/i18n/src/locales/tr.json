@@ -26058,7 +26058,13 @@
       "gentle": "Nazik",
       "bold": "Güçlü"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Sohbetten yanıtlayabilirsin.",
+      "approval": "Devam etmeden önce sohbette onayına ihtiyacım var.",
+      "input": "Devam etmeden önce sohbette senden bir şeye ihtiyacım var.",
+      "failed": "Bunu bitiremedim. Birazdan bana tekrar sor."
+    }
   },
   "callRecap": {
     "title": "{{title}} sona erdi",

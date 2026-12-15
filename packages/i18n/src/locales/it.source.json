@@ -63622,6 +63622,18 @@
   "call.voiceNumbered": {
     "value": "{{word}} {{n}}"
   },
+  "call.spoken.question": {
+    "value": "{{question}} You can answer in the chat."
+  },
+  "call.spoken.approval": {
+    "value": "I need your OK in the chat before I go on."
+  },
+  "call.spoken.input": {
+    "value": "I need something from you in the chat before I go on."
+  },
+  "call.spoken.failed": {
+    "value": "I couldn't finish that. Ask me again in a moment."
+  },
   "callRecap.title": {
     "value": "{{title}} ended"
   },

@@ -26139,7 +26139,13 @@
       "gentle": "Behutsam",
       "bold": "Kräftig"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Du kannst im Chat antworten.",
+      "approval": "Ich brauche dein OK im Chat, bevor ich weitermache.",
+      "input": "Ich brauche etwas von dir im Chat, bevor ich weitermache.",
+      "failed": "Das konnte ich nicht fertigstellen. Frag mich gleich noch einmal."
+    }
   },
   "callRecap": {
     "title": "{{title}} ist beendet",

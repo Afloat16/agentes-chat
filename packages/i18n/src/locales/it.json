@@ -26985,7 +26985,13 @@
       "gentle": "Gentile",
       "bold": "Decisa"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Puoi rispondere nella chat.",
+      "approval": "Mi serve il tuo OK nella chat prima di andare avanti.",
+      "input": "Mi serve qualcosa da te nella chat prima di andare avanti.",
+      "failed": "Non sono riuscito a finire. Chiedimelo di nuovo tra un momento."
+    }
   },
   "callRecap": {
     "title": "{{title}} è terminata",

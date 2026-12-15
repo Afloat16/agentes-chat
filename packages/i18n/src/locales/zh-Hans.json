@@ -25549,7 +25549,13 @@
       "gentle": "温和",
       "bold": "有力"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 你可以在聊天里回答。",
+      "approval": "继续之前，我需要你在聊天里批准。",
+      "input": "继续之前，我需要你在聊天里提供一些东西。",
+      "failed": "我没能完成这件事。请稍后再让我试一次。"
+    }
   },
   "callRecap": {
     "title": "{{title}} 已结束",

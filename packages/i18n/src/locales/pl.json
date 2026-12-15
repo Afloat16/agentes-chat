@@ -27684,7 +27684,13 @@
       "gentle": "Łagodny",
       "bold": "Wyrazisty"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Możesz odpowiedzieć na czacie.",
+      "approval": "Potrzebuję twojej zgody na czacie, zanim pójdę dalej.",
+      "input": "Potrzebuję czegoś od ciebie na czacie, zanim pójdę dalej.",
+      "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę."
+    }
   },
   "callRecap": {
     "title": "Koniec: {{title}}",

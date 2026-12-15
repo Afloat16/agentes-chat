@@ -25357,7 +25357,13 @@
       "gentle": "다정한",
       "bold": "힘찬"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 채팅에서 답해 주세요.",
+      "approval": "계속하기 전에 채팅에서 승인해 주세요.",
+      "input": "계속하기 전에 채팅에서 필요한 걸 주세요.",
+      "failed": "끝내지 못했어요. 잠시 후에 다시 부탁해 주세요."
+    }
   },
   "callRecap": {
     "title": "{{title}} 종료",

@@ -24,7 +24,18 @@ import {
 } from "./calls";
 import type { VoiceEvent } from "./types";
 
-const { calls, callParticipants, callUtterances, channels, agents, users, organizations, messages, outbox } = schema;
+const {
+  calls,
+  callParticipants,
+  callUtterances,
+  channels,
+  agents,
+  agentQuestions,
+  users,
+  organizations,
+  messages,
+  outbox,
+} = schema;
 
 export interface BridgeDeps extends CallsDeps {
   gateway: Pick<ModelGateway, "complete">;
@@ -335,7 +346,7 @@ export async function voiceReply(
 
 /** What the agent's run reads with work asked out loud: it is the same agent, in a conversation people hear. */
 export const CALL_ASK_GUIDANCE =
-  "You are in this call with them, as yourself: your tools and what you know here are all yours, as in any conversation. Do what they asked now. When you finish, your reply here is spoken aloud in the call in your voice: write its first lines the way you would say them, in their language, one to three short sentences with the answer itself (the number, the name, what you found), with no headings, lists, links or emoji in them. Only when the answer needs a link, a table or details, put them after a blank line: they stay in the call's chat, and your spoken lines say so in a few words. Do only what was asked: don't save memories, create tasks, message people or post in other conversations unless they asked for that. If you can't do it, say why in one sentence.";
+  "You are in this call with them, as yourself: your tools and what you know here are all yours, as in any conversation. Do what they asked now. When you finish, your reply here is spoken aloud in the call in your voice: write its first lines the way you would say them, in their language, one to three short sentences with the answer itself (the number, the name, what you found), with no headings, lists, links or emoji in them. Only when the answer needs a link, a table or details, put them after a blank line: they stay in the call's chat, and your spoken lines say so in a few words. Don't post in other conversations unless they asked for that. If you can't do it, say why in one sentence.";
 
 /** How many of the call's last lines the brief carries, so the run knows what "that" and "him" are. */
 const CALL_ASK_LINES = 12;
@@ -421,33 +432,45 @@ export async function voiceChat(deps: BridgeDeps, input: { callId: string; agent
   return { messageId: m.id };
 }
 
-/** How a run ended that tells the call: an answer to speak, or the end of its work with nothing to say. */
-export type SpokenEnd = "done" | "failed" | "canceled" | "waiting_approval";
+/** How a run ended or stopped on a person that tells the call: an answer to speak, or a line saying why it stopped. */
+export type SpokenEnd = "done" | "failed" | "canceled" | "waiting_approval" | "waiting_input";
 
 /**
  * A run just ended or stopped on a person: when work asked out loud in a call woke it (its trigger is a `call_ask`
- * notice), the call hears its answer, and the agent there stops showing it works. One read of that one message by id
- * per run, never per message.
+ * notice), the call hears its answer or why it stopped, and the agent there stops showing it works. One read of that
+ * one message by id per run, never per message. `pause`: what it waits on (a run pauses more than once), so each pause
+ * is told once.
  */
 export async function spokenRunEnded(
   db: CallsDeps["db"],
   run: { id: string; orgId: string; agentId: string; triggerMessageId: string },
   status: SpokenEnd = "done",
+  pause?: string,
 ) {
   const [m] = await db
     .select({
       authorAgentId: messages.authorAgentId,
-      notice: sql<{ kind?: unknown; refs?: { callId?: unknown } } | null>`${messages.meta}->'notice'`,
+      notice: sql<{
+        kind?: unknown;
+        refs?: { callId?: unknown; personId?: unknown };
+      } | null>`${messages.meta}->'notice'`,
     })
     .from(messages)
     .where(and(eq(messages.id, run.triggerMessageId), eq(messages.orgId, run.orgId)));
   const callId = m?.notice?.kind === "call_ask" ? m.notice.refs?.callId : undefined;
   if (typeof callId !== "string" || m?.authorAgentId !== run.agentId) return false;
+  const personId = m.notice?.refs?.personId;
   await enqueue(db, {
     orgId: run.orgId,
     kind: CALL_SAY_JOB,
-    payload: { callId, agentId: run.agentId, runId: run.id, status },
-    dedupeKey: `${CALL_SAY_JOB}:${run.id}${status === "done" ? "" : `:${status}`}`,
+    payload: {
+      callId,
+      agentId: run.agentId,
+      runId: run.id,
+      status,
+      ...(typeof personId === "string" ? { personId } : {}),
+    },
+    dedupeKey: `${CALL_SAY_JOB}:${run.id}${status === "done" ? "" : `:${status}`}${pause ? `:${pause}` : ""}`,
     maxAttempts: 3,
   });
   return true;
@@ -470,13 +493,14 @@ export function spokenPart(body: string, meta: Record<string, unknown>) {
 }
 
 /**
- * The `call.say` job: the run's answer, spoken in the call in the agent's voice now (a voice it changed during the run
- * included), if the call and the agent are still there. A run that stopped without one (`status` other than done)
- * sends nothing to say: the agent stops showing it works.
+ * The `call.say` job: what the call hears from a run in the agent's voice now (a voice it changed during the run
+ * included), if the call and the agent are still there. Done: its answer. Stopped on a question: the question, answered in the chat. Waiting
+ * on an approval or something else from them, or failed: a line saying so, in the language of who asked. Canceled:
+ * nothing, someone stopped it. Every one of them ends the agent's work there.
  */
 export async function sayRunAnswer(
   deps: CallsDeps,
-  input: { callId: string; agentId: string; runId: string; status?: SpokenEnd },
+  input: { callId: string; agentId: string; runId: string; status?: SpokenEnd; personId?: string | null },
 ) {
   const { db } = deps;
   const [call] = await db.select().from(calls).where(eq(calls.id, input.callId));
@@ -487,8 +511,11 @@ export async function sayRunAnswer(
     .innerJoin(agents, eq(agents.id, callParticipants.agentId))
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.agentId, input.agentId)));
   if (p?.state !== "in") return;
+  const status = input.status ?? "done";
+  const line = async (key: string, vars?: Record<string, string>) =>
+    serverText(await personLocale(db, input.personId ?? null), `call.spoken.${key}`, vars);
   let text = "";
-  if ((input.status ?? "done") === "done") {
+  if (status === "done") {
     const [answer] = await db
       .select({ body: messages.body, meta: messages.meta })
       .from(messages)
@@ -498,6 +525,22 @@ export async function sayRunAnswer(
     const meta = (answer?.meta ?? {}) as Record<string, unknown>;
     // Never said out loud: a confidential answer (ADR 0190) is read only in its own thread.
     if (answer && !isConfidential(meta)) text = spokenPart(answer.body, meta);
-  }
+  } else if (status === "waiting_input") {
+    // Its question in its own words; a location, a key or a decision it waits on is said by the line.
+    const [asked] = await db
+      .select({ text: agentQuestions.text })
+      .from(agentQuestions)
+      .where(
+        and(
+          eq(agentQuestions.runId, input.runId),
+          eq(agentQuestions.status, "open"),
+          eq(agentQuestions.kind, "question"),
+        ),
+      )
+      .orderBy(desc(agentQuestions.createdAt))
+      .limit(1);
+    text = asked ? await line("question", { question: spokenPart(asked.text, {}) }) : await line("input");
+  } else if (status === "waiting_approval") text = await line("approval");
+  else if (status === "failed") text = await line("failed");
   await deps.voice.say(call.orgId, call.id, input.agentId, text, p.voiceId);
 }
