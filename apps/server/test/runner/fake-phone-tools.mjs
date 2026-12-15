@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fake adb, xcrun, xcode-select, maestro, scrcpy, bundletool, plutil and idevicesyslog for the phone tests:
+// Fake adb, xcrun, xcode-select, open, emulator, maestro, scrcpy, bundletool, plutil and idevicesyslog for the phone tests:
 // `fake-phone-tools.mjs <tool> args…`. Answers come from $FAKE_PHONE_STATE (JSON, read on every call); every call
 // is logged to $FAKE_PHONE_LOG as one JSON line, [tool, ...args]. State:
 //   adbDevices: what `adb devices -l` prints
@@ -7,7 +7,8 @@
 //   install: adb install's answer (installFail: its error, exit 1)   monkey, logcat, pidof: { app: pid }
 //   simctl, devicectl: the JSON each lists   launchFail: devicectl's error   simlog: `log show`'s text
 //   devicectlFail: `devicectl list devices` fails with it   sdk: the iPhone SDK's version   lockState: devicectl says the iPhone asks for its passcode
-//   wdaLocked: WDA says the lock screen shows   wdaRefuse: WDA's error for a tap
+//   wdaLocked: WDA says the lock screen shows   wdaRefuse: WDA's error for every call under a session
+//   wdaSay: printed by the helper when a call under a session comes, which then never answers (iOS refusing it)
 //   maestroExit, maestroOutput   javaMissing: maestro says JAVA_HOME isn't set
 //   videoFirst: maestro answers once a flow's recording (`*-flow.mp4`, not empty) sits beside its YAML, as on a phone
 //   where the recorder is up before the flow ends (on a loaded machine maestro's process could end before the
@@ -15,7 +16,7 @@
 //   wait: recorders (scrcpy, simctl recordVideo, idevicesyslog) run until SIGINT instead of ending at once
 //   xcodebuild: build-for-testing writes an .xctestrun (wdaBuildFail: prints it, exit 65); test-without-building
 //   serves a fake WebDriverAgent on TEST_RUNNER_USE_PORT and its MJPEG stream on TEST_RUNNER_MJPEG_SERVER_PORT (a
-//   real iPhone's 8100 and 9100: $FAKE_WDA_PORT and $FAKE_MJPEG_PORT) until SIGTERM (wdaRunFail: prints it, exit 65). wdaTree: its screen tree
+//   real iPhone's 8100 and 9100: the Unix sockets $FAKE_WDA_SOCKET and $FAKE_MJPEG_SOCKET) until SIGTERM (wdaRunFail: prints it, exit 65). wdaTree: its screen tree
 //   (wdaTrees: one per `source` call, the last kept). Its requests are logged as ["wda", method, path, body].
 //   ffmpeg: reads stdin to its end, then writes MP4DATA to its last argument
 //   changing: each screen capture differs from the last (a live screen)   big: screen captures over 2 MB
@@ -23,9 +24,19 @@
 //   pair: what `adb pair` prints (pairFail: on stderr, exit 1)
 //   connectable: { "host:port": "the adb devices -l line `adb connect` adds" }
 //   details: what `devicectl device info details` writes (an iPhone's tunnel); without it, it fails
+//   simPowerFail: simctl boot/shutdown's error   avds, emulatorFail: the SDK emulator's AVDs and its start's error
 //   observeEnds: `devicectl device notification observe` (the tunnel's keeper) ends at once instead of waiting
 //   for SIGTERM. The fake WebDriverAgent listens on TEST_RUNNER_USE_IP, and logs ["wda-listen", ip, port]
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -159,8 +170,16 @@ else if (tool === "xcrun" && args[0] === "xcodebuild") {
   else if (line.startsWith("simctl launch")) out(`${args.at(-1)}: 4242\n`);
   else if (line.startsWith("simctl get_app_container")) out("/tmp/Acme.app\n");
   else if (line.startsWith("simctl spawn")) out(state.simlog ?? "one\ntwo\nthree\n");
+  else if (line.startsWith("simctl boot") || line.startsWith("simctl shutdown"))
+    state.simPowerFail ? process.stderr.write(state.simPowerFail, () => process.exit(149)) : out("");
   else out("");
-} else if (tool === "maestro") {
+} else if (tool === "emulator") {
+  // The SDK's emulator: `-list-avds` lists `avds`; a start fails with `emulatorFail` or runs a moment, then ends.
+  if (args[0] === "-list-avds") out(`INFO    | Storing crashdata in: /tmp/crash\n${(state.avds ?? []).join("\n")}\n`);
+  else if (state.emulatorFail) process.stdout.write(state.emulatorFail, () => process.exit(1));
+  else setTimeout(() => process.exit(0), 1500);
+} else if (tool === "open") out("");
+else if (tool === "maestro") {
   if (args[0] === "--version") out("2.11.0\n");
   else if (state.javaMissing) fail("ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.\n");
   else if (state.videoFirst) {
@@ -199,13 +218,16 @@ else if (tool === "idevicesyslog") {
 
 /** WebDriverAgent as far as the runner talks to it, and its MJPEG stream (one tiny JPEG every 50 ms). */
 function fakeWda() {
-  // A real iPhone's ports (8100, 9100) are reached through the fake usbmuxd at $FAKE_WDA_PORT and $FAKE_MJPEG_PORT.
+  // A real iPhone's ports (8100, 9100) are reached through the fake usbmuxd at Unix sockets: a loopback port picked
+  // free when the test began can be another socket's by the time this listens, and this would end at once.
   const env = process.env;
-  const port = Number(env.TEST_RUNNER_USE_PORT === "8100" ? env.FAKE_WDA_PORT : env.TEST_RUNNER_USE_PORT);
-  const mjpeg = Number(
-    env.TEST_RUNNER_MJPEG_SERVER_PORT === "9100" ? env.FAKE_MJPEG_PORT : env.TEST_RUNNER_MJPEG_SERVER_PORT,
-  );
+  const port = env.TEST_RUNNER_USE_PORT === "8100" ? env.FAKE_WDA_SOCKET : Number(env.TEST_RUNNER_USE_PORT);
+  const mjpeg =
+    env.TEST_RUNNER_MJPEG_SERVER_PORT === "9100" ? env.FAKE_MJPEG_SOCKET : Number(env.TEST_RUNNER_MJPEG_SERVER_PORT);
   const ip = env.TEST_RUNNER_USE_IP || "127.0.0.1";
+  // A helper started again finds the socket files of the one stopped before it.
+  for (const at of [port, mjpeg]) if (typeof at === "string") rmSync(at, { force: true });
+  const where = (at) => (typeof at === "string" ? [at] : [at, ip]);
   appendFileSync(process.env.FAKE_PHONE_LOG, `${JSON.stringify(["wda-listen", ip, String(port)])}\n`);
   let sources = 0;
   http
@@ -226,7 +248,8 @@ function fakeWda() {
         };
         if (req.url === "/status") send({ ready: true });
         else if (req.url === "/wda/locked") send(now.wdaLocked === true);
-        else if (now.wdaRefuse && req.url.endsWith("/wda/tap"))
+        else if (now.wdaSay && req.url.startsWith("/session/")) process.stdout.write(now.wdaSay);
+        else if (now.wdaRefuse && req.url.startsWith("/session/"))
           send({ error: "unknown error", message: now.wdaRefuse });
         else if (req.url === "/session") send({ sessionId: "s1" }, { sessionId: "s1" });
         else if (req.url === "/screenshot") send(png().toString("base64"));
@@ -241,7 +264,7 @@ function fakeWda() {
         } else send(null);
       });
     })
-    .listen(port, ip);
+    .listen(...where(port));
   const jpeg = Buffer.from("ffd8ffc0001108000a001403012200021101031101ffd9", "hex");
   net
     .createServer((sock) => {
@@ -255,7 +278,7 @@ function fakeWda() {
         sock.on("error", () => clearInterval(timer));
       });
     })
-    .listen(mjpeg, ip);
+    .listen(...where(mjpeg));
   process.stdout.write("ServerURLHere->http://127.0.0.1:8100<-ServerURLHere\n");
   process.on("SIGTERM", () => process.exit(0));
 }

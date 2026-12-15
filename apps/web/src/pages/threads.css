@@ -85,6 +85,18 @@
   --stack-ring: color-mix(in srgb, var(--sunken) 80%, var(--raised));
   background: var(--stack-ring);
 }
+/* Dark's sunken is darker than the card, where a hovered or open row read as a hole: a step of ink there, as the
+   kit's plates take (opaque, since it rings the faces too). */
+[data-theme="dark"] .thread-row:hover {
+  --stack-ring: color-mix(in srgb, var(--ink) 4.5%, var(--raised));
+}
+[data-theme="dark"] .thread-row.is-open {
+  --stack-ring: color-mix(in srgb, var(--ink) 8%, var(--raised));
+}
+/* A picked row keeps its own ground over those, as in light. */
+[data-theme="dark"] .thread-row.is-picked {
+  --stack-ring: color-mix(in srgb, var(--ink) 4%, var(--raised));
+}
 .thread-row.is-picked {
   --stack-ring: color-mix(in srgb, var(--ink) 4%, var(--raised));
   background: var(--stack-ring);
@@ -107,13 +119,13 @@
   opacity: 0;
 }
 .thread-row:hover .thread-row__check,
-.thread-row__check:focus-visible,
+.thread-row:has(:focus-visible) .thread-row__check,
 .thread-row.is-picked .thread-row__check,
 .threads-groups[data-selecting] .thread-row__check {
   opacity: 1;
 }
 .thread-row:hover .thread-row__face,
-.thread-row:has(.thread-row__check:focus-visible) .thread-row__face,
+.thread-row:has(:focus-visible) .thread-row__face,
 .thread-row.is-picked .thread-row__face,
 .threads-groups[data-selecting] .thread-row__face {
   opacity: 0;
@@ -136,12 +148,39 @@
   letter-spacing: -0.01em;
   color: var(--ink);
   text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-.thread-row[data-dim] .thread-row__name {
+/* The name and its unread count: the name wraps (a title is meaning, never cut), the count stays whole beside its
+   first line. */
+.thread-row__head {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 55%;
+  min-width: 0;
+}
+.thread-row__head .thread-row__name {
+  flex: 0 1 auto;
+  max-width: none;
+  min-width: 0;
+}
+/* Replies I haven't read: the sidebar's unread pill at the row's edge (`.home-row[data-unread]`), and the name in ink
+   even when the thread is closed. */
+.thread-row[data-unread]::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 2px;
+  background: var(--ink);
+  pointer-events: none;
+}
+.thread-row[data-dim]:not([data-unread]) .thread-row__name {
   color: var(--muted);
   font-weight: 500;
 }
@@ -162,10 +201,12 @@ html:not([data-pointer]) .thread-row__name:focus-visible {
   font-weight: 600;
   color: var(--ink2);
 }
+/* The tag column holds the longest state whole: what a thread's work waits on reaches 184px ("Esperando su
+   computadora"), and a state is a fact, never cut. */
 .thread-row__end {
   position: relative;
   display: grid;
-  grid-template-columns: 168px 76px 64px;
+  grid-template-columns: 192px 76px 64px;
   align-items: center;
   gap: 12px;
 }
@@ -193,7 +234,7 @@ html:not([data-pointer]) .thread-row__name:focus-visible {
   cursor: pointer;
 }
 .thread-row__resolved:hover {
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--ink);
 }
 html:not([data-pointer]) .thread-row__resolved:focus-visible {
@@ -230,6 +271,9 @@ html:not([data-pointer]) .thread-row__resolved:focus-visible {
 }
 .thread-row.is-open .thread-row__actions {
   background: color-mix(in srgb, var(--sunken) 80%, var(--raised));
+}
+[data-theme="dark"] .thread-row .thread-row__actions {
+  background: var(--stack-ring);
 }
 .thread-row:hover .thread-row__actions,
 .thread-row:focus-within .thread-row__actions,
@@ -273,13 +317,16 @@ html:not([data-pointer]) .thread-row__resolved:focus-visible {
     align-items: stretch;
     gap: 2px;
   }
+  .thread-row__head {
+    max-width: 100%;
+    margin-top: calc(var(--cap-top) - 10px);
+  }
   .thread-row__name {
     max-width: 100%;
     line-height: 20px;
-    margin-top: calc(var(--cap-top) - 10px);
   }
   .thread-row__end {
-    grid-template-columns: 168px 64px;
+    grid-template-columns: 192px 64px;
     translate: 0 calc(var(--cap-top) - 50%);
   }
   .thread-row__who {
@@ -292,16 +339,21 @@ html:not([data-pointer]) .thread-row__resolved:focus-visible {
     align-items: start;
     padding: 10px 12px;
   }
-  /* Under the words now, on a line of its own. */
+  /* Under the words now, on a line of its own. A state too long to share it with the time stays whole: the time goes
+     under it, on the times' right edge. */
   .thread-row__end {
     grid-column: 2;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px 8px;
     translate: none;
   }
   .thread-row__state {
     justify-content: flex-start;
+  }
+  .thread-row__ago {
+    margin-left: auto;
   }
   .thread-row__state:empty {
     display: none;
@@ -310,5 +362,27 @@ html:not([data-pointer]) .thread-row__resolved:focus-visible {
     position: static;
     transform: none;
     margin-left: auto;
+  }
+  /* Touch: the ⋯ ends the title's first line (its 20px line box sits at the row's top plus the rise), so it never takes
+     a line of its own under the row, and the time keeps its place on the state's line. */
+  @media (hover: none) {
+    .thread-row__title {
+      padding-right: calc(var(--control-h-sm) + var(--space-2));
+    }
+    .thread-row__end {
+      position: static;
+    }
+    .thread-row__actions {
+      position: absolute;
+      top: var(--cap-top);
+      right: var(--space-3);
+      height: 20px;
+      align-items: center;
+      padding: 0;
+      background: none;
+    }
+    .thread-row .thread-row__ago {
+      visibility: visible;
+    }
   }
 }

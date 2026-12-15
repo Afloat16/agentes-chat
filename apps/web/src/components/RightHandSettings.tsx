@@ -1,33 +1,57 @@
-import type { Agent, AgentBrain, AgentBrainInput } from "@agenteschat/client";
+import type { Agent, AgentBrain } from "@agenteschat/client";
 import {
-  keys,
   useAgentBrain,
-  useApi,
+  useAuthConfig,
   useCredentials,
   useModels,
   usePlatformKey,
+  useRightHandPlace,
+  useSetRightHandPlace,
   useSetTeamWeekPrefs,
+  useSettings,
   useTeamWeekPrefs,
   useUpdateAgent,
+  useUpdateSettings,
   useWorkspaceUsesApi,
 } from "@agenteschat/client";
-import { accountAbout, accountChoices, accountTitle } from "@agenteschat/client/lib/ai-accounts";
+import { selfHosted } from "@agenteschat/client/lib/about";
+import { accountTitle } from "@agenteschat/client/lib/ai-accounts";
 import { audienceOf, audiencePatch } from "@agenteschat/client/lib/audience";
-import { modelInput, modelRows } from "@agenteschat/client/lib/brain-picker";
+import { modelRows } from "@agenteschat/client/lib/brain-picker";
+import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { handleAfterRename } from "@agenteschat/client/lib/new-agent";
+import { computerKind } from "@agenteschat/client/lib/machines";
+import { handleAfterRename, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
+import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
-import { accountPlan, brainPlan, planReplies } from "@agenteschat/client/lib/plans";
-import { AUTO, modelChoices } from "@agenteschat/client/lib/providers";
-import { mineStatus, RIGHT_HAND_POWERS } from "@agenteschat/client/lib/right-hand";
+import { brainPlan } from "@agenteschat/client/lib/plans";
+import { AUTO, apiModelName, isAuto, modelChoices } from "@agenteschat/client/lib/providers";
+import {
+  mineStatus,
+  placeAudienceKey,
+  RIGHT_HAND_POWERS,
+  rightHandComputerLine,
+  rightHandNoComputer,
+  rightHandPlaceFacts,
+} from "@agenteschat/client/lib/right-hand";
+import {
+  type LodiPrefs,
+  type LodiPrefsPatch,
+  type LodiSwitch,
+  type TeamWeekPeriod,
+  teamWeekOn,
+} from "@agenteschat/client/lib/right-hand-prefs";
 import {
   AffixInput,
+  BrainIcon,
   BrainLogo,
   Button,
   Card,
   CardFooter,
   CardHeader,
+  ComputerIcon,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -35,61 +59,73 @@ import {
   Icon,
   Input,
   ProviderLogo,
+  Select,
+  type SelectOption,
+  SettingRow,
+  SettingRows,
   Switch,
 } from "@agenteschat/ui";
-import { useQueryClient } from "@tanstack/react-query";
+
 import { Link } from "@tanstack/react-router";
-import type { TFunction } from "i18next";
+
 import { type ReactNode, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { LookRows, modelOptions } from "@/components/AgentFields";
 import { RightHandApprovalsCard } from "@/components/ApprovalCover";
-import { PlanHold, usePlanHold } from "@/components/ai/ConnectAiSteps";
-import type { HaveItem } from "@/components/arrival/ConnectHave";
-import { useAgentMachineId } from "@/components/ComputerQueue";
-import { useConnectAi } from "@/components/ConnectAi";
+import { AiChoiceDialog } from "@/components/ai/AiChoiceDialog";
+import { ModelPickerTrigger } from "@/components/ai/ModelPicker";
+import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useAgentComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
-import { PrefRow } from "@/components/NoticePrefs";
+import { useConnectAi } from "@/components/connect-ai-context";
+import { HelpLink } from "@/components/HelpLink";
+import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { RightHandBrainDialog, type RightHandLink, type RightHandModel } from "@/components/RightHandBrainDialog";
-import { TeamWeekSchedule } from "@/components/TeamWeekCard";
+import { RightHandFacts } from "@/components/RightHandFacts";
+import { TeamWeekSchedule } from "@/components/TeamWeekSchedule";
+
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
+
 import { fullLook, lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 
 /**
  * The right hand's page (ADR 0137): what it is (its computer when it has one, what only it does), then its settings in
- * two groups. "Só para você": the AI the viewer's own conversation
- * thinks with, when its weekly card comes, and what it creates and adjusts for them without asking. "Para todo o
- * workspace", only for who manages agents: its name and look, the AI of people with no plan of their own, and who may
- * use it. Its instructions are the product's.
+ * three groups. "Só para você": the AI the viewer's own conversation thinks with, and what it creates and adjusts for
+ * them without asking. What it does by itself, each with its switch. "Para todo o workspace", only for who manages
+ * agents: its name and look, the AI of people with no plan of their own, and who may use it. Its instructions are on
+ * their own tab, as any agent's.
  */
 export function RightHandSettingsSection({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const machineId = useAgentMachineId(agent.id);
   return (
     <div className="ac-groups">
-      <Card>
-        <div className="settings-rows">
-          {machineId && <RightHandComputerRow agent={agent} />}
+      <section className="rh-group" aria-labelledby="rh-group-how">
+        <GroupHeading id="rh-group-how" title={t("rightHand.profile.how")} />
+        <Card>
+          <RightHandFacts ai={false} />
+        </Card>
+      </section>
+      <Card id="agp-sec-computer">
+        <SettingRows>
+          <RightHandComputerRow agent={agent} />
           <RightHandPowersRow />
-        </div>
+        </SettingRows>
       </Card>
       <section className="rh-group" aria-labelledby="rh-group-mine">
         <GroupHeading id="rh-group-mine" title={t("rightHand.settings.groupMine")} />
         <Card>
-          <div className="settings-rows">
-            <RightHandMineRow agent={agent} />
-            <TeamWeekPref name={agent.name} />
-          </div>
+          <SettingRows>
+            <RightHandMinePicker agent={agent} />
+          </SettingRows>
         </Card>
         <RightHandApprovalsCard />
       </section>
+      <RightHandOwn name={agent.name} />
       {can(org, "manage_agents") && (
         <section className="rh-group" aria-labelledby="rh-group-workspace">
           <GroupHeading
@@ -119,193 +155,249 @@ function PlanLine({ kind, label, owner, model }: { kind: PlanKind; label?: strin
   );
 }
 
-/**
- * A plan's model as the dialog's "Modelo" line and the list it opens: the account and its model are one choice, as in
- * an agent's "Quem pensa". Every model the plan in use offers, Automático first.
- */
-function planModelOf(t: TFunction, view: AgentBrain, onChange: (input: AgentBrainInput) => void): RightHandModel {
-  const rows = modelRows(t, view, brainPlan(view));
-  const chosen = rows.find((r) => r.checked);
-  const value = chosen?.value ?? AUTO;
-  return {
-    label: chosen?.label ?? t("brain.auto.label"),
-    lead: value === AUTO ? <Icon name="bulb" size={16} /> : undefined,
-    value,
-    options: rows.map((r) => ({ value: r.value, label: r.label, description: r.sub, hint: r.note })),
-    onPick: (next) => onChange(modelInput(next, view)),
-  };
-}
-
-/** The model a plan's view runs, by its name (Automático included). */
-const usePlanModelLabel = (view: AgentBrain | undefined) => {
+/** The plan's selected row, with the same name and maker as the model list (Automático included). */
+const usePlanModel = (view: AgentBrain | undefined) => {
   const { t } = useTranslation();
-  return view && view.brain !== "model" ? modelRows(t, view, brainPlan(view)).find((r) => r.checked)?.label : undefined;
+  return view && view.brain !== "model" ? modelRows(t, view, brainPlan(view)).find((r) => r.checked) : undefined;
 };
 
-type PlanKind = "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+type PlanKind = "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
 const planKind = (kind: string | undefined): PlanKind | null => (kind && kind !== "model" ? (kind as PlanKind) : null);
 
 /**
  * "Sua IA" (ADR 0137 §11): one line that opens, with what answers the viewer in their own DM with the right hand under
  * its name (the maker's mark, its name, what it is to them: Claude · seu plano), or that nothing does yet. Its dialog
- * holds the choice: their own plan (connecting one, or another) or the workspace's AI. Everyone has this line, in the
- * DM's side panel and on the right hand's page.
+ * holds the choice: their own plan (connecting one, or another) or the workspace's AI. The DM's header opens the same
+ * dialog from the model. Settings shows the account and whose it is.
  */
-export function RightHandMineRow({ agent }: { agent: Agent }) {
+export function RightHandMinePicker({ agent, header = false }: { agent: Agent; header?: boolean }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const api = useApi();
-  const qc = useQueryClient();
-  const toast = useToast();
   const connect = useConnectAi();
   const held = usePlanHold() !== null;
-  const view = useAgentBrain(org.id, agent.id).data;
+  const view = useAgentBrain(org.id, agent.id, true, false, "mine").data;
+  const models = useModels();
   const platform = usePlatformKey(org.id).data === true;
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
   const status = mineStatus(view, me.user.id, platform, agent.brain?.maker);
   const first = (id: string) => dir.memberById.get(id)?.name.split(" ")[0] ?? "";
-  const model = usePlanModelLabel(view);
-  if (!status) return null;
-  const setMine = (input: AgentBrainInput, done?: () => void) => {
-    setBusy(true);
-    void api.agents
-      .setBrain(org.id, agent.id, { scope: "mine", ...input })
-      .then(() =>
-        Promise.all([
-          qc.invalidateQueries({ queryKey: keys.agentBrain(org.id, agent.id) }),
-          qc.invalidateQueries({ queryKey: keys.aiStatus(org.id) }),
-        ]),
-      )
-      .then(done)
-      .catch((e) => toast.show(errorText(t, e), "error"))
-      .finally(() => setBusy(false));
-  };
-  const back = () => setMine({ brain: "model" }, () => setOpen(false));
-  // Connecting is a dialog of its own: this one closes for it.
+  const model = usePlanModel(view);
+  // Keep the header button in place while the personal choice loads.
+  if (!status && !header) return null;
+  // Connecting is a dialog of its own: this one closes for it, and its Back opens this one again.
   const connectMine = connect
     ? () => {
         setOpen(false);
-        connect.open({ agentId: agent.id });
+        connect.open({ agentId: agent.id, onBack: () => setOpen(true) });
       }
     : null;
   let face: ReactNode = null;
   let name: string;
   let what: string | null = null;
-  if (status.kind === "own") {
+  let text = t("rightHand.settings.mine");
+  if (status?.kind === "own") {
     const kind = planKind(status.brain);
-    face = kind && <BrainLogo kind={kind} size="xs" />;
+    const provider = view?.accounts.find((a) => a.id === view.account)?.provider;
+    // A plan like OpenCode sells several makers' models. The header names the model, the row names the account.
+    const maker = header ? model?.maker : undefined;
+    face = <ProviderLogo id={maker ?? provider ?? status.brain} size="xs" />;
+    text = model?.label ?? t("brain.auto.label");
     name = status.label ?? (kind ? t(`aiAccounts.connect.${kind}`) : t("rightHand.settings.mine"));
     what = status.ownerId
       ? t("rightHand.settings.mineOf", { owner: first(status.ownerId) })
       : t("rightHand.settings.mineYours");
-  } else if (status.kind === "key") {
-    face = status.provider ? <ProviderLogo id={status.provider} size="xs" /> : <Icon name="key" size={14} />;
+  } else if (status?.kind === "key") {
+    const api = models.data?.models.find((m) => m.id === agent.model);
+    const provider = status.provider ?? api?.provider;
+    face = provider ? <ProviderLogo id={provider} size="xs" /> : <Icon name="key" size={14} />;
+    text = apiModelName(t, agent.model, api?.label, provider);
     name = status.label ?? t("rightHand.settings.mineKeyName");
     what = t("rightHand.settings.mineKey");
-  } else if (status.kind === "plan") {
+  } else if (status?.kind === "plan") {
     const kind = planKind(status.brain);
-    face = kind && <BrainLogo kind={kind} size="xs" />;
-    name = kind ? t(`aiAccounts.connect.${kind}`) : t("rightHand.settings.mineKeyName");
+    const shared = agent.brain?.kind === status.brain ? agent.brain : null;
+    const provider = shared?.provider ?? null;
+    face = <ProviderLogo id={provider ?? status.brain} size="xs" />;
+    name = kind ? planLabel(t, planOfAccount({ kind, provider })) : t("rightHand.settings.mineKeyName");
+    text = shared?.model && !isAuto(shared.model) ? shared.model : name;
     what = t("rightHand.settings.minePlan");
   } else {
     name = t("rightHand.settings.mineNobody");
   }
-  const own = status.kind === "own";
-  const value = (
+  const value = !header && (
     <span className={face ? "rh-value ac-iconline" : "rh-value"}>
       {face}
       <span>
         <b>{name}</b>
         {what && ` · ${what}`}
-        {own && model && ` · ${model}`}
+        {model && ` · ${model.label}`}
       </span>
     </span>
   );
   const g = agentGrammar(agent.name);
-  const account = view?.accounts.find((a) => a.id === view.account);
-  const planOf = status.kind === "own" || status.kind === "plan" ? planKind(status.brain) : null;
-  const logoId = planOf
-    ? ((own ? account?.provider : undefined) ?? planOf)
-    : status.kind === "key"
-      ? status.provider
-      : null;
-  const current: HaveItem | null =
-    status.kind === "nobody"
-      ? null
-      : {
-          id: "current",
-          title: name,
-          about: what ?? undefined,
-          whose: what ?? "",
-          group: { key: "current", label: "" },
-          mark: logoId ? (
-            <ProviderLogo id={logoId} size="xs" />
-          ) : (
-            <Icon name="key" size={16} className="arrival-have__mark" />
-          ),
-          usage: own ? (account?.usage ?? null) : null,
-        };
-  // On a billing hold nothing connects before the plan, whose one way in is the hold's banner (ADR 0162).
-  const links: RightHandLink[] = [];
-  if (connectMine && !held)
-    links.push({
-      icon: "plus",
-      label: own
-        ? t("connectAi.chat.other")
-        : t(status.kind === "nobody" ? "rightHand.settings.connectMine" : "rightHand.settings.useMine"),
-      onClick: connectMine,
-    });
-  if (own) links.push({ icon: "undo", label: t("rightHand.settings.useWorkspace"), onClick: back });
-  // The AI's mark beside the right hand under the sky: its maker's, a key's, or none while nothing answers.
-  let mineMark: ReactNode;
-  if (logoId) mineMark = <ProviderLogo id={logoId} size="tile" />;
-  else if (current) mineMark = <Icon name="key" />;
   return (
     <>
-      <PrefRow
-        id="rh-mine"
-        icon="person"
-        label={t("rightHand.settings.mine")}
-        status={value}
-        onOpen={() => setOpen(true)}
-      />
-      <RightHandBrainDialog
-        agent={agent}
+      {header ? (
+        <ModelPickerTrigger
+          agent={agent}
+          className="channel__brain"
+          open={open}
+          onOpen={() => setOpen(true)}
+          mark={face ?? <BrainIcon kind="agent" size={14} />}
+          text={text}
+        />
+      ) : (
+        <SettingRow id="rh-mine" title={t("rightHand.settings.mine")} status={value} onOpen={() => setOpen(true)} />
+      )}
+      <AiChoiceDialog
         open={open}
         onClose={() => setOpen(false)}
+        agent={agent}
+        target={{ kind: "lodi", agentId: agent.id, scope: "mine" }}
         title={t("rightHand.settings.mineTitle", g)}
-        note={t("rightHand.settings.mineOnly", g)}
-        mark={mineMark}
-        current={current}
-        empty={t(held ? "agentSetup.firstRun.afterPlan" : "rightHand.settings.mineNobody")}
-        model={own && view ? planModelOf(t, view, (input) => setMine(input)) : null}
-        links={links}
-        busy={busy}
+        // "Adicionar conta", at the account list's foot: Connect, its Back opening this again. On a billing hold nothing
+        // connects before the plan, whose one way in is the hold's banner (ADR 0162).
+        {...(connectMine && !held ? { onAdd: connectMine } : {})}
       />
     </>
   );
 }
 
 /**
- * "Computador", once the right hand has one of its own: the row opens the computer every agent's page opens, for
- * whoever may watch it.
+ * "Computador": the row opens the computer every agent's page opens, which for the right hand is the viewer's own
+ * place and nobody else's. Like any agent's, where it works is picked here (ADR 0175, amendment of 2026-12-02): the
+ * workspace's computer or one the viewer connected, for what they ask in their own conversation. Where it has none
+ * for anyone (the workspace has no computer of its own, none of theirs picked) the row stays and says why.
  */
 function RightHandComputerRow({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
   const view = useAgentComputer(agent);
   const openComputer = useOpenComputer();
+  const placeQ = useRightHandPlace(org.id);
+  const setPlace = useSetRightHandPlace(org.id);
+  const none = useRightHandNoComputer(view.desktop?.reason);
   if (!view.ready || view.forbidden || !view.facts) return null;
-  return (
-    <PrefRow
-      id="rh-computer"
-      icon="computer"
-      label={t("agentComputer.button")}
-      status={view.machine?.name}
-      onOpen={() => openComputer(agent.id)}
-    />
+  const place = rightHandPlaceFacts(placeQ.data);
+  const g = agentGrammar(agent.name);
+  const move = (machineId: string | null) => {
+    const name = machineId ? place?.choices.find((m) => m.machineId === machineId)?.name : null;
+    setPlace.mutate(machineId, {
+      onSuccess: () =>
+        toast.show(
+          name ? t("rightHand.place.saved", { ...g, computer: name }) : t("rightHand.place.savedWorkspace", g),
+        ),
+      onError: (e) => toast.show(errorText(t, e), "error"),
+    });
+  };
+  const options: SelectOption[] = [
+    ...(place?.workspace
+      ? [
+          {
+            value: place.workspace.machineId,
+            label: t("rightHand.place.workspace"),
+            description: t("rightHand.place.workspaceNote"),
+            leading: <ComputerIcon kind={WORKSPACE_COMPUTER_KIND} size={16} />,
+          },
+        ]
+      : []),
+    ...(place?.choices ?? []).map((m) => ({
+      value: m.machineId,
+      label: m.name,
+      description: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
+      leading: <ComputerIcon kind={computerKind(m.os)} size={16} />,
+    })),
+  ];
+  const picker =
+    place && place.choices.length > 0 ? (
+      <Select
+        size="sm"
+        aria-label={t("rightHand.place.label", g)}
+        placeholder={t("rightHand.place.label", g)}
+        value={place.value ?? ""}
+        options={options}
+        disabled={setPlace.isPending}
+        onValueChange={(v) => {
+          if (v === place.value) return;
+          move(v === place.workspace?.machineId ? null : v);
+        }}
+      />
+    ) : null;
+  // Its own computer offline: the cause, and the one way out beside it.
+  const out =
+    place?.line?.key === "rightHand.place.offlineLine" && place.workspace ? (
+      <Button size="sm" disabled={setPlace.isPending} onClick={() => move(null)}>
+        {t("rightHand.place.useWorkspace")}
+      </Button>
+    ) : null;
+  const placeLine = place?.line ? t(place.line.key, { ...g, computer: place.line.computer }) : null;
+  // On the workspace's computer the row says what that place is, after why it went back there when it did.
+  const workspaceLine = none ? none.line : t(rightHandComputerLine(view.facts.machine));
+  const status = place?.own ? (
+    placeLine
+  ) : placeLine ? (
+    <>
+      {placeLine} {workspaceLine}
+    </>
+  ) : (
+    workspaceLine
   );
+  const canOpen = !none || place?.own;
+  if (!picker && !out) {
+    return none ? (
+      <SettingRow id="rh-computer" title={t("agentComputer.button")} status={status}>
+        {none.action}
+      </SettingRow>
+    ) : (
+      <SettingRow
+        id="rh-computer"
+        title={t("agentComputer.button")}
+        status={status}
+        onOpen={() => openComputer(agent.id)}
+      />
+    );
+  }
+  return (
+    <SettingRow id="rh-computer" title={t("agentComputer.button")} status={status}>
+      {picker}
+      {out}
+      {canOpen && (
+        <Button size="sm" onClick={() => openComputer(agent.id)}>
+          {t("rightHand.place.open")}
+        </Button>
+      )}
+      {!canOpen && none?.action}
+    </SettingRow>
+  );
+}
+
+/**
+ * Why the right hand has no computer for anyone (the workspace has none of its own), as a line and the way out: its
+ * row on its page and its DM's sidebar alike. Null while it has one.
+ */
+export function useRightHandNoComputer(reason: string | null | undefined) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const auth = useAuthConfig();
+  const none = rightHandNoComputer(reason, selfHosted(auth.data));
+  if (!none) return null;
+  return {
+    line:
+      none === "rightHand.computerNoHomeServer" ? (
+        <Trans i18nKey={none} components={{ guide: <HelpLink slug="install-on-a-server" section="computers" /> }} />
+      ) : (
+        t(none)
+      ),
+    action: none === "rightHand.computerNoHome" && can(org, "pair_computers") && (
+      <Button asChild size="sm" icon="plus">
+        <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }} search={{}}>
+          {t("rightHand.addComputer")}
+        </Link>
+      </Button>
+    ),
+  };
 }
 
 /** "Poderes do workspace": one row that opens what only the right hand does, in words (`RIGHT_HAND_POWERS`). */
@@ -314,14 +406,14 @@ function RightHandPowersRow() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <PrefRow id="rh-powers" icon="bolt" label={t("rightHand.powers.title")} onOpen={() => setOpen(true)} />
+      <SettingRow id="rh-powers" title={t("rightHand.powers.title")} onOpen={() => setOpen(true)} />
       <Dialog
         open={open}
         onOpenChange={setOpen}
         title={t("rightHand.powers.title")}
         description={t("rightHand.powers.help")}
         closeLabel={t("common.close")}
-        width={480}
+        size="sm"
       >
         <DialogBody>
           <ul className="rh-powers">
@@ -338,15 +430,6 @@ function RightHandPowersRow() {
   );
 }
 
-/** "Sua IA"'s explanation, the ⓘ of the section the status stands in. */
-export function useRightHandMineHint(agent: Agent) {
-  const { t } = useTranslation();
-  return {
-    name: t("common.about", { label: t("rightHand.settings.mine") }),
-    text: t("rightHand.settings.mineHelp", agentGrammar(agent.name)),
-  };
-}
-
 function RightHandForm({ agent }: { agent: Agent }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -356,44 +439,28 @@ function RightHandForm({ agent }: { agent: Agent }) {
   const credentials = useCredentials(org.id, can(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
   const usesApi = useWorkspaceUsesApi(org.id);
+  const defaultBudget = useSettings(org.id).data?.defaultAgentBudgetUsd;
   const { solo } = usePersonalView();
   const [name, setName] = useState(agent.name);
   const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
   const [looking, setLooking] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [look, setLook] = useState(() => fullLook(lookOf(agent)));
   const g = agentGrammar(agent.name);
   const label = t("rightHand.label");
-  const api = useApi();
-  const qc = useQueryClient();
   const dir = useDirectory(org.id);
   const hold = usePlanHold();
   const connect = useConnectAi();
   // The workspace's AI (ADR 0137 §11): what every DM thinks with while its person has no plan of their own.
   const kind = planKind(agent.brain?.kind);
   const view = useAgentBrain(org.id, agent.id, true, false, "workspace").data;
-  const planModel = usePlanModelLabel(view);
+  const planModel = usePlanModel(view)?.label;
   const signIn = view?.accounts.find((a) => a.id === view.account);
   const key = view?.workspaceAi?.key;
   const ownerId = signIn?.ownerId;
   const firstOf = (id: string | null | undefined) => (id ? dir.memberById.get(id)?.name.split(" ")[0] : undefined);
   const save = (patch: Parameters<typeof update.mutate>[0], onSuccess?: () => void) =>
     update.mutate(patch, { onSuccess, onError: (e) => toast.show(errorText(t, e), "error") });
-  const setWorkspace = (input: AgentBrainInput) => {
-    setBusy(true);
-    void api.agents
-      .setBrain(org.id, agent.id, { scope: "workspace", ...input })
-      .then(() =>
-        Promise.all(
-          [keys.agentBrain(org.id, agent.id), keys.agents(org.id), keys.aiStatus(org.id)].map((queryKey) =>
-            qc.invalidateQueries({ queryKey }),
-          ),
-        ),
-      )
-      .catch((e) => toast.show(errorText(t, e), "error"))
-      .finally(() => setBusy(false));
-  };
   const rename = () => {
     const next = name.trim();
     if (!next || next === agent.name) return setName(agent.name);
@@ -411,82 +478,9 @@ function RightHandForm({ agent }: { agent: Agent }) {
     i18n.language,
     modelChoices(models.data?.models ?? [], credentials.data ?? [], platform.data ?? false),
   );
-  // Plans it may think with for everyone: the admin's own, and everyone's with `use_others_plans`.
-  const plans = (view?.accounts ?? []).filter((a) => a.status === "active");
-  const opened = view ? !view.onlyOwner : false;
   const theirs = (id: string | null | undefined) => (id && id !== me.user.id ? firstOf(id) : undefined);
-  // The choice in the dialog: each plan once (its logins grouped, as any agent's accounts are), by owner, then the API
-  // key. A plan in use that is no longer active stays listed, so the choice never shows empty.
-  const KEY = "key";
-  const listed = signIn && !plans.some((p) => p.id === signIn.id) ? [signIn, ...plans] : plans;
-  const mineGroup = { key: "mine", label: t("connectAi.chat.mine") };
-  const keysGroup = { key: "keys", label: t("connectAi.chat.keys") };
-  const keyItem: HaveItem = {
-    id: KEY,
-    title: key?.label ?? t("rightHand.settings.mineKeyName"),
-    whose: keysGroup.label,
-    group: keysGroup,
-    mark: key ? (
-      <ProviderLogo id={key.provider} size="xs" />
-    ) : (
-      <Icon name="key" size={16} className="arrival-have__mark" />
-    ),
-    usage: null,
-    isKey: true,
-  };
-  const planItems = accountChoices(listed, [view?.account]).map((c): HaveItem => {
-    const a = c.login;
-    const owner = theirs(a.ownerId);
-    const whose = owner ? t("agentPage.work.brain.accountOf", { name: owner }) : t("connectAi.chat.yours");
-    return {
-      id: a.id,
-      title: accountTitle(a),
-      about: accountAbout(t, c, agent.name),
-      whose,
-      group: owner ? { key: `owner:${a.ownerId}`, label: whose } : mineGroup,
-      mark: <ProviderLogo id={a.provider ?? a.kind} size="xs" />,
-      usage: a.usage ?? null,
-    };
-  });
-  const current = kind ? (planItems.find((i) => i.id === view?.account) ?? null) : keyItem;
-  const others = [...planItems.filter((i) => i.id !== current?.id), ...(kind ? [keyItem] : [])];
-  const pick = (id: string) => {
-    if (id === KEY) return void (kind && setWorkspace({ brain: "model" }));
-    const plan = listed.find((p) => p.id === id);
-    if (plan && plan.id !== view?.account) setWorkspace({ brain: plan.kind, account: plan.id });
-  };
   // Another AI: the Connect dialog, with every provider to pick from, over this one. On a billing hold nothing connects
   // before the plan (ADR 0162).
-  const connectOther: RightHandLink | null =
-    connect && !hold
-      ? {
-          icon: "plus",
-          label: t("connectAi.chat.other"),
-          onClick: () => {
-            setChoosing(false);
-            connect.open({ agentId: agent.id });
-          },
-        }
-      : null;
-  // The key's model: every model the workspace's keys reach, Automático first, the one in use kept on the list.
-  const keyModels = [
-    { value: AUTO, label: t("brain.auto.label"), description: t("brain.auto.hint") },
-    ...(agent.model === AUTO || list.some((o) => o.value === agent.model)
-      ? []
-      : [{ value: agent.model, label: agent.model }]),
-    ...list,
-  ];
-  const model: RightHandModel | null =
-    kind && view
-      ? planModelOf(t, view, setWorkspace)
-      : {
-          label: keyModels.find((o) => o.value === agent.model)?.label ?? agent.model,
-          lead: agent.model === AUTO ? <Icon name="bulb" size={16} /> : undefined,
-          value: agent.model,
-          options: keyModels,
-          search: t("models.search"),
-          onPick: (next) => next !== agent.model && save({ model: next }),
-        };
   return (
     <>
       {hold && (
@@ -495,41 +489,43 @@ function RightHandForm({ agent }: { agent: Agent }) {
         </Card>
       )}
       <Card>
-        <div className="settings-rows">
-          <PrefRow
+        <SettingRows>
+          <SettingRow
             id="rh-name"
-            icon="agent"
-            label={t("rightHand.settings.name")}
+            title={t("rightHand.settings.name")}
             hint={t("rightHand.settings.nameHelp", { ...g, label })}
-            control={
-              <span className="rh-set__name">
-                <button
-                  type="button"
-                  className="rh-set__face-edit"
-                  aria-label={t("rightHand.settings.lookEdit", g)}
-                  title={t("rightHand.settings.lookEdit", g)}
-                  onClick={() => setLooking(true)}
-                >
-                  <AgentAvatar agentId={agent.id} name={agent.name} size="md" />
-                </button>
-                <Input
-                  aria-label={t("rightHand.settings.name")}
-                  value={name}
-                  maxLength={60}
-                  onChange={(e) => setName(e.target.value)}
-                  onBlur={rename}
-                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                />
-              </span>
-            }
-          />
-          <PrefRow
+          >
+            <span className="rh-set__name">
+              <button
+                type="button"
+                className="rh-set__face-edit"
+                aria-label={t("rightHand.settings.lookEdit", g)}
+                title={t("rightHand.settings.lookEdit", g)}
+                onClick={() => setLooking(true)}
+              >
+                <AgentAvatar agentId={agent.id} name={agent.name} size="md" />
+              </button>
+              <Input
+                aria-label={t("rightHand.settings.name")}
+                value={name}
+                maxLength={60}
+                onChange={(e) => setName(e.target.value)}
+                onBlur={rename}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              />
+            </span>
+          </SettingRow>
+          <SettingRow
             id="rh-ai"
-            icon="members"
-            label={t("rightHand.settings.workspace")}
+            title={t("rightHand.settings.workspace")}
             status={
               kind ? (
-                <PlanLine kind={kind} label={signIn?.label} owner={theirs(ownerId)} model={planModel} />
+                <PlanLine
+                  kind={kind}
+                  label={signIn ? accountTitle(t, signIn) : undefined}
+                  owner={theirs(ownerId)}
+                  model={planModel}
+                />
               ) : (
                 <span className="rh-value ac-iconline">
                   {key ? <ProviderLogo id={key.provider} size="xs" /> : <Icon name="key" size={14} />}
@@ -542,53 +538,28 @@ function RightHandForm({ agent }: { agent: Agent }) {
             }
             onOpen={() => setChoosing(true)}
           />
-          {kind && view && !solo && (
-            // As for any agent on its owner's plan (ADR 0059 §5): the plan's owner chooses, an admin may override, and
-            // the plan's owner hears it by email. For the right hand it decides who without a plan of their own may
-            // talk to it on this one.
-            <PrefRow
-              id="rh-shares"
-              icon={opened ? "audienceEveryone" : "audienceOwner"}
-              label={t("rightHand.settings.lend")}
-              // The plan's own terms on lending it, as an agent's plan says them everywhere.
-              hint={
-                planReplies(t, { on: false, agent: null, brain: kind, plan: signIn?.plan, coding: accountPlan(signIn) })
-                  .text
-              }
-              control={
-                <Switch
-                  aria-label={t("rightHand.settings.lend")}
-                  checked={opened}
-                  disabled={!view.canEdit || busy}
-                  onCheckedChange={(on) => setWorkspace({ onlyOwner: !on })}
-                />
-              }
-            />
-          )}
           {usesApi && (
-            <PrefRow
+            <SettingRow
               id="rh-budget"
-              icon="wallet"
-              label={t("rightHand.settings.budget")}
+              title={t("rightHand.settings.budget")}
               hint={t("rightHand.settings.budgetHelp", g)}
-              control={
-                <span className="rh-set__budget">
-                  <AffixInput
-                    aria-label={t("rightHand.settings.budget")}
-                    prefix="US$"
-                    inputMode="decimal"
-                    value={budget}
-                    placeholder={t("rightHand.value.budgetDefault")}
-                    onChange={(e) => setBudget(e.target.value)}
-                    onBlur={saveBudget}
-                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                  />
-                  <span className="muted">{t("rightHand.settings.perMonth")}</span>
-                </span>
-              }
-            />
+            >
+              <span className="rh-set__budget">
+                <AffixInput
+                  aria-label={t("rightHand.settings.budget")}
+                  prefix={usdSign(i18n.language)}
+                  inputMode="decimal"
+                  value={budget}
+                  placeholder={workspaceBudgetText(t, i18n.language, defaultBudget)}
+                  onChange={(e) => setBudget(e.target.value)}
+                  onBlur={saveBudget}
+                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                />
+                <span className="muted">{t("rightHand.settings.perMonth")}</span>
+              </span>
+            </SettingRow>
           )}
-        </div>
+        </SettingRows>
         <CardFooter icon="lock">
           {t("rightHand.settings.lock", g)}{" "}
           <Link
@@ -604,7 +575,6 @@ function RightHandForm({ agent }: { agent: Agent }) {
         <Card aria-labelledby="rh-audience">
           <CardHeader
             id="rh-audience"
-            icon="audiencePeople"
             title={t("rightHand.settings.audience")}
             subtitle={t("rightHand.settings.audienceHelp", g)}
           />
@@ -617,40 +587,27 @@ function RightHandForm({ agent }: { agent: Agent }) {
           />
         </Card>
       )}
-      <RightHandBrainDialog
-        agent={agent}
+      <AiChoiceDialog
         open={choosing}
         onClose={() => setChoosing(false)}
+        agent={agent}
+        target={{ kind: "lodi", agentId: agent.id, scope: "workspace" }}
         title={t("rightHand.settings.workspaceTitle", g)}
         note={t("rightHand.settings.workspaceOnly")}
-        mark={
-          kind ? (
-            <ProviderLogo id={signIn?.provider ?? kind} size="tile" />
-          ) : key ? (
-            <ProviderLogo id={key.provider} size="tile" />
-          ) : (
-            <Icon name="key" />
-          )
-        }
-        current={current}
-        model={model}
-        accounts={{
-          items: others,
-          onPick: pick,
-          empty: t("rightHand.settings.noPlans", g),
-          ...(connectOther ? { more: connectOther } : {}),
-        }}
-        links={connectOther ? [connectOther] : []}
+        {...(connect && !hold
+          ? { onAdd: () => connect.open({ agentId: agent.id, onBack: () => setChoosing(true) }) }
+          : {})}
         // On a billing hold nothing changes before the plan (ADR 0162).
-        busy={busy || update.isPending}
-        locked={!!hold}
-      />
+        disabled={!!hold}
+      >
+        {hold && <PlanHold hold={hold} />}
+      </AiChoiceDialog>
       <Dialog
         open={looking}
         onOpenChange={setLooking}
         title={t("rightHand.settings.changeLook")}
         closeLabel={t("common.close")}
-        width={480}
+        size="sm"
       >
         <DialogBody>
           <span className="rh-set__face">
@@ -674,34 +631,113 @@ function RightHandForm({ agent }: { agent: Agent }) {
 }
 
 /**
- * "Semana da equipe" (ADR 0137 §9): an admin's own day and hour of Lodi's weekly card, every day instead, or off.
- * Anyone else may get it every day ("Resumo do dia").
+ * What the right hand does without being asked, each a row with its switch (ADR 0177): the daily card with its hour
+ * for everyone, the weekly card with its day and hour for admins (the selects beside the name while the card is on),
+ * then the switches of whatever else this server has built. The person's own come first. The workspace's, for who
+ * configures it, say before their switch that they are for everyone.
  */
-function TeamWeekPref({ name }: { name: string }) {
+function RightHandOwn({ name }: { name: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const prefs = useTeamWeekPrefs(org.id).data;
+  return (
+    <section className="rh-group" aria-labelledby="rh-group-own">
+      <GroupHeading id="rh-group-own" title={t("rightHand.settings.own.title", agentGrammar(name))} />
+      {/* The group keeps its place while the person's choice loads: nothing below it jumps. */}
+      <Card>{prefs ? <OwnRows name={name} prefs={prefs} /> : <LoadingLine width={320} />}</Card>
+    </section>
+  );
+}
+
+function OwnRows({ name, prefs }: { name: string; prefs: LodiPrefs }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const admin = can(org, "administrator");
-  const prefs = useTeamWeekPrefs(org.id).data;
+  const configures = can(org, "configure");
   const set = useSetTeamWeekPrefs(org.id);
+  const settings = useSettings(org.id).data;
+  const setSettings = useUpdateSettings(org.id);
   const toast = useToast();
-  if (!prefs) return null;
+  const g = agentGrammar(name);
+  const failed = (e: unknown) => toast.show(errorText(t, e), "error");
+  const save = (patch: LodiPrefsPatch) => set.mutate(patch, { onError: failed });
+  const shows = (s: LodiSwitch) => prefs.switches.includes(s);
+  // One of the two cards: its row's switch stops and starts it, and while it is on its day and hour stand beside its
+  // name. A group by the card's name: the two rows hold the same selects, told apart by it when read aloud.
+  const card = (period: TeamWeekPeriod, id: string, label: string, hint: string) => {
+    const on = teamWeekOn(prefs, period, admin);
+    return (
+      <SettingRow
+        id={id}
+        title={label}
+        hint={hint}
+        value={
+          on && (
+            // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a settings row, not a fieldset
+            <span className="rh-set__week" role="group" aria-label={label}>
+              <TeamWeekSchedule
+                period={period}
+                prefs={prefs}
+                admin={admin}
+                locale={i18n.language}
+                stop={false}
+                busy={set.isPending}
+                onChange={save}
+              />
+            </span>
+          )
+        }
+      >
+        <Switch
+          aria-label={label}
+          checked={on}
+          disabled={set.isPending}
+          onCheckedChange={(next) => save(period === "week" ? { weekOff: !next } : { dayOff: !next })}
+        />
+      </SettingRow>
+    );
+  };
+  const mine = (id: "digest" | "reminders", off: "digestOff" | "remindOff") =>
+    shows(id) && (
+      <SettingRow
+        id={`rh-own-${id}`}
+        title={t(`rightHand.settings.own.${id}`)}
+        hint={t(`rightHand.settings.own.${id}Help`, g)}
+      >
+        <Switch
+          aria-label={t(`rightHand.settings.own.${id}`)}
+          checked={!prefs[off]}
+          disabled={set.isPending}
+          onCheckedChange={(on) => save({ [off]: !on })}
+        />
+      </SettingRow>
+    );
+  const everyones = (id: "teamWatch" | "welcomePeople", words: "teamWatch" | "welcome") =>
+    configures &&
+    settings &&
+    shows(id) && (
+      <SettingRow
+        id={`rh-own-${id}`}
+        title={t(`rightHand.settings.own.${words}`)}
+        hint={t(`rightHand.settings.own.${words}Help`, g)}
+        value={t("rightHand.settings.groupWorkspace")}
+      >
+        <Switch
+          aria-label={t(`rightHand.settings.own.${words}`)}
+          checked={settings[id] !== false}
+          disabled={setSettings.isPending}
+          onCheckedChange={(on) => setSettings.mutate({ [id]: on }, { onError: failed })}
+        />
+      </SettingRow>
+    );
   return (
-    <PrefRow
-      id="rh-team-week"
-      icon="calendar"
-      label={t(admin ? "teamWeek.settings.label" : "teamWeek.settings.dayLabel")}
-      hint={t(admin ? "teamWeek.settings.help" : "teamWeek.settings.dayHelp", agentGrammar(name))}
-      actions={
-        <span className="rh-set__week">
-          <TeamWeekSchedule
-            prefs={prefs}
-            admin={admin}
-            locale={i18n.language}
-            plated
-            onChange={(patch) => set.mutate(patch, { onError: (e) => toast.show(errorText(t, e), "error") })}
-          />
-        </span>
-      }
-    />
+    <SettingRows>
+      {card("day", "rh-day", t("teamWeek.settings.dayLabel"), t("teamWeek.settings.dayHelp", g))}
+      {admin && card("week", "rh-team-week", t("teamWeek.settings.label"), t("teamWeek.settings.help", g))}
+      {mine("digest", "digestOff")}
+      {mine("reminders", "remindOff")}
+      {everyones("teamWatch", "teamWatch")}
+      {everyones("welcomePeople", "welcome")}
+    </SettingRows>
   );
 }

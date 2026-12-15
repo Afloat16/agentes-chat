@@ -89,6 +89,12 @@ html:not([data-pointer]) .tp-chip:focus-visible {
 .tp-body .tp-agents {
   margin-top: 0;
 }
+/* "Ver detalhes" under the agents, its words on the card's edge (its plate reaches out by its padding), close under
+   them: what it opens belongs to them. */
+.tp-body > .rq__more {
+  align-self: flex-start;
+  margin: calc(-1 * var(--space-1)) 0 0 calc(-1 * var(--space-2));
+}
 /* A MediaRow (the kit's `.ac-mediarow`) on a well. */
 .tp-agent {
   padding: 12px;
@@ -165,7 +171,7 @@ html:not([data-pointer]) .tp-chip:focus-visible {
   gap: 4px;
 }
 .tp-map__lodi {
-  justify-content: center;
+  align-items: center;
   margin: 0;
   color: var(--muted);
 }
@@ -198,6 +204,7 @@ html:not([data-pointer]) .tp-chip:focus-visible {
   font: inherit;
   text-align: start;
   cursor: pointer;
+  --stack-ring: var(--raised);
 }
 .tp-gallery__item[aria-pressed="true"] {
   box-shadow: 0 0 0 2px var(--ink);
@@ -211,7 +218,6 @@ html:not([data-pointer]) .tp-gallery__item:focus-visible {
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   min-width: 72px;
   color: var(--muted);
 }
@@ -258,4 +264,19 @@ html:not([data-pointer]) .tp-gallery__item:focus-visible {
 }
 .tp-gallery__error {
   color: var(--danger);
+}
+/* What comes under the team's card once it is created (`MorphRoom`): the conversation's rhythm between its parts. */
+.tp-after > .ac-morph__in {
+  display: flex;
+  flex-direction: column;
+  gap: var(--msg-part-gap, var(--space-2));
+}
+.tp-after > .ac-morph__in > *,
+.tp-after .rq {
+  margin: 0;
+}
+/* "Depois": the first tasks fade where they are, then their room closes. Opacity only, so reduced motion keeps it. */
+.tp-leaving {
+  animation: ac-fade-out var(--dur-fast) ease-out forwards;
+  pointer-events: none;
 }

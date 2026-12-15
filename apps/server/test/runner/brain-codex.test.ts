@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type MachineRequest, parseBrainEvent } from "@agenteschat/adapters";
+import { type CodexSandbox, type MachineRequest, parseBrainEvent } from "@agenteschat/adapters";
 import {
   CODEX_CHAT_CONFIG,
   CODEX_CHAT_OFF,
@@ -19,13 +19,13 @@ import {
   codexThreadKey,
   codexThreadsFile,
   codexTurnArgs,
-  codexVersionOk,
   handleCodexBrainTurn,
   runCodexTurn,
   shellScript,
   unwrapShell,
 } from "../../runner/brain-codex";
-import { CODEX_WINDOWS_CONFIG, WINDOWS_SANDBOX_MESSAGE } from "../../runner/codex-windows";
+import { WINDOWS_SANDBOX_MESSAGE } from "../../runner/codex-windows";
+import { codexRefusal } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
@@ -59,11 +59,16 @@ const TURN2 = [
   '{"type":"turn.completed","usage":{"input_tokens":200,"cached_input_tokens":0,"output_tokens":30,"reasoning_output_tokens":4}}',
 ];
 
-test("version gate: 0.163.0 and newer", () => {
-  expect(codexVersionOk("codex-cli 0.163.0")).toBe(true);
-  expect(codexVersionOk("codex-cli 0.170.1")).toBe(true);
-  expect(codexVersionOk("codex-cli 0.99.0")).toBe(false);
-  expect(codexVersionOk(undefined)).toBe(false);
+test("a Codex that refuses its command line: its own line; any other failure isn't one", () => {
+  const clap =
+    "error: unexpected argument '--ignore-rules' found\n\n  tip: to pass it as a value, use '-- --ignore-rules'\n\nUsage: codex exec [OPTIONS] [PROMPT]\n";
+  expect(codexRefusal(clap)).toBe("error: unexpected argument '--ignore-rules' found");
+  expect(codexRefusal("warning: x\nerror: unrecognized subcommand 'resume'\n")).toBe(
+    "error: unrecognized subcommand 'resume'",
+  );
+  expect(codexRefusal("stream disconnected before completion")).toBeNull();
+  // Codex's own runtime errors (a model it doesn't know, a config value) aren't its command line.
+  expect(codexRefusal("Error: unknown model 'gpt-x'\n")).toBeNull();
 });
 
 test("command line: first turn with instructions, resume by id without them, options before resume", () => {
@@ -91,6 +96,7 @@ test("command line: first turn with instructions, resume by id without them, opt
   expect(first.join(" ")).not.toContain("network_access=true");
   expect(first[first.indexOf("sandbox_workspace_write.writable_roots=[]") - 1]).toBe("-c");
   expect(first).toContain(`developer_instructions=${JSON.stringify('Be "brief".\nUse tools.')}`);
+  expect(first).toContain(`features.code_mode.direct_only_tool_namespaces=["mcp__${CODEX_MCP_SERVER}"]`);
   expect(first.slice(-5)).toEqual(["-m", "gpt-5.5", "-o", "/r/last.txt", "-"]);
   expect(first).not.toContain("resume");
   expect(first).not.toContain("--full-auto");
@@ -143,16 +149,28 @@ test("a command's script is read the way its shell reads it, newlines kept; a tr
   expect(unwrapShell('/bin/zsh -lc "echo $HOME"')).toBe("echo $HOME");
 });
 
-test("Windows: the instructions never go on the command line; a plan or work turn names MXC, a chat turn no sandbox", () => {
+test("Windows: the instructions never go on the command line; a plan or work turn names its sandbox, a chat turn none", () => {
   const base = { cwd: "C:\\w", lastFile: "C:\\t\\last.txt", runId: RUN, instructions: "Be brief. %USERPROFILE%" };
   const work = codexTurnArgs({ ...base, windows: true });
   expect(work.join(" ")).not.toContain("developer_instructions");
   expect(work.join(" ")).not.toContain("Be brief");
-  for (const c of CODEX_WINDOWS_CONFIG) expect(work).toContain(c);
-  // The person's own rules left out (an allow there would run a command outside MXC, unasked), as everywhere.
+  // MXC unless told otherwise: a turn that names none fails closed where MXC is missing.
+  expect(work).toContain('windows.sandbox="mxc"');
+  // The person's own rules left out (an allow there would run a command outside the sandbox, unasked), as everywhere.
   expect(work).toContain("--ignore-rules");
   expect(work).toContain("sandbox_workspace_write.network_access=false");
   expect(codexTurnArgs({ ...base, windows: true, profile: "plan" })).toContain('windows.sandbox="mxc"');
+  // Where MXC is missing, Codex's own sandbox, with every other limit of the turn as it was.
+  const unelevated = codexTurnArgs({ ...base, windows: true, windowsSandbox: "unelevated", writableRoots: ["C:\\d"] });
+  expect(unelevated).toContain('windows.sandbox="unelevated"');
+  expect(unelevated.join(" ")).not.toContain('windows.sandbox="mxc"');
+  expect(unelevated).toContain("--ignore-rules");
+  expect(unelevated).toContain("sandbox_workspace_write.network_access=false");
+  expect(unelevated).toContain('sandbox_workspace_write.writable_roots=["C:\\\\d"]');
+  expect(unelevated[unelevated.indexOf("--sandbox") + 1]).toBe("workspace-write");
+  const plan = codexTurnArgs({ ...base, windows: true, windowsSandbox: "unelevated", profile: "plan" });
+  expect(plan).toContain('windows.sandbox="unelevated"');
+  expect(plan[plan.indexOf("--sandbox") + 1]).toBe("read-only");
   const chat = codexTurnArgs({ ...base, windows: true, chat: true }).join(" ");
   expect(chat).not.toContain("windows.sandbox");
   expect(chat).not.toContain("developer_instructions");
@@ -187,13 +205,16 @@ test("someone's own Codex rules near a turn: its home's, or a trusted project's 
   expect(codexRulesNear(home, path.join(root, "elsewhere"))).toBe(true);
 });
 
-test("Windows: a plan or work turn runs only where MXC holds Codex's commands; a chat turn never asks", async () => {
+test("Windows: a plan or work turn runs only inside the sandbox chosen there, by name; a chat turn never asks", async () => {
   const dir = tempDir("codex-win-turn-");
   dirs.push(dir);
-  const turn = async (mxc: boolean | null, chat = false) => {
+  // A file to start: a turn that gets past the sandbox reaches the start, which records its arguments and fails.
+  const exe = path.join(dir, "codex.exe");
+  writeFileSync(exe, "");
+  const turn = async (sandbox: CodexSandbox | null, chat = false) => {
     const events: CodexBrainEvent[] = [];
     const asked: string[] = [];
-    let spawned = 0;
+    const started: string[][] = [];
     await runCodexTurn(
       {
         runId: RUN,
@@ -211,33 +232,41 @@ test("Windows: a plan or work turn runs only where MXC holds Codex's commands; a
         signal: new AbortController().signal,
         codexVersion: () => "codex-cli 0.170.0",
         platform: "win32",
-        // Not there: a turn that gets past the sandbox ends on the missing CLI, before anything starts.
-        bin: "C:\\nowhere\\codex.exe",
-        spawn: (() => {
-          spawned++;
+        bin: exe,
+        spawn: ((_file: string, args: string[]) => {
+          started.push(args);
           throw new Error("nothing starts here");
         }) as unknown as Spawn,
         windowsSandbox: async (version) => {
           asked.push(version);
-          return mxc;
+          return sandbox;
         },
       },
     );
-    return { events, asked, spawned };
+    return { events, asked, started };
   };
-  const refused = await turn(false);
+  const refused = await turn("none");
   expect(refused.events).toEqual([{ type: "error", code: "windows_sandbox", message: WINDOWS_SANDBOX_MESSAGE }]);
   expect(refused.asked).toEqual(["codex-cli 0.170.0"]);
-  expect((await turn(null)).events).toMatchObject([{ type: "error", code: "codex_failed", retryable: true }]);
-  const held = await turn(true);
-  expect(held.events).toEqual([
-    { type: "error", code: "codex_missing", message: "Codex is not installed on this computer." },
-  ]);
+  expect(refused.started).toEqual([]);
+  const unknown = await turn(null);
+  expect(unknown.events).toMatchObject([{ type: "error", code: "codex_failed", retryable: true }]);
+  expect(unknown.started).toEqual([]);
+  for (const sandbox of ["mxc", "unelevated"] as const) {
+    const held = await turn(sandbox);
+    expect(held.events).toEqual([{ type: "error", code: "codex_failed", message: "nothing starts here" }]);
+    expect(held.started).toHaveLength(1);
+    const args = held.started[0] ?? [];
+    expect(args).toContain(`windows.sandbox="${sandbox}"`);
+    expect(args.filter((a) => a.startsWith("windows.sandbox="))).toHaveLength(1);
+    expect(args).toContain("--ignore-rules");
+    expect(args).toContain("sandbox_workspace_write.network_access=false");
+  }
   // The right hand: Codex refuses its own commands there with no sandbox, and the turn stops at the first anyway.
-  const chat = await turn(false, true);
+  const chat = await turn("none", true);
   expect(chat.asked).toEqual([]);
-  expect(chat.events).toMatchObject([{ type: "error", code: "codex_missing" }]);
-  expect(refused.spawned + held.spawned + chat.spawned).toBe(0);
+  expect(chat.started).toHaveLength(1);
+  expect((chat.started[0] ?? []).join(" ")).not.toContain("windows.sandbox");
 });
 
 test("MCP bridge overrides: stdio by run with the token through env_vars, or HTTP with a bearer from the env", () => {
@@ -294,11 +323,28 @@ test("events: commands and edits are executed tool calls, our bridge's calls are
   ).toMatchObject([{ executed: { content: "Not allowed by Codex's sandbox.", isError: true } }]);
 });
 
+test("reasoning: its summary is a note (masked), the server keeps it; an empty one is nothing", () => {
+  const m = new CodexEventMapper({ cwd: "/w", redact: (s) => s.replaceAll("sk-fake-123", "[key]") });
+  const notes = m.line(
+    '{"type":"item.completed","item":{"id":"r1","type":"reasoning","text":"Reading the config with sk-fake-123 first."}}',
+  );
+  expect(notes).toEqual([{ type: "note", text: "Reading the config with [key] first." }]);
+  expect(notes.map((e) => parseBrainEvent(e))).toEqual(notes);
+  expect(m.line('{"type":"item.completed","item":{"id":"r2","type":"reasoning","text":"  "}}')).toEqual([]);
+});
+
 test("turn end: failed turns, usage limits, a stream error with a bad exit, last.txt as the fallback answer", () => {
   const failed = new CodexEventMapper();
   failed.line('{"type":"turn.failed","error":{"message":"model overloaded"}}');
   expect(failed.finish({ exitCode: 1, sessionId: SESSION })).toEqual([
     { type: "error", code: "codex_failed", message: "model overloaded" },
+  ]);
+  // A failed turn with no message of its own: the error the CLI printed before it says why.
+  const bare = new CodexEventMapper();
+  bare.line('{"type":"error","message":"stream disconnected before completion"}');
+  bare.line('{"type":"turn.failed","error":{}}');
+  expect(bare.finish({ exitCode: 1, sessionId: SESSION })).toEqual([
+    { type: "error", code: "codex_failed", message: "stream disconnected before completion" },
   ]);
   const limited = new CodexEventMapper();
   limited.line('{"type":"error","message":"Reconnecting... 1/5"}');
@@ -445,48 +491,106 @@ test.skipIf(!posix)(
   15_000,
 );
 
-test.skipIf(!posix)("refuses an old or missing Codex without starting it; bad requests fail", async () => {
-  const root = tempDir("brain-codex-");
-  dirs.push(root);
-  const bin = path.join(root, "codex");
-  writeFileSync(bin, `#!/bin/sh\ntouch "${root}/started"\n`);
-  chmodSync(bin, 0o755);
-  const events: CodexBrainEvent[] = [];
-  const opts = {
-    threads: new CodexThreads(path.join(root, "threads.json")),
-    workDir: path.join(root, "turn"),
-    emit: (e: CodexBrainEvent) => events.push(e),
-    signal: new AbortController().signal,
-    bin,
-  };
-  const input = { runId: RUN, sessionId: SESSION, cwd: root, system: "", prompt: "hi", mcp: { token: "t" } };
-  await runCodexTurn(input, { ...opts, codexVersion: () => "codex-cli 0.162.0" });
-  expect(events).toMatchObject([{ type: "error", code: "codex_too_old" }]);
-  expect((events[0] as { message: string }).message).toContain("0.163.0");
-  await runCodexTurn(input, { ...opts, codexVersion: () => undefined });
-  expect(events[1]).toMatchObject({ type: "error", code: "codex_missing" });
-  expect(existsSync(path.join(root, "started"))).toBe(false);
-  // A codex that exits without a turn is an error, not an empty answer.
-  await runCodexTurn(input, { ...opts, codexVersion: () => "codex-cli 0.163.0" });
-  expect(existsSync(path.join(root, "started"))).toBe(true);
-  expect(events[2]).toMatchObject({ type: "error", code: "codex_failed" });
+test.skipIf(!posix)(
+  "resume asked but no thread stored: the new thread reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const root = tempDir("brain-codex-");
+    dirs.push(root);
+    const fake = path.join(root, "fake");
+    const ws = path.join(root, "ws");
+    const home = path.join(root, "home");
+    for (const d of [fake, ws, home]) mkdirSync(d, { recursive: true });
+    const bin = fakeCodex(fake);
+    const folder = await agentWorkspace(ws, AGENT);
+    const ctx = { folder, exec: true, runnerHome: home, codexVersion: () => "codex-cli 0.163.0", bin };
+    const req = {
+      runId: RUN,
+      kind: "codex" as const,
+      session: { id: SESSION, resume: true },
+      system: "You are Dev.",
+      prompt: "New messages since your last reply:\n\nUser: and now?",
+      promptFresh: "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?",
+      mcp: { token: "tok" },
+      agent: AGENT,
+    };
+    const signal = new AbortController().signal;
+    process.env.FAKE_DIR = fake;
+    try {
+      const events: CodexBrainEvent[] = [];
+      await handleCodexBrainTurn(ctx, req, { signal, emit: (e) => events.push(e) });
+      expect(readFileSync(path.join(fake, "prompt-0"), "utf8")).toBe(req.promptFresh);
+      expect(events[0]).toEqual({ type: "session_fresh" });
+      expect(parseBrainEvent(events[0])).toEqual({ type: "session_fresh" });
+      // The thread is stored now: the next turn resumes it with only what is new.
+      events.length = 0;
+      await handleCodexBrainTurn(
+        ctx,
+        { ...req, runId: RUN.replace(/1$/, "2") },
+        { signal, emit: (e) => events.push(e) },
+      );
+      expect(readFileSync(path.join(fake, "prompt-1"), "utf8")).toBe(req.prompt);
+      expect(events.some((e) => e.type === "session_fresh")).toBe(false);
+    } finally {
+      delete process.env.FAKE_DIR;
+    }
+  },
+  15_000,
+);
 
-  const ctx = { folder: root, exec: true, runnerHome: root, codexVersion: () => "codex-cli 0.163.0", bin };
-  const req = {
-    runId: RUN,
-    kind: "codex" as const,
-    session: { id: SESSION, resume: false },
-    system: "",
-    prompt: "hi",
-    mcp: { token: "t" },
-    agent: AGENT,
-  };
-  const scope = { signal: new AbortController().signal, emit: () => {} };
-  expect(await errorCode(() => handleCodexBrainTurn({ ...ctx, exec: false }, req, scope))).toBe("exec_disabled");
-  expect(await errorCode(() => handleCodexBrainTurn(ctx, { ...req, agent: undefined }, scope))).toBe("bad_request");
-  expect(await errorCode(() => handleCodexBrainTurn(ctx, { ...req, mcp: { token: "" } }, scope))).toBe("bad_request");
-  expect(await errorCode(() => handleCodexBrainTurn(ctx, { ...req, cwd: "nope" }, scope))).toBe("not_found");
-});
+test.skipIf(!posix)(
+  "runs any Codex version, refuses a missing one without starting it; bad requests fail",
+  async () => {
+    const root = tempDir("brain-codex-");
+    dirs.push(root);
+    const bin = path.join(root, "codex");
+    // An old Codex without a flag the turn passes: clap's error, exit 2.
+    writeFileSync(
+      bin,
+      `#!/bin/sh\ntouch "${root}/started"\necho "error: unexpected argument '--ignore-rules' found" >&2\necho "Usage: codex exec [OPTIONS]" >&2\nexit 2\n`,
+    );
+    chmodSync(bin, 0o755);
+    const events: CodexBrainEvent[] = [];
+    const opts = {
+      threads: new CodexThreads(path.join(root, "threads.json")),
+      workDir: path.join(root, "turn"),
+      emit: (e: CodexBrainEvent) => events.push(e),
+      signal: new AbortController().signal,
+      bin,
+    };
+    const input = { runId: RUN, sessionId: SESSION, cwd: root, system: "", prompt: "hi", mcp: { token: "t" } };
+    await runCodexTurn(input, { ...opts, codexVersion: () => undefined });
+    expect(events[0]).toMatchObject({ type: "error", code: "codex_missing" });
+    expect(existsSync(path.join(root, "started"))).toBe(false);
+    // No version is too old: it runs, and what it lacks is said in its own words, with where it is and the way out.
+    await runCodexTurn(input, { ...opts, codexVersion: () => "codex-cli 0.100.0" });
+    expect(existsSync(path.join(root, "started"))).toBe(true);
+    expect(events[1]).toEqual({
+      type: "error",
+      code: "codex_failed",
+      message: `Codex at ${bin} (codex-cli 0.100.0) said: error: unexpected argument '--ignore-rules' found. Update the Codex at that path.`,
+    });
+    // A codex that exits without a turn is an error, not an empty answer.
+    writeFileSync(bin, `#!/bin/sh\ntouch "${root}/started"\n`);
+    await runCodexTurn(input, { ...opts, codexVersion: () => "codex-cli 0.163.0" });
+    expect(events[2]).toMatchObject({ type: "error", code: "codex_failed" });
+
+    const ctx = { folder: root, exec: true, runnerHome: root, codexVersion: () => "codex-cli 0.163.0", bin };
+    const req = {
+      runId: RUN,
+      kind: "codex" as const,
+      session: { id: SESSION, resume: false },
+      system: "",
+      prompt: "hi",
+      mcp: { token: "t" },
+      agent: AGENT,
+    };
+    const scope = { signal: new AbortController().signal, emit: () => {} };
+    expect(await errorCode(() => handleCodexBrainTurn({ ...ctx, exec: false }, req, scope))).toBe("exec_disabled");
+    expect(await errorCode(() => handleCodexBrainTurn(ctx, { ...req, agent: undefined }, scope))).toBe("bad_request");
+    expect(await errorCode(() => handleCodexBrainTurn(ctx, { ...req, mcp: { token: "" } }, scope))).toBe("bad_request");
+    expect(await errorCode(() => handleCodexBrainTurn(ctx, { ...req, cwd: "nope" }, scope))).toBe("not_found");
+  },
+);
 
 // ── Accounts and effort (protocol 13, ADR 0041) ──────────────────────────────
 
@@ -800,6 +904,8 @@ test.skipIf(!posix)(
       };
       expect(reply.final.type === "error" ? reply.final.code : "done").not.toBe("not_found");
       expect(existsSync(path.join(folder, path.basename(folder)))).toBe(false);
+      // Timed as a Claude Code turn is, answered or not: `codex exec` is never a process already open.
+      expect(reply.final).toMatchObject({ timings: { warm: false } });
     } finally {
       delete process.env.FAKE_DIR;
     }

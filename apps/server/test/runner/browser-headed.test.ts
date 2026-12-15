@@ -164,7 +164,7 @@ test("headed: maximized on the agent's display, no automation bars, the debuggin
   // chip asking to sign in to Chrome itself stays off (Chrome 147 at least to 155; later ones read the profile's
   // switch).
   expect(args).toContain("--force-prefers-reduced-motion");
-  expect(args).toContain("--disable-features=SigninPromoOnAvatarPill");
+  expect(args).toContain("--disable-features=SigninPromoOnAvatarPill,MacAppCodeSignClone");
   expect(args).not.toContain("--headless=new");
   expect(args.some((a) => a.startsWith("--window-size"))).toBe(false);
   // Its windows' class is the dock's Browser's, so the dock shows them on Browser.
@@ -252,6 +252,14 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
     password_manager_leak_detection: false,
   });
   expect(saved.autofill).toEqual({ last_version_deduped: 150, profile_enabled: false, credit_card_enabled: false });
+  // Downloads land in the agent's folder without a dialog asking where; Chrome's other download settings stay.
+  writeFileSync(prefs, JSON.stringify({ download: { directory_upgrade: true, prompt_for_download: true } }));
+  prepareProfile(profile, "/home/agent/downloads");
+  expect(JSON.parse(readFileSync(prefs, "utf8")).download).toEqual({
+    directory_upgrade: true,
+    default_directory: "/home/agent/downloads",
+    prompt_for_download: false,
+  });
   // The old start page extension no longer answers new tabs (Google Chrome doesn't load it); others' entries stay.
   const old = { entry: "chrome-extension://mbgkclemiokgppkieijlfaoehgdjlhbl/start.html", active: true };
   const other = { entry: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/tab.html", active: false };
@@ -298,6 +306,36 @@ test.if(posix)(
     expect(readFileSync(path.join(otherProfile, "Default", "Preferences"), "utf8")).toContain(
       '"allowed_on_next_startup":false',
     );
+  },
+);
+
+test.if(posix)(
+  "on its desktop, a page it opens or goes back to moves its pointer to Chrome's toolbar there; headless, it doesn't",
+  async () => {
+    const sent: Record<string, unknown>[] = [];
+    const t = setup({
+      send: (frame) => {
+        sent.push(frame as unknown as Record<string, unknown>);
+        return true;
+      },
+    });
+    // The page's top left corner on its screen, under Chrome's bars.
+    writeFileSync(process.env.FAKE_AB_STATE as string, JSON.stringify({ onScreen: [1280, 811, 0, 89] }));
+    const pointers = () => sent.filter((f) => f.type === "desktop.pointer");
+    await t.act("open", ["https://shop.example/"], true);
+    expect(pointers()).toEqual([
+      { type: "desktop.pointer", agentId: dev.id, x: 200, y: 65, width: 1280, height: 900, act: "open" },
+    ]);
+    await t.act("back", [], true);
+    expect(pointers().at(-1)).toMatchObject({ x: 23, y: 65, act: "click" });
+    // Only toolbar moves: a read says nothing.
+    await t.act("snapshot", [], true);
+    expect(pointers()).toHaveLength(2);
+
+    const quiet: unknown[] = [];
+    const other = setup({ send: (frame) => quiet.push(frame) > 0 });
+    await other.act("open", ["https://shop.example/"], false);
+    expect(quiet.filter((f) => (f as { type?: unknown }).type === "desktop.pointer")).toEqual([]);
   },
 );
 

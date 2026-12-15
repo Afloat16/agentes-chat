@@ -34,7 +34,7 @@ import { xmlEscape, xmlUnescape } from "./xml";
  */
 
 /** Bumped whenever what `lookFiles` writes changes. */
-export const LOOK_VERSION = 7;
+export const LOOK_VERSION = 8;
 
 /** Orchis's light theme (GTK and xfwm4), else GTK's Adwaita and xfwm4's Default. */
 export type LookTheme = "orchis" | "stock";
@@ -73,12 +73,12 @@ export interface LookOptions {
   shared?: string | null;
 }
 
-/** The agent's name as its desktop shows it: the name viewers see, the terminal's prompt. */
-export const desktopName = (agent: Pick<AgentScope, "name" | "handle">) =>
+/** The agent's name as its desktop shows it: the name viewers see, the terminal's prompt, its start page. */
+export const desktopName = (agent: Pick<AgentScope, "name" | "handle">, max = 60) =>
   (agent.name || agent.handle)
     .replace(/\p{Cc}/gu, " ")
     .trim()
-    .slice(0, 60) || "agent";
+    .slice(0, max) || "agent";
 
 /** The look's own files and its marker, under HOME. */
 export const LOOK_DIR = ".local/share/agentes";

@@ -3,23 +3,27 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
+import { workRows } from "../../src/features/me/logic";
 
 // A personal workspace on the phone (ADR 0159): the same screens and data, only what is in sight and its words change.
 const ROOT = join(import.meta.dir, "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("the tabs of a personal workspace", () => {
-  test("Threads leaves the bar the system's way, and its list is pushed from You › Work", () => {
-    const tabs = read("app/(app)/(tabs)/_layout.tsx");
-    expect(tabs).toContain('{ name: "threads", glyph: "threads", label: "mobile.tabs.threads", teamOnly: true }');
-    expect(tabs).toContain("hidden={personal && tab.teamOnly === true}");
-    // A hidden tab can't be opened: the pushed list lives at /conversations/threads.
-    const route = read("app/(app)/conversations/[kind].tsx");
-    expect(route).toContain('if (kind === "threads" && personal) return <ThreadsScreen pushed />;');
+  test("the same five as a team's: no tab is hidden by the mode, and Threads is pushed from You › Work in both", () => {
+    const tabs = read("app/(app)/(main,sheet)/(tabs)/_layout.tsx");
+    expect(tabs).not.toContain("teamOnly");
+    // The bar may hide (the iPhone's toolbar takes its place), never a tab of it.
+    expect(read("src/features/tabs/SystemTabBar.tsx")).not.toMatch(/Trigger[^>]*\bhidden/);
+    expect(tabs).not.toContain("isPersonal");
+    // The list, pushed over the tabs in every workspace, at /conversations/threads.
+    const route = read("app/(app)/(main,sheet)/conversations/[kind].tsx");
+    expect(route).toContain('if (kind === "threads") return <ThreadsScreen />;');
+    expect(route).not.toContain("isPersonal");
     expect(read("src/features/chats/ThreadsScreen.tsx")).toContain("<PushedLargeTitle");
     const me = read("src/features/me/MeScreen.tsx");
     expect(me).toContain('onPress={() => open("/conversations/threads")}');
-    expect(me).toContain("{...(unreadThreads > 0 ? { value: String(unreadThreads) } : {})}");
+    expect(me).toContain("{...(threadMarks.waiting > 0");
   });
 
   test("the bar's mark is the person's own photo, and its label names no workspace", () => {
@@ -30,14 +34,13 @@ describe("the tabs of a personal workspace", () => {
 });
 
 describe("Conversas in a personal workspace", () => {
-  test("channels are group conversations, and a quiet #general stays out while the person is alone", () => {
+  test("a quiet #general stays out of Recentes and its See all while the person is alone", () => {
     const chats = read("src/features/chats/ChatsScreen.tsx");
-    expect(chats).toContain("withoutQuietGeneral(pinned.rows, hideGeneral)");
-    expect(chats).toContain('t("shell.channelsPersonal")');
+    expect(chats).toContain("recentRows(withoutQuietGeneral(pinned.rows, hideGeneral))");
     expect(chats).toContain("isPersonal(org) && ![...memberById.keys()].some((id) => id !== meId)");
     const list = read("src/features/chats/ConversationListScreen.tsx");
     expect(list).toContain("withoutQuietGeneral(rightHandPin(list.rows, rightHandOf(dir.agents)).rows, hideGeneral)");
-    expect(list).toContain('kind === "channels" && personal');
+    expect(list).toContain("recentRows(all)");
   });
 });
 
@@ -47,41 +50,67 @@ describe("You in a personal workspace", () => {
   test("no workspace name after the handle, and its own words under the workspace", () => {
     expect(me).toContain("personal ? null : org.org?.name]");
     expect(me).toContain("t(modeKey(org.org, `mobile.me.role.");
-    expect(me).toContain("<WorkspaceMark org={org.org} size={36} />");
+    expect(me).toContain("<WorkspaceMark org={org.org} size={ROW_TILE} />");
   });
 
-  test("Work leads with Routines and Drive and ends with Team; a team's keeps its order", () => {
-    const list = (name: string) => {
-      const from = me.indexOf(`const ${name}: WorkRow[] = [`);
-      return me
-        .slice(from, me.indexOf("];", from))
-        .match(/"(\w+)"/g)
-        ?.map((k) => k.replaceAll('"', ""));
-    };
-    expect(list("PERSONAL_WORK")).toEqual([
-      "routines",
-      "drive",
+  test("Calendar includes routines and leads Work in a personal workspace", () => {
+    expect(workRows(true)).toEqual([
+      "calendar",
       "issues",
+      "code",
       "threads",
-      "proposals",
+      "store",
+      "skills",
       "wiki",
       "dashboards",
       "memory",
       "team",
+      "archived",
     ]);
-    expect(list("TEAM_WORK")).toEqual(["issues", "proposals", "routines", "wiki", "drive", "dashboards", "memory"]);
+  });
+
+  test("a team's Work starts with Threads and Issues, then one Calendar entry", () => {
+    expect(workRows(false)).toEqual([
+      "threads",
+      "issues",
+      "calendar",
+      "members",
+      "store",
+      "skills",
+      "code",
+      "wiki",
+      "dashboards",
+      "memory",
+      "archived",
+    ]);
+  });
+
+  test("Work opens the team, members, store, skills and coding screens", () => {
+    // The Drive is a tab: no row of its own in You.
+    expect(me).not.toContain('open("/drive")');
     expect(me).toContain('onPress={() => open("/team")}');
+    // Members (a team's: Android has no places menu to list them), the app store and Skills in the work too, the
+    // screens Settings opens (Skills for who may read the workspace). The store leads to Apps, what is connected.
+    expect(me).toContain('onPress={() => open("/me/members")}');
+    expect(me).toContain('onPress={() => open("/connectors/store")}');
+    expect(me).toContain('skills: can(org.org, "read") ? (');
+    expect(me).toContain('onPress={() => open("/settings/skills")}');
+    // Código (ADR 0215): the sessions, pushed as their own screen.
+    expect(me).toContain('onPress={() => open("/coding")}');
   });
 
   test("Agents' Team row stays a team's: a personal workspace has it in You › Work", () => {
     const agents = read("src/features/agents/AgentsScreen.tsx");
-    expect(agents).toContain("{total > 0 && !isPersonal(org) ? <TeamEntry /> : null}");
+    expect(agents).toMatch(
+      /\{total > 0 && !isPersonal\(org\) \? \(\s*<LandRow[^>]*>\s*<TeamEntry divider=\{showsManager\} \/>/,
+    );
   });
 
   test("a personal workspace in the lists wears your face and says whose it is", () => {
     const pages = read("src/features/me/WorkspacesPages.tsx");
     expect(pages).toContain('if (isPersonal(org) && org.role === "owner")');
-    expect(pages).toContain("<WorkspaceMark org={o} server={g.server} />");
+    // From the place it is listed under: a server, or one of its accounts (ADR 0183).
+    expect(pages).toContain("<WorkspaceMark org={o} server={g.place} />");
     expect(pages).toContain("label={mine(o) && !several && face.name ? face.name : o.name}");
     expect(pages).toContain("sub={notes.get(o.id) ?? t(modeKey(o, `mobile.me.role.");
     for (const tree of [featureKeysEn, featureKeysPtBR]) {

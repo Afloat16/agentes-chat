@@ -38,6 +38,23 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     url: `${APP}/invite/T7xQ2mVb9KpL`,
     role: "owner",
   },
+  /** One that gives a cargo, channels and agents (ADR 0184): their names, and its agents first in the picture. */
+  "invitation-starts.en": {
+    kind: "invitation",
+    locale: "en",
+    orgName: "Acme Logística",
+    inviterName: "Carla Dias",
+    inviterEmail: "carla@example.com",
+    crew: [
+      { color: "amber", eyes: "round", accessory: "none" },
+      { color: "sky", eyes: "round", accessory: "none" },
+    ],
+    url: `${APP}/invite/T7xQ2mVb9KpL`,
+    role: "member",
+    roles: ["Suporte"],
+    channels: ["suporte", "chamados-urgentes"],
+    agents: ["Max"],
+  },
   "invite_request.en": {
     kind: "invite_request",
     locale: "en",
@@ -128,13 +145,33 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     percent: 100,
     url: `${APP}/org/${ORG}/agents/a1?tab=settings&sec=budget`,
   },
+  "disk_full-warning.en": {
+    kind: "disk_full",
+    locale: "en",
+    level: "warning",
+    computerName: "Build box",
+    orgName: "Souza Bakery",
+    usedGb: 172.4,
+    sizeGb: 200,
+    url: `${APP}/org/${ORG}/settings/storage`,
+  },
+  "disk_full-last.pt-BR": {
+    kind: "disk_full",
+    locale: "pt-BR",
+    level: "last",
+    computerName: "Computador da Padaria",
+    orgName: "Padaria Souza",
+    usedGb: 478,
+    sizeGb: 500,
+    biggerGb: 1000,
+    url: `${APP}/org/${ORG}/settings/storage`,
+  },
   "approval_digest-one.en": {
     kind: "approval_digest",
     locale: "en",
     orgName: "Souza Bakery",
     items: [{ agentName: "Theo", title: "Merge pull request #42: new order form", ageHours: 5 }],
     url: `${APP}/org/${ORG}/approvals?open=ap_91`,
-    afterHours: 4,
   },
   "approval_digest-many.en": {
     kind: "approval_digest",
@@ -152,7 +189,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
       },
     ],
     url: `${APP}/org/${ORG}/approvals`,
-    afterHours: 4,
   },
   "approval_digest-many.pt-BR": {
     kind: "approval_digest",
@@ -163,13 +199,11 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
       { agentName: "Lia", agentColor: "rose", title: "Publicar o site em produção", ageHours: 4.6 },
     ],
     url: `${APP}/org/${ORG}/approvals`,
-    afterHours: 4,
   },
   "computer_ready-ai.en": {
     kind: "computer_ready",
     locale: "en",
     orgName: "Souza Bakery",
-    specs: { cpus: 4, memoryGb: 8, diskGb: 100 },
     needsAi: true,
     hasAgents: true,
     crew: [THEO, ADA, LIA, ATLAS],
@@ -179,7 +213,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     kind: "computer_ready",
     locale: "pt-BR",
     orgName: "Padaria Souza",
-    specs: { cpus: 4, memoryGb: 8, diskGb: 100 },
     needsAi: true,
     hasAgents: true,
     url: `${APP}/org/${ORG}`,
@@ -188,7 +221,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     kind: "computer_ready",
     locale: "en",
     orgName: "Souza Bakery",
-    specs: { cpus: 4, memoryGb: 8, diskGb: 100 },
     needsAi: false,
     hasAgents: true,
     crew: [
@@ -202,7 +234,6 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     kind: "computer_ready",
     locale: "en",
     orgName: "Souza Bakery",
-    specs: null,
     needsAi: true,
     hasAgents: false,
     url: `${APP}/org/${ORG}`,
@@ -224,6 +255,16 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     email: "ana@estudio.com",
     url: `${APP}/org/${ORG}/settings/members?request=jr_7&do=approve`,
     denyUrl: `${APP}/org/${ORG}/settings/members?request=jr_7&do=deny`,
+  },
+  "join_request-outside.en": {
+    kind: "join_request",
+    locale: "en",
+    orgName: "Alves Studio",
+    name: "Bruno Lima",
+    email: "bruno@example.com",
+    url: `${APP}/org/${ORG}/settings/members?request=jr_8&do=approve`,
+    denyUrl: `${APP}/org/${ORG}/settings/members?request=jr_8&do=deny`,
+    outsideOf: "Northwind Consulting",
   },
   "join_answer-joined.en": {
     kind: "join_answer",
@@ -269,6 +310,182 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     code: "482913",
     email: "ana@padariasouza.com.br",
     support: null,
+    url: APP,
+  },
+  /** Before the account's address changes, to its current one: the code, and the new address it is for. */
+  "email_change_code.en": {
+    kind: "email_change_code",
+    locale: "en",
+    code: "482913",
+    email: "ana@souzabakery.com",
+    newEmail: "ana.souza@example.com",
+    support: "help@agentes.chat",
+    url: APP,
+  },
+  /** The same, on a server with no support address. */
+  "email_change_code.pt-BR": {
+    kind: "email_change_code",
+    locale: "pt-BR",
+    code: "482913",
+    email: "ana@padariasouza.com.br",
+    newEmail: "ana.souza@example.com",
+    support: null,
+    url: APP,
+  },
+  /** A sign-in for an account with no password: the code to type on the sign-in page. */
+  "sign_in_code.en": {
+    kind: "sign_in_code",
+    locale: "en",
+    code: "482913",
+    email: "ana@souzabakery.com",
+    support: "help@agentes.chat",
+    url: APP,
+  },
+  /** The same, on a server with no support address. */
+  "sign_in_code.pt-BR": {
+    kind: "sign_in_code",
+    locale: "pt-BR",
+    code: "482913",
+    email: "ana@padariasouza.com.br",
+    support: null,
+    url: APP,
+  },
+  /** To the new address: its link makes it the account's. */
+  "email_change_link.en": { kind: "email_change_link", locale: "en", url: VERIFY },
+  "email_change_link.pt-BR": { kind: "email_change_link", locale: "pt-BR", url: VERIFY },
+  /** To the address the account left: "This wasn't me". */
+  "email_changed.en": {
+    kind: "email_changed",
+    locale: "en",
+    email: "ana@souzabakery.com",
+    newEmail: "ana.souza@example.com",
+    url: `${APP}/email-undo?token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "email_changed.pt-BR": {
+    kind: "email_changed",
+    locale: "pt-BR",
+    email: "ana@padariasouza.com.br",
+    newEmail: "ana.souza@example.com",
+    url: `${APP}/email-undo?token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  /** A GitHub account linked to the account: "This wasn't me". */
+  "github_linked.en": {
+    kind: "github_linked",
+    locale: "en",
+    login: "ana-gh",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/New_York",
+    url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "github_linked.pt-BR": {
+    kind: "github_linked",
+    locale: "pt-BR",
+    login: "ana-gh",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/Sao_Paulo",
+    url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  /** An outside chat surface linked: "Not you? Unlink it". */
+  "surface_linked.en": {
+    kind: "surface_linked",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    orgName: "Souza Bakery",
+    url: `${APP}/email-undo?kind=surface&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "surface_linked.pt-BR": {
+    kind: "surface_linked",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    orgName: "Padaria Souza",
+    url: `${APP}/email-undo?kind=surface&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  /** Unlinked because the sender's identity there changed. */
+  "surface_unlinked.en": {
+    kind: "surface_unlinked",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    url: APP,
+  },
+  "surface_unlinked.pt-BR": {
+    kind: "surface_unlinked",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    url: APP,
+  },
+  /** A sender asked, from the surface, to link the account: the button opens the app's settings on the confirm step. */
+  "surface_request.en": {
+    kind: "surface_request",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    url: `${APP}/org/${ORG}/settings/notifications?link=asked`,
+  },
+  "surface_request.pt-BR": {
+    kind: "surface_request",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    url: `${APP}/org/${ORG}/settings/notifications?link=asked`,
+  },
+  /** The account's sender was linked to another account too: "Unlink mine" ends this account's own link. */
+  "surface_shared.en": {
+    kind: "surface_shared",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    url: `${APP}/email-undo?kind=surface&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "surface_shared.pt-BR": {
+    kind: "surface_shared",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    url: `${APP}/email-undo?kind=surface&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "surface_code.en": {
+    kind: "surface_code",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    code: "482913",
+    url: APP,
+  },
+  "surface_code.pt-BR": {
+    kind: "surface_code",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
+    code: "482913",
+    url: APP,
+  },
+  /** To an account with no workspace: typing it makes the person's workspace and links it. */
+  "surface_code-account.en": {
+    kind: "surface_code",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    code: "482913",
+    url: APP,
+    account: true,
+  },
+  /** A sender asked to link an account whose workspaces' assistants may not talk to it: nothing was linked. */
+  "surface_unavailable.en": {
+    kind: "surface_unavailable",
+    locale: "en",
+    surface: "Example Chat",
+    display: "12025550123",
+    url: APP,
+  },
+  "surface_unavailable.pt-BR": {
+    kind: "surface_unavailable",
+    locale: "pt-BR",
+    surface: "Example Chat",
+    display: "5511900000001",
     url: APP,
   },
   /** To an owner: a button to restore it. */
@@ -319,15 +536,18 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     now: { mode: "everyone", names: [] },
     url: `${APP}/org/${ORG}/agents/${ORG}?tab=settings&sec=audience`,
   },
-  /** An admin gave an agent a teammate's Claude plan (`use_others_plans`). */
-  "plan_lent.pt-BR": {
-    kind: "plan_lent",
+  /** An admin let everyone be answered on a teammate's Claude account that answered only its agents' owners. */
+  "account_opened.pt-BR": {
+    kind: "account_opened",
     locale: "pt-BR",
     orgName: "Padaria Souza",
     byName: "Carlos Souza",
-    agentName: "Ada",
+    account: "Trabalho",
     plan: "Claude",
-    url: `${APP}/org/${ORG}/notifications`,
+    right: "reply",
+    was: { mode: "owner", names: [] },
+    now: { mode: "everyone", names: [] },
+    url: `${APP}/org/${ORG}/settings/usage`,
   },
   /** A team waits for the workspace's first plan: what is ready, and the plans. */
   "plan_waiting.pt-BR": {
@@ -338,6 +558,41 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     channels: 3,
     routines: 2,
     url: `${APP}/org/${ORG}/settings/billing`,
+  },
+  /**
+   * Its first agent was picked from what the person's own AI proposed (ADR 0264): that agent, ready, and what it
+   * delivers on its first day, instead of the counts.
+   */
+  "plan_waiting-picked.en": {
+    kind: "plan_waiting",
+    locale: "en",
+    orgName: "Souza Bakery",
+    agents: 1,
+    channels: 1,
+    routines: 1,
+    url: `${APP}/org/${ORG}/settings/billing`,
+    picked: {
+      agentName: "Iara",
+      role: "Billing",
+      today: ["The list of who is late", "A reminder ready for each one"],
+      ai: "Claude",
+    },
+  },
+  /** Its second reminder, on the third day: the first day's deliveries that haven't started yet. */
+  "plan_waiting-picked-later.pt-BR": {
+    kind: "plan_waiting",
+    locale: "pt-BR",
+    orgName: "Padaria Souza",
+    agents: 1,
+    channels: 1,
+    routines: 1,
+    url: `${APP}/org/${ORG}/settings/billing`,
+    picked: {
+      agentName: "Caio",
+      role: "Cobrança",
+      today: ["A lista de quem está atrasado", "Um lembrete pronto para cada um"],
+      later: true,
+    },
   },
   /** Deleted by the person: the date, the workspace that closed with it, and how to come back. */
   "account_deleting.en": {
@@ -390,6 +645,33 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     orgNames: [],
     dueAt: null,
     timeZone: "UTC",
+    support: "help@agentes.chat",
+    url: APP,
+  },
+  /** One of our own sentences, written by an AI assistant, on a server with a support address. */
+  "support_reply.en": {
+    kind: "support_reply",
+    locale: "en",
+    reply: "received",
+    assistedByAi: true,
+    support: "help@agentes.chat",
+    url: APP,
+  },
+  /** Another of them, by a person; the server has no support address. */
+  "support_reply.pt-BR": {
+    kind: "support_reply",
+    locale: "pt-BR",
+    reply: "resolved",
+    assistedByAi: false,
+    support: null,
+    url: APP,
+  },
+  /** The operator's own words, in two paragraphs. */
+  "support_reply-text.en": {
+    kind: "support_reply",
+    locale: "en",
+    text: "The export stopped because the file was over the size limit.\nThe limit is higher now, so the same export works.",
+    assistedByAi: true,
     support: "help@agentes.chat",
     url: APP,
   },
@@ -464,8 +746,9 @@ export const PERSONAL_EMAIL_SAMPLES: Record<string, EmailTemplate> = Object.from
     "workspace_restored.en",
     "app_connected.en",
     "plan_opened.en",
-    "plan_lent.pt-BR",
     "plan_waiting.pt-BR",
+    "plan_waiting-picked.en",
+    "plan_waiting-picked-later.pt-BR",
   ].map((id) => {
     const sample = EMAIL_SAMPLES[id] as EmailTemplate;
     const orgName = sample.locale === "pt-BR" ? "Pessoal" : "Personal";

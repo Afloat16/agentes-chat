@@ -26,7 +26,7 @@ Meta's two apps also take two callbacks, which ship with the Threads phase:
 ## Telegram
 
 Nothing for the server. Each workspace makes its own bot: @BotFather, `/newbot`, then it pastes the token in Settings ›
-Connectors and MCPs › Telegram. To read and post in a group, it adds the bot there; to post in a channel, it makes the
+Apps › Telegram. To read and post in a group, it adds the bot there; to post in a channel, it makes the
 bot an admin. Free ([bots](https://core.telegram.org/bots)).
 
 ## X
@@ -106,7 +106,8 @@ bot an admin. Free ([bots](https://core.telegram.org/bots)).
 7. Then the Content Posting API audit, with usage estimates:
    https://developers.tiktok.com/application/content-posting-api. Until it passes, Direct Post is private and reaches
    at most 5 people a day; after it, set `CONNECTOR_TIKTOK_DIRECT_POST=on`.
-8. Variables: `CONNECTOR_TIKTOK_CLIENT_KEY` and `CONNECTOR_TIKTOK_CLIENT_SECRET`.
+8. Variables: `CONNECTOR_TIKTOK_CLIENT_KEY` and `CONNECTOR_TIKTOK_CLIENT_SECRET`. The server asks for every scope above
+   but `video.publish`: drafts are built, Direct Post (and `CONNECTOR_TIKTOK_DIRECT_POST`) comes after the audit.
 
 ## Snapchat
 

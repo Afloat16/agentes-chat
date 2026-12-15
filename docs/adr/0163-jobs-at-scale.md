@@ -47,9 +47,15 @@ every other workspace's routines wait behind it.
 4. **Growth, and what stops it.** Every 30 s, a lane whose jobs waited over 2 s doubles, within its limit and the
    total's, quick first; one that waited for nothing and used half its slots or fewer halves, never below where it
    started. Nothing grows while the processor is busy (over 30 of the step's 300 timer beats late by 100 ms or more,
-   each beat a long block swallowed counted), the database is slow (a `select 1` over 100 ms, waiting for a
-   connection included) or the process holds over 70% of its memory; past 85%, the long lane halves. The runs it
-   holds go on, no new one starts until they fit, and quick jobs keep their own slots.
+   each beat a long block swallowed counted) or the database is slow (a `select 1` over 100 ms, waiting for a
+   connection included), and the lanes grow only by the slots the memory left under 80% holds (`RUN_MEMORY_BYTES`
+   each); past 85%, the long lane halves, and between the two nothing grows or halves, so memory a process keeps
+   doesn't shed at the line it just grew to. The runs it holds go on, no new one starts until they fit, and quick jobs
+   keep their own slots. While something brakes, a quiet step halves nothing: the brake would keep the lane from
+   growing back, and a process that held more memory each hour (a leak) ratcheted its long lane down to a third in
+   two hours. The limits stay those worked out at boot: worked out again from a leaking process's memory, the long
+   one fell to where the lane starts once the process held half its memory, and the lane, halved on quiet steps with
+   nothing braking, could no longer grow back.
 5. **Worker processes.** `SERVER_ROLE=worker` runs the jobs and the timers, with no app, API, sockets, operator API
    or usage report; over HTTP it answers `/api/health` alone, so its container turns healthy and a deploy that waits
    for it goes on. Every process claims from the same queue without two holding a job at once (a job whose process
@@ -59,7 +65,10 @@ every other workspace's routines wait behind it.
    socket knows (`Presence` is in memory). PostgreSQL only.
    - Migrations: processes booting together take turns on an advisory lock (`MIGRATIONS_LOCK`, on a connection of
      its own): drizzle's migrator takes none, and two of them would both apply, and both record, a migration with no
-     DDL, which every later boot then refuses. A worker may leave them to the app (`RUN_MIGRATIONS_ON_BOOT=false`).
+     DDL, which every later boot then refuses. A process that finds the lock taken asks again every half second
+     instead of waiting inside `pg_advisory_lock`: a session waiting there holds a snapshot, and a migration that
+     builds an index concurrently (`migrateInSteps`) ends only once every older snapshot is gone, so the two would
+     wait for each other. A worker may leave them to the app (`RUN_MIGRATIONS_ON_BOOT=false`).
    - Caches: an invalidation of the per-process caches (scopes, members, credentials, settings) made in one process
      is published over the Postgres pub/sub and applied in every other one, which never publishes it again. A process
      whose LISTEN came back after a gap forgets everything it cached: what was sent meanwhile never reached it.
@@ -89,3 +98,53 @@ every other workspace's routines wait behind it.
   pushes to the app; cache invalidations across processes, and a LISTEN gap that clears them; the worker's health
   check. On a real server only (`TEST_DATABASE_URL`): a claim skips the jobs another worker is taking, and
   processes booting together record each migration once.
+
+## Addendum (2026-11-23): overload, restarts and the slots' ceiling
+
+A process that fell behind (its memory nearly full, runs waiting minutes to be claimed) was restarted; the runs left
+waiting all started in its first seconds while every app reconnected to it at once and read everything again, so
+it fell behind again. Four changes keep a process that falls behind from taking everything with it:
+
+- **Load shedding** (server `load-shed.ts`, `watchLoad`): every 5 s the process reads its event loop's p99 delay and
+  how long a `select 1` waits for a connection; past `LOAD_SHED_EVENT_LOOP_MS` or `LOAD_SHED_DB_WAIT_MS` it is
+  overloaded: new WebSocket upgrades and `GET /api/app/*` get a 503 `server_busy` with a `Retry-After` of 5 to 15 s
+  (spread, so they don't all return in the same second); writes, sign-in and open sockets carry on. With
+  `LOAD_SHED_MAX_SOCKETS` apps connected only new upgrades get the 503. `/api/health` says `overloaded` with a 200, and
+  `/api/health?load=1` with a 503, so a proxy's active health check across several processes steers new requests to
+  another one. Not 503 by default: overload often hits every process at once (one database) and passes by itself,
+  and a container's health check, a deploy's wait, an uptime monitor or a single process's proxy would take it for
+  down. Links a person opens (a provider's OAuth return, a download) are never shed. The web and phone apps try a busy read again after its
+  `Retry-After` (client `busy-retry.ts`), up to 6 times.
+- **Stale sockets** (server `realtime/ws.ts`): Bun's own heartbeat (`sendPings`, `idleTimeout`) closes a socket that
+  answers nothing for 2 minutes. Each app connection now sends its own id (`?tab=`): its new socket replaces the one
+  it left behind in this process at once, instead of both holding subscriptions until the timeout. A person has at
+  most 50 sockets per process; past that a new one gets a 429 with `Retry-After`.
+- **A ramp after a restart** (`createOutboxPump`'s `startupRamp`, `STARTUP_RAMP_MS`): for its first minute a process
+  starts long jobs at most a tenth of its starting long slots per second; quick jobs don't wait for it.
+- **A ceiling by connections** (`laneLimits`, `JOBS_PER_DB_CONNECTION`): unless `OUTBOX_MAX_IN_FLIGHT_CEILING` says
+  otherwise, the lanes together grow to 8 jobs per database connection at most, not as far as memory alone allows.
+  At boot the server warns when `DATABASE_POOL_MAX` is below one connection per 4 starting slots (`poolNeededFor`).
+
+Tests: server `load-shed.test.ts` (each signal, the 503s and the health check, writes and open sockets carrying on,
+a tab's socket replaced, the per-person cap); engine `outbox.test.ts` (the ramp, the ceiling, `poolNeededFor`);
+client `busy-retry-lib.test.ts`, `realtime.test.ts` (the tab id).
+
+## Addendum (2026-12-06): a cap per workspace, gates that don't wait on their locks
+
+Taking turns orders the claims but caps nothing: a workspace alone in a lane for a moment took every slot, and its
+slow jobs then held them, and the database connections behind them, while other workspaces' jobs came in.
+
+- **A cap per workspace and lane** (`claimWhere`'s `cap`, `workspaceCapOf`, `ClaimOptions.workspaceCaps`): while
+  another workspace (or, for jobs of none, another kind) has jobs due or running in a lane, a workspace holds at most
+  a quarter of that lane's slots in the claiming process, at least 2, across every process (`busy` counts them all).
+  The quick lane counts every slot it may take now. Alone in the lane, it still takes every slot. The cap grows with
+  the slots; `OUTBOX_MAX_PER_WORKSPACE` sets it instead. It is checked as the claim ranks, so workers claiming at the
+  same instant may each fill it once.
+- **Gates that look again instead of waiting** (`tryXactLock`): a computer's room gate (`room:`, and a sign-in's
+  `sign-in:`), a key's line (`key-line:`) and a parked wake's look (`inbox:`) take their advisory lock only if it is
+  free within a few looks 25 ms apart (its holders keep it for a few short queries, so a gate that only raced another
+  one goes on). Busy, they answer when to look again (`ROOM_BEHIND_RETRY_MS`, `KEY_LINE_SPACING_MS`, the next look after
+  `INBOX_LOOK_MS`) instead of holding a connection while they wait.
+
+Tests: engine `outbox.test.ts` (a burst of 500 against another workspace's jobs, the pump's default cap),
+`calm-wakes.test.ts` (a busy room gate, a busy parked wake), `key-line.test.ts` (a busy line).

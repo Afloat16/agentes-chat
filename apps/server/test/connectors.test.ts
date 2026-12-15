@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createFakeComposioClient, createFakeErrorReporter, createFakeMailConnector } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
-import { type McpConnect, mcpPreset } from "@agenteschat/engine";
-import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+import { eq, schema } from "@agenteschat/db";
+import { desktopBackLink, type McpConnect, mcpPreset } from "@agenteschat/engine";
+import { browser, createTestServer, joinByInvitation, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
 afterEach(() => t.close());
@@ -188,7 +190,11 @@ test("connectors API: the phone app's OAuth hands the code back to the app, whic
   const toDesktop = await systemBrowser(`/api/app/connectors/oauth/callback?state=${desktop}&code=abc`, {
     origin: null,
   });
-  const desktopLink = new URL(toDesktop.headers.get("location") ?? "");
+  // Through the browser's page that says where the person went (the tab no longer stands on the provider's page).
+  const toPage = new URL(toDesktop.headers.get("location") ?? "");
+  expect(toPage.pathname).toBe("/desktop/back");
+  expect(toPage.search).toBe("");
+  const desktopLink = new URL(desktopBackLink(toPage.href));
   expect(`${desktopLink.protocol}//${desktopLink.host}${desktopLink.pathname}`).toBe(
     "agenteschat://desktop/connectors/oauth",
   );
@@ -210,7 +216,7 @@ test("connectors API: the phone app's OAuth hands the code back to the app, whic
     `/api/app/connectors/oauth/callback?state=${refusedDesktop}&error=access_denied`,
     { origin: null },
   );
-  expect(noDesktop.headers.get("location")).toBe(
+  expect(desktopBackLink(noDesktop.headers.get("location") ?? "")).toBe(
     `agenteschat://desktop/connectors/oauth?org=${orgId}&error=access_denied`,
   );
 
@@ -219,8 +225,10 @@ test("connectors API: the phone app's OAuth hands the code back to the app, whic
   const signedOut = await systemBrowser(`/api/app/connectors/oauth/callback?state=${webAgain}&code=abc`, {
     origin: null,
   });
-  const signIn = new URL(signedOut.headers.get("location") ?? "");
-  expect(signIn.origin + signIn.pathname).toBe("http://localhost:3000/login");
+  // A path: the sign-in page at the origin the browser asked.
+  const signedOutAt = signedOut.headers.get("location") ?? "";
+  expect(signedOutAt).toStartWith("/login?");
+  const signIn = new URL(signedOutAt, "http://localhost:3000");
   expect(signIn.searchParams.get("redirect")).toBe(`/api/app/connectors/oauth/callback?state=${webAgain}&code=abc`);
   const finished = await app(signIn.searchParams.get("redirect") ?? "", { origin: null });
   expect(finished.headers.get("location")).toBe("http://localhost:3000/settings?connected=github&outcome=reconnected");
@@ -408,6 +416,8 @@ test("one-click servers that haven't approved agentes.chat: `soon`, refused by i
   };
   const soon = (id: string) => presets.find((p) => p.id === id)?.soon;
   expect(["asana", "vercel", "figma", "linear", "calendly"].map(soon)).toEqual([true, true, true, false, false]);
+  // Vercel takes an app on the person's computer (ADR 0299), and stays `soon` until a real sign-in proves it.
+  expect(presets.find((p) => p.id === "vercel")).toMatchObject({ soon: true, viaComputer: true });
   const { connectors } = (await (await owner("/api/app/connectors/catalog")).json()) as { connectors: Listed[] };
   expect(connectors.find((c) => c.id === "asana")).toMatchObject({ available: false, soon: true });
   expect(connectors.find((c) => c.id === "notion")).toMatchObject({ available: true, soon: false });
@@ -428,6 +438,88 @@ test("one-click servers that haven't approved agentes.chat: `soon`, refused by i
     detail: "invalid_redirect_uri: One or more redirect URIs are not allowed",
   });
   expect(asked).toContain("https://mcp.asana.com/register");
+});
+
+test("Meta Ads without this server's Meta app: one click, refused registration, then the admin's own app (its secret never returned)", async () => {
+  const ADS = "https://mcp.facebook.com/ads";
+  const http = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === ADS && init?.method === "POST") {
+      return new Response("", {
+        status: 401,
+        headers: {
+          "www-authenticate":
+            'Bearer resource_metadata="https://mcp.facebook.com/.well-known/oauth-protected-resource/ads"',
+        },
+      });
+    }
+    if (url === "https://mcp.facebook.com/.well-known/oauth-protected-resource/ads") {
+      return Response.json({
+        resource: ADS,
+        authorization_servers: ["https://www.facebook.com/ads"],
+        scopes_supported: ["ads_read"],
+      });
+    }
+    if (url === "https://www.facebook.com/.well-known/oauth-authorization-server/ads") {
+      return Response.json({
+        issuer: "https://www.facebook.com/ads",
+        authorization_endpoint: "https://www.facebook.com/v27.0/dialog/oauth",
+        token_endpoint: "https://graph.facebook.com/v27.0/oauth/access_token",
+        registration_endpoint: "https://mcp.facebook.com/.well-known/register/ads",
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+      });
+    }
+    if (url === "https://mcp.facebook.com/.well-known/register/ads") {
+      return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
+    }
+    return new Response("not found", { status: 404 });
+  }) as unknown as typeof fetch;
+  t = await createTestServer({ http, resolveHost: async () => ["93.184.216.34"] });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const { connectors } = (await (await owner("/api/app/connectors/catalog")).json()) as { connectors: Listed[] };
+  expect(connectors.find((c) => c.id === "meta-ads")).toMatchObject({
+    kind: "remote_mcp",
+    available: true,
+    soon: false,
+  });
+  const connect = () => owner(`/api/app/organizations/${orgId}/connectors/presets/meta-ads/connect`, { json: {} });
+  expect(await (await connect()).json()).toEqual({
+    status: "needs_key",
+    reason: "not_approved",
+    detail: "invalid_client_metadata",
+  });
+
+  const path = `/api/app/organizations/${orgId}/connector-oauth-clients`;
+  const member = await joinByInvitation(t, owner, orgId, "ada@example.com", { role: "member" });
+  const refused = await member(path, { method: "PUT", json: { serverUrl: ADS, clientId: "1234567890" } });
+  expect(refused.status).toBe(403);
+  expect((await member(`${path}?serverUrl=${encodeURIComponent(ADS)}`)).status).toBe(403);
+
+  const saved = await owner(path, {
+    method: "PUT",
+    json: { serverUrl: ADS, clientId: "1234567890", clientSecret: "fake-app-secret" },
+  });
+  expect(saved.status).toBe(200);
+  const body = await saved.text();
+  expect(body).not.toContain("fake-app-secret");
+  expect(JSON.parse(body)).toEqual({
+    redirectUri: `${t.config.PUBLIC_URL.replace(/\/$/, "")}/api/app/connectors/oauth/callback`,
+    issuer: "https://www.facebook.com/ads",
+    client: { clientId: "1234567890", hasSecret: true, scopes: null },
+  });
+  expect(await (await owner(`${path}?serverUrl=${encodeURIComponent(ADS)}`)).text()).not.toContain("fake-app-secret");
+  const started = (await (await connect()).json()) as { status: string; authorizeUrl: string };
+  expect(started.status).toBe("oauth");
+  expect(new URL(started.authorizeUrl).searchParams.get("client_id")).toBe("1234567890");
+
+  const removed = await owner(`${path}?issuer=${encodeURIComponent("https://www.facebook.com/ads")}`, {
+    method: "DELETE",
+  });
+  expect(removed.status).toBe(204);
+  expect(await (await connect()).json()).toMatchObject({ status: "needs_key", reason: "not_approved" });
 });
 
 test("catalog: with its OAuth app configured, our Linear connector replaces the one-click server", async () => {
@@ -485,8 +577,9 @@ test("connector tools API: classified on listing (judge for ambiguous names), se
   const by = Object.fromEntries(started.server.tools.map((x) => [x.name, x]));
   expect(by.campaign_list).toMatchObject({ level: "read", sensitive: false, pending: false, subject: "campaign" });
   expect(by.campaign_delete).toMatchObject({ level: "approval", sensitive: true, pending: false });
+  // The judge's "write" is a guess: it comes in asking for approval, marked new (ADR 0016 addendum of 2026-12-09).
   expect(by.pixel_track).toMatchObject({
-    level: "write",
+    level: "approval",
     pending: true,
     suggestionReason: "changes_undoable",
     nameParts: { verb: "track", words: ["pixel"] },
@@ -504,20 +597,6 @@ test("connector tools API: classified on listing (judge for ambiguous names), se
   expect(ok.tools.find((x) => x.name === "pixel_track")?.pending).toBe(false);
 
   // A changed tool applies itself (ADR 0117): nothing waits, and an installed app that still accepts gets a success.
-  const waiting = () =>
-    t.db
-      .select({ pending: schema.connectorToolPins.pendingFingerprint })
-      .from(schema.connectorToolPins)
-      .where(
-        and(
-          eq(schema.connectorToolPins.connectionId, started.server.id),
-          eq(schema.connectorToolPins.toolName, "campaign_list"),
-        ),
-      );
-  await t.db
-    .update(schema.connectorToolPins)
-    .set({ pendingFingerprint: "v2", pendingDescription: "List campaigns, v2", pendingSchema: { type: "object" } })
-    .where(eq(schema.connectorToolPins.connectionId, started.server.id));
   const changes = await owner(`/api/app/organizations/${orgId}/connectors/tool-changes`);
   expect(await changes.json()).toEqual({ changes: [] });
   const one = await owner(
@@ -529,8 +608,54 @@ test("connector tools API: classified on listing (judge for ambiguous names), se
     json: {},
   });
   expect([all.status, await all.json()]).toEqual([200, { accepted: 0 }]);
-  // The endpoints change nothing: the next listing by an agent settles what waited.
-  expect(await waiting()).toEqual([{ pending: "v2" }]);
+});
+
+test("a server's own instructions: shown as agents read them to who may change it, turned off with the tools' save", async () => {
+  const said = "Call preview_change before apply_change.\n\nAsk the person before apply_change.";
+  const mcpConnect: McpConnect = async () => ({
+    listTools: async () => [{ name: "preview_change", inputSchema: { type: "object" }, readOnlyHint: true }],
+    callTool: async () => ({ content: "ok", isError: false }),
+    instructions: () => `  ${said}\n`,
+    close: async () => {},
+  });
+  t = await createTestServer({ mcpConnect, resolveHost: async () => ["93.184.216.34"] });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const custom = `/api/app/organizations/${orgId}/connectors/custom`;
+  const started = (await (
+    await owner(custom, { json: { serverUrl: "https://changes.example.com/mcp", apiKey: "chg_secret_12345" } })
+  ).json()) as { server: { id: string; instructions: unknown; useInstructions: boolean } };
+  // Trimmed, whole (under the limit), and on.
+  expect(started.server).toMatchObject({
+    instructions: { text: said, cut: false, maxChars: 4000 },
+    useInstructions: true,
+  });
+
+  const save = (as: typeof owner, body: Record<string, unknown>) =>
+    as(`${custom}/${started.server.id}/tools`, {
+      method: "PUT",
+      json: { label: "Changes", tools: [{ name: "preview_change", access: "read", label: "Preview" }], ...body },
+    });
+  // Who may only read the workspace's connectors neither changes it nor reads the text.
+  const member = await joinByInvitation(t, owner, orgId, "ada@example.com", { role: "member" });
+  expect((await save(member, { useInstructions: false })).status).toBe(403);
+  const theirs = (await (await member(custom)).json()) as { servers: { instructions: unknown }[] };
+  expect(theirs.servers.map((s) => s.instructions)).toEqual([null]);
+
+  const off = await save(owner, { useInstructions: false });
+  expect(off.status).toBe(200);
+  expect(await off.json()).toMatchObject({ useInstructions: false, instructions: { text: said } });
+  // Left out, the switch stays as it was.
+  expect(await (await save(owner, {})).json()).toMatchObject({ useInstructions: false });
+  const listed = (await (await owner(custom)).json()) as { servers: { useInstructions: boolean }[] };
+  expect(listed.servers.map((s) => s.useInstructions)).toEqual([false]);
+  // The change is in the audit log once, on the save that made it.
+  const audits = await t.db
+    .select({ details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(eq(schema.auditLog.action, "connector.custom_tools_classified"));
+  expect(audits.map((a) => (a.details as { useInstructions?: boolean }).useInstructions)).toEqual([false, undefined]);
 });
 
 /**
@@ -763,3 +888,176 @@ test("through Composio (ADR 0107): Drive from the catalog, Composio's page with 
   expect(composio.state.grantsKept).toContain(account);
   expect(composio.state.revokedAccounts).toEqual([]);
 });
+
+test("request headers for a server by address (ADR 0186): taken by the route, named in every answer, their values in none", async () => {
+  const value = "fake-gate-pass";
+  const sessions: Record<string, string>[] = [];
+  const mcpConnect: McpConnect = async (_connection, headers) => {
+    sessions.push(headers);
+    return {
+      listTools: async () => [],
+      callTool: async () => ({ content: "ok", isError: false }),
+      close: async () => {},
+    };
+  };
+  t = await createTestServer({
+    mcpConnect,
+    resolveHost: async () => ["93.184.216.34"],
+    // The server answers whoever asks with the headers.
+    http: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
+  });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const custom = `/api/app/organizations/${orgId}/connectors/custom`;
+  const connect = (json: Record<string, unknown>) =>
+    owner(custom, { json: { serverUrl: "https://tools.example.com/mcp", label: "Tools", ...json } });
+
+  // A refusal says which row, by name and place, and nothing of what was typed in it.
+  const refused = await connect({
+    headers: [
+      { name: "X-API-Key", value },
+      { name: "Host", value },
+    ],
+  });
+  expect(refused.status).toBe(400);
+  const refusal = await refused.text();
+  expect(JSON.parse(refusal).error).toMatchObject({
+    code: "connector.header_reserved",
+    params: { header: "Host", index: 1 },
+  });
+
+  const res = await connect({ headers: [{ name: "X-API-Key", value }] });
+  expect(res.status).toBe(200);
+  const started = await res.text();
+  const { server } = JSON.parse(started) as { server: { id: string; authType: string; headerNames: string[] } };
+  expect(server).toMatchObject({ authType: "api_key", headerNames: ["X-API-Key"] });
+  expect(sessions.at(-1)).toEqual({ "x-api-key": value });
+
+  // Reconectar with a new key and no list: the header stays.
+  const again = await connect({ apiKey: "test-key", connectionId: server.id });
+  const reconnected = await again.text();
+  expect(JSON.parse(reconnected)).toMatchObject({ outcome: "reconnected", server: { headerNames: ["X-API-Key"] } });
+  expect(sessions.at(-1)).toEqual({ "x-api-key": value, authorization: "Bearer test-key" });
+
+  const listed = await (await owner(custom)).text();
+  expect(listed).toContain('"headerNames":["X-API-Key"]');
+  const audit = await (await owner(`/api/app/organizations/${orgId}/audit`)).text();
+  expect(audit).toContain("connector.custom_reconnected");
+  expect(refusal + started + reconnected + listed + audit).not.toContain(value);
+
+  // Saved headers that can't be read any more (sealed under a key this server no longer has): a refusal that says
+  // so, never a failure of ours, and a list in the request still goes through.
+  await t.db
+    .update(schema.connectorConnections)
+    .set({ kekId: "gone" })
+    .where(eq(schema.connectorConnections.id, server.id));
+  const unreadable = await connect({ apiKey: "test-key", connectionId: server.id });
+  expect(unreadable.status).toBe(400);
+  expect(JSON.parse(await unreadable.text()).error).toMatchObject({ code: "connector.headers_unreadable" });
+  const removed = await connect({ apiKey: "test-key", connectionId: server.id, headers: [] });
+  expect(await removed.json()).toMatchObject({ outcome: "reconnected", server: { headerNames: [] } });
+
+  const doc = (await (await owner("/api/openapi.json")).json()) as {
+    components: { schemas: { CustomServer: { properties: Record<string, unknown>; required: string[] } } };
+  };
+  expect(doc.components.schemas.CustomServer.required).toContain("headerNames");
+});
+
+test("our client ID metadata document (ADR 0297): served at its own URL, which is its client_id, with no redirect", async () => {
+  const web = mkdtempSync(join(tmpdir(), "agentes-web-"));
+  writeFileSync(join(web, "index.html"), "<!doctype html><title>app</title>");
+  t = await createTestServer({ webDir: web });
+  try {
+    const res = await t.app.request("/oauth/connector-client", { headers: { origin: "https://auth.example.com" } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual({
+      client_id: `${ORIGIN}/oauth/connector-client`,
+      client_name: "agentes.chat",
+      client_uri: ORIGIN,
+      redirect_uris: [`${ORIGIN}/api/app/connectors/oauth/callback`],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    });
+  } finally {
+    rmSync(web, { recursive: true, force: true });
+  }
+});
+
+for (const promised of [true, false]) {
+  test(`RFC 9207: a code whose \`iss\` isn't its sign-in's issuer is refused before it is traded (${promised ? "a server that says it sends one" : "one that doesn't say, as an attacker's"})`, async () => {
+    const SERVER = "https://mcp.example.com/mcp";
+    let traded = 0;
+    const http = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === SERVER && init?.method === "POST") {
+        return new Response("", {
+          status: 401,
+          headers: {
+            "www-authenticate":
+              'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
+          },
+        });
+      }
+      if (url === "https://mcp.example.com/.well-known/oauth-protected-resource/mcp") {
+        return Response.json({ resource: SERVER, authorization_servers: ["https://auth.example.com"] });
+      }
+      if (url === "https://auth.example.com/.well-known/oauth-authorization-server") {
+        return Response.json({
+          issuer: "https://auth.example.com",
+          authorization_endpoint: "https://auth.example.com/authorize",
+          token_endpoint: "https://auth.example.com/token",
+          registration_endpoint: "https://auth.example.com/register",
+          code_challenge_methods_supported: ["S256"],
+          ...(promised ? { authorization_response_iss_parameter_supported: true } : {}),
+        });
+      }
+      if (url === "https://auth.example.com/register")
+        return Response.json({ client_id: "fake-client" }, { status: 201 });
+      if (url === "https://auth.example.com/token") {
+        traded++;
+        return Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+    t = await createTestServer({ http, resolveHost: async () => ["93.184.216.34"] });
+    const owner = browser(t);
+    await signUp(owner, "owner@example.com");
+    const { orgId } = await seedOrg(owner);
+    const start = async () => {
+      const res = await owner(`/api/app/organizations/${orgId}/connectors/custom`, {
+        json: { serverUrl: SERVER, returnTo: "/settings/connectors" },
+      });
+      const started = (await res.json()) as { status: string; authorizeUrl: string };
+      expect(started.status).toBe("oauth");
+      return new URL(started.authorizeUrl).searchParams.get("state") ?? "";
+    };
+    const back = async (state: string, query: string) =>
+      (await owner(`/api/app/connectors/oauth/callback?state=${state}&${query}`)).headers.get("location") ?? "";
+    const said = (code: string) => `${ORIGIN}/settings/connectors?connector_error=${code}`;
+    const other = `iss=${encodeURIComponent("https://other.example.com")}`;
+    expect(await back(await start(), `code=abc&${other}`)).toBe(said("connector.wrong_issuer"));
+    // A cancel at the vendor trades nothing: said as one, whatever its `iss`.
+    expect(await back(await start(), "error=access_denied")).toBe(said("cancelled"));
+    expect(await back(await start(), `error=access_denied&${other}`)).toBe(said("cancelled"));
+    if (promised) {
+      expect(await back(await start(), "code=abc")).toBe(said("connector.missing_issuer"));
+      expect(traded).toBe(0);
+    } else {
+      // Not promised: a code with no `iss` goes on, as before RFC 9207.
+      expect(traded).toBe(0);
+      expect(await back(await start(), "code=abc")).not.toContain("issuer");
+      expect(traded).toBe(1);
+    }
+    // Its own issuer: on to the trade.
+    const before = traded;
+    expect(await back(await start(), `code=abc&iss=${encodeURIComponent("https://auth.example.com")}`)).not.toContain(
+      "issuer",
+    );
+    expect(traded).toBe(before + 1);
+  });
+}

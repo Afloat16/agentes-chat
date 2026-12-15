@@ -1,4 +1,4 @@
-/* A card of proposals for several agents: each change once, then its rows (face, name, what changes, switch). */
+/* A card of proposals for several agents: each change once, then its rows (face, name, how it ended, what changes). */
 .proposal-section {
   display: flex;
   flex-direction: column;
@@ -14,10 +14,15 @@
   gap: var(--space-2);
   container-type: inline-size;
 }
-/* A MediaRow: the face, the name and its switch on one line, what changes under them. */
+/* A MediaRow: the face, the name and how it ended on one line, what changes under them. */
 .proposal-row {
   font-size: 13.5px;
   line-height: 20px;
+}
+/* Undo is a ghost as tall as a small control: the name's line is as tall as it, so the row keeps as much room above it
+   as below (the kit's axis counts only plated buttons). */
+.proposal-row:has(> .ac-mediarow__end .ac-btn--sm) {
+  --mediarow-axis: max(var(--mediarow-face), var(--control-h-sm));
 }
 .proposal-row > .ac-mediarow__face > .ac-icon {
   color: var(--ink-muted);
@@ -37,13 +42,37 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+/* Why the agent's review applied a row or left it out (ADR 0219): a line of its own, under what it changes. */
+.proposal-row__why {
+  display: block;
+}
 /* In a request card: light rows under the well, a hairline between them. */
 .rq .proposal-rows {
   gap: 0;
   margin-top: 8px;
 }
+/* Its faces and names on the card's own columns. */
 .rq .proposal-row {
+  --mediarow-face: var(--rq-mark);
   padding: 8px 0;
+}
+/* What an agent's instructions say (a rule card): who, then their line. As wide as its words: the card is a bubble. */
+.rq--ask .proposal-rows {
+  container-type: normal;
+}
+.proposal-row__who {
+  --who-face: var(--rq-mark);
+  --who-gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}
+/* A long name wraps beside its face, never under it. */
+.proposal-row__who > span {
+  padding-inline-start: var(--rq-words);
+  text-indent: calc(-1 * var(--rq-words));
 }
 .rq .proposal-row + .proposal-row {
   border-top: 1px solid var(--line);
@@ -53,14 +82,12 @@
 .rh-cards {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-4);
 }
 .rh-cards > p {
   margin: 0;
 }
-
-/* A proposal's change (Propostas): its eyebrow and "Editar antes de aceitar" in an `.ac-actline`, the button under
-   the eyebrow when they don't share a line, on its middle when they do. */
-.proposal-change__head {
-  align-items: center;
+/* The stack's gap alone parts its cards: a request card's own room (request-card.css) would add to it. */
+.rh-cards > .rq {
+  margin: 0;
 }

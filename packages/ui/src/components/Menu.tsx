@@ -2,7 +2,14 @@ import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { cx } from "../cx";
 import { EDGE_ROOM } from "../floating";
+import { PHONE_QUERY, useMatchMedia, useSideWithRoom } from "../hooks/useMatchMedia";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon, type IconName } from "../icons/Icon";
+import { Button } from "./Button";
+import { useKitWords } from "./KitWords";
+
+/** The room Radix leaves a dropdown on its side: `.ac-menu--dropdown`'s height cap. */
+const ROOM = "--radix-dropdown-menu-content-available-height";
 
 /** Dropdown menu (Radix DropdownMenu: arrow keys, typeahead, Esc, focus return). */
 export function Menu({
@@ -24,15 +31,20 @@ export function Menu({
   /** Once it has closed, just before focus goes back to the trigger. */
   onClosed?: () => void;
 }) {
+  const placed = useSideWithRoom(side);
+  // Taller than the room on its side: on the other side if that holds it, else over its trigger, whole, as far as the
+  // window holds it (it scrolls only past that).
+  const fit = usePullToFit(ROOM);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
+          ref={fit.ref}
           className={cx("ac-menu ac-menu--dropdown", className)}
           align={align}
-          side={side}
-          sideOffset={4}
+          side={fit.side ?? placed}
+          sideOffset={4 - fit.pull}
           collisionPadding={EDGE_ROOM}
           aria-label={label}
           onCloseAutoFocus={(e) => {
@@ -45,6 +57,70 @@ export function Menu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/**
+ * The ⋯ of a row, a card or a head: a 32 ghost icon trigger at the end of its line, its menu aligned to the trigger's
+ * end (`align="start"` for a trigger at the start of its line, so the menu opens over what it acts on). Long lists of
+ * choices inside go in a `MenuSub` ("Department ▸").
+ */
+export function MoreMenu({
+  label,
+  children,
+  disabled,
+  loading,
+  plain,
+  tabIndex,
+  title,
+  className,
+  side,
+  align = "end",
+  onClosed,
+}: {
+  /** The trigger's and the menu's name ("Actions for Ada"); "More options" in the person's language by default. */
+  label?: string;
+  /** The trigger's hover words when shorter than its name ("More actions" for "More actions: Fix the link"). */
+  title?: string;
+  children: ReactNode;
+  disabled?: boolean;
+  /** What one of its entries started is still running (the trigger keeps its size). */
+  loading?: boolean;
+  /** A bordered trigger at the size of the plain buttons beside it (a details pane's actions). */
+  plain?: boolean;
+  /** -1 in a list whose rows take the keys (a slide rail): the row reaches it, Tab skips it. */
+  tabIndex?: number;
+  /** On the trigger (a row's place for it). */
+  className?: string;
+  side?: "top" | "bottom" | "left" | "right";
+  align?: "start" | "end";
+  onClosed?: () => void;
+}) {
+  const words = useKitWords();
+  const name = label ?? words.more;
+  return (
+    <Menu
+      align={align}
+      side={side}
+      label={name}
+      onClosed={onClosed}
+      trigger={
+        <Button
+          variant={plain ? undefined : "ghost"}
+          size={plain ? undefined : "sm"}
+          iconOnly
+          icon="more"
+          className={cx("ac-more", className)}
+          disabled={disabled}
+          loading={loading}
+          tabIndex={tabIndex}
+          aria-label={name}
+          title={title ?? name}
+        />
+      }
+    >
+      {children}
+    </Menu>
   );
 }
 
@@ -83,7 +159,9 @@ export function MenuItem({
         icon && <Icon name={icon} />
       )}
       <span className="ac-menu__label">
-        {children}
+        {/* The name as an element: a list with faces lays name and description on one line, and a bare text node
+            there would give way to the description word by word. */}
+        {description ? <span>{children}</span> : children}
         {description && <span className="ac-menu__desc">{description}</span>}
       </span>
       {hint && <span className="ac-menu__hint">{hint}</span>}
@@ -144,8 +222,31 @@ export function MenuRadioGroup({
   );
 }
 
-/** An item that opens a menu of its own beside it (→, Enter or the pointer). ← goes back to the item. */
+/**
+ * An item that opens a menu of its own beside it (→, Enter or the pointer). ← goes back to the item. A phone has no
+ * room beside a menu: there the item unfolds its choices under it, in the same menu.
+ */
 export function MenuSub({ icon, label, children }: { icon?: IconName; label: ReactNode; children: ReactNode }) {
+  const phone = useMatchMedia(PHONE_QUERY);
+  const [open, setOpen] = useState(false);
+  if (phone)
+    return (
+      <DropdownMenu.Group>
+        <DropdownMenu.Item
+          className="ac-menu__item"
+          aria-expanded={open}
+          onSelect={(e) => {
+            e.preventDefault();
+            setOpen(!open);
+          }}
+        >
+          {icon && <Icon name={icon} />}
+          <span className="ac-menu__label">{label}</span>
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={16} className="ac-menu__chevron" />
+        </DropdownMenu.Item>
+        {open && children}
+      </DropdownMenu.Group>
+    );
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger className="ac-menu__item">
@@ -168,8 +269,9 @@ export function MenuSub({ icon, label, children }: { icon?: IconName; label: Rea
 }
 
 /**
- * An on/off item ("Mostrar canceladas"): a check at its end when on; the menu stays open, unless `closes` (a choice
- * that settles the menu, beside checkable ones).
+ * An on/off item ("Mostrar canceladas", a person's cargos): the kit's checkbox at its end, ticked or not, and the menu
+ * stays open, so several are picked in one visit. `closes`: a choice that settles the menu (one of a list, beside
+ * checkable ones) shows the select's check instead.
  */
 export function MenuCheckboxItem({
   checked,
@@ -213,13 +315,25 @@ export function MenuCheckboxItem({
         icon && <Icon name={icon} />
       )}
       <span className="ac-menu__label">
-        {children}
+        {description ? <span>{children}</span> : children}
         {description && <span className="ac-menu__desc">{description}</span>}
       </span>
       {hint && <span className="ac-menu__hint">{hint}</span>}
-      <svg className="ac-menu__check" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="m5.5 10.5 3 3 6-7" />
-      </svg>
+      {closes ? (
+        <svg className="ac-menu__check" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="m5.5 10.5 3 3 6-7" />
+        </svg>
+      ) : (
+        <span className="ac-check ac-menu__box" data-state={checked ? "checked" : "unchecked"} aria-hidden="true">
+          {checked && (
+            <span className="ac-check__mark">
+              <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="ac-check__svg">
+                <path className="ac-check__tick" d="m2.5 6.2 2.3 2.3 4.7-5" />
+              </svg>
+            </span>
+          )}
+        </span>
+      )}
     </DropdownMenu.CheckboxItem>
   );
 }
@@ -294,6 +408,8 @@ export function MenuAt({
 }) {
   // Read before the menu takes focus (the first render), put back when it goes.
   const [kept] = useState(selectedRanges);
+  // Taller than the room beside the point: above it if that holds it, else over it, whole, as the system's menus open.
+  const fit = usePullToFit(ROOM);
   useEffect(() => (kept ? keepSelection(kept) : undefined), [kept]);
   useEffect(() => {
     const close = () => onClose();
@@ -330,10 +446,11 @@ export function MenuAt({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
+          ref={fit.ref}
           className="ac-menu ac-menu--dropdown ac-menu--at"
           align={align}
-          side="bottom"
-          sideOffset={2}
+          side={fit.side ?? "bottom"}
+          sideOffset={2 - fit.pull}
           collisionPadding={EDGE_ROOM}
           // Following, placed again each frame: Radix can't see a point (0 by 0) move.
           updatePositionStrategy={follows ? "always" : "optimized"}
@@ -342,6 +459,11 @@ export function MenuAt({
           {...(label ? { "aria-labelledby": undefined } : {})}
           // The page keeps its focus (the composer, the selection), as with the system's menus.
           onCloseAutoFocus={(e) => e.preventDefault()}
+          // Opened over another open menu (a right click on its row): that menu's rows take focus as the pointer
+          // crosses them, which isn't leaving this one. A press outside still closes it.
+          onFocusOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest(".ac-menu")) e.preventDefault();
+          }}
         >
           {children}
         </DropdownMenu.Content>

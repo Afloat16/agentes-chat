@@ -1,36 +1,25 @@
-import { useHeaderHeight } from "expo-router/react-navigation";
-import type { ReactElement, ReactNode } from "react";
-import { Platform, type RefreshControlProps, StyleSheet, View } from "react-native";
-import Animated, { FadeIn, FadeOutUp, LayoutAnimationConfig } from "react-native-reanimated";
+import { type ReactElement, type ReactNode, useContext } from "react";
+import { Platform, type RefreshControlProps, ScrollView, type ScrollViewProps, StyleSheet } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SCREEN_X, Text } from "@/ui";
-import { FadingHeaderTitle, useCoverScroll, useScrollFade } from "@/ui/cover";
+import type { HeaderAction } from "@/ui";
+import { InSectionSheet } from "@/ui/inSectionSheet";
+import { NavBarScrim, useScrolledBar } from "@/ui/navigation";
+import { ReadableColumn, usePane } from "@/ui/pane";
 import { useColors } from "./hooks";
-import { FocusLive, PushedHeader } from "./parts";
+import { FocusLive, type HeaderWordAction, PushedHeader } from "./parts";
 
-/**
- * A pushed screen with a large title (Issues, Drive): the title in Funnel Display is part of the content and
- * scrolls away; the bar's own title fades in as it goes, over a bar the content scrolls under (the system
- * glass on iOS 26). The same shape as the tabs' `LargeTitleScreen`, without the tab bar's room. `collapsed` folds the
- * large title away (a search field under it took the focus, as the system's search bar does); content that should
- * slide up with it carries a `LinearTransition` layout.
- */
-export function PushedLargeTitle({
-  title,
-  right,
-  refreshControl,
-  onScrollBeginDrag,
-  bottomInset = 24,
-  collapsed = false,
-  grouped = false,
-  keyboard = false,
-  dock,
-  children,
-}: {
+type PushedLargeTitleProps = {
   title: string;
   right?: ReactNode;
+  /** The bar's buttons as the system's own ("+", a "…" menu): `PushedHeader`'s `actions`, in place of `right`. */
+  actions?: HeaderAction[];
+  /** A word on the right of the bar (a selection's "Cancelar"): `PushedHeader`'s `action`. */
+  action?: HeaderWordAction;
   refreshControl?: ReactElement<RefreshControlProps>;
   onScrollBeginDrag?: () => void;
+  /** The content came to rest after a scroll (let go without a glide, or at the glide's end). */
+  onScrollEnd?: () => void;
   /** Room under the content (a bottom bar over it needs more). */
   bottomInset?: number;
   /** The large title folded away (a search in progress). */
@@ -42,60 +31,93 @@ export function PushedLargeTitle({
   /** What stays at the screen's bottom over the content (a widget's "Ask for a change"), absolutely placed. */
   dock?: ReactNode;
   children?: ReactNode;
-}) {
+};
+
+const IOS = Platform.OS === "ios";
+/** Between a focused field and the keyboard when Android's page scrolls it into view. */
+const FIELD_ROOM = 16;
+
+/**
+ * A pushed screen with a large title (Issues, Drive). On iOS it is the system's own: the large title in the bar
+ * folds into it as the list scrolls and the bar takes the system's material (iOS 26's glass and its scroll edge, a
+ * blur before) over what passes under it, so the title and the buttons always read; the scroll view is the
+ * screen's first child, as the system needs to follow it. Android's bar has no large title: there the title is the
+ * bar's own, beside the back button, as on every other pushed screen (one drawn under the bar read as a different kind
+ * of screen); the bar takes the bars' tone once the list scrolls under it (`useScrolledBar`), and with no dock the
+ * three-button navigation keeps its band over the list (`NavBarScrim`).
+ * `collapsed` folds the large title away (a search field under it took the focus, as the system's search bar does).
+ */
+export function PushedLargeTitle(props: PushedLargeTitleProps) {
+  return <SystemLargeTitle {...props} />;
+}
+
+function SystemLargeTitle({
+  title,
+  right,
+  actions,
+  action,
+  refreshControl,
+  onScrollBeginDrag,
+  onScrollEnd,
+  bottomInset = 24,
+  collapsed = false,
+  grouped = false,
+  keyboard = false,
+  dock,
+  children,
+}: PushedLargeTitleProps) {
   const c = useColors();
+  const inSheet = useContext(InSectionSheet);
   const insets = useSafeAreaInsets();
-  const headerHeight = useHeaderHeight();
-  // iOS insets the scroll view by the bar (automatic adjustment): at rest the offset is minus its height.
-  const { y, onScroll } = useCoverScroll(Platform.OS === "ios" ? headerHeight : 0);
-  const titleFade = useScrollFade(y, 0, TITLE_GONE);
+  const page = grouped ? c.grouped : c.bg;
+  // In a pane (ADR 0212) the bar is the pane's: no navigator's bar to tone.
+  const onScroll = useScrolledBar(usePane() === null);
   return (
-    <View style={[styles.screen, { backgroundColor: grouped ? c.grouped : c.bg }]}>
+    <>
       <PushedHeader
-        title={<FadingHeaderTitle y={y} from={BAR_TITLE_FROM} to={BAR_TITLE_TO} text={title} />}
+        title={title}
         right={right}
+        {...(actions ? { actions } : {})}
+        {...(action ? { action } : {})}
         solid={false}
         grouped={grouped}
+        largeTitle={!collapsed}
       />
       <FocusLive>
-        <Animated.ScrollView
-          onScroll={onScroll}
-          onScrollBeginDrag={onScrollBeginDrag}
-          scrollEventThrottle={16}
+        <PageScroll
+          aware={keyboard && !IOS}
           contentInsetAdjustmentBehavior="automatic"
+          style={[styles.screen, { backgroundColor: page }]}
+          onScrollBeginDrag={onScrollBeginDrag}
+          onScrollEndDrag={onScrollEnd}
+          onMomentumScrollEnd={onScrollEnd}
+          {...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}
           refreshControl={refreshControl}
-          keyboardDismissMode={keyboard ? "interactive" : "on-drag"}
-          automaticallyAdjustKeyboardInsets={keyboard}
-          keyboardShouldPersistTaps="handled"
+          // Android has no interactive dismissal (it reads as "none"): there a drag takes the keyboard away at once.
+          keyboardDismissMode={keyboard && IOS ? "interactive" : "on-drag"}
+          automaticallyAdjustKeyboardInsets={keyboard && IOS}
+          keyboardShouldPersistTaps={keyboard && inSheet ? "always" : "handled"}
           contentContainerStyle={{ paddingBottom: insets.bottom + bottomInset }}
         >
-          {/* The title shows at once when the screen opens; it fades only when it comes back after a search. */}
-          <LayoutAnimationConfig skipEntering>
-            {collapsed ? null : (
-              <Animated.View entering={FadeIn.duration(200)} exiting={FadeOutUp.duration(180)}>
-                <Animated.View style={[styles.head, titleFade]}>
-                  <Text variant="display" accessibilityRole="header" numberOfLines={1}>
-                    {title}
-                  </Text>
-                </Animated.View>
-              </Animated.View>
-            )}
-          </LayoutAnimationConfig>
-          {children}
-        </Animated.ScrollView>
+          {/* On a large screen the content keeps to the readable column (ADR 0212). */}
+          <ReadableColumn>{children}</ReadableColumn>
+        </PageScroll>
       </FocusLive>
-      {dock}
-    </View>
+      {dock || <NavBarScrim color={page} />}
+    </>
   );
 }
 
-/** Scroll (from rest) by which the large title has faded out under the bar. */
-const TITLE_GONE = 40;
-/** The bar's title fades in over this stretch, as the large title leaves. */
-const BAR_TITLE_FROM = 28;
-const BAR_TITLE_TO = 48;
+/**
+ * The page's scroll view. iOS keeps the system's own, which its large title follows and whose keyboard inset makes room
+ * for a field. On Android the keyboard library's provider keeps the window edge to edge, so the window no longer shrinks
+ * for the keyboard and that inset doesn't exist: a page with a field (`aware`) takes the library's scroll view, which
+ * makes the room and scrolls the focused field clear. Android's bar has no large title to follow it.
+ */
+function PageScroll({ aware, ...props }: ScrollViewProps & { aware: boolean }) {
+  return aware ? <KeyboardAwareScrollView {...props} bottomOffset={FIELD_ROOM} /> : <ScrollView {...props} />;
+}
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  head: { paddingHorizontal: SCREEN_X, paddingTop: 2, paddingBottom: 10 },
 });

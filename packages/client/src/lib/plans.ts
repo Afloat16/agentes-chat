@@ -9,13 +9,13 @@ import {
   planOf,
 } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
-import type { AgentBrain } from "../api/types";
+import type { AgentBrain, BrainOption } from "../api/types";
 import { agentGrammar } from "./grammar";
 import { isAuto } from "./providers";
 
 export * from "@agenteschat/providers/plans";
 
-export interface BrainModelChoice extends Pick<PlanModel, "label" | "tag" | "needs" | "free" | "maker"> {
+export interface BrainModelChoice extends Pick<PlanModel, "label" | "tag" | "needs" | "free" | "maker" | "images"> {
   value: string;
   /** Cursor: its CLI said the person's plan includes it (the others cost API prices there). */
   inPlan?: boolean;
@@ -28,6 +28,7 @@ const planChoice = (m: PlanModel, value: string): BrainModelChoice => ({
   ...(m.needs ? { needs: m.needs } : {}),
   ...(m.free ? { free: m.free } : {}),
   ...(m.maker ? { maker: m.maker } : {}),
+  ...(m.images === false ? { images: false as const } : {}),
 });
 
 /** How OpenCode's CLI names a model of the Go plan, which an OpenCode key runs (`OPENCODE_API_KEY`, as models.dev says). */
@@ -62,6 +63,13 @@ export function brainModelChoices(
  */
 export const planFreeHint = (t: TFunction, plan: CodingPlan | undefined) =>
   plan?.name === CODING_PLANS.opencode.name ? t("brain.opencodeFreeHint") : undefined;
+
+/**
+ * Under the Gemini plan's models (web and phone): why the newest Gemini isn't there (`BrainOption.missing`), the
+ * computer's CLI too old for it or no account there with a plan that has it.
+ */
+export const brainMissingHint = (t: TFunction, option: Pick<BrainOption, "missing"> | undefined) =>
+  option?.missing ? t(`brain.missingModel.${option.missing.why}`, { model: option.missing.label }) : undefined;
 
 /**
  * The choice a stored model shows as: on a plan, the model it runs there (an alias the plan leaves out or another
@@ -126,8 +134,6 @@ export function signInKey(provider: string | undefined, kind: string, cursorKey:
 export const geminiPersonal = (account: { provider?: string | null } | undefined) =>
   account?.provider !== GEMINI_ENTERPRISE_PROVIDER;
 
-export const planName = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1);
-
 /** Team and enterprise seats are one person's each, not a personal subscription. */
 const SEATS = new Set(["team", "enterprise"]);
 
@@ -150,7 +156,7 @@ export function planReplies(
     agent: string | null;
     /** The plan's owner, to anyone else (an admin): "pelo plano do Claude de Walter". Absent: the viewer's own. */
     owner?: string;
-    brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+    brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
     /** The account's plan as the CLI says it (`max`, `team`…): a seat has its own words. */
     plan?: string | null;
     coding?: CodingPlan;

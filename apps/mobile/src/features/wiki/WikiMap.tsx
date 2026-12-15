@@ -1,9 +1,14 @@
 import { useWikiGraph } from "@agenteschat/client";
+import { Stack, useIsFocused } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { StatusBar } from "expo-status-bar";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, Filters, Icon, Text } from "@/ui";
+import { Button, Filters, Icon, insetPastFold, Text, useFoldRoom } from "@/ui";
+import { barTitleStyle } from "@/ui/navigation";
+import { ThemeSchemeOverride } from "@/ui/theme";
 import { Constellation } from "../constellation/Constellation";
 import { linkCount, mostLinked, pagesMap, type StarMap } from "../constellation/logic";
 import { useOrgId } from "../shared/hooks";
@@ -12,6 +17,12 @@ import { openWikiPage } from "./WikiScreen";
 
 /** The night stays in both themes behind the stars (the constellation's own). */
 const NIGHT = "#070b14";
+/**
+ * The bar over the night: its title and back in white whatever the theme (the theme's ink is near black in light,
+ * unreadable on the night). The title keeps the bar's own type (`barTitleStyle`: Material 3's Title Large on Android),
+ * since this style takes the place of the stack's.
+ */
+const NIGHT_BAR = { headerTintColor: "#ffffff", headerTitleStyle: barTitleStyle("#ffffff") } as const;
 
 type MapFilter = "all" | "agent" | `folder:${string}`;
 
@@ -33,16 +44,31 @@ export function filterMap(map: StarMap, filter: MapFilter): StarMap {
 
 /**
  * The wiki's whole graph, as the web's "Grafo": every page a star (the most linked bigger, an agent's page in its
- * color), every [[link]] a line, filtered by who wrote them or the top folder. The sky fills the screen under the
- * bar: drag and pinch to explore, a tap lights a page's links and brings it to the middle, the line at the bottom
+ * color), every [[link]] a line, filtered by who wrote them or the top folder. The sky fills the whole screen behind a
+ * clear bar (on both platforms, as over an agent's sky): its title, its back and the status bar in white over the
+ * night. Drag and pinch to explore, a tap lights a page's links and brings it to the middle, the line at the bottom
  * opens it.
  */
 export function WikiMapScreen() {
+  // The graph always draws a night sky. Its filters and retry button need the same contrast in daylight.
+  return (
+    <ThemeSchemeOverride scheme="dark">
+      <NightMap />
+    </ThemeSchemeOverride>
+  );
+}
+
+function NightMap() {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const graph = useWikiGraph(orgId, true);
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const { height } = useWindowDimensions();
+  // Folded like a book (ADR 0212), the line that opens the page (a button as wide as the screen) keeps to the half
+  // past the fold; the night passes under it.
+  const foldSide = useFoldRoom();
   const [filter, setFilter] = useState<MapFilter>("all");
   const [picked, setPicked] = useState<string | null>(null);
   const full = useMemo(() => (graph.data ? pagesMap(graph.data) : null), [graph.data]);
@@ -68,9 +94,13 @@ export function WikiMapScreen() {
           onSelect={(id) => (id === star?.id ? openWikiPage(id) : setPicked(id))}
         />
       ) : null}
-      <PushedHeader title={t("wiki.graph")} solid={false} />
+      <PushedHeader title={t("wiki.graph")} plate />
+      <Stack.Screen options={NIGHT_BAR} />
+      {/* Light over the night only while the map shows: a screen pushed over it gets the app's own back. */}
+      {focused ? <StatusBar style="light" /> : null}
       {items.length > 1 ? (
-        <View style={[styles.filters, { top: insets.top + 52 }]}>
+        // Right under the clear bar, wherever the system put its bottom edge (never a guessed height).
+        <View style={[styles.filters, { top: headerHeight + 8 }]}>
           <Filters
             items={items}
             value={filter}
@@ -102,7 +132,12 @@ export function WikiMapScreen() {
           accessibilityRole="button"
           accessibilityHint={t("mobile.constellation.openHint")}
           onPress={() => openWikiPage(star.id)}
-          style={({ pressed }) => [styles.foot, { paddingBottom: insets.bottom + 12 }, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.foot,
+            { paddingBottom: insets.bottom + 12 },
+            foldSide && insetPastFold(foldSide, 0),
+            pressed && styles.pressed,
+          ]}
         >
           <View style={styles.footText}>
             <Text variant="body" style={styles.footTitle} numberOfLines={1}>

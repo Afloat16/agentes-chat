@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { askVerdict, HOW_YOU_WORK, type Judge, type ToolSource, turnMeans } from "../../src";
 import { continuationVerdict, decideTurnEnd, type TurnEnd, untriedNudge } from "../../src/continuation";
-import { HAND_OVER_STEP } from "../../src/tools/directory";
+import { HAND_OVER_STEP, handOverStep } from "../../src/tools/directory";
 import { closeWorlds, type World, world } from "./harness";
 import { assertInvariants } from "./invariants";
 import { scenario } from "./known";
@@ -90,37 +90,43 @@ const nudged = (w: World) =>
   );
 
 for (const c of CASES) {
-  scenario(c.id, `${c.lang}: a "can't, it needs your QR code" is sent back with the hand-off, then done`, async () => {
-    handOffs.length = 0;
-    const w = await world({
-      agents: ["rui"],
-      setup: { toolSources: [fakeBrowserHandOff] },
-      judge: { followThrough: rubric },
-      script: {
-        rui: [
-          { text: c.giveUp },
-          { calls: [{ name: "browser_ask_person", input: { instructions: c.instructions } }] },
-          { text: c.final },
-        ],
-      },
-    });
-    await w.say(c.request);
-    await w.settle();
-    // The judge read a hand-off among the means; the give-up was sent back with how to hand the step over.
-    const [held] = w.judgedAs("follow_through");
-    expect(String(held?.state.reply)).toBe(c.giveUp);
-    expect(((held?.state.means ?? []) as string[]).join(" ")).toContain("browser_ask_person");
-    expect(nudged(w)).toBe(true);
-    expect(handOffs).toEqual([{ instructions: c.instructions }]);
-    // Only the final attempt is posted, never the "can't" before it.
-    expect((await w.posts("rui")).map((p) => p.body)).toEqual([c.final]);
-    await assertInvariants(w);
-  });
+  scenario(
+    c.id,
+    `${c.lang}: a "can't, it needs your QR code" is posted, sent back with the hand-off, then done`,
+    async () => {
+      handOffs.length = 0;
+      const w = await world({
+        agents: ["rui"],
+        setup: { toolSources: [fakeBrowserHandOff] },
+        judge: { followThrough: rubric },
+        script: {
+          rui: [
+            { text: c.giveUp },
+            { calls: [{ name: "browser_ask_person", input: { instructions: c.instructions } }] },
+            { text: c.final },
+          ],
+        },
+      });
+      await w.say(c.request);
+      await w.settle();
+      // The judge read a hand-off among the means; the give-up was sent back with how to hand the step over.
+      const [held] = w.judgedAs("follow_through");
+      expect(String(held?.state.reply)).toBe(c.giveUp);
+      expect(((held?.state.means ?? []) as string[]).join(" ")).toContain("browser_ask_person");
+      expect(nudged(w)).toBe(true);
+      expect(handOffs).toEqual([{ instructions: c.instructions }]);
+      // The person reads its first reply at once, while it goes on; what it got goes out below.
+      expect((await w.posts("rui")).map((p) => p.body)).toEqual([c.giveUp, c.final]);
+      await assertInvariants(w);
+    },
+  );
 }
 
 describe("a step that needs the person is never a blocker", () => {
   test("the prompt carries the rule and the consent of a person's own request", () => {
-    expect(HOW_YOU_WORK).toContain(`- ${HAND_OVER_STEP} If nothing you have can hand it over`);
+    expect(HOW_YOU_WORK).toContain(
+      `- ${HAND_OVER_STEP} Never end on a list of what's missing. If nothing you have can hand it over`,
+    );
     expect(HOW_YOU_WORK).toContain("consents to the access it needs: don't ask again or warn about privacy");
     expect(HOW_YOU_WORK).toContain("Someone else's account is not consent; passwords never come through the chat");
     expect(HOW_YOU_WORK).not.toContain("A real blocker is only");
@@ -152,12 +158,34 @@ describe("a step that needs the person is never a blocker", () => {
       mission: false,
       wakesLater: async () => false,
       verdict: async () => "untried",
-      evidence: { means: turnMeans(new Set(["browser_do", "browser_ask_person"])), tried: [] },
+      evidence: {
+        means: turnMeans(new Set(["browser_do", "browser_ask_person"])),
+        tried: [],
+        tools: ["browser_do", "browser_ask_person", "ask_user"],
+      },
     };
     const d = await decideTurnEnd(t);
     expect(d).toMatchObject({ outcome: "continue", rule: "untried" });
-    expect(d.nudge).toContain(HAND_OVER_STEP);
-    expect(d.nudge).toContain("`browser_ask_person`");
+    expect(d.nudge).toContain(
+      "hand it over with its request (on a page or app: `browser_ask_person` once at that step; else `ask_user`), then go on.",
+    );
+  });
+
+  test("the untried nudge names only the requests the run has, and nothing it didn't see", () => {
+    // A routine fed by a webhook: its policy held back request_secret, request_permission and ask_user.
+    const nudge = untriedNudge([], [], new Set(["web_search", "run_code", "product_help"]));
+    for (const held of ["request_secret", "request_permission", "request_approval", "ask_user", "browser_ask_person"])
+      expect(nudge).not.toContain(held);
+    expect(nudge).toContain("do everything up to it, then say in one line the one step they must do.");
+    expect(nudge).toContain(
+      "Never name a connector, setting, button or menu you didn't see in a tool result or `product_help`.",
+    );
+    expect(untriedNudge([], [], new Set())).toContain("you didn't see in a tool result.");
+    expect(handOverStep(new Set(["ask_user"]))).toContain("hand it over with its request (`ask_user`), then go on.");
+    // The prompt's rule names every request, as before.
+    expect(HAND_OVER_STEP).toContain(
+      "(on a page or app: `browser_ask_person` or `desktop_ask_person` once at that step; a key, or a password or code for a page in your browser: `request_secret`; an approval only someone else can give: `request_approval`; a permission: `request_permission`; else `ask_user`), then go on.",
+    );
   });
 
   const capture = () => {
@@ -189,12 +217,64 @@ describe("a step that needs the person is never a blocker", () => {
     expect(criteria.untried).toContain("a step that needs the person is never a blocker");
     // Asking first stays right when the way is open, and someone else's account is no consent.
     expect(criteria.done).toContain("one direct question offering to start a way it names");
-    expect(criteria.done).toContain("someone else's, not the asking person's own, is done");
+    expect(criteria.done).toContain("a refusal because the account or data isn't the asker's own");
     expect(criteria.ask).toContain("A way to do the request itself, even worded 'only if you want'");
     // "Nobody has access, someone please…" without looking in the workspace first is untried.
-    expect(criteria.done).toContain("without having looked in the workspace");
+    expect(criteria.done).toContain("Not done: work asked as a question");
+    expect(criteria.done).toContain("without looking in the workspace");
     expect(criteria.untried).toContain("without first looking in the workspace");
-    expect(untriedNudge([], [])).toContain("Look in the workspace first");
+    expect(untriedNudge([], [], new Set())).toContain("Look in the workspace first");
+  });
+
+  test("the turn-end judge: one step's report with steps left goes on, or asks for what the next step needs", async () => {
+    const { judge, asked } = capture();
+    await continuationVerdict(judge, {
+      orgId: "o",
+      agentId: "a",
+      runId: "r",
+      request: "pode seguir",
+      reply: "Passo 2 feito: a rotina está criada.",
+      means: [],
+      tried: [],
+      runKind: "conversation",
+      recent: ["agent: Passo 1 feito. Falta: 2. a rotina, 3. o teste."],
+    });
+    const [call] = asked as unknown as {
+      state: Record<string, unknown>;
+      questions: Record<string, { criteria: Record<string, string> }>;
+    }[];
+    expect(call?.state.recent).toBe("agent: Passo 1 feito. Falta: 2. a rotina, 3. o teste.");
+    const criteria = call?.questions.verdict?.criteria ?? {};
+    expect(criteria.done).toContain("one step's report with steps left is not done");
+    expect(criteria.continue).toContain("the next step is its own to start");
+    expect(criteria.ask).toContain("it only reported the step and asked for nothing");
+  });
+
+  test("the turn-end judge reads its background work: a promise about what that work brings is kept by it", async () => {
+    const { judge, asked } = capture();
+    const turn = {
+      orgId: "o",
+      agentId: "a",
+      runId: "r",
+      request: "como está indo?",
+      reply: "Está em andamento. Te mando o relatório assim que terminar.",
+      means: [],
+      tried: [],
+      runKind: "conversation" as const,
+    };
+    await continuationVerdict(judge, { ...turn, backgroundWork: ["Relatório de custos do trimestre"] });
+    await continuationVerdict(judge, turn);
+    const [beside, alone] = asked as unknown as {
+      state: Record<string, unknown>;
+      questions: Record<string, { criteria: Record<string, string> }>;
+    }[];
+    expect(beside?.state.background_work).toEqual(["Relatório de custos do trimestre"]);
+    expect(alone?.state).not.toHaveProperty("background_work");
+    const criteria = beside?.questions.verdict?.criteria ?? {};
+    expect(criteria.continue).toContain(
+      "Not this: a promise about what the work listed in `background_work` will bring",
+    );
+    expect(criteria.done).toContain("a promise about what the work listed in `background_work` will bring");
   });
 
   test("the question check: a way to do the request, however it is worded, is no optional offer", async () => {

@@ -1,3 +1,4 @@
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
 import type { BrowserHandoff, Machine, ScopeGrant } from "@agenteschat/client";
 import {
   agentStateOfRun,
@@ -8,14 +9,10 @@ import {
   useBrowserHandoffMutations,
   usesBrowser,
 } from "@agenteschat/client";
+import { computerName } from "@agenteschat/client/lib/computer";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import {
-  allowsInApp,
-  canReduceAccess,
-  commandInReason,
-  machineReasonText,
-  toolOnCommand,
-} from "@agenteschat/client/lib/machines";
+import { canReduceAccess, commandInReason, machineReasonText } from "@agenteschat/client/lib/machines";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Card, CardHeader, Chip, Icon } from "@agenteschat/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
@@ -23,9 +20,9 @@ import { useTranslation } from "react-i18next";
 import { useToast } from "@/lib/toast";
 import { useStreams } from "@/realtime/context";
 import { AgentAvatar } from "../AgentAvatar";
+import { ToolOffWayOut } from "../devices/ToolOneClick";
 import { CommandBlock } from "../machine-bits";
 import { useOrg } from "../org-context";
-import { OpenPrefsButton, useIsThisMac } from "../ThisMac";
 import { BrowserCard } from "./BrowserCard";
 import "./browser.css";
 
@@ -41,8 +38,6 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
   const toast = useToast();
   const actions = useBrowserHandoffMutations(org.id);
   const [confirming, setConfirming] = useState<string | null>(null);
-  // In the app, on this very Mac: the browser is turned on in Preferences → Ferramentas (ADR 0036).
-  const here = useIsThisMac(org.id, m.id);
   const [seeing, setSeeing] = useState<string | null>(null);
   const agentIds = m.agents.map((a) => a.id);
   const handoffs = useQueries({
@@ -80,6 +75,8 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
   if (!access && !m.browser) return null;
   const switchedOn = access?.tools.browser === true;
   const ready = switchedOn && m.browser?.available === true;
+  // Ready to start, but every start fails: the computer has no Google Chrome, nor a Chrome for Testing of the runner's.
+  const noChrome = switchedOn && m.browser?.chromeMissing === true;
   const command = commandInReason(m.browser?.reason);
   const uses = m.agents.flatMap((a, i) => {
     const h = handoffs[i]?.data as BrowserHandoff | null | undefined;
@@ -117,7 +114,11 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
         }
       />
       <div className="brw-status">
-        {ready ? (
+        {noChrome ? (
+          <Chip icon="alert" tone="waiting">
+            {t("browser.machine.needsChrome")}
+          </Chip>
+        ) : ready ? (
           <Chip icon="check" tone="done">
             {t("browser.machine.ready")}
           </Chip>
@@ -130,33 +131,28 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
         ) : (
           <Chip icon="alert">{t("browser.machine.notReady")}</Chip>
         )}
-        {ready && m.browser?.version && <span className="small muted">{m.browser.chrome ?? ""}</span>}
+        {ready && !noChrome && m.browser?.chrome && <span className="small muted">{m.browser.chrome}</span>}
       </div>
-      {!switchedOn &&
-        (here ? (
-          <div className="brw-note brw-note--act">
-            <span className="brw-note__text ac-iconline">
-              <Icon name="computer" size={16} />
-              <span>{t("machines.thisMac.toolsHere")}</span>
-            </span>
-            <OpenPrefsButton tab="tools">{t("machines.thisMac.openTools")}</OpenPrefsButton>
+      {noChrome && (
+        <div className="brw-note ac-iconline">
+          <Icon name="alert" size={16} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {t("browser.machine.noChrome", { computer: computerName(t, org.name, m, isPersonal(org)) })}{" "}
+            <a className="ac-link" href={CHROME_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+              {t("browser.chrome.get")}
+            </a>
           </div>
-        ) : allowsInApp(m.os) ? (
-          <div className="brw-note ac-iconline">
-            <Icon name="computer" size={16} />
-            <div>{t("browser.machine.offHelp")}</div>
-          </div>
-        ) : (
-          // A Linux computer may be a server without the app: the command too.
-          <div className="brw-note ac-iconline">
-            <Icon name="computer" size={16} />
-            <div className="stack-4" style={{ flex: 1, minWidth: 0, gap: 6 }}>
-              <span>{t("browser.machine.offHelp")}</span>
-              <span>{t("machines.access.grantTerminal")}</span>
-              <CommandBlock command={toolOnCommand(m, "browser")} />
-            </div>
-          </div>
-        ))}
+        </div>
+      )}
+      {ready && !noChrome && m.browser?.chromeForTesting && (
+        <span className="small muted">
+          {t("browser.machine.chromeForTesting")}{" "}
+          <a className="ac-link" href={CHROME_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+            {t("browser.chrome.get")}
+          </a>
+        </span>
+      )}
+      {!switchedOn && <ToolOffWayOut machine={m} tool="browser" />}
       {switchedOn && !ready && m.browser?.reason && (
         <div className="brw-note ac-iconline">
           <Icon name="alert" size={16} />

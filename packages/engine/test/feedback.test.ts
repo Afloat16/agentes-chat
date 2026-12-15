@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createFakeEmailSender, createMemoryBlobStore } from "@agenteschat/adapters";
+import { createFakeEmailSender, createMemoryBlobStore, createPostgresBlobStore } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
   attachFeedbackFiles,
   dropFeedbackFile,
+  EMAIL_DARK_HEAD,
   FEEDBACK_FILES,
   FEEDBACK_MAX,
   FEEDBACK_SENT_MS,
@@ -92,15 +93,27 @@ test("a feedback email: what was reported is quoted, the app's facts listed, the
   expect(mail.text).toBe(
     [
       "This answer is wrong",
-      "About agent message: Ada",
+      "About agent message from Ada",
       "> Deploy done.\n> <i>All green</i>",
-      "Files (the links open until 2026-12-09):\n- screen.png (2 KB): https://chat.example.com/api/feedback-files/tok",
+      "Files · links open until 2026-12-09:\n- screen.png (2 KB): https://chat.example.com/api/feedback-files/tok",
       "--\nFrom: Ana Lima <ana@example.com>\nRoute: /org/$orgId/dm/agent/$agentId\nBroken Bcc: x\nServer: 1.2.3\n",
     ].join("\n\n"),
   );
   // The reported words are text in the HTML part, and the picture rides along by its content id.
   expect(mail.html).toContain("&lt;i&gt;All green&lt;/i&gt;");
   expect(mail.html).toContain('<img src="cid:feedback-1"');
+  // Plain, yet never a mail app's blue link or bullets; anything else reported goes by its name.
+  expect(mail.html).toContain(
+    '<a href="https://chat.example.com/api/feedback-files/tok" class="ln" style="color:#151514;text-decoration:underline;text-underline-offset:3px">screen.png</a>',
+  );
+  expect(mail.html).not.toContain("<li>");
+  // A dark mail app gets the emails' dark ink, and the page turns with it: never light words on a white page.
+  expect(mail.html).toContain(EMAIL_DARK_HEAD);
+  expect(mail.html).toContain('<body class="bg" style="background:#ffffff">');
+  expect(mail.html).toMatch(/<div class="ink bg" style="[^"]*background:#ffffff/);
+  expect(renderFeedback({ ...feedback, about: { kind: "card", label: "Deploy" } }).text).toContain(
+    "About card “Deploy”",
+  );
 });
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
@@ -186,6 +199,25 @@ describe("feedback files", () => {
     await purgeFeedbackFile(deps, video.id, later(FEEDBACK_UNSENT_MS + 60_000));
     expect(blobs.objects.size).toBe(0);
     expect(await f.db.select().from(schema.feedbackFiles)).toEqual([]);
+  });
+
+  test("a server with no bucket keeps them in Postgres, read back through the link and taken back", async () => {
+    f = await setup();
+    const deps = { db: f.db, blobs: createPostgresBlobStore(f.db) };
+    const ana = await addUser(f.db, "ana");
+
+    const shot = await storeFeedbackFile(deps, ana.id, { name: "shot.png", bytes: PNG }, NOW);
+    const [ref] = await attachFeedbackFiles(
+      f.db,
+      { userId: ana.id, orgId: null, ids: [shot.id], publicUrl: "https://chat.example.com/" },
+      NOW,
+    );
+    const token = ref?.url.split("/").pop() ?? "";
+    expect(await feedbackFileByToken(deps, token, NOW)).toMatchObject({ name: "shot.png", body: PNG });
+
+    const other = await storeFeedbackFile(deps, ana.id, { name: "other.png", bytes: PNG }, NOW);
+    await dropFeedbackFile(deps, ana.id, other.id);
+    expect(await deps.blobs.list(feedbackBlobKey(""))).toEqual([feedbackBlobKey(shot.id)]);
   });
 
   test("a person holds only so many files not sent yet", async () => {

@@ -87,13 +87,18 @@ describe("the rules every agent reads", () => {
       role: i ? "Finance" : "",
       instructions: "",
       ownerUserId: null,
+      ownerRoleId: null,
       audienceMode: "everyone" as const,
       audienceUserIds: [],
       audienceRoleIds: [],
+      editorUserIds: [],
+      editorRoleIds: [],
       consultable: true,
       brain: "model",
       autonomyBrakes: {},
       reportsToAgentId: null,
+      groupId: null,
+      groupName: null,
     }));
     const personal = teamPrompt(team, "a0", null, new Set(), NO_PERSON, true);
     expect(personal).toStartWith("# Your fellow agents\nOther agents of this person: @a1 (Finance).");
@@ -124,6 +129,8 @@ describe("the rules every agent reads", () => {
     );
     expect(teamText).toContain("# About the organization\nAcme builds rockets.");
     expect(teamText).toContain("an AI agent of this organization.");
+    // Only the right hand is told its name's gender: every other agent's prompt stays without it.
+    expect(teamText).not.toContain("grammatical gender");
     expect(teamText).toContain("Write like a colleague texting the team");
 
     await makePersonal(fx);
@@ -236,5 +243,12 @@ describe("the right hand", () => {
     );
     expect(text).toContain("(what they want help with, their agents, an AI, apps)");
     expect(text).not.toContain("apps, people)");
+    // Its gender is the one the app's copy gives its name: "o Lodi", or "a Luna" once renamed.
+    expect(text).toContain(`you are masculine ("o ${lodi.name}"`);
+    const renamed = await rightHandPrompt(
+      { db: fx.db },
+      { orgId: fx.org.id, agent: { ...lodi, name: "Luna" }, personId: fx.owner.id, inDm: true },
+    );
+    expect(renamed).toContain('you are feminine ("a Luna"');
   });
 });

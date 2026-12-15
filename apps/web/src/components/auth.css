@@ -7,26 +7,39 @@
   min-height: 100dvh;
   display: flex;
   justify-content: center;
-  padding: 96px 16px 30vh;
+  /* `--window-top`: the room the desktop app's window keeps for its buttons and drag strip, on a Mac and on Windows
+     (0 in a browser). */
+  padding: calc(var(--window-top) + 96px) var(--space-4) 30vh;
   background: var(--bg);
 }
+/* The page's foot, in the room its padding keeps under the column: a tall form scrolls with it above the sky, never
+   over it. */
 .auth__horizon {
-  position: fixed;
+  position: absolute;
   inset: auto 0 0 0;
-  height: 34vh;
+  height: 30vh;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
 }
+/* The logo and the language share one line: as tall as the select, the mark centred on it, each as far from its side,
+   both under the desktop app window's buttons (a Mac's on the left, Windows' on the right), whose drag strip would
+   take the select's clicks. */
 .auth__logo {
   position: absolute;
-  top: 24px;
-  left: 28px;
+  top: calc(var(--window-top) + 18px);
+  left: 20px;
+  display: flex;
+  align-items: center;
+  height: var(--control-h-sm);
 }
 .auth__lang {
   position: absolute;
-  top: 18px;
+  top: calc(var(--window-top) + 18px);
   right: 20px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .auth__col {
   width: 100%;
@@ -76,6 +89,7 @@
   margin: 4px 0 0;
   font-size: 14px;
   color: var(--muted);
+  text-wrap: pretty;
 }
 .auth__step {
   display: flex;
@@ -119,6 +133,13 @@
   border-radius: var(--control-r-lg);
   font-size: 17px;
 }
+/* "Have a code?": read off another screen, so it is set as that screen shows it. */
+.auth__codeInput.ac-input {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
 .auth__pass {
   position: relative;
   display: flex;
@@ -134,32 +155,21 @@
   right: calc((var(--control-h-lg) - var(--control-h-sm)) / 2);
   border-radius: calc(var(--control-r-lg) - (var(--control-h-lg) - var(--control-h-sm)) / 2);
 }
+/* The address whole, however long, as a plain line on the card: it wraps, its mark and Change on the first line
+   (`ac-iconline`). */
 .auth__who {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: var(--space-2);
   align-self: flex-start;
   max-width: 100%;
-  height: 32px;
-  padding: 0 6px 0 12px;
-  border-radius: 10px;
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px var(--line);
   font-size: 13.5px;
+  line-height: 24px;
   color: var(--ink);
 }
 .auth__who-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The desktop app's line over the sign-in: which server it signs in to (ADR 0158), the server's name in the ink. */
-.auth__server {
-  color: var(--muted);
-}
-.auth__server b {
-  font-weight: 600;
-  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .auth__who-change,
 .auth__fix,
@@ -174,6 +184,7 @@
   border-radius: 7px;
   background: none;
   font-size: 12.5px;
+  line-height: 18px;
   font-weight: 600;
   color: var(--muted);
 }
@@ -186,7 +197,7 @@
   height: var(--control-h-sm);
   padding: 0 10px;
   border-radius: var(--control-r-sm);
-  background: var(--surface-sunken);
+  background: var(--tray, var(--surface-sunken));
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 13px;
   font-weight: 500;
@@ -196,7 +207,7 @@
     transform 0.25s var(--out);
 }
 .auth__fix:hover {
-  background: var(--plate);
+  background: var(--tray-hover, var(--plate));
 }
 .auth__quiet {
   align-self: center;
@@ -217,6 +228,28 @@ html:not([data-pointer]) .auth__fix:focus-visible,
 html:not([data-pointer]) .auth__quiet:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+/* Touch: the quiet buttons and the links between words keep their look, their targets grow to a finger's (the kit's
+   small buttons do the same). A link on a line of words grows 4 to each side too, as "Trocar" is short. */
+@media (pointer: coarse) {
+  :where(.auth__who-change, .auth__fix, .auth__quiet, .auth__place-change, .auth__fine a) {
+    position: relative;
+  }
+  :is(.auth__fix, .auth__quiet)::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--control-h-sm) - var(--touch-target)) / 2) 0;
+  }
+  :is(.auth__who-change, .auth__place-change, .auth__fine a)::after {
+    content: "";
+    position: absolute;
+    inset: calc((18px - var(--touch-target)) / 2) calc(-1 * var(--space-1));
+  }
+  @supports (top: 1lh) {
+    :is(.auth__who-change, .auth__place-change, .auth__fine a)::after {
+      inset: calc((1lh - var(--touch-target)) / 2) calc(-1 * var(--space-1));
+    }
+  }
 }
 .auth__help {
   display: flex;
@@ -278,19 +311,18 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   height: 20px;
   flex: none;
 }
-/* "Último usado" belongs to the button above it: tight under it, the next button at the list's own gap. */
-.auth-social__item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+/* "Último usado" sits on the button's top-right corner, half over its border, out of the flow. */
+.auth-last-host {
+  position: relative;
 }
-.auth-social__last {
-  justify-content: center;
-  gap: 4px;
-  font-size: 12.5px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--muted);
+.auth-last {
+  position: absolute;
+  top: -9px;
+  right: var(--space-3);
+  height: 18px;
+  font-size: 11px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent) 35%, transparent);
+  pointer-events: none;
 }
 .auth__fine {
   margin: 0;
@@ -300,14 +332,19 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   text-align: center;
   text-wrap: balance;
 }
-/* The sign-in code the person matches between the app window and the browser. */
+/* The sign-in code the person matches between the app window and the browser: the code on its own line, never broken,
+   its explanation centred under it. */
 .auth__code {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
   padding: 10px 0 2px;
 }
 .auth__codeValue {
+  white-space: nowrap;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -351,12 +388,206 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 @media (max-width: 560px) {
   .auth {
-    padding-top: 80px;
+    padding-top: calc(var(--window-top) + 80px);
   }
   .auth__logo {
     left: 16px;
   }
+  .auth__lang {
+    right: 16px;
+  }
   .auth__title {
     font-size: 19px;
   }
+}
+
+/* A registered host's look (ADR 0194). Its lockup stays in the flow, clear of the language on the right, so a long name
+   wraps above the column, never over it: under a one-line lockup the column still starts 96 from the top (80 on a
+   phone). */
+.auth--host {
+  flex-direction: column;
+  align-items: center;
+  padding-top: calc(var(--window-top) + var(--space-4));
+}
+/* 4 more on top: a 28px lockup's first line centred on the language select's. */
+.auth--host .auth__logo {
+  position: static;
+  align-self: stretch;
+  display: block;
+  height: auto;
+  padding: 4px 192px 48px 4px;
+}
+.auth__host-logo {
+  display: block;
+  height: 28px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+/* The lockup's plate, as a workspace's `.org-mark`: only where the page would hide the ink. It bleeds into the gutter,
+   so the logo and the column below keep their places with or without it. */
+:root:not([data-theme="dark"]) .auth__host-logo[data-ink="light"],
+[data-theme="dark"] .auth__host-logo:not([data-ink="light"]) {
+  box-sizing: content-box;
+  padding: var(--space-1) var(--space-2);
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  border-radius: var(--radius-md);
+}
+.auth__host-logo[data-ink="light"] {
+  background: #1c1c1b;
+}
+[data-theme="dark"] .auth__host-logo {
+  background: #ffffff;
+}
+[data-theme="dark"] .auth__host-logo[data-ink="light"] {
+  background: none;
+}
+.auth__host-name {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+/* "Powered by agentes.chat": one quiet line under the form. */
+.auth__powered {
+  margin: var(--space-8) 0 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--faint);
+  text-align: center;
+}
+.auth__powered .ac-link {
+  color: inherit;
+}
+@media (max-width: 560px) {
+  .auth--host .auth__logo {
+    padding: 4px 184px 32px 0;
+  }
+}
+
+/* The line under every sign-in: which server it signs in to (ADR 0158), the place in the ink, then Trocar. */
+.auth__place {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--faint);
+  text-align: center;
+}
+.auth__place .ac-icon {
+  flex: none;
+}
+.auth__place b {
+  font-weight: 600;
+  color: var(--muted);
+}
+.auth__place-where {
+  overflow-wrap: anywhere;
+}
+.auth__place-change {
+  font-size: inherit;
+}
+
+/* A screen in place of a workspace someone isn't in (`NotMember`): the mark, what happened, one line on how to get in,
+   and the way back, centred in the column. */
+.auth__notice {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  max-width: 380px;
+  margin: 0 auto;
+  text-align: center;
+}
+.auth__notice > h1 {
+  margin: var(--space-1) 0 0;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.auth__notice > p {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-1);
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--muted);
+  text-wrap: pretty;
+  /* A name with no spaces (an address, a workspace's name) breaks where it must, never past the column. */
+  overflow-wrap: anywhere;
+}
+
+/* The error screens (`ErrorScreen`, `NotFoundScreen`): the agent saying what happened, on a slot of one size so its
+   sticker (props above its head) and its avatar stand on the same line, then the title, and under the way out a small
+   line of what else there is to know (the report's code, the wait). */
+.auth__face {
+  display: grid;
+  place-items: end center;
+  width: 112px;
+  height: 104px;
+}
+.auth__face > .ac-sticker {
+  margin-bottom: -6px;
+}
+/* The avatar's 112 px hero drawn at the sticker's body size; scaled, so its canvas keeps its own shape. */
+.auth__face > .ac-avatar--xl {
+  transform: scale(0.6);
+  transform-origin: 50% 100%;
+  margin-bottom: 4px;
+}
+.auth__notice > .auth__face + h1 {
+  margin-top: var(--space-2);
+}
+.auth__line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.auth__line b {
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+.auth__line-copy {
+  margin-left: -4px;
+}
+/* What a crash leaves under its way out (`CrashFacts`): the report's code, the version, the error's words folded. */
+.auth__facts {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.auth__details {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.auth__details code {
+  display: block;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: text;
 }

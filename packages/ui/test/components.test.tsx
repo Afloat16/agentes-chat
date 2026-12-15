@@ -10,6 +10,7 @@ import {
   Avatar,
   AvatarStack,
   Button,
+  ButtonTint,
   Card,
   CardFooter,
   CardHeader,
@@ -30,6 +31,7 @@ import {
   MenuItem,
   MenuRadioGroup,
   MenuReactions,
+  MenuSub,
   Message,
   MessageText,
   Meter,
@@ -39,6 +41,7 @@ import {
   type StepTrackStep,
   Textarea,
 } from "../src";
+import { TIP_HOLD_MS } from "../src/components/Tip";
 
 const body = () => within(document.body);
 
@@ -52,6 +55,9 @@ describe("Button", () => {
         <Button variant="link" className="ac-link--danger" disabled>
           Remover a chave de um nome bem comprido
         </Button>
+        <Button variant="link" wrap>
+          Membros de #vendas-e-marketing-da-america-latina
+        </Button>
       </>,
     );
     const edit = getByRole("button", { name: "Editar" });
@@ -60,6 +66,43 @@ describe("Button", () => {
     const remove = getByRole("button", { name: /^Remover/ }) as HTMLButtonElement;
     expect(remove.className).toBe("ac-link ac-link--action ac-link--danger");
     expect(remove.disabled).toBe(true);
+    // A name of any length wraps within its line, never past it.
+    expect(getByRole("button", { name: /^Membros/ }).className).toBe("ac-link ac-link--action ac-link--wrap");
+  });
+
+  test("variant bare: the caller's words and classes, pressable, with none of a button's box or a link's look", () => {
+    const { getByRole } = render(
+      <Button variant="bare" size="sm" className="tm-state" data-wait="">
+        <b>Esperando o plano</b>
+      </Button>,
+    );
+    const state = getByRole("button", { name: "Esperando o plano" });
+    expect(state.className).toBe("ac-bare tm-state");
+    expect(state.getAttribute("type")).toBe("button");
+    expect(state.hasAttribute("data-wait")).toBe(true);
+  });
+
+  test("its words are one label a narrow place can cut, its icon and keys beside it; an element child stays as written", () => {
+    render(
+      <>
+        <div>
+          <Button icon="message">Falar com o Assistente de Atendimento</Button>
+        </div>
+        <div>
+          <Button kbd={["⌘", "↵"]}>Enviar {2} itens</Button>
+        </div>
+        <div>
+          <Button>
+            <b>Negrito</b>
+          </Button>
+        </div>
+      </>,
+    );
+    const talk = body().getByRole("button", { name: "Falar com o Assistente de Atendimento" });
+    expect([...talk.children].map((c) => c.getAttribute("class"))).toEqual(["ac-icon", "ac-btn__label"]);
+    const send = body().getByRole("button", { name: /^Enviar 2 itens/ });
+    expect(send.querySelector(":scope > .ac-btn__label")?.textContent).toBe("Enviar 2 itens");
+    expect(body().getByRole("button", { name: "Negrito" }).querySelector(".ac-btn__label")).toBeNull();
   });
 
   test("variants map to the design classes; default type is button", () => {
@@ -80,6 +123,41 @@ describe("Button", () => {
     const close = body().getByRole("button", { name: "Fechar" });
     expect(close.className).toBe("ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon");
     expect(close.textContent).toBe("");
+  });
+
+  test("a tinted place: its main action filled with the color, its other words on the card's well, their words alone, icon buttons as they are", () => {
+    render(
+      <>
+        <Button variant="primary" tint="rgb(20, 60, 120)">
+          Compartilhar
+        </Button>
+        <ButtonTint color="rgb(90, 30, 60)">
+          <Button variant="primary" size="sm" icon="check">
+            Aprovar
+          </Button>
+          <Button size="sm">Recusar</Button>
+          <Button variant="ghost" size="sm">
+            Pular
+          </Button>
+          <Button variant="ghost" size="sm" iconOnly icon="more" aria-label="Mais" />
+          <ButtonTint color={null}>
+            <Button variant="primary">Enviar</Button>
+          </ButtonTint>
+        </ButtonTint>
+      </>,
+    );
+    const button = (name: string) => body().getByRole("button", { name });
+    expect(button("Compartilhar").className).toBe("ac-btn ac-btn--primary ac-btn--tint");
+    expect(button("Compartilhar").style.getPropertyValue("--btn-tint")).toBe("rgb(20, 60, 120)");
+    expect(button("Aprovar").className).toBe("ac-btn ac-btn--primary ac-btn--tint ac-btn--sm");
+    expect(button("Aprovar").style.getPropertyValue("--btn-tint")).toBe("rgb(90, 30, 60)");
+    // A decision's buttons side by side are their words alone: an icon would make one wrap before the other.
+    expect(button("Aprovar").querySelector("svg")).toBeNull();
+    expect(button("Recusar").className).toBe("ac-btn ac-btn--well ac-btn--sm");
+    expect(button("Pular").className).toBe("ac-btn ac-btn--well ac-btn--sm");
+    expect(button("Mais").className).toBe("ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon");
+    expect(button("Mais").querySelector("svg")).not.toBeNull();
+    expect(button("Enviar").className).toBe("ac-btn ac-btn--primary");
   });
 
   test("an icon-only button with no icon of its own shows its child as the glyph", () => {
@@ -110,6 +188,19 @@ describe("Button", () => {
     );
     const link = body().getByRole("link", { name: "Entrar" });
     expect(link.className).toContain("ac-btn--primary");
+  });
+
+  test("asChild and disabled: the link takes no click and no Tab stop, as a button that is off", () => {
+    render(
+      <Button asChild disabled>
+        <a href="/x">Entrar</a>
+      </Button>,
+    );
+    const link = body().getByRole("link", { name: "Entrar" });
+    expect(link.getAttribute("aria-disabled")).toBe("true");
+    expect(link.tabIndex).toBe(-1);
+    // False: the click's own effect (following the link) was called off.
+    expect(fireEvent.click(link)).toBe(false);
   });
 });
 
@@ -195,13 +286,21 @@ describe("Chip", () => {
     expect(chip?.textContent).toBe("Issue: ACME-177");
   });
 
-  test("22 high with 12px words; an icon's side pads 6, its ink 2 into its box, so the ink reads 8 on both sides", async () => {
+  test("22 high with 12px words, 8 on both sides, an icon's too, the words' capitals where the icon centres", async () => {
+    const { container } = render(<Chip icon="check">Done</Chip>);
+    const chip = container.querySelector(".ac-chip");
+    expect([...(chip?.children ?? [])].map((c) => c.getAttribute("class"))).toEqual(["ac-icon", "ac-chip__text"]);
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
     expect(rule(".ac-chip")).toContain("height: 22px;");
     expect(rule(".ac-chip")).toContain("padding: 0 var(--space-2);");
     expect(rule(".ac-chip")).toContain("font-size: 12px;");
-    expect(rule(".ac-chip:has(> .ac-icon:first-child)")).toContain("padding-inline-start: 6px;");
+    // No side of its own for an icon.
+    expect(css).not.toMatch(/\.ac-chip:has\(> \.ac-icon[^{]*\{[^}]*padding/);
+    // Trimmed to the capitals and padded back to the line, only where text-box is known: elsewhere nothing changes.
+    expect(css).toMatch(
+      /@supports \(text-box: trim-both cap alphabetic\) \{\s*@supports \(top: 1lh\) \{\s*\.ac-chip__text \{\s*text-box: trim-both cap alphabetic;\s*padding-block: calc\(\(1lh - 1cap\) \/ 2\);/,
+    );
   });
 });
 
@@ -223,7 +322,8 @@ describe("ApprovalCard", () => {
       />,
     );
     const card = body().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.className).toBe("ac-approval");
+    // In the one frame of a message's cards.
+    expect(card.className).toBe("ac-approval ac-msgcard");
     expect(container.querySelector(".ac-chip--waiting")?.textContent).toBe("Aguardando você");
     expect(card.textContent).toContain("Fazer merge do PR #42 em main");
     expect(within(card).getByRole("button", { name: "Aprovar merge" })).toBeTruthy();
@@ -232,7 +332,8 @@ describe("ApprovalCard", () => {
   test("the detail sits in a well in both themes, never in the page's tone (the light card's own white)", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-approval")).toContain("background: var(--surface-raised);");
+    // The card's face is the frame's (`.ac-msgcard`, a kit card in a message too), a step above the page.
+    expect(rule(".ac-msgcard,\n.ac-msg__body > .ac-card")).toContain("background: var(--msg-card-face);");
     expect(rule(".ac-approval__detail")).toContain("background: var(--surface-sunken);");
   });
 
@@ -255,8 +356,10 @@ describe("ApprovalCard", () => {
     );
     const cards = container.querySelectorAll(".ac-approval--done");
     expect(cards).toHaveLength(2);
-    expect(cards[0]?.querySelector(".ac-chip")?.className).toBe("ac-chip ac-chip--done");
-    expect(cards[1]?.querySelector(".ac-chip")?.className).toBe("ac-chip");
+    // The chip ends the head's line, or starts its own under who asked (`.ac-tail`).
+    expect(cards[0]?.querySelector(".ac-chip")?.className).toBe("ac-chip ac-chip--done ac-tail");
+    expect(cards[1]?.querySelector(".ac-chip")?.className).toBe("ac-chip ac-tail");
+    expect(cards[0]?.querySelector(".ac-approval__head")?.classList.contains("ac-tailrow")).toBe(true);
     expect(container.querySelector(".ac-approval__actions")).toBeNull();
   });
 });
@@ -416,7 +519,7 @@ describe("single-line controls", () => {
       ".ac-palette__q input",
       ".ac-seg__item",
       ".ac-filtertoggle",
-      ".ac-composer__pill,\n.ac-composer__agent",
+      ".ac-composer__pill",
       ".ac-recur__day",
       ".ac-react",
     ]) {
@@ -548,6 +651,34 @@ describe("boxes as tall as their text", () => {
       expect((body().getByRole("textbox", { name: "Fixa" }) as HTMLTextAreaElement).style.height).toBe("");
     }));
 
+  test("typing never rewrites a box's own text node: the page around it isn't restyled per key", async () => {
+    function Chat() {
+      const [value, setValue] = useState("");
+      return (
+        <>
+          <Composer
+            value={value}
+            onChange={setValue}
+            onSend={() => {}}
+            label="Mensagem"
+            sendLabel="Enviar"
+            attachLabel="Anexar"
+          />
+          <Textarea aria-label="Nota" value={value} onChange={(e) => setValue(e.target.value)} />
+        </>
+      );
+    }
+    render(<Chat />);
+    const boxes = [body().getByRole("textbox", { name: "Mensagem" }), body().getByRole("textbox", { name: "Nota" })];
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changes.push(...records));
+    for (const box of boxes) watch.observe(box, { childList: true, characterData: true, subtree: true });
+    for (const text of ["o", "oi", "oi tudo", ""]) await type(boxes[0] as HTMLElement, text);
+    watch.disconnect();
+    expect(changes).toHaveLength(0);
+    expect((boxes[1] as HTMLTextAreaElement).value).toBe("");
+  });
+
   test("the composer grows the same way", () =>
     measured(async () => {
       function Chat() {
@@ -565,9 +696,37 @@ describe("boxes as tall as their text", () => {
       }
       render(<Chat />);
       const box = body().getByRole("textbox", { name: "Mensagem" });
+      expect(box.getAttribute("rows")).toBe("1");
+      expect(box.style.height).toBe("");
+      await type(box, "um");
       expect(box.style.height).toBe("44px");
       await type(box, "um\ndois");
       expect(box.style.height).toBe("66px");
+      await type(box, "");
+      expect(box.style.height).toBe("");
+    }));
+
+  test("typing at the end never lets the box go to auto: the page around it isn't laid out twice per key", () =>
+    measured(async () => {
+      function Box() {
+        const [value, setValue] = useState("");
+        return <Textarea autoGrow aria-label="Texto" value={value} onChange={(e) => setValue(e.target.value)} />;
+      }
+      render(<Box />);
+      const box = body().getByRole("textbox", { name: "Texto" }) as HTMLTextAreaElement;
+      // Each style write, by the value it replaced (the last one is the box's own).
+      const replaced: string[] = [];
+      const watch = new MutationObserver((records) => {
+        for (const r of records) replaced.push(r.oldValue ?? "");
+      });
+      watch.observe(box, { attributes: true, attributeFilter: ["style"], attributeOldValue: true });
+      for (const text of ["o", "oi", "oi\n", "oi\nt", "oi\ntudo"]) await type(box, text);
+      expect(replaced.filter((v) => v.includes("auto"))).toEqual([]);
+      expect(box.style.height).toBe("66px");
+      await type(box, "oi");
+      watch.disconnect();
+      expect(replaced.some((v) => v.includes("auto"))).toBe(true);
+      expect(box.style.height).toBe("44px");
     }));
 });
 
@@ -688,6 +847,36 @@ describe("Menu", () => {
     expect(body().queryByRole("menu")).toBeNull();
   });
 
+  test("on a phone a submenu unfolds its choices under its item, in the same menu", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query === "(max-width: 640px)" })) as typeof window.matchMedia;
+    try {
+      render(
+        <Menu trigger={<Button>João</Button>} label="Mais">
+          <MenuItem>Mensagem direta</MenuItem>
+          <MenuSub label="Cargos">
+            <MenuCheckboxItem checked onCheckedChange={() => {}}>
+              Admin
+            </MenuCheckboxItem>
+          </MenuSub>
+        </Menu>,
+      );
+      const trigger = body().getByRole("button", { name: "João" });
+      trigger.focus();
+      await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+      const menu = body().getByRole("menu");
+      const sub = within(menu).getByRole("menuitem", { name: "Cargos" });
+      expect(sub.getAttribute("aria-expanded")).toBe("false");
+      expect(within(menu).queryByRole("menuitemcheckbox")).toBeNull();
+      await act(async () => fireEvent.click(sub));
+      expect(body().getAllByRole("menu")).toHaveLength(1);
+      expect(sub.getAttribute("aria-expanded")).toBe("true");
+      expect(within(menu).getByRole("menuitemcheckbox", { name: "Admin" })).toBeTruthy();
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   test("checkable items keep their check at the row's end, after the label and the hint", async () => {
     render(
       <Menu trigger={<Button>Filtros</Button>} label="Filtros">
@@ -711,11 +900,13 @@ describe("Menu", () => {
     const menu = body().getByRole("menu");
     const box = within(menu).getByRole("menuitemcheckbox");
     expect(box.getAttribute("aria-checked")).toBe("false");
+    // A box that stays open is a multi-pick: the kit's checkbox at its end, ticked or not.
     expect([...box.children].map((c) => c.getAttribute("class"))).toEqual([
       "ac-menu__label",
       "ac-menu__hint",
-      "ac-menu__check",
+      "ac-check ac-menu__box",
     ]);
+    expect(box.querySelector(".ac-menu__box")?.getAttribute("data-state")).toBe("unchecked");
     const radios = within(menu).getAllByRole("menuitemradio");
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     expect(radios.map((r) => [...r.children].map((c) => c.getAttribute("class")))).toEqual([
@@ -741,8 +932,9 @@ describe("Menu", () => {
     expect([...box.children].map((c) => c.getAttribute("class")?.split(" ")[0])).toEqual([
       "ac-icon",
       "ac-menu__label",
-      "ac-menu__check",
+      "ac-check",
     ]);
+    expect(box.querySelector(".ac-menu__box")?.getAttribute("data-state")).toBe("checked");
   });
 
   test("quick reactions end with a cell that opens every emoji", async () => {
@@ -843,6 +1035,29 @@ describe("Logo, Icon, Meter", () => {
     expect(container.querySelector(".ac-logo__body")).not.toBeNull();
   });
 
+  test("the logo's mark centres on the wordmark's capitals: its words trimmed to them, not their line", async () => {
+    const { container } = render(
+      <>
+        <Logo />
+        <Logo variant="expanded" />
+      </>,
+    );
+    const [main, expanded] = [...container.querySelectorAll(".ac-logo")];
+    expect(main?.querySelector(":scope > span")?.textContent).toBe("agentes");
+    expect([...(expanded?.querySelectorAll(".ac-logo__word > span") ?? [])].map((s) => s.textContent)).toEqual([
+      "agentes",
+      ".chat",
+    ]);
+    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
+    expect(css).toMatch(/\n\.ac-logo > span,\n\.ac-logo__word > span \{\n {2}text-box: trim-both cap alphabetic;\n\}/);
+    // Funnel Display's cap height stands 0.027em above its capitals: the mark moves down half that.
+    expect(css).toContain("\n.ac-logo > .ac-logo__mark {\n  translate: 0 0.0135em;\n}");
+    // Where text-box is unknown, from the line box's middle to the capitals'.
+    expect(css).toMatch(
+      /@supports not \(text-box: trim-both cap alphabetic\) \{\s*\.ac-logo > \.ac-logo__mark \{\s*translate: 0 0\.0525em;/,
+    );
+  });
+
   test("every icon renders a stroke-only 20px glyph, decorative unless labelled", () => {
     for (const name of iconNames.filter((n) => n !== "spinner")) {
       const { container, unmount } = render(<Icon name={name} />);
@@ -885,6 +1100,14 @@ describe("Logo, Icon, Meter", () => {
     const meter = body().getByRole("meter", { name: "Orçamento usado" });
     expect(meter.getAttribute("aria-valuenow")).toBe("12.3");
     expect((meter.firstElementChild as HTMLElement).style.width).toBe("31%");
+    expect(meter.hasAttribute("data-over")).toBe(false);
+  });
+
+  test("a meter past its max says so (red), one at its max does not", () => {
+    render(<Meter value={55} max={40} label="Acima" />);
+    render(<Meter value={40} max={40} label="No limite" />);
+    expect(body().getByRole("meter", { name: "Acima" }).hasAttribute("data-over")).toBe(true);
+    expect(body().getByRole("meter", { name: "No limite" }).hasAttribute("data-over")).toBe(false);
   });
 
   test("step track: nodes carry no words, one line tells one step whole (the waiting one, else the pointed or pressed)", () => {
@@ -1021,6 +1244,13 @@ describe("Diff", () => {
     expect(diffBlocks(diffLines(["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e"]))).toEqual([
       { kind: "same", text: "a\nb\nc\nd\ne" },
     ]);
+    // Beside a change, the nearest line with words: never a blank line or a code fence alone.
+    const code = ["# Revisão", "1. Leia.", "", "```bash", "bun test", "```", ""];
+    expect(diffBlocks(diffLines(code, [...code, "2. Aponte a linha."]))).toEqual([
+      { kind: "fold", count: 6 },
+      { kind: "same", text: "bun test" },
+      { kind: "add", text: "2. Aponte a linha." },
+    ]);
   });
 
   test("prose: each block drawn by the caller, no mark column, a fold says how many lines it hides", async () => {
@@ -1042,8 +1272,11 @@ describe("Diff", () => {
       ["ac-diff__block ac-diff__block--add", "Adicionado: novo"],
     ]);
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    expect(css).toContain("box-shadow: inset 3px 0 0 var(--ok);");
-    expect(css).toContain("box-shadow: inset 3px 0 0 var(--danger);");
+    // The tint alone says which: no bar on a block's edge.
+    const rule = (name: string) => css.slice(css.indexOf(`.ac-diff__block--${name} {`)).split("}")[0] ?? "";
+    expect(rule("add")).toContain("var(--ok) 12%");
+    expect(rule("del")).toContain("var(--danger) 10%");
+    expect(rule("add") + rule("del")).not.toContain("box-shadow");
   });
 
   test("renders lines with screen-reader labels", async () => {
@@ -1067,7 +1300,7 @@ describe("Diff", () => {
 });
 
 describe("Message aside and foot", () => {
-  test("the aside ends the first line, the header's or a grouped message's text's; the foot is a line under both", () => {
+  test("the aside ends the header's line, or stands in a grouped message's gutter; the foot is a line under both", () => {
     const { container } = render(
       <>
         <Message author="João" time="10:42" aside={<span>✓</span>} foot={<span>Ninguém vai responder</span>}>
@@ -1080,9 +1313,14 @@ describe("Message aside and foot", () => {
     );
     const [first, second] = Array.from(container.querySelectorAll("article"));
     expect(first?.querySelector(".ac-msg__head .ac-msg__aside")?.textContent).toBe("✓");
-    // Floated before the text, so the text's first line wraps before it.
-    expect(second?.querySelector(".ac-msg__aside--floating + .ac-msg__text")?.textContent).toBe("de novo");
-    expect(second?.querySelector(".ac-msg__aside--floating")?.textContent).toBe("✓✓");
+    // In the gutter, after its hover time, out of the text's line: the row's bar at the right end never covers it.
+    const gutter = second?.querySelector(".ac-msg__gutter.ac-msg__gutter--aside");
+    expect(gutter?.lastElementChild?.className).toBe("ac-msg__aside");
+    expect(gutter?.querySelector(".ac-msg__aside")?.textContent).toBe("✓✓");
+    // Its button stays reachable: only the time is hidden from screen readers (the hidden header says it).
+    expect(gutter?.getAttribute("aria-hidden")).toBeNull();
+    expect(gutter?.querySelector(".ac-msg__gutter-time")?.getAttribute("aria-hidden")).toBe("true");
+    expect(second?.querySelector(".ac-msg__body .ac-msg__aside")).toBeNull();
     // The same line under the text on both: the text follows the name, and words that come and go never move it.
     for (const row of [first, second]) {
       expect(row?.querySelector(".ac-msg__body > :last-child")?.className).toBe("ac-msg__foot");
@@ -1108,8 +1346,7 @@ describe("Message aside and foot", () => {
     expect(end?.querySelector(".ac-msg__own-foot > .ac-msg__aside")?.getAttribute("aria-hidden")).toBeNull();
     // A run's earlier row: no time, in the left column or under it.
     expect(start?.querySelector(".ac-msg__own-foot, .ac-msg__own-time")).toBeNull();
-    for (const row of [start, end])
-      expect(row?.querySelector(".ac-msg__gutter, .ac-msg__avatar, .ac-msg__aside--floating")).toBeNull();
+    for (const row of [start, end]) expect(row?.querySelector(".ac-msg__gutter, .ac-msg__avatar")).toBeNull();
   });
 
   test("every menu's rows share one dense height and side padding, as dense as the message's bar", async () => {
@@ -1154,6 +1391,15 @@ describe("Message aside and foot", () => {
     expect(value("html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions", "transform")).toBe(
       "translateY(-50%)",
     );
+    const clock = ".ac-msg__bubble-head .ac-msg__time";
+    expect(value(`.ac-msg[data-bubble-face] ${clock}`, "opacity")).toBe("0");
+    for (const state of [":hover", ":focus-within", '[data-menu-open="true"]', "[data-live]"]) {
+      expect(value(`.ac-msg[data-bubble-face]${state} ${clock}`, "opacity")).toBe("1");
+    }
+    expect(value(".ac-msg:focus-within > .ac-msg__bubble-time", "opacity")).toBe("1");
+    expect(value(".ac-msg:focus-within .ac-msg__bubble-check", "pointer-events")).toBe("auto");
+    expect(value('article.ac-msg--own[data-look="bubbles"]', "container")).toBe("ac-bubble / inline-size");
+    expect(value('article.ac-msg[data-look="bubbles"]', "container")).toBeUndefined();
     expect(bodies(bar)).not.toMatch(/(^|;)\s*(bottom|translate):/);
     // Its middle on the row's top edge, grouped or not: half of it in the gap above, never over the first line.
     expect(value(bar, "top")).toBe("0");
@@ -1211,22 +1457,43 @@ describe("Message aside and foot", () => {
         /(^|;)\s*(right|left|top|inset)\s*:/.test(body),
     );
     expect(byContent.map(([, selector = ""]) => selector.trim())).toEqual([]);
-    // So a grouped row's check at its line's end, under the bar, steps out of sight while the bar shows, keeping its
-    // room: nothing overlaps and nothing moves. On a touch screen only while the bar is open.
-    const hover = [...css.matchAll(/@media not \(hover: none\) \{([\s\S]*?)\n\}/g)].map((m) => m[1] ?? "").join("\n");
-    expect(
-      value(
-        ".ac-msg:hover:has(> .ac-msg__body > .ac-msg__actions) > .ac-msg__body > .ac-msg__aside--floating",
-        "visibility",
-        hover,
-      ),
-    ).toBe("hidden");
-    expect(css.replace(/\s+/g, " ")).toContain(
-      'html:not([data-pointer]) .ac-msg:focus-within:has(> .ac-msg__body > .ac-msg__actions) > .ac-msg__body > .ac-msg__aside--floating, .ac-msg:has(> .ac-msg__body > .ac-msg__actions:is([data-open="true"], :has([aria-expanded="true"]))) > .ac-msg__body > .ac-msg__aside--floating { visibility: hidden; }',
+    // A grouped row's check lives in the left gutter, never under the bar: nothing hides it while the bar shows.
+    expect(css).not.toContain("ac-msg__aside--floating");
+    expect(value(".ac-msg__gutter--aside", "justify-content")).toBe("flex-end");
+    expect(value(".ac-msg__gutter--aside > .ac-msg__aside", "visibility")).toBeUndefined();
+    // It shows with the row's time, on hover or the row's focus (by opacity, so the keys still reach it).
+    const groupedCheck = ".ac-msg__gutter--aside > .ac-msg__aside";
+    expect(value(`.ac-msg--grouped:not([data-look="compact"]) ${groupedCheck}`, "opacity")).toBe("0");
+    expect(value(`.ac-msg--grouped:hover ${groupedCheck}`, "opacity")).toBe("1");
+    expect(value(`html:not([data-pointer]) .ac-msg--grouped:focus-within ${groupedCheck}`, "opacity")).toBe("1");
+    expect(value(".ac-msg__gutter--aside > .ac-msg__gutter-time", "font-size")).toBe(
+      "min(12px, max(11px, calc(var(--msg-text) - 3px)))",
     );
     expect(value(".ac-msg--grouped > .ac-msg__body > .ac-msg__actions", "top")).toBe(value(bar, "top"));
     expect(value(".ac-receipt__check", "padding")).toBe("0 2px");
     expect(value(".ac-receipt__check .ac-icon", "width")).toBe("16px");
+  });
+
+  test("a grouped row's time in its gutter is the short clock, on one line in every gutter", async () => {
+    const { container } = render(
+      <Message author="João" time="11:43 PM" gutterTime="11:43" grouped aside={<span>✓✓</span>}>
+        <MessageText>de novo</MessageText>
+      </Message>,
+    );
+    expect(container.querySelector(".ac-msg__gutter-time")?.textContent).toBe("11:43");
+    // The hidden header, read by screen readers, keeps the whole time.
+    expect(container.querySelector(".ac-msg__body > .ac-visually-hidden")?.textContent).toContain("11:43 PM");
+    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text()).replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    // A time allowed to wrap in a face-wide gutter broke where the browser found a break ("13:" over "32").
+    const gutterTimes = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s = ""]) => s.includes("gutter-time"));
+    expect(
+      gutterTimes.some(([, s = "", b = ""]) => s.trim() === ".ac-msg__gutter-time" && /white-space:\s*nowrap/.test(b)),
+    ).toBe(true);
+    for (const [, , body = ""] of gutterTimes)
+      expect(body).not.toMatch(/white-space:(?!\s*nowrap)|min-content|word-break/);
   });
 
   test("an aside or a foot with nothing in it takes no room, in a stacked body too", async () => {
@@ -1263,35 +1530,153 @@ describe("Message on touch", () => {
       else delete (navigator as { maxTouchPoints?: number }).maxTouchPoints;
     };
   };
-  const row = (onReply: () => void) => (
+  const row = (onReply: () => void, onClick?: (what: string) => void) => (
     <Message
       author="João"
       time="10:43"
       grouped
       menu={{ label: "Ações da mensagem de João", items: <MenuItem onSelect={onReply}>Responder</MenuItem> }}
+      onClick={() => onClick?.("row")}
     >
       <MessageText>Os rótulos ficam com o verde antigo?</MessageText>
+      <a
+        href="https://example.com/briefing"
+        onClick={(e) => {
+          e.preventDefault();
+          onClick?.("link");
+        }}
+      >
+        example.com/briefing
+      </a>
+      {/* biome-ignore lint/a11y/useMediaCaption: a test video with no words */}
+      <video src="https://example.com/demo.mp4" width={160} height={90} onClick={() => onClick?.("video")} />
       <button type="button">Conectar</button>
     </Message>
   );
+  const finger = (at = { clientX: 20, clientY: 20 }) => ({ pointerType: "touch", pointerId: 1, ...at });
+  const tapOn = (el: Element) =>
+    act(async () => {
+      fireEvent.pointerDown(el, finger());
+      fireEvent.pointerUp(el, finger());
+      fireEvent.click(el, finger());
+    });
+  /** A finger held on `el` until the menu's time, then lifted (a phone's click follows the lift). */
+  const hold = (el: Element, at?: { clientX: number; clientY: number }) =>
+    act(async () => {
+      fireEvent.pointerDown(el, finger(at));
+      await Bun.sleep(TIP_HOLD_MS + 50);
+      fireEvent.pointerUp(el, finger(at));
+      fireEvent.click(el, finger(at));
+    });
+  const words = (container: HTMLElement) => container.querySelector(".ac-msg__text") as HTMLElement;
 
-  test("a tap on the row opens its actions in a menu off the row and lights the row; a control keeps its own tap", async () => {
+  test("a tap does its own thing (words, a link, a video, a control) and opens no menu", async () => {
+    const restore = device(true);
+    try {
+      const did: string[] = [];
+      const { container } = render(
+        row(
+          () => {},
+          (what) => did.push(what),
+        ),
+      );
+      const targets = [
+        words(container),
+        container.querySelector("a") as HTMLElement,
+        container.querySelector("video") as HTMLElement,
+        body().getByRole("button", { name: "Conectar" }),
+      ];
+      for (const el of targets) {
+        await tapOn(el);
+        // After each tap: the next tap would close a menu this one opened.
+        expect(body().queryByRole("menu")).toBeNull();
+      }
+      expect(did).toEqual(["row", "link", "row", "video", "row", "row"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a long press opens its actions in a menu off the row and lights the row; the lift acts on nothing", async () => {
     const restore = device(true);
     try {
       let replied = 0;
-      const { container } = render(row(() => replied++));
+      const did: string[] = [];
+      const { container } = render(
+        row(
+          () => replied++,
+          (what) => did.push(what),
+        ),
+      );
       const article = container.querySelector("article") as HTMLElement;
-      await act(async () => fireEvent.click(body().getByRole("button", { name: "Conectar" })));
-      expect(body().queryByRole("menu")).toBeNull();
-      await act(async () => fireEvent.click(container.querySelector(".ac-msg__text") as HTMLElement));
+      await hold(words(container));
       const menu = body().getByRole("menu", { name: "Ações da mensagem de João" });
       expect(article.getAttribute("data-menu-open")).toBe("true");
+      expect(did).toEqual([]);
       // On the page, not in the row: a list's containment would make a fixed anchor the row's.
       expect(article.contains(menu)).toBe(false);
       await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: "Responder" })));
       expect(replied).toBe(1);
       expect(body().queryByRole("menu")).toBeNull();
       expect(article.hasAttribute("data-menu-open")).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a long press on a link, a video or a control keeps the browser's own; a finger that moves is a scroll", async () => {
+    const restore = device(true);
+    try {
+      const { container } = render(row(() => {}));
+      await hold(container.querySelector("a") as HTMLElement);
+      await hold(container.querySelector("video") as HTMLElement);
+      await hold(body().getByRole("button", { name: "Conectar" }));
+      await act(async () => {
+        fireEvent.pointerDown(words(container), finger());
+        fireEvent.pointerMove(words(container), finger({ clientX: 20, clientY: 60 }));
+        await Bun.sleep(TIP_HOLD_MS + 50);
+      });
+      expect(body().queryByRole("menu")).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  test("Android's long press (`contextmenu` while the finger is down) opens ours at once, not the page's", async () => {
+    const restore = device(true);
+    try {
+      const { container } = render(row(() => {}));
+      let pageMenu = true;
+      await act(async () => {
+        fireEvent.pointerDown(words(container), finger());
+        pageMenu = fireEvent.contextMenu(words(container), finger());
+      });
+      expect(pageMenu).toBe(false);
+      expect(body().getByRole("menu", { name: "Ações da mensagem de João" })).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  test("a long press whose `contextmenu` the page answered opens only the page's menu", async () => {
+    const restore = device(true);
+    try {
+      const { container } = render(
+        <Message
+          author="João"
+          time="10:43"
+          menu={{ label: "Ações da mensagem de João", items: <MenuItem>Responder</MenuItem> }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <MessageText>Os rótulos ficam com o verde antigo?</MessageText>
+        </Message>,
+      );
+      await act(async () => {
+        fireEvent.pointerDown(words(container), finger());
+        fireEvent.contextMenu(words(container), finger());
+        await Bun.sleep(TIP_HOLD_MS + 50);
+      });
+      expect(body().queryByRole("menu")).toBeNull();
     } finally {
       restore();
     }
@@ -1322,10 +1707,7 @@ describe("Message on touch", () => {
     const { container } = render(row(() => {}));
     const article = container.querySelector("article") as HTMLElement;
     const screen = layout(article);
-    const tap = () =>
-      act(async () =>
-        fireEvent.click(container.querySelector(".ac-msg__text") as HTMLElement, { clientX: 120, clientY: 400 }),
-      );
+    const tap = () => hold(words(container), { clientX: 120, clientY: 400 });
     try {
       // A long reply at the end of a phone's list: 140px over it, so the menu opens over it and scrolls.
       screen.place(667, 140, 600);
@@ -1351,7 +1733,7 @@ describe("Message on touch", () => {
     const frames = () => act(() => new Promise((done) => setTimeout(done, 60)));
     try {
       screen.place(500, 300, 340);
-      await act(async () => fireEvent.click(container.querySelector(".ac-msg__text") as HTMLElement));
+      await hold(words(container));
       expect(screen.anchor()).toEqual(["0px", "300px", "390px", "40px"]);
       screen.place(844, 560, 600);
       await act(async () => window.dispatchEvent(new Event("resize")));
@@ -1377,11 +1759,19 @@ describe("Message on touch", () => {
     }
   });
 
-  test("with a mouse a click opens nothing: the row's bar has the actions", async () => {
+  test("with a mouse a click or a held button opens nothing: the row's bar and the right click have the actions", async () => {
     const restore = device(false);
     try {
       const { container } = render(row(() => {}));
-      await act(async () => fireEvent.click(container.querySelector(".ac-msg__text") as HTMLElement));
+      const mouse = { pointerType: "mouse", pointerId: 2 };
+      await act(async () => {
+        fireEvent.pointerDown(words(container), mouse);
+        await Bun.sleep(TIP_HOLD_MS + 50);
+        fireEvent.pointerUp(words(container), mouse);
+        fireEvent.click(words(container), mouse);
+      });
+      // The right click is the page's own (`onContextMenu`): the row leaves it alone.
+      expect(fireEvent.contextMenu(words(container), mouse)).toBe(true);
       expect(body().queryByRole("menu")).toBeNull();
       expect(container.querySelector("article")?.hasAttribute("data-menu-open")).toBe(false);
     } finally {
@@ -1455,25 +1845,27 @@ describe("ListRow and RunMark", () => {
 });
 
 describe("text and faces that are never cut", () => {
-  test("an empty state's text wraps in even lines; initials in a stack keep their whole tile", async () => {
+  test("an empty state's text wraps evenly; in a stack, initials are one letter, an agent its own body", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
     expect(rule(".ac-empty__text")).toContain("text-wrap: balance");
-    expect(rule('.ac-avatar-stack > .ac-avatar[data-kind="person"]:not(:has(img)) + .ac-avatar')).toContain(
-      "margin-left: 0",
-    );
-    // The tiles that rule tells apart: initials have no image, a photo does.
-    render(
+    const stack = render(
       <AvatarStack>
         <Avatar name="Marina Alves" size="sm" />
-        <Avatar name="Theo" size="sm" kind="agent" />
+        <Avatar name="Theo" size="sm" kind="agent" framed />
+        <Avatar name="Élio" initials="ÉS" size="sm" />
       </AvatarStack>,
-    );
-    const [initials, agent] = Array.from(document.querySelectorAll(".ac-avatar-stack > .ac-avatar"));
-    expect(initials?.getAttribute("data-kind")).toBe("person");
-    expect(initials?.querySelector("img")).toBeNull();
-    expect(initials?.textContent).toBe("MA");
+    ).container;
+    const [initials, agent, accented] = Array.from(stack.querySelectorAll(".ac-avatar-stack > .ac-avatar"));
+    // One letter in a stack, a letter with its accent; two outside one.
+    expect(initials?.textContent).toBe("M");
+    expect(accented?.textContent).toBe("É");
+    // An agent in a stack is its own body, never in its sky's tile, whatever `framed` says.
     expect(agent?.getAttribute("data-kind")).toBe("agent");
+    expect(agent?.classList.contains("ac-avatar--framed")).toBe(false);
+    expect(initials?.classList.contains("ac-avatar--framed")).toBe(true);
+    const alone = render(<Avatar name="Marina Alves" size="sm" />).container;
+    expect(alone.querySelector(".ac-avatar")?.textContent).toBe("MA");
   });
 });
 
@@ -1481,9 +1873,9 @@ describe("FilterChip", () => {
   test("each option starts with its face and name; the check sits at its end, kept empty when off", async () => {
     render(
       <FilterChip
-        label="Papel"
+        label="Cargo"
         icon="person"
-        clearLabel="Limpar Papel"
+        clearLabel="Limpar Cargo"
         multiple
         value={["admin"]}
         onChange={() => {}}
@@ -1493,8 +1885,8 @@ describe("FilterChip", () => {
         ]}
       />,
     );
-    await act(async () => fireEvent.click(body().getByRole("button", { name: "Papel: Admin" })));
-    const options = within(body().getByRole("listbox", { name: "Papel" })).getAllByRole("option");
+    await act(async () => fireEvent.click(body().getByRole("button", { name: "Cargo: Admin" })));
+    const options = within(body().getByRole("listbox", { name: "Cargo" })).getAllByRole("option");
     expect(options.map((o) => o.getAttribute("aria-selected"))).toEqual(["true", "false"]);
     expect(options.map((o) => [...o.children].map((c) => c.getAttribute("class")))).toEqual([
       ["face", "ac-filter__label", "ac-tz__check"],

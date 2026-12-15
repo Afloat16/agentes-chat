@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { composes } from "../device";
 import { stopVoicePlayback } from "./VoicePlayer";
-import { drawVoiceWave, useWaveRepaint } from "./voice-wave";
+import { drawVoiceWave, useWaveRepaint, waveAt } from "./voice-wave";
 
 /** A finished recording. */
 export interface VoiceTake {
@@ -11,7 +12,7 @@ export interface VoiceTake {
 }
 
 /** What the app says in its own words when a recording doesn't go. */
-export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "deleted" | "noPlayback";
+export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "noPlayback";
 
 export type VoicePhase = "idle" | "starting" | "rec" | "paused";
 
@@ -48,6 +49,11 @@ export function peaksOf(levels: readonly number[], n = PEAKS): number[] {
   });
 }
 
+let recordings = 0;
+
+/** A voice note is being recorded (or paused, not yet sent) somewhere on the page: a reload would lose it. */
+export const recordingVoice = () => recordings > 0;
+
 /** One recording: the microphone, what it heard, and listening back while paused. */
 class Recording {
   readonly levels: number[] = [];
@@ -79,6 +85,7 @@ class Recording {
     };
     recorder.start(1000);
     this.t0 = performance.now();
+    recordings++;
   }
 
   static async open() {
@@ -225,17 +232,28 @@ class Recording {
     this.release();
   }
 
+  private released = false;
+
   private release() {
+    if (!this.released) recordings--;
+    this.released = true;
     for (const track of this.stream.getTracks()) track.stop();
     void this.ac.close().catch(() => undefined);
   }
 }
 
 export interface VoiceRecorderOptions {
-  /** Asked before the microphone opens: false stops there (the app says why). */
-  allowed?: () => Promise<boolean>;
+  /**
+   * Asked before the microphone opens: false stops there (the app says why). `"tap"`: the app asked the person first
+   * (a dialog), so a press held meanwhile records hands free instead of ending with its release.
+   */
+  allowed?: () => Promise<boolean | "tap">;
   onTake: (take: VoiceTake) => void;
   onNotice: (notice: VoiceNotice) => void;
+  /** Each second it records, never while starting or paused: the others see "gravando áudio…". */
+  onRecording?: () => void;
+  /** Sees each key first while there is a recording: true keeps it from the recorder's own (Space, Enter, Esc). */
+  onKey?: (e: KeyboardEvent) => boolean;
 }
 
 /** The microphone's whole life in the composer: recording, pausing, listening back, sending, deleting. */
@@ -247,6 +265,8 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
   const current = useRef<Recording | null>(null);
   const opening = useRef(false);
   const released = useRef(false);
+  /** Dropped while the microphone was still opening (another conversation, the composer gone): nothing to keep. */
+  const dropped = useRef(false);
   const latest = useRef(options);
   latest.current = options;
   const timer = useRef<HTMLSpanElement | null>(null);
@@ -271,33 +291,41 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
     else latest.current?.onTake(take);
   }, [idle]);
 
-  const discard = useCallback(
-    (say: boolean) => {
-      const rec = current.current;
-      if (!rec) return;
-      rec.cancel();
-      idle();
-      if (say) latest.current?.onNotice("deleted");
-    },
-    [idle],
-  );
+  // Deleting says nothing: the take leaving the composer is the answer, as a phone's chat apps do.
+  const discard = useCallback(() => {
+    const rec = current.current;
+    if (!rec) {
+      if (opening.current) dropped.current = true;
+      return;
+    }
+    rec.cancel();
+    idle();
+  }, [idle]);
 
   const start = useCallback(
-    async (holding: boolean) => {
+    async (pressHeld: boolean) => {
+      let holding = pressHeld;
       if (current.current || opening.current) return;
       opening.current = true;
       released.current = false;
+      dropped.current = false;
       setPhase("starting");
       setHold(holding);
       try {
-        if (latest.current?.allowed && !(await latest.current.allowed())) {
+        const ok = latest.current?.allowed ? await latest.current.allowed() : true;
+        if (!ok || dropped.current) {
           idle();
           return;
         }
+        if (ok === "tap" && holding) {
+          holding = false;
+          released.current = false;
+          setHold(false);
+        }
         stopVoicePlayback();
         const rec = await Recording.open();
-        // Let go while the browser asked for the microphone: nothing to record.
-        if (holding && released.current) {
+        // Let go, or dropped, while the browser asked for the microphone: nothing to record, and no mic left on.
+        if (dropped.current || (holding && released.current)) {
           rec.cancel();
           idle();
           return;
@@ -376,17 +404,23 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
     return () => cancelAnimationFrame(frame);
   }, [active, paint, send]);
 
+  // Each second recorded (`onRecording`), none while starting or paused.
+  const recordingSecond = phase === "rec" ? seconds : -1;
+  useEffect(() => {
+    if (recordingSecond >= 0) latest.current?.onRecording?.();
+  }, [recordingSecond]);
+
   // Enter sends, Esc deletes, Space listens: ahead of the page's own keys (Esc also stops an agent there).
   const held = hold;
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const rec = current.current;
-      if (!rec) return;
+      if (!rec || composes(e) || latest.current?.onKey?.(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        discard(true);
+        discard();
       } else if (e.key === "Enter" && !held) {
         e.preventDefault();
         e.stopPropagation();
@@ -402,6 +436,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
 
   useEffect(
     () => () => {
+      dropped.current = true;
       current.current?.cancel();
       current.current = null;
     },
@@ -415,12 +450,8 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
       if (!rec?.paused) return;
       e.preventDefault();
       const el = e.currentTarget;
-      const at = (x: number) => {
-        const r = el.getBoundingClientRect();
-        rec.scrub((x - r.left) / r.width, ended);
-      };
-      at(e.clientX);
-      const move = (ev: PointerEvent) => at(ev.clientX);
+      rec.scrub(waveAt(el, e.clientX), ended);
+      const move = (ev: PointerEvent) => rec.scrub(waveAt(el, ev.clientX), ended);
       const up = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
@@ -460,7 +491,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
           if (pressTimer.current) clearTimeout(pressTimer.current);
           if (holding) {
             released.current = true;
-            discard(false);
+            discard();
           }
         };
         window.addEventListener("pointerup", up);

@@ -5,11 +5,10 @@ import {
   type TeamPlan,
   type TeamProposalCard,
   useAiStatus,
-  useApplyTeamTemplate,
+  useFormerAgents,
   useMessages,
   usePostMessage,
   useTeamCard,
-  useTeamTemplates,
 } from "@agenteschat/client";
 import { teamProposalOf } from "@agenteschat/client/lib/action-cards";
 import { joinNames } from "@agenteschat/client/lib/format";
@@ -20,6 +19,7 @@ import {
   answerPicks,
   answerText,
   firstTasks,
+  managesTeamAgents,
   replyChipsOf,
   teamColumns,
   teamCounts,
@@ -32,12 +32,26 @@ import {
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import type { TFunction } from "i18next";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { StickerCanvas } from "@/agent/StickerCanvas";
 import { useOrg } from "@/providers/org";
-import { AgentAvatar, Button, fieldText, Icon, LineIcon, Locked, MEDIA_ROW, MediaRow, Sheet, Text } from "@/ui";
+import {
+  AgentAvatar,
+  Button,
+  FADE_OUT,
+  Icon,
+  LineIcon,
+  MEDIA_ROW,
+  MediaRow,
+  RISE_IN,
+  Sheet,
+  SheetBar,
+  Text,
+  useReducedMotion,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
 import { openConnectAi } from "../ai/NoAiCard";
@@ -49,13 +63,15 @@ import { useFailed } from "../routines/hooks";
 import { proposedRoutineWhen } from "../routines/rule";
 import { useColors, useDirectory, useMeId, useWhen } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
-import { TextArea } from "../shared/TextArea";
+import { openTeamAdjust } from "./TeamAdjustScreen";
+import { arrivalKeys, teamArrivals } from "./team-arrivals";
 
 /**
  * The right hand's team setup on the phone (ADR 0137 §10), as on the web: answers to tap as chips (each the person's
- * own message), the team card as stacked rows with the same buttons, the templates and the map as sheets. In a
- * personal workspace (ADR 0159) the words are about the person's agents, and an agent with no channel lives in its DM
- * with the person: no channel is named for it and, when none has one, there is no map to see.
+ * own message), the team card as stacked rows with the same buttons, the map as a sheet (the templates and an agent's
+ * "Adjust" are pushed screens: `TeamTemplates.tsx`, `TeamAdjustScreen.tsx`). In a personal workspace (ADR 0159) the
+ * words are about the person's agents, and an agent with no channel lives in its DM with the person: no channel is named
+ * for it and, when none has one, there is no map to see.
  */
 
 /** One answer to tap, as the right hand's questions draw them: the ink face with a check once picked. */
@@ -72,6 +88,8 @@ export function ChoiceChip({
 }) {
   const c = useColors();
   return (
+    // A finger's 44 points to press, around the 36-point chip: the room beyond it reaches into the gaps between chips
+    // (`chipHit`), so the chips keep their look and their place.
     <Pressable
       disabled={disabled}
       accessibilityRole="button"
@@ -80,15 +98,18 @@ export function ChoiceChip({
         tapHaptic();
         onPress();
       }}
-      style={({ pressed }) => [
-        styles.chip,
-        { backgroundColor: on ? c.ink : pressed ? c.sunken : c.raised, borderColor: c.line2 },
-      ]}
+      style={styles.chipHit}
     >
-      {on ? <Icon name="check" size={15} color={c.bg} /> : null}
-      <Text variant="small" style={[styles.chipText, on ? { color: c.bg } : undefined]}>
-        {label}
-      </Text>
+      {({ pressed }) => (
+        <View
+          style={[styles.chip, { backgroundColor: on ? c.ink : pressed ? c.sunken : c.raised, borderColor: c.line2 }]}
+        >
+          {on ? <Icon name="check" size={15} color={c.bg} /> : null}
+          <Text variant="small" style={[styles.chipText, on ? { color: c.bg } : undefined]}>
+            {label}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -184,22 +205,28 @@ export function ReplyChips({ message: m }: { message: Message }) {
  * its face, name and role on one line, what it does, its channel and "Ajustar" under them at the card's width.
  * `reviewer`: the right hand's name, which keeps the weekly check (the onboarding has no workspace open to read it from).
  * `personal` (ADR 0159): each agent is someone to talk to, not a place, so its channel shows only in a team's workspace
- * and when it has one.
+ * and when it has one. `folded` (the card): the agents at a glance, the routines, the skills and what waits under
+ * "Ver detalhes", as on the web.
  */
 export function TeamRows({
   plan,
   reviewer,
   personal = false,
   onAdjust,
+  folded = false,
 }: {
   plan: TeamPlan;
   reviewer: string;
   personal?: boolean;
   onAdjust?: (a: TeamAgentDraft) => void;
+  folded?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
+  const [open, setOpen] = useState(false);
   const channelOf = (a: TeamAgentDraft) => (personal ? "" : a.channel);
+  const more = teamRoutines(plan).length > 0 || plan.skills.length > 0 || Boolean(plan.approvals);
+  const shown = !folded || open;
   return (
     <View style={styles.rows}>
       {plan.agents.map((a, i) => (
@@ -241,7 +268,12 @@ export function TeamRows({
           </MediaRow>
         </View>
       ))}
-      {teamRoutines(plan).length > 0 ? (
+      {folded && more ? (
+        <View style={styles.moreRow}>
+          <Button variant="text" size="sm" muted label={t("approval.seeDetails")} onPress={() => setOpen((o) => !o)} />
+        </View>
+      ) : null}
+      {shown && teamRoutines(plan).length > 0 ? (
         <View style={styles.section}>
           <Text variant="footnote" tone="muted" style={styles.bold}>
             {t("teamPlan.card.routines")}
@@ -262,7 +294,7 @@ export function TeamRows({
           ))}
         </View>
       ) : null}
-      {plan.skills.length > 0 ? (
+      {shown && plan.skills.length > 0 ? (
         <View style={styles.section}>
           <Text variant="footnote" tone="muted" style={styles.bold}>
             {t("teamPlan.card.skills")}
@@ -280,7 +312,7 @@ export function TeamRows({
           ))}
         </View>
       ) : null}
-      {plan.approvals ? (
+      {shown && plan.approvals ? (
         <View style={[styles.line, styles.note]}>
           <LineIcon name="shield" size={15} color={c.muted} variant="small" />
           <Text variant="small" style={styles.fill}>
@@ -293,7 +325,7 @@ export function TeamRows({
 }
 
 /** "3 agents · 2 new channels · 3 routines"; a personal workspace counts no channels (ADR 0159). */
-const countsText = (t: TFunction, plan: TeamPlan, personal: boolean) => {
+export const countsText = (t: TFunction, plan: TeamPlan, personal: boolean) => {
   const n = teamCounts(plan);
   return [
     t("teamPlan.card.agents", { count: n.agents }),
@@ -305,6 +337,12 @@ const countsText = (t: TFunction, plan: TeamPlan, personal: boolean) => {
 };
 
 /** The right hand's team card in place of its text (`meta.actionCard.kind = team_proposal`). */
+/* After Criar o time, as on the web: the waving team and the lines under the card, then the first tasks, rows 50ms
+   apart. */
+const WAVE_IN_MS = 160;
+const FIRST_TASK_IN_MS = 250;
+const ROW_STEP_MS = 50;
+
 export function TeamCard({ message: m }: { message: Message }) {
   const card = teamProposalOf(m.meta);
   if (!card || m.author.type !== "agent") return null;
@@ -319,13 +357,17 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
   const when = useWhen();
   const failed = useFailed();
   const held = usePlanHold(orgId, org) !== null;
+  const reduced = useReducedMotion();
   const team = useTeamCard(orgId, { channelId: m.channelId, messageId: m.id });
+  const former = useFormerAgents(orgId).data;
   // Made here and now, on a hold: when the new agents' wave started.
   const [waveFrom, setWaveFrom] = useState<number>();
-  const [adjusting, setAdjusting] = useState<TeamAgentDraft | null>(null);
   const [map, setMap] = useState(false);
   const plan = card.params;
   const status = teamStatus(card);
+  // Created while on screen: what comes under the card rises in, in turn (as the web's `ac-arrive`).
+  const [createdHere] = useState(() => status === "open");
+  const arrive = (ms: number) => (createdHere && !reduced ? RISE_IN.delay(ms) : undefined);
   const personal = isPersonal(org);
   const names = joinNames(
     plan.agents.map((a) => a.name),
@@ -336,6 +378,10 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
   const open = status === "open";
   const decidedAt = card.decidedAt ? when.short(card.decidedAt) : undefined;
   const by = card.decidedByUserId === meId ? null : dir.memberById.get(card.decidedByUserId ?? "")?.name;
+  // Undoing archives its agents: anyone but who created it needs to manage each one it made, the ones archived since
+  // included (the server's `undoTeam`, so a private agent stays out of reach of who only holds "Edit agents", ADR 0085
+  // addendum of 2026-11-17). An archived one says so in the former agents' list, not in the directory.
+  const managesTeam = managesTeamAgents(org, card.created?.agentIds ?? [], dir.agents, former);
   const answer: AskAnswer | null = open
     ? null
     : status === "created"
@@ -345,9 +391,9 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
             ? t(modeKey(org, "teamPlan.card.created"), { name: by })
             : t(modeKey(org, "teamPlan.card.createdYou")),
           time: decidedAt,
-          actions: teamUndoable(card, { userId: meId ?? "", admin: can(org, "manage_agents") }) ? (
+          actions: teamUndoable(card, { userId: meId ?? "", admin: managesTeam }) ? (
             <Button
-              variant="ghost"
+              variant="text"
               size="card"
               label={t("agentActions.undo")}
               loading={team.undo.isPending}
@@ -400,7 +446,10 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
               plan={plan}
               reviewer={dir.agents.find(isRightHand)?.name ?? RIGHT_HAND_DEFAULT.name}
               personal={personal}
-              onAdjust={decides ? setAdjusting : undefined}
+              onAdjust={
+                decides ? (agent) => openTeamAdjust({ channelId: m.channelId, messageId: m.id, agent }) : undefined
+              }
+              folded
             />
             {open && card.error ? (
               <Text variant="small" tone="danger" accessibilityRole="alert">
@@ -411,9 +460,6 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
         }
         foot={
           <AskFoot>
-            <Text variant="caption" tone="muted">
-              {countsText(t, plan, personal)}
-            </Text>
             {decides ? (
               <Button
                 variant="primary"
@@ -424,7 +470,15 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
                 disabled={busy}
                 onPress={() =>
                   team.create.mutate(undefined, {
-                    onSuccess: ({ noAi }) => {
+                    onSuccess: ({ card: made, noAi }) => {
+                      // Where it went: the faces fly into the back button, the rows come into Conversas once.
+                      teamArrivals.add(
+                        arrivalKeys({
+                          channelIds: personal ? [] : (made.created?.channelIds ?? []),
+                          agentIds: made.created?.agentIds ?? [],
+                        }),
+                        plan.agents.map((a) => ({ key: a.handle, name: a.name, appearance: a.appearance })),
+                      );
                       if (held) setWaveFrom(Date.now());
                       else if (noAi?.[0]) openConnectAi({ agentId: noAi[0] });
                     },
@@ -442,28 +496,23 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
           </AskFoot>
         }
       />
-      <AdjustSheet
-        agent={adjusting}
-        saving={team.adjust.isPending}
-        onClose={() => setAdjusting(null)}
-        onSave={(patch) =>
-          adjusting &&
-          team.adjust.mutate(
-            { handle: adjusting.handle, patch },
-            { onSuccess: () => setAdjusting(null), onError: failed },
-          )
-        }
-      />
       <TeamMapSheet plan={plan} open={map} onClose={() => setMap(false)} />
       {status === "created" ? (
         <>
           {card.created?.skipped.includes("skills") ? (
-            <Text variant="footnote" tone="muted">
-              {t("teamPlan.card.skillsWait")}
-            </Text>
+            <Animated.View entering={arrive(WAVE_IN_MS)}>
+              <Text variant="footnote" tone="muted">
+                {t("teamPlan.card.skillsWait")}
+              </Text>
+            </Animated.View>
           ) : null}
           {waveFrom !== undefined ? (
-            <View style={styles.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Animated.View
+              entering={arrive(WAVE_IN_MS)}
+              style={styles.wave}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
               {plan.agents.map((a) => (
                 <StickerCanvas
                   key={a.handle}
@@ -476,9 +525,9 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
                   from={waveFrom}
                 />
               ))}
-            </View>
+            </Animated.View>
           ) : null}
-          {card.decidedByUserId === meId ? <FirstTasks message={m} card={card} held={held} /> : null}
+          {card.decidedByUserId === meId ? <FirstTasks message={m} card={card} held={held} arrive={arrive} /> : null}
         </>
       ) : null}
     </>
@@ -489,7 +538,19 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
  * A first task per agent (its DM opens with it typed, never sent, for the person to finish) and inviting the people.
  * Only once the team can answer: never on a billing hold, nor before an AI.
  */
-function FirstTasks({ message: m, card, held }: { message: Message; card: TeamProposalCard; held: boolean }) {
+function FirstTasks({
+  message: m,
+  card,
+  held,
+  arrive,
+}: {
+  message: Message;
+  card: TeamProposalCard;
+  held: boolean;
+  /** Its entrance and its rows', at a time after Criar o time (none when it was already there). */
+  arrive: (ms: number) => typeof RISE_IN | undefined;
+}) {
+  const reduced = useReducedMotion();
   const { t } = useTranslation();
   const { org, orgId } = useOrg();
   const dir = useDirectory();
@@ -502,173 +563,89 @@ function FirstTasks({ message: m, card, held }: { message: Message; card: TeamPr
   const people = isPersonal(org) ? [] : card.params.invite;
   if (later || held || !thinks || (tasks.length === 0 && people.length === 0)) return null;
   return (
-    <AskCard
-      id={`${m.id}-first`}
-      kind="firstTask"
-      agentId={m.author.id ?? ""}
-      waitsFor={t("teamPlan.firstTask.suggestion")}
-      lead={t("teamPlan.firstTask.lead")}
-      body={
-        <View style={styles.rows}>
-          {tasks.map((f, i) => (
-            <View key={f.agentId} style={i > 0 && [styles.divided, { borderTopColor: c.line2 }]}>
-              {/* The task under the name at the card's width, its one action under it at its start. */}
-              <MediaRow
-                face={
-                  <AgentAvatar agent={fullLook(f.appearance)} size={MEDIA_ROW.card.face} name={f.name} live={false} />
-                }
-                name={f.name}
+    <Animated.View entering={arrive(FIRST_TASK_IN_MS)} exiting={reduced ? undefined : FADE_OUT}>
+      <AskCard
+        id={`${m.id}-first`}
+        kind="firstTask"
+        agentId={m.author.id ?? ""}
+        waitsFor={t("teamPlan.firstTask.suggestion")}
+        lead={t("teamPlan.firstTask.lead")}
+        body={
+          <View style={styles.rows}>
+            {tasks.map((f, i) => (
+              <Animated.View
+                key={f.agentId}
+                entering={arrive(FIRST_TASK_IN_MS + ROW_STEP_MS * (i + 1))}
+                style={i > 0 && [styles.divided, { borderTopColor: c.line2 }]}
               >
-                <Text variant="small" tone="ink2">
-                  {f.task}
-                </Text>
-                <View style={styles.agentFoot}>
+                {/* The task under the name at the card's width, its one action under it at its start. */}
+                <MediaRow
+                  face={
+                    <AgentAvatar agent={fullLook(f.appearance)} size={MEDIA_ROW.card.face} name={f.name} live={false} />
+                  }
+                  name={f.name}
+                >
+                  <Text variant="small" tone="ink2">
+                    {f.task}
+                  </Text>
+                  <View style={styles.agentFoot}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label={t("teamPlan.firstTask.open")}
+                      onPress={() => void openDm({ agentId: f.agentId }, { compose: true, text: `${f.task} ` })}
+                    />
+                  </View>
+                </MediaRow>
+              </Animated.View>
+            ))}
+          </View>
+        }
+        foot={
+          <AskFoot>
+            <AskButtons
+              primary={
+                people.length > 0 && can(org, "invite_people") ? (
                   <Button
-                    variant="secondary"
-                    size="sm"
-                    label={t("teamPlan.firstTask.open")}
-                    onPress={() => void openDm({ agentId: f.agentId }, { compose: true, text: `${f.task} ` })}
+                    variant="primary"
+                    size="card"
+                    wide
+                    label={t("teamPlan.firstTask.invite", { names: joinNames(people, t) })}
+                    onPress={() => router.push("/invite-people")}
                   />
-                </View>
-              </MediaRow>
-            </View>
-          ))}
-        </View>
-      }
-      foot={
-        <AskFoot>
-          <AskButtons
-            primary={
-              people.length > 0 && can(org, "invite_people") ? (
-                <Button
-                  variant="primary"
-                  size="card"
-                  wide
-                  label={t("teamPlan.firstTask.invite", { names: joinNames(people, t) })}
-                  onPress={() => router.push("/invite-people")}
-                />
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="card"
-                  wide
-                  label={t("teamPlan.firstTask.later")}
-                  onPress={() => setLater(true)}
-                />
-              )
-            }
-            secondary={
-              people.length > 0 && can(org, "invite_people") ? (
-                <Button
-                  variant="ghost"
-                  size="card"
-                  wide
-                  label={t("teamPlan.firstTask.later")}
-                  onPress={() => setLater(true)}
-                />
-              ) : undefined
-            }
-          />
-        </AskFoot>
-      }
-    />
-  );
-}
-
-type AdjustPatch = {
-  name: string;
-  role: string;
-  line: string;
-  channel: string;
-  instructions: string;
-  firstTask: string;
-};
-
-/** "Ajustar": the agent's draft on the card, edited in a sheet before the team exists. */
-function AdjustSheet({
-  agent,
-  saving,
-  onSave,
-  onClose,
-}: {
-  agent: TeamAgentDraft | null;
-  saving: boolean;
-  onSave: (patch: AdjustPatch) => void;
-  onClose: () => void;
-}) {
-  return (
-    <Sheet open={agent !== null} onClose={onClose} solid>
-      {agent ? <AdjustForm key={agent.handle} agent={agent} saving={saving} onSave={onSave} onClose={onClose} /> : null}
-    </Sheet>
-  );
-}
-
-function AdjustForm({
-  agent,
-  saving,
-  onSave,
-  onClose,
-}: {
-  agent: TeamAgentDraft;
-  saving: boolean;
-  onSave: (patch: AdjustPatch) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const c = useColors();
-  const [v, setV] = useState<AdjustPatch>({
-    name: agent.name,
-    role: agent.role,
-    line: agent.line,
-    channel: agent.channel,
-    instructions: agent.instructions,
-    firstTask: agent.firstTask ?? "",
-  });
-  const field = [styles.field, fieldText("body"), { backgroundColor: c.raised, color: c.ink, borderColor: c.line }];
-  const input = (key: keyof AdjustPatch, label: string, max: number) => (
-    <View style={styles.formRow}>
-      <Text variant="footnote" tone="muted">
-        {label}
-      </Text>
-      <TextInput
-        value={v[key]}
-        maxLength={max}
-        accessibilityLabel={label}
-        onChangeText={(text) => setV((p) => ({ ...p, [key]: text }))}
-        style={field}
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="card"
+                    wide
+                    label={t("teamPlan.firstTask.later")}
+                    onPress={() => setLater(true)}
+                  />
+                )
+              }
+              secondary={
+                people.length > 0 && can(org, "invite_people") ? (
+                  <Button
+                    variant="ghost"
+                    size="card"
+                    wide
+                    label={t("teamPlan.firstTask.later")}
+                    onPress={() => setLater(true)}
+                  />
+                ) : undefined
+              }
+            />
+          </AskFoot>
+        }
       />
-    </View>
-  );
-  return (
-    <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-      <Text variant="title2">{t("teamPlan.adjust.title", { name: agent.name })}</Text>
-      <Locked when={saving} style={styles.fields}>
-        {input("name", t("teamPlan.adjust.name"), 80)}
-        {input("role", t("teamPlan.adjust.role"), 200)}
-        {input("line", t("teamPlan.adjust.line"), 300)}
-        {/* An agent with no channel lives in its DM with the person (ADR 0159): nothing to name. */}
-        {agent.channel ? input("channel", t("teamPlan.adjust.channel"), 80) : null}
-        <View style={styles.formRow}>
-          <Text variant="footnote" tone="muted">
-            {t("teamPlan.adjust.instructions")}
-          </Text>
-          <TextArea
-            value={v.instructions}
-            accessibilityLabel={t("teamPlan.adjust.instructions")}
-            onChangeText={(text) => setV((p) => ({ ...p, instructions: text }))}
-          />
-        </View>
-        {input("firstTask", t("teamPlan.adjust.firstTask"), 500)}
-      </Locked>
-      <Button variant="primary" wide label={t("common.save")} loading={saving} onPress={() => onSave(v)} />
-      <Button variant="ghost" wide label={t("common.cancel")} onPress={onClose} />
-    </ScrollView>
+    </Animated.View>
   );
 }
 
 /**
- * "See as a map" as a sheet: the people, a block per channel with its agents and routines, the weekly reviewer. An
- * agent with no channel (it lives in its DM with the person, ADR 0159) has a block of its own, with no channel on top.
+ * "See as a map" as a sheet under its bar: the people, a block per channel with its agents and routines, the weekly
+ * reviewer. An agent with no channel (it lives in its DM with the person, ADR 0159) has a block of its own, with no
+ * channel on top.
  */
 export function TeamMapSheet({ plan, open, onClose }: { plan: TeamPlan; open: boolean; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -677,9 +654,12 @@ export function TeamMapSheet({ plan, open, onClose }: { plan: TeamPlan; open: bo
   const dir = useDirectory();
   const lodi = dir.agents.find(isRightHand);
   return (
-    <Sheet open={open} onClose={onClose} solid>
-      <ScrollView contentContainerStyle={styles.form}>
-        <Text variant="title2">{t(modeKey(org, "teamPlan.map.title"))}</Text>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      header={<SheetBar title={t(modeKey(org, "teamPlan.map.title"))} onClose={onClose} />}
+    >
+      <View style={styles.form}>
         <Text variant="footnote" tone="muted" style={styles.bold}>
           {t("teamPlan.map.people")}
         </Text>
@@ -735,173 +715,7 @@ export function TeamMapSheet({ plan, open, onClose }: { plan: TeamPlan; open: bo
             · {plan.approvals}
           </Text>
         ) : null}
-      </ScrollView>
-    </Sheet>
-  );
-}
-
-/**
- * "Team templates" as a sheet: the templates, each opening its team; "Create the team" makes it. In a personal
- * workspace (ADR 0159) the server lists them by area of life, and the words are about the person's agents.
- */
-export function TeamTemplatesSheet({
-  open,
-  onClose,
-  onNone,
-  initial,
-}: {
-  open: boolean;
-  onClose: () => void;
-  /** "Nenhum desses": back to writing what they do. */
-  onNone: () => void;
-  /** The business the first run's row 1 saved (ADR 0155 §6): its template opens picked. */
-  initial?: string | undefined;
-}) {
-  const { t, i18n } = useTranslation();
-  const { orgId, org } = useOrg();
-  const c = useColors();
-  const failed = useFailed();
-  const dir = useDirectory();
-  const held = usePlanHold(orgId, org) !== null;
-  const personal = isPersonal(org);
-  const name = dir.agents.find(isRightHand)?.name ?? RIGHT_HAND_DEFAULT.name;
-  const list = useTeamTemplates(orgId, i18n.language, open);
-  const use = useApplyTeamTemplate(orgId);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
-  useEffect(() => {
-    if (open) setPicked(initial ?? null);
-    setRefused(null);
-  }, [open, initial]);
-  const chosen = list.data?.find((x) => x.id === picked) ?? null;
-  return (
-    <Sheet open={open} onClose={onClose} solid>
-      <ScrollView contentContainerStyle={styles.form}>
-        <Text variant="title2">{chosen ? chosen.name : t(modeKey(org, "teamPlan.templates.title"))}</Text>
-        <Text variant="small" tone="muted">
-          {chosen
-            ? chosen.description
-            : held
-              ? t(modeKey(org, "teamPlan.templates.heldLead"))
-              : t(modeKey(org, "teamPlan.templates.lead"), { name })}
-        </Text>
-        {chosen ? (
-          <>
-            <TeamRows plan={chosen.team} reviewer={name} personal={personal} />
-            {held ? null : (
-              <Text variant="footnote" tone="muted">
-                {t(modeKey(org, "teamPlan.templates.tailor"))}
-              </Text>
-            )}
-            <Text variant="caption" tone="muted">
-              {countsText(t, chosen.team, personal)}
-            </Text>
-            <Button
-              variant="primary"
-              wide
-              label={t(modeKey(org, "teamPlan.templates.create"))}
-              loading={use.isPending}
-              onPress={() =>
-                use.mutate(
-                  { templateId: chosen.id, locale: i18n.language },
-                  {
-                    // A step that failed: its reason, and the card stays open in the right hand's DM.
-                    onSuccess: (out) =>
-                      out.state === "created"
-                        ? onClose()
-                        : setRefused(
-                            out.error
-                              ? teamFailureText(t, out.error, i18n.language)
-                              : t(modeKey(org, "teamPlan.templates.failed")),
-                          ),
-                    onError: failed,
-                  },
-                )
-              }
-            />
-            {refused ? (
-              <Text variant="small" tone="danger">
-                {refused}
-              </Text>
-            ) : null}
-            <Button
-              variant="ghost"
-              wide
-              label={t("common.back")}
-              disabled={use.isPending}
-              onPress={() => setPicked(null)}
-            />
-          </>
-        ) : (
-          <>
-            {(list.data ?? []).map((x) => (
-              <Pressable
-                key={x.id}
-                accessibilityRole="button"
-                onPress={() => setPicked(x.id)}
-                style={({ pressed }) => [
-                  styles.template,
-                  { borderColor: c.line2, backgroundColor: pressed ? c.sunken : c.raised },
-                ]}
-              >
-                <View style={styles.faces}>
-                  {x.team.agents.map((a) => (
-                    <AgentAvatar key={a.handle} agent={fullLook(a.appearance)} size={22} name={a.name} live={false} />
-                  ))}
-                </View>
-                <View style={styles.fill}>
-                  <Text variant="body" style={styles.bold}>
-                    {x.name}
-                  </Text>
-                  <Text variant="small" tone="muted">
-                    {x.sub}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-            {held ? null : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={onNone}
-                style={({ pressed }) => [
-                  styles.template,
-                  { borderColor: c.line2, backgroundColor: pressed ? c.sunken : c.raised },
-                ]}
-              >
-                <View style={[styles.faces, styles.pen]}>
-                  <Icon name="pen" size={16} color={c.muted} />
-                </View>
-                <View style={styles.fill}>
-                  <Text variant="body" style={styles.bold}>
-                    {t("teamPlan.templates.none")}
-                  </Text>
-                  <Text variant="small" tone="muted">
-                    {t(modeKey(org, "teamPlan.templates.noneSub"), { name })}
-                  </Text>
-                </View>
-              </Pressable>
-            )}
-            <Button
-              variant="text"
-              size="sm"
-              label={t("teamPlan.templates.import")}
-              onPress={() => {
-                onClose();
-                router.push("/settings/import");
-              }}
-            />
-            <Button
-              variant="text"
-              size="sm"
-              label={t("teamPlan.templates.scratch")}
-              onPress={() => {
-                onClose();
-                router.push("/new-agent");
-              }}
-            />
-          </>
-        )}
-      </ScrollView>
+      </View>
     </Sheet>
   );
 }
@@ -911,6 +725,8 @@ const styles = StyleSheet.create({
   chips: { gap: 8, marginTop: 6 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chipFoot: { flexDirection: "row", alignItems: "center", gap: 12 },
+  // 44 tall to the finger, laid out as the chip's 36: 4 above and below reach into the 8 between rows of chips.
+  chipHit: { minHeight: 44, marginVertical: -4, justifyContent: "center" },
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -929,26 +745,14 @@ const styles = StyleSheet.create({
   // Under the agent's words, at the row's width.
   agentFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   section: { gap: 6, marginTop: 4 },
+  // "Ver detalhes" at its words' width, on the rows' start.
+  moreRow: { flexDirection: "row" },
   // An icon on the first line of its words, as the conversation's event lines.
   line: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   note: { marginTop: 4 },
   fill: { flex: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
-  form: { gap: 12, padding: 16, paddingBottom: 32 },
-  fields: { gap: 12 },
-  formRow: { gap: 4 },
-  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  // A sheet's content under its bar: the sheet's sides come from the sheet, its blocks 12 apart.
+  form: { gap: 12, paddingBottom: 16 },
   mapCol: { gap: 8, padding: 12, borderRadius: 14, borderWidth: 1, borderStyle: "dashed" },
-  template: {
-    flexDirection: "row",
-    // From the top: the faces stay on the name's line when the line under it wraps.
-    alignItems: "flex-start",
-    gap: 12,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  faces: { flexDirection: "row", gap: 2, width: 72, justifyContent: "center" },
-  // The 16-point pen at the middle of the name's 22-point line.
-  pen: { paddingTop: 3 },
 });

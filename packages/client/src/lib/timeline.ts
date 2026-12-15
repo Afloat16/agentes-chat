@@ -11,7 +11,8 @@ import {
 } from "./notices";
 import { quoteExcerpt, replyOf } from "./reply";
 import { isRoutineCall, routineReplyOf } from "./routines";
-import { voiceOf } from "./voice";
+import { sameByline } from "./via";
+import { listedText, voiceOf } from "./voice";
 
 type Timed = { createdAt: string; id: string; local?: Message["local"] };
 
@@ -137,15 +138,9 @@ const dayKey = (iso: string) => {
 /**
  * The rows of the channel: day dividers, messages (grouped when the same
  * author writes again within 5 minutes), approval cards at the time they
- * were asked, and live agent runs at the end. `working`: the agents at work in this conversation (`settledNotices`),
- * those of `runs` when not given.
+ * were asked, and live agent runs at the end.
  */
-export function buildTimeline(
-  messages: Message[],
-  approvals: Approval[],
-  runs: LiveRun[],
-  working: ReadonlySet<string> = new Set(runs.map((r) => r.agentId)),
-): TimelineItem[] {
+export function buildTimeline(messages: Message[], approvals: Approval[], runs: LiveRun[]): TimelineItem[] {
   type Entry = { at: string; id: string; item: TimelineItem };
   const entries: Entry[] = [
     ...messages.map((m) => ({
@@ -171,11 +166,16 @@ export function buildTimeline(
   const byId = new Map(messages.map((m) => [m.id, m]));
   // Routine reports an agent's message already answers: they fold into it.
   const answered = answeredNotices(messages);
-  // Events over once they happened (a follow-up that came, a mention its message's own line explains).
-  const settled = settledNotices(messages, working);
+  // A return's line, a mention its message's own line explains.
+  const settled = settledNotices(messages);
   // The last message shown, across day dividers and cards (to tell a reply that lands far from its root).
   let lastShown: Message | null = null;
+  // A routine's call written as its creator, a report the agent already told people about, a notice only its agent
+  // reads, a return's line, a mention its message explains: not shown, nor the day they alone would open.
+  const unshown = (m: Message) =>
+    isRoutineCall(m) || isAnsweredNotice(m, answered) || isAgentOnlyNotice(m.meta) || settled.has(m.id);
   for (const entry of entries) {
+    if (entry.item.kind === "message" && unshown(entry.item.message)) continue;
     const day = dayKey(entry.at);
     if (day !== lastDay) {
       out.push({ kind: "day", key: `day-${day}`, iso: entry.at });
@@ -184,9 +184,6 @@ export function buildTimeline(
     }
     if (entry.item.kind === "message") {
       const m = entry.item.message;
-      // A routine's call written as its creator, a report the agent already told people about, a notice only its agent
-      // reads, an event that is over: not shown.
-      if (isRoutineCall(m) || isAnsweredNotice(m, answered) || isAgentOnlyNotice(m.meta) || settled.has(m.id)) continue;
       // A routine's answer (or an automatic line: a notice) always shows its own header, and nothing groups under it.
       const routine = Boolean(routineReplyOf(m)) || isEventLine(m.meta);
       const prevRoutine = Boolean(prev && (routineReplyOf(prev) || isEventLine(prev.meta)));
@@ -194,7 +191,7 @@ export function buildTimeline(
       const away =
         root && lastShown && lastShown.id !== root.id && lastShown.threadId !== root.id && !replyQuotes(m, root.id);
       // A root that is a GIF or a sticker with no text: its quote names it (ADR 0091).
-      const rootVoice = away && voiceOf(root.meta) !== null;
+      const rootVoice = away && voiceOf(root.meta) !== null && !listedText(root.body, root.meta);
       const rootMedia = rootVoice ? ("voice" as const) : away ? messageMediaOf(root.meta)?.kind : undefined;
       const context: ReplyRef | undefined = away
         ? {
@@ -202,21 +199,22 @@ export function buildTimeline(
             threadId: null,
             author: root.author,
             authorName: "",
-            excerpt: rootVoice ? "" : quoteExcerpt(root.body),
+            excerpt: quoteExcerpt(listedText(root.body, root.meta)),
             ...(rootMedia ? { media: rootMedia } : {}),
           }
         : undefined;
       out.push({
         ...entry.item,
         // A reply that quotes a message starts its own block, its face under the quote; a fast reply while it works
-        // shows its header ("enquanto trabalha").
+        // shows its header ("enquanto trabalha"). The app or the person behind a message lives on that header too.
         grouped:
           !context &&
           !replyOf(m.meta) &&
           !routine &&
           !prevRoutine &&
           !isTalkerReply(m.meta) &&
-          groupsWith(prev, m.author, m.createdAt),
+          groupsWith(prev, m.author, m.createdAt) &&
+          sameByline(prev?.meta, m.meta),
         ...(context ? { context } : {}),
       });
       prev = m;

@@ -6,15 +6,16 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { brainDialog, brainRows, brainScreen, mainButton, pickRow, toScreen } from "./ai-picker";
+import { addAccount, brainDialog, brainNotes, openAccounts, pickAccount } from "./ai-picker";
 import { ADA_ID, ATLAS_ID, createFakeApi, fakeAgentBrain, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { shownText } from "./hint";
 import { renderApp, settle } from "./render";
 
 /*
- * "Quem pensa" with other people's agents and accounts (ADR 0032 §5, addendum 2026-11-10; ADR 0059 §3): an admin on
- * someone else's agent picks among that owner's accounts and the workspace's keys, never signs one in there; switching
- * everyone on an account moves each agent by the server's own rules, and one it refuses is named.
+ * "Quem pensa" with other people's agents and accounts (ADR 0032 §5, addenda 2026-11-10 and 2026-11-24; ADR 0059 §3):
+ * an admin on someone else's agent picks among that owner's accounts and the workspace's keys, never signs one in
+ * there; after a switch, "Trocar também" moves the others on the account it left, each by the server's own rules, and
+ * one it refuses is named.
  */
 
 afterEach(() => cleanup());
@@ -50,6 +51,21 @@ async function ada(view: Partial<AgentBrain>, owner = "u-walter") {
   const api = createFakeApi(state);
   fakeMachinesOf.get(api)?.pair({ id: "machine_1", name: "MacBook", os: "darwin" });
   await api.sandbox.setTarget(ORG_ID, ADA_ID, "machine_1");
+  // The Conta field lists the accounts on the MacBook.
+  fakeMachinesOf.get(api)?.setAiAccounts({
+    accounts: (view.accounts ?? []).map((a) => ({ ...a, machineId: "machine_1", computer: "MacBook" })),
+    computers: [
+      {
+        machineId: "machine_1",
+        name: "MacBook",
+        online: true,
+        mine: owner === "u-walter",
+        canAdd: true,
+        keys: true,
+        brains: { claude_code: true, codex: true },
+      },
+    ],
+  });
   const brain = fakeAgentBrain(ADA_ID, { brain: "claude_code", effectiveModel: "sonnet", onlyOwner: true, ...view });
   api.agents.brain = async (_orgId, agentId) => structuredClone({ ...brain, agentId });
   await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
@@ -58,7 +74,7 @@ async function ada(view: Partial<AgentBrain>, owner = "u-walter") {
 }
 
 describe("an admin on someone else's agent", () => {
-  test("picks among the owner's accounts it may use and the keys; locked ones stay off, nothing to sign in or connect", async () => {
+  test("picks among the owner's accounts it may use and the keys; locked ones stay off, nothing to sign in", async () => {
     const theirs = account({
       id: "acct_joao",
       label: "Claude Max",
@@ -67,35 +83,41 @@ describe("an admin on someone else's agent", () => {
       mine: false,
       usedBy: ["Ada"],
     });
+    // João's to give: the server says it can't think for Ada.
     const other = account({
       id: "acct_joao2",
       label: "Claude Pro",
       ownerId: "u-joao",
       ownerName: "João Silva",
       mine: false,
+      usable: false,
     });
     const admin = { canUsePlans: false, canManageAccounts: false, ownSignIn: false };
     await ada({ account: "acct_joao", accounts: [theirs, other], ...admin }, "u-joao");
     const d = await brainDialog("Quem pensa pela Ada");
     // Whose accounts these are, said on the first screen.
     expect(shownText(d)).toContain("Só contas de João");
-    await toScreen(d, "Trocar de conta");
-    // The one in use; the workspace's key, the admin's to pick, picked; João's other account is his to give: shown
-    // under his name, not to be picked.
-    expect(brainRows(d).map((r) => [r.group, r.title, r.checked, r.off])).toEqual([
-      ["Em uso", "Claude Max", false, false],
-      ["Chave do workspace", "Chave padrão do workspace", true, false],
-      ["De João", "Claude Pro · Max", false, true],
+    // The one in use; João's other account, saying whose it is, not to be picked; the workspace's key.
+    const rows = await openAccounts(d);
+    expect(rows.map((r) => [r.group, r.title, r.checked, r.off])).toEqual([
+      ["Do time", "Claude Max", true, false],
+      ["Do time", "Claude Pro", false, true],
+      ["Chaves de API", "Claude da Acme", false, false],
     ]);
-    expect(mainButton(d)?.textContent).toBe("Trocar para Chave padrão do workspace");
-    // No sign-in here and no other AI to connect: those are the owner's (ADR 0160, addendum).
-    expect(within(d).queryByRole("button", { name: /^Conectar outra IA/ })).toBeNull();
+    expect(rows[1]?.sub).toBe("Max · de João");
+    // Adding one here: every AI listed but off, on a computer where only someone else adds accounts; the API key is
+    // the one added from here, in this same dialog.
+    await addAccount(d);
+    const ais = within(d).getAllByRole("button", { name: /^(Claude|ChatGPT|Gemini)/ });
+    expect(ais.length).toBeGreaterThan(0);
+    for (const ai of ais) expect((ai as HTMLButtonElement).disabled).toBe(true);
+    expect((within(d).getByRole("button", { name: /^Chave de API/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(d).queryByRole("button", { name: /^Entrar/ })).toBeNull();
   });
 });
 
 describe("Todos nesta conta", () => {
-  test("each agent on the account moves by the server's rules; one it refuses keeps its account and is named", async () => {
+  test("Trocar também: each other agent on the account it left moves by the server's rules; one it refuses keeps its account and is named", async () => {
     const shared = account({
       id: "acct_team",
       label: "Claude Max",
@@ -113,23 +135,17 @@ describe("Todos nesta conta", () => {
       throw new ApiError(409, "agent.brain_refused", "Not on this account");
     };
     const d = await brainDialog("Quem pensa pela Ada");
-    await toScreen(d, "Trocar de conta");
-    await pickRow(d, "Claude Team");
-    await click(within(d).getByRole("button", { name: "Trocar para Claude Team" }));
-    // The account thinks for both: whom the switch is for, everyone by default.
-    expect(brainScreen(d)).toBe("Trocar a conta do time");
-    const cards = within(d).getByRole("group", { name: "Para quem é" });
-    expect(
-      within(cards)
-        .getByRole("button", { name: /^Todos nesta conta/ })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    await click(within(d).getByRole("button", { name: "Trocar os 2 agentes" }));
+    await pickAccount(d, "next@acme.com");
     await settle(6);
-    // Ada moved; Atlas was asked for the account alone (the model it has stays its own) and refused.
+    // Ada moves at once; Atlas, still on the account she left, is offered on the line under it.
     expect(state.calls.filter((c) => c.method === "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID]);
+    expect(asked).toEqual([]);
+    expect(brainNotes(d).join(" ")).toContain("Atlas também pensa com");
+    await click(within(d).getByRole("button", { name: "Trocar também" }));
+    await settle(6);
+    // Atlas was asked for the account alone (the model it has stays its own) and refused: said by name.
     expect(asked).toEqual([{ brain: "claude_code", account: "acct_next" }]);
-    expect(brainScreen(d)).toBe("Pronto");
     expect(shownText(d)).toContain("Atlas ficou com a conta de antes.");
+    expect(within(d).queryByRole("button", { name: "Trocar também" })).toBeNull();
   });
 });

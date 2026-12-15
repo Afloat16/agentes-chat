@@ -1,7 +1,9 @@
 import {
+  type ComputerDevice,
   type ComputerQueue,
   type QueueWaiting,
   type QueueWorking,
+  useAiAccounts,
   useChannels,
   useDms,
   useMachineQueue,
@@ -22,19 +24,43 @@ import {
   queueView,
   queueWhereText,
 } from "@agenteschat/client/lib/computer-queue";
+import { SPILL_USES, type SpillUse, spillOfUse, spillUseOf } from "@agenteschat/client/lib/devices";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { devicePlanName } from "@agenteschat/client/lib/no-ai";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
-import { Button, CHROME_MAX_SCALE, Chip, Count, Icon, type IconName, PressScale, Text, useReducedMotion } from "@/ui";
+import {
+  Button,
+  CHROME_MAX_SCALE,
+  Chip,
+  Count,
+  GroupedList,
+  GroupedRow,
+  Icon,
+  IconButton,
+  type IconName,
+  PressScale,
+  SHEET_X,
+  SkeletonList,
+  Text,
+  useReducedMotion,
+  useToast,
+} from "@/ui";
+import { BadgedBarButton } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
 import { useComputerSays, useWatchableComputer } from "../chat/DmComputerButton";
 import { openComputer } from "../computer/AgentComputerRow";
+import { StatusLine } from "../devices/parts";
+import { useDeviceMutation, useDevices } from "../devices/queries";
+import { chooseAction } from "../settings/parts";
 import { AgentFace, OpensAgent } from "../shared/Face";
+import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { useSheet } from "../shared/SheetHost";
-import { useStopper } from "../task-manager/hooks";
+import { askToStop, useStopper } from "../task-manager/hooks";
 import { StopButton } from "../task-manager/parts";
 import { machineOfAgents, queuePlace } from "./logic";
 
@@ -59,7 +85,8 @@ export function useOpenQueue() {
 
 /**
  * The conversation bar's way into the line while turns wait for the computer: the waiting icon with how many wait.
- * The bar sits outside the screen's sheet host, so the screen opens the sheet (`onPress`).
+ * The bar sits outside the screen's sheet host, so the screen opens the sheet (`onPress`). On Android it is one of the
+ * bar's icon buttons with the count in Material 3's badge on its icon (`BadgedBarButton`).
  */
 export function QueueButton({
   queue,
@@ -75,12 +102,19 @@ export function QueueButton({
 }) {
   const { t } = useTranslation();
   const c = useColors();
+  const label = says ? `${queueButtonText(t, queue)}, ${says}` : queueButtonText(t, queue);
+  if (Platform.OS === "android")
+    return (
+      <BadgedBarButton count={queue.waiting.length} max={99}>
+        <IconButton icon={icon} label={label} onPress={onPress} />
+      </BadgedBarButton>
+    );
   return (
     <PressScale
       to={0.9}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={says ? `${queueButtonText(t, queue)}, ${says}` : queueButtonText(t, queue)}
+      accessibilityLabel={label}
       hitSlop={4}
       style={styles.button}
     >
@@ -116,7 +150,13 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
   const sheet = useSheet();
   const act: RowActions = {
     stopping,
-    stop: (runId) => stop([runId], undefined, true),
+    // Asked first, in the task's own alert (what it is and whose): the work it ends can't be taken back.
+    stop: (runId) => {
+      const view = q.data ? queueView(q.data, meId ?? "") : null;
+      const row = view ? [...view.working, ...view.waiting].find((w) => w.runId === runId) : undefined;
+      if (!row) return;
+      askToStop(t, { runId }, queuePurposeText(t, row.purpose, words.names), words.agentName(row.agentId), stop);
+    },
     open: (runId) => {
       sheet.close();
       router.push(`/task-manager/${runId}` as const);
@@ -125,9 +165,12 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
   const reduced = useReducedMotion();
   if (!q.data) {
     return q.isError ? (
-      <Text tone="muted">{t("mobile.app.failed")}</Text>
+      <LoadFailed onRetry={() => void q.refetch()} />
     ) : (
-      <ActivityIndicator color={c.muted} style={styles.loading} />
+      // Loading: the line's own rows (a face and two lines), at the sheet's edges as a list's rows, never a spinner.
+      <View style={styles.bleed}>
+        <SkeletonList rows={3} />
+      </View>
     );
   }
   const view = queueView(q.data, meId ?? "");
@@ -138,15 +181,12 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
   return (
     <>
       <View accessible accessibilityRole="header" accessibilityLabel={t("queue.label", { name: q.data.name })}>
-        <SheetTitle title={q.data.name} subtitle={queueStatusText(t, view, now)} />
+        <SheetTitle title={q.data.name} subtitle={queueStatusText(t, view, q.data)} />
       </View>
       <View style={styles.group}>
-        <GroupHead title={t("queue.workingNow", { n: view.working.length })} />
-        {fill ? (
-          <Text variant="small" tone="ink2">
-            {fill}
-          </Text>
-        ) : null}
+        {/* What fills the computer now beside the head, as "In line" says when all of it starts: on a line of its own
+            it read as a loose sentence over the rows. */}
+        <GroupHead title={t("queue.workingNow", { n: view.working.length })} aside={fill || null} />
         {view.working.length === 0 ? (
           <Text variant="small" tone="muted">
             {t("queue.nothingWorking")}
@@ -180,8 +220,67 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
       <Text variant="caption" tone="faint" style={styles.rule}>
         {t("queue.rule")}
       </Text>
+      <SpillHere machineId={machineId} />
       {computer ? <OpenComputer {...computer} /> : null}
     </>
+  );
+}
+
+/**
+ * "Your computers": my other computers, each with how it helps (`spillUseOf`): not at all, while this one is full or
+ * away (`spill.own`), or first for my agents' work (`spill.first`). Nothing when I have none, or while an admin turned
+ * devices' help off for the workspace.
+ */
+function SpillHere({ machineId }: { machineId: string }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const meId = useMeId();
+  const toast = useToast();
+  const devices = useDevices();
+  const accounts = useAiAccounts(useOrgId()).data;
+  const spill = useDeviceMutation((api, orgId, input: { id: string; use: SpillUse }) =>
+    api.devices.updateComputer(orgId, input.id, { spill: spillOfUse(input.use) }),
+  );
+  const choose = (d: ComputerDevice) =>
+    chooseAction(
+      t("queue.spill.use.label", { name: d.name }),
+      SPILL_USES.map((use) => ({
+        label: t(`queue.spill.use.${use}`),
+        checked: use === spillUseOf(d),
+        onPress: () => {
+          if (use !== spillUseOf(d))
+            spill.mutate({ id: d.id, use }, { onError: (err) => toast({ title: errorText(t, err), icon: "x" }) });
+        },
+      })),
+      t("common.cancel"),
+    );
+  const mine = (devices.data?.devices ?? []).filter(
+    (d) => d.id !== machineId && d.ownerUserId === meId && d.machineKind === "connected" && !d.systemMode,
+  );
+  if (mine.length === 0 || devices.data?.devicesHelp === false) return null;
+  const plan = (name: string | null) => (name ? t("queue.spill.plan", { plan: name }) : undefined);
+  return (
+    <View style={[styles.group, styles.nextGroup, { borderTopColor: c.line }]}>
+      <GroupHead title={t("queue.spill.title")} />
+      <GroupedList>
+        {mine.map((d) => (
+          <GroupedRow
+            key={d.id}
+            icon="laptop"
+            label={d.name}
+            below={<StatusLine status={d.status} />}
+            belowText={plan(devicePlanName(t, accounts, d.id))}
+            value={t(`queue.spill.use.${spillUseOf(d)}`)}
+            menu
+            disabled={spill.isPending}
+            onPress={() => choose(d)}
+          />
+        ))}
+      </GroupedList>
+      <Text variant="caption" tone="faint">
+        {t("queue.spill.text")}
+      </Text>
+    </View>
   );
 }
 
@@ -260,7 +359,11 @@ function GroupHead({ title, aside }: { title: string; aside?: string | null }) {
   );
 }
 
-/** A line of the sheet with its stop beside it. */
+/**
+ * A line of the sheet with its stop beside it: the stop square on its round plate (`compact`), on the row's first
+ * line. With the word, the button took a third of the row: the time was pushed off the name and the second line
+ * wrapped under it.
+ */
 function ActiveLine({
   row,
   act,
@@ -275,11 +378,14 @@ function ActiveLine({
     <View style={styles.active}>
       <View style={styles.grow}>{children}</View>
       {row.canStop ? (
-        <StopButton
-          label={t("taskManager.actions.stop")}
-          stopping={act.stopping.has(row.runId)}
-          onPress={() => act.stop(row.runId)}
-        />
+        <View style={styles.stop}>
+          <StopButton
+            compact
+            label={t("taskManager.actions.stop")}
+            stopping={act.stopping.has(row.runId)}
+            onPress={() => act.stop(row.runId)}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -297,11 +403,13 @@ function WorkingRow({
   act: RowActions;
 }) {
   const { t } = useTranslation();
-  const elapsed = durationText(t, Math.max(0, now - Date.parse(w.startedAt)));
+  // How long it has run stays whole on its line ("35 s" broke after the number where the line wrapped).
+  const elapsed = durationText(t, Math.max(0, now - Date.parse(w.startedAt))).replaceAll(" ", NBSP);
   return (
     <ActiveLine row={w} act={act}>
       <QueueLine
         agentId={w.agentId}
+        working
         position={null}
         name={words.agentName(w.agentId)}
         line={`${words.line(w)} · ${elapsed}`}
@@ -344,9 +452,11 @@ function WaitingRow({
 /**
  * One turn, two lines: the agent's face and name, its place in line ("1º") and the time, then what for and where
  * (wrapping). `mine` highlights my own request; `first` (waiting, a person waits on it) also says "You go first".
+ * `working`: the turn the computer runs now, its face in its aura (ADR 0084 §26).
  */
 export function QueueLine({
   agentId,
+  working = false,
   position,
   name,
   line,
@@ -356,6 +466,7 @@ export function QueueLine({
   onOpen,
 }: {
   agentId: string;
+  working?: boolean;
   position: number | null;
   name: string;
   line: string;
@@ -371,7 +482,7 @@ export function QueueLine({
   return (
     <View style={[styles.row, mine && { backgroundColor: c.sunken }]}>
       <OpensAgent agentId={agentId}>
-        <AgentFace agentId={agentId} size={20} live={false} />
+        <AgentFace agentId={agentId} size={20} live={false} mode={working ? "run" : "idle"} />
       </OpensAgent>
       <Pressable
         style={styles.text}
@@ -409,11 +520,13 @@ export function QueueLine({
   );
 }
 
+/** A no-break space. */
+const NBSP = "\u00A0";
 const ROW_IN = FadeIn.duration(160);
 const ROW_OUT = FadeOut.duration(120);
 
 const styles = StyleSheet.create({
-  loading: { marginVertical: 24 },
+  bleed: { marginHorizontal: -SHEET_X },
   button: { height: 40, borderRadius: 20 },
   counted: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10 },
   head: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 },
@@ -425,7 +538,9 @@ const styles = StyleSheet.create({
   rows: { marginHorizontal: -8, gap: 2 },
   // The face (20) on the first line (small, 20 tall).
   row: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 8, borderRadius: 10 },
-  active: { flexDirection: "row", alignItems: "center", gap: 4 },
+  active: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
+  // The stop's plate (32) centered on the row's first line (20 tall, under the row's 8 of padding).
+  stop: { marginTop: 2 },
   grow: { flex: 1, minWidth: 0 },
   text: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 20 },

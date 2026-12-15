@@ -46,6 +46,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { usePageTitle } from "@/lib/page-title";
 import { useTheme } from "@/lib/theme";
 
 /*
@@ -65,6 +66,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function GalleryPage() {
   const { t } = useTranslation();
+  usePageTitle([t("gallery.title")]);
   const theme = useTheme();
   const [role, setRole] = useState("member");
   const [check, setCheck] = useState(true);
@@ -129,7 +131,7 @@ export function GalleryPage() {
           <Field label="Orçamento mensal (US$)" id="g-budget" error="Use um valor maior que zero.">
             <Input defaultValue="0" />
           </Field>
-          <Field label="Papel" id="g-role">
+          <Field label="Cargo" id="g-role">
             <Select
               value={role}
               onValueChange={setRole}
@@ -182,7 +184,7 @@ export function GalleryPage() {
           onOpenChange={setHintDialog}
           title="Novo agente"
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <DialogBody>
             <Field
@@ -265,7 +267,7 @@ export function GalleryPage() {
           <Avatar name="Ana" size="sm" presence="away" />
           <Avatar name="Bruno" size="sm" presence="busy" />
           <Avatar name="Lia" size="lg" presence="offline" />
-          <AgentAvatar name="Ada" presence="busy" />
+          <AgentAvatar name="Ada" presence="working" />
           <AgentAvatar name="Atlas" initials="At" running />
           <AgentAvatar name="Lia" size="lg" />
           <AgentAvatar name="Theo" size="sm" />
@@ -331,6 +333,8 @@ export function GalleryPage() {
           placeholder="Mensagem para #eng · use @ para chamar um agente"
           sendLabel="Enviar"
           attachLabel="Anexar arquivo"
+          onFiles={() => {}}
+          add={{ button: "Adicionar", tip: "Anexar" }}
         />
       </Section>
 

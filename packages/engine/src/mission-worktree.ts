@@ -2,9 +2,10 @@ import { MISSION_WORKTREE_PROTOCOL, parseMissionWorktreeEnsured } from "@agentes
 import { and, desc, type Executor, eq, inArray, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
+import { codeSessionQueueToKick } from "./code-session-write";
 import { ConflictError } from "./errors";
 import { publishUserEvent } from "./events";
-import { cutTextEnd } from "./format";
+import { cutTextEnd, trimEdges } from "./format";
 import { MachineRequestError } from "./machine-hub";
 import {
   claimQueuedTask,
@@ -75,16 +76,16 @@ const shortId = (missionId: string) => missionId.replace(/-/g, "").slice(-8);
 /** The mission's folder, relative to the agent's folder (`.worktrees/` stays out of git on the runner). */
 export const missionWorktreePath = (missionId: string) => `.worktrees/m-${shortId(missionId)}`;
 
+const isDash = (c: string) => c === "-";
+
 /** Words of a title as a branch name: lowercase ASCII, dashes, at most 40 characters ("" when nothing is left). */
 export function branchSlug(title: string) {
-  return title
+  const words = title
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+    .replace(/[^a-z0-9]+/g, "-");
+  return trimEdges(trimEdges(words, isDash).slice(0, 40), isDash, "end");
 }
 
 /** `agentes/<short id>/<slug of the title>` (or `…/work`): under the mission's prefix, the only branches it may push. */
@@ -539,13 +540,17 @@ export async function startMissionItem(
 /**
  * A run ended (or stopped running): when it was a turn of a mission's main
  * session, the write items queued behind it may start now (ADR 0044: one
- * walk of the mission's machine queue). Called once per `agent_run.execute`.
+ * walk of the mission's machine queue); when it ended holding a code
+ * session's worktree, the session's write tasks queued behind it may start
+ * (ADR 0215 §15: one walk of the session's machine queue). Called once per
+ * `agent_run.execute`.
  */
 export async function afterMissionRunEnded(deps: MissionDeps, runId: string) {
   const [run] = await deps.db
     .select({
       orgId: agentRuns.orgId,
       agentId: agentRuns.agentId,
+      channelId: agentRuns.channelId,
       threadRootId: agentRuns.threadRootId,
       status: agentRuns.status,
     })
@@ -553,9 +558,15 @@ export async function afterMissionRunEnded(deps: MissionDeps, runId: string) {
     .where(eq(agentRuns.id, runId));
   if (!run || run.status === "running" || run.status === "queued") return 0;
   const mission = await missionOfThread(deps.db, run.orgId, run.threadRootId);
-  if (!mission || mission.agentId !== run.agentId || !mission.machineId) return 0;
-  if (mission.status !== "active" && mission.status !== "awaiting_close") return 0;
-  return startQueuedMissionTasks(deps, mission.machineId);
+  if (mission) {
+    if (mission.agentId !== run.agentId || !mission.machineId) return 0;
+    if (mission.status !== "active" && mission.status !== "awaiting_close") return 0;
+    return startQueuedMissionTasks(deps, mission.machineId);
+  }
+  // A run waiting on a person still holds its session's worktree: only one that ended lets the queue go.
+  if (run.status === "waiting_approval" || run.status === "waiting_input") return 0;
+  const machineId = await codeSessionQueueToKick(deps.db, { id: runId, orgId: run.orgId, channelId: run.channelId });
+  return machineId ? startQueuedMissionTasks(deps, machineId) : 0;
 }
 
 /**
