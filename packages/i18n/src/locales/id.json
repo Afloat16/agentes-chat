@@ -16814,7 +16814,8 @@
       "agentNotHere": "Hanya agen percakapan ini yang bergabung ke panggilannya. Panggil agen lain dari percakapan mereka sendiri.",
       "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu.",
       "removeForbidden": "Hanya pemilik dan admin yang bisa mengeluarkan orang dari panggilan.",
-      "removeSelf": "Untuk keluar sendiri dari panggilan, ketuk Keluar."
+      "removeSelf": "Untuk keluar sendiri dari panggilan, ketuk Keluar.",
+      "muteForbidden": "Hanya pemilik dan admin yang bisa mematikan mikrofon orang lain."
     },
     "surface": {
       "off": "Penautan aplikasi chat sudah dimatikan. Muat ulang untuk melihat pengaturanmu yang sekarang.",
@@ -25480,6 +25481,7 @@
       "letSpeak": "Izinkan bicara lagi",
       "muteForMe": "Bisukan untuk saya",
       "unmuteForMe": "Bunyikan lagi untuk saya",
+      "muteForAll": "Bisukan untuk semua",
       "mutedForYou": "Dibisukan untukmu",
       "remove": "Keluarkan dari panggilan"
     },

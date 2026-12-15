@@ -17,6 +17,7 @@ import {
   inviteAgent,
   leaveCall,
   makeRecapTasks,
+  mutePerson,
   openDm,
   postCallRecap,
   quietAgent,
@@ -269,8 +270,30 @@ test("quiet an agent by who may talk to it; only owners and admins take a person
   await expect(removePerson(calls, adm.id, f.org.id, call.id, adm.id)).rejects.toMatchObject({
     code: "call.remove_self",
   });
+  await expect(mutePerson(calls, ana.id, f.org.id, call.id, adm.id)).rejects.toMatchObject({
+    code: "call.mute_forbidden",
+  });
+  await mutePerson(calls, adm.id, f.org.id, call.id, ana.id);
+  expect(voice.muted).toEqual([{ callId: call.id, identity: `u:${ana.id}` }]);
+
+  // The app that is let go reads why from the call: its seat is already left when the media server drops it.
+  const seat = async () =>
+    (
+      await f.db
+        .select({ state: schema.callParticipants.state })
+        .from(schema.callParticipants)
+        .where(and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.userId, ana.id)))
+    )[0]?.state;
+  const letGo = voice.removePerson;
+  let seatWhenLetGo: string | undefined;
+  voice.removePerson = async (...args) => {
+    seatWhenLetGo = await seat();
+    return letGo(...args);
+  };
   const view = await removePerson(calls, adm.id, f.org.id, call.id, ana.id);
-  expect(voice.removed).toEqual([`${call.id}:u:${ana.id}`]);
+  voice.removePerson = letGo;
+  expect(seatWhenLetGo).toBe("left");
+  expect(voice.removed).toEqual([{ callId: call.id, identity: `u:${ana.id}` }]);
   expect(view.participants.find((p) => p.id === ana.id)?.state).toBe("left");
   await endCall(calls, call.id, "empty");
 });

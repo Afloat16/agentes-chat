@@ -18,6 +18,8 @@ export interface CallMediaHandlers {
   status(status: "reconnecting" | "connected" | "ended" | "removed"): void;
   /** I am speaking (for idle auto-end). */
   speaking(): void;
+  /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
+  micOff(): void;
 }
 
 export interface CallMedia {

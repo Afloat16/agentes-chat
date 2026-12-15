@@ -36,6 +36,7 @@ const KNOWN = {
   "call.agent_not_in_call": "errors.said.gone",
   "call.remove_forbidden": "errors.call.removeForbidden",
   "call.remove_self": "errors.call.removeSelf",
+  "call.mute_forbidden": "errors.call.muteForbidden",
   "call.not_found": "errors.said.gone",
   "call.voice_not_found": "errors.said.gone",
   "call.no_recap": "errors.said.gone",

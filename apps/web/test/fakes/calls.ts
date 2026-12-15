@@ -38,6 +38,13 @@ export interface FakeRoom {
   quiet?: string[];
   /** Who speaks now, said once the room is up (my own identity too): for the small window and my caption line. */
   speakingLater?: string[];
+  /**
+   * Once the room is up the media server lets me go: `out`, an owner or admin took me out (my seat is left first, as
+   * core does); `seat`, my newer device took the seat (it stays mine).
+   */
+  letGo?: "out" | "seat";
+  /** Once the room is up an owner or admin turns my microphone off. */
+  mutedByHost?: boolean;
 }
 
 export interface FakeVoiceCalls {
@@ -152,6 +159,10 @@ export function createFakeCalls(
       const call = find(callId);
       return set(call, { participants: call.participants.filter((p) => !(p.kind === "person" && p.id === userId)) });
     },
+    mutePerson: async (_orgId, callId, userId) => {
+      record("calls.mutePerson", callId, userId);
+      return find(callId);
+    },
     transcript: async (_orgId, callId) => ({ items: calls().transcripts[callId] ?? [] }),
     makeTasks: async (_orgId, callId) => {
       record("calls.makeTasks", callId);
@@ -219,6 +230,21 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
         on.members(members());
       }
     });
+    // After the app took the room as connected (its own mic on first), as a host's action or a drop comes.
+    setTimeout(() => {
+      if (room.mutedByHost) on.micOff();
+      if (room.letGo && fake && calls) {
+        if (room.letGo === "out") {
+          const mine = (p: CallView["participants"][number]) => p.kind === "person" && p.id === fake.me();
+          calls.live = calls.live.map((c) =>
+            c.id === call.id
+              ? { ...c, participants: c.participants.map((p) => (mine(p) ? { ...p, state: "left" as const } : p)) }
+              : c,
+          );
+        }
+        on.status("removed");
+      }
+    }, 0);
     const level = { current: 0 };
     const volumes: Record<string, number> = {};
     fakeVolumes.set(api, volumes);

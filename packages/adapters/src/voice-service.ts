@@ -61,10 +61,12 @@ export interface VoiceService {
   ): Promise<VoiceJoin>;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
+  /** Lets a person's session go from the call's room (`u:<id>`): a no-op when they aren't in it. */
+  removePerson(orgId: string, callId: string, identity: string): Promise<void>;
   /** Stops an agent speaking and keeps it quiet (it still listens and answers in the chat), or lets it speak again. */
   quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<void>;
-  /** Disconnects a person (`u:<userId>`) from the call's room. A person not in the room is no error. */
-  removePerson(orgId: string, callId: string, identity: string): Promise<void>;
+  /** Turns a person's (`u:<id>`) microphone off for everyone; they turn it back on themselves. A no-op when they aren't in the call. */
+  mutePerson(orgId: string, callId: string, identity: string): Promise<void>;
   /** Speaks a finished run's reply in the call when the room goes quiet. */
   say(orgId: string, callId: string, agentId: string, text: string): Promise<void>;
   /**
@@ -141,13 +143,18 @@ export function createVoiceService(options: {
       if (!res.ok && res.status !== 404)
         throw new VoiceServiceError(`voice service remove agent: ${res.status}`, res.status);
     },
-    async quietAgent(orgId, callId, agentId, quiet) {
-      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/quiet`, { orgId, body: { quiet } });
-    },
     async removePerson(orgId, callId, identity) {
       const res = await send("DELETE", `${call(callId)}/people/${encodeURIComponent(identity)}`, { orgId });
       if (!res.ok && res.status !== 404)
         throw new VoiceServiceError(`voice service remove person: ${res.status}`, res.status);
+    },
+    async quietAgent(orgId, callId, agentId, quiet) {
+      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/quiet`, { orgId, body: { quiet } });
+    },
+    async mutePerson(orgId, callId, identity) {
+      const res = await send("POST", `${call(callId)}/people/${encodeURIComponent(identity)}/mute`, { orgId });
+      if (!res.ok && res.status !== 404)
+        throw new VoiceServiceError(`voice service mute person: ${res.status}`, res.status);
     },
     async say(orgId, callId, agentId, text) {
       await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/say`, { orgId, body: { text } });
@@ -188,9 +195,11 @@ export type FakeVoiceService = VoiceService & {
   said: { callId: string; agentId: string; text: string }[];
   /** Agents kept quiet, as `callId:agentId`. */
   quiet: Set<string>;
-  /** People disconnected, as `callId:identity`. */
-  removed: string[];
+  /** Microphones turned off by `mutePerson`, in order. */
+  muted: { callId: string; identity: string }[];
   tokens: { callId: string; identity: string }[];
+  /** Sessions let go by `removePerson`, in order. */
+  removed: { callId: string; identity: string }[];
 };
 
 /** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
@@ -207,8 +216,9 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     agentsIn: new Map(),
     said: [],
     quiet: new Set(),
-    removed: [],
+    muted: [],
     tokens: [],
+    removed: [],
     setConfig: (next) => {
       config = next;
     },
@@ -239,13 +249,16 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     async removeAgent(_orgId, callId, agentId) {
       fake.agentsIn.get(callId)?.delete(agentId);
     },
+    async removePerson(_orgId, callId, identity) {
+      fake.removed.push({ callId, identity });
+    },
     async quietAgent(_orgId, callId, agentId, quiet) {
       if (!fake.agentsIn.get(callId)?.has(agentId)) throw new VoiceServiceError("no such agent in the call", 404);
       if (quiet) fake.quiet.add(`${callId}:${agentId}`);
       else fake.quiet.delete(`${callId}:${agentId}`);
     },
-    async removePerson(_orgId, callId, identity) {
-      fake.removed.push(`${callId}:${identity}`);
+    async mutePerson(_orgId, callId, identity) {
+      fake.muted.push({ callId, identity });
     },
     async say(_orgId, callId, agentId, text) {
       fake.said.push({ callId, agentId, text });

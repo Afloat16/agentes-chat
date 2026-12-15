@@ -34,6 +34,8 @@ export interface CallsApi {
   quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<CallView>;
   /** Takes a person out of the call (owners and admins). */
   removePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
+  /** Turns a person's microphone off for everyone (owners and admins); they turn it back on themselves. */
+  mutePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
   transcript(orgId: string, callId: string): Promise<{ items: CallTranscriptItem[] }>;
   /** "Make tasks" on a recap: one task per action item, once. */
   makeTasks(orgId: string, callId: string): Promise<CallRecapCard>;
@@ -65,6 +67,8 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
       request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}/quiet`, { json: { quiet } }),
     removePerson: (orgId, callId, userId) =>
       request<CallView>(`${call(orgId, callId)}/people/${enc(userId)}`, { method: "DELETE" }),
+    mutePerson: (orgId, callId, userId) =>
+      request<CallView>(`${call(orgId, callId)}/people/${enc(userId)}/mute`, { json: {} }),
     transcript: (orgId, callId) => request<{ items: CallTranscriptItem[] }>(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request<CallRecapCard>(`${call(orgId, callId)}/recap/tasks`, { json: {} }),
     voices: (orgId) => request<CallVoiceOption[]>(`${org(orgId)}/voices`),

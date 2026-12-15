@@ -18105,6 +18105,7 @@ export const ptBR = {
         "{{agentName}} não está neste canal, e só quem é dono dele ou um admin pode adicioná-lo. Peça para um deles adicionar antes.",
       removeForbidden: "Só donos e admins podem tirar alguém de uma chamada.",
       removeSelf: "Para sair da chamada, toque em Sair.",
+      muteForbidden: "Só donos e admins podem desligar o microfone de outra pessoa.",
     },
     surface: {
       off: "A vinculação de apps de chat foi desligada. Recarregue para ver suas configurações como estão agora.",
@@ -27509,6 +27510,7 @@ export const ptBR = {
       letSpeak: "Deixar falar de novo",
       muteForMe: "Silenciar para mim",
       unmuteForMe: "Ativar som para mim",
+      muteForAll: "Silenciar para todos",
       mutedForYou: "Silenciado para você",
       remove: "Tirar da chamada",
     },

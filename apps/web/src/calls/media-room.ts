@@ -97,7 +97,10 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
     .on(RoomEvent.ParticipantConnected, publish)
     .on(RoomEvent.ParticipantDisconnected, publish)
     .on(RoomEvent.ParticipantAttributesChanged, publish)
-    .on(RoomEvent.TrackMuted, publish)
+    .on(RoomEvent.TrackMuted, (pub, p) => {
+      if (p === room.localParticipant && pub.source === Track.Source.Microphone) on.micOff();
+      publish();
+    })
     .on(RoomEvent.TrackUnmuted, publish)
     .on(RoomEvent.LocalTrackPublished, publish)
     .on(RoomEvent.LocalTrackUnpublished, publish)

@@ -18592,7 +18592,8 @@
       "agentNotHere": "Do połączenia tej rozmowy dołącza tylko jej własny agent. Dzwoń do innych agentów z ich własnych rozmów.",
       "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało.",
       "removeForbidden": "Tylko właściciele i administratorzy mogą usunąć kogoś z rozmowy.",
-      "removeSelf": "Aby samemu opuścić rozmowę, naciśnij Wyjdź."
+      "removeSelf": "Aby samemu opuścić rozmowę, naciśnij Wyjdź.",
+      "muteForbidden": "Tylko właściciele i administratorzy mogą wyłączyć komuś mikrofon."
     },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
@@ -27707,6 +27708,7 @@
       "letSpeak": "Pozwól znowu mówić",
       "muteForMe": "Wycisz dla mnie",
       "unmuteForMe": "Włącz dźwięk dla mnie",
+      "muteForAll": "Wycisz dla wszystkich",
       "mutedForYou": "Wyciszone dla ciebie",
       "remove": "Usuń z rozmowy"
     },

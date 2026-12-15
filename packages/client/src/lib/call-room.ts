@@ -1,3 +1,6 @@
+import type { CallView } from "../calls/types";
+import { callIdentity } from "./call-card";
+
 /**
  * What the call's room says about each participant beyond its tracks (ADR 0297), read the same way on the web and the
  * phone: a raised hand, an agent stopped from speaking, an agent's slow state. Each is a participant attribute, set by
@@ -32,11 +35,6 @@ export const quietOf = (value: string | undefined) => value === "1";
 
 /** A raised hand comes down once its person has spoken this long (a cough or a "hm" never lowers it). */
 export const HAND_SPEECH_MS = 1500;
-
-/** Raised hands first come first: the order lists and tiles show them in. */
-export function handsInOrder<T extends { identity: string; hand: number | null }>(members: readonly T[]): T[] {
-  return members.filter((m) => m.hand !== null).sort((a, b) => (a.hand ?? 0) - (b.hand ?? 0));
-}
 
 /**
  * Who a small call window shows, most relevant first: whoever speaks now, then who spoke last, then agents before
@@ -107,3 +105,11 @@ export function myCaptionPending(s: MySpeech, now: number): boolean {
  */
 export const handComesDown = (hand: number | null, speakingSince: number | null, now: number) =>
   hand !== null && speakingSince !== null && speakingSince >= hand && now - speakingSince >= HAND_SPEECH_MS;
+
+/**
+ * Whether the media server let me go because someone took me out of the call. It names both the same way: an owner or
+ * admin taking me out, and my own newer device taking my seat (core lets the older session go). Core marks a seat
+ * taken away as left before letting its session go, so the call itself tells which: still in, it was my other device.
+ */
+export const takenOut = (call: Pick<CallView, "participants">, me: string) =>
+  !call.participants.some((p) => callIdentity(p.kind, p.id) === me && (p.state === "in" || p.state === "joining"));

@@ -23,6 +23,8 @@ export interface CallsApi {
   quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<unknown>;
   /** Takes a person out of the call (owners and admins). */
   removePerson(orgId: string, callId: string, userId: string): Promise<unknown>;
+  /** Turns a person's microphone off for everyone (owners and admins); they turn it back on themselves. */
+  mutePerson(orgId: string, callId: string, userId: string): Promise<unknown>;
   transcript(orgId: string, callId: string): Promise<{ items: TranscriptItem[] }>;
   makeTasks(orgId: string, callId: string): Promise<unknown>;
   voices(orgId: string): Promise<VoiceOption[]>;
@@ -57,6 +59,8 @@ function httpCalls(): CallsApi {
       request(`${call(orgId, callId)}/agents/${enc(agentId)}/quiet`, { method: "POST", json: { quiet } }),
     removePerson: (orgId, callId, userId) =>
       request(`${call(orgId, callId)}/people/${enc(userId)}`, { method: "DELETE" }),
+    mutePerson: (orgId, callId, userId) =>
+      request(`${call(orgId, callId)}/people/${enc(userId)}/mute`, { method: "POST", json: {} }),
     transcript: (orgId, callId) => request(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request(`${call(orgId, callId)}/recap/tasks`, { method: "POST", json: {} }),
     voices: (orgId) => request(`${org(orgId)}/voices`),

@@ -26,6 +26,8 @@ export interface RoomHandlers {
   onLocalSpeech: () => void;
   onData: (topic: string, from: string, text: string) => void;
   onStatus: (status: "connected" | "reconnecting" | "ended" | "removed") => void;
+  /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
+  onMicOff: () => void;
 }
 
 export interface RoomControl {
@@ -77,6 +79,9 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     RoomEvent.LocalTrackUnpublished,
   ])
     room.on(event, members);
+  room.on(RoomEvent.TrackMuted, (pub: { source?: Track.Source }, p: Participant) => {
+    if (p === room.localParticipant && pub.source === Track.Source.Microphone) h.onMicOff();
+  });
   room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
     if (speakers.some((s) => s.identity === room.localParticipant.identity)) h.onLocalSpeech();
   });

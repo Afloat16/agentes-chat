@@ -14,7 +14,6 @@ import {
   HAND_SPEECH_MS,
   handComesDown,
   handOf,
-  handsInOrder,
   handValue,
   isAtWork,
   MY_CAPTION_WAIT_MS,
@@ -25,6 +24,7 @@ import {
   quietOf,
   speakerOrder,
   stampSpeakers,
+  takenOut,
 } from "../src/lib/call-room";
 import { CALL_IDLE_SNAPSHOT, withMembers } from "../src/lib/call-store";
 
@@ -81,15 +81,6 @@ describe("the room's attributes", () => {
     expect(quietOf("1") && !quietOf("") && !quietOf(undefined)).toBe(true);
   });
 
-  test("raised hands, first come first", () => {
-    const list = [
-      { identity: "a", hand: 30 },
-      { identity: "b", hand: null },
-      { identity: "c", hand: 10 },
-    ];
-    expect(handsInOrder(list).map((m) => m.identity)).toEqual(["c", "a"]);
-  });
-
   test("a hand comes down once its person has spoken a moment after raising it, never on a cough", () => {
     expect(handComesDown(100, 200, 200 + HAND_SPEECH_MS - 1)).toBe(false);
     expect(handComesDown(100, 200, 200 + HAND_SPEECH_MS)).toBe(true);
@@ -143,4 +134,16 @@ describe("my caption on its way", () => {
     expect(next.mySpeech).toMatchObject({ speaking: true, since: 77 });
     expect(next.spokeAt).toEqual({ "u:me": 77 });
   });
+});
+
+test("let go by the media server: taken out when my seat is left, my other device when it is still mine", () => {
+  const agent = { kind: "agent" as const, id: "me", state: "in" as const, voice: "on" as const };
+  const seat = (state: "in" | "joining" | "left") => ({
+    participants: [agent, { kind: "person" as const, id: "me", state, voice: null }],
+  });
+  expect(takenOut(seat("left"), "u:me")).toBe(true);
+  expect(takenOut(seat("in"), "u:me")).toBe(false);
+  expect(takenOut(seat("joining"), "u:me")).toBe(false);
+  // An agent with the same id is not me.
+  expect(takenOut({ participants: [agent] }, "u:me")).toBe(true);
 });

@@ -17323,7 +17323,8 @@
       "agentNotHere": "Bu konuşmanın aramasına yalnızca kendi ajanı katılır. Diğer ajanları kendi konuşmalarından arayın.",
       "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin.",
       "removeForbidden": "Birini aramadan yalnızca sahipler ve yöneticiler çıkarabilir.",
-      "removeSelf": "Aramadan kendiniz ayrılmak için Ayrıl'a dokunun."
+      "removeSelf": "Aramadan kendiniz ayrılmak için Ayrıl'a dokunun.",
+      "muteForbidden": "Başkasının mikrofonunu yalnızca sahipler ve yöneticiler kapatabilir."
     },
     "surface": {
       "off": "Sohbet uygulamalarını bağlama kapatıldı. Ayarlarınızın şu anki halini görmek için sayfayı yenileyin.",
@@ -26072,6 +26073,7 @@
       "letSpeak": "Yeniden konuşsun",
       "muteForMe": "Benim için sesi kapat",
       "unmuteForMe": "Benim için sesi aç",
+      "muteForAll": "Herkes için sesi kapat",
       "mutedForYou": "Sizin için sesi kapalı",
       "remove": "Aramadan çıkar"
     },

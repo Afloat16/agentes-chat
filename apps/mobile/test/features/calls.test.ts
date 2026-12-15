@@ -158,11 +158,15 @@ describe("tiles", () => {
 
   test("a tile's long press offers what the web's ⋯ does, by what the person may do", () => {
     const may = { talk: true, manage: false };
-    expect(tileActions({ kind: "person", me: true }, may)).toEqual(["hand"]);
-    expect(tileActions({ kind: "agent", me: false }, may)).toEqual(["quiet", "silence", "profile", "remove"]);
-    expect(tileActions({ kind: "agent", me: false }, { ...may, talk: false })).toEqual(["silence", "profile"]);
-    expect(tileActions({ kind: "person", me: false }, may)).toEqual(["silence"]);
-    expect(tileActions({ kind: "person", me: false }, { ...may, manage: true })).toEqual(["silence", "remove"]);
+    const person = { kind: "person", me: false, muted: false } as const;
+    const agent = { kind: "agent", me: false, muted: false } as const;
+    expect(tileActions({ ...person, me: true }, may)).toEqual(["hand"]);
+    expect(tileActions(agent, may)).toEqual(["quiet", "silence", "profile", "remove"]);
+    expect(tileActions(agent, { ...may, talk: false })).toEqual(["silence", "profile"]);
+    expect(tileActions(person, may)).toEqual(["silence"]);
+    // Owners and admins turn a person's microphone off for everyone, while it is on.
+    expect(tileActions(person, { ...may, manage: true })).toEqual(["mute", "silence", "remove"]);
+    expect(tileActions({ ...person, muted: true }, { ...may, manage: true })).toEqual(["silence", "remove"]);
   });
 
   test("one column for two, two columns from three", () => {

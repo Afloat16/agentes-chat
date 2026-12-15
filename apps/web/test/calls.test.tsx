@@ -140,6 +140,47 @@ describe("calls in a conversation", () => {
     expect(state.calls.some((c) => c.method === "calls.removePerson" && c.args[1] === "u-joao")).toBe(true);
   });
 
+  test("an owner turns a person's microphone off for everyone; not an agent's, and not for a member", async () => {
+    const state = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    let menu = await openMenu("Ações para João");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Silenciar para todos", "Silenciar para mim", "Ver perfil", "Tirar da chamada"]);
+    await click(within(menu).getByRole("menuitem", { name: "Silenciar para todos" }));
+    expect(state.calls.some((c) => c.method === "calls.mutePerson" && c.args[1] === "u-joao")).toBe(true);
+    menu = await openMenu("Ações para Ada");
+    expect(within(menu).queryByRole("menuitem", { name: "Silenciar para todos" })).toBeNull();
+    cleanup();
+    const member = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    const org = member.me?.organizations[0];
+    if (org) org.role = "member";
+    await open(member);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    menu = await openMenu("Ações para João");
+    expect(within(menu).queryByRole("menuitem", { name: "Silenciar para todos" })).toBeNull();
+  });
+
+  test("my microphone turned off by an owner shows off on my own bar", async () => {
+    await open(withCall(seedState(), { mutedByHost: true }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(within(stage()).getByRole("button", { name: "Silenciar" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("let go by the media server: taken out says so; my other device taking the seat is no removal", async () => {
+    await open(withCall(seedState(), { letGo: "out" }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(screen().getByText("Tiraram você da chamada.")).toBeTruthy();
+    cleanup();
+    await open(withCall(seedState(), { letGo: "seat" }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(screen().queryByText("Tiraram você da chamada.")).toBeNull();
+    expect(screen().getByText("A chamada terminou.")).toBeTruthy();
+  });
+
   test("an agent at work wears its aura round the whole tile, with its words", async () => {
     await open(withCall(seedState(), { activity: { [`a:${ADA_ID}`]: "working" } }));
     await click(screen().getByRole("button", { name: "Entrar" }));

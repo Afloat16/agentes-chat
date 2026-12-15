@@ -124,6 +124,11 @@ export function useRemovePersonFromCall(orgId: string, callId: string) {
   return useCallWrite(orgId, (userId: string) => api.calls.removePerson(orgId, callId, userId));
 }
 
+export function useMutePersonInCall(orgId: string, callId: string) {
+  const api = useApi();
+  return useCallWrite(orgId, (userId: string) => api.calls.mutePerson(orgId, callId, userId));
+}
+
 /** "Make tasks" on a recap card: the card's message is published again by the server; the list reads it anyway. */
 export function useMakeRecapTasks(orgId: string, channelId: string) {
   const api = useApi();

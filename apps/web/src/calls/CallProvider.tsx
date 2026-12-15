@@ -18,7 +18,7 @@ import {
   callIdleStage,
   callIdleStart,
 } from "@agenteschat/client/lib/call-idle";
-import { HAND_SPEECH_MS, handComesDown, mySpeechCaptioned } from "@agenteschat/client/lib/call-room";
+import { HAND_SPEECH_MS, handComesDown, mySpeechCaptioned, takenOut } from "@agenteschat/client/lib/call-room";
 import {
   callSoundsBetween,
   RING_BACK_FIRST_MS,
@@ -204,14 +204,21 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
                 mySpeech: caption.speaker === me ? mySpeechCaptioned(s.mySpeech, Date.now()) : s.mySpeech,
               })),
             status: (status) => {
-              if (status === "ended" || status === "removed") finish(status);
-              else store.set({ status });
+              if (status === "ended") finish(status);
+              else if (status === "removed") {
+                const settle = (why: "removed" | "ended") => store.get().callId === call.id && finish(why);
+                void api.calls.get(orgId, call.id).then(
+                  (now) => settle(takenOut(now, me) ? "removed" : "ended"),
+                  () => settle("ended"),
+                );
+              } else store.set({ status });
             },
             speaking: () => {
               idle.current = callIdleActivity(idle.current, Date.now());
               if (store.get().idle !== "active") store.set({ idle: "active" });
               postActivity();
             },
+            micOff: () => store.set({ micOn: false }),
           },
         });
         if (store.get().channelId !== channelId) {

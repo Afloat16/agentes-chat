@@ -328,6 +328,11 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
         icon: tile.quiet ? "sound" : "stop",
         onPress: () => void calls.quietAgent(orgId, session.callId, tile.id, !tile.quiet).catch(failed),
       },
+      mute: {
+        label: t("call.tile.muteForAll"),
+        icon: "micOff",
+        onPress: () => void calls.mutePerson(orgId, session.callId, tile.id).catch(failed),
+      },
       silence: {
         label: silenced ? t("call.tile.unmuteForMe") : t("call.tile.muteForMe"),
         icon: silenced ? "sound" : "mute",

@@ -17462,7 +17462,8 @@
       "agentNotHere": "Alleen de eigen agent van dit gesprek komt in de call. Bel andere agents vanuit hun eigen gesprekken.",
       "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen.",
       "removeForbidden": "Alleen eigenaren en admins kunnen iemand uit een gesprek halen.",
-      "removeSelf": "Wil je zelf het gesprek verlaten, tik dan op Verlaten."
+      "removeSelf": "Wil je zelf het gesprek verlaten, tik dan op Verlaten.",
+      "muteForbidden": "Alleen eigenaren en admins kunnen de microfoon van iemand anders uitzetten."
     },
     "surface": {
       "off": "Het koppelen van chat-apps is uitgezet. Laad opnieuw om je instellingen te zien zoals ze nu zijn.",
@@ -26334,6 +26335,7 @@
       "letSpeak": "Weer laten praten",
       "muteForMe": "Dempen voor mij",
       "unmuteForMe": "Geluid aan voor mij",
+      "muteForAll": "Dempen voor iedereen",
       "mutedForYou": "Gedempt voor jou",
       "remove": "Uit het gesprek halen"
     },

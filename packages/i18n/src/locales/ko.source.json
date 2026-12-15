@@ -42405,6 +42405,9 @@
   "errors.call.removeSelf": {
     "value": "To leave the call yourself, press Leave."
   },
+  "errors.call.muteForbidden": {
+    "value": "Only owners and admins can turn off someone else's microphone."
+  },
   "errors.surface.off": {
     "value": "Linking chat apps was turned off. Reload to see your settings as they are now."
   },
@@ -54713,9 +54716,6 @@
   "billing.shareUsed": {
     "value": "{{share}} used"
   },
-  "billing.files": {
-    "value": "Files"
-  },
   "referrals.open": {
     "value": "Affiliates"
   },
@@ -63672,6 +63672,9 @@
   },
   "call.tile.unmuteForMe": {
     "value": "Unmute for me"
+  },
+  "call.tile.muteForAll": {
+    "value": "Mute for everyone"
   },
   "call.tile.mutedForYou": {
     "value": "Muted for you"

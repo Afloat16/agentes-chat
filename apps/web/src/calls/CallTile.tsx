@@ -1,4 +1,9 @@
-import { useQuietAgentInCall, useRemoveAgentFromCall, useRemovePersonFromCall } from "@agenteschat/client";
+import {
+  useMutePersonInCall,
+  useQuietAgentInCall,
+  useRemoveAgentFromCall,
+  useRemovePersonFromCall,
+} from "@agenteschat/client";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
@@ -55,6 +60,8 @@ function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSp
   const quiet = useQuietAgentInCall(callOrg, callId);
   const removeAgent = useRemoveAgentFromCall(callOrg, callId);
   const removePerson = useRemovePersonFromCall(callOrg, callId);
+  const mutePerson = useMutePersonInCall(callOrg, callId);
+  const host = member.kind === "person" && can(org, "manage_members");
   const failed = (error: unknown) => toast.show(errorText(t, error));
   const mine = member.kind === "person" && member.id === me.user.id;
   return (): MenuEntry[] => {
@@ -99,6 +106,17 @@ function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSp
             },
           ] satisfies MenuEntry[])
         : []),
+      ...(host && member.micOn
+        ? ([
+            {
+              kind: "item",
+              id: "mute",
+              label: t("call.tile.muteForAll"),
+              icon: "micOff",
+              run: () => mutePerson.mutate(member.id, { onError: failed }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
       {
         kind: "item",
         id: "silence",
@@ -119,7 +137,7 @@ function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSp
               run: () => removeAgent.mutate(member.id, { onError: failed }),
             },
           ] satisfies MenuEntry[])
-        : member.kind === "person" && can(org, "manage_members")
+        : host
           ? ([
               {
                 kind: "item",

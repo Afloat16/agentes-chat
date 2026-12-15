@@ -100,9 +100,6 @@ export function transcriptTurns(items: readonly CallTranscriptItem[]): CallTrans
   return out;
 }
 
-/** "1:05", "1:02:10": where in the call a turn starts. */
-const atClock = (ms: number) => taskClock(ms);
-
 /** A cell a spreadsheet would run as a formula (=, +, -, @) reads as the words it is. */
 const plainCell = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
@@ -114,7 +111,7 @@ type Turn = Pick<CallTranscriptItem, "speaker" | "startMs" | "text">;
  * "[1:05] Ada: words". `nameOf`: a speaker identity's name.
  */
 export function transcriptText(title: string, turns: readonly Turn[], nameOf: (speaker: string) => string) {
-  const lines = turns.map((t) => `[${atClock(t.startMs)}] ${nameOf(t.speaker) || "?"}: ${t.text}`);
+  const lines = turns.map((t) => `[${taskClock(t.startMs)}] ${nameOf(t.speaker) || "?"}: ${t.text}`);
   return [title, "", ...lines, ""].join("\n");
 }
 
@@ -126,7 +123,7 @@ export function transcriptCsv(
 ) {
   return toCsv(
     header,
-    turns.map((t) => [atClock(t.startMs), plainCell(nameOf(t.speaker)), plainCell(t.text)]),
+    turns.map((t) => [taskClock(t.startMs), plainCell(nameOf(t.speaker)), plainCell(t.text)]),
   );
 }
 

@@ -17906,7 +17906,8 @@
       "agentNotHere": "Solo el agente de esta conversación entra en su llamada. Llama a otros agentes desde sus propias conversaciones.",
       "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero.",
       "removeForbidden": "Solo los dueños y los admins pueden sacar a alguien de una llamada.",
-      "removeSelf": "Para salir de la llamada, toca Salir."
+      "removeSelf": "Para salir de la llamada, toca Salir.",
+      "muteForbidden": "Solo los dueños y los admins pueden apagar el micrófono de otra persona."
     },
     "surface": {
       "off": "Se desactivó la vinculación de apps de chat. Recarga para ver tu configuración como está ahora.",
@@ -26834,6 +26835,7 @@
       "letSpeak": "Dejar que hable de nuevo",
       "muteForMe": "Silenciar para mí",
       "unmuteForMe": "Activar sonido para mí",
+      "muteForAll": "Silenciar para todos",
       "mutedForYou": "Silenciado para ti",
       "remove": "Sacar de la llamada"
     },

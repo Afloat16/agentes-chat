@@ -16825,7 +16825,8 @@
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
       "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
       "removeForbidden": "只有所有者和管理员可以把人移出通话。",
-      "removeSelf": "要自己离开通话，请点按“离开”。"
+      "removeSelf": "要自己离开通话，请点按“离开”。",
+      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。"
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -25560,6 +25561,7 @@
       "letSpeak": "允许再次发言",
       "muteForMe": "为我静音",
       "unmuteForMe": "为我取消静音",
+      "muteForAll": "为所有人静音",
       "mutedForYou": "已为你静音",
       "remove": "移出通话"
     },

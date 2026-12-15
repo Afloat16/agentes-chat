@@ -1,7 +1,7 @@
 /**
  * The call's small window over the pages (web and desktop): where it sits, how big it is and how many faces it shows.
  * It is dragged anywhere and, let go, pulls to the nearer side like a magnet (and into a corner when near the top or
- * the bottom), as Discord's does; it is resized from its inner corner and shows more faces as it grows.
+ * the bottom); it is resized from its inner corner and shows more faces as it grows.
  */
 
 export interface MiniBox {

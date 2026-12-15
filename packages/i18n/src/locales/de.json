@@ -17398,7 +17398,8 @@
       "agentNotHere": "Nur der eigene Agent dieser Unterhaltung kommt in ihren Anruf. Rufe andere Agenten in ihren eigenen Unterhaltungen an.",
       "agentNotMember": "{{agentName}} ist nicht in diesem Kanal, und nur der Besitzer oder ein Admin kann ihn hinzufügen. Bitte einen von ihnen, ihn zuerst hinzuzufügen.",
       "removeForbidden": "Nur Besitzer und Admins können jemanden aus einem Anruf nehmen.",
-      "removeSelf": "Um den Anruf selbst zu verlassen, tippe auf Verlassen."
+      "removeSelf": "Um den Anruf selbst zu verlassen, tippe auf Verlassen.",
+      "muteForbidden": "Nur Besitzer und Admins können das Mikrofon einer anderen Person ausschalten."
     },
     "surface": {
       "off": "Das Verknüpfen von Chat-Apps wurde ausgeschaltet. Lade neu, um deine Einstellungen im aktuellen Stand zu sehen.",
@@ -26155,6 +26156,7 @@
       "letSpeak": "Wieder sprechen lassen",
       "muteForMe": "Für mich stummschalten",
       "unmuteForMe": "Für mich wieder einschalten",
+      "muteForAll": "Für alle stummschalten",
       "mutedForYou": "Für dich stummgeschaltet",
       "remove": "Aus dem Anruf nehmen"
     },

@@ -6,7 +6,7 @@ import {
   type MySpeech,
   mySpeechAfter,
   mySpeechCaptioned,
-  stampSpeakers,
+  takenOut,
 } from "@agenteschat/client/lib/call-room";
 import {
   callSoundsBetween,
@@ -79,8 +79,6 @@ export interface CallSession {
   micBlocked: boolean;
   /** Who this phone turned down ("Mute for me"): room identities. */
   silenced: string[];
-  /** When each room identity last spoke (ms): the call line shows the latest. */
-  spokeAt: Record<string, number>;
   /** My own speech, for my caption line that waits for its words. */
   mySpeech: MySpeech;
 }
@@ -231,7 +229,6 @@ export async function joinCall(input: {
     idle: "awake",
     micBlocked: false,
     silenced: [],
-    spokeAt: {},
     mySpeech: MY_SPEECH_IDLE,
   };
   for (const l of listeners) l();
@@ -251,7 +248,6 @@ export async function joinCall(input: {
         const mine = members.find((m) => m.identity === current?.me);
         set({
           members,
-          spokeAt: stampSpeakers(current.spokeAt, members, now),
           mySpeech: mySpeechAfter(current.mySpeech, Boolean(mine?.speaking), now),
         });
         // Someone who left and came back is a new participant in the room, at full volume again.
@@ -262,8 +258,12 @@ export async function joinCall(input: {
       onData,
       onStatus: (status) => {
         if (stale()) return;
-        if (status === "ended" || status === "removed") void leaveCall(status);
+        if (status === "ended") void leaveCall(status);
+        else if (status === "removed") void whyLetGo(input.calls, input.orgId, callId, `u:${input.meId}`, stale);
         else set({ status });
+      },
+      onMicOff: () => {
+        if (!stale()) set({ mic: false });
       },
     });
     if (stale()) {
@@ -276,6 +276,15 @@ export async function joinCall(input: {
   } catch {
     if (!stale()) await leaveCall("failed");
   }
+}
+
+/** Let go by the media server: taken out by an owner or admin, or my other device took the seat (no removal). */
+async function whyLetGo(calls: CallsApi, orgId: string, callId: string, me: string, stale: () => boolean) {
+  const out = await calls.get(orgId, callId).then(
+    (now) => takenOut(now, me),
+    () => false,
+  );
+  if (!stale()) await leaveCall(out ? "removed" : "ended");
 }
 
 /** Leaves the call: the room, the server, the audio session back to the app's sounds, the notification gone. */

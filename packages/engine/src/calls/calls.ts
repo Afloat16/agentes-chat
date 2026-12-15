@@ -634,19 +634,46 @@ export async function quietAgent(
   return callView(deps.db, call, channel.kind);
 }
 
+/** A live call, for who manages the workspace's people (owners and admins). */
+async function requireHost(deps: CallsDeps, userId: string, orgId: string, callId: string, refused: ForbiddenError) {
+  const { call, channel, membership } = await callFor(deps, userId, orgId, callId);
+  if (!can(membership, "manage_members")) throw refused;
+  if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
+  return { call, channel };
+}
+
 /**
  * Takes a person out of the call: their app is disconnected. Only who manages the workspace's people (owners and
  * admins) may, and never themselves (that is Leave).
+ *
+ * Their seat is marked left before the media server lets their session go: the media server tells the app only that
+ * it was let go, the same as when the person's newer device takes the seat, and the app reads which from the call.
  */
 export async function removePerson(deps: CallsDeps, userId: string, orgId: string, callId: string, personId: string) {
-  const { call, channel, membership } = await callFor(deps, userId, orgId, callId);
-  if (!can(membership, "manage_members")) {
-    throw new ForbiddenError("Only owners and admins can take someone out of a call", "call.remove_forbidden");
-  }
+  const refused = new ForbiddenError("Only owners and admins can take someone out of a call", "call.remove_forbidden");
+  const { call, channel } = await requireHost(deps, userId, orgId, callId, refused);
   if (personId === userId) throw new ValidationError("Leave the call instead", "call.remove_self");
-  if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
+  const now = nowOf(deps);
+  await deps.db
+    .update(callParticipants)
+    .set({ state: "left", leftAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.userId, personId),
+        inArray(callParticipants.state, ["in", "joining"]),
+      ),
+    );
   await deps.voice.removePerson(orgId, call.id, `u:${personId}`);
   await personLeft(deps, call, personId);
+  return callView(deps.db, call, channel.kind);
+}
+
+/** Turns someone's microphone off for everyone in the call (owners and admins); they turn it back on themselves. */
+export async function mutePerson(deps: CallsDeps, userId: string, orgId: string, callId: string, personId: string) {
+  const refused = new ForbiddenError("Only owners and admins can turn off someone's microphone", "call.mute_forbidden");
+  const { call, channel } = await requireHost(deps, userId, orgId, callId, refused);
+  await deps.voice.mutePerson(orgId, call.id, `u:${personId}`);
   return callView(deps.db, call, channel.kind);
 }
 

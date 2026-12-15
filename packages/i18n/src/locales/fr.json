@@ -17980,7 +17980,8 @@
       "agentNotHere": "Seul l'agent de cette conversation rejoint son appel. Appelez les autres agents depuis leurs propres conversations.",
       "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord.",
       "removeForbidden": "Seuls les propriétaires et les admins peuvent retirer quelqu'un d'un appel.",
-      "removeSelf": "Pour quitter l'appel vous-même, appuyez sur Quitter."
+      "removeSelf": "Pour quitter l'appel vous-même, appuyez sur Quitter.",
+      "muteForbidden": "Seuls les propriétaires et les admins peuvent couper le micro de quelqu'un d'autre."
     },
     "surface": {
       "off": "La liaison des apps de chat a été désactivée. Rechargez pour voir vos paramètres tels qu'ils sont maintenant.",
@@ -26984,6 +26985,7 @@
       "letSpeak": "Laisser parler à nouveau",
       "muteForMe": "Couper le son pour moi",
       "unmuteForMe": "Rétablir le son pour moi",
+      "muteForAll": "Couper le micro pour tous",
       "mutedForYou": "Son coupé pour vous",
       "remove": "Retirer de l'appel"
     },

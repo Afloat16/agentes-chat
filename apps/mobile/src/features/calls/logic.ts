@@ -144,17 +144,22 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
 export const phoneCallsShape = (calls: unknown): boolean =>
   typeof (calls as { addAgent?: unknown } | null | undefined)?.addAgent === "function";
 
-export type TileAction = "hand" | "quiet" | "silence" | "profile" | "remove";
+export type TileAction = "hand" | "quiet" | "mute" | "silence" | "profile" | "remove";
 
 /**
  * What a tile's long press offers, as the web's ⋯ (in its order): my own hand on mine; an agent I may talk to stopped
- * from speaking (or let speak), muted for me, its profile and out of the call; a person muted for me, and out of the
- * call for owners and admins (the phone has no person's profile to open).
+ * from speaking (or let speak), muted for me, its profile and out of the call; a person muted for me, and for owners
+ * and admins their microphone off for everyone (while it is on) and out of the call (the phone has no person's
+ * profile to open).
  */
-export function tileActions(tile: Pick<Tile, "kind" | "me">, may: { talk: boolean; manage: boolean }): TileAction[] {
+export function tileActions(
+  tile: Pick<Tile, "kind" | "me" | "muted">,
+  may: { talk: boolean; manage: boolean },
+): TileAction[] {
   if (tile.me) return ["hand"];
   if (tile.kind === "agent") return may.talk ? ["quiet", "silence", "profile", "remove"] : ["silence", "profile"];
-  return may.manage ? ["silence", "remove"] : ["silence"];
+  if (!may.manage) return ["silence"];
+  return tile.muted ? ["silence", "remove"] : ["mute", "silence", "remove"];
 }
 
 /** People connected to the room (agents never count toward "alone"). */
