@@ -1,3 +1,8 @@
+import type { Message } from "@agenteschat/client";
+import { mentionsReader } from "@agenteschat/client/lib/everyone";
+import { isMediaAfterReply } from "@agenteschat/client/lib/media";
+import type { Row } from "./screen/rows";
+
 /**
  * The conversation list's scroll rules, kept pure so they can be tested: when the list follows new
  * content, which rows just arrived at the bottom (they animate in), what sits below the person while
@@ -8,26 +13,104 @@
 /**
  * The list follows new content only while the person is this close to the end, as a fraction of the
  * visible height (Legend List's `maintainScrollAtEndThreshold`, measured from the physical end since 3.7:
- * about Bluesky's 100 points). Farther up, they are reading: nothing moves and the round button counts what arrived.
+ * about 100 points, a short message's height). Farther up, they are reading: nothing moves and the round button counts what arrived.
  */
 export const STICK_TO_END_THRESHOLD = 0.15;
+
+const GLIDE = { animated: true } as const;
+const INSTANT = { animated: false } as const;
+
+/** Stable options for the list and for explicit jumps. Reduced motion still follows a conversation at its end. */
+export const scrollMotion = (reduced: boolean) => (reduced ? INSTANT : GLIDE);
+
+/** A native push already brings the placed rows in. Fade only when the list appears on a stationary screen. */
+export const listRevealMs = (motion: ReturnType<typeof scrollMotion>, sliding: boolean) =>
+  motion.animated && !sliding ? 80 : 0;
+
+/** While the first rows are being measured, an estimated height changing above the viewport
+ * is a layout correction. Animating it can pull the entire conversation down and then back up. */
+export function followAtEnd(
+  motion: ReturnType<typeof scrollMotion>,
+  reading: boolean,
+  gap: boolean,
+  placingEnd = false,
+) {
+  if (reading || gap) return false;
+  return placingEnd ? INSTANT : motion;
+}
+
+/**
+ * Android can clamp a list to the end of the messages without the floating composer's inset.
+ * A short list returns to zero. A longer one loses exactly one composer height, allowing for rounding.
+ * Only restore the initial end position, before a drag, a jump or a hold on the reader's place.
+ */
+export function clampedOpeningEnd(
+  list: { scroll: number; distanceFromEnd: number; isFollowingEnd: boolean },
+  dockHeight: number,
+  aimed: number,
+) {
+  return (
+    aimed === 0 &&
+    list.isFollowingEnd &&
+    (list.scroll === 0 || (list.scroll > 0 && Math.abs(list.distanceFromEnd - dockHeight) < 1)) &&
+    list.distanceFromEnd >= 1 &&
+    list.distanceFromEnd <= dockHeight + 1
+  );
+}
+
+/** A layout correction queued before a drag or a new destination must never take the list back from the reader. */
+export function afterLayout(
+  aimed: { current: number },
+  move: () => void,
+  frames = 1,
+  frame: (run: () => void) => void = requestAnimationFrame,
+) {
+  const target = aimed.current;
+  const next = () => {
+    if (target !== aimed.current) return;
+    if (--frames > 0) frame(next);
+    else move();
+  };
+  frame(next);
+}
+
+/** How far before the screen opened a message may be dated and still be one arriving now (the clocks differ). */
+export const ARRIVING_SLACK_MS = 2000;
+
+/**
+ * Whether a row that came in at the bottom is one arriving now (it rises in), or one that was already there before
+ * the screen opened: what the server sends right after a launch, the messages written while the app was closed, came
+ * in all at once and every one rose in, a flicker through the conversation (seen on a phone). Rows other than
+ * messages (who is working, a day's line) keep rising in.
+ */
+export function arrivesNow(createdAt: string | undefined, openedAt: number): boolean {
+  if (!createdAt) return true;
+  const at = Date.parse(createdAt);
+  return !Number.isFinite(at) || at >= openedAt - ARRIVING_SLACK_MS;
+}
+
+/**
+ * What is unread as a conversation opens, as far as where it opens goes: nothing in a thread (it opens at its end), at
+ * a message asked for (a pin, `?m=`) or when asked for its end (`?end=1`, a tapped push). Otherwise the "Novas" line or
+ * an unread thread's root may take it up from its end.
+ */
+export const unreadOnOpening = (o: { thread: boolean; focus: boolean; end: boolean; unread: number }): number =>
+  o.thread || o.focus || o.end ? 0 : o.unread;
 
 /**
  * Keys added at the bottom since the previous rows: after the last row both lists share, and new.
  * An older page prepended above, the first load (no previous rows) and a replaced list give none.
  */
 export function appendedKeys(prev: readonly string[], next: readonly string[]): string[] {
-  if (prev.length === 0) return [];
-  const before = new Set(prev);
-  let last = -1;
+  if (!prev.length || !next.length || prev.at(-1) === next.at(-1)) return [];
+  // Usually a single arrival. Scan backwards for the last common key and only build a set for a larger batch.
+  let before: Set<string> | undefined;
   for (let i = next.length - 1; i >= 0; i--) {
-    if (before.has(next[i] as string)) {
-      last = i;
-      break;
-    }
+    const key = next[i] as string;
+    if (i === next.length - 3) before = new Set(prev);
+    if (before ? before.has(key) : prev.lastIndexOf(key) >= 0) return next.slice(i + 1);
   }
-  if (last < 0) return [];
-  return next.slice(last + 1).filter((k) => !before.has(k));
+  return [];
 }
 
 export interface ScrollRow {
@@ -44,6 +127,57 @@ export interface ScrollRow {
   silent?: boolean;
   /** Someone else's message that @mentions the person reading: the round button's count turns red. */
   mentionsMe?: boolean;
+  /** A message row's time (its `createdAt`): one written before the screen opened was there when it opened. */
+  at?: string;
+}
+
+type MessageScrollRow = ScrollRow & { kind: "message"; id: string; mine: boolean };
+
+/**
+ * Which messages count as new, and which mention this reader. Messages are immutable even when their grouping or
+ * the surrounding rows change. Keep the result with each message so an arrival doesn't scan every body again.
+ */
+export function scrollRowReader(meId: string | null, myHandle: string | null) {
+  const kept = new WeakMap<Message, MessageScrollRow>();
+  return (row: Row): MessageScrollRow | (ScrollRow & { kind: "other" }) => {
+    if (row.kind !== "message") return { key: row.key, kind: "other" };
+    const m = row.message;
+    const hit = kept.get(m);
+    if (hit?.key === row.key) return hit;
+    const value: MessageScrollRow = {
+      key: row.key,
+      kind: "message",
+      id: m.id,
+      mine: m.author.type === "person" && m.author.id === meId,
+      silent: isMediaAfterReply(m.meta),
+      mentionsMe: m.author.id !== meId && mentionsReader(m, myHandle),
+      who: m.author.id ? `${m.author.type}:${m.author.id}` : undefined,
+      at: m.createdAt,
+    };
+    kept.set(m, value);
+    return value;
+  };
+}
+
+/**
+ * Among rows that came in at the bottom (`appendedKeys`), the message to read from its top (a reply taller than the
+ * room lands with its first line under the bar, ChatList's "Reading from the top"): the last one, unless I wrote it,
+ * it already landed once, or it was written before the screen opened (`arrivesNow`). Those were there when the
+ * conversation opened, only the server's fresh answer brought them (a page kept from an earlier visit), and the
+ * conversation opens at its end: taken to the top of the agent's reply that came while the person was away, it opened
+ * above its last message. Null: nothing waits now; undefined: no message came in, what waits stays.
+ */
+export function readFromTop(
+  appended: readonly ScrollRow[],
+  landed: ReadonlySet<string>,
+  openedAt: number,
+): string | null | undefined {
+  let next: string | null | undefined;
+  for (const r of appended) {
+    if (r.kind === "other") continue;
+    next = r.mine || landed.has(r.key) || !arrivesNow(r.at, openedAt) ? null : r.key;
+  }
+  return next;
 }
 
 /** The last message row: where the person has read up to when they are at the end. */
@@ -90,6 +224,33 @@ export function unseenBelow(rows: readonly ScrollRow[], seenKey: string | null, 
     if (r.who && !out.authors.includes(r.who)) out.authors.push(r.who);
   }
   return out;
+}
+
+/**
+ * Where a row goes so it shows in the band between the floating bar and the dock, as `scrollToIndex` takes it. The list
+ * places a row in its whole height, whose top runs under the bar, so a row sent to the top (`viewPosition` 0) landed
+ * hidden under it: the band's top (`top`, points under the bar) is given as an offset, in the share that keeps the row
+ * at the same place in the band (`viewPosition` 0.5: centred in the band, 1: its end on the dock). A row taller than
+ * the band (`band`, points) shows its start or its end (`tall`).
+ *
+ * A row the list never measured (far from where it drew) is only an estimate here: the list measures it during the
+ * glide and keeps it where the estimate put it, so a tall one landed with its middle in view, its start above the bar
+ * or its end (a request's card) under the dock. It gets the list's own fallback instead, which re-aims it once measured
+ * when it doesn't fit: its start under the bar (`top`), or its end on the dock (no offset: the list takes it off even
+ * when the fallback fires, and the end would sink under the dock).
+ */
+export function bandAim(aim: {
+  viewPosition: number;
+  /** The row's measured height, if the list has it. */
+  size: number | undefined;
+  band: number;
+  top: number;
+  tall: "start" | "end";
+}): { viewPosition: number; viewOffset: number; viewPositionFallback?: "start" | "end" } {
+  const { viewPosition, size, band, top, tall } = aim;
+  if (size === undefined) return { viewPosition, viewOffset: tall === "start" ? top : 0, viewPositionFallback: tall };
+  if (size > band) return tall === "start" ? { viewPosition: 0, viewOffset: top } : { viewPosition: 1, viewOffset: 0 };
+  return { viewPosition, viewOffset: Math.round(top * (1 - viewPosition)) };
 }
 
 /**

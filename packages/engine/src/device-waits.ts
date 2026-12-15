@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
+import { managesAgent, ownsAgent } from "./audience";
 import { type DeviceTarget, firstNames, targetMachineId, targetName, targetRule } from "./device-resolve";
 import type { MachinePhoneRow } from "./devices";
 import { ForbiddenError, NotFoundError } from "./errors";
@@ -13,7 +14,7 @@ import { resumeRunWithResult, type StoredTranscript } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
 
-const { agentRuns, machines, messages } = schema;
+const { agentRuns, codeSessions, machines, messages } = schema;
 
 /**
  * "I'll start when it's back" (bring your own devices): `wait_for_device` parks the run on a pending call whose wait
@@ -213,11 +214,11 @@ interface OpenWait {
   phoneId: string | null;
 }
 
-/** Runs waiting on a device of this host (or on this run), from their pending calls. */
+/** Runs waiting on a device of this host (or on this run, or in this conversation), from their pending calls. */
 export async function openDeviceWaits(
   db: Executor,
   orgId: string,
-  filter: { machineId?: string; runId?: string },
+  filter: { machineId?: string; runId?: string; channelId?: string },
 ): Promise<OpenWait[]> {
   const like = `${PREFIX}${filter.machineId ?? ""}%`;
   const rows = await db
@@ -234,6 +235,7 @@ export async function openDeviceWaits(
         eq(agentRuns.orgId, orgId),
         eq(agentRuns.status, "waiting_input"),
         filter.runId ? eq(agentRuns.id, filter.runId) : undefined,
+        filter.channelId ? eq(agentRuns.channelId, filter.channelId) : undefined,
         sql`exists (select 1 from jsonb_array_elements(coalesce(${agentRuns.transcript}->'pending'->'calls', '[]'::jsonb)) c
           where c->>'waitId' like ${like} and c->'result' is null)`,
       ),
@@ -376,7 +378,11 @@ export function deviceWaitHooks(deps: DeviceWaitDeps) {
   };
 }
 
-/** The owner answered an access request: the run that waited on it goes on, told the answer. */
+/**
+ * The owner answered an access request: the run that waited on it goes on, told the answer. One asked in a code
+ * session (ADR 0215 §18) holds for the whole session: every run of the session's agent waiting for that device in the
+ * session's conversation goes on, not just the one that asked.
+ */
 export async function afterDeviceAccessDecided(
   deps: DeviceWaitDeps,
   orgId: string,
@@ -385,18 +391,32 @@ export async function afterDeviceAccessDecided(
     runId: string | null;
     machineId: string | null;
     phoneId: string | null;
+    codeSessionId?: string | null;
   },
   ownerName: string,
 ) {
-  if (!decided.runId) return false;
+  const [session] = decided.codeSessionId
+    ? await deps.db
+        .select({ channelId: codeSessions.channelId, agentId: codeSessions.agentId })
+        .from(codeSessions)
+        .where(and(eq(codeSessions.orgId, orgId), eq(codeSessions.id, decided.codeSessionId)))
+        .limit(1)
+    : [];
+  const waits = session
+    ? await openDeviceWaits(deps.db, orgId, { channelId: session.channelId })
+    : decided.runId
+      ? await openDeviceWaits(deps.db, orgId, { runId: decided.runId })
+      : [];
+  const forWhat = decided.status !== "once" ? "" : decided.codeSessionId ? " for this session" : " for this work";
   let any = false;
-  for (const w of await openDeviceWaits(deps.db, orgId, { runId: decided.runId })) {
+  for (const w of waits) {
+    if (session && w.run.agentId !== session.agentId) continue;
     if (w.machineId !== decided.machineId || w.phoneId !== decided.phoneId) continue;
     any =
       (await endWait(deps, w, decided.status === "denied" ? "denied" : "allowed", (card) =>
         decided.status === "denied"
           ? `${ownerName} said no to ${nameOf(card)}. Tell the person and use another device.`
-          : `${ownerName} allowed you to use ${nameOf(card)}${decided.status === "once" ? " for this work" : ""}. Carry on with the work there.`,
+          : `${ownerName} allowed you to use ${nameOf(card)}${forWhat}. Carry on with the work there.`,
       )) || any;
   }
   return any;
@@ -440,8 +460,8 @@ export async function expireDeviceWait(deps: DeviceWaitDeps, runId: string, wait
 }
 
 /**
- * Try now or Stop waiting on a run's device card: whom the agent works for, the agent's owner, or whoever manages
- * agents. Null: the run waits on no device.
+ * Try now or Stop waiting on a run's device card: whom the agent works for, the agent's owner, or who manages the
+ * agent (`managesAgent`, ADR 0085 addendum of 2026-11-17). Null: the run waits on no device.
  */
 export async function deviceWaitAction(
   deps: DeviceWaitDeps,
@@ -457,7 +477,9 @@ export async function deviceWaitAction(
   const found = await cardOf(deps.db, w.run, w.waitId);
   const agent = await getAgentCached(deps.db, orgId, w.run.agentId);
   const mayAct =
-    found?.card.requesterUserId === actorId || agent?.ownerUserId === actorId || can(membership, "manage_agents");
+    found?.card.requesterUserId === actorId ||
+    (!!agent && ownsAgent(agent, actorId, membership.roleIds)) ||
+    (agent ? managesAgent(agent, actorId, membership) : can(membership, "manage_agents"));
   if (!mayAct) throw new ForbiddenError("Only the person it works for, the agent's owner or an admin can do this");
   const who = (await firstNames(deps.db, [actorId])).get(actorId) ?? "A person";
   const resumed =

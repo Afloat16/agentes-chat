@@ -1,47 +1,74 @@
 import type { AppNotification } from "@agenteschat/client";
-import { useNotificationAction, useNotificationReply } from "@agenteschat/client";
-import { type IslandItem, islandLead, noticeLine } from "@agenteschat/client/lib/island";
+import { useChannels, useNotificationAction, useNotificationReply } from "@agenteschat/client";
+import { type IslandItem, islandChannel, islandLead, noticeLine } from "@agenteschat/client/lib/island";
 import { mediaWord } from "@agenteschat/client/lib/media";
 import { quickReply, waitingCardOf } from "@agenteschat/client/lib/notifications";
-import { StatusBar } from "expo-status-bar";
+import { actionTone, bodyTones } from "@agenteschat/ui/agent/engine";
+import { LinearGradient } from "expo-linear-gradient";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AccessibilityInfo,
   type LayoutChangeEvent,
-  Platform,
-  Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
+import { useKeyboardState } from "react-native-keyboard-controller";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { setIslandLive } from "@/lib/push";
+import { useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
-import { haptics, Icon, type IconName, LineIcon, Text, useTheme } from "@/ui";
+import {
+  Button,
+  CHROME_MAX_SCALE,
+  Glass,
+  haptics,
+  Icon,
+  IconButton,
+  LineIcon,
+  Locked,
+  MEDIA_ROW,
+  PressScale,
+  RowPressable,
+  Text,
+  TOUCH,
+  useFoldRoom,
+  useTheme,
+} from "@/ui";
 import { router } from "@/ui/navigation";
-import { variantStyle } from "@/ui/Text";
+import { withAlpha } from "@/ui/palette";
+import { os } from "@/ui/Text";
 import { useNoticeTitle } from "../activity/noticeTitle";
+import { useRowDirectory } from "../chat/row-data";
 import { isDashboardNotice } from "../dashboards/logic";
 import { notificationHref, notificationWebPath } from "../links/logic";
 import { openWebPath } from "../links/open-web";
 import { Face } from "../shared/Face";
 import { useOrgId } from "../shared/hooks";
+import { agentLook } from "../shared/logic";
+import { TextArea } from "../shared/TextArea";
 import { island } from "./island";
+import { CAMERA, type IslandShape, islandSize, islandTop, PILL_HEIGHT } from "./logic";
 
-/** The camera's island on iPhones that have one: the island grows out of it and folds back into it. */
-const CAMERA = { width: 126, height: 37, top: 11 };
 /** From this top inset an iPhone has the camera's island (14 Pro and later); below it, a notch or nothing. */
 const CAMERA_INSET = 59;
-const PILL_HEIGHT = 72;
 /** The face on the small island, beside the camera. */
 const SMALL_FACE = 27;
+const NOTICE_FACE = 40;
 /** Open: until its height is measured. */
 const OPEN_GUESS = 260;
 const TICK_MS = 250;
@@ -51,11 +78,9 @@ const FLICK_AWAY = -600;
 /** "Enviado" stays this long before the notice leaves. */
 const SENT_MS = 1400;
 const OPEN_MAX = 3;
-const WHITE = "#fff";
-const MUTED = "rgba(255,255,255,0.64)";
-const LINE = "rgba(255,255,255,0.12)";
-
-type Shape = "none" | "pill" | "small" | "open";
+const ISLAND_SPRING = { duration: 350, dampingRatio: 0.9 };
+const CONTENT_IN = FadeIn.delay(60).duration(160);
+const OVERLAY_OUT = FadeOut.duration(120);
 
 /** Pulled past its edge, the island follows less the further it goes (a boundary that resists, not a wall). */
 function rubberband(overshoot: number, dimension: number, constant = 0.55) {
@@ -64,20 +89,24 @@ function rubberband(overshoot: number, dimension: number, constant = 0.55) {
 }
 
 /**
- * The island on the phone (ADR 0071 §9): what reaches me while the app is open grows out of the camera's island (on
- * other phones it drops from the top as a dark pill), with the face of whoever called. A tap opens it with the whole
- * text and the answer right there; swiping it up puts it away. A notice leaves after a few seconds, and one waiting
- * on me shrinks beside the camera until I decide. While it is up, the system's banner stays away.
+ * In-app notifications (ADR 0071 §9) start with a single line over the top of the conversation.
+ * A tap reveals the message and actions, a swipe up puts them away. Pending requests leave a small reminder.
  */
 export function NoticeIsland() {
   const { t } = useTranslation();
-  const { motion, reducedMotion } = useTheme();
+  const { reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, height: screenHeight } = useWindowDimensions();
+  const { width: windowWidth, height: screenHeight } = useWindowDimensions();
+  const foldRoom = useFoldRoom();
   const { status } = useRealtime();
   const snap = useSyncExternalStore(island.subscribe, island.get, island.get);
   const [open, setOpen] = useState(false);
   const [openHeight, setOpenHeight] = useState(OPEN_GUESS);
+  // The system's keyboard draws over the app: with it up (a reply being typed), the open island ends above it.
+  const keyboardHeight = useKeyboardState((state) => (state.isVisible ? state.height : 0));
+  // Where the row whose reply is being typed ends, in the open island's list: it is kept in sight over the keyboard.
+  const [replyEnd, setReplyEnd] = useState<number | null>(null);
+  const list = useRef<ScrollViewInstance>(null);
 
   // Up with the socket live: the system's banner stays away (nothing shows twice).
   useEffect(() => {
@@ -85,71 +114,56 @@ export function NoticeIsland() {
     return () => setIslandLive(false);
   }, [status]);
 
+  // Time runs out only for a notice still in its time (a shrunk one waits without it), and only with the app in front.
+  const counting = snap.items.some((i) => !i.small);
+  const inFront = useAppActive();
   useEffect(() => {
+    if (!counting || !inFront) return;
     const timer = setInterval(() => island.tick(TICK_MS), TICK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [counting, inFront]);
   useEffect(() => {
     island.pause("open", open);
     return () => island.pause("open", false);
   }, [open]);
 
   const { lead, small, others } = islandLead(snap.items);
-  // The last one shown stays drawn while the island folds away.
-  const shown = useRef<IslandItem | null>(null);
-  if (lead) shown.current = lead;
   useEffect(() => {
     if (!snap.items.length) setOpen(false);
   }, [snap.items.length]);
 
-  // A new arrival: a light tap.
+  // A new arrival: a firm tap, felt in a pocket too (the light one passed unnoticed).
   const seen = useRef(snap.seq);
   useEffect(() => {
     if (snap.seq === seen.current) return;
     seen.current = snap.seq;
-    if (snap.items.length) haptics.light();
+    if (snap.items.length) haptics.medium();
   }, [snap.seq, snap.items.length]);
 
-  const camera = Platform.OS === "ios" && insets.top >= CAMERA_INSET;
-  const top = camera ? CAMERA.top : insets.top + 6;
-  const shape: Shape = !lead ? "none" : open ? "open" : small ? "small" : "pill";
-  // Grown out of the camera, the pill and the open island cover the status bar's line: their content starts under
-  // the camera (never behind it) and the status bar steps aside meanwhile, as with the system's own island.
-  const clear = camera ? CAMERA.height : 0;
-  const coversBar = camera && (shape === "pill" || shape === "open");
-  // Open, it stops above the bottom edge and scrolls inside: long choices never run off the screen.
-  const openMax = screenHeight - top - insets.bottom - 16;
+  const camera = os === "ios" && insets.top >= CAMERA_INSET;
+  // A folded phone keeps the whole overlay on one side of the hinge (ADR 0212). Only a waiting reminder
+  // shares a line with the camera. The preview and actions always start below the safe area.
+  const room = camera ? null : foldRoom;
+  const width = windowWidth - (room ? room.left + room.right : 0);
+  const shape: IslandShape = open ? "open" : small ? "small" : "pill";
+  const top = islandTop(shape, insets.top, camera, os);
+  // Open, it stops above the bottom edge, or above the keyboard while one is up, and scrolls inside: long choices and
+  // a reply's field never run off the screen or under the keys.
+  const openMax = screenHeight - top - (keyboardHeight > 0 ? keyboardHeight + 12 : insets.bottom + 16);
   // Only while open: the last open height outlives it, and a closed pill must keep its swipe away.
   const scrolls = shape === "open" && openHeight > openMax;
-  const size = {
-    none: camera ? { w: CAMERA.width, h: CAMERA.height } : { w: 44, h: 44 },
-    pill: { w: Math.min(width - 20, 420), h: PILL_HEIGHT + clear },
-    small: { w: camera ? 250 : 200, h: camera ? CAMERA.height : 40 },
-    open: { w: Math.min(width - 16, 440), h: Math.min(openHeight, openMax) },
-  }[shape];
-  const corner = shape === "open" ? (camera ? 44 : 28) : shape === "pill" ? 36 : size.h / 2;
-
-  const w = useSharedValue(size.w);
+  const size = islandSize(shape, { width, camera, openHeight, openMax, touch: TOUCH });
+  // The island made shorter for the keyboard: the reply being typed scrolls into what is left of it.
+  useEffect(() => {
+    if (!scrolls || replyEnd === null || keyboardHeight === 0) return;
+    list.current?.scrollTo({ y: Math.max(0, replyEnd - size.h), animated: !reducedMotion });
+  }, [scrolls, replyEnd, keyboardHeight, size.h, reducedMotion]);
+  // Only the height changes. The text keeps the same measure for the entire transition.
   const h = useSharedValue(size.h);
-  const r = useSharedValue(corner);
-  const fade = useSharedValue(0);
-  const content = useSharedValue(0);
   const drag = useSharedValue(0);
   useEffect(() => {
-    const to = (v: number) => (reducedMotion ? withTiming(v, { duration: 160 }) : withSpring(v, motion.pop));
-    w.value = to(size.w);
-    h.value = to(size.h);
-    r.value = to(corner);
-    if (shape === "none") {
-      content.value = withTiming(0, { duration: 120 });
-      // Back into the camera's island (or a dot), then gone.
-      fade.value = withDelay(reducedMotion ? 0 : 260, withTiming(0, { duration: 160 }));
-    } else {
-      fade.value = withTiming(1, { duration: 120 });
-      content.value = 0;
-      content.value = withDelay(reducedMotion ? 0 : 160, withTiming(1, { duration: 220 }));
-    }
-  }, [shape, size.w, size.h, corner, reducedMotion, motion.pop, w, h, r, fade, content]);
+    h.value = reducedMotion || shape !== "open" ? size.h : withSpring(size.h, ISLAND_SPRING);
+  }, [shape, size.h, reducedMotion, h]);
 
   // Swiped up: what isn't waiting leaves, what is shrinks beside the camera. The island is the finger while it is
   // down (up freely; pulled down it resists, it lives at the top), and lets go on distance or on a flick, the spring
@@ -175,97 +189,153 @@ export function NoticeIsland() {
     [drag, putAway, scrolls],
   );
 
-  const box = useAnimatedStyle(() => ({
-    width: w.value,
-    height: h.value,
-    borderRadius: r.value,
-    opacity: fade.value,
-    transform: [{ translateY: drag.value }],
-  }));
-  const inner = useAnimatedStyle(() => ({ opacity: content.value }));
-
-  const item = lead ?? shown.current;
-  if (!item && shape === "none") return null;
+  const frame = useAnimatedStyle(() => ({ transform: [{ translateY: drag.value }] }));
+  const reveal = useAnimatedStyle(() => ({ height: h.value }));
+  if (!lead) return null;
+  const all = (
+    <Button
+      size="sm"
+      variant="text"
+      muted
+      label={t("island.all")}
+      onPress={() => {
+        setOpen(false);
+        router.push("/activity");
+      }}
+    />
+  );
 
   return (
     <>
       {open ? (
-        <Pressable
+        <PressScale
+          to={1}
+          haptic={false}
+          ripple={{ color: "transparent" }}
           style={StyleSheet.absoluteFill}
           onPress={() => setOpen(false)}
           accessibilityLabel={t("common.close")}
           accessibilityRole="button"
         />
       ) : null}
-      {camera ? <StatusBar hidden={coversBar} animated /> : null}
-      <View pointerEvents="box-none" style={[styles.place, { top }]}>
+      <Animated.View
+        pointerEvents="box-none"
+        exiting={reducedMotion ? undefined : OVERLAY_OUT}
+        style={[styles.place, { top }, room && { left: room.left, right: room.right }]}
+      >
         <GestureDetector gesture={pan}>
-          <Animated.View pointerEvents={shape === "none" ? "none" : "auto"} style={[styles.island, box]}>
-            <Animated.View style={[styles.fill, inner]}>
-              {shape === "open" ? (
-                <ScrollView
-                  scrollEnabled={scrolls}
-                  bounces={false}
-                  showsVerticalScrollIndicator={scrolls}
-                  // A reply's send takes the first tap, with the keyboard up.
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <View
-                    style={{ width: size.w, paddingTop: clear }}
-                    onLayout={(e: LayoutChangeEvent) => setOpenHeight(Math.ceil(e.nativeEvent.layout.height))}
+          <Animated.View style={[styles.frame, { width: size.w, height: size.h }, frame]}>
+            {shape === "small" ? (
+              <ReminderBackdrop camera={camera} width={width} />
+            ) : (
+              <NoticeBackdrop n={lead.n} width={width} top={top} height={h} />
+            )}
+            <Animated.View style={[styles.content, reveal]}>
+              <Animated.View
+                key={shape}
+                entering={reducedMotion ? undefined : CONTENT_IN}
+                style={{ width: size.w, height: size.h }}
+              >
+                {shape === "open" ? (
+                  <ScrollView
+                    scrollEnabled={scrolls}
+                    ref={list}
+                    bounces={false}
+                    showsVerticalScrollIndicator={scrolls}
+                    // A reply's send takes the first tap, with the keyboard up.
+                    keyboardShouldPersistTaps="handled"
                   >
-                    {snap.items.slice(0, OPEN_MAX).map((i, k) => (
-                      <Fragment key={i.n.id}>
-                        {k > 0 ? <View style={styles.rule} /> : null}
-                        <IslandRow n={i.n} onOpened={() => setOpen(false)} />
-                      </Fragment>
-                    ))}
-                    {snap.items.length > OPEN_MAX ? (
-                      <Pressable
-                        onPress={() => {
-                          setOpen(false);
-                          router.push("/activity");
-                        }}
-                        style={({ pressed }) => [styles.all, pressed && styles.pressed]}
-                        accessibilityRole="link"
-                      >
-                        <Text variant="footnote" style={{ color: MUTED }}>
-                          {t("island.all")}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                </ScrollView>
-              ) : item && shape === "small" ? (
-                <SmallIsland item={item} others={others} camera={camera} onPress={() => setOpen(true)} />
-              ) : item ? (
-                <Pill
-                  item={item}
-                  others={others}
-                  clear={clear}
-                  onPress={() => setOpen(true)}
-                  onOpened={() => setOpen(false)}
-                />
-              ) : null}
+                    <View
+                      style={{ width: size.w }}
+                      onLayout={(e: LayoutChangeEvent) => {
+                        setOpenHeight(Math.ceil(e.nativeEvent.layout.height));
+                      }}
+                    >
+                      {snap.items.slice(0, OPEN_MAX).map((i) => (
+                        <IslandRow
+                          key={i.n.id}
+                          n={i.n}
+                          onDismiss={() => {
+                            island.dismiss(i.n.id);
+                            if (i.n.waiting && !i.small) setOpen(false);
+                          }}
+                          onOpened={() => setOpen(false)}
+                          onReplying={setReplyEnd}
+                        />
+                      ))}
+                      {snap.items.length > 1 ? <View style={styles.all}>{all}</View> : null}
+                    </View>
+                  </ScrollView>
+                ) : shape === "small" ? (
+                  <SmallIsland item={lead} others={others} camera={camera} onPress={() => setOpen(true)} />
+                ) : (
+                  <Pill item={lead} others={others} onPress={() => setOpen(true)} onOpened={() => setOpen(false)} />
+                )}
+              </Animated.View>
             </Animated.View>
           </Animated.View>
         </GestureDetector>
-      </View>
+      </Animated.View>
     </>
   );
 }
 
-/** Who did what, the names bold, in white. */
-function Title({ n, lines }: { n: AppNotification; lines: number }) {
+function useAgentColor(n: AppNotification) {
+  const dir = useRowDirectory();
+  const actor = n.actors[0];
+  return actor?.type === "agent" ? agentLook(dir.anyAgent(actor.id)).color : undefined;
+}
+
+/** The glass reaches the top edge and fades back into the conversation, beyond the touch area. */
+function NoticeBackdrop({
+  n,
+  width,
+  top,
+  height,
+}: {
+  n: AppNotification;
+  width: number;
+  top: number;
+  height: SharedValue<number>;
+}) {
+  const color = useAgentColor(n);
+  const { colors } = useTheme();
+  const base = colors.glassSolid;
+  const tint = color ? (bodyTones(color)[2] ?? base) : base;
+  const veil = useAnimatedStyle(() => ({ height: top + height.value }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.veil, { width, top: -top }, veil]}>
+      <Glass style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[withAlpha(tint, 0.16), base]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[base, withAlpha(base, 0.58), withAlpha(base, 0)]} style={styles.tail} />
+    </Animated.View>
+  );
+}
+
+/** Extend the toolbar's colour into the reminder and fade it into the conversation below. */
+function ReminderBackdrop({ camera, width }: { camera: boolean; width: number }) {
+  const { colors } = useTheme();
+  if (camera) return null;
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      colors={[colors.chrome, colors.glassSolid, withAlpha(colors.glassSolid, 0)]}
+      locations={[0, 0.6, 1]}
+      style={[styles.reminder, { width }]}
+    />
+  );
+}
+
+/** Who did what, with emphasis on the names. */
+function Title({ n }: { n: AppNotification }) {
   const { parts, names } = useNoticeTitle(n);
   return (
-    <Text variant="subhead" numberOfLines={lines} style={{ color: MUTED }}>
+    <Text variant="subhead" tone="muted">
       {parts.map((part, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one fixed sentence
         <Fragment key={i}>
-          {/* The sentence's own size: a bare Text is body (17) inside this 15. */}
           {i > 0 ? (
-            <Text variant="subhead" style={styles.names}>
+            <Text variant="callout" style={styles.names}>
               {names}
             </Text>
           ) : null}
@@ -278,26 +348,25 @@ function Title({ n, lines }: { n: AppNotification; lines: number }) {
 
 const useLine = (n: AppNotification) => {
   const { t } = useTranslation();
-  return noticeLine(n, (kind) => mediaWord(t, kind));
+  // What the right hand found is its headline: nothing under it says it again.
+  return n.kind === "team_watch" || n.kind === "budget_paused" ? "" : noticeLine(n, (kind) => mediaWord(t, kind));
 };
 
 /** Closed: the face, who did what and the line; how many more; "Ver" (where it happened) at its end. */
 function Pill({
   item,
   others,
-  clear,
   onPress,
   onOpened,
 }: {
   item: IslandItem;
   others: number;
-  /** Room on top for the camera it grew out of. */
-  clear: number;
   onPress: () => void;
   onOpened: () => void;
 }) {
   const { t } = useTranslation();
   const { title } = useNoticeTitle(item.n);
+  const { colors } = useTheme();
   const line = useLine(item.n);
   const opener = useOpenNotice(item.n, onOpened);
   // Said aloud as it arrives (VoiceOver, TalkBack).
@@ -305,31 +374,33 @@ function Pill({
     AccessibilityInfo.announceForAccessibility([title, line].filter(Boolean).join(". "));
   }, [title, line]);
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.pill, { paddingTop: clear }, pressed && styles.pressed]}
-      accessibilityRole="button"
-      accessibilityLabel={[title, line].filter(Boolean).join(", ")}
-      accessibilityHint={t("island.expand")}
-    >
-      <IslandFace n={item.n} size={40} />
-      <View style={styles.grow}>
-        <Title n={item.n} lines={1} />
-        {line ? (
-          <Text variant="subhead" numberOfLines={1} style={{ color: WHITE }}>
-            {line}
-          </Text>
+    <View style={styles.bar}>
+      <RowPressable
+        onPress={onPress}
+        style={styles.summary}
+        accessibilityRole="button"
+        accessibilityLabel={[title, line].filter(Boolean).join(", ")}
+        accessibilityHint={t("island.expand")}
+      >
+        <IslandFace n={item.n} size={MEDIA_ROW.card.face} />
+        <Text variant="subhead" numberOfLines={1} style={styles.grow} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
+          <Title n={item.n} />
+          {line ? <Text variant="subhead" tone="ink2">{` · ${line}`}</Text> : null}
+        </Text>
+        {others > 0 ? (
+          <View style={[styles.count, { backgroundColor: colors.chip }]}>
+            <Text variant="caption" tone="ink2" style={styles.countText}>
+              +{others}
+            </Text>
+          </View>
         ) : null}
-      </View>
-      {others > 0 ? (
-        <View style={styles.count}>
-          <Text variant="caption" style={styles.countText}>
-            +{others}
-          </Text>
+      </RowPressable>
+      {opener.canOpen ? (
+        <View style={styles.see}>
+          <Button variant="ghost" size="sm" label={t("island.see")} onPress={opener.open} />
         </View>
       ) : null}
-      {opener.canOpen ? <Chip label={t("island.see")} onPress={opener.open} /> : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -368,32 +439,53 @@ function SmallIsland({
   const ask = item.n.waiting && !isDashboardNotice(item.n.kind) ? waitingCardOf(item.n).action : "open";
   const label = ask === "review" ? t("island.review") : ask === "answer" ? t("island.reply") : t("island.open");
   return (
-    <Pressable
+    <RowPressable
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.small,
-        camera ? styles.smallSplit : styles.smallTogether,
-        pressed && styles.pressed,
-      ]}
+      style={[styles.small, camera ? styles.smallSplit : styles.smallTogether]}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={[title, label, others > 0 && `+${others}`].filter(Boolean).join(", ")}
       accessibilityHint={t("island.expand")}
     >
-      <IslandFace n={item.n} size={SMALL_FACE} />
-      <Text variant="footnote" numberOfLines={1} style={styles.smallLabel}>
-        {others > 0 ? `${label} +${others}` : label}
-      </Text>
-    </Pressable>
+      <IslandFace n={item.n} size={SMALL_FACE} round />
+      {camera ? (
+        others > 0 ? (
+          <Text variant="footnote" tone="ink">
+            +{others}
+          </Text>
+        ) : (
+          <Icon name={ask === "answer" ? "reply" : "right"} />
+        )
+      ) : (
+        <Text variant="footnote" tone="ink" numberOfLines={1} style={styles.smallLabel}>
+          {others > 0 ? `${label} +${others}` : label}
+        </Text>
+      )}
+    </RowPressable>
   );
 }
 
-/** One notice on the open island: who and what, the whole line, and the answer right there. */
-function IslandRow({ n, onOpened }: { n: AppNotification; onOpened: () => void }) {
+/** The open row gives the preview, choices and reply field the full overlay width. */
+function IslandRow({
+  n,
+  onDismiss,
+  onOpened,
+  onReplying,
+}: {
+  n: AppNotification;
+  onDismiss: () => void;
+  onOpened: () => void;
+  /** Its reply is being typed: where the row ends in the open island's list (null once it isn't). */
+  onReplying: (end: number | null) => void;
+}) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const act = useNotificationAction(orgId);
   const reply = useNotificationReply(orgId);
+  const { colors, scheme } = useTheme();
   const line = useLine(n);
+  const color = useAgentColor(n);
+  const tint = color && actionTone(color);
+  const channel = islandChannel(n, useChannels(orgId).data);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [done, setDone] = useState<string | null>(null);
@@ -404,6 +496,14 @@ function IslandRow({ n, onOpened }: { n: AppNotification; onOpened: () => void }
     return () => island.pause(`typing:${n.id}`, false);
   }, [typing, n.id]);
 
+  // Where this row ends in the island's list, told while its reply is being typed (the island keeps it in sight).
+  const [end, setEnd] = useState<number | null>(null);
+  useEffect(() => {
+    if (!typing) return;
+    onReplying(end);
+    return () => onReplying(null);
+  }, [typing, end, onReplying]);
+
   const { target, suggestions, readOnly } = quickReply(n, Boolean(useOrg().org?.deletion));
   const waiting = n.waiting ? waitingCardOf(n) : null;
   const { canOpen, open } = useOpenNotice(n, onOpened);
@@ -412,7 +512,7 @@ function IslandRow({ n, onOpened }: { n: AppNotification; onOpened: () => void }
     if (!n.readAt) act.mutate({ type: "read", item: n, read: true });
   };
   const answer = (text: string, choice = false) => {
-    if (!target || !text.trim()) return;
+    if (reply.isPending || !target || !text.trim()) return;
     setFailed(false);
     reply.mutate(
       { target, text: text.trim(), choice },
@@ -434,140 +534,165 @@ function IslandRow({ n, onOpened }: { n: AppNotification; onOpened: () => void }
   const primary = waiting && (waiting.action !== "answer" || isDashboardNotice(n.kind)) && canOpen;
 
   return (
-    <View style={styles.row}>
-      <IslandFace n={n} size={34} />
-      <View style={styles.grow}>
-        <Title n={n} lines={2} />
-        {line ? (
-          <Text variant="callout" numberOfLines={4} style={styles.text}>
-            {line}
+    <View
+      style={styles.row}
+      onLayout={(e: LayoutChangeEvent) => setEnd(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+    >
+      <View style={styles.head}>
+        <IslandFace n={n} size={NOTICE_FACE} />
+        <View style={styles.grow}>
+          <Title n={n} />
+          {channel && (
+            <View style={styles.channel}>
+              <LineIcon
+                name={channel.visibility === "private" ? "lock" : "hash"}
+                size={14}
+                color={colors.muted}
+                variant="footnote"
+              />
+              <Text variant="footnote" tone="muted" style={styles.grow}>
+                {channel.name}
+              </Text>
+            </View>
+          )}
+        </View>
+        <View style={styles.end}>
+          {suggestions.length > 0 && canOpen && !typing && !done ? (
+            <IconButton small icon="expand" label={t("island.open")} disabled={reply.isPending} onPress={open} />
+          ) : null}
+          <IconButton small icon="x" label={t("island.dismiss")} onPress={onDismiss} />
+        </View>
+      </View>
+      {line ? (
+        <Text variant="callout" numberOfLines={canOpen && !waiting ? 4 : undefined}>
+          {line}
+        </Text>
+      ) : null}
+      {done ? (
+        <View style={styles.status} accessibilityLiveRegion="polite">
+          <LineIcon name="check" size={13} color={colors.ok} variant="footnote" />
+          <Text variant="footnote" tone="ok" style={styles.grow}>
+            {done}
           </Text>
-        ) : null}
-        {done ? (
-          <View style={styles.done} accessibilityLiveRegion="polite">
-            <LineIcon name="check" size={13} color="#7ee2a8" variant="footnote" />
-            <Text variant="footnote" style={[styles.doneText, styles.grow]}>
-              {done}
-            </Text>
-          </View>
-        ) : typing && target ? (
-          <View style={styles.reply}>
-            <TextInput
+        </View>
+      ) : typing && target ? (
+        <>
+          <Locked when={reply.isPending} keepKeyboard>
+            <TextArea
+              multiline={false}
+              textAlignVertical="center"
+              minHeight={TOUCH}
               value={draft}
               onChangeText={setDraft}
               autoFocus
               placeholder={t("island.placeholder")}
-              placeholderTextColor={MUTED}
               accessibilityLabel={t("island.reply")}
               returnKeyType="send"
               onSubmitEditing={() => answer(draft)}
               editable={!reply.isPending}
-              style={[styles.input, { ...variantStyle("callout"), lineHeight: undefined }]}
-              keyboardAppearance="dark"
+              keyboardAppearance={scheme}
             />
-            <Chip
-              icon="send"
+          </Locked>
+          <View style={styles.buttons}>
+            <Button
+              variant="ghost"
+              size="sm"
+              label={t("common.cancel")}
+              disabled={reply.isPending}
+              onPress={() => {
+                setFailed(false);
+                setTyping(false);
+              }}
+            />
+            <Button
+              variant="primary"
+              tint={tint}
+              size="sm"
               label={t("island.send")}
-              iconOnly
-              primary
-              disabled={!draft.trim() || reply.isPending}
+              loading={reply.isPending}
+              disabled={!draft.trim()}
               onPress={() => answer(draft)}
             />
           </View>
-        ) : (
-          <>
-            {readOnly ? (
-              <View style={styles.done}>
-                <LineIcon name="lock" size={13} color={MUTED} variant="footnote" />
-                <Text variant="footnote" style={[styles.readonly, styles.grow]}>
-                  {t("deleting.composer")}
-                </Text>
-              </View>
-            ) : null}
-            <View style={styles.acts}>
-              {suggestions.map((s) => (
-                <Chip key={s} label={s} outline disabled={reply.isPending} onPress={() => answer(s, true)} />
+        </>
+      ) : (
+        <>
+          {readOnly ? (
+            <View style={styles.status}>
+              <LineIcon name="lock" size={13} color={colors.muted} variant="footnote" />
+              <Text variant="footnote" style={styles.grow}>
+                {t("deleting.composer")}
+              </Text>
+            </View>
+          ) : null}
+          {suggestions.length && target ? (
+            <View>
+              {suggestions.map((s, index) => (
+                <RowPressable
+                  key={s}
+                  style={styles.choice}
+                  accessibilityRole="button"
+                  accessibilityLabel={s}
+                  disabled={reply.isPending}
+                  onPress={() => answer(s, true)}
+                >
+                  <View style={styles.choiceKey}>
+                    <Text variant="footnote" tone="muted">
+                      {index + 1}
+                    </Text>
+                  </View>
+                  <Text variant="callout" style={styles.grow}>
+                    {s}
+                  </Text>
+                </RowPressable>
               ))}
-              {primary ? (
-                <Chip
-                  label={waiting?.action === "review" ? t("island.review") : t("island.open")}
-                  primary
+              <RowPressable
+                style={styles.choice}
+                accessibilityRole="button"
+                accessibilityLabel={t("ask.otherAnswer")}
+                disabled={reply.isPending}
+                onPress={() => setTyping(true)}
+              >
+                <View style={styles.choiceKey}>
+                  <Icon name="pen" size={16} color={colors.muted} />
+                </View>
+                <Text variant="callout" tone="muted" style={styles.grow}>
+                  {t("ask.otherAnswer")}
+                </Text>
+              </RowPressable>
+            </View>
+          ) : canOpen || target ? (
+            <View style={target && canOpen ? styles.buttons : undefined}>
+              {canOpen ? (
+                <Button
+                  variant={primary ? "primary" : target ? "ghost" : "secondary"}
+                  tint={primary ? tint : undefined}
+                  size="sm"
+                  wide={!target}
+                  label={primary && waiting?.action === "review" ? t("island.review") : t("island.open")}
                   onPress={open}
                 />
               ) : null}
               {target ? (
-                <Chip
-                  icon="reply"
-                  label={suggestions.length ? t("island.otherAnswer") : t("island.reply")}
+                <Button
+                  variant="primary"
+                  tint={tint}
+                  size="sm"
+                  wide={!canOpen}
+                  label={t("island.reply")}
                   onPress={() => setTyping(true)}
                 />
               ) : null}
-              {!primary && canOpen ? <Chip label={t("island.open")} onPress={open} /> : null}
             </View>
-          </>
-        )}
-        {failed ? (
-          <Text variant="footnote" style={styles.failed}>
-            {t("island.failed")}
-          </Text>
-        ) : null}
-      </View>
-      <Pressable
-        onPress={() => island.dismiss(n.id)}
-        hitSlop={10}
-        style={({ pressed }) => [styles.x, pressed && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityLabel={t("island.dismiss")}
-      >
-        <Icon name="x" size={16} color={MUTED} />
-      </Pressable>
-    </View>
-  );
-}
-
-/** A button on the island: white on the dark for the main one, a soft tint for the rest, a ring for a choice. */
-function Chip({
-  label,
-  icon,
-  iconOnly,
-  primary,
-  outline,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  icon?: IconName;
-  iconOnly?: boolean;
-  primary?: boolean;
-  outline?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const ink = primary ? "#000" : WHITE;
-  return (
-    <Pressable
-      onPress={() => {
-        haptics.light();
-        onPress();
-      }}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(disabled) }}
-      style={({ pressed }) => [
-        styles.chip,
-        iconOnly && styles.chipIcon,
-        primary ? styles.chipPrimary : outline ? styles.chipOutline : styles.chipSoft,
-        (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 },
-      ]}
-    >
-      {icon ? <Icon name={icon} size={16} color={ink} /> : null}
-      {iconOnly ? null : (
-        <Text variant="subhead" style={[styles.chipText, { color: ink }]}>
-          {label}
-        </Text>
+          ) : null}
+        </>
       )}
-    </Pressable>
+      {failed ? (
+        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
+          {t("island.failed")}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -576,91 +701,63 @@ const faceOf = (n: AppNotification) => {
   return a ? { type: a.type === "agent" ? "agent" : "person", id: a.id } : null;
 };
 
-/**
- * Who it is from; with nobody behind it (the workspace itself), what it is about as
- * an icon on a soft tile, never an unknown face.
- */
-function IslandFace({ n, size }: { n: AppNotification; size: number }) {
+/** A workspace notice without an actor uses a bell. Only the small reminder needs a round face. */
+function IslandFace({ n, size, round = false }: { n: AppNotification; size: number; round?: boolean }) {
+  const { colors } = useTheme();
   const who = faceOf(n);
-  if (who) return <Face who={who} size={size} />;
+  const radius = round ? size / 2 : undefined;
+  if (who) return <Face who={who} size={size} radius={radius} framed={round} />;
   return (
-    <View style={[styles.sysFace, { width: size, height: size, borderRadius: size * 0.3 }]}>
-      <Icon name="bell" size={Math.round(size * 0.48)} color={WHITE} />
+    <View
+      style={[
+        styles.sysFace,
+        { backgroundColor: colors.chip, width: size, height: size, borderRadius: radius ?? size * 0.3 },
+      ]}
+    >
+      <Icon name="bell" size={Math.round(size * 0.48)} color={colors.ink2} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // The island's place: centered, whatever its width while it grows.
   place: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 100 },
-  island: {
-    backgroundColor: "#000",
-    overflow: "hidden",
-    borderCurve: "continuous",
-    boxShadow: "0 18px 40px -16px rgba(0,0,0,0.6)",
-  },
-  fill: { flex: 1 },
-  sysFace: { alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.14)" },
-  pill: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 16, paddingRight: 18 },
-  grow: { flex: 1, minWidth: 0 },
-  names: { color: WHITE, fontWeight: "600" },
-  count: {
-    minWidth: 26,
-    height: 22,
+  frame: { alignItems: "center" },
+  content: { overflow: "hidden" },
+  veil: { position: "absolute" },
+  tail: { position: "absolute", left: 0, right: 0, bottom: -56, height: 56 },
+  sysFace: { alignItems: "center", justifyContent: "center" },
+  bar: { flex: 1, flexDirection: "row" },
+  summary: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: MEDIA_ROW.row.gap,
     paddingHorizontal: 8,
-    borderRadius: 11,
-    backgroundColor: "rgba(255,255,255,0.16)",
-    alignItems: "center",
-    justifyContent: "center",
   },
-  countText: { color: WHITE, fontWeight: "700" },
-  // The face as far from the island's edge as from its top and bottom.
-  small: { flex: 1, flexDirection: "row", alignItems: "center", paddingHorizontal: (CAMERA.height - SMALL_FACE) / 2 },
-  // Beside the camera: the face on its left, the ask on its right.
-  smallSplit: { justifyContent: "space-between", paddingRight: 14 },
-  smallTogether: { gap: 10, paddingRight: 14 },
-  smallLabel: { color: WHITE, fontWeight: "600" },
-  // The × (its icon at `x`'s top and padding) level with the row's first line.
-  row: { flexDirection: "row", gap: 12, paddingTop: 16, paddingBottom: 16, paddingLeft: 16, paddingRight: 40 },
-  rule: { height: StyleSheet.hairlineWidth, backgroundColor: LINE, marginHorizontal: 16 },
-  text: { color: WHITE, marginTop: 2 },
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
-  // Choices can be whole sentences: a chip grows with its text and wraps inside the island, a pill while it is one
-  // line and a rounded box once it takes more.
-  chip: {
+  see: { justifyContent: "center" },
+  grow: { flex: 1, minWidth: 0 },
+  names: { fontWeight: "600" },
+  count: { paddingHorizontal: 8, minHeight: 24, borderRadius: 12, justifyContent: "center" },
+  countText: { fontWeight: "600", fontVariant: ["tabular-nums"] },
+  small: { flex: 1, flexDirection: "row", alignItems: "center" },
+  smallSplit: { justifyContent: "space-between", paddingLeft: (CAMERA.height - SMALL_FACE) / 2, paddingRight: 16 },
+  smallTogether: { gap: 8, justifyContent: "center", paddingHorizontal: 16 },
+  reminder: { position: "absolute", top: 0, bottom: -32 },
+  smallLabel: { flexShrink: 1, fontWeight: "600" },
+  row: { paddingHorizontal: 8, paddingVertical: 16, gap: 12 },
+  choice: { minHeight: TOUCH, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8 },
+  choiceKey: { width: 24, alignItems: "center" },
+  head: { flexDirection: "row", alignItems: "center", gap: MEDIA_ROW.card.gap },
+  channel: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
+  end: { flexDirection: "row", alignItems: "center", gap: 8 },
+  buttons: {
     maxWidth: "100%",
-    minHeight: 36,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 18,
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
+    flexWrap: "wrap",
+    gap: 8,
+    marginLeft: "auto",
+    justifyContent: "flex-end",
   },
-  chipText: { flexShrink: 1, fontWeight: "600" },
-  chipIcon: { width: 36, paddingHorizontal: 0 },
-  chipPrimary: { backgroundColor: WHITE },
-  chipSoft: { backgroundColor: "rgba(255,255,255,0.14)" },
-  chipOutline: { borderWidth: 1.5, borderColor: "rgba(255,255,255,0.24)" },
-  reply: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 12,
-    paddingLeft: 14,
-    paddingRight: 4,
-    paddingVertical: 4,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.1)",
-  },
-  input: { flex: 1, minWidth: 0, color: WHITE, paddingVertical: 6 },
-  // The check on the first line when an answer's words wrap.
-  done: { flexDirection: "row", alignItems: "flex-start", gap: 6, marginTop: 10 },
-  doneText: { color: "#7ee2a8", fontWeight: "600" },
-  readonly: { color: MUTED },
-  failed: { color: "#ff8a80", marginTop: 6 },
-  x: { position: "absolute", top: 12, right: 12, padding: 4 },
-  pressed: { opacity: 0.7 },
-  all: { alignItems: "center", paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: LINE },
+  status: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  all: { alignItems: "center", paddingBottom: 12 },
 });

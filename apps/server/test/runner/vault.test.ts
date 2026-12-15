@@ -22,7 +22,7 @@ import {
   vaultAad,
 } from "@agenteschat/adapters/secret-box";
 import { describeRequest, handleRequest, NEW_WORK_OPS, OP_ROUTES, type RequestScope } from "../../runner/handlers";
-import { agentSecrets, dropStoredSiteSecrets, handleSecret, secretValue } from "../../runner/secrets";
+import { agentSecrets, handleSecret, secretValue } from "../../runner/secrets";
 import {
   ARMED_TTL_MS,
   FILL_MARK_ATTR,
@@ -46,6 +46,7 @@ import {
   VaultRefusal,
   vaultFieldScript,
   vaultFieldVerdict,
+  vaultFrameScript,
 } from "../../runner/vault";
 import { errorCode, removeDirs, tempDir } from "./helpers";
 
@@ -342,6 +343,47 @@ test("the script the page runs answers the frame's origin, or throws the verdict
   expect(fieldRefusalOf("Element not found")).toBeNull();
 });
 
+/** `vaultFrameScript` in one frame: its focused element, whether the frame holds the focus, where it is. */
+function runInFrame(script: string, frame: { active: unknown; focus: boolean; origin: string; ancestors: string[] }) {
+  const win = {};
+  const document = {
+    activeElement: frame.active,
+    body: {},
+    documentElement: {},
+    hasFocus: () => frame.focus,
+    // A field whose page listens to typing: what a person types lands in its value.
+    execCommand: (_: string, __: boolean, text: string) => {
+      (frame.active as { value: string }).value = text;
+      return true;
+    },
+  };
+  const run = new Function("document", "location", "window", "top", "HTMLInputElement", "Event", `return ${script}`);
+  return run(document, { origin: frame.origin, ancestorOrigins: frame.ancestors }, win, {}, class {}, class {});
+}
+
+test("in a frame, the field with the focus is checked and typed there; the value never comes back", () => {
+  const field = { ...input("password"), value: "old", select() {} };
+  const login = { active: field, focus: true, origin: "https://login.example.com", ancestors: [SHOP] };
+  // A frame with nothing focused, or that only holds the next frame: not this one.
+  expect(runInFrame(vaultFrameScript(site), { ...login, active: { tagName: "IFRAME" } })).toBeNull();
+  expect(runInFrame(vaultFrameScript(site), { ...login, active: null })).toBeNull();
+  expect(runInFrame(vaultFrameScript(site), login)).toEqual({ focus: true, refusal: null });
+  // Another site's frame inside the right page, or a page on another site: the verdict, nothing typed.
+  expect(runInFrame(vaultFrameScript(site), { ...login, origin: "https://ads.test" })).toEqual({
+    focus: true,
+    refusal: "wrong_site",
+  });
+  expect(runInFrame(vaultFrameScript(site, "hunter2-framed"), { ...login, ancestors: ["https://evil.test"] })).toEqual({
+    focus: true,
+    refusal: "wrong_site",
+  });
+  expect(field.value).toBe("old");
+  const typed = runInFrame(vaultFrameScript(site, "hunter2-framed"), login);
+  expect(typed).toEqual({ typed: true });
+  expect(field.value).toBe("hunter2-framed");
+  expect(vaultFrameScript(site)).not.toContain("hunter2");
+});
+
 test("a form a submit button sends by GET is refused; one with no method (a script signs in) isn't", () => {
   const script = vaultFieldScript(exact);
   const button = (formmethod: string | null, type: string | null = null, tagName = "BUTTON") => ({
@@ -468,7 +510,7 @@ test("a site's password from request_secret stays in memory, never in store.json
   expect(await secretValue(secretsDir, ana, "SHOP_PASSWORD")).toBeNull();
 });
 
-test("a site's password an older runner left in store.json is never used and is removed at load", async () => {
+test("a site's password in store.json is never used", async () => {
   const home = tempDir("vault-home-");
   dirs.push(home);
   const secretsDir = path.join(home, "secrets");
@@ -482,16 +524,10 @@ test("a site's password an older runner left in store.json is never used and is 
     ],
   };
   writeFileSync(store, JSON.stringify(old), { mode: 0o600 });
-  // Read before the rewrite: skipped already.
   expect(await secretValue(secretsDir, bia, "OLD_SITE_PW")).toBeNull();
-  await dropStoredSiteSecrets(secretsDir);
-  // The rewrite waits its turn in the folder's queue: an action through it runs after.
-  await handleSecret(secretsDir, bia, home, { action: "discard", requestId: "req-none-0001" });
-  const kept = readFileSync(store, "utf8");
-  expect(kept).not.toContain("left-on-disk-1");
-  expect(kept).not.toContain("OLD_SITE_PW");
-  expect(JSON.parse(kept).secrets).toEqual([old.secrets[1]]);
-  expect((await agentSecrets(secretsDir, bia))?.env.GITHUB_TOKEN).toBe("ghp_kept_on_disk_123");
+  const s = await agentSecrets(secretsDir, bia);
+  expect(s?.env.OLD_SITE_PW).toBeUndefined();
+  expect(s?.env.GITHUB_TOKEN).toBe("ghp_kept_on_disk_123");
 });
 
 // ── Keys for one command ─────────────────────────────────────────────────────
@@ -540,6 +576,34 @@ test.if(posix)("keys reach one command's environment, never its output, and the 
     scope(),
   )) as { stdout: string };
   expect(after.stdout).toBe("[]\n[secret:STRIPE_KEY]\n");
+});
+
+test.if(posix)("what a command with keys leaves running in the background ends with it", async () => {
+  const { ctx, vault } = await sealKeys(ana, { STRIPE_KEY: "sk_test_vault_background_1" });
+  const ran = (await handleRequest(
+    ctx,
+    {
+      agent: ana,
+      op: "exec",
+      command: "sleep 30 > /dev/null 2>&1 & echo $!",
+      timeoutSeconds: 10,
+      stream: false,
+      vault,
+    } as MachineRequest,
+    scope(),
+  )) as { stdout: string };
+  const pid = Number(ran.stdout.trim());
+  expect(pid).toBeGreaterThan(0);
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 50 && alive(); i++) await Bun.sleep(100);
+  expect(alive()).toBe(false);
 });
 
 test.if(posix)("a key sealed for another name or agent doesn't open; tasks never take keys", async () => {

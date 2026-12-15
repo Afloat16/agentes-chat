@@ -5,7 +5,17 @@ setupDom();
 
 import type { OrgRole } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedRoles, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ADMIN_ROLE_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  fakeMachinesOf,
+  ORG_ID,
+  seedRoles,
+  seedState,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -69,7 +79,7 @@ const openCard = async (name: string) => {
   return card();
 };
 const chips = (c: HTMLElement) =>
-  [...within(c).getByRole("region", { name: "Papéis" }).querySelectorAll(".ac-token")].map((t) => ({
+  [...within(c).getByRole("region", { name: "Cargos" }).querySelectorAll(".ac-token")].map((t) => ({
     name: t.querySelector(".ac-token__label")?.textContent,
     mark: Boolean(t.querySelector(".ac-rolemark")),
     removable: Boolean(t.querySelector(".ac-token__remove")),
@@ -91,13 +101,16 @@ describe("a person's card", () => {
       { name: "Diretoria", mark: true, removable: false },
       { name: "Admin", mark: true, removable: true },
     ]);
-    await press(within(c).getByRole("button", { name: "Papéis de João" }));
-    const picker = screen().getByRole("menu", { name: "Papéis de João" });
+    await press(within(c).getByRole("button", { name: "Cargos de João" }));
+    const picker = screen().getByRole("menu", { name: "Cargos de João" });
     const options = within(picker).getAllByRole("menuitemcheckbox");
     expect(options.map((o) => [o.textContent, o.getAttribute("aria-checked")])).toEqual([
       ["Admin", "true"],
       ["Comercial", "false"],
     ]);
+    // Only what the list leaves out (Diretoria, above the owner's reach here), never Everyone, which it never lists.
+    expect(picker.textContent).not.toContain("Todos vale para toda pessoa do workspace.");
+    expect(picker.textContent).toContain("Cargos acima do seu não aparecem.");
     await click(options[1] as HTMLElement);
     await settle(4);
     expect(state.calls.filter((x) => x.method === "roles.setFor").at(-1)?.args).toEqual([
@@ -128,7 +141,7 @@ describe("a person's card", () => {
     await go(state);
     const c = await openCard("João");
     expect(chips(c).map((x) => x.removable)).toEqual([false, false]);
-    expect(within(c).queryByRole("button", { name: "Papéis de João" })).toBeNull();
+    expect(within(c).queryByRole("button", { name: "Cargos de João" })).toBeNull();
     expect(c.textContent).toContain("@joao");
     expect(c.textContent).toContain("No workspace desde");
   });
@@ -171,7 +184,7 @@ describe("a person's card", () => {
       .map((i) => i.textContent);
     expect(items).toEqual([
       "Mensagem direta",
-      "Fixar no topo",
+      "Adicionar aos favoritos",
       "Mencionar",
       "Copiar @joao",
       "Remover do workspace",
@@ -238,21 +251,33 @@ describe("an agent's card", () => {
   });
 
   test("⋯ lists the right click's entries, Copiar ID last", async () => {
+    const items = async () => {
+      const c = await openCard("Ada");
+      await press(within(c).getByRole("button", { name: "Mais" }));
+      return within(screen().getByRole("menu", { name: "Mais" }))
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent);
+    };
+    // A self-hosted agent with no computer has none to open: its page offers to pick one.
     await go(seedState());
-    const c = await openCard("Ada");
-    await press(within(c).getByRole("button", { name: "Mais" }));
-    const items = within(screen().getByRole("menu", { name: "Mais" }))
-      .getAllByRole("menuitem")
-      .map((i) => i.textContent);
-    expect(items).toEqual([
+    expect(await items()).not.toContain("Abrir o computador");
+    cleanup();
+    const api = createFakeApi(seedState());
+    const computer = fakeMachinesOf.get(api)?.pair({ name: "Mac mini", os: "darwin" });
+    if (computer) await api.sandbox.setTarget(ORG_ID, ADA_ID, computer.id);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    expect(await items()).toEqual([
       "Mensagem direta",
       "Ver perfil",
       "Abrir o computador",
-      "Fixar no topo",
+      "Adicionar aos favoritos",
       "Mencionar",
       "Copiar @ada",
       "Editar agente",
       "Copiar link",
+      "Arquivar agente",
+      "Apagar agente",
       "Copiar ID",
     ]);
   });

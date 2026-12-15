@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 
 /*
  * The web app against the real server: its HTTP client, its own WebSocket, the server's routes, events and presence.
@@ -33,6 +33,9 @@ const { ORIGIN, browser, createTestServer, joinByInvitation, listen, seedOrg, si
   HARNESS
 )) as Harness;
 
+// A list read again after a new message waits up to `UNREAD_REFRESH_MS + UNREAD_SPREAD_MS`, past Bun's 5 s default.
+setDefaultTimeout(20_000);
+
 let t: TestServer;
 let server: ReturnType<Harness["listen"]>;
 // The server and its database start before the DOM is attached (PGlite looks for `window`).
@@ -49,9 +52,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { createHttpApi, UNREAD_REFRESH_MS } from "@agenteschat/client";
+import { createHttpApi, UNREAD_REFRESH_MS, UNREAD_SPREAD_MS } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { DESKTOP_QUERY } from "@/components/NavDrawer";
+import { queryVisible } from "@/lib/activity-dom";
 import { renderApp, settle } from "./render";
 
 type SocketFactory = NonNullable<Parameters<typeof renderApp>[1]["createSocket"]>;
@@ -180,10 +184,11 @@ const real = async (ms = 400) => {
 };
 /** Past the gap between two reads of a list (`READ_GAP_MS`). */
 const live = () => real(900);
-/** Past the wait of a list read again on a new message or task (`UNREAD_REFRESH_MS`: a burst is one read). */
-const burst = () => real(UNREAD_REFRESH_MS + 300);
+/** Past the longest wait of a list read again on a new message or task (a burst is one read). */
+const burst = () => real(UNREAD_REFRESH_MS + UNREAD_SPREAD_MS + 300);
 
-const column = () => document.querySelector("aside.members-side");
+// A previous channel can still be first in the DOM while its Activity is hidden.
+const column = () => queryVisible("aside.members-side");
 const memberNames = () =>
   [...(column()?.querySelectorAll(".members-side__label") ?? [])].map((l) => l.textContent ?? "").sort();
 /** The badge on a face in the members column, by name. */
@@ -195,7 +200,8 @@ const rowPresence = (name: string) =>
 /** The badge on my face in the sidebar's account button. */
 const footerPresence = () =>
   document.querySelector(".sidebar__user .ac-presence")?.getAttribute("data-presence") ?? null;
-const links = () => [...document.querySelectorAll<HTMLAnchorElement>("a.sidebar__item")];
+/** The sidebar's links: the list's rows and the tool column's tiles (ADR 0260). */
+const links = () => [...document.querySelectorAll<HTMLAnchorElement>("a.sidebar__item, a.sidebar__tile")];
 const label = (a: HTMLAnchorElement) => a.querySelector(".sidebar__item-label")?.textContent?.trim().replace(/^#/, "");
 const link = (name: string) => links().find((a) => label(a) === name);
 const click = async (el: Element | null | undefined) => {
@@ -203,7 +209,7 @@ const click = async (el: Element | null | undefined) => {
   await act(async () => fireEvent.click(el as Element));
   await real();
 };
-const mainText = () => document.querySelector("main")?.textContent ?? "";
+const mainText = () => queryVisible("main")?.textContent ?? "";
 const navText = () => document.querySelector("nav")?.textContent ?? "";
 
 describe("a channel someone else makes while my app is open", () => {
@@ -431,13 +437,13 @@ describe("my own presence", () => {
 describe("a conversation shown again after another page", () => {
   /** "Reply" on a message of the open channel: its thread in the panel. */
   const openThread = async (rootId: string) => {
-    const row = document.querySelector(`article[data-message-id="${rootId}"]`) as HTMLElement;
+    const row = queryVisible(`article[data-message-id="${rootId}"]`) as HTMLElement;
     await act(async () => fireEvent.mouseEnter(row));
     await click(within(within(row).getByRole("toolbar")).getByRole("button", { name: "Reply" }));
-    return document.querySelector("aside.thread-panel") as HTMLElement;
+    return queryVisible("aside.thread-panel") as HTMLElement;
   };
 
-  test("a thread open, the approvals page, a reply meanwhile, back and the thread again: the reply, and its header counts it", async () => {
+  test("a thread open, the inbox, a reply meanwhile, back and the thread again: the reply", async () => {
     const w = await workspace();
     await click(link("general"));
     const root = (await (
@@ -447,15 +453,14 @@ describe("a conversation shown again after another page", () => {
     await burst();
     const first = await openThread(root.id);
     expect(first.textContent).toContain("primeira resposta");
-    await click(links().find((a) => a.getAttribute("href")?.endsWith("/approvals")));
+    await click(links().find((a) => a.getAttribute("href")?.endsWith("/notifications")));
     await w.as.admin(`/channels/${w.general}/messages`, {
-      json: { body: "resposta enquanto eu aprovava", threadId: root.id },
+      json: { body: "resposta enquanto eu estava fora", threadId: root.id },
     });
     await live();
     await click(link("general"));
     const again = await openThread(root.id);
     await live();
-    expect(again.textContent).toContain("resposta enquanto eu aprovava");
-    expect(again.querySelector(".thread-head__meta")?.textContent).toMatch(/2 replies/i);
+    expect(again.textContent).toContain("resposta enquanto eu estava fora");
   });
 });

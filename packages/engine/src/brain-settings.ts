@@ -1,15 +1,23 @@
 import {
   ACCOUNTS_PROTOCOL,
   type AccountKind,
+  AGY_COPY_PROTOCOL,
+  ANTIGRAVITY_MAC_PROTOCOL,
   ANTIGRAVITY_PROTOCOL,
+  ANTIGRAVITY_WINDOWS_PROTOCOL,
   BRAIN_PROTOCOL,
   type BrainEffort,
   type BrainSpeed,
+  CLI_COPIES_PROTOCOL,
   CODEX_WINDOWS_PROTOCOL,
   CURSOR_PROTOCOL,
+  DEVIN_PROTOCOL,
   GROK_PROTOCOL,
+  GROK_WINDOWS_PROTOCOL,
   isBrainEffort,
   isBrainSpeed,
+  isContextTokens,
+  OPENCODE_ACP_PROTOCOL,
   OPENCODE_PROTOCOL,
   type OwnPlanUsage,
   PLAN_KEYS_PROTOCOL,
@@ -31,52 +39,88 @@ import {
 } from "@agenteschat/db";
 import {
   AUTO_MODEL,
-  type ContextLimit,
   catalogModelOf,
   contextWindowOf,
   isAutoModel,
   isContextLimit,
   MODEL_CATALOG,
+  makerOfModel,
   modelProvider,
   parseCustomModel,
 } from "@agenteschat/providers";
+import { CLI_UPDATE_COMMAND, cliVersionProblem, type FloorCli } from "@agenteschat/providers/cli-floors";
 import {
   ANTIGRAVITY_MODELS,
+  ANTIGRAVITY_NEON_CLI,
+  ANTIGRAVITY_NEW_MODEL,
+  ANTIGRAVITY_PAID_MODEL,
+  accountOnlyBrain,
   antigravityBaseModel,
   claudeCodeModel,
+  cliVersionAtLeast,
+  DEVIN_MODELS,
   GROK_BUILD_MODELS,
+  isAntigravityGemini,
+  isClaudeListedName,
   isPlanModelId,
   OPENCODE_FREE_MODELS,
   planModel,
+  planModelById,
   planOf,
   speedFits,
 } from "@agenteschat/providers/plans";
 import { type Agent, getAgent, rememberAgentSetup, setupOfAgent } from "./agents";
+import {
+  accountAudienceAllows,
+  accountPermissionsOf,
+  accountPersonOf,
+  accountServes,
+  accountsServing,
+} from "./ai-accounts/serves";
 import {
   type AgentAudience,
   answersOthers,
   audienceChanged,
   audienceOf,
   dropMailIfWidened,
+  managesAgent,
   OWNER_ONLY,
+  ownsAgent,
   planOpened,
 } from "./audience";
 import { recordAudit } from "./audit";
-import { BRAIN_NAMES, type BrainKind, isComputerBrain } from "./brains/types";
+import { BRAIN_NAMES, type BrainKind, brainRunsOn, type ComputerBrainKind, isComputerBrain } from "./brains/types";
 import { caches } from "./cache";
-import { defaultCredentials, providerKeyOf } from "./credentials";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { fetchesCli } from "./cli-fetch";
+import { defaultCredentials, modelInfoFor, providerKeyOf } from "./credentials";
+import { ConflictError, ForbiddenError, isForeignKeyViolation, NotFoundError, ValidationError } from "./errors";
 import {
+  accountDisplayName,
+  accountNameColumns,
   defaultAccountLabel,
   forgetAgents,
   getListedAccount,
+  isPlanServes,
+  LISTED_ACCOUNT_STATUSES,
   listMachineAccounts,
   type MachineAccountView,
   mayAddAccounts,
+  type PlanServes,
   releaseAgents,
+  sameLogins,
+  servesOf,
   sharesSignIns,
+  usageFor,
 } from "./machine-accounts";
-import { getMachine, type MachineRow, machineOnline, mayBeHome, publishMachineAgentsChanged } from "./machines";
+import {
+  getMachine,
+  type MachineRow,
+  type machineOnline,
+  mayBeHome,
+  publishMachineAgentsChanged,
+  shownOnline,
+  shownReachable,
+} from "./machines";
 import {
   agentMissionApproval,
   type CommandApproval,
@@ -93,15 +137,14 @@ import {
 import { planLentGroup, planModelDroppedGroup } from "./notification-producers";
 import { resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
-import { enqueue } from "./outbox";
-import { isRightHand, personalBrain } from "./right-hand";
+import { isRightHand, personalBrain, personalModel } from "./right-hand";
 import { orgModelProvider } from "./router";
 import { readRefusal } from "./standing";
-import { wakeAgentUsageWaits } from "./usage-pause";
+import { agentsWaitingOn, paysExtraUsage, wakeAgentsBrainWaits, wakeAgentUsageWaits } from "./usage-pause";
 
 /*
- * "Quem pensa" (ADR 0032 §5): the brain an agent thinks with, its model and
- * the fallback to the API, stored on the agent (`agents.brain*`), and a
+ * "Quem pensa" (ADR 0032 §5): the brain an agent thinks with and its model,
+ * stored on the agent (`agents.brain*`), and a
  * mission's override (`missions.brain*`). This module stores and validates
  * the choice and says what the agent's computer can offer; the engine
  * resolves it per run (`brainFor`).
@@ -115,6 +158,7 @@ export const BRAIN_KINDS: readonly BrainKind[] = [
   "opencode",
   "grok",
   "antigravity",
+  "devin",
 ];
 export const isBrainKind = (v: unknown): v is BrainKind =>
   typeof v === "string" && (BRAIN_KINDS as readonly string[]).includes(v);
@@ -140,8 +184,42 @@ export interface BrainModelOption {
    * when the CLI didn't say.
    */
   inPlan?: boolean;
-  /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). */
+  /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one its plan serves at no cost. */
   free?: boolean;
+  /** Devin (ADR 0253): the effort levels its variants run at (absent: every level). */
+  efforts?: BrainEffort[];
+  /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
+  fast?: boolean;
+}
+
+/**
+ * The Devin CLI's models (ADR 0253): the families its accounts listed on the agent's computer (`devin models list`),
+ * else `DEVIN_MODELS`; each runs at the level the agent's effort names, on the variant the runner picks. Its levels as
+ * the apps' efforts (`none` and `minimal` aren't offered: low is the least), its window, whether the plan serves it at
+ * no cost, and whether Velocidade has a faster variant to run.
+ */
+export function devinModels(
+  listed: readonly {
+    id: string;
+    label?: string;
+    free?: boolean;
+    efforts?: string[];
+    fast?: boolean;
+    contextWindow?: number;
+  }[] = [],
+): BrainModelOption[] {
+  return (listed.length ? listed : DEVIN_MODELS).map((m) => {
+    const efforts = "efforts" in m && Array.isArray(m.efforts) ? m.efforts.filter(isBrainEffort) : [];
+    const window = "contextWindow" in m && typeof m.contextWindow === "number" ? m.contextWindow : 0;
+    return {
+      value: m.id,
+      label: m.label || m.id,
+      ...(m.free ? { free: true } : {}),
+      ...(efforts.length ? { efforts } : {}),
+      ...("fast" in m && m.fast ? { fast: true } : {}),
+      ...(window > 0 ? { contextWindow: window } : {}),
+    };
+  });
 }
 
 /**
@@ -191,22 +269,75 @@ export const grokModels = (listed: readonly { id: string; label?: string }[] = [
     ...(catalogModelOf(m.id) ? { modelId: m.id } : {}),
   }));
 
+/** The newest Gemini the plan offers: the picker says why when it isn't among an Antigravity computer's models. */
+const ANTIGRAVITY_NEON = "gemini-4-neon";
+
 /**
- * The Antigravity CLI's models (ADR 0143): what it listed on the agent's computer (`agy models`), else
- * `ANTIGRAVITY_MODELS`. A slug is a model at one thinking level (`gemini-4-argon-high`): its catalog model is the base.
+ * The Antigravity CLI's Gemini models (ADR 0143): what it listed on the agent's computer (`agy models`), its other
+ * makers' models left out, else `ANTIGRAVITY_MODELS`. A listing an older CLI took (a folder lent to an agent is never
+ * looked at again) shows a paid plan by its Argon and has no Neon or Hydrogen: with a CLI that runs them now
+ * (`version`, its `--version` line) they come first. A CLI known to predate them gets no reserve row it can't run. A
+ * slug is a model at one thinking level (`gemini-4-argon-high`): its catalog model is the base.
  */
-export const antigravityModels = (listed: readonly { id: string; label?: string }[] = []): BrainModelOption[] =>
-  (listed.length ? listed : ANTIGRAVITY_MODELS).map((m) => {
+export function antigravityModels(
+  listed: readonly { id: string; label?: string }[] = [],
+  version?: string | null,
+): BrainModelOption[] {
+  const knowsNew = cliVersionAtLeast(version, ANTIGRAVITY_NEON_CLI) !== false;
+  const reserve = ANTIGRAVITY_MODELS.filter((m) => knowsNew || !ANTIGRAVITY_NEW_MODEL.test(m.id));
+  const gemini = listed.filter((m) => isAntigravityGemini(m.id));
+  const olderListing =
+    knowsNew &&
+    gemini.some((m) => ANTIGRAVITY_PAID_MODEL.test(m.id)) &&
+    !gemini.some((m) => ANTIGRAVITY_NEW_MODEL.test(m.id));
+  const list = !gemini.length
+    ? reserve
+    : olderListing
+      ? [...reserve.filter((r) => ANTIGRAVITY_NEW_MODEL.test(r.id)), ...gemini]
+      : gemini;
+  return list.map((m) => {
     const base = antigravityBaseModel(m.id);
     return { value: m.id, label: m.label || m.id, ...(catalogModelOf(base) ? { modelId: base } : {}) };
   });
+}
 
-/** Claude Code's aliases (`--model opus|sonnet|haiku`), mapped to today's ids in the catalog. */
-export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = [
-  { value: "opus", label: "Opus", modelId: "claude-opus-5-5" },
-  { value: "sonnet", label: "Sonnet", modelId: "claude-sonnet-5-5", recommended: true },
-  { value: "haiku", label: "Haiku", modelId: "claude-haiku-5-5" },
-];
+/**
+ * Why the newest Gemini isn't among an Antigravity computer's models (`BrainOption.missing`): its CLI predates it
+ * (where the app brings its own from `AGY_COPY_PROTOCOL` on, an older app is the reason; the workspace's own computer
+ * gets it with its image, so nothing is said there), or what the accounts there listed has no paid Gemini 4 model.
+ * None while nothing was listed (the reserve shows).
+ */
+function antigravityMissing(
+  models: readonly BrainModelOption[],
+  machine: { kind?: string; protocol: number; executors?: schema.MachineExecutors | null } | null,
+): BrainOption["missing"] {
+  const cli = machine?.executors?.antigravity;
+  if (!machine || !cli || models.some((m) => m.modelId === ANTIGRAVITY_NEON)) return undefined;
+  const label = MODEL_CATALOG[ANTIGRAVITY_NEON]?.label ?? ANTIGRAVITY_NEON;
+  if (cliVersionAtLeast(cli.version, ANTIGRAVITY_NEON_CLI) === false) {
+    if (machine.kind === "managed") return undefined;
+    const system = machine.executors?.mode === "system";
+    const why = !system && machine.protocol < AGY_COPY_PROTOCOL ? "app_old" : "cli_old";
+    return { modelId: ANTIGRAVITY_NEON, label, why };
+  }
+  return cli.models?.some((m) => isAntigravityGemini(m.id))
+    ? { modelId: ANTIGRAVITY_NEON, label, why: "plan" }
+    : undefined;
+}
+
+/**
+ * Claude Code's aliases (`--model fable|opus|sonnet|haiku`), mapped to today's ids in the catalog. Each is named by
+ * its catalog row without the maker ("Opus 5.5"), so moving an alias to a new id renames it with no copy change.
+ * Fable, the strongest, first: Claude's plans run it in Claude Code under its own alias.
+ */
+export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = (
+  [
+    { value: "fable", modelId: "claude-fable-5-2" },
+    { value: "opus", modelId: "claude-opus-5-5" },
+    { value: "sonnet", modelId: "claude-sonnet-5-5", recommended: true },
+    { value: "haiku", modelId: "claude-haiku-5-5" },
+  ] as const
+).map((o) => ({ ...o, label: MODEL_CATALOG[o.modelId]?.label.replace(/^Claude /, "") ?? o.value }));
 
 /** Codex's models: the OpenAI rows of the catalog (any other name is accepted as typed). */
 export const codexModels = (): BrainModelOption[] =>
@@ -215,34 +346,102 @@ export const codexModels = (): BrainModelOption[] =>
     .map(([id, m]) => ({ value: id, label: m.label, modelId: id, ...(m.recommended ? { recommended: true } : {}) }));
 
 /**
+ * A brain's own choices (`CLAUDE_CODE_MODELS`, `codexModels`) with what its CLI lists on the agent's computer (runner
+ * protocol 110), so a model newer than the catalog shows the day the CLI offers it:
+ * - the reserve in its order. An alias the CLI says runs another model now (`resolved`) takes the CLI's name and that
+ *   model's catalog row (none: no price or window until a row lands), and the model it ran before follows it by its
+ *   full id, so an agent can stay on it.
+ * - then each listed model none of those runs, by the CLI's name. Its older ones (`overflow`) only when it is
+ *   `current`, the agent's own choice.
+ *
+ * A runner that lists none shows the reserve alone.
+ */
+export function withListed(
+  reserve: readonly BrainModelOption[],
+  listed: readonly { id: string; label?: string; resolved?: string; overflow?: boolean }[] = [],
+  current?: string | null,
+): BrainModelOption[] {
+  const out: BrainModelOption[] = [];
+  /** The model each choice runs now. */
+  const runs: string[] = [];
+  for (const r of reserve) {
+    const resolved = listed.find((m) => m.id === r.value)?.resolved;
+    if (!resolved || !r.modelId || (catalogModelOf(resolved) ?? resolved) === r.modelId) {
+      out.push(r);
+      runs.push(r.modelId ?? r.value);
+      continue;
+    }
+    const { modelId: before, ...alias } = r;
+    const now = catalogModelOf(resolved);
+    const label = listed.find((m) => m.id === r.value)?.label || r.label;
+    out.push({ ...alias, label, ...(now ? { modelId: now } : {}) }, { value: before, label: r.label, modelId: before });
+    runs.push(resolved, before);
+  }
+  const shown = listed.filter((m) => !m.overflow || m.id === current);
+  // A full id the CLI also lists under a new alias shows once, as the alias.
+  const aliased = new Set(shown.flatMap((m) => (m.resolved ? [m.resolved] : [])));
+  for (const m of shown) {
+    if (out.some((o) => o.value === m.id) || runs.includes(m.id)) continue;
+    if (!m.resolved && aliased.has(m.id) && m.id !== current) continue;
+    const modelId = catalogModelOf(m.resolved ?? m.id);
+    // A variant of a model (`claude-fable-5-2[1m]`, which Claude Code just calls "Fable") by its model's name and
+    // the variant, so it isn't read as a second Fable.
+    const variant = m.id.match(/\[(\w+)\]$/)?.[1];
+    const base = modelId && MODEL_CATALOG[modelId]?.label.replace(/^Claude /, "");
+    const label = variant && base ? `${base} · ${variant.toUpperCase()}` : m.label || m.id;
+    out.push({ value: m.id, label, ...(modelId ? { modelId } : {}) });
+  }
+  return out;
+}
+
+/**
  * The model choices of a brain (none for the model brain: it uses the agent's model). A coding plan's are in its
  * catalog (`@agenteschat/providers/plans`), which the apps read.
  */
 export function brainModelOptions(
   kind: BrainKind,
   machine?: { executors?: schema.MachineExecutors | null } | null,
+  current?: string | null,
 ): BrainModelOption[] {
-  return modelChoices(kind, machine).map((o) =>
-    o.modelId ? { ...o, contextWindow: contextWindowOf(catalogModelOf(o.modelId) ?? o.modelId) } : o,
-  );
+  return modelChoices(kind, machine, current).map((o) => {
+    if (!o.modelId) return o;
+    // A `[1m]` variant thinks with a 1M-token window, not its model's own.
+    const contextWindow = /\[1m\]$/i.test(o.value)
+      ? 1_000_000
+      : contextWindowOf(catalogModelOf(o.modelId) ?? o.modelId);
+    return { ...o, contextWindow };
+  });
 }
 
-function modelChoices(kind: BrainKind, machine?: { executors?: schema.MachineExecutors | null } | null) {
-  if (kind === "claude_code") return [...CLAUDE_CODE_MODELS];
-  if (kind === "codex") return codexModels();
+function modelChoices(
+  kind: BrainKind,
+  machine?: { executors?: schema.MachineExecutors | null } | null,
+  current?: string | null,
+) {
+  if (kind === "claude_code") return withListed(CLAUDE_CODE_MODELS, machine?.executors?.claude?.models, current);
+  if (kind === "codex") return withListed(codexModels(), machine?.executors?.codex?.models, current);
   if (kind === "cursor") return cursorModels(machine?.executors?.cursor?.models);
   if (kind === "opencode") return opencodeModels(machine?.executors?.opencode?.models);
   if (kind === "grok") return grokModels(machine?.executors?.grok?.models);
-  if (kind === "antigravity") return antigravityModels(machine?.executors?.antigravity?.models);
+  if (kind === "antigravity")
+    return antigravityModels(machine?.executors?.antigravity?.models, machine?.executors?.antigravity?.version);
+  if (kind === "devin") return devinModels(machine?.executors?.devin?.models);
   return [];
 }
 
-/** What a computer brain runs with when nobody chose a model (Cursor, OpenCode, Grok, Antigravity: its CLI's own default, null). */
+/** What a computer brain runs with when nobody chose a model (Cursor, OpenCode, Grok, Antigravity, Devin: its CLI's own default, null). */
 export function defaultBrainModel(kind: BrainKind): string | null {
-  if (kind === "model" || kind === "cursor" || kind === "opencode" || kind === "grok" || kind === "antigravity")
+  if (
+    kind === "model" ||
+    kind === "cursor" ||
+    kind === "opencode" ||
+    kind === "grok" ||
+    kind === "antigravity" ||
+    kind === "devin"
+  )
     return null;
   const options = brainModelOptions(kind);
-  return (options.find((o) => o.recommended) ?? options[0])?.value ?? (kind === "codex" ? "gpt-6.1-sol" : "sonnet");
+  return (options.find((o) => o.recommended) ?? options[0])?.value ?? (kind === "codex" ? "gpt-6.2-sol" : "sonnet");
 }
 
 /** The model id behind a stored value (an alias resolved; anything else as is). */
@@ -253,14 +452,38 @@ export function brainModelId(kind: BrainKind, model: string | null | undefined):
 }
 
 const FREE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
+/** What the runner passes as `--model` (mirrors `MODEL` in apps/server/runner/brain.ts). */
+const CLI_MODEL = /^[A-Za-z0-9._:[\]-]{1,100}$/;
 
+/** The one maker whose models a CLI runs (the catalog's `provider`); Cursor and OpenCode run many makers' models. */
+const ONE_MAKER: Partial<Record<BrainKind, string>> = {
+  claude_code: "anthropic",
+  codex: "openai",
+  antigravity: "gemini",
+  grok: "xai",
+};
+/** The CLI that runs a maker's models alone (`ONE_MAKER` read backwards): null for a maker none does. */
+export const brainOfMaker = (maker: string) =>
+  (Object.entries(ONE_MAKER).find(([, m]) => m === maker)?.[0] as ComputerBrainKind | undefined) ?? null;
+/** The plan a maker's models think on, for the refusal's words. */
+const PLAN_OF_MAKER: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT", gemini: "Gemini", xai: "Grok" };
+
+/** Each maker's model names, catalog or not ("gpt-6.1", a Claude Code alias). */
 /**
  * A model for a brain, as stored: null = the brain's default. Claude Code
- * takes its aliases, a full Claude id or a coding plan's model; Codex any
- * model name (a new one may come out before our catalog knows it); the model
- * brain none.
+ * takes its aliases, a full Claude id, a coding plan's model or a one-word
+ * name its CLI may list before our aliases know it; Codex any
+ * model name (a new one may come out before our catalog knows it) but another
+ * maker's (Codex, Antigravity and Grok Build run their maker's alone); the
+ * model brain none. `machine`: the agent's computer, whose CLI says which
+ * model each alias runs now and which one-word names it takes.
  */
-export function normalizeBrainModel(kind: BrainKind, value: unknown, stored?: string | null): string | null {
+export function normalizeBrainModel(
+  kind: BrainKind,
+  value: unknown,
+  stored?: string | null,
+  machine?: { executors?: schema.MachineExecutors | null } | null,
+): string | null {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value !== "string") throw new ValidationError("The model is a name", "brain.invalid_model");
   const v = value.trim();
@@ -272,14 +495,38 @@ export function normalizeBrainModel(kind: BrainKind, value: unknown, stored?: st
   // "Automático": each run picks the tier (`auto-model.ts`).
   if (v.toLowerCase() === AUTO_MODEL) return AUTO_MODEL;
   if (kind === "claude_code") {
-    const alias = CLAUDE_CODE_MODELS.find((o) => o.value === v.toLowerCase() || o.modelId === v);
+    // A full id is kept as the alias that runs it on the computer (`withListed`): one its alias moved on from stays.
+    const alias = brainModelOptions(kind, machine).find(
+      (o) => CLAUDE_CODE_MODELS.some((a) => a.value === o.value) && (o.value === v.toLowerCase() || o.modelId === v),
+    );
     if (alias) return alias.value;
-    if (/^claude-[a-z0-9.-]{1,60}$/.test(v) || isPlanModelId(v)) return v;
-    throw new ValidationError("Choose Opus, Sonnet, Haiku or one of the plan's models", "brain.invalid_model", {
-      brain: kind,
-    });
+    // Anything the computer's CLI lists runs there, a variant like `claude-fable-5-2[1m]` too.
+    const listed = CLI_MODEL.test(v) && machine?.executors?.claude?.models?.some((m) => m.id === v) === true;
+    if (!listed) {
+      if (/^claude-[a-z0-9.-]{1,60}$/.test(v) || isPlanModelId(v)) return v;
+      // A name its CLI may list that our aliases don't know yet (`withListed`): one word, as Claude Code names its
+      // models, and on a computer only one its CLI lists (another maker's is refused below, saying whose it is).
+      if (!isClaudeListedName(v) || (machine && !makerOfModel(v))) {
+        const brain = { brain: kind };
+        throw new ValidationError(
+          "Choose Fable, Opus, Sonnet, Haiku or one of the plan's models",
+          "brain.invalid_model",
+          brain,
+        );
+      }
+    }
+  } else if (!FREE_MODEL.test(v))
+    throw new ValidationError("That isn't a model name", "brain.invalid_model", { brain: kind });
+  const maker = makerOfModel(v);
+  const runs = ONE_MAKER[kind];
+  if (runs && maker && maker !== runs) {
+    const label = MODEL_CATALOG[catalogModelOf(v) ?? ""]?.label ?? v;
+    throw new ValidationError(
+      `${label} doesn't run on ${BRAIN_NAMES[kind as ComputerBrainKind]}: it needs an AI account of ${PLAN_OF_MAKER[maker] ?? maker} first`,
+      "brain.invalid_model",
+      { brain: kind, model: v, maker },
+    );
   }
-  if (!FREE_MODEL.test(v)) throw new ValidationError("That isn't a model name", "brain.invalid_model", { brain: kind });
   // OpenCode runs `--model provider/model` (its runner refuses anything else).
   if (kind === "opencode" && !/^[\w.-]{1,40}\/[\w.:-]{1,79}$/.test(v)) {
     throw new ValidationError("OpenCode's models are provider/model, like opencode/big-pickle", "brain.invalid_model", {
@@ -296,9 +543,16 @@ export type BrainUnavailable =
   | "runner_old"
   | "tool_off"
   | "not_installed"
-  | "outdated"
   /** Its runner hasn't said which CLIs it has yet (`detectedAt`): nobody knows whether this one is there. */
-  | "not_reported";
+  | "not_reported"
+  /** It is there and can't start (`executors.broken`, with its own error): not missing, so installing it won't help. */
+  | "cant_start"
+  /** No build of its CLI for the computer's system (`brainRunsOn`, the pin list). */
+  | "system"
+  /** It is there at a version agentes.chat holds back (`CLI_FLOORS`): too old, or a blocked one. Updating it helps. */
+  | "cli_outdated"
+  /** Codex on a Windows computer where no sandbox could hold its commands (`executors.codex.sandbox` is `none`). */
+  | "windows_sandbox";
 
 export interface BrainOption {
   kind: BrainKind;
@@ -306,11 +560,29 @@ export interface BrainOption {
   reason?: BrainUnavailable;
   models: BrainModelOption[];
   defaultModel: string | null;
+  /**
+   * `partial`: Codex on a Windows computer without MXC, in Codex's own `unelevated` sandbox: its commands write only in
+   * the agent's folders, but the internet is kept from them only in part (ADR 0053's addendum of 2026-11-24).
+   */
+  sandbox?: "partial";
+  /**
+   * Antigravity: the newest Gemini (`ANTIGRAVITY_NEON`) isn't among its models, and why: the computer's agentes.chat
+   * is too old to bring a CLI that runs it (`app_old`), its CLI predates it where the computer's setup installs it
+   * (`cli_old`, system mode), or no account signed in there has a plan that includes it (`plan`).
+   */
+  missing?: { modelId: string; label: string; why: "app_old" | "cli_old" | "plan" };
+  /**
+   * With `cli_outdated`: the version it reported, the floor it is under (none: a blocked version), and the command that
+   * updates it where its own updater is the way (`CLI_UPDATE_COMMAND`).
+   */
+  outdated?: { version: string; min?: string; command?: string };
 }
 
 type MachineLike = Parameters<typeof machineExecutors>[0] & {
   id: string;
   name: string;
+  /** `managed`: the workspace's own computer, whose CLIs come with its image. */
+  kind?: string;
   /** Its system (`hello.os`): a Windows runner before `CODEX_WINDOWS_PROTOCOL` can't think with Codex. */
   os?: string;
   /** Protocol 10: what the machine allows (the app's Ferramentas); absent on older runners. */
@@ -322,25 +594,52 @@ type MachineLike = Parameters<typeof machineExecutors>[0] & {
       opencode?: boolean;
       grok?: boolean;
       antigravity?: boolean;
+      devin?: boolean;
     };
   } | null;
 } & Parameters<typeof machineOnline>[0];
 
-/** A CLI the computer doesn't list: gone only once its runner has looked (the same check the turns make). */
-const missingCli = (machine: MachineLike): BrainUnavailable =>
-  machine.executors?.detectedAt ? "not_installed" : "not_reported";
+/**
+ * A CLI the computer doesn't list: gone only once its runner has looked (the same check the turns make), and there but
+ * unable to start where the runner says so.
+ */
+const missingCli = (
+  machine: MachineLike,
+  cli: keyof NonNullable<schema.MachineExecutors["broken"]>,
+): BrainUnavailable =>
+  machine.executors?.broken?.[cli] ? "cant_start" : machine.executors?.detectedAt ? "not_installed" : "not_reported";
+
+/** A CLI the computer reports at a version agentes.chat holds back (`CLI_FLOORS`), with how to update it; else null. */
+function outdatedCli(machine: MachineLike, cli: FloorCli): NonNullable<BrainOption["outdated"]> | null {
+  const problem = cliVersionProblem(cli, machine.executors?.[cli]?.version);
+  if (!problem) return null;
+  const command = CLI_UPDATE_COMMAND[cli];
+  return {
+    version: problem.version,
+    ...(problem.kind === "too_old" ? { min: problem.min } : {}),
+    ...(command ? { command } : {}),
+  };
+}
 
 /**
  * What the agent's computer can think with; the model brain always. A
  * computer brain needs the runner's `brain.turn` (`BRAIN_PROTOCOL`, the same
  * check the engine makes per run): an older runner is `runner_old`.
  * (Missions' legacy executor tasks keep their own check, `machineExecutors`.)
+ * `chat`: for turns that run no commands (the team's right hand, `RIGHT_HAND_TURN`), which no sandbox has to hold.
+ * `current`: the model the agent has, listed by its CLI's name even when the CLI lists it among its older ones.
  */
-export function brainOptions(machine: MachineLike | null): BrainOption[] {
+export function brainOptions(
+  machine: MachineLike | null,
+  { chat = false, current }: { chat?: boolean; current?: string | null } = {},
+): BrainOption[] {
   // Only which CLIs are installed: `machineExecutors` lists none with commands off, but commands are judged below.
   const found = machine ? machineExecutors({ ...machine, execAllowed: true }) : null;
   const computer = (kind: "claude_code" | "codex", executor: "claude" | "codex"): BrainOption => {
     let reason: BrainUnavailable | undefined;
+    // What holds Codex's commands on Windows, once its runner checked (`CODEX_UNELEVATED_PROTOCOL`).
+    const sandbox =
+      !chat && executor === "codex" && machine?.os === "windows" ? machine.executors?.codex?.sandbox : undefined;
     // A runner that reports its tools (protocol 10) runs a coding CLI by that CLI's own switch, commands off or not
     // (`toolOff` in brains/claude-code.ts, `toolOn` on the runner); only an older one follows commands (`exec`).
     if (!machine) reason = "no_computer";
@@ -348,14 +647,20 @@ export function brainOptions(machine: MachineLike | null): BrainOption[] {
     else if (machine.protocol < BRAIN_PROTOCOL) reason = "runner_old";
     else if (executor === "codex" && machine.os === "windows" && machine.protocol < CODEX_WINDOWS_PROTOCOL)
       reason = "runner_old";
+    // Its runner fetches the pinned CLI itself (ADR 0228 §6): missing, too old or broken there is no reason.
+    else if (!found?.available.includes(executor) && !fetchesCli(machine, executor))
+      reason = missingCli(machine, executor);
+    else if (outdatedCli(machine, executor) && !fetchesCli(machine, executor)) reason = "cli_outdated";
     else if (machine.access?.tools && machine.access.tools[executor] !== true) reason = "tool_off";
-    else if (!found?.available.includes(executor))
-      reason = executor === "codex" && found?.codexTooOld ? "outdated" : missingCli(machine);
+    else if (sandbox === "none") reason = "windows_sandbox";
+    const outdated = reason === "cli_outdated" && machine ? outdatedCli(machine, executor) : null;
     return {
       kind,
       available: !reason,
       ...(reason ? { reason } : {}),
-      models: brainModelOptions(kind),
+      ...(outdated ? { outdated } : {}),
+      ...(!reason && sandbox === "unelevated" ? { sandbox: "partial" as const } : {}),
+      models: brainModelOptions(kind, machine, current),
       defaultModel: defaultBrainModel(kind),
     };
   };
@@ -367,6 +672,7 @@ export function brainOptions(machine: MachineLike | null): BrainOption[] {
     cliOption(machine, "opencode"),
     cliOption(machine, "grok"),
     cliOption(machine, "antigravity"),
+    cliOption(machine, "devin"),
   ];
 }
 
@@ -374,7 +680,10 @@ export function brainOptions(machine: MachineLike | null): BrainOption[] {
  * Cursor (ADR 0114, runner protocol 36) or OpenCode (ADR 0132, protocol 39): the runner's protocol, its switch (or
  * Codex's on a runner before it) and its CLI found there.
  */
-function cliOption(machine: MachineLike | null, kind: "cursor" | "opencode" | "grok" | "antigravity"): BrainOption {
+function cliOption(
+  machine: MachineLike | null,
+  kind: "cursor" | "opencode" | "grok" | "antigravity" | "devin",
+): BrainOption {
   const tools = machine?.access?.tools;
   let reason: BrainUnavailable | undefined;
   if (!machine) reason = "no_computer";
@@ -386,17 +695,33 @@ function cliOption(machine: MachineLike | null, kind: "cursor" | "opencode" | "g
       opencode: OPENCODE_PROTOCOL,
       grok: GROK_PROTOCOL,
       antigravity: ANTIGRAVITY_PROTOCOL,
+      devin: DEVIN_PROTOCOL,
     }[kind]
   )
     reason = "runner_old";
+  // On Windows a runner before `OPENCODE_ACP_PROTOCOL` refuses every OpenCode turn.
+  else if (kind === "opencode" && machine.os === "windows" && machine.protocol < OPENCODE_ACP_PROTOCOL)
+    reason = "runner_old";
+  // On a Mac a runner before `ANTIGRAVITY_MAC_PROTOCOL` refuses every Gemini sign-in and turn.
+  else if (kind === "antigravity" && machine.os === "darwin" && machine.protocol < ANTIGRAVITY_MAC_PROTOCOL)
+    reason = "runner_old";
+  // On Windows a runner before the CLI's `WINDOWS_FROM` refuses every sign-in and turn of it (ADR 0228 §7).
+  else if (isWindowsLate(kind, machine)) reason = "runner_old";
+  else if (!brainRunsOn(kind, machine.os)) reason = "system";
+  else if (!machine.executors?.[kind] && !fetchesCli(machine, kind)) reason = missingCli(machine, kind);
+  else if (outdatedCli(machine, kind) && !fetchesCli(machine, kind)) reason = "cli_outdated";
   else if (tools && (tools[kind] ?? tools.codex) !== true) reason = "tool_off";
-  else if (!machine.executors?.[kind]) reason = missingCli(machine);
+  const models = brainModelOptions(kind, machine);
+  const missing = kind === "antigravity" ? antigravityMissing(models, machine) : undefined;
+  const outdated = reason === "cli_outdated" && machine ? outdatedCli(machine, kind) : null;
   return {
     kind,
     available: !reason,
     ...(reason ? { reason } : {}),
-    models: brainModelOptions(kind, machine),
+    ...(outdated ? { outdated } : {}),
+    models,
     defaultModel: null,
+    ...(missing ? { missing } : {}),
   };
 }
 
@@ -405,6 +730,8 @@ export interface BrainComputer {
   machineId: string;
   name: string;
   online: boolean;
+  /** Its system (`machines.os`): the apps name it where a plan doesn't run there (`brainRunsOn`). */
+  os: string;
 }
 
 /** A computer the caller may give the agent, with what it offers (the page moves the agent to one that has a brain). */
@@ -439,10 +766,14 @@ export interface AgentBrainView {
   brain: BrainKind;
   /** As stored (null = the brain's default). */
   model: string | null;
-  /** What it runs with (`model ?? defaultModel`), null for the model brain. */
+  /** What it runs with (`model ?? defaultModel`), null for the model brain: its model is the agent's own `model`. */
   effectiveModel: string | null;
-  fallback: boolean;
-  /** Long work may go on into the plan's paid extra usage where the provider reports it on (ADR 0118). */
+  /**
+   * Deprecated, read-only: phone builds without the switches' removal still draw them from these, so they say what
+   * happens. Always false: the API never stands in for a computer brain (ADR 0032's 2026-11-15 addendum).
+   */
+  fallback: false;
+  /** Whether it may go on past the plan's windows into what the plan's owner pays (`paysExtraUsage`). */
   extraUsage: boolean;
   computer: BrainComputer | null;
   options: BrainOption[];
@@ -452,19 +783,23 @@ export interface AgentBrainView {
   canEdit: boolean;
   /** The account its computer brain runs with (ADR 0041); null = the computer's own sign-in. */
   account: string | null;
+  /** "Só esta conta" (ADR 0041 §6): at its plan's limit it waits for this account instead of going on with the next. */
+  accountPinned: boolean;
   /** How hard its computer brain thinks; `auto` = picked per run; null = the CLI's default. */
   effort: BrainEffortSetting | null;
   /** How fast it answers in conversations (ADR 0149): kept whatever it thinks with, applied only where it fits. */
   speed: BrainSpeed;
-  /** The most context it reads, in tokens (`CONTEXT_LIMITS`, any brain); null = its model's window. */
-  contextTokens: ContextLimit | null;
+  /** Include a previously stored non-preset limit so it can be seen and cleared. New choices use CONTEXT_LIMITS. */
+  contextTokens: number | null;
   /**
-   * The agent's owner's accounts on its computer, both kinds ([] without a computer), and the one it thinks
-   * with; emails only of the caller's own. A plan thinks only for its owner's agents (ADR 0059 §3), unless someone
-   * who may use other people's plans gives it one: to them every account there (`canUseOthersPlans`).
+   * The accounts on its computer it may think with, both kinds ([] without a computer): its owner's, every one that
+   * serves the whole workspace (ADR 0059 §3), and the one it thinks with; emails only of the caller's own.
    */
   accounts: MachineAccountView[];
-  /** The caller may add an account there for this agent: its owner, on a computer where they add accounts. */
+  /**
+   * The caller may add an account there for this agent: its owner or who manages it (their own plan, lent to it), on a
+   * computer where they add accounts.
+   */
   canManageAccounts: boolean;
   /** The computer's runner knows accounts (protocol 13). */
   accountsSupported: boolean;
@@ -476,8 +811,8 @@ export interface AgentBrainView {
    */
   canUsePlans: boolean;
   /**
-   * The caller holds `use_others_plans` (ADR 0059 §3, amended 2026-11-04): `accounts` lists every plan on its computer,
-   * whoever connected it, and they may give it any of them. The plan's owner hears it and may take it back.
+   * Always true since plans serve the whole workspace (ADR 0059 §3, amended 2026-11-12): `accounts` lists every plan
+   * there that serves everyone, whoever connected it, and the caller may give it any of them. Older apps read it.
    */
   canUseOthersPlans: boolean;
   /** The computer's own sign-in can think for it: the person who connected the computer owns the agent. */
@@ -486,6 +821,16 @@ export interface AgentBrainView {
   ownUsage: OwnPlanUsage;
   /** Its Autonomia (the autonomy its missions start with): "Usar em outros agentes" takes it along (ADR 0094). */
   autonomy: CommandApproval;
+  /**
+   * The workspace's live API keys, their id and provider only (`GET …/brain`): which providers its owner may move it
+   * onto in the model picker, since only admins list the keys themselves.
+   */
+  keys?: { id: string; provider: string }[];
+  /**
+   * On the API: the workspace's key its calls take now (`keyInUse`: its own, else its provider's), so the picker shows
+   * it chosen even when it isn't the default; null with none (the server's own key may serve) or on a plan.
+   */
+  keyId?: string | null;
 }
 
 /** The account part of the brain view. */
@@ -493,33 +838,54 @@ interface BrainAccounts {
   accounts: MachineAccountView[];
   canManageAccounts: boolean;
   accountsSupported: boolean;
+  /** The account it thinks with answers only the agent's owner ("Atender todos"), which older apps show as `onlyOwner`. */
+  replyOwnerOnly?: boolean;
 }
 
 const NO_ACCOUNTS: BrainAccounts = { accounts: [], canManageAccounts: false, accountsSupported: false };
 
 /**
- * The agent's owner's accounts on its computer (and the one it uses), every one there for someone who may use other
- * people's plans (`others`), and whether the caller adds one there for it.
+ * Whose plans may think for the agent: its owner's, or with no one person as its owner (none, or a role several hold),
+ * the plans that serve whoever is choosing.
+ */
+const planPersonOf = (agent: Pick<Agent, "ownerUserId">, userId: string) => agent.ownerUserId ?? userId;
+
+/**
+ * The accounts on the agent's computer it may think with: its owner's, every one that serves the whole workspace
+ * (ADR 0059 §3), and the one it uses; and whether the caller adds one there for it (`manages`: who manages the agent).
  */
 async function brainAccounts(
   db: Database,
   userId: string,
   orgId: string,
-  agent: Pick<Agent, "ownerUserId" | "brainAccountId" | "builtin">,
-  machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId"> | null,
-  others: boolean,
+  agent: Pick<Agent, "ownerUserId" | "ownerRoleId" | "brainAccountId" | "builtin">,
+  machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId" | "kind"> | null,
+  manages = false,
+  roleIds: readonly string[] = [],
 ): Promise<BrainAccounts> {
   if (!machine) return NO_ACCOUNTS;
   const supported = machine.protocol >= ACCOUNTS_PROTOCOL;
   const accounts = await listMachineAccounts({ db }, orgId, machine.id, userId);
-  return {
-    accounts: accounts.filter(
-      (a) =>
-        (others && a.ownerId !== null) ||
-        (agent.ownerUserId !== null && a.ownerId === agent.ownerUserId) ||
-        a.id === agent.brainAccountId,
+  const [serving, [current]] = await Promise.all([
+    accountsServing(
+      db,
+      orgId,
+      planPersonOf(agent, userId),
+      accounts.map((a) => a.id),
     ),
-    canManageAccounts: supported && agent.ownerUserId === userId && mayAddAccounts(machine, userId),
+    agent.brainAccountId
+      ? db
+          .select({ replyMode: schema.machineAccounts.replyMode })
+          .from(schema.machineAccounts)
+          .where(and(eq(schema.machineAccounts.orgId, orgId), eq(schema.machineAccounts.id, agent.brainAccountId)))
+      : Promise.resolve([]),
+  ]);
+  return {
+    replyOwnerOnly: current?.replyMode === "owner",
+    accounts: accounts
+      .filter((a) => serving.has(a.id) || a.id === agent.brainAccountId)
+      .map((a) => ({ ...a, usable: serving.has(a.id) })),
+    canManageAccounts: supported && (manages || ownsAgent(agent, userId, roleIds)) && mayAddAccounts(machine, userId),
     accountsSupported: supported,
   };
 }
@@ -529,19 +895,19 @@ interface BrainDeps {
 }
 
 /**
- * Admins (`manage_agents`) and the agent's owner see and change it; anyone else gets a 403. The team's right hand's
- * `mine` (ADR 0137 §11) is every member's own: theirs to see and change.
+ * Who manages the agent (`managesAgent`, ADR 0085 addendum of 2026-11-17) and its owner see and change it; anyone else
+ * gets a 403. The team's right hand's `mine` (ADR 0137 §11) is every member's own: theirs to see and change.
  */
 async function agentBrainAccess(db: Database, userId: string, orgId: string, agentId: string, scope?: unknown) {
   const membership = await requirePermission(db, userId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
-  const admin = can(membership, "manage_agents");
+  const admin = managesAgent(agent, userId, membership);
   const which: BrainScope | undefined = isRightHand(agent) ? (scope === "mine" ? "mine" : "workspace") : undefined;
-  if (which !== "mine" && !admin && agent.ownerUserId !== userId) {
+  if (which !== "mine" && !admin && !ownsAgent(agent, userId, membership.roleIds)) {
     throw new ForbiddenError("Only an admin or the agent's owner can see who thinks for it", "agent.not_owner");
   }
-  return { agent, admin, membership, others: can(membership, "use_others_plans"), scope: which };
+  return { agent, admin, membership, scope: which };
 }
 
 /**
@@ -567,7 +933,7 @@ async function settingsAgent(db: Database, agent: Agent, userId: string, account
       and(
         eq(schema.machines.orgId, agent.orgId),
         isNull(schema.machines.deletedAt),
-        sql`(${schema.machines.kind} = 'managed' or ${schema.machines.pairedByUserId} = ${userId})`,
+        sql`(${schema.machines.kind} in ('managed', 'host') or ${schema.machines.pairedByUserId} = ${userId})`,
       ),
     )
     .orderBy(sql`${schema.machines.kind} = 'managed' desc`, schema.machines.createdAt)
@@ -582,14 +948,25 @@ async function candidateMachines(
   orgId: string,
   admin: boolean,
   current: string | null,
+  model?: string | null,
 ): Promise<BrainMachineOptions[]> {
   const rows = await db
     .select()
     .from(schema.machines)
     .where(and(eq(schema.machines.orgId, orgId), isNull(schema.machines.deletedAt)));
   return rows
-    .filter((m) => (admin || m.pairedByUserId === userId || m.id === current) && (mayBeHome(m) || m.id === current))
-    .map((m) => ({ machineId: m.id, name: m.name, online: machineOnline(m), options: brainOptions(m) }));
+    .filter(
+      (m) =>
+        (admin || m.kind !== "connected" || m.pairedByUserId === userId || m.id === current) &&
+        (mayBeHome(m) || m.id === current),
+    )
+    .map((m) => ({
+      machineId: m.id,
+      name: m.name,
+      online: shownReachable(m),
+      os: m.os,
+      options: brainOptions(m, { current: model }),
+    }));
 }
 
 async function agentMachine(db: Database, orgId: string, machineId: string | null) {
@@ -604,63 +981,71 @@ function view(
   machines: BrainMachineOptions[],
   accounts: BrainAccounts,
   userId: string,
-  others: boolean,
+  roleIds: readonly string[] = [],
+  admin = false,
 ): AgentBrainView {
   const brain = brainOf(agent.brain);
+  const { replyOwnerOnly, ...listed } = accounts;
   return {
     agentId: agent.id,
     brain,
     model: brain === "model" ? null : agent.brainModel,
     effectiveModel: brain === "model" ? null : (agent.brainModel ?? defaultBrainModel(brain)),
-    fallback: agent.brainFallback,
-    extraUsage: agent.brainExtraUsage,
-    computer: machine ? { machineId: machine.id, name: machine.name, online: machineOnline(machine) } : null,
-    options: brainOptions(machine),
+    fallback: false,
+    extraUsage: paysExtraUsage(agent, userId),
+    computer: machine
+      ? { machineId: machine.id, name: machine.name, online: shownOnline(machine), os: machine.os }
+      : null,
+    options: brainOptions(machine, { chat: isRightHand(agent), current: agent.brainModel }),
     machines,
     canEdit: true,
     account: agent.brainAccountId,
+    accountPinned: agent.brainAccountPinned,
     effort: isBrainEffortSetting(agent.brainEffort) ? agent.brainEffort : null,
     speed: isBrainSpeed(agent.brainSpeed) ? agent.brainSpeed : "standard",
-    contextTokens: isContextLimit(agent.contextTokens) ? agent.contextTokens : null,
-    ...accounts,
-    // The right hand keeps its audience: the switch says whether other people's DMs think with the plan.
-    onlyOwner: isRightHand(agent) ? !agent.planForOthers : !answersOthers(audienceOf(agent), agent.ownerUserId),
-    canUsePlans: agent.ownerUserId === userId,
-    canUseOthersPlans: others,
+    contextTokens: isContextTokens(agent.contextTokens) ? agent.contextTokens : null,
+    ...listed,
+    // The right hand keeps its audience: the switch says whether other people's DMs think with the plan. Any other
+    // agent answers only its owner when it does itself, or when its plan's "Atender todos" does.
+    onlyOwner: isRightHand(agent)
+      ? !agent.planForOthers
+      : !answersOthers(audienceOf(agent), agent.ownerUserId) || (brain !== "model" && replyOwnerOnly === true),
+    // The plan's person (`planPersonOf`) is the caller when the agent has no one person as its owner: then an admin
+    // outside its owner role signs their own plan in for it too, as `nextBrainAccount` lets them.
+    canUsePlans: planPersonOf(agent, userId) === userId && (admin || ownsAgent(agent, userId, roleIds)),
+    // Every plan that serves the workspace is listed for whoever chooses (ADR 0059 §3): no permission lends one.
+    canUseOthersPlans: true,
     ownSignIn: Boolean(machine?.pairedByUserId) && machine?.pairedByUserId === agent.ownerUserId,
-    ownUsage: machine?.executors?.ownUsage ?? {},
+    ownUsage: Object.fromEntries(
+      Object.entries(machine?.executors?.ownUsage ?? {}).map(([k, u]) => [
+        k,
+        usageFor(u, machine?.pairedByUserId === userId),
+      ]),
+    ),
     autonomy: agentMissionApproval(agent),
     ...(isRightHand(agent) ? { scope: "workspace" as const } : {}),
   };
 }
 
-/** Postgres `foreign_key_violation`, as the driver raises it or wrapped by Drizzle (`cause`). */
-function isForeignKeyViolation(error: unknown): boolean {
-  for (let e: unknown = error, depth = 0; e && typeof e === "object" && depth < 3; depth++) {
-    if ((e as { code?: unknown }).code === "23503") return true;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return false;
-}
-
 /**
  * The team's right hand as the caller's own AI makes it (ADR 0137 §11): their row's plan, else no plan (the API brain,
- * which reads as "thinks with the workspace's"). Its plans are the caller's own, plus everyone's with
- * `use_others_plans`; on the computer of the account (asked for, else theirs), else where a plan would sign in.
+ * which reads as "thinks with the workspace's"). Its plans are the caller's own, plus every one that serves the whole
+ * workspace; on the computer of the account (asked for, else theirs), else where a plan would sign in.
  */
 async function personalAgent(db: Database, agent: Agent, userId: string, account?: unknown): Promise<Agent> {
   const own = await personalBrain(db, agent.orgId, userId);
   const mine: Agent = {
     ...agent,
     brain: own?.brain ?? "model",
-    brainModel: own?.brainModel ?? null,
+    brainModel: own ? personalModel(own, agent) : null,
     brainEffort: own?.brainEffort ?? null,
     brainAccountId: own?.brainAccountId ?? null,
     brainAccountLentBy: own?.brainAccountLentBy ?? null,
-    brainFallback: false,
-    brainExtraUsage: false,
     planForOthers: false,
   };
+  if (own && !own.brainAccountId && own.machineId && account === undefined) {
+    return { ...mine, machineId: own.machineId, ownerUserId: userId };
+  }
   // ponytail: the computer of their first plan, so plans on a second computer don't list here; loop over their
   // computers if self-hosted people connect plans on several.
   const [first] =
@@ -678,14 +1063,42 @@ async function personalAgent(db: Database, agent: Agent, userId: string, account
           .orderBy(schema.machineAccounts.createdAt)
           .limit(1)
       : [];
+  if (account === undefined && !own && !first) {
+    // Nothing of theirs yet: the workspace's own computer (Cloud), else one they paired before the server's own, so
+    // their computer's own sign-in is offered as for any agent they own.
+    const [place] = await db
+      .select({ id: schema.machines.id })
+      .from(schema.machines)
+      .where(
+        and(
+          eq(schema.machines.orgId, agent.orgId),
+          isNull(schema.machines.deletedAt),
+          sql`(${schema.machines.kind} = 'managed' or ${schema.machines.pairedByUserId} = ${userId})`,
+        ),
+      )
+      .orderBy(sql`${schema.machines.kind} = 'managed' desc`, schema.machines.createdAt)
+      .limit(1);
+    if (place) return { ...mine, machineId: place.id, ownerUserId: userId };
+  }
   return { ...(await settingsAgent(db, mine, userId, account ?? first?.id)), ownerUserId: userId };
 }
 
 /** The workspace's key the right hand's model thinks with, in the order its calls take: null where they'd find none. */
 async function workspaceKey(db: Database, agent: Agent) {
+  const key = await keyInUse(db, agent);
+  return key ? { provider: key.provider, label: key.label } : null;
+}
+
+/**
+ * The workspace's key an agent's model calls take: its own (a key it was given, a custom model's), else its
+ * provider's default, else that provider's newest key (`providerKeyOf`); null where they'd find none.
+ */
+async function keyInUse(db: Database, agent: Agent) {
   const pinned = parseCustomModel(agent.model)?.credentialId ?? agent.credentialId;
   const [provider, defaults, rows] = await Promise.all([
-    isAutoModel(agent.model) ? orgModelProvider(db, agent.orgId) : modelProvider(agent.model),
+    isAutoModel(agent.model)
+      ? orgModelProvider(db, agent.orgId)
+      : (modelProvider(agent.model) ?? modelInfoFor(db, agent.model, agent.orgId).then((m) => m?.provider)),
     defaultCredentials(db, agent.orgId),
     db
       .select({
@@ -698,8 +1111,7 @@ async function workspaceKey(db: Database, agent: Agent) {
       .where(eq(schema.providerCredentials.orgId, agent.orgId))
       .orderBy(asc(schema.providerCredentials.createdAt)),
   ]);
-  const key = pinned ? rows.find((r) => r.id === pinned && !r.revokedAt) : providerKeyOf(rows, defaults, provider);
-  return key ? { provider: key.provider, label: key.label } : null;
+  return (pinned ? rows.find((r) => r.id === pinned && !r.revokedAt) : providerKeyOf(rows, defaults, provider)) ?? null;
 }
 
 /** What everyone's DM with the right hand thinks with while they have no AI of their own (its `agents` row). */
@@ -708,43 +1120,40 @@ async function workspaceAi(db: Database, agent: Agent, userId: string): Promise<
   if (brain === "model" || !agent.brainAccountId)
     return { brain: "model", ownerId: null, servesYou: true, key: await workspaceKey(db, agent) };
   const ownerId = await accountOwnerOf(db, agent.orgId, agent.brainAccountId);
-  return { brain, ownerId, servesYou: agent.planForOthers || ownerId === userId };
+  if (await accountServes(db, agent.orgId, agent.brainAccountId, userId)) return { brain, ownerId, servesYou: true };
+  // A plan kept to its owner: the workspace's key answers this person instead (`rightHandStandIn`), so their row names
+  // it rather than saying nobody answers.
+  const key = await workspaceKey(db, agent);
+  return key ? { brain: "model", ownerId: null, servesYou: true, key } : { brain, ownerId, servesYou: false };
 }
 
-async function personalView(
-  db: Database,
-  userId: string,
-  orgId: string,
-  agent: Agent,
-  others: boolean,
-): Promise<AgentBrainView> {
+async function personalView(db: Database, userId: string, orgId: string, agent: Agent): Promise<AgentBrainView> {
   const mine = await personalAgent(db, agent, userId);
   const machine = await agentMachine(db, orgId, mine.machineId);
   const [accounts, fallback] = await Promise.all([
-    brainAccounts(db, userId, orgId, mine, machine, others),
+    brainAccounts(db, userId, orgId, mine, machine),
     workspaceAi(db, agent, userId),
   ]);
   return {
-    ...view(mine, machine, [], accounts, userId, others),
+    ...view(mine, machine, [], accounts, userId),
     scope: "mine",
     workspaceAi: fallback,
-    // It serves the caller alone, never through a computer's own sign-in.
+    // It serves the caller alone: their own computer's sign-in too, as for any agent they own.
     onlyOwner: true,
-    ownSignIn: false,
+    ownSignIn: Boolean(machine?.pairedByUserId) && machine?.pairedByUserId === userId,
   };
 }
 
 /**
  * `PUT …/agents/{id}/brain` for the right hand's `mine` (ADR 0137 §11): any member gives their own DM with it one of
- * their plans, or, with `use_others_plans`, someone else's (its owner hears it and may take it back, as when it is
- * given to any agent); `brain: "model"` or `account: null` goes back to the workspace's. Audited.
+ * their plans, or someone else's that serves the whole workspace (ADR 0059 §3); `brain: "model"` or `account: null`
+ * goes back to the workspace's. Audited.
  */
 async function setPersonalBrain(
   deps: BrainDeps,
   userId: string,
   orgId: string,
   agent: Agent,
-  others: boolean,
   input: AgentBrainInput,
 ): Promise<AgentBrainView> {
   const { db } = deps;
@@ -755,22 +1164,38 @@ async function setPersonalBrain(
   const from = current
     ? { brain: current.brain, model: current.brainModel, account: current.brainAccountId, effort: current.brainEffort }
     : null;
-  const audit = (to: unknown) =>
-    recordAudit(db, {
+  // Their DM's runs parked on a plan (its limit, its computer) go on with the new choice now, not at the old plan's reset.
+  const audit = async (to: unknown) => {
+    await recordAudit(db, {
       orgId,
       actor: { type: "person", id: userId },
       action: "agent.brain",
       target: { type: "agent", id: agent.id },
       details: { scope: "mine", from, to },
     });
-  if (input.brain === "model" || input.account === null) {
+    await wakeAgentUsageWaits(db, orgId, agent.id, { person: userId }).catch(() => null);
+  };
+  // A model or effort alone on the computer's own sign-in stays on it: that row has no account to keep.
+  const onSignIn =
+    input.account === undefined &&
+    current &&
+    !current.brainAccountId &&
+    (input.brain ?? current.brain) === current.brain;
+  const signIn =
+    onSignIn ||
+    (input.account === null && typeof input.brain === "string" && isComputerBrain(input.brain as BrainKind));
+  if (input.brain === "model" || (input.account === null && !signIn)) {
     if (current) {
       await db
         .delete(schema.rightHandBrains)
         .where(and(eq(schema.rightHandBrains.orgId, orgId), eq(schema.rightHandBrains.userId, userId)));
       await audit(null);
     }
-    return personalView(db, userId, orgId, agent, others);
+    return personalView(db, userId, orgId, agent);
+  }
+  if (signIn) {
+    const brain = (input.brain ?? current?.brain) as ComputerBrainKind;
+    return setPersonalSignIn(deps, userId, orgId, agent, brain, input, current, audit);
   }
   const accountId = typeof input.account === "string" && input.account ? input.account : current?.brainAccountId;
   if (!accountId) {
@@ -789,14 +1214,14 @@ async function setPersonalBrain(
     throw new ValidationError("Choose an account of this brain", "account.invalid", { brain: brain ?? null });
   }
   const lent = account.createdBy !== userId;
-  if (account.createdBy === null || (lent && !others)) {
-    throw new ForbiddenError("A plan thinks only for its owner, unless they share it", "account.not_owner");
+  if (!(await accountServes(db, orgId, account.id, userId))) {
+    throw new ForbiddenError("This plan thinks only for the person who connected it", "account.not_owner");
   }
   const changed = !current || current.brain !== brain || current.brainAccountId !== account.id;
   let moved: { id: string } | undefined;
+  const machine = await agentMachine(db, orgId, account.machineId);
   if (changed) {
-    const machine = await agentMachine(db, orgId, account.machineId);
-    const option = brainOptions(machine).find((o) => o.kind === brain);
+    const option = brainOptions(machine, { chat: true }).find((o) => o.kind === brain);
     if (!machine || !option?.available) {
       throw new ConflictError(
         machine ? `${BRAIN_NAMES[brain]} isn't available on ${machine.name}` : "The plan's computer is gone",
@@ -831,7 +1256,7 @@ async function setPersonalBrain(
   const carried = isAutoModel(current?.brainModel) ? AUTO_MODEL : null;
   const model =
     input.model !== undefined
-      ? normalizeBrainModel(brain, input.model, kindChanged ? null : current?.brainModel)
+      ? normalizeBrainModel(brain, input.model, kindChanged ? null : current?.brainModel, machine)
       : kindChanged
         ? carried
         : (current?.brainModel ?? null);
@@ -850,6 +1275,7 @@ async function setPersonalBrain(
     brain,
     brainModel: model,
     brainAccountId: account.id,
+    machineId: null,
     brainAccountLentBy: lentBy,
     brainEffort: effort ?? null,
     updatedAt: new Date(),
@@ -860,17 +1286,10 @@ async function setPersonalBrain(
       .insert(schema.rightHandBrains)
       .values({ orgId, userId, ...values })
       .onConflictDoUpdate({ target: [schema.rightHandBrains.orgId, schema.rightHandBrains.userId], set: values });
-    if (lent && accountChanged) {
-      await enqueue(tx, {
-        orgId,
-        kind: PLAN_LENT_JOB,
-        payload: { agentId: agent.id, accountId: account.id, actorId: userId },
-        dedupeKey: `plan-lent:${crypto.randomUUID()}`,
-      });
-    }
     return released;
   });
   forgetAgents(orgId, released);
+  await wakeAgentsBrainWaits(deps, orgId, released);
   await audit({ brain, model, account: account.id, effort: effort ?? null });
   if (moved) {
     await recordAudit(db, {
@@ -890,7 +1309,91 @@ async function setPersonalBrain(
       details: { agentId: agent.id, owner: account.createdBy, scope: "mine" },
     });
   }
-  return personalView(db, userId, orgId, agent, others);
+  return personalView(db, userId, orgId, agent);
+}
+
+/**
+ * The right hand's `mine` on the plan the caller's own computer is signed in to (`account: null`), as any agent they
+ * own may think with it: a computer they paired, where that plan is available.
+ */
+async function setPersonalSignIn(
+  deps: BrainDeps,
+  userId: string,
+  orgId: string,
+  agent: Agent,
+  brain: ComputerBrainKind,
+  input: AgentBrainInput,
+  current: Awaited<ReturnType<typeof personalBrain>>,
+  audit: (to: unknown) => Promise<unknown>,
+): Promise<AgentBrainView> {
+  if (accountOnlyBrain(brain)) {
+    throw new ValidationError("Choose an account of this brain", "account.invalid", { brain });
+  }
+  const { db } = deps;
+  // The computers they paired, the one it already uses first: the first where this plan is available.
+  const theirs = await db
+    .select()
+    .from(schema.machines)
+    .where(
+      and(
+        eq(schema.machines.orgId, orgId),
+        eq(schema.machines.pairedByUserId, userId),
+        isNull(schema.machines.deletedAt),
+      ),
+    )
+    .orderBy(
+      sql`${schema.machines.id} = ${current?.machineId ?? null}::uuid desc nulls last`,
+      schema.machines.createdAt,
+    );
+  if (theirs.length === 0) {
+    throw new ForbiddenError(
+      "Only the person who connected a computer thinks with its own sign-in",
+      "account.not_owner",
+    );
+  }
+  const options = (m: MachineRow) => brainOptions(m, { chat: true }).find((o) => o.kind === brain);
+  const machine = theirs.find((m) => options(m)?.available) ?? (theirs[0] as MachineRow);
+  const option = options(machine);
+  if (!option?.available) {
+    throw new ConflictError(`${BRAIN_NAMES[brain]} isn't available on ${machine.name}`, "brain.unavailable", {
+      brain,
+      reason: option?.reason ?? "no_computer",
+      computer: machine.name,
+    });
+  }
+  const kindChanged = current?.brain !== brain;
+  if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
+    throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
+  }
+  const model =
+    input.model !== undefined
+      ? normalizeBrainModel(brain, input.model, kindChanged ? null : current?.brainModel, machine)
+      : kindChanged
+        ? isAutoModel(current?.brainModel)
+          ? AUTO_MODEL
+          : null
+        : (current?.brainModel ?? null);
+  const effort =
+    input.effort !== undefined
+      ? (input.effort as BrainEffortSetting | null)
+      : kindChanged
+        ? null
+        : current?.brainEffort;
+  const values = {
+    brain,
+    brainModel: model,
+    brainAccountId: null,
+    machineId: machine.id,
+    brainAccountLentBy: null,
+    brainEffort: effort ?? null,
+    updatedAt: new Date(),
+  };
+  await db
+    .insert(schema.rightHandBrains)
+    .values({ orgId, userId, ...values })
+    .onConflictDoUpdate({ target: [schema.rightHandBrains.orgId, schema.rightHandBrains.userId], set: values });
+  await audit({ brain, model, account: null, machine: machine.id, effort: effort ?? null });
+  return personalView(db, userId, orgId, agent);
 }
 
 /** `GET …/agents/{id}/brain`: the choice, the computer and what it can offer. */
@@ -903,32 +1406,41 @@ export async function getAgentBrain(
   scope?: unknown,
 ): Promise<AgentBrainView> {
   const access = await agentBrainAccess(deps.db, userId, orgId, agentId, scope);
-  if (access.scope === "mine") return personalView(deps.db, userId, orgId, access.agent, access.others);
-  const { admin, others } = access;
+  if (access.scope === "mine") return personalView(deps.db, userId, orgId, access.agent);
+  const { admin } = access;
+  const { roleIds } = access.membership;
   const agent = await settingsAgent(deps.db, access.agent, userId);
   const machineLook = agentMachine(deps.db, orgId, agent.machineId);
-  const [machine, machines, accounts] = await Promise.all([
+  const { providerCredentials } = schema;
+  const [machine, machines, accounts, keys, inUse] = await Promise.all([
     machineLook,
-    candidateMachines(deps.db, userId, orgId, admin, agent.machineId),
-    machineLook.then((m) => brainAccounts(deps.db, userId, orgId, agent, m, others)),
+    candidateMachines(deps.db, userId, orgId, admin, agent.machineId, agent.brainModel),
+    machineLook.then((m) => brainAccounts(deps.db, userId, orgId, agent, m, admin, roleIds)),
+    deps.db
+      .select({ id: providerCredentials.id, provider: providerCredentials.provider })
+      .from(providerCredentials)
+      .where(and(eq(providerCredentials.orgId, orgId), isNull(providerCredentials.revokedAt))),
+    brainOf(agent.brain) === "model" ? keyInUse(deps.db, agent) : null,
   ]);
   return {
-    ...view(agent, machine, machines, accounts, userId, others),
+    ...view(agent, machine, machines, accounts, userId, roleIds, admin),
+    keys,
+    keyId: inUse?.id ?? null,
     ...(access.scope ? { workspaceAi: await workspaceAi(deps.db, access.agent, userId) } : {}),
   };
 }
 
 /**
- * `GET …/brain-machines`: what a new agent could think with ("Criar agente"), before it exists: every computer of
- * the workspace (only admins create agents) with what each offers. The choice is saved on the agent once created.
+ * `GET …/brain-machines`: what a new agent could think with ("Criar agente"), before it exists: the computers its
+ * creator may give it, with what each offers. The choice is saved on the agent once created.
  */
 export async function newAgentBrainMachines(
   deps: BrainDeps,
   userId: string,
   orgId: string,
 ): Promise<BrainMachineOptions[]> {
-  await requirePermission(deps.db, userId, orgId, "create_agents");
-  return candidateMachines(deps.db, userId, orgId, true, null);
+  const membership = await requirePermission(deps.db, userId, orgId, "create_agents");
+  return candidateMachines(deps.db, userId, orgId, can(membership, "manage_agents"), null);
 }
 
 export interface AgentBrainInput {
@@ -937,7 +1449,9 @@ export interface AgentBrainInput {
   brain?: unknown;
   /** Omitted = keep it (or the default when the brain changes); null = the brain's default. */
   model?: unknown;
+  /** Ignored: older apps still send it (the API never stands in for a computer, ADR 0032). */
   fallback?: unknown;
+  /** Ignored: older apps still send it (paid extra usage follows the plan, ADR 0118). */
   extraUsage?: unknown;
   /**
    * "Atende outras pessoas" turned off (ADR 0059 §5): true, only its owner talks
@@ -955,6 +1469,8 @@ export interface AgentBrainInput {
   account?: unknown;
   /** The account thinks for another agent: take it from that one, which loses it (`releaseAgents`). */
   moveAccount?: unknown;
+  /** "Só esta conta" (ADR 0041 §6). Omitted = keep it. */
+  accountPinned?: unknown;
   /** `low`…`max`, `auto` (picked per run), or null for the CLI's default. Omitted = keep it. */
   effort?: unknown;
   /** `standard` or `fast`, kept through any change of brain, account or model. Omitted = keep it. */
@@ -966,19 +1482,21 @@ export interface AgentBrainInput {
 const EVERYONE: AgentAudience = { mode: "everyone", userIds: [], roleIds: [] };
 
 /**
- * Who it answers after this change: a switch onto a plan (`ontoPlan`) makes it its owner's only (ADR 0059 §5). From
- * one of its owner's plans to another it keeps whoever its owner already let in.
+ * Who it answers after this change. A move onto a plan account keeps it: whom an agent there answers besides its owner
+ * is the account's "Atender todos" (`replyAllowsSql`). A computer's own sign-in has no account, so a switch onto it
+ * (`ontoOwnSignIn`) makes it its owner's only (ADR 0059 §5). Older apps' "Atende outras pessoas" (`onlyOwner`) still
+ * narrows or widens the agent itself.
  */
-function nextAudience(agent: Agent, ontoPlan: boolean, onlyOwner: boolean | undefined): AgentAudience {
+function nextAudience(agent: Agent, ontoOwnSignIn: boolean, onlyOwner: boolean | undefined): AgentAudience {
   const current = audienceOf(agent);
   // One that already answers its owner alone keeps its mode: "Só algumas pessoas" with nobody picked stays that.
   const narrow = (a: AgentAudience) => (answersOthers(a, agent.ownerUserId) ? OWNER_ONLY : a);
-  const base = ontoPlan ? narrow(current) : current;
+  const base = ontoOwnSignIn ? narrow(current) : current;
   if (onlyOwner === undefined) return base;
   if (onlyOwner) return narrow(base);
   if (answersOthers(base, agent.ownerUserId)) return base;
   // Its "who can talk" list decides who comes back: it stays while the agent is its owner's only. One a person
-  // restricted ("Só algumas pessoas ou papéis", even with nobody picked yet) stays restricted: never everyone.
+  // restricted ("Só algumas pessoas ou cargos", even with nobody picked yet) stays restricted: never everyone.
   const kept = agent.audienceUserIds.length > 0 || agent.audienceRoleIds.length > 0 || agent.audienceMode === "people";
   return kept ? { mode: "people", userIds: agent.audienceUserIds, roleIds: agent.audienceRoleIds } : EVERYONE;
 }
@@ -1001,31 +1519,30 @@ export async function setAgentBrain(
   } = {},
 ): Promise<AgentBrainView> {
   const access = await agentBrainAccess(deps.db, userId, orgId, agentId, input.scope);
-  const { admin, membership, others } = access;
-  if (access.scope === "mine") return setPersonalBrain(deps, userId, orgId, access.agent, others, input);
+  const { admin, membership } = access;
+  const { roleIds } = membership;
+  if (access.scope === "mine") return setPersonalBrain(deps, userId, orgId, access.agent, input);
   const rightHand = isRightHand(access.agent);
   const agent = await settingsAgent(deps.db, access.agent, userId, input.account);
   const from = brainOf(agent.brain);
   if (input.brain !== undefined && !isBrainKind(input.brain)) {
     throw new ValidationError("Choose model, claude_code, codex or cursor", "brain.invalid");
   }
-  if (input.fallback !== undefined && typeof input.fallback !== "boolean") {
-    throw new ValidationError("fallback is on or off", "brain.invalid");
-  }
-  if (input.extraUsage !== undefined && typeof input.extraUsage !== "boolean") {
-    throw new ValidationError("extraUsage is on or off", "brain.invalid");
-  }
   if (input.onlyOwner !== undefined && typeof input.onlyOwner !== "boolean") {
     throw new ValidationError("onlyOwner is on or off", "brain.invalid");
   }
+  if (input.accountPinned !== undefined && typeof input.accountPinned !== "boolean") {
+    throw new ValidationError("accountPinned is on or off", "brain.invalid");
+  }
+  const pinned = (input.accountPinned as boolean | undefined) ?? agent.brainAccountPinned;
   const brain = (input.brain as BrainKind | undefined) ?? from;
   const changed = brain !== from;
   const [machine, machines] = await Promise.all([
     agentMachine(deps.db, orgId, agent.machineId),
-    candidateMachines(deps.db, userId, orgId, admin, agent.machineId),
+    candidateMachines(deps.db, userId, orgId, admin, agent.machineId, agent.brainModel),
   ]);
   if (changed && isComputerBrain(brain)) {
-    const option = brainOptions(machine).find((o) => o.kind === brain);
+    const option = brainOptions(machine, { chat: rightHand }).find((o) => o.kind === brain);
     if (!option?.available) {
       throw new ConflictError(
         machine
@@ -1042,18 +1559,17 @@ export async function setAgentBrain(
   const carried = isAutoModel(agent.brainModel) ? AUTO_MODEL : null;
   const model =
     input.model !== undefined
-      ? normalizeBrainModel(brain, input.model, changed ? null : agent.brainModel)
+      ? normalizeBrainModel(brain, input.model, changed ? null : agent.brainModel, machine)
       : brain === "model" || changed
         ? carried
         : agent.brainModel;
-  const fallback = (input.fallback as boolean | undefined) ?? agent.brainFallback;
-  // The right hand put on a plan starts with that plan's switches off: neither paid extra usage nor "Atende outras
-  // pessoas" is carried over from whoever set them before (an admin while it was on a key, or another plan's owner).
+  // The right hand put on a plan starts with "Atende outras pessoas" off: never carried over from whoever set it before
+  // (an admin while it was on a key, or another plan's owner).
   const newPlan = rightHand && typeof input.account === "string" && input.account !== access.agent.brainAccountId;
   const next = await nextBrainAccount(deps.db, userId, orgId, agent, brain, changed, machine, input.account, {
     move: input.moveAccount === true,
     admin,
-    others,
+    roleIds,
   });
   const account = next.id;
   // On a plan the right hand thinks with an account, never a computer's own sign-in: that names its computer.
@@ -1068,7 +1584,7 @@ export async function setAgentBrain(
   // may override, and the plan's owner hears it by email (`planOpened` below).
   const handsOver =
     rightHand && agent.ownerUserId !== userId && account !== null && account !== access.agent.brainAccountId;
-  if (handsOver && !others) {
+  if (handsOver && !(await accountServes(deps.db, orgId, account, null))) {
     throw new ForbiddenError("Only the plan's owner gives it to the team's right hand", "account.not_owner");
   }
   // Who gave it someone else's plan (ADR 0059 §3): kept while the account stays, else whoever gives one now.
@@ -1078,16 +1594,6 @@ export async function setAgentBrain(
   const planOwner = lentBy && account ? await accountOwnerOf(deps.db, orgId, account) : agent.ownerUserId;
   // The plan changes hands (someone else's given now, or back from one): it starts as on a new plan.
   const ownerSwitch = accountChanged && (lentBy !== null || agent.brainAccountLentBy != null);
-  const extraBefore = newPlan || ownerSwitch ? false : agent.brainExtraUsage;
-  const extraUsage = (input.extraUsage as boolean | undefined) ?? extraBefore;
-  // Paid extra usage bills the plan's owner (the agent's, unless it was lent): an admin picks the account, not this.
-  // A plan that changes hands starts with it off, so only its owner may send it on with that change.
-  if (input.extraUsage !== undefined && extraUsage !== extraBefore && planOwner !== userId) {
-    throw new ForbiddenError(
-      "Only the agent's owner turns its plan's paid extra usage on or off",
-      "brain.extra_owner_only",
-    );
-  }
   if (input.effort !== undefined && input.effort !== null && !isBrainEffortSetting(input.effort)) {
     throw new ValidationError("Choose auto, low, medium, high, xhigh or max", "brain.invalid_effort");
   }
@@ -1103,11 +1609,10 @@ export async function setAgentBrain(
   const contextTokens =
     input.contextTokens === undefined ? agent.contextTokens : (input.contextTokens as number | null);
   // The right hand keeps its audience: "Atende outras pessoas" is its own switch, off when it moves onto a plan.
-  // Onto someone else's plan it starts on its owner alone, as onto a plan (ADR 0059 §5).
-  // Already on a plan, another kind of plan (Claude to ChatGPT) is not a move onto one: whoever its owner let in
-  // stays, as when only the account or the model changes. A plan that changes hands still starts on its owner alone.
-  const ontoPlan = isComputerBrain(brain) && (ownerSwitch || (changed && !isComputerBrain(from)));
-  const to = rightHand ? audienceOf(agent) : nextAudience(agent, ontoPlan, input.onlyOwner as boolean | undefined);
+  // Already on a plan, another kind of plan (Claude to ChatGPT) is not a move onto one: whoever its owner let in stays.
+  const ontoOwnSignIn =
+    isComputerBrain(brain) && account === null && (ownerSwitch || (changed && !isComputerBrain(from)));
+  const to = rightHand ? audienceOf(agent) : nextAudience(agent, ontoOwnSignIn, input.onlyOwner as boolean | undefined);
   const audience = to.mode === agent.audienceMode ? null : to;
   const planForOthers = !rightHand
     ? agent.planForOthers
@@ -1116,18 +1621,32 @@ export async function setAgentBrain(
       : (changed && isComputerBrain(brain)) || newPlan
         ? false
         : agent.planForOthers;
-  const accounts = await brainAccounts(deps.db, userId, orgId, agent, machine, others);
+  // Choosing a model its plan refused for this key (switched off there) asks the plan again: the next turn tries it.
+  const picked = typeof input.model === "string" ? planModelById(input.model) : undefined;
+  if (account && picked) {
+    const { machineAccounts } = schema;
+    await deps.db
+      .update(machineAccounts)
+      .set({ usage: sql`${machineAccounts.usage} #- ${`{models,${picked.id}}`}::text[]` })
+      .where(
+        and(
+          eq(machineAccounts.orgId, orgId),
+          eq(machineAccounts.id, account),
+          sql`${machineAccounts.usage}->'models' ? ${picked.id}`,
+        ),
+      );
+  }
+  const accounts = await brainAccounts(deps.db, userId, orgId, agent, machine, admin, roleIds);
   const thinks =
     changed ||
     model !== agent.brainModel ||
-    fallback !== agent.brainFallback ||
-    extraUsage !== agent.brainExtraUsage ||
     account !== agent.brainAccountId ||
     effort !== agent.brainEffort ||
     speed !== agent.brainSpeed ||
     contextTokens !== agent.contextTokens ||
-    planForOthers !== agent.planForOthers;
-  if (!thinks && !audience) return view(agent, machine, machines, accounts, userId, others);
+    planForOthers !== agent.planForOthers ||
+    pinned !== agent.brainAccountPinned;
+  if (!thinks && !audience) return view(agent, machine, machines, accounts, userId, roleIds, admin);
   const { row, released } = await deps.db.transaction(async (tx) => {
     // A login made for one agent thinks for one: the check is taken again under its row's lock, so two agents
     // picking it at once can't both have it.
@@ -1166,10 +1685,9 @@ export async function setAgentBrain(
       .set({
         brain,
         brainModel: model,
-        brainFallback: fallback,
-        brainExtraUsage: extraUsage,
         brainAccountId: account,
         brainAccountLentBy: lentBy,
+        brainAccountPinned: pinned,
         brainEffort: effort,
         brainSpeed: speed,
         contextTokens,
@@ -1192,17 +1710,10 @@ export async function setAgentBrain(
         }
         throw error;
       });
-    // Onto a plan it answered nobody on it before: one that keeps answering others opens that plan to them.
-    const planFrom = (changed || ownerSwitch) && isComputerBrain(brain) ? OWNER_ONLY : audienceOf(agent);
-    // Someone else's plan: its owner hears who gave it to which agent, and may take it back (`queuePlanLent`).
-    if (row && lentNow && account && planOwner !== userId) {
-      await enqueue(tx, {
-        orgId,
-        kind: PLAN_LENT_JOB,
-        payload: { agentId, accountId: account, actorId: userId },
-        dedupeKey: `plan-lent:${crypto.randomUUID()}`,
-      });
-    }
+    // A move onto a plan account opens it to nobody: its "Atender todos" does (`setAccountPermissions` tells its
+    // owner). Onto a computer's own sign-in it answered nobody there before.
+    const planFrom =
+      (changed || ownerSwitch) && isComputerBrain(brain) && account === null ? OWNER_ONLY : audienceOf(agent);
     let opened = false;
     if (row && audience) {
       await dropMailIfWidened(tx, orgId, agentId, agent.ownerUserId, audienceOf(agent), audienceOf(row), userId);
@@ -1220,6 +1731,7 @@ export async function setAgentBrain(
   caches.agents.delete(`${orgId}:${agentId}`);
   if (audience) caches.agents.delete(`${orgId}:team`);
   forgetAgents(orgId, released);
+  await wakeAgentsBrainWaits(deps, orgId, released);
   // Another model chosen: the note that its model left its plan's list is done.
   if (changed || model !== agent.brainModel || account !== agent.brainAccountId) {
     await resolveNotifications(deps, orgId, {
@@ -1237,14 +1749,13 @@ export async function setAgentBrain(
         from: {
           brain: from,
           model: agent.brainModel,
-          fallback: agent.brainFallback,
-          extraUsage: agent.brainExtraUsage,
           account: agent.brainAccountId,
           effort: agent.brainEffort,
           speed: agent.brainSpeed,
           contextTokens: agent.contextTokens,
+          accountPinned: agent.brainAccountPinned,
         },
-        to: { brain, model, fallback, extraUsage, account, effort, speed, contextTokens },
+        to: { brain, model, account, effort, speed, contextTokens, accountPinned: pinned },
         ...(rightHand ? { planForOthers: { from: agent.planForOthers, to: planForOthers } } : {}),
         ...options.audit,
       },
@@ -1268,14 +1779,18 @@ export async function setAgentBrain(
       details: { from: next.from.agentId, to: agentId },
     });
   }
+  // Older apps' "Atende outras pessoas" turned on: the plan's "Atender todos" lets everyone in, where the caller may.
+  if (input.onlyOwner === false && account && isComputerBrain(brain) && !rightHand) {
+    const { openAccountReplies } = await import("./ai-accounts/permissions");
+    if (await openAccountReplies(deps, userId, orgId, account)) options.onPlanOpened?.();
+  }
   const saved = row ?? {
     ...agent,
     brain,
     brainModel: model,
-    brainFallback: fallback,
-    brainExtraUsage: extraUsage,
     brainAccountId: account,
     brainAccountLentBy: lentBy,
+    brainAccountPinned: pinned,
     brainEffort: effort,
     brainSpeed: speed,
     contextTokens,
@@ -1286,58 +1801,63 @@ export async function setAgentBrain(
   if (thinks && options.remember !== false && !rightHand) {
     await rememberAgentSetup(deps.db, membership, setupOfAgent(saved));
   }
-  // Another AI, account or model, or extra usage on: what waited on the old one's plan or budget goes on now, in its
-  // line's order.
-  if (
-    changed ||
-    model !== agent.brainModel ||
-    account !== agent.brainAccountId ||
-    fallback !== agent.brainFallback ||
-    (extraUsage && !agent.brainExtraUsage)
-  )
-    await wakeAgentUsageWaits(deps.db, orgId, agentId).catch(() => null);
+  // Another AI, account or model: what waited on the old one (its plan, budget or computer) goes on now, in its line's
+  // order. "Só esta conta" changed: a run waiting on its plan may go on with another account now, or comes back to this.
+  if (changed || model !== agent.brainModel || account !== agent.brainAccountId || pinned !== agent.brainAccountPinned)
+    await wakeAgentsBrainWaits(deps, orgId, [agentId]);
   // The account's `usedBy` changed with it.
   // The right hand's row is on no computer: shown as its settings see it again.
   const shown = rightHand ? await settingsAgent(deps.db, saved, userId) : saved;
   const shownMachine = shown.machineId === machine?.id ? machine : await agentMachine(deps.db, orgId, shown.machineId);
   const fresh =
     account !== agent.brainAccountId || shownMachine !== machine
-      ? await brainAccounts(deps.db, userId, orgId, shown, shownMachine, others)
+      ? await brainAccounts(deps.db, userId, orgId, shown, shownMachine, admin, roleIds)
       : accounts;
-  return view(shown, shownMachine, machines, fresh, userId, others);
+  return view(shown, shownMachine, machines, fresh, userId, roleIds, admin);
 }
 
 /**
  * The account the agent will run with (ADR 0041 §4, ADR 0059 §1–3): kept
- * when nothing asks otherwise, cleared when the brain kind changes. A plan
- * thinks only for its owner's agents, so the choice is among the agent's
- * owner's accounts (on the agent's computer, of the brain's kind; one made for
- * one agent that another uses only with `move`), or the computer's own sign-in
- * when they connected it. The agent's owner or an admin chooses. Someone who may use other people's plans
- * (`others`) also gives it another person's account (`lent`), never taken from an agent that thinks with it.
+ * when nothing asks otherwise, cleared when the brain kind changes. The choice is among the
+ * accounts on the agent's computer, of the brain's kind, that serve everyone in the workspace or are the agent's
+ * owner's (one made for one agent that another uses only with `move`), or the computer's own sign-in when they
+ * connected it. The agent's owner or an admin chooses. Another person's account (`lent`) is never taken from an
+ * agent that thinks with it.
  */
 async function nextBrainAccount(
   db: Database,
   userId: string,
   orgId: string,
-  agent: Pick<Agent, "id" | "brainAccountId" | "ownerUserId">,
+  agent: Pick<Agent, "id" | "brainAccountId" | "ownerUserId" | "ownerRoleId">,
   brain: BrainKind,
   changed: boolean,
   machine: MachineRow | null,
   input: unknown,
-  options: { move: boolean; admin: boolean; others: boolean },
+  options: { move: boolean; admin: boolean; roleIds?: readonly string[] },
 ): Promise<{ id: string | null; lent?: boolean; from?: { accountId: string; agentId: string } }> {
   const kept = changed ? null : agent.brainAccountId;
-  if (input === undefined) return { id: kept };
+  if (input === undefined) {
+    if (kept === null && accountOnlyBrain(brain)) {
+      throw new ValidationError("Choose an account of this brain on the agent's computer", "account.invalid", {
+        brain,
+      });
+    }
+    return { id: kept };
+  }
   if (input !== null && typeof input !== "string") {
     throw new ValidationError("Choose an account on the agent's computer", "account.invalid");
   }
   const wanted = input || null;
+  if (wanted === null && accountOnlyBrain(brain)) {
+    throw new ValidationError("Choose an account of this brain on the agent's computer", "account.invalid", {
+      brain,
+    });
+  }
   if (wanted === kept) return { id: kept };
-  const owner = agent.ownerUserId;
-  const chooses = options.admin || owner === userId;
+  const chooses = options.admin || ownsAgent(agent, userId, options.roleIds ?? []);
+  const owner = planPersonOf(agent, userId);
   if (wanted === null) {
-    if (machine && !(chooses && owner !== null && machine.pairedByUserId === owner)) {
+    if (machine && !(chooses && machine.pairedByUserId === owner)) {
       throw new ForbiddenError(
         "The computer's own sign-in thinks only for the agents of whoever connected that computer",
         "account.not_owner",
@@ -1352,8 +1872,8 @@ async function nextBrainAccount(
     });
   }
   const lent = row.createdBy !== owner;
-  if (!chooses || owner === null || row.createdBy === null || (lent && !options.others)) {
-    throw new ForbiddenError("A plan thinks only for its owner's agents", "account.not_owner");
+  if (!chooses || !(await accountServes(db, orgId, row.id, owner))) {
+    throw new ForbiddenError("This plan thinks only for its owner's agents", "account.not_owner");
   }
   // Made for all of its owner's agents there (protocol 29): it thinks for this one too.
   if (row.shared) return { id: row.id, lent };
@@ -1377,9 +1897,6 @@ async function nextBrainAccount(
   }
   return { id: row.id, lent, ...(other ? { from: { accountId: row.id, agentId: other.id } } : {}) };
 }
-
-/** The outbox job telling a plan's owner that someone else gave it to an agent (`queuePlanLent`). */
-export const PLAN_LENT_JOB = "agent.plan_lent";
 
 async function accountOwnerOf(db: Executor, orgId: string, accountId: string): Promise<string | null> {
   const [row] = await db
@@ -1424,6 +1941,7 @@ export async function takeBackPlan(
     lent.map((a) => a.id),
   );
   forgetAgents(orgId, ids);
+  await wakeAgentsBrainWaits(deps, orgId, ids);
   // People's own AI for the right hand (ADR 0137 §11) given this plan: back to the workspace's.
   const rightHand = agentId ? isRightHand(await getAgent(deps.db, orgId, agentId)) : true;
   const personal = rightHand
@@ -1439,8 +1957,12 @@ export async function takeBackPlan(
         )
         .returning({ userId: schema.rightHandBrains.userId })
     : [];
-  // Their right hand's user lets the sign-in go now, not at the next change (`machineAgents`).
-  if (personal.length > 0) await publishMachineAgentsChanged(deps.pubsub, orgId);
+  // Their right hand's user lets the sign-in go now, not at the next change (`machineAgents`), and what waited on
+  // the plan's limit goes on with what they think with now.
+  if (personal.length > 0) {
+    await publishMachineAgentsChanged(deps.pubsub, orgId);
+    await wakeAgentsBrainWaits(deps, orgId, await agentsWaitingOn(deps.db, orgId, [accountId]));
+  }
   for (const p of personal) {
     await recordAudit(deps.db, {
       orgId,
@@ -1465,6 +1987,58 @@ export async function takeBackPlan(
     kind: "plan_lent",
   });
   return { agentIds: ids };
+}
+
+/** The inbox note that a plan serves the whole workspace now (`plan_serves`), with "Mudar para Só eu". */
+export const planServesGroup = (accountId: string) => `plan_serves:${accountId}`;
+
+/**
+ * `PUT …/ai-accounts/{id}/serves` (ADR 0059 §3): who a plan thinks for, `everyone` in the workspace or only its
+ * `owner`, as older apps choose it: "Usar em agentes" set to everyone or its owner alone (`setAccountPermissions`).
+ * Only the person who connected it chooses here. Audited (`account.serves`); its `plan_serves` note is done.
+ */
+export async function setAccountServes(
+  deps: { db: Database; pubsub?: PubSub },
+  userId: string,
+  orgId: string,
+  accountId: string,
+  serves: unknown,
+): Promise<{ serves: PlanServes; agentIds: string[] }> {
+  if (!isPlanServes(serves)) throw new ValidationError("Choose everyone or owner", "account.invalid_serves");
+  await requirePermission(deps.db, userId, orgId, "read");
+  const [row] = await deps.db
+    .select()
+    .from(schema.machineAccounts)
+    .where(and(eq(schema.machineAccounts.orgId, orgId), eq(schema.machineAccounts.id, accountId)));
+  if (!row || !LISTED_ACCOUNT_STATUSES.includes(row.status)) throw new NotFoundError("Account not found");
+  if (row.createdBy !== userId) {
+    throw new ForbiddenError("Only the person who connected this plan chooses who it serves", "account.not_owner");
+  }
+  const logins = (await sameLogins(deps.db, row)).map((l) => l.id);
+  const before = servesOf(row.serves);
+  const { setAccountPermissions } = await import("./ai-accounts/permissions");
+  const { agentIds } = await setAccountPermissions(deps, userId, orgId, accountId, {
+    use: { mode: serves, userIds: [], roleIds: [] },
+  });
+  if (before !== serves) {
+    for (const id of logins) {
+      await recordAudit(deps.db, {
+        orgId,
+        actor: { type: "person", id: userId },
+        action: "account.serves",
+        target: { type: "machine_account", id },
+        details: { serves, agents: agentIds },
+      });
+    }
+  }
+  for (const id of logins) {
+    await resolveNotifications(deps, orgId, {
+      groupKeyPrefix: planServesGroup(id),
+      userIds: [userId],
+      kind: "plan_serves",
+    });
+  }
+  return { serves, agentIds };
 }
 
 // ── Missions ────────────────────────────────────────────────────────────────
@@ -1508,7 +2082,7 @@ async function missionBrainView(
     effectiveBrain,
     effectiveModel:
       effectiveBrain === "model" ? null : (mission.brainModel ?? agentModel ?? defaultBrainModel(effectiveBrain)),
-    options: brainOptions(machine),
+    options: brainOptions(machine, { current: mission.brainModel ?? agentModel }),
     canSetBrain: actor && mission.status === "proposed",
     canSetModel: actor && open,
   };
@@ -1546,8 +2120,11 @@ export async function setMissionBrain(
     });
   }
   const effective = isBrainKind(brain) ? brain : executorBrain(mission.executor);
+  const machine =
+    isComputerBrain(effective) && (brainChanged || input.model !== undefined)
+      ? await agentMachine(deps.db, orgId, mission.machineId)
+      : null;
   if (brainChanged && isComputerBrain(effective)) {
-    const machine = await agentMachine(deps.db, orgId, mission.machineId);
     const option = brainOptions(machine).find((o) => o.kind === effective);
     if (!option?.available) {
       throw new ConflictError(
@@ -1561,7 +2138,7 @@ export async function setMissionBrain(
     input.model !== undefined
       ? effective === "model" && (input.model === null || input.model === "")
         ? null
-        : normalizeBrainModel(effective, input.model, brainChanged ? null : mission.brainModel)
+        : normalizeBrainModel(effective, input.model, brainChanged ? null : mission.brainModel, machine)
       : brainChanged
         ? null
         : mission.brainModel;
@@ -1597,7 +2174,7 @@ export async function setMissionBrain(
 
 /**
  * What thinks for an agent, for wherever the agent is shown (DM header,
- * profile, cards): the brain, its model's label ("Sonnet"; null for the
+ * profile, cards): the brain, its model's label ("Sonnet 5.5"; null for the
  * model brain, which shows the agent's model) and the computer's name, only
  * for those who may see it (admins and the agent's owner, like Quem pensa).
  * On a plan, the account it thinks with and that plan's limits, for everyone
@@ -1617,16 +2194,23 @@ export interface AgentBrainSummary {
   speed?: "fast";
   /** An API brain on Automático: the maker its models come from (`agentBrainLines`), whose logo the app shows. */
   maker?: string;
+  /**
+   * Its plan's "Atender todos" leaves the viewer out (`replyAllowsSql`), so the apps say so before they send: whose
+   * plan it is (null: nobody's), and whether the viewer may open it to everyone (`canReplyAll`: the plan's owner or an
+   * administrator; only then its `accountId`).
+   */
+  planOwnerOnly?: { ownerUserId: string | null; canOpen: boolean; accountId?: string };
 }
 
 /**
- * The label of a computer brain's model ("opus" → "Opus", "GLM-5.3" on a plan; a typed Codex model as is): what it
+ * The label of a computer brain's model ("opus" → "Opus 5.5", "GLM-5.3" on a plan; a typed Codex model as is): what it
  * runs, so a plan's model kept while Claude thinks reads as Sonnet.
  */
 export function brainModelLabel(
   kind: BrainKind,
   model: string | null | undefined,
   provider?: string | null,
+  machine?: { executors?: schema.MachineExecutors | null } | null,
 ): string | null {
   if (kind === "model") return null;
   const plan = kind === "claude_code" ? planOf(provider) : undefined;
@@ -1634,24 +2218,31 @@ export function brainModelLabel(
   const stored = model ?? defaultBrainModel(kind);
   if (!stored) return null;
   const value = kind === "claude_code" && !isAutoModel(stored) ? claudeCodeModel(undefined, stored) : stored;
-  return brainModelOptions(kind).find((o) => o.value === value)?.label ?? value;
+  // By the name its computer's CLI gives it (`withListed`); a full id by its alias's name while the alias runs it.
+  const options = brainModelOptions(kind, machine, value);
+  return (options.find((o) => o.value === value) ?? options.find((o) => o.modelId === value))?.label ?? value;
 }
 
-/** Each agent's brain summary for this viewer (one query for the computers, one for the accounts). */
+/**
+ * Each agent's brain summary for this viewer (one query for the computers, one for the accounts). Its computer's name
+ * shows to its owner and who manages it (`managesAgent`).
+ */
 export async function agentBrainSummaries(
   db: Database,
   viewerId: string,
   orgId: string,
-  agents: readonly {
+  agents: readonly (Pick<Agent, "audienceMode" | "audienceUserIds" | "audienceRoleIds" | "consultable"> & {
     id: string;
     brain: string;
     brainModel: string | null;
     machineId: string | null;
     ownerUserId: string | null;
+    /** Its owner role (ADR 0085, addendum of 2026-11-21); absent reads as none. */
+    ownerRoleId?: string | null;
     brainAccountId?: string | null;
     brainSpeed?: string;
     builtin?: string | null;
-  }[],
+  })[],
 ): Promise<Map<string, AgentBrainSummary>> {
   const out = new Map<string, AgentBrainSummary>();
   const computerIds = [
@@ -1663,7 +2254,7 @@ export async function agentBrainSummaries(
     ),
   ];
   const [membership, machines, accounts] = await Promise.all([
-    computerIds.length ? getMembership(db, viewerId, orgId) : Promise.resolve(null),
+    computerIds.length || accountIds.length ? getMembership(db, viewerId, orgId) : Promise.resolve(null),
     computerIds.length
       ? db
           .select({
@@ -1680,9 +2271,18 @@ export async function agentBrainSummaries(
       ? db
           .select({
             id: schema.machineAccounts.id,
-            label: schema.machineAccounts.label,
-            provider: schema.machineAccounts.provider,
+            ...accountNameColumns,
             usage: schema.machineAccounts.usage,
+            createdBy: schema.machineAccounts.createdBy,
+            manageMode: schema.machineAccounts.manageMode,
+            manageUserIds: schema.machineAccounts.manageUserIds,
+            manageRoleIds: schema.machineAccounts.manageRoleIds,
+            useMode: schema.machineAccounts.useMode,
+            useUserIds: schema.machineAccounts.useUserIds,
+            useRoleIds: schema.machineAccounts.useRoleIds,
+            replyMode: schema.machineAccounts.replyMode,
+            replyUserIds: schema.machineAccounts.replyUserIds,
+            replyRoleIds: schema.machineAccounts.replyRoleIds,
           })
           .from(schema.machineAccounts)
           .where(and(eq(schema.machineAccounts.orgId, orgId), inArray(schema.machineAccounts.id, accountIds)))
@@ -1690,11 +2290,15 @@ export async function agentBrainSummaries(
   ]);
   const live = new Map(machines.filter((m) => !m.deletedAt).map((m) => [m.id, m]));
   const accountById = new Map(accounts.map((r) => [r.id, r]));
-  const manages = membership !== null && !readRefusal(membership.standing) && can(membership, "manage_agents");
-  for (const a of agents) {
+  const reads = membership !== null && !readRefusal(membership.standing);
+  const person = membership ? accountPersonOf(viewerId, membership) : null;
+  for (const given of agents) {
+    const a = { ...given, ownerRoleId: given.ownerRoleId ?? null };
     const kind = brainOf(a.brain);
     const machine = a.machineId ? live.get(a.machineId) : undefined;
-    const computer = machine && (manages || a.ownerUserId === viewerId) ? machine.name : undefined;
+    const manages = reads && managesAgent(a, viewerId, membership);
+    const computer =
+      machine && (manages || ownsAgent(a, viewerId, membership?.roleIds ?? [])) ? machine.name : undefined;
     const row = kind !== "model" && a.brainAccountId ? accountById.get(a.brainAccountId) : undefined;
     const provider = kind === "claude_code" ? (row?.provider ?? undefined) : undefined;
     const ownPlan = kind === "claude_code" ? machine?.executors?.claude?.plan : undefined;
@@ -1705,13 +2309,25 @@ export async function agentBrainSummaries(
             account: ownPlan
               ? `${defaultAccountLabel(kind)} ${ownPlan[0]?.toUpperCase()}${ownPlan.slice(1)}`
               : defaultAccountLabel(kind),
-            usage: machine.executors?.ownUsage?.[kind],
+            usage: usageFor(machine.executors?.ownUsage?.[kind], machine.pairer === viewerId),
           }
         : null;
-    const plan = row ? { account: row.label, usage: row.usage ?? undefined } : own;
+    const plan = row
+      ? {
+          account: accountDisplayName(row, viewerId),
+          usage: usageFor(row.usage ?? undefined, row.createdBy === viewerId),
+        }
+      : own;
+    const keptOut =
+      row &&
+      person &&
+      !isRightHand(a) &&
+      !ownsAgent(a, viewerId, person.roleIds) &&
+      !accountAudienceAllows(accountPermissionsOf(row).reply, person);
+    const canOpen = Boolean(person && (row?.createdBy === viewerId || person.admin));
     out.set(a.id, {
       kind,
-      model: brainModelLabel(kind, a.brainModel, provider),
+      model: brainModelLabel(kind, a.brainModel, provider, machine),
       ...(kind !== "model" && computer ? { computer } : {}),
       ...(provider ? { provider } : {}),
       ...(plan ? { account: plan.account } : {}),
@@ -1720,6 +2336,9 @@ export async function agentBrainSummaries(
       !isRightHand(a) &&
       speedFits({ kind, provider: row?.provider, model: a.brainModel })
         ? { speed: "fast" as const }
+        : {}),
+      ...(keptOut
+        ? { planOwnerOnly: { ownerUserId: row.createdBy, canOpen, ...(canOpen ? { accountId: row.id } : {}) } }
         : {}),
     });
   }
@@ -1733,6 +2352,8 @@ export interface AiComputer {
   machineId: string;
   name: string;
   online: boolean;
+  /** Its system (`machines.os`), as `BrainComputer.os`. */
+  os: string;
   /** The caller connected it. */
   mine: boolean;
   /** The caller adds accounts there (they connected it, or nobody did), on a runner that knows accounts. */
@@ -1740,8 +2361,8 @@ export interface AiComputer {
   /** Its runner takes coding plans' keys (protocol 20). */
   keys: boolean;
   /**
-   * A new sign-in there thinks for all of the caller's agents on it (protocol 29): Claude's, ChatGPT's and a
-   * coding plan's key.
+   * A new sign-in there thinks for all of the caller's agents on it (protocol 29): Claude's, ChatGPT's, Gemini's,
+   * Grok Build's (protocol 67) and a coding plan's key.
    */
   shares: {
     claude_code: boolean;
@@ -1750,6 +2371,7 @@ export interface AiComputer {
     opencode: boolean;
     grok: boolean;
     antigravity: boolean;
+    devin: boolean;
     key: boolean;
   };
   /** Why a CLI of `brains` can't think there, as `brainOptions` says it. */
@@ -1762,6 +2384,7 @@ export interface AiComputer {
     opencode: boolean;
     grok: boolean;
     antigravity: boolean;
+    devin: boolean;
   };
   /**
    * "Conta deste computador": each CLI's own sign-in there, on a computer the caller connected (it is theirs, and
@@ -1804,12 +2427,15 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
   return {
     accounts: accounts.flat(),
     computers: rows.map((m) => {
-      const options = brainOptions(m);
+      // A sign-in there thinks for the team's right hand too, whose turns no sandbox has to hold: what holds Codex's
+      // commands on Windows gates an agent's own choice of it, never the sign-in.
+      const options = brainOptions(m, { chat: true });
       const can = (kind: BrainKind) => options.some((o) => o.kind === kind && o.available);
       return {
         machineId: m.id,
         name: m.name,
-        online: machineOnline(m),
+        online: shownReachable(m),
+        os: m.os,
         mine: m.pairedByUserId === userId,
         canAdd: mayAddAccounts(m, userId) && m.protocol >= ACCOUNTS_PROTOCOL,
         keys: m.protocol >= PLAN_KEYS_PROTOCOL,
@@ -1820,6 +2446,7 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
           opencode: sharesSignIns(m, "opencode"),
           grok: sharesSignIns(m, "grok"),
           antigravity: sharesSignIns(m, "antigravity"),
+          devin: sharesSignIns(m, "devin"),
           key: sharesSignIns(m, "key"),
         },
         off: Object.fromEntries(options.flatMap((o) => (o.reason ? [[o.kind, o.reason]] : []))),
@@ -1830,6 +2457,7 @@ export async function listAiAccounts(deps: BrainDeps, userId: string, orgId: str
           opencode: can("opencode"),
           grok: can("grok"),
           antigravity: can("antigravity"),
+          devin: can("devin"),
         },
         own: m.pairedByUserId === userId ? ownSignIns(m.executors, can) : {},
       };
@@ -1852,6 +2480,30 @@ function ownSignIns(
       ...(claude?.plan ? { plan: claude.plan } : {}),
       ...(usage.claude_code ? { usage: usage.claude_code } : {}),
     };
-  if (can("codex") && usage.codex) out.codex = { usage: usage.codex };
+  // Codex's own sign-in as its runner reads it (its app-server's `account/read`: a ChatGPT plan, an API key or a model
+  // provider of the computer's own config), or its usage reading from before runners said it.
+  const codex = executors?.codex;
+  if (can("codex") && (codex?.loggedIn === true || (codex?.loggedIn !== false && usage.codex)))
+    out.codex = {
+      ...(codex?.plan ? { plan: codex.plan } : {}),
+      ...(usage.codex ? { usage: usage.codex } : {}),
+    };
   return out;
+}
+
+/**
+ * The runner each CLI thinks on Windows from: Cursor's keeps each account's sign-in in its folder there (ADR 0228 §7),
+ * Grok Build's keeps a turn to Grok's own rules (ADR 0142 §10), the Antigravity CLI's has one Gemini account a computer
+ * (ADR 0143 §3). Claude Code, Codex and OpenCode have their own checks.
+ */
+const WINDOWS_FROM: Readonly<Record<string, number>> = {
+  cursor: CLI_COPIES_PROTOCOL,
+  grok: GROK_WINDOWS_PROTOCOL,
+  antigravity: ANTIGRAVITY_WINDOWS_PROTOCOL,
+};
+
+/** A Windows runner too old for `kind` there (`WINDOWS_FROM`). */
+export function isWindowsLate(kind: string, machine: { os?: string | null; protocol?: number | null }): boolean {
+  const from = WINDOWS_FROM[kind];
+  return from !== undefined && machine.os === "windows" && (machine.protocol ?? 0) < from;
 }

@@ -1,9 +1,8 @@
-import { spawnSync } from "node:child_process";
-import { accessSync, constants, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { machineSize } from "@agenteschat/adapters/host-stats";
+import { cpuName, machineSize, systemName } from "@agenteschat/adapters/host-stats";
 import type { RunnerInfo, RunnerPhone, RunnerToolchains } from "@agenteschat/adapters/machine-protocol";
 import type { Term } from "@agenteschat/setup/src/term";
 import { TOOL_LABELS } from "./access";
@@ -13,6 +12,7 @@ import { errnoCode } from "./errors";
 import { detectExecutors } from "./executors";
 import { pidAlive, readLock } from "./lock";
 import { labelOf, PhoneManager, POLL_MS, phoneNotReady } from "./phones";
+import { userUnitLinger } from "./service";
 import { probeToolchains } from "./toolchains";
 
 /**
@@ -50,6 +50,8 @@ export interface DoctorSources {
   apps(): Promise<Executors>;
   toolchains(): Promise<RunnerToolchains>;
   phones(): Promise<DoctorPhone[]>;
+  /** The runner is this user's systemd unit: whether it outlives their logout. Null: not one, or unknown. */
+  linger?(): boolean | null;
 }
 
 export interface Check {
@@ -95,7 +97,7 @@ function connectionChecks(s: DoctorSources): Check[] {
       },
     ];
   }
-  return list.map((c, i): Check => {
+  const checks = list.map((c, i): Check => {
     const where = c.org || c.server;
     const facts = [
       ...(i === 0 ? [s.system] : []),
@@ -118,12 +120,22 @@ function connectionChecks(s: DoctorSources): Check[] {
           : { fix: "Run it in the background:", command: "agentes-runner service install" }),
     };
   });
+  if (s.linger?.() === false)
+    checks.push({
+      key: "computer:linger",
+      status: "needs",
+      title: "The runner stops when you log out",
+      detail: [],
+      fix: "Keep it running after you log out:",
+      command: `sudo loginctl enable-linger ${s.user}`,
+    });
+  return checks;
 }
 
 /** `2.1.4 (Claude Code)` → `2.1.4`. */
 const versionOf = (line: string) => /\d+(?:\.\d+)+/.exec(line)?.[0] ?? line;
 
-const APPS = ["claude", "codex", "cursor", "opencode", "grok", "antigravity"] as const;
+const APPS = ["claude", "codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const;
 
 function appChecks(found: Executors): Check[] {
   const checks = APPS.flatMap((name): Check[] => {
@@ -172,6 +184,7 @@ const WAIT_FOR: Partial<Record<NonNullable<RunnerPhone["reason"]>, (phone: strin
   untrusted: (phone) => `Trust on ${phone}`,
   developer_mode_off: (phone) => `Developer Mode on ${phone}`,
   locked: (phone) => `${phone} to be unlocked`,
+  ios_behind_xcode: (phone) => `${phone} to be updated`,
 };
 
 function phoneChecks(phones: DoctorPhone[]): Check[] {
@@ -282,35 +295,6 @@ export async function runDoctor(o: DoctorOptions): Promise<number> {
 
 // ── What it looks at, on this computer ──────────────────────────────────────────
 
-/** "macOS 26.1", "Ubuntu 24.04", "Windows 11". */
-function systemName(platform: NodeJS.Platform): string {
-  if (platform === "darwin") {
-    const v = spawnSync("sw_vers", ["-productVersion"], { encoding: "utf8" }).stdout?.trim();
-    return v ? `macOS ${v}` : "macOS";
-  }
-  if (platform === "win32") return Number(os.release().split(".")[2]) >= 22000 ? "Windows 11" : "Windows 10";
-  if (platform === "linux") {
-    try {
-      const text = readFileSync("/etc/os-release", "utf8");
-      const field = (k: string) => new RegExp(`^${k}="?([^"\\n]+)`, "m").exec(text)?.[1];
-      return [field("NAME"), field("VERSION_ID")].filter(Boolean).join(" ") || "Linux";
-    } catch {
-      return "Linux";
-    }
-  }
-  return os.type();
-}
-
-/** `AMD Ryzen 9 7950X 16-Core Processor` → `AMD Ryzen 9 7950X`; `Intel(R) Xeon(R) CPU E5-2680 @ 2.40GHz` → `Intel Xeon E5-2680`. */
-export const cpuName = (model: string) =>
-  model
-    .replace(/\((R|TM)\)/gi, "")
-    .replace(/\s*@.*$/, "")
-    .replace(/\s+\d+-Core Processor$/i, "")
-    .replace(/\bCPU\b/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-
 export function systemLine(platform: NodeJS.Platform = process.platform): string {
   const size = machineSize(os.homedir());
   const cpu = cpuName(os.cpus()[0]?.model ?? "");
@@ -369,6 +353,7 @@ export function localSources(home: string): DoctorSources {
     system: systemLine(),
     user: os.userInfo().username,
     connections: () => connections(home),
+    linger: () => userUnitLinger(),
     apps: async () => (await detectExecutors()).found,
     toolchains: () => probeToolchains(),
     phones: async () => {

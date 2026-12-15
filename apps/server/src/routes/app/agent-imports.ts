@@ -22,6 +22,7 @@ import {
   body,
   createAppRouter,
   errors,
+  hookConfig,
   json,
   MULTIPART_SLACK_BYTES,
   OrgParams,
@@ -86,6 +87,7 @@ const Bundle = z
       .array(
         z.object({
           key: Key,
+          builtin: z.literal("right_hand").optional(),
           name: z.string().max(1000),
           handle: z.string().max(200),
           role: z.string().max(10_000),
@@ -97,6 +99,10 @@ const Bundle = z
             accessory: z.string().max(40).optional(),
           }),
           skills: z.array(Key).max(IMPORT_LIMITS.skills),
+          approvals: z.enum(["always", "never"]).optional().openapi({
+            description:
+              "How much a new agent asks, from the source's approval mode. `never` lands only for who manages agents.",
+          }),
         }),
       )
       .max(IMPORT_LIMITS.agents),
@@ -123,7 +129,10 @@ const Bundle = z
             z.object({ cron: z.string().max(200), timezone: z.string().max(64).nullable() }),
             z.object({ rule: BundleRule }),
             z.object({ at: z.string().max(40) }),
+            z.object({ webhook: z.literal(true) }),
+            z.object({ event: z.literal("github.pr_opened") }),
           ]),
+          paused: z.boolean().optional(),
         }),
       )
       .max(IMPORT_LIMITS.routines),
@@ -141,14 +150,16 @@ const Bundle = z
     todo: z
       .array(
         z.object({
-          kind: z.enum(["connection", "app", "secret", "model", "file"]),
+          kind: z.enum(["connection", "app", "secret", "model", "file", "path", "webhook", "computer"]),
           label: z.string().max(500),
           url: z.string().max(2000).optional(),
           agents: z.array(Key).max(IMPORT_LIMITS.agents),
         }),
       )
       .max(1000),
-    leftOut: z.array(z.object({ kind: z.string().max(40), label: z.string().max(500) })).max(100_000),
+    leftOut: z
+      .array(z.object({ kind: z.string().max(40), label: z.string().max(500), reason: z.string().max(40).optional() }))
+      .max(100_000),
   })
   .openapi("MigrationBundle");
 
@@ -183,6 +194,9 @@ const ImportPlan = z
           description: "The @handle an agent gets when it isn't the bundle's: that one was taken, or is an id.",
         }),
         targetId: z.string().optional(),
+        approvals: z.enum(["always", "never"]).optional().openapi({
+          description: "A new agent's own approvals level from the bundle; none: it follows the workspace's.",
+        }),
       }),
     ),
   })
@@ -250,7 +264,7 @@ export function agentImportRoutes(deps: AppDeps) {
   const github = {
     connectors: {
       db: deps.db,
-      keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+      keyWrappers: [deps.adapters.keyWrapper],
       oauthApps: connectorOAuthApps(deps.config),
       publicUrl: deps.config.PUBLIC_URL,
       http: deps.extras?.http,
@@ -328,7 +342,13 @@ export function agentImportRoutes(deps: AppDeps) {
       const blobs = deps.extras?.artifacts?.blobs;
       if (!blobs) throw new Error("storage is not configured on this server");
       const plan = await applyImport(
-        { db: deps.db, blobs, pubsub: deps.adapters.pubsub, connectors: routineConnectorDeps(deps) },
+        {
+          db: deps.db,
+          blobs,
+          pubsub: deps.adapters.pubsub,
+          connectors: routineConnectorDeps(deps),
+          hooks: hookConfig(deps.config),
+        },
         c.get("user").id,
         c.req.valid("param").orgId,
         c.req.valid("json"),
@@ -346,7 +366,7 @@ export function agentImportRoutes(deps: AppDeps) {
       security,
       summary: "Copy one of an imported agent's files into its folder in the Drive (admins)",
       description:
-        "The file lands as `<agent's name>/<path>`, keeping the source's folders, made by the agent and seen by the whole workspace. A name the folder already has is never overwritten (`exists`). Files with keys or sign-ins are refused (`import.secret_file`). The Drive's limits apply: 50 MB a file, the workspace's storage and daily uploads (409).",
+        "The file lands as `<agent's name>/<path>`, keeping the source's folders, made by the agent and seen by the whole workspace. A name the folder already has is never overwritten (`exists`). Files with keys or sign-ins are refused (`import.secret_file`). The Drive's limits apply: 256 MB a file, the workspace's storage and daily uploads (409).",
       request: {
         params: OrgParams,
         body: {
@@ -354,7 +374,7 @@ export function agentImportRoutes(deps: AppDeps) {
           content: {
             "multipart/form-data": {
               schema: z.object({
-                file: z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 50 MB)." }),
+                file: z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 256 MB)." }),
                 agentId: z.uuid(),
                 path: z.string().min(1).max(1000).openapi({ description: "Where it goes in the agent's folder." }),
                 note: z.string().max(500).optional().openapi({ description: "For its first version." }),

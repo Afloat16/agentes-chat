@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Message } from "../src/api/types";
-import { failedRunFix, runFailureLine } from "../src/lib/errors";
+import { failedRunFix, filesTextOnlyOf, runErrorWords, runFailureLine, runFailureParts } from "../src/lib/errors";
 import { serverBody } from "../src/lib/message-body";
-import { applyReceiptEvent, seedReceipt } from "../src/realtime/receipts";
+import { applyReceiptEvent, failureSaidUnder, seedReceipt } from "../src/realtime/receipts";
 
 const handled = {
   type: "message.handled" as const,
@@ -37,9 +37,14 @@ test("a run that failed for want of an AI, or didn't fail, keeps no reason", () 
   expect(applyReceiptEvent({}, { ...handled, status: "done" }).m1?.failures).toBeUndefined();
 });
 
-test("a failed run's one fix: a key for a missing, revoked or wrong one, another model for one gone, else none", () => {
+test("a failed run's one fix: a key for a missing, revoked or wrong one, another model or account for one gone, else none", () => {
   const everyone = { keys: true, admin: true, owner: true };
-  for (const code of ["run.missing_credential", "run.credential_revoked", "run.credential_wrong_provider"])
+  for (const code of [
+    "run.missing_credential",
+    "run.credential_revoked",
+    "run.credential_unreadable",
+    "run.credential_wrong_provider",
+  ])
     expect(failedRunFix(code, everyone)).toBe("useKey");
   for (const code of ["account", "no_credit", "invalid_key", "no_access"])
     expect(failedRunFix(`run.provider_${code}`, everyone)).toBe("useKey");
@@ -47,6 +52,9 @@ test("a failed run's one fix: a key for a missing, revoked or wrong one, another
   for (const code of ["rate_limit", "down", "timeout", "unreachable", "said"])
     expect(failedRunFix(`run.provider_${code}`, everyone)).toBeNull();
   expect(failedRunFix("run.model_unlisted", everyone)).toBe("changeModel");
+  // A model that wrote no words even when asked: another model, as its line says.
+  for (const code of ["run.empty_reply", "run.empty_reply_limit"])
+    expect(failedRunFix(code, everyone)).toBe("changeModel");
   expect(failedRunFix("run.computer_failed", everyone)).toBeNull();
   expect(failedRunFix(undefined, everyone)).toBeNull();
   // Only for who can do it: a key is who manages them, a model the agent's owner or who manages agents.
@@ -55,6 +63,15 @@ test("a failed run's one fix: a key for a missing, revoked or wrong one, another
   expect(failedRunFix("run.missing_credential", { ...nobody, owner: true })).toBeNull();
   expect(failedRunFix("run.model_unlisted", nobody)).toBeNull();
   expect(failedRunFix("run.model_unlisted", { ...nobody, owner: true })).toBe("changeModel");
+  // A reply whose file reached a text-only connection: another AI, for the same people.
+  expect(failedRunFix(filesTextOnlyOf({ filesTextOnly: true }), { ...nobody, admin: true })).toBe("changeModel");
+  expect(failedRunFix(filesTextOnlyOf({ filesTextOnly: true }), nobody)).toBeNull();
+  expect(filesTextOnlyOf({})).toBeNull();
+  expect(failedRunFix("run.account_missing", everyone)).toBe("changeAccount");
+  expect(failedRunFix("run.account_missing", nobody)).toBeNull();
+  // An account that doesn't answer who asked: another account for the agent.
+  expect(failedRunFix("run.plan_not_shared", { ...nobody, owner: true })).toBe("changeAccount");
+  expect(failedRunFix("run.plan_not_shared", nobody)).toBeNull();
 });
 
 describe("a failed run as one line (runFailureLine)", () => {
@@ -122,4 +139,68 @@ describe("a failed run as one line (runFailureLine)", () => {
     expect(runFailureLine(real, "Ada", { code: "run.failed", params: { detail: "x" } })).toBeNull();
     expect(runFailureLine(real, "Ada", {})).toBeNull();
   });
+});
+
+describe("a failed run on the line under its message (runFailureParts)", () => {
+  const instance = i18next.createInstance();
+  void instance.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
+  const real = instance.t.bind(instance) as TFunction;
+
+  test("who, then the reason in a few words where the line's action is the fix", () => {
+    expect(
+      runFailureParts(
+        real,
+        "Iris",
+        { code: "run.provider_model_unavailable", params: { provider: "Gemini" } },
+        "pt-BR",
+      ),
+    ).toEqual({ lead: "Iris não conseguiu responder:", why: "modelo indisponível no Gemini" });
+    expect(
+      runFailureParts(real, "Ada", { code: "run.provider_no_credit", params: { provider: "OpenRouter" } }),
+    ).toEqual({ lead: "Ada não conseguiu responder:", why: "sem crédito no OpenRouter" });
+    // Never the computer's fault when the account leaves out who asked.
+    expect(runFailureParts(real, "Ada", { code: "run.plan_not_shared" }, "pt-BR")).toEqual({
+      lead: "Ada não conseguiu responder:",
+      why: "a conta de IA dele não atende quem pediu",
+    });
+  });
+
+  test("any other reason as the run's words; a restriction as not answering; no words, only who", () => {
+    expect(runFailureParts(real, "Ada", { code: "run.computer_failed", params: { code: "x" } }, "pt-BR")).toEqual({
+      lead: "Ada não conseguiu responder:",
+      why: "o computador teve um problema e parou",
+    });
+    expect(runFailureParts(real, "Ada", { code: "run.agent_paused" }).lead).toBe("Ada não respondeu:");
+    expect(runFailureParts(real, "Ada", { code: "run.failed", params: { detail: "x" } })).toEqual({
+      lead: "Ada não conseguiu responder",
+      why: null,
+    });
+    expect(runFailureParts(real, "Ada", undefined)).toEqual({ lead: "Ada não conseguiu responder", why: null });
+  });
+});
+
+test("a failed run is said under its message only when that receipt follows the run and it alone failed there", () => {
+  const asked = { type: "message.claimed" as const, channelId: "c1", messageId: "m1", agentId: "ada", runId: "r1" };
+  const following = applyReceiptEvent(applyReceiptEvent({}, asked), handled);
+  expect(failureSaidUnder(following, { runId: "r1", agentId: "ada" })).toBe(true);
+  // Another run of hers (an earlier try), or another agent's run.
+  expect(failureSaidUnder(following, { runId: "r0", agentId: "ada" })).toBe(false);
+  expect(failureSaidUnder(following, { runId: "r1", agentId: "atlas" })).toBe(false);
+  // Still at work there: nothing failed yet.
+  expect(failureSaidUnder(applyReceiptEvent({}, asked), { runId: "r1", agentId: "ada" })).toBe(false);
+  // Two agents failed: the line only names them, so each run's row says its own why.
+  const both = applyReceiptEvent(applyReceiptEvent(following, { ...asked, agentId: "atlas", runId: "r2" }), {
+    ...handled,
+    agentId: "atlas",
+    runId: "r2",
+  });
+  expect(failureSaidUnder(both, { runId: "r1", agentId: "ada" })).toBe(false);
+});
+
+test("a failed run's stored text stands as its reason only when it's words, never a bare code", () => {
+  expect(runErrorWords("unsupported")).toBeNull();
+  expect(runErrorWords("tools_not_locked")).toBeNull();
+  expect(runErrorWords("run.cli_failed")).toBeNull();
+  expect(runErrorWords(null)).toBeNull();
+  expect(runErrorWords("OpenCode stopped the turn by itself.")).toBe("OpenCode stopped the turn by itself.");
 });

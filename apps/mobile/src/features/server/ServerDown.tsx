@@ -12,7 +12,7 @@ import { Modal, StyleSheet, View } from "react-native";
 import { signOut } from "@/features/account";
 import { useNow } from "@/features/shared/hooks";
 import { SERVER_GIVE_UP_MS, SERVER_STUCK_MS, serverDownOf } from "@/lib/org-choice";
-import { serverUrl, setServer, useServerToReturn } from "@/lib/server";
+import { accountLabel, followServerMove, serverUrl, setServer, useServerToReturn } from "@/lib/server";
 import { useOrgGate } from "@/providers/org";
 import { Fuse } from "@/sky/Fuse";
 import { AuthLink } from "@/ui/auth/AuthLink";
@@ -70,6 +70,7 @@ export function useServerDown(active: boolean): ServerDown | null {
     if (!asking) return;
     let alive = true;
     void checkServer(serverUrl()).then((c) => {
+      void followServerMove(c);
       if (alive) setCheck(c);
     });
     return () => {
@@ -83,6 +84,7 @@ export function useServerDown(active: boolean): ServerDown | null {
     setChecking(true);
     setNextRetryAt(Date.now() + RETRY_EVERY_MS);
     void Promise.all([checkServer(serverUrl()), orgRetry()]).then(([c]) => {
+      void followServerMove(c);
       setCheck(c);
       setChecking(false);
     });
@@ -136,31 +138,33 @@ export function ServerDownPanel({ down }: { down: ServerDown }) {
         ) : null}
       </View>
       <RetryWick nextRetryAt={down.nextRetryAt} checking={down.checking} />
+      {/* The wick above says it is checking; the button keeps its words and spins. */}
       <Button
         variant="primary"
         wide
-        label={down.checking ? t("mobile.auth.server.checking") : t("mobile.auth.server.down.tryNow")}
-        disabled={down.checking}
+        label={t("mobile.auth.server.down.tryNow")}
+        loading={down.checking}
         onPress={down.retry}
       />
       <View style={styles.links}>
         {back ? (
           <AuthLink
-            label={t("mobile.auth.server.backTo", { host: serverHost(back) })}
+            label={t("mobile.auth.server.backTo", { host: accountLabel(back) ?? serverHost(back) })}
             onPress={() => void setServer(back)}
           />
         ) : null}
         <AuthLink label={t("mobile.auth.server.down.switchServer")} onPress={() => setSwitching(true)} />
         <AuthLink label={t("mobile.org.signOut")} onPress={() => void signOut()} />
       </View>
-      {/* Over the splash, which covers the navigator: the address screen comes up whole, its back circle closing it. */}
+      {/* Over the splash, which covers the navigator: the address screen comes up whole, as a window of its own that
+          Cancel (or the system's back on Android) closes. */}
       <Modal
         visible={switching}
         animationType="slide"
         supportedOrientations={["portrait", "landscape"]}
         onRequestClose={() => setSwitching(false)}
       >
-        <ServerAddress onDone={() => setSwitching(false)} scan={false} />
+        <ServerAddress onDone={() => setSwitching(false)} onCancel={() => setSwitching(false)} scan={false} />
       </Modal>
     </View>
   );

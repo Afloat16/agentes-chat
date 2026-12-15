@@ -8,6 +8,7 @@ import {
   CardHeader,
   Chip,
   type ChipTone,
+  codeAndBold,
   Dialog,
   DialogFooter,
   type IconName,
@@ -91,7 +92,7 @@ function GifKeySteps({
               // The steps open in place of the button pressed: the field takes the focus.
               autoFocus
               invalid={Boolean(error)}
-              aria-describedby={below}
+              aria-describedby={error ? below : undefined}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
@@ -107,9 +108,11 @@ function GifKeySteps({
             {t("common.cancel")}
           </Button>
         </span>
-        <p id={below} className={error ? "jev-steps__below ac-field__error" : "jev-steps__below ac-field__example"}>
-          {error ?? t("settings.media.giphy.steps.sealed")}
-        </p>
+        {error && (
+          <p id={below} className="jev-steps__below ac-field__error">
+            {error}
+          </p>
+        )}
       </Step>
     </div>
   );
@@ -216,7 +219,7 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
                 <span className="list-col">
                   <span className="ai-accounts__name">{t("media.giphy")}</span>
                   {view.hint && <span className="small muted">{t("settings.keyEndsIn", { hint: view.hint })}</span>}
-                  {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{note}</SettingNote>}
+                  {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{codeAndBold(note)}</SettingNote>}
                 </span>
                 {!env && (
                   <span className="ac-acts">
@@ -237,6 +240,7 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
             className="ac-link"
             to="/org/$orgId/settings/$section"
             params={{ orgId: org.id, section: "usage" }}
+            search={{ tab: "accounts" }}
             hash="jev"
           >
             {t("settings.media.giphy.jevLink")}
@@ -249,7 +253,7 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
         title={t("settings.media.giphy.remove.title")}
         description={t("settings.media.giphy.remove.text")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>

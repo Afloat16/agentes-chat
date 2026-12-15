@@ -1,5 +1,5 @@
 import type { SearchHit } from "@agenteschat/client";
-import { useChannelCategories, useChannels } from "@agenteschat/client";
+import { useAgentGroups, useChannels } from "@agenteschat/client";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { hitText } from "@agenteschat/client/lib/media";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@agenteschat/client/lib/search-filters";
 import {
   Button,
+  CloseButton,
   CountChip,
   EmptyState,
   Icon,
@@ -18,6 +19,7 @@ import {
   MenuRadioGroup,
   Message,
   MessageText,
+  Refreshing,
   Select,
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -26,6 +28,7 @@ import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useChannelActions } from "@/components/channel-actions";
 import { ErrorState, LoadingList } from "@/components/Loading";
+import { MetaLine } from "@/components/MetaLine";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { useEscClose } from "@/hooks/useEscClose";
@@ -61,7 +64,7 @@ export function SearchResultsPanel({
   const actions = useChannelActions();
   const navigate = useNavigate();
   const channels = useChannels(org.id);
-  const categories = useChannelCategories(org.id);
+  const sectors = useAgentGroups(org.id);
   const phone = useMatchMedia(COMPACT_QUERY);
   const jumpedFrom = useRef<HTMLElement | null>(null);
   useEscClose(onClose);
@@ -79,9 +82,9 @@ export function SearchResultsPanel({
   const { hits, search, chips } = ws;
   const sorts = SEARCH_SORTS.map((s) => ({ value: s, label: t(`searchPage.sort.${s}`) }));
   const terms = searchTerms(ws.q);
-  const categoryOf = (id: string) => {
-    const category = channels.data?.find((c) => c.id === id)?.categoryId;
-    return categories.data?.find((c) => c.id === category)?.name;
+  const sectorOf = (id: string) => {
+    const sector = channels.data?.find((c) => c.id === id)?.groupId;
+    return sectors.data?.find((g) => g.id === sector)?.name;
   };
   const placeName = (id: string) => {
     const place = ws.placeOf(id);
@@ -114,6 +117,8 @@ export function SearchResultsPanel({
   const card = (hit: SearchHit) => {
     const author = hit.kind === "message" || hit.kind === "action" ? hit.author : null;
     const name = author?.name || hit.title;
+    // "Ir para" ends the name's line: under it the words take the card's whole width, never a column beside them.
+    const jumpable = ws.placeOf(hit.channelIds[0]) && (hit.messageId || hit.channelIds[0] !== channelId);
     return (
       <div key={`${hit.kind}-${hit.sourceId}`} className="search-result">
         <Message
@@ -121,6 +126,24 @@ export function SearchResultsPanel({
           avatar={author ? <ActorAvatar actor={author} name={author.name} /> : undefined}
           author={<b>{name}</b>}
           time={<time dateTime={hit.createdAt}>{clockAt(i18n.language, hit.createdAt)}</time>}
+          aside={
+            jumpable && (
+              <Button
+                variant="link"
+                className="search-result__jump"
+                aria-label={t("searchPage.panel.jumpLabel", { name })}
+                disabled={Boolean(jumping)}
+                loading={Boolean(jumping) && jumping === hit.messageId}
+                onClick={(e) => {
+                  jumpedFrom.current = e.currentTarget;
+                  ws.remember();
+                  jump(hit);
+                }}
+              >
+                {t("searchPage.panel.jump")}
+              </Button>
+            )
+          }
         >
           <MessageText>
             {markTerms(hitText(t, hit), terms).map((s, i) =>
@@ -135,22 +158,6 @@ export function SearchResultsPanel({
             )}
           </MessageText>
         </Message>
-        {ws.placeOf(hit.channelIds[0]) && (hit.messageId || hit.channelIds[0] !== channelId) && (
-          <Button
-            size="sm"
-            className="search-result__jump"
-            aria-label={t("searchPage.panel.jumpLabel", { name })}
-            disabled={Boolean(jumping)}
-            loading={Boolean(jumping) && jumping === hit.messageId}
-            onClick={(e) => {
-              jumpedFrom.current = e.currentTarget;
-              ws.remember();
-              jump(hit);
-            }}
-          >
-            {t("searchPage.panel.jump")}
-          </Button>
-        )}
       </div>
     );
   };
@@ -169,11 +176,7 @@ export function SearchResultsPanel({
           <h1 className="channel__title thread-title" aria-live="polite">
             {search.isSuccess || hits.length ? count : t("searchPage.panel.label")}
           </h1>
-          {what && (
-            <span className="channel__topic thread-head__meta">
-              <span className="thread-head__where">{what}</span>
-            </span>
-          )}
+          {what && <MetaLine where={what} />}
         </div>
         <Button
           size="sm"
@@ -211,57 +214,58 @@ export function SearchResultsPanel({
             options={sorts}
           />
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("common.close")}
-          title={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton onClick={onClose} />
       </header>
       <div className="search-panel__list">
-        {!ws.active && (
-          <EmptyState size="panel" icon="search">
-            {t("searchPage.hint")}
-          </EmptyState>
-        )}
-        {ws.active && search.isLoading && <LoadingList count={4} avatar={false} />}
-        {ws.active && search.isError && !search.data && (
-          <ErrorState error={search.error} onRetry={() => void search.refetch()} />
-        )}
-        {ws.active && search.isSuccess && hits.length === 0 && (
-          <EmptyState size="panel" actions={<Button onClick={ws.clear}>{t("filters.clearSearch")}</Button>}>
-            {t("searchPage.empty", { q: what })}
-          </EmptyState>
-        )}
-        {groupHits(hits).map(([kind, list]) =>
-          kind === "message" ? (
-            groupHitsByPlace(list).map((g) => {
-              const where = g.thread ? g.thread.title : placeName(g.channelId);
-              return (
-                <section key={g.key} className="search-panel__group" aria-label={where}>
-                  <h2 className="search-panel__where">
-                    <Icon name={g.thread ? "thread" : ws.placeOf(g.channelId)?.dm ? "message" : "channel"} size={16} />
-                    <span className="search-panel__name">{where}</span>
-                    <span className="search-panel__cat">
-                      {g.thread
-                        ? t("searchPage.panel.threadIn", { channel: placeName(g.channelId) })
-                        : categoryOf(g.channelId)}
-                    </span>
-                  </h2>
-                  {g.hits.map(card)}
-                </section>
-              );
-            })
-          ) : (
-            <section key={kind} className="search-panel__group" aria-label={t(`searchPage.kinds.${kind as "message"}`)}>
-              <h2 className="search-panel__where">{t(`searchPage.kinds.${kind as "message"}`)}</h2>
-              {list.map(card)}
-            </section>
-          ),
-        )}
+        <Refreshing busy={ws.active && search.isPlaceholderData} label={t("common.loading")}>
+          {!ws.active && (
+            <EmptyState size="panel" icon="search">
+              {t("searchPage.hint")}
+            </EmptyState>
+          )}
+          {ws.active && search.isLoading && <LoadingList count={4} avatar={false} />}
+          {ws.active && search.isError && !search.data && (
+            <ErrorState error={search.error} onRetry={() => void search.refetch()} />
+          )}
+          {ws.active && search.isSuccess && hits.length === 0 && (
+            <EmptyState size="panel" actions={<Button onClick={ws.clear}>{t("filters.clearSearch")}</Button>}>
+              {t("searchPage.empty", { q: what })}
+            </EmptyState>
+          )}
+          {groupHits(hits).map(([kind, list]) =>
+            kind === "message" ? (
+              groupHitsByPlace(list).map((g) => {
+                const where = g.thread ? g.thread.title : placeName(g.channelId);
+                return (
+                  <section key={g.key} className="search-panel__group" aria-label={where}>
+                    <h2 className="search-panel__where">
+                      <Icon
+                        name={g.thread ? "thread" : ws.placeOf(g.channelId)?.dm ? "message" : "channel"}
+                        size={16}
+                      />
+                      <span className="search-panel__name">{where}</span>
+                      <span className="search-panel__cat">
+                        {g.thread
+                          ? t("searchPage.panel.threadIn", { channel: placeName(g.channelId) })
+                          : sectorOf(g.channelId)}
+                      </span>
+                    </h2>
+                    {g.hits.map(card)}
+                  </section>
+                );
+              })
+            ) : (
+              <section
+                key={kind}
+                className="search-panel__group"
+                aria-label={t(`searchPage.kinds.${kind as "message"}`)}
+              >
+                <h2 className="search-panel__where">{t(`searchPage.kinds.${kind as "message"}`)}</h2>
+                {list.map(card)}
+              </section>
+            ),
+          )}
+        </Refreshing>
       </div>
     </section>
   );

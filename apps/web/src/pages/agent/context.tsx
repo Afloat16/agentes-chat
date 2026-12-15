@@ -1,5 +1,6 @@
 import type { Agent, AgentAudience } from "@agenteschat/client";
 import type { AccessResource, Level, LevelState } from "@agenteschat/client/lib/access-levels";
+import type { EditorsValue } from "@agenteschat/client/lib/audience";
 import type { agentGrammar } from "@agenteschat/client/lib/grammar";
 import type { RepoChoice } from "@agenteschat/client/lib/repos";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -35,6 +36,8 @@ export interface Draft {
   budget: string;
   owner: string;
   audience: AgentAudience;
+  /** "Quem pode editar": the choice and who is picked (kept while "owner" is chosen; saved empty then). */
+  editors: EditorsValue;
   levels: Record<string, LevelState>;
   repos: RepoChoice | undefined;
   skills: string[] | undefined;
@@ -58,15 +61,20 @@ export interface AgentEdit {
   /** The change for a key (a field, or `levels:{id}`). */
   changeOf: (key: string) => Change | undefined;
   can: (field: Field) => boolean;
-  errors: { name?: string; handle?: string; budget?: string; audience?: string; repos?: string };
+  errors: { name?: string; handle?: string; budget?: string; audience?: string; repos?: string; instructions?: string };
   /** The access tree's resources (empty while loading or unavailable). */
   resources: AccessResource[];
   accessState: "loading" | "ready" | "unavailable";
   goTo: (tab: AgentTab, sec?: AgentSection) => void;
-  /** Opens the repositories picker (on Ferramentas e acesso), with `add` already checked ("Liberar"). */
+  /** Opens the repositories picker (on Aplicativos), with `add` already checked ("Liberar"). */
   pickRepos: (add?: string) => void;
-  /** "João" (the saved owner's first name), or null. */
+  /** "João" (the saved owner's first name), or null; null too for a role (a plan or an account is one person's). */
   ownerFirst: string | null;
+  /**
+   * Who answers for it in a sentence ("Only admins and {{owner}} see…"): `ownerFirst`, or the name of the role that
+   * answers for it (ADR 0085, addendum of 2026-11-21); null for nobody.
+   */
+  ownerLabel: string | null;
   /** Opens a dialog of How it works (who thinks, where it works, the browser); each saves at once. */
   openWork: (dialog: "brain" | "computer" | "browser") => void;
   /** Which of those dialogs is open (the fact sheet marks its row). */
@@ -88,29 +96,23 @@ export function useAgentEdit() {
   return v;
 }
 
-/** "Alterado" and "Desfazer" for a changed card or row. */
+/** "Desfazer" for a changed card or row: the tab's count and the save bar already say that something changed. */
 export function ChangedTag({ changeKey }: { changeKey: string }) {
   const { t } = useTranslation();
   const { changeOf, revert } = useAgentEdit();
   const c = changeOf(changeKey);
   if (!c) return null;
   return (
-    <span className="agp-changed">
-      <span className="agp-tag">
-        <Icon name="edit" size={14} />
-        {t("agentPage.changed")}
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon="undo"
-        className="agp-undo"
-        aria-label={t("agentPage.undoLabel", { what: c.label })}
-        onClick={() => revert(changeKey)}
-      >
-        {t("agentPage.undo")}
-      </Button>
-    </span>
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="undo"
+      className="agp-undo"
+      aria-label={t("agentPage.undoLabel", { what: c.label })}
+      onClick={() => revert(changeKey)}
+    >
+      {t("agentPage.undo")}
+    </Button>
   );
 }
 
@@ -132,20 +134,25 @@ export function LockNote({ field }: { field: Field }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const adminsOnly = useAdminsLock();
-  const { viewer, ownerFirst } = useAgentEdit();
+  const { viewer, ownerLabel } = useAgentEdit();
+  // Its owner edits how it works too (ADR 0085 addendum of 2026-11-17): instructions, role, skills, who edits it.
   const ownerToo =
+    field === "instructions" ||
+    field === "role" ||
+    field === "skills" ||
     field === "look" ||
     field === "levels" ||
     field === "repos" ||
     field === "audience" ||
+    field === "editors" ||
     field === "channels" ||
     field === "machine" ||
     field === "brain";
   return (
     <span className="agp-lock">
       <Icon name="lock" size={14} />
-      {ownerToo && ownerFirst && viewer === "member"
-        ? t(modeKey(org, "agentPage.lock.adminsAndOwner"), { name: ownerFirst })
+      {ownerToo && ownerLabel && (viewer === "member" || viewer === "editor")
+        ? t(modeKey(org, "agentPage.lock.adminsAndOwner"), { name: ownerLabel })
         : adminsOnly}
     </span>
   );

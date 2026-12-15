@@ -1,6 +1,6 @@
 import { and, type Executor, eq, isNull, ne, or, schema } from "@agenteschat/db";
 import { decidesAgentApprovals } from "../approval-rules";
-import { type AuthorityRun, type RunAuthority, runAuthority } from "../authority";
+import { type AuthorityRun, fedByWebhook, type RunAuthority, runAuthority } from "../authority";
 import { caches, rulesPresenceKey } from "../cache";
 import { cutText } from "../format";
 import { routineCreatorOf } from "../requester";
@@ -12,9 +12,11 @@ const RULE_CHARS = 600;
 
 /**
  * Whose rules a run follows: the person it acts for (the trigger's chain, `runAuthority`), else the creator of the
- * routine that feeds it. Never message text: another agent's "they approved" names nobody here.
+ * routine that feeds it, unless a webhook's calls do (`fedByWebhook`). Never message text: another agent's "they
+ * approved" names nobody here.
  */
-export const ruleReaderOf = (authority: RunAuthority) => authority.personId ?? routineCreatorOf(authority);
+export const ruleReaderOf = (authority: RunAuthority) =>
+  authority.personId ?? (fedByWebhook(authority) ? null : routineCreatorOf(authority));
 
 const activeRulesOf = (orgId: string, agentId: string) =>
   and(
@@ -43,7 +45,13 @@ const holdsRules = (db: Executor, orgId: string, agentId: string) =>
  */
 export async function rulesForPerson(
   db: Executor,
-  input: { orgId: string; agentId: string; ownerUserId: string | null; personId: string | null },
+  input: {
+    orgId: string;
+    agentId: string;
+    ownerUserId: string | null;
+    ownerRoleId?: string | null;
+    personId: string | null;
+  },
 ) {
   const rows = await db
     .select({
@@ -71,8 +79,7 @@ export async function rulesForPerson(
   const holds = new Map(
     await Promise.all(
       givers.map(
-        async (by) =>
-          [by, by === input.personId || (await decidesAgentApprovals(db, input.orgId, by, input.ownerUserId))] as const,
+        async (by) => [by, by === input.personId || (await decidesAgentApprovals(db, input.orgId, by, input))] as const,
       ),
     ),
   );
@@ -83,7 +90,7 @@ export async function rulesForPerson(
 export async function rulesForRun(
   db: Executor,
   run: AuthorityRun,
-  agent: { id: string; ownerUserId: string | null },
+  agent: { id: string; ownerUserId: string | null; ownerRoleId?: string | null },
 ): Promise<{ text: string; itemIds: string[] }> {
   if (!(await holdsRules(db, run.orgId, agent.id))) return { text: "", itemIds: [] };
   const authority = await runAuthority(db, run);
@@ -91,6 +98,7 @@ export async function rulesForRun(
     orgId: run.orgId,
     agentId: agent.id,
     ownerUserId: agent.ownerUserId,
+    ownerRoleId: agent.ownerRoleId ?? null,
     personId: ruleReaderOf(authority),
   });
   if (rules.length === 0) return { text: "", itemIds: [] };

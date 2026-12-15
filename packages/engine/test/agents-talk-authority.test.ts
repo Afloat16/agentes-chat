@@ -13,6 +13,7 @@ import {
   insertMessage,
   type Judge,
   listMessages,
+  moveToBackground,
   pickAddressees,
   postPersonMessage,
   receiptsFor,
@@ -169,9 +170,140 @@ describe("no duplicate requests between agents", () => {
     expect(await consultations()).toEqual([]);
     const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "tool_result"));
     const result = String((steps[0]?.data as { content?: string } | undefined)?.content ?? "");
-    expect(result).toMatch(/@infra (is already working on|already answered) this person's request/);
+    expect(result).toMatch(/@infra (is already working on this|already answered this person.s request)/);
     const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
     expect(timeline.some((m) => m.meta.consulted)).toBe(false);
+  });
+});
+
+describe("asking an agent that is already on it", () => {
+  for (const where of ["missing", "deleted", "a receipt", "interrupted", "in the thread", "here"]) {
+    test(`a finished run's answer is ${where}: the asker gets a truthful result without repeating the work`, async () => {
+      f = await setup({ askAgent: true });
+      const infra = await addInfra();
+      const asked = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+        body: "@infra check the deploy and @dev review it",
+      });
+      const all = await runs();
+      const dev = all.find((r) => r.agentId === f.agent.id);
+      const other = all.find((r) => r.agentId === infra.id);
+      if (!dev || !other || !f.tools) throw new Error("missing agent");
+      const reply =
+        where === "missing"
+          ? null
+          : await insertMessage(f.db, {
+              orgId: f.org.id,
+              channelId: f.general.id,
+              threadId: where === "in the thread" ? asked.id : null,
+              author: { type: "agent", agentId: infra.id, runId: other.id, hop: 1 },
+              body: "The deployment succeeded.",
+              meta: where === "a receipt" ? { bodyCode: "no_reply" } : where === "interrupted" ? { stepLimit: {} } : {},
+            });
+      if (reply && where === "deleted")
+        await f.db.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, reply.id));
+      await f.db
+        .update(schema.agentRuns)
+        .set({ status: "done", replyMessageId: reply?.id ?? null })
+        .where(eq(schema.agentRuns.id, other.id));
+      if (where === "here") {
+        // A later job for this agent in the same channel must not replace the answer with its work link.
+        const later = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+          body: "@infra check the billing queue",
+        });
+        const job = (await runs()).find((r) => r.triggerMessageId === later.id && r.agentId === infra.id);
+        if (!job) throw new Error("no later run");
+        const moved = await moveToBackground({ db: f.db, pubsub: f.pubsub }, job.id, {
+          how: "agent",
+          title: "Check the billing queue",
+          say: "Checking the queue.",
+        });
+        expect(moved).not.toBeNull();
+      }
+      const res = await f.tools.invoke(
+        {
+          db: f.db,
+          orgId: f.org.id,
+          agentId: dev.agentId,
+          runId: dev.id,
+          channelId: dev.channelId,
+          threadRootId: dev.threadRootId,
+          triggerMessageId: dev.triggerMessageId,
+        },
+        {
+          toolUseId: "tu_ask",
+          name: "ask_agent",
+          input: { agent: "@infra", question: "Check the deploy." },
+        },
+      );
+      if (res.type !== "result") throw new Error(res.type);
+      const text = res.output.content;
+      expect(await consultations()).toEqual([]);
+      if (where !== "here" && where !== "in the thread") {
+        expect(text).toContain("no visible reply");
+        expect(text).not.toContain("already answered");
+        expect(text).not.toContain("The deployment succeeded.");
+      } else {
+        expect(text).toContain(`?m=${reply?.id}`);
+        expect(text).toContain("The deployment succeeded.");
+        expect(text).toContain(where === "here" ? "request here" : "in another thread");
+      }
+    });
+  }
+
+  test("its work is still running: the asker reads that it is already working on this, with the work's link", async () => {
+    f = await setup({ askAgent: true, reply: () => ({ chunks: ["ok"] }) });
+    const infra = await addInfra();
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "@infra ajusta a rotina de erros; @dev acompanha",
+    });
+    const runOf = async (agentId: string) => {
+      const [run] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId,
+          channelId: f.general.id,
+          threadRootId: trigger.id,
+          triggerMessageId: trigger.id,
+          trigger: "mention",
+          status: "running",
+          hop: 0,
+        })
+        .returning();
+      if (!run) throw new Error("no run");
+      return run;
+    };
+    const busy = await runOf(infra.id);
+    const moved = await moveToBackground({ db: f.db, pubsub: f.pubsub }, busy.id, {
+      how: "agent",
+      title: "Ajustar a rotina",
+      say: "Vou cuidar disso.",
+    });
+    if (!moved) throw new Error("not moved");
+    const dev = await runOf(f.agent.id);
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: dev.id,
+      channelId: f.general.id,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+    };
+    if (!f.tools) throw new Error("no tools");
+    const res = await f.tools.invoke(ctx, {
+      toolUseId: "tu_ask",
+      name: "ask_agent",
+      input: { agent: "@infra", question: "Ajusta a rotina de erros." },
+    });
+    if (res.type !== "result") throw new Error(res.type);
+    const out = res.output as { content: string };
+    expect(out.content).toStartWith("@infra is already working on this: ");
+    expect(out.content).toContain(`?m=${moved.anchor.id}`);
+    expect(out.content).not.toContain("already answered");
   });
 });
 

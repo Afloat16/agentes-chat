@@ -6,7 +6,7 @@ import {
   type ApiRule,
   WORKSPACE_ACTION_IDS,
 } from "../api/types";
-import { ownActionName } from "./approval-words";
+import { approveAlwaysWords, ownActionName } from "./approval-words";
 import { joinNames } from "./format";
 
 /** A receipt's `params.rule` when it is a rule (`freq`, `timezone`); anything else is none. */
@@ -81,7 +81,8 @@ export function actionTextValues(
   const fieldWords = (group: "issueFields" | "routineFields") =>
     fields.length
       ? joinNames(
-          fields.map((f) => t(`agentActions.${group}.${f}`, { defaultValue: f })),
+          // "assignees" is said with the words of "assignee": one field, whoever has it.
+          fields.map((f) => t(`agentActions.${group}.${f === "assignees" ? "assignee" : f}`, { defaultValue: f })),
           t,
         )
       : t("agentActions.someFields");
@@ -105,21 +106,25 @@ export function actionTextValues(
           v.priority = t(`issues.priorityLower.${str(p.priority)}`, { defaultValue: str(p.priority) });
         }
       }
-      const assigned = a.kind === "issue.assigned" || fields.includes("assignee");
+      // A server of several assignees names the field `assignees`.
+      const assigned = a.kind === "issue.assigned" || fields.includes("assignees") || fields.includes("assignee");
       if (assigned) {
-        // The server writes "person" for a member, "agent" for an agent.
-        const isViewer = viewerUserId && p.assigneeType === "person" && p.assigneeId === viewerUserId;
-        // To the agent itself, to the reader (each language's own "to you": "Te asigné"), or to nobody any more.
+        // Who was given it, by name (the server joins several; none when people only left it). A server of one
+        // assignee also says who it is, so the reader is told "you".
+        const isViewer = Boolean(viewerUserId) && p.assigneeType === "person" && str(p.assigneeId) === viewerUserId;
+        const named = str(p.assigneeName);
+        // To the agent itself, to the reader (each language's own "to you": "Te asigné"), or people only left it.
         if (a.kind === "issue.assigned") {
           if (p.assigneeIsSelf === true) v.context = "self";
           else if (isViewer) v.context = "you";
-          else if (!p.assigneeId) v.context = "none";
+          else if (!p.assigneeId && !named) v.context = "none";
         }
-        v.assignee = isViewer ? t("agentActions.you") : str(p.assigneeName) || t("agentActions.someone");
+        v.assignee = isViewer ? t("agentActions.you") : named || t("agentActions.someone");
       }
       return v;
     }
     case "memory.saved":
+      if (p.team === true) return { text: str(p.text), context: p.rule === true ? "team_rule" : "team" };
       return p.rule === true ? { text: str(p.text), context: "rule" } : { text: str(p.text) };
     case "memory.updated":
     case "memory.forgotten":
@@ -137,6 +142,12 @@ export function actionTextValues(
     }
     case "channel.agent_added":
       return { agentName: str(p.agentName), channel: str(p.channel) || a.target.title || "" };
+    case "channel.lead_changed": {
+      // Made itself responsible, another agent, or the channel left with none.
+      const channel = str(p.channel) || a.target.title || "";
+      if (!str(p.agentName)) return { channel, context: "none" };
+      return p.self === true ? { channel, context: "self" } : { agentName: str(p.agentName), channel };
+    }
     case "channel.created":
       return { name: str(p.name) || a.target.title || "" };
     case "wiki.page_created":
@@ -149,11 +160,13 @@ export function actionTextValues(
     case "thread.closed":
       return { title };
     case "skill.created":
+      // Made when a person asked (`create_skill`), not from its how-tos.
+      return p.asked === true ? { name: str(p.name) || title, context: "asked" } : { name: str(p.name) || title };
     case "skill.updated":
       return { name: str(p.name) || title };
     case "agent.settings_changed": {
       const [only] = fields;
-      const applied = fields.length === 1 && (only === "instructions" || only === "role" || only === "apps");
+      const applied = fields.length === 1 && ["instructions", "role", "apps", "context"].includes(only ?? "");
       return { agentName: str(p.agentName) || title, ...(applied ? { context: only } : {}) };
     }
     case "pr.merged":
@@ -186,10 +199,21 @@ export const workspaceActionContext = (action: string, words: Record<string, str
  * notification) said here, so "Mudei seu status: ausente" never reads "away".
  */
 export function workspaceActionWords(action: string, words: Record<string, string>, t: TFunction) {
+  if (action === "set_permission_holders" && words.permission)
+    return { ...words, short: t(`permissions.${words.permission}.short` as never, { defaultValue: words.permission }) };
   if (action === "set_my_status" && !words.what && words.availability) {
     const key = words.availability === "auto" ? "online" : words.availability;
     return { ...words, what: t(`presence.lower.${key}` as never, { defaultValue: words.availability }) as string };
   }
+  // `set_approvals_level`, `set_agent_approvals_level`: the level as its title on the agent's page ("Nunca perguntar").
+  if (words.level && action.endsWith("approvals_level"))
+    return {
+      ...words,
+      level: t(`approvalsLevel.${words.level}.title` as never, { defaultValue: words.level }) as string,
+    };
+  // `approve_always` (and `_off`, taking it back): what "Aprovar sempre" keeps, as its approval card's button words it.
+  if ((action === "approve_always" || action === "approve_always_off") && words.tool)
+    return { ...words, actions: approveAlwaysWords(t, { approveAlways: alwaysKindOfWords(words) }) };
   if (action === "set_notifications" && words.category)
     return {
       ...words,
@@ -197,6 +221,12 @@ export function workspaceActionWords(action: string, words: Record<string, strin
     };
   return words;
 }
+
+/** The kind an `approve_always` card keeps, from its words (`tool`, and its `actions` one a line). */
+export const alwaysKindOfWords = (words: Record<string, string>) => ({
+  tool: words.tool ?? "",
+  actions: (words.actions ?? "").split("\n").filter(Boolean),
+});
 
 /** A translated sentence's `<b>…</b>` marks as runs, for a surface that draws them itself (React Native has no HTML). */
 export function boldRuns(text: string): { text: string; bold: boolean }[] {
@@ -227,21 +257,33 @@ interface Blend {
   slot?: string;
 }
 
+/** Workspace changes several of which one reply says once: Drive files deleted or restored (`delete_files`). */
+const DRIVE_FILES = ["drive_file_delete", "drive_file_restore"];
+
 /**
  * The kinds whose changes blend into one row (`receiptRows`). The row says `agentActions.several.<kind>`, or the kind's
  * own sentence for a `slot`.
- * ponytail: a workspace change, a renamed conversation, a branch merge and a restricted page stay one row each, their
- * sentences saying more than a name. Give them `several` sentences once agents make many of them in one reply.
+ * An agent's changed settings stay one row each: each has its own "See the change" and Undo.
+ * ponytail: any other workspace change, a renamed conversation, a channel's responsible agent, a branch merge and a
+ * restricted page stay one row each, their sentences saying more than a name. Give them `several` sentences once agents make many of them in one reply.
  */
 const BLENDS: Partial<Record<AgentActionKind, Blend>> = {
   "issue.created": { ref: hashed("number") },
   "issue.updated": { ref: hashed("number"), same: (a) => a.params.fields },
   "issue.assigned": {
     ref: hashed("number"),
-    same: (a) => [a.params.assigneeType ?? null, a.params.assigneeId ?? null],
+    // Who was given them: by id where the server says it, else by the names it wrote.
+    same: (a) =>
+      a.params.assigneeId ? [a.params.assigneeType ?? null, a.params.assigneeId] : (a.params.assigneeName ?? null),
     contexts: ["self", "you", "none"],
   },
-  "memory.saved": { ref: named("text"), contexts: ["rule"], slot: "text" },
+  "memory.saved": {
+    ref: named("text"),
+    // The team's memory and the agent's own never share a sentence.
+    same: (a) => a.params.team === true,
+    contexts: ["rule", "team_rule", "team"],
+    slot: "text",
+  },
   "memory.updated": { ref: named("text"), slot: "text" },
   "memory.forgotten": { ref: named("text"), slot: "text" },
   "routine.created": { ref: named("name") },
@@ -252,17 +294,20 @@ const BLENDS: Partial<Record<AgentActionKind, Blend>> = {
   "wiki.page_created": { ref: named("title") },
   "wiki.page_edited": { ref: named("title") },
   "thread.closed": { ref: named("title") },
-  "skill.created": { ref: named("name") },
+  "skill.created": { ref: named("name"), contexts: ["asked"] },
   "skill.updated": { ref: named("name") },
-  "agent.settings_changed": { ref: named("agentName") },
   "pr.merged": { ref: hashed("number"), same: (_a, v) => v.repo },
+  "workspace.changed": {
+    ref: (v) => (DRIVE_FILES.includes(v.context ?? "") ? (v.title ?? "") : ""),
+    contexts: DRIVE_FILES,
+  },
 };
 
 /**
- * A sentence that says what changed (a status, a priority, paused or resumed, an agent's instructions, role or apps): a
+ * A sentence that says what changed (a status, a priority, paused or resumed): a
  * row of several would drop it, so each such change keeps its row.
  */
-const SAYS_WHAT = new Set(["status", "priority", "paused", "resumed", "instructions", "role", "apps"]);
+const SAYS_WHAT = new Set(["status", "priority", "paused", "resumed"]);
 /** Fields whose words are one routine's ("o que pode fazer sozinha", "quando posta"): never said of several. */
 const OWN_FIELDS = new Set(["access", "report"]);
 
@@ -355,6 +400,22 @@ const say = (t: TFunction, key: string, values: Record<string, string>, context?
     context ? { ...values, context } : values,
   );
 
+/** How many things a row names before "and N more": its tip, and the list a tap opens, say every one. */
+const REFS_SHOWN = 3;
+
+/**
+ * A row's references as its sentence lists them: every one up to one more than `REFS_SHOWN`, else the first ones and
+ * how many more ("**#58**, **#59**, **#60** e mais 37"), so a folder of 40 files is one line, not a wall of names.
+ */
+function refsText(refs: NonNullable<ReceiptRow["refs"]>, t: TFunction) {
+  const slots = refs.map((_, i) => slot(i));
+  if (slots.length <= REFS_SHOWN + 1) return joinNames(slots, t);
+  return joinNames(
+    [...slots.slice(0, REFS_SHOWN), t("agentActions.several.more", { count: slots.length - REFS_SHOWN })],
+    t,
+  );
+}
+
 /**
  * A row's sentence in parts: a change on its own says its sentence with its target in bold ("Criei a tarefa **#58** ·
  * …"), several say one with each reference in bold, opening that one ("Criei as tarefas **#58**, **#59** e **#60**"),
@@ -372,24 +433,17 @@ export function receiptPieces(
   const refs = row.refs;
   const how = BLENDS[first.kind];
   if (!refs || how?.slot) {
-    // What a memory keeps is words: all of them in the kind's own sentence, each opening its own memory.
-    const all =
-      refs && how?.slot
-        ? {
-            [how.slot]: joinNames(
-              refs.map((_, i) => slot(i)),
-              t,
-            ),
-          }
-        : {};
+    // What a memory keeps is words: in the kind's own sentence (the first ones), each opening its own memory.
+    const all = refs && how?.slot ? { [how.slot]: refsText(refs, t) } : {};
     return parts(say(t, actionTextKey(first), { ...values, ...all }, context), refs, first, false);
   }
   const own = context && how?.contexts?.includes(context) ? context : undefined;
-  const refsText = joinNames(
-    refs.map((_, i) => slot(i)),
-    t,
+  return parts(
+    say(t, `agentActions.several.${first.kind}`, { ...values, refs: refsText(refs, t) }, own),
+    refs,
+    null,
+    true,
   );
-  return parts(say(t, `agentActions.several.${first.kind}`, { ...values, refs: refsText }, own), refs, null, true);
 }
 
 /**

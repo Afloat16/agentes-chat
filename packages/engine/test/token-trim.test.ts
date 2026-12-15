@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { MACHINE_PROTOCOL_VERSION, typingTopic } from "@agenteschat/adapters";
+import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { asc, eq, schema } from "@agenteschat/db";
 import { createAnthropicProvider, type ModelMessage, type ModelRequest, systemText } from "@agenteschat/providers";
 import {
@@ -10,12 +10,12 @@ import {
   createAgent,
   createBlockToolSource,
   createContextToolSource,
+  createCredential,
   createJobHandlers,
   createWorkToolSource,
   drainOutbox,
   EVERY_TOOL,
   flattenContent,
-  getMessage,
   grantScopes,
   historyStart,
   insertMessage,
@@ -24,16 +24,19 @@ import {
   openDm,
   postPersonMessage,
   presentTools,
+  publishTyping,
   type ToolContext,
   toTurns,
 } from "../src";
-import { TYPING_GRACE_MS, typingLogFor, waitForBurst } from "../src/burst";
+import { saveTools } from "../src/context/tool-history";
 import {
   compactToolResults,
   cutOldToolSteps,
   cutResultIds,
+  estimateRequestTokens,
   fitContextWindow,
   KEEP_TOOL_STEPS,
+  sentToolSteps,
 } from "../src/context-budget";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -197,7 +200,7 @@ test("B8: a cut history starts at an anchor that stays while the window slides",
   for (const [k, id] of starts.entries()) expect(ids.indexOf(id as string) - k).toBeLessThan(12);
 });
 
-test("B9: long messages before the last eight read cut, with the id expand reopens them by", async () => {
+test("B9: long messages before the last eight read cut, with the id expand reopens them by; a person's stay whole up to a bound", async () => {
   const at = Date.now() - 60_000;
   const long = "relatório ".repeat(400);
   const history = Array.from(
@@ -205,26 +208,32 @@ test("B9: long messages before the last eight read cut, with the id expand reope
     (_, i) =>
       ({
         id: `00000000-0000-7000-8000-0000000000${String(i).padStart(2, "0")}`,
-        authorType: "person",
-        authorUserId: "u1",
-        authorAgentId: null,
-        body: i === 1 || i === 10 ? long : `m${i}`,
+        ...(i === 1
+          ? { authorType: "agent", authorUserId: null, authorAgentId: "a2" }
+          : { authorType: "person", authorUserId: "u1", authorAgentId: null }),
+        body: i === 1 || i === 2 || i === 10 ? long : i === 3 ? long.repeat(3) : `m${i}`,
         meta: {},
         createdAt: new Date(at + i * 1000),
       }) as unknown as Message,
   );
-  const names = new Map([["u1", "Ana"]]);
+  const names = new Map([
+    ["u1", "Ana"],
+    ["a2", "Bia"],
+  ]);
   const text = JSON.stringify(toTurns(history, "agent", names, history.at(-1)?.id, { cutOld: true }));
   expect(text).toContain(`more characters; expand ${history[1]?.id} reopens it`);
-  // In the last eight: whole.
+  // A person's own message, however old, and any in the last eight: whole.
+  expect(text).not.toContain(`expand ${history[2]?.id}`);
   expect(text).not.toContain(`expand ${history[10]?.id}`);
-  expect(text.split(long).length - 1).toBe(1);
+  expect(text.split(long).length - 1).toBe(2);
+  // Except a pasted log or document past LONG_OLD_PERSON_MESSAGE: it would ride whole in every later run.
+  expect(text).toContain(`more characters; expand ${history[3]?.id} reopens it`);
   // The cut moves at anchors, a few messages at a time: the cached history changes on few runs, not on every one.
   const reports = Array.from(
     { length: 40 },
     (_, i) =>
       ({
-        ...history[0],
+        ...history[1],
         id: `00000000-0000-7000-8000-${i.toString(16).padStart(12, "0")}`,
         body: long,
         createdAt: new Date(at + i * 1000),
@@ -286,7 +295,7 @@ const toolRun = (steps: number): ModelMessage[] => [
     ];
   }).flat(),
 ];
-const withExpand = [{ name: "expand" }, { name: "read_log" }];
+const withExpand = ["expand", "read_log"].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
 
 test("B12: old tool calls and results read cut, reopened by expand; the last steps, errors and answers whole", () => {
   const steps = 14;
@@ -332,6 +341,15 @@ test("B12: old tool calls and results read cut, reopened by expand; the last ste
   expect(size(cut)).toBeLessThan(size(run) * 0.8);
 });
 
+test("B12: another provider's run reads every tool result whole until it passes a quarter of its window", () => {
+  const run = toolRun(14);
+  expect(sentToolSteps(run, withExpand, "gpt-6-sol")).toBe(run);
+  // The agent's smaller limit is the window it reads.
+  const tight = 2 * estimateRequestTokens({ system: [], messages: run });
+  expect(sentToolSteps(run, withExpand, "gpt-6-sol", tight)).toEqual(cutOldToolSteps(run, withExpand));
+  expect(sentToolSteps(run, withExpand, "claude-sonnet-5-5", tight)).toBe(run);
+});
+
 test("B12: a compaction that removes old results keeps every cut one's text whole for expand", async () => {
   const run = toolRun(14);
   // A screenshot on a cut result: the only part of it a compaction may still take.
@@ -359,28 +377,76 @@ test("B12: a compaction that removes old results keeps every cut one's text whol
   for (const id of cut) expect(results.get(id)?.content, id).toBe(`linha ${id.slice(6)} `.repeat(400));
   expect(results.get("toolu_0")?.images).toBeUndefined();
   // A result the view shows whole may still go, with the placeholder.
-  expect([...(fitted?.removed ?? [])].some((id) => results.get(id)?.content.startsWith("[Result removed"))).toBe(true);
+  const placeholder = [...(fitted?.removed ?? [])]
+    .map((id) => results.get(id)?.content ?? "")
+    .find((c) => c.includes("[Removed to save space"));
+  // Its start and end, the call's name, and that only a new call brings the middle back.
+  expect(placeholder).toMatch(
+    /^.{500}\n\[…\]\n.{100}\n\[Removed to save space: \d+ of this \w+ result's \d+ characters, in the middle\. They can't be reopened: call the tool again only if you need them\.\]$/s,
+  );
+});
+
+/** Fixture @dev thinking with an OpenAI model (`f.openaiProvider` answers). */
+async function devOnOpenAi(fx: Fixture) {
+  const key = await createCredential(fx.db, fx.keyWrapper, fx.owner.id, fx.org.id, {
+    provider: "openai",
+    label: "openai",
+    apiKey: "sk-proj-openai-9999",
+  });
+  await fx.db
+    .update(schema.agents)
+    .set({ model: "gpt-6-sol", credentialId: key.id })
+    .where(eq(schema.agents.id, fx.agent.id));
+}
+
+const logPage = (i: number) => `log ${i}: ${"erro de conexão ".repeat(1300)}`;
+
+/** An agent with a tool that reads long deploy log pages. */
+const logReads = () => ({
+  contextTools: true,
+  toolSources: [
+    {
+      name: "logs",
+      tools: async () => [
+        {
+          name: "read_log",
+          description: "Read a deploy log page.",
+          inputSchema: { type: "object", properties: { page: { type: "number" } }, additionalProperties: false },
+          scope: "context:read",
+          execute: async (input: Record<string, unknown>) => ({ content: logPage(Number(input.page)) }),
+        },
+      ],
+    },
+  ],
+});
+
+test("B12: on Claude's own API a run's history stays as sent: each call starts with the one before, nothing cut", async () => {
+  const reads = 14;
+  f = await setup({
+    ...logReads(),
+    reply: (_r, n) =>
+      n <= reads
+        ? { chunks: [], toolUses: [{ id: `toolu_read_${n}`, name: "read_log", input: { page: n } }] }
+        : { chunks: ["ok"] },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev lê os logs",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const calls = agentCalls(f);
+  expect(calls.length).toBe(reads + 1);
+  // A thinking block reads back only after the same bytes: a cut moving every few steps dropped them all.
+  for (let i = 1; i < calls.length; i++) {
+    const before = JSON.stringify((calls[i - 1] as ModelRequest).messages).slice(0, -1);
+    expect(JSON.stringify((calls[i] as ModelRequest).messages).startsWith(before), `call ${i}`).toBe(true);
+  }
+  expect(JSON.stringify(calls.at(-1)?.messages)).not.toContain("reopens it whole");
 });
 
 test("B12: an agent that needs a cut tool result calls expand and reads it whole", async () => {
-  const log = (i: number) => `log ${i}: ${"erro de conexão ".repeat(300)}`;
   const reads = 9;
   f = await setup({
-    contextTools: true,
-    toolSources: [
-      {
-        name: "logs",
-        tools: async () => [
-          {
-            name: "read_log",
-            description: "Read a deploy log page.",
-            inputSchema: { type: "object", properties: { page: { type: "number" } }, additionalProperties: false },
-            scope: "context:read",
-            execute: async (input) => ({ content: log(Number(input.page)) }),
-          },
-        ],
-      },
-    ],
+    ...logReads(),
     reply: (_r, n) =>
       n <= reads
         ? { chunks: [], toolUses: [{ id: `toolu_read_${n}`, name: "read_log", input: { page: n } }] }
@@ -388,11 +454,16 @@ test("B12: an agent that needs a cut tool result calls expand and reads it whole
           ? { chunks: [], toolUses: [{ id: "toolu_expand", name: "expand", input: { item_id: "toolu_read_1" } }] }
           : { chunks: ["ok"] },
   });
+  // Claude's own API never cuts (above): another provider's does, once the run passes a quarter of its window.
+  await devOnOpenAi(f);
+  await f.db.update(schema.agents).set({ contextTokens: 200_000 }).where(eq(schema.agents.id, f.agent.id));
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
     body: "@dev lê os logs",
   });
   await drainOutbox(f.db, f.handlers);
-  const calls = agentCalls(f);
+  const calls = f.openaiProvider.calls
+    .map((c) => c.request)
+    .filter((r) => (r.tools?.length ?? 0) > 0 && r.maxTokens > 0);
   const results = (r: ModelRequest) =>
     r.messages
       .flatMap((m) => (typeof m.content === "string" ? [] : m.content))
@@ -402,7 +473,7 @@ test("B12: an agent that needs a cut tool result calls expand and reads it whole
   expect(results(before)[0]?.content).toContain("expand toolu_read_1 reopens it whole");
   const last = calls.at(-1) as ModelRequest;
   const reopened = results(last).find((b) => b.toolUseId === "toolu_expand");
-  expect(reopened?.content).toBe(`Tool call read_log {"page":1}\n\nResult:\n${log(1)}`);
+  expect(reopened?.content).toBe(`Tool call read_log {"page":1}\n\nResult:\n${logPage(1)}`);
   // The run's transcript keeps every result whole; the request reads the old ones cut.
   const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
   const kept = (row?.transcript as { messages: ModelMessage[] } | undefined)?.messages.slice(0, last.messages.length);
@@ -447,7 +518,8 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
       triggerMessageId: said.id,
     };
   };
-  await runOf("session-a", toolRun(9));
+  const original = toolRun(9);
+  const first = await runOf("session-a", original);
   const later = await runOf("session-a", toolRun(0));
   const other = await runOf("session-b", toolRun(0));
   const expand = async (ctx: ToolContext) => {
@@ -458,19 +530,32 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
     `Tool call read_log {"note":"xxxxxxxxxx","page":4}\n\nResult:\n${"linha 4 ".repeat(400)}`,
   );
   expect(await expand(other)).toMatchObject({ isError: true, content: "Not found." });
+  if (!first.runId) throw new Error("missing first run");
+  const ids = new Set(["toolu_4"]);
+  const messages = compactToolResults(original, ids, new Set(), ids);
+  const savedTools = saveTools([], original, ids);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ transcript: { messages, savedTools } })
+    .where(eq(schema.agentRuns.id, first.runId));
+  expect((await expand(first))?.content).toContain("linha 4 ".repeat(400));
+  expect(await expand(later)).toMatchObject({ isError: true, content: "Not found." });
+  // An evicted call must not tell the model to expand the same id again.
+  await f.db.update(schema.agentRuns).set({ transcript: { messages } }).where(eq(schema.agentRuns.id, first.runId));
+  expect(await expand(first)).toMatchObject({ isError: true, content: "Not found." });
 });
 
-test("B10: during the quiet window the first call's prompt is pre-warmed: the same request with no output", async () => {
+test("B10: while the person is still typing, the first call's prompt is pre-warmed: the same request with no output", async () => {
   f = await setup({
     contextTools: true,
     react: true,
-    // Long enough that the run reaches its window while it is still open on a machine busy with other test files:
-    // with 300 ms the run sometimes got there after it, and then there is rightly no pre-warm (the test below).
-    quietMs: 2000,
+    // The hold ends four windows from the message: long enough to be reached on a machine busy with other test files.
+    quietMs: 600,
     reply: (r) => (r.maxTokens === 0 ? { chunks: [], usage: { outputTokens: 0 } } : { chunks: ["Oi!"] }),
   });
   const handlers = createJobHandlers({ ...f.jobDeps, prewarm: true });
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await publishTyping(f.pubsub, { channelId: f.general.id, threadId: null, userId: f.owner.id });
   await drainOutbox(f.db, handlers);
   const [warm, real] = f.provider.calls.map((c) => c.request);
   expect(warm?.maxTokens).toBe(0);
@@ -486,7 +571,7 @@ test("B10: during the quiet window the first call's prompt is pre-warmed: the sa
   expect(body.stream).toBe(false);
 });
 
-test("B10: no pre-warm when the quiet window is already over: it would only delay the first call", async () => {
+test("B10: no pre-warm when nobody is typing: it would only delay the first call", async () => {
   f = await setup({
     contextTools: true,
     react: true,
@@ -495,58 +580,9 @@ test("B10: no pre-warm when the quiet window is already over: it would only dela
   });
   const handlers = createJobHandlers({ ...f.jobDeps, prewarm: true });
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
-  // The run starts after its window (a busy worker, a slow context).
-  await Bun.sleep(400);
   await drainOutbox(f.db, handlers);
   expect(f.provider.calls.map((c) => c.request.maxTokens > 0)).toEqual([true]);
 });
-
-test("B11: the quiet window ends early when the person isn't typing, and lasts while they are", async () => {
-  f = await setup({ contextTools: true });
-  const log = typingLogFor(f.pubsub);
-  const sent = async (body: string) => {
-    const posted = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
-      body,
-    });
-    const m = await getMessage(f.db, f.org.id, posted.id);
-    if (!m) throw new Error("not posted");
-    return m;
-  };
-  const typed = () =>
-    f.pubsub.publish(typingTopic, {
-      type: "user.typing",
-      channelId: f.general.id,
-      threadId: null,
-      userId: f.owner.id,
-      ttlMs: 6000,
-    });
-  // Typing for the message itself, before it was sent, is no sign of another.
-  await typed();
-  await Bun.sleep(5);
-  const alone = await sent("@dev oi");
-  await waitForBurst(f.db, alone, 2500, undefined, log);
-  const quiet = Date.now() - alone.createdAt.getTime();
-  expect(quiet).toBeGreaterThanOrEqual(TYPING_GRACE_MS - 10);
-  expect(quiet).toBeLessThan(2300);
-
-  const typing = await sent("@dev oi");
-  setTimeout(() => void typed(), 300);
-  await waitForBurst(f.db, typing, 2500, undefined, log);
-  expect(Date.now() - typing.createdAt.getTime()).toBeGreaterThanOrEqual(2490);
-
-  // Typed while the run still read its context, before its wait started: still heard.
-  const early = await sent("@dev oi");
-  await Bun.sleep(300);
-  await typed();
-  await Bun.sleep(1100);
-  await waitForBurst(f.db, early, 2500, undefined, log);
-  expect(Date.now() - early.createdAt.getTime()).toBeGreaterThanOrEqual(2490);
-
-  // Sent through a connected AI app (ADR 0119): no typing ever comes from there, so the whole window.
-  const viaApp = await sent("@dev oi");
-  await waitForBurst(f.db, { ...viaApp, meta: { via: { kind: "app", name: "Claude" } } }, 2500, undefined, log);
-  expect(Date.now() - viaApp.createdAt.getTime()).toBeGreaterThanOrEqual(2490);
-}, 20_000);
 
 /**
  * The agent on Claude Code on a paired computer, with a teammate and a second person: three turns, a DM from the
@@ -614,6 +650,7 @@ async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
             cacheRead: 8000,
             calls: 3,
             maxUncached: 700,
+            maxContext: 8200,
           };
           yield { type: "done", text: "ok" };
         },
@@ -656,6 +693,7 @@ const ruleLines = (t: BrainTurn) =>
             l &&
             l !== "This conversation" &&
             l !== "Options to pick from" &&
+            l !== "How you work here" &&
             !l.startsWith('"# This turn" and "# This conversation"'),
         ),
     ),
@@ -668,6 +706,7 @@ const toolsSetup = (judge?: NonNullable<Parameters<typeof setup>[0]>["judge"], t
     askUser: true,
     askAgent: true,
     react: true,
+    sayNow: true,
     followUps: true,
     workTools: true,
     blockTools: true,
@@ -701,10 +740,14 @@ test("Claude Code: two sessions of one agent list the same tools, every one it h
   // By name, the search over them last.
   expect(listed.slice(-2)).toEqual(["find_tools", "use_tool"]);
   expect(listed.slice(0, -2)).toEqual(listed.slice(0, -2).sort());
-  // "What you can do" names them all, and how to search them.
-  expect(dmTurn.turn.system).toContain("`list_issues`");
-  expect(dmTurn.turn.system).toContain("- Search all your tools by what you need with `find_tools`");
-  expect(dmTurn.turn.system).not.toContain("- On demand:");
+  // The line before slow work (ADR 0207) is in hand from the first round, never behind a computer brain's tool search.
+  const upFront = (JSON.parse(dmTurn.tools) as { name: string; upFront?: boolean }[]).filter((t) => t.upFront);
+  expect(upFront.map((t) => t.name)).toEqual(["say_now"]);
+  // "What you can do" names them all, and how to search them, once per session: it follows the run's tools.
+  expect(conversationOf(dmTurn.turn)).toContain("`list_issues`");
+  expect(conversationOf(dmTurn.turn)).toContain("- Search all your tools by what you need with `find_tools`");
+  expect(conversationOf(dmTurn.turn)).not.toContain("- On demand:");
+  expect(dmTurn.turn.system).not.toContain("# What you can do");
 
   // Listed in a run nobody can answer a card in or move to the background: each says why, and what to do instead.
   const [run] = await f.db.select().from(schema.agentRuns).orderBy(asc(schema.agentRuns.createdAt)).limit(1);
@@ -744,7 +787,12 @@ test("Claude Code: the system text is the same in every conversation; what holds
   expect(channelTurn.tools.length + channelTurn.turn.system.length).toBeGreaterThan(30_000);
   for (const t of [dmTurn, channelTurn]) {
     const conversation = conversationOf(t.turn);
-    expect(conversation).toStartWith("# This conversation\n\n## Your team\n");
+    expect(conversation).toStartWith("# This conversation\n\n## How you work here\n- Before work that takes");
+    expect(conversation).toContain("\n\n## What you can do\nYou can:\n");
+    // Its limit counts the computer's own tools, there too.
+    expect(conversation).toContain("Beyond this list and your computer's own tools, you can't.");
+    expect(conversation).not.toContain("Beyond this, you can't.");
+    expect(conversation).toContain("\n\n## Your team\n");
     // Under a heading of its own, not read as part of "## Your team".
     expect(conversation).toContain("\n\n## Options to pick from\n- When you end by asking the person to pick");
     expect(t.turn.system).not.toContain("# Your team");
@@ -755,10 +803,11 @@ test("Claude Code: the system text is the same in every conversation; what holds
   expect(followUp.turn.session?.resume).toBe(true);
   expect(followUp.prompt).not.toContain("## Your team\n");
   expect(followUp.prompt.length).toBeLessThan(1200);
-  // The turn's calls and its largest uncached one stay on its step, to tell more calls from bigger ones.
+  // The turn's calls, its largest uncached one and its biggest step stay on its step, to tell more calls from bigger ones.
   const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "model_call"));
   expect(steps).toHaveLength(3);
-  for (const step of steps) expect(step.data).toMatchObject({ calls: 3, maxUncached: 700, toolSearches: 1 });
+  for (const step of steps)
+    expect(step.data).toMatchObject({ calls: 3, maxUncached: 700, maxContext: 8200, toolSearches: 1 });
 }, 20_000);
 
 test("Claude Code: no rule is lost moving what holds for one conversation out of the system text", async () => {

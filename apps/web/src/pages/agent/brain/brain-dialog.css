@@ -27,6 +27,13 @@
 .bd .bd-glide > .bd-screen:not(:last-child) > .ac-dialog__body.ac-dialog__body {
   padding-bottom: 4px;
 }
+/* On touch a small button's target grows past its plate (the kit's): a sign-in's buttons at the middle's end keep that
+   room, or the middle would scroll by a sliver. */
+@media (pointer: coarse) {
+  .bd .bd-glide > .bd-screen:not(:last-child) > .ac-dialog__body.ac-dialog__body {
+    padding-bottom: calc((var(--touch-target) - var(--control-h-sm)) / 2);
+  }
+}
 /* With none (a sign-in whose actions aren't there yet), it keeps the dialog's edge at its foot. */
 .bd .bd-glide > .bd-screen:last-child > .ac-dialog__body.ac-dialog__body,
 .bd .bd-glide:has(> .arrival-chat__acts:empty) > .bd-screen > .ac-dialog__body.ac-dialog__body {
@@ -84,6 +91,13 @@
   flex-direction: column;
   gap: 8px;
 }
+/* Under the account in use: it goes on with the next account of the order at a limit (ADR 0041 §6). */
+.bd-moves {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--muted);
+}
 /* Whom a switch is for, then the account it goes to: the body's own gap between them, no margin of the cards' own. */
 .bd .arrival-for {
   margin-bottom: 0;
@@ -98,79 +112,10 @@
     transition: box-shadow 140ms var(--out);
   }
 }
-/* Its limits under it, from the mark's edge: name, bar, how much, when it renews; the columns line up. */
-.bd-wins {
-  display: grid;
-  grid-template-columns: max-content minmax(48px, 1fr) max-content max-content;
-  column-gap: 12px;
-  row-gap: 8px;
-  align-items: center;
-  margin: 4px 2px 6px;
-  padding-inline-start: 44px;
-  color: var(--ink2, var(--ink));
-  font-size: 13px;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-}
-.bd-win {
-  display: contents;
-}
-.bd-win__bar {
-  display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  overflow: hidden;
-}
-.bd-win__bar i {
-  display: block;
-  width: var(--used);
-  height: 100%;
-  border-radius: 3px;
-  background: var(--ink-muted);
-}
-.bd-win[data-level="almost"] .bd-win__bar i,
-.bd-win[data-level="critical"] .bd-win__bar i {
-  background: var(--attention);
-}
-.bd-win[data-level="limited"] .bd-win__bar i {
-  background: var(--faint);
-}
-.bd-win__n {
-  min-width: 34px;
-  text-align: end;
-}
-.bd-win[data-level="almost"] .bd-win__n,
-.bd-win[data-level="critical"] .bd-win__n {
-  color: var(--attention);
-}
-.bd-win__at {
-  color: var(--ink-muted);
-  font-size: 12.5px;
-  text-align: end;
-  white-space: nowrap;
-}
-.bd-wins__age {
-  grid-column: 1 / -1;
-  color: var(--faint);
-  font-size: 12.5px;
-}
-/* On a phone the limits start at the row's edge, and when each renews goes under its bar. */
-@media (max-width: 480px) {
-  .bd-wins {
-    grid-template-columns: max-content minmax(32px, 1fr) max-content;
-    padding-inline-start: 0;
-  }
-  .bd-win__at {
-    grid-column: 1 / -1;
-    margin-top: -6px;
-    text-align: start;
-  }
-}
+
 /* The bars fill from empty as the screen comes in. */
 @media (prefers-reduced-motion: no-preference) {
-  .bd .arrival-have__meter i,
-  .bd-win__bar i {
+  .bd .arrival-have__meter i {
     animation: bd-fill 640ms var(--out) both;
   }
 }
@@ -181,7 +126,7 @@
 }
 
 /* ---------- a line per setting ---------- */
-/* Its name, its value, the way in; the names share one column across the lines (subgrid). */
+/* Its name at the start, its value at the end before the way in (a settings list's row); the chevrons share one edge. */
 .bd-lines {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) 16px;
@@ -208,15 +153,21 @@
 .bd-line--still {
   cursor: default;
 }
-.bd-line__k {
-  color: var(--ink-muted);
+/* With no way in, the value ends where the others' chevrons do. */
+.bd-line--still > .bd-line__v {
+  grid-column: 2 / -1;
+}
+.bd-line:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .bd-line__v {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   min-width: 0;
-  font-weight: 600;
+  color: var(--ink-muted);
 }
 .bd-line__v > .ac-icon,
 .bd-line__v > .ac-brand {
@@ -237,8 +188,37 @@
 .bd-line[aria-expanded="true"] > .bd-line__chev {
   transform: rotate(180deg);
 }
-.bd-line:hover .bd-line__k {
+.bd-line:enabled:hover :is(.bd-line__v, .bd-line__chev) {
   color: var(--ink);
+}
+/* "Add account": a mark before each name, and the other plans, folded open, start past the mark of their line. */
+.bd-line__k--mark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.bd-line__mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--ink);
+}
+.bd-line__mark > :is(.ac-brand, .ac-icon) {
+  width: 20px;
+  height: 20px;
+}
+.bd-line--inner > .bd-line__k--mark {
+  padding-left: 32px;
+}
+/* The folded plans sit in the lines' own grid. */
+.bd-lines__group {
+  display: contents;
+}
+.bd-lines--add > .bd-line:last-child {
+  border-bottom: 1px solid var(--line);
 }
 html:not([data-pointer]) .bd-line:focus-visible {
   outline: none;
@@ -265,10 +245,6 @@ html:not([data-pointer]) .bd-line:focus-visible {
   gap: 8px;
   padding: 2px 2px 14px;
 }
-/* The line above already names it: the ramp keeps its hint on the head and its name for whoever reads it aloud. */
-.bd-fold .ac-effort__head > span:first-child {
-  display: none;
-}
 .bd-fold__hint {
   margin: 0;
   color: var(--ink-muted);
@@ -282,26 +258,10 @@ html:not([data-pointer]) .bd-line:focus-visible {
     transition: none;
   }
 }
-/* A switch's line: the words (and their ⓘ) first, the switch at the end of the first line. */
-.bd-switch,
 .bd-row {
   grid-column: 1 / -1;
   padding: 11px 2px;
   border-top: 1px solid var(--line);
-}
-.bd-switch {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-  align-items: start;
-  font-size: 14.5px;
-  line-height: 22px;
-}
-.bd-switch__k {
-  min-width: 0;
-}
-.bd-switch > .ac-switch {
-  margin-top: 1px;
 }
 /* "Atende outras pessoas" reads like the switch lines around it: its words in the same size and weight, its terms
    under them. */
@@ -340,7 +300,7 @@ html:not([data-pointer]) .bd-line:focus-visible {
 
 /* ---------- choices without a mark (the models, the computers) ---------- */
 .bd .arrival-have__row.bd-pick {
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 /* Over the account line's colour (arrival.css) by specificity, never by which sheet links last. */
 .arrival-have__line.bd-pick__hint {
