@@ -1,7 +1,18 @@
 import type { ArtifactDetail, ArtifactKind } from "@agenteschat/client";
-import { extensionOf, fileIcon, isMarkdownFile, previewKind, previewType } from "@agenteschat/client/lib/files";
+import {
+  extensionOf,
+  fileIcon,
+  formatBytes,
+  hasThumbnail,
+  isCodeName,
+  isJsonFile,
+  isMarkdownFile,
+  previewKind,
+  previewType,
+} from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
 import { type LiveScreen, liveRoute, opensLive, type PhoneLiveKind } from "../live-files/routes";
+import { albumHeight } from "./mosaic";
 
 /**
  * Files on a message: which ones show as pictures, the card's tile and
@@ -66,6 +77,48 @@ const VIDEO_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-m4v", "vid
 export const VIDEO_EXT = new Set(["mp4", "mov", "m4v", "webm"]);
 /** Names that say "picture": while the details load, and when the stored type doesn't (an upload typed as bytes). */
 export const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "heif"]);
+
+/** Use the upload type first, then the name on older messages. Details arriving cannot move the caption. */
+interface PhotoRef {
+  title?: string | undefined;
+  deleted?: boolean;
+  name?: string;
+  contentType?: string;
+}
+
+export function photoRef(file: PhotoRef) {
+  if (file.deleted) return false;
+  const mime = previewType(file.contentType ?? "");
+  return mime && mime !== "application/octet-stream"
+    ? IMAGE_TYPES.has(mime)
+    : IMAGE_EXT.has(extensionOf(file.name || file.title || ""));
+}
+
+/** A standalone photo or an album can carry a caption. A single video keeps the inline player. */
+export function photoCaption(files: readonly PhotoRef[], local: readonly { type: string }[] = []): boolean {
+  if (files.length) {
+    if (local.length) return false;
+    return files.every((file) => photoRef(file) || (files.length > 1 && videoRef(file)));
+  }
+  return (
+    local.length > 0 &&
+    local.every((f) => f.type.startsWith("image/") || (local.length > 1 && f.type.startsWith("video/")))
+  );
+}
+
+export function videoRef(file: PhotoRef) {
+  if (file.deleted) return false;
+  const mime = previewType(file.contentType ?? "");
+  return mime && mime !== "application/octet-stream"
+    ? VIDEO_TYPES.has(mime)
+    : VIDEO_EXT.has(extensionOf(file.name || file.title || ""));
+}
+
+/** The same quiet line before and after an upload. A missing size or extension leaves no dangling separator. */
+export function fileFacts(name: string, size: number | undefined, locale: string): string {
+  const ext = extensionOf(name).toUpperCase();
+  return [ext, size === undefined ? "" : formatBytes(locale, size)].filter(Boolean).join(" · ");
+}
 const TEXT_EXT = new Set(["txt", "log", "csv", "tsv", "json", "yml", "yaml", "toml", "xml", "ini", "env"]);
 
 /** Non-file artifacts: the extension their download gets (as the server names them). */
@@ -98,7 +151,7 @@ const KIND_TYPE: Record<Exclude<ArtifactKind, "file">, FileTypeKey> = {
   canvas: "canvas",
 };
 
-export { extensionOf, isCodeName } from "@agenteschat/client/lib/files";
+export { extensionOf, isCodeName, stillAt, videoClock } from "@agenteschat/client/lib/files";
 
 /** The tile's label: "MD", "PDF", "JPEG" (4 letters at most); "" → the caller shows an icon. */
 export const extLabel = (ext: string) => ext.slice(0, 4).toUpperCase();
@@ -144,7 +197,8 @@ export function fileInfo(a: Pick<ArtifactDetail, "kind" | "title" | "content">):
     // A page is shown as a page (its source isn't the point), before the text types it is one of.
     else if (mime === "text/html" || ext === "html" || ext === "htm") view = "html";
     else if (isMarkdownFile(name, mime)) view = "markdown";
-    else if (TEXT_EXT.has(ext) || mime.startsWith("text/")) view = "text";
+    else if (TEXT_EXT.has(ext) || mime.startsWith("text/") || isJsonFile(name, mime) || (untyped && isCodeName(name)))
+      view = "text";
     return { name, view, type: fileType(name, mime, view), ext: extLabel(ext), size: c.size, mime };
   }
   const ext = KIND_EXT[c.kind];
@@ -190,31 +244,71 @@ function fileType(name: string, mime: string, view: FileView): FileTypeKey {
  */
 export const videoHeight = (width: number) => Math.round((width * 9) / 16);
 
-/** "0:07", "12:05", "1:02:09": a video's time. */
-export function videoClock(seconds: number): string {
-  const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
-}
-
 /** A lone picture's height for `width`: one box (4:3), the picture whole inside it, for the video's reason. */
 export const singleImageHeight = (width: number) => Math.round(width * 0.75);
 
-/** The tallest a lone picture of known shape gets (a portrait one narrows to fit). */
-export const MAX_PICTURE_HEIGHT = 400;
+/** Keep a long screenshot wide enough to recognise. Only the preview uses this crop. */
+export const MIN_PHOTO_RATIO = 3 / 4;
+
+function fitBox(width: number, maxHeight: number, ratio: number) {
+  const height = Math.round(width / ratio);
+  return height <= maxHeight ? { width, height } : { width: Math.round(maxHeight * ratio), height: maxHeight };
+}
 
 /**
- * A lone picture's box at most `width` wide: in its own proportions when its size is known (`ratio`, as the web's
- * `[data-ratio]` tile), no taller than `MAX_PICTURE_HEIGHT`; else the one 4:3 box.
+ * A lone photo fits inside the space of a four-tile album, even in a narrow reply. Keep the same frame while
+ * uploading and once sent. Older messages with no dimensions reserve a 4:3 box before decoding.
  */
-export function singleImageBox(width: number, ratio: number | undefined): { width: number; height: number } {
-  if (!ratio) return { width, height: singleImageHeight(width) };
-  const height = Math.round(width / ratio);
-  return height <= MAX_PICTURE_HEIGHT
-    ? { width, height }
-    : { width: Math.round(MAX_PICTURE_HEIGHT * ratio), height: MAX_PICTURE_HEIGHT };
+export function singleImageBox(
+  width: number,
+  ratio: number | undefined,
+  bubbled = false,
+): { width: number; height: number } {
+  const available = bubbled ? Math.min(width, 240) : width;
+  if (!ratio) return { width: available, height: singleImageHeight(available) };
+  return fitBox(available, albumHeight(width), Math.max(MIN_PHOTO_RATIO, ratio));
+}
+
+/**
+ * A standalone video plays in place with its entire frame visible, up to 400 points tall. Without dimensions
+ * reserve a 16:9 player.
+ */
+export const videoBox = (width: number, ratio: number | undefined) =>
+  ratio ? fitBox(width, 400, ratio) : { width, height: videoHeight(width) };
+
+/** The widths the server makes a picture small to for a tile (`thumbUrl`; its 96 is for faces). */
+export type TileWidth = 480 | 960;
+
+/**
+ * The small copy a tile loads, for a tile `points` across at its longest side on a screen of `scale` pixels per point:
+ * 480 while that covers the tile's pixels, else 960. The server fits the picture inside a square of that side, so the
+ * longest side is the one that has to be covered.
+ */
+export const tileWidthFor = (points: number, scale: number): TileWidth => (points * scale <= 480 ? 480 : 960);
+
+/** A tile's small copy in the image cache: its file, version and width (the whole file's entry is `id@version`). */
+export const tileKey = (id: string, version: number, width: TileWidth) => `${id}@${version}@${width}`;
+
+/** Names of the pictures the server makes small, for a file whose type isn't known yet (or says nothing). */
+const SMALL_EXT = new Set(["jpg", "jpeg", "png", "webp"]);
+
+/**
+ * Whether the server makes this picture small for a tile (`hasThumbnail`): a JPEG, PNG or WebP by its type, or by its
+ * name while its details haven't come (or its type says nothing, an upload stored as plain bytes). A GIF keeps its
+ * frames and the rest (a HEIC) shows as its own file.
+ */
+export function makesSmall(detail: Pick<ArtifactDetail, "title" | "content"> | undefined, title: string): boolean {
+  const content = detail?.content.kind === "file" ? detail.content : null;
+  const mime = content ? previewType(content.contentType) : "";
+  if (mime && mime !== "application/octet-stream") return hasThumbnail(mime);
+  return SMALL_EXT.has(extensionOf(content?.name || detail?.title || title));
+}
+
+/** The thumbnail and the lightbox open the same revision. Without it a tile would fetch the full image. */
+export function messagePicture(ref: FileRef) {
+  const version = ref.version ?? ref.detail?.shownVersion;
+  const id = version === undefined ? null : ref.id;
+  return { id, version, small: id !== null && makesSmall(ref.detail, ref.name || ref.title || "") };
 }
 
 /**
@@ -330,9 +424,79 @@ export function pageStep(index: number, by: -1 | 1, count: number): number | nul
   return to >= 0 && to < count ? to : null;
 }
 
+interface ViewerControls {
+  zoomed: boolean;
+  chrome: boolean;
+  restore: boolean;
+}
+
+/** Show how to leave and navigate immediately. A playing video can then hide its controls on idle. */
+export const initialViewerControls: ViewerControls = { zoomed: false, chrome: true, restore: false };
+
+/** Zoom hides the bars temporarily. A tap or the video's own controls make an explicit choice instead. */
+export function viewerControls(
+  state: ViewerControls,
+  action: "zoom" | "fit" | "tap" | "show" | "hide" | "page",
+): ViewerControls {
+  if (action === "page") return initialViewerControls;
+  if (action === "zoom") return state.zoomed ? state : { zoomed: true, chrome: false, restore: state.chrome };
+  if (action === "fit")
+    return state.zoomed ? { zoomed: false, chrome: state.restore || state.chrome, restore: false } : state;
+  const chrome = action === "tap" ? !state.chrome : action === "show";
+  return state.chrome === chrome && !state.restore ? state : { zoomed: state.zoomed, chrome, restore: false };
+}
+
+/** Keep the arrow positions stable across digit changes. Leave 72 points for a conversation with an unread
+ * badge when possible. The PDF reader already has Send a copy in its native header. */
+export function viewerToolbar(width: number, touch: number, position: string, scale: number, sendCopy = true) {
+  const room = width - (sendCopy ? touch + 8 : 0) - (position ? 2 * touch + 8 : 0);
+  const minTalk = Math.max(touch, Math.min(72, room - 32));
+  const counter = position ? Math.max(0, Math.min(room - minTalk, Math.ceil(position.length * 8 * scale))) : 0;
+  const talkWidth = room - counter;
+  const talk = talkWidth >= 224 * scale ? "preview" : talkWidth >= 120 * scale ? "label" : "icon";
+  return { counter, talk } as const;
+}
+
+/** The sender identifies a picture or video. Keep filenames (including generated ones) whole in More. */
+export function viewerHeading(author: string, name: string, date: string, audience: string | null) {
+  return {
+    title: author.trim() || name,
+    subtitle: date,
+    spoken: [author.trim(), name, date, audience].filter(Boolean).join(", "),
+  };
+}
+
 /** `id@version` pairs for the picture viewer's route (`?files=a@2,b@1`), and back. */
-export function encodeFileList(files: { id: string; version?: number | undefined }[]): string {
-  return files.map((f) => (f.version ? `${f.id}@${f.version}` : f.id)).join(",");
+/** A picture or a video, when the place a viewer opened from knew which (`mediaViewOf`). */
+export type MediaView = "image" | "video";
+
+/**
+ * The files a viewer pages through, in its link: `id@version`, and `~v` or `~i` when the place knew a video or a
+ * picture, so its page draws it at once instead of waiting for the file's details.
+ */
+export function encodeFileList(
+  files: { id: string; version?: number | undefined; view?: MediaView | undefined }[],
+): string {
+  return files
+    .map((f) => `${f.version ? `${f.id}@${f.version}` : f.id}${f.view ? `~${f.view === "video" ? "v" : "i"}` : ""}`)
+    .join(",");
+}
+
+/**
+ * The version a viewer's page shows: the one the place names (the Drive's), else an older one its details show, else
+ * none (the newest, as a message's tiles draw it). The tile and the page read the same cache entry and hand-off
+ * (`pictureKey`) with it.
+ */
+export const viewerVersion = (ref: FileRef): number | undefined =>
+  ref.version ?? (ref.detail && ref.detail.shownVersion < ref.detail.version ? ref.detail.shownVersion : undefined);
+
+/** A file's picture or video, by its details or else its name; undefined when neither says. */
+export function mediaViewOf(ref: FileRef): MediaView | undefined {
+  if (ref.detail) {
+    const view = fileInfo(ref.detail).view;
+    return view === "image" || view === "video" ? view : undefined;
+  }
+  return photoRef(ref) ? "image" : videoRef(ref) ? "video" : undefined;
 }
 
 /** A file as it's opened from where it shows: what's known of it before (or once) its details load. */
@@ -342,6 +506,8 @@ export interface FileRef {
   version?: number | undefined;
   /** Its name: "print.png" already says it's a picture while its details load. */
   title?: string | undefined;
+  name?: string;
+  contentType?: string;
   kind?: ArtifactKind | undefined;
   /** Its details, once loaded: what it is for sure. */
   detail?: Pick<ArtifactDetail, "kind" | "title" | "content" | "shownVersion" | "version"> | undefined;
@@ -352,13 +518,8 @@ export interface FileRef {
  * its name, as `fileInfo` reads an upload stored without a type.
  */
 export function isMediaFile(ref: FileRef): boolean {
-  if (ref.detail) {
-    const view = fileInfo(ref.detail).view;
-    return view === "image" || view === "video";
-  }
-  if (ref.kind !== undefined && ref.kind !== "file") return false;
-  const ext = extensionOf(ref.title ?? "");
-  return IMAGE_EXT.has(ext) || VIDEO_EXT.has(ext);
+  if (!ref.detail && ref.kind !== undefined && ref.kind !== "file") return false;
+  return mediaViewOf(ref) !== undefined;
 }
 
 export type FileRoute =
@@ -378,7 +539,7 @@ export function liveKindOfRef(ref: FileRef): PhoneLiveKind | null {
  * them) at the one tapped; a live file on its own screen, as it is now (ADR 0196 §9); anything else in the file screen,
  * at an older version when that's the one shown. `from`: the deck it opened from, told where the person stops.
  */
-export function fileRoute(ref: FileRef, siblings?: readonly FileRef[], from?: string): FileRoute {
+export function fileRoute(ref: FileRef, siblings?: readonly FileRef[]): FileRoute {
   const live = liveKindOfRef(ref);
   if (live) return liveRoute(live, ref.id);
   if (!isMediaFile(ref)) {
@@ -393,20 +554,23 @@ export function fileRoute(ref: FileRef, siblings?: readonly FileRef[], from?: st
   return {
     pathname: "/images",
     params: {
-      files: encodeFileList(pages.map((f) => ({ id: f.id, version: f.detail?.shownVersion ?? f.version }))),
+      files: encodeFileList(pages.map((f) => ({ id: f.id, version: viewerVersion(f), view: mediaViewOf(f) }))),
       at: String(Math.max(at, 0)),
-      ...(from ? { from } : {}),
     },
   };
 }
 
-export function decodeFileList(raw: string | string[] | undefined): { id: string; version?: number }[] {
+export function decodeFileList(
+  raw: string | string[] | undefined,
+): { id: string; version?: number; view?: MediaView }[] {
   const s = Array.isArray(raw) ? raw.join(",") : (raw ?? "");
   return s.split(",").flatMap((part) => {
-    const [id = "", v] = part.trim().split("@");
+    const [head = "", mark] = part.trim().split("~");
+    const [id = "", v] = head.split("@");
     if (!/^[\w-]{1,64}$/.test(id)) return [];
     const n = v ? Number(v) : Number.NaN;
-    return [Number.isInteger(n) && n > 0 ? { id, version: n } : { id }];
+    const view: MediaView | undefined = mark === "v" ? "video" : mark === "i" ? "image" : undefined;
+    return [{ id, ...(Number.isInteger(n) && n > 0 ? { version: n } : {}), ...(view ? { view } : {}) }];
   });
 }
 
@@ -501,4 +665,27 @@ export function localPdfPath(uri: string): string {
   } catch {
     return path;
   }
+}
+
+/** What holding a file offers, in order. */
+export type FileHoldKey = "open" | "download" | "copy" | "photos" | "share" | "drive";
+
+/**
+ * Open and Download can start from a message's file reference while its details load. The other actions depend on
+ * the file's type and whether it lives in the Drive (ADR 0113).
+ */
+export function fileHoldKeys(view: string | null, inDrive: boolean): FileHoldKey[] {
+  if (view === null) return ["open", "download"];
+  return [
+    "open",
+    "download",
+    ...(view === "image" || view === "video" ? (["photos"] as const) : []),
+    "copy",
+    ...(inDrive ? (["share", "drive"] as const) : []),
+  ];
+}
+
+/** The viewer already has the file open and offers Send a copy directly. */
+export function viewerMenu(view: FileView, inDrive: boolean) {
+  return fileHoldKeys(view, inDrive).filter((key) => key !== "open" && key !== "copy");
 }

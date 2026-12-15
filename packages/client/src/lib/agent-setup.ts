@@ -34,7 +34,7 @@ export function setupOfBrain(view: AgentBrain): AgentSetup | null {
     model: view.model,
     effort: view.effort,
     ...(viewSpeedFits(view) ? { speed: view.speed } : {}),
-    contextTokens: view.contextTokens,
+    contextTokens: isContextLimit(view.contextTokens) ? view.contextTokens : null,
     onlyOwner: view.onlyOwner,
     ...(view.autonomy ? { autonomy: view.autonomy } : {}),
   };
@@ -127,7 +127,7 @@ function aiLine(t: TFunction, r: AgentSetupResult, o: { now: string; owner?: str
 export type NewAgentStart = (
   | { brain: "model"; model: string; key: string | null; contextTokens: number | null }
   | {
-      brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+      brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
       machineId: string;
       computer: string;
       /** Said as everywhere (`accountTitle`, `accountInLine` for an unnamed one: its maker). */

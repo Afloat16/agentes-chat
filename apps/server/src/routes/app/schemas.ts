@@ -1,13 +1,17 @@
 import { ACCOUNT_KINDS, BRAIN_EFFORTS, BRAIN_SPEEDS } from "@agenteschat/adapters";
+import { schema } from "@agenteschat/db";
 import {
   AGENT_ACTION_KINDS,
   AGENT_STYLES,
+  CHAT_AGENT_LISTS,
+  CHAT_LIST_STYLES,
   CHAT_OPEN_AT,
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
   CHAT_TONES,
   MAX_PHOTO_DIM,
   ONBOARDING_STEPS,
+  SHOWN_MAINTENANCE_KINDS,
   STANDING_STATES,
   START_PAGES,
   WALLPAPER_HUES,
@@ -17,6 +21,23 @@ import {
 } from "@agenteschat/engine";
 import { CONTEXT_LIMITS, ENDPOINT_STYLES, MODEL_TIERS, PROVIDER_IDS } from "@agenteschat/providers";
 import { z } from "@hono/zod-openapi";
+
+/** What we do to the workspace's own computer (`shownMaintenance`, ADR 0257), which the apps say instead of offline. */
+export const MaintenanceView = z
+  .object({
+    kind: z.enum(SHOWN_MAINTENANCE_KINDS).openapi({
+      description:
+        "`moving` to another server, `restarting`, `updating` its software, `converting` its disk, `host_maintenance` of the server it runs on, or `reconnecting`: it just dropped and comes back by itself. An app that doesn't know a kind says it is being worked on.",
+    }),
+    since: z.string().openapi({ description: "ISO time this began." }),
+    eta: z.string().nullable().openapi({ description: "ISO time it should be back (away) or done; null: unknown." }),
+    detail: z.enum(schema.MAINTENANCE_DETAILS).nullable().openapi({
+      description:
+        "A move's `copying` (it works, maybe slower) or `handover`, a restart's `unresponsive` (it stopped answering, so it was restarted).",
+    }),
+    away: z.boolean().openapi({ description: "Away for it, said instead of offline. False: it works, maybe slower." }),
+  })
+  .openapi("ComputerMaintenance");
 
 /** Who a task or a wiki page is for (ADR 0151): "only me" is a list of one. Administrators always see it. */
 export const AudienceChoice = z
@@ -65,6 +86,14 @@ export const LiveSelection = z
       .uuid()
       .optional()
       .openapi({ description: "The app's picture of the whole picture, frame or page with the mark drawn." }),
+    element: z.string().max(600).optional().openapi({
+      description: "A page's element, as a CSS selector (kept to 300 characters); its words go in `text`.",
+    }),
+    snippet: z
+      .string()
+      .max(4000)
+      .optional()
+      .openapi({ description: "That element's markup as the browser had it (kept to 1,000 characters)." }),
   })
   .openapi("LiveSelection");
 
@@ -215,8 +244,20 @@ export const ChatPrefs = z
       .enum(CHAT_TEXT_SIZES)
       .optional()
       .openapi({ description: "Tamanho do texto of the messages, smallest first; absent: `md`." }),
+    listStyle: z.enum(CHAT_LIST_STYLES).optional().openapi({
+      description:
+        "The sidebar's list of people and agents: `detailed` (the last message under each) or `compact` (one line); absent: `detailed`.",
+    }),
+    agentList: z.enum(CHAT_AGENT_LISTS).optional().openapi({
+      description:
+        "Where the sidebar lists agents: `dms` (with the people in Mensagens diretas) or `sections` (in Agentes and a part per sector); absent: `dms`.",
+    }),
     fullMessages: z.boolean().optional().openapi({
       description: "Show messages in full without See more; absent: long messages are folded.",
+    }),
+    dockRequests: z.boolean().optional().openapi({
+      description:
+        "Requests waiting for the person sit over the composer, a line in their message; absent: they do. `false`: the cards stay in the messages.",
     }),
     feedbackAuto: z.boolean().optional().openapi({
       description:
@@ -520,6 +561,18 @@ export const PlanUsage = z
     limited: z.boolean().optional().openapi({ description: "The plan refused a request for its limit." }),
     source: z.enum(["turn", "probe"]),
     at: z.string().openapi({ description: "When the computer learned it." }),
+    credits: z
+      .object({
+        left: z.boolean().openapi({ description: "A turn can use them once the plan's windows are full." }),
+        unlimited: z.literal(true).optional(),
+        balance: z.number().optional().openapi({ description: "How many are left; only for the account's owner." }),
+        ended: z.literal(true).optional().openapi({ description: "They ran out with a window of the plan full." }),
+      })
+      .optional()
+      .openapi({ description: "A ChatGPT plan's credits, where its computer reads them." }),
+    creditsOn: z.literal(true).optional().openapi({
+      description: "Its sign-in's owner turned on going on into the credits; absent: they are never spent.",
+    }),
     models: z
       .record(
         z.string(),
@@ -581,6 +634,9 @@ export const AgentSetupChecklist = z
     closed: z.literal(true).optional().openapi({
       description: "Closed on its page: the page shows it no more, whatever is left; its chat keeps its own.",
     }),
+    used: z.literal(true).optional().openapi({
+      description: "It finished work once: in use, its checklist shows nowhere, to nobody.",
+    }),
   })
   .openapi("AgentSetupChecklist");
 
@@ -614,6 +670,9 @@ export const Agent = z
     audience: AgentAudience,
     audienceMode: z.enum(["everyone", "people", "owner"]),
     canTalk: z.boolean().openapi({ description: "Whether the current person can talk to it (mentions, DMs)." }),
+    owns: z.boolean().openapi({
+      description: "Whether the current person answers for it: its owner, or holding the role that owns it.",
+    }),
     canManage: z.boolean().openapi({
       description:
         "Whether the current person manages it (ADR 0085, addendum of 2026-11-17): `manage_agents` where it reaches (owners and administrators every agent, anyone else the agents whose audience takes them and the ones with no owner). Everything about it, its apps, budget and owner included.",
@@ -660,6 +719,12 @@ export const Agent = z
       description:
         "Responde a (ADR 0148 addendum): the agent it reports to. It says where news goes by default and grants nothing; null = its owner, else its setor's lead.",
     }),
+    voiceId: z.string().nullable().optional().openapi({
+      description: "Its voice in calls (ADR 0298), an id of `GET /voices`; null: picked when it first joins a call.",
+    }),
+    callLook: z.enum(["calm", "natural", "expressive"]).optional().openapi({
+      description: "How lively its face is in calls: how often it nods and glances.",
+    }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({
       description:
@@ -667,7 +732,7 @@ export const Agent = z
     }),
     brain: z
       .object({
-        kind: z.enum(["model", "claude_code", "codex", "cursor", "opencode", "grok", "antigravity"]),
+        kind: z.enum(["model", "claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"]),
         model: z
           .string()
           .nullable()
@@ -690,6 +755,17 @@ export const Agent = z
           description:
             "An API brain on Automático: the maker its models come from (its own key's, else the workspace's), whose logo shows beside it.",
         }),
+        planOwnerOnly: z
+          .object({
+            ownerUserId: z.string().nullable(),
+            canOpen: z.boolean(),
+            accountId: z.uuid().optional(),
+          })
+          .optional()
+          .openapi({
+            description:
+              "Its plan account's `reply` audience leaves the current person out, so it won't answer them: whose plan it is (null: nobody's), and whether they may open it to everyone (the plan's owner or an administrator; only then `accountId`, for `PUT …/ai-accounts/{id}/permissions`).",
+          }),
       })
       .optional()
       .openapi({ description: "Who thinks for it (ADR 0032), to show next to its name." }),
@@ -729,6 +805,9 @@ export const Channel = z
       description:
         "The agent responsible for the channel, one of its member agents; null or absent: none. Regular channels only.",
     }),
+    voice: z.boolean().optional().openapi({
+      description: "A voice channel (ADR 0298): its page is a call people and agents drop into.",
+    }),
     unreadCount: z.number().int().optional().openapi({
       description:
         "Channel list only: messages since you last read it (since you joined, if never), not yours; a thread reply counts only in a thread you follow; an agent's sticker or GIF after its own reply never (ADR 0091). At most 100; 0 when you're not a member.",
@@ -747,10 +826,24 @@ export const Channel = z
     muted: z.boolean().optional().openapi({
       description: "Channel list only: you muted it, so it never looks unread (`PUT`/`DELETE …/mute`).",
     }),
+    agentIds: z.array(z.uuid()).optional().openapi({
+      description:
+        "Channel list only: its first agents, in the order they joined (at most 4); a personal workspace's group conversation shows them as its face (ADR 0159).",
+    }),
+    agentCount: z.number().int().optional().openapi({ description: "Channel list only: how many agents it has." }),
+    personIds: z.array(z.string()).optional().openapi({
+      description:
+        "Channel list only: its first people other than you, in the order they joined (at most 4); the phone shows them after its agents as the channel's face (ADR 0159).",
+    }),
+    personCount: z
+      .number()
+      .int()
+      .optional()
+      .openapi({ description: "Channel list only: how many people it has besides you." }),
     lastMessage: z
       .object({
         id: z.uuid(),
-        authorType: z.enum(["person", "agent"]),
+        authorType: z.enum(["person", "agent", "app"]),
         authorId: z.string().nullable(),
         authorName: z.string().nullable().openapi({ description: "Null when the author was deleted." }),
         preview: z.string().openapi({ description: "Plain text, at most 140 characters." }),
@@ -893,7 +986,9 @@ const MessageBase = z.object({
   id: z.uuid(),
   channelId: z.uuid(),
   threadId: z.uuid().nullable(),
-  author: z.object({ type: z.enum(["person", "agent"]), id: z.string().nullable() }),
+  author: z
+    .object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() })
+    .openapi({ description: "`app`: an integration app (ADR 0251); its name, color and sender are in `meta.app`." }),
   body: z.string(),
   mentionedAgentIds: z.array(z.uuid()),
   mentionedUserIds: z.array(z.string()).openapi({ description: "People mentioned by handle who are in the channel." }),
@@ -919,9 +1014,9 @@ const MessageBase = z.object({
             description:
               "`waiting_input` because its AI isn't answering (its provider down, or its computer refusing while online): it retries by itself.",
           }),
-          computer: z.enum(["queued", "away", "line"]).optional().openapi({
+          computer: z.enum(["queued", "away", "line", "offline", "reconnecting"]).optional().openapi({
             description:
-              "`waiting_input` for its computer: in line for room (`queued`) or for it to come back (`away`); long work in the agent's line of work (`line`).",
+              "`waiting_input` for its computer: in line for room (`queued`) or for it to come back (`away`); long work in the agent's line of work (`line`); for its computer's internet (`offline`, or `reconnecting` while our side reconnects it).",
           }),
           usage: z.enum(["plan", "budget"]).optional().openapi({
             description: "`waiting_input` on its plan's limit or its budget: it answers when that renews.",
@@ -956,13 +1051,13 @@ const MessageBase = z.object({
           z.object({ step: z.literal("plan"), brand: z.enum(["claude", "chatgpt"]), ownerId: z.string() }),
           z.object({
             step: z.literal("rule"),
-            rule: z.enum(["reply", "only_agent", "follow_up", "coordinator", "default", "alone"]),
+            rule: z.enum(["reply", "only_agent", "follow_up", "default", "alone"]),
           }),
         ])
         .optional()
         .openapi({
           description:
-            "Who picked the agents for a message nobody mentioned (ADR 0074): Jev, a small model, the author's own plan (`ownerId`), or a rule (`coordinator` only on decisions from before ADR 0137 retired the team's coordinator). Absent before the chain.",
+            "Who picked the agents for a message nobody mentioned (ADR 0074): Jev, a small model, the author's own plan (`ownerId`), or a rule. Absent before the chain.",
         }),
       reason: z
         .literal("mention_needed")
@@ -1028,10 +1123,10 @@ export const Message = MessageBase.extend({
       z.object({
         agentId: z.uuid(),
         text: z.string(),
-        code: z
-          .string()
-          .optional()
-          .openapi({ description: "`audience.only` / `audience.nobody`: translate with `params`." }),
+        code: z.string().optional().openapi({
+          description:
+            "`audience.only` / `audience.nobody` (whom it answers), `audience.no_talk` (the person's roles lack `talk_to_agents`), `audience.plan_owner_only` (its plan answers only its owner), `channel.agents_denied`: translate with `params`.",
+        }),
         params: z.record(z.string(), z.unknown()).optional(),
       }),
     )
@@ -1061,6 +1156,9 @@ export const PlanModelOut = z
   .object({
     id: z.string(),
     label: z.string(),
+    contextWindow: z.number().int().optional(),
+    maxOutputTokens: z.number().int().optional(),
+    efforts: z.array(z.enum(BRAIN_EFFORTS)).optional(),
     alias: z.enum(["opus", "sonnet", "haiku"]).optional(),
     tag: z.enum(["cheap", "fast", "smart"]).optional(),
     needs: z.enum(["globalRegion", "paidTraining", "freeTraining"]).optional(),
@@ -1075,6 +1173,9 @@ export const Model = z
     label: z.string(),
     provider: z.string(),
     contextWindow: z.number().int().openapi({ description: "Its context window in tokens." }),
+    efforts: z.array(z.enum(BRAIN_EFFORTS)).optional().openapi({
+      description: "Efforts the workspace endpoint lists, lowest first. An empty list means it takes no effort.",
+    }),
     inputUsdPerMTok: z.number(),
     outputUsdPerMTok: z.number(),
     pick: z.boolean().optional().openapi({
@@ -1091,12 +1192,20 @@ export const Model = z
       .boolean()
       .optional()
       .openapi({ description: "No prices known: its calls cost 0, so a budget can't count money for it." }),
+    estimated: z.boolean().optional().openapi({
+      description:
+        "Listed by the workspace's own key before the catalog has its prices: priced at its family's dearest known rates (else its provider's), so budgets err high. Runs only on that key; Automático never picks it.",
+    }),
+    listedBy: z.array(z.string()).optional().openapi({
+      description:
+        "With `estimated`, on the list of every workspace: the ids of the keys that list it, so a workspace's picker offers it only where it has one.",
+    }),
   })
   .openapi("Model");
 
 /** ADR 0032: who thinks for an agent. */
 export const BrainKind = z
-  .enum(["model", "claude_code", "codex", "cursor", "opencode", "grok", "antigravity"])
+  .enum(["model", "claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"])
   .openapi("BrainKind");
 
 export const BrainUnavailable = z.enum([
@@ -1136,10 +1245,18 @@ export const BrainOption = z
           .boolean()
           .optional()
           .openapi({ description: "Cursor: its CLI said the person's plan includes it (others cost API prices)." }),
-        free: z
+        free: z.boolean().optional().openapi({
+          description:
+            "OpenCode: a model of OpenCode's free tier (no key, no cost). Devin: one its plan serves at no cost.",
+        }),
+        efforts: z
+          .array(z.enum(["low", "medium", "high", "xhigh", "max"]))
+          .optional()
+          .openapi({ description: "Devin: the effort levels its variants run at (absent: every level)." }),
+        fast: z
           .boolean()
           .optional()
-          .openapi({ description: "OpenCode: a model of OpenCode's free tier (no key, no cost)." }),
+          .openapi({ description: "Devin: it has a faster variant, which the fast speed runs." }),
       }),
     ),
     defaultModel: z.string().nullable(),
@@ -1208,6 +1325,30 @@ export const MachineAccount = z
       description:
         "False: the computer's last look at its sign-in said nothing for sure (runner protocol 50); `status` is the last known.",
     }),
+    signedOut: z
+      .object({
+        at: z.string(),
+        httpStatus: z.number().int().nullable(),
+        said: z.string().nullable().openapi({ description: "The CLI's own words, tokens masked; only for its owner." }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Signed out by a refusal the computer saw: when and why. Null while signed in, or where the computer didn't say.",
+      }),
+    hold: z
+      .object({
+        at: z.string(),
+        appealUrl: z
+          .string()
+          .nullable()
+          .openapi({ description: "The provider's appeal link, when its CLI printed one." }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Its provider put it on hold or restricted it: no turn goes to it until someone tries it again or a turn on it answers. Null: not held.",
+      }),
     ownerId: z.string().nullable().openapi({ description: "Whose account it is; null: nobody's." }),
     ownerName: z.string().nullable(),
     mine: z.boolean().openapi({ description: "The caller owns it: only they rename it or choose it for an agent." }),
@@ -1231,6 +1372,10 @@ export const MachineAccount = z
     serves: z.enum(["everyone", "owner"]).openapi({
       description:
         'Who it thinks for (ADR 0059 §3), as older apps read it: `everyone` while its "Usar em agentes" is everyone, else `owner`. `permissions.use` in `GET …/ai-accounts`\'s `hub` says it all.',
+    }),
+    creditsOn: z.boolean().openapi({
+      description:
+        "A ChatGPT plan's agents go on into its credits once its windows are full, which OpenAI's Automatic Reload may charge to its owner's card. Off by default; only its owner turns it on (`PUT …/ai-accounts/{id}/credits`).",
     }),
     usable: z.boolean().optional().openapi({
       description:
@@ -1283,7 +1428,7 @@ export const AccountRights = z
     canManage: z.boolean().openapi({ description: "Rename it, remove it and set `use`." }),
     canSetManage: z.boolean().openapi({ description: "Set `manage`: its owner." }),
     canUse: z.boolean().openapi({ description: "The viewer's agents and right hand may think with it." }),
-    useReason: z.enum(["signed_out", "owner_left", "owner_only", "not_allowed"]).optional(),
+    useReason: z.enum(["signed_out", "held", "owner_left", "owner_only", "not_allowed"]).optional(),
     canReplyAll: z.boolean().openapi({ description: "Set `reply`: its owner or an administrator." }),
   })
   .openapi("AccountRights", { description: "What the viewer may do with an AI account." });
@@ -1326,9 +1471,8 @@ export const AgentBrain = z
       description: "Always false: the API never answers for a computer brain. Older phone builds still draw it.",
     }),
     extraUsage: z.boolean().openapi({
-      deprecated: true,
       description:
-        "Read-only: long work may go on into the plan's paid extra usage where the plan reports it (ADR 0118), never on a plan lent to the agent nor for the right hand. Older phone builds still draw it.",
+        "Read-only: it may go on past the plan's windows into what the plan's owner pays at its maker, extra usage or credits (ADR 0118), never on a plan lent to it. The right hand only on the viewer's own plan.",
     }),
     computer: z.object({ machineId: z.uuid(), name: z.string(), online: z.boolean() }).nullable(),
     options: z.array(BrainOption),
@@ -1347,8 +1491,8 @@ export const AgentBrain = z
     }),
     effort: BrainEffortSetting.nullable().openapi({ description: "`auto` = per run; null = the CLI's default." }),
     speed: BrainSpeed,
-    contextTokens: ContextLimit.nullable().openapi({
-      description: "The most context it reads, any brain; null = its model's window (the smaller one wins).",
+    contextTokens: z.number().int().nullable().openapi({
+      description: "Its saved token limit, including older values outside the current presets. Null uses the default.",
     }),
     accounts: z.array(MachineAccount).openapi({
       description:
@@ -1356,7 +1500,7 @@ export const AgentBrain = z
     }),
     canManageAccounts: z.boolean().openapi({
       description:
-        "The caller may add an account there for this agent: its owner, on a computer where they add accounts.",
+        "The caller may add an account there for this agent: its owner or who manages it, on a computer where they add accounts.",
     }),
     accountsSupported: z.boolean().openapi({ description: "The computer's runner knows accounts (protocol 13)." }),
     onlyOwner: z.boolean().openapi({ description: '"Atende outras pessoas" off: nobody but its owner talks to it.' }),
@@ -1423,6 +1567,12 @@ export const AgentSetup = z
   })
   .openapi("AgentSetup");
 
+/** An agent's AI as a setup that puts it back (`remember: false`), as stored: any effort or context it had. */
+export const AgentSetupBefore = AgentSetup.extend({
+  effort: z.string().nullable().optional(),
+  contextTokens: z.number().nullable().optional(),
+});
+
 export const AgentSetupResult = z
   .object({
     agentId: z.uuid(),
@@ -1452,6 +1602,14 @@ export const AgentSetupResult = z
     opensPlan: z.literal(true).optional().openapi({
       description:
         "It lets more people talk to it on its owner's plan, someone else's (in a preview: would): that owner gets an email, so the apps ask first.",
+    }),
+    before: AgentSetupBefore.optional().openapi({
+      description:
+        "Changed (not a preview): what it thought with before (its Autonomia when that changed), as a setup that puts it back (`remember: false`).",
+    }),
+    differs: z.literal(true).optional().openapi({
+      description:
+        "An undo (`remember: false`): it took the setup, yet doesn't think as it says in every part (an account of its own, whom it answers, its Autonomia).",
     }),
   })
   .openapi("AgentSetupResult");

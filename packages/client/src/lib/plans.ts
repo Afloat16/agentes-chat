@@ -134,8 +134,6 @@ export function signInKey(provider: string | undefined, kind: string, cursorKey:
 export const geminiPersonal = (account: { provider?: string | null } | undefined) =>
   account?.provider !== GEMINI_ENTERPRISE_PROVIDER;
 
-export const planName = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1);
-
 /** Team and enterprise seats are one person's each, not a personal subscription. */
 const SEATS = new Set(["team", "enterprise"]);
 
@@ -158,7 +156,7 @@ export function planReplies(
     agent: string | null;
     /** The plan's owner, to anyone else (an admin): "pelo plano do Claude de Walter". Absent: the viewer's own. */
     owner?: string;
-    brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+    brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
     /** The account's plan as the CLI says it (`max`, `team`…): a seat has its own words. */
     plan?: string | null;
     coding?: CodingPlan;

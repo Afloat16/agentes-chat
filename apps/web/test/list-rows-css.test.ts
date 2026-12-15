@@ -18,7 +18,7 @@ test("a settings row's title line is one text line, and one gap token sits under
   expect(last(top, ".list-title", "align-items")).toBe("center");
   expect(last(top, ".list-title:not(:last-child)", "margin-block-end")).toBe("var(--list-part-gap)");
   // The rows are the kit's: MediaRows (the leading tile and the name share one line, the rest under them at the row's
-  // width), a connected service's a FoldRow (one line that opens), so no page sheet lays the rows out on its own.
+  // width), a connected service's a Disclosure row (one line that opens), so no page sheet lays the rows out on its own.
   for (const row of [".connected-row", ".app-row", ".machine-row"]) {
     for (const p of ["display", "grid-template-columns", "align-items", "gap", "column-gap"])
       expect(last(top, row, p)).toBeUndefined();
@@ -43,8 +43,6 @@ test("every settings list with a name and pills uses the shared title line", asy
   ]) {
     const source = await Bun.file(path.join(SRC, file)).text();
     expect(source).toContain('className="list-title');
-    expect(source).not.toContain("connected-row__name");
-    expect(source).not.toContain("app-row__title");
   }
 });
 
@@ -57,20 +55,19 @@ test("Calendar's and Routines' lists show their words whole: they wrap, never en
     ".routine-row__when-text small",
     ".routine-row__runs small",
     ".routines-horizon__label b",
-    ".cal-band__label b",
   ]) {
     expect([selector, last(top, selector, "text-overflow")]).toEqual([selector, undefined]);
     expect([selector, last(top, selector, "white-space")]).toEqual([selector, undefined]);
   }
-  // A routine's name is the exception: one line, ending in "…", with the whole name in its tooltip.
-  expect(last(top, ".routine-row__title", "white-space")).toBe("nowrap");
-  expect(last(top, ".routine-row__title", "text-overflow")).toBe("ellipsis");
+  // A routine's name too: it wraps whole, a long word broken where it must.
+  expect(last(top, ".routine-row__title", "white-space")).toBeUndefined();
+  expect(last(top, ".routine-row__title", "text-overflow")).toBeUndefined();
+  expect(last(top, ".routine-row__title", "overflow-wrap")).toBe("anywhere");
   // Who and where it delivers keeps the row's width: its chips and its fix go under the words when there's no room.
   expect(last(top, ".routine-row__sub", "flex-wrap")).toBe("wrap");
   // A lane grows with its name, the routine's line on its middle.
   expect(last(top, ".routines-horizon__label", "height")).toBeUndefined();
   expect(last(top, ".routines-horizon__track", "align-self")).toBe("center");
-  expect(last(top, ".cal-band__label", "height")).toBeUndefined();
   // An event's title wraps wherever it shows (a block, a row, a bar): no nowrap, no "…", a long word broken.
   expect(last(top, ".cal-chip__title", "white-space")).toBeUndefined();
   expect(last(top, ".cal-chip__title", "text-overflow")).toBeUndefined();

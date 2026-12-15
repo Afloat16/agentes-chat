@@ -13,6 +13,10 @@ export const strings: Partial<PushStrings> = {
   questionBody: "Ketuk untuk menjawab.",
   mentionTitle: (a) => `${a} menyebutmu`,
   replyTitle: (a) => `${a} membalas`,
+  callIncomingTitle: (a) => `${a} sedang menelepon Anda`,
+  callIncomingBody: "Ketuk untuk menjawab.",
+  callMissedTitle: (a) => `Panggilan tak terjawab dari ${a}`,
+  callMissedBody: "Ketuk untuk menelepon balik.",
   missionStoppedTitle: "Sebuah misi berhenti",
   routineFailedTitle: "Sebuah rutinitas tidak selesai",
   runFailedTitle: (a) => `${a} tidak bisa menyelesaikannya`,
@@ -32,10 +36,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "Komputer baru bergabung ke ruang kerja",
   computerReadyTitle: "Komputer ruang kerjamu sudah siap",
   computerReadyBody: "Buka halaman agen untuk melihatnya secara langsung.",
-  computerDownTitle: (n) => `${n} tidak merespons`,
-  computerDownBody: "Pekerjaan agenmu di komputer ini sedang menunggu. Ketuk untuk melihat apa yang bisa dilakukan.",
-  computerBackTitle: (n) => `${n} sudah kembali`,
-  computerBackBody: (away) => `Komputer ini tidak tersedia selama ${away}. Pekerjaan yang menunggu kini berlanjut.`,
+  noInternetTitle: "Agen tidak punya internet",
+  noInternetLentOffline: (c) => `Mereka hanya memakai internet ${c}, dan ia sedang offline.`,
+  noInternetLentStalled: (c) => `Mereka hanya memakai internet ${c}, dan saat ini ia tidak membagikannya.`,
+  noInternetOwn: (c) => `${c} tidak punya internet. Periksa koneksinya.`,
+  diskFullTitle: (c) => `Disk ${c} hampir penuh`,
+  diskFullBody: "Minta agen menghapus cache dan file yang sudah tidak dipakai.",
   browserHandoffTitle: (a) => `${a} butuh bantuanmu di browser`,
   browserHandoffReminderTitle: (a) => `${a} masih butuh bantuanmu di browser`,
   browserHandoffBody: "Ketuk untuk membuka layarnya.",
@@ -69,9 +75,12 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Ketuk untuk mengizinkan bergabung atau menolak.",
   waitingTitle: "Ada yang menunggumu",
   openBody: "Ketuk untuk membuka.",
+  cutBody: "Berhenti sebelum selesai. Minta lagi untuk melanjutkan.",
+  movedBody: "Ini akan makan waktu, jadi aku lanjutkan di latar belakang.",
   sentGif: "Mengirim GIF",
   sentSticker: "Mengirim stiker",
   sentVoice: "Mengirim pesan suara",
+  onBehalfOf: (p) => `Atas nama ${p}`,
   usageWarningTitle: (p) => `Kamu sudah memakai ${p}% batasmu bulan ini`,
   usageReachedMineTitle: "Kamu sudah mencapai batas pemakaianmu bulan ini",
   usageMineBody: "Ketuk untuk melihat pemakaianmu.",
@@ -87,6 +96,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a} (untuk ${p}) minta izin memakai ${d} milikmu` : `${a} minta izin memakai ${d} milikmu`,
   deviceAccessBody: "Ketuk untuk mengizinkan sekali, selalu, atau menolak.",
+  talkRequestTitle: (p, a) => `${p} ingin bicara dengan ${a}`,
+  talkRequestBody: "Izinkan kali ini, selalu, atau jangan sekarang.",
   deviceToolTitle: (a, d) => `${a} meminta kamu menyalakan alat di ${d} kamu`,
   deviceToolBody: "Ketuk untuk menyalakannya dengan sekali klik.",
   deviceCliTitle: (a, d) => `${a} meminta kamu memasang program di ${d} kamu`,
@@ -95,11 +106,13 @@ export const strings: Partial<PushStrings> = {
     f ? `${a} meminta ${f} di ${d} milikmu` : `${a} meminta sebuah folder di ${d} milikmu`,
   deviceFolderBody: "Izinkan di aplikasi pada komputer itu.",
   adminAskTitle: (a, what, l) =>
-    what === "channel_agent"
-      ? `${a} memintamu menambahkan agen ke #${l}`
-      : what === "create_agents"
-        ? `${a} meminta izin membuat agen`
-        : `${a} memintamu menyiapkan webhook ${l} untuk rutinitas`,
+    what === "voice"
+      ? `${a} memintamu menyalakan pesan suara`
+      : what === "channel_agent"
+        ? `${a} memintamu menambahkan agen ke #${l}`
+        : what === "create_agents"
+          ? `${a} meminta izin membuat agen`
+          : `${a} memintamu menyiapkan webhook ${l} untuk rutinitas`,
   deviceWaitingTitle: (p, d) => `Agen ${p} sedang menunggu ${d} milikmu`,
   deviceWaitingBody: "Mulai begitu perangkatnya kembali.",
   teamWeekReady: "Ringkasan minggu timmu sudah siap",

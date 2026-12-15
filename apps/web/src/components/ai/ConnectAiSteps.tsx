@@ -11,8 +11,10 @@ import {
 import {
   accountInLine,
   accountTitle,
+  type ExistingAi,
   existingAi,
   groupPlans,
+  lendsOthersPlan,
   ownSignInLower,
   pickable,
   planWordOf,
@@ -31,9 +33,9 @@ import {
 } from "@agenteschat/client/lib/computer";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, holdText, keyRefusal } from "@agenteschat/client/lib/errors";
-import { NAMES_SHOWN, namesText } from "@agenteschat/client/lib/format";
+import { joinNames, NAMES_SHOWN, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { brainTool, cliCommandWayOut, installableCli } from "@agenteschat/client/lib/machines";
+import { brainTool, cliCommandWayOut, installableCli, machineTitle } from "@agenteschat/client/lib/machines";
 import {
   type AiChoice,
   ALL_AGENTS,
@@ -41,9 +43,11 @@ import {
   catchUp,
   dimmedLine,
   type ExistingSignIn,
+  firstDimmed,
   freePlanAccount,
   gateDims,
   gateLine,
+  hostConnecting,
   kindOf,
   ownSignInFor,
   PLAN_CHOICES,
@@ -55,6 +59,7 @@ import {
   planMark,
   planOfAccount,
   planPickText,
+  planTiers,
   planTitle,
   signsInOnce,
 } from "@agenteschat/client/lib/no-ai";
@@ -195,11 +200,13 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
   // A poll that fails once keeps the last view: a sign-in in progress goes on. A read that failed with nothing to show
   // ends the panel's wait with Tentar de novo.
   const failed = (brain.isError && !view) || (ai.isError && !ai.data) || (setupQ.isError && !setupQ.data);
+  // Its first reads still on their way (a gate that stays loading once they are in waits on something else).
+  const reading = asks && (brain.isPending || ai.isPending || setupQ.isPending);
   const { refetch: setupAgain } = setupQ;
   const retry = useCallback(() => {
     for (const again of [brainAgain, accountsAgain, setupAgain]) void again();
   }, [brainAgain, accountsAgain, setupAgain]);
-  return { gateOf, view, row, failed, retry, edition, waited, markWaited, catching };
+  return { gateOf, view, row, failed, reading, retry, edition, waited, markWaited, catching };
 }
 
 export type PlanGates = ReturnType<typeof usePlanGates>;
@@ -449,18 +456,12 @@ export function ExistingRows({
     toEveryone,
     onUsed,
   });
-  const [all, setAll] = useState(false);
   const view = gates.view;
   if (!view || !found) return null;
   const rows = found;
   if (rows.length === 0 && !panel) return null;
-  const g = agentGrammar(agent.name);
   // A row a plan's gate dims is off for a reason the panel under the picker may not be showing: said once, under them.
-  const dimmed = rows.flatMap((r) => {
-    if (r.kind !== "account") return [];
-    const gate = gates.gateOf(planOfAccount(r.choice.login));
-    return gateDims(gate) ? [{ gate, kind: r.choice.login.kind }] : [];
-  })[0];
+  const dimmed = firstDimmed(rows, gates.gateOf);
   const dimmedOn = machines.data?.find((m) => m.id === view.computer?.machineId);
   const dimmedWhy =
     dimmed &&
@@ -475,11 +476,9 @@ export function ExistingRows({
     dimmed?.gate.state === "unsupported" && dimmed.gate.reason === "tool_off" && dimmedOn?.kind !== "managed"
       ? dimmedOn
       : undefined;
-  const dims = (choice: PlanChoice) => gateDims(gates.gateOf(choice));
   const pick = (id: string) => {
     const r = rows.find((x) => haveId(x) === id);
     if (!r) return;
-    setAll(false);
     if (r.kind === "key") return void pickKey(r.key);
     const a = r.choice.login;
     const choice = planOfAccount(a);
@@ -487,43 +486,27 @@ export function ExistingRows({
     else if (r.act === "also") onSignIn({ choice, from: a.id, email: a.email });
     else if (r.act === "again") onSignIn({ choice, from: a.id, again: a.id, email: a.email });
   };
-  const list = (wide: boolean) => (
-    <ConnectHave
+  return (
+    <ExistingList
       rows={rows}
       agentName={agent.name}
+      lead={t("connectAi.have.title")}
       value={signIn ? `account:${signIn.from}` : undefined}
-      onChange={pick}
-      dims={dims}
-      all={wide}
-      onAll={() => setAll(true)}
-      disabled={busy}
-      acts
-    />
-  );
-  // Someone else's plan, for whoever may use other people's plans: its owner hears it and may take it back.
-  const ownerId = dir.agentById.get(agent.id)?.ownerUserId;
-  const lends = rows.some(
-    (r) => r.kind === "account" && !r.choice.login.mine && r.choice.login.ownerId !== ownerId && r.act === "use",
-  );
-  return (
-    <>
-      {pickable(rows).length > 0 && <p className="ai-picker__or">{t("connectAi.have.pickLine", g)}</p>}
-      {list(false)}
-      {/* A row's sign-in panel, under the list: mounted while the rows change around it. */}
-      {panel}
-      <Dialog
-        open={all}
-        onOpenChange={setAll}
-        title={t("connectAi.chat.allTitle")}
-        closeLabel={t("common.close")}
-        width={520}
-      >
-        {all && <DialogBody>{list(true)}</DialogBody>}
-      </Dialog>
-      {dimmedWhy && <SettingNote icon={dimmedOff ? "computer" : "alert"}>{dimmedWhy}</SettingNote>}
-      {dimmed && dimmedOff && <ToolOffWayOut machine={dimmedOff} tool={brainTool(dimmed.kind)} />}
-      {refused && <KeyRefused refusal={refused} />}
-      {lends && <p className="ai-picker__or ai-picker__or--note">{t("agentPage.work.brain.accountOthers")}</p>}
+      dims={(choice) => gateDims(gates.gateOf(choice))}
+      onPick={pick}
+      busy={busy}
+      refused={refused}
+      why={
+        dimmedWhy && (
+          <>
+            <SettingNote icon={dimmedOff ? "computer" : "alert"}>{dimmedWhy}</SettingNote>
+            {dimmed && dimmedOff && <ToolOffWayOut machine={dimmedOff} tool={brainTool(dimmed.kind)} />}
+          </>
+        )
+      }
+      lends={lendsOthersPlan(rows, dir.agentById.get(agent.id)?.ownerUserId)}
+      panel={panel}
+    >
       {onManageKeys && rows.some((r) => r.kind === "key") && (
         <p className="ai-picker__or ai-picker__or--note">
           <button type="button" className="ac-link ac-link--muted" onClick={onManageKeys}>
@@ -531,6 +514,76 @@ export function ExistingRows({
           </button>
         </p>
       )}
+    </ExistingList>
+  );
+}
+
+/**
+ * The rows of what the person already has, laid out as Connect an AI lays them out (`ExistingRows`, and the chat's
+ * connect-AI page): the line over them while one can be picked, the list with its "all accounts" dialog, a row's
+ * sign-in panel, why dimmed rows are off, a refusal, the note on someone else's plan (`lends`), then "or" over the new
+ * sign-ins under them.
+ */
+export function ExistingList({
+  rows,
+  agentName,
+  lead,
+  value,
+  dims,
+  onPick,
+  busy,
+  refused,
+  why,
+  lends,
+  panel,
+  children,
+}: {
+  rows: readonly ExistingAi[];
+  agentName: string;
+  lead: string;
+  value?: string | undefined;
+  dims: (choice: PlanChoice) => boolean;
+  onPick: (id: string) => void;
+  busy: boolean;
+  refused: ReturnType<typeof keyRefusal>;
+  /** Why a dimmed row is off, said once under the rows. */
+  why?: ReactNode;
+  lends: boolean;
+  /** A row's sign-in panel, under the list: mounted while the rows change around it. */
+  panel?: ReactNode;
+  /** Lines under the note, before "or". */
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  const list = (wide: boolean) => (
+    <ConnectHave
+      rows={rows}
+      agentName={agentName}
+      value={value}
+      onChange={(id) => {
+        setAll(false);
+        onPick(id);
+      }}
+      dims={dims}
+      all={wide}
+      onAll={() => setAll(true)}
+      disabled={busy}
+      acts
+    />
+  );
+  return (
+    <>
+      {pickable(rows).length > 0 && <p className="ai-picker__or">{lead}</p>}
+      {list(false)}
+      {panel}
+      <Dialog open={all} onOpenChange={setAll} title={t("connectAi.chat.allTitle")} closeLabel={t("common.close")}>
+        {all && <DialogBody>{list(true)}</DialogBody>}
+      </Dialog>
+      {why}
+      {refused && <KeyRefused refusal={refused} />}
+      {lends && <p className="ai-picker__or ai-picker__or--note">{t("agentPage.work.brain.accountOthers")}</p>}
+      {children}
       <p className="ai-picker__or">{t("connectAi.have.other")}</p>
     </>
   );
@@ -558,7 +611,6 @@ export function KeyUntested({ cred, onTested }: { cred: Credential; onTested: (c
         onOpenChange={setOpen}
         title={t("endpoint.modelsTitle", { name: cred.label })}
         closeLabel={t("common.close")}
-        width={520}
       >
         {open && (
           <EndpointForm
@@ -639,7 +691,18 @@ export function ExistingThinks({ agent, used }: { agent: PlanAgent; used: Existi
  * A panel's head: the option's mark, its name with what it covers under it (the name's capitals at the mark's top),
  * and (aside) for whom.
  */
-function PanelHead({ lead, title, sub, aside }: { lead: ReactNode; title: string; sub: string; aside?: ReactNode }) {
+export function PanelHead({
+  lead,
+  title,
+  sub,
+  aside,
+}: {
+  lead: ReactNode;
+  title: string;
+  /** Its line under the name; none for a plan named alone (`planTiers`). */
+  sub: string | null;
+  aside?: ReactNode;
+}) {
   return (
     <div className="ai-panel__head ac-mediarow ac-mediarow--row">
       <span className="ac-mediarow__face">{lead}</span>
@@ -647,7 +710,7 @@ function PanelHead({ lead, title, sub, aside }: { lead: ReactNode; title: string
         <b className="ai-panel__name">{title}</b>
       </span>
       {aside && <span className="ac-mediarow__end ac-mediarow__end--wrap">{aside}</span>}
-      <span className="ac-mediarow__body ai-panel__sub">{sub}</span>
+      {sub && <span className="ac-mediarow__body ai-panel__sub">{sub}</span>}
     </div>
   );
 }
@@ -680,8 +743,6 @@ export interface PlanPanelProps {
    * the caller). Elsewhere, choosing it saves it for the agent at once.
    */
   own?: { chosen: boolean; onChoose: (own: boolean) => void };
-  /** This server's own computer, picked a step before and not connected yet. */
-  hostConnecting?: boolean;
   /** The person came because the computer just got ready (its email, its notification): said first, once it is. */
   justReady?: boolean;
   /**
@@ -763,11 +824,14 @@ function SayStage({ stage, onStage }: { stage: PlanStage; onStage: ((stage: Plan
   return null;
 }
 
-/** `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on. */
-export function useGatesWithoutAgent(orgId: string, on: boolean) {
+/**
+ * `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on. `poll` as
+ * `usePlanGates`'s, so a computer that connects lights its plans up without an event.
+ */
+export function useGatesWithoutAgent(orgId: string, on: boolean, poll: number | false = false) {
   const { org } = useOrg();
-  const ai = useAiAccounts(orgId, on);
-  const machines = useMachines(orgId, on);
+  const ai = useAiAccounts(orgId, on, poll);
+  const machines = useMachines(orgId, on, poll);
   const setupQ = useComputerSetup(orgId);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
@@ -780,7 +844,8 @@ export function useGatesWithoutAgent(orgId: string, on: boolean) {
       machines: machines.data,
       standing: org.standing,
     });
-  return { at, edition, accounts: ai.data?.accounts };
+  const reading = on && (ai.isPending || machines.isPending || setupQ.isPending);
+  return { at, edition, accounts: ai.data?.accounts, reading };
 }
 
 export type GatesWithoutAgent = ReturnType<typeof useGatesWithoutAgent>;
@@ -796,6 +861,8 @@ export function PlanWithoutAgent({
   onKey,
   onComputer,
   onDone,
+  plain = false,
+  actionsAt,
 }: {
   choice: PlanChoice;
   gates: GatesWithoutAgent;
@@ -805,6 +872,13 @@ export function PlanWithoutAgent({
   /** None on the onboarding (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
   onDone: (account: MachineAccount) => void;
+  /**
+   * "Add account" (`AddAccountDialog`): the dialog names the plan, and this is always one more account, a new sign-in
+   * even where the person already has one of this plan there.
+   */
+  plain?: boolean;
+  /** With `plain`: the dialog's footer, where the sign-in's buttons go. */
+  actionsAt?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -813,21 +887,30 @@ export function PlanWithoutAgent({
   const [added, setAdded] = useState<MachineAccount | null>(null);
   const { gate, computer } = gates.at(choice);
   // An account of this plan they already have (their agents deleted) thinks for the next one: no second sign-in.
-  const has = added ?? freePlanAccount(gates.accounts, choice);
+  const has = added ?? (plain ? null : freePlanAccount(gates.accounts, choice));
   const title = planTitle(t, choice);
   const cloud = gates.edition === "cloud";
-  const name = cloud ? computerName(t, org.name, managedOf(machines.data), isPersonal(org)) : (computer?.name ?? "");
-  const steps = gate.state === "ready" || gate.state === "preparing" || (gate.state === "offline" && signingIn);
+  const row = machines.data?.find((m) => m.id === computer?.machineId);
+  // The server's own computer has no name until its runner's first sync: said as that computer meanwhile.
+  const name = cloud
+    ? computerName(t, org.name, managedOf(machines.data), isPersonal(org))
+    : machineTitle(row ?? { name: computer?.name ?? "" }, t("machines.host.label"));
+  // The steps stay in view, their computer actions off, while the computer reconnects under a sign-in or connects
+  // for the first time.
+  const steps =
+    gate.state === "ready" ||
+    gate.state === "preparing" ||
+    (gate.state === "offline" && (signingIn || hostConnecting(gate, row)));
   // Only whoever connected the computers there signs a plan in on them: a computer of their own is the way on.
   const elsewhere = gate.state === "locked" && !cloud;
   const pairsOwn = elsewhere && can(org, "pair_computers");
-  return (
-    <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
-      <PanelHead
-        lead={<ProviderLogo id={planMark(choice)} size="sm" />}
-        title={title}
-        sub={t(`connectAi.plan.${choice}.tiers`)}
-      />
+  // Another account of a plan the browser is likely signed in to already: the provider's page would take that one.
+  const kind = kindOf(choice);
+  const theirs = plain
+    ? (gates.accounts ?? []).filter((a) => a.mine && a.machineId === computer?.machineId && planOfAccount(a) === choice)
+    : [];
+  const body = (
+    <>
       {has ? (
         <>
           <SettingNote icon="check" live>
@@ -852,26 +935,38 @@ export function PlanWithoutAgent({
             onComputer={onComputer}
           />
           {pairsOwn && onComputer && (
-            <span>
+            <span className="ai-panel__act">
               <Button size="sm" variant="primary" onClick={onComputer}>
                 {t("connectAi.connectMine")}
               </Button>
             </span>
           )}
           {elsewhere && mayAddKey && keyFitsPlan(kindOf(choice)) && (
-            <span>
+            <span className="ai-panel__act">
               <Button size="sm" onClick={onKey}>
                 {t("connectAi.wait.useKey")}
               </Button>
             </span>
           )}
+          {steps && theirs.length > 0 && !isPlanId(choice) && (
+            <SettingNote icon="info">
+              {t("agentPage.work.brain.add.haveNote", {
+                accounts: joinNames(
+                  theirs.map((a) => accountTitle(t, a)),
+                  t,
+                ),
+                brand: planLabel(t, choice),
+              })}
+            </SettingNote>
+          )}
           {steps && (
             <AddAccount
               machineId={computer?.machineId ?? ""}
-              kind={kindOf(choice)}
+              kind={kind}
               computer={cloud ? t("connectAi.theComputer") : name}
               {...(isPlanId(choice) ? { provider: choice } : {})}
-              local={computer?.mine}
+              {...(plain ? { fresh: true } : {})}
+              {...(plain && actionsAt ? { actionsAt } : {})}
               ready={gate.state === "ready"}
               onAdded={(a) => {
                 setAdded(a);
@@ -880,9 +975,16 @@ export function PlanWithoutAgent({
               onSigningIn={setSigningIn}
             />
           )}
-          {steps && <p className="small muted">{t("connectAi.forNewAgentsHint")}</p>}
+          {steps && !plain && <p className="small muted">{t("connectAi.forNewAgentsHint")}</p>}
         </>
       )}
+    </>
+  );
+  if (plain) return <div className="arrival-main__steps">{body}</div>;
+  return (
+    <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
+      <PanelHead lead={<ProviderLogo id={planMark(choice)} size="sm" />} title={title} sub={planTiers(t, choice)} />
+      {body}
     </Card>
   );
 }
@@ -904,7 +1006,7 @@ export function PlanPanel(props: PlanPanelProps) {
         <PanelHead
           lead={<ProviderLogo id={planMark(choice)} size="sm" />}
           title={title}
-          sub={t(`connectAi.plan.${choice}.tiers`)}
+          sub={planTiers(t, choice)}
           aside={
             agents.length > 1 &&
             forWhom.length > 0 &&
@@ -1074,7 +1176,6 @@ function PlanSteps({
   everyAgent,
   target,
   own,
-  hostConnecting,
   justReady,
   said = false,
   replies,
@@ -1147,10 +1248,12 @@ function PlanSteps({
     if (gate.state === "preparing") markWaited();
   }, [gate.state, markWaited]);
 
+  const machineRow = machines.data?.find((m) => m.id === view?.computer?.machineId);
+  // The server's own computer has no name until its runner's first sync: said as that computer meanwhile.
   const computer =
     edition === "cloud"
       ? computerName(t, org.name, managedOf(machines.data), isPersonal(org))
-      : (view?.computer?.name ?? "");
+      : machineTitle(machineRow ?? { name: view?.computer?.name ?? "" }, t("machines.host.label"));
   const refresh = (agentIds: string[]) => {
     for (const key of [
       ...agentIds.map((id) => keys.agentBrain(org.id, id)),
@@ -1356,15 +1459,18 @@ function PlanSteps({
       coding={coding}
       edition={edition}
       said={said}
-      hostConnecting={hostConnecting}
       signingIn={signingIn}
       onKey={onKey}
       onComputer={onComputer}
     />
   );
 
-  // The steps stay in view while they wait (their computer actions off); a reason alone otherwise.
-  const steps = ready || gate.state === "preparing" || (gate.state === "offline" && (hostConnecting || signingIn));
+  // The steps stay in view while they wait (their computer actions off): the computer reconnecting under a sign-in, or
+  // the server's own connecting for the first time; a reason alone otherwise.
+  const steps =
+    ready ||
+    gate.state === "preparing" ||
+    (gate.state === "offline" && (signingIn || hostConnecting(gate, machineRow)));
   const ownable = ready && !login && ownSignInFor(choice, view, gates.row);
   // The shared sign-in's plan, where the computer says it ("Claude Max").
   const ownPlan = planWordOf(gates.row?.own?.[kind]?.plan ?? null);
@@ -1465,19 +1571,12 @@ function PlanSteps({
   return (
     <>
       {wait}
-      {ready &&
-        waited &&
-        (said ? (
-          // The rail says it to the eye, and a screen reader still hears the sign-in come on.
-          <p className="ac-visually-hidden" role="status">
-            {t("connectAi.wait.ready")}
-          </p>
-        ) : (
-          // A group of its own over a hairline, so it never reads as part of the account choice under it.
-          <SettingNote icon="check" live className="ai-panel__ready">
-            {t("connectAi.wait.ready")}
-          </SettingNote>
-        ))}
+      {/* The sign-in coming on says it to the eye; a screen reader still hears it. */}
+      {ready && waited && (
+        <p className="ac-visually-hidden" role="status">
+          {t("connectAi.wait.ready")}
+        </p>
+      )}
       {everyone && steps && !plain && (
         <ul className="ai-panel__who" aria-label={t("connectAi.agentAria")}>
           {forWhom.map((a) => {
@@ -1603,7 +1702,6 @@ function PlanSteps({
           again={login ? login.again : signedOut?.id}
           fresh={existing.length > 0 && otherChosen}
           email={turn && sameAs ? sameAs : login ? login.email : signedOut?.email}
-          local={view?.ownSignIn}
           ready={ready}
           loading={gates.catching}
           {...(perAgent
@@ -1649,7 +1747,6 @@ function GateWait({
   computer,
   edition,
   said,
-  hostConnecting,
   signingIn,
   onKey,
   onComputer,
@@ -1663,7 +1760,6 @@ function GateWait({
   computer: string;
   edition: Edition | null;
   said: boolean;
-  hostConnecting?: boolean;
   signingIn: boolean;
   onKey: () => void;
   /** None on the onboarding (`PlanPanelProps.onComputer`). */
@@ -1737,7 +1833,8 @@ function GateWait({
         )}
       </div>
     );
-  } else if (gate.state === "offline" && hostConnecting && !signingIn) {
+  } else if (hostConnecting(gate, row) && !signingIn && !hold) {
+    // The server's own computer, just added with the workspace: it connects by itself, so no key is offered yet.
     wait = line(<Spinner size={14} />, t("connectAi.wait.connecting"));
   } else if (
     why &&
@@ -1794,7 +1891,7 @@ function GateWait({
     wait = onComputer ? (
       <>
         <SettingNote icon="computer">{t("aiAccounts.connect.noComputer")}</SettingNote>
-        <span>
+        <span className="ai-panel__act">
           <Button size="sm" variant="primary" onClick={onComputer}>
             {t("aiAccounts.connect.addComputer")}
           </Button>
@@ -1838,10 +1935,10 @@ export function KeyPanel({
   locked,
   saved,
   savedNote,
-  forLine,
   refused,
   saving,
   onSave,
+  saveInline = true,
   endpoint,
 }: {
   draft: KeyDraft;
@@ -1853,12 +1950,12 @@ export function KeyPanel({
   saved?: boolean;
   /** What the save came to, as its own line, in place of the usual one (whom it thinks for, a check that got no answer). */
   savedNote?: ReactNode;
-  /** Before saving, whom the key will think for, in place of the usual line (the one agent it goes on). */
-  forLine?: string;
   /** The provider refused the key on its test call: nothing was kept. */
   refused?: ReturnType<typeof keyRefusal>;
   saving?: boolean;
   onSave?: () => void;
+  /** False where the dialog's footer holds the save (Enter still saves): no button beside the field. */
+  saveInline?: boolean;
 }) {
   const { t } = useTranslation();
   const fieldId = useId();
@@ -1873,11 +1970,6 @@ export function KeyPanel({
   const pick = (next: ProviderId) => onDraft({ provider: next, apiKey });
   return (
     <Card as="section" className="ai-panel" aria-label={t("connectAi.key.title")}>
-      {keyOf && (
-        <p className="small muted" style={{ margin: 0 }}>
-          {t("connectAi.key.sub")}
-        </p>
-      )}
       {locked ? (
         <SettingNote icon="lock">{t("connectAi.keyLocked")}</SettingNote>
       ) : saved ? (
@@ -1932,7 +2024,7 @@ export function KeyPanel({
                   }}
                 />
               </Locked>
-              {onSave && apiKey.trim() && (
+              {onSave && saveInline && apiKey.trim() && (
                 <Button variant="primary" loading={saving} disabled={!valid} onClick={onSave}>
                   {t("settings.saveKey")}
                 </Button>
@@ -1945,7 +2037,6 @@ export function KeyPanel({
             )}
             {refused && <KeyRefused refusal={refused} />}
           </Step>
-          <SettingNote icon="agent">{forLine ?? t("connectAi.key.forAll")}</SettingNote>
         </>
       ) : null}
     </Card>

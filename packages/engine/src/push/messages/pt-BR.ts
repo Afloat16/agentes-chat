@@ -12,6 +12,10 @@ export const ptBR: PushStrings = {
   questionBody: "Toque para responder.",
   mentionTitle: (a) => `${a} mencionou você`,
   replyTitle: (a) => `${a} respondeu`,
+  callIncomingTitle: (a) => `${a} está ligando para você`,
+  callIncomingBody: "Toque para atender.",
+  callMissedTitle: (a) => `Chamada perdida de ${a}`,
+  callMissedBody: "Toque para ligar de volta.",
   missionStoppedTitle: "Uma missão parou",
   routineFailedTitle: "Uma rotina não terminou",
   runFailedTitle: (a) => `${a} não conseguiu terminar`,
@@ -31,10 +35,12 @@ export const ptBR: PushStrings = {
   machineConnectedTitle: "Um computador novo entrou no workspace",
   computerReadyTitle: "O computador do seu workspace está pronto",
   computerReadyBody: "Abra a página de um agente para ver ao vivo.",
-  computerDownTitle: (n) => `${n} não está respondendo`,
-  computerDownBody: "O trabalho dos seus agentes nele está esperando. Toque para ver o que fazer.",
-  computerBackTitle: (n) => `${n} voltou`,
-  computerBackBody: (away) => `Ficou fora por ${away}. O trabalho que esperava continua agora.`,
+  noInternetTitle: "Agentes sem internet",
+  noInternetLentOffline: (c) => `Eles usam só a internet de ${c}, e ele está offline.`,
+  noInternetLentStalled: (c) => `Eles usam só a internet de ${c}, e ele não está compartilhando agora.`,
+  noInternetOwn: (c) => `${c} está sem internet. Confira a conexão dele.`,
+  diskFullTitle: (c) => `O disco de ${c} está quase cheio`,
+  diskFullBody: "Peça a um agente para limpar caches e arquivos que ninguém usa mais.",
   browserHandoffTitle: (a) => `${a} precisa de você no navegador`,
   browserHandoffReminderTitle: (a) => `${a} ainda precisa de você no navegador`,
   browserHandoffBody: "Toque para abrir a tela.",
@@ -68,9 +74,12 @@ export const ptBR: PushStrings = {
   deviceJoinRequestBody: "Toque para deixar entrar ou recusar.",
   waitingTitle: "Tem algo esperando você",
   openBody: "Toque para abrir.",
+  cutBody: "Parou antes de terminar. Peça de novo para continuar.",
+  movedBody: "Isso vai levar um tempo, então sigo em segundo plano.",
   sentGif: "Mandou um GIF",
   sentSticker: "Mandou uma figurinha",
   sentVoice: "Mandou uma mensagem de voz",
+  onBehalfOf: (p) => `Em nome de ${p}`,
   usageWarningTitle: (p) => `Você usou ${p}% do seu limite deste mês`,
   usageReachedMineTitle: "Você chegou ao seu limite de uso deste mês",
   usageMineBody: "Toque para ver seu uso.",
@@ -84,6 +93,8 @@ export const ptBR: PushStrings = {
   deviceInUseBody: "Toque para parar.",
   deviceAccessTitle: (a, p, d) => (p ? `${a} (para ${p}) pede para usar seu ${d}` : `${a} pede para usar seu ${d}`),
   deviceAccessBody: "Toque para permitir uma vez, sempre, ou dizer não.",
+  talkRequestTitle: (p, a) => `${p} quer falar com ${a}`,
+  talkRequestBody: "Deixe responder esta vez, sempre, ou agora não.",
   deviceToolTitle: (a, d) => `${a} pede para você ligar uma ferramenta no seu ${d}`,
   deviceToolBody: "Toque para ligar com um clique.",
   deviceCliTitle: (a, d) => `${a} pede para você instalar um programa no seu ${d}`,
@@ -91,11 +102,13 @@ export const ptBR: PushStrings = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} pede ${f} no seu ${d}` : `${a} pede uma pasta no seu ${d}`),
   deviceFolderBody: "Libere no app do computador.",
   adminAskTitle: (a, what, l) =>
-    what === "channel_agent"
-      ? `${a} pede para adicionar um agente a #${l}`
-      : what === "create_agents"
-        ? `${a} pede para poder criar agentes`
-        : `${a} pede para ligar o webhook do ${l} para rotinas`,
+    what === "voice"
+      ? `${a} pede para ligar as mensagens de voz`
+      : what === "channel_agent"
+        ? `${a} pede para adicionar um agente a #${l}`
+        : what === "create_agents"
+          ? `${a} pede para poder criar agentes`
+          : `${a} pede para ligar o webhook do ${l} para rotinas`,
   deviceWaitingTitle: (p, d) => `O agente de ${p} está esperando seu ${d}`,
   deviceWaitingBody: "Começa quando ele voltar.",
   teamWeekReady: "Sua semana da equipe está pronta",
@@ -121,4 +134,5 @@ export const ptBR: PushStrings = {
   liveActivityWorkingStep: "Trabalhando",
   liveActivityQueuedStep: "Na fila",
   liveActivityDone: "Pronto",
+  liveActivityResumesAt: "roda às",
 };

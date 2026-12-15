@@ -41,6 +41,8 @@ const sizedByCss = (el: Element) =>
 export function glideHeight(el: HTMLElement, from: number, ms: number = durations.morph): number {
   const running = glides.get(el);
   let start = from;
+  // Read before the cancel, which leaves its time unresolved: a new animation set to that throws (Chromium, WebKit).
+  const at = running?.anim.currentTime ?? null;
   if (running) {
     start = el.getBoundingClientRect().height;
     running.anim.cancel();
@@ -54,7 +56,7 @@ export function glideHeight(el: HTMLElement, from: number, ms: number = duration
   const same = running && Math.abs(running.to - to) < 0.5 ? running : null;
   const base = same ?? { from: start, ms };
   const anim = el.animate(frames(base.from, to), { duration: base.ms, easing: MOVE });
-  if (same) anim.currentTime = same.anim.currentTime;
+  if (same && at !== null) anim.currentTime = at;
   glides.set(el, { anim, from: base.from, to, ms: base.ms });
   const end = () => {
     if (glides.get(el)?.anim === anim) glides.delete(el);
@@ -81,7 +83,8 @@ export function crossFade(el: HTMLElement, old: HTMLElement) {
     }
   }
   const calm = prefersReducedMotion();
-  const blur = calm ? "none" : "blur(2px)";
+  const cpuRenderer = typeof document !== "undefined" && document.documentElement.dataset.desktopRenderer === "cpu";
+  const blur = calm || cpuRenderer ? "none" : "blur(2px)";
   for (const child of Array.from(el.children))
     child.animate(
       [
@@ -132,11 +135,19 @@ export function crossFade(el: HTMLElement, old: HTMLElement) {
   out.addEventListener("cancel", done);
 }
 
+/**
+ * A scroll's behaviour: smooth, or at once under reduced motion. A smooth scroll is motion too, and one still under way
+ * leaves the page somewhere else a moment later.
+ */
+export const scrollMotion = (): ScrollBehavior => (prefersReducedMotion() ? "auto" : "smooth");
+
 /** `.ac-arrive`'s place in a sequence: it starts `ms` after the click, one place at a time. */
 export const arriveAfter = (ms: number) => ({ "--arrive-delay": `${ms}ms` }) as CSSProperties;
 
-/** Each element's last draw, by `useMorph`'s key (or the hook's own instance). */
-const draws = new Map<unknown, { height: number; copy: HTMLElement | null; owner: object }>();
+/** Each element's last draw, by `useMorph`'s key: its height is null while it isn't drawn (hidden, `display: none`). */
+const draws = new Map<unknown, { height: number | null; copy: HTMLElement | null; owner: object }>();
+/** An element's height, or null while it isn't drawn: a height of nothing it never had to glide from. */
+const drawnHeight = (el: HTMLElement) => (el.getClientRects().length > 0 ? el.getBoundingClientRect().height : null);
 
 /**
  * Glides the element's height from its last draw to this one, after every render. `key` carries that height to
@@ -161,14 +172,16 @@ export function useMorph(
       watched.current?.watch.disconnect();
       const watch = new ResizeObserver(() => {
         const last = draws.get(id);
-        if (last?.owner === owner) last.height = el.getBoundingClientRect().height;
+        if (last?.owner === owner) last.height = drawnHeight(el);
       });
       watch.observe(el);
       watched.current = { el, watch };
     }
     const last = draws.get(id);
     if (last?.copy && !live) crossFade(el, last.copy);
-    const height = last ? glideHeight(el, last.height) : el.getBoundingClientRect().height;
+    // Shown again after it was hidden (a request brought to the front of its stack): it shows as it is, never grown from
+    // the nothing it measured while hidden.
+    const height = last?.height != null && drawnHeight(el) !== null ? glideHeight(el, last.height) : drawnHeight(el);
     let copy: HTMLElement | null = null;
     if (live) {
       copy = el.cloneNode(true) as HTMLElement;

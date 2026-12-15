@@ -1,7 +1,9 @@
 import type { Message, MessageReceipt, ReplyRef, ThreadInfo } from "@agenteschat/client";
 import { runPosition } from "@agenteschat/client/lib/chat";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
+import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { PushOfferLine } from "../../push/PushOfferLine";
 import { FanStrip } from "../../queue/parts";
 import { useColors } from "../../shared/hooks";
@@ -10,6 +12,7 @@ import { MessageMenuFor } from "../MessageMenu";
 import { MessageRow } from "../MessageRow";
 import { useRowDirectory } from "../row-data";
 import { SwipeReply } from "../SwipeReply";
+import { useSelectingThis } from "../selecting";
 import type { MessageActionsContext } from "../sheets";
 import { ENTER, NATIVE_MENU } from "./constants";
 import type { MessageItem } from "./rows";
@@ -17,11 +20,14 @@ import type { MessageItem } from "./rows";
 /** What every message row of the conversation is handed alike: callbacks that keep their identity. */
 export interface RowHands {
   onReply: (m: Message) => void;
+  /** "Select text" in its menu: its words open in place, to copy or quote a passage of them. */
+  onSelectText: (m: Message) => void;
   onMission: (goal: string, threadId: string) => void;
   onRemind: (m: Message) => void;
   /** Where the platform has no menu of its own (Android): the app's sheet on a hold. */
   onLongPress: ((m: Message) => void) | undefined;
   onRetry: (m: Message) => void;
+  onDiscard: (m: Message) => void;
   onQuote: (reply: ReplyRef) => void;
   onResend: (m: Message) => Promise<unknown> | undefined;
   onOfferDone: () => void;
@@ -85,9 +91,13 @@ export const ChatMessage = memo(function ChatMessage({
   hands: RowHands;
 }) {
   const m = item.message;
+  // Measuring builds only: when the opening's first message row drew (`perf-bench`).
+  if (PERF_BENCH) markChatOpening("firstRow");
   const c = useColors();
   const dir = useRowDirectory();
-  const { onReply, onMission, onRemind } = hands;
+  const { onReply, onSelectText, onMission, onRemind } = hands;
+  // Its words open to select (`SelectingWords`): no swipe or menu of its own while the handles move over them.
+  const selecting = useSelectingThis(m.id);
   const reply = useCallback(() => onReply(m), [onReply, m]);
   const menu = useMemo<MessageActionsContext>(
     () => ({
@@ -98,41 +108,40 @@ export const ChatMessage = memo(function ChatMessage({
       onMission,
       onRemind,
       onReply: canReply ? onReply : undefined,
+      onSelectText: canReply ? onSelectText : undefined,
     }),
-    [m, canMission, isThread, menuThread, onMission, onRemind, canReply, onReply],
+    [m, canMission, isThread, menuThread, onMission, onRemind, canReply, onReply, onSelectText],
   );
   const row = (
     <MessageRow
       message={m}
       grouped={item.grouped}
-      newTurn={item.newTurn}
       run={runPosition(item.grouped, item.continued ?? false)}
       above={item.above}
-      relay={item.relay}
       aboveThread={aboveThread}
+      works={item.works}
+      before={item.before}
+      elsewhere={item.elsewhere}
       meId={meId}
       thread={thread}
       replying={replying}
       inThread={isThread}
       {...(hands.onLongPress ? { onLongPress: hands.onLongPress } : {})}
       onRetry={hands.onRetry}
+      onDiscard={hands.onDiscard}
       onQuote={hands.onQuote}
       receipt={markReceipt}
       seenBy={seenBy}
     />
   );
-  return (
-    // My own words are there at once, whole (as every chat app's): only someone else's rise in.
-    <Animated.View
-      entering={fresh && m.author.id !== meId ? ENTER : undefined}
-      style={lit ? { backgroundColor: c.sunken } : undefined}
-    >
+  const parts = (
+    <>
       {/* Swipe right to answer it (a quote above the field); hold it for the system's menu (iOS) or the app's sheet. A
           message still on its way can't be swiped, and its menu offers only copying its words; the same views stand
           around it either way, so it isn't drawn again when it turns sent. The menu brings the plain view it lifts (the
           row can be a fragment: a pair row, a quote). */}
-      <SwipeReply enabled={canReply && !m.local} onReply={reply}>
-        {NATIVE_MENU ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
+      <SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply}>
+        {NATIVE_MENU && !selecting ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
       </SwipeReply>
       <LayoutAnimationConfig skipEntering>
         {m.author.type === "agent" && m.mentionedAgentIds.length > 1 ? (
@@ -150,6 +159,18 @@ export const ChatMessage = memo(function ChatMessage({
         ) : null}
         {offer ? <PushOfferLine agent={dir.nameOf(m.author)} onDone={hands.onOfferDone} /> : null}
       </LayoutAnimationConfig>
+    </>
+  );
+  const litStyle = lit ? { backgroundColor: c.sunken } : undefined;
+  // My own words are there at once, whole (as every chat app's): only someone else's rise in. Only a row that mounts
+  // fresh is an animated view, for its whole life (a view that changed kind would mount the row again): the rows a
+  // scroll mounts, nearly all of them, are plain views.
+  const [risesIn] = useState(() => fresh && m.author.id !== meId);
+  return risesIn ? (
+    <Animated.View entering={ENTER} style={litStyle}>
+      {parts}
     </Animated.View>
+  ) : (
+    <View style={litStyle}>{parts}</View>
   );
 });

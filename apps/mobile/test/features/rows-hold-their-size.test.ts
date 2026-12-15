@@ -123,11 +123,11 @@ describe("rows that measure themselves come back at their size", () => {
     const reach = src("features/chat/screen/reach.ts");
     // While it opens at its end, a short reach: the list takes its whole reach at once there, two screens of rows.
     expect(chat).toContain("drawDistance={reachOf(reachStep, windowHeight)}");
-    expect(reach).toContain("export const OPEN_DRAW_DISTANCE = 250;");
+    expect(reach).toContain("export const OPEN_DRAW_DISTANCE = 100;");
     // Then a screen's height, a step per idle moment once it is placed and the push has ended; a drag takes it there
     // at once, so a fling never outruns the rows.
-    expect(chat).toMatch(/if \(!placed \|\| !settled \|\| reachStep >= REACH_LAST\) return;\s*return whenIdle\(/);
-    expect(chat).toMatch(/dragging\.current = true;\s*setReachStep\(REACH_LAST\);/);
+    expect(chat).toMatch(/if \(!placed \|\| !settled \|\| reachStep >= lastStep\) return;\s*return whenIdle\(/);
+    expect(chat).toMatch(/dragging\.current = true;\s*setReachStep\(lastStep\);/);
   });
 
   test("the list's reach grows from the opening one to a screen's height, ending where it always did", () => {
@@ -136,6 +136,6 @@ describe("rows that measure themselves come back at their size", () => {
     expect(reachOf(REACH_LAST, 844)).toBe(844);
     expect(reachOf(REACH_LAST, 812.6)).toBe(Math.round(812.6));
     // Half a short window is never less than the opening reach.
-    expect(reachOf(1, 390)).toBe(OPEN_DRAW_DISTANCE);
+    expect(reachOf(1, 150)).toBe(OPEN_DRAW_DISTANCE);
   });
 });

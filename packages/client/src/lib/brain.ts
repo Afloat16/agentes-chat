@@ -15,12 +15,35 @@ export type EngineState = "idle" | "working" | "off";
 
 /** An agent's brain (`agents.brain`: model, claude_code, codex) as its engine; anything else is the agent (API). */
 export function engineOfBrain(brain: BrainKind | string | null | undefined): EngineKind {
-  // ponytail: Cursor, OpenCode, Grok and Antigravity draw Codex's terminal until they have a portrait of their own (`portrait.js`).
+  // ponytail: Cursor, OpenCode, Grok, Antigravity and Devin draw Codex's terminal until they have a portrait of their own (`portrait.js`).
   return brain === "claude_code" || brain === "codex"
     ? brain
-    : brain === "cursor" || brain === "opencode" || brain === "grok" || brain === "antigravity"
+    : brain === "cursor" || brain === "opencode" || brain === "grok" || brain === "antigravity" || brain === "devin"
       ? "codex"
       : "agent";
+}
+
+/**
+ * Whether a built-in area's level is "Run code" for an agent that thinks with a coding CLI on its computer: turned off,
+ * its turns are locked to agentes.chat's tools, with no shell or files of the CLI's own (ADR 0252 addendum).
+ */
+export const runCodeLocksShell = (area: string | null | undefined, brain: BrainKind | string | null | undefined) =>
+  area === "sandbox" && engineOfBrain(brain) !== "agent";
+
+/**
+ * The line under "Run code" for an agent that thinks with a coding CLI, by its level: off, our tools only; "Files only"
+ * (`read`), its CLI's own file tools where the CLI can be held to them (Claude Code's tool allowlist), else ours, never a
+ * shell (ADR 0252 addendum 2026-12-03). Null for any other area or agent.
+ */
+export function runCodeNote(
+  t: TFunction,
+  area: string | null | undefined,
+  brain: BrainKind | string | null | undefined,
+  level: string,
+): string | null {
+  if (!runCodeLocksShell(area, brain)) return null;
+  if (level === "read") return t(brain === "claude_code" ? "access.filesOnlyShell" : "access.filesOnlyLocked");
+  return t("access.lockedShell");
 }
 
 /** A mission's executor (claude, codex, agent) as its engine. */
@@ -53,7 +76,8 @@ export function thinksWith(t: TFunction, plan: PlanChoice, model: string | null,
     plan === "cursor" ||
     plan === "zen" ||
     plan === "grok" ||
-    plan === "gemini"
+    plan === "gemini" ||
+    plan === "devin"
       ? plan
       : "coding";
   const line = model ? kind : (`${kind}Auto` as const);

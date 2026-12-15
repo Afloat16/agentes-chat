@@ -2,22 +2,31 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { TAB_BADGE } from "@/lib/nav";
-import { Count, LineIcon, PixelOrbit, PressScale, SCREEN_X, SideScroll, Text, weights } from "@/ui";
+import { Count, LineIcon, PressScale, SCREEN_X, SideScroll, Text, weights } from "@/ui";
 import type { RowAction } from "../channel-sectors/menus";
 import { WaitMark } from "../chat/WaitMark";
 import { AgentFace, Face } from "../shared/Face";
+import { GroupFace } from "../shared/GroupFace";
 import { useColors } from "../shared/hooks";
-import { Tile } from "../shared/parts";
+import { ChannelTile } from "../shared/parts";
 import { OpensConversation } from "./ConversationRowView";
-import { CollapsibleSection } from "./HomeSection";
+import { CollapsibleSection, type SectionHold } from "./HomeSection";
 import type { ConversationRow } from "./logic";
 import { faceMark, type RowFacts } from "./rowFacts";
 
-/** A face on the strip: a little larger than a row's, as the faces people keep at hand are. */
-const FACE = 56;
+/**
+ * A face on the strip, the same for an agent, a person and a channel: larger than a row's (40), as the faces people
+ * keep at hand are, but no heavier than the strip's names under them (at 60 the strip read as a row of big tiles).
+ */
+const FACE = 48;
 /** Each one's column, the same for every face: room for a short name under it, and the next face peeks past the edge. */
-const ITEM = 72;
+const ITEM = 64;
 const GAP = 8;
+/**
+ * The strip's start: the column centres its face, so this much in puts the first face's edge on the screen's 16, in
+ * line with the rows' faces under it. The faces keep to the left with the same room between them, however few.
+ */
+const SIDE = SCREEN_X - (ITEM - FACE) / 2;
 /** The marks before the name: the footnote's own height, so they read as part of its line. */
 const MARK = 12;
 
@@ -38,23 +47,41 @@ export interface PinnedStripProps {
   onHold: (row: ConversationRow) => void;
   holdActions: (row: ConversationRow) => RowAction[];
   holdLabel: string;
+  /** Its header's hold: Conversas' menu for this part (hide it, arrange them). */
+  sectionHold?: SectionHold;
 }
 
 /**
- * Fixados, under Início's widgets: what the person pinned (the web sidebar's pins: their own agents until they choose),
- * side by side on a strip that scrolls sideways. Each is the app's own face for it: an agent's living body (at work,
+ * Favoritos, under Início's widgets: what the person keeps there (the web sidebar's Favoritos, ADR 0260: their own agents
+ * until they choose), side by side from the left, the first face in line with the rows' faces, on a strip that scrolls
+ * sideways once they pass the edge. Each is the app's own face for it, all of one size: an agent's living body (at work,
  * dozing while it waits for its offline computer, its presence on the corner), a person's photo, a channel's tile; its
- * name under it on one line, after the mark its row's second line would carry (the orbit at work, the amber square for
- * what waits on you, a clock for a wait elsewhere), and its unread count on the face's corner as the app's badge. A tap
+ * name under it on one line, after the mark its row's second line would carry (the amber square for what waits on you,
+ * a clock for a wait elsewhere; at work its face wears its aura), and its unread count on the face's corner as the
+ * app's badge. A tap
  * opens the conversation as its row does (an agent with none yet starts one); the long press is the row's own (iOS's
  * menu under the conversation's preview, the sheet elsewhere), with Tirar do topo. A section like the others: its
  * header hides it, remembered. Nothing pinned: no strip.
  */
-export function PinnedStrip({ items, collapsed, onToggle, onStart, onHold, holdActions, holdLabel }: PinnedStripProps) {
+export function PinnedStrip({
+  items,
+  collapsed,
+  onToggle,
+  onStart,
+  onHold,
+  holdActions,
+  holdLabel,
+  sectionHold,
+}: PinnedStripProps) {
   const { t } = useTranslation();
   if (items.length === 0) return null;
   return (
-    <CollapsibleSection title={t("mobile.chats.pinned")} count={items.length} collapsed={collapsed} onToggle={onToggle}>
+    <CollapsibleSection
+      title={t("mobile.chats.favorites")}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      {...(sectionHold ? { hold: sectionHold } : {})}
+    >
       {/* A fade at the edge where more pinned faces wait past it. */}
       <SideScroll contentContainerStyle={styles.strip}>
         {items.map((it) => (
@@ -90,15 +117,24 @@ const PinnedFace = memo(function PinnedFace({
   const { t } = useTranslation();
   const c = useColors();
   const name = r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title;
+  // At work, an agent's face wears its aura, as its row's does (a channel's agents each in its group's face).
   const face =
     r.kind === "dm" ? (
       r.with.type === "agent" ? (
-        <AgentFace agentId={r.with.id} size={FACE - 2} mode={facts.face} live={live} presence />
+        <AgentFace agentId={r.with.id} size={FACE} mode={facts.face} live={live} presence />
       ) : (
         <Face who={{ type: r.with.type, id: r.with.id }} size={FACE} live={false} presence />
       )
+    ) : r.kind === "channel" && r.face ? (
+      <GroupFace
+        agentIds={r.face.agentIds}
+        personIds={r.face.personIds}
+        count={r.face.count}
+        size={FACE}
+        working={facts.working}
+      />
     ) : (
-      <Tile icon="hash" size={FACE} />
+      <ChannelTile size={FACE} />
     );
   const mark = faceMark(facts.line);
   const unread = r.unread > 0;
@@ -115,6 +151,7 @@ const PinnedFace = memo(function PinnedFace({
   return (
     <OpensConversation
       row={r}
+      label={a11y}
       // Only a pinned agent never talked to starts its conversation; the others open theirs.
       onStart={r.kind === "dm" && !r.channelId ? onStart : undefined}
       onHold={onHold}
@@ -148,11 +185,7 @@ const PinnedFace = memo(function PinnedFace({
             ) : null}
           </View>
           <View style={styles.name}>
-            {mark === "orbit" ? (
-              <LineIcon variant="footnote" size={MARK} mark>
-                <PixelOrbit color={facts.orbit} size={MARK} />
-              </LineIcon>
-            ) : mark === "wait" ? (
+            {mark === "wait" ? (
               <LineIcon variant="footnote" size={7} mark>
                 <WaitMark size={7} still />
               </LineIcon>
@@ -175,12 +208,14 @@ const PinnedFace = memo(function PinnedFace({
 });
 
 const styles = StyleSheet.create({
-  // The screen's sides, and room above for a badge standing over a face's corner.
-  strip: { paddingHorizontal: SCREEN_X, gap: GAP, paddingTop: 6, paddingBottom: 4 },
+  // Room above for a badge standing over a face's corner and for a face's aura (`workAuraWidth`: a 2.5-point line right
+  // outside a 48-point face): a strip that scrolls clips what passes its top.
+  strip: { paddingHorizontal: SIDE, gap: GAP, paddingTop: 11, paddingBottom: 4 },
   item: { width: ITEM },
-  itemIn: { alignItems: "center", gap: 6, paddingVertical: 4 },
+  // The name far enough under the face that its aura stays above its letters.
+  itemIn: { alignItems: "center", gap: 10, paddingVertical: 4 },
   badge: { position: "absolute", top: -6, right: -8, padding: 2, borderRadius: 999 },
-  name: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: ITEM },
+  name: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
   shrink: { flexShrink: 1 },
   unread: { fontWeight: weights.semibold },
 });

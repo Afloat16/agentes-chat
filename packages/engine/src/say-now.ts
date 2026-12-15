@@ -121,9 +121,9 @@ export async function linesSaid(
   db: Executor,
   run: LinesRun,
   limit = 20,
-): Promise<{ text: string; took: string[]; at: Date; progress: boolean }[]> {
+): Promise<{ id: string; text: string; took: string[]; at: Date; progress: boolean }[]> {
   const rows = await db
-    .select({ body: messages.body, meta: messages.meta, createdAt: messages.createdAt })
+    .select({ id: messages.id, body: messages.body, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(
       and(
@@ -141,6 +141,7 @@ export async function linesSaid(
     const line = r.meta.sayNow as { took?: unknown; progress?: unknown } | undefined;
     const took = line?.took;
     return {
+      id: r.id,
       text: r.body,
       took: Array.isArray(took) ? took.filter((id): id is string => typeof id === "string") : [],
       at: r.createdAt,
@@ -242,10 +243,11 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
         if (before && took.length === 0 && !progress) return { kind: "already", body: before.text } as const;
         // A person wrote since the run last read: the line would answer a conversation that has moved on.
         if (await personAmong(tx, locked.orgId, locked.pendingMessageIds)) return { kind: "wroteAgain" } as const;
+        const threadId = replyThreadOf({ ...locked, confidential: ctx.confidential });
         const message = await insertMessage(tx, {
           orgId: locked.orgId,
           channelId: locked.channelId,
-          threadId: replyThreadOf({ ...locked, confidential: ctx.confidential }),
+          threadId,
           author: {
             type: "agent",
             agentId: locked.agentId,

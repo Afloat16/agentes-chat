@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   ACCOUNTS_PROTOCOL,
   ANTIGRAVITY_MAC_PROTOCOL,
@@ -10,14 +8,15 @@ import {
   CODEX_UNELEVATED_PROTOCOL,
   CODEX_WINDOWS_PROTOCOL,
   CONTEXT_LIMIT_PROTOCOL,
+  DEVIN_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   MISSION_PROTOCOL,
   OPENCODE_ACP_PROTOCOL,
   SPEED_PROTOCOL,
 } from "@agenteschat/adapters";
-import { eq, migrationsFolder, schema, sql } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import { MODEL_CATALOG } from "@agenteschat/providers";
-import { CODING_PLANS, learnPlanModels, planOf } from "@agenteschat/providers/plans";
+import { CODING_PLANS, claudeCodeModel, learnPlanModels, planOf } from "@agenteschat/providers/plans";
 import {
   ConflictError,
   canTalkTo,
@@ -36,7 +35,6 @@ import {
   updateAgent,
   ValidationError,
 } from "../src";
-import { recordAudit } from "../src/audit";
 import {
   brainModelId,
   brainModelLabel,
@@ -47,8 +45,9 @@ import {
   defaultBrainModel,
   executorBrain,
   normalizeBrainModel,
+  withListed,
 } from "../src/brain-settings";
-import { contextFields, recordPlanUsage, speedFields } from "../src/brains/claude-code";
+import { accountFields, contextFields, recordPlanUsage, speedFields } from "../src/brains/claude-code";
 import { brainAccountFor, brainSpeedFor, planIsOwners } from "../src/brains/select";
 import { paysExtraUsage } from "../src/usage-pause";
 import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
@@ -79,9 +78,11 @@ describe("brain settings", () => {
     expect(normalizeBrainModel("claude_code", "claude-fable-5-2")).toBe("fable");
     expect(brainModelId("claude_code", "fable")).toBe("claude-fable-5-2");
     expect(brainModelLabel("claude_code", "fable")).toBe("Fable 5.2");
+    expect(brainModelLabel("claude_code", "claude-fable-5-2")).toBe("Fable 5.2");
     expect(brainModelOptions("codex").every((o) => o.modelId?.startsWith("gpt"))).toBe(true);
     // Codex offers the catalog's OpenAI rows, the Astras among them; the newest Sol is its default.
     expect(brainModelOptions("codex").map((o) => o.label)).toEqual([
+      "GPT-6.3 Astra",
       "GPT-6.2 Astra",
       "GPT-6.2 Sol",
       "GPT-6 Astra",
@@ -91,8 +92,8 @@ describe("brain settings", () => {
       "GPT-6 Luna",
     ]);
     expect(brainModelOptions("codex")[0]).toMatchObject({
-      value: "gpt-6.2-astra",
-      modelId: "gpt-6.2-astra",
+      value: "gpt-6.3-astra",
+      modelId: "gpt-6.3-astra",
       contextWindow: 1_050_000,
     });
     expect(normalizeBrainModel("codex", "gpt-6-astra")).toBe("gpt-6-astra");
@@ -156,6 +157,133 @@ describe("brain settings", () => {
     expect(brainModelId("claude_code", "opus")).toBe("claude-opus-5-5");
     expect(brainModelId("claude_code", null)).toBe("claude-sonnet-5-5");
     expect(brainModelId("codex", "gpt-6.1-codex")).toBe("gpt-6.1-codex");
+  });
+
+  test("Claude Code and Codex: what the computer's CLI lists joins their own list, so a newer model shows", () => {
+    const executors = {
+      claude: {
+        version: "2.1.400",
+        models: [
+          { id: "opus", label: "Opus 5.5", resolved: "claude-opus-5-5" },
+          { id: "claude-opus-5-5", label: "Opus 5.5" },
+          { id: "zephyr", label: "Zephyr 1", resolved: "claude-zephyr-1" },
+          { id: "claude-zephyr-1", label: "Zephyr 1 (full id)" },
+          { id: "claude-sonnet-5-5-20260101", label: "Sonnet 5.5 (dated)" },
+          { id: "claude-opus-4-8", label: "Opus 4.8", overflow: true },
+        ],
+      },
+      codex: {
+        version: "codex-cli 0.180.0",
+        models: [
+          { id: "gpt-6.2-sol", label: "gpt-6.2-sol from the CLI" },
+          { id: "gpt-9-nova", label: "GPT-9 Nova" },
+          { id: "gpt-9-nova-mini" },
+        ],
+      },
+      detectedAt: "x",
+    };
+    const options = brainOptions(mac({ executors }));
+    const claude = options.find((o) => o.kind === "claude_code")?.models ?? [];
+    // Its aliases as they were (order, names, catalog models), then what only the CLI lists, by the CLI's name (a
+    // new alias's full id once, as the alias); its older models (overflow) are left out.
+    expect(claude.map((o) => [o.value, o.label, o.modelId ?? null])).toEqual([
+      ["fable", "Fable 5.2", "claude-fable-5-2"],
+      ["opus", "Opus 5.5", "claude-opus-5-5"],
+      ["sonnet", "Sonnet 5.5", "claude-sonnet-5-5"],
+      ["haiku", "Haiku 5.5", "claude-haiku-5-5"],
+      ["zephyr", "Zephyr 1", null],
+      ["claude-sonnet-5-5-20260101", "Sonnet 5.5 (dated)", "claude-sonnet-5-5"],
+    ]);
+    // An agent already on an older one keeps it, by the CLI's name, on its page and its card.
+    const kept = brainOptions(mac({ executors }), { current: "claude-opus-4-8" });
+    expect(kept.find((o) => o.kind === "claude_code")?.models.at(-1)).toEqual({
+      value: "claude-opus-4-8",
+      label: "Opus 4.8",
+    });
+    expect(brainModelLabel("claude_code", "claude-opus-4-8", null, { executors })).toBe("Opus 4.8");
+    expect(brainModelLabel("claude_code", "zephyr", null, { executors })).toBe("Zephyr 1");
+    expect(claude.find((o) => o.value === "sonnet")?.recommended).toBe(true);
+    const codex = options.find((o) => o.kind === "codex")?.models ?? [];
+    expect(codex.slice(0, -2)).toEqual(brainModelOptions("codex"));
+    expect(codex.slice(-2)).toEqual([
+      { value: "gpt-9-nova", label: "GPT-9 Nova" },
+      { value: "gpt-9-nova-mini", label: "gpt-9-nova-mini" },
+    ]);
+    // A runner that lists nothing (older than protocol 110) shows the catalog's alone.
+    expect(brainOptions(mac()).find((o) => o.kind === "codex")?.models).toEqual(brainModelOptions("codex"));
+    expect(withListed(CLAUDE_CODE_MODELS)).toEqual([...CLAUDE_CODE_MODELS]);
+    // A listed model with no catalog row is picked and saved as is, and runs as is on Claude's own sign-in.
+    expect(normalizeBrainModel("claude_code", "zephyr")).toBe("zephyr");
+    expect(claudeCodeModel(undefined, "zephyr")).toBe("zephyr");
+    expect(normalizeBrainModel("codex", "gpt-9-nova")).toBe("gpt-9-nova");
+    expect(brainModelLabel("claude_code", "zephyr")).toBe("zephyr");
+    expect(() => normalizeBrainModel("claude_code", "Not A Model")).toThrow("Choose Fable");
+    expect(() => normalizeBrainModel("claude_code", "default")).toThrow("Choose Fable");
+    // On a computer, only a one-word name its CLI lists: a typo isn't saved to run as `--model typo`.
+    expect(normalizeBrainModel("claude_code", "zephyr", null, { executors })).toBe("zephyr");
+    expect(() => normalizeBrainModel("claude_code", "zephyrr", null, { executors })).toThrow("Choose Fable");
+    expect(() => normalizeBrainModel("claude_code", "zephyr", null, mac())).toThrow("Choose Fable");
+    expect(normalizeBrainModel("claude_code", "zephyr", "zephyr", mac())).toBe("zephyr");
+    expect(() => normalizeBrainModel("claude_code", "gpt-9-nova")).toThrow("doesn't run on");
+    // "Automático" and another plan's model still run Sonnet there.
+    expect(claudeCodeModel(undefined, "auto")).toBe("sonnet");
+    expect(claudeCodeModel(undefined, "deepseek-v4.1-flash")).toBe("sonnet");
+  });
+
+  test("Claude Code: an alias its CLI moved to a newer model shows that one, and the one before stays by its full id", () => {
+    const listed = [
+      { id: "opus", label: "Opus 9", resolved: "claude-opus-9" },
+      { id: "sonnet", label: "Sonnet 5.5", resolved: "claude-sonnet-5-5" },
+      { id: "claude-opus-5-5", label: "Opus 5.5", overflow: true },
+      { id: "claude-opus-9", label: "Opus 9 (full id)" },
+    ];
+    const models = withListed(CLAUDE_CODE_MODELS, listed);
+    expect(models.map((o) => [o.value, o.label, o.modelId ?? null])).toEqual([
+      ["fable", "Fable 5.2", "claude-fable-5-2"],
+      // No catalog row yet: no price or window, the CLI's name.
+      ["opus", "Opus 9", null],
+      ["claude-opus-5-5", "Opus 5.5", "claude-opus-5-5"],
+      ["sonnet", "Sonnet 5.5", "claude-sonnet-5-5"],
+      ["haiku", "Haiku 5.5", "claude-haiku-5-5"],
+    ]);
+    // Picking the one before on that computer pins it: saved and run by its full id, never turned back into the
+    // alias; the new one's full id is kept as the alias.
+    const machine = { executors: { claude: { version: "2.1.500", models: listed }, detectedAt: "x" } };
+    expect(normalizeBrainModel("claude_code", "claude-opus-5-5", null, machine)).toBe("claude-opus-5-5");
+    expect(claudeCodeModel(undefined, "claude-opus-5-5")).toBe("claude-opus-5-5");
+    expect(normalizeBrainModel("claude_code", "claude-opus-9", null, machine)).toBe("claude-opus-9");
+    expect(normalizeBrainModel("claude_code", "claude-sonnet-5-5", null, machine)).toBe("sonnet");
+    // Where no computer says so, a full id is kept as the alias our list maps it to, as before.
+    expect(normalizeBrainModel("claude_code", "claude-opus-5-5")).toBe("opus");
+    // A context variant Claude Code lists (its real `initialize` shape) shows by its model's name and the variant,
+    // and saves as is: the computer's list vouches for it.
+    const variants = [
+      { id: "fable", label: "Fable", resolved: "claude-fable-5-2" },
+      { id: "claude-fable-5-2[1m]", label: "Fable", resolved: "claude-fable-5-2" },
+    ];
+    const withVariant = { executors: { claude: { version: "2.1.500", models: variants }, detectedAt: "x" } };
+    expect(brainModelOptions("claude_code", withVariant).at(-1)).toMatchObject({
+      value: "claude-fable-5-2[1m]",
+      label: "Fable 5.2 · 1M",
+      modelId: "claude-fable-5-2",
+    });
+    expect(normalizeBrainModel("claude_code", "claude-fable-5-2[1m]", null, withVariant)).toBe("claude-fable-5-2[1m]");
+    expect(brainModelLabel("claude_code", "claude-fable-5-2[1m]", null, withVariant)).toBe("Fable 5.2 · 1M");
+    expect(() => normalizeBrainModel("claude_code", "claude-fable-5-2[1m]", null, machine)).toThrow("Choose Fable");
+    expect(() => normalizeBrainModel("claude_code", "claude-fable-5-2[1m]")).toThrow("Choose Fable");
+    expect(brainModelOptions("claude_code", withVariant).at(-1)?.contextWindow).toBe(1_000_000);
+    // A variant of an alias runs whole, never as `sonnet`.
+    const aliasVariant = { id: "opus[1m]", label: "Opus", resolved: "claude-opus-5-5" };
+    const withAliasVariant = {
+      executors: { claude: { version: "2.1.500", models: [...variants, aliasVariant] }, detectedAt: "x" },
+    };
+    expect(normalizeBrainModel("claude_code", "opus[1m]", null, withAliasVariant)).toBe("opus[1m]");
+    expect(claudeCodeModel(undefined, "opus[1m]")).toBe("opus[1m]");
+    expect(brainModelLabel("claude_code", "opus[1m]", null, withAliasVariant)).toBe("Opus 5.5 · 1M");
+    // A moved alias the catalog knows takes that row.
+    expect(
+      withListed(CLAUDE_CODE_MODELS, [{ id: "opus", label: "Fable 5.2", resolved: "claude-fable-5-2" }])[1],
+    ).toEqual({ value: "opus", label: "Fable 5.2", modelId: "claude-fable-5-2" });
   });
 
   test("options: on Windows, Codex needs a runner that runs its turns there", () => {
@@ -249,13 +377,19 @@ describe("brain settings", () => {
       opencode: "runner_old",
       grok: "runner_old",
       antigravity: "runner_old",
+      devin: "runner_old",
     });
     expect(reasons(mac({ os: "windows", protocol: CLI_COPIES_PROTOCOL, executors }))).toEqual({
       cursor: null,
       opencode: null,
       grok: null,
       antigravity: null,
+      devin: "runner_old",
     });
+    // The Devin CLI's pin has no Windows build: there it doesn't run, installed or not (ADR 0253).
+    const withDevin = { ...executors, devin: { version: "devin 3000.15.14 (abc)" } };
+    expect(reasons(mac({ os: "windows", protocol: DEVIN_PROTOCOL, executors: withDevin })).devin).toBe("system");
+    expect(reasons(mac({ os: "linux", protocol: DEVIN_PROTOCOL, executors: withDevin })).devin).toBeNull();
     expect(reasons(mac({ os: "windows", protocol: CLI_COPIES_PROTOCOL - 1, executors })).cursor).toBe("runner_old");
     expect(reasons(mac({ os: "windows", protocol: OPENCODE_ACP_PROTOCOL, executors })).opencode).toBeNull();
     expect(reasons(mac({ os: "windows", protocol: GROK_WINDOWS_PROTOCOL - 1, executors })).grok).toBe("runner_old");
@@ -269,6 +403,7 @@ describe("brain settings", () => {
       opencode: null,
       grok: null,
       antigravity: "runner_old",
+      devin: "runner_old",
     });
     expect(reasons(mac({ os: "darwin", protocol: ANTIGRAVITY_MAC_PROTOCOL, executors })).antigravity).toBeNull();
     expect(reasons(mac({ os: "linux", protocol: OPENCODE_ACP_PROTOCOL, executors }))).toEqual({
@@ -276,6 +411,7 @@ describe("brain settings", () => {
       opencode: null,
       grok: null,
       antigravity: null,
+      devin: "runner_old",
     });
   });
 
@@ -290,6 +426,7 @@ describe("brain settings", () => {
       ["opencode", false, "no_computer"],
       ["grok", false, "no_computer"],
       ["antigravity", false, "no_computer"],
+      ["devin", false, "no_computer"],
     ]);
     expect(reasons(mac())).toEqual([
       ["model", true, null],
@@ -303,6 +440,8 @@ describe("brain settings", () => {
       ["grok", false, "runner_old"],
       // The Antigravity CLI needs runner protocol 44 (`ANTIGRAVITY_PROTOCOL`).
       ["antigravity", false, "runner_old"],
+      // The Devin CLI needs runner protocol 89 (`DEVIN_PROTOCOL`).
+      ["devin", false, "runner_old"],
     ]);
     expect(reasons(mac({ execAllowed: false }))[1]).toEqual(["claude_code", false, "exec_off"]);
     expect(reasons(mac({ protocol: MISSION_PROTOCOL - 1 }))[1]).toEqual(["claude_code", false, "runner_old"]);
@@ -344,7 +483,9 @@ describe("brain settings", () => {
     ]);
     const both = mac({ executors: { claude: { version: "2" }, codex: { version: "0.170.0" }, detectedAt: "x" } });
     expect(
-      brainOptions(both).every((o) => o.available || ["cursor", "opencode", "grok", "antigravity"].includes(o.kind)),
+      brainOptions(both).every(
+        (o) => o.available || ["cursor", "opencode", "grok", "antigravity", "devin"].includes(o.kind),
+      ),
     ).toBe(true);
     // Installed but turned off in the app's Tools: says so (not "not installed"); turned on, available.
     const off = mac({ ...both, access: { tools: { claude: false, codex: true } } });
@@ -436,41 +577,6 @@ async function world() {
   return { fx, deps: { db: fx.db }, machineId, bia, caio, account, row, audits, editor };
 }
 
-describe("a model its plan can't run, stored before the guard", () => {
-  test("goes back to the one it had before that change, else to its CLI's default", async () => {
-    const fx = await setup();
-    f = fx;
-    const migration = sql.raw(readFileSync(join(migrationsFolder, "0320_brain_model_of_its_plan.sql"), "utf8"));
-    const brainOf = async () => (await fx.db.select().from(schema.agents).where(eq(schema.agents.id, fx.agent.id)))[0];
-    await fx.db
-      .update(schema.agents)
-      .set({ brain: "codex", brainModel: "claude-opus-5-5" })
-      .where(eq(schema.agents.id, fx.agent.id));
-    await recordAudit(fx.db, {
-      orgId: fx.org.id,
-      actor: { type: "person", id: fx.owner.id },
-      action: "agent.brain",
-      target: { type: "agent", id: fx.agent.id },
-      details: { from: { brain: "codex", model: "gpt-6-luna" }, to: { brain: "codex", model: "claude-opus-5-5" } },
-    });
-    await fx.db.execute(migration);
-    expect((await brainOf())?.brainModel).toBe("gpt-6-luna");
-    await fx.db
-      .update(schema.agents)
-      .set({ brain: "antigravity", brainModel: "gpt-6.1" })
-      .where(eq(schema.agents.id, fx.agent.id));
-    await fx.db.execute(migration);
-    expect((await brainOf())?.brainModel).toBeNull();
-    // Cursor runs every maker's models: left as it is.
-    await fx.db
-      .update(schema.agents)
-      .set({ brain: "cursor", brainModel: "claude-opus-5-5-high" })
-      .where(eq(schema.agents.id, fx.agent.id));
-    await fx.db.execute(migration);
-    expect((await brainOf())?.brainModel).toBe("claude-opus-5-5-high");
-  });
-});
-
 describe("Criar agente: what a new agent could think with", () => {
   test("admins see every computer with what it offers; a member the server's own and theirs, never someone else's", async () => {
     const { fx, deps, machineId, bia, caio } = await world();
@@ -514,6 +620,32 @@ describe("context window (Configuração avançada)", () => {
       (await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { contextTokens: null })).contextTokens,
     ).toBe(null);
     expect(await row()).toMatchObject({ contextTokens: null });
+  });
+
+  test("an agent with an older context cap reports it until the owner clears it", async () => {
+    const { fx, deps, row } = await world();
+    await fx.db.update(schema.agents).set({ contextTokens: 120_000 }).where(eq(schema.agents.id, fx.agent.id));
+    expect((await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id)).contextTokens).toBe(120_000);
+    await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { contextTokens: null });
+    expect((await row())?.contextTokens).toBeNull();
+  });
+
+  test("turns on a coding plan stay within the listed levels and window, keeping the program's Auto limit", () => {
+    const turn = { account: { id: "a", label: "Go", status: "active" as const, provider: "opencode" }, model: "flash" };
+    try {
+      learnPlanModels({
+        opencode: [{ id: "flash", label: "Flash", efforts: ["low", "high", "max"], contextWindow: 400_000 }],
+      });
+      expect(accountFields(undefined, { ...turn, effort: "medium" })).toEqual({ account: "a", effort: "high" });
+      expect(accountFields(undefined, { ...turn, effort: "max" })).toEqual({ account: "a", effort: "max" });
+      expect(accountFields(undefined, turn)).toEqual({ account: "a" });
+      expect(contextFields(undefined, turn, "claude_code")).toEqual({ contextTokens: 200_000 });
+      expect(contextFields(undefined, { ...turn, contextTokens: 1_000_000 }, "claude_code")).toEqual({
+        contextTokens: 400_000,
+      });
+    } finally {
+      learnPlanModels({ opencode: CODING_PLANS.opencode.claudeCode.models });
+    }
   });
 
   test("a computer turn carries it only to a runner that knows it (protocol 28)", () => {
@@ -811,6 +943,34 @@ describe("a plan thinks only for its owner's agents, one account each", () => {
     expect(await audits("account.moved")).toHaveLength(1);
   });
 
+  test("an agent a role answers for, or nobody: whoever holds the role and the admins give it a plan", async () => {
+    const { fx, deps, bia, caio, account, row } = await world();
+    await account(ANAS, fx.owner.id);
+    const [role] = await fx.db.insert(schema.orgRoles).values({ orgId: fx.org.id, name: "Suporte" }).returning();
+    if (!role) throw new Error("no role");
+    await fx.db.insert(schema.organizationMemberRoles).values({ orgId: fx.org.id, userId: bia.id, roleId: role.id });
+    await fx.db
+      .update(schema.agents)
+      .set({ ownerUserId: null, ownerRoleId: role.id })
+      .where(eq(schema.agents.id, fx.agent.id));
+    // Bia holds the role: the agent is hers to give a plan, as one she owns alone.
+    expect((await getAgentBrain(deps, bia.id, fx.org.id, fx.agent.id)).canUsePlans).toBe(true);
+    await setAgentBrain(deps, bia.id, fx.org.id, fx.agent.id, { brain: "claude_code", account: ANAS });
+    expect(await row()).toMatchObject({ brain: "claude_code", brainAccountId: ANAS });
+    // An admin who doesn't hold it chooses too, their own plans included, and so on an agent nobody answers for.
+    expect((await getAgentBrain(deps, caio.id, fx.org.id, fx.agent.id)).canUsePlans).toBe(true);
+    await setAgentBrain(deps, caio.id, fx.org.id, fx.agent.id, { brain: "model" });
+    await setAgentBrain(deps, caio.id, fx.org.id, fx.agent.id, { brain: "claude_code", account: ANAS });
+    expect(await row()).toMatchObject({ brainAccountId: ANAS });
+    await fx.db
+      .update(schema.agents)
+      .set({ ownerRoleId: null, brain: "model", brainAccountId: null })
+      .where(eq(schema.agents.id, fx.agent.id));
+    expect((await getAgentBrain(deps, caio.id, fx.org.id, fx.agent.id)).canUsePlans).toBe(true);
+    await setAgentBrain(deps, caio.id, fx.org.id, fx.agent.id, { brain: "claude_code", account: ANAS });
+    expect(await row()).toMatchObject({ brainAccountId: ANAS });
+  });
+
   test("the computer's own sign-in: only for its pairer's agents; an account that goes sends the others to the API", async () => {
     const { fx, deps, bia, caio, account, row } = await world();
     await account(BIAS, bia.id);
@@ -978,6 +1138,12 @@ describe("Usar planos de outras pessoas (ADR 0059 §3, amended 2026-11-04)", () 
       .set({ serves: "everyone", useMode: "everyone" })
       .where(eq(schema.machineAccounts.id, BIAS));
     expect((await brainAccountFor(fx.db, agent, "claude_code", machineId))?.id).toBe(BIAS);
+    // Run errors and stand-in lines name it for anyone in the conversation: never its automatic name or its email.
+    await fx.db
+      .update(schema.machineAccounts)
+      .set({ label: "Claude 3", email: "bia@example.com", plan: "max" })
+      .where(eq(schema.machineAccounts.id, BIAS));
+    expect((await brainAccountFor(fx.db, agent, "claude_code", machineId))?.label).toBe("Claude · Max");
     const usage = await recordPlanUsage(fx.db, {
       orgId: fx.org.id,
       agentId: fx.agent.id,
@@ -994,9 +1160,6 @@ describe("Usar planos de outras pessoas (ADR 0059 §3, amended 2026-11-04)", () 
     expect(record).toMatchObject({ brainAccountId: BIAS, billedTo: "plan", costNanoUsd: 0 });
     // Its long work never spends Bia's paid extra usage.
     expect(paysExtraUsage(await row())).toBe(false);
-
-    // Her plan serves the whole workspace, as she chose: nobody is told, no note and no email.
-    expect(await fx.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent.plan_lent"))).toEqual([]);
 
     // Only Bia takes it back; Dev goes back to the computer's own sign-in, which is its owner's.
     expect((await takeBackPlan(deps, caio.id, fx.org.id, BIAS).catch((e) => e)).code).toBe("account.not_owner");

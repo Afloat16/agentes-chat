@@ -22,6 +22,7 @@ import {
   type AccountKind,
   type AccountLoginFailure,
   type AccountLoginState,
+  type AccountSignOut,
   type AuthMethod,
   accountCodeAad,
   CURSOR_KEY_PROVIDER,
@@ -37,11 +38,16 @@ import {
   OWN_USAGE_ID,
   type OwnPlanUsage,
   type PlanUsage,
+  type ProviderFailureCause,
+  parseAccountSignOut,
   providerOrgIdOf,
   providerOrgNameOf,
   type RunnerAccountInfo,
+  SHARED_LOGIN_OFF,
   SHARED_LOGIN_REFUSED,
+  SHARED_LOGIN_STARTING,
   TOKEN_RECHECK_MS,
+  USAGE_PROBE_KINDS,
   type WireSecretBox,
 } from "@agenteschat/adapters/machine-protocol";
 import { cutAtWord, errorLineOf, redactCommon } from "@agenteschat/adapters/redact";
@@ -71,8 +77,11 @@ import {
 } from "./agy-home";
 import { withGitBash } from "./cli-install";
 import { codexLoginStatusOf } from "./codex-sign-in";
+import { ConsoleDecoder } from "./console-text";
+import { prepareDevinHome } from "./devin-home";
+import { egressProxyEnv } from "./egress-relay";
 import { errnoCode, RunnerError } from "./errors";
-import { killTree } from "./exec";
+import { endTree, killTree } from "./exec";
 import {
   AGY_BIN,
   CURSOR_BIN,
@@ -80,17 +89,19 @@ import {
   claudePlan,
   claudeTier,
   cliSpawn,
+  DEVIN_BIN,
   GROK_BIN,
   isExecutable,
   OPENCODE_BIN,
   parseAgyModels,
   parseCursorModels,
+  parseDevinModels,
   parseGrokModels,
   resolveCommand,
 } from "./executors";
 import { readSmallJson, writeJson } from "./json-file";
 import {
-  antigravityUsage,
+  checkClaudeSignIn,
   checkClaudeToken,
   codexUsage,
   fetchPlanKeyUsage,
@@ -174,6 +185,13 @@ export const ACCOUNT_BEGIN_WAIT_MS = 15_000;
 export const ACCOUNT_FINISHED_KEEP_MS = 5 * 60_000;
 /** Status and sign-out commands are killed after this. */
 const STATUS_TIMEOUT_MS = 10_000;
+/**
+ * How long a sign-in or a refusal's check waits for the self-check of Claude's own login for all agents while it
+ * settles (`SharedLogin.settling`): right after a wake or an update the CLI starts cold, and that check may not have
+ * passed yet. Within `begin`'s request, with `ACCOUNT_BEGIN_WAIT_MS` after it.
+ */
+export const SHARED_LOGIN_WAIT_MS = 45_000;
+const SHARED_LOGIN_POLL_MS = 500;
 /** The longest Claude code accepted (they are a few dozen characters). */
 const MAX_CODE_CHARS = 2000;
 const OUTPUT_KEEP = 16_000;
@@ -186,6 +204,7 @@ const LABEL: Record<AccountKind, string> = {
   opencode: "OpenCode",
   grok: "Grok Build",
   antigravity: "The Antigravity CLI",
+  devin: "The Devin CLI",
 };
 /** Cursor's CLI keeps its config in `CURSOR_CONFIG_DIR` (cursor.com/docs/cli/reference/configuration). */
 const ENV_VAR: Record<AccountKind, string> = {
@@ -198,6 +217,9 @@ const ENV_VAR: Record<AccountKind, string> = {
   grok: "GROK_HOME",
   // `agy` documents no config folder of its own (ADR 0143): the account's folder is its whole home.
   antigravity: "HOME",
+  // The account's folder is the Devin CLI's whole home too (ADR 0253): its sign-in, settings and sessions all live
+  // under the XDG folders `accountEnv` puts in it.
+  devin: "HOME",
 };
 const LOGIN_ARGS: Record<AccountKind, string[]> = {
   claude_code: ["auth", "login"],
@@ -209,6 +231,8 @@ const LOGIN_ARGS: Record<AccountKind, string[]> = {
   grok: ["login", "--device-auth"],
   // Google's sign-in by a pasted code, then it exits (antigravity.google/docs/ide/extensions/acp).
   antigravity: ["acp", "--login"],
+  // Devin's sign-in by a pasted code (it reads it only from a terminal), the agent in this process alone.
+  devin: ["auth", "login", "--force-manual-token-flow", "--process-model", "in-process"],
 };
 const STATUS_ARGS: Record<AccountKind, string[]> = {
   claude_code: ["auth", "status", "--json"],
@@ -219,6 +243,8 @@ const STATUS_ARGS: Record<AccountKind, string[]> = {
   grok: ["models"],
   // No status command either: `agy models` lists the account's models once it is signed in.
   antigravity: ["models"],
+  // Its models answer for its sign-in: "Not logged in." and exit 1 when signed out, the families as JSON when signed in.
+  devin: ["models", "list", "--format", "json", "--process-model", "in-process"],
 };
 const LOGOUT_ARGS: Record<AccountKind, string[]> = {
   claude_code: ["auth", "logout"],
@@ -228,6 +254,7 @@ const LOGOUT_ARGS: Record<AccountKind, string[]> = {
   grok: ["logout"],
   // `/logout`, answered by the CLI itself in print mode; deleting the folder ends the sign-in anyway.
   antigravity: ["-p", "/logout"],
+  devin: ["auth", "logout", "--process-model", "in-process"],
 };
 /** Each CLI's executable (Cursor's was `cursor-agent` before it was renamed). */
 const COMMAND: Record<AccountKind, string> = {
@@ -237,6 +264,7 @@ const COMMAND: Record<AccountKind, string> = {
   opencode: OPENCODE_BIN,
   grok: GROK_BIN,
   antigravity: AGY_BIN,
+  devin: DEVIN_BIN,
 };
 
 /** What a brain turn says when its account folder is gone (people read it). */
@@ -252,16 +280,19 @@ export const ACCOUNT_MISSING_MESSAGE: Record<AccountKind, string> = {
   grok: "The Grok account chosen for this agent isn't on this computer anymore. Choose another account in the agent's settings, or add it again.",
   antigravity:
     "The Gemini account chosen for this agent isn't on this computer anymore. Choose another account in the agent's settings, or add it again.",
+  devin:
+    "The Devin account chosen for this agent isn't on this computer anymore. Choose another account in the agent's settings, or add it again.",
 };
 
 /**
  * What would make a CLI think with anything but its folder's sign-in: a key, a token, another endpoint or cloud. Every
  * `GROK_` switch too (folder trust, memory, managed config, sandbox…): Grok Build gets only `GROK_QUIET_ENV`'s. And a
  * Gemini or Google AI key, another Gemini endpoint, the Antigravity CLI's enterprise gateway (`AGY_LLM_GATEWAY_*`) and
- * every other `AGY_` switch (it gets only `AGY_QUIET_ENV`'s).
+ * every other `AGY_` switch (it gets only `AGY_QUIET_ENV`'s). Every `DEVIN_` and `WINDSURF_` setting too: a Devin
+ * token, another API server, a model or a sandbox the runner didn't choose (ADR 0253).
  */
 const STRAY_SIGN_IN =
-  /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_(OAUTH_TOKEN|USE_\w+|\w+_FILE_DESCRIPTOR)|OPENAI_API_KEY|CODEX_API_KEY|CURSOR_API_KEY|OPENCODE_API_KEY|OPENCODE_AUTH_CONTENT|XAI_API_KEY|GROK_\w+|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GEMINI_BASE_URL|GOOGLE_GENAI_\w+|AGY_\w+)$/;
+  /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_(OAUTH_TOKEN|USE_\w+|\w+_FILE_DESCRIPTOR)|OPENAI_API_KEY|CODEX_API_KEY|CURSOR_API_KEY|OPENCODE_API_KEY|OPENCODE_AUTH_CONTENT|XAI_API_KEY|GROK_\w+|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GEMINI_BASE_URL|GOOGLE_GENAI_\w+|AGY_\w+|DEVIN_\w+|WINDSURF_\w+)$/;
 /**
  * Google Cloud's own sign-ins (Application Default Credentials, gcloud's config, Vertex's project): kept out of the
  * Antigravity CLI only, since an agent on another CLI may deploy to Google Cloud with them.
@@ -329,6 +360,16 @@ export function accountEnv(
     // Go reads the home from USERPROFILE on Windows, never HOME: the CLI's settings and config come from this folder.
     if (platform === "win32") env.USERPROFILE = dir;
     if (platform === "darwin") agyKeychain(dir);
+  }
+  if (kind === "devin") {
+    // Its sign-in (`credentials.toml`), settings, sessions and caches: all in the account's folder (ADR 0253).
+    env.XDG_CONFIG_HOME = path.join(dir, ".config");
+    env.XDG_CACHE_HOME = path.join(dir, ".cache");
+    env.XDG_DATA_HOME = path.join(dir, ".local", "share");
+    env.XDG_STATE_HOME = path.join(dir, ".local", "state");
+    // With a display to reach, its sign-in waits on it and never prints its link (CLI 3000.14.30821, 2026-11-23).
+    delete env.DISPLAY;
+    delete env.WAYLAND_DISPLAY;
   }
   return env;
 }
@@ -455,6 +496,12 @@ const OAUTH_TOKENS = new RegExp(OAUTH_TOKEN.source, "g");
 const TOKEN_TERMINAL = { cols: 500, rows: 200 } as const;
 /** The Antigravity CLI's sign-in terminal: wide, so its Google link, printed on one line, never wraps. */
 const LOGIN_TERMINAL = { cols: 2000, rows: 50 } as const;
+/**
+ * Every sign-in CLI runs with no browser to open: the person signs in from their own browser, which may be on another
+ * computer, and a tab a CLI opened on this one (Claude Code runs `$BROWSER`, else `open` on macOS) is never used and
+ * outlives the sign-in, as no kill reaches it.
+ */
+const NO_BROWSER = { BROWSER: "none" } as const;
 /** A CLI turning bracketed paste on (`h`) or off (`l`) in its terminal. */
 const PASTE_MODE = new RegExp(`${String.fromCharCode(27)}\\[\\?2004([hl])`, "g");
 /** Between pasting a code into that screen and pressing Enter: the field takes the paste first. */
@@ -476,6 +523,8 @@ export type AccountGrant =
   | ({ kind: "agy_auth" } & AgySignIn)
   /** A Grok Build sign-in for all agents: root's `auth.json`, copied in (`placeGrokAuth`), refreshed copies coming back. */
   | { kind: "grok_auth"; auth: string }
+  /** An OpenCode key for all agents (protocol 104): root's `opencode-key.json`, in the turn's env alone. */
+  | { kind: "opencode_key"; key: string }
   /** A Claude sign-in several agents share: its CLI is root's, so a task only prepares here (`tasks.ts`). */
   | { kind: "hosted" }
   | { kind: "none" };
@@ -490,6 +539,9 @@ export function grantOf(v: unknown): AccountGrant | null {
   }
   if (g?.kind === "key" && isPlanId(g.provider) && typeof g.key === "string" && g.key) {
     return { kind: "key", provider: g.provider, key: g.key };
+  }
+  if (g?.kind === "opencode_key" && typeof g.key === "string" && CURSOR_KEY.test(g.key)) {
+    return { kind: "opencode_key", key: g.key };
   }
   const agy = g?.kind === "agy_auth" ? agySignInFrom(g) : null;
   if (agy) return { kind: "agy_auth", ...agy };
@@ -592,22 +644,25 @@ export function watchCodexAuth(home: string, granted: string, send: (auth: strin
  * The CLIs whose models are what an account signed in here lists (`AccountManager.listedModels`): the computer's own
  * `grok models`, `agy models` and `agent models` are signed out, so its look finds none.
  */
-export type ListingKind = "grok" | "antigravity" | "cursor";
+export type ListingKind = "grok" | "antigravity" | "cursor" | "devin";
 
 /** Beside the account folders: what each account signed in here listed, by its id (`AccountManager.listedModels`). */
 const LISTED_MODELS_FILE: Record<ListingKind, string> = {
   grok: "grok-models.json",
   antigravity: "agy-models.json",
   cursor: "cursor-models.json",
+  devin: "devin-models.json",
 };
 
 /** The CLIs whose status look is their models' listing: its output read as the models it lists to that account. */
-const LISTED_BY: Record<"grok" | "antigravity", (stdout: string) => CursorModelInfo[]> = {
+const LISTED_BY: Record<"grok" | "antigravity" | "devin", (stdout: string) => CursorModelInfo[]> = {
   grok: parseGrokModels,
   antigravity: parseAgyModels,
+  devin: parseDevinModels,
 };
 
-const listsInStatus = (kind: AccountKind): kind is "grok" | "antigravity" => kind === "grok" || kind === "antigravity";
+const listsInStatus = (kind: AccountKind): kind is "grok" | "antigravity" | "devin" =>
+  kind === "grok" || kind === "antigravity" || kind === "devin";
 
 /** Cursor's `agent status` names no model: `agent models` is asked on its own, at most this often per account. */
 const CURSOR_LISTING_EVERY_MS = 60 * 60_000;
@@ -696,6 +751,17 @@ const grokStoreOf = (dir: string) => {
 /** A folder's Grok sign-in; null when it has none. Never through a link or a pipe. */
 export function readGrokAuth(dir: string): GrokAuth | null {
   return grokAuthOf(JSON.stringify(grokStoreOf(dir)));
+}
+
+/**
+ * Root's copy of a Grok Build sign-in is safe to run its CLI on: Grok won't refresh it now (no copy, or one not
+ * near its expiry). Within `GROK_REFRESH_LEEWAY_MS` of `expires_at`, an agent's turn holding a copy is refreshing it
+ * too (Grok renews on startup and mid-run near expiry): a refresh by root could spend a refresh token that turn
+ * already rotated.
+ */
+export function grokProbeSafe(dir: string, now: number) {
+  const auth = readGrokAuth(dir);
+  return auth === null || auth.expiresAt === 0 || auth.expiresAt > now + GROK_REFRESH_LEEWAY_MS;
 }
 
 /**
@@ -833,6 +899,8 @@ export interface AccountSignIn {
   planKey?: { provider: PlanId; key: string };
   /** A token root keeps (protocol 29): on descriptor 3 only (`TOKEN_FD_ENV`), never in an env. */
   token?: string;
+  /** An OpenCode account's key, its only sign-in: root's for all agents (protocol 104), or the folder's own. */
+  opencodeKey?: string;
   /**
    * Once the turn or task ends: a ChatGPT sign-in root keeps stops sending its refreshed copies back; a Gemini one's
    * copy goes with the agent's last turn on it.
@@ -842,6 +910,20 @@ export interface AccountSignIn {
 
 /** What a turn or task says when root has nothing to sign its account in with (signed out on the computer). */
 export const ACCOUNT_SIGNED_OUT = "This account is signed out on this computer. Sign in again in AI accounts.";
+
+/** Claude Code can't authenticate (not logged in, a revoked token, a bad key). */
+export const AUTH_TEXT =
+  /not logged in|\/login|invalid api key|authentication[_ ]failed|oauth token|(?:invalid|expired|revoked|missing) credentials|credentials (?:are |were |have )?(?:invalid|expired|revoked|missing)/i;
+/** Words only an ended sign-in gets: its refresh token refused or revoked, or no sign-in at all. */
+const ENDED_TEXT = /invalid_grant|revoked|not logged in/i;
+
+/** A refusal a turn or task saw (`AccountManager.refused`), as its final event said it. */
+export interface RefusalSeen {
+  by: "turn" | "task";
+  message?: string;
+  cause?: ProviderFailureCause;
+  httpStatus?: number;
+}
 
 /**
  * The account's folder or nothing, never the computer's own sign-in instead (ADR 0041 §5). One root keeps
@@ -873,9 +955,12 @@ export async function accountSignIn(
   }
   const planKey =
     grant?.kind === "key" ? { provider: grant.provider, key: grant.key } : grant ? null : await planKeyOf(home);
+  const opencodeKey =
+    grant?.kind === "opencode_key" ? grant.key : !grant && kind === "opencode" ? await opencodeKeyOf(home) : null;
   return {
     home,
     ...(planKey ? { planKey } : {}),
+    ...(opencodeKey ? { opencodeKey } : {}),
     ...(grant?.kind === "token" ? { token: grant.token } : {}),
     ...(release ? { release } : {}),
   };
@@ -944,7 +1029,10 @@ export function accountSettingsEnv(
     ANTHROPIC_BASE_URL: plan?.claudeCode.baseUrl ?? (own ? runner.ANTHROPIC_BASE_URL : undefined) ?? API_ANTHROPIC,
   };
   for (const k of CLOUD_ENV) env[k] = own ? (runner[k] ?? "") : "";
-  for (const k of NETWORK_ENV) env[k] = runner[k] ?? "";
+  // ADR 0237: a borrowing computer's proxy, for the CLI's own commands; its endpoint keeps the computer's own way.
+  const endpoint = URL.parse(env.ANTHROPIC_BASE_URL ?? "")?.hostname;
+  const proxy = egressProxyEnv(endpoint ? [endpoint] : []);
+  for (const k of NETWORK_ENV) env[k] = runner[k] ?? proxy[k] ?? "";
   if (!plan) {
     // The computer's own API key on Anthropic's API: its conversation stays cached for an hour between messages, as a
     // subscription's does by default (Claude Code 2.1.242 and later read it), unless its owner chose a TTL.
@@ -1360,6 +1448,33 @@ export function parseAgyStatus(
   };
 }
 
+/** The Devin CLI's sign-in (`devin auth login --force-manual-token-flow`): its link on app.devin.ai, then a pasted code. */
+export function parseDevinLoginUrl(output: string, final = false): string | null {
+  return urlsIn(stripAnsi(output), (h) => hostIs(h, "app.devin.ai"), final)[0]?.url ?? null;
+}
+
+/** `devin auth status`: what names a Devin account (its email and its plan). */
+const DEVIN_WHO_ARGS = ["auth", "status", "--process-model", "in-process"];
+
+/**
+ * `devin auth status` (CLI 3000.14): its `Email:` line, and its `Plan:` line as a word (`Pro` → `pro`, `Max`, `Teams`,
+ * `Free`); nothing it doesn't say.
+ */
+export function parseDevinWho(output: string): { email?: string; plan?: string } {
+  const text = stripAnsi(output);
+  const email = /^\s*Email:\s*(\S+@\S+\.\S+)\s*$/im.exec(text)?.[1];
+  const plan = /^\s*Plan:\s*([A-Za-z][\w .+-]{0,30}?)\s*$/im.exec(text)?.[1]?.trim().toLowerCase().replace(/\s+/g, "_");
+  return {
+    ...(email && email.length <= 254 ? { email } : {}),
+    ...(plan && /^[\w.-]{1,40}$/.test(plan) ? { plan } : {}),
+  };
+}
+
+/** `devin models list --format json`: signed in when it exits 0 and lists model families. */
+export function parseDevinStatus(status: number | null, output: string): Omit<RunnerAccountInfo, "id" | "kind"> {
+  return { loggedIn: status === 0 && parseDevinModels(output).length > 0 };
+}
+
 /** Cursor's sign-in link (`agent login` with `NO_OPEN_BROWSER`): the first complete https URL on cursor.com. */
 export function parseCursorLoginUrl(output: string, final = false): string | null {
   return urlsIn(stripAnsi(output), (h) => hostIs(h, "cursor.com") || hostIs(h, "cursor.sh"), final)[0]?.url ?? null;
@@ -1413,7 +1528,16 @@ interface CliResult {
 }
 
 /** Runs a CLI to the end (killed after `timeoutMs`); never throws. */
-function runCli(command: string[], args: string[], env: NodeJS.ProcessEnv, timeoutMs: number): Promise<CliResult> {
+/** How much of `devin models list --format json` a look keeps: the whole listing (hundreds of KB on a paid plan). */
+const DEVIN_LISTING_KEEP = 4 * 1024 * 1024;
+
+function runCli(
+  command: string[],
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  keep = OUTPUT_KEEP,
+): Promise<CliResult> {
   return new Promise((resolve) => {
     const run = cliSpawn(command, args, env.PATH);
     let child: ChildProcess;
@@ -1430,13 +1554,13 @@ function runCli(command: string[], args: string[], env: NodeJS.ProcessEnv, timeo
     }
     let stdout = "";
     let stderr = "";
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (c: string) => {
-      stdout = (stdout + c).slice(-OUTPUT_KEEP);
+    const stdoutText = new ConsoleDecoder();
+    const stderrText = new ConsoleDecoder();
+    child.stdout?.on("data", (c: Buffer) => {
+      stdout = (stdout + stdoutText.write(c)).slice(-keep);
     });
-    child.stderr?.on("data", (c: string) => {
-      stderr = (stderr + c).slice(-OUTPUT_KEEP);
+    child.stderr?.on("data", (c: Buffer) => {
+      stderr = (stderr + stderrText.write(c)).slice(-OUTPUT_KEEP);
     });
     let settled = false;
     const finish = (status: number | null) => {
@@ -1447,7 +1571,7 @@ function runCli(command: string[], args: string[], env: NodeJS.ProcessEnv, timeo
     };
     const timer = setTimeout(() => {
       // The whole tree: on Windows the child is cmd.exe, and the CLI it started would stay.
-      killTree(child, "SIGKILL");
+      endTree(child);
       finish(null);
     }, timeoutMs);
     timer.unref?.();
@@ -1490,6 +1614,8 @@ export interface AccountManagerOptions {
   usageTimeoutMs?: number;
   /** Tests: how long a status look may take (`STATUS_TIMEOUT_MS`). */
   statusTimeoutMs?: number;
+  /** Tests: `SHARED_LOGIN_WAIT_MS`. */
+  sharedLoginWaitMs?: number;
   fetch?: typeof fetch;
   log?: (line: string) => void;
   /** An account was added or removed, a fresh look changed the list (`hello`, the app's status), or usage moved. */
@@ -1520,6 +1646,8 @@ export interface SharedLogin {
   ready(): boolean;
   /** It passed with an agent's network too: turns may run. */
   turnsReady(): boolean;
+  /** Not passed yet, its switch or this runner started a short while ago (`SHARED_LOGIN_SETTLE_MS`): turns wait. */
+  settling(): boolean;
   /** How root runs the CLI as the sign-in's user, made the first time. Throws when it can't be. */
   launcher(id: string): Launcher;
   /** The sign-in's processes, store and user go. */
@@ -1758,13 +1886,29 @@ export class AccountManager {
   /**
    * Whether a turn may run on such a sign-in now. `off`: the switch went off or the self-check failed, and no CLI runs
    * on its store. `signed_out`: the provider refused it, until it signs in again. `deferred`: the check waits for an
-   * agent's user to try the network with.
+   * agent's user to try the network with. `starting`: not passed yet, a short while after the runner or its switch
+   * started (`settling`), so a turn is told to come back rather than that the login is off.
    */
-  cliSharedState(id: string): "ready" | "deferred" | "off" | "signed_out" {
+  cliSharedState(id: string): "ready" | "starting" | "deferred" | "off" | "signed_out" {
     const shared = this.opts.sharedLogin;
-    if (!shared?.ready()) return "off";
+    if (!shared?.ready()) return shared?.settling() ? "starting" : "off";
     if (existsSync(this.marker("claude_code", id, "invalid"))) return "signed_out";
-    return shared.turnsReady() ? "ready" : "deferred";
+    if (shared.turnsReady()) return "ready";
+    return shared.settling() ? "starting" : "deferred";
+  }
+
+  /**
+   * Whether Claude's own login for all agents may run here, waiting at most `ms` while the computer's self-check
+   * settles: what comes just after a wake or an update waits for it rather than reading the login as off.
+   */
+  private async sharedLoginReady(ms: number): Promise<boolean> {
+    const shared = this.opts.sharedLogin;
+    if (!shared) return false;
+    const end = Date.now() + ms;
+    while (!shared.ready() && shared.settling() && !this.closed && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, Math.min(SHARED_LOGIN_POLL_MS, end - Date.now())));
+    }
+    return shared.ready();
   }
 
   /** The argv of the Claude CLI behind `prefix`. A missing CLI must fail to start, not exit 127 behind the launcher. */
@@ -1833,7 +1977,8 @@ export class AccountManager {
    * keeps: Claude's through `claude setup-token` (no login hint there), a
    * plan's key as it is, ChatGPT's through `codex login` as root (`grant` hands its `auth.json` to each turn),
    * Gemini's through `agy acp --login` as root (each turn gets a copy of its sign-in file), Grok Build's through
-   * `grok login --device-auth` as root (`grok_auth` hands each turn a copy of its `auth.json`, protocol 67).
+   * `grok login --device-auth` as root (`grok_auth` hands each turn a copy of its `auth.json`, protocol 67), an
+   * OpenCode key as it is (`opencode_key` hands each turn the key, protocol 104).
    * `method` (protocol 50, a Claude subscription sign-in): the one to use, or a refusal; never another one. The method
    * a sign-in uses is kept beside its folder (`<id>.method`), and signing in again another way is refused.
    */
@@ -1846,7 +1991,6 @@ export class AccountManager {
     shared = false,
     method?: string,
   ): Promise<MachineReplies["account"]> {
-    if (this.closed) throw new RunnerError("internal", "The runner is stopping");
     if (!isAccountKind(kind)) throw new RunnerError("bad_request", "Unknown account kind");
     if (!isAccountId(loginId)) throw new RunnerError("bad_request", "Invalid sign-in id");
     if (email !== undefined && (kind !== "claude_code" || provider !== undefined || !isLoginEmail(email))) {
@@ -1860,9 +2004,13 @@ export class AccountManager {
         throw new RunnerError("bad_request", "A Claude token signs in here only for all agents of a shared computer");
       }
     }
-    const canCliShare = this.opts.sharedLogin?.ready() === true;
     // An older server names no method: what the folder keeps stands.
     const keepsCliShare = method === undefined && again && this.isCliShared(kind, loginId);
+    const wantsCliShare = keepsCliShare || method === "cli_login";
+    const canCliShare =
+      this.opts.sharedLogin?.ready() === true ||
+      (wantsCliShare && shared && (await this.sharedLoginReady(this.opts.sharedLoginWaitMs ?? SHARED_LOGIN_WAIT_MS)));
+    if (this.closed) throw new RunnerError("internal", "The runner is stopping");
     // Signing in again a one-agent folder for all agents starts over below, the setup-token way.
     if (
       !canCliShare &&
@@ -1874,7 +2022,7 @@ export class AccountManager {
     ) {
       throw new RunnerError(
         "unsupported",
-        "This computer can't make a Claude sign-in for all agents with Claude's own login yet.",
+        this.opts.sharedLogin?.settling() ? SHARED_LOGIN_STARTING : SHARED_LOGIN_OFF,
       );
     }
     const cliKey: CliKeyProvider | null =
@@ -1898,6 +2046,13 @@ export class AccountManager {
         "On Windows a computer uses one Gemini account at a time. Remove the other Gemini account here first.",
       );
     }
+    // ADR 0253: an account's folder as the CLI's home is read on Linux and macOS only.
+    if (kind === "devin" && (this.opts.platform ?? process.platform) === "win32") {
+      throw new RunnerError(
+        "bad_request",
+        "Devin accounts don't sign in on Windows computers yet: there the Devin CLI can't keep each account's sign-in apart.",
+      );
+    }
     if (this.logins.get(loginId)?.state === "waiting") {
       throw new RunnerError("bad_request", "This sign-in already exists");
     }
@@ -1913,7 +2068,7 @@ export class AccountManager {
     const forAll =
       this.opts.lending !== undefined &&
       shared &&
-      (kind === "claude_code" || kind === "codex" || kind === "antigravity" || kind === "grok");
+      (kind === "claude_code" || kind === "codex" || kind === "antigravity" || kind === "grok" || kind === "opencode");
     const cliShared = forAll && canCliShare && (method === "cli_login" || keepsCliShare);
     const dir = this.dirOf(kind, loginId);
     if (again) {
@@ -1921,13 +2076,20 @@ export class AccountManager {
         throw new RunnerError("not_found", "That account is no longer on this computer");
       }
       const kept = this.keptMethod(kind, loginId);
-      if (method && kept && kept !== method) throw new RunnerError("bad_request", "This account signs in another way");
+      // Claude's own login that can't run here now signs in again with a token (`CLAUDE_RELOGIN_TOKEN_PROTOCOL`): the
+      // server asks only then, and its row takes the new method.
+      const toToken = forAll && method === "setup_token" && this.isCliShared(kind, loginId);
+      // Its store goes for the token's sign-in: never while the check settles, when the login may still come back.
+      if (toToken && this.opts.sharedLogin?.settling()) throw new RunnerError("unsupported", SHARED_LOGIN_STARTING);
+      if (method && kept && kept !== method && !toToken) {
+        throw new RunnerError("bad_request", "This account signs in another way");
+      }
       if (cliShared && existsSync(path.join(dir, TOKEN_FILE))) {
         throw new RunnerError("bad_request", "This account signs in another way");
       }
       // What an agent's user could write is never run or written by root, and a sign-in for all agents never
       // keeps one agent's login (nor the other way round): it starts over, as root's.
-      if (this.lentTo(kind, loginId) !== null || forAll !== this.isShared(kind, loginId)) {
+      if (toToken || this.lentTo(kind, loginId) !== null || forAll !== this.isShared(kind, loginId)) {
         await this.startOver(kind, loginId);
       }
     } else {
@@ -1938,11 +2100,14 @@ export class AccountManager {
         throw new RunnerError("bad_request", "This computer already has too many accounts. Remove one first.");
       }
     }
-    // The CLI it signs in with, before anything is written: the runner may bring the Antigravity CLI itself.
-    if (kind === "antigravity") await this.opts.prepare?.(kind);
+    // The CLI it signs in with, before anything is written: the runner may bring the Antigravity or Devin CLI itself.
+    if (kind === "antigravity" || kind === "devin") await this.opts.prepare?.(kind);
     // Claude Code and the Antigravity CLI: the key the browser seals the pasted code (or a plan's key) to; the private
     // half stays in memory.
-    const pair = kind === "claude_code" || kind === "antigravity" || cliKey ? await generateSecretKeyPair() : undefined;
+    const pair =
+      kind === "claude_code" || kind === "antigravity" || kind === "devin" || cliKey
+        ? await generateSecretKeyPair()
+        : undefined;
     if (!again) {
       for (const [d, mode] of this.parents(kind)) {
         await mkdir(d, { recursive: true, mode });
@@ -1966,11 +2131,14 @@ export class AccountManager {
           ? "setup_token"
           : "cli_login";
     await writeFile(this.marker(kind, loginId, "method"), signsIn, { mode: 0o600 });
-    if (cliKey && pair) return this.beginKey(kind, loginId, dir, cliKey, pair, again, false);
+    // A Cursor key thinks for one agent there; an OpenCode key for all of them, as a plan's.
+    if (cliKey && pair) return this.beginKey(kind, loginId, dir, cliKey, pair, again, forAll);
     if (provider && pair && !enterprise)
       return this.beginKey(kind, loginId, dir, provider as PlanId, pair, again, forAll);
     // Which Google sign-in the CLI asks for: a personal account's, or Gemini Enterprise's.
     if (kind === "antigravity") writeAgySettings(dir, enterprise ? "oauth-business" : "oauth-personal");
+    // No shell setup, no daemon, no updates of its own, from the sign-in on.
+    if (kind === "devin") prepareDevinHome(dir);
 
     const login: Login = {
       id: loginId,
@@ -1994,6 +2162,7 @@ export class AccountManager {
     try {
       if (forAll && kind === "claude_code" && !cliShared) this.spawnInTerminal(login, ["setup-token"]);
       else if (kind === "antigravity") this.spawnInTerminal(login, LOGIN_ARGS.antigravity);
+      else if (kind === "devin") this.spawnInTerminal(login, LOGIN_ARGS.devin);
       else this.spawnLogin(login, email);
     } catch (err) {
       if (!again) await this.discard(kind, loginId);
@@ -2017,9 +2186,11 @@ export class AccountManager {
             ? parseGrokLogin(login.output, final)
             : kind === "antigravity"
               ? toUrl(parseAgyLoginUrl(login.output, final))
-              : kind === "cursor"
-                ? toUrl(parseCursorLoginUrl(login.output, final))
-                : toUrl(parseClaudeLoginUrl(this.shown(login), final));
+              : kind === "devin"
+                ? toUrl(parseDevinLoginUrl(login.output, final))
+                : kind === "cursor"
+                  ? toUrl(parseCursorLoginUrl(login.output, final))
+                  : toUrl(parseClaudeLoginUrl(this.shown(login), final));
       let done = false;
       const finish = (v: { url: string; userCode?: string } | null) => {
         if (done) return;
@@ -2071,7 +2242,7 @@ export class AccountManager {
     const run = cliSpawn(command, [...LOGIN_ARGS[login.kind], ...(email ? ["--email", email] : [])], env.PATH);
     const child = spawn(run.file, run.args, {
       cwd,
-      env: run.env ? { ...env, ...run.env } : env,
+      env: { ...env, ...run.env, ...NO_BROWSER },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       // Its own process group: a kill reaches what it started (posix).
@@ -2079,14 +2250,12 @@ export class AccountManager {
       windowsVerbatimArguments: run.windowsVerbatimArguments,
     });
     login.child = child;
-    const onData = (chunk: string) => {
-      login.output = (login.output + chunk).slice(-OUTPUT_KEEP);
+    const onData = (decoder: ConsoleDecoder) => (chunk: Buffer) => {
+      login.output = (login.output + decoder.write(chunk)).slice(-OUTPUT_KEEP);
       login.watch?.();
     };
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", onData);
-    child.stderr?.on("data", onData);
+    child.stdout?.on("data", onData(new ConsoleDecoder()));
+    child.stderr?.on("data", onData(new ConsoleDecoder()));
     child.stdin?.on("error", () => {});
     const events = child as unknown as EventEmitter;
     events.on("error", (err: Error) => {
@@ -2106,7 +2275,7 @@ export class AccountManager {
    */
   private spawnInTerminal(login: Login, args: readonly string[]) {
     const [file, ...pre] = this.command(login.kind);
-    const env: NodeJS.ProcessEnv = { ...this.env(login.kind, login.dir), TERM: "xterm-256color" };
+    const env: NodeJS.ProcessEnv = { ...this.env(login.kind, login.dir), TERM: "xterm-256color", ...NO_BROWSER };
     // Held by the sign-in only, so the token on it goes once the sign-in settles.
     if (login.kind === "claude_code") {
       const screen = new Screen(undefined, () => {
@@ -2215,7 +2384,10 @@ export class AccountManager {
   async code(loginId: string, aad: string, box: WireSecretBox): Promise<void> {
     const login = this.waiting(loginId);
     const cliKey = login.provider === CURSOR_KEY_PROVIDER || login.provider === OPENCODE_KEY_PROVIDER;
-    if ((login.kind !== "claude_code" && login.kind !== "antigravity" && !cliKey) || !login.privateKey) {
+    if (
+      (login.kind !== "claude_code" && login.kind !== "antigravity" && login.kind !== "devin" && !cliKey) ||
+      !login.privateKey
+    ) {
       throw new RunnerError("bad_request", "This sign-in doesn't take a code");
     }
     const org = this.opts.orgId?.();
@@ -2270,6 +2442,7 @@ export class AccountManager {
     if (!CURSOR_KEY.test(key))
       throw new RunnerError("bad_request", `That doesn't look like ${label}. Copy the whole key.`);
     writeJson(path.join(login.dir, file), { key });
+    if (login.shared) await writeFile(this.marker(login.kind, login.id, "shared"), "", { mode: 0o600 });
     await rm(path.join(login.dir, SIGNING_IN), { force: true });
     await rm(this.marker(login.kind, login.id, "invalid"), { force: true });
     const info: RunnerAccountInfo = {
@@ -2293,7 +2466,7 @@ export class AccountManager {
     if (!plan || !key || key.length > MAX_KEY_CHARS || !planKeyFits(plan, key)) {
       throw new RunnerError(
         "bad_request",
-        `That doesn't look like a ${plan?.label ?? "plan"} key. Copy the whole key.`,
+        `That doesn't look like a key for ${plan?.label ?? "this plan"}. Copy the whole key.`,
       );
     }
     writeJson(path.join(login.dir, PROVIDER_FILE), { provider, key });
@@ -2645,12 +2818,14 @@ export class AccountManager {
    * One account's status as it looks now. Refused in a turn since it last signed in
    * (`refused`), it is signed out whatever its CLI says. Otherwise a key account is signed in; a token root keeps,
    * while it has one; a folder an agent's user had, as its turns last said, with the plan Claude Code keeps there
-   * (that user could write it, so it is only ever one of the plans' words); any other, as its CLI says.
+   * (that user could write it, so it is only ever one of the plans' words); any other, as its CLI says. `past`: its CLI
+   * is asked even after a refusal (`recheck`).
    */
-  private async look(kind: AccountKind, id: string, out?: { said?: string }): Promise<RunnerAccountInfo> {
+  private async look(kind: AccountKind, id: string, out?: { said?: string }, past = false): Promise<RunnerAccountInfo> {
     const dir = this.dirOf(kind, id);
-    const refused = existsSync(this.marker(kind, id, "invalid"));
-    const shared = this.sharedFlag(kind, id);
+    const refused = !past && existsSync(this.marker(kind, id, "invalid"));
+    const signedOut = refused ? this.signOutOf(kind, id) : undefined;
+    const shared = { ...this.sharedFlag(kind, id), ...(signedOut ? { signedOut } : {}) };
     const plan = kind === "claude_code" ? await planKeyOf(dir) : null;
     if (plan) return { id, kind, loggedIn: !refused, provider: plan.provider, keyHint: plan.key.slice(-4), ...shared };
     const cursorKey = kind === "cursor" ? await cursorKeyOf(dir) : null;
@@ -2685,8 +2860,10 @@ export class AccountManager {
           ? this.sharedCli(id)
           : { command: this.command(kind), env: this.env(kind, dir) };
         const timeout = this.opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
+        if (kind === "devin") prepareDevinHome(dir);
+        const keep = kind === "devin" ? DEVIN_LISTING_KEEP : OUTPUT_KEEP;
         const beforeGrok = kind === "grok" ? readGrokAuth(dir) : null;
-        let res = await runCli(command, STATUS_ARGS[kind], env, timeout);
+        let res = await runCli(command, STATUS_ARGS[kind], env, timeout, keep);
         if (kind !== "grok") return { r: res, afterGrok: null };
         let after = readGrokAuth(dir);
         // Grok Build 1.0.73 prints "You are not authenticated." when `auth.json` starts expired, even as its own
@@ -2727,12 +2904,33 @@ export class AccountManager {
               )
             : kind === "antigravity"
               ? parseAgyStatus(r.status, `${r.stdout}\n${r.stderr}`, agyAuthOf(dir))
-              : parseCodexStatus(r.status, `${r.stdout}\n${r.stderr}`);
+              : kind === "devin"
+                ? parseDevinStatus(r.status, r.stdout)
+                : parseCodexStatus(r.status, `${r.stdout}\n${r.stderr}`);
     if (listsInStatus(kind) && status.loggedIn) this.keepListed(kind, id, LISTED_BY[kind](r.stdout));
     if (kind === "cursor" && status.loggedIn) await this.listCursorModels(id, dir);
+    // Devin's models say nothing of whose they are: its status names the account and its plan.
+    const who =
+      kind === "devin" && status.loggedIn
+        ? parseDevinWho(
+            (
+              await this.serial(
+                id,
+                () =>
+                  runCli(
+                    this.command(kind),
+                    DEVIN_WHO_ARGS,
+                    this.env(kind, dir),
+                    this.opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS,
+                  ),
+                this.cliOps,
+              ).catch((): CliResult => ({ status: null, stdout: "", stderr: "" }))
+            ).stdout,
+          )
+        : {};
     // Timed out, or didn't start.
     const unknown = r.status === null && kind !== "grok" ? { statusUnknown: true as const } : {};
-    return { id, kind, ...status, ...unknown, ...shared };
+    return { id, kind, ...status, ...who, ...unknown, ...shared };
   }
 
   /** When each Cursor account's models were last asked for (`listCursorModels`), by its id. */
@@ -2762,7 +2960,7 @@ export class AccountManager {
   private listedBy(kind: ListingKind): Map<string, CursorModelInfo[]> {
     let by = this.listed[kind];
     if (!by) {
-      const kept = readSmallJson(path.join(this.opts.root, LISTED_MODELS_FILE[kind]), 64 * 1024);
+      const kept = readSmallJson(path.join(this.opts.root, LISTED_MODELS_FILE[kind]), 1024 * 1024);
       const entries: [string, unknown][] = Array.isArray(kept)
         ? [["", kept]]
         : kept && typeof kept === "object"
@@ -2994,9 +3192,133 @@ export class AccountManager {
    * look signed in after the provider ended that sign-in (another login of the same account, ADR 0059 §2), and root
    * never asks one about a folder an agent's user had (system mode).
    */
-  async refused(kind: AccountKind, id: string) {
+  async refused(kind: AccountKind, id: string, seen?: RefusalSeen): Promise<void> {
     if (!isAccountKind(kind) || !isAccountId(id) || !existsSync(this.dirOf(kind, id))) return;
-    await writeFile(this.marker(kind, id, "invalid"), "", { mode: 0o600 }).catch(() => undefined);
+    if (existsSync(this.marker(kind, id, "invalid"))) return;
+    const going = this.refusing.get(id);
+    if (going) return going;
+    const run = this.markRefused(kind, id, seen).finally(() => this.refusing.delete(id));
+    this.refusing.set(id, run);
+    return run;
+  }
+
+  /** `refused` in progress, by account: one check and one reason for refusals that come together. */
+  private readonly refusing = new Map<string, Promise<void>>();
+
+  /**
+   * A refusal a turn saw (`seen`) on a Claude login is tried once more first (`checkClaudeSignIn`): one process's
+   * refresh rotates the login's refresh token, and another's request that went out with the older one is refused
+   * while the folder already holds the new one. The login is signed out only when the check is refused too, or, where
+   * it can't answer, when the turn's own words say the sign-in ended. A token or a key never refreshes (refused once
+   * is refused), and ChatGPT's and Grok Build's logins, whose refresh rotates their refresh token too, are asked once
+   * more (`recheck`); the other CLIs say for sure: marked at once, as when the caller gives no `seen`. Claude's own
+   * login for all agents while no CLI may run on it (`later`: the self-check hasn't passed, as right after a wake or
+   * an update, when every CLI refreshes at once) stays as it is: a refusal after the check passed asks again. The
+   * first reason stays until it signs in again.
+   */
+  private async markRefused(kind: AccountKind, id: string, seen?: RefusalSeen) {
+    const check = seen ? await this.recheck(kind, id) : "skip";
+    const tag = `account ${id.slice(0, 8)} (${kind})`;
+    const turnSaid = `${seen?.httpStatus ?? ""} ${seen?.message ?? ""}`.trim();
+    if (check === "later") {
+      this.log(`${tag}: a ${seen?.by} was refused (${this.said(turnSaid)}), and no CLI may check it yet: kept`);
+      return;
+    }
+    if (check !== "skip" && check?.ok) {
+      this.log(`${tag}: a ${seen?.by} was refused (${this.said(turnSaid)}), but the login answered again: kept`);
+      return;
+    }
+    const checkSaid = check !== "skip" && check ? check.error : "";
+    // Only Claude's check says why it failed: another's that doesn't pass proves nothing passing.
+    const ended =
+      check === "skip" ||
+      kind !== "claude_code" ||
+      AUTH_TEXT.test(checkSaid) ||
+      ENDED_TEXT.test(checkSaid) ||
+      ENDED_TEXT.test(seen?.message ?? "");
+    if (!ended) {
+      this.log(`${tag}: a ${seen?.by} was refused (${this.said(turnSaid)}), the check said nothing for sure: kept`);
+      return;
+    }
+    if (existsSync(this.marker(kind, id, "invalid"))) return;
+    const said = this.said(checkSaid || seen?.message || "");
+    const reason: AccountSignOut | null = seen
+      ? {
+          at: new Date((this.opts.now ?? Date.now)()).toISOString(),
+          by: seen.by,
+          ...(seen.httpStatus ? { httpStatus: seen.httpStatus } : {}),
+          ...(seen.cause ? { cause: seen.cause } : {}),
+          ...(said ? { said } : {}),
+          retried: check !== "skip",
+        }
+      : null;
+    await writeFile(this.marker(kind, id, "invalid"), reason ? JSON.stringify(reason) : "", { mode: 0o600 }).catch(
+      () => undefined,
+    );
+    this.log(`${tag} signed out${reason ? `: ${JSON.stringify(reason)}` : ""}`);
+  }
+
+  /**
+   * A CLI's words as a log line or a reason may keep them: the provider's own message out of an error's JSON, without
+   * the CLI's "/login" hint (people sign in again in the app), tokens masked, one line, cut at a word.
+   */
+  private said(text: string): string {
+    const message = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1] ?? text;
+    return saidIn(withoutTokens(stripAnsi(message.replace(/\s*[·.]?\s*Please run \/login\.?/gi, "")))) ?? "";
+  }
+
+  /**
+   * A login that refreshes itself tried once more as its folder holds it now, after the account's other CLI work
+   * (`cliOps`): Claude's (`checkClaudeSignIn`), ChatGPT's (its usage call, `probeOne`), Grok Build's (its status
+   * look, which asks grok.com). `skip` where root can't or needn't: a coding plan's key, a token root keeps, a folder
+   * lent to an agent's user, a ChatGPT or Grok Build sign-in for all agents its CLI would refresh now
+   * (`codexProbeSafe`, `grokProbeSafe`), any other CLI. `later`: Claude's own login for all agents while no CLI may
+   * run on it, once a settling self-check was waited for.
+   */
+  private async recheck(
+    kind: AccountKind,
+    id: string,
+  ): Promise<"skip" | "later" | { ok: true } | { ok: false; error: string } | null> {
+    if (kind === "codex" || kind === "grok") {
+      if (this.lentTo(kind, id) !== null) return "skip";
+      const ok = { ok: true as const };
+      const failed = { ok: false as const, error: "" };
+      if (kind === "grok") {
+        // Its refreshed copy comes back and clears the mark (`keepGrokAuth`).
+        if (this.isShared(kind, id) && !grokProbeSafe(this.dirOf(kind, id), (this.opts.now ?? Date.now)()))
+          return "skip";
+        const info = await this.look(kind, id, undefined, true);
+        return info.loggedIn && !info.statusUnknown ? ok : failed;
+      }
+      const dir = this.dirOf(kind, id);
+      const now = this.opts.now ?? Date.now;
+      // A turn refreshing it now: its copy comes back first (`keepCodexAuth`), and with it a copy root may read.
+      const held = this.isShared(kind, id) ? this.refreshing.get(id) : undefined;
+      if (held) await Promise.race([held.done, sleep(Math.max(0, CODEX_REFRESH_WAIT_MS - (now() - held.at)))]);
+      if (this.isShared(kind, id) && !codexProbeSafe(dir, now())) return "skip";
+      const found = await this.serial(id, () => this.probeOne(id), this.cliOps).catch(() => null);
+      return found && found !== "backoff" ? ok : failed;
+    }
+    if (kind !== "claude_code") return "skip";
+    const dir = this.dirOf(kind, id);
+    const cliShared = this.isCliShared(kind, id);
+    if (cliShared && !(await this.sharedLoginReady(this.opts.sharedLoginWaitMs ?? SHARED_LOGIN_WAIT_MS))) {
+      return "later";
+    }
+    if (!cliShared && (this.isShared(kind, id) || this.lentTo(kind, id) !== null || (await planKeyOf(dir))))
+      return "skip";
+    const timeoutMs = this.opts.usageTimeoutMs;
+    const target = cliShared ? this.sharedCli(id) : { command: this.command(kind), cwd: dir, env: this.env(kind, dir) };
+    return this.serial(
+      id,
+      () => checkClaudeSignIn({ ...target, ...(timeoutMs ? { timeoutMs } : {}) }),
+      this.cliOps,
+    ).catch(() => null);
+  }
+
+  /** Why the account was marked signed out (`markRefused`); undefined for an older marker, which says nothing. */
+  private signOutOf(kind: AccountKind, id: string): AccountSignOut | undefined {
+    return parseAccountSignOut(readSmallJson(this.marker(kind, id, "invalid"), 2000));
   }
 
   // ── System mode: folders lent to agents' users ────────────────────────────
@@ -3032,6 +3354,10 @@ export class AccountManager {
     if (this.isCliShared(kind, id)) return { kind: "hosted" };
     const dir = this.dirOf(kind, id);
     if (kind === "codex") return this.codexGrant(id, dir);
+    if (kind === "opencode") {
+      const key = await opencodeKeyOf(dir);
+      return key ? { kind: "opencode_key", key } : { kind: "none" };
+    }
     // Grok Build: its folder's whole store, another issuer's entries in it too (this folder is the account's).
     if (kind === "grok") {
       const auth = await this.serial(id, async () => readGrokAuth(dir), this.cliOps);
@@ -3048,8 +3374,8 @@ export class AccountManager {
   }
 
   /**
-   * Root's Gemini sign-in for all agents, read once root's own CLI is done in its folder (`cliOps`): the status look and
-   * `/usage` refresh the file in place, and a read meanwhile could find half of it.
+   * Root's Gemini sign-in for all agents, read once root's own CLI is done in its folder (`cliOps`): the status look
+   * refreshes the file in place, and a read meanwhile could find half of it.
    */
   private agySignIn(id: string): Promise<AgySignIn | null> {
     return this.serial(id, async () => agySignInOf(this.dirOf("antigravity", id)), this.cliOps);
@@ -3098,6 +3424,8 @@ export class AccountManager {
     this.refreshing.delete(id);
     held?.resolve();
     this.log(`account ${id.slice(0, 8)} (codex, for all agents) refreshed`);
+    // ChatGPT just took its refresh token: a refusal another turn's older copy met was passing.
+    void this.signedInAgain("codex", id).catch(() => undefined);
     return true;
   }
 
@@ -3120,6 +3448,8 @@ export class AccountManager {
     store[next.issuer] = next.entry;
     writeJson(path.join(dir, GROK_AUTH_FILE), store);
     this.log(`account ${id.slice(0, 8)} (grok, for all agents) refreshed`);
+    // grok.com just took its refresh token: a refusal another turn's older copy met was passing.
+    void this.signedInAgain("grok", id).catch(() => undefined);
     return true;
   }
 
@@ -3230,8 +3560,9 @@ export class AccountManager {
 
   /** Codex's `account/rateLimits/updated` during a turn (`rateLimits`), for an account id or `OWN_USAGE_ID.codex`. */
   noteCodexRateLimits(key: string, rateLimits: unknown) {
-    const next = codexUsage(rateLimits, "turn");
-    if (next) this.noted(key, this.usage.get(key), next);
+    const prev = this.usage.get(key);
+    const next = codexUsage(rateLimits, "turn", Date.now(), prev);
+    if (next) this.noted(key, prev, next);
   }
 
   /** What a turn said: the server hears it at most every `USAGE_NOTIFY_MS`, at once when people should know. */
@@ -3307,7 +3638,7 @@ export class AccountManager {
           const dir = this.accountDir(k, id);
           return dir ? [{ kind: k, cwd: dir, env: this.env(k, dir) }] : [];
         })[0];
-    if (!target) return null;
+    if (!target || !USAGE_PROBE_KINDS.includes(target.kind)) return null;
     const limits = timeoutMs ? { timeoutMs } : {};
     if (!own && this.isCliShared(target.kind, id)) {
       return this.opts.sharedLogin?.ready()
@@ -3322,8 +3653,8 @@ export class AccountManager {
       });
     }
     // A token makes model requests only: its usage comes from its turns, or, stuck at its limit, from one check on the
-    // cheapest model the server asked for (`list.recheck`). Gemini's for all agents is its CLI's own.
-    const shared = this.isShared(target.kind, id) && target.kind !== "antigravity";
+    // cheapest model the server asked for (`list.recheck`).
+    const shared = this.isShared(target.kind, id);
     const check = this.tokenChecks.delete(id);
     if (!own && check && shared && target.kind === "claude_code" && this.lentTo(target.kind, id) === null) {
       const token = await tokenOf(target.cwd);
@@ -3346,16 +3677,9 @@ export class AccountManager {
       shared && target.kind === "codex" && codexProbeSafe(target.cwd, (this.opts.now ?? Date.now)());
     if (!own && (this.lentTo(target.kind, id) !== null || (shared && !codexReadable))) return null;
     const probe = { command: this.command(target.kind, Boolean(own)), cwd: target.cwd, env: target.env, ...limits };
-    // Cursor's CLI reports no plan usage: its turns' `usage` is all there is.
-    // Nor does OpenCode's: its key's usage is on OpenCode's console. Grok Build shows its plan's only in its TUI.
-    if (target.kind === "cursor" || target.kind === "opencode" || target.kind === "grok") return null;
-    // The Antigravity CLI answers `/usage` itself in print mode: the plan's quotas and when they refresh.
-    if (target.kind === "antigravity") {
-      if (own) return null;
-      const r = await runCli(probe.command, ["-p", "/usage"], probe.env, timeoutMs ?? STATUS_TIMEOUT_MS);
-      return r.status === 0 ? antigravityUsage(r.stdout, "probe") : null;
-    }
-    const found = await (target.kind === "codex" ? probeCodexUsage(probe) : probeClaudeUsage(probe));
+    const found = await (target.kind === "codex"
+      ? probeCodexUsage(probe, this.usage.get(id))
+      : probeClaudeUsage(probe));
     return own ? found : this.answered(target.kind, id, found);
   }
 
@@ -3366,13 +3690,52 @@ export class AccountManager {
    * call too and stays signed out. Never for a token or a key, whose readings don't prove the sign-in.
    */
   private async answered(kind: AccountKind, id: string, found: PlanUsage | null) {
-    if (found && existsSync(this.marker(kind, id, "invalid"))) {
-      await rm(this.marker(kind, id, "invalid"), { force: true }).catch(() => undefined);
-      this.knownLoggedIn.delete(id);
-      this.invalidate();
-      void this.refresh(true).catch(() => undefined);
-    }
+    if (found) await this.signedInAgain(kind, id);
     return found;
+  }
+
+  private async signedInAgain(kind: AccountKind, id: string) {
+    if (!existsSync(this.marker(kind, id, "invalid"))) return;
+    await rm(this.marker(kind, id, "invalid"), { force: true }).catch(() => undefined);
+    this.knownLoggedIn.delete(id);
+    this.invalidate();
+    void this.refresh(true).catch(() => undefined);
+  }
+
+  /**
+   * Logins that refresh themselves and read as signed out, each tried again as its folder holds it now (`recheck`):
+   * one the provider takes reads as signed in again. Asked at the runner's start, every `SELF_CHECK_EVERY_MS`, and
+   * after each self-check that passed, so a refusal that was passing (another process's refresh, a sign-out an older runner
+   * marked while it couldn't check) ends by itself, not only when a person looks at its usage. Claude's own login for
+   * all agents only while its self-check passes.
+   */
+  recheckSignedOut(): Promise<void> {
+    this.rechecking ??= this.recheckAll().finally(() => {
+      this.rechecking = null;
+    });
+    return this.rechecking;
+  }
+
+  /** The `recheckSignedOut` running now: the runner's start and its first passing self-check share one. */
+  private rechecking: Promise<void> | null = null;
+
+  private async recheckAll(): Promise<void> {
+    // Claude's last, its readiness read with no wait after it: a self-check passing while this runs either lands
+    // before that read or starts a run of its own.
+    for (const kind of ["codex", "grok", "claude_code"] as const) {
+      if (kind === "claude_code" && !this.opts.sharedLogin?.ready()) continue;
+      const names = await readdir(path.join(this.opts.root, kind)).catch(() => [] as string[]);
+      for (const name of names) {
+        const id = name.endsWith(".invalid") ? name.slice(0, -".invalid".length) : "";
+        if (this.closed || !isAccountId(id) || this.logins.get(id)?.state === "waiting") continue;
+        if (kind === "claude_code" && !this.isCliShared(kind, id)) continue;
+        // One sign-in's user that can't be made must not keep the others from their check.
+        const check = await this.recheck(kind, id).catch(() => "skip" as const);
+        if (check === "skip" || check === "later" || !check?.ok) continue;
+        this.log(`account ${id.slice(0, 8)} (${kind}): signed out, but the login answered again: signed in`);
+        await this.signedInAgain(kind, id);
+      }
+    }
   }
 
   /** The runner is exiting: sign-ins in progress stop and their folders go. */
@@ -3383,7 +3746,7 @@ export class AccountManager {
     this.retryTimer = null;
     this.probeQueue.length = 0;
     const waiting = [...this.logins.values()].filter((l) => l.state === "waiting");
-    for (const l of waiting) this.settle(l, "failed", "The runner stopped");
+    for (const l of waiting) this.settle(l, "failed", "agentes.chat stopped on the computer");
     await Promise.all(waiting.map((l) => this.drop(l)));
     for (const l of this.logins.values()) if (l.timer) clearTimeout(l.timer);
     this.logins.clear();

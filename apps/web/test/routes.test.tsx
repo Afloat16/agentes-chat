@@ -44,9 +44,9 @@ describe("route guards", () => {
 
   test("a workspace still being set up resumes in the onboarding for its owner, at its next step; never for someone invited", async () => {
     const as = (role: "owner" | "member") => {
-      // Left at the older onboarding's agents step.
+      // Made, and left before picking the work its first agent does.
       const state = withRightHand(seedState({ agents: [] }));
-      const onboarding = { step: "agents" as const, generalChannelId: GENERAL_ID };
+      const onboarding = { step: "workspace" as const, generalChannelId: GENERAL_ID };
       if (state.me) state.me.organizations = [{ id: ORG_ID, name: "Acme", role, onboarding }];
       return createFakeApi(state);
     };
@@ -54,9 +54,9 @@ describe("route guards", () => {
       const { router } = await renderApp(path, { api: as("owner") });
       await settle(10);
       expect(router.state.location.pathname).toBe("/onboarding");
-      // At what it does, its next step (ADR 0162): never the questions that would make another workspace.
-      expect(screen().getByRole("heading", { name: "O que a Acme faz?" })).toBeTruthy();
-      expect(screen().queryByRole("heading", { name: "Como se chama o seu workspace?" })).toBeNull();
+      // At the work its first agent does, its next step (ADR 0162, amended 2026-11-27): never the question that would
+      // make another workspace.
+      expect(screen().getByRole("heading", { name: "O que o seu primeiro agente vai fazer?" })).toBeTruthy();
       expect(screen().queryByRole("heading", { name: "Para que você vai usar o agentes.chat?" })).toBeNull();
       cleanup();
     }
@@ -109,10 +109,10 @@ describe("route guards", () => {
     expect(screen().getByRole("heading", { level: 1, name: "Threads" })).toBeTruthy();
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe("Assuntos que saíram dos canais e das DMs.");
     expect(screen().getByText("Cada assunto na sua própria conversa")).toBeTruthy();
-    // All teaches how a thread starts; the other tabs only say they're empty and lead back to All.
-    expect(document.querySelector(".ac-empty__text")?.textContent).toBe(
-      "Responda a uma mensagem para abrir uma thread, e o canal continua limpo.",
-    );
+    // Nothing to search or filter yet: the empty state alone under the tabs.
+    expect(screen().queryByPlaceholderText("Buscar threads")).toBeNull();
+    // All says it in its title alone; the other tabs only say they're empty and lead back to All.
+    expect(document.querySelector(".ac-empty__text")).toBeNull();
     cleanup();
     for (const [tab, title] of [
       ["working", "Nenhum agente trabalhando agora"],
@@ -133,9 +133,11 @@ describe("route guards", () => {
     cleanup();
   });
 
-  test("unknown paths show the not-found page", async () => {
+  test("unknown paths show the not-found page, in the sign-in's look with its way back", async () => {
     await renderApp("/nada/aqui", { api: createFakeApi() });
     expect(screen().getByRole("heading", { name: "Página não encontrada" })).toBeTruthy();
+    expect(screen().getByRole("link", { name: "Voltar ao início" }).getAttribute("href")).toBe("/");
+    expect(document.querySelector('.auth .auth__face [data-mood="thinking"]')).not.toBeNull();
   });
 
   test("the sidebar's workspace line says where it lives: one's own server, not the Cloud", async () => {
@@ -155,11 +157,11 @@ describe("route guards", () => {
     await settle();
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
     expect(nav.textContent).toContain("Acme");
-    expect(nav.textContent).toContain("2 membros · 2 agentes");
-    // Where the workspace lives, before its counts.
+    // Where the workspace lives is its one fact under its name: the counts are People's.
     expect(nav.querySelector(".sidebar__org-where")?.textContent).toBe("Cloud");
-    // The inbox's row counts what waits on me (ADR 0218). Proposals wait on nobody (ADR 0219): the workspace's two open
-    // ones are the review's, and nothing else waits here, so it shows no count.
+    expect(nav.textContent).not.toContain("2 membros");
+    // The inbox counts what waits on me (ADR 0218). Proposals wait on nobody (ADR 0219): the workspace's two open ones
+    // are the review's, and nothing else waits here, so it shows no count.
     const inbox = nav.querySelector('a.sidebar__item[href$="/notifications"]') as HTMLElement;
     expect(inbox.textContent).toContain("Caixa de entrada");
     expect(inbox.querySelector(".ac-count")).toBeNull();

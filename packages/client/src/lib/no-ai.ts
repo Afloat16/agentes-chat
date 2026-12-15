@@ -14,10 +14,12 @@ import type {
   MachineAccountKind,
   OrgStanding,
 } from "../api/types";
-import { groupPlans, type OwnSignInRow, ownSignInReady, ownSignIns, planWordOf } from "./ai-accounts";
+import { ownsAgentMe } from "./agent-owner";
+import { type ExistingAi, groupPlans, type OwnSignInRow, ownSignInReady, ownSignIns, planWordOf } from "./ai-accounts";
 import { answersOthers, audienceOf, managesAgent } from "./audience";
 import { type BillingHold, billingHoldOf } from "./billing";
 import { type SetupView, setupPending } from "./computer";
+import { maintenanceNamed, maintenanceOf } from "./computer-maintenance";
 import { firstName } from "./format";
 import { brainTool, CLI_GIT_MISSING, CLI_HOME_ONLY, osName } from "./machines";
 import { can } from "./permissions";
@@ -61,8 +63,11 @@ export interface NoAiCard {
   model?: string;
   /** With `planLine` `cli_failed`: what the plan's CLI said, the cause its line names. */
   why?: string;
-  /** Not "no AI": its computer has no such CLI installed, or it has no computer at all. */
-  missing?: "cli_missing" | "no_computer";
+  /**
+   * Not "no AI": its computer has no such CLI installed, it has no computer at all, or its provider put its account
+   * on hold (`account_on_hold`: Connect picks another account, its owner appeals from the account's card).
+   */
+  missing?: "cli_missing" | "no_computer" | "account_on_hold";
   /** A billing hold stopped the run: the message is kept for after the plan (`keptCardState`). */
   held?: boolean;
   /** With `plans_not_yours`: whose the workspace's plans are (first name) and what they are ("Claude"). */
@@ -70,20 +75,24 @@ export interface NoAiCard {
   plan?: string;
   /**
    * Not a card: the right hand answered with another AI than its plan (`postStandInLine`), a quiet line under its reply
-   * with "Change" (`isStandInLine`). No banner, Connect or "Answer now" goes with it.
+   * with "See accounts" (`isStandInLine`). No banner, Connect or "Answer now" goes with it.
    */
   standIn?: StandIn;
 }
 
-/** Why the right hand's own plan didn't answer, as its stand-in line says it (`chat.standIn.{why}`). */
+/** Why the right hand's own plan didn't answer, as its stand-in line says it (`chat.standIn.{viaKind}.{why}`). */
 export type StandInWhy = "needsComputer" | "away" | "notShared" | "limit" | "cant";
 const STAND_IN_WHYS: ReadonlySet<string> = new Set<StandInWhy>(["needsComputer", "away", "notShared", "limit", "cant"]);
 
-/** What answered for the right hand (`via`, "Acme OpenAI"), the plan that couldn't ("Claude Max") and why. */
+/**
+ * What answered for the right hand (`via`, "Acme OpenAI"), the plan that couldn't ("Claude Max") and why. `viaKind`:
+ * another maker's plan, or the workspace's API key (billed by use); a line from before it said neither reads as a plan.
+ */
 export interface StandIn {
   via: string;
   plan: string;
   why: StandInWhy;
+  viaKind: "plan" | "key";
 }
 
 function standInOf(raw: unknown): StandIn | null {
@@ -94,6 +103,7 @@ function standInOf(raw: unknown): StandIn | null {
     via: o.via,
     plan: o.plan,
     why: typeof o.why === "string" && STAND_IN_WHYS.has(o.why) ? (o.why as StandInWhy) : "cant",
+    viaKind: o.viaKind === "key" ? "key" : "plan",
   };
 }
 
@@ -148,7 +158,8 @@ export function noAiCardOf(meta: Record<string, unknown> | null | undefined): No
       o.own === "cursor" ||
       o.own === "opencode" ||
       o.own === "grok" ||
-      o.own === "antigravity")
+      o.own === "antigravity" ||
+      o.own === "devin")
       ? o.own
       : null;
   return {
@@ -164,7 +175,9 @@ export function noAiCardOf(meta: Record<string, unknown> | null | undefined): No
       : {}),
     ...(typeof o.model === "string" && o.model ? { model: o.model } : {}),
     ...(o.reason === "cli_failed" && typeof o.why === "string" && o.why ? { why: o.why } : {}),
-    ...(o.reason === "cli_missing" || o.reason === "no_computer" ? { missing: o.reason } : {}),
+    ...(o.reason === "cli_missing" || o.reason === "no_computer" || o.reason === "account_on_hold"
+      ? { missing: o.reason }
+      : {}),
     ...(o.reason === "plan_hold" ? { held: true } : {}),
     ...(o.reason === "plans_not_yours" && typeof o.owner === "string" && o.owner
       ? { owner: firstName(o.owner), plan: typeof o.plan === "string" && o.plan ? o.plan : "Claude" }
@@ -182,8 +195,8 @@ export const noAiCardShown = (meta: Record<string, unknown> | null | undefined) 
   return card && !card.standIn ? card : null;
 };
 
-/** The stand-in line's words (`chat.standIn.{why}`, with `via` and `plan`). */
-export const standInKey = (why: StandInWhy) => `chat.standIn.${why}` as const;
+/** The stand-in line's words (`chat.standIn.{viaKind}.{why}`, with `via` and `plan`). */
+export const standInKey = (s: Pick<StandIn, "why" | "viaKind">) => `chat.standIn.${s.viaKind}.${s.why}` as const;
 
 /**
  * "O Claude daqui é só de Walter" (`plans_not_yours`, ADR 0059 §3): whose the workspace's plans are when none serves
@@ -213,6 +226,7 @@ const MISSING_LINES = {
   cli_missing: "noAi.cliMissing",
   no_computer: "noAi.noComputer",
   not_signed_in: "noAi.signedOut",
+  account_on_hold: "noAi.accountOnHold",
 } as const;
 
 /**
@@ -260,9 +274,16 @@ export const noAiLineKey = (card: Pick<NoAiCard, "own" | "computer" | "signedOut
         ? "noAi.cliMissing"
         : card.missing === "no_computer"
           ? "noAi.noComputer"
-          : "noAi.agent";
+          : card.missing === "account_on_hold"
+            ? "noAi.accountOnHold"
+            : "noAi.agent";
 
-type ConnectingAgent = { ownerUserId?: string | null; builtin?: "right_hand" | null; canManage?: boolean };
+type ConnectingAgent = {
+  ownerUserId?: string | null;
+  owns?: boolean;
+  builtin?: "right_hand" | null;
+  canManage?: boolean;
+};
 
 /**
  * Who can set an agent's own AI: its owner (a plan), who manages it (`managesAgent`: a workspace key, ADR 0085 addendum
@@ -273,11 +294,22 @@ export const maySetAgentAi = (
   agent: ConnectingAgent | null | undefined,
   meId: string | null | undefined,
   org: Parameters<typeof can>[0],
-) => (!!meId && agent?.ownerUserId === meId) || managesAgent(agent) || can(org, "manage_credentials");
+) => ownsAgentMe(agent, meId) || managesAgent(agent) || can(org, "manage_credentials");
 
-/** Who connects an agent's AI, for a person who may not: its owner (`owner`, by first name) or an admin. */
-export const noAiLockedLine = (t: TFunction, name: string, owner: string | null | undefined) =>
-  owner ? t("noAi.locked", { name, owner: owner.split(" ")[0] }) : t("noAi.lockedAdmins");
+/**
+ * Who connects an agent's AI, for a person who may not: an admin, or its owner (`owner`: the person's name, said by
+ * first name, or with `ownerRoleId` the role's, ADR 0085 addendum of 2026-11-21: whoever holds it).
+ */
+export const noAiLockedLine = (
+  t: TFunction,
+  agent: { name: string; ownerRoleId?: string | null },
+  owner: string | null | undefined,
+) =>
+  !owner
+    ? t("noAi.lockedAdmins")
+    : agent.ownerRoleId
+      ? t("noAi.lockedRole", { name: agent.name, role: owner })
+      : t("noAi.locked", { name: agent.name, owner: firstName(owner) });
 
 /**
  * Who can do something about an agent with no AI: who sets its AI, and on the right hand any member, for their own
@@ -291,16 +323,26 @@ export const mayConnectAi = (
 ) => (!!meId && isRightHand(agent)) || maySetAgentAi(agent, meId, org);
 
 /**
+ * Whom Connect signs a plan in for, of the agents it was opened for: the person's own, the right hand (everyone's, ADR
+ * 0137 §11) and one they manage, with a plan of their own lent to it. Someone else's agent they don't manage gets who
+ * connects it instead (`noAiLockedLine`).
+ */
+export const connectsPlanFor = (agent: ConnectingAgent | null | undefined, meId: string | null | undefined) =>
+  !!agent && (ownsAgentMe(agent, meId) || isRightHand(agent) || managesAgent(agent));
+
+/**
  * The way out of a plan line for this person: their own plan when the workspace's doesn't serve them, or when a key
  * isn't theirs to set (an API key is always the workspace's, §11), else an API key. A request no person made thinks
- * with no one's own plan: only a key helps there. Null: neither is theirs to do.
+ * with no one's own plan: only a key helps there. A guard's stop (`plan_tools`) is one turn, not the plan: trying
+ * again is the way out, never leaving the plan for a key. Null: neither is theirs to do.
  */
 export function planLineFix(
   line: RightHandPlanLine,
   agent: ConnectingAgent | null | undefined,
   meId: string | null | undefined,
   org: Parameters<typeof can>[0],
-): "connectMine" | "useKey" | null {
+): "connectMine" | "useKey" | "retry" | null {
+  if (line === "plan_tools") return "retry";
   if (line === "plan_unattended") return maySetAgentAi(agent, meId, org) ? "useKey" : null;
   if (!mayConnectAi(agent, meId, org)) return null;
   return line === "plan_not_shared" || line === "plans_not_yours" || !maySetAgentAi(agent, meId, org)
@@ -320,7 +362,9 @@ export function noAiStatusKey(status: AiStatus | undefined, agentId: string) {
   const reason = status?.agents.find((a) => a.agentId === agentId)?.reason;
   return noAiLineKey({
     signedOut: reason === "not_signed_in",
-    ...(reason === "cli_missing" || reason === "no_computer" ? { missing: reason } : {}),
+    ...(reason === "cli_missing" || reason === "no_computer" || reason === "account_on_hold"
+      ? { missing: reason }
+      : {}),
   });
 }
 
@@ -335,18 +379,24 @@ export const opensByItself = (x: { intent?: string; autoOpen?: boolean }) =>
  * The brain a plan thinks with, on the agent's computer: a Claude plan through Claude Code, ChatGPT's through Codex,
  * OpenCode's (`zen`: its free tier or an OpenCode key, ADR 0132) through OpenCode's CLI, a SuperGrok or X Premium+ plan
  * through Grok Build (ADR 0142), a Google AI Pro or Ultra plan or Gemini Enterprise through the Antigravity CLI (ADR
- * 0143).
+ * 0143), a Devin plan through the Devin CLI (ADR 0253).
  */
-export const PLAN_BRAIN: Record<"claude" | "chatgpt" | "cursor" | "zen" | "grok" | "gemini", MachineAccountKind> = {
+export const PLAN_BRAIN: Record<
+  "claude" | "chatgpt" | "cursor" | "zen" | "grok" | "gemini" | "devin",
+  MachineAccountKind
+> = {
   claude: "claude_code",
   chatgpt: "codex",
   cursor: "cursor",
   zen: "opencode",
   grok: "grok",
   gemini: "antigravity",
+  devin: "devin",
 };
 /** The plan a CLI signs in to by itself (`PLAN_BRAIN` the other way): ChatGPT's for Codex, Claude's for Claude Code. */
-export const planOfKind = (kind: MachineAccountKind): "claude" | "chatgpt" | "cursor" | "zen" | "grok" | "gemini" =>
+export const planOfKind = (
+  kind: MachineAccountKind,
+): "claude" | "chatgpt" | "cursor" | "zen" | "grok" | "gemini" | "devin" =>
   kind === "codex"
     ? "chatgpt"
     : kind === "cursor"
@@ -357,7 +407,9 @@ export const planOfKind = (kind: MachineAccountKind): "claude" | "chatgpt" | "cu
           ? "grok"
           : kind === "antigravity"
             ? "gemini"
-            : "claude";
+            : kind === "devin"
+              ? "devin"
+              : "claude";
 
 type AiState = AiStatus["agents"][number]["state"];
 
@@ -369,16 +421,20 @@ export const aiStateOf = (status: AiStatus | undefined, agentId: string): AiStat
  * A plan a person signs in with, on the agent's computer: Claude's, ChatGPT's, Cursor's (a sign-in or its API key,
  * ADR 0114), OpenCode's (`zen`, its free tier or an OpenCode key, ADR 0132), or a coding plan's key.
  */
-export type PlanChoice = "claude" | "chatgpt" | "cursor" | "zen" | "grok" | "gemini" | PlanId;
+export type PlanChoice = "claude" | "chatgpt" | "cursor" | "zen" | "grok" | "gemini" | "devin" | PlanId;
 /** What the picker offers: a plan, or the workspace's API key. */
 export type AiChoice = PlanChoice | "key";
-/** Every picker's order, the most used first: Claude (chosen first), ChatGPT, Gemini, Grok, Cursor, OpenCode, then the coding plans. */
+/**
+ * Every picker's order, the most used first: Claude (chosen first), ChatGPT, Gemini, Grok, Cursor, Devin, OpenCode, then
+ * the coding plans.
+ */
 export const PLAN_CHOICES: readonly PlanChoice[] = [
   "claude",
   "chatgpt",
   "gemini",
   "grok",
   "cursor",
+  "devin",
   "zen",
   ...PLAN_IDS,
 ];
@@ -386,7 +442,12 @@ export const PLAN_CHOICES: readonly PlanChoice[] = [
 export const SCENE_PLANS = ["claude", "chatgpt", "gemini"] as const satisfies readonly PlanChoice[];
 /** The account a plan signs in as: ChatGPT's through Codex, Cursor's and OpenCode's through their CLIs; the rest through Claude Code. */
 export const kindOf = (choice: PlanChoice): MachineAccountKind =>
-  choice === "chatgpt" || choice === "cursor" || choice === "zen" || choice === "grok" || choice === "gemini"
+  choice === "chatgpt" ||
+  choice === "cursor" ||
+  choice === "zen" ||
+  choice === "grok" ||
+  choice === "gemini" ||
+  choice === "devin"
     ? PLAN_BRAIN[choice]
     : PLAN_BRAIN.claude;
 /** The plan an account signs in with: a coding plan's key, ChatGPT's through Codex, Cursor's, else Claude's. */
@@ -428,6 +489,15 @@ export function devicePlanName(t: TFunction, view: AiAccounts | undefined, machi
   const choice = planOfAccount({ kind: a.kind, provider: "provider" in a ? a.provider : null });
   return [planLabel(t, choice), planWordOf(a.plan)].filter(Boolean).join(" ");
 }
+/**
+ * The plans named alone: Claude and ChatGPT go by their maker's name, and which of their plans works needs no line
+ * (where they are offered, the step asks for the AI the person already pays for). The coding plans keep their tiers,
+ * which are what tells them apart.
+ */
+const NAMED_ALONE: ReadonlySet<PlanChoice> = new Set(["claude", "chatgpt"]);
+/** A plan's line in the lists and under its panel's name: its tiers, or null for one named alone (`NAMED_ALONE`). */
+export const planTiers = (t: TFunction, choice: PlanChoice): string | null =>
+  NAMED_ALONE.has(choice) ? null : t(`connectAi.plan.${choice}.tiers`);
 /** A plan's name in its panel, as its maker sells it: "Your Claude plan", "GLM Coding Plan"… */
 export const planTitle = (t: TFunction, choice: PlanChoice) =>
   isPlanId(choice) ? CODING_PLANS[choice].name : t(`connectAi.plan.${choice}.title`);
@@ -437,6 +507,7 @@ const PLAN_SEARCH_NAMES: Partial<Record<PlanChoice, string>> = {
   chatgpt: "Codex",
   gemini: "Gemini CLI Antigravity",
   grok: "Grok Build",
+  devin: "Devin CLI Cognition Windsurf",
   zen: "OpenCode Zen",
 };
 export const planSearchNames = (choice: PlanChoice) => PLAN_SEARCH_NAMES[choice] ?? "";
@@ -478,7 +549,10 @@ export type PlanGate =
       /** `reason` "system": the computer's system, which the picker names before a plan is picked. */
       os?: string;
     }
-  /** `owner`: the viewer doesn't own the agent; `computer`: only whoever connected it adds a sign-in there. */
+  /**
+   * `owner`: the viewer doesn't own the agent and can't sign a plan of theirs in for it there; `computer`: only whoever
+   * connected it adds a sign-in there.
+   */
   | { state: "locked"; who: "owner" | "computer" }
   /** The Cloud's workspace is on a billing hold: it has no computer to sign in on until its agentes.chat plan is active. */
   | { state: "billing"; hold: BillingHold }
@@ -549,7 +623,8 @@ export function planGate({
   if (hold) return { state: "billing", hold };
   if (edition === "cloud" && setupPending(setup)) return { state: "preparing", view: setup };
   if (!brain || !edition) return { state: "loading" };
-  if (!brain.canUsePlans) return { state: "locked", who: "owner" };
+  // Who manages someone else's agent signs a plan of their own in for it wherever they may add one (`canManageAccounts`).
+  if (!brain.canUsePlans && !brain.canManageAccounts) return { state: "locked", who: "owner" };
   if (!brain.computer)
     return edition === "cloud" && !caughtUp ? { state: "preparing", view: null } : { state: "missing" };
   if (!brain.computer.online) return { state: "offline" };
@@ -566,14 +641,16 @@ export function planGate({
  * `planGate` for a person who owns no agent yet: a plan signs in on a computer they may add accounts to, and the
  * account then thinks for the agents they create there. Read off the computers' `/ai-accounts` rows (no agent, no
  * brain view) and `machines` (who connected each, its switches); `computer`: where it signs in, or the computer the
- * gate is about.
+ * gate is about. `machineId`: that computer only (an agent's, whose order of use the account joins), never another
+ * one that fits.
  */
 export function planGateWithoutAgent({
   choice,
   edition,
   setup,
-  computers,
+  computers: all,
   machines,
+  machineId,
   standing,
   now = Date.now(),
 }: {
@@ -582,13 +659,15 @@ export function planGateWithoutAgent({
   setup: SetupView | null;
   computers: readonly AiComputer[] | undefined;
   machines?: readonly Pick<Machine, "id" | "pairedBy">[] | undefined;
+  machineId?: string;
   standing?: Pick<OrgStanding, "state" | "reason"> | null;
   now?: number;
 }): { gate: PlanGate; computer?: AiComputer } {
   const hold = planHoldOf(edition, standing);
   if (hold) return { gate: { state: "billing", hold } };
   if (edition === "cloud" && setupPending(setup)) return { gate: { state: "preparing", view: setup } };
-  if (!computers || !edition) return { gate: { state: "loading" } };
+  if (!all || !edition) return { gate: { state: "loading" } };
+  const computers = machineId ? all.filter((c) => c.machineId === machineId) : all;
   const kind = kindOf(choice);
   const machineOf = (c: AiComputer) => machines?.find((m) => m.id === c.machineId);
   const fits = (c: AiComputer) => c.online && c.brains[kind] === true && (!isPlanId(choice) || c.keys);
@@ -654,6 +733,27 @@ export const gateRechecks = (gate: PlanGate, edition: Edition | null) =>
     !gate.overdue &&
     (gate.reason === "not_reported" || (edition === "cloud" && gate.reason !== "tool_off")));
 
+/**
+ * How long the server's own computer may take to connect the first time: its runner asks for its token every minute
+ * (`agentes-runner host`), the desktop app at once when the site tells it of a new workspace and every five minutes
+ * otherwise. Past this, it is offline like any other computer.
+ */
+export const HOST_CONNECT_WAIT_MS = 5 * 60_000;
+
+/**
+ * The server's own computer (ADR 0060 §3), added with a new workspace and not connected yet: its row exists before the
+ * runner here gets its token, so a plan's panel says it is connecting, with its steps waiting, instead of offline.
+ */
+export const hostConnecting = (
+  gate: PlanGate,
+  machine: Pick<Machine, "kind" | "lastSeenAt" | "createdAt"> | null | undefined,
+  now = Date.now(),
+) =>
+  gate.state === "offline" &&
+  machine?.kind === "host" &&
+  machine.lastSeenAt === null &&
+  now - Date.parse(machine.createdAt) < HOST_CONNECT_WAIT_MS;
+
 /** The Cloud's line per reason a plan can't sign in on the workspace's computer (`aiAccounts.connect.needsCloud.*`). */
 const CLOUD_REASON = {
   no_computer: "preparing",
@@ -671,6 +771,9 @@ const CLOUD_REASON = {
   // The Cloud's programs are updated with its image: said as being updated.
   cli_outdated: "installing",
 } as const satisfies Record<BrainUnavailable | "keys", string>;
+
+/** Past the wait on the Cloud: a program still missing is ours to install (`notInstalled`); anything else is stuck. */
+const overdueLine = (reason: BrainUnavailable | "keys") => (reason === "not_installed" ? "notInstalled" : "stuck");
 
 /**
  * Why a plan's panel can't sign in yet, in plain words, with what happens next: an offline computer, or a reason the
@@ -697,7 +800,7 @@ export function gateLine(
     edition: Edition | null;
     kind: MachineAccountKind;
     computer: string;
-    machine?: Partial<Pick<Machine, "lastSeenAt" | "kind" | "cliErrors" | "moving">> | null;
+    machine?: Partial<Pick<Machine, "lastSeenAt" | "kind" | "cliErrors" | "moving" | "maintenance">> | null;
     hold?: string | null;
     now?: number;
   },
@@ -709,8 +812,9 @@ export function gateLine(
   if (gate.state === "missing" && edition === "cloud")
     return { text: t("aiAccounts.connect.needsCloud.stuck", { computer, program }), rechecks };
   if (gate.state === "offline") {
-    // Away moving to another server: back by itself, never "use an API key for now".
-    if (machine?.moving) return { text: t("machines.moving.named", { computer }), rechecks };
+    // Away for what we do to it (a move, a restart…): back by itself, never "use an API key for now".
+    const away = maintenanceOf(machine);
+    if (away?.away) return { text: maintenanceNamed(t, away, computer), rechecks };
     const seen = machine?.lastSeenAt ? Date.parse(machine.lastSeenAt) : null;
     if (edition === "cloud" && seen !== null && now - seen >= CLOUD_AWAY_MS)
       return { text: t("aiAccounts.connect.needsCloud.away", { computer }), rechecks };
@@ -727,7 +831,7 @@ export function gateLine(
     return { text: t("brain.reasons.not_reported", { computer }), rechecks };
   if (edition === "cloud")
     return {
-      text: t(`aiAccounts.connect.needsCloud.${gate.overdue ? "stuck" : CLOUD_REASON[gate.reason]}`, {
+      text: t(`aiAccounts.connect.needsCloud.${gate.overdue ? overdueLine(gate.reason) : CLOUD_REASON[gate.reason]}`, {
         computer,
         program,
       }),
@@ -753,7 +857,20 @@ export function gateLine(
       rechecks,
     };
   }
+  // The Devin CLI's pin has no Windows build (ADR 0253): its line says why, and the way out.
+  if (gate.reason === "system" && kind === "devin" && gate.os === "windows")
+    return { text: t("brain.reasons.systemDevin", { computer }), rechecks };
   return { text: t(`brain.reasons.${gate.reason}`, { computer, program }), rechecks };
+}
+
+/** The first account row of what the person has that its plan's gate dims (`gateDims`), with that gate. */
+export function firstDimmed(rows: readonly ExistingAi[], gateOf: (choice: PlanChoice) => PlanGate) {
+  for (const r of rows) {
+    if (r.kind !== "account") continue;
+    const gate = gateOf(planOfAccount(r.choice.login));
+    if (gateDims(gate)) return { gate, kind: r.choice.login.kind };
+  }
+  return undefined;
 }
 
 /** Why a plan's rows are dimmed (`gateDims`), in one line under them. */
@@ -814,7 +931,8 @@ export const choiceOfIntent = (intent: ConnectIntent | undefined): AiChoice | nu
 /**
  * The option chosen when the picker opens: what was asked for; the API key for someone who owns no agent but may
  * add keys, or where Claude can't sign in at all (no computer); else the plan the agent it's for thinks
- * with (`plan`, `agentPlan`), else Claude.
+ * with (`plan`, `agentPlan`), else Claude. Null while Claude's gate, which decides it, still loads: the picker waits
+ * for it rather than open on a plan and flip to the key once it comes.
  */
 export function defaultChoice({
   intent,
@@ -828,10 +946,11 @@ export function defaultChoice({
   mayAddKey: boolean;
   claudeGate: PlanGate;
   plan?: PlanChoice | null;
-}): AiChoice {
+}): AiChoice | null {
   const asked = choiceOfIntent(intent);
   if (asked) return asked;
   if (!ownsAgents && mayAddKey) return "key";
+  if (claudeGate.state === "loading") return null;
   return claudeGate.state === "missing" ? "key" : (plan ?? "claude");
 }
 
@@ -866,6 +985,7 @@ export function agentAi(agent: Pick<Agent, "brain"> | undefined, state: AiState 
   if (brain?.kind === "opencode") return "zen";
   if (brain?.kind === "grok") return "grok";
   if (brain?.kind === "antigravity") return "gemini";
+  if (brain?.kind === "devin") return "devin";
   if (brain?.kind === "claude_code") return isPlanId(brain.provider) ? brain.provider : "claude";
   return state === undefined || state === "no_ai" ? null : "key";
 }

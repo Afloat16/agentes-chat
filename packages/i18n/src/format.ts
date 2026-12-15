@@ -3,6 +3,8 @@
  * is an Intl tag (`intlLocale`) or an app code: both work.
  */
 
+import { type AppLocale, appLocale } from "./locale";
+
 /** A plural form from `forms`: `zero` at 0 when given, else the language's category, else `other`. */
 export function plural(
   locale: string,
@@ -13,12 +15,75 @@ export function plural(
   return forms[new Intl.PluralRules(locale).select(n)] ?? forms.other;
 }
 
+/**
+ * CLDR's long list patterns per language, for engines without Intl.ListFormat (the phone's Hermes has only Collator,
+ * DateTimeFormat and NumberFormat): the separator, then "and" between two and before the last of more, then "or" the
+ * same way. A test holds each row to Intl.ListFormat.
+ */
+const LIST_WORDS: Record<AppLocale, readonly [string, string, string, string, string]> = {
+  en: [", ", " and ", ", and ", " or ", ", or "],
+  "pt-BR": [", ", " e ", " e ", " ou ", " ou "],
+  es: [", ", " y ", " y ", " o ", " o "],
+  fr: [", ", " et ", " et ", " ou ", " ou "],
+  de: [", ", " und ", " und ", " oder ", " oder "],
+  it: [", ", " e ", " e ", " o ", " o "],
+  nl: [", ", " en ", " en ", " of ", " of "],
+  ja: ["、", "、", "、", "または", "、または"],
+  ko: [", ", " 및 ", " 및 ", " 또는 ", " 또는 "],
+  "zh-Hans": ["、", "和", "和", "或", "或"],
+  id: [", ", " dan ", ", dan ", " atau ", ", atau "],
+  tr: [", ", " ve ", " ve ", " veya ", " veya "],
+  pl: [", ", " i ", " i ", " lub ", " lub "],
+  ru: [", ", " и ", " и ", " или ", " или "],
+};
+
+/** A list in pieces, as Intl.ListFormat's `formatToParts` gives it: each item an element, the words between literals. */
+export interface ListPart {
+  type: "element" | "literal";
+  value: string;
+}
+
+/** `listParts` without Intl.ListFormat: the language's own words from `LIST_WORDS`, English's for any other. */
+function wordParts(locale: string, items: readonly string[], type: "conjunction" | "disjunction"): ListPart[] {
+  const [sep, pairAnd, lastAnd, pairOr, lastOr] = LIST_WORDS[appLocale([locale], true) ?? "en"];
+  const and = type === "conjunction";
+  return items.flatMap((value, i): ListPart[] => {
+    if (i === 0) return [{ type: "element", value }];
+    const between = items.length < 3 ? (and ? pairAnd : pairOr) : i < items.length - 1 ? sep : and ? lastAnd : lastOr;
+    return [
+      { type: "literal", value: between },
+      { type: "element", value },
+    ];
+  });
+}
+
+/** `formatList` without Intl.ListFormat: the language's own words from `LIST_WORDS`, English's for any other. */
+export function joinList(locale: string, items: readonly string[], type: "conjunction" | "disjunction"): string {
+  return wordParts(locale, items, type).reduce((s, p) => s + p.value, "");
+}
+
 /** "Ada, Atlas and Theo", "Ada、Atlas、Theo". */
 export const formatList = (
   locale: string,
   items: readonly string[],
-  type: Intl.ListFormatType = "conjunction",
-): string => new Intl.ListFormat(locale, { type, style: "long" }).format(items);
+  type: "conjunction" | "disjunction" = "conjunction",
+): string =>
+  typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type, style: "long" }).format(items)
+    : joinList(locale, items, type);
+
+/**
+ * `formatList` in pieces, so each item can be drawn on its own (an agent's face right before its name). Never
+ * Intl.ListFormat directly where the phone runs the code: its Hermes has none, and `new` on it throws.
+ */
+export const listParts = (
+  locale: string,
+  items: readonly string[],
+  type: "conjunction" | "disjunction" = "conjunction",
+): ListPart[] =>
+  typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type, style: "long" }).formatToParts(items)
+    : wordParts(locale, items, type);
 
 /**
  * US dollars in the language's own way ("$0.42", "US$ 0,42", "0,42 $"), with more decimals for tiny amounts: 3 under
@@ -169,3 +234,30 @@ export const formatPhone = (value: string) => printPhone(value, false);
  * phone number comes back as given, unmasked: the caller masks it some other way.
  */
 export const maskPhone = (value: string) => printPhone(value, true);
+
+/**
+ * "a•••@example.com": the first character of an address's name, dots, and its domain whole, so a person tells their
+ * own addresses apart where none may be spelled out. A value that isn't an address comes back as dots alone.
+ */
+export const maskEmail = (value: string) => {
+  const at = value.lastIndexOf("@");
+  return at > 0 ? `${[...value][0]}•••${value.slice(at)}` : "•••";
+};
+
+/**
+ * The app's own starter names (`newAgent.roles.*.agent`, the onboarding's work agents) that are feminine without ending
+ * in "a".
+ */
+const FEMININE = new Set(["iris", "gabi"]);
+
+/**
+ * A name's grammatical gender, for the languages whose sentences agree with it ("a Ada", "o Theo", she/he): one
+ * agent is never "it" in one line and "her" in the next. Agents and people store none, so it comes from the name: names
+ * ending in "a" are feminine. A name someone types that is feminine and ends otherwise ("Beatriz") reads as masculine.
+ */
+export function isFeminineName(name: string) {
+  // The first name decides: "Ada Lovelace" is "a Ada", as "Ada" is.
+  const first = name.trim().split(/[\s,]+/)[0] ?? "";
+  const plain = first.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return plain.endsWith("a") || FEMININE.has(plain);
+}

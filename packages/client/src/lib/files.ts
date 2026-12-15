@@ -1,7 +1,9 @@
+import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
 import { SKILL_ASSET_BYTES, SKILL_TEXT_BYTES, SKILL_ZIP_BYTES } from "@agenteschat/tokens/skills";
+import { numberFormat } from "./format";
 
-/** Same limit as the server (`ARTIFACT_LIMITS.fileBytes`): 50 MB per file version. */
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+/** Same limit as the server (`ARTIFACT_LIMITS.fileBytes`), per file version. */
+export const MAX_UPLOAD_BYTES = DRIVE_FILE_BYTES;
 export const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / 1024 / 1024;
 /** The text and scripts, and the images and other files, a skill keeps, in MB. */
 export const SKILL_TEXT_MB = SKILL_TEXT_BYTES / 1024 / 1024;
@@ -14,11 +16,12 @@ export const SKILL_ZIP_MB = Math.floor(SKILL_ZIP_BYTES / 1024 / 1024);
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 
 /**
- * How a file shows inline: from its bytes (`image`, `pdf`, `video`, `audio`), or as the server read it (ADR 0198): a workbook
- * drawn by the spreadsheet view (`office-sheet`), a deck by the slides view (`office-slides`), a Word document's HTML in
- * an isolated frame (`office-doc`).
+ * How a file shows inline: from its bytes (`image`, `pdf`, `video`, `audio`, and `page`, an HTML file drawn as a page
+ * in the isolated frame an agent's page runs in, ADR 0019), or as the server read it (ADR 0198): a workbook drawn by
+ * the spreadsheet view (`office-sheet`), a deck by the slides view (`office-slides`), a Word document's HTML in an
+ * isolated frame (`office-doc`).
  */
-export type PreviewKind = "image" | "pdf" | "video" | "audio" | OfficePreviewKind;
+export type PreviewKind = "image" | "pdf" | "video" | "audio" | "page" | OfficePreviewKind;
 
 /** The Office previews, which the server reads (`…/preview`) instead of the apps loading the bytes. */
 export type OfficePreviewKind = "office-sheet" | "office-slides" | "office-doc";
@@ -30,9 +33,10 @@ export const isOfficePreview = (kind: PreviewKind | null | undefined): kind is O
 /**
  * The only types previewed inline (ADR 0025): raster images and PDF, loaded
  * from the download as a blob of exactly this type; videos and audio, played by a
- * media player straight from the download (in parts), never as a page; and Office
- * files the server reads for the apps to draw (ADR 0198). SVG, HTML and the
- * rest are download-only.
+ * media player straight from the download (in parts), never as a page; HTML as a
+ * page, only in the isolated frame (no `allow-same-origin`, no network) an agent's
+ * page runs in (ADR 0019); and Office files the server reads for the apps to draw
+ * (ADR 0198). SVG and the rest are download-only.
  */
 const PREVIEW: Record<string, PreviewKind> = {
   "image/png": "image",
@@ -63,6 +67,7 @@ const PREVIEW: Record<string, PreviewKind> = {
   "text/tab-separated-values": "office-sheet",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "office-slides",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "office-doc",
+  "text/html": "page",
 };
 
 /** "relatorio.final.PDF" → "pdf" ("" without one). */
@@ -97,18 +102,21 @@ const PREVIEW_BY_EXTENSION: Record<string, PreviewKind> = {
   tsv: "office-sheet",
   pptx: "office-slides",
   docx: "office-doc",
+  html: "page",
+  htm: "page",
 };
 
 /**
- * `image`, `pdf`, `video`, `audio`, an Office preview, or null (download only). `contentType` may carry parameters; `name`,
- * when given, says what a generic type (`application/octet-stream`) doesn't, for Office and audio files only.
+ * `image`, `pdf`, `video`, `audio`, `page`, an Office preview, or null (download only). `contentType` may carry
+ * parameters; `name`, when given, says what a generic type (`application/octet-stream`, `text/plain`) doesn't, for
+ * Office, audio and HTML files only.
  */
 export function previewKind(contentType: string, name?: string): PreviewKind | null {
   const base = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   const byType = PREVIEW[base];
   if (byType) return byType;
   const byName = name ? PREVIEW_BY_EXTENSION[extensionOf(name)] : undefined;
-  return byName && (isOfficePreview(byName) || byName === "audio") ? byName : null;
+  return byName && (isOfficePreview(byName) || byName === "audio" || byName === "page") ? byName : null;
 }
 
 /**
@@ -236,7 +244,8 @@ export function formatBytes(locale: string, bytes: number) {
   const digits = i === 0 || value >= 10 ? 0 : 1;
   // Rounded here too: the phone's engine (Hermes on iOS) drops `maximumFractionDigits` for a unit and wrote 38,882 MB.
   const rounded = Math.round(value * 10 ** digits) / 10 ** digits;
-  return new Intl.NumberFormat(locale, {
+  // A kept formatter (`numberFormat`): file rows call this on every render, and a new one asks the platform's ICU.
+  return numberFormat(locale, {
     style: "unit",
     unit: units[i],
     // English's short byte is "byte" whatever the count ("820 byte"): the long one is plural where it should be.
@@ -249,28 +258,50 @@ export function formatBytes(locale: string, bytes: number) {
 export const fitsUpload = (file: { size: number }) => file.size <= MAX_UPLOAD_BYTES;
 
 /**
- * A picture's width over its height, when the server read both (`width`/`height` on the file's content or on its ref
- * in a message), kept between 1:4 and 4:1: a lone picture in a conversation takes that shape before it loads.
+ * A picture's or a video's width over its height, when the server read both (`width`/`height` on the file's content or
+ * on its ref in a message), kept between 1:4 and 4:1: a lone picture and every video in a conversation take that shape
+ * before they load.
  */
 export const pictureRatio = (size: { width?: number; height?: number } | null | undefined) =>
   size?.width && size.height && size.width > 0 && size.height > 0
     ? Math.min(4, Math.max(0.25, size.width / size.height))
     : undefined;
 
+/** A video's cover, a fifth of the way in, never further than this (seconds). */
+const STILL_MAX_S = 2;
+const STILL_SHARE = 0.2;
+
 /**
- * What an uploaded file is to its own page (ADR 0208): a picture, a video or a PDF, by the type its version says (the
- * server's `mediaOfType`, the same list); null for any other file. Those open on a page with their conversation, and
- * comments there point at a place in them.
+ * Where a video's cover is taken (seconds), the phone's stills and the web's Drive cards alike: a moment into it, not
+ * its first frame, which is often black (a fade in, a recording's first instant); 0 when its length isn't known.
  */
-export function mediaKindOfType(contentType: string | null | undefined): "image" | "video" | "pdf" | null {
-  const kind = PREVIEW[(contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? ""];
-  return kind === "image" || kind === "video" || kind === "pdf" ? kind : null;
+export function stillAt(duration: number): number {
+  return duration > 0 ? Math.min(STILL_MAX_S, duration * STILL_SHARE) : 0;
 }
 
-/** `mediaKindOfType` of an artifact as the apps hold it (its `content`, when it carries one). */
+/** "0:07", "12:05", "1:02:09": a video's time. */
+export function videoClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/**
+ * Files with comments in the viewer (ADR 0208), by type: a picture, a video, a PDF, or an HTML file, a page (the
+ * server's `mediaOfType`, the same list); null for any other file. Comments there point at a place in them.
+ */
+export function mediaKindOfType(contentType: string | null | undefined): "image" | "video" | "pdf" | "page" | null {
+  const kind = PREVIEW[(contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? ""];
+  return kind === "image" || kind === "video" || kind === "pdf" || kind === "page" ? kind : null;
+}
+
+/** `mediaKindOfType` of an artifact as the apps hold it (its `content`, when it carries one); an agent's page too. */
 export function mediaKindOfArtifact(
   artifact: { kind: string; content?: { kind?: string; contentType?: string } } | null | undefined,
-): "image" | "video" | "pdf" | null {
-  if (!artifact || artifact.kind !== "file" || artifact.content?.kind !== "file") return null;
+): "image" | "video" | "pdf" | "page" | null {
+  if (artifact?.kind === "html") return "page";
+  if (artifact?.kind !== "file" || artifact.content?.kind !== "file") return null;
   return mediaKindOfType(artifact.content.contentType);
 }

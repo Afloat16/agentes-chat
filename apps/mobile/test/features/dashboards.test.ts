@@ -17,6 +17,7 @@ import {
   barWords,
   bleedPoints,
   bleedSeries,
+  bleedTip,
   boardMenuKeys,
   confirmTitle,
   dashboardWaitingCard,
@@ -186,12 +187,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(roundRectPath(0, 0, 4, 4, 9)).not.toContain("-");
   });
 
-  test("the 2-column board: 2-wide widgets take a row, 1-wide ones pair up in order", () => {
-    const item = (id: string, w: 1 | 2) => ({ id, w });
-    const rows = phoneRows([item("a", 1), item("b", 1), item("c", 2), item("d", 1), item("e", 2), item("f", 1)]);
+  test("the 2-column board: widgets half the board wide or more take a row, quarter ones pair up in order", () => {
+    const item = (id: string, w: 2 | 4 | 8) => ({ id, w });
+    const rows = phoneRows([item("a", 2), item("b", 2), item("c", 4), item("d", 2), item("e", 8), item("f", 2)]);
     expect(rows.map((r) => r.map((x) => x.id))).toEqual([["a", "b"], ["c"], ["d"], ["e"], ["f"]]);
     expect(phoneRows([])).toEqual([]);
-    expect(phoneRows([item("a", 1), item("b", 1), item("c", 1)]).map((r) => r.length)).toEqual([2, 1]);
+    expect(phoneRows([item("a", 2), item("b", 2), item("c", 2)]).map((r) => r.length)).toEqual([2, 1]);
   });
 
   test("widgets in their board's order", () => {
@@ -202,11 +203,11 @@ describe("dashboards on the phone (ADR 0135)", () => {
   test("a thumbnail's tiles: two columns, wide ones on a row of their own, cut at the box", () => {
     const rects = thumbRects(
       [
-        { agentId: "a1", w: 1 },
-        { agentId: "a2", w: 1 },
-        { agentId: "a3", w: 2 },
-        { agentId: "a4", w: 1 },
-        { agentId: "a5", w: 1 },
+        { agentId: "a1", w: 2 },
+        { agentId: "a2", w: 2 },
+        { agentId: "a3", w: 4 },
+        { agentId: "a4", w: 2 },
+        { agentId: "a5", w: 2 },
       ],
       56,
       44,
@@ -218,7 +219,7 @@ describe("dashboards on the phone (ADR 0135)", () => {
     // The third row is cut to fit the box.
     expect(rects[3]).toMatchObject({ y: 35, h: 4 });
     // Past the box: left out.
-    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 2 }));
+    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 8 }));
     expect(thumbRects(wide, 56, 44)).toHaveLength(3);
   });
 
@@ -242,6 +243,19 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(view).toContain('figure: { flexDirection: "row", alignItems: "baseline", gap: 4 },');
   });
 
+  test("a bar chart is one canvas, never one native surface per bar", () => {
+    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
+    for (const part of ["function Bars(", "function CompactBars("]) {
+      const at = view.indexOf(part);
+      const body = view.slice(at, view.indexOf("\n}\n", at));
+      expect({ part, canvases: body.match(/<Canvas\b/g)?.length }).toEqual({ part, canvases: 1 });
+      // Each bar placed in the one canvas where its column centres it, on the pixel grid.
+      expect({ part, each: body.includes("x={PixelRatio.roundToNearestPixel(") }).toEqual({ part, each: true });
+    }
+    // A picked bar's neighbours fade with a layer of their own, as their values do with their column.
+    expect(view).toContain("<Group key={i} layer={dimmed(i) ? dimLayer : false}>");
+  });
+
   test("bars keep every label while there's room, else every n-th; values only with room", () => {
     expect(barWords(5, 300)).toEqual({ every: 1, values: true });
     expect(barWords(24, 150).every).toBeGreaterThan(1);
@@ -261,12 +275,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(previewKind("auto", "bars")).toBe("bars");
     expect(previewKind("line", "bars")).toBe("line");
     const kpi = widgetPreview("today's sales vs. yesterday", "auto", null, words);
-    expect(kpi).toMatchObject({ kind: "kpi", w: 1 });
+    expect(kpi).toMatchObject({ kind: "kpi", w: 2 });
     // The ask is never the title: the screen names the preview (a suggestion's title, else the kind's word).
     expect(kpi).not.toHaveProperty("title");
     expect(kpi?.spec).toMatchObject({ kind: "kpi", note: "vsYesterday" });
     const line = widgetPreview("visits", "line", null, words);
-    expect(line).toMatchObject({ kind: "line", w: 2 });
+    expect(line).toMatchObject({ kind: "line", w: 4 });
     const days = [1, 2, 3, 4, 5, 6, 7].map((i) => `days.d${i}`);
     expect(line?.spec.kind === "line" ? line.spec.labels : []).toEqual(days);
   });
@@ -420,8 +434,8 @@ describe("dashboards on the phone (ADR 0135)", () => {
   });
 
   test("Organize: a widget trades places with the next widget; a home board's tiles keep theirs", () => {
-    const tile = (id: string) => ({ id, type: "tile" as const, w: 2, h: 1 });
-    const widget = (id: string) => ({ id, type: "widget" as const, w: 1, h: 1 });
+    const tile = (id: string) => ({ id, type: "tile" as const, w: 4, h: 3 });
+    const widget = (id: string) => ({ id, type: "widget" as const, w: 2, h: 2 });
     const items = [tile("waiting"), widget("a"), tile("working"), widget("b"), widget("c")];
     const ids = (list: { id: string }[]) => list.map((x) => x.id);
     expect(ids(moveWidgetItem(items, "b", -1))).toEqual(["waiting", "b", "working", "a", "c"]);
@@ -434,14 +448,14 @@ describe("dashboards on the phone (ADR 0135)", () => {
   });
 
   test("Organize saves only a change: the order or a size", () => {
-    const a = { id: "a", w: 1, h: 1 };
-    const b = { id: "b", w: 2, h: 1 };
+    const a = { id: "a", w: 2, h: 2 };
+    const b = { id: "b", w: 4, h: 2 };
     expect(layoutChanged([a, b], [a, b])).toBe(false);
     expect(layoutChanged([a, b], [b, a])).toBe(true);
-    expect(layoutChanged([a, b], [{ ...a, w: 2, h: 2 }, b])).toBe(true);
+    expect(layoutChanged([a, b], [{ ...a, h: 3 }, b])).toBe(true);
     expect(layoutChanged([a, b], [a])).toBe(true);
-    expect(isTall(2)).toBe(true);
-    expect(isTall(1)).toBe(false);
+    // Only a widget 4 rows tall draws its data big on the phone.
+    expect([isTall(2), isTall(3), isTall(4)]).toEqual([false, false, true]);
   });
 
   test("a board's menu offers only what the viewer may do; My Home is only organized", () => {
@@ -486,13 +500,15 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(boardMenuKeys(home, false)).toEqual(["home", "organize"]);
   });
 
-  test("a new widget's size: the one picked, else S for a number or a goal and M otherwise", () => {
-    expect(sizeFor("kpi", null)).toBe("s");
-    expect(sizeFor("goal", null)).toBe("s");
-    expect(sizeFor("bars", null)).toBe("m");
-    expect(sizeFor("kpi", "l")).toBe("l");
-    expect(widgetPreview("sales", "kpi", null, words, "l")).toMatchObject({ size: "l", w: 2, h: 2 });
-    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "m", w: 2, h: 1 });
+  test("a new widget's size: the one picked, else its kind's (ADR 0135 §23)", () => {
+    expect(sizeFor("kpi", null)).toBe("2x2");
+    expect(sizeFor("goal", null)).toBe("2x2");
+    expect(sizeFor("bars", null)).toBe("4x2");
+    expect(sizeFor("list", null)).toBe("4x3");
+    expect(sizeFor("days", null)).toBe("4x3");
+    expect(sizeFor("kpi", "8x4")).toBe("8x4");
+    expect(widgetPreview("sales", "kpi", null, words, "8x4")).toMatchObject({ size: "8x4", w: 8, h: 4 });
+    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "4x2", w: 4, h: 2 });
   });
 
   test("a message's charts reach Pin to a dashboard through its draft", () => {
@@ -551,12 +567,12 @@ describe("dashboards in links, notifications and routines", () => {
   });
 
   test("Dashboards is a screen pushed from the home, never a tab; the tab bar stays as it was", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
+    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
     expect(existsSync(join(app, "dashboards.tsx"))).toBe(true);
     expect(existsSync(join(app, "(tabs)", "dashboards"))).toBe(false);
     expect(pushedByDefault("dashboards")).toBe(true);
     expect(readFileSync(join(app, "(tabs)", "_layout.tsx"), "utf8")).not.toContain("dashboards");
-    expect([...TAB_GLYPHS]).toEqual(["chats", "threads", "agents", "activity", "search"]);
+    expect([...TAB_GLYPHS]).toEqual(["chats", "drive", "agents", "activity", "search"]);
   });
 
   test("an alert or a failure opens its widget; a request to publish, its board", () => {
@@ -603,8 +619,27 @@ describe("the widget card", () => {
     expect(bleedSeries(line, false)).toEqual([1, 2]);
     expect(bleedSeries(line, true)).toBeNull();
     expect(bleedSeries({ ...line, note: "up" }, false)).toBeNull();
+    // On the home's strip a line always runs along the foot: its last value and note stand above it.
+    expect(bleedSeries({ ...line, note: "up" }, false, true)).toEqual([1, 2]);
     expect(bleedSeries({ kind: "bars", labels: ["a"], values: [1] }, false)).toBeNull();
     expect(bleedSeries(null, false)).toBeNull();
+  });
+
+  test("a tapped point of the trend says its date and the value with the number's unit, as the chat's points do", () => {
+    const kpi = bleedTip(
+      { kind: "kpi", value: 3, prefix: "R$", spark: [1200, 1800], sparkLabels: ["1 nov", "8 nov"] },
+      "pt-BR",
+    );
+    expect(kpi?.(1)).toBe("8 nov · R$ 1.800");
+    // No labels: the value alone; a suffix reads after it.
+    expect(bleedTip({ kind: "kpi", value: 3, suffix: "%", spark: [4, 5] }, "en")?.(0)).toBe("4%");
+    // A prefix and a suffix both read: a value in thousands never loses its "k".
+    expect(bleedTip({ kind: "kpi", value: 3, prefix: "$", suffix: "k", spark: [41.5, 45.3] }, "en")?.(1)).toBe(
+      "$ 45.3 k",
+    );
+    expect(bleedTip({ kind: "line", labels: ["a", "b"], values: [1, 2.5], unit: "ms" }, "en")?.(1)).toBe("b · 2.5 ms");
+    expect(bleedTip({ kind: "bars", labels: ["a"], values: [1] }, "en")).toBeNull();
+    expect(bleedTip(null, "en")).toBeNull();
   });
 
   test("the edge-to-edge line starts at the left edge, leaves room for its square and for the fade", () => {
@@ -740,7 +775,7 @@ describe("one of many, on a pushed screen", () => {
     expect(screen).toContain("checked={checked(o.key)}");
     expect(screen).toContain("if (!pick) goBack();");
     expect(screen).toContain('t("filters.clearSearch")');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main)/option-pick.tsx"))).toBe(true);
+    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/option-pick.tsx"))).toBe(true);
   });
 
   test("New widget's board, a widget's title and alert: pushed screens, never opened in place in a card", () => {
@@ -753,7 +788,7 @@ describe("one of many, on a pushed screen", () => {
     expect(widget).toContain('router.push(widgetEditHref(w.id, "alert"))');
     expect(widget).toContain("onPress: pickSchedule");
     expect(widget).not.toContain('open === "');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main)/widget-edit/[id].tsx"))).toBe(true);
+    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/widget-edit/[id].tsx"))).toBe(true);
   });
 
   test("New widget: the card shows the widget, its settings are rows under it, the action at the page's foot", () => {

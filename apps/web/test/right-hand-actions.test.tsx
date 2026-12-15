@@ -154,37 +154,128 @@ describe("changing people", () => {
 });
 
 describe("opening a screen", () => {
-  test("Abrir goes to the screen, which asks what it always asks; an agent's page by its name", async () => {
+  /** Lodi's Open card in its row: one of its messages, never the conversation's centred line. */
+  const offerIn = (messageId: string) => {
+    const row = document.querySelector(`[data-message-id="${messageId}"]`);
+    const offer = row?.querySelector<HTMLElement>('[role="group"][aria-label="Abrir uma tela"]');
+    if (!row || !offer) throw new Error(`no Open card in ${messageId}`);
+    expect(row.querySelector(".ac-eventpill")).toBeNull();
+    return offer;
+  };
+
+  test("it leads with the step the person takes there, then a button that names the screen and goes there", async () => {
+    const why = "Para apagar o workspace, confirme o código que chega no seu e-mail.";
     const state = withLodiCard(seedState(), {
       kind: "open_page",
       forUserId: "u-walter",
-      params: { page: "delete_workspace", why: "Para apagar o workspace, confirme lá." },
+      params: { page: "delete_workspace", why },
     });
     withLodiCard(
       state,
       {
         kind: "open_page",
         forUserId: "u-walter",
-        params: { page: "agent", agentId: ADA_ID, why: "As instruções dela." },
+        params: { page: "agent", agentId: ADA_ID, why: "Revise as instruções dela." },
       },
       "m-ada",
       // A minute older than the delete card: by a clock alone the two can fall in the same millisecond or not.
       120_000,
     );
     const { router } = await go(state);
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("Apagar workspace");
-    expect(text).toContain("Para apagar o workspace, confirme lá.");
-    expect(text).toContain("As instruções dela.");
-    // The delete card is the newer one.
-    const del = screen().getAllByRole("button", { name: "Abrir" }).at(-1);
-    if (!del) throw new Error("no Abrir");
-    await click(del);
+    const del = offerIn("m-card");
+    const words = del.textContent ?? "";
+    expect(words.indexOf(why)).toBe(0);
+    // A screen whose name is a verb reads as the screen it opens, never as a click that deletes.
+    const button = within(del).getByRole("button", { name: "Abrir “Apagar workspace”" });
+    expect(words.indexOf("Abrir “Apagar workspace”")).toBeGreaterThan(why.length - 1);
+    // An agent's page by its name, in its gender.
+    expect(offerIn("m-ada").textContent).toContain("Revise as instruções dela.");
+    expect(within(offerIn("m-ada")).getByRole("button", { name: "Abrir a página da Ada" })).toBeTruthy();
+    await click(button);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/general`);
     expect(router.state.location.search).toMatchObject({ delete: 1 });
   });
 
-  test("who can't use the screen reads it, with no button", async () => {
+  test("an existing Agent improvements card opens the history in the inbox", async () => {
+    const state = withLodiCard(seedState(), {
+      kind: "open_page",
+      forUserId: "u-walter",
+      params: { page: "proposals", why: "Veja o que mudou." },
+    });
+    const { router } = await go(state);
+    await click(within(offerIn("m-card")).getByRole("button", { name: "Abrir “Melhorias dos agentes”" }));
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/notifications`);
+    expect(router.state.location.search).toEqual({ filter: "proposals" });
+    expect(screen().getByRole("navigation", { name: "Melhorias" })).toBeTruthy();
+  });
+
+  test("with no reason the button says it alone", async () => {
+    const state = withLodiCard(seedState(), {
+      kind: "open_page",
+      forUserId: "u-walter",
+      params: { page: "vault", why: "" },
+    });
+    const card = state.messages.at(-1);
+    if (!card) throw new Error("no card");
+    card.body = "Open vault: ";
+    card.meta = { ...card.meta, bodyCode: "action_open_page" };
+    await go(state);
+    const offer = offerIn("m-card");
+    expect(offer.querySelector(".rq__lead")).toBeNull();
+    expect(within(offer).getByRole("button", { name: "Abrir “Cofre”" })).toBeTruthy();
+  });
+
+  test("why an agent gave no answer: the message's words lead the card, said once", async () => {
+    const state = withLodiCard(seedState(), {
+      kind: "open_page",
+      forUserId: "u-walter",
+      params: { page: "agent", agentId: ADA_ID, why: "" },
+    });
+    const card = state.messages.at(-1);
+    if (!card) throw new Error("no card");
+    card.body = "Your messages got no answer today.";
+    card.meta = { ...card.meta, bodyCode: "no_reply_budget", bodyParams: { agent: "Ada", channel: "suporte" } };
+    await go(state);
+    const said =
+      "Suas mensagens em #suporte ficaram sem resposta hoje. Ada, responsável pelo canal, usou todo o orçamento do mês.";
+    expect(offerIn("m-card").textContent).toContain(said);
+    expect(document.querySelector('[data-message-id="m-card"]')?.textContent?.split(said).length).toBe(2);
+    expect(screen().getByRole("button", { name: "Abrir a página da Ada" })).toBeTruthy();
+  });
+
+  test("an Open card with its own line shows only the card, never its fallback text too", async () => {
+    const state = withLodiCard(seedState(), {
+      kind: "open_page",
+      forUserId: "u-walter",
+      params: { page: "roles", why: "Os cargos." },
+    });
+    const card = state.messages.at(-1);
+    if (!card) throw new Error("no card");
+    card.body = "Open roles: Os cargos.";
+    card.meta = { ...card.meta, bodyCode: "action_open_page" };
+    await go(state);
+    const row = document.querySelector('[data-message-id="m-card"]')?.textContent;
+    expect(row).toContain("Os cargos.");
+    expect(row).not.toContain("Abrir uma tela");
+  });
+
+  test("the longest name the server takes wraps in the button, and an address in the reason breaks, never cut", async () => {
+    const name = "Assistente de Faturamento e Cobrança Internacional da América Latina e Caribe";
+    const why = `Cole https://github.com/acme/${"infraestrutura-".repeat(6)}confiabilidade/settings/secrets nas instruções.`;
+    const state = withLodiCard(seedState(), {
+      kind: "open_page",
+      forUserId: "u-walter",
+      params: { page: "agent", agentId: ADA_ID, why },
+    });
+    for (const a of state.agents) if (a.id === ADA_ID) a.name = name;
+    await go(state);
+    const offer = offerIn("m-card");
+    expect(offer.textContent).toContain(why);
+    const button = within(offer).getByRole("button", { name: `Abrir a página do ${name}` });
+    expect(button.classList.contains("ac-btn--wrap")).toBe(true);
+  });
+
+  test("who can't use the screen reads it beside its button, which stays off", async () => {
     const state = withLodiCard(seedState(), {
       kind: "open_page",
       forUserId: "u-walter",
@@ -192,8 +283,9 @@ describe("opening a screen", () => {
     });
     meWithRole(state, []);
     await go(state);
-    expect(document.body.textContent).toContain("Você não tem acesso a esta tela");
-    expect(screen().queryByRole("button", { name: "Abrir" })).toBeNull();
+    const offer = offerIn("m-card");
+    expect(offer.textContent).toContain("Você não tem acesso a esta tela");
+    expect(within(offer).getByRole("button", { name: "Abrir “Cargos”" }).hasAttribute("disabled")).toBe(true);
   });
 });
 
@@ -255,7 +347,7 @@ describe("a change in the workspace that names all it does", () => {
     );
     // Its role is said in words, and the card says it proposes a change while it still does.
     expect(c.querySelector(".rq__wt small")?.textContent).toBe("Com o cargo Vendas.");
-    expect(c.querySelector(".rq__kind")?.textContent).toBe("Propõe uma mudança");
+    expect(c.querySelector(".rq__top-words")?.textContent).toBe("Proposta de mudança");
     // Nothing is sent before the tap, and the tap says which action this app showed.
     expect(state.calls.some((x) => x.method === "actionCards.decide")).toBe(false);
     await click(within(c).getByRole("button", { name: "Aplicar" }));
@@ -274,7 +366,7 @@ describe("a change in the workspace that names all it does", () => {
     );
     expect(within(over).queryByRole("button", { name: "Aplicar" })).toBeNull();
     // Its sentence says what was done: nothing over it still says it proposes a change.
-    expect(over.querySelector(".rq__kind")).toBeNull();
+    expect(over.querySelector(".rq__top")).toBeNull();
   });
 
   test("who was already invited is read from the answer to their own tap, and stays when the card everyone reads arrives", async () => {
@@ -329,6 +421,31 @@ describe("a change in the workspace that names all it does", () => {
     expect(state.calls.find((x) => x.method === "actionCards.decide")?.args.slice(2)).toEqual([
       "apply",
       "remove_ai_key",
+    ]);
+  });
+
+  test("the workspace's approvals from the chat: the level by its name on the agent's page, what it means, Aplicar", async () => {
+    const level: WorkspaceActionCard = {
+      ...invite(),
+      params: {
+        action: "set_approvals_level",
+        input: { level: "never", every: false },
+        words: { level: "never" },
+        needs: "administrator",
+        why: "Você pediu para aprovar tudo daqui pra frente.",
+      },
+    };
+    const state = withLodiCard(seedState(), level);
+    await goWith(state, level);
+    const c = cardGroup();
+    expect(c.querySelector(".rq__wt b")?.textContent).toBe("Mudar as aprovações do workspace para Nunca perguntar");
+    expect(c.querySelector(".rq__wt small")?.textContent).toBe(
+      "Não pergunta nada, nem em merge, deploy e pagamentos. Exceção: numa execução iniciada pelo webhook de uma rotina ou por um app integrado, não roda comandos no computador nem muda apps conectados além das ações da rotina, a menos que o webhook venha de um sistema nosso.",
+    );
+    await click(within(c).getByRole("button", { name: "Aplicar" }));
+    expect(state.calls.find((x) => x.method === "actionCards.decide")?.args.slice(2)).toEqual([
+      "apply",
+      "set_approvals_level",
     ]);
   });
 
@@ -469,5 +586,49 @@ describe("a change in the workspace that names all it does", () => {
     const c = cardGroup();
     expect(c.querySelector(".rq__wt b")?.textContent).toContain(emails[19] ?? "");
     expect(c.querySelector(".rq__wt small")?.textContent).toBe(`Com os cargos ${roleNames.join(" e ")}.`);
+  });
+});
+
+describe("turning on voice messages", () => {
+  const voiceCard = { kind: "voice_setup", forUserId: "u-walter", params: { why: "Para ouvir seus áudios." } };
+  const local = {
+    fit: "fits" as const,
+    memoryBytes: 16 * 2 ** 30,
+    freeDiskBytes: 100 * 2 ** 30,
+    needDiskBytes: 2 * 2 ** 30,
+    sizeBytes: 773369957,
+    status: { state: "off" as const },
+  };
+
+  test("the server's owner downloads the model in one click, and the card then says voice is on", async () => {
+    const state = withLodiCard(
+      seedState({
+        media: { speechState: "none", speechOwner: { userId: "u-walter", name: "Walter" } },
+        speechKey: { provider: null, hint: null, state: "off", envProviders: [] },
+        speechLocal: local,
+      }),
+      voiceCard,
+    );
+    await go(state);
+    const card = screen().getByRole("group", { name: "Mensagens de voz" });
+    expect(card.textContent).toContain("Para ouvir seus áudios.");
+    await click(within(card).getByRole("button", { name: "Baixar 738 MB e ligar" }));
+    await settle(4);
+    expect(state.calls.some((c) => c.method === "system.installSpeechLocal")).toBe(true);
+    expect(screen().getByText("As mensagens de voz estão ligadas: os agentes leem como texto.")).toBeTruthy();
+  });
+
+  test("anyone else asks the owner from it", async () => {
+    const state = withLodiCard(
+      seedState({ media: { speechState: "none", speechOwner: { userId: "u-joao", name: "João" } } }),
+      voiceCard,
+    );
+    await go(state);
+    await click(
+      within(screen().getByRole("group", { name: "Mensagens de voz" })).getByRole("button", {
+        name: "Pedir para João",
+      }),
+    );
+    expect(state.calls.find((c) => c.method === "notifications.askAdmins")?.args).toEqual([ORG_ID, { what: "voice" }]);
   });
 });

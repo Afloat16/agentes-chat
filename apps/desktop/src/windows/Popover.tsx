@@ -1,19 +1,24 @@
 /**
- * The menu bar popover. While agents work on this computer: what they are doing now, grouped by
- * organization, folder requests on top, pause for the whole computer, and the way to the app, Preferences and
- * Quit. Otherwise (agentes.chat, or a server whose agents work elsewhere) a small card: what waits for you and
- * the way in. With agentes.chat running on this computer, its card comes first (its state, restart, stop) with
- * its banners. This window also owns the tray icon's state, answers the site's questions about this computer
- * and raises the notifications for folder requests (it lives, hidden, for as long as the app runs).
+ * The menu bar popover (ADR 0265 §7), as a menu bar extra: one grid for every row (a 24 px lead column, one text edge,
+ * one end edge) and hairlines between groups, in the order of what needs the person. On top, this computer: its
+ * portrait, its name and how it is in a line of its colour ("1 thing needs you", "All set", paused, offline). Then
+ * folder requests; the notes that need the person (a permission an agent waits on, the first of its essentials with
+ * its one fix, refused, an update it must take); the server here's row when it runs here, then out of reach, paused,
+ * a tool turned on and a new version; and "Now" (one row per agent, an agent in its browser as its browser row).
+ * Below, always in view: Pause the agents, Open agentes.chat, This computer's settings (the main window's app layer)
+ * and Quit. With nothing of this computer at work: the app's face, the server open in the window and what waits there.
+ * This window also owns the tray icon's state, the essentials' notifications and count for the site, answers the
+ * site's questions about this computer, raises the notifications for folder requests and runs the night's update (it
+ * lives, hidden, for as long as the app runs).
  */
-import type { ControlAccessRequest, ControlBrowser, ControlJob } from "@agenteschat/adapters/runner-control";
+import type { ControlAccessRequest } from "@agenteschat/adapters/runner-control";
 import { joinNames } from "@agenteschat/client/lib/format";
-import { Button, Icon, Kbd, normalizeAppearance, PixelSpinner, Segmented } from "@agenteschat/ui";
+import { Button, Icon, InfoHint, PixelSpinner, Segmented } from "@agenteschat/ui";
 import {
   type CSSProperties,
-  Fragment,
-  type ReactNode,
+  useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,38 +26,63 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../app";
-import { saidText, toolWords } from "../control/activity";
-import {
-  BROWSER_NOTIFY_PREF,
-  browserRowState,
-  browsersOf,
-  helpRequestKeys,
-  newHelpRequests,
-  siteLink,
-} from "../control/browser";
+import { toolWords } from "../control/activity";
+import { BROWSER_NOTIFY_PREF, helpRequestKeys, newHelpRequests } from "../control/browser";
 import { ControlError } from "../control/client";
 import { MENU_BAR_PREF, menuBarShown } from "../control/dock";
-import { hereBanner, hereLine, isHereServer, type LocalServerStatus } from "../control/local-server";
+import { isHereServer } from "../control/local-server";
 import { menuLabels } from "../control/menu-labels";
 import { NOTCH_PREF } from "../control/notch";
 import { SITE_NOTIFY_PREF } from "../control/notify";
-import { nextOffer, PAIR_OFFER_PREF, PAIR_OFFERED_PREF, targetKey } from "../control/pair";
+import { nextOffer, PAIR_OFFERED_PREF, targetKey } from "../control/pair";
 import { combinedPause, extendPause, type PauseChoice, pauseUntil } from "../control/pause";
-import { PREPARE_PREF } from "../control/permissions";
-import { homeServer, type ServerList, type ServerWorkspaces, serverName } from "../control/server";
+import {
+  type Asked,
+  askedIn,
+  askKey,
+  hasLocalNetwork,
+  MAC_ASKED_PREF,
+  permissionAsks,
+  withAsked,
+} from "../control/permissions";
+import {
+  homeServer,
+  type ServerList,
+  type ServerWorkspaces,
+  serverName,
+  type VersionProblem,
+  versionProblem,
+} from "../control/server";
 import { type Home, isIncompatible, isRefusedHome, orgName, pairedHomes } from "../control/store";
 import { answerThisMac, type PrefsTab, whenHostHomeReady } from "../control/this-mac";
 import { isOnline, macStateOf, trayStateOf } from "../control/tray";
 import { AUTO_UPDATE_PREF, autoUpdateOn, installNight } from "../control/version";
-import { agentOf, readPref, useLocalServer, useOnShown, usePending, useUpdateCheck, writePref } from "../hooks";
+import { visibleInterval } from "../control/visible-interval";
+import {
+  agentOf,
+  readAppInfo,
+  readPref,
+  useLocalServer,
+  useOnShown,
+  usePending,
+  useUpdateCheck,
+  writePref,
+} from "../hooks";
 import type { BadgeCounts } from "../host/types";
-import { AgentFace, Banner, BrandFace, Count, HelpLink, MacPortrait, MenuRow, OrgTile } from "../ui/bits";
-import { CopyDetails } from "../ui/here";
+import { settingsRouteOf } from "../layer/routes";
+import { AgentFace, Banner, MenuRow, OrgTile } from "../ui/bits";
+import { useEssentials, useEssentialsWatch } from "../ui/essentials";
 import { needsPrepare } from "../ui/permissions";
 import { useToast } from "../ui/Toast";
 import { baseName, clock, shortPath, since } from "../ui/time";
+import { EssentialBanner } from "./popover/EssentialBanner";
+import { BrandHead, PopHead } from "./popover/Head";
+import { BACK_SEEN_PREF, HereCard, showsBack } from "./popover/HereCard";
+import { NowList } from "./popover/Now";
+import { bannerEssential, headLine, needsCount } from "./popover/state";
+import "./popover/popover.css";
 
-const POP_WIDTH = 360;
+const POP_WIDTH = 380;
 /** Transparent margin around the card, so its shadow (`.dk-pop`) isn't cut by the window's edge. */
 const POP_PAD = { x: 22, top: 6, bottom: 34 };
 const POP_PADDING = `${POP_PAD.top}px ${POP_PAD.x}px ${POP_PAD.bottom}px`;
@@ -65,8 +95,6 @@ export function Popover() {
   const toast = useToast();
   const update = useUpdateCheck(true);
   const [pauseMenu, setPauseMenu] = useState(false);
-  /** Which workspace's choices are open in the pause menu: "all" or a home's id. */
-  const [pauseFor, setPauseFor] = useState<string | null>(null);
   const [pending, run] = usePending<"resume" | "reconnect" | "plus">();
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -78,35 +106,67 @@ export function Popover() {
   const pause = combinedPause(homes.map((h) => h.status?.paused ?? { paused: false }));
   const pausedHomes = homes.filter((h) => h.status?.paused?.paused);
   const allPaused = pausedHomes.length === homes.length;
+  const pausedNames = joinNames(pausedHomes.map(orgName), t);
   const allOffline = homes.length > 0 && homes.every((h) => !isOnline(h));
   const jobs = homes.flatMap((h) => h.jobs);
   const runningJobs = useRef(0);
   runningJobs.current = jobs.length;
   const requests = homes.flatMap((h) => h.requests.map((r) => ({ home: h, request: r })));
+  const picks = homes.filter((h) => h.pick);
   const incompatible = snap.homes.some(isIncompatible);
   const refused = homes.find(isRefusedHome);
   const outdated = homes.some((h) => h.status?.connection === "outdated");
-  const machine = homes.find((h) => h.status?.machine)?.status?.machine?.name ?? t("desktop.tray.label");
+  const machine = homes.find((h) => h.status?.machine)?.status?.machine?.name ?? t("desktop.tray.thisDevice");
   const [list, setList] = useState<ServerList>({ current: null, servers: [] });
   const [counts, setCounts] = useState<BadgeCounts>({ waiting: 0, unread: 0 });
   const local = useLocalServer();
   const localRuns = useRef(false);
   localRuns.current = local.run;
   const current = list.current;
-  const readList = () =>
+  const readList = useCallback(() => {
     void host
       .servers()
       .then(setList)
       .catch(() => {});
-  useEffect(readList, [host]);
+  }, [host]);
   useEffect(() => host.onBadge(setCounts), [host]);
+  // A quick reopen shares the previous server check.
+  const [tooOld, setTooOld] = useState<VersionProblem | null>(null);
+  // The "went back" note, dismissed for that version (it comes back for another one).
+  const [backSeen, setBackSeen] = useState(() => readPref(BACK_SEEN_PREF, ""));
+  useEffect(() => {
+    if (!current) {
+      setTooOld(null);
+      return;
+    }
+    let lastChecked = -Infinity;
+    let live = true;
+    setTooOld(null);
+    const ask = () => {
+      const at = performance.now();
+      if (at - lastChecked < 15_000) return;
+      lastChecked = at;
+      void host
+        .checkServer(current)
+        .then((c) => live && setTooOld(versionProblem(c)))
+        .catch(() => {});
+    };
+    ask();
+    const off = host.onShown((name) => {
+      if (name === "popover") ask();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [host, current]);
   // The server here's address moves with reach: the list again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when its address or whether it runs changes
-  useEffect(readList, [local.publicUrl, local.run]);
+  useEffect(readList, [readList, local.publicUrl, local.run]);
 
   // The server here's sync made a home: its first tools once its runner is up.
   useEffect(() => host.onNewHostHome((homeId) => whenHostHomeReady(store, homeId)), [host, store]);
-  // Signed in to a workspace this computer doesn't work for yet: its card, once, in the welcome window.
+  // Signed in to a workspace this computer doesn't work for yet: its card, once, on the main window's app layer.
   const workspacesSeen = useRef<ServerWorkspaces[] | null>(null);
   useEffect(
     () =>
@@ -120,8 +180,7 @@ export function Popover() {
             const offer = nextOffer(list, before, store.getSnapshot(), offered);
             if (!offer) return;
             writePref(PAIR_OFFERED_PREF, [...offered, targetKey(offer)]);
-            writePref(PAIR_OFFER_PREF, offer);
-            return host.showWindow("welcome");
+            return host.showLayer({ screen: "pairOffer", target: offer });
           })
           .catch(() => {});
       }),
@@ -142,8 +201,13 @@ export function Popover() {
     void host.syncLocalHomes(refusedHere).catch(() => {});
   }, [host, refusedKey]);
 
+  // This computer's essentials (ADR 0265 §7): one that falls by itself is a notification, once; how many need the
+  // person goes to the site's settings list and turns the tray to `attention`.
+  const essentials = useEssentials(update.state, homes);
+  useEssentialsWatch(essentials);
+
   // The tray icon follows the aggregate state.
-  const tray = trayStateOf(homes, update.state.available || update.state.required || outdated);
+  const tray = trayStateOf(homes, update.state.available || update.state.required || outdated, essentials.needs);
   useEffect(() => {
     void host.setTrayState(tray).catch(() => {});
   }, [host, tray]);
@@ -155,8 +219,8 @@ export function Popover() {
   const [menuBarPref, setMenuBarPref] = useState(() => readPref<boolean | null>(MENU_BAR_PREF, null));
   const iconShown = menuBarShown(menuBarPref, busyHere);
   useEffect(() => {
-    void host.setTrayVisible(iconShown).catch(() => {});
-  }, [host, iconShown]);
+    void host.setTrayVisible(iconShown, menuBarPref === false).catch(() => {});
+  }, [host, iconShown, menuBarPref]);
 
   // The notch window lives only while it's on (Preferências → Geral): this window starts with the app.
   useEffect(() => {
@@ -185,33 +249,67 @@ export function Popover() {
     }
   }, [helpKeys]);
 
-  // "há 2 min" stays true.
+  // An OS permission an agent's work waits on here: the app layer asks for it, once per new wait.
+  const asks = permissionAsks(homes);
+  const askKeys = asks.map(askKey).sort().join("|");
+  const asked = useRef(new Set<string>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the set of waits changes
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+    const now = new Set(asks.map(askKey));
+    const fresh = [...now].some((k) => !asked.current.has(k));
+    asked.current = now;
+    if (!fresh) return;
+    void host.showLayer({ screen: "permissionAsk" }).catch(() => {});
+  }, [askKeys]);
+  const openAsk = () => void host.showLayer({ screen: "permissionAsk" }).catch(() => {});
+
+  // Relative times on the menu. The tray's notifications and update checks stay active in the background.
+  useEffect(() => visibleInterval(() => setNow(Date.now()), 30_000), []);
 
   // Preferences › Updates › "Install updates by itself, at night": the update the check found installs in the
   // night's window once no agent works on this Mac, with "Update and reopen"'s path (its rollback included). A
   // night's try is made once: one that fails or finds nothing waits for the next night.
   const triedNight = useRef<string | null>(null);
+  const canInstall = update.state.available && jobs.length === 0;
   useEffect(() => {
-    const night = installNight(new Date(now));
-    if (!night || triedNight.current === night || !update.state.available || jobs.length > 0) return;
-    if (!autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null))) return;
-    triedNight.current = night;
-    void host.installUpdate().catch(() => {});
-  }, [now, update.state.available, jobs.length, host]);
+    if (!canInstall) return;
+    const tryInstall = () => {
+      const night = installNight(new Date());
+      if (!night || triedNight.current === night || runningJobs.current > 0) return;
+      if (!autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null))) return;
+      triedNight.current = night;
+      void host.installUpdate().catch(() => {});
+    };
+    tryInstall();
+    const timer = setInterval(tryInstall, 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [canInstall, host]);
 
   // The menu's Quit asking here: the show it brings must not clear the question it shows for.
   const quitOnShow = useRef(false);
+  const lastSize = useRef<{ w: number; h: number } | null>(null);
+  const fitCard = useCallback(
+    (height?: number) => {
+      const el = card.current;
+      if (!el) return;
+      const w = POP_WIDTH + POP_PAD.x * 2;
+      const h = Math.round(height ?? el.offsetHeight) + POP_PAD.top + POP_PAD.bottom;
+      if (lastSize.current?.w === w && lastSize.current?.h === h) return;
+      const size = { w, h };
+      lastSize.current = size;
+      void host.resize(w, h).catch(() => {
+        if (lastSize.current === size) lastSize.current = null;
+      });
+    },
+    [host],
+  );
   useOnShown("popover", () => {
     setPauseMenu(false);
-    setPauseFor(null);
     setConfirmQuit(quitOnShow.current);
     quitOnShow.current = false;
     setNow(Date.now());
     readList();
+    fitCard();
   });
   // Preferences changes these two in its own window: read them again when this one is in front.
   useEffect(() => {
@@ -221,22 +319,21 @@ export function Popover() {
     };
     window.addEventListener("storage", reread);
     return () => window.removeEventListener("storage", reread);
-  });
+  }, [readList]);
 
   // The window follows the card's height, which `.dk-pop` caps. Its layout height: the drawn box is smaller
-  // while the card's entrance animation scales it.
+  // while the card's entrance animation scales it. Deduplicated and skipped while hidden to avoid background IPC churn.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-observe the new card after switching views
   useLayoutEffect(() => {
     const el = card.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const fit = () => {
-      void host.resize(POP_WIDTH + POP_PAD.x * 2, el.offsetHeight + POP_PAD.top + POP_PAD.bottom).catch(() => {});
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
+    fitCard();
+    const ro = new ResizeObserver(([entry]) => {
+      if (!document.hidden) fitCard(entry?.borderBoxSize?.[0]?.blockSize);
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [host, confirmQuit]);
+  }, [fitCard, confirmQuit]);
 
   // The middle's end out of sight: it fades out at the bottom, so what's below reads as more to scroll to.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-observe the new middle after switching views
@@ -254,10 +351,7 @@ export function Popover() {
   // The site in the main window asking this Mac (ADR 0036): the popover owns the runners, so it answers.
   useEffect(() => {
     const off = host.onThisMac((id, request) => {
-      const openPrefsOn = async (tab: PrefsTab) => {
-        writePref("prefsTab", tab);
-        await host.showWindow("prefs");
-      };
+      const openPrefsOn = (tab: PrefsTab) => host.showLayer(settingsRouteOf(tab));
       const showRequests = () => host.showWindow("popover");
       const localDir = () => host.localServer().then((s) => s.dir);
       const revealFolder = (path: string) => host.revealFolder(path);
@@ -268,8 +362,7 @@ export function Popover() {
         void needsPrepare(host)
           .then((needed) => {
             if (!needed) return;
-            writePref(PREPARE_PREF, { org, server: request.origin });
-            return host.showWindow("welcome");
+            return host.showLayer({ screen: "prepare", org, server: request.origin });
           })
           .catch(() => {});
       };
@@ -282,6 +375,18 @@ export function Popover() {
           revealFolder,
           onPaired,
           openPrivacy: (pane) => host.openPrivacy(pane),
+          localNetwork: async () => {
+            // The system's prompt the first time in this version (macOS says nothing of the answer), then the
+            // Local Network list in System Settings: asked just in time, never at Prepare (ADR 0265 §7). Before
+            // macOS 15 it is no permission at all.
+            if (host.platform !== "mac") return;
+            const { version, system } = await readAppInfo(host);
+            if (!hasLocalNetwork(system)) return;
+            const saved = readPref<Asked | null>(MAC_ASKED_PREF, null);
+            if (askedIn(saved, version).includes("network")) return host.openPrivacy("network");
+            writePref(MAC_ASKED_PREF, withAsked(saved, version, "network"));
+            await host.askLocalNetwork();
+          },
         },
         request,
       )
@@ -310,8 +415,7 @@ export function Popover() {
     () =>
       host.onMenuAction((action) => {
         if (action === "updates" || action === "thisMac" || action === "servers") {
-          if (action !== "thisMac") writePref("prefsTab", action);
-          void host.showWindow("prefs").catch(() => {});
+          void host.showLayer(settingsRouteOf(action)).catch(() => {});
         } else if (action === "pause1h" || action === "pauseTomorrow" || action === "pauseManual") {
           pauseRef.current(action === "pause1h" ? "1h" : action === "pauseTomorrow" ? "tomorrow" : "manual");
         } else if (action === "resume") {
@@ -353,12 +457,12 @@ export function Popover() {
 
   /** The main window on the server open now; the first run while there is none. */
   const openMain = () => {
-    void (current ? host.openExternal(current) : host.showWindow("welcome")).catch(() => {});
+    void (current ? host.openExternal(current) : host.showLayer({ screen: "firstRun" })).catch(() => {});
     void host.hideWindow("popover").catch(() => {});
   };
+  /** This computer's settings (the app layer, ADR 0265), on the section an old Preferences tab name became. */
   const openPrefs = (tab?: string) => {
-    if (tab) writePref("prefsTab", tab);
-    void host.showWindow("prefs").catch(() => {});
+    void host.showLayer(settingsRouteOf(tab)).catch(() => {});
   };
   /**
    * "Reconnect this Mac": that organization's Computers settings in the main window, where its one-click
@@ -372,38 +476,37 @@ export function Popover() {
     void host.hideWindow("popover").catch(() => {});
   };
 
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      if (confirmQuit) setConfirmQuit(false);
+      else if (pauseMenu) setPauseMenu(false);
+      else void host.hideWindow("popover").catch(() => {});
+      return;
+    }
+    if (!e.metaKey && !e.ctrlKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "o") {
+      e.preventDefault();
+      openMain();
+    } else if (k === ",") {
+      e.preventDefault();
+      openPrefs();
+    } else if (k === "q") {
+      e.preventDefault();
+      quit();
+    }
+  });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (confirmQuit) setConfirmQuit(false);
-        else if (pauseMenu) setPauseMenu(false);
-        else void host.hideWindow("popover").catch(() => {});
-        return;
-      }
-      if (!e.metaKey && !e.ctrlKey) return;
-      const k = e.key.toLowerCase();
-      if (k === "o") {
-        e.preventDefault();
-        openMain();
-      } else if (k === ",") {
-        e.preventDefault();
-        openPrefs();
-      } else if (k === "q") {
-        e.preventDefault();
-        quit();
-      }
-    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
-  /** Pauses every workspace's agents here, or only `home`'s. */
-  const doPause = async (choice: PauseChoice, home?: Home) => {
+  /** Pauses every workspace's agents here. */
+  const doPause = async (choice: PauseChoice) => {
     setPauseMenu(false);
-    setPauseFor(null);
     const request = { type: "pause", until: pauseUntil(choice) } as const;
     try {
-      await (home ? store.request(home.homeId, request) : store.requestAll(request));
+      await store.requestAll(request);
       toast(
         t(
           choice === "1h"
@@ -449,8 +552,8 @@ export function Popover() {
     }
   };
 
-  // A short screen lowers the card's cap (`.dk-pop`): the window, the card and its margins, opens under the menu
-  // bar with nothing keeping it on screen, and the actions at its bottom have to stay there.
+  // The screen's room is the card's cap (`.dk-pop`): the window, the card and its margins, opens under the menu bar
+  // with nothing keeping it on screen, and the actions at its bottom have to stay there.
   const room = window.screen.availHeight - POP_PAD.top - POP_PAD.bottom;
   const shell = { padding: POP_PADDING, ...(room > 0 && { "--pop-room": `${room}px` }) } as CSSProperties;
 
@@ -462,7 +565,7 @@ export function Popover() {
             <h2>{t("desktop.tray.quitTitle")}</h2>
             <p>{local.run ? t("desktop.tray.quitHereBody") : t("desktop.tray.quitBody")}</p>
             <div className="dk-confirm__foot">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmQuit(false)}>
+              <Button size="sm" onClick={() => setConfirmQuit(false)}>
                 {t("desktop.common.cancel")}
               </Button>
               <Button variant="primary" size="sm" onClick={() => void host.quit()}>
@@ -475,54 +578,10 @@ export function Popover() {
     );
   }
 
-  const mod = "⌘";
-  const appRows = (
-    <>
-      <MenuRow
-        icon="external"
-        onClick={openMain}
-        trailing={
-          <>
-            <Kbd>{mod}</Kbd>
-            <Kbd>O</Kbd>
-          </>
-        }
-      >
-        {t("desktop.tray.open")}
-      </MenuRow>
-      <MenuRow
-        icon="settings"
-        onClick={() => openPrefs(update.state.available ? "updates" : undefined)}
-        trailing={
-          <>
-            {update.state.available && <Icon name="download" size={14} />}
-            <Kbd>{mod}</Kbd>
-            <Kbd>,</Kbd>
-          </>
-        }
-      >
-        {t("desktop.tray.prefs")}
-      </MenuRow>
-    </>
-  );
-  const quitRow = (
-    <section className="dk-psec">
-      <MenuRow
-        icon="stop"
-        onClick={quit}
-        trailing={
-          <>
-            <Kbd>{mod}</Kbd>
-            <Kbd>Q</Kbd>
-          </>
-        }
-      >
-        {t("desktop.tray.quit")}
-      </MenuRow>
-    </section>
-  );
+  const mod = host.platform === "mac" ? "⌘" : "Ctrl+";
+  const keys = (key: string) => <kbd className="dk-kbd">{`${mod}${key}`}</kbd>;
 
-  // Workspaces of other servers that use this Mac too, said under the server here's card.
+  // Workspaces of other servers that use this computer too, said under the server here's card.
   const others = homes.filter((h) => !isHereServer(local, homeServer(h)));
   const also = others.length > 0 && (
     <p className="dk-help dk-here__also">
@@ -539,660 +598,316 @@ export function Popover() {
       </span>
     </p>
   );
-  const hereCard = local.run && <HereCard local={local} also={also} onPrefs={() => openPrefs("servers")} />;
-  /** For 1 hour, Until tomorrow at 9 AM, Until I resume: for every workspace, or only `home`'s. */
-  const pauseChoices = (home?: Home) => (
-    <>
-      <MenuRow icon="clock" onClick={() => void doPause("1h", home)}>
-        {t("desktop.tray.pause1h")}
-      </MenuRow>
-      <MenuRow icon="calendar" onClick={() => void doPause("tomorrow", home)}>
-        {t("desktop.tray.pauseTomorrow")}
-      </MenuRow>
-      <MenuRow icon="pause" onClick={() => void doPause("manual", home)}>
-        {t("desktop.tray.pauseManual")}
-      </MenuRow>
-    </>
-  );
-  /** A workspace (or all of them) in the pause menu, its choices open under it. */
-  const pauseTarget = (key: string, lead: ReactNode, label: string, home?: Home) => (
-    <Fragment key={key}>
-      <MenuRow
-        lead={lead}
-        expanded={pauseFor === key}
-        onClick={() => setPauseFor((v) => (v === key ? null : key))}
-        trailing={<Icon name={pauseFor === key ? "chevronDown" : "chevronRight"} size={14} />}
-      >
-        {label}
-      </MenuRow>
-      {pauseFor === key && <div className="dk-sub">{pauseChoices(home)}</div>}
-    </Fragment>
+  const hereNeeds = local.run && (local.phase === "failing" || (local.phase === "stopped" && !local.held));
+  const required = update.state.required || outdated;
+  const back = showsBack(local, backSeen);
+  // The head: this computer, and how it is (ADR 0265 §7). Nothing of it at work: the way in and what waits there.
+  // It counts every note below with something for the person to do, so it never says All set over one of them (an
+  // update the app needs is an essential already).
+  const fallen = bannerEssential(essentials.list);
+  const notes = [refused, tooOld, hereNeeds, back, outdated && !update.state.required, incompatible].filter(
+    Boolean,
+  ).length;
+  const head = busyHere ? (
+    <PopHead
+      name={machine}
+      portrait={works ? macStateOf(homes) : local.phase === "running" ? "online" : "offline"}
+      needs={needsCount(
+        headLine({
+          needs: essentials.needs + requests.length + picks.length + asks.length + notes,
+          pause,
+          offline: allOffline && !refused && !outdated,
+        }),
+      )}
+    />
+  ) : (
+    <BrandHead name={current ? serverName(current) : t("desktop.tray.label")} waiting={counts.waiting} />
   );
 
-  // Nothing of this computer works for agents: the way into the app, and what waits there.
-  if (!works) {
-    return (
-      <div className="dk-pop-shell" style={shell}>
-        <main className="dk-pop" ref={card} aria-label={t("desktop.tray.label")}>
-          <div className="dk-pop__body" data-more={more || undefined}>
-            {hereCard || (
-              <header className="dk-ph">
-                <BrandFace size="md" />
-                <span className="dk-ph__text">
-                  <b>{current ? serverName(current) : t("desktop.tray.label")}</b>
-                  <small>
-                    {counts.waiting > 0
-                      ? t("desktop.tray.waiting", { count: counts.waiting })
-                      : t("desktop.tray.nothingWaiting")}
-                  </small>
-                </span>
-              </header>
+  // One filled button on the popover (ADR 0265 §7): the first thing, in the order below, that needs the person.
+  // Every other button is the bordered default.
+  const firstNeed = picks[0]
+    ? `pick:${picks[0].homeId}`
+    : requests[0]
+      ? `request:${requests[0].request.requestId}`
+      : asks[0]
+        ? `ask:${askKey(asks[0])}`
+        : fallen
+          ? "essential"
+          : refused
+            ? "refused"
+            : required
+              ? "required"
+              : tooOld
+                ? "tooOld"
+                : hereNeeds
+                  ? "here"
+                  : pause
+                    ? "pause"
+                    : null;
+  const variant = (key: string) => (firstNeed === key ? "primary" : "default");
+
+  return (
+    <div className="dk-pop-shell" style={shell}>
+      <main className="dk-pop dk-tray" ref={card} aria-label={t("desktop.tray.label")}>
+        <div className="dk-pop__body" data-more={more || undefined}>
+          {/* Groups in the order of what needs the person, a hairline between them (empty ones take no room). */}
+          <div className="dk-tray__group">{head}</div>
+
+          {requests.length + picks.length > 0 && (
+            <section className="dk-tray__group dk-psec">
+              <div className="dk-pcap">
+                {t("desktop.tray.requests")}
+                <span className="dk-pcap__count">{requests.length + picks.length}</span>
+              </div>
+              {picks.map((h) => (
+                <PickCard key={h.homeId} home={h} now={now} strong={firstNeed === `pick:${h.homeId}`} />
+              ))}
+              {requests.map(({ home, request }) => (
+                <RequestCard
+                  key={request.requestId}
+                  home={home}
+                  request={request}
+                  now={now}
+                  strong={firstNeed === `request:${request.requestId}`}
+                />
+              ))}
+            </section>
+          )}
+
+          <div className="dk-tray__group">
+            {asks.map((a) => (
+              <Banner
+                key={askKey(a)}
+                icon="lock"
+                tone="warn"
+                title={t("desktop.permissionAsk.trayTitle", {
+                  permission: t(`devices.permission.names.${a.need.permission}`),
+                })}
+                actions={
+                  <Button size="sm" variant={variant(`ask:${askKey(a)}`)} onClick={openAsk}>
+                    {t("desktop.pair.allow")}
+                  </Button>
+                }
+              >
+                {t(`desktop.permissionAsk.why.${a.need.permission}`)}
+              </Banner>
+            ))}
+            {fallen && (
+              <EssentialBanner
+                key={fallen.id}
+                essential={fallen}
+                reread={essentials.reread}
+                strong={firstNeed === "essential"}
+              />
             )}
+            {refused && (
+              <Banner
+                icon="alert"
+                tone="warn"
+                title={t("desktop.tray.refusedTitle", { org: orgName(refused) })}
+                actions={
+                  <Button size="sm" variant={variant("refused")} icon="refresh" onClick={() => reconnectMac(refused)}>
+                    {t("desktop.tray.reconnectMac")}
+                  </Button>
+                }
+              >
+                {t("desktop.tray.refusedBody")}
+              </Banner>
+            )}
+            {required && (
+              <Banner
+                icon="download"
+                tone="warn"
+                title={t("desktop.tray.requiredTitle")}
+                actions={
+                  <Button size="sm" variant={variant("required")} onClick={() => openPrefs("updates")}>
+                    {t("desktop.connect.checkUpdates")}
+                  </Button>
+                }
+              >
+                {t("desktop.tray.requiredBody")}
+              </Banner>
+            )}
+            {tooOld && current && (
+              <Banner
+                icon="alert"
+                tone="warn"
+                title={t(tooOld === "app-too-old" ? "desktop.tray.appTooOldLine" : "desktop.tray.serverTooOldLine")}
+                actions={
+                  tooOld === "app-too-old" ? (
+                    <Button size="sm" variant={variant("tooOld")} onClick={() => openPrefs("updates")}>
+                      {t("desktop.connect.checkUpdates")}
+                    </Button>
+                  ) : (
+                    // Only whoever runs that server can update it: from here, another one.
+                    <Button
+                      size="sm"
+                      variant={variant("tooOld")}
+                      onClick={() => void host.showLayer({ screen: "firstRun", mode: "servers" }).catch(() => {})}
+                    >
+                      {t("desktop.cover.otherServer")}
+                    </Button>
+                  )
+                }
+              >
+                {serverName(current)}
+              </Banner>
+            )}
+            {incompatible && (
+              <Banner icon="alert" tone="warn" title={t("desktop.tray.incompatibleTitle")}>
+                {t("desktop.tray.incompatibleBody")}
+              </Banner>
+            )}
+          </div>
+
+          <div className="dk-tray__group">
+            {local.run && (
+              <HereCard
+                local={local}
+                also={also}
+                onSettings={() => openPrefs("server")}
+                strong={firstNeed === "here"}
+                back={back}
+                onBackSeen={() => {
+                  writePref(BACK_SEEN_PREF, local.backTo ?? "");
+                  setBackSeen(local.backTo ?? "");
+                }}
+              />
+            )}
+            {allOffline && !refused && !outdated && (
+              <Banner
+                lead={<PixelSpinner size={16} />}
+                shimmer
+                title={
+                  navigator.onLine
+                    ? t("desktop.tray.unreachable", {
+                        host: serverName(homeServer(homes[0] as Home) ?? current ?? ""),
+                      })
+                    : t("desktop.tray.offlineTitle")
+                }
+                actions={
+                  <Button
+                    size="sm"
+                    icon="refresh"
+                    loading={pending === "reconnect"}
+                    disabled={pending !== null}
+                    onClick={reconnect}
+                  >
+                    {t("desktop.tray.reconnect")}
+                  </Button>
+                }
+              >
+                {navigator.onLine ? t("desktop.tray.unreachableBody") : t("desktop.tray.offlineBody")}
+              </Banner>
+            )}
+            {pause && (
+              <Banner
+                icon="pause"
+                // Only some paused: their names lead the title, since the why behind the ⓘ is out of sight.
+                title={
+                  allPaused
+                    ? pause.until
+                      ? t("desktop.tray.pausedUntil", { time: clock(pause.until, i18n.language) })
+                      : t("desktop.tray.pausedUntilResume")
+                    : pause.until
+                      ? t("desktop.tray.pausedSomeUntil", {
+                          orgs: pausedNames,
+                          time: clock(pause.until, i18n.language),
+                        })
+                      : t("desktop.tray.pausedSomeUntilResume", { orgs: pausedNames })
+                }
+                actions={
+                  <>
+                    {pause.until && (
+                      <Button
+                        size="sm"
+                        loading={pending === "plus"}
+                        disabled={pending !== null}
+                        onClick={() => void run("plus", plusHour)}
+                      >
+                        {t("desktop.tray.plusHour")}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={variant("pause")}
+                      icon="play"
+                      loading={pending === "resume"}
+                      disabled={pending !== null}
+                      onClick={resume}
+                    >
+                      {t("desktop.tray.resumeNow")}
+                    </Button>
+                  </>
+                }
+              >
+                {allPaused ? t("desktop.tray.pausedBody") : t("desktop.tray.pausedOthersBody")}
+              </Banner>
+            )}
+            {homes.map((h) => h.allowed && <AllowedBanner key={h.homeId} home={h} />)}
             {!update.state.required && update.state.available && update.state.latest && (
               <Banner
                 icon="download"
                 title={t("desktop.tray.updateTitle", { version: update.state.latest.version })}
                 actions={
-                  <Button size="sm" variant="primary" onClick={() => openPrefs("updates")}>
+                  <Button size="sm" onClick={() => openPrefs("updates")}>
                     {t("desktop.tray.updateSee")}
                   </Button>
                 }
               />
             )}
-            <span className="dk-pop__end" ref={bodyEnd} />
           </div>
-          <div className="dk-pop__foot">
-            <section className="dk-psec">{appRows}</section>
-            {quitRow}
-          </div>
-        </main>
-      </div>
-    );
-  }
 
-  return (
-    <div className="dk-pop-shell" style={shell}>
-      <main className="dk-pop" ref={card} aria-label={t("desktop.tray.label")}>
-        <div className="dk-pop__body" data-more={more || undefined}>
-          {hereCard || (
-            <header className="dk-ph">
-              <MacPortrait state={macStateOf(homes)} />
-              <span className="dk-ph__text">
-                <b>{machine}</b>
-                <small>
-                  {[current && serverName(current), t("desktop.orgCount", { count: homes.length })]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </small>
-              </span>
-            </header>
-          )}
-
-          {incompatible && (
-            <Banner icon="alert" title={t("desktop.tray.incompatibleTitle")}>
-              {t("desktop.tray.incompatibleBody")}
-            </Banner>
-          )}
-          {(update.state.required || outdated) && (
-            <Banner
-              icon="download"
-              title={t("desktop.tray.requiredTitle")}
-              actions={
-                <Button size="sm" variant="primary" onClick={() => openPrefs("updates")}>
-                  {t("desktop.tray.updateSee")}
-                </Button>
-              }
-            >
-              {t("desktop.tray.requiredBody")}
-            </Banner>
-          )}
-          {refused && (
-            <Banner
-              icon="alert"
-              title={t("desktop.tray.refusedTitle", { org: orgName(refused) })}
-              actions={
-                <>
-                  <Button size="sm" variant="primary" icon="refresh" onClick={() => reconnectMac(refused)}>
-                    {t("desktop.tray.reconnectMac")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => openPrefs("general")}>
-                    {t("desktop.tray.prefs")}
-                  </Button>
-                </>
-              }
-            >
-              {t("desktop.tray.refusedBody")}
-            </Banner>
-          )}
-          {allOffline && !refused && !outdated && (
-            <Banner
-              lead={<PixelSpinner size={16} />}
-              title={
-                navigator.onLine
-                  ? t("desktop.tray.unreachable", { host: serverName(homeServer(homes[0] as Home) ?? current ?? "") })
-                  : t("desktop.tray.offlineTitle")
-              }
-              actions={
-                <Button
-                  size="sm"
-                  icon="refresh"
-                  loading={pending === "reconnect"}
-                  disabled={pending !== null}
-                  onClick={reconnect}
-                >
-                  {t("desktop.tray.reconnect")}
-                </Button>
-              }
-            >
-              {navigator.onLine ? t("desktop.tray.unreachableBody") : t("desktop.tray.offlineBody")}
-            </Banner>
-          )}
-          {pause && (
-            <Banner
-              icon="pause"
-              title={
-                pause.until
-                  ? t("desktop.tray.pausedUntil", { time: clock(pause.until, i18n.language) })
-                  : t("desktop.tray.pausedUntilResume")
-              }
-              actions={
-                <>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon="play"
-                    loading={pending === "resume"}
-                    disabled={pending !== null}
-                    onClick={resume}
-                  >
-                    {t("desktop.tray.resumeNow")}
-                  </Button>
-                  {pause.until && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      loading={pending === "plus"}
-                      disabled={pending !== null}
-                      onClick={() => void run("plus", plusHour)}
-                    >
-                      {t("desktop.tray.plusHour")}
-                    </Button>
-                  )}
-                </>
-              }
-            >
-              {allPaused
-                ? t("desktop.tray.pausedBody")
-                : t("desktop.tray.pausedSomeBody", { orgs: joinNames(pausedHomes.map(orgName), t) })}
-            </Banner>
-          )}
-          {!update.state.required && update.state.available && update.state.latest && (
-            <Banner
-              icon="download"
-              title={t("desktop.tray.updateTitle", { version: update.state.latest.version })}
-              actions={
-                <Button size="sm" variant="primary" onClick={() => openPrefs("updates")}>
-                  {t("desktop.tray.updateSee")}
-                </Button>
-              }
-            />
-          )}
-
-          {homes.map((h) => h.allowed && <AllowedBanner key={h.homeId} home={h} />)}
-
-          {requests.length > 0 && (
-            <section className="dk-psec">
-              <div className="dk-pcap">
-                {t("desktop.tray.requests")} <Count n={requests.length} />
-              </div>
-              {requests.map(({ home, request }) => (
-                <RequestCard key={request.requestId} home={home} request={request} now={now} />
-              ))}
+          {works && (
+            <section className="dk-tray__group dk-traynow">
+              <span className="dk-tray__label">{t("desktop.tray.now")}</span>
+              <NowList homes={homes} paused={!!pause} now={now} />
             </section>
           )}
-
-          <section className="dk-psec">
-            <div className="dk-pcap">
-              {t("desktop.tray.now")} <Count n={jobs.length} />
-              {jobs.length > 0 && (
-                <span className="dk-pcap__end">
-                  <button type="button" className="ac-link dk-link" onClick={openMain}>
-                    {t("desktop.tray.seeAll")} <Icon name="external" size={14} />
-                  </button>
-                </span>
-              )}
-            </div>
-            <NowList homes={homes} paused={!!pause} now={now} />
-          </section>
           <span className="dk-pop__end" ref={bodyEnd} />
         </div>
 
-        <div className="dk-pop__foot dk-pop__foot--ruled">
-          <section className="dk-psec">
-            {pause && (
-              <MenuRow icon="play" disabled={pending !== null} onClick={resume}>
-                {t("desktop.tray.resume")}
-              </MenuRow>
-            )}
-            {/* Some workspaces still running: each can be paused on its own. */}
-            {homes.length > 0 && !allPaused && (
-              <>
-                <MenuRow
-                  icon="pause"
-                  expanded={pauseMenu}
-                  onClick={() => {
-                    setPauseFor(null);
-                    setPauseMenu((v) => !v);
-                  }}
-                  trailing={<Icon name={pauseMenu ? "chevronDown" : "chevronRight"} size={14} />}
-                >
-                  {t("desktop.tray.pause")}
-                </MenuRow>
-                {pauseMenu && (
-                  <div className="dk-sub">
-                    {homes.length > 1 ? (
-                      <>
-                        {pauseTarget("all", <Icon name="layers" size={16} />, t("desktop.tray.pauseAll"))}
-                        {homes
-                          .filter((h) => !h.status?.paused?.paused)
-                          .map((h) => pauseTarget(h.homeId, <OrgTile logo={h.logo} size="sm" />, orgName(h), h))}
-                      </>
-                    ) : (
-                      pauseChoices()
-                    )}
-                    <span className="dk-help dk-sub__hint">
-                      {t(local.run ? "desktop.tray.pauseHintServer" : "desktop.tray.pauseHint")}
-                    </span>
-                  </div>
-                )}
-              </>
-            )}
-            {homes.length > 0 && (
-              <MenuRow icon="refresh" disabled={pending !== null} onClick={reconnect}>
-                {t("desktop.tray.reconnect")}
-              </MenuRow>
-            )}
-            {appRows}
-          </section>
-          {quitRow}
-        </div>
-      </main>
-    </div>
-  );
-}
-
-/**
- * The server here, on top: its state in a few words, Start in sight while it's stopped, `···` with Restart, Stop
- * (how long: an hour, until Start, or not with the app; ADR 0158) and Preferences (inline, as the pause menu: the
- * popover is a window of its own size), `also` (the other workspaces using this computer), and its banners: stopped
- * (Start it), not starting (why, Copy details, the logs, Try again), an update that went back (until dismissed).
- */
-function HereCard({ local, also, onPrefs }: { local: LocalServerStatus; also?: ReactNode; onPrefs: () => void }) {
-  const { t, i18n } = useTranslation();
-  const host = useHost();
-  const toast = useToast();
-  const [more, setMore] = useState(false);
-  const [stopMenu, setStopMenu] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // The "went back" banner, dismissed for that version (it comes back for another one).
-  const [backSeen, setBackSeen] = useState(() => readPref(BACK_SEEN_PREF, ""));
-  const act = (run: () => Promise<void>) => async () => {
-    setMore(false);
-    setStopMenu(false);
-    setBusy(true);
-    try {
-      await run();
-    } catch {
-      toast(t("desktop.common.error"), "alert");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const banner = hereBanner(local);
-  const running = local.phase === "running" || local.phase === "starting" || local.phase === "updating";
-  const line = local.held
-    ? local.heldUntil
-      ? t("desktop.server.stoppedUntil", { time: clock(new Date(local.heldUntil).toISOString(), i18n.language) })
-      : t("desktop.server.stoppedHeld")
-    : t(hereLine(local));
-  return (
-    <>
-      <header className="dk-ph">
-        <span className="dk-logo dk-logo--soft dk-here__icon">
-          <Icon name="computer" size={18} />
-        </span>
-        <span className="dk-ph__text">
-          <b>{t("desktop.server.title")}</b>
-          <small className={running && local.phase !== "running" ? "dk-shimmer" : undefined}>{line}</small>
-        </span>
-        {!running && (
-          <Button size="sm" variant="primary" icon="play" loading={busy} onClick={act(() => host.startLocalServer())}>
-            {t("desktop.server.start")}
-          </Button>
-        )}
-        <button
-          type="button"
-          className="dk-iconbtn"
-          aria-expanded={more}
-          aria-label={t("desktop.servers.more", { host: t("desktop.server.title") })}
-          onClick={() => {
-            setStopMenu(false);
-            setMore((v) => !v);
-          }}
-        >
-          <Icon name="more" size={16} />
-        </button>
-      </header>
-      {more && (
-        <div className="dk-sub dk-here__more">
-          {running && (
+        <nav className="dk-pop__foot dk-tray__menu" aria-label={t("desktop.tray.label")}>
+          {/* Paused, Resume is the note's: the menu offers Pause only while some workspace still runs. */}
+          {works && !allPaused && (
             <>
-              <MenuRow icon="refresh" disabled={busy} onClick={act(() => host.restartLocalServer())}>
-                {t("desktop.server.restart")}
-              </MenuRow>
               <MenuRow
-                icon="stop"
-                disabled={busy}
-                expanded={stopMenu}
-                onClick={() => setStopMenu((v) => !v)}
-                trailing={<Icon name={stopMenu ? "chevronDown" : "chevronRight"} size={14} />}
+                icon="pause"
+                expanded={pauseMenu}
+                onClick={() => setPauseMenu((v) => !v)}
+                trailing={<Icon name={pauseMenu ? "chevronDown" : "chevronRight"} size={16} />}
               >
-                {t("desktop.server.stop")}
+                {t("desktop.tray.pause")}
               </MenuRow>
-              {stopMenu && (
-                <div className="dk-sub dk-here__stop">
-                  <MenuRow icon="clock" onClick={act(() => host.stopLocalServer(false, 60))}>
-                    {t("desktop.server.stopFor1h")}
+              {/* Every workspace's agents here: one of them alone pauses from its computer's page in the app. */}
+              {pauseMenu && (
+                <div className="dk-sub">
+                  <MenuRow icon="clock" onClick={() => void doPause("1h")}>
+                    {t("desktop.tray.pause1h")}
                   </MenuRow>
-                  <MenuRow icon="stop" onClick={act(() => host.stopLocalServer(false))}>
-                    {t("desktop.server.stopUntilStart")}
+                  <MenuRow icon="calendar" onClick={() => void doPause("tomorrow")}>
+                    {t("desktop.tray.pauseTomorrow")}
                   </MenuRow>
-                  {/* Not with the app any more: Preferences asks first and says where its data stays. */}
-                  <MenuRow
-                    icon="power"
-                    onClick={() => {
-                      setMore(false);
-                      setStopMenu(false);
-                      onPrefs();
-                    }}
-                  >
-                    {t("desktop.server.stopForget")}
+                  <MenuRow icon="pause" onClick={() => void doPause("manual")}>
+                    {t("desktop.tray.pauseManual")}
                   </MenuRow>
-                  <span className="dk-help dk-sub__hint">{t("desktop.server.stopNote")}</span>
                 </div>
               )}
             </>
           )}
-          <MenuRow icon="settings" onClick={onPrefs}>
-            {t("desktop.tray.prefs")}
+          <MenuRow icon="external" onClick={openMain} trailing={keys("O")}>
+            {t("desktop.tray.open")}
           </MenuRow>
-        </div>
-      )}
-      {also}
-      {/* Stopped by the person, the header already says until when, with Start: no banner over it. */}
-      {banner === "stopped" && !local.held && (
-        <Banner
-          icon="alert"
-          title={t("desktop.server.stoppedBanner")}
-          actions={
-            <Button size="sm" variant="primary" icon="play" loading={busy} onClick={act(() => host.startLocalServer())}>
-              {t("desktop.server.start")}
-            </Button>
-          }
-        >
-          {t("desktop.server.stoppedBody")}
-        </Banner>
-      )}
-      {banner === "failing" && (
-        <Banner
-          icon="alert"
-          title={t("desktop.server.failingBanner")}
-          actions={
-            <>
-              <CopyDetails />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => void host.revealFolder(logsFolder(local.dir)).catch(() => {})}
-              >
-                {t("desktop.server.showLogs")}
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                icon="refresh"
-                loading={busy}
-                onClick={act(() => host.startLocalServer())}
-              >
-                {t("desktop.common.retry")}
-              </Button>
-            </>
-          }
-        >
-          {t("desktop.server.failingWhy")} <HelpLink slug="run-on-your-computer">{t("desktop.server.help")}</HelpLink>
-        </Banner>
-      )}
-      {banner === "back" && local.backTo !== backSeen && (
-        <Banner
-          icon="alert"
-          title={t("desktop.server.updateBack", { version: local.backTo })}
-          actions={
-            <>
-              <CopyDetails />
-              <Button
-                size="sm"
-                onClick={() => {
-                  writePref(BACK_SEEN_PREF, local.backTo ?? "");
-                  setBackSeen(local.backTo ?? "");
-                }}
-              >
-                {t("desktop.server.gotIt")}
-              </Button>
-            </>
-          }
-        >
-          {t("desktop.server.updateBackBody")}
-        </Banner>
-      )}
-    </>
-  );
-}
-
-/** The version whose "went back" banner the person dismissed (`HereCard`). */
-const BACK_SEEN_PREF = "hereBackSeen";
-
-/** Where the server here writes its log (`logs/server.log` in its folder), with the folder's own separator. */
-const logsFolder = (dir: string) => `${dir}${dir.includes("\\") ? "\\" : "/"}logs`;
-
-/** "Now": live jobs grouped by organization (each one has its own home on this computer). */
-function NowList({ homes, paused, now }: { homes: Home[]; paused: boolean; now: number }) {
-  const { t } = useTranslation();
-  const rows = homes.map((h) => {
-    const browsers = browsersOf(h.status);
-    const inBrowser = new Set(browsers.map((b) => b.agentId));
-    // An agent in its browser shows once, as its browser row (its thinking is what drives it).
-    const jobs = h.jobs.filter((j) => !(j.kind === "brain" && j.agent && inBrowser.has(j.agent.id)));
-    return { home: h, browsers, jobs };
-  });
-  const total = rows.reduce((n, r) => n + r.jobs.length + r.browsers.length, 0);
-  if (total === 0) {
-    const someone = homes.flatMap((h) => h.status?.agents ?? [])[0];
-    return (
-      <div className="dk-empty">
-        {someone ? (
-          <AgentFace agent={someone} size="sm" state={paused ? "waiting" : "idle"} />
-        ) : (
-          <BrandFace size="sm" />
-        )}
-        <span className="dk-empty__text">
-          <b>{paused ? t("desktop.tray.pausedEmptyTitle") : t("desktop.tray.calmTitle")}</b>
-          <span>{paused ? t("desktop.tray.pausedEmptyBody") : t("desktop.tray.calmBody")}</span>
-        </span>
-      </div>
-    );
-  }
-  return (
-    <>
-      {rows.map(({ home: h, browsers, jobs }) => (
-        <div key={h.homeId}>
-          <div className="dk-ohead">
-            <OrgTile logo={h.logo} size="sm" />
-            {orgName(h)}
-            <Count n={jobs.length + browsers.length} />
-            {jobs.length + browsers.length === 0 && (
-              <span className="dk-ohead__end">
-                {isOnline(h) ? t("desktop.tray.nothingNow") : t("desktop.tray.waitingConnection")}
-              </span>
-            )}
-          </div>
-          {browsers.map((b) => (
-            <BrowserRow key={`browser:${b.agentId}`} home={h} browser={b} />
-          ))}
-          {jobs.map((j) => (
-            <JobRow key={j.id} home={h} job={j} now={now} />
-          ))}
-        </div>
-      ))}
-    </>
-  );
-}
-
-/**
- * An agent in its browser: "Theo no navegador" with the
- * site and what it does, Ver and Parar; "Walter está no controle" while a person drives; "Theo
- * precisa de você" with Abrir when it asked for help.
- */
-function BrowserRow({ home, browser }: { home: Home; browser: ControlBrowser }) {
-  const { t } = useTranslation();
-  const host = useHost();
-  const store = useStore();
-  const toast = useToast();
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const agent = agentOf(home, { id: browser.agentId, name: t("desktop.tray.browser.someAgent") });
-  const color = normalizeAppearance(agent.look).color;
-  const state = browserRowState(browser);
-  const open = (path?: string) => {
-    const server = homeServer(home);
-    if (server) void host.openExternal(siteLink(server, path, server)).catch(() => {});
-    void host.hideWindow("popover").catch(() => {});
-  };
-  const stop = async () => {
-    setBusy(true);
-    try {
-      await store.request(home.homeId, { type: "browser.stop", agentId: browser.agentId });
-      toast(t("desktop.tray.browser.stopped", { agent: agent.name }), "stop");
-    } catch {
-      toast(t("desktop.common.error"), "alert");
-    } finally {
-      setBusy(false);
-      setConfirm(false);
-    }
-  };
-  const where = browser.host ?? t("desktop.tray.browser.noSite");
-  const detail =
-    state.kind === "needs"
-      ? state.request
-        ? `${where} · ${state.request}`
-        : where
-      : state.kind === "control"
-        ? state.controller
-          ? t("desktop.tray.browser.inControl", { person: state.controller })
-          : t("desktop.tray.browser.someoneInControl")
-        : browser.doing
-          ? `${where} · ${t(`desktop.tray.browser.doing.${browser.doing}`)}`
-          : where;
-
-  if (confirm) {
-    return (
-      <div className="dk-job dk-job--browser dk-job--confirm">
-        <span className="dk-job__text">
-          <b>
-            <span>{t("desktop.tray.browser.stopAsk", { agent: agent.name })}</span>
-          </b>
-          <small>{t("desktop.tray.browser.stopHint")}</small>
-        </span>
-        <span className="dk-job__acts">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
-            {t("desktop.common.cancel")}
-          </Button>
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => void stop()}>
-            {t("desktop.tray.browser.stopConfirm")}
-          </Button>
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className={`dk-job dk-job--browser${state.kind === "needs" ? " dk-job--needs" : ""}`}>
-      <span className="dk-job__av">
-        <AgentFace agent={agent} size="sm" state={state.kind === "needs" ? "waiting" : "writing"} />
-      </span>
-      <span className="dk-job__text">
-        <b>
-          <span>
-            {state.kind === "needs"
-              ? t("desktop.tray.browser.needs", { agent: agent.name })
-              : t("desktop.tray.browser.title", { agent: agent.name })}
-          </span>
-        </b>
-        <small>
-          {state.kind === "needs" ? <Icon name="globe" size={14} /> : <PixelSpinner size={14} color={color} />}
-          <span className="dk-job__detail">{detail}</span>
-        </small>
-      </span>
-      <span className="dk-job__acts">
-        {state.kind === "needs" ? (
-          <Button size="sm" variant="primary" onClick={() => open(state.link)}>
-            {t("desktop.tray.browser.open")}
-          </Button>
-        ) : (
-          <button
-            type="button"
-            className="dk-iconbtn"
-            title={t("desktop.tray.browser.see")}
-            aria-label={t("desktop.tray.browser.see")}
-            onClick={() => open(state.link)}
-          >
-            <Icon name="external" size={14} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="dk-iconbtn"
-          title={t("desktop.tray.browser.stop")}
-          aria-label={t("desktop.tray.browser.stop")}
-          onClick={() => setConfirm(true)}
-        >
-          <Icon name="stop" size={14} />
-        </button>
-      </span>
-    </div>
-  );
-}
-
-function JobRow({ home, job, now }: { home: Home; job: ControlJob; now: number }) {
-  const { t, i18n } = useTranslation();
-  const agent = job.agent ? agentOf(home, job.agent) : null;
-  const what = saidText(t, job, (iso) => clock(iso, i18n.language, new Date()));
-  const color = normalizeAppearance(agent?.look).color;
-  return (
-    <div className="dk-job">
-      <span className="dk-job__av">
-        {agent ? <AgentFace agent={agent} size="sm" state="writing" /> : <BrandFace size="sm" />}
-      </span>
-      <span className="dk-job__text">
-        <b>
-          <span>{agent ? `${agent.name} · ${what}` : what}</span>
-        </b>
-        <small>
-          <PixelSpinner size={14} color={color} />
-          {job.background && <span>{t("desktop.tray.background")} ·</span>}
-          {job.where && <span>{job.where}</span>}
-          {job.command && <code className="dk-code-inline">{job.command}</code>}
-        </small>
-      </span>
-      <span className="dk-job__end">{since(job.startedAt, t, now)}</span>
+          <MenuRow icon="settings" onClick={() => openPrefs()} trailing={keys(",")}>
+            {t("desktop.tray.settings")}
+          </MenuRow>
+          <span className="dk-tray__sep" />
+          <MenuRow icon="power" onClick={quit} trailing={keys("Q")}>
+            {t("desktop.tray.quit")}
+          </MenuRow>
+        </nav>
+      </main>
     </div>
   );
 }
@@ -1226,7 +941,7 @@ function AllowedBanner({ home }: { home: Home }) {
           <Button size="sm" disabled={busy} onClick={() => void undo()}>
             {t("desktop.tray.allowedUndo")}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => store.dismissAllowed(home.homeId)}>
+          <Button size="sm" disabled={busy} onClick={() => store.dismissAllowed(home.homeId)}>
             {t("desktop.tray.allowedOk")}
           </Button>
         </>
@@ -1237,9 +952,110 @@ function AllowedBanner({ home }: { home: Home }) {
   );
 }
 
-/** An agent asks for a folder: Liberar (this agent or all) or Agora não. The click is on the machine. */
-function RequestCard({ home, request, now }: { home: Home; request: ControlAccessRequest; now: number }) {
+/**
+ * Someone asked from the apps for a folder here (`access.pick`): the person here picks it in the system's folder
+ * picker, for the agent named or every agent of that organization here, or says not now. Nothing is allowed unpicked.
+ * Flat on the popover's grid (ADR 0265 §7): who in the lead column, the rest from the text edge. `strong`: the first
+ * thing that needs the person, whose button is the popover's one filled button.
+ */
+function PickCard({ home, now, strong }: { home: Home; now: number; strong: boolean }) {
   const { t } = useTranslation();
+  const host = useHost();
+  const store = useStore();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const pick = home.pick;
+  if (!pick) return null;
+  const name = pick.byName || orgName(home);
+  const agent = pick.agentId ? agentOf(home, { id: pick.agentId, name: pick.agentName ?? "" }) : null;
+  // Answered (or the picker closed): the popover goes on hiding when it loses focus, as it does when opened by hand.
+  const answered = () => void host.showWindow("popover").catch(() => {});
+  const choose = async () => {
+    setBusy(true);
+    try {
+      const path = await host.pickFolder().catch(() => null);
+      answered();
+      if (!path) return;
+      const agents = agent ? [agent.id] : (home.status?.agents ?? []).map((a) => a.id);
+      await store.request(home.homeId, { type: "folders.add", path, agents });
+      store.dismissPick(home.homeId);
+      const folder = baseName(path);
+      toast(
+        agent ? t("desktop.tray.allowedOne", { folder, agent: agent.name }) : t("desktop.tray.allowedAll", { folder }),
+        "check",
+      );
+    } catch (err) {
+      toast(
+        err instanceof ControlError && ["invalid_path", "not_found", "bad_request"].includes(err.code)
+          ? t("desktop.tray.answerFailed", { message: err.message })
+          : t("desktop.common.error"),
+        "alert",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="dk-req">
+      <div className="dk-req__who">
+        <span className="dk-tray__lead">
+          {agent ? <AgentFace agent={agent} size="sm" state="waiting" /> : <OrgTile logo={home.logo} size="sm" />}
+        </span>
+        <span className="dk-req__whotext">
+          <b>
+            {agent
+              ? t("desktop.tray.pickTitleAgent", { name, agent: agent.name })
+              : t("desktop.tray.pickTitle", { name })}
+          </b>
+          <small>
+            {agent && <OrgTile logo={home.logo} size="sm" />}
+            {orgName(home)} · {since(pick.at, t, now)}
+          </small>
+        </span>
+      </div>
+      <div className="dk-banner__acts">
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            store.dismissPick(home.homeId);
+            answered();
+          }}
+        >
+          {t("desktop.tray.deny")}
+        </Button>
+        <Button
+          size="sm"
+          variant={strong ? "primary" : "default"}
+          icon="drive"
+          loading={busy}
+          onClick={() => void choose()}
+        >
+          {t("desktop.tray.pickChoose")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * An agent asks for a folder: Liberar (this agent or all) or Agora não. The click is on the machine. Flat on the
+ * popover's grid (ADR 0265 §7): the agent and the folder in the lead column, their words, the reason, who it is for
+ * and the answer from the text edge. `strong`: as `PickCard`'s.
+ */
+function RequestCard({
+  home,
+  request,
+  now,
+  strong,
+}: {
+  home: Home;
+  request: ControlAccessRequest;
+  now: number;
+  strong: boolean;
+}) {
+  const { t } = useTranslation();
+  const host = useHost();
   const store = useStore();
   const toast = useToast();
   const [scope, setScope] = useState<"agent" | "all">("agent");
@@ -1250,6 +1066,8 @@ function RequestCard({ home, request, now }: { home: Home; request: ControlAcces
     setBusy(true);
     try {
       await store.request(home.homeId, { type: "access.answer", requestId: request.requestId, decision, scope });
+      // Raised for this request (`raisePick`), the popover was kept up: answered, it hides on focus loss again.
+      void host.showWindow("popover").catch(() => {});
       toast(
         decision === "denied"
           ? t("desktop.tray.denied", { agent: agent.name })
@@ -1277,29 +1095,39 @@ function RequestCard({ home, request, now }: { home: Home; request: ControlAcces
     [t, agent.name],
   );
   return (
-    <div className="dk-banner dk-req">
+    <div className="dk-req">
       <div className="dk-req__who">
-        <AgentFace agent={agent} size="sm" state="waiting" />
+        <span className="dk-tray__lead">
+          <AgentFace agent={agent} size="sm" state="waiting" />
+        </span>
         <span className="dk-req__whotext">
-          <b>{t("desktop.tray.wantsFolder", { agent: agent.name })}</b>
+          {/* The agent's own words, a fact for whoever wants it: behind the ⓘ. */}
+          {request.reason ? (
+            <span className="ac-hintline">
+              <b>{t("desktop.tray.wantsFolder", { agent: agent.name })}</b>
+              <InfoHint name={t("common.about", { label: t("desktop.tray.wantsFolder", { agent: agent.name }) })}>
+                “{request.reason}”
+              </InfoHint>
+            </span>
+          ) : (
+            <b>{t("desktop.tray.wantsFolder", { agent: agent.name })}</b>
+          )}
           <small>
             <OrgTile logo={home.logo} size="sm" />
             {orgName(home)} · {since(request.at, t, now)}
           </small>
         </span>
       </div>
-      {request.reason && <div className="dk-req__quote">“{request.reason}”</div>}
       <div className="dk-req__fold">
-        <span className="dk-logo dk-logo--soft">
+        <span className="dk-tray__lead">
           <Icon name="drive" size={16} />
         </span>
-        <span className="dk-req__foldtext">
+        {/* Its whole path on hover: the folder's own name is what the person knows it by. */}
+        <span className="dk-req__foldtext" title={shortPath(request.path)}>
           <b>{folder}</b>
-          <span className="dk-path">{shortPath(request.path)}</span>
         </span>
       </div>
       <div className="dk-req__for">
-        {t("desktop.tray.allowFor")}
         <Segmented
           size="sm"
           label={t("desktop.tray.allowFor")}
@@ -1309,11 +1137,17 @@ function RequestCard({ home, request, now }: { home: Home; request: ControlAcces
         />
       </div>
       <div className="dk-banner__acts">
-        <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => void answer("granted")}>
-          {t("desktop.tray.allow")}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer("denied")}>
+        <Button size="sm" disabled={busy} onClick={() => void answer("denied")}>
           {t("desktop.tray.deny")}
+        </Button>
+        <Button
+          size="sm"
+          variant={strong ? "primary" : "default"}
+          icon="check"
+          disabled={busy}
+          onClick={() => void answer("granted")}
+        >
+          {t("desktop.tray.allow")}
         </Button>
       </div>
     </div>

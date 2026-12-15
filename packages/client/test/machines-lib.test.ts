@@ -22,8 +22,11 @@ import {
   commandInReason,
   computerKind,
   computerState,
+  computerStorage,
   desktopTargetOf,
   downloadHref,
+  egressOfflineText,
+  egressViaParts,
   egressViaText,
   folderName,
   foldersOfAgent,
@@ -32,9 +35,11 @@ import {
   geminiNotShared,
   installableCli,
   installCommand,
+  isEmailVerificationCode,
   isHandheld,
   isPaused,
   isUrlWithoutCode,
+  keptSignIn,
   LOGIN_RECONNECT_MS,
   LoginReadError,
   locationText,
@@ -281,8 +286,23 @@ describe("connected computers helpers (ADR 0036)", () => {
     expect(m1()).toMatchObject({ online: true, standby: true });
     applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: true } as { type: string });
     expect(m1()).toMatchObject({ online: true, standby: false });
+    // Gone: the server says whether it is reconnecting or offline, so the list is asked again, not patched.
     applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: false } as { type: string });
-    expect(m1()?.online).toBe(false);
+    expect(m1()?.online).toBe(true);
+    expect(qc.getQueryState(list)?.isInvalidated).toBe(true);
+  });
+
+  test("gone, it never reads offline before the server says; back, its reconnecting ends at once", () => {
+    const qc = new QueryClient();
+    const list = keys.machines("o1");
+    const reconnecting = { kind: "reconnecting", since: "", eta: null, detail: null, away: true };
+    qc.setQueryData(list, [{ id: "m1", kind: "connected", online: true, lastSeenAt: null, maintenance: null }]);
+    const m1 = () => (qc.getQueryData(list) as { online: boolean; maintenance: unknown }[])[0];
+    applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: false } as { type: string });
+    expect(m1()?.online).toBe(true);
+    qc.setQueryData(list, [{ ...m1(), online: false, maintenance: reconnecting }]);
+    applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: true } as { type: string });
+    expect(m1()).toMatchObject({ online: true, maintenance: null });
   });
 
   test("put in standby after it went quiet: the list and its agents' computer read online again", () => {
@@ -294,8 +314,8 @@ describe("connected computers helpers (ADR 0036)", () => {
     const m1 = () => (qc.getQueryData(list) as { online: boolean; standby: boolean }[])[0];
     const t1 = () => (qc.getQueryData(target) as { target: { online: boolean } }).target;
     applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: false } as { type: string });
-    expect(m1()?.online).toBe(false);
-    expect(t1().online).toBe(false);
+    expect(qc.getQueryState(list)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(target)?.isInvalidated).toBe(true);
     applyMachineEvent(qc, "o1", { type: "machine.updated", machineId: "m1", standby: true } as { type: string });
     expect(m1()).toMatchObject({ online: true, standby: true });
     expect(t1().online).toBe(true);
@@ -442,7 +462,7 @@ describe("connected computers helpers (ADR 0036)", () => {
   });
 });
 
-test("an observed exit address updates live and is cleared across connection changes", () => {
+test("an observed exit address updates live, its country left to the server, and is cleared across connection changes", () => {
   const qc = new QueryClient();
   const list = keys.machines("o1");
   qc.setQueryData(list, [{ id: "m1", kind: "managed", online: true, egress: null }]);
@@ -451,7 +471,9 @@ test("an observed exit address updates live and is cleared across connection cha
   const current = () => qc.getQueryData<Machine[]>(list)?.[0]?.egress;
   const first = { ip: "8.8.8.8", country: "US", at: "2026-11-01T12:00:00Z" };
   event({ egress: first });
-  expect(current()).toEqual(first);
+  // The event can't tell whether it was seen on the route the agents take now: no flag until the list says.
+  expect(current()).toEqual({ ip: "8.8.8.8", at: first.at });
+  expect(qc.getQueryState(list)?.isInvalidated).toBe(true);
   event({ egress: { ip: "1.1.1.1", country: 42, at: first.at } });
   expect(current()).toEqual({ ip: "1.1.1.1", at: first.at });
   event({ egress: { ip: "<bad>", at: first.at } });
@@ -459,8 +481,6 @@ test("an observed exit address updates live and is cleared across connection cha
   event({ egress: null });
   expect(current()).toBeNull();
   event({ egress: first });
-  applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: false } as { type: string });
-  expect(current()).toBeNull();
   applyMachineEvent(qc, "o1", { type: "machine.status", machineId: "m1", online: true } as { type: string });
   expect(current()).toBeNull();
   qc.clear();
@@ -502,6 +522,11 @@ describe("the shared folder (ADR 0115)", () => {
       to: "/org/$orgId/settings/computers/$machineId",
       params: { machineId: "m1" },
     });
+    // The workspace's own Cloud computer: Storage, where its disk shows.
+    expect(openTarget({ ...notice, latest: { diskUse: 0.91, storage: true } } as AppNotification)).toEqual({
+      to: "/org/$orgId/settings/$section",
+      params: { section: "storage" },
+    });
     // A computer without Google Chrome (ADR 0133): its own headline, and it opens that computer too.
     const noChrome = { ...notice, kind: "computer_no_chrome", latest: {} } as AppNotification;
     expect(workspaceHeadline(noChrome)).toBe("machines.chromeMissingNotice");
@@ -524,6 +549,31 @@ describe("the shared folder (ADR 0115)", () => {
       'machines.shared.size{"size":"3.2 GB"} · machines.shared.free{"free":"43 GB"}',
     );
     expect(sharedFolderFacts(t, "en", null)).toBe("machines.shared.measuring");
+  });
+
+  test("a computer's storage: its size, what is in use, what takes it by kind with the rest as Other, and when it fills up", () => {
+    const parts = { projects: 20, apps: 10, agents: 30, caches: 8, system: 0 };
+    const s = computerStorage({ freeGb: 20, use: 0.8, sharedGb: null, sizeGb: 100, parts });
+    expect(s).toMatchObject({ sizeGb: 100, usedGb: 80, freeGb: 20, full: false });
+    // A kind that takes nothing draws nothing; what no kind covers is Other, in its gray.
+    expect(s?.parts.map((p) => [p.key, p.gb])).toEqual([
+      ["projects", 20],
+      ["apps", 10],
+      ["agents", 30],
+      ["caches", 8],
+      ["other", 12],
+    ]);
+    expect(s?.parts.at(-1)).toMatchObject({ light: "#9a9a94", dark: "#6f6f6a" });
+    expect(new Set(s?.parts.map((p) => p.light)).size).toBe(5);
+    expect(computerStorage({ freeGb: 10, use: 0.9, sharedGb: null, sizeGb: 100, parts })?.full).toBe(true);
+    // Counted over what df says is used (rounding): no negative Other.
+    expect(computerStorage({ freeGb: 40, use: 0.6, sharedGb: null, sizeGb: 100, parts })?.parts.at(-1)?.key).toBe(
+      "caches",
+    );
+    // An older runner: the size from what is free and the share in use, no parts yet.
+    expect(computerStorage({ freeGb: 25, use: 0.75, sharedGb: null })).toMatchObject({ sizeGb: 100, parts: [] });
+    expect(computerStorage({ freeGb: 25, use: null, sharedGb: null })).toBeNull();
+    expect(computerStorage(null)).toBeNull();
   });
 
   test("why a sign-in ended: a line per code, the CLI's words under three of them, none when canceled", () => {
@@ -552,6 +602,15 @@ describe("the shared folder (ADR 0115)", () => {
     // An older runner sends no code, a newer one may send one this app doesn't know: the plain line.
     for (const code of [undefined, null, "", "something_new", "toString"]) {
       expect(loginFailureLine(code)).toEqual({ key: `${add}.failed`, detail: false });
+    }
+  });
+
+  test("Claude's email verification code is told from the sign-in code, as Claude Code's login tells it", () => {
+    for (const digits of ["482913", " 482 913 ", "482-913", "1234", "1234567890"]) {
+      expect(isEmailVerificationCode(digits)).toBe(true);
+    }
+    for (const other of ["", "123", "12345678901", "c0de-from-claude#st4te", "482913#st4te", "hunter2"]) {
+      expect(isEmailVerificationCode(other)).toBe(false);
     }
   });
 
@@ -625,6 +684,11 @@ describe("one click where a tool is off (ADR 0036 §8)", () => {
     expect(cliOneClick(pc, "u-bia", "codex")).toBeNull();
     expect(cliOneClick({ ...pc, os: "darwin" }, "u-bia", "codex")).toEqual({ kind: "allow" });
     expect(cliOneClick({ ...pc, os: "linux", mode: "system" }, "u-bia", "claude")).toBeNull();
+    // A system-mode runner that installs its own copy for all of its agents' users: the same button.
+    const agents = { ...pc, os: "linux", mode: "system" as const, cliFetchable: ["claude", "codex"] };
+    expect(cliOneClick(agents, "u-bia", "codex")).toEqual({ kind: "allow" });
+    expect(cliOneClick(agents, "u-caio", "claude")).toEqual({ kind: "ask", ownerId: "u-bia", ownerName: "Bia Rocha" });
+    expect(cliOneClick({ ...agents, cliFetchable: ["claude"] }, "u-bia", "codex")).toBeNull();
     expect(cliOneClick({ ...pc, kind: "managed" }, "u-bia", "claude")).toBeNull();
     expect(installableCli("claude_code")).toBe("claude");
     const words = { program: "Claude Code", computer: "PC" };
@@ -673,6 +737,26 @@ describe("one click where a tool is off (ADR 0036 §8)", () => {
         computer: "Computador da Acme",
       })?.text,
     ).toBe(t("aiAccounts.connect.needsCloud.stuck", { computer: "Computador da Acme", program: "Codex" }));
+  });
+
+  test("Devin on a Windows computer: the plan's line says why it doesn't run there, and the way out", async () => {
+    const { resources } = await import("@agenteschat/i18n");
+    const i18next = (await import("i18next")).default;
+    const instance = i18next.createInstance();
+    void instance.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
+    const t = instance.t;
+    const line = (kind: "devin" | "grok", os: string) =>
+      gateLine(t, {
+        gate: { state: "unsupported", reason: "system", os },
+        edition: "selfhost",
+        kind,
+        computer: "Estudio-PC",
+      })?.text;
+    expect(line("devin", "windows")).toBe(
+      "O Estudio-PC usa Windows, onde o Devin ainda não roda: lá a CLI dele não consegue manter separado o login de cada conta. Use o Devin num computador Mac ou Linux, ou escolha outra IA.",
+    );
+    // Any other plan off its system keeps the plain line.
+    expect(line("grok", "windows")).toBe(t("brain.reasons.system", { computer: "Estudio-PC", program: "Grok Build" }));
   });
 
   test("a CLI the apps don't install: the line to run there, for every agent's user in system mode", async () => {
@@ -829,16 +913,48 @@ describe("one click where a tool is off (ADR 0036 §8)", () => {
   });
 });
 
-test("whose internet the workspace's computer uses: the computer and who connected it, only while it is online", () => {
+test("whose internet a borrowing computer uses: the computer in the line, who connected it on its name's tip", () => {
   const t = ((key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ""}`) as never;
   const via = { machineId: "m-ana", name: "Ana's iMac", userName: "Ana" };
   expect(egressViaText(t, { kind: "managed", online: true, egressVia: via })).toBe(
-    'machines.egress.viaBy{"name":"Ana\'s iMac","person":"Ana"}',
-  );
-  expect(egressViaText(t, { kind: "managed", online: true, egressVia: { ...via, userName: null } })).toBe(
     'machines.egress.via{"name":"Ana\'s iMac"}',
   );
+  const words = ((key: string, o?: Record<string, string>) =>
+    key === "machines.egress.via" ? `Agents use the internet of ${o?.name}` : `Connected by ${o?.name}`) as never;
+  expect(egressViaParts(words, { kind: "managed", online: true, egressVia: via })).toEqual({
+    before: "Agents use the internet of ",
+    name: "Ana's iMac",
+    after: "",
+    by: "Connected by Ana",
+  });
+  expect(
+    egressViaParts(words, { kind: "managed", online: true, egressVia: { ...via, userName: null } })?.by,
+  ).toBeNull();
+  expect(egressViaParts(words, { kind: "managed", online: false, egressVia: via })).toBeNull();
   expect(egressViaText(t, { kind: "managed", online: false, egressVia: via })).toBeNull();
-  expect(egressViaText(t, { kind: "connected", online: true, egressVia: via })).toBeNull();
+  // A self-hosted server's own computer, or one marked the workspace's, borrows too (the server sends it only then).
+  expect(egressViaText(t, { kind: "host", online: true, egressVia: via })).toBe(
+    'machines.egress.via{"name":"Ana\'s iMac"}',
+  );
+  expect(egressViaParts(words, { kind: "host", online: true, egressVia: via })?.name).toBe("Ana's iMac");
+  expect(egressViaText(t, { kind: "connected", online: true, egressVia: null })).toBeNull();
+  // Lent "only" and that computer offline: the workspace's computer says its agents have no internet, and whose.
+  expect(egressOfflineText(t, { kind: "managed", egressOffline: via })).toBe(
+    'machines.egress.offline{"name":"Ana\'s iMac"}',
+  );
+  // Online, but passing nothing on: said as that, not as offline.
+  expect(egressOfflineText(t, { kind: "managed", egressOffline: { ...via, stalled: true } })).toBe(
+    'machines.egress.stalled{"name":"Ana\'s iMac"}',
+  );
+  expect(egressOfflineText(t, { kind: "managed", egressOffline: null })).toBeNull();
+  expect(egressOfflineText(t, { kind: "managed" })).toBeNull();
   expect(egressViaText(t, { kind: "managed", online: true, egressVia: null })).toBeNull();
+});
+
+test("keptSignIn: signing in again that came back as another account offers to keep it, nothing else does", () => {
+  const failed = { state: "failed", signedInAs: "bob@example.com" } as AccountLoginStatus;
+  expect(keptSignIn("acct_1", failed)).toBe("bob@example.com");
+  expect(keptSignIn(undefined, failed)).toBeNull();
+  expect(keptSignIn("acct_1", { state: "failed" } as AccountLoginStatus)).toBeNull();
+  expect(keptSignIn("acct_1", undefined)).toBeNull();
 });

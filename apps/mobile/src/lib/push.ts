@@ -18,9 +18,10 @@ import {
   readPushData,
   systemToken,
 } from "./push-payload";
+import { keptRegistration, PUSH_REGISTERED, registrationDue, registrationKey } from "./push-registration";
 import { accountsSharing, placeAccounts, placeKey, signedInServers } from "./server";
 import { pushPlace, serverOf } from "./server-choice";
-import { readValue, STORED, writeValue } from "./storage";
+import { readValue, readValueSync, STORED, writeValue } from "./storage";
 
 /**
  * Push notifications (ADR 0035 §4, ADR 0152, ADR 0178). The system's prompt comes only after our sheet on Conversas
@@ -79,6 +80,24 @@ export async function ensureAndroidChannel(name: string, description: string) {
     name,
     description,
     importance: Notifications.AndroidImportance.HIGH,
+  }).catch(() => {});
+}
+
+/**
+ * Android's channel for a call that rings (ADR 0297): the highest importance, with the system's sound, so it shows over
+ * what is on screen. The server names it on a ringing call's push.
+ */
+export const CALLS_CHANNEL = "calls";
+
+export async function ensureCallsChannel(name: string, description: string) {
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync(CALLS_CHANNEL, {
+    name,
+    description,
+    importance: Notifications.AndroidImportance.MAX,
+    sound: "default",
+    vibrationPattern: [0, 400, 300, 400],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   }).catch(() => {});
 }
 
@@ -146,7 +165,9 @@ const REGISTER_WAIT_MS = 15_000;
 
 /**
  * Registers this phone for pushes. With `ask`, shows the system prompt when not decided yet; without
- * it, only registers when permission is already granted. Returns whether a token was registered.
+ * it, only registers when permission is already granted. Returns whether a token was registered. Unasked, a
+ * registration the servers already took (the same token, language and servers, within a day: `registrationDue`) isn't
+ * sent again.
  */
 export function registerForPush(registration: Registration): Promise<boolean> {
   const run = queue.then(() => register(registration));
@@ -186,6 +207,12 @@ async function register({ ask, locale, token: given }: Registration): Promise<bo
   // that hears it.
   const here = placeKey();
   const places = pushServers();
+  const key = registrationKey(
+    device,
+    places.map((p) => [p, accountsSharing(p)] as const),
+  );
+  const kept = readValueSync(PUSH_REGISTERED);
+  if (!ask && !registrationDue(kept, key, Date.now()) && (await readValue(STORED.pushToken)) === token) return true;
   const results = await Promise.all(places.filter((p) => p !== here).map((p) => registerOn(p, device)));
   if (places.includes(here)) results.push(await registerOn(here, device));
   if (!results.some(Boolean)) return false;
@@ -194,6 +221,8 @@ async function register({ ask, locale, token: given }: Registration): Promise<bo
   const previous = await readValue(STORED.pushToken);
   await writeValue(STORED.pushToken, token);
   await writeValue(STORED.pushOff, null);
+  // Kept only when every server took it: one that didn't is sent it again at the next launch.
+  await writeValue(PUSH_REGISTERED, results.every(Boolean) ? keptRegistration(key, Date.now()) : null);
   if (previous && previous !== token) await Promise.all(pushServers().map((server) => forgetToken(previous, server)));
   return true;
 }
@@ -271,6 +300,8 @@ async function forgetToken(token: string, server: string): Promise<void> {
  */
 export async function unregisterPush({ optOut = true }: { optOut?: boolean } = {}): Promise<void> {
   if (optOut) await writeValue(STORED.pushOff, "1");
+  // The servers no longer have it: the next registration goes whatever it says.
+  await writeValue(PUSH_REGISTERED, null);
   const token = await readValue(STORED.pushToken);
   if (!token) return;
   await Promise.all(pushServers().map((server) => forgetToken(token, server)));
@@ -279,6 +310,7 @@ export async function unregisterPush({ optOut = true }: { optOut?: boolean } = {
 
 /** Signing out of one server while others stay (ADR 0154): only that one stops pushing to this phone. Never throws. */
 export async function unregisterPushOn(server: string): Promise<void> {
+  await writeValue(PUSH_REGISTERED, null);
   const token = await readValue(STORED.pushToken);
   if (token) await forgetToken(token, server);
 }
