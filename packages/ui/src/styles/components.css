@@ -16613,8 +16613,22 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   border-radius: calc(var(--radius-section) - var(--tile-aura));
   pointer-events: none;
 }
-.ac-call-tile__aura > .ac-aura {
+/* On the agent's own sky its own tones barely show: a light line with a white light running round it, the tile's
+   labels' ink, reads on every agent's color in both themes. */
+.ac-call-tile__aura > .ac-aura,
+[data-theme="dark"] .ac-call-tile__aura > .ac-aura {
   --aura-width: var(--tile-aura);
+  --aura-glow: var(--on-dark);
+  --aura-glow-alpha: 0.45;
+  --aura-sweep:
+    transparent 0deg, transparent 170deg, color-mix(in srgb, var(--on-dark) 60%, transparent) 290deg,
+    var(--on-dark) 360deg;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-call-tile__aura > .ac-aura,
+  [data-theme="dark"] .ac-call-tile__aura > .ac-aura {
+    --aura-glow-alpha: 0.85;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ac-call-tile__aura .ac-aura__light {
