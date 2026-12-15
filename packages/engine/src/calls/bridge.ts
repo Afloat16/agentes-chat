@@ -97,7 +97,8 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
           and(
             eq(callParticipants.callId, call.id),
             eq(callParticipants.userId, who.id),
-            sql`${callParticipants.updatedAt} <= ${stamp.toISOString()}::timestamptz`,
+            // The media server stamps whole seconds: a device that connects within its join's second still arrives.
+            sql`(${callParticipants.state} = 'joining' or ${callParticipants.updatedAt} <= ${stamp.toISOString()}::timestamptz)`,
           ),
         )
         .returning({ id: callParticipants.id });
