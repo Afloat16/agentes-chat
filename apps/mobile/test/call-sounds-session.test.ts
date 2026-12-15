@@ -14,21 +14,32 @@ mock.module("../src/lib/voice-session", () => ({
   playSystemSound: () => false,
   systemSounds: false,
 }));
-mock.module("expo-file-system", () => ({
-  Paths: { cache: "cache" },
-  File: class {
+// Every export the app takes from it: bun's module mocks are shared by the test files a worker runs.
+mock.module("expo-file-system", () => {
+  class Directory {
+    uri: string;
+    constructor(...parts: unknown[]) {
+      this.uri = parts.map(String).join("/");
+    }
+    exists = true;
+    create() {}
+  }
+  class File {
     uri: string;
     exists = true;
-    constructor(...parts: string[]) {
-      this.uri = parts.join("/");
+    constructor(...parts: unknown[]) {
+      this.uri = parts.map(String).join("/");
     }
     write() {}
-  },
-}));
+  }
+  return { Directory, File, Paths: { cache: "cache", document: "docs" } };
+});
 // Each player the app makes, with whether it keeps the audio session once its sound ends.
 const made: { uri: string; keeps: boolean }[] = [];
 mock.module("expo-audio", () => ({
   setAudioModeAsync: async () => undefined,
+  getRecordingPermissionsAsync: async () => ({ granted: true }),
+  requestRecordingPermissionsAsync: async () => ({ granted: true }),
   createAudioPlayer: (source: { uri: string }, options?: { keepAudioSessionActive?: boolean }) => {
     made.push({ uri: source.uri, keeps: options?.keepAudioSessionActive === true });
     return { volume: 1, currentTime: 0, play: () => undefined, seekTo: async () => undefined };
