@@ -16591,6 +16591,11 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   height: 100%;
   object-fit: cover;
 }
+/* An agent's sky (`CallTileSky`): the box its canvas fills and measures. */
+.ac-call-sky {
+  position: relative;
+  display: block;
+}
 .ac-call-tile__face {
   display: grid;
   height: 52%;

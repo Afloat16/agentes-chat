@@ -1,3 +1,4 @@
+import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
 import type {
   CallParticipant,
@@ -78,6 +79,13 @@ export interface Tile {
   capped: boolean;
   /** An agent showing its computer's screen in the call (a tap opens it). */
   screen: boolean;
+}
+
+/** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
+export function rippleModeOf(tile: Tile): RippleMode {
+  if (tile.speaking) return "speaking";
+  if (tile.chip === "thinking") return "thinking";
+  return tile.chip === "joining" ? "quiet" : "listening";
 }
 
 /** Speaking shows as the ring and listening is the rest state: only what the face can't say gets a chip. */

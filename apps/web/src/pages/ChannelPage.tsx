@@ -497,7 +497,7 @@ import { queryVisible } from "@/lib/activity-dom";
 import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
 import { inTextField, selectingIn } from "@/lib/context-menu";
-import { desktopPlatform, thisMac, useDocumentTitle } from "@/lib/desktop";
+import { desktopPlatform, thisMac } from "@/lib/desktop";
 import { reportError } from "@/lib/error-reports";
 import { holdOnScreen } from "@/lib/island";
 import { composes, typingInField } from "@/lib/keys";
@@ -512,6 +512,7 @@ import {
   useFilePanel,
   useThreadPanel,
 } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { reportPainted } from "@/lib/perf";
 import { hydrateSavedChat } from "@/lib/snapshot-store";
 import { useToast } from "@/lib/toast";
@@ -843,11 +844,9 @@ export function ChannelPage({
   // A DM's link (a message link copied there) names its channel: the DM's own page opens it, at the message.
   const dms = useDms(org.id);
   const dm = channel ? undefined : dms.data?.find((d) => d.channelId === channelId);
-  // "#loja · Acme": the window's name in the app (Window menu, Mission Control), the tab's in a browser.
-  // A personal workspace's group conversation goes by its name as written (ADR 0159).
-  useDocumentTitle(
-    channel && !fallback && !thread ? `${isPersonal(org) ? "" : "#"}${channel.name} · ${org.name}` : undefined,
-  );
+  // "#loja · Acme": the tab's title, the window's name in the app (Window menu, Mission Control). A personal
+  // workspace's group conversation goes by its name as written (ADR 0159). A DM's and a thread's pages name their own.
+  usePageTitle(channel && !fallback && !thread ? [`${isPersonal(org) ? "" : "#"}${channel.name}`] : null);
 
   if (channels.isPending && !fallback) return <ChannelSkeleton />;
   if (dm) {

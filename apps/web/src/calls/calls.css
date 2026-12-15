@@ -37,10 +37,6 @@
   aspect-ratio: 16 / 9;
 }
 
-.call-tile-slot__sky {
-  height: 100%;
-}
-
 /* An agent's computer on its tile: the whole screen, as tall as the tile and centred, never cut at an edge. Laid
    over the tile, so nothing else the live view holds can push it. */
 .call-agent-screen {
