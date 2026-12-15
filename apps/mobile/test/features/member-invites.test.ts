@@ -6,12 +6,13 @@ import {
   addressesLeft,
   addressState,
   batchNews,
+  cargoPicks,
+  cargoWords,
   focusedFirst,
   invitationLine,
   invitationRoles,
   invitationSender,
   invitersOf,
-  joinRoleWord,
   memberActions,
   memberLine,
   offeredChannels,
@@ -49,7 +50,7 @@ const invitation = (over: Partial<InvitationWithStatus> & { id: string }): Invit
 describe("Membros e convites (ADR 0090)", () => {
   test("a request says how it came; only an unproven ask through the link reads as unverified", async () => {
     const pt = await translator("pt-BR");
-    const asked = { email: "rui@acme.com", createdAt: later(-5), verified: false, confirmed: false };
+    const asked = { email: "rui@acme.com", createdAt: later(-5), verified: false };
     expect(waitingLine(pt, "pt-BR", asked, NOW)).toStartWith("Pediu pelo link em ");
     expect(waitingLine(pt, "pt-BR", asked, NOW)).toContain("rui@acme.com · não verificado");
     const suggested = { ...asked, suggestedBy: "Ana" };
@@ -59,12 +60,7 @@ describe("Membros e convites (ADR 0090)", () => {
 
   test("a suggestion's chips name who suggested it: nobody at that address asked", async () => {
     const en = await translator("en");
-    const chips = requestChips(
-      en,
-      "en",
-      { createdAt: later(-5), verified: false, confirmed: false, suggestedBy: "Ana" },
-      NOW,
-    );
+    const chips = requestChips(en, "en", { createdAt: later(-5), verified: false, suggestedBy: "Ana" }, NOW);
     expect(chips.unverified).toBeNull();
     expect(chips.asked).toContain("Ana");
   });
@@ -103,6 +99,13 @@ describe("Membros e convites (ADR 0090)", () => {
     expect(invitationLine(pt, "pt-BR", inv, ROLES, { sender }, NOW)).toBe("Admin · convite seu · expira em 6 dias");
     const resent = invitationLine(pt, "pt-BR", inv, ROLES, { resentUntil: later(7) }, NOW);
     expect(resent).toStartWith("Admin · mandado de novo · vale até ");
+    // An email that never arrived says why, even over a resend still waiting for its own answer.
+    const bounced = invitation({ id: "b", roleIds: [ADMIN.id], undelivered: "suppressed" });
+    expect(invitationLine(pt, "pt-BR", bounced, ROLES, { resentUntil: later(7) }, NOW)).toStartWith(
+      "Admin · não chegou: o provedor de e-mail bloqueou este endereço",
+    );
+    const refused = invitation({ id: "r", undelivered: "rejected", expiresAt: later(-1) });
+    expect(invitationLine(pt, "pt-BR", refused, ROLES, {}, NOW)).toMatch(/^Membro · expirou /);
   });
 
   test("who sent an invitation", async () => {
@@ -121,14 +124,15 @@ describe("Membros e convites (ADR 0090)", () => {
     expect(sentWords(false).copied).toBe("copiedNoEmail");
   });
 
-  test("a person's menu: a message to anyone but oneself, removing or leaving only when allowed, none when empty", () => {
-    expect(memberActions(false, true)).toEqual(["dm", "remove"]);
-    expect(memberActions(false, false)).toEqual(["dm"]);
+  test("a person's menu: only cargos and removing (or leaving), so a plain member's rows have none", () => {
+    expect(memberActions(false, true)).toEqual(["remove"]);
+    expect(memberActions(false, false)).toEqual([]);
+    expect(memberActions(false, true, true)).toEqual(["roles", "remove"]);
     expect(memberActions(true, true)).toEqual(["leave"]);
     expect(memberActions(true, false)).toEqual([]);
   });
 
-  test("a person's line: their @handle, their role, or Membro, then when they were here", async () => {
+  test("a person's line: their role, or Membro, then when they were here", async () => {
     const pt = await translator("pt-BR");
     const joinedAt = later(-30);
     const person = { role: "member" as const, roleIds: [], online: true, lastSeenAt: null, joinedAt };
@@ -137,7 +141,6 @@ describe("Membros e convites (ADR 0090)", () => {
     expect(memberLine(pt, "pt-BR", admin, ROLES, NOW)).toStartWith("Admin · ativo ");
     const fresh = { ...person, online: false };
     expect(memberLine(pt, "pt-BR", fresh, ROLES, NOW)).toStartWith("Membro · entrou ");
-    expect(memberLine(pt, "pt-BR", { ...person, handle: "bia" }, ROLES, NOW)).toBe("@bia · Membro · ativo agora");
   });
 
   test("who invites: owners and whoever holds a role that gives it, administrators included", () => {
@@ -160,16 +163,16 @@ describe("Membros e convites (ADR 0090)", () => {
 });
 
 describe("Convidar pessoas (ADR 0090 §5)", () => {
-  test("addresses are read the way they're pasted, once each, each with no role yet", () => {
-    const list = withAddresses([], 'Ana Silva <ana@acme.com>, "rui@acme.com"; mailto:bia@acme.com');
-    expect(list.map((a) => a.email)).toEqual(["ana@acme.com", "rui@acme.com", "bia@acme.com"]);
-    expect(list.every((a) => a.valid && a.roleId === null)).toBe(true);
-    const picked = [{ email: "ana@acme.com", valid: true, roleId: ADMIN.id }];
-    expect(withAddresses(picked, "ANA@acme.com lia@acme.com")).toEqual([
+  test("addresses are read the way they're pasted, once each", () => {
+    const list = withAddresses([], 'Ana Silva <ana@example.com>, "rui@example.com"; mailto:bia@example.com');
+    expect(list.map((a) => a.email)).toEqual(["ana@example.com", "rui@example.com", "bia@example.com"]);
+    expect(list.every((a) => a.valid)).toBe(true);
+    const picked = [{ email: "ana@example.com", valid: true }];
+    expect(withAddresses(picked, "ANA@example.com lia@example.com")).toEqual([
       ...picked,
-      { email: "lia@acme.com", valid: true, roleId: null },
+      { email: "lia@example.com", valid: true },
     ]);
-    expect(withAddresses([], "ana@")).toEqual([{ email: "ana@", valid: false, roleId: null }]);
+    expect(withAddresses([], "ana@")).toEqual([{ email: "ana@", valid: false }]);
   });
 
   test("typing stays in the field until a separator; a pasted list goes at once", () => {
@@ -195,14 +198,14 @@ describe("Convidar pessoas (ADR 0090 §5)", () => {
 
   test("only addresses to fix stay after sending", () => {
     const addresses = [
-      { email: "ana@acme.com", valid: true, roleId: null },
-      { email: "rui@acme.com", valid: true, roleId: null },
-      { email: "x@bad", valid: true, roleId: null },
-      { email: "nope", valid: false, roleId: null },
+      { email: "ana@example.com", valid: true },
+      { email: "rui@example.com", valid: true },
+      { email: "x@bad", valid: true },
+      { email: "nope", valid: false },
     ];
     const results: BatchInviteResult[] = [
-      { email: "ana@acme.com", status: "invited" },
-      { email: "rui@acme.com", status: "already_member" },
+      { email: "ana@example.com", status: "invited" },
+      { email: "rui@example.com", status: "already_member" },
       { email: "x@bad", status: "invalid_email" },
     ];
     expect(addressesLeft(addresses, results).map((a) => a.email)).toEqual(["x@bad", "nope"]);
@@ -249,30 +252,54 @@ describe("Invite people in a personal workspace (ADR 0159 §4)", () => {
   const src = (file: string) =>
     readFileSync(join(import.meta.dir, "..", "..", "src", "features", "members", file), "utf8");
 
-  test("each address's role in plain words: uses the agents, helps run it, any other role by its name", async () => {
+  test("the cargos in plain words: uses the agents, helps run it, any other cargo by its name", async () => {
     const pt = await translator("pt-BR");
-    expect(joinRoleWord(pt, ROLES, null, true)).toBe("Usa os agentes");
-    expect(joinRoleWord(pt, ROLES, ADMIN.id, true)).toBe("Ajuda a cuidar daqui");
-    expect(joinRoleWord(pt, ROLES, SALES.id, true)).toBe("Vendas");
-    // A role no longer there reads as no role.
-    expect(joinRoleWord(pt, ROLES, "r-gone", true)).toBe("Usa os agentes");
-    // A team's workspace: Membro, or the role's own name.
-    expect(joinRoleWord(pt, ROLES, null, false)).toBe("Membro");
-    expect(joinRoleWord(pt, ROLES, ADMIN.id, false)).toBe("Admin");
+    expect(cargoWords(pt, ROLES, [], true)).toBe("Usa os agentes");
+    expect(cargoWords(pt, ROLES, [ADMIN.id], true)).toBe("Ajuda a cuidar daqui");
+    expect(cargoWords(pt, ROLES, [SALES.id], true)).toBe("Vendas");
+    // A cargo no longer there reads as none.
+    expect(cargoWords(pt, ROLES, ["r-gone"], true)).toBe("Usa os agentes");
+    // A team's workspace: Membro, or the cargos' own names, top first.
+    expect(cargoWords(pt, ROLES, [], false)).toBe("Membro");
+    expect(cargoWords(pt, ROLES, [SALES.id, ADMIN.id], false)).toBe("Admin e Vendas");
   });
 
   test("it asks first who they are: family goes on, work switches it on the mode screen, locked for the rest", () => {
     const invite = src("InvitePeople.tsx");
-    expect(invite).toContain("if (personal && !family) return <WhoQuestion onFamily={() => setFamily(true)} />;");
+    // The question and the form are a step each: family pushes the form over the question, the system's back
+    // returns to it, and sending leaves both.
+    expect(invite).toContain("if (personal && !family)");
+    expect(invite).toContain(
+      'onFamily={() => router.push({ pathname: "/invite-people", params: { ...forwarded(params), family: "1" } })}',
+    );
+    expect(invite).not.toContain("setFamily");
+    expect(invite).toContain("if (family && router.canDismiss()) router.dismiss(2);");
     expect(invite).toContain('router.push("/settings/mode")');
     expect(invite).toContain('t(switches ? "personalMode.invite.workText" : "personalMode.invite.workLocked")');
-    expect(invite).toContain("joinRoleWord(t, roles, a.roleId, personal)");
+    // Its Cargo field is "Pode", in the plain words.
+    const fields = src("InviteFields.tsx");
+    expect(fields).toContain('const roleLabel = personal ? t("invites.rolePersonal") : t("members.role");');
+    expect(fields).toContain("cargoWords(t, roles, d.roleIds, true)");
   });
 
-  test("the role sheet offers the two plain choices first, then every other role this person may give", () => {
-    const sheets = src("InviteSheets.tsx");
-    expect(sheets).toContain('label: personal ? t("members.dialog.role.uses") : t("roles.member"),');
-    expect(sheets).toContain("...givable.filter((r) => r.key !== helper.id),");
+  test("the Cargo choice offers the two plain choices first, then every other cargo this person may give", async () => {
+    const pt = await translator("pt-BR");
+    const vendas = role({ id: "r-vendas2", name: "Suporte", position: 2 });
+    const above = role({ id: "r-dir", name: "Diretoria", position: 0, givable: false });
+    const all = [ADMIN, SALES, vendas, above];
+    expect(cargoPicks(pt, all, [], true).map((p) => [p.id, p.label, p.on])).toEqual([
+      [null, "Usa os agentes", true],
+      [ADMIN.id, "Ajuda a cuidar daqui", false],
+      [SALES.id, "Vendas", false],
+      [vendas.id, "Suporte", false],
+    ]);
+    // A team's: Membro first, then the cargos below the viewer, several at once.
+    expect(cargoPicks(pt, all, [SALES.id, vendas.id], false).map((p) => [p.label, p.on])).toEqual([
+      ["Membro", false],
+      ["Admin", false],
+      ["Vendas", true],
+      ["Suporte", true],
+    ]);
   });
 });
 

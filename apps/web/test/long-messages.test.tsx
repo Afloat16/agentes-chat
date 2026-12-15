@@ -1,12 +1,22 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { ApiError, type Message } from "@agenteschat/client";
+import { ApiError, keys, type Message } from "@agenteschat/client";
 import { LONG_MESSAGE, MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, comfortable, createFakeApi, ENG_ID, NOW, ORG_ID, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  comfortable,
+  createFakeApi,
+  ENG_ID,
+  GENERAL_ID,
+  NOW,
+  ORG_ID,
+  seedState,
+  withChatPrefs,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
@@ -31,6 +41,25 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", {
   },
 });
 
+// Deliver the first layout of a visible message, as the browser does before painting it.
+let originalObserver: typeof ResizeObserver;
+beforeAll(() => {
+  originalObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class extends originalObserver {
+    constructor(private readonly report: ResizeObserverCallback) {
+      super(report);
+    }
+    override observe(target: Element) {
+      if (target.classList.contains("msg-clip")) {
+        queueMicrotask(() => this.report([{ target } as ResizeObserverEntry], this));
+      }
+    }
+  };
+});
+afterAll(() => {
+  globalThis.ResizeObserver = originalObserver;
+});
+
 afterEach(() => cleanup());
 
 const said = (id: string, who: string, body: string, minutes: number, extra: Partial<Message> = {}) =>
@@ -47,7 +76,10 @@ const said = (id: string, who: string, body: string, minutes: number, extra: Par
   }) as Message;
 
 const open = async (state = seedState()) => {
-  const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(comfortable(state)) });
+  const prefs = state.me?.organizations[0]?.chatPrefs;
+  comfortable(state);
+  withChatPrefs(state, { ...state.me?.organizations[0]?.chatPrefs, ...prefs });
+  const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
   await settle(10);
   return { ...r, state };
 };
@@ -60,6 +92,8 @@ const composer = () => screen().getByRole("combobox", { name: /Mensagem para/ })
 
 describe("a tall message in the conversation", () => {
   const body = `${TALL}\n\n${Array.from({ length: 80 }, (_, i) => `Linha ${i + 1} com **números**.`).join("\n\n")}`;
+  // Someone else's newer message: the tall one is no longer the newest, which shows whole however long.
+  const later = said("z1", "u-joao", "ok", 1);
 
   test("shows clipped with Ver mais, a person's and an agent's alike; a short one shows whole", async () => {
     await open(
@@ -81,34 +115,204 @@ describe("a tall message in the conversation", () => {
     expect(row("p1").textContent).toContain("Linha 80 com números.");
   });
 
+  test("full messages shows both people and agents without a cut or See more", async () => {
+    await open(
+      withChatPrefs(
+        seedState({
+          messages: [said("p1", "u-joao", body, 3), said("a1", ADA_ID, body, 2)],
+        }),
+        { fullMessages: true },
+      ),
+    );
+    for (const id of ["p1", "a1"]) {
+      expect(row(id).querySelector(".msg-clip--cut")).toBeNull();
+      expect(within(row(id)).queryByRole("button", { name: "Ver mais" })).toBeNull();
+      expect(row(id).textContent).toContain("Linha 80 com números.");
+    }
+  });
+
+  test("a synced preference unfolds and refolds a mounted message", async () => {
+    const { state, services } = await open(
+      withChatPrefs(seedState({ messages: [said("a1", ADA_ID, body, 2), later] })),
+    );
+    const words = row("a1").querySelector(".msg-clip");
+    for (const fullMessages of [true, false]) {
+      withChatPrefs(state, { fullMessages });
+      await act(async () => services.queryClient.invalidateQueries({ queryKey: keys.me }));
+      await settle(4);
+      expect(row("a1").querySelector(".msg-clip")).toBe(words);
+      expect(row("a1").querySelector(".msg-clip--cut") !== null).toBe(!fullMessages);
+      expect(within(row("a1")).queryByRole("button", { name: "Ver mais" }) !== null).toBe(!fullMessages);
+    }
+  });
+
   test("my own tall message, with a word that never breaks, clips the same way inside its bubble", async () => {
     const mine = `${TALL} ${"semespaco".repeat(300)}\n\n${body}`;
-    await open(seedState({ messages: [said("m1", "u-walter", mine, 2)] }));
+    await open(seedState({ messages: [said("m1", "u-walter", mine, 2), later] }));
     expect(row("m1").querySelector(".ac-msg__text > .md.msg-clip--cut")).not.toBeNull();
     expect(within(row("m1")).getByRole("button", { name: "Ver mais" })).toBeTruthy();
   });
 
-  test("Ver mais opens the whole message in a dialog, Markdown drawn, with Copiar", async () => {
+  test("Ver mais opens the whole message in place, for good: no dialog, no Ver menos, the focus on its words", async () => {
+    await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
+    const words = row("a1").querySelector<HTMLElement>(".ac-msg__text > .md.msg-clip--cut");
+    await act(async () => fireEvent.click(within(row("a1")).getByRole("button", { name: "Ver mais" })));
+    expect(screen().queryByRole("dialog")).toBeNull();
+    // The same words where they were, uncut, with nothing that folds them back.
+    expect(row("a1").querySelector(".ac-msg__text > .md.msg-clip")).toBe(words);
+    expect(words?.classList.contains("msg-clip--cut")).toBe(false);
+    expect(within(row("a1")).queryByRole("button", { name: /^Ver (mais|menos)$/ })).toBeNull();
+    expect(row("a1").querySelector<HTMLElement>(".msg-clip__foot")?.hidden).toBe(true);
+    expect(words?.querySelector("strong")?.textContent).toBe("números");
+    // The button that opened it is gone: the focus moves to the words, for keyboards and screen readers.
+    expect(document.activeElement === words).toBe(true);
+  });
+
+  test("Copiar texto stays in the message's ⋯ menu, with the whole message", async () => {
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: async (text: string) => void copied.push(text) },
     });
-    await open(seedState({ messages: [said("a1", ADA_ID, body, 2)] }));
-    await act(async () => fireEvent.click(within(row("a1")).getByRole("button", { name: "Ver mais" })));
-    const dialog = screen().getByRole("dialog", { name: /^Mensagem d[ae] / });
-    expect(dialog.textContent).toContain("Linha 80 com números.");
-    expect(dialog.querySelector(".msg-clip__whole strong")?.textContent).toBe("números");
-    // Whole there: the conversation's limits stay in the conversation.
-    expect(dialog.querySelector(".msg-clip")).toBeNull();
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Copiar" })));
+    await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
+    const more = within(row("a1")).getByRole("button", { name: "Mais ações da mensagem" });
+    more.focus();
+    await act(async () => {
+      fireEvent.keyDown(more, { key: "Enter" });
+      fireEvent.keyUp(more, { key: "Enter" });
+    });
+    await settle(2);
+    await act(async () =>
+      fireEvent.click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Copiar texto" })),
+    );
     await settle(2);
     expect(copied).toEqual([body]);
+  });
+
+  test("opening it lets go of the end: what grows below no longer pulls the list from the words", async () => {
+    const native = globalThis.ResizeObserver;
+    const observers: ResizeObserverCallback[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
+      const log = screen().getByRole("region", { name: "Mensagens" });
+      let height = 2000;
+      Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => height });
+      Object.defineProperty(log, "clientHeight", { configurable: true, value: 500 });
+      const grow = (to: number) =>
+        act(async () => {
+          height = to;
+          for (const cb of observers) cb([], {} as ResizeObserver);
+        });
+      await grow(2100);
+      expect(log.scrollTop).toBe(2100);
+      await act(async () => fireEvent.click(within(row("a1")).getByRole("button", { name: "Ver mais" })));
+      await grow(4100);
+      expect(log.scrollTop).toBe(2100);
+    } finally {
+      globalThis.ResizeObserver = native;
+    }
+  });
+
+  test("the newest message, the answer to my latest and one that mentions me show whole; older long ones clip", async () => {
+    await open(
+      seedState({
+        messages: [
+          said("a0", ADA_ID, body, 6),
+          said("j0", "u-joao", `@walter ${body}`, 5),
+          said("w1", "u-walter", "Me manda o relatório?", 4),
+          said("a1", ADA_ID, body, 3),
+          said("a2", ADA_ID, body, 2),
+        ],
+      }),
+    );
+    expect(row("a0").querySelector(".msg-clip--cut")).not.toBeNull();
+    for (const id of ["j0", "a1", "a2"]) {
+      expect({ id, cut: row(id).querySelector(".msg-clip--cut") !== null }).toEqual({ id, cut: false });
+      expect(within(row(id)).queryByRole("button", { name: "Ver mais" })).toBeNull();
+    }
+  });
+
+  test("shown whole once, it stays whole as newer messages arrive under it", async () => {
+    await open(seedState({ messages: [said("a1", ADA_ID, body, 2)] }));
+    expect(row("a1").querySelector(".msg-clip--cut")).toBeNull();
+    await act(async () => fireEvent.change(composer(), { target: { value: "obrigado" } }));
+    await act(async () => fireEvent.keyDown(composer(), { key: "Enter" }));
+    await settle(4);
+    expect(screen().getAllByRole("article").at(-1)?.textContent).toContain("obrigado");
+    expect(row("a1").querySelector(".msg-clip--cut")).toBeNull();
+    expect(within(row("a1")).queryByRole("button", { name: "Ver mais" })).toBeNull();
+  });
+
+  test("opened with Ver mais, it stays open after leaving the conversation and coming back", async () => {
+    const { router } = await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
+    await act(async () => fireEvent.click(within(row("a1")).getByRole("button", { name: "Ver mais" })));
+    for (const channelId of [GENERAL_ID, ENG_ID]) {
+      await act(() => router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId } }));
+      await settle(6);
+    }
+    expect(row("a1").querySelector(".msg-clip--cut")).toBeNull();
+    expect(within(row("a1")).queryByRole("button", { name: "Ver mais" })).toBeNull();
+  });
+
+  test("near the rule, a scrollbar that comes and goes with the cut never flips it between clipped and whole", async () => {
+    const native = globalThis.ResizeObserver;
+    const observers: ResizeObserverCallback[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
+      const words = row("a1").querySelector<HTMLElement>(".msg-clip") as HTMLElement;
+      // Whole, the list scrolls and its scrollbar narrows the column: the words run past the rule. Cut, the list fits,
+      // the scrollbar goes and the wider column holds them under it.
+      Object.defineProperty(words, "scrollHeight", {
+        configurable: true,
+        get: () => (words.classList.contains("msg-clip--cut") ? LONG_MESSAGE.over - 10 : LONG_MESSAGE.over + 10),
+      });
+      const states: boolean[] = [];
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          for (const cb of observers) cb([], {} as ResizeObserver);
+        });
+        states.push(words.classList.contains("msg-clip--cut"));
+      }
+      expect(states).toEqual([true, true, true, true, true, true]);
+    } finally {
+      globalThis.ResizeObserver = native;
+    }
   });
 
   test("the stylesheet's heights are the shared rule's", async () => {
     const css = (await Bun.file(`${ROOT}apps/web/src/layout.css`).text()).replace(/\s+/g, " ");
     expect(css).toContain(`.msg-clip--cut { max-height: ${LONG_MESSAGE.shows}px; overflow-y: clip;`);
+    // Ver mais sits on the fade's clear end, so the words show continuing right above it.
+    expect(css).toContain("mask-image: linear-gradient(#000 calc(100% - 128px), transparent calc(100% - 20px));");
+    expect(css).toContain(".msg-clip--cut + .msg-clip__foot { position: relative; margin-top: -20px; }");
+    // A scrollbar that takes width keeps its room whether the list scrolls or not: the column's width never follows it.
+    expect(css).toContain(
+      "@media (hover: hover) and (pointer: fine) { .channel__messages { scrollbar-gutter: stable; } }",
+    );
+  });
+
+  test("a Live or Spec block taller than its card: Ver mais opens it whole, and nothing folds it back", async () => {
+    for (const file of ["LiveBlock.tsx", "SpecBlock.tsx"]) {
+      const src = await Bun.file(`${ROOT}apps/web/src/components/blocks/${file}`).text();
+      const once = src.includes("{tall && !open && (") && src.includes('{t("channel.long.more")}');
+      expect({ file, once, less: src.includes("blocks.showLess") }).toEqual({ file, once: true, less: false });
+    }
   });
 });
 

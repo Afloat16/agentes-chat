@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { PERMISSION_TOOL } from "@agenteschat/adapters";
+import { channelTopic, orgTopic, PERMISSION_TOOL } from "@agenteschat/adapters";
 import { eq, schema, sql } from "@agenteschat/db";
 import {
   askStillOpen,
@@ -9,6 +9,7 @@ import {
   costlyGate,
   costlyKind,
   createAgent,
+  createRole,
   DIGEST_AFTER_MS,
   decideCostlyProposal,
   endsAsking,
@@ -21,13 +22,17 @@ import {
   LATER_MAX_LOOKS,
   LOOP_MAX,
   type OutboxJob,
+  pendingReturns,
   postAutonomyDigests,
   postPersonMessage,
   type RunAuthority,
+  runPermissionPrompt,
+  setMemberRoles,
   signatureOf,
   speakerFor,
   type ToolDefinition,
   teammatesFor,
+  UNREQUESTED_OPEN_PER_SLOT,
   updateAgent,
   wakeFollowUp,
 } from "../src";
@@ -67,14 +72,80 @@ const askFirst = () =>
     .set({ autonomyBrakes: { costly: "ask" } })
     .where(eq(schema.agents.id, f.agent.id));
 
-/** An agent's message nobody asked for (no run, no person at its root): a routine's or an alert's. */
-const alert = (agentId: string, body: string) =>
+/**
+ * An agent's message nobody asked for (no person at its root): an alert. `from`: the routine's background run that
+ * posts it (`routineSource`); none, the agent's own, each top-level one its own conversation.
+ */
+const alert = (agentId: string, body: string, from: string | null = null) =>
   insertMessage(f.db, {
     orgId: f.org.id,
     channelId: f.general.id,
-    author: { type: "agent", agentId, runId: null, hop: 1, stretchId: null },
+    author: { type: "agent", agentId, runId: from, hop: 1, stretchId: null },
     body,
   });
+
+/** A monitoring routine's background run of `agentId`: the alerts it posts are all for that routine. */
+async function routineSource(agentId: string) {
+  const [routine] = await f.db
+    .insert(schema.routines)
+    .values({
+      orgId: f.org.id,
+      agentId,
+      name: "Error monitor",
+      prompt: "Report new errors.",
+      target: { type: "channel", channelId: f.general.id },
+      triggerType: "event",
+      createdByUserId: f.owner.id,
+    })
+    .returning();
+  if (!routine) throw new Error("no routine");
+  const [fired] = await f.db
+    .insert(schema.routineRuns)
+    .values({
+      orgId: f.org.id,
+      routineId: routine.id,
+      at: new Date(),
+      trigger: "event",
+      event: { type: "webhook.received" },
+    })
+    .returning();
+  if (!fired) throw new Error("no routine run");
+  const routineBrief = {
+    routineId: routine.id,
+    routineRunId: fired.id,
+    name: "Error monitor",
+    creatorUserId: f.owner.id,
+    deliverTo: { channelId: f.general.id, threadId: null },
+    access: "act",
+    report: "when_new",
+    trigger: "event",
+    webhook: true,
+    dueAt: new Date().toISOString(),
+  };
+  const brief = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Error monitor",
+    meta: { routineBrief, background: true },
+  });
+  const [run] = await f.db
+    .insert(agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId,
+      channelId: f.general.id,
+      threadRootId: brief.id,
+      triggerMessageId: brief.id,
+      trigger: "mention",
+      hop: 1,
+      background: true,
+      status: "done",
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  return run.id;
+}
 
 /** A run of `agentId` working on `trigger`. */
 async function working(agentId: string, triggerId: string, status: "running" | "done" = "running") {
@@ -175,7 +246,7 @@ describe("asking means waiting (§1)", () => {
   });
 });
 
-test("§1: a follow-up of work nobody asked for, whose question is open, waits and looks again; it isn't canceled", async () => {
+test("§1: a follow-up of work nobody asked for, whose question is open, waits and looks again; it isn't canceled, and says it's held once", async () => {
   f = await setup();
   const trigger = await alert(f.agent.id, "Benchmark noturno ficou 30% mais lento");
   const run = await working(f.agent.id, trigger.id, "done");
@@ -198,11 +269,26 @@ test("§1: a follow-up of work nobody asked for, whose question is open, waits a
       },
     },
   });
+  const heard: string[] = [];
+  f.pubsub.subscribe(channelTopic(f.general.id), (e) => {
+    if (e.type === "message.created" && e.messageId === line.id) heard.push("line");
+  });
+  f.pubsub.subscribe(orgTopic(f.org.id), (e) => {
+    const ev = (e as { event?: { type: string; agentId?: string } }).event;
+    if (ev?.type === "agent.status" && ev.agentId === f.agent.id) heard.push("status");
+  });
   expect(await wakeFollowUp(f, f.org.id, line.id)).toBeNull();
   const kept = await getMessage(f.db, f.org.id, line.id);
   expect((kept?.meta.notice as { refs?: { state?: string } } | undefined)?.refs?.state).toBe("pending");
   expect((await jobsOf(FOLLOW_UP_JOB)).map((j) => j.payload)).toEqual([{ messageId: line.id }]);
   expect((await f.db.select().from(agentRuns)).length).toBe(1);
+  // Held at once: an open bar, the thread's chip and the lists hear it (the line, the agent's status), and say it waits
+  // on an answer.
+  expect(heard).toEqual(["line", "status"]);
+  expect(await pendingReturns(f.db, f.owner.id, f.org.id)).toMatchObject([{ messageId: line.id, held: true }]);
+  // Its next look, still unanswered: nothing new to hear.
+  await wakeFollowUp(f, f.org.id, line.id);
+  expect(heard).toEqual(["line", "status"]);
 });
 
 describe("costly work an agent starts on its own, set to ask first, needs a go (§3)", () => {
@@ -427,6 +513,55 @@ describe("costly work an agent starts on its own, set to ask first, needs a go (
     expect(answer).toMatchObject({ behavior: "deny", code: "autonomy" });
     expect(await signalsOf("proposal")).toHaveLength(1);
   });
+
+  test("a command the computer already refused is only recorded: no proposal, its steps say why", async () => {
+    const prompt: ToolDefinition = {
+      name: PERMISSION_TOOL,
+      description: "Permission prompt",
+      scope: "",
+      inputSchema: { type: "object" },
+      execute: async (input) => ({ content: runPermissionPrompt(input, { canRun: true }) }),
+    };
+    f = await setup({ toolSources: [{ name: "prompt", tools: async () => [prompt] }] });
+    await askFirst();
+    const trigger = await alert(f.agent.id, "Sentry: erro de build");
+    const run = await working(f.agent.id, trigger.id);
+    const tools = f.tools;
+    if (!tools) throw new Error("no tools");
+    const message = "This turn may only read.";
+    const out = await tools.invoke(
+      {
+        db: f.db,
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        runId: run.id,
+        channelId: f.general.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        bridge: { machineId: crypto.randomUUID() },
+      },
+      {
+        toolUseId: "t1",
+        name: PERMISSION_TOOL,
+        input: {
+          tool_name: "Bash",
+          input: { command: "gh pr create --fill" },
+          refused: { code: "policy", message },
+        },
+      },
+    );
+    if (out.type !== "result") throw new Error(`expected a result, got ${out.type}`);
+    const answer = { behavior: "deny", message, code: "policy", refusal: "policy" };
+    expect(JSON.parse(out.output.content)).toEqual(answer);
+    expect(await signalsOf("proposal")).toHaveLength(0);
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    const result = steps.find((s) => s.kind === "tool_result");
+    expect(steps.find((s) => s.kind === "tool_call")?.data).toMatchObject({
+      name: PERMISSION_TOOL,
+      input: { refused: { code: "policy" } },
+    });
+    expect(JSON.parse(String((result?.data as { content?: unknown })?.content))).toEqual(answer);
+  });
 });
 
 describe("one item is worked once, noise waits for a digest, repeats stop (§4–6)", () => {
@@ -446,12 +581,14 @@ describe("one item is worked once, noise waits for a digest, repeats stop (§4�
     f = await setup();
     const ada = await agentOf("Ada", "ada");
     const body = "Sentry: TypeError em checkout https://sentry.example.com/issues/42/?ref=1";
-    const one = await alert(f.agent.id, body);
+    const monitor = await routineSource(f.agent.id);
+    const one = await alert(f.agent.id, body, monitor);
     expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, one, [ada.id])).wake).toEqual([ada.id]);
     const run = await working(ada.id, one.id);
     const again = await alert(
       f.agent.id,
       "Sentry: TypeError em checkout (3 events) https://sentry.example.com/issues/42",
+      monitor,
     );
     const out = await brakeWakes({ db: f.db, judge: fakeJudge(0) }, again, [ada.id]);
     expect(out.held.get(ada.id)).toBe("linked");
@@ -465,7 +602,8 @@ describe("one item is worked once, noise waits for a digest, repeats stop (§4�
     f = await setup();
     const ada = await agentOf("Ada", "ada");
     const body = "Sentry: TypeError em checkout https://sentry.example.com/issues/42/";
-    const burst = await Promise.all([1, 2, 3].map(() => alert(f.agent.id, body)));
+    const monitor = await routineSource(f.agent.id);
+    const burst = await Promise.all([1, 2, 3].map(() => alert(f.agent.id, body, monitor)));
     const outs = await Promise.all(burst.map((m) => brakeWakes({ db: f.db, judge: fakeJudge(0) }, m, [ada.id])));
     expect(outs.filter((o) => o.wake.length > 0)).toHaveLength(1);
     expect(outs.filter((o) => o.held.get(ada.id) === "linked")).toHaveLength(2);
@@ -492,9 +630,10 @@ describe("one item is worked once, noise waits for a digest, repeats stop (§4�
     expect(stops[0]?.body).not.toContain("@");
   });
 
-  test("noise goes to one digest an hour later, not to work", async () => {
+  test("noise goes to one digest an hour later, not to work, in its owner's language", async () => {
     f = await setup();
     const ada = await agentOf("Ada", "ada");
+    await f.db.update(schema.users).set({ locale: "pt-BR" }).where(eq(schema.users.id, f.owner.id));
     for (const n of [1, 2, 3]) {
       const m = await alert(f.agent.id, `Sentry: ResizeObserver loop limit exceeded (${n})`);
       expect((await brakeWakes({ db: f.db, judge: fakeJudge(0.9) }, m, [ada.id])).held.get(ada.id)).toBe("digest");
@@ -507,7 +646,69 @@ describe("one item is worked once, noise waits for a digest, repeats stop (§4�
     expect(digests).toHaveLength(1);
     expect(digests[0]?.authorAgentId).toBe(ada.id);
     expect(digests[0]?.body).toContain("×3");
+    expect(digests[0]?.body).toStartWith("3 alertas pareciam conhecidos ou inofensivos");
     expect(await postAutonomyDigests(f, new Date(Date.now() + 2 * DIGEST_AFTER_MS))).toBe(0);
+  });
+
+  test("news an agent posts (a deploy note) is held without work and never counted as an alert in the digest", async () => {
+    f = await setup();
+    await f.db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, f.owner.id));
+    const ada = await agentOf("Ada", "ada");
+    const newsJudge: Judge = {
+      name: "fake",
+      ask: async ({ state }) => {
+        const choice = String(state.message).startsWith("Deploy feito") ? "news" : "noise";
+        return { verdict: { choice, probabilities: { [choice]: 0.9 } } };
+      },
+    };
+    const note = await alert(f.agent.id, "Deploy feito: o build 812 já está no ar, @ada.");
+    expect((await brakeWakes({ db: f.db, judge: newsJudge }, note, [ada.id])).held.get(ada.id)).toBe("news");
+    expect(await signalsOf("news")).toHaveLength(1);
+    expect(await postAutonomyDigests(f, new Date(Date.now() + DIGEST_AFTER_MS + 1000))).toBe(0);
+    const known = await alert(f.agent.id, "Sentry: ResizeObserver loop limit exceeded");
+    expect((await brakeWakes({ db: f.db, judge: newsJudge }, known, [ada.id])).held.get(ada.id)).toBe("digest");
+    expect(await postAutonomyDigests(f, new Date(Date.now() + DIGEST_AFTER_MS + 1000))).toBe(1);
+    const [digest] = (await f.db.select().from(messages)).filter(
+      (m) => (m.meta as { bodyCode?: string }).bodyCode === "autonomy_digest",
+    );
+    expect(digest?.body).toBe(
+      "1 alert looked known or harmless, so I didn't work on it:\n• Sentry: ResizeObserver loop limit exceeded",
+    );
+  });
+
+  test("a failure report the judge calls news still reaches the digest", async () => {
+    f = await setup();
+    const ada = await agentOf("Ada", "ada");
+    const allNews: Judge = {
+      name: "fake",
+      ask: async () => ({ verdict: { choice: "news", probabilities: { news: 0.9 } } }),
+    };
+    const m = await alert(f.agent.id, "Sentry: TypeError in checkout https://sentry.example.com/issues/77/ @ada");
+    expect((await brakeWakes({ db: f.db, judge: allNews }, m, [ada.id])).held.get(ada.id)).toBe("digest");
+    expect(await signalsOf("news")).toHaveLength(0);
+    expect(await signalsOf("wake")).toHaveLength(0);
+    expect(await postAutonomyDigests(f, new Date(Date.now() + DIGEST_AFTER_MS + 1000))).toBe(1);
+  });
+
+  test("the digest and the loop stop are written in the language of the agent's owner", async () => {
+    f = await setup();
+    await f.db.update(schema.users).set({ locale: "pt-BR" }).where(eq(schema.users.id, f.owner.id));
+    const ada = await agentOf("Ada", "ada");
+    for (const n of [1, 2])
+      await brakeWakes({ db: f.db, judge: fakeJudge(0.9) }, await alert(f.agent.id, `Fila lenta (${n})`), [ada.id]);
+    await postAutonomyDigests(f, new Date(Date.now() + DIGEST_AFTER_MS + 1000));
+    for (let i = 0; i <= LOOP_MAX; i++) {
+      const m = await alert(f.agent.id, `Sentry: ANR freeze https://sentry.example.com/issues/9/ ${i}`);
+      await brakeWakes({ db: f.db, judge: fakeJudge(0) }, m, [ada.id]);
+      await working(ada.id, m.id, "done");
+    }
+    const bodies = Object.fromEntries(
+      (await f.db.select().from(messages)).map((m) => [(m.meta as { bodyCode?: string }).bodyCode, m.body]),
+    );
+    expect(bodies.autonomy_digest).toBe(
+      "2 alertas pareciam conhecidos ou inofensivos, então não trabalhei neles:\n• Fila lenta (1) ×2",
+    );
+    expect(bodies.autonomy_loop).toStartWith("Parei de trabalhar nisso por conta própria. Voltou 3 vezes em um dia");
   });
 
   test("an agent at its cap of unrequested work looks again later", async () => {
@@ -520,6 +721,49 @@ describe("one item is worked once, noise waits for a digest, repeats stop (§4�
     expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, second, [ada.id])).held.get(ada.id)).toBe("later");
     const [later] = await jobsOf(LATER_JOB);
     expect(later?.payload).toMatchObject({ messageId: second.id, agentId: ada.id, look: 1 });
+  });
+
+  test("a run of work nobody asked for parked on a person or an approval holds no room: the next one starts", async () => {
+    f = await setup();
+    const ada = await agentOf("Ada", "ada", { maxUnrequested: 1 });
+    const first = await alert(f.agent.id, "Deploy falhou no job build-web");
+    expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, first, [ada.id])).wake).toEqual([ada.id]);
+    const parked = await working(ada.id, first.id);
+    for (const status of ["waiting_input", "waiting_approval"] as const) {
+      await f.db.update(agentRuns).set({ status }).where(eq(agentRuns.id, parked.id));
+      const next = await alert(f.agent.id, `Fila de e-mails parada (${status})`);
+      expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, next, [ada.id])).wake).toEqual([ada.id]);
+    }
+  });
+
+  test("parked runs of work nobody asked for still meet a ceiling: a burst of items can't each open a card", async () => {
+    f = await setup();
+    const ada = await agentOf("Ada", "ada", { maxUnrequested: 1 });
+    const items = [
+      "Deploy falhou",
+      "Fila de e-mails parada",
+      "Disco cheio",
+      "Certificado expirando",
+      "Backup atrasado",
+    ];
+    expect(items).toHaveLength(UNREQUESTED_OPEN_PER_SLOT);
+    for (const body of items) {
+      const item = await alert(f.agent.id, body);
+      expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, item, [ada.id])).wake).toEqual([ada.id]);
+      const run = await working(ada.id, item.id);
+      await f.db.update(agentRuns).set({ status: "waiting_approval" }).where(eq(agentRuns.id, run.id));
+    }
+    const next = await alert(f.agent.id, "Webhook de pagamentos falhando");
+    expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, next, [ada.id])).held.get(ada.id)).toBe("later");
+  });
+
+  test("work an agent handed on on purpose is never set aside as noise", async () => {
+    f = await setup();
+    const ada = await agentOf("Ada", "ada");
+    const note = await alert(f.agent.id, "Sentry: ResizeObserver loop limit exceeded, veja se é o mesmo do checkout");
+    const out = await brakeWakes({ db: f.db, judge: fakeJudge(0.9) }, note, [ada.id], { triage: false });
+    expect(out.wake).toEqual([ada.id]);
+    expect(await signalsOf("digest")).toHaveLength(0);
   });
 
   test("work held only for room is never digested as noise: past the hour it looks slower, after a day it starts", async () => {
@@ -578,7 +822,7 @@ describe("who an agent may call (§8)", () => {
       .set({ autonomyBrakes: { callAgents: "some", callAgentIds: [kai.id], otherProjects: true } })
       .where(eq(schema.agents.id, caller.id));
     expect(await callableAgents(f.db, f.org.id, caller.id, [ada.id, kai.id])).toEqual(new Set([kai.id]));
-    const team = await f.db.select().from(schema.agents);
+    const team = (await f.db.select().from(schema.agents)).map((a) => ({ ...a, groupName: null }));
     const listed = teammatesFor(team, caller.id, f.owner.id, new Set(), await speakerFor(f.db, f.org.id, f.owner.id));
     expect(listed.map((a) => a.handle)).toEqual(["kai"]);
   });
@@ -635,5 +879,37 @@ describe("who an agent may call (§8)", () => {
       callAgents: "none",
       costly: "ask",
     });
+  });
+
+  test("brakes given at creation are stored as on an edit; only who manages agents sets them", async () => {
+    f = await setup();
+    const defaults = { model: f.agent.model };
+    const made = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      {
+        name: "Bia",
+        handle: "bia",
+        autonomyBrakes: { maxUnrequested: 99, callAgents: "some", callAgentIds: [f.agent.id] },
+      },
+      defaults,
+    );
+    expect(made.autonomyBrakes).toEqual({ maxUnrequested: 20, callAgents: "some", callAgentIds: [f.agent.id] });
+    const member = await addMember(f.db, f.org.id, "member", "Caio");
+    const makers = await createRole(f.db, f.owner.id, f.org.id, { name: "Makers", permissions: ["create_agents"] });
+    await setMemberRoles(f.db, f.owner.id, f.org.id, member.id, [makers.id]);
+    // Who may create agents may not, by that alone, choose whom they may call.
+    await expect(
+      createAgent(
+        f.db,
+        member.id,
+        f.org.id,
+        { name: "Edu", handle: "edu", autonomyBrakes: { callAgents: "none" } },
+        defaults,
+      ),
+    ).rejects.toThrow(/brakes/);
+    const edu = await createAgent(f.db, member.id, f.org.id, { name: "Edu", handle: "edu" }, defaults);
+    expect(edu.autonomyBrakes).toEqual({});
   });
 });

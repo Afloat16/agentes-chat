@@ -18,7 +18,8 @@ import {
   receiptLayout,
   targetHref,
 } from "../../src/features/chat/actions";
-import { translator } from "./fixtures";
+import { bubbleAt, replyCards } from "../../src/features/chat/logic";
+import { message, translator } from "./fixtures";
 
 const action = (over: Partial<AgentAction> = {}): AgentAction => ({
   id: "a1",
@@ -42,6 +43,47 @@ describe("receipts under an agent's reply", () => {
     expect(receiptLayout([])).toBe("none");
     expect(receiptLayout([action()])).toBe("one");
     expect(receiptLayout([action(), action({ id: "a2" })])).toBe("group");
+  });
+
+  test("one or several changes end a reply in a single bubble, hidden changes leave the text last", () => {
+    const author = { type: "agent", id: "ag" } as const;
+    const merge = action({
+      kind: "pr.merged",
+      target: { type: "repository", id: "acme/app", title: "acme/app" },
+      params: { repo: "acme/app", number: 42 },
+    });
+    const hidden = action({ id: "note", kind: "memory.saved" });
+    for (const actions of [[merge], [merge, hidden, action({ id: "second" })]]) {
+      const cards = replyCards(message({ id: "m1", author, actions }), 0);
+      expect(cards.receipts).toEqual(actions.filter((a) => a !== hidden));
+      expect(cards.cardCount).toBe(1);
+      const count = 1 + cards.cardCount;
+      expect([bubbleAt("solo", 0, count), bubbleAt("solo", 1, count)]).toEqual(["start", "end"]);
+    }
+    const cards = replyCards(message({ id: "m1", author, actions: [hidden] }), 0);
+    expect(cards.cardCount).toBe(0);
+    expect(bubbleAt("solo", 0, 1 + cards.cardCount)).toBe("solo");
+  });
+
+  test("a receipt precedes routine runs and the final request keeps the last position", () => {
+    const reply = message({
+      id: "m1",
+      author: { type: "agent", id: "ag" },
+      actions: [action(), action({ id: "second" })],
+      meta: {
+        routineRuns: [
+          { routineId: "one", runId: "r1" },
+          { routineId: "two", runId: "r2" },
+        ],
+      },
+    });
+    const cards = replyCards(reply, 1);
+    expect(cards).toMatchObject({ workIndex: 1, routineIndex: 1, requestIndex: 3, cardCount: 4 });
+    expect(bubbleAt("solo", cards.requestIndex, cards.cardCount)).toBe("end");
+    const withSummary = replyCards(reply, 1, true);
+    expect(withSummary).toMatchObject({ summaryIndex: 3, requestIndex: 4, cardCount: 5 });
+    expect(bubbleAt("solo", withSummary.summaryIndex, withSummary.cardCount)).toBe("mid");
+    expect(bubbleAt("solo", withSummary.requestIndex, withSummary.cardCount)).toBe("end");
   });
 
   test("the group's age is its first change", () => {
@@ -84,7 +126,7 @@ describe("receipts under an agent's reply", () => {
   });
 });
 
-describe("receipts on one line, as on the web", () => {
+describe("receipts as on the web", () => {
   const task = (n: number) =>
     action({
       id: `a${n}`,
@@ -145,20 +187,22 @@ describe("receipts on one line, as on the web", () => {
     expect(rowFiles(tasks as ReceiptRow)).toEqual(["print.png"]);
   });
 
-  test("a row is one line and opens its sheet; the message's double tap and long press still work on it", () => {
+  test("a row wraps whole and opens its sheet; the message's double tap and long press still work on it", () => {
     // No renderer for the phone's components in these tests: what only the source can say is read from it.
     const src = readFileSync(join(import.meta.dir, "../../src/features/chat/Receipts.tsx"), "utf8");
     const sentence = src.slice(src.indexOf("function Sentence("), src.indexOf("function ChangesSheet("));
-    expect(sentence).toContain("numberOfLines={1}");
+    expect(sentence).not.toContain("numberOfLines");
     // A second tap in the message's window is its double tap, so the sheet waits for that window first.
     expect(sentence).toContain("onPress={whole || onTap ? press : undefined}");
     expect(sentence).toContain("}, DOUBLE_TAP_MS);");
     expect(sentence.match(/onLongPress=\{onLongPress\}/g)).toHaveLength(1);
     expect(sentence).toContain("onLongPress={href ? onLongPress : undefined}");
-    expect(src).toContain("onPress={() => close(() => router.push(href))}");
+    // The sheet is the sheets' own list: a change that opens its thing closes the sheet first, then goes there.
+    expect(src).toContain("onPress: () => close(() => router.push(href)),");
+    const sheet = src.slice(src.indexOf("function ChangesSheet("), src.indexOf("function CopyHook("));
+    expect(sheet).toContain("<ActionList");
+    expect(sheet).not.toContain("<Card>");
     expect(src).not.toContain("WhoSeesLine");
-    const row = readFileSync(join(import.meta.dir, "../../src/features/chat/MessageRow.tsx"), "utf8");
-    expect(row).toContain("<Receipts message={m} onTap={onTap} onLongPress={press} />");
   });
 
   test("the sheet ends with the row's own lines whole: what a routine does alone, who undid it", async () => {

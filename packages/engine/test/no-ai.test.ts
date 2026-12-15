@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { RealtimeEvent } from "@agenteschat/adapters";
+import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { ProviderError } from "@agenteschat/providers";
 import {
@@ -23,8 +24,9 @@ import {
   type RouterStrategy,
   runAuthorityById,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { channelRoutine, fire } from "./routine-fixtures";
 
 /**
  * ADR 0061 §2 and §5: a run that can't think fails with `no_ai` right after its agent is read (no judge,
@@ -46,6 +48,11 @@ const post = (body: string, threadId?: string) =>
 
 const cards = async () => (await f.db.select().from(schema.messages)).filter((m) => m.meta.bodyCode === "no_ai");
 const runs = () => f.db.select().from(schema.agentRuns);
+/** Why each run had nothing to think with, as its `no_ai` step keeps it: a card may never be posted. */
+const whys = async () =>
+  (await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "error")))
+    .filter((s) => s.data.reason === "no_ai")
+    .map((s) => s.data.code);
 const deps = () => ({ db: f.db, pubsub: f.pubsub, gateway: f.gateway });
 
 /** The judge's calls, by kind (the fixture's fake judge). */
@@ -81,6 +88,7 @@ test("no key: the run fails with no_ai before any judge or model call, and one c
 
   const [run] = await runs();
   expect(run).toMatchObject({ status: "failed", error: "no_ai", triggerMessageId: asked.id });
+  expect(await whys()).toEqual(["no_key"]);
   expect(f.provider.calls).toHaveLength(0);
   expect(judgeKinds()).toEqual(["ai_intent"]);
   const [card, ...more] = await cards();
@@ -104,7 +112,13 @@ test("no key: the run fails with no_ai before any judge or model call, and one c
   });
   expect(events).toContainEqual(expect.objectContaining({ type: "message.created", messageId: card?.id }));
   expect(events).toContainEqual(
-    expect.objectContaining({ type: "message.handled", messageId: asked.id, status: "failed", reason: "no_ai" }),
+    expect.objectContaining({
+      type: "message.handled",
+      messageId: asked.id,
+      status: "failed",
+      reason: "no_ai",
+      errorCode: "no_key",
+    }),
   );
   expect(events).toContainEqual(
     expect.objectContaining({ type: "agent.run", status: "failed", error: "no_ai", errorCode: "run.no_ai" }),
@@ -113,7 +127,7 @@ test("no key: the run fails with no_ai before any judge or model call, and one c
   // The list's receipts say why (a reload shows the same row as the live event).
   const listed = (await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).find((m) => m.id === asked.id);
   expect(listed?.receipts?.handled).toEqual([
-    { agentId: f.agent.id, runId: run?.id ?? "", status: "failed", reason: "no_ai" },
+    { agentId: f.agent.id, runId: run?.id ?? "", status: "failed", reason: "no_ai", errorCode: "no_key" },
   ]);
   // The card routes nobody (like a notice).
   const decided = await f.db
@@ -176,6 +190,7 @@ test("background work fails with no_ai and posts nothing", async () => {
   await drainOutbox(f.db, f.handlers);
   expect(await runs()).toMatchObject([{ status: "failed", error: "no_ai", background: true }]);
   expect(await cards()).toHaveLength(0);
+  expect(await whys()).toEqual(["no_key"]);
 });
 
 test("a computer brain signed out with nothing to fall back on: the card, not a wait that never ends", async () => {
@@ -200,13 +215,14 @@ test("a computer brain signed out with nothing to fall back on: the card, not a 
   await post("@dev oi");
   await drainOutbox(f.db, handlers);
   expect(await runs()).toMatchObject([{ status: "failed", error: "no_ai" }]);
+  expect(await whys()).toEqual(["not_signed_in"]);
   const [card] = await cards();
   expect(card?.meta.noAi).toMatchObject({ reason: "not_signed_in", intent: "task" });
   // It says Claude Code isn't signed in on its computer (it has no account of its own), not that nothing is
   // connected, and so does the conversation list's preview of it.
-  expect(card?.body).toBe("I can't answer yet: Claude Code isn't signed in on my computer.");
+  expect(card?.body).toBe("I can't answer yet: Claude Code isn't signed in on MacBook.");
   expect(previewMeta(card?.meta)).toMatchObject({ bodyCode: "no_ai", noAi: { reason: "not_signed_in" } });
-  expect(previewMeta(card?.meta)?.noAi).toEqual({ reason: "not_signed_in", own: "claude_code" });
+  expect(previewMeta(card?.meta)?.noAi).toEqual({ reason: "not_signed_in", own: "claude_code", computer: "MacBook" });
 });
 
 test("Codex saved on the workspace's computer's own sign-in: the run fails at once, Connect, never a wait", async () => {
@@ -232,7 +248,7 @@ test("Codex saved on the workspace's computer's own sign-in: the run fails at on
     execAllowed: true,
     os: "linux",
     protocol: 26,
-    executors: { codex: { version: "codex-cli 0.163.0" }, detectedAt: new Date().toISOString() },
+    executors: { codex: { version: "codex-cli 0.170.0" }, detectedAt: new Date().toISOString() },
   };
   const handlers = createJobHandlers({ ...f.jobDeps, machines: { status: async () => status } });
   await post("@dev oi");
@@ -244,8 +260,8 @@ test("Codex saved on the workspace's computer's own sign-in: the run fails at on
   // The apps' own words for it: Codex isn't signed in on this computer, connect a ChatGPT account.
   expect(card?.meta.noAi).toMatchObject({ reason: "not_signed_in", own: "codex" });
   // Its text, and the conversation list's preview of it: nothing was ever signed in there to sign out of.
-  expect(card?.body).toBe("I can't answer yet: Codex isn't signed in on my computer.");
-  expect(previewMeta(card?.meta)?.noAi).toEqual({ reason: "not_signed_in", own: "codex" });
+  expect(card?.body).toBe("I can't answer yet: Codex isn't signed in on Computador.");
+  expect(previewMeta(card?.meta)?.noAi).toEqual({ reason: "not_signed_in", own: "codex", computer: "Computador" });
 });
 
 test("a turn its computer's own sign-in refuses says so on the card, as the computer's, not an account's", async () => {
@@ -395,6 +411,26 @@ test("Responder agora for someone the agent no longer answers (a personal plan a
   expect(await runs()).toMatchObject([{ id: failed.id, status: "failed", error: "no_ai" }]);
 });
 
+test("Responder agora for someone whose roles lost Talk to agents: she hears her roles, the owner doesn't", async () => {
+  f = await setup();
+  await revokeKeys();
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, {
+    body: "@dev resume o canal",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const [card] = await cards();
+  if (!card) throw new Error("no card");
+  await restoreKeys();
+  await everyoneWithout(f.db, f.org.id, "talk_to_agents");
+  const hers = await answerNow(deps(), bia.id, f.org.id, card.id).catch((e) => e);
+  expect(hers).toMatchObject({ name: "ForbiddenError", code: "audience.no_talk" });
+  const his = await answerNow(deps(), f.owner.id, f.org.id, card.id).catch((e) => e);
+  expect(his).toMatchObject({ name: "ForbiddenError" });
+  expect(his.code).not.toBe("audience.no_talk");
+});
+
 test("Responder agora never starts over a run that had done something: 409, and the run stays", async () => {
   f = await setup();
   await revokeKeys();
@@ -540,4 +576,55 @@ test("an agent's message: only a no_ai run starts again, never a run that failed
   expect(failed).toMatchObject({ agentId: qa.id, status: "failed" });
   expect(await answerNow(deps(), f.owner.id, f.org.id, handed.id)).toEqual({ runs: [] });
   expect(await runs()).toMatchObject([{ id: failed?.id, status: "failed" }]);
+});
+
+test("a routine whose account signed out says so where it reports; Answer now runs it again once signed in", async () => {
+  f = await setup();
+  const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+  const accountId = crypto.randomUUID();
+  await f.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: f.org.id,
+    machineId: paired.machineId,
+    kind: "claude_code",
+    label: "Trabalho",
+    status: "signed_out",
+    createdBy: f.owner.id,
+  });
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", machineId: paired.machineId, brainAccountId: accountId, brainAccountPinned: true })
+    .where(eq(schema.agents.id, f.agent.id));
+  await revokeKeys();
+  const status: MachineStatus = {
+    id: paired.machineId,
+    orgId: f.org.id,
+    name: "MacBook",
+    online: true,
+    execAllowed: true,
+    os: "darwin",
+    protocol: MACHINE_PROTOCOL_VERSION,
+    executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+  };
+  const machines = { status: async () => status };
+  const handlers = createJobHandlers({ ...f.jobDeps, machines });
+  const routine = await channelRoutine(f);
+  await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, handlers);
+  expect((await runs()).find((r) => r.background)).toMatchObject({ status: "failed", error: "no_ai" });
+  const [card] = await cards();
+  expect(card).toMatchObject({
+    channelId: f.general.id,
+    threadId: null,
+    body: "I can't answer yet: my AI is disconnected.",
+  });
+  expect(card?.meta.noAi).toMatchObject({ reason: "not_signed_in", routineId: routine.id });
+  expect(judgeKinds()).toEqual([]);
+
+  const again = () => answerNow({ ...deps(), machines }, f.owner.id, f.org.id, card?.id ?? "");
+  expect((await again().catch((e) => e)).code).toBe("ai.still_missing");
+  await f.db.update(schema.machineAccounts).set({ status: "active" }).where(eq(schema.machineAccounts.id, accountId));
+  expect(await again()).toEqual({ runs: [] });
+  const fired = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+  expect(fired.map((r) => r.trigger).sort()).toEqual(["manual", "manual"]);
 });

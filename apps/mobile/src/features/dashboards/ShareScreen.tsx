@@ -8,14 +8,14 @@ import {
 } from "@agenteschat/client";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GroupedHeader, GroupedList, GroupedRow, Locked, Text, useTheme, useToast } from "@/ui";
 import { useFailed } from "../routines/hooks";
+import { useUnsavedGuard } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { useMeId, useOrgId } from "../shared/hooks";
 import { goBack, PushedHeader, successHaptic } from "../shared/parts";
-import { SheetHostProvider } from "../shared/SheetHost";
 import {
   type AudienceDraft,
   accessPerson,
@@ -25,38 +25,26 @@ import {
   roleNamesOf,
   shareInputOf,
 } from "./logic";
-import { AudienceFields } from "./parts";
+import { AudienceFields, MissingScreen } from "./parts";
 
 /**
  * Share a dashboard, pushed (ADR 0135): who sees it (the whole workspace, some roles, only you), who edits it (whoever
  * sees it, only you and admins, or some roles), what showing it exposes, and who has access with these choices,
- * person by person. "Save" in the bar.
+ * person by person. "Save" in the bar; leaving with a change not saved asks first.
  */
 export function ShareScreen({ id }: { id: string }) {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
   const q = useDashboard(useOrgId(), id);
-  if (!q.data) {
+  if (!q.data)
     return (
-      <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-        <PushedHeader title={t("dashboards.share.action")} solid={false} grouped />
-        <View style={styles.center}>
-          {q.isLoading ? (
-            <ActivityIndicator color={c.muted} />
-          ) : (
-            <Text tone="muted" style={styles.centerText}>
-              {t("dashboards.errors.notFound")}
-            </Text>
-          )}
-        </View>
-      </View>
+      <MissingScreen
+        title={t("dashboards.share.action")}
+        state={q.isLoading ? "loading" : q.isError ? "failed" : "gone"}
+        onRetry={() => void q.refetch()}
+        gone={t("dashboards.errors.notFound")}
+      />
     );
-  }
-  return (
-    <SheetHostProvider>
-      <Form key={q.data.id} board={q.data} />
-    </SheetHostProvider>
-  );
+  return <Form key={q.data.id} board={q.data} />;
 }
 
 function Form({ board }: { board: Dashboard }) {
@@ -71,6 +59,8 @@ function Form({ board }: { board: Dashboard }) {
   const roles = useRoles(orgId);
   const share = useShareDashboard(orgId);
   const [draft, setDraft] = useState<AudienceDraft>(() => audienceDraftOf(board));
+  // Who sees or edits it changed and not saved: a back swipe asks first.
+  const leave = useUnsavedGuard(board.kind === "board" && audienceChanged(board, draft));
   const roleList = roles.data?.roles ?? [];
   const people = useMemo(() => {
     const list = [...(members.data ?? [])].sort(
@@ -109,6 +99,7 @@ function Form({ board }: { board: Dashboard }) {
                   ? t("dashboards.share.nowPrivate", { title })
                   : t("dashboards.share.nowRoles", { title, roles: roleNamesOf(draft.roleIds, roleList).join(", ") }),
           });
+          leave();
           goBack();
         },
         onError: failed,
@@ -142,7 +133,7 @@ function Form({ board }: { board: Dashboard }) {
         ) : (
           <>
             <Locked when={share.isPending}>
-              <AudienceFields draft={draft} onChange={setDraft} members={members.data?.length ?? 0} />
+              <AudienceFields draft={draft} onChange={setDraft} />
             </Locked>
             <GroupedHeader>{t("dashboards.share.access")}</GroupedHeader>
             <GroupedList>
@@ -151,8 +142,9 @@ function Form({ board }: { board: Dashboard }) {
                   key={m.userId}
                   leading={<Face who={{ type: "person", id: m.userId }} size={28} live={false} />}
                   label={m.userId === meId ? t("dashboards.share.you", { name: m.name }) : m.name}
-                  {...(m.role === "owner" ? { sub: t("dashboards.share.owner") } : {})}
                   value={accessWord(access)}
+                  // On the access's line ("Edits · Workspace owner"): a line of its own made the face stand by three.
+                  {...(m.role === "owner" ? { valueNote: t("dashboards.share.owner") } : {})}
                   faint={access === "none"}
                 />
               ))}
@@ -167,7 +159,5 @@ function Form({ board }: { board: Dashboard }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   in: { paddingHorizontal: 16, paddingTop: 4 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 },
-  centerText: { textAlign: "center" },
   note: { paddingHorizontal: 16, paddingTop: 16 },
 });

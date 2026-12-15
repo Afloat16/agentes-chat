@@ -2,16 +2,22 @@ import type { PushSender } from "@agenteschat/adapters";
 import type {
   ArtifactDeps,
   BrowserLive,
+  CallsEngine,
   ContextDeps,
   GifKey,
   GitHubAppSettings,
   GitProxyDeps,
   JevKey,
+  LiveDeps,
+  LiveDocs,
+  LiveImages,
+  LocalSpeech,
   McpConnect,
   ModelGateway,
   ResolveHost,
   RouterDeps,
   SandboxDeps,
+  SiteIcons,
   SpeechSettings,
   StorageDeps,
   StreamBroker,
@@ -31,6 +37,8 @@ export interface AppExtras {
   mcpConnect?: McpConnect;
   /** DNS for the SSRF guard on URLs people type (tests: fake). */
   resolveHost?: ResolveHost;
+  /** Websites' icons (ADR 0278 §9): the engine's own; absent: one made for the routes. */
+  siteIcons?: SiteIcons;
   /** Query embeddings for search (the Model Gateway's `embed`, which records usage). */
   embed?: ModelGateway["embed"];
   /** Context deps (cheap-model calls such as schedule parsing). */
@@ -53,8 +61,8 @@ export interface AppExtras {
   /** The router of messages nobody mentioned ("Responder agora" routes one again); null/absent = routing off. */
   router?: RouterDeps | null;
   /**
-   * The push relay's sender (ADR 0152, `PUSH_RELAY_SERVE`): Firebase; absent = one made from
-   * `FIREBASE_SERVICE_ACCOUNT`, null = no relay.
+   * The push relay's sender (ADR 0152, ADR 0178, `PUSH_RELAY_SERVE`): Firebase and APNs; absent = one made from
+   * `FIREBASE_SERVICE_ACCOUNT` and `APNS_KEY`, null = no relay.
    */
   pushRelaySender?: PushSender | null;
   /** The installation's Jev key, for its owner's routes (ADR 0073); absent = those routes answer 404. */
@@ -68,5 +76,15 @@ export interface AppExtras {
   githubApp?: GitHubAppSettings;
   /** Speech engines and what voice messages need (ADR 0100); absent: no voice messages. */
   speech?: SpeechSettings;
+  /** The helper on this computer its owner may set up (`speech-local.ts`); absent: not offered here. */
+  speechLocal?: LocalSpeech | null;
   voice?: VoiceDeps;
+  /** Calls with agents (ADR 0298), when the voice service is set; absent: every call route answers `call.unavailable`. */
+  calls?: CallsEngine;
+  /** Live files (ADR 0196): the documents this process hosts; absent: their routes answer 500. */
+  live?: LiveDocs;
+  /** What the live files' engine functions take (creating one, its pictures, office files, ADR 0198). */
+  liveDeps?: LiveDeps;
+  /** Pictures on canvases (ADR 0197); absent: made from `artifacts`, `live` and the context's gateway. */
+  images?: LiveImages;
 }

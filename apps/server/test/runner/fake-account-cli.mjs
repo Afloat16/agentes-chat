@@ -9,6 +9,10 @@
 // stand-in for running as the sign-in's own user).
 // $FAKE_ACCOUNT_STATUS: "garbage" makes `auth status` answer no JSON; "org" adds the Claude organization.
 // $FAKE_ACCOUNT_STATUS_DELAY: `auth status` answers after that many ms (and logs `done` then).
+// $FAKE_ACCOUNT_USAGE: Claude Code's usage probe (`-p … stream-json`) answers `get_usage` while signed in, and refuses
+// it with a 401 once signed out; "network" fails it as a connection error would. $FAKE_ACCOUNT_USAGE_DELAY: it answers
+// after that many ms, logging `usage: "start"` and `usage: "end"`. $FAKE_ACCOUNT_LINGER: it stays after answering, as
+// a CLI still saving a refreshed sign-in does, and logs `sigterm` when asked to end.
 // `auth login --email <address>` signs in like `auth login` (the address is only the account
 // to offer). With $ANTHROPIC_API_KEY set, `auth status` says it is signed in with that key, as
 // Claude Code does whatever the folder holds. `setup-token` draws Claude Code 2.1.314's screen
@@ -23,14 +27,16 @@ const args = process.argv.slice(2).join(" ");
 // Each reads only its own variable, as the real CLIs do (`auth …` is Claude Code, the rest Codex): a
 // CLAUDE_CONFIG_DIR inherited from the shell (set when tests run inside Claude Code) must not move Codex's folder.
 const claude = args.startsWith("auth ") || args === "setup-token";
-const home = (claude ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME) ?? "";
+// Grok Build's own variables (`GROK_HOME`), and its `login --device-auth`, as Codex's has the same name.
+const grok = !claude && process.env.GROK_HOME !== undefined;
+const home = (claude ? process.env.CLAUDE_CONFIG_DIR : grok ? process.env.GROK_HOME : process.env.CODEX_HOME) ?? "";
 const marker = path.join(home, "signed-in");
 const mode = process.env.FAKE_ACCOUNT_MODE ?? "";
 const log = process.env.FAKE_ACCOUNT_LOG;
 if (log)
   appendFileSync(
     log,
-    `${JSON.stringify({ args, home, ...(process.stdin.isTTY ? { terminal: true } : {}), ...(process.env.FAKE_AUTH_GROUP ? { authGroup: true } : {}), ...(process.env.FAKE_ACCOUNT_USER ? { asUser: true } : {}) })}\n`,
+    `${JSON.stringify({ args, home, ...(process.stdin.isTTY ? { terminal: true } : {}), ...(process.env.FAKE_AUTH_GROUP ? { authGroup: true } : {}), ...(process.env.FAKE_ACCOUNT_USER ? { asUser: true } : {}), ...(process.env.BROWSER ? { browser: process.env.BROWSER } : {}) })}\n`,
   );
 
 const ESC = "\x1b";
@@ -99,14 +105,11 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
         `${ESC}[2m${drawn("Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=<token>")}${ESC}[22m`,
         "",
       ].join("\r\n");
-      // In two writes, cut inside the token's line: what was read so far shows half a token.
+      // In two writes, cut inside the token's line: what was read so far shows half a token. The screen goes away
+      // as the CLI ends, in the same write as the token's rest: what a reader that falls behind gets in one piece.
       const half = screen.indexOf(FAKE_TOKEN.slice(cut));
       process.stdout.write(screen.slice(0, half));
-      setTimeout(() => {
-        process.stdout.write(screen.slice(half));
-        // The screen goes away as the CLI ends.
-        setTimeout(() => end(0, `${ESC}[2J${ESC}[H`), 100);
-      }, 100);
+      setTimeout(() => end(0, `${screen.slice(half)}${ESC}[2J${ESC}[H`), 100);
     });
     break;
   }
@@ -136,6 +139,45 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
   case "login --device-auth": {
     if (mode === "silent") {
       waitForever();
+      break;
+    }
+    if (grok) {
+      process.stdout.write(
+        [
+          "",
+          "To sign in, open this link in your browser and enter the code below.",
+          "",
+          `  ${ESC}[94mhttps://grok.com/device?user_code=KJ4D-9QRS${ESC}[0m`,
+          "",
+          `  Code: ${ESC}[94mKJ4D-9QRS${ESC}[0m`,
+          "",
+        ].join("\n"),
+      );
+      // The person enters the code elsewhere; Grok Build writes its sign-in store and finishes by itself.
+      setTimeout(
+        () => {
+          if (mode === "fail") return end(1, "Error: the device code expired\n", process.stderr);
+          writeFileSync(marker, "");
+          writeFileSync(
+            path.join(home, "auth.json"),
+            JSON.stringify({
+              "https://accounts.x.ai/sign-in": {
+                key: "fake-grok-access",
+                auth_mode: "oidc",
+                create_time: new Date(Date.now() - 3600_000).toISOString(),
+                user_id: "grok-user-fake",
+                email: "grok@acme.test",
+                coding_data_retention_opt_out: true,
+                refresh_token: "fake-grok-refresh-1",
+                expires_at: new Date(Date.now() + 7 * 24 * 3600_000).toISOString(),
+              },
+            }),
+            { mode: 0o600 },
+          );
+          end(0, "Signed in to Grok.\n", process.stderr);
+        },
+        Number(process.env.FAKE_CODEX_DELAY ?? 300),
+      );
       break;
     }
     process.stdout.write(
@@ -208,11 +250,78 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
     if (existsSync(marker)) end(0, "Logged in using ChatGPT\n", process.stderr);
     else end(1, "Not logged in\n", process.stderr);
     break;
+  case "models":
+    // Grok Build's status look (`parseGrokStatus`): it says it isn't signed in, or says nothing against it.
+    if (existsSync(path.join(home, "auth.json")))
+      end(0, "You are logged in with grok.com.\n\nDefault model: grok-4.6\n");
+    else end(0, "You are not authenticated.\n\nDefault model: grok-4.6\n");
+    break;
+  case "app-server": {
+    // Codex's usage probe (`probeCodexUsage`): its limits while signed in, refused once signed out.
+    const lines = createInterface({ input: process.stdin });
+    lines.on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (id === undefined) return;
+      const reply = (body) => process.stdout.write(`${JSON.stringify({ id, ...body })}\n`);
+      if (method === "initialize") reply({ result: {} });
+      else if (!existsSync(marker)) reply({ error: { code: -32603, message: "401 Unauthorized" } });
+      else reply({ result: { rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300 } } } });
+    });
+    break;
+  }
   case "auth logout":
   case "logout":
     rmSync(marker, { force: true });
+    // Grok Build's sign-in store is the whole folder's credential; the runner removes the folder, this clears it.
+    if (grok) rmSync(path.join(home, "auth.json"), { force: true });
     end(0, "Successfully logged out\n");
     break;
   default:
+    if (process.env.FAKE_ACCOUNT_USAGE && args.startsWith("-p ")) {
+      const usageHome = process.env.CLAUDE_CONFIG_DIR ?? "";
+      const note = (fields) => log && appendFileSync(log, `${JSON.stringify({ args, home: usageHome, ...fields })}\n`);
+      const linger = Boolean(process.env.FAKE_ACCOUNT_LINGER);
+      if (linger) {
+        process.on("SIGTERM", () => {
+          note({ sigterm: true });
+          process.exit(0);
+        });
+      }
+      const answer = (code, text) => (linger ? process.stdout.write(text) : end(code, text));
+      const lines = createInterface({ input: process.stdin });
+      lines.on("line", (line) => {
+        const { request_id: id, request } = JSON.parse(line);
+        const ok = { type: "control_response", response: { subtype: "success", request_id: id } };
+        if (request?.subtype === "initialize") {
+          process.stdout.write(`${JSON.stringify(ok)}\n`);
+          return;
+        }
+        const timed = process.env.FAKE_ACCOUNT_USAGE_DELAY !== undefined;
+        if (timed) note({ usage: "start" });
+        setTimeout(
+          () => {
+            if (timed) note({ usage: "end" });
+            const signedIn = existsSync(path.join(usageHome, "signed-in"));
+            const refusal = (error) =>
+              answer(
+                1,
+                `${JSON.stringify({ type: "control_response", response: { subtype: "error", request_id: id, error } })}\n`,
+              );
+            if (process.env.FAKE_ACCOUNT_USAGE === "network") refusal("Connection error.");
+            else if (signedIn) {
+              const five_hour = { utilization: 12, resets_at: "2030-01-01T00:00:00Z" };
+              const response = { rate_limits_available: true, rate_limits: { five_hour } };
+              answer(0, `${JSON.stringify({ ...ok, response: { ...ok.response, response } })}\n`);
+            } else
+              refusal(
+                'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has been revoked. Please run /login"}}',
+              );
+          },
+          Number(process.env.FAKE_ACCOUNT_USAGE_DELAY ?? 0),
+        );
+      });
+      if (linger) waitForever();
+      break;
+    }
     end(2, `unknown command: ${args}\n`, process.stderr);
 }

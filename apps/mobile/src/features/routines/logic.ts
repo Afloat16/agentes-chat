@@ -1,4 +1,6 @@
 import type {
+  Agent,
+  GitHubRoutineFilter,
   MailFolder,
   Routine,
   RoutineConnectorTrigger,
@@ -10,10 +12,28 @@ import type {
   RoutineTarget,
   RoutineTargetInput,
 } from "@agenteschat/client";
-import type { RunStatus } from "@agenteschat/client/lib/calendar";
-import { type RoutineFix, runPixels } from "@agenteschat/client/lib/routine-view";
+import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
+import {
+  hasFired,
+  isEventDriven,
+  isRunning,
+  pausedFix,
+  type RoutineFix,
+  type RunStatus,
+  runPixels,
+} from "@agenteschat/client/lib/routine-view";
+import { zoneOf } from "@agenteschat/client/lib/routines";
 import type { IconName } from "@/ui";
 import { defaultRule, fromApiRule, onceAt, onceRule, type RecurrenceRule, toApiRule } from "./rule";
+
+export {
+  hasFired,
+  isEventDriven,
+  isRunning,
+  type NextLine,
+  nextLine,
+} from "@agenteschat/client/lib/routine-view";
 
 /**
  * Rotinas on the phone, as pure rules (the web's `RoutinesPage` says the same): which routines are live,
@@ -25,25 +45,22 @@ import { defaultRule, fromApiRule, onceAt, onceRule, type RecurrenceRule, toApiR
 export const ROUTINE_EVENTS: RoutineEvent[] = [
   "sentry.issue_created",
   "github.pr_opened",
+  "github.pr_updated",
+  "github.pr_comment",
+  "github.pr_closed",
   "issue.created",
   "deploy.succeeded",
+  "telegram.message",
 ];
 
-/** Started by something happening (an event, an email, a webhook call), not by the clock. */
-export const isEventDriven = (r: Pick<Routine, "trigger">) =>
-  r.trigger.type !== "schedule" && r.trigger.type !== "once";
 /** An email routine whose mailbox needs reconnecting (or whose watch fails, or that MillionSend refused). */
 export const mailTrouble = (r: Pick<Routine, "trigger">) =>
   (r.trigger.type === "email" || r.trigger.type === "connector") && r.trigger.status && r.trigger.status !== "active"
     ? r.trigger.status
     : null;
-/** A run of it is working now (Parar stops it). */
-export const isRunning = (r: Pick<Routine, "state">) => r.state === "running";
 /** A run of it is at work: working, waiting for a person or its computer, or paused near its plan's limit. */
 export const isAtWork = (r: Pick<Routine, "state">) =>
   isRunning(r) || r.state === "waiting_person" || r.state === "waiting_computer" || r.state === "usage_paused";
-/** A one-off that already fired (or was cancelled): no switch, no "Rodar agora", nothing left to run. */
-export const hasFired = (r: Pick<Routine, "trigger" | "active">) => r.trigger.type === "once" && !r.active;
 /** A one-off that fired and whose run ended: shown muted, under "Concluídos" (while its run works, it is live). */
 export const isDoneOnce = (r: Pick<Routine, "trigger" | "active" | "state">) => hasFired(r) && !isAtWork(r);
 /** Paused: inactive and not a one-off (a fired one-off is done, or live while its run works). */
@@ -124,9 +141,39 @@ export function routineSections<T extends Routine>(
   };
 }
 
-/** The agents with routines, in the order they first appear (the agent filter, only with two or more). */
-export function routineAgents(list: readonly Pick<Routine, "agentId">[]): string[] {
-  return [...new Set(list.map((r) => r.agentId))];
+/** One agent's routines on the list: its face and name head their section (the web reads them by agent). */
+export interface AgentGroup<T> {
+  agentId: string;
+  routines: T[];
+}
+
+/** One name order per language, made once: `localeCompare` with a language builds a collator on every comparison. */
+const nameOrders = new Map<string, Intl.Collator>();
+const nameOrder = (locale?: string): Intl.Collator => {
+  const key = locale ?? "";
+  let order = nameOrders.get(key);
+  if (!order) {
+    order = new Intl.Collator(locale, { sensitivity: "base" });
+    nameOrders.set(key, order);
+  }
+  return order;
+};
+
+/**
+ * The list broken by agent, one section each: the agents A to Z by `nameOf` (in `locale`), each one's routines in the
+ * list's order (`routineSections`' live ones before its paused ones).
+ */
+export function byAgent<T extends Pick<Routine, "agentId">>(
+  list: readonly T[],
+  nameOf: (agentId: string) => string,
+  locale?: string,
+): AgentGroup<T>[] {
+  const groups = new Map<string, T[]>();
+  for (const r of list) groups.set(r.agentId, [...(groups.get(r.agentId) ?? []), r]);
+  const order = nameOrder(locale);
+  return [...groups]
+    .map(([agentId, routines]) => ({ agentId, routines }))
+    .sort((a, b) => order.compare(nameOf(a.agentId), nameOf(b.agentId)));
 }
 
 // ── Icons (the phone's set) ─────────────────────────────────────────────────
@@ -169,44 +216,20 @@ export const STATE_ICON: Record<"repeat" | "pause" | "alert" | "computer" | "wai
 /** A one-tap fix's icon. */
 export const FIX_ICON: Record<RoutineFix, IconName> = { add_agent: "plus", take_over: "join", resume: "play" };
 
-// ── What the row says under the "when" ──────────────────────────────────────
-
 /**
- * The line under the "when": working now, fired at (a one-off), paused, an event's or an email's week, or the
- * next run (in minutes within the hour, hours and minutes within 20 hours, else the day and time).
+ * The one-tap fix a paused routine offers me (`pausedFix`), for who changes it (`canManage`). "Take over" makes it
+ * mine, the server's create check (`takeOverRoutine`, ADR 0053 §6.2): only where I may make one for its agent
+ * (`createsRoutinesFor`, its entry in the directory; ADR 0085 addendum of 2026-11-17).
  */
-export type NextLine =
-  | { kind: "running" }
-  | { kind: "fired"; at: string }
-  | { kind: "canceled" }
-  | { kind: "paused" }
-  | { kind: "event" | "email" | "webhook"; week: number }
-  | { kind: "none" }
-  | { kind: "soon" }
-  | { kind: "minutes"; minutes: number }
-  | { kind: "hours"; h: number; m: number }
-  | { kind: "at"; iso: string };
-
-export function nextLine(
-  r: Pick<Routine, "state" | "trigger" | "active" | "lastRun" | "recentRuns" | "nextRunAt">,
-  now: Date,
-): NextLine {
-  if (isRunning(r)) return { kind: "running" };
-  if (hasFired(r)) return r.lastRun ? { kind: "fired", at: r.lastRun.at } : { kind: "canceled" };
-  if (!r.active) return { kind: "paused" };
-  if (isEventDriven(r)) {
-    const week = r.recentRuns.filter((x) => now.getTime() - new Date(x.at).getTime() < 7 * 86_400_000).length;
-    const kind = r.trigger.type === "connector" ? "email" : r.trigger.type;
-    return { kind: kind === "email" || kind === "webhook" ? kind : "event", week };
-  }
-  if (!r.nextRunAt) return { kind: "none" };
-  const ms = new Date(r.nextRunAt).getTime() - now.getTime();
-  if (ms <= 60_000) return { kind: "soon" };
-  if (ms < 3_600_000) return { kind: "minutes", minutes: Math.floor(ms / 60_000) };
-  if (ms < 20 * 3_600_000)
-    return { kind: "hours", h: Math.floor(ms / 3_600_000), m: Math.floor((ms % 3_600_000) / 60_000) };
-  return { kind: "at", iso: r.nextRunAt };
+export function fixFor(
+  r: Pick<Routine, "active" | "pausedReason" | "target" | "canManage">,
+  agent: Pick<Agent, "canManageRoutines" | "canTalk"> | undefined,
+): RoutineFix | null {
+  const fix = r.canManage ? pausedFix(r) : null;
+  return fix === "take_over" && !createsRoutinesFor(agent) ? null : fix;
 }
+
+// ── What the row says under the "when" ──────────────────────────────────────
 
 /** The runs' caption beside the strip: working, never ran, silent in N of M, stopped, or the last one. */
 export type RunCaption =
@@ -238,7 +261,7 @@ export const RUN_SLOTS = 14;
 export const HORIZON_BACK = 4 * 3_600_000;
 export const HORIZON_AHEAD = 20 * 3_600_000;
 
-/** The routines with a lane: active, on the clock, not a one-off that already ran. */
+/** The routines the horizon draws: active, on the clock, not a one-off that already ran. */
 export const horizonLanes = <T extends Routine>(list: readonly T[]) =>
   list.filter((r) => r.active && !isDoneOnce(r) && !isEventDriven(r));
 
@@ -264,35 +287,119 @@ export function futureRuns(
 export const horizonPos = (d: Date | string, from: Date, to: Date) =>
   (new Date(d).getTime() - from.getTime()) / (to.getTime() - from.getTime());
 
-/** The scale's ticks every three hours on this phone's clock (a midnight says the day), off the edges and "now". */
-export function horizonTicks(from: Date, to: Date, now: Date): { at: Date; day: boolean; pos: number }[] {
+/**
+ * The scale's ticks every `every` hours (three by default) on this phone's clock (a midnight says the day), off the
+ * edges and "now".
+ */
+export function horizonTicks(
+  from: Date,
+  to: Date,
+  now: Date,
+  every = 3,
+  labelShare = 0,
+): { at: Date; day: boolean; pos: number }[] {
   const out: { at: Date; day: boolean; pos: number }[] = [];
   const first = new Date(from);
   first.setMinutes(0, 0, 0);
-  first.setHours(Math.ceil(first.getHours() / 3) * 3);
-  for (let d = new Date(first); d <= to; d = new Date(d.getTime() + 3 * 3_600_000)) {
+  first.setHours(Math.ceil(first.getHours() / every) * every);
+  for (let d = new Date(first); d <= to; d = new Date(d.getTime() + every * 3_600_000)) {
     const pos = horizonPos(d, from, to);
     if (pos < 0.03 || pos > 0.97 || Math.abs(d.getTime() - now.getTime()) < 1.2 * 3_600_000) continue;
-    out.push({ at: d, day: d.getHours() === 0, pos });
+    // Keep complete labels inside the scale. When two won't fit, prefer the change of day.
+    if (pos < labelShare / 2 || pos > 1 - labelShare / 2) continue;
+    const day = d.getHours() === 0;
+    const last = out.at(-1);
+    if (last && pos - last.pos < labelShare) {
+      if (!day) continue;
+      out.pop();
+    }
+    out.push({ at: d, day, pos });
   }
   return out;
 }
 
 /**
- * The next run's tag on a lane: in minutes within the hour, else its time. None while it runs, and for an hourly
- * routine only within the hour (its tags would crowd the lane).
+ * The scale's step in hours for a track `track` points wide: the fewest of 3, 6 or 12 that keep each tick's label
+ * (`room` points) clear of the next ("12:00 PM" ran into "3:00 PM" on a phone).
  */
-export function laneTag(
-  r: Pick<Routine, "state" | "trigger">,
-  future: readonly string[],
+export const tickHours = (track: number, from: Date, to: Date, room: number): number =>
+  [3, 6, 12].find((h) => (track * h * 3_600_000) / (to.getTime() - from.getTime()) >= room) ?? 24;
+
+/** How many agents the horizon shows before "Mostrar todos" (the web's five, one fewer on a phone's height). */
+export const HORIZON_AGENTS = 4;
+
+type RunMark = ReturnType<typeof runPixels>[number];
+
+/** One agent's lane on the horizon. */
+export interface HorizonAgent<T> {
+  agentId: string;
+  /** Its routines on the clock. */
+  routines: T[];
+  running: boolean;
+  /** Its coming runs in the window, soonest first. */
+  future: string[];
+  /** Its finished runs in the window (a failure drawn last in its minute, so it shows). */
+  past: RunMark[];
+  /** Its next run, the routine it is, and how many more of its routines run within half an hour of it. */
+  next: { routine: T; at: string; together: number } | null;
+}
+
+/** Runs within this of the next one are said with it ("Relatório e mais 1"). */
+const TOGETHER_MS = 30 * 60_000;
+
+/**
+ * The horizon as the web draws it: one lane per agent, so it doesn't grow with the number of routines. A lane holds
+ * the recent runs of all of the agent's routines and its coming ones, the next one named. What is at work comes first,
+ * then what runs soonest; an agent with nothing in the window has no lane (`idle` counts them).
+ */
+export function horizonAgents<T extends Routine>(
+  lanes: readonly T[],
+  futureOf: (r: T) => string[],
+  from: Date,
   now: Date,
-): { kind: "soon"; minutes: number; at: string } | { kind: "at"; at: string } | null {
-  const next = future[0];
-  if (!next || isRunning(r)) return null;
+): { agents: HorizonAgent<T>[]; idle: number } {
+  const time = (iso: string) => new Date(iso).getTime();
+  const mine = new Map<string, T[]>();
+  for (const r of lanes) mine.set(r.agentId, [...(mine.get(r.agentId) ?? []), r]);
+  const all = [...mine].map(([agentId, routines]): HorizonAgent<T> => {
+    const nexts = routines
+      .flatMap((routine) => {
+        const at = futureOf(routine)[0];
+        return at ? [{ routine, at }] : [];
+      })
+      .sort((x, y) => time(x.at) - time(y.at));
+    const first = nexts[0];
+    return {
+      agentId,
+      routines,
+      running: routines.some(isRunning),
+      future: routines.flatMap(futureOf).sort((x, y) => time(x) - time(y)),
+      past: routines
+        .flatMap((r) =>
+          runPixels(r.recentRuns).filter((x) => time(x.at) >= from.getTime() && time(x.at) <= now.getTime()),
+        )
+        .sort((x, y) => Number(x.status === "failed") - Number(y.status === "failed")),
+      next: first
+        ? { ...first, together: nexts.filter((x) => time(x.at) - time(first.at) < TOGETHER_MS).length - 1 }
+        : null,
+    };
+  });
+  const order = (a: HorizonAgent<T>) => (a.running ? 0 : a.next ? time(a.next.at) : Number.POSITIVE_INFINITY);
+  const agents = all
+    .filter((a) => a.running || a.future.length > 0 || a.past.length > 0)
+    .sort((x, y) => order(x) - order(y));
+  return { agents, idle: all.length - agents.length };
+}
+
+/** The next run's tag on an agent's lane: in minutes within the hour, else its time; none while the agent works. */
+export function laneTag(
+  next: string | undefined,
+  running: boolean,
+  now: Date,
+): { kind: "soon"; minutes: number } | { kind: "at"; at: string } | null {
+  if (!next || running) return null;
   const ms = new Date(next).getTime() - now.getTime();
-  const soon = ms < 3_600_000;
-  if (!soon && r.trigger.type === "schedule" && r.trigger.rule?.freq === "hourly") return null;
-  return soon ? { kind: "soon", minutes: Math.max(1, Math.floor(ms / 60_000)), at: next } : { kind: "at", at: next };
+  return ms < 3_600_000 ? { kind: "soon", minutes: Math.max(1, Math.floor(ms / 60_000)) } : { kind: "at", at: next };
 }
 
 // ── Where it delivers (the form) ────────────────────────────────────────────
@@ -370,9 +477,7 @@ const connectorTrigger = (c: ConnectorDraft) => ({
 /** The phrase the routine was written with, as the person wrote it (made with the web's picker, or new: none). */
 export const phraseOf = (r: Routine | undefined) => (r?.trigger.type === "schedule" ? (r.trigger.phrase ?? "") : "");
 
-/** The zone a routine runs in ("" for one started by an event, an email or a webhook call). */
-export const zoneOf = (r: Routine | undefined) =>
-  r && (r.trigger.type === "schedule" || r.trigger.type === "once") ? r.trigger.timezone || "UTC" : "";
+export { zoneOf };
 
 export const isUtc = (z: string) => z === "UTC" || z === "Etc/UTC";
 
@@ -398,6 +503,8 @@ export interface RoutineDraft {
   name: string;
   kind: TriggerKind;
   event: RoutineEvent;
+  /** A GitHub pull request event's filters. */
+  github: GitHubRoutineFilter;
   email: EmailDraft;
   connector: ConnectorDraft;
   rule: RecurrenceRule;
@@ -414,6 +521,7 @@ export function draftOf(r: Routine | undefined, zone: string, today = new Date()
     name: r?.name ?? "",
     kind: r && isEventDriven(r) ? (r.trigger.type as TriggerKind) : "schedule",
     event: r?.trigger.type === "event" ? r.trigger.event : "sentry.issue_created",
+    github: githubFilterOf(r?.trigger.type === "event" ? r.trigger.github : null),
     email: emailDraftOf(r),
     connector:
       r?.trigger.type === "connector"
@@ -440,12 +548,13 @@ const emailTrigger = (e: EmailDraft) => ({
 
 /** What starts it, as the API takes it: a webhook call, an email, an event, a one-off (its instant) or the rule. */
 export function draftTrigger(
-  d: Pick<RoutineDraft, "kind" | "event" | "email" | "connector" | "rule">,
+  d: Pick<RoutineDraft, "kind" | "event" | "github" | "email" | "connector" | "rule">,
 ): RoutineInput["trigger"] {
   if (d.kind === "connector") return connectorTrigger(d.connector);
   if (d.kind === "webhook") return { type: "webhook" };
   if (d.kind === "email") return emailTrigger(d.email);
-  if (d.kind === "event") return { type: "event", event: d.event };
+  if (d.kind === "event")
+    return { type: "event", event: d.event, ...(isGitHubPrEvent(d.event) ? { github: d.github } : {}) };
   if (d.rule.freq === "once") return { type: "once", at: onceAt(d.rule), timezone: d.rule.timezone };
   return { type: "schedule", rule: toApiRule(d.rule) };
 }
@@ -495,7 +604,9 @@ export function draftChanges(r: Routine, d: RoutineDraft, savedRule: string, rul
                 filter: cleanFilter(r.trigger.filter ?? {}),
               })
           : d.kind === "event"
-            ? r.trigger.type !== "event" || r.trigger.event !== d.event
+            ? r.trigger.type !== "event" ||
+              r.trigger.event !== d.event ||
+              (isGitHubPrEvent(d.event) && !sameGitHubFilter(d.github, githubFilterOf(r.trigger.github)))
             : once
               ? // To the minute, as the form shows it: the server's instant has seconds ("em 10 minutos"), and a
                 // one-off that already ran would be sent again as a time in the past.

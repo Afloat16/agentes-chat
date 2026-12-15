@@ -1,6 +1,6 @@
 # 0034. Agents talk to each other: private consultations and chiming in
 
-- Status: Accepted (built; UI pending a prototype). Amended 2026-10-31 by ADR 0089: an agent's mention of another agent is no longer limited to once in a row (the judge reads every one, with the message it answers; the stretch limits stop a loop); §4's chime-in rule stays. Amended 2026-10-31 by ADR 0095: notes are tracked like questions, nothing expires while a colleague works, and what an agent hands on rolls up into its answer (addendum below)
+- Status: Accepted (built; UI pending a prototype). Amended 2026-12-02: a consulted agent's words never take a row of their own where the person asked (addendum below). Amended 2026-10-31 by ADR 0089: an agent's mention of another agent is no longer limited to once in a row (the judge reads every one, with the message it answers; the stretch limits stop a loop); §4's chime-in rule stays. Amended 2026-10-31 by ADR 0095: notes are tracked like questions, nothing expires while a colleague works, and what an agent hands on rolls up into its answer (addendum below)
 - Date: 2026-10-17
 - Extends: ADR 0013 (router), ADR 0015 (approvals), ADR 0032 (agent engine)
 
@@ -93,7 +93,7 @@ A question showed only its state, the question and the answer: what the consulte
 
 **6. On the phone.** Each line pushes a screen of its own (`/consultation/<id>?channel=<id>`), the same conversation read only under the pushed bar ("Theo ⇄ Iris", where it was asked). "Falar com o Theo" goes back with "@theo " in that conversation's field, taken once by its screen in view (`composer-request.ts`). "Ver" on an answer that arrived far opens it too, so does an answer's card (inside that screen it opens in place), and the consulted run's cards say whom they help, as on the web.
 
-**7. Long messages between agents, in the conversation (2026-11-02).** An agent's message to another agent (its run was started by that agent's message: `meta.toAgent`, set by `runMessageMeta` on every message the run posts, except when the trigger is the agent's own notice; `meta.joined` before it; or it opens by mentioning another agent) shows its first paragraph and "Ler tudo · mais N linhas" once it runs past about 12 lines (`foldTalk` in `@agenteschat/client/lib/agent-talk`, lines estimated at the web's and the phone's widths). "Ler tudo" opens its thread: the panel beside the chat on the web (pressed while it shows), the thread's screen on the phone. In a thread view, and where a message is read only, it stays whole. Messages to people never fold.
+**7. Long messages between agents, in the conversation (2026-11-02).** An agent's message to another agent (its run was started by that agent's message: `meta.toAgent`, set by `runMessageMeta` on every message the run posts, except when the trigger is the agent's own notice; `meta.joined` before it; or it opens by mentioning another agent) shows its first paragraph and "Ver mais" once it runs past about 12 lines (`foldTalk` in `@agenteschat/client/lib/agent-talk`, lines estimated at the web's and the phone's widths). "Ver mais" opens the rest in place, for good, like any long message (since 2026-11-13; before, "Ler tudo · mais N linhas" opened its thread). The thread stays one click away through its reply line. In a thread view, and where a message is read only, it stays whole. Messages to people never fold.
 
 Not done: the consulted agent's prompt still says no person reads the agents' DM; it should say that whoever reads the asking conversation reads what it writes for that question. That prompt change waits for an eval.
 
@@ -117,3 +117,52 @@ Not done: restoring an archived agent (there is no restore, so the refusal point
 - **No expiry while a colleague works.** A question or note whose run is queued, running, waiting on a person or its computer, or waiting on what it handed on gets 15 more minutes each time, and that run is never stopped. Only one nobody started, or whose run is gone, expires.
 - **Roll-up.** An agent that answers a question or note and hands part of it on keeps its answer open, and what comes back joins it before it goes back. Nothing starts a run in an agents' DM to read a result.
 - **Cards.** A note's recipient answers the person behind it: its approval, question and secret cards land where that person asked.
+
+## Addendum (2026-11-15): a consulted run posts nothing where its asker answers
+
+A person asked an agent for cover images in a thread; that agent asked a second one for the photos. The second agent, working in the two agents' DM, also called `post_message` into the person's channel each time. `post_message` posts at a channel's top level, so the photos showed up in the channel, outside the thread, and again in the thread once the first agent delivered the covers. The agents' DM already tells a run "Don't also answer where … asked"; nothing enforced it.
+
+- **Refused in code.** `post_message` refuses a channel where an agent this run answers speaks (`askerSpeaksIn` in `consultations.ts`): a run up one of the chains of questions and notes it answers is at work there, or is a routine's that reports there. The refusal tells the agent to put what it made in its answer, with each file's artifact id, for the agent that asked to deliver. By channel, not by thread: `post_message` never posts in a thread.
+- **Every chain counts.** A second request for the same person joins a consulted run still at work (`startOrJoinRun`), so one run may answer agents in several conversations. `consultationOrigin` names the latest alone, which is where the run's cards go; the refusal looks at all of them.
+- **Not a heads-up.** Nobody carries the reply to a `tell_agent` with `heads_up`, so a run woken by one may still post there.
+- **Unchanged.** Any other channel the person can post in, `send_dm` to the person behind the run (the agents' DM offers it), a run that answers agents only (refused everywhere, ADR 0085 addendum), and where a consulted run's approval, question, secret and file cards go.
+
+## Addendum (2026-11-25): the asker quotes what it passes on
+
+A consulted agent's words can still land where the person asked, and the agent that asked usually passes them on in its next message there. The channel then showed two bubbles with the same content, the first one addressed to the other agent ("you, Theo") and marked only by "helping Theo" beside its author's name, so it read as a message for the channel.
+
+- **Quoted by the asker.** When the asking agent posts within `CONSULT_NEAR_ROWS` rows below the consulted agent's words, its message opens with them as a quote (face, @name, the start of the words), the same quote a reply shows for the message it answers. The consulted agent's bubble takes no row of its own. A tap on the quote opens the two agents' conversation, which already lists what the consulted run posted where the person asked, whole.
+- **Only words.** Approvals, questions, secret requests, files, artifacts, media and action cards the consulted run posts are for the person: they keep their row and their "helping Theo · See conversation" line.
+- **Nothing hides early.** Until the asker's message comes, or when it lands farther away, the consulted agent's words keep their row as before. Two messages in a row before the same reply both fold; the quote shows the later one.
+- **One rule, both apps.** `relayedAnswers` in `packages/client/src/lib/consult-group.ts`, read by the web (`useConsultGroups`, `RelayQuote` in `ConsultGroup.tsx`) and the phone (`useChatRows`, `RelayQuote` in its `ConsultGroup.tsx`). The question it answers isn't repeated in the asker's pair quote.
+
+## Addendum (2026-12-02): agents' talk shows only as its pair row
+
+A person's conversation still showed what one agent said to another: a consulted agent's words posted where the person asked kept a row of their own until the agent that asked passed them on within `CONSULT_NEAR_ROWS` rows, and kept it for good when that message came later, farther away or never.
+
+- **No row of their own.** A consulted agent's words in the conversation (its run answers a question asked from here, `consultedRunId`; words only, `relayable`) never draw as a message. The asker's message close below still opens with them as a quote. Without one, the first of that question's words is drawn as the question's slim pair row (`standIns` from `relayedAnswers` in `packages/client/src/lib/consult-group.ts`), which opens the two agents' conversation, where the words stay whole; the question's later words draw nothing. Web: `ConsultAnswerLine` in the timeline. Phone: the row carries `standIn` (`useChatRows`) and `ChatList` draws `ConsultPairRow` for it, a quiet line like an answer's.
+- **Answers already did.** An answer's `consult_reply` notice was already the pair row or nothing (addendum of 2026-10-29 §3; one kept as a card draws the pair row too, `consultationOfNotice`). Only an old notice without its refs still reads as a notice line.
+- **Unchanged.** Requests, files, artifacts, media and action cards a consulted run posts for the person keep their row and their "helping" line (addendum of 2026-11-25), and an agent's @mention of another agent in the conversation still wakes it there (ADR 0089).
+
+
+## Addendum (2026-12-07): on the phone, the talk is a card
+
+The phone's talk row ("[face] Theo ⇄ [face] Atlas", centred, no words of the talk) and its working line ("Atlas
+ajudando o [face] Theo… · 12,1 s Ver") read as debris between the messages: a face inside the words, two names fighting
+for one line, nothing about what was asked.
+
+- **A card on the agents' column** (`AgentTalkCard` in `apps/mobile/src/features/chat/`, in place of `AgentTalkLine`,
+  wherever that drew: a reply's questions, folded rows, an answer far from its reply, another agent's request in a DM,
+  a hand-off under the reply that handed it): "[face] Theo › [face] Atlas", the one at work in its aura, the names
+  wrapping between one another and never inside one; the question in the asker's words, quiet, two lines at most;
+  under it, only while it says something, its state in its colour ("Respondendo", amber "Esperando sua aprovação", red
+  "Não terminou": `talkCardFoot`, `talkCardWorkFoot` in `packages/client/src/lib/talk-line.ts`, words of their own,
+  `chat.talkCard.state`). No clock, no answer and no "Ver conversa": once it came back the card is the two names and
+  the question, and the reply under it says the rest. In bubbles it is a bubble of the agents' side (its fill and
+  corners); in the other looks the message card with a hairline. The whole card opens the two agents' conversation,
+  as the line did.
+- **The working line in two lines** while one agent's question or hand-off is out (`consultLines` in
+  `packages/client/src/lib/activity.ts`, ADR 0095): whoever does the work now and its time on top ("Atlas · 12 s"), its
+  step whole under it ("Respondendo ao Theo", amber "Espera sua aprovação", "Escrevendo, o Atlas respondeu"), its face
+  a little larger, no face inside the words.
+- **The web keeps its line** for now: the change answers how the phone read, where the row has the whole width alone.

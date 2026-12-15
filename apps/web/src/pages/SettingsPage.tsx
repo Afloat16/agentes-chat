@@ -1,13 +1,13 @@
 import type { Credential, OrgSettings } from "@agenteschat/client";
 import {
   useAddCredential,
-  useAiAccounts,
   useAuthConfig,
   useComposioUsage,
-  useComputerSetup,
   useCredentials,
+  useJoinRequests,
   usePlatformKey,
   useRemoveCredential,
+  useRemoveCredentialCopies,
   useRotateCredential,
   useServerTelemetry,
   useSetServerTelemetry,
@@ -19,22 +19,26 @@ import {
 import { selfHosted, showsAbout } from "@agenteschat/client/lib/about";
 import { keyRemovalText } from "@agenteschat/client/lib/ai-accounts";
 import { composioUsageText, showsComposioUsage } from "@agenteschat/client/lib/composio";
-import { computerEdition } from "@agenteschat/client/lib/computer";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
+import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { formatShortDate, formatUsd, relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey, settingsSectionTextKey } from "@agenteschat/client/lib/personal-view";
 import {
+  keyCopiesLine,
   keyLooksValid,
+  keyName,
   keyNamedAfterProvider,
   type ProviderId,
   providerGuess,
   providerLabel,
   providerOf,
+  shownKeys,
 } from "@agenteschat/client/lib/providers";
-import { settingsNav, settingsTabs } from "@agenteschat/client/lib/settings-nav";
+import type { RoleTab } from "@agenteschat/client/lib/roles";
+import { settingsTabs } from "@agenteschat/client/lib/settings-nav";
 import { parseAmount } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
@@ -46,20 +50,26 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
-  EmptyState,
   Field,
+  GroupHeading,
   Icon,
-  InfoHint,
   Input,
   List,
   Locked,
+  MenuItem,
+  MoreMenu,
+  overLimit,
   PageHeader,
   ProviderLogo,
   SettingNote,
+  SettingRow,
+  SettingRows,
   Switch,
   TabPanel,
   Tabs,
   Textarea,
+  useCentreCurrent,
+  useScrollSides,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
@@ -68,47 +78,59 @@ import { AboutSection } from "@/components/AboutSettings";
 import { AccessMatrixSection } from "@/components/AccessLevels";
 import { AccountSection } from "@/components/AccountSettings";
 import { AiAppsSection } from "@/components/AiApps";
+import { AppearanceSection } from "@/components/AppearanceSettings";
 import { ApprovalsSection } from "@/components/ApprovalCover";
+import { WorkspaceApprovalsRow } from "@/components/ApprovalsLevelDialog";
+import { AppsDownloadSection } from "@/components/AppsDownload";
 import { AuditSection } from "@/components/Audit";
 import { AutoModelsRow } from "@/components/AutoModels";
-import { usePlanHold } from "@/components/ai/ConnectAiSteps";
+import { AiAccountsActions, AiAccountsTab } from "@/components/ai/AiHub";
 import { EndpointForm } from "@/components/ai/EndpointForm";
 import { WhoPicksSection } from "@/components/ai/Jev";
+import { usePlanHold } from "@/components/ai/plan-hold";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectorsSection } from "@/components/Connectors";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
 import { DevicesSection } from "@/components/devices/DevicesSection";
 import { ImportExportSection } from "@/components/ImportFlow";
+import { IntegrationAppsSection } from "@/components/IntegrationApps";
 import { BillingMeters } from "@/components/Limits";
-import { ErrorState, LoadingLine, LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
+import { useNavDrawer } from "@/components/NavDrawer";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { UsageTabs } from "@/components/PeopleUsage";
-import { ApiCard, PlanUsageCards } from "@/components/PlanUsage";
+import { ApiCard } from "@/components/PlanUsage";
 import { MyFace, OrgLogoDialog, OrgMark } from "@/components/ProfilePhoto";
 import { KeyMismatch, KeyRefused, KeySite, ProviderKeySelect } from "@/components/ProviderKey";
+import { ReportProblem, useProblemReports } from "@/components/ReportProblem";
 import { RolesSection } from "@/components/roles/RolesSection";
-import { SkillsSection } from "@/components/Skills";
+import { SettingsHeadActions, SettingsHeadSlot } from "@/components/SettingsHead";
 import { StorageSection } from "@/components/StorageSettings";
 import { TeamMemoryCard } from "@/components/TeamMemory";
+import { OpenThisMacButton, ThisDeviceSettingsGroup, useLocalServerHere } from "@/components/ThisMac";
 import { VoiceSettingsSection } from "@/components/VoiceSettings";
 import { VaultSection } from "@/components/vault/VaultSection";
+import { AccentRow } from "@/components/WorkspaceAccent";
+import { WorkspaceDangerCard } from "@/components/WorkspaceDanger";
 import { WorkspaceModeDialog } from "@/components/WorkspaceModeDialog";
 import { ZoneSelect } from "@/components/ZoneSelect";
-import { useCentreCurrent } from "@/hooks/useCentreCurrent";
 import { usePersonalView } from "@/hooks/usePersonalView";
-import { useRightHandLook } from "@/hooks/useRightHandLook";
-import { useOpenParam } from "@/lib/open-param";
+import { useTextLimit } from "@/hooks/useTextLimit";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
+import { fitSplit } from "@/lib/work-area";
+import { InvitesPage } from "./InvitesPage";
 import { MembersPage } from "./MembersPage";
 import {
   isSettingsSection,
   SETTINGS_SECTIONS,
+  type SettingsNavItem,
   type SettingsSection,
   settingsNavEntry,
+  settingsNavModel,
   settingsShort,
 } from "./settings-sections";
 
@@ -130,10 +152,13 @@ function Settings({
   account,
   device,
   connect,
-  install,
-  skill,
   agent,
   person,
+  usageTab,
+  role,
+  tab,
+  create,
+  service,
 }: {
   /** The section a link names; none (`/settings`): Geral for who opens it, else their first one. */
   section?: SettingsSection;
@@ -144,18 +169,23 @@ function Settings({
   /** Back from Gmail/Outlook: `connected` or `failed`, and the mailbox (`account`). */
   mail?: string;
   account?: string;
-  /** Skills, back from connecting GitHub in Instalar skill: the link to read again. */
-  install?: string;
-  /** Skills: the skill to open (a notice of its update). */
-  skill?: string;
   /** Devices → one device: a computer's id, or `phones/<id>` (`/settings/devices/{path}`). */
   device?: string;
   /** Devices, with the connect dialog open on this flow (the phone guide's link opens the Android one). */
   connect?: ConnectStart;
-  /** Auditoria: the agent it opens filtered to. Skills, with `install`: the agent whose card opened that install. */
+  /** Auditoria: the agent it opens filtered to. */
   agent?: string;
   /** Orçamento e uso › Pessoas: the person whose month opens (a limit's notice). */
   person?: string;
+  /** IA e uso: Contas de IA opens in place of Uso (a link about the accounts, ADR 0296). */
+  usageTab?: "accounts";
+  /** Cargos › one cargo (its id, `everyone` or `owner`) and its tab (`/settings/roles/{role}?tab=`). */
+  role?: string;
+  tab?: RoleTab;
+  /** Cargos, with Criar cargo open (⌘K's "Criar cargo"). */
+  create?: boolean;
+  /** Conectores: the service whose page is open. */
+  service?: string;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -171,8 +201,6 @@ function Settings({
     (section === "about" && !showsAbout(server)) ||
     (section === "voice" && !selfHosted(server));
   const refused = section && current !== section && !serverLacks ? section : null;
-  const setup = useComputerSetup(org.id);
-  const edition = computerEdition(setup.data);
   // One short list of entries, each a page whose tabs are the sections it holds, every other section under Advanced
   // (a personal workspace's own short list, ADR 0159 §3). A section's own address marks its entry.
   const personal = isPersonal(org);
@@ -180,10 +208,12 @@ function Settings({
   // People joins a personal workspace's short list once someone else is a member (a family).
   const { others } = usePersonalView();
   const short = settingsShort(org, server, others);
-  const nav = settingsNav(visible, short);
+  // The same list the desktop app's layer shows above This {{device}} (ADR 0265 §2).
+  const nav = settingsNavModel(t, org, server, others);
   const open = visible.map((s) => s.id);
   const marked = settingsNavEntry(current, open, short);
   const tabs = settingsTabs(marked, open, short).filter(isSettingsSection);
+  const waiting = useJoinRequests(org.id, tabs.includes("invites")).data?.length ?? 0;
   const inAdvanced = nav.advanced.some((s) => s.id === marked);
   const [opened, setOpened] = useState(inAdvanced);
   // A section of Advanced opened by its address (⌘K, a card, a notice) shows in the list in that same render (the
@@ -193,19 +223,19 @@ function Settings({
     if (inAdvanced) setOpened(true);
   }, [inAdvanced]);
   const strip = useRef<HTMLDivElement>(null);
+  const compact = useNavDrawer()?.compact ?? false;
+  const [headActs, setHeadActs] = useState<HTMLElement | null>(null);
   useCentreCurrent(strip, marked);
+  const stripMore = useScrollSides(strip);
   const sectionName = (id: SettingsSection) => t(settingsSectionNameKey(org, id));
-  // An entry's name in the list: a team's Workspace, People and Connectors hold more than the section they open on.
+  // An entry's name in the list (`settingsNavModel`): a team's Workspace, People and Connectors hold more than the
+  // section they open on.
   const entryName = (id: SettingsSection) =>
-    !personal && id === "general"
-      ? t("settings.group.org")
-      : !personal && id === "members"
-        ? t("settings.section.membersPersonal")
-        : !personal && id === "connectors"
-          ? t("access.kind.connectors")
-          : sectionName(id);
+    [...nav.main, ...nav.advanced].find((e) => e.id === id)?.label ?? sectionName(id);
+  // "Convites · Configurações · Acme": the entry shown, by its tab's name when another of its tabs is open.
+  usePageTitle([current === marked ? entryName(marked) : sectionName(current), t("settings.title")]);
   const navigate = useNavigate();
-  const link = (s: (typeof visible)[number]) => (
+  const link = (s: SettingsNavItem) => (
     <li key={s.id}>
       <Link
         to="/org/$orgId/settings/$section"
@@ -214,59 +244,55 @@ function Settings({
         aria-current={s.id === marked ? "page" : undefined}
       >
         {s.id === "account" ? <MyFace size="xs" /> : <Icon name={s.icon} size={18} />}
-        {entryName(s.id)}
+        {s.label}
       </Link>
     </li>
   );
 
+  // Plan and billing stands on AI and usage's page: its own address opens that page at it, so the entry the list marks
+  // is the page shown.
+  const page = current === "billing" ? "usage" : current;
   const sections = (
     <>
-      {current !== "members" && current !== "general" && current !== "roles" && current !== "vault" && (
-        <PageHeader
-          level={2}
-          title={sectionName(current)}
-          meta={
-            current !== "devices" ? (
-              t(settingsSectionTextKey(org, current))
-            ) : edition ? (
-              t(edition === "cloud" ? "devices.leadCloud" : "devices.lead")
-            ) : setup.isError ? null : (
-              // Never one edition's words before the server says which this is (the section says if it couldn't).
-              <LoadingLine width={320} />
-            )
-          }
-        />
-      )}
       {current === "account" && <AccountSection />}
+      {current === "appearance" && <AppearanceSection />}
       {current === "notifications" && <NoticePrefsSection />}
+      {current === "download" && <AppsDownloadSection />}
       {current === "approvals" && <ApprovalsSection />}
       {current === "apps" && <AiAppsSection />}
       {current === "general" && <GeneralSection />}
       {current === "members" && <MembersPage embedded />}
-      {current === "roles" && <RolesSection />}
+      {current === "invites" && <InvitesPage />}
+      {current === "roles" && <RolesSection roleId={role} tab={tab} create={create} />}
       {current === "vault" && <VaultSection />}
       {current === "audit" && <AuditSection agent={agent} />}
       {current === "media" && <MediaSettingsSection />}
       {current === "voice" && <VoiceSettingsSection />}
       {current === "access" && <AccessMatrixSection />}
+      {current === "integrations" && <IntegrationAppsSection />}
       {current === "connectors" && (
-        <ConnectorsSection connected={connected} outcome={outcome} review={review} mail={mail} account={account} />
+        <ConnectorsSection
+          connected={connected}
+          outcome={outcome}
+          review={review}
+          mail={mail}
+          account={account}
+          service={service}
+        />
       )}
-      {current === "skills" && <SkillsSection install={install} connected={connected} skill={skill} agent={agent} />}
       {current === "storage" && <StorageSection />}
       {current === "devices" && (device ? <DevicePage path={device} /> : <DevicesSection start={connect} />)}
-      {current === "usage" && (
+      {page === "usage" && (
         <>
-          <UsageTabs person={person} summary={<UsageSection />} />
+          <UsageTabsSection person={person} opens={usageTab} />
           {opens("billing") && (
-            <SettingsPart id="billing">
+            <SettingsPart id="billing" here={current === "billing"}>
               <BillingSection />
             </SettingsPart>
           )}
         </>
       )}
       {current === "import" && <ImportExportSection />}
-      {current === "billing" && <BillingSection />}
       {current === "about" && <AboutSection />}
     </>
   );
@@ -280,20 +306,24 @@ function Settings({
   );
 
   return (
-    <div className="settings page-split">
+    <div ref={fitSplit} className="settings page-split">
       <nav className="settings__nav" data-scroll-restoration-id="settings-nav" aria-label={t("settings.nav")}>
-        <div className="settings__head">
-          <h1 className="settings__title">{t("settings.title")}</h1>
-          {/* Whose settings: the workspace's, by its mark and name; a personal workspace's are the person's own and
-              name no workspace (ADR 0159). */}
-          {!personal && (
-            <span className="settings__org ac-iconline">
-              <OrgMark logo={org.logo} size={18} />
-              <span>{org.name}</span>
-            </span>
-          )}
-        </div>
-        <div className="settings__groups" ref={strip}>
+        {/* The pages' own header, as the inbox's list has. Whose settings: the workspace's, by its mark and name; a
+            personal workspace's are the person's own and name no workspace (ADR 0159). On a phone the top bar over
+            it already names the workspace. */}
+        <PageHeader
+          className="settings__head"
+          title={t("settings.title")}
+          meta={
+            personal || compact ? undefined : (
+              <span className="settings__org ac-iconline">
+                <OrgMark logo={org.logo} size={18} />
+                <span>{org.name}</span>
+              </span>
+            )
+          }
+        />
+        <div className="settings__groups" ref={strip} data-more={stripMore}>
           <div className="settings__group">
             <ul>{nav.main.map(link)}</ul>
           </div>
@@ -315,44 +345,60 @@ function Settings({
               </ul>
             </div>
           )}
+          {/* In the desktop app with its own settings layer: This {{device}}'s sections, opened there (ADR 0265 §2). */}
+          <ThisDeviceSettingsGroup />
         </div>
       </nav>
       <div className="settings__body" data-scroll-restoration-id="settings-section">
         {refused && <Alert tone="neutral">{t("settings.notOpen", { section: sectionName(refused) })}</Alert>}
-        {tabs.length > 0 ? (
-          <Tabs
-            value={current}
-            onValueChange={(section) =>
-              void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section } })
-            }
-            label={entryName(marked)}
-            items={tabs.map((id) => ({
-              value: id,
-              label: id === "account" ? t("settings.tab.account") : sectionName(id),
-            }))}
-          >
-            <TabPanel value={current}>{body}</TabPanel>
-          </Tabs>
-        ) : (
-          body
-        )}
+        {/* One header for every entry, its title first and then its tabs, so moving between entries moves neither;
+            a section's own actions go on it (`SettingsHeadActions`). */}
+        <PageHeader
+          level={2}
+          title={entryName(marked)}
+          actions={<span ref={setHeadActs} className="settings__head-acts ac-acts" />}
+        />
+        <SettingsHeadSlot.Provider value={headActs}>
+          {tabs.length > 0 ? (
+            <Tabs
+              value={current}
+              onValueChange={(section) =>
+                void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section } })
+              }
+              label={entryName(marked)}
+              items={tabs.map((id) => ({
+                value: id,
+                label: id === "account" ? t("settings.tab.account") : sectionName(id),
+                // Convites says how many wait on the person (ADR 0184).
+                count: id === "invites" && waiting > 0 ? waiting : undefined,
+              }))}
+            >
+              <TabPanel value={current}>{body}</TabPanel>
+            </Tabs>
+          ) : (
+            body
+          )}
+        </SettingsHeadSlot.Provider>
       </div>
     </div>
   );
 }
 
-/** A section that stands on another one's page under its own heading: Plan and billing on AI and usage. */
-function SettingsPart({ id, children }: { id: "billing"; children: ReactNode }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
+/**
+ * A section that stands on another one's page: Plan and billing on AI and usage, a card with its own title (a second
+ * page title there read as two pages in one). Opened by its own address (`here`), the page opens at it.
+ */
+function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; children: ReactNode }) {
+  const part = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!here) return;
+    // After the router has put the page's scroll where it keeps it.
+    const frame = requestAnimationFrame(() => part.current?.scrollIntoView?.({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [here]);
+  // Named by its card's title (`settings-part-<id>`).
   return (
-    <section className="settings__section" aria-labelledby={`settings-part-${id}`}>
-      <PageHeader
-        level={2}
-        titleId={`settings-part-${id}`}
-        title={t(settingsSectionNameKey(org, id))}
-        meta={t(settingsSectionTextKey(org, id))}
-      />
+    <section ref={part} className="settings__section settings__part" aria-labelledby={`settings-part-${id}`}>
       {children}
     </section>
   );
@@ -365,8 +411,14 @@ function SettingsPart({ id, children }: { id: "billing"; children: ReactNode }) 
 function BillingSection() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const title = t(settingsSectionNameKey(org, "billing"));
   return (
-    <Card aria-label={t("settings.section.billing")}>
+    <Card>
+      <CardHeader
+        id="settings-part-billing"
+        title={title}
+        hint={{ name: t("common.about", { label: title }), text: t(settingsSectionTextKey(org, "billing")) }}
+      />
       <BillingMeters />
       <div className="ac-acts">
         <BillingLinkButton orgId={org.id} from="settings" variant="primary" icon="external">
@@ -400,6 +452,7 @@ function GeneralSection() {
   const contextTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const contextRef = useRef<HTMLTextAreaElement>(null);
+  const contextLimit = useTextLimit(FIELD_LIMITS.workspaceContext);
   // Filled once per org: a refetch after a save must not undo what is being typed.
   useEffect(() => {
     if (!settings.data || loaded.current === org.id) return;
@@ -437,11 +490,12 @@ function GeneralSection() {
   const changeContext = (value: string) => {
     setContext(value);
     clearTimeout(contextTimer.current);
+    if (overLimit(value, contextLimit)) return;
     contextTimer.current = setTimeout(() => save({ context: value }), 800);
   };
   const flushContext = () => {
     clearTimeout(contextTimer.current);
-    if (settings.data && context !== settings.data.context) save({ context });
+    if (settings.data && context !== settings.data.context && !overLimit(context, contextLimit)) save({ context });
   };
   const addIdea = (label: string) => {
     const value = `${context.replace(/\s*$/, "")}${context.trim() ? "\n\n" : ""}${label}: `;
@@ -462,123 +516,83 @@ function GeneralSection() {
   // Personal (ADR 0159 §3): About you, the context first; the logo, which a personal workspace shows nowhere it
   // matters, stays a team's row (switching to team brings it back).
   const logoRow = !personal && (
-    <div className="settings-row ac-actrow">
-      <div className="settings-row__text ac-actrow__text">
-        <span className="settings-row__label">{t("orgLogo.label")}</span>
-      </div>
-      <div className="settings-row__control">
-        <OrgMark logo={org.logo} size={32} className="settings__org-logo" />
-        {editable && (
-          <Button size="sm" type="button" onClick={() => setLogo(true)}>
-            {org.logo ? t("orgLogo.change") : t("orgLogo.add")}
-          </Button>
-        )}
-      </div>
-    </div>
+    <SettingRow title={t("orgLogo.label")}>
+      <OrgMark logo={org.logo} size={32} className="settings__org-logo" />
+      {editable && (
+        <Button size="sm" type="button" onClick={() => setLogo(true)}>
+          {org.logo ? t("orgLogo.change") : t("orgLogo.add")}
+        </Button>
+      )}
+    </SettingRow>
   );
   const nameRow = (
-    <div className="settings-row ac-actrow">
-      <div className="settings-row__text ac-actrow__text">
-        <label className="settings-row__label" htmlFor="set-name">
-          {t(modeKey(org, "settings.name"))}
-        </label>
-      </div>
-      <div className="settings-row__control">
-        <Input
-          id="set-name"
-          spellCheck={false}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={saveName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-          readOnly={!editable}
-        />
-      </div>
-    </div>
+    <SettingRow title={t(modeKey(org, "settings.name"))} htmlFor="set-name">
+      <Input
+        id="set-name"
+        spellCheck={false}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={saveName}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        readOnly={!editable}
+      />
+    </SettingRow>
   );
   const zoneRow = (
-    <div className="settings-row ac-actrow">
-      <div className="settings-row__text ac-actrow__text">
-        <span className="ac-hintline">
-          <span className="settings-row__label">{t("settings.timezone")}</span>
-          <InfoHint name={t("common.about", { label: t("settings.timezone") })}>{t("settings.timezoneHelp")}</InfoHint>
-        </span>
-      </div>
-      <div className="settings-row__control">
-        <ZoneSelect
-          value={timezone || "UTC"}
-          onChange={(zone) => {
-            setTimezone(zone);
-            if (zone !== settings.data?.timezone) save({ timezone: zone });
-          }}
-          disabled={!editable}
-          aria-label={t("settings.timezone")}
-        />
-      </div>
-    </div>
+    <SettingRow title={t("settings.timezone")} hint={t("settings.timezoneHelp")}>
+      <ZoneSelect
+        value={timezone || "UTC"}
+        onChange={(zone) => {
+          setTimezone(zone);
+          if (zone !== settings.data?.timezone) save({ timezone: zone });
+        }}
+        disabled={!editable}
+        aria-label={t("settings.timezone")}
+      />
+    </SettingRow>
   );
   const checkRow = (
-    <div className="settings-row ac-actrow">
-      <div className="settings-row__text ac-actrow__text">
-        <span className="ac-hintline">
-          <label className="settings-row__label" htmlFor="set-action-check">
-            {actionCheck}
-          </label>
-          <InfoHint name={t("common.about", { label: actionCheck })} id="set-action-check-hint">
-            {t(modeKey(org, "settings.actionCheckHelp"))}
-          </InfoHint>
-        </span>
-      </div>
-      <div className="settings-row__control">
-        <Switch
-          id="set-action-check"
-          checked={settings.data?.actionCheck ?? true}
-          onCheckedChange={(on) => save({ actionCheck: on })}
-          disabled={!editable || !settings.data}
-          aria-describedby="set-action-check-hint"
-        />
-      </div>
-    </div>
-  );
-  // Who the workspace is for (ADR 0159 §4): the mode it is in now and, for who configures it, the switch to the other.
+    <SettingRow title={actionCheck} hint={t(modeKey(org, "settings.actionCheckHelp"))}>
+      <Switch
+        id="set-action-check"
+        checked={settings.data?.actionCheck ?? true}
+        onCheckedChange={(on) => save({ actionCheck: on })}
+        disabled={!editable || !settings.data}
+      />
+    </SettingRow>
+  ); // Who the workspace is for (ADR 0159 §4): the mode it is in now and, for who configures it, the switch to the other.
   const modeRow = (
-    <div className="settings-row ac-actrow">
-      <div className="settings-row__text ac-actrow__text">
-        <span className="ac-hintline">
-          <span className="settings-row__label">{t("settings.mode.label")}</span>
-          <InfoHint name={t("common.about", { label: t("settings.mode.label") })}>
-            {t(personal ? "settings.mode.personalHelp" : "settings.mode.teamHelp")}
-          </InfoHint>
-        </span>
-      </div>
-      <div className="settings-row__control">
-        <span className="settings-row__value">{t(personal ? "settings.mode.personal" : "settings.mode.team")}</span>
-        {editable && (
-          <Button size="sm" type="button" onClick={() => setSwitching(true)}>
-            {t(personal ? "settings.mode.toTeam" : "settings.mode.toPersonal")}
-          </Button>
-        )}
-      </div>
-    </div>
+    <SettingRow
+      title={t("settings.mode.label")}
+      hint={t(personal ? "settings.mode.personalHelp" : "settings.mode.teamHelp")}
+      value={t(personal ? "settings.mode.personal" : "settings.mode.team")}
+    >
+      {editable && (
+        <Button size="sm" type="button" onClick={() => setSwitching(true)}>
+          {t(personal ? "settings.mode.toTeam" : "settings.mode.toPersonal")}
+        </Button>
+      )}
+    </SettingRow>
   );
   const workspaceCard = (
     <Card aria-label={t(modeKey(org, "settings.orgTitle"))}>
-      <div className="settings-rows">
+      <SettingRows>
         {personal ? zoneRow : logoRow}
+        {!personal && <AccentRow />}
         {nameRow}
         {!personal && zoneRow}
         {checkRow}
+        <WorkspaceApprovalsRow />
         {modeRow}
-      </div>
+      </SettingRows>
     </Card>
   );
   const contextCard = (
     <Card aria-labelledby="sec-context">
       <CardHeader
         id="sec-context"
-        icon="agent"
         title={contextTitle}
         hint={{
           name: t("common.about", { label: contextTitle }),
@@ -591,7 +605,7 @@ function GeneralSection() {
       <Textarea
         ref={contextRef}
         rows={7}
-        maxLength={20_000}
+        limit={contextLimit}
         value={context}
         onChange={(e) => changeContext(e.target.value)}
         onBlur={flushContext}
@@ -614,21 +628,16 @@ function GeneralSection() {
 
   return (
     <>
-      <PageHeader
-        level={2}
-        title={t(settingsSectionNameKey(org, "general"))}
-        meta={t(settingsSectionTextKey(org, "general"))}
-        actions={
-          <span className="settings__saved" data-on={saved || undefined} role="status">
-            {saved && (
-              <>
-                <Icon name="check" size={16} />
-                {t("settings.savedShort")}
-              </>
-            )}
-          </span>
-        }
-      />
+      <SettingsHeadActions>
+        <span className="settings__saved" data-on={saved || undefined} role="status">
+          {saved && (
+            <>
+              <Icon name="check" size={16} />
+              {t("settings.savedShort")}
+            </>
+          )}
+        </span>
+      </SettingsHeadActions>
       {!editable && <p className="page__note">{t("settings.readOnly")}</p>}
 
       {personal ? contextCard : workspaceCard}
@@ -637,7 +646,8 @@ function GeneralSection() {
       <TeamMemoryCard />
 
       <UsageStatisticsCard />
-      {org.role === "owner" && !org.deletion && <DeleteWorkspaceCard />}
+      <ProblemReportCard />
+      {org.role === "owner" && !org.deletion && <WorkspaceDangerCard org={org} />}
       <OrgLogoDialog open={logo} onClose={() => setLogo(false)} />
       <WorkspaceModeDialog
         open={switching}
@@ -650,32 +660,6 @@ function GeneralSection() {
 }
 
 /**
- * Owners, at the bottom of Geral: deleting the workspace. Its dialog is kept in the address (`?delete=1`), which the
- * phone, the account's blockers and a sign-in again open.
- */
-function DeleteWorkspaceCard() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const [open, setOpen] = useOpenParam("delete");
-  return (
-    <Card aria-labelledby="sec-delete" className="settings-danger">
-      <CardHeader
-        id="sec-delete"
-        icon="trash"
-        title={t("deleteOrg.card.title")}
-        subtitle={t("deleteOrg.card.text", { name: org.name })}
-        action={
-          <Button size="sm" variant="danger" onClick={() => setOpen(1)}>
-            {t("deleteOrg.card.button")}
-          </Button>
-        }
-      />
-      <DeleteWorkspaceDialog org={org} open={open !== null} onClose={() => setOpen(null)} />
-    </Card>
-  );
-}
-
-/**
  * The usage report's switch (ADR 0060 §5): the title, the switch and "Ver o que é enviado". Only the
  * installation's owner gets it (the API answers `null` to everyone else, and on agentes.chat itself).
  */
@@ -684,13 +668,15 @@ function UsageStatisticsCard() {
   const telemetry = useServerTelemetry();
   const set = useSetServerTelemetry();
   const [open, setOpen] = useState(false);
+  const here = useLocalServerHere();
   const data = telemetry.data;
   if (!data) return null;
+  // Switched off in the app that runs this server: on that very computer, its Server on this {{device}} one click away.
+  const inApp = data.envOff && data.report.install === "desktop" && here;
   return (
     <Card aria-labelledby="sec-telemetry">
       <CardHeader
         id="sec-telemetry"
-        icon="chart"
         title={t("settings.telemetry.title")}
         action={
           <Button
@@ -704,43 +690,41 @@ function UsageStatisticsCard() {
           </Button>
         }
       />
-      <div className="settings-rows">
-        <div className="settings-row ac-actrow">
-          <div className="settings-row__text ac-actrow__text">
-            <span className="ac-hintline">
-              <label className="settings-row__label" htmlFor="set-telemetry">
-                {t("settings.telemetry.label")}
-              </label>
-              <InfoHint name={t("common.about", { label: t("settings.telemetry.label") })} id="set-telemetry-hint">
-                {t("settings.telemetry.help")}
-              </InfoHint>
-            </span>
-            {data.envOff && (
-              <span className="settings-row__status" id="set-telemetry-help">
-                {t(
-                  data.report.install === "desktop" ? "settings.telemetry.envOffDesktop" : "settings.telemetry.envOff",
-                )}
+      <SettingRows>
+        <SettingRow
+          title={t("settings.telemetry.label")}
+          hint={t("settings.telemetry.help")}
+          status={
+            inApp
+              ? t("settings.telemetry.envOffHere")
+              : data.envOff &&
+                t(data.report.install === "desktop" ? "settings.telemetry.envOffDesktop" : "settings.telemetry.envOff")
+          }
+          // Its way there on a line of its own: beside the words it would stand next to the switch, a second control.
+          under={
+            inApp && (
+              <span>
+                <OpenThisMacButton section="server" focus="telemetry">
+                  {t("machines.thisMac.openServers")}
+                </OpenThisMacButton>
               </span>
-            )}
-          </div>
-          <div className="settings-row__control">
-            <Switch
-              id="set-telemetry"
-              checked={data.enabled && !data.envOff}
-              onCheckedChange={(on) => set.mutate(on)}
-              disabled={data.envOff || set.isPending}
-              aria-describedby={data.envOff ? "set-telemetry-hint set-telemetry-help" : "set-telemetry-hint"}
-            />
-          </div>
-        </div>
-      </div>
+            )
+          }
+        >
+          <Switch
+            id="set-telemetry"
+            checked={data.enabled && !data.envOff}
+            onCheckedChange={(on) => set.mutate(on)}
+            disabled={data.envOff || set.isPending}
+          />
+        </SettingRow>
+      </SettingRows>
       <Dialog
         open={open}
         onOpenChange={setOpen}
         title={t("settings.telemetry.dialogTitle")}
         description={t("settings.telemetry.dialogText")}
         closeLabel={t("common.close")}
-        width={560}
       >
         <DialogBody>
           <pre className="md__code" style={{ margin: 0, maxHeight: 420 }}>
@@ -752,7 +736,28 @@ function UsageStatisticsCard() {
   );
 }
 
-function KeysSection() {
+/** "Send a report" for anything not tied to one screen: self-hosted servers only. */
+function ProblemReportCard() {
+  const { t } = useTranslation();
+  if (!useProblemReports()) return null;
+  return (
+    <Card aria-labelledby="sec-problem-report">
+      <CardHeader id="sec-problem-report" title={t("problemReport.settingsTitle")} />
+      <SettingRows>
+        <SettingRow title={t("problemReport.settingsText")}>
+          <ReportProblem place="settings" />
+        </SettingRow>
+      </SettingRows>
+    </Card>
+  );
+}
+
+/**
+ * The workspace's API keys, as the last group of "Contas de IA" (the account picker's "Chaves de API"): each key with
+ * its default, its models (an endpoint's) and ⋯ (rotate, remove its copies, remove); "Adicionar chave" on the group's
+ * line. With no key yet the group isn't there: the first one comes with "Adicionar conta", like a plan.
+ */
+function KeysGroup() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const allowed = can(org, "manage_credentials");
@@ -761,55 +766,37 @@ function KeysSection() {
   const platform = usePlatformKey(org.id);
   const updateSettings = useUpdateSettings(org.id);
   const remove = useRemoveCredential(org.id);
+  const removeCopies = useRemoveCredentialCopies(org.id);
+  const toast = useToast();
   const [dialog, setDialog] = useState<
     | null
     | { type: "add" }
     | { type: "rotate"; cred: Credential }
     | { type: "remove"; cred: Credential }
+    | { type: "copies"; cred: Credential }
     | { type: "models"; cred: Credential }
   >(null);
-  const look = useRightHandLook();
   const hold = usePlanHold();
-  const plans = useAiAccounts(org.id).data?.accounts.length ?? 0;
   if (!allowed) return null;
-  const live = (credentials.data ?? []).filter((c) => !c.revokedAt);
-  const noKeys = credentials.isSuccess && live.length === 0;
-  // On plans alone the screen is the accounts: the first key is added from "Conectar uma IA", and this card comes
-  // with it.
-  if (live.length === 0 && plans > 0) return null;
+  const all = (credentials.data ?? []).filter((c) => !c.revokedAt);
+  const live = shownKeys(credentials.data ?? []);
+  if (live.length === 0) return null;
+  const label = t("aiHub.choice.groups.keys");
   return (
-    <Card aria-labelledby="sec-keys">
-      <CardHeader
-        id="sec-keys"
-        icon="key"
-        title={t("settings.keysTitle")}
-        hint={{ name: t("common.about", { label: t("settings.keysTitle") }), text: t("settings.keysSubtitle") }}
-        action={
-          !noKeys &&
+    <section aria-label={label}>
+      <GroupHeading
+        level={3}
+        title={label}
+        aside={
           !hold && (
-            <Button size="sm" icon="plus" onClick={() => setDialog({ type: "add" })}>
+            <Button variant="link" onClick={() => setDialog({ type: "add" })}>
               {t("settings.addKey")}
             </Button>
           )
         }
       />
       {platform.data && <p className="small muted">{t("settings.platformAvailable")}</p>}
-      {credentials.isLoading && <LoadingList count={2} avatar={false} trailing />}
       {hold && <SettingNote icon="alert">{t("connectAi.key.closed")}</SettingNote>}
-      {noKeys && !hold && (
-        <EmptyState
-          size="panel"
-          agent={look}
-          title={t("settings.noKeysTitle")}
-          actions={
-            <Button variant="primary" icon="plus" onClick={() => setDialog({ type: "add" })}>
-              {t("settings.addKey")}
-            </Button>
-          }
-        >
-          {t("settings.noKeys")}
-        </EmptyState>
-      )}
       {live.length > 0 && (
         <List className="key-list">
           {live.map((c) => {
@@ -830,6 +817,12 @@ function KeysSection() {
                     <span style={{ whiteSpace: "nowrap" }}>
                       {t("settings.keyAdded", { when: relativeTime(t, i18n.language, c.createdAt) })}
                     </span>
+                    {c.copies ? (
+                      <>
+                        {" · "}
+                        <span style={{ whiteSpace: "nowrap" }}>{keyCopiesLine(t, c)}</span>
+                      </>
+                    ) : null}
                   </span>
                 </span>
                 <span className="key-row__tail ac-mediarow__end ac-mediarow__end--wrap">
@@ -849,20 +842,21 @@ function KeysSection() {
                       {t("settings.makeDefault")}
                     </Button>
                   )}
-                  <div className="ac-acts">
+                  <MoreMenu label={t("settings.keyMore", { label: c.label })}>
                     {!hold && (
-                      <Button variant="link" onClick={() => setDialog({ type: "rotate", cred: c })}>
+                      <MenuItem icon="key" onSelect={() => setDialog({ type: "rotate", cred: c })}>
                         {t("settings.rotate")}
-                      </Button>
+                      </MenuItem>
                     )}
-                    <Button
-                      variant="link"
-                      className="ac-link--danger"
-                      onClick={() => setDialog({ type: "remove", cred: c })}
-                    >
+                    {c.copies ? (
+                      <MenuItem icon="repeat" onSelect={() => setDialog({ type: "copies", cred: c })}>
+                        {t("settings.removeCopies")}
+                      </MenuItem>
+                    ) : null}
+                    <MenuItem icon="trash" danger onSelect={() => setDialog({ type: "remove", cred: c })}>
                       {t("settings.remove")}
-                    </Button>
-                  </div>
+                    </MenuItem>
+                  </MoreMenu>
                 </span>
               </div>
             );
@@ -880,7 +874,6 @@ function KeysSection() {
         onOpenChange={(o) => !o && setDialog(null)}
         title={t("endpoint.modelsTitle", { name: dialog?.type === "models" ? dialog.cred.label : "" })}
         closeLabel={t("common.close")}
-        width={520}
       >
         {dialog?.type === "models" && (
           <EndpointForm
@@ -895,9 +888,9 @@ function KeysSection() {
         open={dialog?.type === "remove"}
         onOpenChange={(o) => !o && setDialog(null)}
         title={t("settings.removeTitle", { label: dialog?.type === "remove" ? dialog.cred.label : "" })}
-        description={dialog?.type === "remove" ? keyRemovalText(t, dialog.cred, live, platform.data === true) : ""}
+        description={dialog?.type === "remove" ? keyRemovalText(t, dialog.cred, all, platform.data === true) : ""}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDialog(null)}>{t("common.cancel")}</Button>
@@ -914,7 +907,37 @@ function KeysSection() {
           </Button>
         </DialogFooter>
       </Dialog>
-    </Card>
+      <Dialog
+        open={dialog?.type === "copies"}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title={t("settings.removeCopiesTitle", { label: dialog?.type === "copies" ? dialog.cred.label : "" })}
+        description={t("settings.removeCopiesText")}
+        closeLabel={t("common.close")}
+        size="sm"
+      >
+        <DialogFooter>
+          <Button disabled={removeCopies.isPending} onClick={() => setDialog(null)}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={removeCopies.isPending}
+            loading={removeCopies.isPending}
+            onClick={() => {
+              if (dialog?.type !== "copies") return;
+              removeCopies.mutate(dialog.cred.id, {
+                onSuccess: ({ removed }) => {
+                  toast.show(t("settings.copiesRemoved", { count: removed }));
+                  setDialog(null);
+                },
+              });
+            }}
+          >
+            {t("settings.removeCopies")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    </section>
   );
 }
 
@@ -951,7 +974,7 @@ export function KeyDialog({
   };
   const unchecked = (saved: Credential) => {
     if (saved.check === "unchecked")
-      toast.show(t("connectAi.key.savedUnchecked", { provider: providerLabel(saved.provider) }), "info");
+      toast.show(t("connectAi.key.savedUnchecked", { provider: keyName(saved) }), "info");
   };
   const [label, setLabel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -970,10 +993,14 @@ export function KeyDialog({
     setTouched(false);
     setRefused(null);
   }, [mode, cred]);
-  const valid = keyLooksValid(provider, apiKey);
+  // An endpoint's key (ADR 0146) has no published format: the server's 8-character floor is the whole check.
+  const endpointKey = cred?.provider === CUSTOM_PROVIDER;
+  const valid = endpointKey ? apiKey.trim().length >= 8 : keyLooksValid(provider, apiKey);
   const error =
     !touched || valid ? undefined : mode === "add" ? (
       <KeyMismatch provider={provider} apiKey={apiKey} onPick={setProvider} />
+    ) : endpointKey ? (
+      t("settings.keyInvalid")
     ) : (
       t(`onboarding.keyInvalid.${provider}`)
     );
@@ -1001,7 +1028,7 @@ export function KeyDialog({
       }
       description={mode === "rotate" ? t("settings.rotateHelp") : undefined}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {custom && mode === "add" ? (
         <EndpointForm
@@ -1043,6 +1070,7 @@ export function KeyDialog({
                 {
                   onError: failed,
                   onSuccess: (saved) => {
+                    if (saved.reused) toast.show(t("settings.keyResaved"));
                     unchecked(saved);
                     onAdded?.(saved);
                     onClose();
@@ -1068,12 +1096,12 @@ export function KeyDialog({
                 label={t("settings.keyValue")}
                 id="key-value-set"
                 error={error}
-                example={<KeySite provider={provider} />}
+                example={endpointKey ? undefined : <KeySite provider={provider} />}
               >
                 <Input
                   type="password"
                   autoComplete="off"
-                  placeholder={providerOf(provider)?.placeholder}
+                  placeholder={endpointKey ? undefined : providerOf(provider)?.placeholder}
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
@@ -1113,13 +1141,36 @@ export function KeyDialog({
 }
 
 /**
- * Uso (ADR 0063): the plan accounts by computer and the API per agent for everyone (money only for
- * admins), then the API's spend by kind and the default budget (admins).
+ * IA e uso: Uso first (ADR 0296: whether the AI lasts until it renews, how much was used), with what bills per use and
+ * Composio's calls under it where there are any; then the AI accounts (each one's limits and who used it in its detail).
  */
+function UsageTabsSection({ person, opens }: { person?: string; opens?: "accounts" }) {
+  const { org } = useOrg();
+  const usesApi = useWorkspaceUsesApi(org.id);
+  const composio = useComposioUsage(org.id);
+  const summary = usesApi || (composio.data !== undefined && showsComposioUsage(composio.data));
+  return (
+    <>
+      <AiAccountsActions />
+      <UsageTabs
+        {...(person ? { person } : {})}
+        {...(opens ? { opens } : {})}
+        accounts={
+          <>
+            <AiAccountsTab keys={<KeysGroup />} />
+            <WhoPicksSection />
+          </>
+        }
+        {...(summary ? { summary: <UsageSection /> } : {})}
+      />
+    </>
+  );
+}
+
 /**
- * IA e uso › Resumo: the workspace's AI accounts, then its provider keys (on plans alone, once it has one). What bills per use
- * (the API per agent, its spend by kind, the default budget) shows only once the workspace uses the API
- * (`workspaceUsesApi`): on plans alone there is no budget to show.
+ * IA e uso › Uso: what bills per use and Composio's calls. What bills per use (the API per agent, its
+ * spend by kind, the default budget) shows only once the workspace uses the API (`workspaceUsesApi`): on plans alone
+ * there is no budget to show. The accounts themselves, their permissions and order are "Contas de IA".
  */
 function UsageSection() {
   const { t, i18n } = useTranslation();
@@ -1131,17 +1182,15 @@ function UsageSection() {
   const composio = useComposioUsage(org.id);
   return (
     <>
-      <PlanUsageCards />
       {composio.data && showsComposioUsage(composio.data) && (
         <Card>
           <span className="small">{composioUsageText(t, i18n.language, composio.data)}</span>
         </Card>
       )}
-      <KeysSection />
       {usesApi && <ApiCard />}
       {allowed && (
         <Card aria-labelledby="sec-usage">
-          <CardHeader id="sec-usage" icon="chart" title={t("settings.usageTitle")} />
+          <CardHeader id="sec-usage" title={t("settings.usageTitle")} />
           {report.isLoading && <LoadingList count={4} avatar={false} trailing />}
           {report.isError && !report.data && <ErrorState error={report.error} onRetry={() => void report.refetch()} />}
           {report.data && (
@@ -1168,7 +1217,6 @@ function UsageSection() {
         </Card>
       )}
       {allowed && <DefaultBudgetCard />}
-      <WhoPicksSection />
     </>
   );
 }
@@ -1191,7 +1239,7 @@ function DefaultBudgetCard() {
   const dirty = saved !== undefined && amount > 0 && amount !== saved;
   return (
     <Card aria-labelledby="sec-default-budget">
-      <CardHeader id="sec-default-budget" icon="wallet" title={t("settings.defaultBudgetTitle")} />
+      <CardHeader id="sec-default-budget" title={t("settings.defaultBudgetTitle")} />
       <form
         className="row"
         style={{ gap: 12, alignItems: "flex-end" }}

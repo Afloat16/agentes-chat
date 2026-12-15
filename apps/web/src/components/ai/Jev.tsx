@@ -1,15 +1,18 @@
-import type { AiRouting, JevKey } from "@agenteschat/client";
+import type { AiRouting, Credential, JevKey } from "@agenteschat/client";
 import {
+  instanceQuery,
   useAiStatus,
   useCheckJevKey,
+  useCredentials,
   useJevKey,
   useModelLabel,
   useRemoveJevKey,
   useSaveJevKey,
 } from "@agenteschat/client";
-import { errorText } from "@agenteschat/client/lib/errors";
+import { errorCode, errorText } from "@agenteschat/client/lib/errors";
 import { formatDecimal, formatUsd } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
+import { keyLooksValid } from "@agenteschat/client/lib/providers";
 import { routingLineOf } from "@agenteschat/client/lib/routing";
 import {
   Button,
@@ -17,6 +20,7 @@ import {
   CardHeader,
   Chip,
   type ChipTone,
+  codeAndBold,
   Dialog,
   DialogFooter,
   Icon,
@@ -25,25 +29,34 @@ import {
   Input,
   List,
   Locked,
+  OptionList,
   ProviderLogo,
   SettingNote,
 } from "@agenteschat/ui";
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useApi } from "@/api/context";
 import { HelpLink } from "@/components/HelpLink";
 import { useOrg } from "@/components/org-context";
 import { OpenPage, Step, StepTitle } from "./AddAccountFlow";
 
 /*
  * Who picks the agents for a message nobody mentioned (ADR 0074), and Jev on a self-hosted server (ADR 0073):
- * Settings › AI accounts says who picks now, and the installation's owner sets up Jev's key under it. The setup
- * asks for the same key once, with the same steps.
+ * Settings › AI accounts says who picks now, and the installation's owner sets up Jev's key under it, paid at
+ * TypeSafe or through OpenRouter (§9). The setup asks for the same key once, with the same steps.
  */
 
 /** TypeSafe's console: where an account is made and credit is added, and where its keys are made. */
 const TYPESAFE_CONSOLE = "https://console.typesafe.ai";
 const TYPESAFE_KEYS = `${TYPESAFE_CONSOLE}/keys`;
+/** OpenRouter's pages for Jev through it: where its keys are made, and where credit is added. */
+const OPENROUTER_KEYS = "https://openrouter.ai/keys";
+const OPENROUTER_CREDITS = "https://openrouter.ai/settings/credits";
+
+/** Where Jev is called and paid: TypeSafe itself, or OpenRouter with an OpenRouter key. */
+type JevVia = NonNullable<JevKey["via"]>;
 /** What Jev costs (US$): per million tokens it reads, and about one pick of who answers. */
 const JEV_PRICE = 0.042;
 const JEV_CALL = 0.0001;
@@ -79,10 +92,11 @@ export function JevWhy({ routing }: { routing?: AiRouting["by"] }) {
 
 /**
  * The steps to Jev's key: a TypeSafe account with credit, a key, and the key pasted here. `replace` leaves the first
- * out (an account exists). `onSave` and `onCancel` give the field its own buttons (Settings); the setup's big button
- * saves instead.
+ * out (an account exists). Through OpenRouter (`via`): a key made there, and the key pasted here. `onSave` and
+ * `onCancel` give the field its own buttons (Settings); the setup's big button saves instead.
  */
 export function JevSteps({
+  via = "typesafe",
   replace,
   value,
   onChange,
@@ -91,7 +105,9 @@ export function JevSteps({
   onSave,
   saving,
   onCancel,
+  focus,
 }: {
+  via?: JevVia;
   replace?: boolean;
   value: string;
   onChange: (value: string) => void;
@@ -102,6 +118,8 @@ export function JevSteps({
   onSave?: () => void;
   saving?: boolean;
   onCancel?: () => void;
+  /** Whether the field takes the focus when it appears; by default where it has its own Cancel (Settings). */
+  focus?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -110,10 +128,27 @@ export function JevSteps({
   const key = value.trim();
   // The way on is the first button until a key is typed.
   const first = key === "";
-  const n = replace ? 0 : 1;
+  const openRouter = via === "openrouter";
+  const n = replace || openRouter ? 0 : 1;
+  const price = {
+    price: formatDecimal(i18n.language, JEV_PRICE),
+    call: formatDecimal(i18n.language, JEV_CALL),
+  };
   return (
     <div className="agp-addacct jev-steps">
-      {!replace && (
+      {openRouter && (
+        <Step
+          n={1}
+          side={
+            <OpenPage href={OPENROUTER_KEYS} primary={first}>
+              {t("jev.openRouter.open")}
+            </OpenPage>
+          }
+        >
+          <StepTitle title={t("jev.openRouter.create")} hint={t("jev.openRouter.createHint", price)} />
+        </Step>
+      )}
+      {!replace && !openRouter && (
         <Step
           n={1}
           side={
@@ -122,25 +157,21 @@ export function JevSteps({
             </OpenPage>
           }
         >
-          <StepTitle
-            title={t("jev.steps.account")}
-            hint={t("jev.steps.accountHint", {
-              price: formatDecimal(i18n.language, JEV_PRICE),
-              call: formatDecimal(i18n.language, JEV_CALL),
-            })}
-          />
+          <StepTitle title={t("jev.steps.account")} hint={t("jev.steps.accountHint", price)} />
         </Step>
       )}
-      <Step
-        n={n + 1}
-        side={
-          <OpenPage href={TYPESAFE_KEYS} primary={replace && first}>
-            {t("jev.steps.openKeys")}
-          </OpenPage>
-        }
-      >
-        <StepTitle title={t("jev.steps.key")} />
-      </Step>
+      {!openRouter && (
+        <Step
+          n={n + 1}
+          side={
+            <OpenPage href={TYPESAFE_KEYS} primary={replace && first}>
+              {t("jev.steps.openKeys")}
+            </OpenPage>
+          }
+        >
+          <StepTitle title={t("jev.steps.key")} />
+        </Step>
+      )}
       <Step n={n + 2}>
         <StepTitle title={t("jev.steps.paste")} htmlFor={field} />
         <span className="agp-addacct__paste">
@@ -151,11 +182,11 @@ export function JevSteps({
               value={value}
               autoComplete="off"
               spellCheck={false}
-              placeholder={t("jev.steps.placeholder")}
+              placeholder={t(openRouter ? "jev.openRouter.placeholder" : "jev.steps.placeholder")}
               // Settings opens the steps in place of the button pressed: the field takes the focus.
-              autoFocus={Boolean(onCancel)}
+              autoFocus={focus ?? Boolean(onCancel)}
               invalid={Boolean(error)}
-              aria-describedby={below}
+              aria-describedby={error ? below : undefined}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || !onSave) return;
@@ -175,9 +206,11 @@ export function JevSteps({
             </Button>
           )}
         </span>
-        <p id={below} className={error ? "jev-steps__below ac-field__error" : "jev-steps__below ac-field__example"}>
-          {error ?? t("jev.steps.sealed")}
-        </p>
+        {error && (
+          <p id={below} className="jev-steps__below ac-field__error">
+            {error}
+          </p>
+        )}
         {saved && (
           <SettingNote icon="check" live>
             {saved}
@@ -200,6 +233,8 @@ export function WhoPicksSection() {
   // The server's owner gets Jev's card where they aren't an admin too, and its reasons follow who picks.
   const status = useAiStatus(org.id, admin || Boolean(jev.data));
   const modelLabel = useModelLabel();
+  // The note asks for a provider key: never on agentes.chat Cloud, where a workspace is not asked for one.
+  const cloud = useQuery(instanceQuery(useApi())).data?.cloud;
   const line = admin ? routingLineOf(status.data, modelLabel) : null;
   if (!line && !jev.data) return null;
   return (
@@ -211,8 +246,10 @@ export function WhoPicksSection() {
         action={<HelpLink slug="who-answers">{t("routing.how")}</HelpLink>}
       />
       {line && <p className="who-line">{t(line.key, line.params)}</p>}
-      {line && status.data?.reflection === false && <p className="who-line">{t("routing.reflectionOff")}</p>}
-      {jev.data && <JevCard routing={status.data?.routing?.by} />}
+      {line && status.data?.reflection === false && cloud === false && (
+        <p className="who-line">{t("routing.reflectionOff")}</p>
+      )}
+      {jev.data && <JevCard />}
     </Card>
   );
 }
@@ -227,15 +264,31 @@ const CHIP: Record<
   no_credit: { icon: "alert", tone: "waiting", word: "no_credit" },
 };
 
-/** Jev's key: why it helps and the steps while there's none; the key's last 4, this month's use and its state once set. */
-function JevCard({ routing }: { routing?: AiRouting["by"] }) {
+/**
+ * Jev's key: Set up Jev and its steps while there's none; the key's last 4, this month's use and its state once set.
+ * Setting it up (or replacing it) asks where Jev is paid: TypeSafe, or OpenRouter, where an OpenRouter key the
+ * workspace already has turns it on with one press.
+ */
+function JevCard() {
   const { t, i18n } = useTranslation();
+  const { org } = useOrg();
   // Read here rather than handed down: a save or a removal shows its key at once, so focus lands on what stays.
   const view = useJevKey().data;
   const save = useSaveJevKey();
   const check = useCheckJevKey();
   const remove = useRemoveJevKey();
+  // The workspace's own OpenRouter key, for whoever may manage its keys: handed to Jev without pasting it again.
+  const admin = can(org, "manage_credentials");
+  const credentials = useCredentials(org.id, admin);
+  const workspaceKey: Credential | undefined = admin
+    ? credentials.data?.find((c) => c.provider === "openrouter" && !c.revokedAt && !c.endpoint)
+    : undefined;
   const [steps, setSteps] = useState<null | "set" | "replace">(null);
+  const [via, setVia] = useState<JevVia>("typesafe");
+  // With the workspace's OpenRouter key on offer: another one pasted instead.
+  const [paste, setPaste] = useState(false);
+  // What opened last takes the focus (its field, or Turn on Jev); moving between the rows with the arrows keeps it there.
+  const [focusIn, setFocusIn] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -259,15 +312,40 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
   if (!view) return null;
   const env = view.source === "env";
   const chip = CHIP[view.state];
+  const openRouter = view.via === "openrouter";
+  // The workspace's key is offered unless it is the one being replaced (one refused, say).
+  const offered = steps === "replace" && workspaceKey?.keyHint === view.hint ? undefined : workspaceKey;
+  const open = (kind: "set" | "replace") => {
+    // Replacing keeps where it is paid; a first key starts where a key is ready.
+    setVia(kind === "replace" ? (view.via ?? "typesafe") : workspaceKey ? "openrouter" : "typesafe");
+    setPaste(false);
+    setError(null);
+    setFocusIn(true);
+    setSteps(kind);
+  };
   const close = () => {
     setSteps(null);
     setDraft("");
     setError(null);
+    setPaste(false);
     refocus.current = true;
   };
-  const submit = () => save.mutate(draft.trim(), { onSuccess: close, onError: (e) => setError(errorText(t, e)) });
-  const stepsOf = (replace: boolean) => (
+  // A refused key in the words of whoever refused it: an OpenRouter key goes to OpenRouter, whichever row it was in.
+  const failed = (openRouterKey: boolean) => (e: unknown) =>
+    setError(errorCode(e) === "jev_key_invalid" && openRouterKey ? t("jev.openRouter.invalid") : errorText(t, e));
+  const submit = () => {
+    const key = draft.trim();
+    if (via === "openrouter" && !keyLooksValid("openrouter", key)) {
+      setError(t("jev.openRouter.shape"));
+      return;
+    }
+    save.mutate(key, { onSuccess: close, onError: failed(key.startsWith("sk-or-")) });
+  };
+  const turnOn = (credential: Credential) =>
+    save.mutate({ orgId: org.id, credentialId: credential.id }, { onSuccess: close, onError: failed(true) });
+  const stepsOf = (replace: boolean, shown: JevVia) => (
     <JevSteps
+      via={shown}
       replace={replace}
       value={draft}
       onChange={(v) => {
@@ -278,13 +356,94 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
       onSave={submit}
       saving={save.isPending}
       onCancel={close}
+      focus={focusIn}
+    />
+  );
+  const ready = (credential: Credential) => (
+    <div className="jev-ready">
+      <span className="jev-ready__key">
+        <span className="ai-accounts__name">{t("jev.openRouter.keyName")}</span>
+        <span className="small muted">
+          <span className="jev__fact">{t("settings.keyEndsIn", { hint: credential.keyHint })}</span>
+          {" · "}
+          <span className="jev__fact">{t("jev.openRouter.same")}</span>
+        </span>
+      </span>
+      <SettingNote icon="info">{t("jev.openRouter.forAll")}</SettingNote>
+      {error && (
+        <p className="jev-steps__below ac-field__error" role="alert">
+          {error}
+        </p>
+      )}
+      <span className="ac-acts">
+        <Button
+          size="sm"
+          variant="primary"
+          autoFocus={focusIn}
+          loading={save.isPending}
+          disabled={save.isPending}
+          onClick={() => turnOn(credential)}
+        >
+          {t("jev.openRouter.turnOn")}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setPaste(true);
+            setError(null);
+            setFocusIn(true);
+          }}
+        >
+          {t("jev.openRouter.otherKey")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={close}>
+          {t("common.cancel")}
+        </Button>
+      </span>
+    </div>
+  );
+  // Where Jev is paid, each with its own way to a key; `replace` keeps TypeSafe's account step out.
+  const chooser = (replace: boolean) => (
+    <OptionList
+      attached
+      aria-label={t("jev.via.label")}
+      value={via}
+      onValueChange={(v) => {
+        setVia(v);
+        setPaste(false);
+        setError(null);
+        setFocusIn(false);
+      }}
+      options={[
+        {
+          value: "typesafe",
+          leading: <ProviderLogo id="typesafe" size="sm" />,
+          title: t("jev.via.typesafe"),
+          description: t("jev.via.typesafeText"),
+          // Coming from OpenRouter, a TypeSafe account may not exist yet: its first step stays.
+          children: stepsOf(replace && view.via === "typesafe", "typesafe"),
+        },
+        {
+          value: "openrouter",
+          leading: <ProviderLogo id="openrouter" size="sm" />,
+          title: t("jev.via.openrouter"),
+          tag: offered ? t("jev.via.connected") : undefined,
+          description: t("jev.via.openrouterText"),
+          children: offered && !paste ? ready(offered) : stepsOf(replace, "openrouter"),
+        },
+      ]}
     />
   );
   const site =
     view.state === "invalid" ? (
-      <OpenPage href={TYPESAFE_KEYS}>{t("jev.steps.openKeys")}</OpenPage>
+      <OpenPage href={openRouter ? OPENROUTER_KEYS : TYPESAFE_KEYS}>
+        {t(openRouter ? "jev.openRouter.open" : "jev.steps.openKeys")}
+      </OpenPage>
     ) : view.state === "no_credit" ? (
-      <OpenPage href={TYPESAFE_CONSOLE}>{t("jev.steps.openSite")}</OpenPage>
+      <OpenPage href={openRouter ? OPENROUTER_CREDITS : TYPESAFE_CONSOLE}>
+        {t(openRouter ? "jev.openRouter.open" : "jev.steps.openSite")}
+      </OpenPage>
     ) : null;
   const ghost = (
     label: string,
@@ -303,14 +462,10 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
       {label}
     </Button>
   );
-  // What the owner can do: only the console where the key comes from `.env`.
+  // What the owner can do: only the console where the key comes from `.env`. A refused key has a working one's
+  // actions, its chip says why: Replace's steps open the keys page.
   const actions: ReactNode = env ? (
     site
-  ) : view.state === "invalid" ? (
-    <>
-      {site}
-      {ghost(t("settings.rotate"), () => setSteps("replace"), { ref: opener })}
-    </>
   ) : view.state === "no_credit" ? (
     <>
       {site}
@@ -318,16 +473,16 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
     </>
   ) : (
     <>
-      {ghost(t("settings.rotate"), () => setSteps("replace"), { ref: opener })}
+      {ghost(t("settings.rotate"), () => open("replace"), { ref: opener })}
       {ghost(t("settings.remove"), () => setRemoving(true), { danger: true })}
     </>
   );
   const note = env
     ? view.state === "invalid"
-      ? t("jev.line.envInvalid")
+      ? t(openRouter ? "jev.openRouter.line.envInvalid" : "jev.line.envInvalid")
       : t("jev.line.env")
-    : view.state === "invalid" || view.state === "no_credit"
-      ? t(`jev.line.${view.state}`)
+    : view.state === "no_credit"
+      ? t(openRouter ? "jev.openRouter.line.no_credit" : "jev.line.no_credit")
       : null;
   const facts = [
     view.hint && t("settings.keyEndsIn", { hint: view.hint }),
@@ -355,15 +510,13 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
               {t(`jev.state.${chip.word}`)}
             </Chip>
           </span>
-          <span className="ac-mediarow__body small muted">{t("jev.lead")}</span>
         </div>
         {view.source === null ? (
           <div className="ac-list__row jev__body">
-            <JevWhy routing={routing} />
             {steps ? (
-              stepsOf(false)
+              chooser(false)
             ) : (
-              <Button ref={opener} size="sm" variant="primary" onClick={() => setSteps("set")}>
+              <Button ref={opener} size="sm" variant="primary" onClick={() => open("set")}>
                 {t("jev.setUp")}
               </Button>
             )}
@@ -372,7 +525,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
           <>
             <div className="ac-list__row jev__key">
               <span className="list-col">
-                <span className="ai-accounts__name">{t("jev.keyName")}</span>
+                <span className="ai-accounts__name">{t(openRouter ? "jev.openRouter.keyName" : "jev.keyName")}</span>
                 <span className="small muted">
                   {facts.map((fact, i) => (
                     <Fragment key={String(fact)}>
@@ -381,11 +534,11 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
                     </Fragment>
                   ))}
                 </span>
-                {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{note}</SettingNote>}
+                {note && <SettingNote icon={view.state === "ok" ? "info" : "alert"}>{codeAndBold(note)}</SettingNote>}
               </span>
               {actions && <span className="ac-acts ac-captail">{actions}</span>}
             </div>
-            {steps === "replace" && <div className="ac-list__row jev__body">{stepsOf(true)}</div>}
+            {steps === "replace" && <div className="ac-list__row jev__body">{chooser(true)}</div>}
           </>
         )}
       </List>
@@ -398,7 +551,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
         title={t("jev.remove.title")}
         description={t("jev.remove.text")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>

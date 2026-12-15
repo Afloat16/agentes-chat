@@ -7,16 +7,30 @@ import {
   isJsonLang,
 } from "@agenteschat/client/lib/code";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { Text as RNText, ScrollView, StyleSheet, View } from "react-native";
+import { Text as RNText, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Icon, IconButton, PressScale, Text, useReducedMotion, useTheme } from "@/ui";
+import {
+  EmptyState,
+  Icon,
+  PressScale,
+  SheetBar,
+  Text,
+  TOOL_H,
+  TOUCH,
+  useReducedMotion,
+  useRouteSheetScrollable,
+  useTheme,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { useColors } from "../shared/hooks";
 import { copyText, MONO } from "../shared/parts";
 import { CHAT_TEXT_MAX_SCALE, chatCodeOf } from "./logic";
-import { useRowLook } from "./look";
+import { useRowLook, useWordsCard } from "./look";
+import { useRowEnv } from "./row-env";
 
 /** Lines a card shows in the conversation; the rest open in full screen. */
 const SHOWN = 14;
@@ -26,6 +40,54 @@ const TOKEN = {
   light: { keyword: "#7a3fd1", string: "#1f7a45", number: "#b05a00", function: "#0b62c9" },
   dark: { keyword: "#c29bff", string: "#7fd4a0", number: "#f0b35a", function: "#79b8ff" },
 } as const;
+
+/** Cards' shown lines kept by their code (most recently used last): a card scrolled back into view isn't read again. */
+const KEPT_CARDS = 100;
+const keptCards = new Map<string, { lang: string; shown: CodeToken[][]; count: number }>();
+
+/**
+ * The lines a card shows, highlighted, and how many the code has: only the shown ones are read (a long file shows its
+ * first `SHOWN`), and the highlighter reads each line after the ones above it, so those lines come out as they would
+ * in the whole file.
+ */
+function shownLines(code: string, lang: string): { shown: CodeToken[][]; count: number } {
+  const hit = keptCards.get(code);
+  if (hit?.lang === lang) {
+    keptCards.delete(code);
+    keptCards.set(code, hit);
+    return hit;
+  }
+  const all = code.split("\n");
+  const cut = all.length > SHOWN + 2;
+  const made = {
+    lang,
+    shown: highlightCode(cut ? all.slice(0, SHOWN).join("\n") : code, lang),
+    count: all.length,
+  };
+  keptCards.delete(code);
+  keptCards.set(code, made);
+  const oldest = keptCards.size > KEPT_CARDS ? keptCards.keys().next().value : undefined;
+  if (oldest !== undefined) keptCards.delete(oldest);
+  return made;
+}
+
+/** JSON blocks as formatted (`formatJson`), kept by their text (most recently used last), as the cards' lines are. */
+const keptJson = new Map<string, string | null>();
+
+/** `formatJson`, once per JSON text read lately: a card scrolled back into view doesn't parse and print it again. */
+function formattedJson(text: string): string | null {
+  if (keptJson.has(text)) {
+    const hit = keptJson.get(text) ?? null;
+    keptJson.delete(text);
+    keptJson.set(text, hit);
+    return hit;
+  }
+  const made = formatJson(text);
+  keptJson.set(text, made);
+  const oldest = keptJson.size > KEPT_CARDS ? keptJson.keys().next().value : undefined;
+  if (oldest !== undefined) keptJson.delete(oldest);
+  return made;
+}
 
 /** The code open in full screen (a route can't carry a long text in its URL). */
 let opened: { lang: string; text: string } | null = null;
@@ -43,16 +105,15 @@ function openFull(lang: string, text: string) {
  * (`formatJson`) and wrapped, the text as written one press away ("Original"), as on the web; copy takes what shows.
  */
 export const CodeCard = memo(function CodeCard({ lang, text }: { lang: string; text: string }) {
-  const { t } = useTranslation();
-  const c = useColors();
-  const formatted = useMemo(() => (isJsonLang(lang) ? formatJson(text) : null), [lang, text]);
+  const { t } = useRowEnv();
+  const formatted = useMemo(() => (isJsonLang(lang) ? formattedJson(text) : null), [lang, text]);
   const [raw, setRaw] = useState(false);
   const pretty = formatted !== null && !raw;
   const code = pretty ? formatted : text;
-  const lines = useMemo(() => highlightCode(code, lang), [code, lang]);
-  const shown = lines.length > SHOWN + 2 ? lines.slice(0, SHOWN) : lines;
+  const { shown, count } = useMemo(() => shownLines(code, lang), [code, lang]);
+  const frame = useWordsCard();
   return (
-    <View style={[styles.card, { backgroundColor: c.sunken, borderColor: c.line }]}>
+    <View style={[styles.card, { backgroundColor: frame.fill, borderColor: frame.edge }]}>
       <View style={styles.top}>
         <Text variant="label" tone="faint" style={styles.lang} numberOfLines={1}>
           {codeLabel(lang) || t("mobile.code.label")}
@@ -61,53 +122,87 @@ export const CodeCard = memo(function CodeCard({ lang, text }: { lang: string; t
           <RawToggle on={raw} onPress={() => setRaw((r) => !r)} />
         ) : null}
         <CopyButton text={code} />
-        <PressScale
-          to={0.88}
-          onPress={() => openFull(lang, code)}
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.code.fullScreen")}
-          hitSlop={6}
-          style={styles.tool}
-          contentStyle={styles.toolIn}
-        >
-          <Icon name="expand" size={18} color={c.muted} />
-        </PressScale>
+        <FullScreenButton onPress={() => openFull(lang, code)} />
       </View>
       {pretty ? (
         <View style={styles.body}>
           <CodeText lines={shown} wrap />
         </View>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.body}>
+        // Never grows downward (`flexGrow: 0`): in a message a scroll view's own `flexGrow: 1` grew it into the row's
+        // height on every layout, an empty block under the words that never ended (`Table`'s `sideways`).
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.sideways}
+          contentContainerStyle={styles.body}
+        >
           <CodeText lines={shown} />
         </ScrollView>
       )}
-      {shown.length < lines.length ? (
-        <PressScale
-          onPress={() => openFull(lang, code)}
-          accessibilityRole="button"
-          style={[styles.more, { borderTopColor: c.line }]}
-          contentStyle={styles.center}
-        >
-          <Text variant="footnote" tone="muted">
-            {t("mobile.code.more", { count: lines.length })}
-          </Text>
-        </PressScale>
+      {shown.length < count ? (
+        <CardMore label={t("mobile.code.more", { count })} onPress={() => openFull(lang, code)} />
       ) : null}
     </View>
   );
 });
 
+/**
+ * Full screen, in a card's head (a code card's, a table's, a chart's). `plate`: on a quiet round plate, for a head
+ * with no card around it (a table or chart lying flat on a message's words).
+ */
+export function FullScreenButton({ onPress, plate = false }: { onPress: () => void; plate?: boolean }) {
+  const { t } = useRowEnv();
+  const c = useColors();
+  return (
+    <PressScale
+      to={0.88}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={t("mobile.code.fullScreen")}
+      // The system's finger target round its 32 points: 44 on iOS, Material's 48 on Android.
+      hitSlop={(TOUCH - TOOL_H) / 2}
+      style={[styles.tool, plate ? { backgroundColor: c.plate } : null]}
+      contentStyle={styles.toolIn}
+    >
+      <Icon name="expand" size={18} color={c.muted} />
+    </PressScale>
+  );
+}
+
+/**
+ * A card's last row ("See all N lines", "See all N rows"): what it leaves out, opened in full screen. `flat`: the foot
+ * of a block lying flat on a message's words (a table), a little apart from its last row, said as an action (semibold,
+ * in ink, with a chevron).
+ */
+export function CardMore({ label, onPress, flat = false }: { label: string; onPress: () => void; flat?: boolean }) {
+  const c = useColors();
+  return (
+    <PressScale
+      onPress={onPress}
+      accessibilityRole="button"
+      style={[styles.more, flat && styles.moreFlat, { borderTopColor: flat ? c.line2 : c.line }]}
+      contentStyle={[styles.center, styles.moreIn, flat && styles.moreAction]}
+    >
+      <Text variant={flat ? "subhead" : "footnote"} tone={flat ? "ink" : "muted"} style={flat && styles.strong}>
+        {label}
+      </Text>
+      {flat ? <Icon name="right" size={14} color={c.faint} /> : null}
+    </PressScale>
+  );
+}
+
 /** "Original": a formatted block (JSON) shown as it was written while on. */
 export function RawToggle({ on, onPress }: { on: boolean; onPress: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   return (
     <PressScale
       onPress={onPress}
       accessibilityRole="switch"
       accessibilityState={{ checked: on }}
-      hitSlop={4}
+      // 28 drawn in the card's 38-point head: 8 above and below reach the 44 a finger needs.
+      hitSlop={RAW_SLOP}
       style={[styles.raw, { backgroundColor: on ? c.ink : c.plate }]}
       contentStyle={styles.center}
     >
@@ -174,17 +269,24 @@ export function CodeText({
   );
 }
 
-/** Copy; then the icon turns into a check and "Copiado" shows beside it for a moment. */
-function CopyButton({ text, plate = false }: { text: string; plate?: boolean }) {
-  const { t } = useTranslation();
+/**
+ * Copy; then the icon turns into a check and "Copiado" shows beside it for a moment. When the system refuses, a toast
+ * says so (the button itself stays as it was). `label`: what it copies, to a screen reader (the code by default).
+ */
+export function CopyButton({ text, plate = false, label }: { text: string; plate?: boolean; label?: string }) {
+  const { t } = useRowEnv();
   const c = useColors();
+  const toast = useToast();
   const reduced = useReducedMotion();
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = () => {
     void copyText(text).then((ok) => {
-      if (!ok) return;
+      if (!ok) {
+        toast({ title: t("mobile.app.failed"), icon: "x" });
+        return;
+      }
       setDone(true);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setDone(false), 1400);
@@ -195,8 +297,9 @@ function CopyButton({ text, plate = false }: { text: string; plate?: boolean }) 
       to={0.88}
       onPress={copy}
       accessibilityRole="button"
-      accessibilityLabel={done ? t("mobile.code.copied") : t("mobile.code.copy")}
-      hitSlop={6}
+      accessibilityLabel={done ? t("mobile.code.copied") : (label ?? t("mobile.code.copy"))}
+      // The system's finger target round its 32 points: 44 on iOS, Material's 48 on Android.
+      hitSlop={(TOUCH - TOOL_H) / 2}
       style={[styles.tool, done ? styles.toolDone : null, plate ? { backgroundColor: c.plate } : null]}
       contentStyle={styles.toolIn}
     >
@@ -212,69 +315,85 @@ function CopyButton({ text, plate = false }: { text: string; plate?: boolean }) 
   );
 }
 
-/** The full screen code (`/code`, a native form sheet): line numbers, wrap on demand, copy. */
+/** The full screen code (`/code`, a sheet): line numbers, wrap on demand, copy. */
 export function CodeSheet() {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   const insets = useSafeAreaInsets();
+  // The sheet's scroll view (dragging at its top moves the sheet).
+  const scroll = useRef<ScrollViewInstance>(null);
+  useRouteSheetScrollable(scroll);
   const [wrap, setWrap] = useState(false);
   const code = opened;
   const lines = code ? highlightCode(code.text, code.lang) : [];
   if (!code) {
     return (
-      <View style={[styles.sheet, styles.gone]}>
-        <Text variant="body" tone="muted">
-          {t("mobile.code.gone")}
-        </Text>
+      // Opened again with nothing to show (the app started over on it): said as every empty place says it, with the
+      // sheet's bar to close it.
+      <View style={styles.sheet}>
+        <SheetBar onClose={() => router.back()} />
+        <View style={styles.gone}>
+          <EmptyState size="panel" icon="code" title={t("mobile.code.gone")} />
+        </View>
       </View>
     );
   }
   return (
-    <View style={styles.sheet}>
-      <View style={styles.sheetTop}>
-        <IconButton icon="x" plate label={t("mobile.common.close")} onPress={() => router.back()} />
-        <Text variant="title" style={styles.sheetTitle} numberOfLines={1}>
-          {codeLabel(code.lang) || t("mobile.code.label")}
-        </Text>
-        <CopyButton text={code.text} plate />
+    <ScrollView
+      ref={scroll}
+      style={styles.fill}
+      // The bar and its tools ride pinned at the top, on the sheet's color as the code passes under them.
+      stickyHeaderIndices={[0]}
+      contentContainerStyle={{ paddingBottom: 24 + insets.bottom }}
+    >
+      <View style={{ backgroundColor: c.grouped }}>
+        <SheetBar
+          title={codeLabel(code.lang) || t("mobile.code.label")}
+          onClose={() => router.back()}
+          trailing={<CopyButton text={code.text} plate />}
+        />
+        <View style={styles.sheetTools}>
+          <PressScale
+            onPress={() => setWrap((w) => !w)}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: wrap }}
+            // A toolbar's 32-point pill: the slop gives it the 44 a finger needs.
+            hitSlop={(TOUCH - TOOL_H) / 2}
+            style={[styles.pill, { backgroundColor: wrap ? c.ink : c.plate }]}
+            contentStyle={styles.center}
+          >
+            <Text variant="label" style={{ color: wrap ? c.bg : c.ink2 }}>
+              {t("mobile.code.wrap")}
+            </Text>
+          </PressScale>
+        </View>
       </View>
-      <View style={styles.sheetTools}>
-        <PressScale
-          onPress={() => setWrap((w) => !w)}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: wrap }}
-          style={[styles.pill, { backgroundColor: wrap ? c.ink : c.plate }]}
-          contentStyle={styles.center}
-        >
-          <Text variant="label" style={{ color: wrap ? c.bg : c.ink2 }}>
-            {t("mobile.code.wrap")}
-          </Text>
-        </PressScale>
-      </View>
-      <ScrollView style={styles.fill} contentContainerStyle={{ paddingBottom: 24 + insets.bottom }}>
-        {wrap ? (
-          <View style={styles.sheetBody}>
-            <CodeText lines={lines} numbered wrap />
-          </View>
-        ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sheetBody}>
-            <CodeText lines={lines} numbered />
-          </ScrollView>
-        )}
-      </ScrollView>
-    </View>
+      {wrap ? (
+        <View style={styles.sheetBody}>
+          <CodeText lines={lines} numbered wrap />
+        </View>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sheetBody}>
+          <CodeText lines={lines} numbered />
+        </ScrollView>
+      )}
+    </ScrollView>
   );
 }
 
+/** "Original"'s 28 points and the slop that makes them 44. */
+const RAW_SLOP = { top: 8, bottom: 8, left: 4, right: 4 };
+
 const styles = StyleSheet.create({
+  sideways: { flexGrow: 0 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   // The language starts where the code does (the body's 14).
   top: { flexDirection: "row", alignItems: "center", gap: 2, height: 38, paddingLeft: 14, paddingRight: 4 },
   lang: { flex: 1 },
   // Round while it holds the icon alone (its least width centers it), a pill once "Copied" shows.
   tool: {
-    height: 32,
-    minWidth: 32,
+    height: TOOL_H,
+    minWidth: TOOL_H,
     paddingHorizontal: 6,
     borderRadius: 16,
   },
@@ -282,16 +401,20 @@ const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
   toolDone: { paddingHorizontal: 10 },
   body: { paddingHorizontal: 14, paddingBottom: 12 },
-  more: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 10 },
+  // "Ver as N linhas": the card's last row, as tall as a finger's target.
+  more: { borderTopWidth: StyleSheet.hairlineWidth },
+  moreIn: { minHeight: TOUCH },
+  moreFlat: { marginTop: 4 },
+  moreAction: { flexDirection: "row", gap: 4 },
+  // Semibold on iOS, Material's medium on Android (which has no semibold).
+  strong: { fontWeight: weightOn(os, weights.semibold) },
   mono: { fontFamily: MONO, fontSize: 13, lineHeight: 20 },
   wrap: { flexShrink: 1 },
   italic: { fontStyle: "italic" },
-  sheet: { flex: 1, paddingTop: 14 },
-  gone: { alignItems: "center", justifyContent: "center", padding: 24 },
-  sheetTop: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14 },
-  sheetTitle: { flex: 1, textAlign: "center" },
+  sheet: { flex: 1 },
+  gone: { flex: 1, justifyContent: "center", padding: 24 },
   sheetTools: { flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
-  pill: { minHeight: 32, paddingHorizontal: 14, borderRadius: 16 },
+  pill: { minHeight: TOOL_H, paddingHorizontal: 14, borderRadius: TOOL_H / 2 },
   raw: { height: 28, paddingHorizontal: 12, marginRight: 4, borderRadius: 14 },
   fill: { flex: 1 },
   sheetBody: { paddingHorizontal: 16, paddingTop: 4 },

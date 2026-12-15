@@ -1,15 +1,12 @@
-import type { Agent, AgentAudience, AgentProposal } from "@agenteschat/client";
+import type { Agent, AgentAudience } from "@agenteschat/client";
 import {
-  ApiError,
-  useAgentProposal,
-  useAgents,
   useAiAccounts,
+  useAllAgents,
   useBrainMachines,
   useCatalog,
   useChannels,
   useCreateAgent,
   useCredentials,
-  useDenyAgentProposal,
   useDms,
   useMailAccounts,
   useMembers,
@@ -21,7 +18,7 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { LEVELS, type Level, saveLevels, sharedLevel } from "@agenteschat/client/lib/access-levels";
-import { draftLevels, draftMailLevels } from "@agenteschat/client/lib/action-cards";
+import { ownerPatchOf, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
 import {
   autonomyName,
   autonomyWords,
@@ -30,6 +27,7 @@ import {
   newAgentStart,
   newAgentStartText,
 } from "@agenteschat/client/lib/agent-setup";
+import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
 import { thinksWith } from "@agenteschat/client/lib/brain";
 import {
   type BrainPickOption,
@@ -40,8 +38,9 @@ import {
   newPlanAccountOption,
   planAccountOption,
 } from "@agenteschat/client/lib/brain-picker";
-import { type ConnectedItem, itemName } from "@agenteschat/client/lib/connected";
+import { type ConnectedItem, itemName, personalAllowed } from "@agenteschat/client/lib/connected";
 import { errorText as failureText } from "@agenteschat/client/lib/errors";
+import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { choiceOf, defaultPolicy, MAIL_ACTIONS, toMailLevel } from "@agenteschat/client/lib/mail";
@@ -66,17 +65,16 @@ import {
   type IconName,
   InfoHint,
   Input,
-  Kbd,
   Locked,
   Logo,
   modKey,
+  overLimit,
   ProviderLogo,
   prefersReducedMotion,
   randomAppearance,
   Segmented,
   SettingNote,
   SettingRow,
-  Spinner,
   Switch,
   Textarea,
 } from "@agenteschat/ui";
@@ -85,6 +83,7 @@ import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } 
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { LevelRow, useConnectedById } from "@/components/AccessLevels";
+import { AskAdminButton } from "@/components/AdminAsk";
 import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import {
@@ -101,20 +100,21 @@ import {
   type PlanChoice,
   usd,
 } from "@/components/AgentFields";
-import { usePlanHold } from "@/components/ai/ConnectAiSteps";
-import { useConnectAi } from "@/components/ConnectAi";
+import { usePlanHold } from "@/components/ai/plan-hold";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
-import { ConnectorIcon } from "@/components/ConnectorCatalog";
+import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { ImportFlow, useImportFlow } from "@/components/ImportFlow";
 import { MailIcon } from "@/components/MailConnect";
 import { useMediaQuery } from "@/components/NavDrawer";
 import { AppsPickerDialog } from "@/components/new-agent/AppsPicker";
 import { useOrg } from "@/components/org-context";
 import { InstallSkillDialog, SkillPicker } from "@/components/Skills";
-import { AgentBornSky, AgentPreviewSky, OnboardingHorizon } from "@/components/Sky";
+import { AgentBornSky, AgentPreviewSky, agentLightGround, OnboardingHorizon } from "@/components/Sky";
 import { StepRail } from "@/components/StepRail";
 import { useFlowExit } from "@/hooks/useFlowExit";
 import { useKeeperName, usePersonalView } from "@/hooks/usePersonalView";
+import { useTextLimit } from "@/hooks/useTextLimit";
 import { flowReturn } from "@/lib/flow-return";
 import { CARD_MARK, IMPORT_CARDS } from "@/lib/import-flow";
 import {
@@ -143,7 +143,7 @@ import {
   stepErrors,
   takenHandles,
 } from "@/lib/new-agent";
-import { proposedRoutineWhen } from "@/lib/recurrence";
+import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
@@ -224,98 +224,50 @@ const wizardReturn = flowReturn<SavedDraft>(STORAGE_KEYS.newAgentDraft);
 const NO_SKIP: readonly NewAgentStep[] = [];
 
 /**
- * "Criar agente": the steps on a rail, a live preview of the agent on the right. With `proposalId` (an agent's
- * proposal card, ADR 0081) it opens filled in with the draft, on its last step, while the proposal is open. With
- * `onClose` it is the card's review, in a dialog over the conversation: creating, saying no or leaving closes it.
+ * "Criar agente": the steps on a rail, a live preview of the agent on the right. The app creates agents in the new
+ * agent's dialog (ADR 0164), an agent's proposal too; this page stays for the import and a link that still names it.
  */
 export function NewAgentPage({
-  proposalId = null,
   channelId = null,
-  onClose,
 }: {
-  proposalId?: string | null;
   /** A channel's "Criar agente" (its Adicionar dialog): the agent starts in that channel. */
   channelId?: string | null;
-  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const proposal = useAgentProposal(org.id, proposalId);
-  const exit = useFlowExit(org.id);
-  // The draft as it was when it opened: once created here the proposal is closed, and the flow stays on.
-  const opened = useRef<AgentProposal | null>(null);
-  if (proposal.data?.canDecide && opened.current?.messageId !== proposal.data.messageId) opened.current = proposal.data;
-  const from = opened.current?.messageId === proposalId ? opened.current : null;
   const allowed = can(org, "create_agents");
-  const closed = proposalId !== null && !from;
   const keeper = useKeeperName();
-  if (!allowed || closed) {
+  usePageTitle([t("newAgent.title")]);
+  if (!allowed) {
     return (
       <main className="shell__main">
-        <div className="page page--narrow">
+        <div className="page page--full">
           <header className="page__header">
             <h1 className="page-title">{t("newAgent.title")}</h1>
           </header>
-          {!allowed ? (
-            <EmptyState icon="agent">
-              {t(keeperKey(org, keeper, "newAgent.adminsOnly"), { org: org.name, keeper })}
-            </EmptyState>
-          ) : proposal.isPending ? (
-            <Spinner />
-          ) : (
-            <EmptyState
-              icon="agent"
-              actions={
-                onClose ? (
-                  <Button onClick={onClose}>{t("newAgent.backToChat")}</Button>
-                ) : (
-                  <Button asChild>
-                    {proposal.data ? (
-                      <Link
-                        to="/org/$orgId/c/$channelId"
-                        params={{ orgId: org.id, channelId: proposal.data.channelId }}
-                      >
-                        {t("newAgent.backToChat")}
-                      </Link>
-                    ) : (
-                      <a {...exit}>{t("newAgent.backToChat")}</a>
-                    )}
-                  </Button>
-                )
-              }
-            >
-              {proposal.error instanceof ApiError && proposal.error.status === 403
-                ? t("newAgent.proposalNoAccess")
-                : t("newAgent.proposalClosed")}
-            </EmptyState>
-          )}
+          <EmptyState
+            size="page"
+            icon="agent"
+            actions={<AskAdminButton ask={{ what: "create_agents" }} variant="primary" />}
+          >
+            {t(keeperKey(org, keeper, "newAgent.adminsOnly"), { org: org.name, keeper })}
+          </EmptyState>
         </div>
       </main>
     );
   }
-  return from ? (
-    <NewAgentFlow key={from.messageId} from={from} onClose={onClose} />
-  ) : (
-    <NewAgentFlow channelId={channelId} />
-  );
+  return <NewAgentFlow channelId={channelId} />;
 }
 
-function NewAgentFlow({
-  from,
-  channelId = null,
-  onClose,
-}: {
-  from?: AgentProposal;
-  channelId?: string | null;
-  onClose?: () => void;
-}) {
+function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const { org, me } = useOrg();
   const api = useApi();
   const members = useMembers(org.id);
   const roleList = useRoles(org.id);
-  const agents = useAgents(org.id);
+  // Every agent, unlisted ones too: a new one takes neither their names nor their handles.
+  const agents = useAllAgents(org.id);
   const models = useModels();
   const credentials = useCredentials(org.id);
   const channels = useChannels(org.id);
@@ -329,7 +281,6 @@ function NewAgentFlow({
   const settings = useSettings(org.id);
   const library = useSkills(org.id);
   const create = useCreateAgent(org.id);
-  const deny = useDenyAgentProposal(org.id);
   const connected = useConnectedById();
   const connectedList = useMemo(() => [...connected.values()], [connected]);
   const mail = useMailAccounts(org.id);
@@ -350,15 +301,12 @@ function NewAgentFlow({
   // starts without access (the server's rule, ADR 0085 §5).
   const managesAgents = can(org, "manage_agents");
 
-  // An agent's proposal starts on the last step, filled in: its role as written, its look, levels and channels.
-  const draft = from?.params.draft;
-  const review = NEW_AGENT_STEPS.length - 1;
   // Back from signing in on another site for an app or a skill's repository: every step as it was.
-  const [returned] = useState(() => (from ? null : wizardReturn.take(org.id)));
+  const [returned] = useState(() => wizardReturn.take(org.id));
   const was = returned?.draft;
   // Navigation
-  const [index, setIndex] = useState(was?.index ?? (draft ? review : 0));
-  const [reached, setReached] = useState(was?.reached ?? (draft ? review : 0));
+  const [index, setIndex] = useState(was?.index ?? 0);
+  const [reached, setReached] = useState(was?.reached ?? 0);
   const [tried, setTried] = useState<Set<NewAgentStep>>(new Set());
   const [created, setCreated] = useState<Created | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -373,30 +321,23 @@ function NewAgentFlow({
   const installLink = returned?.params.install;
   const [installing, setInstalling] = useState(Boolean(installLink));
   // The draft
-  const [role, setRole] = useState<RoleId | null>(was ? was.role : draft ? "custom" : null);
+  const [role, setRole] = useState<RoleId | null>(was ? was.role : null);
   // A personal workspace's starting point (one of its template agents), on top of "custom" (ADR 0159 §3).
   const [starter, setStarter] = useState<PersonalStarter["id"] | null>(was?.starter ?? null);
-  const [roleText, setRoleText] = useState(was?.roleText ?? draft?.role ?? "");
-  const [name, setName] = useState(was?.name ?? draft?.name ?? "");
-  const [handle, setHandle] = useState(was?.handle ?? draft?.handle ?? "");
-  const [handleTouched, setHandleTouched] = useState(was?.handleTouched ?? Boolean(draft));
-  const [look, setLook] = useState<Required<AgentAppearance>>(
-    was?.look ?? (draft?.appearance as Required<AgentAppearance> | null) ?? BLANK_LOOK,
-  );
-  const [instructions, setInstructions] = useState(was?.instructions ?? draft?.instructions ?? "");
-  const [levels, setLevels] = useState<Record<string, Level>>(
-    was?.levels ?? (draft && managesAgents ? draftLevels(draft) : {}),
-  );
-  // A proposal's own mailboxes of mine come at its level: only a mailbox's owner gives an agent access to it.
-  const [mailLevels, setMailLevels] = useState<Record<string, Level>>(
-    was?.mailLevels ?? (draft ? draftMailLevels(draft, me.user.id) : {}),
-  );
-  // The routine a proposal came with: made once the agent is where it reports.
-  const [withRoutine, setWithRoutine] = useState(Boolean(draft?.routine));
+  const [roleText, setRoleText] = useState(was?.roleText ?? "");
+  const [name, setName] = useState(was?.name ?? "");
+  const [handle, setHandle] = useState(was?.handle ?? "");
+  const [handleTouched, setHandleTouched] = useState(was?.handleTouched ?? false);
+  const [look, setLook] = useState<Required<AgentAppearance>>(was?.look ?? BLANK_LOOK);
+  const [instructions, setInstructions] = useState(was?.instructions ?? "");
+  const instructionsLimit = useTextLimit(FIELD_LIMITS.instructions);
+  const [levels, setLevels] = useState<Record<string, Level>>(was?.levels ?? {});
+  // Mailboxes of mine at their levels: only a mailbox's owner gives an agent access to it.
+  const [mailLevels, setMailLevels] = useState<Record<string, Level>>(was?.mailLevels ?? {});
   const [skillIds, setSkillIds] = useState<Set<string> | null>(was?.skillIds ? new Set(was.skillIds) : null);
   // The channel it was asked for stays picked whatever role is chosen (the roles' presets add theirs).
   const asked = channelId ? [channelId] : [];
-  const [channelIds, setChannelIds] = useState<Set<string>>(new Set(was?.channelIds ?? draft?.channelIds ?? asked));
+  const [channelIds, setChannelIds] = useState<Set<string>>(new Set(was?.channelIds ?? asked));
   const [owner, setOwner] = useState(was?.owner ?? me.user.id);
   // A personal workspace's new agent answers only its owner until they say otherwise (ADR 0159), as the server makes
   // its agents; a team's answers everyone.
@@ -410,15 +351,8 @@ function NewAgentFlow({
   const keeper = useKeeperName();
   // "Automático" for every new agent: each task gets its model and effort; a fixed model is one click away.
   const [model, setModel] = useState<string>(was?.model ?? AUTO);
-  // Or a plan (Claude Code, Codex) on a computer: saved as its "Quem pensa" once the agent exists. A proposal
-  // starts on the account the server suggests for this person, if any.
-  const [plan, setPlan] = useState<PlanChoice | null>(
-    was
-      ? was.plan
-      : draft?.ai.kind === "account"
-        ? { kind: draft.ai.brain, machineId: draft.ai.machineId, accountId: draft.ai.accountId, label: draft.ai.label }
-        : null,
-  );
+  // Or a plan (Claude Code, Codex) on a computer: saved as its "Quem pensa" once the agent exists.
+  const [plan, setPlan] = useState<PlanChoice | null>(was ? was.plan : null);
   // Or a plan with nothing to think with yet (a coding plan's key): made on Automático, Connect opens on it after.
   const [connectPlan, setConnectPlan] = useState<AiPlan | null>(was?.connectPlan ?? null);
   const [key, setKey] = useState(was?.key ?? DEFAULT_KEY);
@@ -431,14 +365,10 @@ function NewAgentFlow({
   const skipped = personal ? PERSONAL_SKIPPED_STEPS : NO_SKIP;
   const walked = NEW_AGENT_STEPS.filter((s) => !skipped.includes(s));
   const dmChannels = useMemo(() => new Set((dms.data ?? []).map((d) => d.channelId)), [dms.data]);
-  // Mine, and the ones a proposal names: only where I may put an agent (in it and posting, or managing it).
+  // Mine: only where I may put an agent (in it and posting, or managing it).
   const myChannels = useMemo(
-    () =>
-      (channels.data ?? []).filter(
-        (c) =>
-          (c.isMember || draft?.channelIds.includes(c.id)) && !dmChannels.has(c.id) && addsAgentsTo(c, me.user.id, org),
-      ),
-    [channels.data, dmChannels, draft, me.user.id, org],
+    () => (channels.data ?? []).filter((c) => c.isMember && !dmChannels.has(c.id) && addsAgentsTo(c, me.user.id, org)),
+    [channels.data, dmChannels, me.user.id, org],
   );
   const choices = useMemo(
     () => modelChoices(models.data?.models ?? [], credentials.data ?? [], platform.data ?? false),
@@ -462,14 +392,12 @@ function NewAgentFlow({
 
   // What it starts thinking with (ADR 0094): the last setup saved or used on other agents, where it can think for it.
   const startOf = (ownerId: string | null): NewAgentStart | null =>
-    from
-      ? null
-      : newAgentStart(lastSetup.data, {
-          ownerIsMe: ownerId === me.user.id,
-          admin: can(org, "manage_agents"),
-          usable,
-          keys: credentials.data ?? [],
-        });
+    newAgentStart(lastSetup.data, {
+      ownerIsMe: ownerId === me.user.id,
+      admin: can(org, "manage_agents"),
+      usable,
+      keys: credentials.data ?? [],
+    });
   const startWith = (start: NewAgentStart | null) => {
     const api = start?.brain === "model" ? start : null;
     setModel(api?.model ?? AUTO);
@@ -480,14 +408,14 @@ function NewAgentFlow({
         ? {
             kind: start.brain,
             machineId: start.machineId,
-            ...(start.account ? { accountId: start.account.id, label: start.account.label } : {}),
+            ...(start.account ? { accountId: start.account.id, label: accountInLine(t, start.account) } : {}),
             model: start.input.model ?? AUTO,
           }
         : null,
     );
   };
   // Until the person picks what it thinks with, it follows whose it is.
-  const [aiPicked, setAiPicked] = useState(was?.aiPicked ?? Boolean(from));
+  const [aiPicked, setAiPicked] = useState(was?.aiPicked ?? false);
   // "Levar a autonomia" off: the last setup's AI with the default Autonomia.
   const [withAutonomy, setWithAutonomy] = useState(was?.withAutonomy ?? true);
   const startsReady = lastSetup.isFetched && models.isFetched && credentials.isFetched && platform.isFetched;
@@ -513,9 +441,8 @@ function NewAgentFlow({
     });
   }, [connectedList, role, managesAgents, personal]);
 
-  // Before a sign-in on another site may reload the app. A proposal's review is not kept: its card still holds it.
+  // Before a sign-in on another site may reload the app.
   const keepForReturn = () => {
-    if (from) return;
     wizardReturn.save(org.id, {
       index,
       reached,
@@ -551,15 +478,22 @@ function NewAgentFlow({
     () => new Set(connectedList.flatMap((i) => (i.def ? [i.def.id] : []))),
     [connectedList],
   );
-  const ownerId = owner === NO_OWNER ? null : owner;
+  // A person (`ownerId`) or a role that answers for it (ADR 0085, addendum of 2026-11-21); a plan is only a person's.
+  const { ownerUserId: ownerId, ownerRoleId } = ownerPatchOf(owner, NO_OWNER);
   // Alone, both are the person's and leave the screen while they hold that: mine, answering only me.
   const ownerHidden = solo && ownerId === me.user.id;
   const audienceHidden = ownerHidden && audience.mode === "owner";
   const ownerMember = (members.data ?? []).find((m) => m.userId === ownerId);
+  const ownerRole = ownerRoleId ? roleList.data?.roles.find((r) => r.id === ownerRoleId) : undefined;
   const ownerFirst = ownerMember?.name.split(/\s+/)[0] ?? null;
+  // Who answers for it in a sentence: the person's first name or the role's name.
+  const ownerLabel = ownerFirst ?? ownerRole?.name ?? null;
   const displayName = name.trim() || t("newAgent.defaultName");
   const previewName = name.trim() || t("newAgent.previewName");
   const g = agentGrammar(displayName);
+  const ownerHelp = ownerRole
+    ? t("newAgent.ownerRoleHelp", { ...g, role: ownerRole.name })
+    : t(ownerId ? "newAgent.ownerHelp" : "newAgent.noOwnerHelp");
   const rolePreset = role ? ROLE_PRESETS[role] : null;
   const roleName = role && role !== "custom" ? t(`newAgent.roles.${role}.name`) : roleText || null;
   // With nothing to think with yet, the agent is created all the same (ADR 0061 §6), and Connect opens for it after.
@@ -596,6 +530,7 @@ function NewAgentFlow({
     handle,
     taken,
     ownerUserId: ownerId,
+    ownerRoleId,
     audience,
     budget,
     modelOk:
@@ -721,6 +656,7 @@ function NewAgentFlow({
       // Its setup checklist suggests from the ready-made role it started from (ADR 0155 §2).
       setup: { role: role && role !== "custom" ? role : null },
       ownerUserId: ownerId,
+      ownerRoleId,
       audience: {
         mode: audience.mode,
         userIds: audience.mode === "people" ? audience.userIds : [],
@@ -730,7 +666,6 @@ function NewAgentFlow({
       credentialId: key !== DEFAULT_KEY ? key : null,
       monthlyBudgetUsd: amount,
       appearance: look,
-      ...(from ? { proposal: from.messageId } : {}),
       ...(autonomy ? { autonomy } : {}),
     });
     // A plan thinks on its computer: the agent goes there, then thinks with it (an automatic model stays automatic).
@@ -749,7 +684,15 @@ function NewAgentFlow({
         // person's own, its plan's sign-in opens once it's created: only the owner signs a plan in for it.
         signIn = ownerId === me.user.id && needsOwnSignIn(aiAccounts.data?.computers, plan);
       } catch {
-        toast.show(t("newAgent.planNotSaved", { ...g, brain: t(`brain.card.${plan.kind}`) }), "error");
+        toast.show(t("newAgent.planNotSaved", { ...g, brain: t(`brain.card.${plan.kind}`) }), "error", {
+          label: t("usageCard.chooseBrain"),
+          run: () =>
+            void navigate({
+              to: "/org/$orgId/agents/$agentId",
+              params: { orgId: org.id, agentId: agent.id },
+              search: { tab: "settings", sec: "brain", brain: "switch" },
+            }),
+        });
       }
     } else if (start?.brain === "model" && onStart && start.contextTokens !== null) {
       await api.agents.setBrain(org.id, agent.id, { brain: "model", contextTokens: start.contextTokens });
@@ -804,14 +747,6 @@ function NewAgentFlow({
     });
     mood.react("happy", 2200);
     scrollTop();
-    // The routine it came with, now that the agent is where it reports; the card says when it is made.
-    if (from?.params.draft.routine && withRoutine) {
-      void api.agents
-        .proposalRoutine(org.id, from.messageId)
-        .catch((error) => toast.show(t("newAgent.routineNotMade", { reason: failureText(t, error) }), "error"));
-    }
-    // Reviewed over the conversation: it closes on it, as it was.
-    onClose?.();
     // On a billing hold nothing connects before the plan.
     if (held) return;
     if (plan && signIn) connect?.open({ agentId: agent.id, plan: planOfKind(plan.kind) });
@@ -820,6 +755,10 @@ function NewAgentFlow({
   };
   const next = () => {
     if (created || create.isPending || importing) return;
+    if (overLimit(instructions, instructionsLimit)) {
+      goTo(NEW_AGENT_STEPS.indexOf("instructions"));
+      return;
+    }
     if (stepErrors(step, check).length > 0) {
       fail(step);
       setTimeout(() => root.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
@@ -864,8 +803,8 @@ function NewAgentFlow({
   };
 
   // Keyboard: Enter goes on (⌘/Ctrl+Enter inside the instructions), Esc goes back (or leaves a field).
-  const keyboard = useRef({ next, back, dialog: Boolean(onClose) });
-  keyboard.current = { next, back, dialog: Boolean(onClose) };
+  const keyboard = useRef({ next, back });
+  keyboard.current = { next, back };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
@@ -882,7 +821,6 @@ function NewAgentFlow({
         e.preventDefault();
         keyboard.current.next();
       } else if (e.key === "Escape") {
-        if (keyboard.current.dialog) return;
         if (tag === "INPUT" || tag === "TEXTAREA") {
           target?.blur();
           return;
@@ -908,8 +846,6 @@ function NewAgentFlow({
     });
     mood.react(id === "custom" ? "wink" : "happy", 1400);
     if (id === "custom") setTimeout(() => document.getElementById("ag-role")?.focus());
-    // A proposal keeps its draft: only the role changes.
-    if (from) return;
     const preset = ROLE_PRESETS[id];
     const agentName = id === "custom" ? "" : t(`newAgent.roles.${id}.agent`);
     setRoleText("");
@@ -1012,13 +948,21 @@ function NewAgentFlow({
   const audienceText = () => {
     if (audience.mode === "everyone") return t(modeKey(org, "audience.summary.everyone"));
     if (audience.mode === "owner")
-      return ownerFirst ? t("audience.summary.owner", { name: ownerFirst }) : t("audience.summary.nobody");
+      return ownerRole
+        ? t("audience.summary.ownerRole", { role: ownerRole.name })
+        : ownerFirst
+          ? t("audience.summary.owner", { name: ownerFirst })
+          : t("audience.summary.nobody");
+    if (audience.userIds.length === 0 && (audience.roleIds?.length ?? 0) === 0 && ownerRole)
+      return t("audience.onlyOwnerRoleForNow", { role: ownerRole.name });
     if (audience.userIds.length === 0 && ownerFirst)
       return ownerId === me.user.id ? t("audience.onlyYouForNow") : t("audience.onlyOwnerForNow", { name: ownerFirst });
     const names = (members.data ?? [])
       .filter((m) => m.userId === ownerId || audience.userIds.includes(m.userId))
       .map((m) => m.name.split(/\s+/)[0] ?? m.name);
-    const roles = (roleList.data?.roles ?? []).filter((r) => audience.roleIds?.includes(r.id)).map((r) => r.name);
+    const roles = (roleList.data?.roles ?? [])
+      .filter((r) => r.id === ownerRoleId || audience.roleIds?.includes(r.id))
+      .map((r) => r.name);
     return names.length + roles.length ? joinNames([...roles, ...names], t) : t("audience.summary.nobody");
   };
   // For who can't give access here: why, beside the list's own line.
@@ -1044,18 +988,18 @@ function NewAgentFlow({
           </>
         );
       }
-      const roleHead = (tile: ReactNode, title: string, sub: string) => (
+      const roleHead = (tile: ReactNode, title: string, sub?: string) => (
         <span className="newag__role-head">
           {tile}
           <span className="newag__role-name">
             <b>{title}</b>
-            <span>{sub}</span>
+            {sub && <span>{sub}</span>}
           </span>
         </span>
       );
       return (
         <>
-          {head(t("newAgent.steps.role.title"), t("newAgent.steps.role.lead"))}
+          {head(t("newAgent.steps.role.title"))}
           {/* biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset */}
           <div className="newag__role-groups" role="group" aria-label={t("newAgent.steps.role.name")}>
             <div className="newag__scratch">
@@ -1078,16 +1022,14 @@ function NewAgentFlow({
                   )}
                 </button>
                 {/* Not a choice of role: it opens the import in this step, so it is never pressed-in. */}
-                {!from && (
-                  <button
-                    type="button"
-                    className="newag__role newag__role--blank newag__role--import"
-                    aria-label={t("shell.importAgents")}
-                    onClick={() => setImporting(true)}
-                  >
-                    {roleHead(<ImportMarks />, t("newAgent.importCard"), t("newAgent.importCardLine"))}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="newag__role newag__role--blank newag__role--import"
+                  aria-label={t("shell.importAgents")}
+                  onClick={() => setImporting(true)}
+                >
+                  {roleHead(<ImportMarks />, t("newAgent.importCard"), t("newAgent.importCardLine"))}
+                </button>
               </div>
               {role === "custom" && !starter && (
                 <Card as="div" className="newag__card">
@@ -1129,7 +1071,9 @@ function NewAgentFlow({
                       {/* Its name on top and what it does under it, as an agent shows everywhere: a role in a
                           sentence ("Agenda e lembretes") is too long for the cards' big title. */}
                       {roleHead(
-                        <AgentAvatar name={s.name} appearance={s.look} size="lg" className="newag__role-agent" />,
+                        <span className="newag__role-face">
+                          <AgentAvatar name={s.name} appearance={s.look} size="fill" className="newag__role-agent" />
+                        </span>,
                         s.name,
                         t(`teamTemplates.agents.${s.id}.role`),
                       )}
@@ -1150,12 +1094,6 @@ function NewAgentFlow({
                 <div className="newag__roles">
                   {group.roles.map((id) => {
                     const preset = ROLE_PRESETS[id];
-                    const kit = managesAgents
-                      ? connectedList.filter((i) => i.def && (preset.levels[i.def.id] ?? "none") !== "none")
-                      : [];
-                    const room = presetChannels(id, myChannels)
-                      .map((cid) => myChannels.find((c) => c.id === cid)?.name)
-                      .filter(Boolean)[0];
                     return (
                       <button
                         key={id}
@@ -1168,27 +1106,17 @@ function NewAgentFlow({
                           <Icon name="check" size={14} />
                         </span>
                         {roleHead(
-                          <AgentAvatar
-                            name={t(`newAgent.roles.${id}.agent`)}
-                            appearance={preset.look}
-                            size="lg"
-                            className="newag__role-agent"
-                          />,
+                          <span className="newag__role-face">
+                            <AgentAvatar
+                              name={t(`newAgent.roles.${id}.agent`)}
+                              appearance={preset.look}
+                              size="fill"
+                              className="newag__role-agent"
+                            />
+                          </span>,
                           t(`newAgent.roles.${id}.name`),
-                          t("newAgent.startsAs", { name: t(`newAgent.roles.${id}.agent`) }),
                         )}
                         <span className="newag__role-desc">{t(`newAgent.roles.${id}.desc`)}</span>
-                        {(kit.length > 0 || room) && (
-                          <span className="newag__chips">
-                            {kit.slice(0, 3).map((i) => (
-                              <span key={i.id} className="ac-chip">
-                                <ConnectorIcon def={i.def} image={i.image} label={itemName(t, i)} />
-                                {itemName(t, i)}
-                              </span>
-                            ))}
-                            {room && chip("channel", room)}
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -1202,7 +1130,7 @@ function NewAgentFlow({
     },
     identity: () => (
       <>
-        {head(t("newAgent.steps.identity.title"), t(modeKey(org, "newAgent.steps.identity.lead")))}
+        {head(t("newAgent.steps.identity.title"))}
         <Card as="div" className="newag__card">
           <div className="newag__grid2">
             <Field
@@ -1211,7 +1139,6 @@ function NewAgentFlow({
               error={errorOf("name") ? errorText(errorOf("name") as DraftError) : undefined}
             >
               <Input
-                className="newag__big"
                 value={name}
                 maxLength={32}
                 autoComplete="off"
@@ -1230,7 +1157,6 @@ function NewAgentFlow({
               }}
             >
               <AffixInput
-                className="newag__big"
                 prefix="@"
                 value={handle}
                 maxLength={32}
@@ -1289,7 +1215,7 @@ function NewAgentFlow({
             <Textarea
               className="newag__textarea"
               rows={9}
-              maxLength={50_000}
+              limit={instructionsLimit}
               placeholder={t("newAgent.instructionsPlaceholder")}
               value={instructions}
               onChange={(e) => {
@@ -1339,12 +1265,7 @@ function NewAgentFlow({
     },
     tools: () => (
       <>
-        {head(
-          t("newAgent.steps.tools.title"),
-          managesAgents
-            ? t("newAgent.steps.tools.lead", { ...g, org: org.name })
-            : t("newAgent.steps.tools.leadNoAccess", g),
-        )}
+        {head(t("newAgent.steps.tools.title"), managesAgents ? undefined : t("newAgent.steps.tools.leadNoAccess", g))}
         <Card as="div" className="newag__card">
           {connectedList.length + mailboxes.length > 0 ? (
             <>
@@ -1436,13 +1357,6 @@ function NewAgentFlow({
             </button>
           )}
         </Card>
-        <p className="newag__note ac-iconline">
-          <Icon name="shield" size={16} />
-          <span>
-            <b>{t("newAgent.approvalsNote")}</b>{" "}
-            {ownerFirst ? t("newAgent.approverOwner", { name: ownerFirst }) : t("newAgent.approverAdmins")}
-          </span>
-        </p>
         {/* Who manages agents installs one from here, so the section shows for them with an empty library too. */}
         {(managesAgents || (library.data ?? []).length > 0) && (
           <section className="newag__section" aria-labelledby="ag-skills">
@@ -1476,7 +1390,7 @@ function NewAgentFlow({
     ),
     where: () => (
       <>
-        {head(t("newAgent.steps.where.title"), t(modeKey(org, "newAgent.steps.where.lead"), g))}
+        {head(t("newAgent.steps.where.title"))}
         <div className="newag__sect newag__sect--first">
           <div className="ac-hintline">
             <h2>
@@ -1513,7 +1427,7 @@ function NewAgentFlow({
               <div className="ac-hintline">
                 {ownerTitle}
                 <InfoHint name={t("common.about", { label: t("newAgent.owner") })}>
-                  {`${managesAgents ? "" : `${t("newAgent.ownerYours")} `}${ownerId ? t("newAgent.ownerHelp") : t("newAgent.noOwnerHelp")}`}
+                  {`${managesAgents ? "" : `${t("newAgent.ownerYours")} `}${ownerHelp}`}
                 </InfoHint>
               </div>
             </div>
@@ -1524,12 +1438,15 @@ function NewAgentFlow({
                 meId={me.user.id}
                 onChange={(v) => {
                   setOwner(v);
-                  if (!aiPicked) startWith(startOf(v === NO_OWNER ? null : v));
-                  if (v !== NO_OWNER) setAudience((a) => ({ ...a, userIds: a.userIds.filter((id) => id !== v) }));
+                  if (!aiPicked) startWith(startOf(ownerPatchOf(v, NO_OWNER).ownerUserId));
+                  // Its owner always talks to it: out of the people and roles picked, a role as a person.
+                  const roleId = roleOfOwnerValue(v);
+                  if (roleId) setAudience((a) => ({ ...a, roleIds: (a.roleIds ?? []).filter((id) => id !== roleId) }));
+                  else if (v !== NO_OWNER) setAudience((a) => ({ ...a, userIds: a.userIds.filter((id) => id !== v) }));
                 }}
               />
             ) : (
-              <OwnerValue member={ownerMember} meId={me.user.id} />
+              <OwnerValue member={ownerMember} meId={me.user.id} role={ownerRole} />
             )}
           </>
         )}
@@ -1547,6 +1464,7 @@ function NewAgentFlow({
                 value={audience}
                 onChange={setAudience}
                 ownerUserId={ownerId}
+                ownerRoleId={ownerRoleId}
                 agentName={displayName}
                 idPrefix="ag-audience"
               />
@@ -1559,7 +1477,7 @@ function NewAgentFlow({
     model: () => {
       return (
         <>
-          {head(t("newAgent.steps.model.title"), t("newAgent.steps.model.lead"))}
+          {head(t("newAgent.steps.model.title"))}
           {startLine && <SettingNote icon="repeat">{t("newAgent.lastSetup", { setup: startLine })}</SettingNote>}
           {onStart && start?.autonomy && (
             <SettingRow
@@ -1580,7 +1498,7 @@ function NewAgentFlow({
             onChange={(o: BrainPickOption) => {
               const p = o.pick;
               setAiPicked(true);
-              mood.react(o.value.toLowerCase().includes("opus") ? "star" : "happy", 800);
+              mood.react(/opus|fable/i.test(o.value) ? "star" : "happy", 800);
               if (p.kind === "model") {
                 setModel(p.model);
                 setPlan(null);
@@ -1643,23 +1561,34 @@ function NewAgentFlow({
                 {t("newAgent.budgetTitle")}
               </h2>
               <InfoHint name={t("common.about", { label: t("newAgent.budgetTitle") })}>
-                {`${t("newAgent.budgetHelp", g)} ${ownerFirst ? t("newAgent.warnsOwner", { name: ownerFirst }) : t("newAgent.warnsAdmins")}`}
+                {`${t("newAgent.budgetHelp", g)} ${ownerLabel ? t("newAgent.warnsOwner", { name: ownerLabel }) : t("newAgent.warnsAdmins")}`}
               </InfoHint>
             </div>
           </div>
           <Card as="div" className="newag__card">
-            <BudgetField
-              id="ag-budget"
-              value={budget}
-              onChange={setBudget}
-              defaultBudget={defaultBudget}
-              error={errorOf("budget") ? errorText(errorOf("budget") as DraftError) : undefined}
-            />
-            {!errorOf("budget") && (
+            {managesAgents ? (
+              <>
+                <BudgetField
+                  id="ag-budget"
+                  value={budget}
+                  onChange={setBudget}
+                  defaultBudget={defaultBudget}
+                  error={errorOf("budget") ? errorText(errorOf("budget") as DraftError) : undefined}
+                />
+                {!errorOf("budget") && (
+                  <span className="small muted">
+                    {defaultBudget === undefined
+                      ? t("agent.budgetDefaultHelp")
+                      : t("agent.budgetDefaultHelpAmount", { amount: usd(t, locale, defaultBudget) })}
+                  </span>
+                )}
+              </>
+            ) : (
+              // More than the workspace's default is an admin's to give (the server's rule): no field to raise it.
               <span className="small muted">
                 {defaultBudget === undefined
-                  ? t("agent.budgetDefaultHelp")
-                  : t("agent.budgetDefaultHelpAmount", { amount: usd(t, locale, defaultBudget) })}
+                  ? t("newAgent.budgetCapped")
+                  : t("newAgent.budgetCappedAmount", { amount: usd(t, locale, defaultBudget) })}
               </span>
             )}
           </Card>
@@ -1753,29 +1682,9 @@ function NewAgentFlow({
                 "where",
                 "members",
                 t("newAgent.owner"),
-                <span>{ownerMember?.name ?? t("newAgent.noOwnerAdmins")}</span>,
+                <span>{ownerRole?.name ?? ownerMember?.name ?? t("newAgent.noOwnerOption")}</span>,
               )}
             {!audienceHidden && row("where", "message", t("audience.section"), <span>{audienceText()}</span>)}
-            {draft?.routine && (
-              <div className="newag__rv">
-                <span className="newag__rv-k">
-                  <Icon name="routines" size={16} />
-                  {t("newAgent.routine")}
-                </span>
-                <div className="newag__rv-v">
-                  <span>
-                    {draft.routine.name}{" "}
-                    <span className="muted">· {proposedRoutineWhen(t, locale, draft.routine)}</span>
-                  </span>
-                  <span className="newag__quote">{draft.routine.prompt}</span>
-                </div>
-                <Switch
-                  checked={withRoutine}
-                  onCheckedChange={setWithRoutine}
-                  aria-label={t("newAgent.routineKeep", { name: draft.routine.name })}
-                />
-              </div>
-            )}
             {row(
               "model",
               "bolt",
@@ -1803,18 +1712,7 @@ function NewAgentFlow({
         <NewAgentRail index={total} reached={total} total={total} onGo={() => {}} done />
         <main className="newag__main">
           <div className="newag__content newag__content--done">
-            <CreatedMoment
-              created={created}
-              phone={phone}
-              face={mood.face}
-              // Another one starts empty, without the proposal (it is decided).
-              onAgain={
-                from
-                  ? () => void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id }, search: {} })
-                  : reset
-              }
-              heading={heading}
-            />
+            <CreatedMoment created={created} phone={phone} face={mood.face} onAgain={reset} heading={heading} />
           </div>
         </main>
       </div>
@@ -1829,102 +1727,39 @@ function NewAgentFlow({
     !importing &&
     ((role !== null && role !== "custom") || Boolean(roleText.trim() || name.trim() || instructions.trim()));
   const footErrors = errors.map(errorText);
-  const hint: Record<NewAgentStep, ReactNode> = {
-    role: role
-      ? role === "custom"
-        ? t("newAgent.roles.custom.name")
-        : t("newAgent.startsAs", { name: t(`newAgent.roles.${role}.agent`) })
-      : t("newAgent.hints.role"),
-    identity: handle ? t("newAgent.hints.identity", { handle }) : "",
-    instructions: (
-      <>
-        <Kbd>{modKey()}</Kbd>
-        <Kbd>↵</Kbd>
-        {t("newAgent.hints.instructions")}
-      </>
-    ),
-    tools:
-      granted.length + grantedMail.length
-        ? t("newAgent.hints.tools", { count: granted.length + grantedMail.length })
-        : t("newAgent.hints.noTools"),
-    where: joined.length ? t("newAgent.hints.where", { count: joined.length }) : t("newAgent.noChannelsYet"),
-    model: modelLabel,
-    review: t("newAgent.hints.review"),
-  };
 
   return (
     <div className="onb newag" ref={root}>
-      <NewAgentRail
-        index={index}
-        reached={reached}
-        total={total}
-        onGo={goTo}
-        done={false}
-        onLeave={onClose}
-        skipped={skipped}
-      />
+      <NewAgentRail index={index} reached={reached} total={total} onGo={goTo} done={false} skipped={skipped} />
       <div className="newag__work">
         <main className="newag__main">
-          <Locked when={create.isPending || deny.isPending}>
+          <Locked when={create.isPending}>
             <div className="newag__content" key={step}>
               {views[step]()}
             </div>
           </Locked>
           <div className="newag__foot">
-            <span className="newag__hint" data-bad={footErrors.length > 0 || undefined}>
-              {importing ? null : footErrors.length > 0 ? (
-                <>
-                  <Icon name="info" size={14} />
-                  {footErrors[0]}
-                </>
-              ) : (
-                hint[step]
-              )}
-            </span>
+            {/* The foot says something only when the step can't go on. */}
+            {!importing && footErrors.length > 0 && (
+              <span className="newag__hint" data-bad>
+                <Icon name="info" size={14} />
+                {footErrors[0]}
+              </span>
+            )}
             {index > 0 || importing ? (
-              <Button
-                variant="ghost"
-                size="lg"
-                icon="chevronLeft"
-                disabled={create.isPending || deny.isPending}
-                onClick={back}
-              >
+              <Button variant="ghost" size="lg" icon="chevronLeft" disabled={create.isPending} onClick={back}>
                 {t("common.back")}
-              </Button>
-            ) : onClose ? (
-              <Button variant="ghost" size="lg" onClick={onClose}>
-                {t("common.cancel")}
               </Button>
             ) : (
               <Button asChild variant="ghost" size="lg">
                 <a {...exit}>{t("common.cancel")}</a>
               </Button>
             )}
-            {from && last && (
-              <Button
-                variant="ghost"
-                size="lg"
-                loading={deny.isPending}
-                onClick={() =>
-                  deny.mutate(from.messageId, {
-                    onSuccess: () =>
-                      onClose
-                        ? onClose()
-                        : void navigate({
-                            to: "/org/$orgId/c/$channelId",
-                            params: { orgId: org.id, channelId: from.channelId },
-                          }),
-                  })
-                }
-              >
-                {t("approval.refuse")}
-              </Button>
-            )}
             {!importing && (
               <Button
                 variant="primary"
                 size="lg"
-                kbd={["↵"]}
+                kbd={step === "instructions" ? [modKey(), "↵"] : ["↵"]}
                 loading={create.isPending}
                 aria-disabled={footErrors.length > 0 || undefined}
                 onClick={next}
@@ -1943,17 +1778,14 @@ function NewAgentFlow({
               <div className="newag__pv-cover" ref={preview}>
                 <AgentPreviewSky
                   color={look.color as AgentColor}
-                  clear={() => [...(preview.current?.querySelectorAll(".newag__pv-state, .newag__pv-agent") ?? [])]}
+                  clear={() => [...(preview.current?.querySelectorAll(".newag__pv-agent") ?? [])]}
                 />
-                <span className="newag__pv-state">
-                  <Icon name="edit" size={14} />
-                  {t("newAgent.preview.draft")}
-                </span>
                 <AgentAvatar
                   name={previewName}
                   appearance={look}
                   size="xl"
                   className="newag__pv-agent"
+                  ground={agentLightGround(look.color as AgentColor)}
                   state={mood.typing ? "writing" : undefined}
                   expression={mood.face}
                 />
@@ -2016,7 +1848,7 @@ function NewAgentFlow({
                 </PreviewSection>
                 {!ownerHidden && (
                   <PreviewSection label={t("newAgent.owner")}>
-                    <span className="newag__chips">{chip("person", ownerFirst ?? t("newAgent.noOwnerOption"))}</span>
+                    <span className="newag__chips">{chip("person", ownerLabel ?? t("newAgent.noOwnerOption"))}</span>
                   </PreviewSection>
                 )}
                 {!audienceHidden && (
@@ -2047,7 +1879,7 @@ function NewAgentFlow({
           // Every connected app is a row of the step's list already.
           onCard={connectedApps}
           inList
-          canConnect={can(org, "manage_connectors")}
+          canConnect={(d) => can(org, "manage_connectors") || personalAllowed(d.id)}
           onUse={() => {}}
           onConnect={(def) => {
             keepForReturn();
@@ -2063,7 +1895,7 @@ function NewAgentFlow({
           setConnecting(null);
           wizardReturn.forget();
         }}
-        returnTo={from ? undefined : wizardReturn.path()}
+        returnTo={wizardReturn.path()}
       />
       {managesAgents && (
         <InstallSkillDialog
@@ -2075,7 +1907,7 @@ function NewAgentFlow({
           onInstalled={(id) => setSkillIds((prev) => new Set(prev).add(id))}
           initialUrl={installLink}
           connected={Boolean(returned?.params.connected)}
-          returnTo={from ? undefined : (url) => wizardReturn.path({ install: url })}
+          returnTo={(url) => wizardReturn.path({ install: url })}
         />
       )}
     </div>
@@ -2118,7 +1950,6 @@ function NewAgentRail({
   total,
   onGo,
   done,
-  onLeave,
   skipped = NO_SKIP,
 }: {
   index: number;
@@ -2126,8 +1957,6 @@ function NewAgentRail({
   total: number;
   onGo: (i: number) => void;
   done: boolean;
-  /** Over the conversation: × closes the review there. */
-  onLeave?: () => void;
   /** Steps passed over (a personal workspace's technical ones): not in the rail. */
   skipped?: readonly NewAgentStep[];
 }) {
@@ -2141,15 +1970,11 @@ function NewAgentRail({
         <span className="onb__brand">
           <Logo size={22} />
         </span>
-        {onLeave ? (
-          <Button variant="ghost" size="sm" iconOnly icon="close" aria-label={t("newAgent.leave")} onClick={onLeave} />
-        ) : (
-          <Button asChild variant="ghost" size="sm" iconOnly aria-label={t("newAgent.leave")}>
-            <a {...exit} title={t("newAgent.leave")}>
-              <Icon name="close" />
-            </a>
-          </Button>
-        )}
+        <Button asChild variant="ghost" size="sm" iconOnly aria-label={t("newAgent.leave")}>
+          <a {...exit} title={t("newAgent.leave")}>
+            <Icon name="close" />
+          </a>
+        </Button>
       </div>
       <div className="newag__rail-title">
         <b>{t("newAgent.title")}</b>
@@ -2197,45 +2022,55 @@ function CreatedMoment({
     t,
   );
   return (
-    <section className="newag__born" aria-labelledby="ag-born">
-      <AgentBornSky
-        color={created.look.color}
-        at={phone ? [0.5, 0.26] : [0.8, 0.45]}
-        calm={() => [text.current]}
-        clear={() => [born.current]}
-      />
-      <span className="newag__born-agent" ref={born}>
-        <AgentAvatar name={agent.name} appearance={created.look} size="xl" expression={face} />
-      </span>
-      <div className="newag__born-text" ref={text}>
-        <p className="onb__eyebrow onb__eyebrow--sky">{t(modeKey(org, "newAgent.newOnTeam"))}</p>
-        <h1 id="ag-born" className="newag__born-title" ref={heading} tabIndex={-1}>
-          {t(modeKey(org, "newAgent.createdTitle"), { name: agent.name })}
-        </h1>
-        <p className="newag__born-lead">
-          {channels.length > 0
-            ? t("newAgent.createdText", { channels: names, handle: agent.handle })
-            : t(modeKey(org, "newAgent.createdTextNoChannels"), { name: agent.name, handle: agent.handle })}
-        </p>
-        <div className="newag__born-actions">
-          {first && (
-            <Button asChild variant="primary" className="newag__on-sky">
-              <Link to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId: first.id }}>
-                {t("newAgent.goTo", { channel: first.name })}
-                <Icon name="arrowRight" size={16} />
+    <>
+      <section className="newag__born" aria-labelledby="ag-born">
+        <AgentBornSky
+          color={created.look.color}
+          at={phone ? [0.5, 0.26] : [0.8, 0.45]}
+          calm={() => [text.current]}
+          clear={() => [born.current]}
+        />
+        <span className="newag__born-agent" ref={born}>
+          <AgentAvatar
+            name={agent.name}
+            appearance={created.look}
+            size="xl"
+            ground={agentLightGround(created.look.color)}
+            expression={face}
+          />
+        </span>
+        <div className="newag__born-text" ref={text}>
+          <p className="onb__eyebrow onb__eyebrow--sky">{t(modeKey(org, "newAgent.newOnTeam"))}</p>
+          <h1 id="ag-born" className="newag__born-title" ref={heading} tabIndex={-1}>
+            {t(modeKey(org, "newAgent.createdTitle"), { name: agent.name })}
+          </h1>
+          <p className="newag__born-lead">
+            {channels.length > 0
+              ? t("newAgent.createdText", { channels: names, handle: agent.handle })
+              : t(modeKey(org, "newAgent.createdTextNoChannels"), { name: agent.name, handle: agent.handle })}
+          </p>
+          <div className="newag__born-actions">
+            {first && (
+              <Button asChild variant="primary" className="newag__on-sky">
+                <Link to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId: first.id }}>
+                  {t("newAgent.goTo", { channel: first.name })}
+                  <Icon name="arrowRight" size={16} />
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant={first ? "default" : "primary"} className="newag__on-sky">
+              <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId: agent.id }}>
+                {t("newAgent.openProfile")}
               </Link>
             </Button>
-          )}
-          <Button asChild variant={first ? "default" : "primary"} className="newag__on-sky">
-            <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId: agent.id }}>
-              {t("newAgent.openProfile")}
-            </Link>
-          </Button>
-          <Button icon="plus" className="newag__on-sky" onClick={onAgain}>
-            {t("newAgent.createAnother")}
-          </Button>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+      {/* Making one more is a link under the sky, not a third button on it: on the page its contrast holds, whatever
+          the agent's colour. */}
+      <Button variant="link" className="newag__born-again" onClick={onAgain}>
+        {t("newAgent.createAnother")}
+      </Button>
+    </>
   );
 }

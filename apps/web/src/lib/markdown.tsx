@@ -1,24 +1,22 @@
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
-import { linkPill } from "@agenteschat/client/lib/link-pills";
-import {
-  codeAndBoldParts,
-  headingId,
-  INLINE,
-  MENTION,
-  parseMarkdown,
-  parseWikiToken,
-  SAFE_URL,
-} from "@agenteschat/client/lib/markdown";
+import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
+import { headingId, INLINE, MENTION, parseMarkdown, parseWikiToken, SAFE_URL } from "@agenteschat/client/lib/markdown";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
+import { splitPhones } from "@agenteschat/client/lib/phones";
+import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
+import { BoundedMap } from "@agenteschat/ui";
 import { type ReactNode, useMemo } from "react";
+import { AppLink } from "@/chat/AppLink";
 import { FileRef } from "@/chat/FileRef";
-import { LinkPill } from "@/chat/LinkPill";
+import { LinkPill, SitePill } from "@/chat/LinkPill";
 import { MessageRef } from "@/chat/MessageRef";
 import { MermaidOrCode } from "@/components/artifacts/Mermaid";
 import { ChartOrCode } from "@/components/ChartBlock";
 import { CodeBlock } from "@/components/CodeBlock";
-import { TableBox } from "@/components/TableBox";
+import { TableCard } from "@/components/TableCard";
+import { ownOrigins } from "@/lib/public-origin";
+import { inAppPath } from "@/lib/web-push";
 
 /**
  * A small, safe Markdown renderer for chat messages and artifact documents
@@ -42,8 +40,40 @@ export type EmbedRenderer = (target: string, key: string, block: boolean) => Rea
  */
 export type IdRenderer = (id: string, text: string, key: string, shown?: ReactNode) => ReactNode;
 
-/** Internal ids first (`idRef`), then `#channel` references, then @mentions. */
+/**
+ * Quotes first (`splitQuoted`: in italics between typographic marks, their words read as the rest), then internal ids
+ * (`idRef`), `#channel` references and @mentions.
+ */
 function withRefs(
+  text: string,
+  key: string,
+  mention?: MentionRenderer,
+  channel?: ChannelRenderer,
+  idRef?: IdRenderer,
+): ReactNode[] {
+  const quoted = splitQuoted(text);
+  if (quoted.length === 1) return refsIn(text, key, mention, channel, idRef);
+  const out: ReactNode[] = [];
+  let n = 0;
+  for (const part of quoted) {
+    const at = `${key}-q${n++}`;
+    if (!part.quoted) {
+      out.push(...refsIn(part.text, at, mention, channel, idRef));
+      continue;
+    }
+    out.push(
+      <span key={at} className="md-quoted">
+        {OPEN_QUOTE}
+        {refsIn(part.text, at, mention, channel, idRef)}
+        {CLOSE_QUOTE}
+      </span>,
+    );
+  }
+  return out;
+}
+
+/** Internal ids first (`idRef`), then `#channel` references, then @mentions. */
+function refsIn(
   text: string,
   key: string,
   mention?: MentionRenderer,
@@ -54,7 +84,7 @@ function withRefs(
   if (idRef && parts.some((p) => p.id !== undefined)) {
     return parts.flatMap((part, i) =>
       part.id === undefined
-        ? withRefs(part.text, `${key}-x${i}`, mention, channel)
+        ? refsIn(part.text, `${key}-x${i}`, mention, channel)
         : [idRef(part.id, part.text, `${key}-id${i}`)],
     );
   }
@@ -67,32 +97,88 @@ function withRefs(
 }
 
 function withMentions(text: string, key: string, mention?: MentionRenderer): ReactNode[] {
-  if (!mention) return [text];
+  if (!mention) return withPhones(text, key);
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
   for (const m of text.matchAll(MENTION)) {
     const start = (m.index ?? 0) + (m[1]?.length ?? 0);
-    if (start > last) out.push(text.slice(last, start));
+    if (start > last) out.push(...withPhones(text.slice(last, start), `${key}-p${n}`));
     out.push(mention(m[2] ?? "", `${key}-m${n++}`));
     last = start + 1 + (m[2]?.length ?? 0);
+  }
+  if (last < text.length) out.push(...withPhones(text.slice(last), `${key}-p${n}`));
+  return out;
+}
+
+/** Phone numbers in the words (`splitPhones`) as links that call them; the rest as `withRuns` reads it. */
+function withPhones(text: string, key: string): ReactNode[] {
+  const parts = splitPhones(text);
+  if (parts.length === 1) return withRuns(text, key);
+  const out: ReactNode[] = [];
+  let n = 0;
+  for (const part of parts) {
+    const at = `${key}-w${n++}`;
+    if (!part.tel) {
+      out.push(...withRuns(part.text, at));
+      continue;
+    }
+    out.push(
+      <a key={at} href={part.tel} className="ac-link">
+        {part.text}
+      </a>,
+    );
+  }
+  return out;
+}
+
+/** 32 or more characters with no space and a digit among them: a key, a hash or an id, never a word of a language. */
+const RUN = /\S{32,}/g;
+
+/**
+ * A code-like run (`RUN`) in the words as its own span that breaks at any letter: it fills each line to the edge as one
+ * block, where breaking only at its hyphens would leave ragged pieces and every line after cut mid-piece anyway.
+ */
+function withRuns(text: string, key: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(RUN)) {
+    if (!/\d/.test(m[0])) continue;
+    const at = m.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(
+      <span key={`${key}-r${at}`} className="md-run">
+        {m[0]}
+      </span>,
+    );
+    last = at + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
 
 /**
- * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, opening
- * in the app. `bare`: an
- * address written as it is, shown as its service's pill when its shape is known (`linkPill`).
+ * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, and any
+ * other page here (`AppLink`) opens in this tab, both in the app. `bare`: an address written as it is, shown as its
+ * service's pill when its shape is known (`linkPill`).
  */
 function link(href: string, key: string, children: ReactNode, bare = false) {
-  const message = parseMessageLink(href, [window.location.origin]);
+  const message = parseMessageLink(href, ownOrigins());
   if (message) return <MessageRef key={key} link={message} />;
-  const file = parseFileLink(href, [window.location.origin]);
+  const file = parseFileLink(href, ownOrigins());
   if (file) return <FileRef key={key} link={file} />;
   const pill = bare ? linkPill(href) : null;
   if (pill) return <LinkPill key={key} href={href} pill={pill} />;
+  // Any other site written bare: its icon and a few words, as a known service's pill.
+  const site = bare && !ownOrigins().some((o) => href.startsWith(o)) ? sitePill(href) : null;
+  if (site) return <SitePill key={key} href={href} pill={site} />;
+  const own = inAppPath(href, ownOrigins());
+  if (own)
+    return (
+      <AppLink key={key} path={own} className="ac-link">
+        {children}
+      </AppLink>
+    );
   return (
     <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="ac-link">
       {children}
@@ -179,21 +265,6 @@ export function inlineWords(words: ReactNode, key = "w"): ReactNode {
     : words;
 }
 
-/** Code between backticks and **bold**, nothing else: words inside a control (an option, a button), where no link can go. */
-export function codeAndBold(text: string, key = "cb"): ReactNode[] {
-  return codeAndBoldParts(text).map((part, i) => {
-    const k = `${key}-${i}`;
-    if (part.mark === "code")
-      return (
-        <code key={k} className="ac-inlinecode">
-          {part.text}
-        </code>
-      );
-    if (part.mark === "bold") return <b key={k}>{part.text}</b>;
-    return part.text;
-  });
-}
-
 export interface MarkdownProps {
   source: string;
   /**
@@ -221,6 +292,23 @@ export interface MarkdownProps {
 
 const TASK = /^\[( |x|X)\]\s+(.*)$/;
 const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
+/**
+ * Texts parsed already, by source: a row drawn again (the conversation opened again, scrolled back to) shows its
+ * words without parsing them again. Never mutated. Weighed by characters, not texts: the wiki editor's preview parses
+ * its whole page again at every key, and each of those versions would stay.
+ */
+export const PARSED_CHARS = 1_000_000;
+const PARSED = new BoundedMap<string, ReturnType<typeof parseMarkdown>>(PARSED_CHARS, (key) => key.length);
+export function parsedMarkdown(source: string, message: boolean) {
+  const key = `${message ? "m" : "d"}${source}`;
+  let blocks = PARSED.get(key);
+  if (!blocks) {
+    blocks = parseMarkdown(source, { breaks: message, details: true });
+    PARSED.set(key, blocks);
+  }
+  return blocks;
+}
+
 /** Obsidian's callout kinds, in our three looks. */
 const calloutKind = (kind: string) =>
   /^(warning|caution|attention|danger|error|bug|failure|fail|missing|important)$/.test(kind)
@@ -246,7 +334,7 @@ export function Markdown({
   const inline = (text: string, k: string) =>
     renderInline(text, k, mention, wikiLink, embed, channel, undefined, idRef);
   // Parsed once per source (a streaming row re-renders every reveal frame); never mutated.
-  const all = useMemo(() => parseMarkdown(source, { breaks: message, details: true }), [source, message]);
+  const all = useMemo(() => parsedMarkdown(source, message), [source, message]);
   const [first] = all;
   const parsed =
     title && first?.type === "heading" && first.level === 1 && first.text.trim() === title.trim() ? all.slice(1) : all;
@@ -269,8 +357,13 @@ export function Markdown({
           </H>
         );
       }
-      case "paragraph":
+      case "paragraph": {
+        // In a message, a paragraph that is one quotation (a message the agent sent, a caption) reads as a quote, its
+        // marks left out.
+        const quoted = message ? wholeQuote(b.text) : null;
+        if (quoted) return <blockquote key={k}>{inline(quoted, k)}</blockquote>;
         return <p key={k}>{inline(b.text, k)}</p>;
+      }
       case "code": {
         const lang = b.lang.toLowerCase();
         if (lang === "chart") return <ChartOrCode key={k} text={b.text} />;
@@ -279,8 +372,11 @@ export function Markdown({
       }
       case "list": {
         const L = b.ordered ? "ol" : "ul";
+        // A message draws its own numbers (layout.css `.md--message ol`): its counter starts where the list does.
+        const from =
+          message && b.ordered && b.start !== undefined ? { counterReset: `md-ol ${b.start - 1}` } : undefined;
         return (
-          <L key={k}>
+          <L key={k} start={b.start} style={from}>
             {b.items.map((item, j) => {
               // "- [ ] tarefa" / "- [x] feita": a task with our own (read-only) box.
               const task = item.match(TASK);
@@ -338,35 +434,7 @@ export function Markdown({
           </details>
         );
       case "table":
-        return (
-          <TableBox key={k}>
-            <table>
-              <thead>
-                <tr>
-                  {b.header.map((h, j) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static table
-                    <th key={j} style={{ textAlign: b.align[j] }}>
-                      {inline(h, `${k}-h${j}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {b.rows.map((r, j) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: static table
-                  <tr key={j}>
-                    {r.map((c, x) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: static table
-                      <td key={x} style={{ textAlign: b.align[x] }}>
-                        {inline(c, `${k}-${j}-${x}`)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableBox>
-        );
+        return <TableCard key={k} header={b.header} rows={b.rows} align={b.align} inline={inline} preview={message} />;
     }
     return null;
   });

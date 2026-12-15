@@ -1,22 +1,28 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
+  CONNECTOR_EVENTS,
   type ConnectorTriggerDeps,
   createdId,
   createRoutine,
   deleteRoutine,
+  duplicateRoutine,
   emailPasses,
   getRoutineView,
+  inboundOfRun,
+  inboundSource,
   type McpSession,
   newRoutineHookAddress,
   newRoutineHookSecret,
+  ROUTINE_EVENT_TEXT,
+  ROUTINE_EVENTS,
   type RoutineHookDeps,
   receiveRoutineHook,
   setRoutineActive,
   updateRoutine,
 } from "../src";
-import { type Fixture, SECRET, setup } from "./fixtures";
+import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { routineDeps } from "./routine-fixtures";
 
 /** ADR 0130: a connector's event as a routine trigger (MillionSend's received email). */
@@ -214,6 +220,37 @@ test("only an agent the connection's owner let read it may wait on its events", 
   expect(calls).toEqual([]);
 });
 
+test("a routine on a person's own connection registers there only while that person is its creator", async () => {
+  f = await setup();
+  const walter = await addMember(f.db, f.org.id, "member", "walter");
+  await f.db.update(schema.agents).set({ ownerUserId: walter.id }).where(eq(schema.agents.id, f.agent.id));
+  const { connection, calls, deps } = await millionSend();
+  await f.db
+    .update(schema.connectorConnections)
+    .set({ ownerUserId: walter.id, createdByUserId: walter.id })
+    .where(eq(schema.connectorConnections.id, connection.id));
+  const made = () => calls.filter((c) => c.name === "create_webhook").length;
+  const routine = await createRoutine(deps, walter.id, f.org.id, {
+    name: "Orders by email",
+    agentId: f.agent.id,
+    prompt: "Answer the new order.",
+    target: { type: "dm" },
+    trigger: { type: "connector", connectionId: connection.id, event: "millionsend.email.received" },
+  });
+  expect(made()).toBe(1);
+  // Who manages routines copies it: the copy is theirs, saved off, and turning it on is refused in plain words.
+  const copy = await duplicateRoutine(deps, f.owner.id, f.org.id, routine.id);
+  expect(copy.active).toBe(false);
+  const refused = await setRoutineActive(deps, f.owner.id, f.org.id, copy.id, true).catch((e: unknown) => e);
+  expect((refused as { code?: string }).code).toBe("routine.connector_not_yours");
+  expect((await getRoutineView(f.db, f.owner.id, f.org.id, copy.id, HOOKS)).active).toBe(false);
+  expect(made()).toBe(1);
+  // His own routine, paused and turned on again by someone else, still answers for him: it registers.
+  await setRoutineActive(deps, f.owner.id, f.org.id, routine.id, false);
+  await setRoutineActive(deps, f.owner.id, f.org.id, routine.id, true);
+  expect(made()).toBe(2);
+});
+
 test("an email that arrives after the owner took the agent's access, or the connection, runs nothing", async () => {
   f = await setup();
   const { connection, calls, deps } = await millionSend();
@@ -261,4 +298,59 @@ test("the filter reads addresses as payloads write them; a created id from JSON 
     "0193ffff-0000-4000-8000-000000000009",
   );
   expect(createdId("done")).toBeNull();
+});
+
+test("every connector event is outside text unless marked internal: a new one is a deliberate choice", () => {
+  const inbound = CONNECTOR_EVENTS.filter((event) => inboundSource({ connectionId: "c", event, filter: {} }));
+  expect(inbound).toEqual(["millionsend.email.received"]);
+  // A source that can't be read is outside text too.
+  expect(inboundSource({ event: "nothing" })).toBe(true);
+});
+
+test("every routine event says who writes it: a new one takes a side", () => {
+  expect(Object.keys(ROUTINE_EVENT_TEXT).sort()).toEqual([...ROUTINE_EVENTS].sort());
+  const sides = Object.fromEntries(
+    Object.entries(ROUTINE_EVENT_TEXT).map(([event, side]) => [event, typeof side === "function" ? "per event" : side]),
+  );
+  expect(sides).toEqual({
+    "sentry.issue_created": "outside",
+    "github.pr_opened": "per event",
+    "github.pr_updated": "per event",
+    "github.pr_comment": "per event",
+    "github.pr_closed": "per event",
+    "issue.created": "team",
+    "deploy.succeeded": "team",
+    "email.received": "outside",
+    "webhook.received": "hook",
+    "telegram.message": "outside",
+  });
+});
+
+describe("what outside text fed a routine's run", () => {
+  const millionsend = { connectionId: "c", event: "millionsend.email.received" as const, filter: {} };
+  const hooked = { type: "webhook.received", summary: "", calls: [] };
+
+  test("emails, Telegram messages, Sentry errors and connector events are outside text", () => {
+    for (const type of ["email.received", "telegram.message", "sentry.issue_created"]) {
+      expect(inboundOfRun({ type, summary: "" }, null)).toBe(true);
+    }
+    expect(inboundOfRun(hooked, { source: millionsend, trusted: false })).toBe(true);
+    // A hook the team marked as its own, and a plain webhook (`webhook`), are no `inbound`.
+    expect(inboundOfRun(hooked, { source: millionsend, trusted: true })).toBe(false);
+    expect(inboundOfRun(hooked, { source: null, trusted: false })).toBe(false);
+  });
+
+  test("a pull request: outside text unless people with write access wrote it, from no fork", () => {
+    const pr = (trust: Record<string, unknown>) => ({ type: "github.pr_opened", summary: "", trust });
+    const member = { prAuthorAssociation: "MEMBER", fromFork: false };
+    expect(inboundOfRun(pr(member), null)).toBe(false);
+    expect(inboundOfRun(pr({ openedByOurAgent: true, prAuthorAssociation: "NONE" }), null)).toBe(false);
+    expect(inboundOfRun(pr({ ...member, fromFork: true }), null)).toBe(true);
+    expect(inboundOfRun(pr({ prAuthorAssociation: "FIRST_TIME_CONTRIBUTOR" }), null)).toBe(true);
+    expect(inboundOfRun(pr({ ...member, commentAuthorAssociation: "NONE" }), null)).toBe(true);
+    expect(inboundOfRun({ type: "github.pr_comment", summary: "" }, null)).toBe(true);
+    // A deploy and an issue a person filed are the team's.
+    expect(inboundOfRun({ type: "deploy.succeeded", summary: "" }, null)).toBe(false);
+    expect(inboundOfRun({ type: "issue.created", summary: "" }, null)).toBe(false);
+  });
 });

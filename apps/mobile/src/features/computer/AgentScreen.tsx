@@ -1,6 +1,8 @@
 import {
   askControlWords,
+  DESKTOP_SLOW_MS,
   type DesktopMode,
+  type DesktopOpenWhy,
   type DesktopViewState,
   desktopMode,
   desktopStatusState,
@@ -15,16 +17,57 @@ import {
   useBrowserHandoffActions,
 } from "@agenteschat/client";
 import { liveSubLine } from "@agenteschat/client/lib/agent-computer";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { computerName } from "@agenteschat/client/lib/computer";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { can } from "@agenteschat/client/lib/permissions";
+import {
+  BUTTON,
+  PointerLine,
+  SCREEN_ROW_KEYS,
+  type ScreenKey,
+  type ScreenRowKey,
+  typedSince,
+} from "@agenteschat/client/lib/screen-input";
+import {
+  atDesktopEdge,
+  boundCamera,
+  clamp,
+  controlScale,
+  cursorGain,
+  DEFAULT_DESKTOP,
+  DRAG_REST,
+  type DragEvent,
+  dragStep,
+  dragView,
+  fitScale,
+  followCursor,
+  keepView,
+  lookAt,
+  MAX_SCALE,
+  type Size,
+  toDesktop,
+  WHEEL_STEP,
+  zoomCamera,
+} from "@agenteschat/client/lib/screen-view";
+import { HOLD_MS, SWIPE_START, TAP_DISTANCE, TAP_MS } from "@agenteschat/client/lib/trackpad";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { type AgentColorName, bodyTones } from "@agenteschat/ui/agent/engine";
 import { Canvas, Fill, Shader, Skia } from "@shopify/react-native-skia";
 import * as Clipboard from "expo-clipboard";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Stack, useIsFocused } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, type LayoutChangeEvent, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import {
+  BackHandler,
+  Keyboard,
+  type LayoutChangeEvent,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import {
   GestureDetector,
   useLongPressGesture,
@@ -59,6 +102,7 @@ import {
   haptics,
   Icon,
   IconButton,
+  PictureEdge,
   PressScale,
   type SendHow,
   Text,
@@ -66,67 +110,34 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
-import { useInfoHint } from "@/ui/InfoHint";
 import { useNotNow } from "../browser/HandoffCard";
 import { keyPastDraft } from "../browser/logic";
 import { TypeBar } from "../browser/parts";
 import { useFinishHandoff } from "../browser/useFinishHandoff";
-import { AskButtons, AskCard, AskFoot, ExpiryLine } from "../chat/asks";
+import { AskButtons, AskCard, AskFoot } from "../chat/asks";
 import { mayStopRun } from "../chat/logic";
-import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useMeId, useNow } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
+import { ownsIn } from "../shared/owner";
 import { successHaptic, tapHaptic } from "../shared/parts";
 import { useActiveWork } from "../shared/queries";
+import { DesktopAgentPointer } from "./AgentPointer";
 import { Cover } from "./Cover";
 import { DOCK_HANG, DockDone, DockIcon, DockRule, DockText, EdgeDock } from "./EdgeDock";
 import { LiveTrail } from "./LiveTrail";
 import { PixelCursor } from "./PixelCursor";
 import { reportStuck, ScreenPage, type ScreenPageHandle } from "./ScreenPage";
-import {
-  BUTTON,
-  PointerLine,
-  SCREEN_ROW_KEYS,
-  type ScreenKey,
-  type ScreenRowKey,
-  screenWaits,
-  typedSince,
-} from "./screen-page";
-import {
-  atDesktopEdge,
-  boundCamera,
-  clamp,
-  controlScale,
-  cursorGain,
-  DEFAULT_DESKTOP,
-  DRAG_REST,
-  type DragEvent,
-  dragStep,
-  dragView,
-  fitScale,
-  followCursor,
-  keepView,
-  lookAt,
-  MAX_SCALE,
-  type Size,
-  toDesktop,
-  WHEEL_STEP,
-  zoomCamera,
-} from "./screen-view";
+import { screenWaits } from "./screen-page";
 import { type PadLesson, padLesson } from "./trackpad";
 import type { AgentComputerView } from "./useAgentComputer";
 import { useSideways } from "./useSideways";
 
-/** How long the screen may stay opening before it says it can't: a socket refused before it opens never closes with a code. */
+/** How long the screen may stay opening before it is reported: a socket refused before it opens never closes with a code. */
 const STUCK_MS = 30_000;
 /** The trackpad's height: a thumb's reach, the rest goes to the screen. */
 const PAD_HEIGHT = 224;
 /** Points between the trackpad's dots. */
 const DOT_GAP = 9;
-/** How long a press holds before it drags. */
-const HOLD_MS = 320;
-/** Points a finger goes before the trackpad follows it: enough that a tap's small roll doesn't move the cursor. */
-const SWIPE_START = 3;
 /** The closest two ticks of the wheel come under the fingers: faster, the phone only buzzes. */
 const NOTCH_HAPTIC_MS = 45;
 /** How long the sideways dock stays clear after a touch, and how faint it rests over the picture. */
@@ -190,7 +201,8 @@ export function AgentScreen({
   canTakeOver: boolean;
   /** The agent held or its computer paused. */
   banner: ReactNode;
-  top: (sub: string, action: ReactNode, info?: ReactNode) => ReactNode;
+  /** The screen's bar, saying `sub` under its title. */
+  top: (sub: string) => ReactNode;
 }) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -214,6 +226,9 @@ export function AgentScreen({
   const [ready, setReady] = useState(false);
   const [page, setPage] = useState<DesktopViewState>("connecting");
   const [stuck, setStuck] = useState(false);
+  // The page's last failed try to open the screen: why, and whether it stopped trying.
+  const [failed, setFailed] = useState<{ why: DesktopOpenWhy; gaveUp: boolean } | null>(null);
+  const [fresh, setFresh] = useState(0);
   // How far the page got, for the report of a screen that never opens.
   const pageNow = useRef({ ready, page, status: view.desktopQ.status });
   pageNow.current = { ready, page, status: view.desktopQ.status };
@@ -242,6 +257,10 @@ export function AgentScreen({
   useEffect(() => {
     if (ready) web.current?.call("set", { connect, mode });
   }, [ready, connect, mode]);
+  // Opened again (back in front, a state that let it): the page tries afresh, and so does what its cover says.
+  useEffect(() => {
+    if (connect) setFailed(null);
+  }, [connect]);
 
   const s = useSharedValue(0.25);
   const x = useSharedValue(0);
@@ -289,8 +308,10 @@ export function AgentScreen({
 
   const handoff = f?.handoff ?? null;
   const waiting = handoff && isWaitingHandoff(handoff, now) ? handoff : null;
-  // Whose it is goes by ids, the same rule as the request's card: its owner and who controls computers may help too.
-  const mine = waiting !== null && handoffIsMine(waiting, userId, agent?.ownerUserId, org);
+  // Whose it is goes by ids, the same rule as the request's card: its owner (or one who holds the role that answers for
+  // it, ADR 0085, addendum of 2026-11-21) and who controls computers may help too.
+  const owner = ownsIn(dir.memberById, userId, agent) ? userId : agent?.ownerUserId;
+  const mine = waiting !== null && handoffIsMine(waiting, userId, owner, org);
   const ask = inControl && handoff?.kind === "ask";
   const doneLabel = ask ? t("mobile.browser.live.done") : t("mobile.browser.live.handBack");
   const { handBack, leaveNote, couldnt, finishing } = useFinishHandoff(
@@ -306,6 +327,14 @@ export function AgentScreen({
     mode: taking ? "control" : finishing ? "watch" : mode,
     session,
   });
+  const pointerView = useDerivedValue(() => ({
+    s: s.value,
+    x: x.value,
+    y: y.value,
+    ...desk.value,
+    boxWidth: box.value.width,
+    boxHeight: box.value.height,
+  }));
   // Opening, or a switch the stream never takes: past `STUCK_MS` it says so, with Tentar de novo.
   const waitsOn = screenWaits({ active, shown, switching: switching !== null });
   useEffect(() => {
@@ -319,9 +348,20 @@ export function AgentScreen({
     }, STUCK_MS);
     return () => clearTimeout(id);
   }, [waitsOn, agentId]);
-  const lost = stuck && waitsOn;
+  // A switch the stream never takes can't be shown; a screen still opening says so on its own cover (`slow`).
+  const lost = stuck && waitsOn && switching !== null;
+  const opening = active && !failed?.gaveUp && (shown === "connecting" || shown === "offline");
+  const [slow, setSlow] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Tentar de novo (`fresh`) starts the wait again
+  useEffect(() => {
+    setSlow(false);
+    if (!opening) return;
+    const id = setTimeout(() => setSlow(true), DESKTOP_SLOW_MS);
+    return () => clearTimeout(id);
+  }, [opening, fresh]);
   const words = askControlWords(status, Boolean(f?.browser), Boolean(run));
-  // Watching, a tap on the screen asks before control and reaches nothing there; the question stays until Cancelar.
+  // Watching the agent work, a tap on the screen asks before control and reaches nothing there; the question stays until
+  // Cancelar.
   const offer = live && !inControl && !switching && !status?.controllerUserId && !waiting && canTakeOver;
   useEffect(() => {
     if (!offer) setAsking(false);
@@ -357,16 +397,8 @@ export function AgentScreen({
   // What can be done with the screen now, on the capsule across its bottom edge (sideways, the side dock has it):
   // in control the keyboard, laying it down, a note and the way out; watching, taking control.
   const mayTake = live && !status?.controllerUserId && !waiting && canTakeOver && words.mayTake;
-  // What taking control means, behind an ⓘ (ADR 0076): it leads the capsule, as on the sideways dock, and its words
-  // open under the header.
-  const notice = useInfoHint({
-    name: t("common.about", { label: t("desktop.session.check") }),
-    text: `${t("desktop.control.notice", g)}${f?.edition === "cloud" ? ` ${t("desktop.session.screening")}` : ""}`,
-    variant: "footnote",
-  });
   const dock = inControl ? (
     <>
-      <View style={styles.dockInfo}>{notice.button}</View>
       <DockIcon icon="keyboard" label={t("desktop.keyboard.label")} onPress={() => setTyping("screen")} />
       <DockIcon icon="expand" label={t("agentComputer.phone.turn")} onPress={sideways.lieDown} />
       {ask ? <DockIcon icon="x" label={t("mobile.browser.live.couldnt")} onPress={couldnt} /> : null}
@@ -384,7 +416,7 @@ export function AgentScreen({
   ) : null;
   const docked = dock !== null && !wide;
 
-  // A request on this screen is the chat's request card, under the screen: Ajudar and Agora não for whom it asks.
+  // A request on this screen is the chat's request card, under the screen: Help and Not now for whom it asks.
   const notNow = useNotNow(waiting);
   const askCard = waiting ? (
     <AskCard
@@ -399,22 +431,21 @@ export function AgentScreen({
             : null
       }
       lead={waiting.instructions}
-      expiry={waiting.expiresAt ? <ExpiryLine createdAt={waiting.createdAt} expiresAt={waiting.expiresAt} /> : null}
       foot={
         mine ? (
           <AskFoot>
             <AskButtons
+              request
               primary={
                 <Button
                   variant="primary"
-                  size="card"
-                  wide
+                  size="ask"
                   label={t("agentComputer.help")}
                   loading={taking}
                   onPress={() => void take()}
                 />
               }
-              secondary={<Button variant="secondary" size="card" wide label={t("approval.notNow")} onPress={notNow} />}
+              secondary={<Button variant="ghost" size="ask" muted label={t("approval.notNow")} onPress={notNow} />}
             />
           </AskFoot>
         ) : null
@@ -424,6 +455,8 @@ export function AgentScreen({
 
   const retry = () => {
     setStuck(false);
+    setFailed(null);
+    setFresh((n) => n + 1);
     setPage("connecting");
     if (ready) web.current?.call("retry");
     else setLife((n) => n + 1);
@@ -432,7 +465,6 @@ export function AgentScreen({
   const again = <DockText label={t("desktop.retry")} onPress={retry} />;
   const { color } = agentLook(agent);
   const tones = bodyTones(color);
-  const opening = <Cover fill sky spinner color={color} text={t("agentComputer.state.opening", g)} />;
   const cantShow = (
     <Cover
       fill
@@ -473,19 +505,27 @@ export function AgentScreen({
       }
     />
   );
-  const covers: Record<Exclude<DesktopViewState, "live">, ReactNode> = {
-    connecting: stuck ? cantShow : opening,
-    hidden: <Cover fill icon="eyeoff" text={t("browser.inCard.hiddenHelp", g)} />,
-    offline: (
+  // Opening, then the cause and Tentar de novo once a try failed or it took long; stopped, the cause stays.
+  const cause: DesktopOpenWhy | null = failed?.why ?? (slow ? (shown === "offline" ? "offline" : "slow") : null);
+  const openLine = cause ? t(`desktop.open.${cause}` as const, { computer }) : undefined;
+  const openingCover = (help?: string) =>
+    failed?.gaveUp ? (
+      <Cover fill icon="eyeoff" text={t("desktop.open.gaveUp", g)} help={openLine} action={again} />
+    ) : (
       <Cover
         fill
         sky
         spinner
         color={color}
         text={t("agentComputer.state.opening", g)}
-        help={t("desktop.state.retrying")}
+        help={openLine ?? help}
+        action={cause ? again : undefined}
       />
-    ),
+    );
+  const covers: Record<Exclude<DesktopViewState, "live">, ReactNode> = {
+    connecting: openingCover(),
+    hidden: <Cover fill icon="eyeoff" text={t("browser.inCard.hiddenHelp", g)} />,
+    offline: openingCover(t("desktop.state.retrying")),
     busy: <Cover fill spinner color={color} text={t("desktop.state.busy")} help={t("desktop.state.retrying")} />,
     noRoom: <Cover fill icon="clock" text={t("agentComputer.state.noRoom", { computer })} action={again} />,
     paused: <Cover fill icon="pause" text={t("agentComputer.state.pausedPlain", { computer })} />,
@@ -573,11 +613,13 @@ export function AgentScreen({
       moveCamera(e.changeX, e.changeY);
     },
   });
+  // Idle, nothing is interrupted: the tap takes control with no question.
+  const tapScreen = () => (mayTake && !run && !f?.working ? void take() : setAsking(true));
   const askTap = useTapGesture({
     enabled: offer,
     onDeactivate: (e) => {
       "worklet";
-      if (!e.canceled) scheduleOnRN(setAsking, true);
+      if (!e.canceled) scheduleOnRN(tapScreen);
     },
   });
   // A tap on the screen brings the cursor there; the trackpad clicks. Typing, the trackpad is under the keyboard: the
@@ -643,8 +685,8 @@ export function AgentScreen({
   };
   const touchTap = useTapGesture({
     enabled: wide,
-    maxDuration: 260,
-    maxDistance: 8,
+    maxDuration: TAP_MS,
+    maxDistance: TAP_DISTANCE,
     onDeactivate: (e) => {
       "worklet";
       if (e.canceled) return;
@@ -663,7 +705,7 @@ export function AgentScreen({
   const touchHold = useLongPressGesture({
     enabled: wide,
     minDuration: HOLD_MS,
-    maxDistance: 8,
+    maxDistance: TAP_DISTANCE,
     onActivate: (e) => {
       "worklet";
       pointAt(e.x, e.y);
@@ -749,11 +791,32 @@ export function AgentScreen({
     const { width, height } = e.nativeEvent.layout;
     setBoxSize({ width, height });
   };
+  // Set when they change only: the screen renders on every page event.
+  const barOptions = useMemo(() => ({ headerShown: !wide, gestureEnabled: !inControl }), [wide, inControl]);
+  // Android's back is a swipe from the screen's edge, which the trackpad and the sideways picture reach: in control it
+  // never leaves (that would hand the screen back mid-gesture), as iOS's edge swipe doesn't; the bar's back still does.
+  // Sideways by the button, it stands the screen up first, as a full-screen player's back does.
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (Platform.OS !== "android" || !inControl || !focused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (wide && sideways.forced) sideways.standUp();
+      return true;
+    });
+    return () => sub.remove();
+  });
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-      {wide ? null : top(sub, null)}
-      {inControl && !wide ? <View style={styles.notice}>{notice.text}</View> : null}
+    // Under the screen's bar: its true place on the screen, so the keys and the trackpad clear the keyboard by the
+    // bar's height too.
+    <KeyboardAvoidingView behavior="padding" style={styles.fill} automaticOffset>
+      {/* Sideways the picture takes the whole phone: no bar. In control the edge swipe is the trackpad's, never a way
+          back that would hand the screen back mid-gesture (the bar's back still leaves). */}
+      <Stack.Screen options={barOptions} />
+      {/* Sideways the status bar goes too (an iPhone hides it there by itself; Android and an iPad keep it), so the
+          clock and the system's icons don't sit on the picture and the dock's buttons. */}
+      {wide ? <StatusBar hidden animated /> : null}
+      {wide ? null : top(sub)}
       {wide ? null : banner}
       {/* The screen and, across its bottom edge, the capsule (it hangs past the screen into this view's margin). */}
       <View style={[inControl || wide ? styles.fill : styles.stage, docked && styles.docked]}>
@@ -782,7 +845,10 @@ export function AgentScreen({
                   agentId={agentId}
                   onEvent={(event) => {
                     if (event.type === "ready") setReady(true);
-                    else if (event.type === "view") setPage(event.state);
+                    else if (event.type === "view") {
+                      setPage(event.state);
+                      if (event.state === "live") setFailed(null);
+                    } else if (event.type === "why") setFailed({ why: event.why, gaveUp: event.gaveUp });
                     else if (event.type === "session") setSession(event.mode);
                     else if (event.type === "size") setDeskSize({ width: event.width, height: event.height });
                     else if (event.type === "changed") void view.desktopQ.refetch();
@@ -791,10 +857,22 @@ export function AgentScreen({
                   onGone={() => {
                     setReady(false);
                     setSession(null);
+                    setFailed(null);
+                    // The page that said "live" is gone: the new one starts over, so its cover and the wait for it do.
+                    setPage("connecting");
                     setLife((n) => n + 1);
                   }}
                 />
               </Animated.View>
+              {inControl || wide ? null : <PictureEdge radius={styles.box.borderRadius} />}
+              {/* The agent's own pointer, while the person watches its screen live (theirs is drawn in control). */}
+              <DesktopAgentPointer
+                agentId={agentId}
+                name={name}
+                color={color}
+                enabled={live && !inControl && switching === null}
+                view={pointerView}
+              />
               {inControl && !wide ? (
                 <Animated.View pointerEvents="none" style={[styles.cursor, pointer]}>
                   <PixelCursor />
@@ -827,7 +905,6 @@ export function AgentScreen({
               <TouchDock
                 shown={dockShown}
                 right={insets.right + 10}
-                notice={notice}
                 onKeyboard={() => setTyping("screen")}
                 onUpright={sideways.forced ? sideways.standUp : undefined}
                 onCouldnt={ask ? couldnt : undefined}
@@ -941,22 +1018,30 @@ function Trackpad({
     demo.value = l;
     ghost.value = { x: l.cursorX, y: l.cursorY, scale: l.cursorScale };
   }, false);
+  // The lesson is due until the first touch (read once, with the pad), and runs only while the screen shows: a screen
+  // pushed over it stops it, and it starts again when it comes back.
+  const focused = useIsFocused();
+  const [due, setDue] = useState(false);
+  const over = useRef(false);
   const lessonOver = () => {
-    lesson.setActive(false);
+    over.current = true;
+    setDue(false);
     void writeValue(STORED.trackpadTaught, "1");
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the lesson starts once, with the pad
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the lesson is read once, with the pad
   useEffect(() => {
     let alive = true;
     void readValue(STORED.trackpadTaught).then((v) => {
-      if (alive && v !== "1" && !reduced) lesson.setActive(true);
+      if (alive && !over.current && v !== "1" && !reduced) setDue(true);
     });
     return () => {
       alive = false;
-      lesson.setActive(false);
       ghost.value = GHOST_REST;
     };
   }, []);
+  useEffect(() => {
+    lesson.setActive(due && focused);
+  }, [lesson, due, focused]);
 
   const touch = (px: number, py: number) => {
     "worklet";
@@ -1043,15 +1128,15 @@ function Trackpad({
   });
   const hold = useLongPressGesture({
     minDuration: HOLD_MS,
-    maxDistance: 8,
+    maxDistance: TAP_DISTANCE,
     onActivate: () => {
       "worklet";
       step("hold");
     },
   });
   const tap = useTapGesture({
-    maxDuration: 260,
-    maxDistance: 8,
+    maxDuration: TAP_MS,
+    maxDistance: TAP_DISTANCE,
     onDeactivate: (e) => {
       "worklet";
       if (e.canceled) return;
@@ -1151,7 +1236,6 @@ function Trackpad({
 function TouchDock({
   shown,
   right,
-  notice,
   onKeyboard,
   onUpright,
   onCouldnt,
@@ -1161,7 +1245,6 @@ function TouchDock({
 }: {
   shown: SharedValue<number>;
   right: number;
-  notice: { button: ReactNode; text: ReactNode; open: boolean };
   onKeyboard: () => void;
   /** Only when the button laid the view down: otherwise turning the phone does it. */
   onUpright?: () => void;
@@ -1175,38 +1258,25 @@ function TouchDock({
   const { colors, shadows } = useTheme();
   const rest = useAnimatedStyle(() => ({ opacity: shown.value }));
   return (
-    <>
-      <Animated.View style={[styles.dock, { right, boxShadow: shadows.e2 }, rest]}>
-        <Glass liquid intensity={70} style={[styles.dockGlass, { borderColor: colors.line2 }]}>
-          <View style={styles.dockInfo}>{notice.button}</View>
-          <IconButton icon="keyboard" label={t("desktop.keyboard.label")} onPress={onKeyboard} />
-          {onUpright ? <IconButton icon="expand" label={t("agentComputer.phone.upright")} onPress={onUpright} /> : null}
-          {onCouldnt ? <IconButton icon="x" label={t("mobile.browser.live.couldnt")} onPress={onCouldnt} /> : null}
-          <IconButton icon="compose" label={t("browser.inCard.addNote")} onPress={onNote} />
-          <PressScale
-            to={0.9}
-            onPress={onDone}
-            accessibilityRole="button"
-            accessibilityLabel={doneLabel}
-            hitSlop={4}
-            style={[styles.dockDone, { backgroundColor: colors.ink }]}
-            contentStyle={styles.dockDoneIn}
-          >
-            <Icon name="check" size={20} color={colors.bg} />
-          </PressScale>
-        </Glass>
-      </Animated.View>
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.dockNotice,
-          { right },
-          notice.open && [styles.dockNoticeOpen, { backgroundColor: colors.raised, boxShadow: shadows.e2 }],
-        ]}
-      >
-        {notice.text}
-      </View>
-    </>
+    <Animated.View style={[styles.dock, { right, boxShadow: shadows.e2 }, rest]}>
+      <Glass liquid intensity={70} style={[styles.dockGlass, { borderColor: colors.line2 }]}>
+        <IconButton icon="keyboard" label={t("desktop.keyboard.label")} onPress={onKeyboard} />
+        {onUpright ? <IconButton icon="expand" label={t("agentComputer.phone.upright")} onPress={onUpright} /> : null}
+        {onCouldnt ? <IconButton icon="x" label={t("mobile.browser.live.couldnt")} onPress={onCouldnt} /> : null}
+        <IconButton icon="compose" label={t("browser.inCard.addNote")} onPress={onNote} />
+        <PressScale
+          to={0.9}
+          onPress={onDone}
+          accessibilityRole="button"
+          accessibilityLabel={doneLabel}
+          hitSlop={4}
+          style={[styles.dockDone, { backgroundColor: colors.ink }]}
+          contentStyle={styles.dockDoneIn}
+        >
+          <Icon name="check" size={20} color={colors.bg} />
+        </PressScale>
+      </Glass>
+    </Animated.View>
   );
 }
 
@@ -1430,13 +1500,16 @@ function Watching({
     api.chat.post(orgId, channelId, { body: body.trim(), ...steer }).catch(failed);
   };
   const atWork = run !== null && (run.status === "thinking" || run.status === "queued" || run.status === "running");
-  // Who may stop it here: its owner and who manages agents (the conversation's own rule also lets its asker).
+  // Who may stop it here: its owner and who manages it (the server's `canManage`; the conversation's own rule also
+  // lets its asker).
   const mayStop =
     run !== null &&
     mayStopRun(run, {
       meId,
-      manageAgents: can(org, "manage_agents"),
+      manageAgents: managesAgent(dir.agentById.get(agentId)),
       agentOwnerId: dir.agentById.get(agentId)?.ownerUserId,
+      // Holding the role that answers for it counts as its owner (ADR 0085, addendum of 2026-11-21).
+      owns: ownsIn(dir.memberById, meId, dir.agentById.get(agentId)),
       messages: [],
     });
   const stop = () => {
@@ -1457,7 +1530,6 @@ function Watching({
           ) : (
             <Composer
               placeholder={t("agentComputer.phone.message", { name })}
-              face={<AgentFace agentId={agentId} size={22} live={false} />}
               working={
                 atWork ? (mayStop ? { stop: { label: t("mobile.chat.stopAgent", { name }), onStop: stop } } : {}) : null
               }
@@ -1474,7 +1546,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
-  notice: { paddingHorizontal: 14 },
   stage: { flexShrink: 1 },
   docked: { marginBottom: DOCK_HANG + 12 },
   box: { marginHorizontal: 12, borderRadius: 20, overflow: "hidden", backgroundColor: "#101010" },
@@ -1532,11 +1603,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
-  dockInfo: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   dockDone: { width: 40, height: 40, borderRadius: 20 },
   dockDoneIn: { alignItems: "center", justifyContent: "center" },
-  dockNotice: { position: "absolute", top: 70 },
-  dockNoticeOpen: { width: 300, paddingHorizontal: 14, paddingBottom: 12, paddingTop: 8, borderRadius: 14 },
   typing: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 8 },
   typingField: { alignItems: "flex-end" },
   // Focusable and so given the keyboard, but never seen or touched: the keys show on the screen itself.

@@ -1,38 +1,70 @@
 import type { KeyWrapper } from "@agenteschat/adapters";
-import { and, asc, type Database, type Executor, eq, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  inTransaction,
+  isNull,
+  like,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import {
   checkOpenRouterKey,
+  customModelId,
   customModelOf,
   customModelsOf,
   type EndpointStyle,
   ensureOpenRouterModels,
+  estimatedModelInfo,
+  estimatedModelOf,
+  estimatedModelsOf,
   isAutoModel,
   isCustomModel,
   isKnownProvider,
   isOpenRouterModel,
+  LISTED_PROVIDERS,
+  type ListedProvider,
+  listEndpointModels,
   listedModels,
+  listProviderModels,
   type ModelInfo,
   modelInfo,
   modelProvider,
   PROVIDERS,
   type ProviderId,
   parseCustomModel,
+  setEstimatedModels,
 } from "@agenteschat/providers";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
-import { openSecret, sealSecret } from "./crypto";
+import { openSecret, SealedValueError, sealSecret } from "./crypto";
 import {
   cleanEndpointModels,
   ENDPOINT_NO_KEY,
   type EndpointModel,
   type EndpointNet,
   endpointAddress,
+  endpointRows,
   loadEndpointModels,
   type StoredEndpoint,
+  withEndpoint,
 } from "./endpoints";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import {
+  ConflictError,
+  ForbiddenError,
+  MissingCredentialError,
+  NotFoundError,
+  UNREADABLE_KEY,
+  ValidationError,
+} from "./errors";
+import { getOrMake } from "./format";
 import type { KeyCheck, ModelGateway } from "./gateway";
 import { requirePermission } from "./organizations";
+import { firstIn, productEvent } from "./product-events";
 import { orgModelProvider } from "./router";
 import { billingHold } from "./standing";
 
@@ -57,6 +89,12 @@ export interface CredentialSummary {
   usedBy?: { id: string; name: string }[];
   /** On a key just saved: `ok` a real call passed, `unchecked` the provider gave no answer about the key. */
   check?: KeyCheckState;
+  /** On a key just saved: the workspace already had this key, so the saved one was updated instead of adding a copy. */
+  reused?: boolean;
+  /** In a list of keys: how many other saved keys are this very key (`sameKey`), which "Remover cópias" folds into it. */
+  copies?: number;
+  /** In a list of keys: the key this one is a copy of, the row the list shows for both. */
+  copyOf?: string;
   createdAt: Date;
   revokedAt: Date | null;
 }
@@ -124,21 +162,210 @@ export async function openRouterInUse(db: Executor): Promise<boolean> {
 export async function modelInfoFor(db: Executor, model: string, orgId?: string): Promise<ModelInfo | undefined> {
   if (isCustomModel(model)) {
     if (!orgId) return undefined;
-    await loadEndpointModels(db, orgId);
+    await refreshEndpointModels(db, orgId, { model });
     return customModelOf(orgId, model);
   }
   if (isOpenRouterModel(model) && (await openRouterInUse(db))) await ensureOpenRouterModels(model);
-  return modelInfo(model);
+  const info = modelInfo(model);
+  if (info && !info.estimated) return info;
+  if (!orgId) return undefined;
+  await loadListedModels(db, orgId);
+  return estimatedModelOf(orgId, model);
 }
 
 /**
  * Every model for the pickers: the catalog's, then OpenRouter's (its list read first only while it is in use), then
- * the endpoint models of `orgIds` (ADR 0146).
+ * the endpoint models of `orgIds` (ADR 0146), then the models their keys list that the catalog lacks (estimated).
  */
 export async function pickerModels(db: Executor, orgIds: readonly string[] = []): Promise<[string, ModelInfo][]> {
   if (await openRouterInUse(db)) await ensureOpenRouterModels();
-  for (const orgId of orgIds) await loadEndpointModels(db, orgId);
-  return [...listedModels(), ...orgIds.flatMap((orgId) => customModelsOf(orgId))];
+  for (const orgId of orgIds) await refreshListedModels(db, orgId);
+  // One id listed by several workspaces keeps every workspace's keys, so each picker still offers it.
+  const estimated = new Map<string, ModelInfo>();
+  for (const [id, info] of orgIds.flatMap((orgId) => estimatedModelsOf(orgId))) {
+    const seen = estimated.get(id);
+    estimated.set(id, seen ? { ...info, listedBy: [...(seen.listedBy ?? []), ...(info.listedBy ?? [])] } : info);
+  }
+  return [...listedModels(), ...orgIds.flatMap((orgId) => customModelsOf(orgId)), ...estimated];
+}
+
+/** How often a key's model list is asked for again, at most. */
+export const MODEL_LIST_EVERY_MS = 3600_000;
+
+/** How keys' model lists are read (`enableModelListing`): off until the server turns it on, so tests make no call. */
+let listing: {
+  keyWrappers: () => KeyWrapper[];
+  fetch: typeof fetch;
+  /** Workspace URLs must use the same guarded fetch as the model calls, never a provider's plain fetch. */
+  endpointFetch?: typeof fetch;
+} | null = null;
+const listingNow = new Map<string, Promise<void>>();
+
+/** Turns on reading workspaces' keys' model lists, with the wrappers that open the keys (tests pass a fake fetch). */
+export function enableModelListing(deps: typeof listing) {
+  listing = deps;
+}
+
+type ListedRow = {
+  id: string;
+  provider: ListedProvider;
+  workspaceId: string | null;
+  options: CredentialRow["options"];
+};
+
+/** An organization's keys whose providers list models (`LISTED_PROVIDERS`), cached like other credential rows. */
+const listedRows = (db: Executor, orgId: string) =>
+  caches.credentials.getOrLoad(`${orgId}:listed`, () =>
+    db
+      .select({
+        id: providerCredentials.id,
+        provider: providerCredentials.provider,
+        workspaceId: providerCredentials.workspaceId,
+        options: providerCredentials.options,
+      })
+      .from(providerCredentials)
+      .where(
+        and(
+          eq(providerCredentials.orgId, orgId),
+          inArray(providerCredentials.provider, [...LISTED_PROVIDERS]),
+          isNull(providerCredentials.revokedAt),
+        ),
+      ),
+  ) as Promise<ListedRow[]>;
+
+/**
+ * Puts in memory the models an organization's keys last listed that the catalog lacks (`setEstimatedModels`), priced by
+ * estimate (`estimatedModelInfo`).
+ */
+export async function loadListedModels(db: Executor, orgId: string) {
+  const models: Record<string, ModelInfo> = {};
+  for (const r of await listedRows(db, orgId))
+    for (const m of r.options.listed?.models ?? []) {
+      const info = models[m.id] ?? estimatedModelInfo(r.provider, m);
+      if (info) models[m.id] = { ...info, listedBy: [...(info.listedBy ?? []), r.id] };
+    }
+  setEstimatedModels(orgId, models);
+}
+
+/**
+ * Asks each of the organization's keys for its models when its list is over an hour old (`force`: now), then loads them
+ * (`loadListedModels`). Waited for only while a key has never been listed (a key just saved); otherwise the last list
+ * answers while the new one is read. A failed ask keeps the last list and waits the hour like a good one.
+ */
+export async function refreshListedModels(db: Executor, orgId: string, force = false) {
+  const deps = listing;
+  const rows = deps && !inTransaction() ? await listedRows(db, orgId) : [];
+  await Promise.all([
+    refreshEndpointModels(db, orgId, { force }),
+    deps && refreshDue(rows, (r) => listKey(db, deps, orgId, r), force),
+  ]);
+  await loadListedModels(db, orgId);
+}
+
+async function refreshDue<T extends Pick<ListedRow, "id" | "options">>(
+  rows: T[],
+  read: (row: T) => Promise<void>,
+  force = false,
+) {
+  const due = rows.filter((r) => {
+    const at = r.options.listed?.at;
+    return force || !at || Date.now() - Date.parse(at) >= MODEL_LIST_EVERY_MS;
+  });
+  const asked = Promise.all(
+    due.map((r) => getOrMake(listingNow, r.id, () => read(r).finally(() => listingNow.delete(r.id)))),
+  );
+  if (force || due.some((r) => !r.options.listed)) await asked;
+  else void asked.catch(() => {});
+}
+
+/** A turn reads only its own selected endpoint. Pickers read all of this workspace's endpoints. */
+async function refreshEndpointModels(
+  db: Executor,
+  orgId: string,
+  { model, force }: { model?: string; force?: boolean },
+) {
+  const deps = listing;
+  const http = deps?.endpointFetch;
+  if (deps && http && !inTransaction()) {
+    const wanted = model && parseCustomModel(model);
+    const rows = (await endpointRows(db, orgId)).filter(
+      (r) =>
+        !model ||
+        (wanted && r.id === wanted.credentialId && r.options.endpoint?.models.some((m) => m.id === wanted.model)),
+    );
+    await refreshDue(rows, (r) => listEndpointKey(db, orgId, r.id, deps.keyWrappers(), http), force);
+  }
+  await loadEndpointModels(db, orgId);
+}
+
+async function listEndpointKey(db: Executor, orgId: string, id: string, wrappers: KeyWrapper[], http: typeof fetch) {
+  const row = await usableCredentialRow(db, orgId, id);
+  const endpoint = row?.options.endpoint;
+  if (!row || !endpoint || row.provider !== "custom") return;
+  let models = row.options.listed?.models ?? [];
+  try {
+    const key = await secretOf(wrappers, row);
+    if (key) {
+      const allowed = new Set(endpoint.models.map((m) => m.id));
+      const found = await listEndpointModels(endpoint, key, http);
+      // A broken or partial list must not shrink a running model's window back to the fallback.
+      const known = new Map(models.map((m) => [m.id, m]));
+      for (const { label: _label, ...entry } of found) {
+        if (!allowed.has(entry.id)) continue;
+        // Replay requires an explicit declaration on the current list, even when a token limit is missing.
+        const next = { ...known.get(entry.id), ...entry, reasoningContent: entry.reasoningContent };
+        if (next.maxOutputTokens && next.contextWindow)
+          next.maxOutputTokens = Math.min(next.contextWindow, next.maxOutputTokens);
+        known.set(entry.id, next);
+      }
+      models = [...known.values()].filter((m) => allowed.has(m.id));
+    }
+  } catch {
+    // Keep the last good limits. An endpoint without a list still runs with the catalog defaults.
+  }
+  const listed = { at: new Date().toISOString(), models };
+  await db
+    .update(providerCredentials)
+    .set({ options: sql`${providerCredentials.options} || ${JSON.stringify({ listed })}::jsonb` })
+    .where(
+      and(
+        eq(providerCredentials.orgId, orgId),
+        eq(providerCredentials.id, id),
+        isNull(providerCredentials.revokedAt),
+        eq(providerCredentials.secretCiphertext, row.secretCiphertext),
+        sql`${providerCredentials.options}->'endpoint' = ${JSON.stringify(endpoint)}::jsonb`,
+      ),
+    )
+    .catch(() => {});
+  caches.credentials.delete(`${orgId}:${id}`);
+  caches.credentials.delete(`${orgId}:endpoints`);
+}
+
+async function listKey(db: Executor, deps: NonNullable<typeof listing>, orgId: string, r: ListedRow) {
+  let models = r.options.listed?.models ?? [];
+  try {
+    const key = await decryptCredential(db, deps.keyWrappers(), orgId, r.id);
+    if (key)
+      models = await listProviderModels(
+        r.provider,
+        {
+          apiKey: key.apiKey,
+          ...(key.workspaceId ? { workspaceId: key.workspaceId } : {}),
+          ...(key.options?.organization ? { organization: key.options.organization } : {}),
+          ...(key.options?.project ? { project: key.options.project } : {}),
+        },
+        deps.fetch,
+      );
+  } catch {
+    // Kept: the last list (a model an agent runs stays callable through a provider's bad hour).
+  }
+  const listed = { at: new Date().toISOString(), models };
+  await db
+    .update(providerCredentials)
+    .set({ options: sql`${providerCredentials.options} || ${JSON.stringify({ listed })}::jsonb` })
+    .where(and(eq(providerCredentials.id, r.id), eq(providerCredentials.orgId, orgId)))
+    .catch(() => {});
+  caches.credentials.delete(`${orgId}:listed`);
 }
 
 /**
@@ -197,8 +424,11 @@ export async function createCredential(
     /** `custom` only, and required there: the endpoint's address, API style and models (ADR 0146). */
     endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
   },
-  /** Outbound HTTP for the provider's key check (tests: a fake); `net`: how endpoints may be reached. */
-  opts: { fetch?: typeof fetch; net?: EndpointNet; verify?: KeyVerifier } = {},
+  /**
+   * Outbound HTTP for the provider's key check (tests: a fake); `net`: how endpoints may be reached; `keyWrappers`:
+   * every wrapper saved keys may be sealed with, to find this key among them (default: `keyWrapper` alone).
+   */
+  opts: { fetch?: typeof fetch; net?: EndpointNet; verify?: KeyVerifier; keyWrappers?: KeyWrapper[] } = {},
 ): Promise<CredentialSummary> {
   await requirePermission(db, actorId, orgId, "manage_credentials");
   await assertKeysOpen(db, orgId);
@@ -227,29 +457,36 @@ export async function createCredential(
           key: { apiKey, ...(workspaceId ? { workspaceId } : {}), ...options },
         }),
       );
-  const id = crypto.randomUUID();
-  const sealed = await sealSecret(keyWrapper, apiKey, aadFor(orgId, id));
-  const row = await db.transaction(async (tx) => {
-    const [r] = await tx
-      .insert(providerCredentials)
-      .values({
-        id,
-        orgId,
-        provider: input.provider,
-        label: input.label,
-        secretCiphertext: sealed.ciphertext,
-        wrappedDataKey: sealed.wrappedDataKey,
-        kekId: sealed.kekId,
-        keyHint: apiKey === ENDPOINT_NO_KEY ? "" : apiKey.slice(-4),
-        workspaceId,
-        options: { ...options, ...(endpoint ? { endpoint } : {}) },
-        createdByUserId: actorId,
-      })
-      .returning();
-    if (input.makeDefault) await setDefault(tx, orgId, input.provider, id);
-    if (r) await auditCredential(tx, orgId, actorId, "credential.added", r);
-    return r;
-  });
+  const keyHint = apiKey === ENDPOINT_NO_KEY ? "" : apiKey.slice(-4);
+  const fresh = {
+    provider: input.provider,
+    keyHint,
+    workspaceId,
+    options: { ...options, ...(endpoint ? { endpoint } : {}) },
+  };
+  const [same] = await savedCopies(db, opts.keyWrappers ?? [keyWrapper], orgId, fresh, apiKey);
+  const row = same
+    ? await resave(db, actorId, orgId, same, { ...input, endpoint })
+    : await db.transaction(async (tx) => {
+        const id = crypto.randomUUID();
+        const sealed = await sealSecret(keyWrapper, apiKey, aadFor(orgId, id));
+        const [r] = await tx
+          .insert(providerCredentials)
+          .values({
+            id,
+            orgId,
+            label: input.label,
+            secretCiphertext: sealed.ciphertext,
+            wrappedDataKey: sealed.wrappedDataKey,
+            kekId: sealed.kekId,
+            ...fresh,
+            createdByUserId: actorId,
+          })
+          .returning();
+        if (input.makeDefault) await setDefault(tx, orgId, input.provider, id);
+        if (r) await auditCredential(tx, orgId, actorId, "credential.added", r);
+        return r;
+      });
   if (!row) throw new Error("credential insert returned nothing");
   invalidateDefaults(orgId);
   if (input.provider === "openrouter") {
@@ -258,12 +495,114 @@ export async function createCredential(
     void ensureOpenRouterModels();
   }
   await passed?.record(row.id);
+  // Product analytics: a new key (not the same one saved again), by its provider.
+  if (!same)
+    await productEvent(db, {
+      orgId,
+      userId: actorId,
+      event: "ai_account_connected",
+      props: { kind: "api_key", provider: input.provider },
+      first: { event: "first_ai_account_connected", is: firstIn.aiAccount(orgId) },
+    });
   return {
     ...summary(row),
-    isDefault: input.makeDefault === true,
+    isDefault:
+      input.makeDefault === true || (same !== undefined && isDefaultOf(await defaultCredentials(db, orgId), row)),
     ...(custom ? {} : { check: passed ? ("ok" as const) : ("unchecked" as const) }),
+    ...(same ? { reused: true } : {}),
   };
 }
+
+type CredentialRow = typeof providerCredentials.$inferSelect;
+type KeyShape = Pick<CredentialRow, "provider" | "keyHint" | "workspaceId" | "options">;
+
+/**
+ * What must match, besides the secret, for two saved keys to be the same key: the provider, its last characters, the
+ * workspace it is scoped to, an OpenAI organization and project, and an endpoint's address. One secret set up two ways
+ * is two keys.
+ */
+const shapeOf = (r: KeyShape) =>
+  JSON.stringify([
+    r.provider,
+    r.keyHint,
+    r.workspaceId ?? null,
+    r.options?.organization ?? null,
+    r.options?.project ?? null,
+    r.options?.endpoint?.baseURL ?? null,
+  ]);
+
+/** A saved key's secret, or null when no wrapper here opens it (then it is never taken for a copy). */
+async function secretOf(keyWrappers: KeyWrapper[], row: CredentialRow) {
+  try {
+    return await openSecret(
+      keyWrappers,
+      { ciphertext: row.secretCiphertext, wrappedDataKey: row.wrappedDataKey, kekId: row.kekId },
+      aadFor(row.orgId, row.id),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The workspace's live keys that are `key` with this `secret`, oldest first. Only rows of the same shape are opened,
+ * so a list with no look-alikes opens none.
+ */
+async function savedCopies(db: Executor, keyWrappers: KeyWrapper[], orgId: string, key: KeyShape, secret: string) {
+  const rows = await db
+    .select()
+    .from(providerCredentials)
+    .where(
+      and(
+        eq(providerCredentials.orgId, orgId),
+        eq(providerCredentials.provider, key.provider),
+        eq(providerCredentials.keyHint, key.keyHint),
+        isNull(providerCredentials.revokedAt),
+      ),
+    )
+    .orderBy(asc(providerCredentials.createdAt));
+  const shape = shapeOf(key);
+  const out: CredentialRow[] = [];
+  for (const r of rows) if (shapeOf(r) === shape && (await secretOf(keyWrappers, r)) === secret) out.push(r);
+  return out;
+}
+
+/**
+ * Saving a key the workspace already has: the saved one takes the new details (its name, unless the new one is just
+ * the provider's; an endpoint's API and models, keeping a model's last test while its API stays) and keeps its id, so
+ * its agents, default and spend stay on it.
+ */
+async function resave(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  row: CredentialRow,
+  input: { provider: ProviderId; label: string; makeDefault?: boolean; endpoint?: StoredEndpoint | undefined },
+) {
+  const before = row.options.endpoint;
+  const endpoint = input.endpoint && {
+    ...input.endpoint,
+    models: cleanEndpointModels(input.endpoint.models, before?.style === input.endpoint.style ? before.models : []),
+  };
+  const label = input.label === PROVIDERS[input.provider].label ? row.label : input.label;
+  return db.transaction(async (tx) => {
+    const [r] = await tx
+      .update(providerCredentials)
+      .set({ label, ...(endpoint ? { options: withEndpoint(row.options, endpoint) } : {}) })
+      .where(and(eq(providerCredentials.id, row.id), eq(providerCredentials.orgId, orgId)))
+      .returning();
+    if (input.makeDefault) await setDefault(tx, orgId, input.provider, row.id);
+    if (r) await auditCredential(tx, orgId, actorId, "credential.resaved", r);
+    caches.credentials.delete(`${orgId}:${row.id}`);
+    return r;
+  });
+}
+
+/** Whether a key is the one its provider's calls take by default: its provider's default, else the single default. */
+export const isDefaultOf = (
+  defaults: Awaited<ReturnType<typeof defaultCredentials>>,
+  r: { id: string; provider: string },
+) => (defaults.perProvider[r.provider] ? defaults.perProvider[r.provider] === r.id : defaults.legacy === r.id);
 
 /**
  * Tries a stored key again (admins), before an agent is pointed at it: a key kept before this check, or one whose
@@ -299,6 +638,7 @@ function cleanOptions(input: { organization?: string | null; project?: string | 
 export function invalidateDefaults(orgId: string) {
   caches.credentials.deletePrefix(`${orgId}:default:`);
   caches.credentials.delete(`${orgId}:endpoints`);
+  caches.credentials.delete(`${orgId}:listed`);
 }
 
 /** Makes a key its provider's default (and the legacy single default), in the caller's transaction. */
@@ -387,7 +727,16 @@ export function providerKeyOf<K extends { id: string; provider: string; revokedA
   return live.find((r) => r.id === chosen) ?? live.find((r) => r.id === defaults.legacy) ?? live.at(-1) ?? null;
 }
 
-export async function listCredentials(db: Database, actorId: string, orgId: string): Promise<CredentialSummary[]> {
+/**
+ * The workspace's keys, oldest first. With `keyWrappers`, the same key saved more than once is told (`copies` on the
+ * row a list shows, `copyOf` on the others): the default first, else the one most agents use, else the oldest.
+ */
+export async function listCredentials(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  keyWrappers?: KeyWrapper[],
+): Promise<CredentialSummary[]> {
   await requirePermission(db, actorId, orgId, "manage_credentials");
   const [rows, defaults, agents, autoProvider] = await Promise.all([
     db
@@ -407,9 +756,9 @@ export async function listCredentials(db: Database, actorId: string, orgId: stri
       .from(schema.agents)
       .where(and(eq(schema.agents.orgId, orgId), isNull(schema.agents.archivedAt))),
     orgModelProvider(db, orgId),
+    // So `modelProvider` knows the models only these keys list.
+    loadListedModels(db, orgId),
   ]);
-  const isDefault = (r: typeof providerCredentials.$inferSelect) =>
-    defaults.perProvider[r.provider] ? defaults.perProvider[r.provider] === r.id : defaults.legacy === r.id;
   // An agent with no key of its own thinks with its provider's key all the same: removing that one changes it too.
   const keyOf = (a: (typeof agents)[number]) => {
     const own = parseCustomModel(a.model)?.credentialId ?? a.credentialId;
@@ -417,7 +766,34 @@ export async function listCredentials(db: Database, actorId: string, orgId: stri
     return providerKeyOf(rows, defaults, isAutoModel(a.model) ? autoProvider : modelProvider(a.model))?.id;
   };
   const usedBy = (id: string) => agents.filter((a) => keyOf(a) === id).map((a) => ({ id: a.id, name: a.name }));
-  return rows.map((r) => ({ ...summary(r), isDefault: isDefault(r), usedBy: usedBy(r.id) }));
+  const out = rows.map((r) => ({ ...summary(r), isDefault: isDefaultOf(defaults, r), usedBy: usedBy(r.id) }));
+  if (!keyWrappers) return out;
+  const byId = new Map(out.map((k) => [k.id, k]));
+  const rank = (k: CredentialSummary) => (k.isDefault ? 1_000_000 : 0) + (k.usedBy?.length ?? 0);
+  for (const group of await copyGroups(keyWrappers, rows)) {
+    const keys = group.flatMap((r) => byId.get(r.id) ?? []);
+    const kept = keys.reduce((best, k) => (rank(k) > rank(best) ? k : best));
+    kept.copies = keys.length - 1;
+    for (const k of keys) if (k !== kept) k.copyOf = kept.id;
+  }
+  return out;
+}
+
+/** The live keys saved more than once, each group the rows of one key. Only rows of a shared shape are opened. */
+async function copyGroups(keyWrappers: KeyWrapper[], rows: readonly CredentialRow[]) {
+  const shapes = new Map<string, CredentialRow[]>();
+  for (const r of rows) if (!r.revokedAt) shapes.set(shapeOf(r), [...(shapes.get(shapeOf(r)) ?? []), r]);
+  const groups: CredentialRow[][] = [];
+  for (const alike of shapes.values()) {
+    if (alike.length < 2) continue;
+    const bySecret = new Map<string, CredentialRow[]>();
+    for (const r of alike) {
+      const secret = await secretOf(keyWrappers, r);
+      if (secret !== null) bySecret.set(secret, [...(bySecret.get(secret) ?? []), r]);
+    }
+    groups.push(...[...bySecret.values()].filter((g) => g.length > 1));
+  }
+  return groups;
 }
 
 /** Revoked keys stay stored (usage records point at them) but can no longer be decrypted for calls. */
@@ -462,11 +838,12 @@ export async function usableCredentialRow(db: Executor, orgId: string, credentia
 }
 
 /**
- * Decrypts a credential for a model call. Backend-only: the Model Gateway is
- * its only caller. Org-scoped: a credential id from another org is not found.
+ * Decrypts a credential for a model call. Backend-only: the Model Gateway, and
+ * Jev's key route when a server's owner hands Jev the workspace's OpenRouter key
+ * (ADR 0073 §9). Org-scoped: a credential id from another org is not found.
  */
 export async function decryptCredential(
-  db: Database,
+  db: Executor,
   keyWrappers: KeyWrapper[],
   orgId: string,
   credentialId: string,
@@ -482,7 +859,11 @@ export async function decryptCredential(
     keyWrappers,
     { ciphertext: row.secretCiphertext, wrappedDataKey: row.wrappedDataKey, kekId: row.kekId },
     aadFor(orgId, row.id),
-  );
+  ).catch((error) => {
+    // Permanent: a retry opens it no better, so the run fails at once saying what to do.
+    if (error instanceof SealedValueError) throw new MissingCredentialError(UNREADABLE_KEY);
+    throw error;
+  });
   return {
     provider: row.provider as ProviderId,
     apiKey,
@@ -541,6 +922,7 @@ export async function rotateCredential(
         }),
       );
   const sealed = await sealSecret(keyWrapper, apiKey, aadFor(orgId, credentialId));
+  const endpoint = current.options.endpoint;
   const [row] = await db
     .update(providerCredentials)
     .set({
@@ -549,9 +931,16 @@ export async function rotateCredential(
       kekId: sealed.kekId,
       keyHint: apiKey.slice(-4),
       ...values,
-      // An endpoint's address and models stay as they are.
-      ...(values.options && current.options.endpoint
-        ? { options: { ...values.options, endpoint: current.options.endpoint } }
+      // An endpoint's address and models stay as they are. Their test calls were made with the old key, and an endpoint
+      // key's check is read from them (`verifyStoredKey`), so they are cleared until the models are tested again.
+      ...(endpoint
+        ? {
+            options: {
+              ...(values.options ?? current.options),
+              listed: undefined,
+              endpoint: { ...endpoint, models: endpoint.models.map(({ check: _check, ...m }) => m) },
+            },
+          }
         : {}),
     })
     .where(
@@ -621,6 +1010,118 @@ export async function deleteCredential(
   caches.credentials.delete(`${orgId}:${credentialId}`);
   for (const u of users) caches.agents.delete(`${orgId}:${u.id}`);
   invalidateDefaults(orgId);
+}
+
+/**
+ * "Remover cópias": the other saved copies of this key fold into it, in one step the person confirmed. Everything that
+ * names a copy moves to the kept key first (agents, the model id of an agent on an endpoint, the workspace's defaults,
+ * router and summary models, the new-agent setup, past spend, an endpoint's models), so no agent loses its AI and the
+ * spend history keeps which key paid. Then the copies are deleted.
+ */
+export async function removeCredentialCopies(
+  db: Database,
+  keyWrappers: KeyWrapper[],
+  actorId: string,
+  orgId: string,
+  credentialId: string,
+): Promise<{ removed: number }> {
+  await requirePermission(db, actorId, orgId, "manage_credentials");
+  const [kept] = await db
+    .select()
+    .from(providerCredentials)
+    .where(
+      and(
+        eq(providerCredentials.id, credentialId),
+        eq(providerCredentials.orgId, orgId),
+        isNull(providerCredentials.revokedAt),
+      ),
+    );
+  if (!kept) throw new NotFoundError("Credential not found");
+  const secret = await secretOf(keyWrappers, kept);
+  const copies =
+    secret === null ? [] : (await savedCopies(db, keyWrappers, orgId, kept, secret)).filter((r) => r.id !== kept.id);
+  if (copies.length === 0) return { removed: 0 };
+  const ids = copies.map((r) => r.id);
+  const { agents, usageRecords, organizationSettings } = schema;
+  const renamed = (model: string | null) => {
+    const parsed = model ? parseCustomModel(model) : null;
+    return parsed && ids.includes(parsed.credentialId) ? customModelId(kept.id, parsed.model) : model;
+  };
+  const moved = await db.transaction(async (tx) => {
+    const movedAgents = await tx
+      .update(agents)
+      .set({ credentialId: kept.id })
+      .where(and(eq(agents.orgId, orgId), inArray(agents.credentialId, ids)))
+      .returning({ id: agents.id });
+    for (const id of ids) {
+      const from = customModelId(id, "");
+      const to = customModelId(kept.id, "");
+      const swap = (col: typeof agents.model | typeof usageRecords.model | typeof usageRecords.requestedModel) =>
+        sql`${to} || substr(${col}, ${from.length + 1})`;
+      movedAgents.push(
+        ...(await tx
+          .update(agents)
+          .set({ model: swap(agents.model) })
+          .where(and(eq(agents.orgId, orgId), like(agents.model, `${from}%`)))
+          .returning({ id: agents.id })),
+      );
+      await tx
+        .update(usageRecords)
+        .set({ credentialId: kept.id })
+        .where(and(eq(usageRecords.orgId, orgId), eq(usageRecords.credentialId, id)));
+      await tx
+        .update(usageRecords)
+        .set({ model: swap(usageRecords.model) })
+        .where(and(eq(usageRecords.orgId, orgId), like(usageRecords.model, `${from}%`)));
+      await tx
+        .update(usageRecords)
+        .set({ requestedModel: swap(usageRecords.requestedModel) })
+        .where(and(eq(usageRecords.orgId, orgId), like(usageRecords.requestedModel, `${from}%`)));
+    }
+    const [settings] = await tx.select().from(organizationSettings).where(eq(organizationSettings.orgId, orgId));
+    if (settings) {
+      const swapId = (id: string) => (ids.includes(id) ? kept.id : id);
+      const perProvider: Record<string, string> = {};
+      for (const [provider, id] of Object.entries(settings.defaultCredentialIds))
+        if (id) perProvider[provider] = swapId(id);
+      const setup = settings.agentSetup;
+      await tx
+        .update(organizationSettings)
+        .set({
+          defaultCredentialId: settings.defaultCredentialId && swapId(settings.defaultCredentialId),
+          defaultCredentialIds: perProvider,
+          routerModel: renamed(settings.routerModel),
+          summaryModel: renamed(settings.summaryModel),
+          agentSetup: setup && {
+            ...setup,
+            model: renamed(setup.model),
+            ...(setup.key ? { key: swapId(setup.key) } : {}),
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(organizationSettings.orgId, orgId));
+    }
+    // A model an agent picked on a copy stays offered on the kept key.
+    const endpoint = kept.options.endpoint;
+    if (endpoint) {
+      const models = [...endpoint.models];
+      for (const m of copies.flatMap((r) => r.options.endpoint?.models ?? []))
+        if (!models.some((o) => o.id === m.id)) models.push(m);
+      await tx
+        .update(providerCredentials)
+        .set({ options: withEndpoint(kept.options, { ...endpoint, models }) })
+        .where(eq(providerCredentials.id, kept.id));
+    }
+    await tx
+      .delete(providerCredentials)
+      .where(and(eq(providerCredentials.orgId, orgId), inArray(providerCredentials.id, ids)));
+    for (const r of copies) await auditCredential(tx, orgId, actorId, "credential.copy_removed", r);
+    return movedAgents;
+  });
+  for (const id of [kept.id, ...ids]) caches.credentials.delete(`${orgId}:${id}`);
+  for (const a of moved) caches.agents.delete(`${orgId}:${a.id}`);
+  invalidateDefaults(orgId);
+  return { removed: ids.length };
 }
 
 /** How many active agents use each credential. */

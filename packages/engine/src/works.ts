@@ -1,18 +1,36 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, desc, type Executor, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
-import { runAuthority } from "./authority";
+import { plainLines } from "@agenteschat/ui/markdown";
+import { type AuthorityRun, runAuthority, samePrincipal } from "./authority";
+import { confidentialThreadSql, threadIsConfidential } from "./confidential";
+import { answersHandOffs, consultationOrigin, settleHandedWorkTrace } from "./consultations";
 import { getChannelCached } from "./context";
 import type { ContextDeps } from "./context/summaries";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { eligibleChannelAgents } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
 import { publishChannelEvent, publishMessageCreated } from "./events";
+import { settleSteeredReturns } from "./follow-through";
 import { cutMarked, cutText } from "./format";
 import { linkIssueToWork, setWorkIssueState } from "./issues";
 import { deliverLive, renderSteered } from "./live-steer";
 import { messageLink } from "./message-links";
+import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
@@ -20,13 +38,27 @@ import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, passedOnTo } from "./run-inbox";
 import { deliverNoticeToRun } from "./run-resume";
-import { type AgentRun, continuableEnd, isTerminal, replyThreadOf, runErrorDetail } from "./runs";
+import { type RunRow, runColumns, runState } from "./run-state";
+import { type AgentRun, continuableEnd, isTerminal, personStopOf, replyThreadOf, runErrorDetail } from "./runs";
 import { runStretchOf } from "./stretch";
+import { surfaceOn } from "./surfaces/config";
+import { surfaceConversationNow } from "./surfaces/deliveries";
 import { ago, stepLine } from "./talker-snapshot";
-import { nameConversation } from "./thread-assess";
+import { channelReaderSql } from "./task-access";
+import { nameWork } from "./thread-assess";
 import { maskCredentials } from "./tool-detail";
 
-const { agentQuestions, agentRunSteps, agentWorks, agentRuns, messages, threadFollows, users } = schema;
+const {
+  agentConsultations,
+  agentQuestions,
+  agentRunSteps,
+  agentWorks,
+  agentRuns,
+  channels,
+  messages,
+  threadFollows,
+  users,
+} = schema;
 
 export type WorkRow = typeof agentWorks.$inferSelect;
 export type WorkPlanItem = schema.WorkPlanItem;
@@ -43,6 +75,8 @@ export const WORK_LIMITS = {
   updateMax: 500,
   titleMax: 80,
   planMax: 12,
+  /** The agent's progress note (`progress_note`): what it reads again when its earlier steps are summarized. */
+  noteMax: 4000,
   /** Between two updates, unless one is `important` (then at most one a minute). */
   minGapMs: 5 * 60_000,
   importantGapMs: 60_000,
@@ -66,6 +100,8 @@ export const WORK_JOB_YIELD_MS = 60 * 60_000;
 
 export const WORK_CHECK_IN_JOB = "agent_work.check_in";
 export const WORK_FOLLOW_UP_JOB = "agent_work.follow_up";
+/** A work ended in a channel with a responsible agent: the lead may take its next step (`tellChannelLead`). */
+export const CHANNEL_LEAD_JOB = "channel.lead_turn";
 export const WORK_IN_BACKGROUND_TOOL = "work_in_background";
 export const POST_UPDATE_TOOL = "post_update";
 export const STEER_WORK_TOOL = "steer_work";
@@ -80,9 +116,18 @@ export const setWorkOrgCap = (n: number) => {
 /** The executor of a run hears its move here (the tool may have run on another replica, through the bridge). */
 export const workTopic = (runId: string) => `run-work:${runId}`;
 
+type HomeFields = Pick<WorkRow, "how" | "homeThreadId" | "handedThreadId">;
+
+/**
+ * Where a work reports, in its `channelId`: the thread the ask was in. A handed work's run answers in another
+ * conversation (the agents' DM, a task's), where `homeThreadId` is its own reply thread; the person's thread is
+ * `handedThreadId`.
+ */
+export const workHomeThreadOf = (w: HomeFields) => (w.how === "handed" ? w.handedThreadId : w.homeThreadId);
+
 /** Where a work's updates go: its anchor's own thread, or the thread the ask was in. */
-export const updatesThreadOf = (w: Pick<WorkRow, "ownThread" | "anchorMessageId" | "homeThreadId">) =>
-  w.ownThread ? w.anchorMessageId : w.homeThreadId;
+export const updatesThreadOf = (w: Pick<WorkRow, "ownThread" | "anchorMessageId"> & HomeFields) =>
+  w.how === "handed" ? w.handedThreadId : w.ownThread ? w.anchorMessageId : w.homeThreadId;
 
 const clampNext = (n: unknown) =>
   Math.min(
@@ -102,6 +147,43 @@ const plainText = (s: unknown, max: number) =>
       .trim(),
     max,
   );
+
+/** A progress note as the agent gave it (`progress_note`), credentials masked; null: none given. */
+export const cleanProgressNote = (s: unknown, max: number = WORK_LIMITS.noteMax) =>
+  typeof s === "string" && s.trim() ? cutText(maskCredentials(s).trim(), max) : null;
+
+/** A progress note as a run reads it again: its own words from earlier, data like any other saved text. */
+export const progressNoteText = (note: string) =>
+  `Your progress note on this work (you wrote it earlier; keep it current with progress_note):\n${note}`;
+
+/**
+ * The progress note a run keeps: its work's, else the mission's of its thread that its agent runs
+ * (`missions.progress_note`; another agent brought into the thread has none); null: none.
+ */
+export async function progressNoteOf(
+  db: Database,
+  run: { orgId: string; agentId: string; workId?: string | null; threadRootId?: string | null },
+): Promise<string | null> {
+  if (run.workId) {
+    const [w] = await db
+      .select({ note: agentWorks.progressNote })
+      .from(agentWorks)
+      .where(and(eq(agentWorks.orgId, run.orgId), eq(agentWorks.id, run.workId)));
+    return w?.note ?? null;
+  }
+  if (!run.threadRootId) return null;
+  const [m] = await db
+    .select({ note: schema.missions.progressNote })
+    .from(schema.missions)
+    .where(
+      and(
+        eq(schema.missions.orgId, run.orgId),
+        eq(schema.missions.threadRootId, run.threadRootId),
+        eq(schema.missions.agentId, run.agentId),
+      ),
+    );
+  return m?.note ?? null;
+}
 
 /** Moves and releases count live works against the caps one at a time per workspace (§7). */
 const lockWorkCaps = (tx: Executor, orgId: string) =>
@@ -130,7 +212,7 @@ export interface WorkView {
   status: WorkStatus;
   /** While live, what its run does: works, waits on a person, its plan or its computer, or waits in line. */
   state: "working" | "waiting_approval" | "waiting_input" | "paused" | "waiting_computer" | "queued" | null;
-  how: "agent" | "auto";
+  how: "agent" | "auto" | "handed";
   anchorMessageId: string;
   /** Where its updates are (the anchor's thread, or the thread the ask was in). */
   threadId: string | null;
@@ -152,7 +234,24 @@ export interface WorkView {
   pausedUntil: string | null;
   /** Stopped by a person: who. */
   canceledByUserId: string | null;
+  /** The right hand that made that stop at their word. */
+  canceledByAgentId: string | null;
   errorCode: string | null;
+  /** Handed over by another agent (`handOverWork`): that agent and its hand-off. */
+  handedBy: { agentId: string; consultationId: string } | null;
+  /** A handed work: the run that handed it, whose last message here carries its line. */
+  askerRunId: string | null;
+  /** Where its plan is: the first step not done, 1-based, never past the last. */
+  planStep: { current: number; total: number } | null;
+  /** Done: the first line of its report. */
+  result: { text: string; messageId: string } | null;
+}
+
+/** The first step of a plan not done yet, 1-based (the last one once every step is done). */
+export function planStepOf(plan: WorkPlanItem[]): WorkView["planStep"] {
+  if (plan.length === 0) return null;
+  const open = plan.findIndex((p) => p.state !== "done");
+  return { current: open === -1 ? plan.length : open + 1, total: plan.length };
 }
 
 /** Views of these works (by id), with their current runs' sub-states. */
@@ -172,10 +271,10 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       status: agentRuns.status,
       error: agentRuns.error,
       waitingMachineId: agentRuns.waitingMachineId,
-      code: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'code'`,
+      code: sql<string | null>`${runState}->'waitingForBrain'->>'code'`,
       until: sql<
         string | null
-      >`coalesce(${agentRuns.transcript}->'waitingForBrain'->>'resetsAt', ${agentRuns.transcript}->'waitingForBrain'->>'until')`,
+      >`coalesce(${runState}->'waitingForBrain'->>'resetsAt', ${runState}->'waitingForBrain'->>'until')`,
       createdAt: agentRuns.createdAt,
     })
     .from(agentRuns)
@@ -246,6 +345,32 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
         ).map((m) => [m.id, m.code]),
       )
     : new Map<string, string | null>();
+  const handedIds = rows.flatMap((r) => (r.consultationId ? [r.consultationId] : []));
+  const handOffs = handedIds.length
+    ? new Map(
+        (
+          await db
+            .select({
+              id: agentConsultations.id,
+              agentId: agentConsultations.askerAgentId,
+              runId: agentConsultations.askerRunId,
+            })
+            .from(agentConsultations)
+            .where(and(eq(agentConsultations.orgId, orgId), inArray(agentConsultations.id, handedIds)))
+        ).map((c) => [c.id, c]),
+      )
+    : new Map<string, { id: string; agentId: string; runId: string }>();
+  const doneIds = rows.flatMap((r) => (r.status === "done" && r.resultMessageId ? [r.resultMessageId] : []));
+  const results = doneIds.length
+    ? new Map(
+        (
+          await db
+            .select({ id: messages.id, body: messages.body })
+            .from(messages)
+            .where(and(eq(messages.orgId, orgId), inArray(messages.id, doneIds), isNull(messages.deletedAt)))
+        ).map((m) => [m.id, replyExcerpt(plainLines(m.body)[0] ?? m.body, 160)]),
+      )
+    : new Map<string, string>();
   for (const w of rows) {
     const run = runs.find((r) => r.workId === w.id);
     const status = w.status as WorkStatus;
@@ -269,6 +394,9 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
     const asked =
       state === "waiting_input" ? questions.find((q) => q.runId === run?.id && q.channelId === w.channelId) : undefined;
     const detail = status === "failed" ? runErrorDetail(run?.error) : null;
+    const stop = status === "canceled" ? personStopOf(run?.error) : null;
+    const handOff = w.consultationId ? handOffs.get(w.consultationId) : undefined;
+    const resultText = w.resultMessageId ? results.get(w.resultMessageId) : undefined;
     out.set(w.id, {
       id: w.id,
       agentId: w.agentId,
@@ -276,10 +404,10 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       title: w.title,
       status,
       state,
-      how: w.how === "auto" ? "auto" : "agent",
+      how: w.how === "auto" || w.how === "handed" ? w.how : "agent",
       anchorMessageId: w.anchorMessageId,
       threadId: updatesThreadOf(w),
-      homeThreadId: w.homeThreadId,
+      homeThreadId: workHomeThreadOf(w),
       runId: run?.id ?? null,
       requestedByUserId: w.requestedByUserId,
       startedAt: w.startedAt.toISOString(),
@@ -301,8 +429,13 @@ export async function workViews(db: Executor, orgId: string, ids: string[]): Pro
       resultMessageId: w.resultMessageId,
       queuePosition: state === "queued" ? Math.max(1, mine.findIndex((l) => l.id === w.id) + 1) : null,
       pausedUntil: state === "paused" ? (run?.until ?? null) : null,
-      canceledByUserId: status === "canceled" && run?.error?.startsWith("canceled_by:") ? run.error.slice(12) : null,
+      canceledByUserId: stop?.userId ?? null,
+      canceledByAgentId: stop?.agentId ?? null,
       errorCode: detail?.errorCode ?? (w.resultMessageId ? (reportCodes.get(w.resultMessageId) ?? null) : null),
+      handedBy: handOff ? { agentId: handOff.agentId, consultationId: handOff.id } : null,
+      askerRunId: handOff?.runId ?? null,
+      planStep: planStepOf(w.plan),
+      result: resultText && w.resultMessageId ? { text: resultText, messageId: w.resultMessageId } : null,
     });
   }
   return out;
@@ -337,18 +470,52 @@ type RunLike = Pick<
   | "channelId"
   | "threadRootId"
   | "triggerMessageId"
+  | "replyInThread"
   | "background"
   | "workId"
   | "status"
-  | "transcript"
->;
+> &
+  Partial<Pick<AgentRun, "transcript" | "state">>;
 
 /**
  * Whether a run may become long work (§1): a person is behind it, in a channel or DM people read,
  * not a mission's thread, not a routine's run and not one that already is.
  */
 export async function workEligible(db: Executor, run: RunLike): Promise<boolean> {
-  return !run.workId && !isTerminal(run.status) && movableRun(db, run);
+  if (run.workId || isTerminal(run.status)) return false;
+  return (await movableRun(db, run)) || Boolean(await handedHome(db, run));
+}
+
+/**
+ * Where a run another agent handed work to (in an agents' DM or a task's conversation, `answersHandOffs`) reports
+ * for the person behind the chain: the conversation where that person asked (`consultationOrigin`), on their
+ * authority. Null when no person is behind it (a routine's chain), it answers agents only, or that conversation is
+ * read on the surface now.
+ */
+export async function handedHome(db: Executor, run: RunLike) {
+  if (run.background) return null;
+  const channel = await getChannelCached(db as Database, run.orgId, run.channelId);
+  if (!channel || !answersHandOffs(channel)) return null;
+  // Only a run a hand-off started: one a note joined keeps its own course (`handOverWork`).
+  const [started] = await db
+    .select({ id: agentConsultations.id })
+    .from(agentConsultations)
+    .where(
+      and(
+        eq(agentConsultations.orgId, run.orgId),
+        eq(agentConsultations.targetRunId, run.id),
+        eq(agentConsultations.messageId, run.triggerMessageId),
+      ),
+    )
+    .limit(1);
+  if (!started) return null;
+  const origin = await consultationOrigin(db, run.orgId, run.id);
+  if (!origin) return null;
+  // Only the right hand's own posts reach the surface (`queueSurfaceDelivery`): a colleague's report home would stay in
+  // the app, so the result goes back to the agent that handed it, which posts it there.
+  if (surfaceOn() && (await surfaceConversationNow(db, run.orgId, origin.channelId))) return null;
+  const authority = await runAuthority(db, run);
+  return authority.kind === "person" ? { ...origin, personId: authority.personId, consultationId: started.id } : null;
 }
 
 /** Whether a run's work may leave where it answers now (`moveRun`, `moveToBackground`). */
@@ -364,7 +531,10 @@ export async function movableRun(db: Executor, run: RunLike): Promise<boolean> {
 export interface MoveInput {
   how: "agent" | "auto";
   title: string;
-  /** The agent's line to the people (plain text); empty on an automatic move (the apps word it). */
+  /**
+   * The agent's line to the people (plain text). Empty on an automatic move: the cheap model words it with the title,
+   * else the apps word the server's line (`work_auto_moved`).
+   */
   say?: string;
   nextUpdateMin?: number;
   plan?: WorkPlanItem[] | null;
@@ -385,10 +555,28 @@ export async function moveToBackground(
   now = new Date(),
 ): Promise<{ work: WorkRow; anchor: Message; queued: boolean } | null> {
   const { db } = deps;
-  const title = await workTitle(deps, runId, input.title);
+  const [current] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId));
+  const handedFrom = current && !current.workId ? await handedHome(db, current) : null;
+  if (handedFrom) {
+    // A run answering another agent: its work reports where the person asked, anchored on the hand-off.
+    const handed = await handOverWork(
+      deps,
+      handedFrom.consultationId,
+      { title: input.title, plan: input.plan ?? null },
+      now,
+    );
+    if (!handed) return null;
+    const [anchor] = await db.select().from(messages).where(eq(messages.id, handed.anchorMessageId));
+    return anchor ? { work: handed, anchor: anchor as Message, queued: handed.status === "queued" } : null;
+  }
+  const words = await workWords(deps, runId, input.title, input.how === "auto" && !input.say);
+  const title = words.title;
   const moved = await db.transaction(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
     if (!run || run.workId || isTerminal(run.status)) return null;
+    // A run of a confidential thread (ADR 0190) answers there and nowhere else: an anchor of its own would be a
+    // second place for what it read.
+    if (await threadIsConfidential(tx, run.orgId, run.threadRootId)) return null;
     await lockWorkCaps(tx, run.orgId);
     const home = replyThreadOf(run);
     const ownThread = home === null;
@@ -403,16 +591,17 @@ export async function moveToBackground(
       .where(and(eq(agentWorks.orgId, run.orgId), eq(agentWorks.status, "live")));
     const queued = (live?.agent ?? 0) >= WORK_LIMITS.perAgent || (live?.org ?? 0) >= perOrgCap;
     const workId = Bun.randomUUIDv7();
-    const say = plainText(input.say, WORK_LIMITS.sayMax);
+    const say = plainText(input.say || words.say, WORK_LIMITS.sayMax);
     const locale = await lineLocale(tx, run.orgId, requester, run.id);
     const anchor = await insertMessage(tx, {
       orgId: run.orgId,
       channelId: run.channelId,
       threadId: home,
       author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
-      body: say || autoMovedText(locale, next),
+      body: say || autoMovedText(locale),
       meta: {
         longWork: { id: workId, ...(input.how === "auto" ? { auto: true } : {}) },
+        // `minutes` only for phone builds whose words still promised the next update.
         ...(say ? {} : { bodyCode: "work_auto_moved", bodyParams: { minutes: String(next) } }),
       },
     });
@@ -504,6 +693,90 @@ export async function moveToBackground(
 }
 
 /**
+ * Work another agent handed over (`tell_agent`, or the right hand handing a task, ADR 0121 addendum): the run that
+ * took the hand-off becomes background work that reports where the person behind the chain asked (`handedHome`), so
+ * its updates, its questions and its report reach them as its own messages, and its card moves by itself. Anchored
+ * on the hand-off's message (one per hand-off); the run keeps answering where it was handed the work. Nothing for a
+ * heads-up, a run nobody is behind, one that answers agents only, or one already at work on something else.
+ */
+export async function handOverWork(
+  deps: { db: Database; pubsub?: PubSub; context?: ContextDeps },
+  consultationId: string,
+  input: { title?: string; plan?: WorkPlanItem[] | null } = {},
+  now = new Date(),
+): Promise<WorkRow | null> {
+  const { db } = deps;
+  const [c] = await db.select().from(agentConsultations).where(eq(agentConsultations.id, consultationId));
+  if (!c?.targetRunId) return null;
+  const [note] = await db
+    .select({ meta: messages.meta })
+    .from(messages)
+    .where(and(eq(messages.orgId, c.orgId), eq(messages.id, c.messageId)));
+  if ((note?.meta.agentNote as { headsUp?: unknown } | undefined)?.headsUp === true) return null;
+  const [target] = await db.select().from(agentRuns).where(eq(agentRuns.id, c.targetRunId));
+  // Only a run the hand-off started: one it joined is at work on something else, which keeps its own course.
+  if (!target || target.workId || isTerminal(target.status) || target.triggerMessageId !== c.messageId) return null;
+  const home = await handedHome(db, target);
+  if (!home) return null;
+  const title =
+    plainText(input.title, WORK_LIMITS.titleMax) || plainText(c.question.split("\n")[0], WORK_LIMITS.titleMax);
+  const work = await db.transaction(async (tx) => {
+    const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, target.id)).for("update");
+    if (!run || run.workId || isTerminal(run.status)) return null;
+    await lockWorkCaps(tx, run.orgId);
+    const [live] = await tx
+      .select({
+        agent: sql<number>`count(*) filter (where ${agentWorks.agentId} = ${run.agentId})::int`,
+        org: sql<number>`count(*)::int`,
+      })
+      .from(agentWorks)
+      .where(and(eq(agentWorks.orgId, run.orgId), eq(agentWorks.status, "live")));
+    const queued = (live?.agent ?? 0) >= WORK_LIMITS.perAgent || (live?.org ?? 0) >= perOrgCap;
+    const [row] = await tx
+      .insert(agentWorks)
+      .values({
+        orgId: run.orgId,
+        agentId: run.agentId,
+        channelId: home.channelId,
+        // Its own reply thread where it runs: the executor posts its report there (`meta.workEnd`), copied home.
+        homeThreadId: replyThreadOf(run),
+        handedThreadId: home.threadId,
+        anchorMessageId: c.messageId,
+        ownThread: false,
+        title,
+        plan: input.plan ?? [],
+        status: queued ? "queued" : "live",
+        how: "handed",
+        consultationId: c.id,
+        requestedByUserId: home.personId,
+        lastUpdateAt: now,
+        nextUpdateAt: queued ? null : new Date(now.getTime() + WORK_LIMITS.nextDefault * 60_000),
+        startedAt: now,
+      })
+      .onConflictDoNothing({ target: agentWorks.anchorMessageId })
+      .returning();
+    if (!row) return null;
+    await tx
+      .update(agentRuns)
+      .set({ workId: row.id, updatedAt: now })
+      .where(and(eq(agentRuns.id, run.id), isNull(agentRuns.workId)));
+    if (!queued) await scheduleCheckIn(tx, row);
+    return row;
+  });
+  if (!work) return null;
+  localMoves.add(target.id);
+  // Its card from the start (the task it was handed, or a new one): it moves with the work from here on.
+  await ensureWorkCard(deps, work.id, {}).catch(() => null);
+  if (deps.pubsub)
+    await deps.pubsub
+      .publish(workTopic(target.id), { type: "run.work", runId: target.id, workId: work.id })
+      .catch(() => {});
+  await announceWork(deps.pubsub, db, work.orgId, work.id);
+  const [fresh] = await db.select().from(agentWorks).where(eq(agentWorks.id, work.id));
+  return fresh ?? work;
+}
+
+/**
  * A person asked it to go on elsewhere (`post_message` with `move_here`): from now on the run answers at `to`'s
  * channel's top level (`replyThreadOf`: its root is its trigger), its long work's updates and report too, and every
  * later wake of it, which reads this row. A line where it was links to `to`.
@@ -512,7 +785,7 @@ export async function moveRun(
   deps: { db: Database; pubsub?: PubSub },
   run: Pick<
     AgentRun,
-    "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "hop" | "workId"
+    "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread" | "hop" | "workId"
   >,
   to: Message,
 ) {
@@ -522,7 +795,7 @@ export async function moveRun(
   const line = await deps.db.transaction(async (tx) => {
     await tx
       .update(agentRuns)
-      .set({ channelId: to.channelId, threadRootId: run.triggerMessageId, updatedAt: now })
+      .set({ channelId: to.channelId, threadRootId: run.triggerMessageId, replyInThread: false, updatedAt: now })
       .where(eq(agentRuns.id, run.id));
     if (run.workId)
       await tx
@@ -558,28 +831,47 @@ export async function moveRun(
  * A work's title: the one given, else its thread's when a person wrote it, else a short name the org's cheap model
  * gives the conversation, in its language. Never the ask's own words (a raw message, a link, a GIF): what the apps
  * say the agent works on and what its task is called. Empty when nothing names it (the apps say "in the background").
+ * `say`: on a move the server made, the same call also words the agent's line about the work (empty when it can't).
  */
-async function workTitle(deps: { db: Database; context?: ContextDeps }, runId: string, given: string) {
-  const title = plainText(given, WORK_LIMITS.titleMax);
-  if (title) return title;
+async function workWords(
+  deps: { db: Database; context?: ContextDeps },
+  runId: string,
+  given: string,
+  say = false,
+): Promise<{ title: string; say: string }> {
+  const kept = plainText(given, WORK_LIMITS.titleMax);
+  if (kept && !say) return { title: kept, say: "" };
   const [run] = await deps.db
-    .select({ orgId: agentRuns.orgId, rootId: agentRuns.threadRootId, agentId: agentRuns.agentId })
+    .select({
+      orgId: agentRuns.orgId,
+      rootId: agentRuns.threadRootId,
+      agentId: agentRuns.agentId,
+      askId: agentRuns.triggerMessageId,
+    })
     .from(agentRuns)
     .where(eq(agentRuns.id, runId));
-  if (!run) return "";
-  const [thread] = await deps.db
-    .select({ title: schema.threads.title, auto: schema.threads.titleAuto })
-    .from(schema.threads)
-    .where(and(eq(schema.threads.orgId, run.orgId), eq(schema.threads.rootMessageId, run.rootId)));
-  if (thread?.title?.trim() && !thread.auto) return plainText(thread.title, WORK_LIMITS.titleMax);
-  if (!deps.context) return "";
-  const named = await nameConversation(deps.context, { ...run, runId }).catch(() => null);
-  return plainText(named, WORK_LIMITS.titleMax);
+  if (!run) return { title: kept, say: "" };
+  let title = kept;
+  if (!title) {
+    const [thread] = await deps.db
+      .select({ title: schema.threads.title, auto: schema.threads.titleAuto })
+      .from(schema.threads)
+      .where(and(eq(schema.threads.orgId, run.orgId), eq(schema.threads.rootMessageId, run.rootId)));
+    if (thread?.title?.trim() && !thread.auto) title = plainText(thread.title, WORK_LIMITS.titleMax);
+  }
+  if ((title && !say) || !deps.context) return { title, say: "" };
+  const named = await nameWork(deps.context, { ...run, runId }).catch(() => null);
+  return {
+    title: title || plainText(named?.title, WORK_LIMITS.titleMax),
+    say: say ? plainText(named?.say, WORK_LIMITS.sayMax) : "",
+  };
 }
 
-/** The anchor's words when the safety net moved the run (stored as the fallback; the apps word `work_auto_moved`). */
-export const autoMovedText = (locale: AppLocale, minutes: number) =>
-  serverText(locale, "chat.body.work_auto_moved", { minutes: String(minutes) });
+/**
+ * The anchor's words when the safety net moved the run and the cheap model couldn't word the work (stored as the
+ * fallback; the apps word `work_auto_moved`). No time: the line under it says when the next update comes.
+ */
+export const autoMovedText = (locale: AppLocale) => serverText(locale, "chat.body.work_auto_moved");
 
 /** The update the server posts for a silent work (stored as the fallback; the apps word `work_auto_update`). */
 export const autoUpdateText = (locale: AppLocale, minutes: number) =>
@@ -609,7 +901,10 @@ export async function workOfRun(db: Executor, runId: string): Promise<WorkRow | 
   return row?.work ?? null;
 }
 
-export type UpdateOutcome = { ok: true; message: Message; work: WorkRow } | { ok: false; reason: string };
+/** `quiet`: nothing to post, and nothing wrong either (the agent reads it as a plain answer, not a refusal). */
+export type UpdateOutcome =
+  | { ok: true; message: Message; work: WorkRow }
+  | { ok: false; reason: string; quiet?: boolean; planned?: WorkRow };
 
 /**
  * `post_update` (§3): one plain line in the work's thread, at least 5 min after the last unless `important` (then a
@@ -618,33 +913,62 @@ export type UpdateOutcome = { ok: true; message: Message; work: WorkRow } | { ok
 export async function postWorkUpdate(
   deps: { db: Database; pubsub?: PubSub },
   runId: string,
-  input: { text: string; nextUpdateMin?: number; plan?: WorkPlanItem[] | null; important?: boolean },
+  input: {
+    text: string;
+    nextUpdateMin?: number;
+    plan?: WorkPlanItem[] | null;
+    important?: boolean;
+    /** Names a work that has no title yet (a move the server made that nothing could name); else ignored. */
+    title?: string;
+    /** Replaces the agent's progress note (`cleanProgressNote`), even when the line isn't posted. */
+    progressNote?: string | null;
+  },
   now = new Date(),
 ): Promise<UpdateOutcome> {
   const text = plainText(input.text, WORK_LIMITS.updateMax);
-  if (!text) return { ok: false, reason: "Write the update: one plain line." };
+  const title = plainText(input.title, WORK_LIMITS.titleMax);
+  if (!text && !input.progressNote) return { ok: false, reason: "Write the update: one plain line." };
+  const noted = input.progressNote ? "Note saved. " : "";
   const out = await deps.db.transaction(async (tx) => {
     const work = await workOfRun(tx, runId);
     if (!work || (work.status !== "live" && work.status !== "queued"))
       return {
         ok: false as const,
-        reason: "This isn't background work: just reply (or call work_in_background first).",
+        quiet: true,
+        reason:
+          "Not posted: nothing runs in the background here, so there is no update to give. Say it in your reply (call work_in_background first for long work).",
       };
     const [locked] = await tx.select().from(agentWorks).where(eq(agentWorks.id, work.id)).for("update");
     if (!locked) return { ok: false as const, reason: "This work ended." };
+    // The note is the agent's own: saved whatever happens to the line, like the plan below.
+    if (input.progressNote)
+      await tx.update(agentWorks).set({ progressNote: input.progressNote }).where(eq(agentWorks.id, locked.id));
+    // A note alone is saved quietly: no line for people.
+    if (!text) return { ok: false as const, quiet: true, reason: "Note saved; nothing posted. Keep working." };
     const since = now.getTime() - (locked.updateSeq > 0 ? locked.lastUpdateAt.getTime() : 0);
     const gap = input.important ? WORK_LIMITS.importantGapMs : WORK_LIMITS.minGapMs;
     if (locked.updateSeq > 0 && since < gap) {
       const due = locked.nextUpdateAt ?? new Date(locked.lastUpdateAt.getTime() + WORK_LIMITS.minGapMs);
+      // Agents have no clock and update after each step: the plan they sent still moves the card.
+      const [planned] = input.plan
+        ? await tx
+            .update(agentWorks)
+            .set({ plan: input.plan, updatedAt: now })
+            .where(eq(agentWorks.id, locked.id))
+            .returning()
+        : [];
       return {
         ok: false as const,
-        reason: `Too soon; your last update was ${Math.floor(since / 60_000)} min ago. Keep working; the next is due at ${due.toISOString().slice(11, 16)} UTC.`,
+        quiet: true,
+        planned,
+        reason: `${noted}${planned ? "Plan saved; the line was not posted" : "Not posted"}: your last update went out ${Math.floor(since / 60_000)} min ago, which still covers it. Keep working; the next is due at ${due.toISOString().slice(11, 16)} UTC.${input.important ? "" : " A blocker or an early result can't wait: send it with important."}`,
       };
     }
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId));
     if (!run) return { ok: false as const, reason: "This work ended." };
     const seq = locked.updateSeq + 1;
     const next = clampNext(input.nextUpdateMin);
+    const named = title && !locked.title ? title : "";
     const message = await insertMessage(tx, {
       orgId: locked.orgId,
       channelId: locked.channelId,
@@ -661,16 +985,49 @@ export async function postWorkUpdate(
         lastUpdateText: text,
         nextUpdateAt: locked.status === "live" ? new Date(now.getTime() + next * 60_000) : null,
         ...(input.plan ? { plan: input.plan } : {}),
+        ...(named ? { title: named } : {}),
         updatedAt: now,
       })
       .where(and(eq(agentWorks.id, locked.id), eq(agentWorks.updateSeq, locked.updateSeq)))
       .returning();
-    if (!updated) return { ok: false as const, reason: "Another update just landed: keep working." };
+    if (!updated) return { ok: false as const, quiet: true, reason: "Another update just landed: keep working." };
+    // Its own thread had no name either (the move names it after the work), or only the cheap model's: it takes the
+    // agent's.
+    const renamed =
+      named && locked.ownThread
+        ? await tx
+            .update(schema.threads)
+            .set({ title: named, titleAuto: false })
+            .where(
+              and(
+                eq(schema.threads.orgId, locked.orgId),
+                eq(schema.threads.rootMessageId, locked.anchorMessageId),
+                sql`(${schema.threads.title} is null or ${schema.threads.titleAuto})`,
+              ),
+            )
+            .returning({ id: schema.threads.rootMessageId })
+        : [];
     await scheduleCheckIn(tx, updated);
-    return { ok: true as const, message, work: updated };
+    // A check-in delivered before this update but not read yet would ask for the update just posted.
+    await dropWorkNotices(tx, runId, { checkInsOnly: true });
+    return { ok: true as const, message, work: updated, renamed: renamed.length > 0 };
   });
-  if (!out.ok) return out;
+  if (!out.ok) {
+    if ("planned" in out && out.planned) {
+      if (out.planned.issueId) await setWorkIssueState(deps, out.planned, { plan: true }).catch(() => null);
+      await announceWork(deps.pubsub, deps.db, out.planned.orgId, out.planned.id);
+    }
+    return out;
+  }
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(out.message));
+  if (out.renamed)
+    await publishChannelEvent(deps.pubsub, {
+      type: "thread.updated",
+      channelId: out.work.channelId,
+      threadId: out.work.anchorMessageId,
+      change: "title",
+      state: "open",
+    });
   if (out.work.issueId)
     await setWorkIssueState(deps, out.work, { update: text, plan: Boolean(input.plan) }).catch(() => null);
   await announceWork(deps.pubsub, deps.db, out.work.orgId, out.work.id);
@@ -703,7 +1060,7 @@ export async function checkInWork(
   // The fallback belongs to the promise it was queued for: a wait in between restarted the timer (same seq).
   if (input.phase === "fallback" && input.due !== undefined && work.nextUpdateAt.getTime() !== input.due) return "none";
   const [run] = await db
-    .select()
+    .select(runColumns)
     .from(agentRuns)
     .where(and(eq(agentRuns.workId, work.id), eq(agentRuns.orgId, orgId)))
     .orderBy(desc(agentRuns.createdAt))
@@ -736,7 +1093,12 @@ export async function checkInWork(
   return (await postFallbackUpdate(deps, work, run, now)) ? "posted" : "none";
 }
 
-async function postFallbackUpdate(deps: { db: Database; pubsub?: PubSub }, work: WorkRow, run: AgentRun, now: Date) {
+async function postFallbackUpdate(
+  deps: { db: Database; pubsub?: PubSub },
+  work: WorkRow,
+  run: Pick<RunRow, "id" | "hop">,
+  now: Date,
+) {
   const [agent] = await deps.db
     .select({ kind: schema.agents.statusKind, subject: schema.agents.statusSubject, runId: schema.agents.statusRunId })
     .from(schema.agents)
@@ -846,7 +1208,7 @@ export async function endWork(
   const ended = await db.transaction(async (tx) => {
     const [reply] = run.replyMessageId
       ? await tx
-          .select({ id: messages.id, meta: messages.meta })
+          .select({ id: messages.id, meta: messages.meta, body: messages.body, channelId: messages.channelId })
           .from(messages)
           .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.replyMessageId)))
       : [];
@@ -861,17 +1223,36 @@ export async function endWork(
     if (!work) return null;
     let resultId = report?.id ?? null;
     let end: Message | null = null;
-    if (!resultId) {
-      const detail = status === "failed" ? runErrorDetail(run.error) : null;
-      const minutes = Math.max(1, Math.round((now.getTime() - work.startedAt.getTime()) / 60_000));
-      const byUserId = run.error?.startsWith("canceled_by:") ? run.error.slice(12) : null;
-      const locale = await lineLocale(tx, work.orgId, work.requestedByUserId, run.id);
-      const last = status !== "done" && work.updateSeq > 0 ? work.lastUpdateText : null;
-      const [by] = byUserId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, byUserId)) : [];
+    // Handed work: its report was posted where it was handed the work, which no person reads. A copy goes home, as it.
+    if (report && work.how === "handed" && report.channelId !== work.channelId) {
+      const { memoryUpdates: _m, consulted: _c, stepLimit: _s, ...kept } = report.meta;
       end = await insertMessage(tx, {
         orgId: work.orgId,
         channelId: work.channelId,
-        threadId: work.homeThreadId,
+        threadId: work.handedThreadId,
+        author: { type: "agent", agentId: work.agentId, runId: run.id, hop: run.hop },
+        body: report.body,
+        meta: { ...kept, handedReport: { fromMessageId: report.id } },
+      });
+      resultId = end.id;
+    }
+    if (!resultId) {
+      const detail = status === "failed" ? runErrorDetail(run.error) : null;
+      const minutes = Math.max(1, Math.round((now.getTime() - work.startedAt.getTime()) / 60_000));
+      const stop = personStopOf(run.error);
+      const byUserId = stop?.userId ?? null;
+      const locale = await lineLocale(tx, work.orgId, work.requestedByUserId, run.id);
+      const last = status !== "done" && work.updateSeq > 0 ? work.lastUpdateText : null;
+      // "Stopped by Lodi" when the right hand stopped it at someone's word, else the person who stopped it.
+      const [by] = stop?.agentId
+        ? await tx.select({ name: schema.agents.name }).from(schema.agents).where(eq(schema.agents.id, stop.agentId))
+        : byUserId
+          ? await tx.select({ name: users.name }).from(users).where(eq(users.id, byUserId))
+          : [];
+      end = await insertMessage(tx, {
+        orgId: work.orgId,
+        channelId: work.channelId,
+        threadId: workHomeThreadOf(work),
         author: { type: "agent", agentId: work.agentId, runId: run.id, hop: run.hop },
         body: [
           endText(locale, status, minutes, by?.name),
@@ -901,7 +1282,7 @@ export async function endWork(
       .where(eq(agentWorks.id, work.id))
       .returning();
     // What people passed on to it: a person's stop and any end Continuar can't go on from follow it up now.
-    await queueWorkFollowUp(
+    const settled = await queueWorkFollowUp(
       tx,
       work,
       run.id,
@@ -911,12 +1292,31 @@ export async function endWork(
           ? "continued"
           : "ended",
     );
+    // A channel's responsible agent may take the next step (ADR 0095): judged in a job, off this run's ending. Work
+    // handed off goes back to the agent that handed it (`reportHandOffs`).
+    if ((status === "done" || status === "failed") && !work.consultationId) {
+      const [lead] = await tx
+        .select({ id: channels.leadAgentId })
+        .from(channels)
+        .where(and(eq(channels.orgId, work.orgId), eq(channels.id, work.channelId)));
+      if (lead?.id && lead.id !== work.agentId)
+        await enqueue(tx, {
+          orgId: work.orgId,
+          kind: CHANNEL_LEAD_JOB,
+          payload: { workId: work.id, runId: run.id },
+          // Per end: Continuar ends it again in another run.
+          dedupeKey: `${CHANNEL_LEAD_JOB}:${work.id}:${run.id}`,
+          maxAttempts: 3,
+        });
+    }
     const released = await releaseQueuedWorks(tx, work.orgId);
-    return { work: closed ?? work, end, released, status };
+    return { work: closed ?? work, end, released, status, settled };
   });
   if (!ended) return null;
   if (ended.end && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(ended.end));
+  if (deps.pubsub) for (const line of ended.settled) await publishMessageCreated(deps.pubsub, messageView(line));
   if (ended.work.issueId) await setWorkIssueState(deps, ended.work, { ended: ended.status }).catch(() => null);
+  await settleHandedWorkTrace(deps, ended.work).catch(() => {});
   await announceWork(deps.pubsub, db, ended.work.orgId, ended.work.id);
   for (const id of ended.released) await announceWork(deps.pubsub, db, ended.work.orgId, id);
   return ended.work;
@@ -953,9 +1353,15 @@ async function takeUnreadAsks(tx: Executor, work: WorkRow, runId: string, option
  * (`heldAsks`): theirs now, at any end. Its asker's did: at an end Continuar can go on from (`continued`) they go on
  * with it (its transcript, `unreadAsks`); at a stop, what it never read (what it read stays in its transcript, for a
  * Continuar); at any other end, what its runs read (reading one doesn't mean the work did it) and what is still unread,
- * since nothing else brings the agent back to it.
+ * since nothing else brings the agent back to it. Past an end Continuar can go on from, the returns set for them are
+ * kept by this follow-up (`settleSteeredReturns`); the lines it settled.
  */
-async function queueWorkFollowUp(tx: Executor, work: WorkRow, runId: string, end: "ended" | "continued" | "stopped") {
+async function queueWorkFollowUp(
+  tx: Executor,
+  work: WorkRow,
+  runId: string,
+  end: "ended" | "continued" | "stopped",
+): Promise<Message[]> {
   const [anchor] = await tx
     .select({ meta: messages.meta })
     .from(messages)
@@ -989,7 +1395,7 @@ async function queueWorkFollowUp(tx: Executor, work: WorkRow, runId: string, end
     own = [...(await passedOnTo(tx, work.orgId, work.id, read)), ...(await takeUnreadAsks(tx, work, runId))];
   }
   const asks = [...new Set([...own, ...held])];
-  if (asks.length === 0) return;
+  if (asks.length === 0) return [];
   await enqueue(tx, {
     orgId: work.orgId,
     kind: WORK_FOLLOW_UP_JOB,
@@ -998,6 +1404,8 @@ async function queueWorkFollowUp(tx: Executor, work: WorkRow, runId: string, end
     dedupeKey: `${WORK_FOLLOW_UP_JOB}:${work.id}:${runId}`,
     maxAttempts: 4,
   });
+  // At a continued end only the held asks are followed up now (the asker's own ones go on with Continuar).
+  return settleSteeredReturns(tx, work, end === "continued" ? held : asks);
 }
 
 /** What a follow-up's notice quotes of one message at most. */
@@ -1032,9 +1440,12 @@ export async function followUpWork(
     const asks = await tx
       .select({
         id: messages.id,
+        authorType: messages.authorType,
         userId: messages.authorUserId,
         channelId: messages.channelId,
         threadId: messages.threadId,
+        origin: messages.origin,
+        meta: messages.meta,
       })
       .from(messages)
       .where(
@@ -1074,7 +1485,7 @@ export async function followUpWork(
       const home = await reaches(personId, work.channelId);
       if (!home && (last.channelId === work.channelId || !(await reaches(personId, last.channelId)))) continue;
       const place = home
-        ? { channelId: work.channelId, threadId: work.homeThreadId }
+        ? { channelId: work.channelId, threadId: workHomeThreadOf(work) }
         : { channelId: last.channelId, threadId: last.threadId };
       // Their words as conversation lines ("[Bia]: …"), each with what it attached.
       const quoted = await renderSteered(
@@ -1102,6 +1513,8 @@ export async function followUpWork(
               ...(work.title ? { title: work.title } : {}),
               ...(input.stopped ? { stopped: "1" } : {}),
               ...(home ? {} : { away: "1" }),
+              // Not all typed in our apps (ADR 0250): the run it wakes answers them, never learns from them as theirs.
+              ...(theirs.every(ownTyped) ? {} : { relayed: "1" }),
             },
           },
           trigger: run.trigger === "dm" ? "dm" : "mention",
@@ -1212,7 +1625,11 @@ export async function reconcileWorks(deps: { db: Database; pubsub?: PubSub }): P
     // One bad row never stops the sweep: the next tick tries it again.
     try {
       const [run] = await deps.db
-        .select()
+        .select({
+          ...runColumns,
+          transcript: sql<AgentRun["transcript"]>`case when ${agentRuns.status} in ('done', 'failed', 'canceled')
+            then ${agentRuns.transcript} end`,
+        })
         .from(agentRuns)
         .where(eq(agentRuns.workId, w.id))
         .orderBy(desc(agentRuns.createdAt))
@@ -1248,16 +1665,25 @@ export async function reconcileWorks(deps: { db: Database; pubsub?: PubSub }): P
  * At its turn's end a work's run drops the check-ins and move notes it never read (agent-only `work_check_in`
  * notices): its report, or the next turn, answers them, and they are no new input to go on with.
  */
-export async function dropWorkNotices(db: Executor, runId: string) {
+export async function dropWorkNotices(db: Executor, runId: string, opts: { checkInsOnly?: boolean } = {}) {
+  // Move notes carry `refs.kind = 'moved'`; check-ins carry their update's `refs.seq`.
+  const which = opts.checkInsOnly ? sql`and m.meta->'notice'->'refs' ? 'seq'` : sql``;
   await db.execute(sql`update ${agentRuns} set pending_message_ids = coalesce(array(
       select p from unnest(${agentRuns.pendingMessageIds}) p
-      where not exists (select 1 from ${messages} m where m.id = p and m.meta->'notice'->>'kind' = 'work_check_in')
+      where not exists (select 1 from ${messages} m where m.id = p and m.meta->'notice'->>'kind' = 'work_check_in' ${which})
     ), '{}')
     where ${agentRuns.id} = ${runId} and cardinality(${agentRuns.pendingMessageIds}) > 0`);
 }
 
-/** Live and queued works of an agent in one conversation (channel), newest first. */
-export async function liveWorksHere(db: Executor, run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "id">) {
+/**
+ * Live and queued works of an agent in one conversation (channel), newest first. With `personId`, the person behind
+ * the run, also the ones they asked for in any conversation they read: a change of plan said here reaches them too.
+ */
+export async function liveWorksHere(
+  db: Executor,
+  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "id">,
+  personId?: string | null,
+) {
   return db
     .select()
     .from(agentWorks)
@@ -1265,7 +1691,15 @@ export async function liveWorksHere(db: Executor, run: Pick<AgentRun, "orgId" | 
       and(
         eq(agentWorks.orgId, run.orgId),
         eq(agentWorks.agentId, run.agentId),
-        eq(agentWorks.channelId, run.channelId),
+        personId
+          ? or(
+              eq(agentWorks.channelId, run.channelId),
+              and(
+                eq(agentWorks.requestedByUserId, personId),
+                channelReaderSql(sql`${agentWorks.channelId}`, sql`${personId}::text`),
+              ),
+            )
+          : eq(agentWorks.channelId, run.channelId),
         inArray(agentWorks.status, ["live", "queued"]),
         sql`not exists (select 1 from ${agentRuns} r where r.work_id = ${agentWorks.id} and r.id = ${run.id})`,
       ),
@@ -1278,12 +1712,36 @@ export async function liveWorksHere(db: Executor, run: Pick<AgentRun, "orgId" | 
 const BRIEF_STEPS = 8;
 const BRIEF_UPDATES = 3;
 
+/** The heading of a run's context block on the agent's live works here (`workBrief`). */
+export const WORK_BRIEF_HEADING = "# Your background work here";
+
+/** Where a work elsewhere is, as the brief says it to the agent. */
+async function workPlace(db: Executor, w: WorkRow) {
+  const channel = await getChannelCached(db as Database, w.orgId, w.channelId);
+  const thread = workHomeThreadOf(w) ? ", in a thread" : "";
+  return channel?.kind === "channel" ? `in #${channel.name}${thread}` : `in a direct message${thread}`;
+}
+
 /**
  * "# Your background work here" (§6): what a new run in the conversation knows of the agent's live works, enough to
- * answer a person about one at once (its title, plan, updates and latest steps) and to pass a change on.
+ * answer a person about one at once (its title, plan, updates and latest steps) and to pass a change on; also the
+ * ones the person behind it asked for in other conversations they read, with where each is.
  */
-export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "id">) {
-  const list = await liveWorksHere(db, run);
+export async function workBrief(
+  db: Executor,
+  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "id"> & Partial<AuthorityRun>,
+) {
+  // Who is behind it: a run named without its trigger has nobody, and reads its own conversation's works alone.
+  const personId = run.triggerMessageId
+    ? ((
+        await runAuthority(db, {
+          ...run,
+          triggerMessageId: run.triggerMessageId,
+          background: run.background ?? false,
+        }).catch(() => null)
+      )?.personId ?? null)
+    : null;
+  const list = await liveWorksHere(db, run, personId);
   if (list.length === 0) return null;
   const now = new Date();
   const lines = await Promise.all(
@@ -1310,7 +1768,15 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
           .select({ kind: agentRunSteps.kind, data: agentRunSteps.data, createdAt: agentRunSteps.createdAt })
           .from(agentRunSteps)
           .innerJoin(agentRuns, eq(agentRuns.id, agentRunSteps.runId))
-          .where(and(eq(agentRuns.workId, w.id), eq(agentRuns.orgId, w.orgId)))
+          .where(
+            and(
+              eq(agentRuns.workId, w.id),
+              eq(agentRuns.orgId, w.orgId),
+              // What a run of a confidential thread said between its calls may repeat what it read (ADR 0190), and
+              // this is handed to the agent's other runs in the conversation.
+              sql`not ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}`,
+            ),
+          )
           .orderBy(desc(agentRunSteps.createdAt))
           .limit(BRIEF_STEPS),
       ]);
@@ -1325,14 +1791,15 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
         return line ? [`${ago(now, st.createdAt)}: ${line}`] : [];
       });
       const doing = lately.length ? ` Latest steps: ${lately.join("; ")}.` : "";
-      return `- work_id ${w.id}: ${w.title ? `"${w.title}"` : "(untitled)"} (${w.status === "queued" ? "waiting in line" : `${minutes} min in`}).${plan}${told}${doing}`;
+      const where = w.channelId === run.channelId ? "" : `, ${await workPlace(db, w)}`;
+      return `- work_id ${w.id}: ${w.title ? `"${w.title}"` : "(untitled)"} (${w.status === "queued" ? "waiting in line" : `${minutes} min in`}${where}).${plan}${told}${doing}`;
     }),
   );
   return [
-    "# Your background work here",
-    "You are already working on this in the background (each one reports here by itself when it ends):",
+    WORK_BRIEF_HEADING,
+    "You are already working on this in the background (each one reports where it is by itself when it ends):",
     ...lines,
-    `A person's message here comes to you, not to the work, which keeps running: answer it now. A question about the work (how it goes, what it covers, what it found): answer from the lines above, plainly, without starting that work again. If the message changes the work (a correction, a narrower or wider scope, more detail) or asks for a next step once it is done, pass it on with ${STEER_WORK_TOOL} and tell them in one short line what it answers: the work takes it on, or, from someone who didn't ask for the work, it runs once the work ends or is stopped, as them. Never say you will do it yourself later: this turn ends here. To stop one, ${STOP_WORK_TOOL}. Anything else, answer it normally here. Never poll or wait for your own work.`,
+    `A work with a place in its line runs in that conversation, for the person behind this message: what they say here about it goes to it the same way. A person's message here comes to you, not to the work, which keeps running: answer it now. A question about the work (how it goes, what it covers, what it found): answer from the lines above, plainly, without starting that work again. If the message changes the work (a correction, a narrower or wider scope, more detail) or asks for a next step once it is done, pass it on with ${STEER_WORK_TOOL} and tell them in one short line what it answers: the work takes it on, or, from someone who didn't ask for the work, it runs once the work ends or is stopped, as them. Never say you will do it yourself later: this turn ends here. To stop one, ${STOP_WORK_TOOL}. Anything else, answer it normally here. Never poll or wait for your own work.`,
   ].join("\n");
 }
 
@@ -1344,18 +1811,27 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
  */
 export async function steerWork(
   deps: { db: Database; pubsub?: PubSub },
-  from: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "triggerMessageId" | "pendingMessageIds">,
+  from: Pick<
+    AgentRun,
+    "id" | "orgId" | "agentId" | "channelId" | "triggerMessageId" | "pendingMessageIds" | "background"
+  >,
   workId: string,
 ): Promise<{ ok: true; delivered: number; kept: string[] } | { ok: false; reason: string }> {
   const [work] = await deps.db
     .select()
     .from(agentWorks)
     .where(and(eq(agentWorks.orgId, from.orgId), eq(agentWorks.id, workId)));
-  if (!work || work.agentId !== from.agentId || work.channelId !== from.channelId)
-    return { ok: false, reason: "No background work of yours here has that id." };
+  const notHere = { ok: false as const, reason: "No background work of yours here has that id." };
+  if (!work || work.agentId !== from.agentId) return notHere;
+  // Elsewhere: only one the person behind this run asked for, in a conversation they read (`liveWorksHere`).
+  if (work.channelId !== from.channelId) {
+    const personId = (await runAuthority(deps.db, from)).personId;
+    if (!personId || personId !== work.requestedByUserId) return notHere;
+    if (!(await liveWorksHere(deps.db, from, personId)).some((w) => w.id === work.id)) return notHere;
+  }
   if (work.status !== "live" && work.status !== "queued") return { ok: false, reason: "That work already ended." };
   const [target] = await deps.db
-    .select()
+    .select(runColumns)
     .from(agentRuns)
     .where(eq(agentRuns.workId, work.id))
     .orderBy(desc(agentRuns.createdAt))
@@ -1371,7 +1847,10 @@ export async function steerWork(
   let delivered = 0;
   const kept = new Set<string>();
   for (const m of people) {
-    const asker = m.userId !== null && m.userId === work.requestedByUserId;
+    const asker =
+      m.userId !== null &&
+      m.userId === work.requestedByUserId &&
+      (await samePrincipal(deps.db, from.orgId, m.id, target.id));
     const taken = await deps.db.transaction(async (tx) => {
       if (asker) {
         // Only into a run still at work: one that ended meanwhile never reads its inbox again.
@@ -1483,7 +1962,7 @@ export async function ensureWorkCard(
   let [work] = await deps.db.select().from(agentWorks).where(eq(agentWorks.id, workId));
   if (!work || work.issueId) return work?.issueId ?? null;
   const [run] = await deps.db
-    .select()
+    .select(runColumns)
     .from(agentRuns)
     .where(eq(agentRuns.workId, work.id))
     .orderBy(desc(agentRuns.createdAt))
@@ -1491,7 +1970,7 @@ export async function ensureWorkCard(
   if (!run) return null;
   // A card needs a name: an unnamed work (its model failed at the move) is named now, else at its next check-in.
   if (!work.title) {
-    const title = await workTitle(deps, run.id, "");
+    const { title } = await workWords(deps, run.id, "");
     if (!title) return null;
     [work] = await deps.db.update(agentWorks).set({ title }).where(eq(agentWorks.id, work.id)).returning();
     if (!work) return null;

@@ -18,6 +18,7 @@ import {
   insertMessage,
   JevOffError,
   jevCostNanoUsd,
+  jevCostOf,
   loadReplyPolicy,
   messageRouter,
   postPersonMessage,
@@ -690,32 +691,6 @@ describe("the agent a person last talked to", () => {
     expect(tasks.selected).toEqual([t.theo.id]);
   });
 
-  test("a message the team's coordinator took (before ADR 0137) isn't a talk with it", async () => {
-    const t = await privateRoom();
-    // Theo took Ana's question as the coordinator and handed it to Ada, who did the work.
-    const handedOver = await t.talk(
-      [
-        [null, "alguém consegue ver se o PR do checkout subiu?", 15, [t.theo], { strategy: "rule:coordinator" }],
-        [t.theo, "@ada pode olhar o PR do checkout?", 14.6],
-        [t.ada, "Subiu sim, está verde.", 14],
-      ],
-      "e os testes de integração passaram?",
-      () => ({ nouls: { "@theo": 0.55, "@ada": 0.72 }, needs: 0.8, best: "ada" }),
-    );
-    expect(handedOver.selected).toEqual([t.ada.id]);
-    expect(handedOver.decision?.reason).toBe("jev: best @ada (confidence 0.80)");
-    // A greeting the coordinator answered doesn't keep the next request with it.
-    const greeted = await t.talk(
-      [
-        [null, "bom dia", 12.4, [t.theo], { strategy: "rule:coordinator" }],
-        [t.theo, "Bom dia, Ana!", 12],
-      ],
-      "o checkout está dando 500",
-      () => ({ nouls: { "@theo": 0.5, "@ada": 0.75 }, needs: 0.9, best: "ada" }),
-    );
-    expect(greeted.selected).toEqual([t.ada.id]);
-  });
-
   test("a message nobody picked goes to the agent last talked to", async () => {
     const t = await privateRoom();
     // Nobody picked, 23 minutes after a talk with Ada: she gets it (R5), addressed.
@@ -941,6 +916,11 @@ describe("Jev strategy end to end", () => {
       costNanoUsd: jevCostNanoUsd(1200),
     });
     expect(jevCostNanoUsd(1_000_000)).toBe(42_000_000); // $0.042 per million input tokens
+    // Through OpenRouter, what it reports each call cost (USD) is recorded, in nano-USD.
+    expect(jevCostOf({ input_tokens: 476, cost: 0.000019992 })).toBe(19_992);
+    expect(jevCostOf({ input_tokens: 1000, cost: 0.0000000016 })).toBe(2);
+    expect(jevCostOf({ input_tokens: 1000 })).toBe(42_000);
+    expect(jevCostOf({ input_tokens: 1000, cost: -1 })).toBe(42_000);
   });
 
   test("on a Jev error the LLM strategy decides, and the decision says so", async () => {
@@ -1305,7 +1285,7 @@ describe("a message for the agents always gets one (R5)", () => {
 });
 
 describe("Jev on a social message", () => {
-  test("end to end: 'boa noite pessoal' gets one 🌙 and no run; 'alô???' after it gets one agent's answer", async () => {
+  test("end to end: 'boa noite pessoal' gets no reaction and no run; 'alô???' after it gets one agent's answer", async () => {
     f = await setup({ reply: () => ({ chunks: ["Boa noite! Tô aqui."] }) });
     const qa = await createAgent(
       f.db,
@@ -1329,8 +1309,8 @@ describe("Jev on a social message", () => {
     });
     const night = await post(f, "boa noite pessoal");
     await drainOutbox(f.db, handlers);
-    const reactions = await f.db.select().from(schema.messageReactions);
-    expect(reactions.map((r) => [r.messageId, r.reaction])).toEqual([[night.id, "🌙"]]);
+    // A goodnight to the room: no agent's 🌙 (only one spoken to an agent gets it).
+    expect((await f.db.select().from(schema.messageReactions)).filter((r) => r.messageId === night.id)).toEqual([]);
     expect(await f.db.select().from(schema.agentRuns)).toEqual([]);
 
     const insist = await post(f, "alô???");

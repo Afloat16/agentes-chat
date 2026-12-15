@@ -1,42 +1,53 @@
-import type { ReactNode } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTrueSheetNavigation } from "@lodev09/react-native-true-sheet/navigation/expo-router";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { Platform, ScrollView, type ScrollViewInstance, StyleSheet } from "react-native";
+import { SheetLists } from "./Grouped";
+import { SHEET_X } from "./rhythm";
+import { useRouteSheetScrollable, useSheetBody } from "./Sheet";
 import { SheetSurface } from "./SheetSurface";
 
 export interface SheetScreenProps {
   children?: ReactNode;
-  /** For a sheet presented with `"fitToContents"`: no scroll view, the sheet takes the content's own height. */
+  /** For a sheet sized to its content (`"auto"`): the sheet ends where the content does on every screen size. */
   fit?: boolean;
+  /** Its lists lie plain on the sheet on iOS too (`SheetLists`' `flat`): a sheet that reads as one page. */
+  flat?: boolean;
 }
 
 /**
- * The content of a route presented as a native form sheet (`useFormSheetOptions`): the system draws the
- * sheet, the drag to dismiss and the dimmed, scaled screen behind (the grabber too on iOS; `SheetSurface`
- * draws it on Android, with the sheet's colors). This is only the scrolling body (the first scroll view, so
- * dragging at its top edge moves the sheet), keyboard-aware. With `fit` it is a plain column the sheet
- * measures, so a short sheet ends where its content does on every screen size, with no empty band under it.
+ * The content of a route sheet (`useRouteSheetOptions`): the system draws the sheet, its grabber, the drag to dismiss
+ * and the dimmed screen behind. This is the scrolling body, the sheet's own scroll view (dragging at its top edge moves
+ * the sheet, the keyboard insets it), filling a sheet of fixed heights, or sized to its rows with `fit`; its padding
+ * and the room between its blocks are every sheet's (`useSheetBody`), and on Android its lists lie flat on the sheet
+ * from edge to edge (`SheetLists`).
  */
-export function SheetScreen({ children, fit }: SheetScreenProps) {
-  const insets = useSafeAreaInsets();
-  if (fit) {
-    // iOS already adds the bottom inset to a sheet that fits its content; Android doesn't.
-    const bottom = Platform.OS === "ios" ? 12 : 24 + insets.bottom;
-    return (
-      <SheetSurface>
-        <View style={[styles.in, { paddingBottom: bottom }]}>{children}</View>
-      </SheetSurface>
-    );
-  }
+export function SheetScreen({ children, fit, flat = false }: SheetScreenProps) {
+  const body = useSheetBody();
+  const scroll = useRef<ScrollViewInstance>(null);
+  useRouteSheetScrollable(scroll);
+  const navigation = useTrueSheetNavigation();
+  // Android can settle at the height of the skeleton if the data arrives during the opening animation.
+  // Remove a single physical pixel from the scroll view's margin once presented to measure the final rows.
+  // An extra child here would also add SHEET_GAP and make the whole sheet jump.
+  const [measureAgain, setMeasureAgain] = useState(Platform.OS === "android" && fit === true);
+  useLayoutEffect(() => {
+    if (measureAgain) return navigation.addListener("sheetDidPresent", () => setMeasureAgain(false));
+  }, [navigation, measureAgain]);
   return (
-    <SheetSurface>
+    <SheetSurface fit={fit}>
       <ScrollView
-        style={styles.fill}
+        ref={scroll}
+        style={!fit ? styles.fill : measureAgain ? styles.opening : undefined}
         keyboardShouldPersistTaps="handled"
+        // A sheet with a field (Novo canal, Nova página): a drag down the content puts the keyboard away, as every
+        // screen's scroll does.
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
+        contentContainerStyle={body}
       >
-        {children}
+        <SheetLists inset={SHEET_X} flat={flat}>
+          {children}
+        </SheetLists>
       </ScrollView>
     </SheetSurface>
   );
@@ -44,5 +55,5 @@ export function SheetScreen({ children, fit }: SheetScreenProps) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  in: { paddingHorizontal: 18, paddingTop: 24, gap: 12 },
+  opening: { marginBottom: StyleSheet.hairlineWidth },
 });

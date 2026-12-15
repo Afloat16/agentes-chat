@@ -1,5 +1,5 @@
 import type { PlanUsage } from "@agenteschat/client";
-import { planMeterText } from "@agenteschat/client/lib/plan-usage";
+import { planWord as planStateWord } from "@agenteschat/client/lib/plan-usage";
 import { planState } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 
@@ -8,14 +8,20 @@ export {
   accountName,
   accountOwner,
   accountShares,
+  accountWhere,
+  accountWhose,
   brandOf,
   groupUsageAccounts,
+  loginsText,
   modelLimitText,
+  notSharedText,
   noWindowsText,
   ownPlanLines,
   partedUsage,
   planMeterText,
-  shareFacts,
+  servesTerms,
+  servesText,
+  shareCells,
   splitUsage,
   usageShown,
   usageSourceName,
@@ -26,21 +32,5 @@ export {
 export { limitOffers } from "@agenteschat/ui";
 
 /** The plan's state in a few words, for a line that has no room for the meter; null when it is fine. */
-export function planWord(t: TFunction, locale: string, usage: PlanUsage | null | undefined, now = new Date()) {
-  if (!usage) return null;
-  const { state, until } = planState(usage, now.getTime());
-  const text = planMeterText(t, locale, now);
-  return state === "limited" ? text.limited(until) : state === "almost" ? text.almost : null;
-}
-
-/**
- * Of the viewer's plans, the one to warn about: at its limit first, then the fullest from `PLAN_ALMOST` (80%). Null
- * while every plan is under it.
- */
-export function planNearLimit<P extends { usage: PlanUsage }>(plans: readonly P[], now = new Date()): P | null {
-  const near = plans
-    .map((plan) => ({ plan, ...planState(plan.usage, now.getTime()) }))
-    .filter((p) => p.state !== "ok")
-    .sort((a, b) => Number(b.state === "limited") - Number(a.state === "limited") || b.used - a.used);
-  return near[0]?.plan ?? null;
-}
+export const planWord = (t: TFunction, locale: string, usage: PlanUsage | null | undefined, now = new Date()) =>
+  planStateWord(t, locale, usage ? planState(usage, now.getTime()) : null, now);

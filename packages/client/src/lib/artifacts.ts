@@ -1,7 +1,22 @@
 import type { ArtifactContent, ArtifactKind, ArtifactRef } from "../api/types";
+import { isLiveFileKind } from "../live/types";
+import { mediaKindOfArtifact, mediaKindOfType } from "./files";
 
-/** What the Drive filters by: a block or a poll lives in its conversation (ADR 0113). */
-export const ARTIFACT_KINDS: ArtifactKind[] = ["document", "table", "diff", "diagram", "html", "file"];
+/**
+ * What the Drive filters by, in its order (the server's `sort: "kind"` mirrors it): a block or a poll lives in its
+ * conversation (ADR 0113); spreadsheets, presentations and canvases are files like the rest (ADR 0196 §9).
+ */
+export const ARTIFACT_KINDS: ArtifactKind[] = [
+  "document",
+  "spreadsheet",
+  "slides",
+  "canvas",
+  "table",
+  "diff",
+  "diagram",
+  "html",
+  "file",
+];
 
 /** Each kind's design system icon (names from `@agenteschat/ui`'s `IconName`). */
 export const KIND_ICON = {
@@ -14,14 +29,21 @@ export const KIND_ICON = {
   block: "page",
   poll: "check",
   choices: "check",
+  spreadsheet: "spreadsheet",
+  slides: "slides",
+  canvas: "canvas",
 } as const satisfies Record<ArtifactKind, string>;
 
 export const isArtifactKind = (v: unknown): v is ArtifactKind => ARTIFACT_KINDS.includes(v as ArtifactKind);
 
+/** What lives in its conversation as a card, never a file's tile (ADR 0113): its height is what it holds. */
+export const isCardKind = (v: unknown): v is "block" | "poll" | "choices" =>
+  v === "block" || v === "poll" || v === "choices";
+
 /**
  * The whole text a viewer's "Copiar texto" takes: a document's Markdown, an HTML page's source, a diagram's Mermaid,
  * a text file's text (code, JSON, Markdown, HTML…, as the server sends it for a file small enough to show). None for
- * anything else.
+ * anything else: a live file's content is only its card's preview, never its whole text (ADR 0196 §7).
  */
 export function artifactText(content: ArtifactContent): string | undefined {
   if (content.kind === "document") return content.markdown;
@@ -30,19 +52,57 @@ export function artifactText(content: ArtifactContent): string | undefined {
   return content.kind === "file" ? content.text : undefined;
 }
 
-/** `message.meta.artifacts` entries we can show: each file once, at its newest version (where it first came). */
+/**
+ * Files a message shows before "+ N files", which opens the viewer on the rest: a message that carries dozens (a
+ * person's batch of photos, an older reply) stays readable and loads only these. The web and the phone share it.
+ */
+export const MESSAGE_FILES_SHOWN = 5;
+/** An album keeps four photos or videos in view. Extra files keep their own rows below it. */
+export const ALBUM_TILES = 4;
+
+export function messageAlbum<T>(items: readonly T[], isMedia: (item: T) => boolean) {
+  const media: T[] = [];
+  const files: T[] = [];
+  for (const item of items) (isMedia(item) ? media : files).push(item);
+  if (media.length < 2) return null;
+  const tiles = media.slice(0, ALBUM_TILES);
+  const rows = files.slice(0, 2);
+  return { media, tiles, rows, moreMedia: media.length - tiles.length, moreFiles: files.length - rows.length };
+}
+
+/** How many of `count` files show: all of them up to one past `max` ("+ 1" would only take the last one's place). */
+export const filesShown = (count: number, max = MESSAGE_FILES_SHOWN) => (count > max + 1 ? max : count);
+
+/**
+ * `message.meta.artifacts` entries we can show: each file once, at its newest version (where it first came). A live
+ * file may come without one (it is drawn as it is now, ADR 0196 §7) when the entry says its kind.
+ */
 export function artifactRefs(meta: Record<string, unknown> | undefined): ArtifactRef[] {
   const list = meta?.artifacts;
   if (!Array.isArray(list)) return [];
   const byId = new Map<string, ArtifactRef>();
   for (const r of list) {
     if (!r || typeof r !== "object" || typeof r.id !== "string") continue;
-    if (typeof r.version !== "number" && r.deleted !== true) continue;
+    if (typeof r.version !== "number" && r.deleted !== true && !isLiveFileKind(r.kind)) continue;
     const seen = byId.get(r.id) as { version?: number } | undefined;
     // Same file again: the newer version wins, in the first one's place.
     if (!seen || (typeof r.version === "number" && r.version >= (seen.version ?? 0))) byId.set(r.id, r as ArtifactRef);
   }
   return [...byId.values()];
+}
+
+/**
+ * The file whose comments are a message's talk (ADR 0199, addendum of 2026-12-14): the one picture, video, PDF or page
+ * it carries, when it carries only that. Such a message shows the file's comments line and no thread line, and
+ * "Responder" opens the comments. `artifactOf` reads a file as the app holds it: a page is told only by it.
+ */
+export function talkFileOf(
+  refs: ArtifactRef[],
+  artifactOf: (id: string) => Parameters<typeof mediaKindOfArtifact>[0],
+): string | null {
+  const [one, ...rest] = refs;
+  if (!one || rest.length > 0 || one.deleted) return null;
+  return (mediaKindOfType(one.contentType) ?? mediaKindOfArtifact(artifactOf(one.id))) ? one.id : null;
 }
 
 // ── Diffs ────────────────────────────────────────────────────────────────────
@@ -169,7 +229,8 @@ export function fileName(title: string, content: ArtifactContent | { kind: Artif
       .replace(/^-|-$/g, "")
       .toLowerCase() || "arquivo";
   const ext = {
-    document: "md",
+    // A document is a live file (ADR 0200): it downloads as Word unless another format is asked for.
+    document: "docx",
     table,
     diff: "patch",
     diagram: "mmd",
@@ -177,6 +238,10 @@ export function fileName(title: string, content: ArtifactContent | { kind: Artif
     block: "html",
     poll: "json",
     choices: "json",
+    // A live file downloads as what other apps open (ADR 0198).
+    spreadsheet: "xlsx",
+    slides: "pptx",
+    canvas: "json",
   }[content.kind];
   return `${slug}.${ext}`;
 }

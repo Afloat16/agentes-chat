@@ -1,13 +1,26 @@
-import { agentHoldsFor, desktopPicture, desktopStatus, stopAgentHold, TooManyError } from "@agenteschat/engine";
+import {
+  agentHoldsFor,
+  desktopPicture,
+  desktopStatus,
+  SHARED_SEAT,
+  stopAgentHold,
+  TooManyError,
+} from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
-import { BrowserHandoff } from "./browser";
+import { BrowserHandoff, SEAT_NOTE, SeatQuery } from "./browser";
 import { type AppDeps, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
 
 const tags = ["Agent desktop"];
 
 const AgentParams = OrgParams.extend({ agentId: z.uuid() });
 
-const DesktopStatus = z
+const PeekQuery = SeatQuery.extend({
+  peek: z.literal("1").optional().openapi({
+    description: "Said on a card, a header or a profile: a computer in standby isn't woken for it.",
+  }),
+});
+
+export const DesktopStatus = z
   .object({
     available: z.boolean(),
     reason: z.string().nullable().openapi({
@@ -45,6 +58,9 @@ const DesktopPicture = z
         width: z.number().int(),
         height: z.number().int(),
         capturedAt: z.string(),
+        kept: z.literal(true).optional().openapi({
+          description: "The last picture kept of the agent's browser, not its screen now.",
+        }),
       })
       .nullable(),
     reason: z.enum(["stopped", "hidden", "unavailable"]).nullable().openapi({
@@ -99,12 +115,15 @@ export function desktopRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "An agent's desktop: whether it can be shown and runs, who is in control, what this person may do",
-      request: { params: AgentParams },
+      description: SEAT_NOTE,
+      request: { params: AgentParams, query: PeekQuery },
       responses: { 200: json(DesktopStatus), ...errors },
     }),
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
-      return c.json(await desktopStatus(desktopDeps(), c.get("user").id, orgId, agentId), 200);
+      const { seat, peek } = c.req.valid("query");
+      const shared = seat === SHARED_SEAT;
+      return c.json(await desktopStatus(desktopDeps(), c.get("user").id, orgId, agentId, shared, peek === "1"), 200);
     },
   );
 
@@ -114,8 +133,10 @@ export function desktopRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/agents/{agentId}/desktop/picture",
       tags,
       security,
-      summary: "A recent picture of an agent's screen, for whoever may watch it; never starts a stopped one",
-      request: { params: AgentParams },
+      summary:
+        "A recent picture of an agent's screen, or the last kept of its browser, for whoever may watch it; never starts or wakes anything",
+      description: SEAT_NOTE,
+      request: { params: AgentParams, query: SeatQuery },
       responses: { 200: json(DesktopPicture), ...errors },
     }),
     async (c) => {
@@ -123,7 +144,9 @@ export function desktopRoutes(deps: AppDeps) {
       const userId = c.get("user").id;
       const limit = await deps.adapters.rateLimiter.consume(`desktop-picture:${userId}`, PICTURES_PER_MINUTE);
       if (!limit.allowed) throw new TooManyError("Slow down");
-      return c.json(await desktopPicture(desktopDeps(), userId, orgId, agentId), 200);
+      const shared = c.req.valid("query").seat === SHARED_SEAT;
+      c.header("Cache-Control", "no-store");
+      return c.json(await desktopPicture(desktopDeps(), userId, orgId, agentId, shared), 200);
     },
   );
 

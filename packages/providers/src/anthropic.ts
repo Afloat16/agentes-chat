@@ -6,16 +6,19 @@ import type {
   BetaTextBlockParam,
   BetaTool,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { MODEL_CATALOG } from "./catalog";
+import { effortWithin, listedEffort, MODEL_CATALOG } from "./catalog";
 import {
   type ContentBlock,
   deniedError,
+  hasToolImages,
   laidOut,
+  lostWithoutImages,
   type ModelMessage,
   type ModelProvider,
   type ModelRequest,
   type ModelResult,
   type PartialUsage,
+  PDF_MEDIA_TYPE,
   ProviderError,
   type StopReason,
   shortSaid,
@@ -29,6 +32,9 @@ const STRUCTURED_OUTPUT = "structured_output";
 
 /** Lets a request say what happens to thinking the API can no longer read back (`block_binding`). */
 const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
+const THINKING_UPDATES_BETA = "thinking-display-updates-2026-08-18";
+/** What a progress block says in place of work a stop cut short: no note of the model's. */
+const INTERRUPTED_NOTE = "This part of the response was interrupted before it finished.";
 
 /**
  * Anthropic Messages API, streaming. A client is created per call with the
@@ -67,16 +73,22 @@ const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
  * (each caches prompt prefixes by itself), fallbacks, eager input
  * streaming, `countTokens` and `output_config.format`. Structured output is a
  * `structured_output` tool, forced where `tool_choice: any` is honored, and
- * its input comes back as the reply's JSON text. Medium effort is sent as
- * `high`: Kimi and GLM take only low, high and max.
+ * its input comes back as the reply's JSON text. An endpoint's listed effort levels take precedence. Otherwise
+ * medium goes as `high` for Kimi and GLM. Tool results' images are left out too, unless `compat.images`
+ * says the model reads them (Claude served by Amazon Bedrock), or pictures alone where the model's row says `images`.
  */
 export function createAnthropicProvider(
   options: {
     /** The provider's id in `PROVIDERS`. */
     id?: string;
     baseURL?: string;
-    compat?: { toolChoiceAny: boolean };
+    compat?: { toolChoiceAny: boolean; images?: boolean; efforts?: readonly string[] };
     maxRetries?: number;
+    /**
+     * Ask models that hide their notes between tool calls for them (`thinking.display: "updates"`), sent to `onNote`.
+     * Default on. Thinking stays hidden either way, and every block goes back unchanged.
+     */
+    progressNotes?: boolean;
     /** Tests only: scripted transport. */
     fetch?: typeof fetch;
   } = {},
@@ -95,14 +107,15 @@ export function createAnthropicProvider(
 
   return {
     id,
-    async stream(input, { apiKey, workspaceId, onDelta }): Promise<ModelResult> {
+    async stream(input, { apiKey, workspaceId, onDelta, onNote }): Promise<ModelResult> {
       const request = laidOut(input);
+      const caching = request.promptCache !== false;
       const info = MODEL_CATALOG[request.model];
       const fallback = !compat && info?.serverSideFallback === true;
       const format = compat ? undefined : request.outputSchema;
       const answerSchema = compat ? request.outputSchema : undefined;
       const tools = [
-        ...toTools(request.tools ?? [], !compat, compat ? undefined : cacheControl(request)),
+        ...toTools(request.tools ?? [], !compat, compat || !caching ? undefined : cacheControl(request)),
         ...(answerSchema
           ? [
               {
@@ -120,7 +133,12 @@ export function createAnthropicProvider(
       // while the model thinks, so that answer goes without thinking, or unforced on a model that always thinks.
       const thinkingOff = (request.effort === "none" || forced) && info?.leastThinking === "off";
       const asked = thinkingOff && compat ? undefined : request.effort === "none" ? "low" : request.effort;
-      const effort = compat && asked === "medium" ? "high" : asked;
+      const effort =
+        compat?.efforts && asked
+          ? listedEffort(asked, compat.efforts)
+          : compat && asked === "medium"
+            ? "high"
+            : effortWithin(asked, info);
       const partial: PartialUsage = {
         inputTokens: null,
         cacheReadTokens: 0,
@@ -128,34 +146,42 @@ export function createAnthropicProvider(
         outputTokens: null,
         outputChars: 0,
       };
+      const textOnly = Boolean(compat && !compat.images);
+      const pictures = textOnly && info?.images === true;
+      const leftOut = textOnly && hasToolImages(request.messages, lostWithoutImages(pictures));
+      const updates = !compat && !thinkingOff && options.progressNotes !== false && info?.thinkingUpdates === true;
       const params = (withThinking: boolean) => {
         // `block_binding` is taken only with thinking on; the call made without thinking goes plain.
         const bind = withThinking && !compat && !thinkingOff;
         const betas = [
           ...(fallback ? ["server-side-fallback-2026-07-01"] : []),
           ...(bind ? [THINKING_BINDING_BETA] : []),
+          ...(updates ? [THINKING_UPDATES_BETA] : []),
         ];
         return {
           model: request.model,
           max_tokens: request.maxTokens,
           system: toSystem(request, compat ? undefined : room(request)),
-          // Another company's endpoint (DeepSeek, Kimi, Z.ai, MiniMax) isn't trusted to take images.
+          // Another company's endpoint (DeepSeek, Kimi, Z.ai, MiniMax) isn't trusted to take images, unless it or the
+          // model's row (`images`) says it does.
           messages: toMessageParams(
-            compat ? withoutImages(request.messages) : request.messages,
+            textOnly ? withoutImages(request.messages, request.model, pictures) : request.messages,
             id,
             withThinking,
-            cacheControl(request),
+            // Anthropic behind a compatible endpoint refuses a 1-hour breakpoint after the system's 5-minute ones.
+            !caching ? null : compat ? undefined : cacheControl(request),
           ),
-          ...(compat ? {} : { cache_control: { type: "ephemeral" as const } }),
+          ...(compat || !caching ? {} : { cache_control: { type: "ephemeral" as const } }),
           ...(tools.length > 0 ? { tools } : {}),
           ...(forced && thinkingOff ? { tool_choice: { type: "any" as const } } : {}),
           ...(thinkingOff
             ? { thinking: { type: "disabled" as const } }
-            : bind
+            : bind || updates
               ? {
                   thinking: {
                     type: "adaptive" as const,
-                    block_binding: { prefix_mismatch_behavior: "drop_block" as const },
+                    ...(updates ? { display: "updates" as const } : {}),
+                    ...(bind ? { block_binding: { prefix_mismatch_behavior: "drop_block" as const } } : {}),
                   },
                 }
               : {}),
@@ -201,7 +227,19 @@ export function createAnthropicProvider(
         const stream = client(apiKey, workspaceId).beta.messages.stream(params(withThinking), {
           signal: request.signal,
         });
+        // A progress note streams as one thinking block's deltas: told whole once its block ends. Only asked for: a
+        // model that summarizes its reasoning by default (Claude Opus 4.6) would tell that instead.
+        let note: string | null = null;
         stream.on("streamEvent", (event) => {
+          if (event.type === "content_block_start")
+            note = updates && event.content_block.type === "thinking" ? "" : null;
+          else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta" && note !== null)
+            note += event.delta.thinking;
+          else if (event.type === "content_block_stop" && note !== null) {
+            const said = note.trim();
+            note = null;
+            if (said && said !== INTERRUPTED_NOTE) onNote?.(said);
+          }
           if (event.type === "message_start") {
             partial.inputTokens = event.message.usage.input_tokens;
             partial.cacheReadTokens = event.message.usage.cache_read_input_tokens ?? 0;
@@ -246,6 +284,7 @@ export function createAnthropicProvider(
               : {}),
           },
           ...(Object.keys(dropped).length > 0 ? { thinking: { dropped } } : {}),
+          ...(leftOut ? { imagesLeftOut: true as const } : {}),
         };
       };
       const failure = (error: unknown) => {
@@ -322,9 +361,9 @@ const room = (request: ModelRequest) => ({
  * within the 4 allowed). Without `breakpoints` (another company's endpoint) they stay plain 5-minute ones.
  */
 function toSystem(request: ModelRequest, breakpoints?: { control: CacheControl; max: number }): BetaTextBlockParam[] {
-  const control = breakpoints?.control ?? { type: "ephemeral" as const };
+  const control = request.promptCache === false ? null : (breakpoints?.control ?? { type: "ephemeral" as const });
   if (typeof request.system === "string") {
-    return [{ type: "text", text: request.system, cache_control: control }];
+    return [{ type: "text", text: request.system, ...(control ? { cache_control: control } : {}) }];
   }
   const blocks = request.system.filter((b) => b.text.length > 0);
   const marked = blocks.filter((b) => b.cache);
@@ -332,7 +371,7 @@ function toSystem(request: ModelRequest, breakpoints?: { control: CacheControl; 
   return blocks.map((b) => ({
     type: "text" as const,
     text: b.text,
-    ...(kept.has(b) ? { cache_control: control } : {}),
+    ...(control && kept.has(b) ? { cache_control: control } : {}),
   }));
 }
 
@@ -362,7 +401,7 @@ function toMessageParams(
   messages: ModelMessage[],
   provider: string,
   withThinking = true,
-  control: CacheControl = { type: "ephemeral" },
+  control: CacheControl | null = { type: "ephemeral" },
 ): BetaMessageParam[] {
   let from = 0;
   messages.forEach((m, i) => {
@@ -377,7 +416,7 @@ function toMessageParam(
   message: ModelMessage,
   provider: string,
   thinking: boolean,
-  control: CacheControl,
+  control: CacheControl | null,
 ): BetaMessageParam {
   if (typeof message.content === "string") return { role: message.role, content: message.content };
   return { role: message.role, content: message.content.flatMap((b) => toBlockParam(b, provider, thinking, control)) };
@@ -387,12 +426,12 @@ function toBlockParam(
   block: ContentBlock,
   provider: string,
   thinking: boolean,
-  control: CacheControl,
+  control: CacheControl | null,
 ): BetaContentBlockParam[] {
   switch (block.type) {
     case "text":
       // The history's end keeps the prompt's TTL: a message after a pause still reads the conversation (token-trim B8).
-      return [{ type: "text", text: block.text, ...(block.cache ? { cache_control: control } : {}) }];
+      return [{ type: "text", text: block.text, ...(control && block.cache ? { cache_control: control } : {}) }];
     case "tool_use":
       return [{ type: "tool_use", id: block.id, name: block.name, input: block.input }];
     case "tool_result":
@@ -403,14 +442,22 @@ function toBlockParam(
           content: block.images?.length
             ? [
                 { type: "text", text: block.content },
-                ...block.images.map((i) => ({
-                  type: "image" as const,
-                  source: {
-                    type: "base64" as const,
-                    media_type: i.mediaType as "image/png" | "image/jpeg" | "image/gif" | "image/webp",
-                    data: i.data,
-                  },
-                })),
+                ...block.images.map((i) =>
+                  i.mediaType === PDF_MEDIA_TYPE
+                    ? {
+                        type: "document" as const,
+                        source: { type: "base64" as const, media_type: PDF_MEDIA_TYPE, data: i.data },
+                        ...(i.name ? { title: i.name } : {}),
+                      }
+                    : {
+                        type: "image" as const,
+                        source: {
+                          type: "base64" as const,
+                          media_type: i.mediaType as "image/png" | "image/jpeg" | "image/gif" | "image/webp",
+                          data: i.data,
+                        },
+                      },
+                ),
               ]
             : block.content,
           ...(block.isError ? { is_error: true } : {}),

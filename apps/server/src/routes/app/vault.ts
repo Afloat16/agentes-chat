@@ -4,17 +4,20 @@ import {
   createVaultItem,
   deleteVaultConnection,
   deleteVaultItem,
+  deleteVaultItems,
   getVaultItem,
   importVaultCsv,
   importVaultKeys,
   listVault,
   moveVaultItem,
   NotFoundError,
+  setVaultItemsAccess,
   syncVaultConnection,
   TooManyError,
   updateVaultConnection,
   updateVaultItem,
   VAULT_LIMITS,
+  VAULT_MAX_ITEMS,
   ValidationError,
   type VaultDeps,
   VaultRefusal,
@@ -66,9 +69,9 @@ const Title = z.string().trim().max(120).openapi({
 });
 const Description = z.string().trim().max(300);
 const Website = z.string().trim().min(1).max(2048);
-const Username = z.string().trim().max(200);
+export const Username = z.string().trim().max(200);
 /** Never trimmed: a password may start or end with a space. */
-const SecretValue = z.string().min(1).max(MAX_SECRET_BYTES);
+export const SecretValue = z.string().min(1).max(MAX_SECRET_BYTES);
 /** Its format is the engine's check (400 `vault.key_name_invalid`), a code the apps say in the person's words. */
 const KeyName = z
   .string()
@@ -291,6 +294,9 @@ const ImportInput = z
     }),
     scope: Scope,
     dryRun: z.boolean().openapi({ description: "`true`: only count what would happen; nothing is written." }),
+    access: VaultAccess.optional().openapi({
+      description: "For the new logins (absent: the scope's default). A login already saved keeps its own.",
+    }),
   })
   .openapi("VaultImportInput");
 
@@ -334,6 +340,11 @@ const KeysImportResult = z
 
 const MoveInput = z.object({ scope: Scope }).openapi("VaultMoveInput");
 
+const ItemIds = z.array(z.uuid()).min(1).max(VAULT_MAX_ITEMS);
+const BulkAccessInput = z.object({ ids: ItemIds, access: VaultAccess }).openapi("VaultBulkAccessInput");
+const BulkIdsInput = z.object({ ids: ItemIds }).openapi("VaultBulkIdsInput");
+const Kept = z.number().int().openapi({ description: "Chosen but left as they were (see the description)." });
+
 /**
  * "Save to the Vault" on a secret request's card (ADR 0144): the value once more, sent after its sealed box went to
  * the computer, so the server can seal it for the Vault.
@@ -361,7 +372,7 @@ export function vaultDepsOf(deps: AppDeps): VaultDeps {
   return {
     db: deps.db,
     keyWrapper: adapters.keyWrapper,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
+    keyWrappers: [adapters.keyWrapper],
     sources: adapters.vaultSources ?? {},
     pubsub: adapters.pubsub,
   };
@@ -443,6 +454,12 @@ export function vaultRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const overview = await listVault(vaultDepsOf(deps), c.get("user").id, orgId);
+      // The logins' websites a person saved or a password manager holds: their icons are kept (ADR 0278 §9).
+      const sites = overview.items.flatMap((i) => {
+        const host = i.website && !i.createdByAgentId ? URL.parse(i.website)?.hostname : null;
+        return host ? [host] : [];
+      });
+      if (sites.length > 0) void deps.extras?.siteIcons?.name(sites);
       noStore(c);
       return c.json(overview, 200);
     },
@@ -518,6 +535,43 @@ export function vaultRoutes(deps: AppDeps) {
       const { orgId, itemId } = c.req.valid("param");
       await deleteVaultItem(vaultDepsOf(deps), c.get("user").id, orgId, itemId);
       return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/vault/items/bulk/access",
+      tags,
+      security,
+      summary: "Change who has access to many items at once",
+      description:
+        "Each item gets `access`, checked for its scope as one item's is (a personal item takes only the agents); an external item stops following its connection. Items this person doesn't manage are left and counted in `kept`. 400 `vault.audience_invalid`, `vault.agents_invalid`.",
+      request: { params: OrgParams, body: body(BulkAccessInput) },
+      responses: { 200: json(z.object({ changed: z.number().int(), kept: Kept })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const { ids, access } = c.req.valid("json");
+      return c.json(await setVaultItemsAccess(vaultDepsOf(deps), c.get("user").id, orgId, ids, access), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/vault/items/bulk/delete",
+      tags,
+      security,
+      summary: "Delete many items at once",
+      description:
+        "As one item is deleted. Items this person doesn't manage, and a password manager's items still in it, are left and counted in `kept`.",
+      request: { params: OrgParams, body: body(BulkIdsInput) },
+      responses: { 200: json(z.object({ deleted: z.number().int(), kept: Kept })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      return c.json(await deleteVaultItems(vaultDepsOf(deps), c.get("user").id, orgId, c.req.valid("json").ids), 200);
     },
   );
 

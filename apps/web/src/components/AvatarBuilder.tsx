@@ -162,7 +162,6 @@ export function AvatarChoiceDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("portrait.ask.title")}
       closeLabel={t("common.close")}
-      width={600}
     >
       <DialogBody>
         <div className="avatar-ask">
@@ -269,6 +268,9 @@ export function AvatarBuilderDialog({
   );
 
   const wear = (next: PersonRecipe) => {
+    // A pick during a shuffle wins: its last face would replace it.
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
     setDraft(next);
     setTrying(null);
     setPop((n) => n + 1);
@@ -302,7 +304,6 @@ export function AvatarBuilderDialog({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.members(org.id) });
       void qc.invalidateQueries({ queryKey: keys.people(org.id) });
-      toast.show(t("portrait.saved"));
       onClose();
     },
     onError: () => toast.show(t("portrait.failed")),
@@ -375,7 +376,7 @@ export function AvatarBuilderDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("portrait.title")}
       closeLabel={t("common.close")}
-      width={840}
+      size="lg"
     >
       <Locked when={save.isPending}>
         <DialogBody>

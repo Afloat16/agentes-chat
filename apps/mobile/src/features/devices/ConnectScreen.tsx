@@ -8,8 +8,10 @@ import { useOrg } from "@/providers/org";
 import { Button, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, InkOrbit, Segmented } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note, Step, StepsCard } from "../ai/parts";
+import { RowBones } from "../roles/parts";
 import { CommandBlock, Gap, SettingsPage } from "../settings/parts";
 import { useMeId } from "../shared/hooks";
+import { BrowserScreen } from "./BrowserScreen";
 import { openComputer, openThisPhone } from "./DevicesScreen";
 import { type ConnectKind, joinFacts } from "./logic";
 import { ConnectedHero, DevicePortrait, JoinRequestCard } from "./parts";
@@ -18,12 +20,23 @@ import { useConnectLink, useDeviceMutation, useDevices } from "./queries";
 const openConnect = (kind: ConnectKind) => router.push({ pathname: "/settings/devices/connect", params: { kind } });
 
 /**
+ * Done, once the computer is in: the whole flow goes (its steps never stay under the computer's page, for the back to
+ * walk through again), back to the devices' list, and the computer's page opens over it.
+ */
+const finishOn = (machineId: string) => {
+  router.dismissTo("/settings/devices");
+  openComputer(machineId);
+};
+
+/**
  * "Conectar um dispositivo": this phone (its own guide), another computer through the desktop app on it, or a server
  * (or a computer without the app) with a one-line link, which works once for 10 minutes and grants nothing by itself:
  * the computer that runs it asks to join, live here.
  */
-export function ConnectScreen({ kind }: { kind: ConnectKind | null }) {
+export function ConnectScreen({ kind, profile }: { kind: ConnectKind | null; profile?: string }) {
   const { t } = useTranslation();
+  const browsers = useDevices().data?.browsers;
+  if (kind === "browser") return <BrowserScreen profile={profile} />;
   if (kind === "app") return <AppFlow />;
   if (kind) return <LinkFlow kind={kind} />;
   const ios = Platform.OS === "ios";
@@ -55,6 +68,15 @@ export function ConnectScreen({ kind }: { kind: ConnectKind | null }) {
           chevron
           onPress={() => openConnect("server")}
         />
+        {browsers ? (
+          <GroupedRow
+            icon="globe"
+            label={t("devices.browser.title")}
+            sub={t("devices.browser.line")}
+            chevron
+            onPress={() => openConnect("browser")}
+          />
+        ) : null}
       </GroupedList>
       <GroupedFooter>{t("mobile.devices.connect.appNote")}</GroupedFooter>
     </SettingsPage>
@@ -82,7 +104,7 @@ function AppFlow() {
       {...(found
         ? {
             bottom: (
-              <Button variant="primary" wide label={t("mobile.common.done")} onPress={() => openComputer(found.id)} />
+              <Button variant="primary" wide label={t("mobile.common.done")} onPress={() => finishOn(found.id)} />
             ),
           }
         : {})}
@@ -140,7 +162,7 @@ function LinkFlow({ kind }: { kind: "server" | "computer" }) {
                 variant="primary"
                 wide
                 label={t("mobile.common.done")}
-                onPress={() => (state.machineId ? openComputer(state.machineId) : undefined)}
+                onPress={() => (state.machineId ? finishOn(state.machineId) : undefined)}
               />
             ),
           }
@@ -180,6 +202,11 @@ function LinkFlow({ kind }: { kind: "server" | "computer" }) {
               <Gap />
               {link ? (
                 <CommandBlock command={link.commands[shell]} copiedTitle={t("mobile.devices.connect.copied")} />
+              ) : make.isPending ? (
+                // The line's place while it is made: nothing jumps when it comes.
+                <GroupedList>
+                  <RowBones name={80} />
+                </GroupedList>
               ) : null}
               <GroupedFooter>{t("mobile.devices.connect.once")}</GroupedFooter>
             </>

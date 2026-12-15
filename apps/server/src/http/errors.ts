@@ -1,3 +1,4 @@
+import { VoiceServiceError } from "@agenteschat/adapters";
 import {
   BudgetExceededError,
   ConflictError,
@@ -7,11 +8,13 @@ import {
   MachineRequestError,
   MissingCredentialError,
   NotFoundError,
+  PersonLimitError,
   runErrorDetail,
   TooManyError,
   UnauthorizedError,
   ValidationError,
 } from "@agenteschat/engine";
+import { ProviderError, providerCause } from "@agenteschat/providers";
 import type { Hook } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
 import type { Context, Env } from "hono";
@@ -93,9 +96,24 @@ function domainError(error: unknown): [ContentfulStatusCode, string, string, Rec
   if (error instanceof ValidationError) return [400, error.code, error.message, error.params];
   if (error instanceof TooManyError) return [429, error.code, error.message, error.params];
   if (error instanceof BudgetExceededError) return [402, "budget_exceeded", error.message, { agentId: error.agentId }];
+  // A person's own monthly AI limit (ADR 0141), reached by a call made for them (pictures on a canvas, ADR 0197).
+  if (error instanceof PersonLimitError) return [402, "person_limit", error.message];
+  // A model provider's failure on a call a route made: who answered and why, never its raw body. A 503, as a 502 never
+  // reaches the app behind Cloudflare.
+  if (error instanceof ProviderError) {
+    const cause = providerCause(error);
+    return [
+      503,
+      "provider_error",
+      error.message,
+      { ...(error.provider ? { provider: error.provider } : {}), ...(cause ? { cause } : {}) },
+    ];
+  }
   if (error instanceof MissingCredentialError) {
+    const detail = runErrorDetail(error.message);
+    if (detail?.errorCode === "run.credential_unreadable") return [400, "credential_unreadable", error.message];
     // `provider`: the one whose key is missing, when the message names it (the app says it in the person's words).
-    const provider = runErrorDetail(error.message)?.errorParams?.provider;
+    const provider = detail?.errorParams?.provider;
     return [400, "missing_credential", error.message, provider ? { provider } : undefined];
   }
   // A connected computer (ADR 0025, ADR 0036) that can't take the request now.
@@ -105,6 +123,10 @@ function domainError(error: unknown): [ContentfulStatusCode, string, string, Rec
   }
   // Not a 502: behind Cloudflare an origin's 502 never reaches the app (Cloudflare shows its own page instead).
   if (error instanceof MachineRequestError) return [503, `machine.${error.code}`, error.message];
+  // The calls' voice service (ADR 0298) didn't answer: its message names our own paths, never shown.
+  if (error instanceof VoiceServiceError) {
+    return [503, "call.service_down", "Calls aren't answering right now, try again in a minute"];
+  }
   // Hono's own refusals: a body that isn't the JSON or form it claims to be (a dropped upload too).
   if (error instanceof HTTPException && error.status < 500) return [error.status, "invalid_request", error.message];
   return null;

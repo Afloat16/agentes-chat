@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DeviceAudience, DeviceStatus, PhoneDevice } from "@agenteschat/client";
 import { placeOf, subtitleOf } from "../../src/features/activity/logic";
 import {
   androidStage,
   audienceText,
+  computerPortrait,
   connectKindOf,
   deviceHref,
   deviceNoticeOf,
@@ -65,6 +68,18 @@ describe("a device's state, as its chip and the words after it", async () => {
       "with Ana's iMac",
     );
     expect(statusView(t, { kind: "busy", running: 1, max: 1 }, when).label).toBe("Busy 1/1");
+    const move = { kind: "moving", since: AT, eta: null, detail: null, away: true };
+    const moving = statusView(t, { kind: "moving", since: AT, maintenance: move }, when);
+    expect([moving.label, moving.line]).toEqual(["Moving servers", "Moving to a new server… back in a few minutes"]);
+    const dropped = statusView(t, { kind: "offline", lastSeenAt: AT, cause: "dropped" }, when);
+    expect(dropped.label).toBe("Offline");
+    expect(dropped.line).toStartWith("connection dropped at ");
+  });
+  test("a computer just gone reads Reconnecting, back by itself, with the spinner, never offline", () => {
+    const maintenance = { kind: "reconnecting", since: AT, eta: null, detail: null, away: true };
+    const v = statusView(t, { kind: "moving", since: AT, maintenance }, when);
+    expect([v.label, v.icon, v.line]).toEqual(["Reconnecting", "spin", "Reconnecting… back in a few minutes"]);
+    expect(computerPortrait({ os: "darwin", status: { kind: "moving", since: AT, maintenance } }).state).toBe("online");
   });
 });
 
@@ -176,6 +191,8 @@ describe("notices, waits and facts", async () => {
       device: "Pixel 8",
       forUserId: "rui",
       doing: "Recording a test video",
+      tool: null,
+      path: null,
     });
     expect(d ? deviceHref(d) : null).toBe("/settings/devices/phone/p1");
     expect(deviceHref({ phoneId: "../x", machineId: null })).toBe("/settings/devices");
@@ -188,6 +205,57 @@ describe("notices, waits and facts", async () => {
     expect(deviceNoticeTitle(en, { ...d, kind: "device.join_request", device: "build-box" }, "", "", "Acme")).toBe(
       "build-box wants to join Acme",
     );
+    // Someone asks the viewer to turn a tool on: the tool in words, from `latest.reason`.
+    const ask = deviceNoticeOf({
+      kind: "device.tool_request" as never,
+      source: { machineId: "k1", label: "Sam's MacBook" } as never,
+      latest: { reason: "browser" },
+    });
+    expect(ask).toMatchObject({ kind: "device.tool_request", machineId: "k1", tool: "browser" });
+    if (ask)
+      expect(deviceNoticeTitle(en, ask, "Rui", "", "")).toBe(
+        "Rui asks you to turn on the browser on your Sam's MacBook",
+      );
+    // Or to install a coding CLI there.
+    const install = deviceNoticeOf({
+      kind: "device.cli_request" as never,
+      source: { machineId: "k1", label: "Sam's PC" } as never,
+      latest: { reason: "claude" },
+    });
+    expect(install).toMatchObject({ kind: "device.cli_request", machineId: "k1", tool: "claude" });
+    if (install)
+      expect(deviceNoticeTitle(en, install, "Rui", "", "")).toBe(
+        "Rui asks you to install Claude Code on your Sam's PC",
+      );
+    // Or an agent waits for a folder there: the folder in the line, and the row opens the computer.
+    const folder = deviceNoticeOf({
+      kind: "device.folder_request" as never,
+      source: { machineId: "k1", label: "Sam's MacBook" } as never,
+      latest: { title: "/Users/sam/Music", text: "the playlist" },
+    });
+    expect(folder).toMatchObject({ kind: "device.folder_request", machineId: "k1", path: "/Users/sam/Music" });
+    if (folder) {
+      expect(deviceNoticeTitle(en, folder, "Rui", "", "")).toBe(
+        "Rui asks for the folder /Users/sam/Music on your Sam's MacBook",
+      );
+      expect(deviceHref(folder)).toBe("/settings/devices/k1");
+    }
+    // A computer paired before lends its internet now (ADR 0237): said plainly, in the person's language, opening it.
+    const lent = deviceNoticeOf({
+      kind: "device.internet_shared" as never,
+      source: { machineId: "k1", label: "Sam's MacBook" } as never,
+      latest: { title: "Sam's MacBook" },
+    });
+    expect(lent).toMatchObject({ kind: "device.internet_shared", machineId: "k1", device: "Sam's MacBook" });
+    if (lent) {
+      expect(deviceNoticeTitle(en, lent, "", "", "")).toBe(
+        "Agents now open websites through the internet of Sam's MacBook",
+      );
+      expect(deviceNoticeTitle(pt, lent, "", "", "")).toBe(
+        "Agora os agentes abrem sites pela internet de Sam's MacBook",
+      );
+      expect(deviceHref(lent)).toBe("/settings/devices/k1");
+    }
   });
   test("an inbox row of a device's notice says only what the agent is doing under its title", () => {
     const n = {
@@ -199,6 +267,9 @@ describe("notices, waits and facts", async () => {
     expect(placeOf(n)).toBe("");
     const waiting = { ...(n as object), kind: "device.waiting", latest: { title: "Rui" } } as never;
     expect(subtitleOf(waiting, () => "")).toBe("");
+    // A lent internet's row says what lending keeps out, in the person's language.
+    const lent = { kind: "device.internet_shared", source: { machineId: "k1" }, latest: { title: "Sam's MacBook" } };
+    expect(subtitleOf(lent as never, (w) => w.key)).toBe("devices.notice.internetSharedLine");
   });
   test("a wait for a device, from either place the run says it", () => {
     expect(
@@ -220,10 +291,11 @@ describe("notices, waits and facts", async () => {
   });
 
   test("connecting another computer: through its app, or one line; the app's Allow named as the app names it", () => {
-    expect(["app", "server", "computer", "phone", undefined].map(connectKindOf)).toEqual([
+    expect(["app", "server", "computer", "browser", "phone", undefined].map(connectKindOf)).toEqual([
       "app",
       "server",
       "computer",
+      "browser",
       null,
       null,
     ]);
@@ -232,4 +304,36 @@ describe("notices, waits and facts", async () => {
     );
     expect(pt("mobile.devices.connect.appConnected", { name: "Mac mini da Ana" })).toBe("Conectado: Mac mini da Ana");
   });
+});
+
+test("a folder an agent waits for on my computer: its card says No from here, never a yes", () => {
+  const source = readFileSync(join(import.meta.dir, "../../src/features/devices/notices.tsx"), "utf8");
+  const card = source.slice(source.indexOf("function FolderNotice"), source.indexOf("function ToolNotice"));
+  expect(card).toContain("useRefuseFolderRequest(");
+  expect(card).toContain('label={t("devices.notice.no")}');
+  expect(card).toContain("refuse.mutate(");
+  expect(card).not.toMatch(/allow/i);
+});
+
+test("an agent asks for my phone in a code session: the phone reads the shared words (ADR 0215 §18)", async () => {
+  const en = await translator("en");
+  const pt = await translator("pt-BR");
+  expect(en("devices.notice.onceSession")).toBe("Allow for this session");
+  expect(en("devices.notice.sessionLine")).toBe(
+    "It's for a code session: everyone in it, now or later, sees its screen while the session is open.",
+  );
+  for (const key of ["devices.notice.onceSession", "devices.notice.sessionLine"]) {
+    expect(pt(key)).not.toBe(key);
+    expect(pt(key)).not.toBe(en(key));
+  }
+});
+
+test("a simulator's screen: Start or Shut down from the shared choice, its toast, the computer's refusal in words", () => {
+  const source = readFileSync(join(import.meta.dir, "../../src/features/devices/PhoneScreen.tsx"), "utf8");
+  expect(source).toContain("const powers = powerChoice(p);");
+  expect(source).toContain("api.devices.powerPhone(orgId, v.id, v.on)");
+  expect(source).toContain('t(powers === "start" ? "devices.power.start" : "devices.power.stop")');
+  expect(source).toContain("disabled={power.isPending}");
+  expect(source).toContain('t(on ? "devices.power.starting" : "devices.power.stopped", { name: p.name })');
+  expect(source).toMatch(/onError: \(err\) => toast\(\{ title: errorText\(t, err\)/);
 });

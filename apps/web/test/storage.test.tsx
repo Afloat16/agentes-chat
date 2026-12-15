@@ -5,7 +5,7 @@ setupDom();
 
 import { keys, type StoragePlatform } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, type FakeState, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
+import { createFakeApi, type FakeState, fakeMachinesOf, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { createMockStorage } from "./fakes/storage";
 import { renderApp, screen, settle } from "./render";
 
@@ -35,19 +35,40 @@ const poll = async (r: Rendered, times: number) => {
   }
 };
 
-const fillBucket = async (bucket: string) => {
-  const s = within(section());
-  await type(s.getByLabelText("Endpoint"), "https://s3.amazonaws.com");
-  await type(s.getByLabelText("Região"), "sa-east-1");
-  await type(s.getByLabelText("Bucket"), bucket);
-  await type(s.getByLabelText("Access key"), "AKIAEXAMPLE1234");
-  await type(s.getByLabelText("Secret"), "secret-value-9876");
+const ownStorage = () => within(section()).getByRole("radio", { name: /Seu próprio armazenamento/ });
+const dialog = (name?: string) => screen().getByRole("dialog", name ? { name } : {});
+const footer = (name: string) => within(dialog()).getByRole("button", { name });
+const fieldLabels = () => [...dialog().querySelectorAll(".ac-field__label")].map((l) => l.textContent);
+const openConnect = async () => {
+  await click(ownStorage());
+  await click(within(section()).getByRole("button", { name: "Conectar um armazenamento" }));
+  await settle(2);
 };
-const testConnection = async () => {
-  await click(within(section()).getByRole("button", { name: "Testar conexão" }));
+const pick = async (service: string) => {
+  await click(within(dialog()).getByRole("button", { name: new RegExp(service) }));
+  await settle(2);
+};
+const R2_ENDPOINT = "https://4f1c0a7e.r2.cloudflarestorage.com";
+const fillR2 = async (bucket: string) => {
+  const d = within(dialog());
+  await type(d.getByLabelText("Nome do bucket"), bucket);
+  await type(d.getByLabelText("ID da chave de acesso"), "AKIAEXAMPLE1234");
+  await type(d.getByLabelText("Chave de acesso secreta"), "secret-value-9876");
+  await type(d.getByLabelText("Endereço do R2"), R2_ENDPOINT);
+};
+const testConnection = async (name = "Testar conexão") => {
+  await click(footer(name));
   await settle(4);
 };
-const activate = () => within(section()).getByRole("button", { name: "Ativar" });
+/** "Connect storage" → Cloudflare R2 → the fields → test → Activate. */
+const connectR2 = async (bucket: string) => {
+  await openConnect();
+  await pick("Cloudflare R2");
+  await fillR2(bucket);
+  await testConnection();
+  await click(footer("Ativar"));
+  await settle(4);
+};
 
 describe("Configurações → Armazenamento", () => {
   test("members don't see it", async () => {
@@ -65,7 +86,7 @@ describe("Configurações → Armazenamento", () => {
     // The page's title names the card, so the choices come first, and the radio alone says which is in use.
     expect(s.querySelector("h2, h3")).toBeNull();
     expect(s.textContent?.indexOf("Este servidor")).toBe(0);
-    expect(text(server.closest("label"))).toBe("Este servidorOs arquivos ficam no disco dele.Nenhum arquivo");
+    expect(text(server.closest("label"))).toBe("Este servidorOs arquivos ficam no disco dele.Nenhum arquivo ainda");
     // Our storage is the Cloud's: never said where the server is someone's own.
     expect(s.textContent).not.toMatch(/nosso armazenamento|Armazenamento do agentes/);
     // No native Google Drive or OneDrive is coming (they connect through Conectores): never promised here.
@@ -105,9 +126,105 @@ describe("Configurações → Armazenamento", () => {
     const ours = within(section()).getByRole("radio", { name: /Armazenamento do agentes/ });
     expect(ours.getAttribute("aria-checked")).toBe("true");
     expect(text(ours.closest("label"))).toBe(
-      "Armazenamento do agentes.chatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo",
+      "Armazenamento do agentes.chatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo ainda",
     );
     expect(section().textContent).not.toContain("Este servidor");
+  });
+
+  test("the workspace computer's disk: a bar by what takes it, each kind named with its amount, then what is free", async () => {
+    const api = createFakeApi(withRightHand(seedState()));
+    const machines = fakeMachinesOf.get(api);
+    const parts = { projects: 40, apps: 15, agents: 60, caches: 12.5, system: 0 };
+    machines?.setSetup({ state: "ready", machineId: "machine_1" });
+    const m = machines?.pair({
+      name: "Computador da Acme",
+      kind: "managed",
+      os: "other",
+      disk: { freeGb: 50, use: 0.75, sharedGb: 2, sizeGb: 200, parts },
+    });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    const card = screen().getByRole("region", { name: "Computador do workspace" });
+    expect(text(card.querySelector(".ac-card__head"))).toContain("150 GB de 200 GB em uso");
+    const bar = within(card).getByRole("meter", { name: "Disco do computador do workspace" });
+    // A kind that takes nothing draws nothing; what no kind covers is Other, its piece last.
+    expect(bar.querySelectorAll(".ac-meter__seg")).toHaveLength(5);
+    expect([...card.querySelectorAll(".plan-legend__item")].map(text)).toEqual([
+      "Projetos e código 40 GB",
+      "Apps e ferramentas 15 GB",
+      "Arquivos dos agentes 60 GB",
+      "Caches e temporários 13 GB",
+      "Outros 23 GB",
+      "Livre 50 GB",
+    ]);
+    // Room to spare: no warning.
+    expect(card.querySelector(".ac-setnote")).toBeNull();
+
+    // Filling up: what is left and the way out, an agent asked to clear caches.
+    cleanup();
+    if (m) machines?.patch(m.id, { disk: { freeGb: 16, use: 0.92, sharedGb: 2, sizeGb: 200, parts } });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    const full = screen().getByRole("region", { name: "Computador do workspace" });
+    expect(text(full.querySelector(".ac-setnote"))).toBe(
+      "Quase cheio, restam 16 GB. Um agente pode limpar caches e arquivos temporários e apagar o que ninguém usa mais.",
+    );
+    await click(within(full).getByRole("button", { name: "Peça ao Lodi" }));
+    await settle(4);
+    expect(document.body.textContent).toContain(
+      "Libere espaço no computador do workspace: limpe caches e arquivos temporários",
+    );
+  });
+
+  test("almost out of room on the Cloud: the bigger disk another plan gives, the way there for the payer, whom to ask for others", async () => {
+    const offer = async (payer: { you: boolean; name: string | null }, use: number) => {
+      cleanup();
+      const api = createFakeApi(
+        seedState({
+          authConfig: { ...seedState().authConfig, billingUrl: "https://billing.example.com" },
+          limits: {
+            members: { used: 2, limit: 5, payer },
+            storage: { usedBytes: 0, limitBytes: null, ownStorage: false },
+            uploads: { usedBytes24h: 0, limitBytesPerDay: null },
+            biggerDisk: { gb: 1000 },
+          },
+        }),
+      );
+      fakeMachinesOf.get(api)?.setSetup({ state: "ready", machineId: "machine_1" });
+      fakeMachinesOf.get(api)?.pair({
+        name: "Computador da Acme",
+        kind: "managed",
+        os: "other",
+        disk: { freeGb: 500 * (1 - use), use, sharedGb: 2, sizeGb: 500 },
+      });
+      await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+      await settle(5);
+      return screen().getByRole("region", { name: "Computador do workspace" });
+    };
+    // Filling up, not yet at the last line: no offer.
+    expect(text(await offer({ you: true, name: null }, 0.9))).not.toContain("1.000 GB");
+    const payer = await offer({ you: true, name: null }, 0.96);
+    expect(text(payer)).toContain("Outro plano vem com 1.000 GB de armazenamento.");
+    expect(within(payer).getByRole("button", { name: "Ver o plano" })).toBeTruthy();
+    const other = await offer({ you: false, name: "Bia" }, 0.96);
+    expect(text(other)).toContain("Outro plano vem com 1.000 GB de armazenamento. Peça a Bia, que paga o plano.");
+    expect(within(other).queryByRole("button", { name: "Ver o plano" })).toBeNull();
+  });
+
+  test("the workspace computer before it measured its disk: its use, and that what takes it is being measured", async () => {
+    const api = createFakeApi(seedState());
+    fakeMachinesOf.get(api)?.pair({
+      name: "Computador da Acme",
+      kind: "managed",
+      os: "other",
+      disk: { freeGb: 150, use: 0.25, sharedGb: null },
+    });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    const card = screen().getByRole("region", { name: "Computador do workspace" });
+    expect(text(card)).toContain("50 GB de 200 GB em uso");
+    expect(text(card)).toContain("Medindo o que ocupa o espaço.");
+    expect(card.querySelectorAll(".ac-meter__seg")).toHaveLength(0);
   });
 
   test("the option in use says what its files take: on this server's disk with what is free, in its database or bucket, on the Cloud", async () => {
@@ -138,7 +255,7 @@ describe("Configurações → Armazenamento", () => {
     const folder: StoragePlatform = { kind: "disk", folder: "/Users/walter/.agentes/files" };
     const empty = { platformBytes: 0, ownBucketBytes: 0, disk: { sizeBytes: 2048 * GB, freeBytes: 1.5 * 1024 * GB } };
     expect((await lines({ storagePlatform: folder, storageUsage: empty }))[1]).toBe(
-      "Nenhum arquivo · 1,5 TB livres no disco",
+      "Nenhum arquivo ainda · 1,5 TB livres no disco",
     );
     // A database or a bucket says what it holds, with no disk of the server's to tell.
     const held = (platformBytes: number) => ({ platformBytes, ownBucketBytes: 0, disk: null });
@@ -161,8 +278,48 @@ describe("Configurações → Armazenamento", () => {
     // The Cloud keeps them on its own disk too, which every workspace there shares: its server sends no disk, so the
     // line is the workspace's files alone.
     const cloudDisk = { storagePlatform: { kind: "disk", folder: null } as StoragePlatform, storageUsage: held(0) };
-    expect((await lines(cloudDisk, { cloud: true }))[1]).toBe("Nenhum arquivo");
-    expect((await lines(cloudDisk, { cloud: true, en: true }))[1]).toBe("No files");
+    expect((await lines(cloudDisk, { cloud: true }))[1]).toBe("Nenhum arquivo ainda");
+    expect((await lines(cloudDisk, { cloud: true, en: true }))[1]).toBe("No files yet");
+  });
+
+  test("storage is one bar against the plan's number: the files and the workspace computer, then what is free", async () => {
+    const api = createFakeApi(
+      withRightHand(
+        seedState({
+          storageUsage: { platformBytes: 3.2 * GB, ownBucketBytes: 0, disk: null },
+          limits: {
+            members: { used: 2, limit: null },
+            storage: { usedBytes: 3.2 * GB, limitBytes: 200 * GB, ownStorage: false },
+            uploads: { usedBytes24h: 0, limitBytesPerDay: null },
+          },
+        }),
+      ),
+    );
+    const machines = fakeMachinesOf.get(api);
+    machines?.setSetup({ state: "ready", machineId: "machine_1" });
+    const parts = { projects: 40, apps: 15, agents: 60, caches: 12.5, system: 0 };
+    machines?.pair({
+      name: "Computador da Acme",
+      kind: "managed",
+      os: "other",
+      disk: { freeGb: 60, use: 0.71, sharedGb: 2, sizeGb: 210, parts },
+    });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    const bar = within(section()).getByRole("meter", { name: "Armazenamento" });
+    expect(bar.querySelectorAll(".ac-meter__seg")).toHaveLength(2);
+    expect([...section().querySelectorAll(".storage-legend .plan-legend__item")].slice(0, 3).map(text)).toEqual([
+      "Arquivos 3,2 GB",
+      "Computador do workspace 150 GB",
+      "Livre 47 GB",
+    ]);
+    expect(text(section())).toContain("Vocês usaram 153 GB de 200 GB.");
+    // The computer's own card says what takes its part, with no bar, colors, size or free space of its own.
+    const card = screen().getByRole("region", { name: "Computador do workspace" });
+    expect(text(card.querySelector(".ac-card__head"))).toContain("150 GB em uso");
+    expect(within(card).queryByRole("meter")).toBeNull();
+    expect(card.querySelector(".ac-usage-swatch")).toBeNull();
+    expect(text(card)).not.toContain("Livre");
   });
 
   test("under a storage limit the meter says what the files take, and the option in use doesn't say it again", async () => {
@@ -186,7 +343,7 @@ describe("Configurações → Armazenamento", () => {
     ]);
   });
 
-  test("on its own bucket, that option says what the bucket holds; picked and not saved, the line stays put", async () => {
+  test("on its own storage, that option says its service, bucket and what it holds; picked and not saved, the line stays put", async () => {
     await go(
       seedState({
         storageUsage: {
@@ -197,15 +354,13 @@ describe("Configurações → Armazenamento", () => {
       }),
     );
     const server = () => within(section()).getByRole("radio", { name: /Este servidor/ });
-    const bucket = () => within(section()).getByRole("radio", { name: /Seu próprio bucket/ });
-    await click(bucket());
+    await click(ownStorage());
     expect(linesOf(server())).toEqual(["Os arquivos ficam no disco dele.", "2 GB de arquivos · 40 GB livres no disco"]);
-    expect(linesOf(bucket())).toEqual(["S3, R2, MinIO e outros compatíveis com S3."]);
-    await fillBucket("acme-arquivos");
-    await testConnection();
-    await click(activate());
-    await settle(4);
-    expect(linesOf(bucket())).toEqual(["S3, R2, MinIO e outros compatíveis com S3.", "1,2 GB de arquivos"]);
+    expect(linesOf(ownStorage())).toEqual(["Cloudflare R2, Amazon S3, Backblaze B2 ou outro compatível com S3."]);
+    // Picked, it offers the dialog: none of the bucket's fields on the page.
+    expect(within(section()).queryByLabelText("Endpoint")).toBeNull();
+    await connectR2("acme-arquivos");
+    expect(linesOf(ownStorage())).toEqual(["Cloudflare R2 · acme-arquivos", "1,2 GB de arquivos"]);
     expect(linesOf(server())).toEqual(["Os arquivos ficam no disco dele."]);
   });
 
@@ -249,63 +404,188 @@ describe("Configurações → Armazenamento", () => {
     }
   });
 
-  test("a failing step shows its error; Ativar waits for a passing test of the same settings", async () => {
+  test("Connect storage lists the services; each one's steps ask only for its own fields", async () => {
+    await go();
+    await openConnect();
+    const list = dialog("Onde fica o seu armazenamento?");
+    expect([...list.querySelectorAll(".storage-pick .ac-optrow__hit")].map((n) => n.textContent)).toEqual([
+      "Cloudflare R2",
+      "Amazon S3",
+      "Backblaze B2",
+      "Outro",
+    ]);
+    // No native Google Drive or OneDrive is coming (they connect through Conectores): never promised here either.
+    expect(list.textContent).not.toMatch(/Google Drive|OneDrive/);
+
+    await pick("Cloudflare R2");
+    expect(fieldLabels()).toEqual([
+      "Nome do bucket",
+      "ID da chave de acesso",
+      "Chave de acesso secreta",
+      "Endereço do R2",
+    ]);
+    // Cloudflare names the keys as the labels do: no line under them says it again. Its page opens in a new tab.
+    expect(dialog().textContent).not.toContain("No Cloudflare: Access Key ID");
+    expect(dialog().textContent).toContain("No Cloudflare: o endpoint, que termina em r2.cloudflarestorage.com.");
+    const r2 = within(dialog()).getByRole("link", { name: "Abrir o R2" });
+    expect(r2.getAttribute("target")).toBe("_blank");
+    expect(r2.getAttribute("href")).toStartWith("https://dash.cloudflare.com/");
+
+    await click(footer("Voltar"));
+    await pick("Amazon S3");
+    expect(fieldLabels()).toEqual(["Nome do bucket", "Região", "ID da chave de acesso", "Chave de acesso secreta"]);
+    // The policy waits for the bucket's name, then copies one that reaches that bucket alone.
+    let clip = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (v: string) => {
+          clip = v;
+        },
+      },
+    });
+    expect(within(dialog()).getByRole("button", { name: "Copiar a política" }).hasAttribute("disabled")).toBe(true);
+    await type(within(dialog()).getByLabelText("Nome do bucket"), "acme-arquivos");
+    await click(within(dialog()).getByRole("button", { name: "Copiar a política" }));
+    await settle(2);
+    expect(JSON.parse(clip).Statement[0].Resource).toBe("arn:aws:s3:::acme-arquivos");
+    expect(document.body.textContent).toContain("Política copiada, com o bucket acme-arquivos.");
+    // Tested with no region: it says so.
+    await testConnection();
+    expect(within(dialog()).getByText("Escolha a região")).toBeTruthy();
+    expect(dialog().textContent).toContain("Preencha este campo.");
+
+    await click(footer("Voltar"));
+    await pick("Backblaze B2");
+    // Another service is a new form: the bucket typed for Amazon S3 isn't here.
+    expect((within(dialog()).getByLabelText("Nome do bucket") as HTMLInputElement).value).toBe("");
+    expect(fieldLabels()).toEqual([
+      "Nome do bucket",
+      "Endpoint do bucket",
+      "ID da chave de acesso",
+      "Chave de acesso secreta",
+    ]);
+    expect(dialog().textContent).toContain("A chave principal da conta (master key) não funciona aqui.");
+
+    await click(footer("Voltar"));
+    await pick("Outro");
+    expect(fieldLabels()).toEqual(["Endpoint", "Região", "Bucket", "Prefixo (opcional)", "Access key", "Secret"]);
+    expect(within(dialog()).getByLabelText("Estilo de caminho")).toBeTruthy();
+  });
+
+  test("a failing step reads by its code with what to check there; Ativar waits for a passing test of the same settings", async () => {
     const { api } = await go();
-    await click(within(section()).getByRole("radio", { name: /Seu próprio bucket/ }));
-    expect(activate().hasAttribute("disabled")).toBe(true);
-    // Until the bucket is saved, the server's option says it's still the one in use, on its title's line: the
+    await click(ownStorage());
+    // Until the storage is saved, the server's option says it's still the one in use, on its title's line: the
     // description under them keeps the card's whole width.
     const inUse = () =>
       [...section().querySelectorAll(".ac-option__head")].filter((h) => h.textContent?.endsWith("Em uso"));
     expect(inUse().map((h) => h.textContent)).toEqual(["Este servidorEm uso"]);
     expect(inUse()[0]?.nextElementSibling?.textContent).toBe("Os arquivos ficam no disco dele.");
 
+    await openConnect();
+    await pick("Cloudflare R2");
+    expect(within(dialog()).queryByRole("button", { name: "Ativar" })).toBeNull();
     // Empty form: the test does not run, fields explain why.
     await testConnection();
-    expect(section().textContent).toContain("Preencha este campo.");
-    expect(section().textContent).toContain("Informe a access key e o secret.");
+    expect(dialog().textContent).toContain("Preencha este campo.");
+    expect(dialog().textContent).toContain("Informe as duas chaves.");
 
-    await fillBucket("acme-negado");
+    await fillR2("acme-negado");
     await testConnection();
-    const steps = within(section()).getByRole("region", { name: "Resultado do teste" });
+    const steps = within(dialog()).getByRole("region", { name: "Resultado do teste" });
     const write = steps.querySelector('[data-step="write"]');
     expect(write?.textContent).toContain("Escrever");
     expect(write?.textContent).toContain("Falhou");
-    expect(write?.textContent).toContain("AccessDenied: a chave não pode escrever neste bucket.");
+    // The reason in the person's language, by its code, never the server's English.
+    expect(write?.textContent).toContain("A chave não tem permissão para esta etapa.");
+    expect(write?.textContent).not.toContain("no permission");
     expect(steps.querySelector('[data-step="read"]')?.textContent).toContain("Não testado");
-    expect(steps.textContent).toContain("A conexão não passou no teste.");
-    expect(activate().hasAttribute("disabled")).toBe(true);
+    expect(text(steps)).toContain(
+      "No Cloudflare, confira se o token tem a permissão Object Read & Write e acesso ao bucket acme-negado.",
+    );
+    expect(footer("Testar de novo")).toBeTruthy();
 
-    await type(within(section()).getByLabelText("Bucket"), "acme-arquivos");
-    expect(section().textContent).toContain("As configurações mudaram. Teste de novo antes de ativar.");
+    await type(within(dialog()).getByLabelText("Nome do bucket"), "acme-arquivos");
+    expect(dialog().textContent).toContain("As configurações mudaram. Teste de novo antes de ativar.");
     await testConnection();
-    const ok = within(section()).getByRole("region", { name: "Resultado do teste" });
-    for (const step of ["write", "read", "list", "delete"]) {
-      expect(ok.querySelector(`[data-step="${step}"]`)?.textContent).toContain("Funcionou");
-    }
-    expect(activate().hasAttribute("disabled")).toBe(false);
+    expect(dialog().textContent).toContain(
+      "Conexão funcionando: gravamos, lemos, listamos e apagamos um arquivo de teste.",
+    );
+    expect(dialog().textContent).toContain(
+      "Arquivos antigos continuam onde estão. Novos arquivos vão para o seu bucket.",
+    );
+    expect(
+      within(dialog()).queryByRole("region", { name: "Resultado do teste" })?.querySelector("[data-step]"),
+    ).toBeFalsy();
 
-    // Changing anything asks for a new test.
-    await click(within(section()).getByLabelText("Estilo de caminho"));
-    expect(activate().hasAttribute("disabled")).toBe(true);
-    await click(within(section()).getByLabelText("Estilo de caminho"));
-    expect(activate().hasAttribute("disabled")).toBe(false);
-
-    await click(activate());
+    // Changing anything asks for a new test; changing it back finds the test that passed.
+    await type(within(dialog()).getByLabelText("ID da chave de acesso"), "AKIAEXAMPLE1235");
+    expect(within(dialog()).queryByRole("button", { name: "Ativar" })).toBeNull();
+    await type(within(dialog()).getByLabelText("ID da chave de acesso"), "AKIAEXAMPLE1234");
+    await click(footer("Ativar"));
     await settle(4);
-    const s = section();
+
+    expect(screen().queryByRole("dialog")).toBeNull();
+    expect(document.body.textContent).toContain("Armazenamento trocado para o seu bucket.");
     expect(inUse()).toEqual([]);
-    expect(s.textContent).toContain("Arquivos antigos continuam onde estão. Novos arquivos vão para o seu bucket.");
-    expect(s.textContent).toContain("Usando acme-arquivos em https://s3.amazonaws.com.");
-    // Keys are masked: only hints, inputs empty.
-    expect(s.textContent).toContain("Salva, termina em 1234. Deixe em branco para manter.");
-    expect(s.textContent).toContain("Salva, termina em 9876.");
-    expect((within(s).getByLabelText("Secret") as HTMLInputElement).value).toBe("");
-    expect(within(s).getByLabelText("Secret").getAttribute("type")).toBe("password");
-    expect(s.textContent).not.toContain("secret-value-9876");
     const config = await api.storage.get(ORG_ID);
-    expect(config.kind).toBe("s3");
+    // What the server got: R2's endpoint, region auto and path-style, filled in by the app.
+    expect(config.s3).toMatchObject({
+      provider: "r2",
+      endpoint: R2_ENDPOINT,
+      region: "auto",
+      bucket: "acme-arquivos",
+      pathStyle: true,
+    });
     expect(JSON.stringify(config)).not.toContain("secret-value");
+    expect(document.body.textContent).not.toContain("secret-value-9876");
+  });
+
+  test("Edit connection opens the saved service's steps, the keys blank and kept until replaced", async () => {
+    await go();
+    await connectR2("acme-arquivos");
+    await click(within(section()).getByRole("button", { name: "Editar conexão" }));
+    await settle(2);
+    const d = within(dialog("Editar o Cloudflare R2"));
+    expect((d.getByLabelText("Nome do bucket") as HTMLInputElement).value).toBe("acme-arquivos");
+    expect((d.getByLabelText("Endereço do R2") as HTMLInputElement).value).toBe(R2_ENDPOINT);
+    // Keys are masked: only hints, inputs empty.
+    const secret = d.getByLabelText("Chave de acesso secreta") as HTMLInputElement;
+    expect(secret.value).toBe("");
+    expect(secret.getAttribute("type")).toBe("password");
+    expect(dialog().textContent).toContain("Salva, termina em 1234. Deixe em branco para manter.");
+    expect(dialog().textContent).toContain("Salva, termina em 9876.");
+    // Blank keys are the saved ones: the test runs without them, then the main button saves.
+    await testConnection();
+    expect(footer("Salvar bucket")).toBeTruthy();
+    await click(footer("Cancelar"));
+    await settle(2);
+    expect(screen().queryByRole("dialog")).toBeNull();
+  });
+
+  test("storage saved before the service was said: named by its address, edited with today's fields", async () => {
+    const api = createFakeApi(seedState());
+    const s3 = {
+      endpoint: "https://minio.acme.test",
+      region: "us-east-1",
+      bucket: "acme-antigo",
+      prefix: null,
+      pathStyle: true,
+      accessKeyId: "AKOLD1111",
+      secretAccessKey: "old-secret-2222",
+    };
+    await api.storage.test(ORG_ID, s3);
+    await api.storage.save(ORG_ID, { kind: "s3", s3 });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    expect(linesOf(ownStorage())[0]).toBe("acme-antigo em minio.acme.test");
+    await click(within(section()).getByRole("button", { name: "Editar conexão" }));
+    await settle(2);
+    expect(fieldLabels()).toEqual(["Endpoint", "Região", "Bucket", "Prefixo (opcional)", "Access key", "Secret"]);
+    expect((within(dialog("Editar o armazenamento")).getByLabelText("Endpoint") as HTMLInputElement).value).toBe(
+      "https://minio.acme.test",
+    );
   });
 
   test("copy existing files shows progress, stops, resumes and finishes", async () => {
@@ -314,13 +594,8 @@ describe("Configurações → Armazenamento", () => {
         storageUsage: { platformBytes: 2 * GB, ownBucketBytes: 0, disk: { sizeBytes: 100 * GB, freeBytes: 40 * GB } },
       }),
     );
-    await click(within(section()).getByRole("radio", { name: /Seu próprio bucket/ }));
-    await fillBucket("acme-instavel");
-    await testConnection();
-    await click(activate());
-    await settle(4);
-    const bucket = () => within(section()).getByRole("radio", { name: /Seu próprio bucket/ });
-    expect(linesOf(bucket())).toEqual(["S3, R2, MinIO e outros compatíveis com S3.", "Nenhum arquivo"]);
+    await connectR2("acme-instavel");
+    expect(linesOf(ownStorage())).toEqual(["Cloudflare R2 · acme-instavel", "Nenhum arquivo ainda"]);
     await click(within(section()).getByRole("button", { name: "Copiar arquivos existentes" }));
     await settle(2);
     expect(within(section()).getByRole("meter", { name: "Progresso da cópia" })).toBeTruthy();
@@ -336,7 +611,7 @@ describe("Configurações → Armazenamento", () => {
     expect(within(section()).getByRole("meter").getAttribute("aria-valuenow")).toBe("120");
     // The bucket's card says what the copy took there, without reopening the page.
     await settle(3);
-    expect(linesOf(bucket())).toEqual(["S3, R2, MinIO e outros compatíveis com S3.", "2 GB de arquivos"]);
+    expect(linesOf(ownStorage())).toEqual(["Cloudflare R2 · acme-instavel", "2 GB de arquivos"]);
   });
 
   test("switch back to this server after confirming, or to agentes storage on the Cloud", async () => {
@@ -346,11 +621,7 @@ describe("Configurações → Armazenamento", () => {
       if (cloud) fakeMachinesOf.get(api)?.setSetup({ state: "ready", machineId: "machine_1" });
       await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
       await settle(5);
-      await click(within(section()).getByRole("radio", { name: /Seu próprio bucket/ }));
-      await fillBucket("acme-arquivos");
-      await testConnection();
-      await click(activate());
-      await settle(4);
+      await connectR2("acme-arquivos");
       return api;
     };
     const api = await back(false);

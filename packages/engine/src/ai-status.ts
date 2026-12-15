@@ -1,22 +1,36 @@
-import { and, asc, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
+import { and, asc, type Executor, eq, inArray, isNull, ne, schema } from "@agenteschat/db";
 import { ensureOpenRouterModels, isAutoModel, routerModelOf } from "@agenteschat/providers";
 import type { Agent } from "./agents";
-import { autoModelFor, autoProvider } from "./auto-model";
+import { type AutoLine, autoLine, autoModelFor, autoProvider } from "./auto-model";
 import { brainOf } from "./brain-settings";
-import { brainAccountFor, computerBrainUnavailable, mayFallBack, NO_AI_CODES } from "./brains/select";
-import { type BrainKind, isComputerBrain } from "./brains/types";
+import { brainAccountFor, computerBrainUnavailable, NO_AI_CODES } from "./brains/select";
+import {
+  BRAIN_PLAN_NAMES,
+  type BrainAccount,
+  type BrainKind,
+  type ComputerBrainKind,
+  isComputerBrain,
+} from "./brains/types";
 import type { ModelGateway } from "./gateway";
 import type { MachineStatus } from "./machine-hub";
-import { TASK_OFFLINE_GRACE_MS } from "./machine-tasks";
+import { reconnectEnds } from "./machines";
 import { missionTurnFor } from "./missions-engine";
-import { isRightHand, membersAmong, rightHandNoAiReason, rightHandPerson, thinkingAgent } from "./right-hand";
+import {
+  isRightHand,
+  membersAmong,
+  rightHandNoAiReason,
+  rightHandPerson,
+  rightHandStandIn,
+  thinkingAgent,
+} from "./right-hand";
 import { orgKeyProviders, orgModelProvider, type RoutingSetup } from "./router";
 import { planSignInsOf } from "./router-plan";
 import type { AgentRun } from "./runs";
+import { nextAccountPlan } from "./spill";
 
 /**
  * Whether an agent has an AI to think with (ADR 0061), from what the engine already uses: a key for its
- * model brain, or its computer brain's availability (with the model brain as the fallback). `waiting`:
+ * model brain, or its computer brain's availability (the API never stands in for it). `waiting`:
  * its computer is away for now (offline, paused, a plan limit), which is not "no AI". Computed per
  * request, with no cache and no secrets: no key is decrypted.
  */
@@ -25,26 +39,30 @@ export type AiState = "ready" | "no_ai" | "waiting";
 /**
  * Why an agent has no AI, as its card and the Connect dialog put it (`cli_missing`: its computer has no such CLI). The
  * team's right hand on a plan also says its computer is away or had a problem, its plan is at its limit (or its model's own limit, or
- * the region that model needs), the plan answers only its owner, the computer's runner needs an update, commands or
+ * the region that model needs), the plan answers only its owner, agentes.chat on the computer needs an update, commands or
  * the CLI are off there, or the plan's CLI there offers tools of its own (`rightHandNoAiReason`).
  */
-export type NoAiReason =
-  | "no_key"
-  | "not_signed_in"
-  | "no_computer"
-  | "cli_missing"
-  | "computer_away"
-  | "computer_failed"
-  | "cli_failed"
-  | "plan_limit"
-  | "model_limit"
-  | "model_region"
-  | "model_off"
-  | "plan_inactive"
-  | "commands_off"
-  | "plan_not_shared"
-  | "runner_outdated"
-  | "plan_tools";
+export const NO_AI_REASONS = [
+  "no_key",
+  "not_signed_in",
+  "no_computer",
+  "cli_missing",
+  "computer_away",
+  "computer_failed",
+  "cli_failed",
+  "plan_limit",
+  "model_limit",
+  "model_region",
+  "model_off",
+  "plan_inactive",
+  "commands_off",
+  "plan_not_shared",
+  "plans_not_yours",
+  "runner_outdated",
+  "plan_tools",
+  "account_on_hold",
+] as const;
+export type NoAiReason = (typeof NO_AI_REASONS)[number];
 
 export interface AgentAi {
   state: AiState;
@@ -54,12 +72,37 @@ export interface AgentAi {
    * With `not_signed_in`: the CLI whose own sign-in isn't there on the computer, the agent having no account of its
    * own (ADR 0041 §1).
    */
-  own?: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+  own?: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
   /**
    * Ready on an API key with Automático: the maker of the key it thinks with, which the apps name it by ("Claude"), as
    * the right hand's panel names its key. Asked with no run only (the apps' question).
    */
   provider?: string;
+  /**
+   * With `plans_not_yours`: the workspace has plans, but each serves only the person who connected it. `owner` is that
+   * person's name and `plan` what the plan is ("Claude"), for "o Claude daqui é só do Walter".
+   */
+  owner?: string;
+  plan?: string;
+  /**
+   * Ready only through a stand-in (`rightHandStandIn`): the right hand's own plan can't think now (`code`), so `via`
+   * answers for it, and its reply carries one line saying so.
+   */
+  standIn?: { via: string; plan: string; code: string };
+  /**
+   * Its own account's sign-in ended (`not_signed_in` on an account, not the computer's own): which account, on which
+   * computer and whose. `via`: the next account of the order that thinks for it meanwhile, by which it is ready; none
+   * when it is pinned to its account or no other has room.
+   */
+  signedOut?: {
+    accountId: string;
+    label: string;
+    machineId: string;
+    ownerUserId: string | null;
+    via?: string;
+    /** Not signed out: its provider put it on hold (`account_on_hold`), with the appeal link when there is one. */
+    hold?: { appealUrl?: string };
+  };
 }
 
 export interface AiStatusDeps {
@@ -69,32 +112,35 @@ export interface AiStatusDeps {
   machines?: { status(machineId: string): Promise<MachineStatus | null> } | null;
 }
 
-type AiAgent = Pick<
-  Agent,
-  "orgId" | "model" | "credentialId" | "brain" | "brainFallback" | "brainAccountId" | "machineId"
-> &
-  Partial<Pick<Agent, "builtin" | "ownerUserId" | "planForOthers">>;
+type AiAgent = Pick<Agent, "orgId" | "model" | "credentialId" | "brain" | "brainAccountId" | "machineId"> &
+  Partial<Pick<Agent, "builtin" | "ownerUserId" | "planForOthers" | "brainAccountPinned">>;
 
-/** The run being checked: a mission's turn thinks with the mission's brain, and background work never falls back. */
-type AiRun = Pick<AgentRun, "id" | "orgId" | "agentId" | "threadRootId" | "triggerMessageId" | "background">;
+/** The run being checked: a mission's turn thinks with the mission's brain. */
+type AiRun = Pick<AgentRun, "id" | "orgId" | "agentId" | "threadRootId" | "triggerMessageId">;
 
 const READY: AgentAi = { state: "ready" };
 
-/** The model brain can be called. `auto` isn't in the catalog: its provider's everyday model stands for it. */
-async function modelReady(deps: AiStatusDeps, agent: AiAgent): Promise<boolean> {
+/** The model brain can be called. `auto` isn't in the catalog: its line's everyday model stands for it. */
+export async function modelReady(deps: AiStatusDeps, agent: AiAgent): Promise<boolean> {
   if (!isAutoModel(agent.model)) return deps.gateway.hasModelCredential(agent);
-  const provider = await autoProvider(deps.db, agent).catch(() => "anthropic");
+  const { provider, endpoint } = await autoLine(deps.db, agent).catch((): AutoLine => ({ provider: "anthropic" }));
   // OpenRouter's line is its list.
   if (provider === "openrouter") await ensureOpenRouterModels();
-  const model = autoModelFor(provider, "medium");
-  // OpenRouter's list not read: `autoProvider` found its key, and a run waits the outage out.
+  const model = autoModelFor(provider, "medium", undefined, endpoint);
+  // OpenRouter's list not read: `autoLine` found its key, and a run waits the outage out.
   if (!model) return provider === "openrouter";
   return deps.gateway.hasModelCredential({ ...agent, model });
 }
 
-/** The card's reason for an unavailable code in `NO_AI_CODES`. */
+/** The card's reason for an unavailable code in `NO_AI_CODES` (`account_on_hold`: its provider holds its account). */
 export const noAiReasonOf = (code: string): NoAiReason =>
-  code === "not_logged_in" ? "not_signed_in" : code === "no_computer" ? "no_computer" : "cli_missing";
+  code === "not_logged_in"
+    ? "not_signed_in"
+    : code === "account_on_hold"
+      ? "account_on_hold"
+      : code === "no_computer"
+        ? "no_computer"
+        : "cli_missing";
 
 /** `not_logged_in` with no account of the agent's: the computer's own sign-in of that CLI isn't there (`own`). */
 export const ownNotSignedIn = (code: string, kind: BrainKind, account: unknown): Pick<AgentAi, "own"> =>
@@ -114,15 +160,33 @@ export async function agentAiState(
 ): Promise<AgentAi> {
   const person = run ? await rightHandPerson(deps.db, given, run) : (viewer ?? null);
   const agent = await thinkingAgent(deps.db, given, person);
-  // The workspace's plan while "Atende outras pessoas" is off: it thinks for nobody but its owner, so for no work
-  // nobody is behind either (its run refuses that as `plan_unattended`).
-  if (isRightHand(agent) && brainOf(agent.brain) !== "model" && !agent.planForOthers) {
-    if (person ? person !== agent.ownerUserId : background) return { state: "no_ai", reason: "plan_not_shared" };
-  }
   const mission = run ? await missionTurnFor(deps.db, run).catch(() => null) : null;
+  // The right hand never stays without an AI while another can think for it (ADR 0137 §7, amended 2026-11-15). A
+  // mission's turn keeps its session's computer (`resolveBrain`): only the key may take it over.
+  const standIn = async (code: string): Promise<AgentAi | null> => {
+    if (!isRightHand(agent)) return null;
+    const s = await rightHandStandIn(deps, agent, person, code, { keyOnly: Boolean(mission) }).catch(() => null);
+    return s ? { state: "ready", standIn: { via: s.via, plan: s.plan, code: s.code } } : null;
+  };
+  // The workspace's plan while it serves only its owner: it thinks for nobody else, so for no work nobody is behind
+  // either (its run refuses that as `plan_unattended`). A person it doesn't serve had no plan that does
+  // (`servingPlanFor`): the line names whose the plans are.
+  // A plan with no account names no computer: it has no owner to serve, and says so below (`no_computer`).
+  if (isRightHand(agent) && brainOf(agent.brain) !== "model" && agent.brainAccountId && !agent.planForOthers) {
+    if (person && person !== agent.ownerUserId)
+      return (
+        (await standIn("plan_not_shared")) ??
+        (await plansNotYours(deps.db, agent.orgId, person)) ?? { state: "no_ai", reason: "plan_not_shared" }
+      );
+    if (!person && background)
+      return (await standIn("plan_unattended")) ?? { state: "no_ai", reason: "plan_not_shared" };
+  }
   const kind = mission?.brain ?? brainOf(agent.brain);
   if (kind === "model") {
-    if (!(await modelReady(deps, agent))) return { state: "no_ai", reason: "no_key" };
+    if (!(await modelReady(deps, agent))) {
+      const notYours = person && isRightHand(agent) ? await plansNotYours(deps.db, agent.orgId, person) : null;
+      return notYours ?? { state: "no_ai", reason: "no_key" };
+    }
     if (run || !isAutoModel(agent.model)) return READY;
     const provider = await autoProvider(deps.db, agent).catch(() => null);
     return provider ? { state: "ready", provider } : READY;
@@ -135,27 +199,113 @@ export async function agentAiState(
   const unavailable =
     machineId && !deps.machines ? null : computerBrainUnavailable(kind, machineId, status, Date.now(), account);
   if (!unavailable) return READY;
-  if (mayFallBack(agent, { background: background || (run?.background ?? false) }) && (await modelReady(deps, agent)))
-    return READY;
+  const signedOut =
+    (unavailable.code === "not_logged_in" || unavailable.code === "account_on_hold") &&
+    account &&
+    machineId &&
+    isComputerBrain(kind)
+      ? await accountSignedOut(deps, agent, kind, machineId, account)
+      : undefined;
+  if (signedOut?.via) return { state: "ready", signedOut };
   if (NO_AI_CODES.has(unavailable.code))
-    return {
-      state: "no_ai",
-      reason: noAiReasonOf(unavailable.code),
-      ...ownNotSignedIn(unavailable.code, kind, account),
-    };
+    return (
+      (await standIn(unavailable.code)) ?? {
+        state: "no_ai",
+        reason: noAiReasonOf(unavailable.code),
+        ...ownNotSignedIn(unavailable.code, kind, account),
+        ...(signedOut ? { signedOut } : {}),
+      }
+    );
   // The right hand never waits for its plan (ADR 0137 §7): its background work has no AI while that plan can't think,
-  // unless its run waits for the computer first (`computerBackSoon`): one in standby, which it wakes, or one gone less
-  // than the outage grace (its runner dialing again). The codes left here are never `plan_hold` or `plan_unattended`.
-  const gone = status?.lastSeenAt ? Date.now() - Date.parse(status.lastSeenAt) : Number.POSITIVE_INFINITY;
-  const backSoon = status?.standby || (unavailable.code === "machine_offline" && gone < TASK_OFFLINE_GRACE_MS);
-  if (background && isRightHand(agent) && !backSoon)
-    return { state: "no_ai", reason: rightHandNoAiReason(unavailable.code) as NoAiReason };
+  // unless its run waits for the computer first (`computerBackSoon`): one in standby, which it wakes, or one still
+  // reconnecting (`reconnectEnds`: its runner dialing again). The codes left here are never `plan_hold` or
+  // `plan_unattended`.
+  const backSoon =
+    status?.standby ||
+    (unavailable.code === "machine_offline" && status !== null && Date.now() < reconnectEnds(status));
+  if (isRightHand(agent) && !backSoon) {
+    const stood = await standIn(unavailable.code);
+    if (stood) return stood;
+    if (background) return { state: "no_ai", reason: rightHandNoAiReason(unavailable.code) as NoAiReason };
+  }
   return { state: "waiting" };
 }
 
 /**
- * What an agent's background work (a routine, a widget's build) thinks with: never the model brain standing in for its
- * computer brain (ADR 0053 §6.4), and for the right hand the workspace's own AI, nobody's (ADR 0137 §11), which
+ * The agent's signed-out account, and the account its runs go on with meanwhile (`nextAccountPlan`, as the executor
+ * moves them): never for the right hand, whose stand-in is its own (`rightHandStandIn`).
+ */
+async function accountSignedOut(
+  deps: AiStatusDeps,
+  agent: AiAgent,
+  kind: ComputerBrainKind,
+  machineId: string,
+  account: BrainAccount,
+): Promise<NonNullable<AgentAi["signedOut"]>> {
+  const [row] = await deps.db
+    .select({ ownerUserId: schema.machineAccounts.createdBy })
+    .from(schema.machineAccounts)
+    .where(and(eq(schema.machineAccounts.orgId, agent.orgId), eq(schema.machineAccounts.id, account.id)));
+  const out = {
+    accountId: account.id,
+    label: account.label,
+    machineId,
+    ownerUserId: row?.ownerUserId ?? null,
+    ...(account.hold ? { hold: account.hold } : {}),
+  };
+  if (isRightHand(agent) || !agent.ownerUserId) return out;
+  const next = await nextAccountPlan(
+    { db: deps.db, ...(deps.machines ? { machines: deps.machines } : {}) },
+    {
+      orgId: agent.orgId,
+      ownerUserId: agent.ownerUserId,
+      brainAccountPinned: agent.brainAccountPinned ?? false,
+      builtin: agent.builtin ?? null,
+    },
+    { kind, account, session: { id: "", resume: false, machineId, cwd: "" } },
+    [account.id],
+  ).catch(() => null);
+  const to = next?.plan?.account;
+  if (!next?.plan || !to) return out;
+  // Someone else's account is named with its owner, as the run's details name it.
+  return { ...out, via: next.lenderName ? `${to.label} (${next.lenderName})` : to.label };
+}
+
+/**
+ * `plans_not_yours` for `person`: the workspace has a signed-in plan, but each serves only the person who connected it
+ * (ADR 0059 §3), named with the oldest one's owner. Null when there is none.
+ */
+async function plansNotYours(db: Executor, orgId: string, person: string): Promise<AgentAi | null> {
+  const { machineAccounts, organizationMembers, users } = schema;
+  const [row] = await db
+    .select({ kind: machineAccounts.kind, owner: users.name })
+    .from(machineAccounts)
+    .innerJoin(
+      organizationMembers,
+      and(
+        eq(organizationMembers.orgId, machineAccounts.orgId),
+        eq(organizationMembers.userId, machineAccounts.createdBy),
+      ),
+    )
+    .innerJoin(users, eq(users.id, machineAccounts.createdBy))
+    .where(
+      and(
+        eq(machineAccounts.orgId, orgId),
+        eq(machineAccounts.status, "active"),
+        eq(machineAccounts.serves, "owner"),
+        ne(machineAccounts.createdBy, person),
+      ),
+    )
+    .orderBy(asc(machineAccounts.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const plan = isComputerBrain(row.kind as BrainKind) ? BRAIN_PLAN_NAMES[row.kind as ComputerBrainKind] : "Claude";
+  return { state: "no_ai", reason: "plans_not_yours", owner: row.owner, plan };
+}
+
+/**
+ * What an agent's background work (a routine, a widget's build) thinks with: for the right hand the workspace's own AI,
+ * nobody's (ADR 0137 §11), which
  * neither answers work nobody asked for while it serves only its owner nor waits for its computer. Work a person set
  * up thinks for them first (`rightHandWorkAi`).
  */
@@ -188,12 +338,12 @@ const agentFields = {
   model: schema.agents.model,
   credentialId: schema.agents.credentialId,
   brain: schema.agents.brain,
-  brainFallback: schema.agents.brainFallback,
   brainAccountId: schema.agents.brainAccountId,
   machineId: schema.agents.machineId,
   builtin: schema.agents.builtin,
   planForOthers: schema.agents.planForOthers,
   ownerUserId: schema.agents.ownerUserId,
+  brainAccountPinned: schema.agents.brainAccountPinned,
 };
 
 const activeAgents = (db: Executor, orgId: string) =>
@@ -205,16 +355,14 @@ const activeAgents = (db: Executor, orgId: string) =>
 
 /**
  * Every agent that isn't archived, and `any`: at least one of them is ready or waiting for its computer. `background`:
- * its state for background work (`backgroundAiState`) where that differs from the one shown: a computer brain ready
- * only through the model brain's fallback, or the right hand, shown with `viewer`'s own AI.
+ * its state for background work (`backgroundAiState`) where that differs from the one shown: the right hand's, shown
+ * with `viewer`'s own AI.
  */
 export async function orgAiStatus(deps: AiStatusDeps, orgId: string, viewer?: string) {
   const states = await Promise.all(
     (await activeAgents(deps.db, orgId)).map(async (a) => {
       const shown = await agentAiState(deps, a, undefined, viewer);
-      const mayDiffer =
-        isRightHand(a) || (shown.state === "ready" && brainOf(a.brain) !== "model" && a.brainFallback !== false);
-      const background = mayDiffer ? (await backgroundAiState(deps, a)).state : shown.state;
+      const background = isRightHand(a) ? (await backgroundAiState(deps, a)).state : shown.state;
       return { agentId: a.id, ...shown, ...(background === shown.state ? {} : { background }) };
     }),
   );

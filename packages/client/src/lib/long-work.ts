@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { AgentStatusLine, WorkView } from "../api/types";
 import { runErrorText } from "./errors";
-import { formatTime, lowerFirst } from "./format";
+import { formatTime, keepWhole, lowerFirst } from "./format";
 import { plainLines } from "./markdown";
 import { usageWhen } from "./plan-usage";
 
@@ -53,6 +53,8 @@ export interface WorkLineContext {
   agentName: string;
   /** Who stopped it, by id (null: unknown). */
   nameOf?: (userId: string) => string | null;
+  /** The right hand that stopped it at someone's word, by id. */
+  agentNameOf?: (agentId: string) => string | null | undefined;
   /** Who may stop it (`mayStopRun`: who asked, the agent's owner, an admin). */
   canStop: boolean;
   /** Shown inside the thread its updates go to: they are read there, so the line doesn't repeat the last one. */
@@ -90,7 +92,11 @@ export function workLine(t: TFunction, w: WorkView, c: WorkLineContext): WorkLin
       result: w.resultMessageId ? { messageId: w.resultMessageId, label: say("work.whatHappened") } : null,
     };
   if (w.status === "canceled") {
-    const name = w.canceledByUserId ? c.nameOf?.(w.canceledByUserId) : null;
+    const name = w.canceledByAgentId
+      ? c.agentNameOf?.(w.canceledByAgentId)
+      : w.canceledByUserId
+        ? c.nameOf?.(w.canceledByUserId)
+        : null;
     return {
       ...base,
       tone: "stopped",
@@ -125,13 +131,118 @@ export function workLine(t: TFunction, w: WorkView, c: WorkLineContext): WorkLin
     };
   const wait = w.state ? waits[w.state] : undefined;
   if (wait) return { ...base, tone: "waiting", text: say(wait), result: null };
-  const next = w.nextUpdateAt ? Date.parse(w.nextUpdateAt) - now.getTime() : null;
-  const parts = [say("work.line.working", { duration: workDuration(t, now.getTime() - since) })];
-  if (next !== null)
-    parts.push(
-      next > 60_000 ? say("work.line.next", { minutes: Math.round(next / 60_000) }) : say("work.line.nextSoon"),
-    );
-  return { ...base, tone: "working", text: parts.join(" · "), result: null };
+  // How long it has been at it, alone: when it says more next is its own cadence, nothing a person needs at a glance.
+  return {
+    ...base,
+    tone: "working",
+    text: say("work.line.working", { duration: workDuration(t, now.getTime() - since) }),
+    result: null,
+  };
+}
+
+/**
+ * A handed work's line, under the reply of the agent that handed it ("Handed to Atlas · working on it · step 3 of 5 ·
+ * 2 min"): `state` is the coloured word, `facts` what follows it. No task label (the chip above links it) and no last
+ * update (the delegate's updates are the messages right below).
+ */
+export interface HandedLineView extends Pick<WorkLineView, "tone" | "stop" | "result" | "question"> {
+  state: string;
+  facts: string[];
+  /** Failed: why, mid-sentence ("sem IA disponível"); empty when unknown. */
+  why?: string;
+}
+
+export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): HandedLineView {
+  const say = loose(t);
+  const base = workLine(t, w, c);
+  const now = c.now ?? new Date();
+  // Each fact stays on one line ("2 min", "step 3 of 5"): the line wraps between them.
+  const took = keepWhole(
+    workDuration(t, (w.finishedAt ? Date.parse(w.finishedAt) : now.getTime()) - Date.parse(w.startedAt)),
+  );
+  const out = { tone: base.tone, stop: base.stop, result: base.result, question: base.question };
+  if (w.status === "done") return { ...out, state: say("work.handed.ready"), facts: [took] };
+  if (w.status === "failed") return { ...out, state: say("work.handed.failed"), facts: [], why: handedWhy(t, w) };
+  if (w.status === "canceled") return { ...out, state: say("work.handed.stopped"), facts: [took] };
+  if (base.tone === "queued") return { ...out, state: say("work.handed.queued"), facts: [] };
+  const mine = Boolean(c.meId && w.requestedByUserId === c.meId);
+  const asked = w.state === "waiting_input" ? w.question : null;
+  const forMe = asked?.requestedForUserId ? asked.requestedForUserId === c.meId : mine;
+  const waits: Partial<Record<NonNullable<WorkView["state"]>, string>> = {
+    waiting_input: forMe ? "work.handed.waitingYou" : "work.handed.waiting",
+    waiting_approval: mine ? "work.handed.waitingApprovalYou" : "work.handed.waitingApproval",
+    waiting_computer: "work.handed.waitingComputer",
+    paused: "work.handed.paused",
+  };
+  const wait = w.state ? waits[w.state] : undefined;
+  if (wait) return { ...out, state: say(wait), facts: [took] };
+  const step = w.planStep ? [keepWhole(say("work.handed.step", w.planStep))] : [];
+  return { ...out, state: say("work.handed.working"), facts: [...step, took] };
+}
+
+/** Why a handed work failed, mid-sentence: the short words for an agent with no AI, else its run error's. */
+const handedWhy = (t: TFunction, w: Pick<WorkView, "errorCode">) =>
+  w.errorCode === "run.no_ai" ? loose(t)("work.handed.noAi") : errorWords(t, w.errorCode);
+
+/**
+ * A reply's hand-off lines: one per work, but two or more that failed for one reason are one line, where the first
+ * was. A work right after done ones handed to the same agent is their line (`earlier`, oldest first): it says the
+ * newest, its dialog offers each. One that failed or was stopped keeps its own line.
+ */
+export type HandedRow =
+  | { kind: "one"; work: WorkView; earlier?: WorkView[] }
+  | { kind: "failed"; works: WorkView[]; text: string };
+
+export function handedRows(t: TFunction, works: readonly WorkView[]): HandedRow[] {
+  const failed = new Map<string, WorkView[]>();
+  for (const w of works) {
+    if (w.status !== "failed") continue;
+    const same = failed.get(w.errorCode ?? "");
+    // A second hand-off to the same agent keeps its own row.
+    if (same?.some((x) => x.agentId === w.agentId)) continue;
+    if (same) same.push(w);
+    else failed.set(w.errorCode ?? "", [w]);
+  }
+  const out: HandedRow[] = [];
+  for (const w of works) {
+    const same = w.status === "failed" ? failed.get(w.errorCode ?? "") : undefined;
+    if (!same || same.length < 2 || !same.includes(w)) {
+      const prev = out.at(-1);
+      if (
+        prev?.kind === "one" &&
+        prev.work.status === "done" &&
+        prev.work.agentId === w.agentId &&
+        prev.work.handedBy?.agentId === w.handedBy?.agentId
+      )
+        out[out.length - 1] = { kind: "one", work: w, earlier: [...(prev.earlier ?? []), prev.work] };
+      else out.push({ kind: "one", work: w });
+    } else if (same[0] === w) {
+      const why = handedWhy(t, w);
+      const count = same.length;
+      const text = loose(t)(why ? "work.handed.failedGroupWhy" : "work.handed.failedGroup", { count, why });
+      out.push({ kind: "failed", works: same, text });
+    }
+  }
+  return out;
+}
+
+/**
+ * The ends posted home for failed hand-offs (`work_end_failed`) whose line under the reply that handed them is among
+ * `rows`: that line says it, so the helper's post isn't drawn as a second report. Not one with Continuar
+ * (`workContinuable`), whose button is only there.
+ */
+export function handedReportsShown(
+  rows: readonly { id: string; meta?: Record<string, unknown>; handedWorks?: readonly WorkView[] | null }[],
+): Set<string> {
+  const reports = new Set(
+    rows.flatMap((r) =>
+      (r.handedWorks ?? []).flatMap((w) =>
+        w.status === "failed" && w.handedBy?.consultationId && w.resultMessageId ? [w.resultMessageId] : [],
+      ),
+    ),
+  );
+  if (reports.size === 0) return reports;
+  return new Set(rows.flatMap((r) => (reports.has(r.id) && !workContinuable(r.meta) ? [r.id] : [])));
 }
 
 /** Held on a person's answer or approval, whose card is in its thread: its line opens the thread, whatever else does. */
@@ -144,12 +255,11 @@ export const workIsOver = (w: Pick<WorkView, "status">) =>
 
 /**
  * The anchor's words once the work is over: the promise of the next update goes, since the line under it now says how
- * it ended ("Terminou em 38 min"). The server's own anchor has a version without it; an agent's keeps all but a last
- * sentence that promises a time ("O próximo update deve sair em ~10 min.").
+ * it ended ("Finished in 38 min"). The server's own anchor never promised one; an agent's keeps all but a last sentence
+ * that promises a time ("Next update in ~10 min.").
  */
-export function workAnchorBody(t: TFunction, body: string, meta: Record<string, unknown> | undefined, w: WorkView) {
+export function workAnchorBody(body: string, w: WorkView) {
   if (!workIsOver(w)) return body;
-  if (meta?.bodyCode === "work_auto_moved") return loose(t)("chat.body.work_auto_movedOver", { defaultValue: body });
   const kept = body.replace(/(^|[.!?…]\s+)[^.!?…\n]*~\s?\d+\s?min[^.!?…\n]*[.!?…]?\s*$/i, "$1").trim();
   return kept || body;
 }
@@ -213,9 +323,10 @@ export function autoUpdateText(t: TFunction, params: Record<string, unknown>): s
 }
 
 /**
- * The server's own status line for a working agent a person wrote to (ADR 0131 §2, `talker_status`): that it can't
- * answer yet, how long it has worked, when it reads them (its next step, or `reads: "turn"`: when its computer's turn
- * ends) and what it does now. Parked on its plan or budget (`wait`), it says that and when it is back (`until`).
+ * The status line the server posted, until ADR 0131's addendum of 2026-11-19, for a busy agent a person wrote to
+ * (`talker_status`): that it couldn't answer yet, how long it had worked, when it would read them (its next step, or
+ * `reads: "turn"`: when its computer's turn ended) and what it did; parked on its plan or budget (`wait`), that and when
+ * it would be back (`until`). Nothing posts it any more: kept so those messages still read right.
  */
 export function talkerStatusText(t: TFunction, params: Record<string, unknown>, locale?: string): string {
   const say = loose(t);

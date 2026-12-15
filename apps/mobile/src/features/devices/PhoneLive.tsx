@@ -13,12 +13,12 @@ import {
   screenGesture,
 } from "@agenteschat/client/lib/devices";
 import { firstName } from "@agenteschat/client/lib/format";
+import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
   type GestureResponderEvent,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -74,6 +74,7 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
   useEffect(() => {
     if (!p.mayUse || away || !active) return;
     let done = false;
+    let pictured = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     // A new stream (control taken, given back) shows nothing of its own until its first picture: an iPhone's test
     // helper starts in several seconds, and input before then would go nowhere.
@@ -87,13 +88,16 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
       // A JPEG's base64 starts with "/9j/", a PNG's with "iVBOR".
       setFrame(`data:image/${ev.data.startsWith("/9j/") ? "jpeg" : "png"};base64,${ev.data}`);
       attempts.current = 0;
+      pictured = true;
       setView("live");
       if (socket.readyState === 1) socket.send(JSON.stringify({ type: "ack" }));
     };
     socket.onclose = (ev) => {
       if (done) return;
       socketRef.current = null;
-      const next = phoneCloseState(ev.code, (ev as { reason?: string }).reason ?? "");
+      const next = phoneCloseState(ev.code, (ev as { reason?: string }).reason ?? "", {
+        opening: mode === "control" && !pictured,
+      });
       // A watcher meets these only when the phone itself can't be used: opening again at once would loop.
       if (next.control && mode === "control") {
         toast({
@@ -143,25 +147,15 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
   };
   const live = view === "live" && frame !== null;
   const cover = phoneScreenCover(t, view, p, host);
-  const banner = controller
-    ? t("devices.screen.personControls", { name: person ?? "" })
-    : agent
-      ? person
-        ? t("devices.screen.agentUsesFor", { agent, person })
-        : t("devices.screen.agentUses", { agent })
-      : null;
-  const help =
-    agent && !controller
-      ? mayTake
-        ? t("devices.screen.takeHint", { agent })
-        : t("devices.screen.noTake", { agent })
-      : null;
+  // An agent at it is the page's "In use by" badge already: a line here only for a person in control.
+  const banner = controller ? t("devices.screen.personControls", { name: person ?? "" }) : null;
 
   const screen = (control: boolean) => (
     <View
       style={[
         control ? styles.frameFull : styles.frame,
-        { aspectRatio: shape.width / shape.height, backgroundColor: c.sunken },
+        // A card's fill and edge on the page: the sunken gray was the page's own in light, so the frame vanished.
+        { aspectRatio: shape.width / shape.height, backgroundColor: c.raised, borderColor: c.line2 },
       ]}
       onLayout={(e) => {
         box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
@@ -181,13 +175,17 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
       }}
     >
       {frame ? (
+        // Each frame shown once and replaced by the next: no cache, no fade, no recycling key, so the last frame stays
+        // up until the next one is decoded (a new picture per frame blanked between them on Android).
         <Image
           source={{ uri: frame }}
           style={StyleSheet.absoluteFill}
-          resizeMode="contain"
-          fadeDuration={0}
+          cachePolicy="none"
+          contentFit="contain"
+          transition={0}
+          accessible={false}
           onLoad={(e) => {
-            const { width, height } = e.nativeEvent.source;
+            const { width, height } = e.source;
             if (width > 0 && height > 0 && (width !== shape.width || height !== shape.height))
               setShape({ width, height });
           }}
@@ -220,11 +218,6 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
           <Text variant="footnote" tone="ink" style={styles.center}>
             {banner}
           </Text>
-          {help ? (
-            <Text variant="footnote" tone="muted" style={styles.center}>
-              {help}
-            </Text>
-          ) : null}
         </View>
       ) : null}
       <View style={styles.inline}>{mode === "watch" ? screen(false) : null}</View>
@@ -290,8 +283,8 @@ const styles = StyleSheet.create({
   wrap: { gap: 12, paddingHorizontal: SCREEN_X },
   banner: { gap: 2, alignItems: "center" },
   inline: { alignItems: "center" },
-  frame: { width: "62%", borderRadius: 20, overflow: "hidden" },
-  frameFull: { height: "100%", maxWidth: "100%", borderRadius: 20, overflow: "hidden" },
+  frame: { width: "62%", borderRadius: 20, borderWidth: 1, overflow: "hidden" },
+  frameFull: { height: "100%", maxWidth: "100%", borderRadius: 20, borderWidth: 1, overflow: "hidden" },
   cover: {
     position: "absolute",
     top: 0,

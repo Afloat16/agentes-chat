@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
+import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { messageRoot } from "./authority";
 import { routineBriefOfRun } from "./background";
@@ -9,6 +10,8 @@ import { isAgentOnlyDm } from "./dms";
 import { ForbiddenError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
+import { selfWakeSql } from "./notices";
+import { resolveNotifications } from "./notifications";
 import { recordOperatorEvent } from "./operator-events";
 import { can, type Membership } from "./organizations";
 import { enqueue } from "./outbox";
@@ -26,11 +29,12 @@ const { agentConsultations, agentRuns, agents, channels, messages, usageRecords 
  * their stretch next to their hop, so every way agents wake each other is counted.
  *
  * No limit reads words. Agents start at most `runs` runs on their own in one stretch (`unattendedRuns` when nobody
- * asked for the work), and each agent spends at most `budgetShare` of its monthly budget there. Past either, the
+ * asked for the work), an agent's own follow-ups wake it at most `selfWakes` times there (a plan's agent has no
+ * budget share to stop it), and each agent spends at most `budgetShare` of its monthly budget there. Past either, the
  * wake-up is held and one card in the conversation says why, with Continuar. Waiting costs nothing: only runs and
  * API spend count. A crowded computer never lowers these: its line orders and parks turns (ADR 0032 "Calm wakes").
  */
-export const STRETCH = { runs: 50, unattendedRuns: 10, budgetShare: 0.2 } as const;
+export const STRETCH = { runs: 50, unattendedRuns: 10, selfWakes: 50, budgetShare: 0.2 } as const;
 
 /**
  * How long work a person asked for (a stretch they opened) goes before agents' own in a computer's line
@@ -78,10 +82,12 @@ export type StretchStop = { reason: "runs" | "spend"; limit: number };
 
 /**
  * Whether one more run of `agentId` that agents started would pass its stretch's limits: the stretch's runs at hop
- * 2 or more (the ones agents or their events started; a person's message starts hop 1) against `STRETCH.runs`, or
+ * 2 or more (the ones agents or their events started; a person's message starts hop 1), but for those an agent's own
+ * timer started (`SELF_WAKE_NOTICES`: no other agent in that loop, only its spend counts), against `STRETCH.runs`, or
  * `STRETCH.unattendedRuns` when nobody asked for the work (an agent wrote the stretch's first message, or it is a
- * routine's brief: what a routine's run starts counts like its report's); and this agent's spend on its own such
- * runs, billed to the workspace (a plan costs it nothing), against `STRETCH.budgetShare` of its monthly budget.
+ * routine's brief: what a routine's run starts counts like its report's); for a `selfWake` (the wake-up is its
+ * own timer), this agent's timer runs in the stretch against `STRETCH.selfWakes`; and this agent's spend on its own
+ * such runs, billed to the workspace (a plan costs it nothing), against `STRETCH.budgetShare` of its monthly budget.
  * A wake-up on `triggerId` that already has its run (a redelivered event) is never held.
  */
 export async function stretchStop(
@@ -90,20 +96,25 @@ export async function stretchStop(
   stretchId: string,
   agentId: string,
   triggerId: string | null = null,
+  selfWake = false,
 ): Promise<StretchStop | null> {
   const [row] = rowsOf<{
     started: boolean;
     runs: number;
+    self_wakes: number;
     unattended: boolean;
     spent: string | number | null;
   }>(
     await db.execute(sql`with runs as (
-        select r.id, r.agent_id, r.created_at from ${agentRuns} r
+        select r.id, r.agent_id, r.created_at, exists (select 1 from ${messages} t
+            where t.org_id = r.org_id and t.id = r.trigger_message_id and ${selfWakeSql(sql`t`, sql`r.agent_id`)}) as own
+        from ${agentRuns} r
         where r.org_id = ${orgId}::uuid and r.stretch_id = ${stretchId}::uuid and r.hop >= 2
       ), mine as (select id, created_at from runs where agent_id = ${agentId}::uuid)
       select exists (select 1 from ${agentRuns} s where ${triggerId}::uuid is not null
           and s.trigger_message_id = ${triggerId}::uuid and s.agent_id = ${agentId}::uuid) as started,
-        (select count(*) from runs)::int as runs,
+        (select count(*) from runs where not own)::int as runs,
+        (select count(*) from runs where own and agent_id = ${agentId}::uuid)::int as self_wakes,
         ${unattendedSql(orgId, stretchId)} as unattended,
         (select sum(u.cost_nano_usd) from ${usageRecords} u
           where u.org_id = ${orgId}::uuid and u.agent_id = ${agentId}::uuid and u.billed_to = 'org'
@@ -113,6 +124,7 @@ export async function stretchStop(
   const yes = (v: unknown) => v === true || v === "t";
   const limit = yes(row.unattended) ? STRETCH.unattendedRuns : STRETCH.runs;
   if (Number(row.runs) >= limit) return { reason: "runs", limit };
+  if (selfWake && Number(row.self_wakes) >= STRETCH.selfWakes) return { reason: "runs", limit: STRETCH.selfWakes };
   const spent = Number(row.spent ?? 0);
   if (spent <= 0) return null;
   const agent = await getAgentCached(db, orgId, agentId);
@@ -142,6 +154,8 @@ export interface StretchHold {
    * (the card says whose money it is; Continuar still wakes the agent that was refused).
    */
   stoppedAgentId?: string;
+  /** The run the wake-up goes on from: Continuar starts it where that run answered (`placeAfter`, ADR 0214). */
+  after?: Pick<AgentRun, "threadRootId" | "replyInThread">;
 }
 
 /** Holds a wake-up: the card job, once per stretch, message (or refused run) and agent. */
@@ -151,7 +165,8 @@ export async function pauseStretch(tx: Executor, orgId: string, hold: StretchHol
     kind: STRETCH_JOB,
     payload: { ...hold },
     dedupeKey: `${STRETCH_JOB}:${hold.stretchId}:${hold.messageId ?? hold.runId}:${hold.agentId}`,
-    maxAttempts: 4,
+    // The card is the only sign the work stopped: it keeps trying for hours, past a database outage, before giving up.
+    maxAttempts: 8,
   });
 }
 
@@ -169,6 +184,7 @@ export async function holdOf(
   agentId: string,
   trigger: RunTrigger,
   stop: StretchStop,
+  after?: Pick<AgentRun, "threadRootId" | "replyInThread">,
 ): Promise<StretchHold> {
   const hold: StretchHold = {
     stretchId: stretchOf(message),
@@ -181,6 +197,7 @@ export async function holdOf(
     messageId: message.id,
     trigger,
     stop,
+    ...(after ? { after } : {}),
   };
   const [channel] = await tx
     .select({ kind: channels.kind, dmKey: channels.dmKey })
@@ -207,7 +224,16 @@ export async function holdOf(
 
 type ToolRun = Pick<
   AgentRun,
-  "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "hop" | "stretchId" | "background"
+  | "id"
+  | "orgId"
+  | "agentId"
+  | "channelId"
+  | "threadRootId"
+  | "triggerMessageId"
+  | "replyInThread"
+  | "hop"
+  | "stretchId"
+  | "background"
 >;
 
 /**
@@ -217,7 +243,7 @@ type ToolRun = Pick<
  */
 export async function refusedAtLimit(db: Database, run: ToolRun, wakes: string): Promise<ToolOutput | null> {
   const stretchId = runStretchOf(run);
-  const stop = await stretchStop(db, run.orgId, stretchId, wakes);
+  const stop = await stretchStop(db, run.orgId, stretchId, wakes, null, wakes === run.agentId);
   if (!stop) return null;
   const at = await peopleRun(db, run);
   const report = at.background ? (await routineBriefOfRun(db, at))?.deliverTo : undefined;
@@ -233,8 +259,10 @@ export async function refusedAtLimit(db: Database, run: ToolRun, wakes: string):
     trigger: "mention",
     stop,
     ...(stop.reason === "spend" ? { stoppedAgentId: wakes } : {}),
+    // Continuar wakes it again where it answered; a routine's run, where the routine reports.
+    ...(report ? {} : { after: { threadRootId: at.threadRootId, replyInThread: at.replyInThread } }),
   });
-  return { content: STRETCH_REFUSAL, isError: true };
+  return { content: STRETCH_REFUSAL, isError: true, data: { code: "stretch.limit" } };
 }
 
 /**
@@ -285,10 +313,20 @@ export interface StretchCard {
   agentIds: string[];
   /** What Continuar starts: each agent on the message that would have woken it (null: on this card). */
   /** `threadId` (when `messageId` is null): the thread of the card's channel it was held in (null: the timeline). */
-  held: { agentId: string; messageId: string | null; threadId?: string | null; trigger: RunTrigger }[];
+  held: {
+    agentId: string;
+    messageId: string | null;
+    threadId?: string | null;
+    trigger: RunTrigger;
+    /** The run it goes on from, whose place it starts in (`StretchHold.after`). */
+    after?: Pick<AgentRun, "threadRootId" | "replyInThread">;
+  }[];
   continuedByUserId: string | null;
   continuedAt: string | null;
 }
+
+/** The inbox row of a stretch's pause card (`notifyMessage`), done once someone lets the work go on. */
+export const stretchPausedGroup = (stretchId: string) => `stretch_paused:${stretchId}`;
 
 export const stretchCardOf = (meta: Record<string, unknown> | null | undefined): StretchCard | null => {
   const card = meta?.actionCard as Partial<StretchCard> | undefined;
@@ -356,6 +394,7 @@ export async function postStretchCard(deps: { db: Database; pubsub?: PubSub }, o
     messageId: hold.messageId,
     ...(hold.messageId ? {} : { threadId: hold.threadId }),
     trigger: hold.trigger,
+    ...(hold.after ? { after: hold.after } : {}),
   };
   const stopped = hold.stoppedAgentId ?? hold.agentId;
   const card = await db.transaction(async (tx) => {
@@ -369,9 +408,11 @@ export async function postStretchCard(deps: { db: Database; pubsub?: PubSub }, o
         and(
           eq(messages.orgId, orgId),
           hold.messageId
-            ? sql`(${messages.channelId} = ${hold.channelId}::uuid or ${messages.channelId} in (
-            select distinct ${agentRuns.channelId} from ${agentRuns}
-            where ${agentRuns.orgId} = ${orgId}::uuid and ${agentRuns.stretchId} = ${hold.stretchId}::uuid))`
+            ? // One list of channels, not `channel = x or channel in (…)`: the planner can't take an OR into the
+              // channel index, and read every message of the week instead.
+              sql`${messages.channelId} in (select ${hold.channelId}::uuid union
+            select ${agentRuns.channelId} from ${agentRuns}
+            where ${agentRuns.orgId} = ${orgId}::uuid and ${agentRuns.stretchId} = ${hold.stretchId}::uuid)`
             : eq(messages.channelId, hold.channelId),
           gt(messages.createdAt, new Date(Date.now() - 7 * 86_400_000)),
           isNull(messages.deletedAt),
@@ -470,8 +511,8 @@ async function runTriggerOf(db: Database, orgId: string, runId: string | null) {
 /**
  * Continuar on a pause card (`POST …/messages/{id}/answer-now`): the card moves from paused to continued (once:
  * a second press starts nothing), and each held wake-up whose agent is still active there starts at hop 1 in a
- * fresh stretch, past the old one's limits. Who asked, the agents' owners or an admin, the same people as Continuar
- * under a stopped reply. Audited.
+ * fresh stretch, past the old one's limits. Who asked, the agents' owners or an admin who manages every one of them
+ * (`managesAgent`, ADR 0085 addendum of 2026-11-17), the same people as Continuar under a stopped reply. Audited.
  */
 export async function continueStretch(
   deps: { db: Database; pubsub?: PubSub },
@@ -482,10 +523,12 @@ export async function continueStretch(
 ): Promise<{ runs: { agentId: string; runId: string }[] }> {
   const { db } = deps;
   const owners = await db
-    .select({ owner: agents.ownerUserId })
+    .select(REACH_COLUMNS)
     .from(agents)
     .where(and(eq(agents.orgId, message.orgId), inArray(agents.id, card.agentIds)));
-  if (card.forUserId !== userId && !owners.some((a) => a.owner === userId) && !can(membership, "manage_agents"))
+  const manages =
+    owners.length === 0 ? can(membership, "manage_agents") : owners.every((a) => managesAgent(a, userId, membership));
+  if (card.forUserId !== userId && !owners.some((a) => ownsAgent(a, userId, membership.roleIds)) && !manages)
     throw new ForbiddenError("Only who asked, the agents' owners or an admin can do this", "run.answer_forbidden");
   const stretchId = Bun.randomUUIDv7();
   const done = await db.transaction(async (tx) => {
@@ -523,7 +566,10 @@ export async function continueStretch(
       if (!trigger || trigger.deletedAt) continue;
       const [active] = await eligibleChannelAgents(tx, message.orgId, trigger.channelId, [h.agentId]);
       if (!active) continue;
-      const out = await startOrJoinRun(tx, trigger, h.agentId, h.trigger, { granted: stretchId });
+      const out = await startOrJoinRun(tx, trigger, h.agentId, h.trigger, {
+        granted: stretchId,
+        ...(h.after ? { after: h.after } : {}),
+      });
       if (!out) continue;
       // A question or a note the stretch held is answered by the run that takes it now (ADR 0095).
       await takeConsultation(
@@ -552,6 +598,8 @@ export async function continueStretch(
     });
     return { row, runs, started };
   });
+  // Already continued (from the card, or another inbox): the row still open is done too.
+  await resolveNotifications(deps, message.orgId, { groupKey: stretchPausedGroup(card.stretchId) }).catch(() => 0);
   if (!done) return { runs: [] };
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(done.row));
   for (const run of done.runs) {

@@ -44,6 +44,18 @@ export interface RoutineBrief {
   report: RoutineReport;
   /** How it fired: `schedule`, `manual` or `event`. */
   trigger: string;
+  /**
+   * Fed by calls to its own address (ADR 0106 addendum), not a connector's event: anyone holding the address writes
+   * what it reads, so its run acts for nobody (`fedByWebhook`).
+   */
+  webhook?: true;
+  /**
+   * Fed by text from outside the team that isn't a plain webhook's: an email, a message to the Telegram bot, a
+   * connector's event, a pull request or an error anyone could have written (`ROUTINE_EVENT_TEXT`). Its reads of other
+   * people's records and the claims a server is sent see it as outside text (`fedByInbound`); its writes keep a
+   * routine's bounds as before.
+   */
+  inbound?: true;
   /** The slot it was due at (ISO); for a manual or event run, when it was asked. */
   dueAt: string;
   /**
@@ -75,6 +87,8 @@ export function routineBriefOf(meta: Record<string, unknown> | null | undefined)
     access: routineAccessOf(b.access),
     report: routineReportOf(b.report),
     trigger: typeof b.trigger === "string" ? b.trigger : "schedule",
+    ...(b.webhook === true ? { webhook: true } : {}),
+    ...(b.inbound === true ? { inbound: true } : {}),
     dueAt: typeof b.dueAt === "string" ? b.dueAt : "",
     ...widgetOf(b.widget),
     ...(typeof b.aiUserId === "string" || b.aiUserId === null ? { aiUserId: b.aiUserId } : {}),
@@ -88,11 +102,14 @@ function widgetOf(raw: unknown): Pick<RoutineBrief, "widget"> {
   return { widget: { widgetId: w.widgetId, dashboardId: w.dashboardId } };
 }
 
+export const ROUTINE_ROOM_PREFIX = "routine|";
+
 /**
  * The routine room's key (`channels.dm_key`): an agent-only conversation of one, one per routine, never
  * a person's. A run reads only its own routine's room, never another routine's briefs or events.
  */
-export const routineRoomKey = (agentId: string, routineId: string) => `routine|a:${agentId}|r:${routineId}`;
+export const routineRoomKey = (agentId: string, routineId: string) =>
+  `${ROUTINE_ROOM_PREFIX}a:${agentId}|r:${routineId}`;
 
 /** Whether a channel's `dm_key` is a routine room (hidden from people and from agents' channel lists). */
-export const isRoutineRoomKey = (dmKey: string | null | undefined) => Boolean(dmKey?.startsWith("routine|"));
+export const isRoutineRoomKey = (dmKey: string | null | undefined) => Boolean(dmKey?.startsWith(ROUTINE_ROOM_PREFIX));

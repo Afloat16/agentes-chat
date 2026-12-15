@@ -5,6 +5,7 @@ import {
   surfaceOf,
 } from "@agenteschat/client/lib/agent-computer";
 import { type EtaView, etaLine, type SetupView, setupNoticeStatusKey } from "@agenteschat/client/lib/computer";
+import { DEFAULT_DESKTOP } from "@agenteschat/client/lib/screen-view";
 import { endSentence } from "@agenteschat/client/lib/text";
 import type { TFunction } from "i18next";
 
@@ -12,6 +13,15 @@ import type { TFunction } from "i18next";
  * The agent's computer on the phone: the web's entry, states and words (`@agenteschat/client/lib/agent-computer`,
  * ADR 0065), with what only the phone decides. Pure, so it is unit-tested.
  */
+
+/**
+ * Start in the computer's shape. Once we know the actual width (including in a pane), make its height a floor
+ * so the explanation and button can grow with the text and scroll with the page.
+ */
+export function coverFrame(width: number) {
+  const ratio = DEFAULT_DESKTOP.width / DEFAULT_DESKTOP.height;
+  return width > 0 ? { minHeight: width / ratio } : { aspectRatio: ratio };
+}
 
 /** What the full-screen view's stage shows. */
 export type PhoneStage =
@@ -37,7 +47,8 @@ export type PhoneStage =
 export function phoneStage(f: AgentComputerFacts): PhoneStage {
   const surface = surfaceOf(f);
   if (surface !== "cover") return surface;
-  if (f.machine && !f.machine.online) return f.machine.standby ? "joining" : "offline";
+  if (f.machine?.standby) return "joining";
+  if (f.machine && !f.machine.online) return "offline";
   if (!f.machine) return f.edition === "cloud" ? "joining" : "noComputer";
   return f.desktop?.reason === "no_desktop" && !f.browserGranted ? "noScreen" : "unavailable";
 }
