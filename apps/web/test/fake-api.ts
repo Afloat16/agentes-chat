@@ -4422,11 +4422,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
     },
     chat: {
-      // Each with its first agents and how many it has, as the server lists them (a group conversation's face).
+      // The first four ids of each kind, excluding the reader, and the complete counts.
       channels: async () =>
         state.channels.map((c) => {
-          const agents = (state.channelMembers[c.id] ?? []).filter((m) => m.type === "agent").map((m) => m.id);
-          return { ...c, agentIds: agents.slice(0, 4), agentCount: agents.length };
+          const members = state.channelMembers[c.id] ?? [];
+          const agents = members.filter((m) => m.type === "agent").map((m) => m.id);
+          const people = members.filter((m) => m.type === "person" && m.id !== state.me?.user.id).map((m) => m.id);
+          return {
+            ...c,
+            agentIds: agents.slice(0, 4),
+            agentCount: agents.length,
+            personIds: people.slice(0, 4),
+            personCount: people.length,
+          };
         }),
       createChannel: async (orgId, input) => {
         log("chat.createChannel", orgId, input);

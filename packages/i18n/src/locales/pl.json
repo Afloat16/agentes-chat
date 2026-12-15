@@ -15344,9 +15344,14 @@
     "s3": "Własne miejsce na dane",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 lub inny zgodny z S3.",
     "current": "W użyciu",
+    "split": {
+      "files": "Pliki",
+      "computer": "Komputer przestrzeni roboczej"
+    },
     "computer": {
       "title": "Komputer przestrzeni roboczej",
       "used": "Zajęte: {{used}} z {{size}}",
+      "inUse": "Zajęte: {{used}}",
       "bar": "Dysk komputera przestrzeni roboczej",
       "measuring": "Mierzymy, co zajmuje miejsce.",
       "part": {
@@ -15360,7 +15365,7 @@
       },
       "full": "Prawie pełny, zostało {{free}}. Agent może wyczyścić pamięć podręczną i pliki tymczasowe oraz usunąć to, czego nikt już nie używa.",
       "ask": "Zwolnij miejsce na komputerze przestrzeni roboczej: wyczyść pamięć podręczną i pliki tymczasowe (menedżery pakietów, przeglądarki, narzędzia do budowania), foldery node_modules i obrazy kontenerów, których nikt nie używa, a potem powiedz mi, co jeszcze zajmuje najwięcej miejsca.",
-      "bigger": "Inny plan ma dysk {{gb}} GB."
+      "bigger": "Inny plan ma {{gb}} GB miejsca."
     },
     "usage": {
       "files": "{{size}} plików",
@@ -23752,7 +23757,7 @@
     "planMonth": "{{plan}}, miesięczny",
     "planYear": "{{plan}}, roczny",
     "people": "Osoby",
-    "files": "Pliki",
+    "storage": "Miejsce na dane",
     "usedOf": "{{used}} z {{limit}}",
     "seatsPaid_one": "{{count}} opłacone miejsce",
     "seatsPaid_few": "{{count}} opłacone miejsca",
@@ -25465,16 +25470,16 @@
     "onMonth": "Masz plan {{plan}}, miesięczny",
     "onYear": "Masz plan {{plan}}, roczny",
     "room": {
-      "both_one": "Miejsce dla {{people}} osoby i {{files}} na pliki.",
-      "both_few": "Miejsce dla {{people}} osób i {{files}} na pliki.",
-      "both_many": "Miejsce dla {{people}} osób i {{files}} na pliki.",
-      "both_other": "Miejsce dla {{people}} osoby i {{files}} na pliki.",
-      "people_one": "Miejsce dla {{people}} osoby, bez limitu plików.",
-      "people_few": "Miejsce dla {{people}} osób, bez limitu plików.",
-      "people_many": "Miejsce dla {{people}} osób, bez limitu plików.",
-      "people_other": "Miejsce dla {{people}} osoby, bez limitu plików.",
-      "files": "Miejsce na {{files}} plików, bez limitu osób.",
-      "none": "Bez limitu osób i plików."
+      "both_one": "Miejsce dla {{people}} osoby i {{files}} miejsca.",
+      "both_few": "Miejsce dla {{people}} osób i {{files}} miejsca.",
+      "both_many": "Miejsce dla {{people}} osób i {{files}} miejsca.",
+      "both_other": "Miejsce dla {{people}} osoby i {{files}} miejsca.",
+      "people_one": "Miejsce dla {{people}} osoby, bez limitu miejsca.",
+      "people_few": "Miejsce dla {{people}} osób, bez limitu miejsca.",
+      "people_many": "Miejsce dla {{people}} osób, bez limitu miejsca.",
+      "people_other": "Miejsce dla {{people}} osoby, bez limitu miejsca.",
+      "files": "Miejsce na dane: {{files}}, bez limitu osób.",
+      "none": "Bez limitu osób i miejsca."
     },
     "computer": {
       "on": "Twój komputer jest włączony.",

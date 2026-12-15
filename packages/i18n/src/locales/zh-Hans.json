@@ -13745,9 +13745,14 @@
     "s3": "你自己的存储",
     "s3Text": "Cloudflare R2、Amazon S3、Backblaze B2 或其他兼容 S3 的存储。",
     "current": "使用中",
+    "split": {
+      "files": "文件",
+      "computer": "工作区的电脑"
+    },
     "computer": {
       "title": "工作区的电脑",
       "used": "已用 {{used}}，共 {{size}}",
+      "inUse": "已用 {{used}}",
       "bar": "工作区电脑的磁盘",
       "measuring": "正在测量占用空间的内容。",
       "part": {
@@ -13761,7 +13766,7 @@
       },
       "full": "快满了，还剩 {{free}}。智能体可以清理缓存和临时文件，并删除没人再用的内容。",
       "ask": "请释放工作区电脑上的空间：清理缓存和临时文件（包管理器、浏览器、构建工具），以及没人用的 node_modules 文件夹和容器镜像，然后告诉我还有什么占用的空间最多。",
-      "bigger": "另一个套餐带 {{gb}} GB 的磁盘。"
+      "bigger": "另一个套餐带 {{gb}} GB 存储空间。"
     },
     "usage": {
       "files": "{{size}} 文件",
@@ -21794,7 +21799,7 @@
     "planMonth": "{{plan}}，按月付费",
     "planYear": "{{plan}}，按年付费",
     "people": "成员",
-    "files": "文件",
+    "storage": "存储",
     "usedOf": "{{used}} / {{limit}}",
     "seatsPaid_other": "已付费 {{count}} 个席位",
     "noLimit": "无限制",
@@ -23434,10 +23439,10 @@
     "onMonth": "你已开通 {{plan}} 套餐，按月付费",
     "onYear": "你已开通 {{plan}} 套餐，按年付费",
     "room": {
-      "both_other": "可容纳 {{people}} 人，文件空间 {{files}}。",
-      "people_other": "可容纳 {{people}} 人，文件空间不限。",
-      "files": "文件空间 {{files}}，人数不限。",
-      "none": "人数和文件空间均不限。"
+      "both_other": "可容纳 {{people}} 人，存储空间 {{files}}。",
+      "people_other": "可容纳 {{people}} 人，存储空间不限。",
+      "files": "存储空间 {{files}}，人数不限。",
+      "none": "人数和存储空间均不限。"
     },
     "computer": {
       "on": "你的电脑已开机。",

@@ -14257,9 +14257,14 @@
     "s3": "Dein eigener Speicher",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 oder ein anderer S3-kompatibler Dienst.",
     "current": "In Verwendung",
+    "split": {
+      "files": "Dateien",
+      "computer": "Computer des Workspace"
+    },
     "computer": {
       "title": "Computer des Workspace",
       "used": "{{used}} von {{size}} belegt",
+      "inUse": "{{used}} belegt",
       "bar": "Festplatte des Workspace-Computers",
       "measuring": "Es wird gemessen, was den Platz belegt.",
       "part": {
@@ -14273,7 +14278,7 @@
       },
       "full": "Fast voll, noch {{free}} frei. Ein Agent kann Caches und temporäre Dateien leeren und löschen, was niemand mehr nutzt.",
       "ask": "Schaffe Platz auf dem Computer des Workspace: Leere Caches und temporäre Dateien (Paketmanager, Browser, Build-Tools), node_modules-Ordner und Container-Images, die niemand nutzt, und sag mir dann, was sonst am meisten Platz belegt.",
-      "bigger": "Ein anderer Plan hat eine Festplatte mit {{gb}} GB."
+      "bigger": "Ein anderer Plan hat {{gb}} GB Speicher."
     },
     "usage": {
       "files": "{{size}} an Dateien",
@@ -22374,7 +22379,7 @@
     "planMonth": "{{plan}}, monatlich",
     "planYear": "{{plan}}, jährlich",
     "people": "Personen",
-    "files": "Dateien",
+    "storage": "Speicher",
     "usedOf": "{{used}} von {{limit}}",
     "seatsPaid_one": "{{count}} bezahlter Platz",
     "seatsPaid_other": "{{count}} bezahlte Plätze",
@@ -23991,12 +23996,12 @@
     "onMonth": "Du nutzt jetzt {{plan}}, monatlich",
     "onYear": "Du nutzt jetzt {{plan}}, jährlich",
     "room": {
-      "both_one": "Platz für {{people}} Person und {{files}} an Dateien.",
-      "both_other": "Platz für {{people}} Personen und {{files}} an Dateien.",
-      "people_one": "Platz für {{people}} Person, ohne Limit für Dateien.",
-      "people_other": "Platz für {{people}} Personen, ohne Limit für Dateien.",
-      "files": "Platz für {{files}} an Dateien, ohne Limit für Personen.",
-      "none": "Kein Limit für Personen oder Dateien."
+      "both_one": "Platz für {{people}} Person und {{files}} Speicher.",
+      "both_other": "Platz für {{people}} Personen und {{files}} Speicher.",
+      "people_one": "Platz für {{people}} Person, ohne Limit für Speicher.",
+      "people_other": "Platz für {{people}} Personen, ohne Limit für Speicher.",
+      "files": "Platz für {{files}} Speicher, ohne Limit für Personen.",
+      "none": "Kein Limit für Personen oder Speicher."
     },
     "computer": {
       "on": "Dein Computer läuft.",

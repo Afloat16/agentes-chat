@@ -14814,9 +14814,14 @@
     "s3": "La tua archiviazione",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 o un altro compatibile con S3.",
     "current": "In uso",
+    "split": {
+      "files": "File",
+      "computer": "Computer dello spazio di lavoro"
+    },
     "computer": {
       "title": "Computer dello spazio di lavoro",
       "used": "{{used}} di {{size}} in uso",
+      "inUse": "{{used}} in uso",
       "bar": "Disco del computer dello spazio di lavoro",
       "measuring": "Misurazione di ciò che occupa lo spazio.",
       "part": {
@@ -14830,7 +14835,7 @@
       },
       "full": "Quasi pieno, restano {{free}}. Un agente può svuotare cache e file temporanei ed eliminare ciò che nessuno usa più.",
       "ask": "Libera spazio sul computer dello spazio di lavoro: svuota cache e file temporanei (gestori di pacchetti, browser, strumenti di build), cartelle node_modules e immagini di container che nessuno usa, poi dimmi cos'altro occupa più spazio.",
-      "bigger": "Un altro piano include un disco da {{gb}} GB."
+      "bigger": "Un altro piano include {{gb}} GB di archiviazione."
     },
     "usage": {
       "files": "{{size}} di file",
@@ -23098,7 +23103,7 @@
     "planMonth": "{{plan}}, mensile",
     "planYear": "{{plan}}, annuale",
     "people": "Persone",
-    "files": "File",
+    "storage": "Archiviazione",
     "usedOf": "{{used}} su {{limit}}",
     "seatsPaid_one": "{{count}} posto pagato",
     "seatsPaid_many": "{{count}} posti pagati",
@@ -24810,12 +24815,14 @@
     "onMonth": "Hai il piano {{plan}}, mensile",
     "onYear": "Hai il piano {{plan}}, annuale",
     "room": {
-      "both_one": "Spazio per {{people}} persona e {{files}} di file.",
-      "both_other": "Spazio per {{people}} persone e {{files}} di file.",
-      "people_one": "Spazio per {{people}} persona, senza limiti per i file.",
-      "people_other": "Spazio per {{people}} persone, senza limiti per i file.",
-      "files": "Spazio per {{files}} di file, senza limiti per le persone.",
-      "none": "Nessun limite per persone o file."
+      "both_one": "Posto per {{people}} persona e {{files}} di archiviazione.",
+      "both_many": "Posto per {{people}} persone e {{files}} di archiviazione.",
+      "both_other": "Posto per {{people}} persone e {{files}} di archiviazione.",
+      "people_one": "Posto per {{people}} persona, senza limiti di archiviazione.",
+      "people_many": "Posto per {{people}} persone, senza limiti di archiviazione.",
+      "people_other": "Posto per {{people}} persone, senza limiti di archiviazione.",
+      "files": "{{files}} di archiviazione, senza limiti per le persone.",
+      "none": "Nessun limite per persone o archiviazione."
     },
     "computer": {
       "on": "Il tuo computer è acceso.",

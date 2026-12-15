@@ -13730,9 +13730,14 @@
     "s3": "Penyimpanan milikmu sendiri",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2, atau lainnya yang kompatibel dengan S3.",
     "current": "Sedang dipakai",
+    "split": {
+      "files": "File",
+      "computer": "Komputer ruang kerja"
+    },
     "computer": {
       "title": "Komputer ruang kerja",
       "used": "{{used}} dari {{size}} terpakai",
+      "inUse": "{{used}} terpakai",
       "bar": "Disk komputer ruang kerja",
       "measuring": "Mengukur apa yang memakai ruang.",
       "part": {
@@ -13746,7 +13751,7 @@
       },
       "full": "Hampir penuh, tersisa {{free}}. Agen bisa membersihkan cache dan file sementara serta menghapus yang tidak dipakai lagi.",
       "ask": "Kosongkan ruang di komputer ruang kerja: bersihkan cache dan file sementara (manajer paket, browser, alat build), folder node_modules, dan image kontainer yang tidak dipakai siapa pun, lalu beri tahu saya apa lagi yang paling banyak memakai ruang.",
-      "bigger": "Paket lain punya disk {{gb}} GB."
+      "bigger": "Paket lain punya penyimpanan {{gb}} GB."
     },
     "usage": {
       "files": "{{size}} file",
@@ -21728,7 +21733,7 @@
     "planMonth": "{{plan}}, bulanan",
     "planYear": "{{plan}}, tahunan",
     "people": "Orang",
-    "files": "File",
+    "storage": "Penyimpanan",
     "usedOf": "{{used}} dari {{limit}}",
     "seatsPaid_other": "{{count}} kursi berbayar",
     "noLimit": "Tanpa batas",
@@ -23354,10 +23359,10 @@
     "onMonth": "Kamu memakai paket {{plan}}, bulanan",
     "onYear": "Kamu memakai paket {{plan}}, tahunan",
     "room": {
-      "both_other": "Ruang untuk {{people}} orang dan {{files}} file.",
-      "people_other": "Ruang untuk {{people}} orang, tanpa batas file.",
-      "files": "Ruang untuk {{files}} file, tanpa batas orang.",
-      "none": "Tanpa batas orang maupun file."
+      "both_other": "Ruang untuk {{people}} orang dan penyimpanan {{files}}.",
+      "people_other": "Ruang untuk {{people}} orang, tanpa batas penyimpanan.",
+      "files": "Ruang untuk penyimpanan {{files}}, tanpa batas orang.",
+      "none": "Tanpa batas orang maupun penyimpanan."
     },
     "computer": {
       "on": "Komputermu sudah menyala.",

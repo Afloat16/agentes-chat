@@ -14786,9 +14786,14 @@
     "s3": "Votre propre stockage",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 ou un autre service compatible S3.",
     "current": "Utilisé",
+    "split": {
+      "files": "Fichiers",
+      "computer": "Ordinateur de l'espace de travail"
+    },
     "computer": {
       "title": "Ordinateur de l'espace de travail",
       "used": "{{used}} sur {{size}} utilisés",
+      "inUse": "{{used}} utilisés",
       "bar": "Disque de l'ordinateur de l'espace de travail",
       "measuring": "Mesure de ce qui occupe l'espace.",
       "part": {
@@ -14802,7 +14807,7 @@
       },
       "full": "Presque plein, il reste {{free}}. Un agent peut vider les caches et les fichiers temporaires et supprimer ce que plus personne n'utilise.",
       "ask": "Libère de l'espace sur l'ordinateur de l'espace de travail : vide les caches et les fichiers temporaires (gestionnaires de paquets, navigateurs, outils de build), les dossiers node_modules et les images de conteneurs que personne n'utilise, puis dis-moi ce qui prend le plus de place à part ça.",
-      "bigger": "Une autre offre inclut un disque de {{gb}} Go."
+      "bigger": "Une autre offre inclut {{gb}} Go de stockage."
     },
     "usage": {
       "files": "{{size}} de fichiers",
@@ -23079,7 +23084,7 @@
     "planMonth": "{{plan}}, au mois",
     "planYear": "{{plan}}, à l'année",
     "people": "Personnes",
-    "files": "Fichiers",
+    "storage": "Stockage",
     "usedOf": "{{used}} sur {{limit}}",
     "seatsPaid_one": "{{count}} place payée",
     "seatsPaid_many": "{{count}} places payées",
@@ -24790,12 +24795,14 @@
     "onMonth": "Vous êtes sur {{plan}}, au mois",
     "onYear": "Vous êtes sur {{plan}}, à l'année",
     "room": {
-      "both_one": "De la place pour {{people}} personne et {{files}} de fichiers.",
-      "both_other": "De la place pour {{people}} personnes et {{files}} de fichiers.",
-      "people_one": "De la place pour {{people}} personne, sans limite de fichiers.",
-      "people_other": "De la place pour {{people}} personnes, sans limite de fichiers.",
-      "files": "De la place pour {{files}} de fichiers, sans limite de personnes.",
-      "none": "Aucune limite de personnes ni de fichiers."
+      "both_one": "De la place pour {{people}} personne et {{files}} de stockage.",
+      "both_many": "De la place pour {{people}} personnes et {{files}} de stockage.",
+      "both_other": "De la place pour {{people}} personnes et {{files}} de stockage.",
+      "people_one": "De la place pour {{people}} personne, sans limite de stockage.",
+      "people_many": "De la place pour {{people}} personnes, sans limite de stockage.",
+      "people_other": "De la place pour {{people}} personnes, sans limite de stockage.",
+      "files": "De la place pour {{files}} de stockage, sans limite de personnes.",
+      "none": "Aucune limite de personnes ni de stockage."
     },
     "computer": {
       "on": "Votre ordinateur est allumé.",
