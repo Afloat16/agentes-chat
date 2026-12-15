@@ -159,6 +159,12 @@ describe("ring", () => {
     expect(ringsHere({ ...view, state: "ended" }, "me")).toBe(false);
     expect(ringsHere(view, "ana")).toBe(false);
     expect(callerOf(view, "me")?.id).toBe("atlas");
+    // The caller's own media still on its way: they are still who calls.
+    const fresh = call([
+      { kind: "person", id: "ana", state: "joining", voice: null },
+      { kind: "person", id: "me", state: "ringing", voice: null },
+    ]);
+    expect(callerOf(fresh, "me")?.id).toBe("ana");
   });
 
   test("ring events read from untrusted data", () => {

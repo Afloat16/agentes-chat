@@ -10,7 +10,7 @@ import { Button, type HeaderMenuItem, Text, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { useMeId, useOrgId } from "../shared/hooks";
-import { liveCallIn, offersCall, ringEventOf } from "./logic";
+import { inCall, liveCallIn, offersCall, ringEventOf } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { callNow, joinCall, useCallSession } from "./session";
 
@@ -147,7 +147,7 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   return useMemo(() => {
     if (!enabled || !available || !live) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
-    const count = live.participants.filter((p) => p.state === "in").length;
+    const count = live.participants.filter(inCall).length;
     return (
       <View style={[styles.strip, { backgroundColor: colors.raised, borderColor: colors.line }]}>
         <Text variant="subhead" numberOfLines={2} style={styles.stripWords}>

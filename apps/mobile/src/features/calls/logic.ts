@@ -145,18 +145,17 @@ export function ringsHere(call: CallView | undefined, meId: string): boolean {
   return call.participants.some((p) => p.kind === "person" && p.id === meId && p.state === "ringing");
 }
 
-/** Who calls: the first one already in the call who isn't this person (a person or an agent). */
+/** In the call, or handed a join and on the way in (a caller is joining until their media arrives). */
+export const inCall = (p: Pick<CallParticipant, "state">) => p.state === "in" || p.state === "joining";
+
+/** Who calls: the first one in the call who isn't this person (a person or an agent). */
 export function callerOf(call: CallView | undefined, meId: string): CallParticipant | null {
-  return call?.participants.find((p) => p.state === "in" && !(p.kind === "person" && p.id === meId)) ?? null;
+  return call?.participants.find((p) => inCall(p) && !(p.kind === "person" && p.id === meId)) ?? null;
 }
 
 /** Agents in the call or joining it, by id. */
 export const agentsIn = (call: CallView | undefined) =>
-  new Set(
-    (call?.participants ?? [])
-      .filter((p) => p.kind === "agent" && (p.state === "in" || p.state === "joining"))
-      .map((p) => p.id),
-  );
+  new Set((call?.participants ?? []).filter((p) => p.kind === "agent" && inCall(p)).map((p) => p.id));
 
 /** The live call in a conversation, if any. */
 export const liveCallIn = (calls: readonly CallView[] | undefined, channelId: string) =>

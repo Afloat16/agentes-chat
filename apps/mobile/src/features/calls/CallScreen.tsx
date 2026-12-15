@@ -33,7 +33,17 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { useCallPlace, useJoinCall } from "./entry";
-import { agentsIn, callClock, callerOf, columnsFor, identityOf, ringsHere, tilesOf, voiceBackOn } from "./logic";
+import {
+  agentsIn,
+  callClock,
+  callerOf,
+  columnsFor,
+  identityOf,
+  inCall,
+  ringsHere,
+  tilesOf,
+  voiceBackOn,
+} from "./logic";
 import { CallTile, RoundControl } from "./parts";
 import { useCall, useCalls } from "./queries";
 import {
@@ -182,7 +192,7 @@ function Join({ call }: { call: CallView }) {
   const { t } = useTranslation();
   const place = useCallPlace(call.channelId);
   const { join, pending } = useJoinCall();
-  const count = call.participants.filter((p) => p.state === "in").length;
+  const count = call.participants.filter(inCall).length;
   return (
     <SheetSurface>
       <View style={styles.centre}>
