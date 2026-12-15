@@ -27422,7 +27422,8 @@ export const ptBR = {
       button: "Fundo",
       title: "Fundo",
       cameraOff: "Aparece quando sua câmera está ligada.",
-      failed: "Este navegador não consegue trocar seu fundo, então sua câmera fica como está. Um navegador atualizado consegue.",
+      failed:
+        "Este navegador não consegue trocar seu fundo, então sua câmera fica como está. Um navegador atualizado consegue.",
       choice: {
         off: "Nenhum",
         "blur-light": "Desfocar um pouco",

@@ -1,14 +1,17 @@
 import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import { CALL_ART_PIXEL } from "@agenteschat/ui/sky/call-art";
 import { BackgroundProcessor, type BackgroundProcessorWrapper } from "#segmenter";
-import { CALL_ART_H, CALL_ART_W, paintCallArtOn } from "@/lib/call-art-paint";
-import modelUrl from "./segmenter.tflite?url";
+import { CALL_ART_H, CALL_ART_W, paintCallArtOn } from "../lib/call-art-paint";
 
 /**
  * The camera's background, cut out on this device (loaded only when someone picks one): the segmentation runtime
  * and its model are served by this server (the build copies them, see vite.config.ts), never fetched from elsewhere.
  */
-export const SEGMENTER_FILES: string = import.meta.env.VITE_SEGMENTER_DIR ?? "/assets/segmenter";
+/** Set by the build (vite.config.ts): the runtime's versioned folder. */
+declare const __SEGMENTER_DIR__: string;
+export const SEGMENTER_FILES = typeof __SEGMENTER_DIR__ === "string" ? __SEGMENTER_DIR__ : "/assets/segmenter";
+/** The model, a static file of the app (apps/web/public). */
+const MODEL_URL = "/segmenter.tflite";
 
 const arts = new Map<string, Promise<string>>();
 
@@ -59,7 +62,7 @@ export async function applyBackground(track: CameraTrack, background: CallBackgr
   if (current) return current.switchTo(mode);
   const processor = BackgroundProcessor({
     ...mode,
-    assetPaths: { tasksVisionFileSet: SEGMENTER_FILES, modelAssetPath: modelUrl },
+    assetPaths: { tasksVisionFileSet: SEGMENTER_FILES, modelAssetPath: MODEL_URL },
   });
   processors.set(track, processor);
   await track.setProcessor(processor);

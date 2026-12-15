@@ -60,7 +60,7 @@ export default defineConfig({
       ],
     },
   ],
-  define: { "import.meta.env.VITE_SEGMENTER_DIR": JSON.stringify(`/${SEGMENTER_DIR}`) },
+  define: { __SEGMENTER_DIR__: JSON.stringify(`/${SEGMENTER_DIR}`) },
   // One copy of Yjs: it checks its own types with instanceof (live files, ADR 0196).
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
