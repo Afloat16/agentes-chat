@@ -25,9 +25,10 @@ import {
   TOKEN_STDIO,
   withoutContainers,
 } from "./accounts";
+import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
-import { resolveCommand } from "./executors";
+import { cliSpawn, envValue } from "./executors";
 
 /**
  * `brain.route` (protocol 24, ADR 0074): a person's own Claude or ChatGPT plan picks who answers their
@@ -190,9 +191,12 @@ export interface RouteDeps {
   accounts?: AccountFolders;
   /** System mode, in a worker (protocol 29): what root handed this route for its account. */
   grant?: AccountGrant;
-  /** The processes kept for turns: a sign-in with one open is busy. */
-  brains?: { holds(account: string | null): boolean };
-  codexApp?: { holds(account: string | null): boolean };
+  /**
+   * The processes kept for turns: a sign-in with one open is busy. For a route a person waits on (`yieldIdle`), the
+   * ones kept idle between turns close first (`yieldIdle` here: true while a turn still holds the sign-in).
+   */
+  brains?: RouteHolder;
+  codexApp?: RouteHolder;
   /** Background tasks, each with its CLI on its sign-in: its agent's account, or the computer's own (none). */
   tasks?: { runningTasks(): { executor: string; account?: string }[] };
   /** Root, a sign-in several agents share: its CLI's config folder, a folder its user can read, and how it starts. */
@@ -207,6 +211,33 @@ export interface RouteDeps {
   codexCommand?: string[];
   timeoutMs?: number;
   tmpDir?: string;
+  spawn?: typeof spawn;
+  platform?: NodeJS.Platform;
+}
+
+/** What keeps a sign-in's processes between turns (`BrainManager`, `CodexAppServers`). */
+export interface RouteHolder {
+  holds(account: string | null): boolean;
+  yieldIdle?(account: string | null): Promise<boolean>;
+}
+
+/** How long a route a person waits on gives the idle processes it closed to exit before it calls the sign-in busy. */
+export const YIELD_EXIT_MS = 5000;
+
+/** Whether `proc` exited, now or within `ms`. */
+export function exitWithin(proc: { exited: boolean; onExit(handler: () => void): () => void }, ms: number) {
+  return new Promise<boolean>((resolve) => {
+    if (proc.exited) return resolve(true);
+    let off = () => {};
+    const timer = setTimeout(() => {
+      off();
+      resolve(proc.exited);
+    }, ms);
+    off = proc.onExit(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
 }
 
 /** Codex's small model per sign-in, looked up at most hourly (each lookup starts the CLI). */
@@ -216,8 +247,10 @@ const KILL_GRACE_MS = 3000;
 const OUTPUT_MAX = 1 << 20;
 
 /**
- * One `brain.route`; `busy` at once while that sign-in has a process open or another route. A turn or a task
- * starting on that sign-in meanwhile stops it (`yieldRoute`), so the route fails and the server's rules decide.
+ * One `brain.route`; `busy` at once while that sign-in has a process open or another route. A route a person waits on
+ * (`yieldIdle`: writing a skill) first closes the processes kept idle on that sign-in between turns, so only a turn, a
+ * task or another route makes it busy. A turn or a task starting on that sign-in meanwhile stops it (`yieldRoute`), so
+ * the route fails with `no_slot` (a wait, not a broken sign-in) and the server's rules decide.
  */
 export async function routeWithPlan(req: BrainRouteRequest, deps: RouteDeps): Promise<BrainRouteReply> {
   if (process.platform === "win32") throw new RunnerError("not_allowed", "Plans don't pick who answers on Windows yet");
@@ -248,7 +281,10 @@ export async function routeWithPlan(req: BrainRouteRequest, deps: RouteDeps): Pr
   const open = req.kind === "codex" ? deps.codexApp : deps.brains;
   const cli = req.kind === "codex" ? "codex" : "claude";
   const task = deps.tasks?.runningTasks().some((t) => t.executor === cli && (t.account ?? null) === account);
-  if (routesRunning.has(key) || open?.holds(account) || task) {
+  let busy = routesRunning.has(key) || Boolean(task);
+  if (!busy) busy = req.yieldIdle && open?.yieldIdle ? await open.yieldIdle(account) : Boolean(open?.holds(account));
+  // Closing an idle process takes a moment: another route may have started meanwhile.
+  if (busy || routesRunning.has(key)) {
     signIn?.release?.();
     return { busy: true };
   }
@@ -303,9 +339,12 @@ async function claudeRoute(req: BrainRouteRequest, o: RouteDeps & { dir: string;
     timeoutMs: o.timeoutMs ?? ROUTE_TIMEOUT_MS,
     signal: o.signal,
     ...(token ? { token } : {}),
+    spawn: o.spawn,
+    platform: o.platform,
   });
   const answer = claudeRouteAnswer(run.stdout);
-  if (!answer) throw new RunnerError("internal", `Claude Code didn't answer${run.why(started)}`);
+  if (!answer)
+    throw new RunnerError(run.canceled ? "no_slot" : "internal", `Claude Code didn't answer${run.why(started)}`);
   return { ...answer, durationMs: answer.durationMs || Date.now() - started };
 }
 
@@ -323,6 +362,8 @@ async function codexRoute(req: BrainRouteRequest, o: RouteDeps & { dir: string; 
     input: `${req.system}\n\n${req.prompt}`,
     timeoutMs: o.timeoutMs ?? ROUTE_TIMEOUT_MS,
     signal: o.signal,
+    spawn: o.spawn,
+    platform: o.platform,
   });
   let json: unknown = null;
   try {
@@ -330,7 +371,8 @@ async function codexRoute(req: BrainRouteRequest, o: RouteDeps & { dir: string; 
   } catch {
     json = null;
   }
-  if (!isRecord(json)) throw new RunnerError("internal", `Codex didn't answer${run.why(started)}`);
+  if (!isRecord(json))
+    throw new RunnerError(run.canceled ? "no_slot" : "internal", `Codex didn't answer${run.why(started)}`);
   return { json, model, usage: codexRouteUsage(run.stdout), durationMs: Date.now() - started };
 }
 
@@ -344,6 +386,8 @@ async function codexLuna(o: RouteDeps & { dir: string; key: string }, env: NodeJ
     input: "",
     timeoutMs: 15_000,
     signal: o.signal,
+    spawn: o.spawn,
+    platform: o.platform,
   });
   let catalog: unknown = null;
   try {
@@ -369,9 +413,10 @@ function runCli(
     signal?: AbortSignal;
     /** A token root handed over, on its own descriptor (`TOKEN_FD_ENV`). */
     token?: string;
+    spawn?: typeof spawn;
+    platform?: NodeJS.Platform;
   },
-): Promise<{ stdout: string; why(started: number): string }> {
-  const [file, ...pre] = command;
+): Promise<{ stdout: string; canceled: boolean; why(started: number): string }> {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
@@ -396,6 +441,7 @@ function runCli(
       const tail = (error?.message ?? stderr).trim().split("\n").slice(-2).join(" ").slice(0, 300);
       resolve({
         stdout,
+        canceled: ended === "canceled",
         why: (started) =>
           ended === "timeout"
             ? ` in ${Math.round((Date.now() - started) / 1000)} s`
@@ -405,12 +451,17 @@ function runCli(
       });
     };
     try {
-      child = spawn(resolveCommand(file ?? "", o.env.PATH), [...pre, ...args], {
+      // On Windows as every CLI the runner starts: found on the PATH with its extension, an npm `.cmd` through cmd.exe.
+      const platform = o.platform ?? process.platform;
+      const run = cliSpawn(command, args, envValue(o.env, "PATH", platform), platform);
+      child = (o.spawn ?? spawn)(run.file, run.args, {
         cwd: o.cwd,
-        env: o.env,
+        env: run.env ? { ...o.env, ...run.env } : o.env,
         stdio: o.token ? [...TOKEN_STDIO] : ["pipe", "pipe", "pipe"],
-        detached: true,
+        // Not on Windows, where it would open a console of its own (`taskkill /T` follows the tree anyway).
+        detached: platform !== "win32",
         windowsHide: true,
+        ...(run.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       });
     } catch (error) {
       return done(null, error instanceof Error ? error : new Error(String(error)));
@@ -419,13 +470,13 @@ function runCli(
     timer = setTimeout(() => kill("timeout"), o.timeoutMs);
     if (o.signal?.aborted) onAbort();
     else o.signal?.addEventListener("abort", onAbort, { once: true });
-    child.stdout?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => {
-      if (stdout.length < OUTPUT_MAX) stdout += chunk;
+    const stdoutText = new ConsoleDecoder();
+    const stderrText = new ConsoleDecoder();
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdout.length < OUTPUT_MAX) stdout += stdoutText.write(chunk);
     });
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
-      stderr = (stderr + chunk).slice(-2000);
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr = (stderr + stderrText.write(chunk)).slice(-2000);
     });
     child.stdin?.on("error", () => {});
     child.stdin?.end(o.input);

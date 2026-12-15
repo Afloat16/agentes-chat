@@ -15,7 +15,7 @@ const body = (selector: string) =>
 describe("MediaRow", () => {
   test("the face, then the name and the role on its line, the rest under them at the row's full width", () => {
     expect(body(".ac-mediarow")).toContain("grid-template-columns: auto minmax(0, 1fr) auto;");
-    // Stretched beside a taller card (Agentes trabalhando agora), its lines stay at its top.
+    // Stretched beside a taller card (cards side by side), its lines stay at its top.
     expect(body(".ac-mediarow")).toContain("align-content: start;");
     expect(body(".ac-mediarow__face")).toContain("grid-area: 1 / 1;");
     expect(body(".ac-mediarow__head")).toContain("grid-area: 1 / 2;");
@@ -26,9 +26,12 @@ describe("MediaRow", () => {
     expect(body(".ac-mediarow__body")).toContain("min-width: 0;");
   });
 
-  test("nothing puts the text in a column beside the face", () => {
+  test("nothing puts the text in a column beside the face, but a list's row that is made for it (`--beside`)", () => {
     const beside = rules.filter(
-      ([s, b]) => /\.ac-mediarow__body\b/.test(s) && /grid-(column|area)\s*:\s*(2|auto \/ 2)\b/.test(b),
+      ([s, b]) =>
+        /\.ac-mediarow__body\b/.test(s) &&
+        !/\.ac-mediarow--beside\b/.test(s) &&
+        /grid-(column|area)\s*:\s*(2|auto \/ 2)\b/.test(b),
     );
     expect(beside).toEqual([]);
   });

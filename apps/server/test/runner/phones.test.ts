@@ -39,7 +39,7 @@ import {
 import type { DataListener, DataSocket, DataSockets } from "../../runner/streams";
 import { IosHelper, WDA_VERSION } from "../../runner/wda";
 import { pairingQr, pairOutcome, parseMdnsServices, serialOfMdnsName } from "../../runner/wifi-pair";
-import { fakeUsbmuxd, freePort } from "./fake-usbmuxd";
+import { fakeUsbmuxd } from "./fake-usbmuxd";
 import { errorCode, removeDirs, tempDir } from "./helpers";
 
 // Each fake Xcode tool is a process of its own: an iPhone helper's build, check and start take seconds on a busy machine.
@@ -284,7 +284,9 @@ function rig(
     ios?: (env: NodeJS.ProcessEnv, root: string, now: () => number) => IosHelper;
     iosScreen?: IosScreenDriverFactory;
     openMs?: number;
+    startMs?: number;
     pnp?: () => Promise<string | null>;
+    emulatorStartMs?: number;
   } = {},
 ) {
   const root = tempDir("phones-");
@@ -322,14 +324,18 @@ function rig(
     ...(opts.readOnly ? { readOnly: true } : {}),
     ...(opts.iosScreen ? { iosScreen: opts.iosScreen } : {}),
     ...(opts.openMs ? { openMs: opts.openMs } : {}),
+    ...(opts.startMs ? { startMs: opts.startMs } : {}),
     ...(opts.pnp ? { pnp: opts.pnp } : {}),
+    ...(opts.emulatorStartMs ? { emulatorStartMs: opts.emulatorStartMs } : {}),
     pairPollMs: 5,
   });
+  // A poll may catch the child between creating the log and finishing a line.
+  // The fake ends every entry with a newline. Still reject malformed complete entries.
   const calls = () =>
     existsSync(logFile)
       ? readFileSync(logFile, "utf8")
-          .trim()
           .split("\n")
+          .slice(0, -1)
           .map((l) => JSON.parse(l) as string[])
       : [];
   const io = { folder, resolve: async (p: string) => path.resolve(folder, p), signal: new AbortController().signal };
@@ -355,6 +361,19 @@ function rig(
     },
   };
 }
+
+test("polling a running phone tool sees only completed log entries", () => {
+  const r = rig({}, { tools: [] });
+  const log = path.join(r.root, "log");
+  writeFileSync(log, "");
+  expect(r.calls()).toEqual([]);
+  writeFileSync(log, '["adb"]\n["scr');
+  expect(r.calls()).toEqual([["adb"]]);
+  writeFileSync(log, '["adb"]\n["scrcpy"]\n');
+  expect(r.calls()).toEqual([["adb"], ["scrcpy"]]);
+  writeFileSync(log, "invalid\n");
+  expect(r.calls).toThrow(SyntaxError);
+});
 
 /** `PNP_SHELL` on a Windows PC with a Pixel and a Galaxy plugged in and no driver for either, beside other devices. */
 const PNP_OUT = JSON.stringify([
@@ -436,7 +455,7 @@ test("Windows: a phone with no driver shows as no_driver only while a guide asks
   await r.manager.poll();
   expect(r.manager.list()).toEqual([]);
   expect(asked).toBe(0);
-  expect(r.manager.look()).toBe(true);
+  expect(await r.manager.look()).toBe(true);
   await r.manager.poll();
   expect(r.manager.list().map((p) => [p.serial, p.state, p.reason])).toEqual([
     ["38021FDH2000AB", "needs_you", "no_driver"],
@@ -452,7 +471,24 @@ test("Windows: a phone with no driver shows as no_driver only while a guide asks
   expect(r.manager.list()).toEqual([]);
   expect(asked).toBe(1);
   // Other systems don't look.
-  expect(rig({}, { tools: [] }).manager.look()).toBe(false);
+  expect(await rig({}, { platform: "linux", tools: [] }).manager.look()).toBe(false);
+});
+
+test("a Mac: a guide's look reads the iPhones again before it answers, between the polls' own looks", async () => {
+  const r = rig({ devicectl: { result: { devices: [iphone({ transport: "wired", devMode: "disabled" })] } } });
+  await r.manager.poll();
+  expect(r.manager.list().map((p) => p.reason)).toEqual(["developer_mode_off"]);
+  r.setState({ devicectl: { result: { devices: [iphone({ transport: "wired" })] } } });
+  // The next poll reuses the last Apple look (`APPLE_EVERY`): still off.
+  await r.manager.poll();
+  expect(r.manager.list().map((p) => p.reason)).toEqual(["developer_mode_off"]);
+  expect(await r.manager.look()).toBe(true);
+  expect(r.manager.list().map((p) => [p.state, p.reason ?? null])).toEqual([["ready", null]]);
+  expect(r.sent.at(-1)?.map((p) => p.state)).toEqual(["ready"]);
+  // A busy Mac whose devicectl fails on that look keeps the iPhone it saw.
+  r.setState({ devicectlFail: "The operation timed out." });
+  expect(await r.manager.look()).toBe(true);
+  expect(r.manager.list().map((p) => p.serial)).toEqual([IPHONE]);
 });
 
 const ANDROID_STATE = {
@@ -785,6 +821,9 @@ test("an iPhone on iOS 16 is reported as too old, never left out; one newer than
     [{ state: "needs_you", reason: "ui_not_authorized" }, "26.2"],
     [{ state: "preparing", reason: "device_support" }, "27.0"],
     [{ state: "preparing", reason: "helper_missing" }, "26.2"],
+    // The reverse: iOS 27 under an iOS 28 SDK, named only once the helper is stuck the same way.
+    [{ state: "needs_you", reason: "ui_not_authorized" }, "28.0"],
+    [{ state: "preparing", reason: "helper_missing" }, "28.0"],
   ] as const) {
     const s = stuck(need, sdk);
     await s.manager.poll();
@@ -795,6 +834,8 @@ test("an iPhone on iOS 16 is reported as too old, never left out; one newer than
     ["needs_you", "xcode_too_old"],
     ["needs_you", "xcode_too_old"],
     ["preparing", "device_support"],
+    ["preparing", "helper_missing"],
+    ["needs_you", "ios_behind_xcode"],
     ["preparing", "helper_missing"],
   ]);
 });
@@ -842,10 +883,59 @@ test("iOS simulator: install with its bundle id, launch, screenshot, record, flo
   expect(show.slice(-2)).toEqual(["--predicate", 'process == "Acme"']);
 });
 
+test("Ligar and Desligar: a simulator boots through simctl and shows in Simulator, an emulator starts from the SDK", async () => {
+  const OFF_SIM = "D54B1757-01C6-48BB-87F2-E6109AECE89A";
+  const power = (req: Parameters<PhoneManager["power"]>[0]) => r.manager.power(req);
+  const r = rig({ simctl: SIMCTL, avds: ["Pixel_8_API_35", "Tablet"] }, { emulatorStartMs: 300 });
+  const sdk = path.join(r.root, "Library", "Android", "sdk", "emulator");
+  mkdirSync(sdk, { recursive: true });
+  for (const [dir, tool] of [
+    [sdk, "emulator"],
+    [path.join(r.root, "bin"), "open"],
+  ] as const) {
+    writeFileSync(path.join(dir, tool), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" ${tool} "$@"\n`, {
+      mode: 0o755,
+    });
+  }
+  const sim = { platform: "ios", serial: OFF_SIM, model: "iPhone 17 Pro Max" };
+  expect(await power({ ...sim, on: true })).toEqual({ on: true });
+  expect(r.calls()).toContainEqual(["xcrun", "simctl", "boot", OFF_SIM]);
+  expect(r.calls()).toContainEqual(["open", "-a", "Simulator"]);
+  expect(await power({ ...sim, on: false })).toEqual({ on: false });
+  expect(r.calls()).toContainEqual(["xcrun", "simctl", "shutdown", OFF_SIM]);
+  // Already booted: simctl's refusal is the state asked for. Gone from Xcode, or anything else: its words.
+  r.setState({ simctl: SIMCTL, simPowerFail: "Unable to boot device in current state: Booted\n" });
+  expect(await power({ ...sim, on: true })).toEqual({ on: true });
+  r.setState({ simctl: SIMCTL, simPowerFail: "Invalid device: D54B1757\n" });
+  expect(await errorCode(() => power({ ...sim, on: true }))).toBe("phone_missing");
+  r.setState({ simctl: SIMCTL, simPowerFail: "An error was encountered processing the command\nNo space left\n" });
+  const failed = await power({ ...sim, on: true }).catch((e: RunnerError) => e);
+  expect(failed).toMatchObject({ code: "internal", message: "No space left" });
+
+  // The emulator its row showed (`Pixel 8 API 35`), on the port its serial names.
+  const emu = { platform: "android", serial: EMU, model: "Pixel 8 API 35" };
+  r.setState({ avds: ["Pixel_8_API_35", "Tablet"] });
+  expect(await power({ ...emu, on: true })).toEqual({ on: true });
+  expect(r.calls()).toContainEqual(["emulator", "-avd", "Pixel_8_API_35", "-port", "5554"]);
+  expect(await errorCode(() => power({ ...emu, model: "Pixel 9", on: true }))).toBe("phone_missing");
+  expect(await errorCode(() => power({ ...emu, serial: PIXEL, on: true }))).toBe("bad_request");
+  r.setState({ avds: ["Pixel_8_API_35"], emulatorFail: "INFO | booting\nPANIC: Missing system image for arm64\n" });
+  const panic = await power({ ...emu, on: true }).catch((e: RunnerError) => e);
+  expect(panic).toMatchObject({ code: "internal", message: "PANIC: Missing system image for arm64" });
+  // Running: `emu kill`.
+  r.setState({
+    adbDevices: `List of devices attached\n${EMU} device model:sdk_gphone64_arm64\n`,
+    facts: { [EMU]: EMU_FACTS },
+  });
+  await r.manager.poll();
+  expect(await power({ ...emu, on: false })).toEqual({ on: false });
+  expect(r.calls()).toContainEqual(["adb", "-s", EMU, "emu", "kill"]);
+});
+
 test("a real iPhone: install and launch through devicectl, the rest through its test helper once it's set up", async () => {
-  const [wda, mjpeg] = [await freePort(), await freePort()];
   const muxDir = tempDir("mux-");
   dirs.push(muxDir);
+  const [wda, mjpeg] = [path.join(muxDir, "wda.sock"), path.join(muxDir, "mjpeg.sock")];
   const mux = await fakeUsbmuxd(muxDir, [{ id: 5, serial: IPHONE }], { 8100: wda, 9100: mjpeg });
   let helper: IosHelper | null = null;
   const r = rig(
@@ -857,7 +947,8 @@ test("a real iPhone: install and launch through devicectl, the rest through its 
       },
     },
     {
-      tools: ["adb", "xcrun", "xcode-select", "maestro", "plutil", "ffmpeg"],
+      // A fake pkill: a repair never reaches this machine's own processes.
+      tools: ["adb", "xcrun", "xcode-select", "maestro", "plutil", "ffmpeg", "pkill"],
       ios: (env, root, now) => {
         mkdirSync(
           path.join(root, ".agentes-runner", "wda", "src", `WebDriverAgent-${WDA_VERSION}`, "WebDriverAgent.xcodeproj"),
@@ -867,7 +958,7 @@ test("a real iPhone: install and launch through devicectl, the rest through its 
         );
         helper = new IosHelper({
           home: root,
-          env: { ...env, FAKE_WDA_PORT: String(wda), FAKE_MJPEG_PORT: String(mjpeg) },
+          env: { ...env, FAKE_WDA_SOCKET: wda, FAKE_MJPEG_SOCKET: mjpeg },
           log: () => {},
           now,
           usbmuxSocket: mux.file,
@@ -969,15 +1060,44 @@ test("a real iPhone: install and launch through devicectl, the rest through its 
       wdaRefuse:
         'Error Domain=com.apple.dt.XCTDaemonErrorDomain Code=41 "Not authorized for performing UI testing actions."',
     });
-    const refused = (await r.op(short)) as { passed: boolean; output: string };
-    expect(refused.passed).toBe(false);
-    expect(refused.output).toContain("The iPhone refused the test helper's taps.");
+    // The phone's state, not a failed step: screen capture works, taps don't, and the person's steps.
+    const refused = await r.op(short).catch((e: RunnerError) => e);
+    expect(refused).toMatchObject({ code: "phone_not_ready" });
+    expect((refused as RunnerError).message).toContain("Screen capture works, but iOS refuses the test helper's taps");
+    expect((refused as RunnerError).message).toContain("Nothing needs rebuilding and no terminal access is needed");
+    expect(r.manager.list().find((p) => p.serial === IPHONE)).toMatchObject({
+      state: "needs_you",
+      reason: "ui_not_authorized",
+    });
     await r.manager.poll();
     await r.manager.poll();
     expect(r.manager.list().find((p) => p.serial === IPHONE)).toMatchObject({
       state: "needs_you",
       reason: "ui_not_authorized",
     });
+    // Screenshots still work meanwhile; a flow is refused before it starts the helper.
+    expect(await r.op({ op: "phone.screenshot", ...t })).toMatchObject({ path: expect.any(String) });
+    expect(await errorCode(() => r.op(short))).toBe("phone_not_ready");
+    // Allowed on the iPhone, then Check again: the helper the screenshot left running acts at once, and it's ready.
+    r.setState({ ...ANDROID_STATE, wdaTree: tree });
+    await r.manager.look();
+    for (let i = 0; i < 400 && r.manager.list().find((p) => p.serial === IPHONE)?.state !== "ready"; i++) {
+      await Bun.sleep(25);
+      await r.manager.poll();
+    }
+    expect(r.manager.list().find((p) => p.serial === IPHONE)?.state).toBe("ready");
+    // Repair: answered once the rebuild started, which the phone shows until it's checked again.
+    expect(await r.manager.repair({ serial: IPHONE })).toEqual({ repairing: true });
+    expect(r.manager.list().find((p) => p.serial === IPHONE)).toMatchObject({
+      state: "preparing",
+      reason: "helper_missing",
+    });
+    expect(await errorCode(() => r.manager.repair({ serial: "not-here" }))).toBe("phone_missing");
+    for (let i = 0; i < 400 && r.manager.list().find((p) => p.serial === IPHONE)?.state !== "ready"; i++) {
+      await Bun.sleep(25);
+      await r.manager.poll();
+    }
+    expect(r.manager.list().find((p) => p.serial === IPHONE)?.state).toBe("ready");
     // What needs the person, in words: the developer not trusted.
     r.setState({
       ...ANDROID_STATE,
@@ -1336,6 +1456,29 @@ test("a screen that doesn't open in the server's wait (a first helper build) giv
   expect(opened).toMatchObject({ code: "phone_not_ready", message: OPENING_LATE });
   expect(dialed).toBe(0);
   expect(r.manager.list().find((p) => p.serial === SIM)?.holder).toBeUndefined();
+});
+
+test("control the server gives a start's wait opens once the helper's first picture comes, past an open's wait", async () => {
+  // A helper that comes up after the open's own wait (its first build, its launch).
+  const starting: PhoneScreenDriver = {
+    frame: async () => {
+      await wait(300);
+      return { jpeg: new Uint8Array([0xff, 0xd8, 1]), width: 402, height: 874 };
+    },
+    tap: async () => {},
+    swipe: async () => {},
+    text: async () => {},
+    key: async () => {},
+  };
+  const r = rig(ANDROID_STATE, { iosScreen: () => starting, openMs: 100, startMs: 5000 });
+  const sam = { runId: null, agentId: null, userId: "user-sam", since: "" };
+  const viewer = viewerSocket();
+  await r.manager.view({ platform: "ios", serial: SIM, holder: sam }, "control", async () => viewer.socket, {
+    start: true,
+  });
+  await until(() => viewer.sent.length > 0, "the first picture");
+  expect(viewer.closed).toEqual([]);
+  viewer.socket.close(1000, "done");
 });
 
 test("input lands where the person pressed, in the picture's own size; text is one quoted word for the phone's shell", async () => {

@@ -1,18 +1,17 @@
-import { busyWidgets } from "@agenteschat/client";
-import { useEffect } from "react";
+import { busyWidgets, type Widget } from "@agenteschat/client";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, RefreshControl, StyleSheet, View } from "react-native";
-import { Button, IconButton, Text, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { RefreshControl, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { FirstUse } from "../shared/FirstUse";
 import { usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
-import { PushedHeader } from "../shared/parts";
-import { SheetHostProvider } from "../shared/SheetHost";
 import { useBoard } from "./hooks";
-import { HOME, phoneRows, widgetsInOrder } from "./logic";
+import { mosaicRuns, snapHeight } from "./kinds";
+import { HOME, widgetsInOrder } from "./logic";
 import { useBoardMenu } from "./menu";
-import { AudienceLine, ProposalBanner, useBoardByline } from "./parts";
+import { MissingScreen, ProposalBanner, useBoardAudience } from "./parts";
 import { WidgetPeek } from "./WidgetPeek";
 
 /** While a widget is being built or updated, the board is asked again this often (events usually come first). */
@@ -22,28 +21,19 @@ const BUSY_POLL_MS = 15_000;
 export const newWidgetHref = (dashboardId: string) => `/widget-new?dashboardId=${dashboardId}` as const;
 
 /**
- * A dashboard, pushed (ADR 0135), with a large title as Routines: its name in the content, scrolling away under the
- * glass bar, whose own title fades in. Under the name, who made it, who sees it and how many widgets; an agent's
- * request to publish it; then its widgets on two columns (a 2-wide one takes the whole row, a 2-high one draws its
- * data big), or "Add widget" when empty. Share (the globe or the lock), "+" and "…" (Organize, Rename, Pin, Delete)
- * in the bar. `id` is `home` for My Home,
+ * A dashboard, pushed (ADR 0135), with a large title as Routines (the system's on iOS, folding into the bar as it
+ * scrolls; drawn on Android, the bar's title fading in). Under the name an agent's request to publish it; then its widgets on two columns (a 2-wide one takes the whole row, a 2-high one draws its
+ * data big), or "Add widget" when empty. Who sees it is the bar's globe or lock (Share for who may change it, else a
+ * tap says it), then "+" and "…" (Organize, Rename, Pin, Delete). `id` is `home` for My Home,
  * made the first time it is opened.
  */
 export function BoardScreen({ id }: { id: string }) {
-  return (
-    <SheetHostProvider>
-      <Board id={id} />
-    </SheetHostProvider>
-  );
-}
-
-function Board({ id }: { id: string }) {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
   const { board, loading, failed, refetch } = useBoard(id);
   const menu = useBoardMenu(board);
   const pull = usePullRefresh(refetch);
-  const byline = useBoardByline();
+  const audience = useBoardAudience();
+  const toast = useToast();
   const busy = board ? busyWidgets(board.widgets).length > 0 : false;
   useEffect(() => {
     if (!busy) return;
@@ -52,21 +42,12 @@ function Board({ id }: { id: string }) {
   }, [busy, refetch]);
   if (!board) {
     return (
-      <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-        <PushedHeader title={id === HOME ? t("dashboards.home") : ""} solid={false} grouped />
-        <View style={styles.center}>
-          {loading ? (
-            <ActivityIndicator color={c.muted} />
-          ) : (
-            <>
-              <Text tone="muted" style={styles.centerText}>
-                {failed ? t("mobile.dashboards.loadFailed") : t("dashboards.errors.notFound")}
-              </Text>
-              <Button variant="secondary" size="sm" label={t("mobile.common.retry")} onPress={() => void refetch()} />
-            </>
-          )}
-        </View>
-      </View>
+      <MissingScreen
+        title={id === HOME ? t("dashboards.home") : ""}
+        state={loading ? "loading" : failed ? "failed" : "gone"}
+        onRetry={() => void refetch()}
+        gone={t("dashboards.errors.notFound")}
+      />
     );
   }
   const home = board.kind === "home";
@@ -74,46 +55,54 @@ function Board({ id }: { id: string }) {
   const add = () => router.push(newWidgetHref(home ? HOME : board.id));
   const share = () => router.push(`/board-share/${board.id}`);
   const widgets = widgetsInOrder(board.widgets);
-  const rows = phoneRows(widgets.map((w) => ({ w: w.layout.w, widget: w })));
+  const runs = mosaicRuns(widgets.map((w) => ({ w: w.layout.w, widget: w })));
+  const cell = (w: Widget) => (
+    <MosaicCell key={w.id} widget={w}>
+      <WidgetPeek widget={w} canEdit={board.canEdit} board={{ id: home ? HOME : board.id, home }} />
+    </MosaicCell>
+  );
   return (
     <PushedLargeTitle
       title={title}
       grouped
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-      right={
-        <View style={styles.barRight}>
-          {board.canManage && !home ? (
-            <IconButton
-              icon={board.audience === "workspace" ? "globe" : "lock"}
-              label={t("dashboards.share.action")}
-              onPress={share}
-            />
-          ) : null}
-          {board.canEdit ? <IconButton icon="plus" label={t("widgets.add.label")} onPress={add} /> : null}
-          {menu.any ? <IconButton icon="more" label={menu.label} onPress={menu.open} /> : null}
-        </View>
-      }
+      // The system's own bar buttons: who sees it, a new widget and the "…" (the system's menu on iOS).
+      actions={[
+        ...(home
+          ? []
+          : [
+              {
+                icon: board.audience === "workspace" ? ("globe" as const) : ("lock" as const),
+                sf: board.audience === "workspace" ? ("globe" as const) : ("lock" as const),
+                label: board.canManage ? t("dashboards.share.action") : audience(board).title,
+                onPress: board.canManage
+                  ? share
+                  : () => toast({ ...audience(board), icon: board.audience === "workspace" ? "globe" : "lock" }),
+              },
+            ]),
+        // Empty, the page's own "Add widget" is the one way in.
+        ...(board.canEdit && widgets.length > 0
+          ? [{ icon: "plus" as const, sf: "plus" as const, label: t("widgets.add.label"), onPress: add }]
+          : []),
+        ...(menu ? [menu] : []),
+      ]}
     >
       <View style={styles.in}>
-        {home ? null : (
-          <View style={styles.meta}>
-            <AudienceLine board={board} after={byline(board) || undefined} />
-          </View>
-        )}
         <ProposalBanner board={board} />
         {widgets.length === 0 ? (
           <FirstUse place="board" size="panel" acts={board.canEdit} label={t("widgets.add.label")} onPress={add} />
         ) : (
           <View style={styles.grid}>
-            {rows.map((items) => (
-              <View key={items.map((x) => x.widget.id).join("+")} style={styles.row}>
-                {items.map(({ widget: w }) => (
-                  <View key={w.id} style={items.length === 1 && w.layout.w < 2 ? styles.half : styles.cell}>
-                    <WidgetPeek widget={w} canEdit={board.canEdit} board={{ id: home ? HOME : board.id, home }} />
-                  </View>
-                ))}
-              </View>
-            ))}
+            {runs.map((run) =>
+              "wide" in run ? (
+                cell(run.wide.widget)
+              ) : (
+                <View key={[...run.left, ...run.right].map((x) => x.widget.id).join("+")} style={styles.row}>
+                  <View style={styles.column}>{run.left.map((x) => cell(x.widget))}</View>
+                  <View style={styles.column}>{run.right.map((x) => cell(x.widget))}</View>
+                </View>
+              ),
+            )}
           </View>
         )}
       </View>
@@ -124,16 +113,33 @@ function Board({ id }: { id: string }) {
 /** Between the widgets, across and down. */
 const GAP = 10;
 
+/**
+ * A widget on the board's mosaic: as tall as what it shows, up to the board's next step, so neighbors that nearly
+ * match end on one line (their agent's feet side by side). Measured once as it is, then held at its step; measured
+ * again when what it shows changes.
+ */
+function MosaicCell({ widget: w, children }: { widget: Widget; children: ReactNode }) {
+  const key = `${w.status}|${w.refreshedAt ?? ""}|${w.layout.w}|${w.layout.h}`;
+  const [snap, setSnap] = useState<{ key: string; height: number } | null>(null);
+  const held = snap?.key === key ? snap.height : undefined;
+  return (
+    <View
+      style={held ? { minHeight: held } : null}
+      onLayout={(e) => {
+        if (held) return;
+        const height = snapHeight(Math.round(e.nativeEvent.layout.height), GAP);
+        setSnap((was) => (was?.key === key && was.height === height ? was : { key, height }));
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   in: { paddingHorizontal: 16, gap: 10 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 32 },
-  centerText: { textAlign: "center" },
-  barRight: { flexDirection: "row", alignItems: "center" },
-  meta: { paddingHorizontal: 4 },
   grid: { gap: GAP },
-  row: { flexDirection: "row", gap: GAP },
-  cell: { flex: 1, minWidth: 0 },
-  // A lone half widget as wide as one in a row of two: half the row, less half the gap between them.
-  half: { width: "50%", paddingRight: GAP / 2 },
+  // Two columns of half widgets, each as tall as its own widgets: a mosaic, never a row stretched to its tallest.
+  row: { flexDirection: "row", alignItems: "flex-start", gap: GAP },
+  column: { flex: 1, minWidth: 0, gap: GAP },
 });

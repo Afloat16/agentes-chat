@@ -3,13 +3,16 @@ import { eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
   actionsFor,
+  addChannelMember,
   commentIssue,
   createChannel,
   createContextToolSource,
   createIssue,
+  createIssueColumn,
   createIssueProject,
   createIssueToolSource,
   createScheduleToolSource,
+  createWikiPage,
   createWikiToolSource,
   createWorkspaceToolSource,
   drainOutbox,
@@ -21,8 +24,10 @@ import {
   insertMessage,
   linkRunActions,
   listMessages,
+  openPersonAgentDm,
   postPersonMessage,
   redoAgentAction,
+  removeChannelMember,
   replyThreadOf,
   type ToolContext,
   type ToolDefinition,
@@ -114,14 +119,69 @@ async function toolsOf(sources: { tools(ctx: ToolContext): Promise<ToolDefinitio
 const deps = (fx: Fixture) => ({ db: fx.db, pubsub: fx.pubsub });
 const rows = (fx: Fixture) => fx.db.select().from(schema.agentActions);
 
+test("the wiki index filters folders and a long read continues exactly at the returned Unicode boundary", async () => {
+  f = await setup();
+  const ctx = await runContext(f);
+  const call = await toolsOf([createWikiToolSource({ pubsub: f.pubsub, search: f.context })], ctx);
+  const create = (title: string, folder: string, body: string) =>
+    createWikiPage(deps(f), person(f.owner.id), f.org.id, { title, folder, body });
+  const page = await create("Manual de verão", "Estúdio/Reels", `${"a".repeat(39999)}🌊 Fim do manual`);
+  await create("Outros arquivos", "Estúdio antigo", "another page");
+  const index = (await call("list_wiki_pages", { folder: "Estúdio" })).content;
+  expect(index).toContain(page.slug);
+  expect(index).not.toContain("Outros arquivos");
+  expect(index).not.toContain("Fim do manual");
+  const first = (await call("read_wiki_page", { page: page.slug })).content;
+  expect(first).toContain("offset 39999");
+  expect(first).not.toContain("Fim do manual");
+  const next = (await call("read_wiki_page", { page: page.slug, offset: 39999 })).content;
+  expect(next).toContain("🌊 Fim do manual");
+  expect(next).not.toContain("Continues:");
+});
+
 describe("act with undo: issues", () => {
+  test("the agent sees empty columns, filters and moves inside a stage, and undo restores the exact column", async () => {
+    f = await setup();
+    const ctx = await runContext(f);
+    const call = await toolsOf([createIssueToolSource(f.artifactDeps)], ctx);
+    const add = (name: string) => createIssueColumn(deps(f), f.owner.id, f.org.id, { name, stage: "todo" });
+    await add("Roteiro");
+    const columns = await add("Edição");
+    const edit = columns.find((c) => c.name === "Edição");
+    if (!edit) throw new Error("missing column");
+    expect((await call("list_issue_columns", {})).content).toContain(`Edição [todo] id=${edit.id}`);
+    await call("create_issue", { title: "Reel", column: "roteiro", description: `${"x".repeat(9996)}FIM!continua` });
+    await call("create_issue", { title: "Outro" });
+    const detail = (await call("list_issues", { issue: "#1" })).content;
+    expect(detail).toContain("FIM!");
+    expect(detail).toContain("description_offset 10000");
+    expect((await call("list_issues", { issue: "#1", description_offset: 10000 })).content).toContain("continua");
+    const first = (await call("list_issues", { column: "todo" })).content;
+    expect(first).toContain("Outro");
+    expect(first).not.toContain("Reel");
+    expect((await call("update_issue", { issue: "#1", column: edit.id })).content).toContain("Edição");
+    expect((await call("list_issues", { column: "EDIÇÃO" })).content).toContain("Reel");
+    await reply(f, ctx);
+    const action = (await rows(f)).find((a) => a.kind === "issue.updated");
+    if (!action) throw new Error("missing action");
+    await undoAgentAction(deps(f), f.owner.id, f.org.id, action.id);
+    expect((await call("list_issues", { issue: "#1" })).content).toContain("Roteiro");
+    await redoAgentAction(deps(f), f.owner.id, f.org.id, action.id);
+    expect((await call("list_issues", { issue: "#1" })).content).toContain("Edição");
+    await add("Edição");
+    await expect(call("update_issue", { issue: "#1", column: "Edição" })).rejects.toThrow("Ambiguous");
+    await expect(call("update_issue", { issue: "#1", column: crypto.randomUUID() })).rejects.toThrow("Unknown");
+    await expect(call("update_issue", { issue: "#1", column: edit.id, status: "done" })).rejects.toThrow("belongs to");
+    expect((await call("update_issue", { issue: "#1", column: "in_review" })).content).toContain("[in_review]");
+  });
+
   test("create_issue leaves a receipt on the reply; undo cancels it, redo brings it back; notes reach the agent", async () => {
     f = await setup();
     const ctx = await runContext(f);
     const call = await toolsOf([createIssueToolSource(f.artifactDeps)], ctx);
     const created = await call("create_issue", {
       title: "Prompt de avaliação após a assinatura",
-      assignee: "me",
+      assignees: ["me"],
       due_date: "2026-10-23",
     });
     expect(created.content).toContain("Created #1");
@@ -170,12 +230,12 @@ describe("act with undo: issues", () => {
     const call = await toolsOf([createIssueToolSource(f.artifactDeps)], ctx);
     const issue = await createIssue(deps(f), person(f.owner.id), f.org.id, { title: "Login quebra" });
     await call("update_issue", { issue: "#1", priority: "high", labels: ["bug"], due_date: "2026-11-01" });
-    await call("update_issue", { issue: "#1", assignee: "me" });
+    await call("update_issue", { issue: "#1", assignees: ["me"] });
     const m = await reply(f, ctx);
     const actions = (await actionsFor(f.db, f.org.id, [m.id])).get(m.id) ?? [];
     expect(actions.map((a) => a.kind)).toEqual(["issue.updated", "issue.assigned"]);
     expect(actions[0]?.params).toMatchObject({ fields: ["priority", "labels", "dueDate"], priority: "high" });
-    expect(actions[1]?.params).toMatchObject({ assigneeType: "agent", assigneeIsSelf: true, assigneeName: "@dev" });
+    expect(actions[1]?.params).toMatchObject({ assigneeIsSelf: true, assigneeName: "@dev", assigneeNames: ["@dev"] });
 
     // Someone changed the priority after the agent: refused, nothing changes, the receipt stays undoable.
     await updateIssue(deps(f), person(f.owner.id), f.org.id, issue.id, { priority: "low" });
@@ -192,7 +252,7 @@ describe("act with undo: issues", () => {
     await undoAgentAction(deps(f), f.owner.id, f.org.id, first.id);
     const back = await getIssue(f.db, person(f.owner.id), f.org.id, { id: issue.id });
     expect(back).toMatchObject({ priority: "normal", labels: [], dueDate: null });
-    expect(back.assignee).toEqual({ type: "agent", id: f.agent.id });
+    expect(back.assignees).toEqual([{ type: "agent", id: f.agent.id }]);
   });
 
   test("update_issue: an agent's GitHub link is a receipt, and undo takes it off", async () => {
@@ -279,7 +339,7 @@ describe("act with undo: issues", () => {
           ? { chunks: ["Abri a #1 e deixei comigo."] }
           : {
               chunks: [],
-              toolUses: [{ name: "create_issue", input: { title: "Organizar o trabalho", assignee: "me" } }],
+              toolUses: [{ name: "create_issue", input: { title: "Organizar o trabalho", assignees: ["me"] } }],
             },
     });
     await grantScopes(f.db, f.org.id, f.agent.id, [
@@ -428,5 +488,88 @@ describe("act with undo: memory, routines, channels, wiki, threads", () => {
     expect(await thread()).toMatchObject({ state: "open", title: null });
     await redoAgentAction(deps(f), f.owner.id, f.org.id, renamed?.id ?? "");
     expect((await thread()).title).toBe("Organização");
+  });
+
+  test("set_channel_lead: the agent makes itself responsible, then another in the channel; none; undo and redo", async () => {
+    f = await setup();
+    const ctx = await runContext(f, "be responsible for this channel");
+    const [lia] = await f.db
+      .insert(schema.agents)
+      .values({
+        orgId: f.org.id,
+        name: "Lia",
+        handle: "lia",
+        role: "Research",
+        instructions: "",
+        model: "claude-sonnet-5-5",
+        ownerUserId: f.owner.id,
+      })
+      .returning();
+    if (!lia) throw new Error("no agent");
+    const call = await toolsOf([createWorkspaceToolSource({ pubsub: f.pubsub })], ctx);
+    const lead = async () =>
+      (await f.db.select().from(schema.channels).where(eq(schema.channels.id, f.general.id)))[0]?.leadAgentId ?? null;
+
+    expect((await call("set_channel_lead", {})).content).toBe("You are now responsible for #general.");
+    expect(await lead()).toBe(f.agent.id);
+    expect((await call("set_channel_lead", {})).content).toContain("already is responsible");
+    // Not in the channel: nothing changes, and it is told how to bring it in.
+    await expect(call("set_channel_lead", { agent: "@lia" })).rejects.toThrow("add_agent_to_channel");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: lia.id });
+    expect((await call("set_channel_lead", { agent: "@lia", channel: "#general" })).content).toBe(
+      "@lia is now responsible for #general, in place of @dev.",
+    );
+    // Naming one that isn't responsible clears nothing.
+    expect((await call("set_channel_lead", { agent: "@dev", responsible: false })).content).toContain(
+      "nothing changed",
+    );
+    expect(await lead()).toBe(lia.id);
+    expect((await call("set_channel_lead", { responsible: false })).content).toBe(
+      "#general has no responsible agent now.",
+    );
+    expect(await lead()).toBeNull();
+
+    const m = await reply(f, ctx);
+    const actions = (await actionsFor(f.db, f.org.id, [m.id])).get(m.id) ?? [];
+    expect(actions.map((a) => a.kind)).toEqual([
+      "channel.lead_changed",
+      "channel.lead_changed",
+      "channel.lead_changed",
+    ]);
+    const [itself, other, none] = actions;
+    expect(itself?.params).toMatchObject({ self: true, agentId: f.agent.id, previousAgentId: null });
+    expect(other?.params).toMatchObject({ self: false, agentName: "Lia", previousAgentId: f.agent.id });
+    expect(none?.params).toMatchObject({ agentId: null, previousAgentId: lia.id });
+
+    await undoAgentAction(deps(f), f.owner.id, f.org.id, none?.id ?? "");
+    expect(await lead()).toBe(lia.id);
+    await undoAgentAction(deps(f), f.owner.id, f.org.id, other?.id ?? "");
+    expect(await lead()).toBe(f.agent.id);
+    await redoAgentAction(deps(f), f.owner.id, f.org.id, other?.id ?? "");
+    expect(await lead()).toBe(lia.id);
+    // The first one's undo would take Lia's place away: changed since.
+    await expect(undoAgentAction(deps(f), f.owner.id, f.org.id, itself?.id ?? "")).rejects.toMatchObject({
+      code: "action.changed_since",
+    });
+    // Lia left the channel: going back to her is refused, the channel stays as it is.
+    await undoAgentAction(deps(f), f.owner.id, f.org.id, other?.id ?? "");
+    await removeChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: lia.id });
+    await expect(redoAgentAction(deps(f), f.owner.id, f.org.id, other?.id ?? "")).rejects.toMatchObject({
+      code: "action.changed_since",
+    });
+    expect(await lead()).toBe(f.agent.id);
+  });
+
+  test("set_channel_lead: never for a routine's work, and never in a conversation that isn't a channel", async () => {
+    f = await setup();
+    const ctx = await runContext(f);
+    const call = await toolsOf([createWorkspaceToolSource({ pubsub: f.pubsub })], ctx);
+    // A routine's run: nobody asked.
+    await f.db.update(schema.agentRuns).set({ background: true }).where(eq(schema.agentRuns.id, ctx.runId));
+    await expect(call("set_channel_lead", {})).rejects.toThrow("Only a person's request");
+    await f.db.update(schema.agentRuns).set({ background: false }).where(eq(schema.agentRuns.id, ctx.runId));
+    const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+    const inDm = await toolsOf([createWorkspaceToolSource({ pubsub: f.pubsub })], { ...ctx, channelId: dm.id });
+    await expect(inDm("set_channel_lead", {})).rejects.toThrow("Only a channel has a responsible agent");
   });
 });

@@ -7,8 +7,26 @@
 .ac-list:has(> .members-row) {
   container-type: inline-size;
 }
+/* A request, a link or an invitation keeps the app's row room, as the people under Membros do: 12 above its face and
+   below its last line. */
+.ac-list__row.members-row {
+  padding-block: var(--space-3);
+}
 .members-row__name {
   overflow-wrap: anywhere;
+}
+/* What a request's link gives, and when the link is full, under who asked. Its channels' names are held whole
+   (`heldWhole`): one longer than the line breaks anywhere rather than run past the row. */
+.members-row__more {
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+/* "Mostrar mais 30" at a group's end, its words on the rows' own edge. */
+.members-more {
+  padding-block: var(--space-2);
+}
+.members-more > .ac-btn--ghost {
+  margin-inline-start: calc(-1 * var(--ghost-plate));
 }
 .members-row__line {
   display: flex;
@@ -27,6 +45,8 @@
 .members-row__state {
   flex: 0 1 auto;
   min-width: 0;
+  /* What it says may hold typed text with no place to break (who an outside collaborator works for). */
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -65,7 +85,7 @@
 /* What the person wrote: last, as quoted, in a well at the row's width. */
 .members-row__note {
   order: 2;
-  margin: 0 0 2px;
+  margin: 0;
   padding: 8px 12px;
   border-radius: 12px 12px 12px 3px;
   background: var(--card-well);
@@ -87,72 +107,77 @@
   gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
-/* A person, a face line (`.ac-faceline`): the face at the row's top, the name's capitals on its top edge
-   (`.ac-captop`), when they were last here and the row's menu on the name's line (`.ac-captail`) however the @handle
-   and email wrap, their roles one step under those. The kit gives a list's face line its padding. */
+/* Who an outside collaborator works for, after their chip: up to 80 characters, any of them a place to wrap. */
+.members-roles__of {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A person: the face, the name with its roles, when they were last here and the row's ⋯ on one line, centred on
+   each other; the @handle and email under them at the row's full width, from the face's edge (a face never owns a
+   column beside the lines). A narrow list gives the roles a line of their own and puts when they were here last. */
 .ac-list:has(> .members-person) {
   container-type: inline-size;
 }
 .ac-list__row.members-person {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  /* The room a taller face asks for goes under the words, not between their lines. */
-  grid-template-rows: auto auto 1fr;
-  align-items: start;
-  gap: 0 var(--space-3);
+  grid-template-columns: auto minmax(0, 1fr) auto var(--control-h-sm);
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
 }
-/* The name and the @handle and email are cells of the row: the line under the name runs under the end of the name's
-   line too, so its menu never squeezes an address to a few letters a line on a phone. */
-.members-person > .list-col {
-  display: contents;
+.members-person__head {
+  grid-area: 1 / 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
 }
-/* Beside every line, the roles' too: a face taller than the name and the addresses never pushes the roles down. */
-.members-person > :first-child {
-  grid-row: 1 / -1;
+/* The roles stay beside the name while they keep 24 characters there, else they take the line under it. */
+.members-person__head > .members-roles {
+  flex: 1 1 auto;
+  min-width: min(100%, 24ch);
 }
 .members-person__name {
-  grid-area: 1 / 2;
-  align-self: flex-start;
   font-weight: 600;
   text-align: start;
   overflow-wrap: anywhere;
 }
 /* @handle, then the email, on one line that wraps between them. */
 .members-person__ids {
-  grid-area: 2 / 2 / auto / -1;
+  grid-area: 2 / 1 / auto / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2);
   overflow-wrap: anywhere;
 }
-/* When they were last here, on the name's line before the menu. */
 .members-person__seen {
   grid-area: 1 / 3;
   white-space: nowrap;
 }
-/* The row's menu ends the name's line. A row with none keeps its room, so every row's time ends on one edge: as wide
-   as the button less the plate that reaches past the row's padding line. */
-.members-person__menu {
+/* The ⋯ ends the name's line, its place kept on a row without one so every row's time ends on one edge; its plate
+   reaches past the row's padding line, its icon on it. */
+.members-person > .members-person__menu {
   grid-area: 1 / 4;
-  min-width: calc(var(--control-h-sm) - var(--ghost-plate));
-  margin-inline-start: calc(-1 * var(--space-1));
+  display: flex;
+  margin-inline-end: calc(-1 * var(--ghost-plate));
 }
-.members-person > .members-roles {
-  grid-area: 3 / 2 / auto / -1;
-  margin-block-start: var(--space-1);
-}
-/* A narrow list: the name keeps its line to itself and the menu, and when they were here goes under the addresses. */
 @container (max-width: 479px) {
-  .ac-list__row.members-person {
-    grid-template-rows: auto auto auto 1fr;
+  /* The roles take a line of their own at the row's width: beside the name a long one would wrap a few letters a line. */
+  .members-person__head {
+    display: contents;
+  }
+  .members-person__name {
+    grid-area: 1 / 2;
+  }
+  .members-person__head > .members-roles {
+    grid-area: 2 / 1 / auto / -1;
+    min-width: 0;
+  }
+  .members-person__ids {
+    grid-area: 3 / 1 / auto / -1;
   }
   .members-person__seen {
-    grid-area: 3 / 2 / auto / -1;
-    height: auto;
-    margin-block-start: 0;
-  }
-  .members-person > .members-roles {
-    grid-row: 4;
+    grid-area: 4 / 1 / auto / -1;
   }
 }
 

@@ -2,29 +2,27 @@ import type { BrowserHandoff } from "@agenteschat/client";
 import {
   drivesOnDesktop,
   HANDOFF_OVER,
-  handoffFuse,
   handoffIsMine,
   handoffScreen,
-  handoffTimeLeft,
   isWaitingHandoff,
   keys,
   useApi,
   useBrowserHandoffMutations,
   useDesktopStatus,
 } from "@agenteschat/client";
-import { formatTime } from "@agenteschat/client/lib/format";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { formatTime, upperFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { Button, Icon } from "@agenteschat/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useNow } from "@/hooks/useNow";
 import { inlineWords } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import { useOpenComputer } from "../computer/open";
 import { useOrg } from "../org-context";
-import { type RequestAnswer, RequestCard, RequestFuse, RequestTile, useExpired } from "../RequestCard";
+import { type RequestAnswer, RequestCard, RequestTile, useExpired } from "../RequestCard";
 import { BrowserCard } from "./BrowserCard";
 import { useBrowserCardRequest } from "./open";
 import "./browser.css";
@@ -45,8 +43,9 @@ export function useCurrentHandoff(orgId: string, handoff: BrowserHandoff) {
 /**
  * An agent asks a person for help in its browser (`browser_ask_person`,
  * ADR 0040 §6) or on its desktop (`desktop_ask_person`, ADR 0058): the
- * request, the time left, "Abrir" to the live view; who is helping; and how
- * it ended. While it waits, the same request card as every other ask.
+ * request and "Abrir" to the live view; who is helping; and how it ended.
+ * While it waits, the same request card as every other ask, with no time left
+ * on it (ADR 0273).
  */
 export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
   const { t, i18n } = useTranslation();
@@ -62,13 +61,10 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
   const expired = useExpired(current.status === "pending" ? current.expiresAt : null);
   const waiting = !expired && isWaitingHandoff(current);
   const active = current.status === "active";
-  // The time left moves on.
-  useNow(waiting ? 15_000 : false);
   const mineInControl = active && current.controllerUserId === me.user.id;
   const helper = current.controllerUserId ? dir.memberById.get(current.controllerUserId)?.name : undefined;
   const settled = !waiting && !active;
   const status = current.status === "pending" ? "expired" : current.status;
-  const left = handoffTimeLeft(t, current);
   const onDesktop = handoffScreen(current) === "desktop";
   // The window of a browser request on the agent's screen, for someone who may drive that screen: they help there.
   const desktop = useDesktopStatus(org.id, current.agentId, { enabled: !onDesktop && (waiting || active) });
@@ -76,7 +72,7 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
   // The agent's browser opens right here, under the request; on its screen, in the computer dialog.
   const [here, setHere] = useState(false);
   const openComputer = useOpenComputer();
-  const show = () => (opensDesktop ? openComputer(current.agentId) : setHere(true));
+  const show = () => (opensDesktop ? openComputer(current.agentId, current.seat) : setHere(true));
   const take = () =>
     actions.takeControl.mutate(current.id, {
       onSuccess: show,
@@ -107,7 +103,9 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
   // it ended and who did it where its button was.
   const asker = current.requestedForUserId;
   // Its buttons only for whom it waits on (the server checks again when they open it).
-  const mine = waiting && handoffIsMine(current, me.user.id, agent?.ownerUserId, org);
+  // Its owner reads as me when I hold the role that answers for it (ADR 0085, addendum of 2026-11-21).
+  const owns = !!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id));
+  const mine = waiting && handoffIsMine(current, me.user.id, owns ? me.user.id : agent?.ownerUserId, org);
   const askedName = asker ? dir.memberById.get(asker)?.name : undefined;
   const answer: RequestAnswer | undefined = settled
     ? {
@@ -116,12 +114,14 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
           status === "done"
             ? current.controllerUserId === me.user.id
               ? t(onDesktop ? "desktop.card.doneByYou" : "browser.card.doneByYou", { time, ...g, agent: name })
-              : t(onDesktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
-                  ...g,
-                  time,
-                  agent: name,
-                  name: helper ?? "",
-                })
+              : helper
+                ? t(onDesktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
+                    ...g,
+                    time,
+                    agent: name,
+                    name: helper,
+                  })
+                : t(onDesktop ? "desktop.card.doneAt" : "browser.card.doneAt", { ...g, time, agent: name })
             : status === "failed"
               ? t("browser.card.failed")
               : status === "cancelled"
@@ -138,13 +138,14 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
         id={current.id}
         kind={onDesktop ? "desktop" : "browser"}
         agent={agent}
+        runId={current.runId}
         label={groupLabel}
         mine={mine}
         waitingFor={
           active
             ? mineInControl
               ? t("browser.card.helpingYou")
-              : t("browser.card.helping", { name: helper ?? "" })
+              : upperFirst(t("browser.card.helping", { name: helper ?? t("agentActions.someone") }), i18n.language)
             : askedName
               ? t("ask.waitingFor", { name: askedName })
               : undefined
@@ -158,11 +159,12 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
             </RequestTile>
           ),
           title: onDesktop ? t("desktop.card.where", g) : t("browser.card.where", g),
-          detail: agent?.handle ? `@${agent.handle}` : undefined,
           ...(waiting ? { more: t("ask.seeScreen") } : {}),
         }}
         open={!opensDesktop && showBrowser}
-        onOpenChange={waiting ? (open) => (opensDesktop ? openComputer(current.agentId) : setHere(open)) : undefined}
+        onOpenChange={
+          waiting ? (open) => (opensDesktop ? openComputer(current.agentId, current.seat) : setHere(open)) : undefined
+        }
         actions={
           mine ? (
             <Button
@@ -180,15 +182,6 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
               {opensDesktop && mineInControl ? t("agentComputer.open") : t("browser.card.watch")}
             </Button>
           ) : undefined
-        }
-        end={
-          waiting && (
-            <RequestFuse
-              left={handoffFuse(current)}
-              agent={agent}
-              text={left !== null ? t("browser.card.left", { time: left }) : null}
-            />
-          )
         }
         what={current.instructions}
       />

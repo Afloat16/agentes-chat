@@ -1,169 +1,373 @@
 import type { Message } from "@agenteschat/client";
 import { voiceAudioGone, voiceAudioUrl, voiceClock, voiceExpired, voiceOf } from "@agenteschat/client/lib/voice";
-import { Skia } from "@shopify/react-native-skia";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { steadyClock } from "@agenteschat/ui/voice/bars";
+import { Skia, type SkPath } from "@shopify/react-native-skia";
+import type { AudioSource } from "expo-audio";
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { inCall } from "@/lib/audio-mode";
 import { appHeaders, authedFetch, lastCookie } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { serverUrl } from "@/lib/server";
-import { Icon, PressScale, Text } from "@/ui";
+import { Icon, PressScale, Text, TOUCH, useToast } from "@/ui";
+import { BUBBLE_X, SPACE } from "@/ui/rhythm";
+import { CHAT_TEXT_MAX_SCALE } from "../chat/logic";
+import { useRowLook } from "../chat/look";
+import { useRowDirectory } from "../chat/row-data";
+import { withOpacity } from "../chat/turn";
 import { useColors, useOrgId } from "../shared/hooks";
-import { hasWords, nextSpeed } from "./logic";
-import { playingId, seekPlayback, setPlaybackSpeed, startPlayback, stopPlayback, subscribePlayback } from "./playback";
+import { nextSpeed, spokenWords, voiceTones, waveAt } from "./logic";
+import {
+  lengthOf,
+  type NowPlaying,
+  placeOf,
+  playingId,
+  seekPlayback,
+  setPlaybackSpeed,
+  startingId,
+  startPlayback,
+  stopPlayback,
+  subscribePlace,
+  subscribePlayback,
+} from "./playback";
+import { setVoiceSpeed, subscribeVoiceSpeed, voiceSpeed } from "./speed";
 import { PixelWave, wavePaths } from "./VoiceBars";
 
-/** Six rows of the sky's cells. */
+/** Six rows of the sky's cells: the wave the take was recorded with, the app's own. */
 const WAVE = 24;
-/** Past this many characters the first line is cut, so "Ver tudo" is offered without measuring the text. */
-const ONE_LINE = 40;
-/** The list recycles rows: what a message had open or where it stopped lives outside them. */
-const opened = new Set<string>();
-const positions = new Map<string, number>();
+/** A column's top and bottom cells in a half tone of the column's, so it reads round, as the agents' sky. */
+const ENDS = 0.55;
+/** Clear around the handle: the columns there step aside instead of running under it. */
+const HANDLE_ROOM = 2;
+/** The speed chip, as the web's: one width for 1×, 1,5× and 2×, so nothing beside it moves as the speed goes round. */
+const SPEED_H = 22;
+const SPEED_W = 36;
+/** The play button: big enough to hit at a glance, its glyph filled. */
+const PLAY = 36;
+/** Between the play button, the wave, the clock and the speed. */
+const ROW_GAP = 12;
+/** The list recycles rows: what a clip learnt lives outside them (where a clip stands: `placeOf`). */
 const expired = new Set<string>();
-let speed = 1;
+
+/** My bubble of a color of my own (`bubbleInk`): its words' color, and its fill, the play key's glyph. */
+export interface OwnBubble {
+  ink: string;
+  fill: string;
+}
+
+/** The wave's path until it is measured: one, made the first time a player shows, for all of them (never changed). */
+let blank: SkPath | null = null;
+const blankPath = (): SkPath => {
+  blank ??= Skia.Path.Make();
+  return blank;
+};
+
+/** The speed's number as each language writes it, made once per language (not on each player's mount). */
+const speedFormats = new Map<string, Intl.NumberFormat>();
+function speedFormatOf(locale: string): Intl.NumberFormat {
+  let format = speedFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+    speedFormats.set(locale, format);
+  }
+  return format;
+}
 
 /**
- * A voice message: the audio is the message, with one line of its words under the wave, in the same card, and nowhere
- * else; a tap opens the rest there. A recording the server no longer keeps stays as a dimmed wave with its words.
+ * A voice message: the audio is the message, its words whole under the wave in the same card (ADR 0100, addendum of
+ * 2026-12-14), in the message's own size, line and ink, and nowhere else. A recording the server no longer keeps stays
+ * as a dimmed wave with its words.
  */
-export const VoiceMessage = memo(function VoiceMessage({ message }: { message: Message }) {
-  const { t, i18n } = useTranslation();
-  const c = useColors();
+export const VoiceMessage = memo(function VoiceMessage({
+  message,
+  bare = false,
+  under = false,
+  tone,
+  own,
+}: {
+  message: Message;
+  /** Inside the message's bubble (Bolhas, my own row): the bubble is its card, the player and its words its lines. */
+  bare?: boolean;
+  /** In a bubble, under what stands over it there (the words typed beside it, a quote): 4 under it. */
+  under?: boolean;
+  /** What it has played, in who said it: their name's color over the bubble. Ink when not given. */
+  tone?: string;
+  /** On my bubble of a color of my own: the bubble's words' color for the key, the wave, the clock and the words. */
+  own?: OwnBubble | undefined;
+}) {
+  const { t } = useTranslation();
   const orgId = useOrgId();
+  const dir = useRowDirectory();
+  const look = useRowLook();
   const voice = voiceOf(message.meta);
-  const clipId = voice?.clipId ?? "";
-  const durationMs = voice?.durationMs ?? 0;
-  const sending = Boolean(message.local);
+  const words = useMemo(() => spokenWords(message), [message]);
+  // On the Lock Screen and in the notification: who said it, as a voice note.
+  const nowPlaying = { title: dir.nameOf(message.author), artist: t("mobile.voice.nowPlaying") };
+  if (!voice) return null;
+  const url = voiceAudioUrl(orgId, voice.clipId, serverUrl());
+  return (
+    <VoiceClip
+      clipId={voice.clipId}
+      // Read at the press: the session's cookie as it is then.
+      source={() => ({ uri: url, headers: appHeaders(lastCookie()) })}
+      peaks={voice.peaks}
+      durationMs={voice.durationMs}
+      words={words}
+      sending={Boolean(message.local)}
+      expiredAtStart={voiceExpired(voice)}
+      isGone={() => voiceAudioGone(url, authedFetch as typeof fetch)}
+      bare={bare}
+      under={under}
+      text={look.text}
+      nowPlaying={nowPlaying}
+      {...(tone ? { tone } : {})}
+      {...(own ? { own } : {})}
+    />
+  );
+});
+
+/**
+ * The player of a sound, as a voice message draws it: play, the wave (a tap or a drag moves through it), the clock and
+ * the speed every voice shares, with its words whole under it when it has some. An audio file plays in it too
+ * (`FileVoice`).
+ */
+export function VoiceClip({
+  clipId,
+  source,
+  peaks,
+  durationMs: givenMs,
+  words = null,
+  sending = false,
+  expiredAtStart = false,
+  isGone,
+  onFailed,
+  bare = false,
+  under = false,
+  text = null,
+  nowPlaying,
+  tone,
+  own,
+}: {
+  /** The playback's id: one sound plays at a time, and each keeps its place. */
+  clipId: string;
+  source: () => AudioSource;
+  peaks: readonly number[];
+  /** 0 when not known yet: the player's own, once it has loaded. */
+  durationMs: number;
+  words?: string | null;
+  sending?: boolean;
+  expiredAtStart?: boolean;
+  /** Asked when it fails: true when the server no longer keeps it (it dims). */
+  isGone?: () => Promise<boolean>;
+  /** Given: a sound that can't play hands its place back instead of offering to try again. */
+  onFailed?: () => void;
+  /** Inside a bubble: no card of its own, the player 8 from the bubble's sides, the words on its words' edge. */
+  bare?: boolean;
+  /** In a bubble, under what stands over it there: 4 under it. */
+  under?: boolean;
+  /** The conversation's words (`RowLook.text`): the words take their size and line. */
+  text?: { fontSize: number; lineHeight: number } | null;
+  /** What the system shows while it plays (the Lock Screen, the notification): who said it, or the file's name. */
+  nowPlaying?: NowPlaying;
+  /** What it has played, and its handle: who said it (`VoiceMessage`'s `tone`), ink when not given. */
+  tone?: string;
+  /** On my bubble of a color of my own (`VoiceMessage`'s `own`). */
+  own?: OwnBubble;
+}) {
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
+  const c = useColors();
+  const learnt = useSyncExternalStore(subscribePlayback, () => lengthOf(clipId));
+  const durationMs = givenMs > 0 ? givenMs : learnt;
   const playing = useSyncExternalStore(subscribePlayback, playingId) === clipId;
-  const progress = useSharedValue(positions.get(clipId) ?? 0);
-  const inner = useSharedValue(Skia.Path.Make());
-  const edge = useSharedValue(Skia.Path.Make());
+  // Asked to play and not moving yet: the button spins from the tap on.
+  const starting = useSyncExternalStore(subscribePlayback, startingId) === clipId;
+  const progress = useSharedValue(placeOf(clipId));
+  // A finger on the wave: what the player says meanwhile doesn't move it (the two fought over the handle).
+  const scrubbing = useSharedValue(false);
+  // Until it is measured, an empty wave: one path for every player, never two made on each render to be dropped.
+  const inner = useSharedValue(blankPath());
+  const edge = useSharedValue(blankPath());
   const [width, setWidth] = useState(0);
-  const [time, setTime] = useState(durationMs);
-  const [rate, setRate] = useState(speed);
-  const [gone, setGone] = useState(() => expired.has(clipId) || Boolean(voice && voiceExpired(voice)));
-  const [open, setOpen] = useState(() => opened.has(message.id));
-  const lastSecond = useRef(-1);
+  // The clock, from the clip's place read whole once a second: its length while it has no place.
+  const second = useSyncExternalStore(subscribePlace, () => {
+    const at = placeOf(clipId);
+    return at > 0 ? Math.floor((at * durationMs) / 1000) : -1;
+  });
+  const time = second < 0 ? durationMs : second * 1000;
+  const rate = useSyncExternalStore(subscribeVoiceSpeed, voiceSpeed);
+  const [gone, setGone] = useState(() => expired.has(clipId) || expiredAtStart);
+  const [broken, setBroken] = useState(false);
 
   // A recycled row takes on another message.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the row shows another recording
   useEffect(() => {
-    progress.value = positions.get(clipId) ?? 0;
-    setTime(durationMs);
-    setGone(expired.has(clipId) || Boolean(voice && voiceExpired(voice)));
-    setOpen(opened.has(message.id));
-  }, [clipId, message.id]);
+    setGone(expired.has(clipId) || expiredAtStart);
+    setBroken(false);
+  }, [clipId]);
+  // The wave follows its clip's place on every tick without a render (the UI thread draws it), from wherever it stands
+  // as the row is drawn (a clip that kept playing while its row was away included); never under a scrubbing finger.
   useEffect(() => {
-    if (width <= 0 || !voice) return;
-    const wave = wavePaths(voice.peaks, width, WAVE);
+    progress.value = placeOf(clipId);
+    return subscribePlace((id) => {
+      if (id !== clipId || scrubbing.value) return;
+      progress.value = placeOf(clipId);
+    });
+  }, [clipId, progress, scrubbing]);
+  // A speed picked on any row, or while this one was still starting, reaches it where it plays.
+  useEffect(() => {
+    if (playing) setPlaybackSpeed(clipId, rate);
+  }, [playing, rate, clipId]);
+  useEffect(() => {
+    if (width <= 0) return;
+    const wave = wavePaths(peaks, width, WAVE, false, true);
     inner.value = wave.inner;
     edge.value = wave.edge;
-  }, [width, voice, inner, edge]);
+  }, [width, peaks, inner, edge]);
 
-  const report = (at: number) => {
-    progress.value = at;
-    positions.set(clipId, at);
-    const second = Math.floor((at * durationMs) / 1000);
-    if (second === lastSecond.current) return;
-    lastSecond.current = second;
-    setTime(at * durationMs);
-  };
-  const ended = () => {
-    positions.delete(clipId);
-    progress.value = 0;
-    setTime(durationMs);
-  };
   const lose = () => {
     expired.add(clipId);
     setGone(true);
-    ended();
+    seekPlayback(clipId, 0);
   };
-  const toggle = async () => {
-    if (playing) {
+  const toggle = () => {
+    // Playing, or still starting: a tap stops it.
+    if (playing || starting) {
       stopPlayback();
       return;
     }
-    // A player says nothing of why a file failed: the server is asked first.
-    const url = voiceAudioUrl(orgId, clipId, serverUrl());
-    if (await voiceAudioGone(url, authedFetch as typeof fetch)) {
-      lose();
+    // A call holds the speaker: the message plays once it ends.
+    if (inCall()) {
+      toast({ title: t("mobile.phoneCall.voiceNoteWaits"), icon: "x" });
       return;
     }
-    await startPlayback({
+    setBroken(false);
+    // It plays at once; only a player that failed asks the server why (a player says nothing of it): a recording the
+    // server no longer keeps dims, anything else offers to try again (or hands its place back, `onFailed`).
+    const failed = (reason?: unknown) => {
+      // What the player said (or what threw), kept for a sound that should have played: a phone where clips don't play
+      // says why in the error reports. A recording past its retention is no failure.
+      const report = () =>
+        reportError(
+          new Error(`Voice playback failed: ${reason instanceof Error ? reason.message : String(reason ?? "")}`),
+          {
+            where: "voice.playback",
+          },
+        );
+      if (onFailed) {
+        report();
+        onFailed();
+        return;
+      }
+      void (isGone?.() ?? Promise.resolve(false)).then((yes) => {
+        if (yes) lose();
+        else {
+          report();
+          setBroken(true);
+        }
+      });
+    };
+    void startPlayback({
       id: clipId,
-      source: { uri: url, headers: appHeaders(lastCookie()) },
+      source: source(),
       durationMs,
-      from: positions.get(clipId) ?? 0,
-      speed,
-      onProgress: report,
-      onEnd: ended,
-    });
+      from: placeOf(clipId),
+      speed: voiceSpeed(),
+      onError: failed,
+      ...(nowPlaying ? { nowPlaying } : {}),
+    }).catch(failed);
   };
-  const seek = (at: number) => {
-    report(at);
-    seekPlayback(clipId, at);
+  const seek = (at: number) => seekPlayback(clipId, at);
+  // The finger let go (`at`: where, null when the scrub was taken away): the player goes there, then the wave follows
+  // the player again.
+  const endScrub = (at: number | null) => {
+    if (at !== null) seekPlayback(clipId, at);
+    scrubbing.value = false;
+    if (at === null) progress.value = placeOf(clipId);
   };
-  const cycle = () => {
-    speed = nextSpeed(speed);
-    setRate(speed);
-    setPlaybackSpeed(clipId, speed);
-  };
-  const flip = () => {
-    if (open) opened.delete(message.id);
-    else opened.add(message.id);
-    setOpen(!open);
-  };
+  const cycle = () => setVoiceSpeed(nextSpeed(rate));
 
   const canPlay = !sending && !gone;
   const pan = usePanGesture({
     enabled: canPlay,
-    activeOffsetX: [-4, 4],
-    failOffsetY: [-12, 12],
+    // Sideways, and only once the finger clearly means it: a move up or down first fails it and the list scrolls.
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-6, 6],
+    onActivate: (e) => {
+      "worklet";
+      scrubbing.value = true;
+      if (width > 0) progress.value = waveAt(e.x, width);
+    },
     onUpdate: (e) => {
       "worklet";
-      if (width > 0) progress.value = Math.max(0, Math.min(0.999, e.x / width));
+      if (width > 0) progress.value = waveAt(e.x, width);
     },
-    onDeactivate: () => {
+    onDeactivate: (e) => {
       "worklet";
-      scheduleOnRN(seek, progress.value);
+      if (e.canceled) {
+        scheduleOnRN(endScrub, null);
+        return;
+      }
+      // Where the finger let go, not the last frame drawn before it.
+      const at = width > 0 ? waveAt(e.x, width) : progress.value;
+      progress.value = at;
+      scheduleOnRN(endScrub, at);
     },
   });
   const tap = useTapGesture({
     enabled: canPlay,
     onDeactivate: (e) => {
       "worklet";
-      if (width > 0) scheduleOnRN(seek, Math.max(0, Math.min(0.999, e.x / width)));
+      if (e.canceled || width <= 0) return;
+      const at = waveAt(e.x, width);
+      progress.value = at;
+      scheduleOnRN(seek, at);
     },
   });
   const scrub = useExclusiveGestures(pan, tap);
 
-  const words = useMemo(() => hasWords(message), [message]);
   // The speed as the language writes it ("1,5×" in Portuguese).
-  const speedFormat = useMemo(
-    () => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }),
-    [i18n.language],
-  );
-  const more = words && !open && (message.body.length > ONE_LINE || message.body.includes("\n"));
-  if (!voice) return null;
+  const speedFormat = speedFormatOf(i18n.language);
+  // The played part in who said it, the rest quiet; a column's ends in a half tone of each. On my bubble of a color of
+  // my own, its words' color, as what the bubble says.
+  const played = tone ?? own?.ink ?? c.ink;
+  const tones = own ? voiceTones(own.fill, own.ink) : null;
+  const off = gone ? c.line2 : (tones?.wave ?? c.faint);
+  const quiet = tones ? { color: tones.clock } : null;
   return (
     <View style={styles.box}>
-      <View style={[styles.card, { backgroundColor: c.raised, borderColor: c.line }]}>
-        <View style={styles.player}>
+      <View style={bare ? styles.bare : [styles.card, { backgroundColor: c.raised, borderColor: c.line }]}>
+        <View style={[styles.player, bare && styles.barePlayer, bare && under && styles.under]}>
           {gone ? null : (
             <PressScale
               to={0.92}
               disabled={!canPlay}
-              onPress={() => void toggle()}
+              onPress={toggle}
               accessibilityRole="button"
-              accessibilityLabel={playing ? t("voice.stop") : t("voice.play")}
-              hitSlop={8}
-              style={[styles.play, { backgroundColor: canPlay ? c.ink : c.sunken }]}
+              accessibilityLabel={playing || starting ? t("voice.stop") : t("voice.play")}
+              accessibilityState={{ busy: starting }}
+              // 36 drawn, the 44 a finger needs.
+              hitSlop={(TOUCH - PLAY) / 2}
+              style={[styles.play, { backgroundColor: canPlay ? (own?.ink ?? c.ink) : c.sunken }]}
             >
               <View style={styles.center}>
-                <Icon name={playing ? "pause" : "play"} size={14} color={canPlay ? c.bg : c.muted} />
+                {starting ? (
+                  <ActivityIndicator size="small" color={own?.fill ?? c.bg} />
+                ) : (
+                  // The filled glyphs (a line one read thin); play a touch right, where its weight sits.
+                  <View style={playing ? null : styles.playNudge}>
+                    <Icon
+                      name={playing ? "pause" : "play"}
+                      size={17}
+                      filled
+                      color={canPlay ? (own?.fill ?? c.bg) : c.muted}
+                    />
+                  </View>
+                )}
               </View>
             </PressScale>
           )}
@@ -173,8 +377,10 @@ export const VoiceMessage = memo(function VoiceMessage({ message }: { message: M
                 inner={inner}
                 edge={edge}
                 progress={progress}
-                tones={[c.ink, c.ink]}
-                off={gone ? c.line2 : c.faint}
+                tones={[played, withOpacity(played, ENDS)]}
+                off={off}
+                offEdge={withOpacity(off, ENDS)}
+                room={HANDLE_ROOM}
                 onWidth={setWidth}
                 height={WAVE}
                 handle={!gone}
@@ -182,81 +388,103 @@ export const VoiceMessage = memo(function VoiceMessage({ message }: { message: M
             </View>
           </GestureDetector>
           {gone ? (
-            <Text variant="caption" tone="faint" numberOfLines={1}>
+            <Text variant="caption" tone="faint" numberOfLines={1} style={quiet}>
               {t("voice.expired")}
             </Text>
           ) : (
-            <Text variant="caption" tone="muted" style={styles.time}>
-              {voiceClock(time)}
+            <Text variant="footnote" tone="muted" style={[styles.time, quiet]}>
+              {steadyClock(voiceClock(time), voiceClock(durationMs))}
             </Text>
           )}
           {canPlay ? (
-            <Pressable
+            // The kit's press, as the play button beside it: the chip eases down under the finger.
+            <PressScale
+              to={0.92}
               onPress={cycle}
               accessibilityRole="button"
               accessibilityLabel={t("voice.speed")}
-              hitSlop={10}
-              style={({ pressed }) => [styles.speed, { backgroundColor: c.sunken }, pressed && styles.pressed]}
+              accessibilityValue={{ text: `${speedFormat.format(rate)}×` }}
+              // 22 drawn, the 44 a finger needs.
+              hitSlop={(TOUCH - SPEED_H) / 2}
+              style={[styles.speed, { backgroundColor: own ? withOpacity(own.ink, 0.12) : c.plate }]}
+              contentStyle={styles.speedIn}
             >
-              <Text variant="caption" tone="muted" style={styles.speedText}>
+              <Text variant="caption" tone="muted" style={[styles.speedText, quiet]}>
                 {`${speedFormat.format(rate)}×`}
               </Text>
-            </Pressable>
+            </PressScale>
           ) : null}
         </View>
         {words ? (
-          <Pressable
-            onPress={flip}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
-            accessibilityLabel={open ? t("voice.hideText") : t("voice.showText")}
-            hitSlop={8}
-            style={styles.words}
+          // Whole, as the message's words: their size, line and ink (on my bubble, its words' color).
+          <Text
+            variant="body"
+            tone={text ? "ink2" : "ink"}
+            selectable={false}
+            style={[bare ? null : styles.words, text, own ? { color: own.ink } : null]}
+            {...(text ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
           >
-            <Text variant="small" tone="muted" numberOfLines={open ? undefined : 1} selectable={open}>
-              {message.body}
-            </Text>
-            {more ? (
-              <Text variant="footnote" tone="faint" numberOfLines={1}>
-                {t("mobile.voice.seeAll")}
-              </Text>
-            ) : null}
-          </Pressable>
+            {words}
+          </Text>
         ) : null}
       </View>
+      {broken ? (
+        // Like a message that didn't go (MessageRow): why, then the way out.
+        <Pressable
+          onPress={toggle}
+          accessibilityRole="button"
+          hitSlop={14}
+          style={({ pressed }) => pressed && styles.pressed}
+        >
+          <Text variant="caption" tone="danger">
+            {t("voice.cantPlay")}
+          </Text>
+          <Text variant="caption" tone="ink" style={styles.retry}>
+            {t("common.retry")}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
-});
+}
+
+/** A voice note's widest: the chat's cards' width on a phone. */
+export const VOICE_MAX_W = 320;
 
 const styles = StyleSheet.create({
-  box: { gap: 6, maxWidth: 320 },
-  // The chat's card (files, tools, media): 14 round, the corner cut at the bottom left.
+  // As wide as the column gives it, up to the chat's card width: the wave spreads over it (a wave has no width of its
+  // own, so a box sized by its content left a few columns of it).
+  box: { gap: 6, width: "100%", maxWidth: VOICE_MAX_W },
+  // The chat's card (files, tools, media): 14 round, the conversation's corner cut at the top left; the web's voice
+  // card's room inside.
   card: {
-    gap: 4,
-    padding: 8,
-    borderTopLeftRadius: 14,
+    gap: SPACE[1],
+    paddingVertical: 8,
+    paddingLeft: 10,
+    paddingRight: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  player: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 28 },
-  play: { width: 28, height: 28, borderRadius: 14 },
+  // In a bubble: the bubble's own room and fill around it, the words 4 under the player as in the card.
+  bare: { gap: SPACE[1] },
+  // The play key and the speed's plate as far from the bubble's sides as from its top (8).
+  barePlayer: { marginHorizontal: -(BUBBLE_X - SPACE[2]) },
+  under: { marginTop: SPACE[1] },
+  player: { flexDirection: "row", alignItems: "center", gap: ROW_GAP, minHeight: PLAY },
+  play: { width: PLAY, height: PLAY, borderRadius: PLAY / 2 },
+  playNudge: { marginLeft: 2 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   wave: { flex: 1, minWidth: 0, height: WAVE, flexDirection: "row" },
   dim: { opacity: 0.5, marginLeft: 6 },
   time: { minWidth: 30, textAlign: "right", fontVariant: ["tabular-nums"] },
-  // A count chip: the number on a sunken pill.
-  speed: {
-    height: 22,
-    minWidth: 32,
-    paddingHorizontal: 7,
-    borderRadius: 11,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  speedText: { fontVariant: ["tabular-nums"], fontWeight: "600" },
+  speed: { width: SPEED_W, height: SPEED_H, borderRadius: 6 },
+  speedIn: { alignItems: "center", justifyContent: "center" },
+  speedText: { fontVariant: ["tabular-nums"], fontWeight: "700" },
   pressed: { opacity: 0.6 },
-  // Under the wave, past the play button; "Ver tudo" on its own line below the words.
-  words: { paddingLeft: 38, paddingBottom: 2, gap: 2 },
+  retry: { fontWeight: "600", textDecorationLine: "underline" },
+  // On the card's words' edge, as far in as its other side (14).
+  words: { paddingLeft: SPACE[1] },
 });

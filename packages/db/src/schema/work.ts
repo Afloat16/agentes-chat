@@ -81,7 +81,7 @@ export const issueProjects = pgTable(
 /**
  * Native issues. Visible to the whole org, or like the conversation they came from (`channel_id`: a DM or a private
  * channel, set by "Transformar em issue" and by an agent's `create_issue` there). Acceptance criteria are a checklist;
- * assignee is a person or an agent.
+ * who has it is in `issue_assignees`.
  */
 export const issues = pgTable(
   "issues",
@@ -103,9 +103,6 @@ export const issues = pgTable(
     priority: issuePriorityEnum().notNull().default("normal"),
     /** Its project; deleting the project clears it, the task stays. */
     projectId: uuid().references(() => issueProjects.id, { onDelete: "set null" }),
-    /** `person` or `agent`. */
-    assigneeType: text(),
-    assigneeId: text(),
     labels: text().array().notNull().default(sql`'{}'::text[]`),
     dueDate: date({ mode: "string" }),
     /** `[{ id, text, done }]`. */
@@ -125,6 +122,12 @@ export const issues = pgTable(
     audienceUserIds: text().array().notNull().default(sql`'{}'::text[]`),
     /** A sub-issue of this one (a step of a plan). */
     parentIssueId: uuid().references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
+    /**
+     * "Depois de": this task waits on that one. When it is done, or its PR merges, this task's first agent starts on
+     * it, asked in the name of `afterBy` (the person who set the order, or the one an agent set it for).
+     */
+    afterIssueId: uuid().references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
+    afterBy: text(),
     /** `[{ number, url, openedBy }]`. */
     pullRequests: jsonb().$type<Record<string, unknown>[]>().notNull().default([]),
     /** The GitHub issue or pull request this task is about: a link and nothing more, no sync. */
@@ -149,9 +152,35 @@ export const issues = pgTable(
     index().on(t.orgId, t.dueDate),
     index().on(t.orgId, t.projectId),
     index().on(t.parentIssueId),
+    index().on(t.afterIssueId),
     uniqueIndex().on(t.conversationChannelId),
-    // Every run reads its agent's open tasks, latest activity first (`openTasksBrief`).
-    index().on(t.orgId, t.assigneeType, t.assigneeId, t.updatedAt),
+  ],
+);
+
+/**
+ * Who has a task (ADR 0188): any number of people and agents, in the order they were put (`position`, lowest first).
+ * The first agent in that order answers what names nobody in the task's conversation.
+ */
+export const issueAssignees = pgTable(
+  "issue_assignees",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    issueId: uuid()
+      .notNull()
+      .references(() => issues.id, { onDelete: "cascade" }),
+    /** `person` or `agent`. */
+    assigneeType: text().notNull(),
+    assigneeId: text().notNull(),
+    position: integer().notNull().default(0),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.issueId, t.assigneeType, t.assigneeId),
+    // Every run reads its agent's open tasks (`openTasksBrief`).
+    index().on(t.orgId, t.assigneeType, t.assigneeId),
   ],
 );
 
@@ -205,6 +234,8 @@ export const routines = pgTable(
     timezone: text(),
     description: text(),
     event: text(),
+    /** A GitHub pull request event's filters (`GitHubRoutineFilter`); null: the defaults. */
+    eventFilter: jsonb().$type<Record<string, unknown>>(),
     /** A structured schedule (`ScheduleRule`): wins over `cron`, which is kept when it can express it. */
     rule: jsonb().$type<Record<string, unknown>>(),
     active: boolean().notNull().default(true),
@@ -273,7 +304,15 @@ export const routineRuns = pgTable(
     finishedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique().on(t.routineId, t.at), unique().on(t.routineId, t.dedupeKey), index().on(t.routineId, t.createdAt)],
+  (t) => [
+    unique().on(t.routineId, t.at),
+    unique().on(t.routineId, t.dedupeKey),
+    index().on(t.routineId, t.createdAt),
+    // A run's routine, joined per run by the task list.
+    index().on(t.agentRunId),
+    // The open runs (few of all ever made), read by the reaper and the stall sweep every tick (`reapRoutineRuns`).
+    index("routine_runs_open_idx").on(t.status, t.createdAt).where(sql`${t.finishedAt} is null`),
+  ],
 );
 
 /**
@@ -298,6 +337,16 @@ export const routineHooks = pgTable("routine_hooks", {
   source: jsonb(),
   /** The HTTP methods the address answers (GET passes its query string as the call's data). */
   methods: text().array().notNull().default(sql`'{POST}'::text[]`),
+  /**
+   * "Group calls by": a dot path into a call's data (`conversation.id`). Calls with the same value there run one
+   * after another, in order; different values run side by side. Null: one line for every call.
+   */
+  groupBy: text(),
+  /**
+   * The workspace's own systems call this address (ADR 0106 addendum): its runs are not fed by a webhook
+   * (`RoutineBrief.webhook` unset), so they act as any routine's run. Only its creator turns it on.
+   */
+  trusted: boolean().notNull().default(false),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

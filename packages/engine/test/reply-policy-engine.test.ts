@@ -4,8 +4,10 @@ import { eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText, textOf } from "@agenteschat/providers";
 import {
   ANSWER_NUDGE,
+  type Brain,
   createAgent,
   createAgentRuns,
+  createJobHandlers,
   createPassToolSource,
   drainOutbox,
   insertMessage,
@@ -45,6 +47,20 @@ const agentMessages = async () =>
 /** What went out before its message: never its words (`agent.typing` only says it writes). */
 const beforeMessage = (events: RealtimeEvent[]) => JSON.stringify(events.filter((e) => e.type !== "message.created"));
 const runRow = async () => (await f.db.select().from(schema.agentRuns))[0];
+
+/** A read-only tool: calling it changes nothing people would see. */
+const LOOK: ToolSource = {
+  name: "look",
+  tools: async () => [
+    {
+      name: "look_up",
+      description: "Look up",
+      scope: "",
+      inputSchema: { type: "object" },
+      execute: async () => ({ content: "3 notes" }),
+    },
+  ],
+};
 
 /** A person's message in #general without a mention, and the router bringing the agent in. */
 async function routed(body: string, over: { background?: boolean; trigger?: "router" | "mention" } = {}) {
@@ -96,6 +112,40 @@ describe("a run that must answer never posts the silence word", () => {
     expect(run?.status).toBe("failed");
     expect(run?.error).toBe("empty_reply");
   });
+
+  test('a read-only tool call, then no words: asked for its answer, never a stand-in "Done."', async () => {
+    f = await setup({
+      toolSources: [LOOK],
+      reply: (req, call) =>
+        call === 1
+          ? { chunks: [], toolUses: [{ name: "look_up", input: {} }] }
+          : { chunks: lastText(req).includes(ANSWER_NUDGE) ? ["Achei 3 notas."] : [] },
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev busca" });
+    await drainOutbox(f.db, f.handlers);
+    expect(await agentMessages()).toEqual(["Achei 3 notas."]);
+    expect((await runRow())?.status).toBe("done");
+  });
+
+  test.each([
+    ["end_turn", "empty_reply"],
+    ["max_tokens", "empty_reply_limit"],
+  ] as const)(
+    "no words even when asked (last call %s): the run fails with %s, nothing posted",
+    async (stopReason, error) => {
+      f = await setup({
+        toolSources: [LOOK],
+        reply: (_req, call) =>
+          call === 1 ? { chunks: [], toolUses: [{ name: "look_up", input: {} }] } : { chunks: [], stopReason },
+      });
+      await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+        body: "@dev busca",
+      });
+      await drainOutbox(f.db, f.handlers);
+      expect(await agentMessages()).toEqual([]);
+      expect((await runRow())?.error).toBe(error);
+    },
+  );
 
   test("a mention can't pass: the tool isn't offered (and calling it anyway is refused)", async () => {
     f = await setup({ toolSources: [createPassToolSource()], reply: () => ({ chunks: ["Feito."] }) });
@@ -352,7 +402,7 @@ describe("background runs", () => {
   });
 });
 
-test("sessionFor: a conversation never picks up a background or routine run's session; background starts fresh", async () => {
+test("sessionFor keeps separate sessions for the main timeline, each thread and background work", async () => {
   f = await setup();
   const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
     name: "MacBook",
@@ -371,10 +421,14 @@ test("sessionFor: a conversation never picks up a background or routine run's se
   const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
   if (!agent) throw new Error("no agent");
   let at = Date.now() - 60_000;
-  const runWith = async (session: string | null, over: { background?: boolean; routine?: boolean } = {}) => {
+  const runWith = async (
+    session: string | null,
+    over: { background?: boolean; routine?: boolean; threadId?: string; replyInThread?: boolean } = {},
+  ) => {
     const m = await insertMessage(f.db, {
       orgId: f.org.id,
       channelId: f.general.id,
+      threadId: over.threadId,
       author: { type: "person", userId: f.owner.id },
       body: "x",
       ...(over.routine ? { meta: { routine: { id: "r1", name: "PRs" } } } : {}),
@@ -386,7 +440,8 @@ test("sessionFor: a conversation never picks up a background or routine run's se
         orgId: f.org.id,
         agentId: f.agent.id,
         channelId: f.general.id,
-        threadRootId: m.id,
+        threadRootId: over.threadId ?? m.id,
+        replyInThread: over.replyInThread ?? false,
         triggerMessageId: m.id,
         trigger: "mention",
         hop: 1,
@@ -400,18 +455,115 @@ test("sessionFor: a conversation never picks up a background or routine run's se
     if (!run) throw new Error("no run");
     return run;
   };
-  await runWith("s-conversation");
+  const main = await runWith("s-conversation");
   await runWith("s-background", { background: true });
   await runWith("s-routine", { routine: true });
   // A later conversation run shared the routine's session (the old bug): that session stays out too.
   await runWith("s-routine");
 
+  const root = await runWith("s-thread", { replyInThread: true });
+  await runWith("s-reply", { threadId: root.threadRootId });
+  // The old selection could give a main-timeline turn a session from a thread. Neither side can reuse it.
+  const mixed = await runWith("s-mixed", { replyInThread: true });
+  await runWith("s-mixed");
+
   const next = await runWith(null);
   const plan = await resolveBrain({ db: f.db }, agent, next, f.general.id);
   expect(plan.session?.id).toBe("s-conversation");
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, next.id));
+
+  const reply = await runWith(null, { threadId: root.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, reply, root.threadRootId)).session?.id).toBe("s-reply");
+  const other = await runWith(null, { threadId: mixed.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, other, mixed.threadRootId)).session?.id).not.toBe("s-mixed");
+  // A reply under main cannot inherit the session that also holds an unrelated turn (next).
+  const first = await runWith(null, { threadId: main.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, first, main.threadRootId)).session?.id).not.toBe("s-conversation");
+
+  // A thread can pick up its own root. Once used there the session stays there.
+  const solo = await runWith("s-solo");
+  const under = await runWith(null, { threadId: solo.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, under, solo.threadRootId)).session?.id).toBe("s-solo");
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, under.id));
+  const later = await runWith(null);
+  expect((await resolveBrain({ db: f.db }, agent, later, f.general.id)).session?.id).toBe("s-conversation");
 
   const background = await runWith(null, { background: true });
   const fresh = await resolveBrain({ db: f.db }, agent, background, f.general.id);
   expect(fresh.session?.id).not.toBe("s-conversation");
   expect(fresh.session?.resume).toBe(false);
+});
+
+describe("a pass leaves no words on its step line", () => {
+  const saidOf = (events: RealtimeEvent[]) =>
+    events.flatMap((e) => (e.type === "agent.tool" && "said" in e && e.said ? [e.said] : []));
+  const NOT_NEEDED = "O Theo já respondeu isso acima com o link dos builds.";
+
+  test("brought in by the router, it writes a sentence and passes: the sentence never shows", async () => {
+    f = await setup({
+      toolSources: [createPassToolSource()],
+      reply: () => ({ chunks: [NOT_NEEDED], toolUses: [{ name: "pass", input: { reason: "já respondido" } }] }),
+    });
+    const events = f.listen(f.general.id);
+    await routed("alguém sabe onde rodam os builds?");
+    await Bun.sleep(5);
+    expect(events.some((e) => e.type === "agent.tool")).toBe(true);
+    expect(saidOf(events)).toEqual([]);
+    expect(JSON.stringify(events)).not.toContain("Theo");
+    expect(events.some((e) => e.type === "agent.passed")).toBe(true);
+    expect(await agentMessages()).toEqual([]);
+  });
+
+  test("on a computer brain too", async () => {
+    const brain: Brain = {
+      kind: "claude_code",
+      async *run() {
+        yield { type: "text_delta", text: NOT_NEEDED };
+        yield { type: "tool_call", id: "p1", name: "pass", input: { reason: "já respondido" } };
+        yield { type: "done", text: NOT_NEEDED };
+      },
+    };
+    f = await setup({ toolSources: [createPassToolSource()] });
+    const events = f.listen(f.general.id);
+    const message = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "alguém sabe onde rodam os builds?",
+    });
+    await f.db.transaction((tx) => createAgentRuns(tx, message, [f.agent.id], "router"));
+    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, brains: { model: () => brain } }));
+    await Bun.sleep(5);
+    expect(events.some((e) => e.type === "agent.tool")).toBe(true);
+    expect(saidOf(events)).toEqual([]);
+    expect(events.some((e) => e.type === "agent.passed")).toBe(true);
+    expect(await agentMessages()).toEqual([]);
+  });
+
+  test("another tool keeps the words written before it", async () => {
+    const look: ToolSource = {
+      name: "work",
+      tools: async () => [
+        {
+          name: "look",
+          description: "Look at the builds",
+          scope: "",
+          inputSchema: { type: "object", properties: {} },
+          execute: async () => ({ content: "2 builds" }),
+        },
+      ],
+    };
+    f = await setup({
+      toolSources: [createPassToolSource(), look],
+      reply: (_req, n) =>
+        n === 1
+          ? { chunks: ["Vou olhar os builds."], toolUses: [{ name: "look", input: {} }] }
+          : { chunks: ["Dois na fila."] },
+    });
+    const events = f.listen(f.general.id);
+    await routed("como estão os builds?");
+    await Bun.sleep(5);
+    expect(saidOf(events).join(" ")).toContain("Vou olhar os builds");
+    expect(await agentMessages()).toEqual(["Dois na fila."]);
+  });
 });

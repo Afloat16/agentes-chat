@@ -1,6 +1,13 @@
 import type { TFunction } from "i18next";
-import type { BrowserHandoff, BrowserUnavailableReason, DesktopStatus, Edition, Machine } from "../api/types";
-import { handoffTimeLeft, isWaitingHandoff } from "../browser";
+import type {
+  BrowserHandoff,
+  BrowserUnavailableReason,
+  ComputerMaintenance,
+  DesktopStatus,
+  Edition,
+  Machine,
+} from "../api/types";
+import { isWaitingHandoff } from "../browser";
 import { drivesOnDesktop } from "../desktop";
 import {
   type EtaView,
@@ -11,6 +18,7 @@ import {
   setupPortrait,
   WORKSPACE_COMPUTER_KIND,
 } from "./computer";
+import { maintenanceLine, maintenanceOf } from "./computer-maintenance";
 import { clockAt, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
 import { type ComputerKind, type ComputerState, computerKind, isPaused } from "./machines";
@@ -29,7 +37,10 @@ export interface AgentComputerFacts {
   /** The workspace's own computer (the Cloud's), else null. */
   setup: SetupView | null;
   /** The computer the agent works on, from the computers list; null: none. */
-  machine: Pick<Machine, "name" | "online" | "standby" | "lastSeenAt" | "paused" | "desktopUse"> | null;
+  machine: Pick<
+    Machine,
+    "name" | "online" | "standby" | "moving" | "maintenance" | "lastSeenAt" | "paused" | "desktopUse" | "mode"
+  > | null;
   /** Its screen as `GET …/desktop` says it; null while unknown. */
   desktop:
     | (Pick<DesktopStatus, "available" | "reason"> & Partial<Pick<DesktopStatus, "canControl" | "handoff">>)
@@ -54,6 +65,8 @@ export type EntryState =
   | { kind: "preparing"; eta: EtaView | null }
   | { kind: "waiting" }
   | { kind: "problem" }
+  /** The workspace's own computer, away for what we do to it (a move, a restart…: ADR 0257): never "offline". */
+  | { kind: "moving"; maintenance: ComputerMaintenance }
   | { kind: "offline" }
   | { kind: "paused"; until: string | null }
   | { kind: "needsYou"; handoff: BrowserHandoff }
@@ -120,7 +133,9 @@ export function entryState(f: AgentComputerFacts, nowMs = Date.now()): EntryStat
     if (f.setup.phase === "problem") return { kind: "problem" };
     return { kind: "preparing", eta: setupEta(f.setup, nowMs) };
   }
-  const asleep = f.machine !== null && !f.machine.online && f.machine.standby === true;
+  const asleep = f.machine?.standby === true;
+  const maintenance = maintenanceOf(f.machine);
+  if (f.machine && !f.machine.online && maintenance?.away) return { kind: "moving", maintenance };
   if (f.machine && !f.machine.online && !asleep) return { kind: "offline" };
   if (f.edition === "selfhost" && f.machine && isPaused(f.machine, nowMs)) {
     return { kind: "paused", until: f.machine.paused?.until ?? null };
@@ -140,11 +155,12 @@ export function entryState(f: AgentComputerFacts, nowMs = Date.now()): EntryStat
   if (!shown && !neither && !asleep && (f.machine || f.edition === "cloud")) {
     return { kind: "unavailable", cause: cantShow(f) };
   }
+  // With no computer there is no screen or browser to leave off: it says what it lacks, as the phone's stage does.
+  if (!f.machine && f.edition === "selfhost") return { kind: "noComputer" };
   if (neither) {
     const screens = f.edition === "cloud" || f.machine?.desktopUse?.available !== false;
     return { kind: screens ? "noScreen" : "noBrowser" };
   }
-  if (!f.machine && f.edition === "selfhost") return { kind: "noComputer" };
   return { kind: "available" };
 }
 
@@ -162,7 +178,7 @@ export function entryPortrait(s: EntryState, setup: SetupView | null): ComputerS
     return setup ? setupPortrait(setup, false) : "paused";
   }
   if (s.kind === "offline") return "offline";
-  return s.kind === "paused" || s.kind === "held" ? "paused" : "online";
+  return s.kind === "paused" || s.kind === "held" || s.kind === "moving" ? "paused" : "online";
 }
 
 /** What the entry's words need from the platform. */
@@ -182,12 +198,6 @@ export interface EntryWords {
   now?: Date;
 }
 
-/** "Sign in to gov.br · 4 min": the request and the time it has left. */
-export function askLine(t: TFunction, h: BrowserHandoff, nowMs = Date.now()) {
-  const left = handoffTimeLeft(t, h, nowMs);
-  return left === null ? h.instructions : `${h.instructions} · ${left}`;
-}
-
 /** The entry's status line in the person's words (`agentComputer.status.*`). */
 export function entryLine(t: TFunction, s: EntryState, w: EntryWords): string {
   const now = w.now ?? new Date();
@@ -204,6 +214,8 @@ export function entryLine(t: TFunction, s: EntryState, w: EntryWords): string {
         : t("computerSetup.status.capacity");
     case "problem":
       return t("agentComputer.status.problem");
+    case "moving":
+      return maintenanceLine(t, s.maintenance, now);
     case "offline":
       if (w.edition === "cloud") return t("agentComputer.status.notAnswering");
       return w.lastSeenAt
@@ -214,11 +226,12 @@ export function entryLine(t: TFunction, s: EntryState, w: EntryWords): string {
         ? t("agentComputer.status.paused", { computer: w.computer, time: clockAt(w.locale, s.until, now) })
         : t("agentComputer.status.pausedPlain", { computer: w.computer });
     case "needsYou":
-      return t("agentComputer.status.needsYou", { ask: askLine(t, s.handoff, now.getTime()) });
+      // The request alone: nothing counts down on it (ADR 0273).
+      return t("agentComputer.status.needsYou", { ask: s.handoff.instructions });
     case "needsOther":
       return t("agentComputer.status.needsOther", {
         person: w.person(s.userId),
-        ask: askLine(t, s.handoff, now.getTime()),
+        ask: s.handoff.instructions,
       });
     case "you":
       return t("agentComputer.status.you");
@@ -295,6 +308,17 @@ export function liveSubLine(
   return f.working ? t("agentComputer.sub.working", g) : t("agentComputer.sub.watching");
 }
 
+/**
+ * The full screen dock's words after the agent's name, on its one line (ADR 0058 §19): who holds the computer when
+ * another person does, else nothing. A screen that moves says it is live, the name says whose it is, and the
+ * hand-back's buttons (Devolver, Pronto) say that this person holds it.
+ */
+export function dockSubLine(t: TFunction, f: AgentComputerFacts | null, w: Pick<EntryWords, "person">): string {
+  const h = f?.handoff;
+  if (!f || h?.status !== "active" || !h.controllerUserId || h.controllerUserId === f.userId) return "";
+  return t("desktop.sub.hidden", { person: w.person(h.controllerUserId) });
+}
+
 /** What the dialog's stage shows (checked in this order). */
 export type ComputerSurface =
   /** Held while the workspace's computer isn't ready: the pause alone, no countdown. */
@@ -319,7 +343,7 @@ export function surfaceOf(f: AgentComputerFacts): ComputerSurface {
   if (waitsForWorkspace(f)) return "preparing";
   const h = f.handoff;
   if (h?.status === "active" && h.controllerUserId === f.userId && !drivesOnDesktop(h, f.desktop)) return "page";
-  if (f.machine && !f.machine.online) return "cover";
+  if (f.machine && (!f.machine.online || f.machine.standby)) return "cover";
   if (f.desktop?.available) return "screen";
   if (f.browser) return "page";
   return "cover";

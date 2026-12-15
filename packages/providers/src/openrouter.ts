@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
 import {
+  effortWithin,
   isCustomModel,
   type ModelInfo,
   type ModelTier,
@@ -9,12 +10,22 @@ import {
   type TokenPrices,
   usdToNanoUsd,
 } from "./catalog";
+import {
+  decodeImage,
+  type ImageRequest,
+  type ImageResult,
+  imageBlockedError,
+  MAX_IMAGES_PER_REQUEST,
+  type MadeImage,
+} from "./images";
 import { openAIError, saidIn } from "./openai";
 import {
   type ContentBlock,
   deniedError,
   estimateTokens,
+  hasToolImages,
   laidOut,
+  lostWithoutImages,
   type ModelProvider,
   type ModelRequest,
   type ModelResult,
@@ -23,9 +34,19 @@ import {
   ProviderError,
   promptChars,
   type StopReason,
+  shortSaid,
   stableToolsFirst,
   withoutImages,
 } from "./types";
+import {
+  MAX_VIDEO_BYTES,
+  madeVideo,
+  type VideoCheck,
+  type VideoFrame,
+  type VideoJob,
+  type VideoRequest,
+  videoBlockedError,
+} from "./videos";
 
 /**
  * OpenRouter (ADR 0087): one key for many makers' models, over OpenAI's Chat Completions. Its models come from its
@@ -36,8 +57,9 @@ export const OPENROUTER_API = "https://openrouter.ai/api/v1";
 /** OpenRouter's app attribution: the product's name and site, never a self-hosted server's own address. */
 const ATTRIBUTION = { "HTTP-Referer": "https://agentes.chat", "X-OpenRouter-Title": "agentes.chat" };
 
-/** An OpenRouter model id (`z-ai/glm-5.3`, `~z-ai/glm-latest`): the catalog's ids never have a slash. */
-export const isOpenRouterModel = (model: string) => model.includes("/") && !isCustomModel(model);
+/** An OpenRouter model id (`z-ai/glm-5.3`, `~z-ai/glm-latest`): the catalog's ids have a slash only on Command Code's. */
+export const isOpenRouterModel = (model: string) =>
+  model.includes("/") && !isCustomModel(model) && !model.startsWith("commandcode:");
 
 /**
  * A model's provider: a workspace endpoint's by its id, the catalog's or the list's, else OpenRouter's by the id's
@@ -332,6 +354,7 @@ interface Chunk {
       content?: string | null;
       tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
       reasoning_details?: Raw[];
+      reasoning_content?: string;
     };
   }[];
 }
@@ -345,6 +368,7 @@ type Message =
       content: string | null;
       tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
       reasoning_details?: unknown[];
+      reasoning_content?: string;
     };
 
 const isClaude = (model: string) => /^~?anthropic\//.test(model);
@@ -366,7 +390,15 @@ export function reasoningFor(
   return best ? { effort: best } : undefined;
 }
 
-function toMessages(request: ModelRequest, claude: boolean): Message[] {
+interface CompatibleEndpoint {
+  id: string;
+  baseURL: string;
+  /** The full credential-qualified id, before the adapter stripped it for the wire. */
+  modelId?: string;
+  info?: ModelInfo;
+}
+
+function toMessages(request: ModelRequest, claude: boolean, scope: string, replay: boolean): Message[] {
   const blocks = typeof request.system === "string" ? [{ text: request.system, cache: true }] : request.system;
   const system = blocks
     .filter((b) => b.text.length > 0)
@@ -382,7 +414,7 @@ function toMessages(request: ModelRequest, claude: boolean): Message[] {
     }));
   const out: Message[] = system.length > 0 ? [{ role: "system", content: system }] : [];
   // ponytail: images left out for every model; send them once the catalog knows which OpenRouter models read images.
-  for (const m of withoutImages(request.messages)) {
+  for (const m of withoutImages(request.messages, request.model)) {
     const parts: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
     const text = parts.flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n\n");
     if (m.role === "assistant") {
@@ -392,14 +424,17 @@ function toMessages(request: ModelRequest, claude: boolean): Message[] {
           : [],
       );
       // Its own reasoning goes back unchanged, as OpenRouter asks; another provider's can't be replayed here.
-      const details = parts.flatMap((b) =>
-        b.type === "opaque" && b.provider === "openrouter" && Array.isArray(b.data.details) ? b.data.details : [],
-      );
+      const opaque = parts.flatMap((b) => (b.type === "opaque" && b.provider === scope ? [b.data] : []));
+      const details = opaque.flatMap((d) => (Array.isArray(d.details) ? d.details : []));
+      const reasoning = replay
+        ? opaque.find((d) => typeof d.reasoning_content === "string")?.reasoning_content
+        : undefined;
       out.push({
         role: "assistant",
         content: text || (calls.length > 0 ? null : ""),
         ...(calls.length > 0 ? { tool_calls: calls } : {}),
         ...(details.length > 0 ? { reasoning_details: details } : {}),
+        ...(typeof reasoning === "string" ? { reasoning_content: reasoning } : {}),
       });
       continue;
     }
@@ -412,12 +447,65 @@ function toMessages(request: ModelRequest, claude: boolean): Message[] {
   return out;
 }
 
-function toBody(request: ModelRequest, compatible: boolean) {
-  const claude = !compatible && isClaude(request.model);
+/** Our effort scale, weakest first: an endpoint's refusal is matched against it. */
+const EFFORT_ORDER = ["none", "low", "medium", "high", "xhigh", "max"] as const;
+
+/** The value nearest `wanted` among `supported`, the stronger one on a tie: never less thinking than was asked. */
+function nearestEffort(wanted: string, supported: readonly string[]): string | undefined {
+  const order = (value: string) => EFFORT_ORDER.indexOf(value as (typeof EFFORT_ORDER)[number]);
+  const wantedAt = order(wanted);
+  let best: string | undefined;
+  for (const value of supported) {
+    const at = order(value);
+    if (at < 0) continue;
+    if (best === undefined) {
+      best = value;
+      continue;
+    }
+    if (wantedAt < 0) continue;
+    const distance = Math.abs(at - wantedAt);
+    const bestDistance = Math.abs(order(best) - wantedAt);
+    if (distance < bestDistance || (distance === bestDistance && at > order(best))) best = value;
+  }
+  return best;
+}
+
+/**
+ * What a compatible endpoint's 400 says about the effort it refused, when it says. Mistral, for one, has no `medium`:
+ * `reasoning_effort 'medium' is not supported for this model; supported values: ['none', 'low', 'high', 'xhigh', 'max']`.
+ */
+function effortRefusal(error: unknown): { wanted: string; supported: string[] } | undefined {
+  if (!(error instanceof OpenAI.APIError) || error.status !== 400) return undefined;
+  const wanted = /reasoning_effort\s+['"]?([a-z]+)['"]?\s+is not supported/i.exec(error.message)?.[1];
+  const listed = /supported values?:\s*\[?([^\]\n]+?)\]?\s*$/im.exec(error.message)?.[1];
+  if (!wanted || !listed) return undefined;
+  const supported = listed
+    .split(",")
+    .map((value) =>
+      value
+        .trim()
+        .replace(/^['"]|['"]$/g, "")
+        .toLowerCase(),
+    )
+    .filter((value) => value.length > 0);
+  return supported.length > 0 ? { wanted: wanted.toLowerCase(), supported } : undefined;
+}
+
+/** What each endpoint said it takes, per `${baseURL}|${model}`: learned once, so the refusal costs one turn, not every. */
+const effortSupport = new Map<string, readonly string[]>();
+
+function toBody(request: ModelRequest, compatible: CompatibleEndpoint | undefined, scope: string, replay: boolean) {
+  const caching = !compatible && isClaude(request.model) && request.promptCache !== false;
   const reasoning = compatible ? undefined : reasoningFor(request.effort, modelInfo(request.model));
+  // A workspace endpoint (#432): Chat Completions' own `reasoning_effort`, which OpenAI, vLLM, LiteLLM and most gateways
+  // take. `none` is left out, since not every model can turn thinking off, and so is a request with no effort.
+  const reasoningEffort =
+    compatible && request.effort && request.effort !== "none"
+      ? effortWithin(request.effort, compatible.info)
+      : undefined;
   return {
     model: request.model,
-    messages: toMessages(request, claude),
+    messages: toMessages(request, caching, scope, replay),
     max_tokens: request.maxTokens,
     stream: true as const,
     ...(request.tools && request.tools.length > 0
@@ -430,6 +518,7 @@ function toBody(request: ModelRequest, compatible: boolean) {
         }
       : {}),
     ...(reasoning ? { reasoning } : {}),
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     ...(request.outputSchema
       ? {
           response_format: {
@@ -443,7 +532,7 @@ function toBody(request: ModelRequest, compatible: boolean) {
     // Plain Chat Completions sends usage only when asked.
     ...(compatible ? { stream_options: { include_usage: true } } : {}),
     // Claude's automatic caching also covers the growing conversation of a tool loop.
-    ...(claude ? { cache_control: { type: "ephemeral" as const } } : {}),
+    ...(caching ? { cache_control: { type: "ephemeral" as const } } : {}),
   };
 }
 
@@ -536,7 +625,7 @@ export function createOpenRouterProvider(
      * Another server's Chat Completions (a workspace's own endpoint, ADR 0146): sent to `baseURL` with no
      * OpenRouter attribution, routing, reasoning or cache markers, usage asked for, and its reported cost ignored.
      */
-    compatible?: { id: string; baseURL: string };
+    compatible?: CompatibleEndpoint;
   } = {},
 ): ModelProvider {
   const compatible = options.compatible;
@@ -557,6 +646,9 @@ export function createOpenRouterProvider(
       let text = "";
       const calls: { id: string; name: string; args: string }[] = [];
       const details: Raw[] = [];
+      const scope = compatible?.modelId ?? compatible?.id ?? "openrouter";
+      const replay = Boolean(compatible?.modelId && compatible.info?.reasoningContent && request.tools?.length);
+      let reasoning: string | undefined;
       try {
         const client = new OpenAI({
           apiKey,
@@ -565,10 +657,33 @@ export function createOpenRouterProvider(
           maxRetries: options.maxRetries ?? 2,
           fetch: options.fetch,
         });
-        const stream = await client.chat.completions.create(
-          toBody(request, compatible !== undefined) as unknown as ChatCompletionCreateParamsStreaming,
-          { signal: request.signal },
-        );
+        // An effort the endpoint refused before goes out already mapped, so only the first turn pays for learning it.
+        const body = toBody(request, compatible, scope, replay) as unknown as Record<string, unknown>;
+        const supportKey = compatible
+          ? `${compatible.baseURL}|${compatible.modelId ?? request.model}|${compatible.info?.efforts?.join(",") ?? ""}`
+          : undefined;
+        const support = supportKey ? effortSupport.get(supportKey) : undefined;
+        const asked = typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined;
+        if (support && asked) {
+          const near = nearestEffort(asked, support);
+          if (near) body.reasoning_effort = near;
+        }
+        const open = (payload: Record<string, unknown>) =>
+          client.chat.completions.create(payload as unknown as ChatCompletionCreateParamsStreaming, {
+            signal: request.signal,
+          });
+        let stream: Awaited<ReturnType<typeof open>>;
+        try {
+          stream = await open(body);
+        } catch (error) {
+          // A 400 comes before any stream: nothing was said yet, so the nearest effort it does take is worth one retry.
+          const refused = supportKey ? effortRefusal(error) : undefined;
+          const near = refused ? nearestEffort(refused.wanted, refused.supported) : undefined;
+          if (!refused || !near || !supportKey) throw error;
+          effortSupport.set(supportKey, refused.supported);
+          body.reasoning_effort = near;
+          stream = await open(body);
+        }
         for await (const raw of stream) {
           const chunk = raw as unknown as Chunk;
           if (typeof chunk.model === "string" && chunk.model) model = chunk.model;
@@ -577,6 +692,10 @@ export function createOpenRouterProvider(
           if (!choice) continue;
           if (choice.finish_reason) finish = choice.finish_reason;
           const delta = choice.delta;
+          if (replay && typeof delta?.reasoning_content === "string") {
+            reasoning = (reasoning ?? "") + delta.reasoning_content;
+            partial.outputChars += delta.reasoning_content.length;
+          }
           if (typeof delta?.content === "string" && delta.content) {
             text += delta.content;
             partial.outputChars += delta.content.length;
@@ -608,7 +727,10 @@ export function createOpenRouterProvider(
         }
         if (!finish) throw new ProviderError("could not read the model's reply: the stream ended early", true);
         const content: ContentBlock[] = [
-          ...(details.length > 0 ? [{ type: "opaque" as const, provider: "openrouter", data: { details } }] : []),
+          ...(details.length > 0 ? [{ type: "opaque" as const, provider: scope, data: { details } }] : []),
+          ...(reasoning !== undefined && calls.length
+            ? [{ type: "opaque" as const, provider: scope, data: { reasoning_content: reasoning } }]
+            : []),
           ...(text ? [{ type: "text" as const, text }] : []),
           ...calls.flatMap((c, i) => {
             if (!c) return [];
@@ -645,6 +767,7 @@ export function createOpenRouterProvider(
                 cacheWriteTokens: 0,
               },
           ...(cost !== undefined ? { costNanoUsd: cost } : {}),
+          ...(hasToolImages(request.messages, lostWithoutImages()) ? { imagesLeftOut: true as const } : {}),
         };
       } catch (error) {
         const mapped = request.signal?.aborted
@@ -656,5 +779,239 @@ export function createOpenRouterProvider(
         throw mapped;
       }
     },
+    // A workspace's own endpoint makes pictures through the Images API (`custom.ts`), never this route.
+    ...(compatible
+      ? {}
+      : {
+          generateImage: (request: ImageRequest, { apiKey }: { apiKey: string }) =>
+            openRouterImages(options.fetch ?? fetch, request, apiKey),
+          startVideo: (request: VideoRequest, { apiKey }: { apiKey: string }) =>
+            openRouterStartVideo(options.fetch ?? fetch, request, apiKey),
+          checkVideo: (jobId: string, { apiKey, signal }: { apiKey: string; signal?: AbortSignal }) =>
+            openRouterCheckVideo(options.fetch ?? fetch, jobId, apiKey, signal),
+        }),
   };
+}
+
+/** A prompt OpenRouter or the model's maker refused: its moderation, or the maker's safety words. */
+const IMAGE_REFUSED = /moderation|flagged|content policy|safety|prohibited|blocked/i;
+
+/**
+ * Pictures over OpenRouter's Images API (ADR 0197): `POST /api/v1/images` with the aspect, 1K, `n` pictures (at most
+ * the model's `perCall` a call) and the references as data URLs, answered in base64 with what it charged (`usage.cost`,
+ * its upstream's too on the person's own provider key). Called again for the rest when a model makes fewer than `n`. A
+ * refused prompt is `imageBlockedError`; any other failure keeps OpenRouter's words (`said`); a failure after some
+ * pictures came returns those, with the failure in `error`.
+ */
+async function openRouterImages(http: typeof fetch, request: ImageRequest, apiKey: string): Promise<ImageResult> {
+  const count = Math.max(1, Math.min(MAX_IMAGES_PER_REQUEST, Math.floor(request.count)));
+  const made: MadeImage[] = [];
+  let cost: number | undefined;
+  let model: string | undefined;
+  for (let call = 0; call < count && made.length < count; call++) {
+    try {
+      let res: Response;
+      try {
+        res = await http(`${OPENROUTER_API}/images`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...ATTRIBUTION },
+          body: JSON.stringify({
+            model: request.model,
+            prompt: request.prompt,
+            n: Math.min(count - made.length, Math.max(1, request.perCall ?? count)),
+            aspect_ratio: request.aspect,
+            // A model that takes no resolution (Muse Image) gets none: the gateway leaves `size` out for it.
+            ...(request.size ? { resolution: request.size } : {}),
+            ...(request.references?.length
+              ? {
+                  input_references: request.references.map((r) => ({
+                    type: "image_url",
+                    image_url: { url: `data:${r.mediaType};base64,${r.data}` },
+                  })),
+                }
+              : {}),
+          }),
+          signal: request.signal,
+        });
+      } catch {
+        throw request.signal?.aborted
+          ? new ProviderError("request aborted", false)
+          : new ProviderError("could not reach provider", true);
+      }
+      const body = (await res.json().catch(() => null)) as Raw | null;
+      if (!res.ok || !body || obj(body.error)) {
+        const error = obj(body?.error);
+        const said = typeof error?.message === "string" ? shortSaid(error.message) : "";
+        const status = res.ok ? Number(error?.code) || undefined : res.status;
+        if ((status === 400 || status === 403) && IMAGE_REFUSED.test(said)) throw imageBlockedError(said);
+        // Its words go along whatever the status: they say what to fix ("Insufficient credits", a key's limit, a
+        // model the account's settings rule out), and the agent tells people.
+        const failure = statusError(status, said);
+        throw said && !failure.said
+          ? new ProviderError(failure.message, failure.retryable, failure.status, undefined, said)
+          : failure;
+      }
+      if (typeof body.model === "string") model = body.model;
+      const spent = obj(body.usage) ? costOf(body.usage as Usage) : undefined;
+      if (spent !== undefined) cost = (cost ?? 0) + spent;
+      const before = made.length;
+      for (const item of Array.isArray(body.data) ? body.data : []) {
+        const data = obj(item)?.b64_json;
+        if (typeof data === "string" && data && made.length < count) made.push(decodeImage(data));
+      }
+      if (made.length === before) throw new ProviderError("the provider sent no picture", true);
+    } catch (error) {
+      const failure =
+        error instanceof ProviderError ? error : new ProviderError("could not read the provider's answer", true);
+      if (made.length === 0) throw failure;
+      return {
+        images: made,
+        ...(model ? { model } : {}),
+        ...(cost !== undefined ? { costNanoUsd: cost } : {}),
+        error: failure,
+      };
+    }
+  }
+  return { images: made, ...(model ? { model } : {}), ...(cost !== undefined ? { costNanoUsd: cost } : {}) };
+}
+
+/** A frame of a clip as OpenRouter takes it: a data URL and which end of the clip it is. */
+const frameOf = (frame: VideoFrame, type: "first_frame" | "last_frame") => ({
+  type: "image_url",
+  image_url: { url: `data:${frame.mediaType};base64,${frame.data}` },
+  frame_type: type,
+});
+
+/** OpenRouter's failure of a video call: a refusal (its moderation, the maker's safety words) or its own words. */
+function videoFailure(status: number | undefined, said: string): ProviderError {
+  if ((status === 400 || status === 403) && IMAGE_REFUSED.test(said)) return videoBlockedError(said);
+  const failure = statusError(status, said);
+  return said && !failure.said
+    ? new ProviderError(failure.message, failure.retryable, failure.status, undefined, said)
+    : failure;
+}
+
+/** The words of an OpenRouter error body (`{ error: { code, message } }`). */
+function errorWords(body: Raw | null): { status: number | undefined; said: string } {
+  const error = obj(body?.error);
+  return {
+    status: Number(error?.code) || undefined,
+    said: typeof error?.message === "string" ? shortSaid(error.message) : "",
+  };
+}
+
+/**
+ * A clip handed to OpenRouter's Videos API (ADR 0293): `POST /api/v1/videos` with the length, shape, resolution,
+ * sound and the frames to start and end on (data URLs), answered at once with the job (`202`). A refused prompt is
+ * `videoBlockedError`; any other refusal keeps OpenRouter's words (`said`). Nothing is billed until a clip is made.
+ */
+async function openRouterStartVideo(http: typeof fetch, request: VideoRequest, apiKey: string): Promise<VideoJob> {
+  const frames = [
+    ...(request.firstFrame ? [frameOf(request.firstFrame, "first_frame")] : []),
+    ...(request.lastFrame ? [frameOf(request.lastFrame, "last_frame")] : []),
+  ];
+  let res: Response;
+  try {
+    res = await http(`${OPENROUTER_API}/videos`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...ATTRIBUTION },
+      body: JSON.stringify({
+        model: request.model,
+        prompt: request.prompt,
+        duration: request.seconds,
+        aspect_ratio: request.aspect,
+        resolution: request.resolution,
+        generate_audio: request.audio,
+        ...(frames.length > 0 ? { frame_images: frames } : {}),
+      }),
+      signal: request.signal,
+    });
+  } catch {
+    throw request.signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  const body = (await res.json().catch(() => null)) as Raw | null;
+  if (!res.ok || !body || obj(body.error)) {
+    const { status, said } = errorWords(body);
+    throw videoFailure(res.ok ? status : res.status, said);
+  }
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!id) throw new ProviderError("the provider sent no job for the video", true);
+  return { jobId: id };
+}
+
+/** OpenRouter's own address for a job's video: the answer's `unsigned_urls` only when they point at OpenRouter. */
+function videoContentUrl(body: Raw, jobId: string): string {
+  const listed = Array.isArray(body.unsigned_urls) ? body.unsigned_urls[0] : undefined;
+  if (typeof listed === "string") {
+    try {
+      const url = new URL(listed);
+      // The key goes along: never to a host that isn't OpenRouter's.
+      if (url.protocol === "https:" && (url.hostname === "openrouter.ai" || url.hostname.endsWith(".openrouter.ai")))
+        return url.toString();
+    } catch {
+      // Not an address: OpenRouter's own path below.
+    }
+  }
+  return `${OPENROUTER_API}/videos/${encodeURIComponent(jobId)}/content?index=0`;
+}
+
+/**
+ * Where a clip's job stands at OpenRouter (`GET /api/v1/videos/{id}`): `pending` and `in_progress` are working, a
+ * `completed` job's video is downloaded (`/content`, with the key) and comes back with what it cost (`usage.cost`),
+ * `failed`, `cancelled` and `expired` say why. A video that isn't ready to download yet (OpenRouter's storage still
+ * finishing) is working.
+ */
+async function openRouterCheckVideo(
+  http: typeof fetch,
+  jobId: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<VideoCheck> {
+  const headers = { authorization: `Bearer ${apiKey}`, ...ATTRIBUTION };
+  let res: Response;
+  try {
+    res = await http(`${OPENROUTER_API}/videos/${encodeURIComponent(jobId)}`, { headers, signal });
+  } catch {
+    throw signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  const body = (await res.json().catch(() => null)) as Raw | null;
+  if (!res.ok || !body || obj(body.error)) {
+    const { status, said } = errorWords(body);
+    throw videoFailure(res.ok ? status : res.status, said);
+  }
+  const status = typeof body.status === "string" ? body.status : "";
+  if (status === "pending" || status === "in_progress") {
+    const progress = typeof body.progress === "number" && Number.isFinite(body.progress) ? body.progress : undefined;
+    return { state: "working", ...(progress !== undefined ? { progress } : {}) };
+  }
+  if (status !== "completed") {
+    const said = typeof body.error === "string" ? shortSaid(body.error) : "";
+    if (IMAGE_REFUSED.test(said)) return { state: "failed", error: videoBlockedError(said) };
+    const why =
+      status === "expired"
+        ? "the provider dropped the video before it was made"
+        : "the provider couldn't make the video";
+    return { state: "failed", error: new ProviderError(why, false, undefined, undefined, said || undefined) };
+  }
+  let content: Response;
+  try {
+    content = await http(videoContentUrl(body, jobId), { headers, signal });
+  } catch {
+    throw signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  // Done, but its file is still being stored: asked again on the next check.
+  if (content.status === 404 || content.status === 409) return { state: "working" };
+  if (!content.ok) throw statusError(content.status);
+  const size = Number(content.headers.get("content-length"));
+  if (Number.isFinite(size) && size > MAX_VIDEO_BYTES)
+    return { state: "failed", error: new ProviderError("the provider's video is too large to keep", false) };
+  const video = madeVideo(new Uint8Array(await content.arrayBuffer()));
+  const cost = obj(body.usage) ? costOf(body.usage as Usage) : undefined;
+  return { state: "done", video, ...(cost !== undefined ? { costNanoUsd: cost } : {}) };
 }

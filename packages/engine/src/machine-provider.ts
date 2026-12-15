@@ -10,14 +10,17 @@ import {
   PASSWORD_CLASSES,
   PASSWORD_LENGTH,
   type PasswordClass,
+  permissionWaitText,
   policyRefusal,
   type SandboxProvider,
+  SEARCH_PROTOCOL,
   SECRET_ACTIVATE_PROTOCOL,
   SECRETS_PROTOCOL,
   VAULT_PASSWORD_PROTOCOL,
   VAULT_PROTOCOL,
 } from "@agenteschat/adapters";
 import { ARTIFACT_LIMITS } from "./artifacts";
+import { ToolOffError } from "./errors";
 import { type MachineCaller, MachineRequestError, type MachineStatus } from "./machine-hub";
 import { MachineOfflineError, MachinePausedError } from "./machines";
 import { personAtComputerWay, runnerUpdateWay } from "./runner-update";
@@ -85,11 +88,15 @@ function explain(
   switch (error.code) {
     case "exec_disabled":
       // A runner that reports access (protocol 10) has a switch for it; an older one only its start flag.
-      return said(
-        status?.access
-          ? `Commands are turned off on the computer ${name}: you can only read, write, list and upload files there. Tell the people: only the person at ${name} can turn commands on, ${personAtComputerWay(status, "Tools, Commands", ["tools enable commands"])}.`
-          : `Commands are turned off on the computer ${name} (its runner was started with --no-exec): you can only read, write, list and upload files there. Tell the person; its owner can restart the runner without --no-exec.`,
-      );
+      return status?.access
+        ? new ToolOffError(
+            `Commands are turned off on the computer ${name}: you can only read, write, list and upload files there. Tell the people: whoever connected ${name} turns commands on with the button under your reply, or ${personAtComputerWay(status, "Tools, Commands", ["tools enable commands"])}.`,
+            { machineId: status.id, tool: "commands" },
+            { cause: error },
+          )
+        : said(
+            `Commands are turned off on the computer ${name} (agentes.chat there was started with --no-exec): you can only read, write, list and upload files there. Tell the person; its owner can start it again without --no-exec.`,
+          );
     // The runner names what is wrong with the path and what to use instead.
     case "outside_workspace":
     case "not_found":
@@ -202,13 +209,16 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           ...(request.mergeRepos?.length ? { mergeRepos: request.mergeRepos } : {}),
           // Vault keys for this one command (ADR 0144), sealed to a one-use key of this computer.
           ...(request.vault ? { vault: request.vault } : {}),
+          ...(request.label ? { label: request.label } : {}),
+          ...(request.maxOutputBytes ? { maxOutputBytes: request.maxOutputBytes } : {}),
         },
         { signal: request.signal, onOutput },
       );
+      const wait = r.permission ? permissionWaitText((await hub.status(id))?.name ?? "the computer", r.permission) : "";
       return {
         exitCode: r.exitCode,
         stdout: r.stdout,
-        stderr: r.stderr,
+        stderr: wait ? `${r.stderr.trimEnd()}\n${wait}` : r.stderr,
         timedOut: r.timedOut,
         ...(r.canceled ? { canceled: r.canceled } : {}),
         ...(r.merge ? { merge: r.merge } : {}),
@@ -218,7 +228,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
     id: MACHINE_PROVIDER_ID,
     exec: (id, request) => execOn(id, request),
     execStream: (id, request, onOutput) => execOn(id, request, onOutput),
-    async writeFile(id, path, data) {
+    async writeFile(id, path, data, options) {
       if (data.byteLength > MAX_INLINE_FILE_BYTES) {
         throw new Error(
           `${path} is too large to write in one piece (max ${MB(MAX_INLINE_FILE_BYTES)}). A Drive file reaches the computer whole with import_file, up to ${MB(ARTIFACT_LIMITS.fileBytes)}.`,
@@ -226,7 +236,14 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       }
       await guard(
         id,
-        () => hub.call(id, { agent, op: "write", path, base64: Buffer.from(data).toString("base64") }),
+        () =>
+          hub.call(id, {
+            agent,
+            op: "write",
+            path,
+            base64: Buffer.from(data).toString("base64"),
+            ...(options?.internal ? { internal: true } : {}),
+          }),
         path,
       );
     },
@@ -238,11 +255,16 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       const r = await guard(id, () => hub.call(id, { agent, op: "list", path, depth }), path);
       return r.entries;
     },
+    async searchFiles(id, request) {
+      const status = await hub.status(id);
+      if (status && status.protocol < SEARCH_PROTOCOL) throw new Error(vaultUpdateText(status, "search files"));
+      return guard(id, () => hub.call(id, { agent, op: "search", ...request }), request.path);
+    },
     async secret(id, request) {
       const status = await hub.status(id);
       if (status && status.protocol < SECRETS_PROTOCOL) {
         throw new Error(
-          `The runner on the computer ${status.name} is too old to keep secrets. ${runnerUpdateWay(status)}`,
+          `The agentes.chat program on the computer ${status.name} is too old to keep secrets. ${runnerUpdateWay(status)}`,
         );
       }
       if (
@@ -251,7 +273,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
         (request.action === "keypair" || request.action === "deliver" || request.action === "activate")
       ) {
         throw new Error(
-          `The runner on the computer ${status.name} is too old for safe secret delivery. ${runnerUpdateWay(status)}`,
+          `The agentes.chat program on the computer ${status.name} is too old for safe secret delivery. ${runnerUpdateWay(status)}`,
         );
       }
       try {

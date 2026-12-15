@@ -66,7 +66,8 @@ const openBrain = async () => {
 };
 const chooseBrain = async (name: RegExp) => {
   await openBrain();
-  await click(screen().getByRole("option", { name }));
+  // Claude's own, not Command Code's same model.
+  await click(screen().getAllByRole("option", { name })[0] as HTMLElement);
 };
 const groupNames = (list: HTMLElement) =>
   within(list)
@@ -85,22 +86,21 @@ describe("Criar agente: steps", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual([
-      "1Papel",
+      "1Função",
       "2Identidade",
       "3Instruções",
-      "4Ferramentas e acesso",
+      "4Aplicativos",
       "5Onde e quem",
       "6Modelo e orçamento",
       "7Revisar e criar",
     ]);
-    expect(railStep("Papel").getAttribute("aria-current")).toBe("step");
+    expect(railStep("Função").getAttribute("aria-current")).toBe("step");
     expect(railStep("Identidade").disabled).toBe(true);
     expect(screen().getByRole("link", { name: "Sair sem criar" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
     expect(screen().getByRole("link", { name: "Cancelar" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
-    // One short lead under the title.
-    expect(document.querySelector(".onb__lead")?.textContent).toBe(
-      "Escolha um ponto de partida: o resto a gente preenche.",
-    );
+    // The title alone: no lead restating it, no hint in the foot.
+    expect(document.querySelector(".onb__lead")).toBeNull();
+    expect(document.querySelector(".newag__hint")).toBeNull();
   });
 
   test("opened from a channel, × and Cancelar go back to that channel, as it was", async () => {
@@ -130,9 +130,9 @@ describe("Criar agente: steps", () => {
     expect(preview()).toBeNull();
     // Do zero alone has nothing to show yet: no preview.
     await click(screen().getByRole("button", { name: /^Do zero/ }));
-    expect(title()).toBe("Qual vai ser o papel?");
+    expect(title()).toBe("Qual vai ser a função?");
     expect(preview()).toBeNull();
-    await typeIn(screen().getByLabelText("Cargo"), "Pesquisa de preços");
+    await typeIn(screen().getByRole("textbox", { name: "Função" }), "Pesquisa de preços");
     expect(preview()?.textContent).toContain("Pesquisa de preços");
     // A template shows it on the role step itself: QA starts as Iris.
     await click(screen().getByRole("button", { name: /^QA/ }));
@@ -159,10 +159,8 @@ describe("Criar agente: steps", () => {
     );
     expect(document.querySelector(".newag__note")).toBeNull();
     await proceed();
-    expect(document.querySelector(".onb__lead")?.textContent).toBe("Escolha até onde a Iris vai em cada app.");
-    expect(document.querySelector(".newag__note")?.textContent).toBe(
-      "Merge, deploy e rollback pedem aprovação no chat, a não ser que o agente nunca pergunte. Quem aprova é Walter.",
-    );
+    expect(document.querySelector(".onb__lead")).toBeNull();
+    expect(document.querySelector(".newag__note")).toBeNull();
     await proceed(2);
     expect(title()).toBe("Modelo e orçamento");
     expect(hint("Sobre Orçamento mensal")).toBe("Ao atingir o limite, a Iris para e avisa. Avisamos Walter aos 80%.");
@@ -186,7 +184,7 @@ describe("Criar agente: steps", () => {
     await open(state, api);
     await startAs("QA");
     await proceed(2);
-    const rows = within(screen().getByRole("list", { name: "Conectores e níveis" })).getAllByRole("listitem");
+    const rows = within(screen().getByRole("list", { name: "Apps e níveis" })).getAllByRole("listitem");
     expect(rows.length).toBeGreaterThan(1);
     for (const row of rows) expect(row.classList.contains("level-row--meta")).toBe(true);
     const metaOf = (name: string) =>
@@ -201,10 +199,10 @@ describe("Criar agente: steps", () => {
 
   test("a role is required; picking one fills the rest (name, @, look, instructions, levels, channels, model)", async () => {
     const state = await open();
-    expect(title()).toBe("Qual vai ser o papel?");
+    expect(title()).toBe("Qual vai ser a função?");
     await click(continueButton());
-    expect(title()).toBe("Qual vai ser o papel?");
-    expect(screen().getAllByText("Escolha um papel ou comece do zero.").length).toBeGreaterThan(0);
+    expect(title()).toBe("Qual vai ser a função?");
+    expect(screen().getAllByText("Escolha uma função ou comece do zero.").length).toBeGreaterThan(0);
     expect(continueButton().getAttribute("aria-disabled")).toBe("true");
 
     await startAs("QA");
@@ -228,7 +226,7 @@ describe("Criar agente: steps", () => {
     );
 
     await proceed();
-    const github = within(screen().getByRole("list", { name: "Conectores e níveis" })).getByRole("radiogroup", {
+    const github = within(screen().getByRole("list", { name: "Apps e níveis" })).getByRole("radiogroup", {
       name: "Nível em GitHub",
     });
     // QA reads GitHub (the preset), nothing writes.
@@ -245,7 +243,7 @@ describe("Criar agente: steps", () => {
     const list = await openBrain();
     const [auto, ...rest] = within(list).getAllByRole("option");
     expect(auto?.getAttribute("aria-selected")).toBe("true");
-    const sonnet = screen().getByRole("option", { name: /^Claude Sonnet 5\.5/ });
+    const sonnet = screen().getAllByRole("option", { name: /^Claude Sonnet 5\.5/ })[0] as HTMLElement;
     expect(sonnet.getAttribute("aria-selected")).toBe("false");
     expect(rest.indexOf(sonnet)).toBeGreaterThanOrEqual(0);
     // Claude's models by what each is for, as on the agent's page; a model without a key can't be picked.
@@ -282,7 +280,7 @@ describe("Criar agente: steps", () => {
 
   test("roles for any team, in groups (tech, customers, operations); Do zero first", async () => {
     await open();
-    const step = screen().getByRole("group", { name: "Papel" });
+    const step = screen().getByRole("group", { name: "Função" });
     expect(
       within(step)
         .getAllByRole("heading", { level: 2 })
@@ -306,10 +304,11 @@ describe("Criar agente: steps", () => {
     const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
     expect(css).toMatch(/\n\.newag__role-head \{\s*display: flex;\s*align-items: center;/);
     // Smaller tiles than a profile's 56px face, the + as big as a face.
-    expect(css).toMatch(/\n\.newag__role-head > \.ac-avatar \{\s*width: 44px;\s*height: 44px;/);
+    expect(css).toMatch(/\n\.newag__role-face \{[^}]*width: 44px;\s*height: 44px;/);
+    expect(step.querySelector(".newag__role-face > .ac-avatar--fill")).not.toBeNull();
     expect(css).toMatch(/\n\.newag__blank-icon \{[^}]*width: 44px;\s*height: 44px;/);
 
-    // Do zero's Cargo comes right under its card, in the same column with the cards' gap, before the templates; the
+    // Do zero's Função comes right under its card, in the same column with the cards' gap, before the templates; the
     // field has the focus, and its hint doesn't ask for one short word.
     await click(within(step).getByRole("button", { name: /^Do zero/ }));
     const scratch = step.querySelector(".newag__scratch");
@@ -319,7 +318,7 @@ describe("Criar agente: steps", () => {
     ]);
     expect(scratch?.nextElementSibling?.tagName).toBe("SECTION");
     expect(css).toMatch(/\n\.newag__scratch \{[^}]*gap: var\(--space-3\);/);
-    expect(document.activeElement === screen().getByLabelText("Cargo")).toBe(true);
+    expect(document.activeElement === screen().getByRole("textbox", { name: "Função" })).toBe(true);
     expect(screen().getByText("O que ele faz pelo time, ex.: Assistente de e-mails e agenda.")).toBeTruthy();
 
     // A role outside engineering fills the rest the same way.
@@ -339,16 +338,17 @@ describe("Criar agente: steps", () => {
     await click(screen().getByRole("button", { name: "Trazer agentes de outro app" }));
     // Still here (the rail on its first step): the import's sources in the cards' place, no preview, no Continuar.
     expect(title()).toBe("Trazer agentes de outro app");
-    expect(railStep("Papel").getAttribute("aria-current")).toBe("step");
+    expect(railStep("Função").getAttribute("aria-current")).toBe("step");
     expect(document.activeElement === screen().getByRole("heading", { level: 1 })).toBe(true);
     expect(screen().getByRole("group", { name: "De onde vêm os agentes" })).toBeTruthy();
-    expect(screen().queryByRole("group", { name: "Papel" })).toBeNull();
+    expect(screen().queryByRole("group", { name: "Função" })).toBeNull();
     expect(screen().queryByRole("complementary", { name: "Prévia do agente" })).toBeNull();
     expect(screen().queryByRole("button", { name: /^Continuar/ })).toBeNull();
-    // Enter in its field reads what's there, never moves the steps on.
+    // The file sheet: Enter in its field reads what's there, never moves the steps on.
+    await click(screen().getByRole("button", { name: "Tenho um arquivo ou link" }));
     const field = screen().getByLabelText("Ou cole um link do GitHub ou a resposta do outro app");
     await press(field, "Enter");
-    expect(title()).toBe("Trazer agentes de outro app");
+    expect(screen().getByRole("dialog", { name: "Trazer de um arquivo ou link" })).toBeTruthy();
 
     // A pasted reply: planned, then Importar brings the agent, and the report links to it.
     const reply = {
@@ -377,6 +377,9 @@ describe("Criar agente: steps", () => {
     const pasted = `\`\`\`json\n${JSON.stringify(reply)}\n\`\`\``;
     await act(async () => fireEvent.paste(field, { clipboardData: { getData: () => pasted } }));
     await settle(10);
+    // Who comes, in the sheet; closing it leaves the full preview on the page.
+    await click(document.querySelector(".imp-sheet .hosting-sheet__close") as HTMLElement);
+    expect(title()).toBe("Trazer agentes de outro app");
     expect(screen().getByRole("heading", { name: "Minhas automações" })).toBeTruthy();
     await click(screen().getByRole("button", { name: /^Importar 1 / }));
     await settle(8);
@@ -388,11 +391,11 @@ describe("Criar agente: steps", () => {
 
     // Voltar goes back to the cards; so does Esc outside a field.
     await click(screen().getByRole("button", { name: "Voltar" }));
-    expect(title()).toBe("Qual vai ser o papel?");
-    expect(screen().getByRole("group", { name: "Papel" })).toBeTruthy();
+    expect(title()).toBe("Qual vai ser a função?");
+    expect(screen().getByRole("group", { name: "Função" })).toBeTruthy();
     await click(screen().getByRole("button", { name: "Trazer agentes de outro app" }));
     await press(document.body, "Escape");
-    expect(title()).toBe("Qual vai ser o papel?");
+    expect(title()).toBe("Qual vai ser a função?");
   });
 
   test("the rail during an import leaves it: the step it goes to is whole (Continuar, Enter)", async () => {
@@ -431,6 +434,16 @@ describe("Criar agente: steps", () => {
     expect(title()).toBe("O que a Ada Maria faz");
   });
 
+  test("someone else's private Ada, unlisted to me, still holds @ada: Dev starts as @ada-2's suggestion", async () => {
+    const state = seedState();
+    meWithRole(state, ["create_agents"]);
+    const ada = state.agents.find((a) => a.handle === "ada");
+    if (ada) Object.assign(ada, { ownerUserId: "u-other", audience: { mode: "owner", userIds: [] } });
+    await open(state);
+    await startAs("Dev");
+    expect(document.body.textContent).toContain("@ada já é de outro agente ou pessoa. Que tal @ada-2?");
+  });
+
   test("an empty name and @ only complain after trying to go on", async () => {
     await open();
     await startAs("Do zero");
@@ -458,35 +471,31 @@ describe("Criar agente: steps", () => {
     await press(ta, "Enter");
     expect(title()).toBe("O que o Theo faz");
     await press(ta, "Enter", { ctrlKey: true });
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     // Esc in a field only leaves it; Esc elsewhere goes back.
     await press(screen().getByRole("heading", { level: 1 }), "Escape");
     expect(title()).toBe("O que o Theo faz");
     // Steps already reached are on the rail; later ones aren't yet.
-    expect(railStep("Ferramentas e acesso").disabled).toBe(false);
+    expect(railStep("Aplicativos").disabled).toBe(false);
     expect(railStep("Onde e quem").disabled).toBe(true);
-    await click(railStep("Papel"));
-    expect(title()).toBe("Qual vai ser o papel?");
-    expect(railStep("Papel").getAttribute("aria-current")).toBe("step");
-    await click(railStep("Ferramentas e acesso"));
-    expect(title()).toBe("Ferramentas e acesso");
+    await click(railStep("Função"));
+    expect(title()).toBe("Qual vai ser a função?");
+    expect(railStep("Função").getAttribute("aria-current")).toBe("step");
+    await click(railStep("Aplicativos"));
+    expect(title()).toBe("Aplicativos");
     // Esc on the first step stays.
-    await click(railStep("Papel"));
+    await click(railStep("Função"));
     await press(document.body, "Escape");
-    expect(title()).toBe("Qual vai ser o papel?");
+    expect(title()).toBe("Qual vai ser a função?");
   });
 
-  test("on a touch screen or at phone width, the instructions' ⌘↵ hint goes with its keys", async () => {
+  test("the instructions' Continuar shows its own keys, ⌘↵ or Ctrl↵, as no line in the foot says them", async () => {
     await open();
     await startAs("PM");
+    expect(screen().getByRole("button", { name: "Continuar" }).querySelectorAll(".ac-btn__kbd kbd")).toHaveLength(1);
     await proceed();
     expect(title()).toBe("O que o Theo faz");
-    const hint = document.querySelector(".newag__hint");
-    expect(hint?.querySelectorAll(":scope > kbd.ac-kbd")).toHaveLength(2);
-    expect(hint?.textContent).toContain("continua daqui");
-    const css = await Bun.file(new URL("../src/responsive.css", import.meta.url).pathname).text();
-    const touch = css.split("\n@media (max-width: 760px), (pointer: coarse) {")[1]?.split("\n}")[0] ?? "";
-    expect(touch).toMatch(/\.newag__hint:has\(> \.ac-kbd\) \{\s*display: none;/);
+    expect(screen().getByRole("button", { name: "Continuar" }).querySelectorAll(".ac-btn__kbd kbd")).toHaveLength(2);
   });
 
   test("Revisar e criar: each section has Editar, which goes to its step", async () => {
@@ -512,14 +521,12 @@ describe("Criar agente: what gets created", () => {
     const state = await open();
     await startAs("QA");
     await proceed(2);
-    const github = within(screen().getByRole("list", { name: "Conectores e níveis" })).getByRole("radiogroup", {
+    const github = within(screen().getByRole("list", { name: "Apps e níveis" })).getByRole("radiogroup", {
       name: "Nível em GitHub",
     });
     await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
     // Writing: the sensitive action shows as asking for approval.
-    expect(screen().getByRole("list", { name: "Conectores e níveis" }).textContent).toContain(
-      "Pede aprovação: Fazer merge",
-    );
+    expect(screen().getByRole("list", { name: "Apps e níveis" }).textContent).toContain("Pede aprovação: Fazer merge");
     await proceed(3);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
@@ -662,21 +669,13 @@ describe("Criar agente: what gets created", () => {
     await click(screen().getByRole("button", { name: "Conectar uma IA" }));
     await settle(6);
     const box = screen().getByRole("dialog", { name: "Conectar uma IA" });
-    // A plan for the agent being made (never one of theirs): a computer to connect opens beside the draft.
+    // A plan for the agent being made (never one of theirs): a computer to connect opens in place, over the draft.
     await chooseAi(box, "Claude");
     const panel = within(box).getByRole("region", { name: "Seu plano do Claude" });
-    const opened: unknown[][] = [];
-    const realOpen = window.open;
-    window.open = ((...args: unknown[]) => {
-      opened.push(args);
-      return null;
-    }) as typeof window.open;
-    try {
-      await click(within(panel).getByRole("button", { name: "Conectar um computador" }));
-    } finally {
-      window.open = realOpen;
-    }
-    expect(opened).toEqual([[`/org/${ORG_ID}/settings/devices`, "_blank", "noopener"]]);
+    await click(within(panel).getByRole("button", { name: "Conectar um computador" }));
+    const pairing = screen().getByRole("dialog", { name: "Conectar um dispositivo" });
+    await click(within(pairing).getByRole("button", { name: "Fechar" }));
+    expect(screen().queryByRole("dialog", { name: "Conectar um dispositivo" })).toBeNull();
     await click(payWith(box, "Com chave de API"));
     await act(async () =>
       fireEvent.change(within(box).getByLabelText("Cole aqui"), {
@@ -1009,18 +1008,13 @@ describe("Criar agente: what gets created", () => {
     await startAs("Assistente");
     await proceed(4);
     const list = await openBrain();
-    expect(optionsIn(list, "OpenCode Go")).toHaveLength(32);
+    expect(optionsIn(list, "OpenCode Go")).toHaveLength(33);
     await typeIn(screen().getByRole("combobox", { name: "Buscar modelos" }), "free");
     expect(
       within(list)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual([
-      "LongCat 2.5 FreeGrátis",
-      "Beam FreeGrátis",
-      "Crouton Alpha FreeGrátis",
-      "Iceman Contributor FreeGrátis",
-    ]);
+    ).toEqual(["LongCat 2.5 FreeGrátis", "Hy4 Flash FreeGrátis", "Beam FreeGrátis", "Iceman Contributor FreeGrátis"]);
     await typeIn(screen().getByRole("combobox", { name: "Buscar modelos" }), "deepseek flash");
     await click(screen().getByRole("option", { name: /^DeepSeek V4\.1 Flash/ }));
     expect(brainBox().textContent).toStartWith("DeepSeek V4.1 Flash pelo OpenCode Go");
@@ -1121,7 +1115,6 @@ describe("Criar agente: what gets created", () => {
       account: { id: "acc-1", label: "Claude", provider: null, mine: true, free: true },
       ownSignIn: false,
       effort: "high",
-      fallback: true,
     };
     await open(state);
     await startAs("Assistente");
@@ -1137,7 +1130,7 @@ describe("Criar agente: what gets created", () => {
     expect(state.calls.find((c) => c.method === "agents.setBrain")?.args).toEqual([
       ORG_ID,
       agentId,
-      { brain: "claude_code", account: "acc-1", model: "opus", effort: "high", contextTokens: null, fallback: true },
+      { brain: "claude_code", account: "acc-1", model: "opus", effort: "high", contextTokens: null },
     ]);
   });
 
@@ -1170,7 +1163,6 @@ describe("Criar agente: what gets created", () => {
       account: null,
       ownSignIn: true,
       effort: "high",
-      fallback: true,
     };
     const api = createFakeApi(state);
     fakeMachinesOf.get(api)?.setAiAccounts({
@@ -1377,7 +1369,7 @@ describe("Criar agente: what gets created", () => {
     expect(createdWith(state)?.monthlyBudgetUsd).toBeNull();
   });
 
-  test("my connected mailboxes are in 'Ferramentas e acesso', off by default; the chosen level is saved", async () => {
+  test("my connected mailboxes are in 'Aplicativos', off by default; the chosen level is saved", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     const mail = fakeMailOf.get(api);
@@ -1408,8 +1400,8 @@ describe("Criar agente: what gets created", () => {
     await settle(8);
     await startAs("QA");
     await proceed(2);
-    expect(title()).toBe("Ferramentas e acesso");
-    const levels = within(screen().getByRole("list", { name: "Conectores e níveis" }));
+    expect(title()).toBe("Aplicativos");
+    const levels = within(screen().getByRole("list", { name: "Apps e níveis" }));
     expect(levels.queryByRole("radiogroup", { name: "Nível em joao@acme.com.br" })).toBeNull();
     const mine = levels.getByRole("radiogroup", { name: "Nível em ola@acme.com.br" });
     // The mailbox's label under its address, inside the row.
@@ -1485,14 +1477,14 @@ describe("Criar agente: what gets created", () => {
     await open();
     await startAs("QA");
     await proceed(3);
-    // Every option of the picker is one size: "Sem responsável" says what it means behind its ⓘ, not on a second line.
+    // Every option of the picker is one size: "Admins" (no owner) says what it means behind its ⓘ, not on a second line.
     const owner = screen().getByRole("combobox", { name: "Responsável" });
     owner.focus();
     await act(async () => fireEvent.keyDown(owner, { key: "Enter" }));
-    const none = screen().getByRole("option", { name: /Sem responsável/ });
+    const none = screen().getByRole("option", { name: /Administradores/ });
     expect(none.querySelector(".ac-menu__desc")).toBeNull();
-    expect(none.querySelector(".ac-menu__hint")?.textContent).toBe("Os admins recebem os avisos e aprovam");
-    await pick(owner, /Sem responsável/);
+    expect(none.querySelector(".ac-menu__hint")?.textContent).toBe("Recebem os avisos e aprovam");
+    await pick(owner, /Administradores/);
     const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
     await click(within(audience).getByRole("radio", { name: /^Só o responsável/ }));
     await click(continueButton());
@@ -1518,12 +1510,14 @@ describe("Criar agente: what gets created", () => {
     expect(screen().getByRole("link", { name: "Abrir perfil" }).getAttribute("href")).toBe(
       `/org/${ORG_ID}/agents/${agentId}`,
     );
-    // Title, lead and the buttons: no cards after them.
-    expect(document.querySelector(".newag__born")?.nextElementSibling).toBeNull();
+    // Title, lead and the buttons on the sky, and under it only the link to make another: no cards after them.
+    const after = document.querySelector(".newag__born")?.nextElementSibling;
+    expect(after?.textContent).toBe("Criar outro agente");
+    expect(after?.nextElementSibling).toBeNull();
     // Every step is done; none can be reopened.
-    expect(railStep("Papel").disabled).toBe(true);
+    expect(railStep("Função").disabled).toBe(true);
     await click(screen().getByRole("button", { name: "Criar outro agente" }));
-    expect(title()).toBe("Qual vai ser o papel?");
+    expect(title()).toBe("Qual vai ser a função?");
     // The draft starts over, so the preview waits for a role again.
     expect(screen().queryByRole("complementary", { name: "Prévia do agente" })).toBeNull();
     await startAs("Do zero");
@@ -1576,13 +1570,13 @@ describe("Criar agente: nothing leaves the steps", () => {
     await open();
     await startAs("QA");
     await proceed(2);
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     const step = screen().getByRole("heading", { level: 1 }).closest(".newag__content") as HTMLElement;
     expect(within(step).queryByRole("link", { name: /Conectar outro app/ })).toBeNull();
     expect(step.textContent).not.toContain("abre Conectores");
     await click(within(step).getByRole("button", { name: "Conectar outro app" }));
     const picker = screen().getByRole("dialog", { name: "Apps da Iris" });
-    expect(picker.textContent).toContain("Um app conectado entra na lista na hora. Os outros você conecta aqui mesmo.");
+    expect(picker.querySelector(".ac-dialog__desc")).toBeNull();
     expect(picker.textContent).toContain("Na lista");
     expect(picker.textContent).not.toContain("cartão");
     expect(within(picker).queryAllByRole("link")).toEqual([]);
@@ -1590,7 +1584,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     await click(within(picker).getAllByRole("button", { name: "Conectar" })[0] as HTMLElement);
     const kept = JSON.parse(sessionStorage.getItem("agentes.newAgent.draft") ?? "null");
     expect(kept.draft).toMatchObject({ index: 3, role: "qa", name: "Iris", handle: "iris" });
-    expect(stepBehind()).toBe("Ferramentas e acesso");
+    expect(stepBehind()).toBe("Aplicativos");
   });
 
   test("back from a sign-in elsewhere: the steps as they were, on the step that was open", async () => {
@@ -1629,7 +1623,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     window.history.replaceState(null, "", `/org/${ORG_ID}/agents/new?resume=1&connected=github`);
     await open();
     expect(window.location.search).toBe("");
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     expect(sessionStorage.getItem("agentes.newAgent.draft")).toBeNull();
     await click(railStep("Instruções"));
     expect((screen().getByLabelText("Instruções") as HTMLTextAreaElement).value).toBe("Testa antes de liberar.");
@@ -1646,7 +1640,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     expect(skills.querySelector(".newag__sect > .small")).toBeNull();
     await click(within(skills).getByRole("button", { name: "Instalar skill" }));
     const dialog = screen().getByRole("dialog", { name: "Instalar skill" });
-    expect(stepBehind()).toBe("Ferramentas e acesso");
+    expect(stepBehind()).toBe("Aplicativos");
     const write = within(dialog).getByRole("tab", { name: "Escrever" });
     write.focus();
     await press(write, "Enter");
@@ -1658,7 +1652,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     await click(within(dialog).getByRole("button", { name: "Instalar" }));
     await settle(8);
     // Still on the step, the new skill ticked.
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     const pill = within(screen().getByRole("region", { name: /^Skills do workspace/ })).getByRole("checkbox", {
       name: "Roteiro de testes",
     });
@@ -1675,15 +1669,14 @@ describe("Criar agente: nothing leaves the steps", () => {
     const owner = screen().getByRole("combobox", { name: "Responsável" });
     expect(owner.closest(".ac-card")).toBeNull();
     expect(owner.closest(".ac-select")?.className).toBe("ac-select");
-    // "Sem responsável" explains itself right after its words: the ⓘ follows the label, the check ends the row.
+    // "Admins" explains itself right after its words: the ⓘ follows the label; a select has no check column.
     owner.focus();
     await act(async () => fireEvent.keyDown(owner, { key: "Enter" }));
-    const none = screen().getByRole("option", { name: /^Sem responsável/ });
+    const none = screen().getByRole("option", { name: /^Administradores/ });
     expect([...none.children].map((c) => c.getAttribute("class"))).toEqual([
       "ac-menu__leading",
       "ac-menu__label",
       "ac-hint ac-menu__hint",
-      "ac-menu__check",
     ]);
   });
 
@@ -1724,18 +1717,33 @@ describe("Criar agente with Criar agentes alone: an agent of my own, without app
     expect(screen().getByRole("heading", { name: "Iris entrou no time" })).toBeTruthy();
   });
 
+  test("the budget is the workspace's default, said in one line, with no field to raise it", async () => {
+    const state = await asMaker();
+    await startAs("QA");
+    await proceed(4);
+    expect(title()).toBe("Modelo e orçamento");
+    expect(screen().queryByLabelText("Orçamento mensal (US$)")).toBeNull();
+    expect(screen().getByText(/^Usa o padrão do workspace/).textContent).toMatch(
+      /^Usa o padrão do workspace( \(US\$\u00a050\))?\. Só um admin aumenta\.$/,
+    );
+    await proceed();
+    await click(screen().getByRole("button", { name: "Criar Iris" }));
+    await settle(8);
+    expect(createdWith(state)?.monthlyBudgetUsd).toBeNull();
+  });
+
   test("apps start without access and can't be changed here; Criar saves none, so nothing is refused", async () => {
     const state = await asMaker();
     // QA's apps (GitHub) aren't on its card: they wouldn't come with it.
     expect(screen().getByRole("button", { name: /^QA/ }).textContent).not.toContain("GitHub");
     await startAs("QA");
     await proceed(2);
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     expect(document.querySelector(".onb__lead")?.textContent).toBe("A Iris começa sem acesso aos apps do workspace.");
-    expect(hintOf("Ferramentas e acesso").text).toBe(
+    expect(hintOf("Aplicativos").text).toBe(
       "Só admins dão acesso a apps e caixas de email. Depois de criar, peça a um admin.",
     );
-    const apps = screen().getByRole("list", { name: "Conectores e níveis" });
+    const apps = screen().getByRole("list", { name: "Apps e níveis" });
     expect(within(apps).queryByRole("radiogroup")).toBeNull();
     expect(apps.textContent).toContain("GitHub");
     expect(apps.textContent).toContain("Sem acesso");
@@ -1808,7 +1816,7 @@ describe("Criar agente in a personal workspace (ADR 0159)", () => {
     await click(within(audience).getByRole("radio", { name: /^Só algumas pessoas/ }));
     const results = screen().getByRole("region", { name: "Buscar pessoas" });
     // Admin is the only role besides Todos, and whoever holds it sees everything already: people, not roles.
-    expect(within(results).queryByText("Papéis")).toBeNull();
+    expect(within(results).queryByText("Cargos")).toBeNull();
     await click(within(results).getByLabelText(/João/));
     await proceed(1);
     await click(screen().getByRole("button", { name: "Criar Clara" }));
@@ -1907,5 +1915,28 @@ describe("new-agent rules", () => {
       { field: "budget", code: "invalid" },
     ]);
     expect(stepErrors("review", base)).toEqual([]);
+  });
+});
+
+describe("the new agent's dialog", () => {
+  test("a long name wraps in its greeting, never a line break in it, and Create says Criar agente", async () => {
+    await renderApp(`/org/${ORG_ID}/team`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    await click(
+      within(document.querySelector(".ac-pagehead") as HTMLElement).getByRole("button", { name: "Criar agente" }),
+    );
+    const dialog = screen().getByRole("dialog", { name: "Criar agente" });
+    // Novo agente comes picked: its AI and apps, then its card.
+    await click(within(dialog).getByRole("button", { name: /^Continuar/ }));
+    await click(within(dialog).getByRole("button", { name: /^Continuar/ }));
+    const name = within(dialog).getByRole("textbox", { name: "Nome" }) as HTMLTextAreaElement;
+    // A field that wraps (a textarea), so a long name goes on over a second line instead of out of sight.
+    expect(name.tagName).toBe("TEXTAREA");
+    await typeIn(name, "Iris");
+    expect(within(dialog).getByRole("button", { name: /^Criar Iris/ })).toBeTruthy();
+    await typeIn(name, "Quartermaster of the\nNorthern Warehouses");
+    expect(name.value).toBe("Quartermaster of the Northern Warehouses");
+    // Past 16 letters the button keeps its size: the card shows the name.
+    expect(within(dialog).getByRole("button", { name: /^Criar agente/ })).toBeTruthy();
   });
 });

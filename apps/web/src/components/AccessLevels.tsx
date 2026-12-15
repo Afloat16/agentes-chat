@@ -1,16 +1,26 @@
 import type { AccessTool, Agent } from "@agenteschat/client";
-import { keys, useAgents, useCatalog, useConnections, useCustomServers } from "@agenteschat/client";
+import {
+  keys,
+  refreshConnectionUsers,
+  useAgents,
+  useCatalog,
+  useConnections,
+  useCustomServers,
+} from "@agenteschat/client";
 import {
   type AccessResource,
+  areaLevelText,
   asksAt,
   type Level,
   type LevelState,
   levelOf,
+  levelWord,
   nextLevel,
   resourcesOf,
   saveLevels,
   toolsAt,
 } from "@agenteschat/client/lib/access-levels";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { type ConnectedItem, connectedItems, itemName } from "@agenteschat/client/lib/connected";
 import type { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { addsConnectors, can, makesAgents } from "@agenteschat/client/lib/permissions";
@@ -30,17 +40,19 @@ import {
   type IconName,
   InfoHint,
   Segmented,
+  useScrollSides,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { ConnectorIcon } from "@/components/ConnectorCatalog";
+import { AppStoreLink } from "@/components/app-store-context";
+import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { LoadingList } from "@/components/Loading";
-import { CreateAgentButton } from "@/components/new-agent/NewAgentDialog";
+import { CreateAgentButton } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { useAgentsAccess } from "@/hooks/useAgentsAccess";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
@@ -130,11 +142,7 @@ export function levelText(t: TFunction, r: AccessResource, level: LevelState, g:
   if (level === "none") return null;
   if (level === "custom") return t("access.customText");
   if (r.kind === "builtin") {
-    const text = (t as unknown as TT)(`access.areaText.${r.area}.${level}`, {
-      name: g.name,
-      context: g.context ?? "",
-      defaultValue: "",
-    });
+    const text = areaLevelText(t, r.area ?? "", level, g);
     if (text) return text;
   }
   const names = toolsAt(r, level)
@@ -154,9 +162,10 @@ export function useSetLevels() {
   return useMutation({
     mutationFn: ({ agentId, changes }: { agentId: string; changes: Record<string, Level> }) =>
       saveLevels(api, org.id, agentId, changes),
-    onSuccess: (saved, { agentId }) => {
+    onSuccess: (saved, { agentId, changes }) => {
       qc.setQueryData(keys.agentAccess(org.id, agentId), saved);
       void qc.invalidateQueries({ queryKey: keys.scopes(org.id, agentId) });
+      if (Object.keys(changes).some((key) => key.startsWith("connector:"))) refreshConnectionUsers(qc, org.id);
     },
   });
 }
@@ -169,6 +178,7 @@ export function useSetLevels() {
  */
 export function LevelRow({
   icon,
+  area,
   name,
   meta,
   hint,
@@ -185,12 +195,14 @@ export function LevelRow({
   locked,
 }: {
   icon: ReactNode;
+  /** A built-in area, whose levels may go by words of their own (`levelWord`: running code's "Files only"). */
+  area?: string | null;
   name: string;
   /**
    * A short fact under the name, inside the row (the account, a server's host). A list passes it on every row, `null`
    * where there is none, so its rows share one height and one axis.
    */
-  meta?: string | null;
+  meta?: ReactNode;
   /** What the chosen level gives, behind an ⓘ beside the name. */
   hint?: ReactNode;
   asks?: string[];
@@ -214,7 +226,7 @@ export function LevelRow({
 }) {
   const { t } = useTranslation();
   const options = [
-    ...levels.map((l) => ({ value: l as LevelState, label: t(`access.level.${l}`) })),
+    ...levels.map((l) => ({ value: l as LevelState, label: t(`access.level.${levelWord(area, l)}`) })),
     ...(value === "custom" ? [{ value: "custom" as LevelState, label: t("access.level.custom") }] : []),
   ];
   return (
@@ -248,7 +260,7 @@ export function LevelRow({
           />
         ) : (
           <Chip icon={value === "none" ? "dash" : value === "custom" ? "settings" : "check"}>
-            {t(`access.level.${value}`)}
+            {t(`access.level.${levelWord(area, value)}`)}
           </Chip>
         )}
       </span>
@@ -309,7 +321,9 @@ export function RulesToggle({
  * Settings → "Agentes e acesso" (admins): agents × connectors (or the
  * built-in areas), each cell a level. A click cycles Sem acesso → Ler → Ler
  * e escrever and saves right away. Fine-tuning per tool is the connector's
- * "Ferramentas" (what the organization allows at all).
+ * "Ferramentas" (what the organization allows at all). Only the agents the
+ * person manages (`managesAgent`, ADR 0085 addendum of 2026-11-17): someone's
+ * private agent stays out of reach of who merely holds "Editar qualquer agente".
  */
 export function AccessMatrixSection() {
   const { t } = useTranslation();
@@ -317,7 +331,7 @@ export function AccessMatrixSection() {
   const look = useRightHandLook();
   const admin = can(org, "manage_agents");
   const agents = useAgents(org.id);
-  const list = agents.data ?? [];
+  const list = (agents.data ?? []).filter((a) => managesAgent(a));
   const access = useAgentsAccess(list, admin);
   const items = useConnectedById();
   const set = useSetLevels();
@@ -328,7 +342,7 @@ export function AccessMatrixSection() {
   const columns = first ? resourcesOf(first).filter((r) => r.kind === kind) : [];
   const table = first !== undefined && columns.length > 0 && !access.loading;
   const busyAgents = new Set(Object.keys(pending).map((k) => k.split("|")[0]));
-  const levelLabel = (l: LevelState) => t(`access.level.${l}`);
+  const levelLabel = (l: LevelState, area?: string | null) => t(`access.level.${levelWord(area, l)}`);
 
   const cycle = (agent: Agent, r: AccessResource, current: LevelState) => {
     if (busyAgents.has(agent.id)) return;
@@ -354,7 +368,23 @@ export function AccessMatrixSection() {
         id="sec-access"
         icon="agent"
         title={t("access.matrixTitle")}
-        hint={{ name: t("common.about", { label: t("access.matrixTitle") }), text: t("access.matrixHint") }}
+        hint={{
+          name: t("common.about", { label: t("access.matrixTitle") }),
+          // How a cell changes, behind the ⓘ rather than a legend line under the table: each cell names its level,
+          // and a lock on one says it asks (its tooltip too).
+          text: (
+            <>
+              {t("common.joinSentences", { a: t("access.matrixHow"), b: t("access.matrixHint") })}{" "}
+              <Link
+                className="ac-link"
+                to="/org/$orgId/settings/$section"
+                params={{ orgId: org.id, section: "connectors" }}
+              >
+                {t("access.openConnectors")}
+              </Link>
+            </>
+          ),
+        }}
         action={
           <Segmented
             size="sm"
@@ -384,7 +414,7 @@ export function AccessMatrixSection() {
       )}
       {first && columns.length === 0 && <NoConnectors look={look} />}
       {table && (
-        <div className="level-matrix">
+        <LevelMatrix>
           <table>
             <thead>
               <tr>
@@ -432,7 +462,7 @@ export function AccessMatrixSection() {
                       const label = t(asks ? "access.cellAsks" : "access.cell", {
                         agent: a.name,
                         resource: name,
-                        level: levelLabel(level),
+                        level: levelLabel(level, r.area),
                       });
                       return (
                         <td key={col.id}>
@@ -446,7 +476,7 @@ export function AccessMatrixSection() {
                             disabled={busyAgents.has(a.id)}
                             onClick={() => cycle(a, r, level)}
                           >
-                            {levelLabel(level)}
+                            {levelLabel(level, r.area)}
                             {asks && <Icon name="lock" />}
                           </button>
                         </td>
@@ -457,23 +487,22 @@ export function AccessMatrixSection() {
               })}
             </tbody>
           </table>
-        </div>
-      )}
-      {table && (
-        <div className="level-legend small muted">
-          <span>{t("access.matrixHow")}</span>
-          {(["none", "read", "write"] as const).map((l) => (
-            <span key={l} className="level-pill level-pill--static" data-level={l}>
-              {levelLabel(l)}
-            </span>
-          ))}
-          <span className="level-legend__asks">
-            <Icon name="lock" />
-            {t("access.asksLegend")}
-          </span>
-        </div>
+        </LevelMatrix>
       )}
     </Card>
+  );
+}
+
+/** The matrix's box: the agents' column stays put while the levels scroll sideways, the side with more fading. */
+function LevelMatrix({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const more = useScrollSides(scroller);
+  return (
+    <div className="level-matrix" data-more={more}>
+      <div ref={scroller} className="md__table-scroll">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -490,9 +519,7 @@ export function NoConnectors({ look }: { look: AgentAppearance | true }) {
       actions={
         admin && (
           <Button asChild variant="primary" icon="plus">
-            <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "connectors" }}>
-              {t("connectors.add")}
-            </Link>
+            <AppStoreLink>{t("connectors.add")}</AppStoreLink>
           </Button>
         )
       }

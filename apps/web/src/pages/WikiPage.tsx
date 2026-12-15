@@ -2,8 +2,20 @@ import type { WikiPageSummary } from "@agenteschat/client";
 import { keys, useWikiPage, useWikiReads, useWikiTrash, useWikiTree } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
+import { helpUrl } from "@agenteschat/client/lib/server";
 import { isImportedPage, outlineOf, type WikiFolder, wikiSlug, wikiTree } from "@agenteschat/client/lib/wiki";
-import { Button, Checkbox, EmptyState, GroupHeading, Icon, Kbd, PageHeader, SearchField } from "@agenteschat/ui";
+import {
+  AvatarStack,
+  Button,
+  Checkbox,
+  EmptyState,
+  GroupHeading,
+  Icon,
+  MenuItem,
+  MoreMenu,
+  PageHeader,
+  SearchField,
+} from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -12,7 +24,6 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { GitHubMark } from "@/components/GitHubMark";
-import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { WikiGraphView } from "@/components/WikiGraph";
@@ -26,6 +37,7 @@ import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { copyText } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
 import type { VaultFile } from "@/lib/obsidian";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import "./wiki.css";
 import { typingInField } from "@/lib/keys";
@@ -114,6 +126,17 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
     return () => window.removeEventListener("keydown", onKey);
   });
   const drop = useVaultDrop((files) => setImporting({ files }), writes && importing === null && writing === null);
+  // What the middle shows names the tab: "Onboarding · Wiki · Acme".
+  usePageTitle([
+    writing
+      ? writing.title || t("wiki.newPage")
+      : view === "graph"
+        ? t("wiki.graph")
+        : view === "trash"
+          ? t("wiki.trash.title")
+          : slug && (current?.title ?? openPage?.title),
+    t("shell.wiki"),
+  ]);
 
   let center: ReactNode;
   if (tree.isError && !tree.data) center = <ErrorState error={tree.error} onRetry={() => void tree.refetch()} />;
@@ -128,7 +151,14 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
         onTag={setTag}
       />
     );
-  else if (view === "graph") center = <WikiGraphView onOpen={() => setView("home")} />;
+  else if (view === "graph")
+    center = (
+      <WikiGraphView
+        onOpen={() => setView("home")}
+        onNew={() => startNew()}
+        onImport={writes ? () => setImporting({}) : undefined}
+      />
+    );
   else if (view === "trash") center = <WikiTrash />;
   else if (slug) center = <WikiReader key={slug} slug={slug} pages={pages} onCreate={startNew} onTag={setTag} />;
   else if (tree.isLoading) center = <LoadingCards count={4} />;
@@ -243,6 +273,8 @@ function WikiNav({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<"delete" | "agents" | null>(null);
   const uid = useId();
+  // The side column's own "…", named apart from the open page's: "Mais ações: Wiki".
+  const moreLabel = t("artifacts.more", { title: t("wiki.title") });
   const trashed = useWikiTrash(org.id, writes).data?.length ?? 0;
   const stopSelecting = () => {
     setSelecting(false);
@@ -416,6 +448,13 @@ function WikiNav({
             onClick={onNew}
           />
         )}
+        {can(org, "edit_wiki") && (
+          <MoreMenu label={moreLabel}>
+            <MenuItem icon="upload" onSelect={onImport}>
+              {t("wiki.import.cta")}
+            </MenuItem>
+          </MoreMenu>
+        )}
       </div>
       <SearchField
         size="sm"
@@ -505,7 +544,11 @@ function WikiNav({
         </nav>
       )}
       {selecting && (
-        <div className="wiki-pickbar" role="toolbar" aria-label={t("wiki.bulk.selected", { count: selected.size })}>
+        <div
+          className="wiki-pickbar ac-tailrow"
+          role="toolbar"
+          aria-label={t("wiki.bulk.selected", { count: selected.size })}
+        >
           <label className="wiki-pickbar__all" htmlFor={`${uid}-all`}>
             <Checkbox
               id={`${uid}-all`}
@@ -520,7 +563,7 @@ function WikiNav({
             />
             <span>{selected.size ? t("wiki.bulk.selected", { count: selected.size }) : t("wiki.bulk.selectAll")}</span>
           </label>
-          <span className="wiki-pickbar__acts">
+          <span className="wiki-pickbar__acts ac-tail">
             {choosesAudience && (
               <Button size="sm" icon="agent" disabled={selected.size === 0} onClick={() => setBulk("agents")}>
                 {t("wiki.bulk.agents")}
@@ -556,11 +599,6 @@ function WikiNav({
           </div>
         </section>
       )}
-      {can(org, "edit_wiki") && (
-        <Button icon="upload" className="wiki-import-btn" onClick={onImport}>
-          {t("wiki.import.cta")}
-        </Button>
-      )}
     </aside>
   );
 }
@@ -577,32 +615,33 @@ function HomeHead({
   /** The empty state below takes over its buttons: one way in, in the middle of the page. */
   empty?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   return (
     <PageHeader
       title={t("wiki.homeTitle", { org: org.name })}
-      meta={
-        <>
-          {t("wiki.subtitle")} <HelpLink slug="wiki">{t("wiki.how")}</HelpLink>
-        </>
-      }
+      meta={t("wiki.subtitle")}
       actions={
         <>
           <Button variant="ghost" icon="menu" className="wiki__navbtn" onClick={onNav}>
             {t("wiki.tree")}
           </Button>
           {can(org, "edit_wiki") && !empty && (
-            <>
-              <Button icon="upload" onClick={onImport}>
-                {t("wiki.import.short")}
-              </Button>
-              <Button variant="primary" icon="plus" onClick={onNew}>
-                {t("wiki.new")}
-                <Kbd>N</Kbd>
-              </Button>
-            </>
+            <Button variant="primary" icon="plus" onClick={onNew}>
+              {t("wiki.new")}
+            </Button>
           )}
+          {/* Importing and the help page: what nobody needs at a glance. */}
+          <MoreMenu plain>
+            {can(org, "edit_wiki") && !empty && (
+              <MenuItem icon="upload" onSelect={onImport}>
+                {t("wiki.import.short")}
+              </MenuItem>
+            )}
+            <MenuItem icon="book" onSelect={() => window.open(helpUrl("wiki", i18n.language), "_blank", "noopener")}>
+              {t("wiki.how")}
+            </MenuItem>
+          </MoreMenu>
         </>
       }
     />
@@ -699,7 +738,7 @@ function WikiHome({
                     params={{ orgId: org.id, slug: r.slug }}
                     className="wiki-read"
                   >
-                    <span className="wiki-read__crew">
+                    <AvatarStack className="wiki-read__crew">
                       {r.agents.slice(0, 3).map((a) => (
                         <AgentAvatar
                           key={a.agentId}
@@ -708,7 +747,7 @@ function WikiHome({
                           size="sm"
                         />
                       ))}
-                    </span>
+                    </AvatarStack>
                     <span className="wiki-read__t">
                       <b>{r.title}</b>
                       <small>

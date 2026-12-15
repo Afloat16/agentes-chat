@@ -1,3 +1,6 @@
+import type { ImageCallOptions, ImageRequest, ImageResult } from "./images";
+import type { VideoCallOptions, VideoCheck, VideoJob, VideoRequest } from "./videos";
+
 /**
  * Provider-neutral model interface. Only the Model Gateway
  * (`@agenteschat/engine`, `createModelGateway`) calls it: no other code talks
@@ -10,7 +13,7 @@ export type ContentBlock =
   (
     | { type: "text"; text: string; cache?: boolean }
     | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-    /** `images`: pictures the tool returned (base64), shown to models that read images. */
+    /** `images`: pictures and PDFs the tool returned (base64), shown to models that read them. */
     | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean; images?: ToolImage[] }
     /**
      * A block we don't interpret (e.g. Anthropic `thinking` with its signature).
@@ -27,20 +30,59 @@ export type ContentBlock =
     restart?: string;
   };
 
-/** A picture in a tool's result: PNG, JPEG, GIF or WebP, base64. */
+/**
+ * A picture (PNG, JPEG, GIF or WebP) or a PDF (`application/pdf`) in a tool's result, base64. A PDF goes to the
+ * providers that read one as a document block; `pages` counts toward the prompt as its text would.
+ */
 export interface ToolImage {
   mediaType: string;
   data: string;
+  /** A PDF: its pages, as counted when it was read. */
+  pages?: number;
+  /** A PDF: its file name (OpenAI asks for one). */
+  name?: string;
+  /**
+   * A PDF: its own text, read out of it and already marked as untrusted data: what a connection that takes no PDFs
+   * gets in its place (`withoutImages`).
+   */
+  text?: string;
 }
+
+export const PDF_MEDIA_TYPE = "application/pdf" as const;
 
 /** What an image counts for in prompt estimates: about the tokens of a large one (≈1,600), never its base64 length. */
 export const IMAGE_CHARS = 6400;
+/** What a PDF page counts for: its text and its picture, which the providers both send (≈2,000 tokens). */
+export const PDF_PAGE_CHARS = 8000;
+
+/** What one picture or PDF of a tool result counts for in prompt estimates. */
+export const toolImageChars = (i: ToolImage) =>
+  i.mediaType === PDF_MEDIA_TYPE ? Math.max(1, i.pages ?? 1) * PDF_PAGE_CHARS : IMAGE_CHARS;
+
+/** Whether a tool result carries a picture or a PDF (`which`: only one it matches). */
+export const hasToolImages = (messages: ModelMessage[], which: (image: ToolImage) => boolean = () => true) =>
+  messages.some(
+    (m) => typeof m.content !== "string" && m.content.some((b) => b.type === "tool_result" && b.images?.some(which)),
+  );
+
+export const isPdfImage = (image: ToolImage) => image.mediaType === PDF_MEDIA_TYPE;
 
 /**
- * The messages with tool results' images left out, a note in their place: for endpoints that take text only
- * (another company's Anthropic-compatible API, OpenRouter), where an image would fail the whole request.
+ * Whether `withoutImages` leaves this one out with nothing read in its place: a picture, unless the endpoint reads
+ * pictures, or a PDF no text was read out of (a scan).
  */
-export const withoutImages = (messages: ModelMessage[]): ModelMessage[] =>
+export const lostWithoutImages =
+  (pictures = false) =>
+  (image: ToolImage) =>
+    isPdfImage(image) ? !image.text : !pictures;
+
+/**
+ * The messages with tool results' pictures and PDFs left out: for endpoints that take text only (another company's
+ * Anthropic-compatible API, OpenRouter), where one would fail the whole request. A PDF with text of its own goes as
+ * that text; for the rest a note names the AI (`model`) and the way out, so the agent tells the person the real cause.
+ * `pictures`: the endpoint reads pictures but no PDFs, so only the PDFs are left out.
+ */
+export const withoutImages = (messages: ModelMessage[], model?: string, pictures = false): ModelMessage[] =>
   messages.map((m) =>
     typeof m.content === "string"
       ? m
@@ -48,11 +90,31 @@ export const withoutImages = (messages: ModelMessage[]): ModelMessage[] =>
           ...m,
           content: m.content.map((b) => {
             if (b.type !== "tool_result" || !b.images?.length) return b;
-            const { images: _images, ...rest } = b;
-            return {
-              ...rest,
-              content: `${b.content}\n[The image is not shown: this model connection takes text only.]`,
-            };
+            const { images, ...rest } = b;
+            const kept = pictures ? images.filter((i) => !isPdfImage(i)) : [];
+            if (kept.length === images.length) return b;
+            const ai = model ? `this agent's AI (${model})` : "this agent's AI";
+            const reads = pictures
+              ? "reads pictures through this connection, not PDFs"
+              : "reads text only through this connection";
+            const lines = [b.content];
+            for (const i of images) {
+              if (!isPdfImage(i) || !i.text) continue;
+              lines.push(
+                `[The PDF${i.name ? ` ${i.name}` : ""} is not shown to you as pages: ${ai} ${reads}, so its text, read out of it, follows; its pictures, scanned pages and layout aren't in it. If the answer hangs on those, tell the person exactly that, and that an AI that reads PDFs (Claude, GPT or Gemini), picked in this agent's settings, would see them.]`,
+                i.text,
+              );
+            }
+            const lost = images.filter(lostWithoutImages(pictures));
+            const pdf = lost.some(isPdfImage);
+            const picture = lost.some((i) => !isPdfImage(i));
+            if (pdf || picture) {
+              const what = pdf && picture ? "picture and the PDF" : pdf ? "PDF" : "picture";
+              lines.push(
+                `[The ${what} is not shown to you: ${ai} ${reads}.${pdf ? " No text could be read out of the PDF either (a scan has none)." : ""} Tell the person exactly that, and that an AI that reads ${pdf ? "pictures and PDFs" : "pictures"} (Claude, GPT or Gemini), picked in this agent's settings, would see it. Never say the file came empty.]`,
+              );
+            }
+            return { ...rest, ...(kept.length > 0 ? { images: kept } : {}), content: lines.join("\n") };
           }),
         },
   );
@@ -97,15 +159,21 @@ export interface ModelRequest {
   outputSchema?: Record<string, unknown>;
   /**
    * How much reasoning to spend. Providers without the notion ignore it. Default: the provider's.
-   * `none`: the least the model allows (its catalog `leastThinking`), else `low`.
+   * `none`: the least the model allows (its catalog `leastThinking`), else `low`. `xhigh` and `max`: where the model
+   * takes them (its catalog `efforts`), else `high` (`effortWithin`).
    */
-  effort?: "none" | "low" | "medium" | "high";
+  effort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
   /**
    * `1h`: the breakpoints of the stable prefix (stable tools, system blocks marked `cache`) last an hour where the
    * provider offers it (Anthropic's extended TTL, written at 2× the input price); the conversation's tail keeps the
    * 5-minute default. Absent: 5 minutes everywhere.
    */
   cacheTtl?: "1h";
+  /**
+   * `false`: no prompt-cache breakpoint at all, for a one-shot call whose prefix is seldom sent again (a summary): a
+   * cache write costs more than plain input and almost nothing reads it.
+   */
+  promptCache?: false;
   /**
    * What changes from run to run, read after the history (token-trim B8): `text` follows the text of message `at` (the
    * trigger's), whose own text then carries a cache point when history comes before it; the system blocks marked
@@ -160,6 +228,8 @@ export interface ModelResult {
    * refusal that sent the call again without any.
    */
   thinking?: { dropped?: Record<string, number>; refused?: string };
+  /** Tool results' pictures or PDFs were left out: this connection takes text only (`withoutImages`). */
+  imagesLeftOut?: true;
 }
 
 export interface StreamOptions {
@@ -178,6 +248,11 @@ export interface StreamOptions {
   session?: string;
   /** Called with each text fragment as it is generated. */
   onDelta(text: string): void;
+  /**
+   * A progress note the model wrote between its calls that the API returns apart from the reply's text (Claude's
+   * progress updates, OpenAI's reasoning summaries), whole, as each one ends. Never part of `text`.
+   */
+  onNote?(text: string): void;
 }
 
 /**
@@ -197,6 +272,23 @@ export interface ModelProvider {
     request: ModelRequest,
     options: { apiKey: string; workspaceId?: string; organization?: string; project?: string },
   ): Promise<number>;
+  /**
+   * Pictures from a prompt (ADR 0197), where the provider has an image API: the request's `model` is the provider's
+   * own id. Optional: a provider without one makes none.
+   */
+  generateImage?(request: ImageRequest, options: ImageCallOptions): Promise<ImageResult>;
+  /**
+   * A clip handed to the provider (ADR 0293), where it has a video API: the request's `model` is the provider's own
+   * id. Answers once the provider took it, with the job to ask about; a request it refuses throws.
+   */
+  startVideo?(request: VideoRequest, options: VideoCallOptions): Promise<VideoJob>;
+  /** Where a clip's job stands (`startVideo`): still working, failed, or done with the video's bytes. */
+  checkVideo?(jobId: string, options: VideoCallOptions & { signal?: AbortSignal }): Promise<VideoCheck>;
+  /**
+   * The most output tokens `model` takes, as the provider's model list says (a workspace endpoint's `GET /models`);
+   * null when it says nothing. Optional: the gateway then learns the limit from a refusal (`outputCapRefusal`).
+   */
+  outputLimit?(model: string, options: Pick<StreamOptions, "apiKey" | "endpoint">): Promise<number | null>;
 }
 
 /** What the provider had already reported or sent when a stream failed. */
@@ -268,6 +360,42 @@ export function providerCause(error: Pick<ProviderError, "status" | "message" | 
   return /could not reach/.test(words) ? "unreachable" : null;
 }
 
+const OUTPUT_CAP_WORDS =
+  /max(?:imum)?[_ ]?(?:completion|output|new)?[_ ]?tokens|(?:completion|output) tokens|in the completion/i;
+// A number standing alone: not a piece of a model id (`claude-opus-4-20250514`), a version or a request id.
+const LONE_NUMBER = /(?<![\w.-])\d{1,3}(?:,\d{3}){1,4}(?![\w-])|(?<![\w.-])\d{1,12}(?![\w-])/g;
+
+/**
+ * A provider refusing the output cap asked for (`asked`), before anything streamed: the cap to send again, and the
+ * one to remember for that key and model (null: none). Null when the refusal is about something else. The numbers in
+ * its words below `asked` say it, across the common shapes: one is the limit ("supports at most 16384 completion
+ * tokens", "the valid range of max_tokens is [1, 8192]", "65536 > 64000, which is the maximum", "to 65537
+ * (exclusive)"); several are a window and the prompt in it ("maximum context length is 32768 tokens ... 6000 in the
+ * messages"), so the window less the rest now, and at least a quarter of the window remembered, since that limit
+ * moves with the prompt. No number: half of `asked`, remembered never.
+ */
+export function outputCapRefusal(
+  error: Pick<ProviderError, "status" | "message" | "said" | "partial">,
+  asked: number,
+): { retry: number; learn: number | null } | null {
+  if (error.partial || ![400, 413, 422].includes(error.status ?? 0)) return null;
+  // Bounded: a provider's words are no input to scan in quadratic time.
+  const words = `${error.said ?? ""} ${error.message}`
+    .slice(0, 2000)
+    .replace(/(?<!\d)(\d{1,12}) ?\(exclusive\)/gi, (_, n) => `${Number(n) - 1}`);
+  if (!OUTPUT_CAP_WORDS.test(words)) return null;
+  const numbers = new Set(
+    [...words.matchAll(LONE_NUMBER)]
+      .map((m) => Number(m[0].replaceAll(",", "")))
+      .filter((n) => n >= 64 && n < asked && n !== error.status),
+  );
+  if (numbers.size === 0) return { retry: Math.floor(asked / 2), learn: null };
+  const most = Math.max(...numbers);
+  if (numbers.size === 1) return { retry: most, learn: most };
+  const room = most - ([...numbers].reduce((sum, n) => sum + n, 0) - most);
+  return room > 0 ? { retry: room, learn: Math.max(room, Math.floor(most / 4)) } : null;
+}
+
 /** A provider's words on one line, short enough to show. */
 export const shortSaid = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 300);
 
@@ -298,15 +426,15 @@ export function promptChars(request: Pick<ModelRequest, "system" | "messages" | 
   return system + messages + tools;
 }
 
-/** Characters of a message's blocks, an image as `IMAGE_CHARS`. */
+/** Characters of a message's blocks, an image as `IMAGE_CHARS` and a PDF by its pages (`toolImageChars`). */
 export function blocksChars(content: ContentBlock[]): number {
   let images = 0;
   const json = JSON.stringify(content, (key, value) => {
     if (key !== "images" || !Array.isArray(value)) return value;
-    images += value.length;
+    for (const i of value as ToolImage[]) images += toolImageChars(i);
     return undefined;
   });
-  return json.length + images * IMAGE_CHARS;
+  return json.length + images;
 }
 
 /** Tools in the order providers send them: the stable ones, then the others, each part sorted by name. */

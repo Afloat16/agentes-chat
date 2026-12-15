@@ -9,25 +9,40 @@ import {
   isNull,
   like,
   notInArray,
+  or,
   schema,
   sql,
 } from "@agenteschat/db";
 import { AUTO_MODEL } from "@agenteschat/providers";
-import { orgToolCatalog, setAgentAccess } from "./access";
-import { type Agent, createAgent, getAgent, HANDLE_PATTERN, NEW_AGENT_DEFAULTS, takenHandles } from "./agents";
+import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
+import { orgToolCatalog, readScopesOf, setAgentAccess } from "./access";
+import { getNewAgentSetup } from "./agent-setup";
+import {
+  type Agent,
+  createAgent,
+  getAgent,
+  HANDLE_PATTERN,
+  NEW_AGENT_DEFAULTS,
+  takenHandles,
+  updateAgent,
+} from "./agents";
+import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
-import { canTalkTo, speakerFor } from "./audience";
+import { type AudienceInput, reachesAgent } from "./audience";
 import { setAgentBrain } from "./brain-settings";
-import { requireChannelAccess } from "./channels";
+import { namesChannel, requireChannelAccess, typedChannelName } from "./channels";
+import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { prefixService, toolPrefixOf, toolPrefixOfConnection } from "./connectors/connections";
-import { customScope, isCustom } from "./connectors/custom";
+import { isCustom } from "./connectors/custom";
+import { MCP_PRESETS } from "./connectors/presets";
 import { normalizeNote } from "./consultations";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
 import { publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishChannelEvent } from "./events";
+import { agentNamed } from "./format";
 import { setAgentComputerTarget } from "./machines";
 import { DEFAULT_MAIL_POLICY, setAgentMail } from "./mail/policies";
 import { setAgentChannels } from "./management";
@@ -41,6 +56,9 @@ import { checkFrequency, createRoutine, routineTimezone } from "./routines";
 import type { ScheduleRule } from "./rrule";
 import { deliverNoticeToRun } from "./run-resume";
 import { parseSchedule } from "./schedule";
+import { setValue, type WantedLine } from "./settings-proposals";
+import { SETUP_HELLO_MAX } from "./setup-checklist";
+import type { ApprovalsLevel } from "./tools/run-policy";
 import { isPersonalWorkspace } from "./workspace-mode";
 
 const {
@@ -64,18 +82,19 @@ const {
 export const AGENT_PROPOSAL_CARD = "agent_proposal";
 
 /**
- * The AI a proposed agent starts with (ADR 0081): an account of the person it is for that thinks for no agent,
- * else the workspace's model when it has a key, else none (connected after it is created).
+ * The AI a proposed agent starts with (ADR 0081): the workspace's model when its last setup is on it (with that
+ * setup's key), else an account of the person it is for with room for one more agent, else the workspace's model when
+ * it has a key, else none (connected after it is created).
  */
 export type SuggestedAi =
   | {
       kind: "account";
-      brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+      brain: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
       machineId: string;
       accountId: string;
       label: string;
     }
-  | { kind: "model" }
+  | { kind: "model"; key?: string }
   | { kind: "none" };
 
 /** What the agent proposes, as the create-agent screen takes it. */
@@ -97,6 +116,20 @@ export interface AgentDraft {
   mail?: ProposedMailbox[];
   /** A routine of its own, created with it (none on cards from before routines came with proposals). */
   routine?: ProposedRoutine | null;
+  /** How it introduces itself, in its own voice (ADR 0164): the speech bubble on its card, its first message. */
+  hello?: string;
+  /**
+   * Catalog apps its job needs that the workspace hasn't connected (preset ids): the review lists them for after it is
+   * created, and its chat's checklist asks to connect them.
+   */
+  later?: string[];
+  /**
+   * Its other settings from the start, as a settings card's lines name them (who talks to it, its owner, skills…):
+   * who talks to it is set as it is made, so it is never open to more people for a moment; the rest right after.
+   */
+  settings?: WantedLine[];
+  /** When it asks a person before acting; absent: the workspace's. */
+  approvals?: ApprovalsLevel;
   ai: SuggestedAi;
 }
 
@@ -132,7 +165,13 @@ export interface ProposalApplied {
   channelIds: string[];
   connectionIds: string[];
   mailAccountIds: string[];
+  /** The draft's settings it got, by `settingKey`, and "approvals" when its approvals were set. */
+  settings?: string[];
 }
+
+/** One settings line of a draft, told apart from the others of its field (a channel's, a skill's). */
+export const settingKey = (l: Pick<WantedLine, "field" | "channelId" | "skillId">) =>
+  `${l.field}:${l.channelId ?? l.skillId ?? ""}`;
 
 /** `superseded`: a newer card of the same agent, for the same handle in the same conversation, took its place. */
 export type AgentProposalState = "pending" | "creating" | "created" | "denied" | "superseded";
@@ -186,6 +225,16 @@ export const agentProposalOf = (meta: Record<string, unknown> | null | undefined
   return card?.kind === "agent_proposal" && card.params?.draft ? (card as AgentProposalCard) : null;
 };
 
+/** Every app the catalog offers by id: the built-in connectors and the MCP presets. */
+const CATALOG_APPS = (): { id: string; label: string; soon?: true }[] => [
+  ...Object.values(CONNECTOR_CATALOG).map((c) => ({ id: c.id, label: c.label })),
+  ...MCP_PRESETS,
+];
+
+/** The apps a draft still needs connected, for its new agent's checklist (they are read until someone says more). */
+const laterApps = (draft: AgentDraft) =>
+  draft.later?.length ? Object.fromEntries(draft.later.map((id) => [id, "read"])) : null;
+
 const expired = (card: AgentProposalCard, now = Date.now()) =>
   card.state === "pending" && Date.parse(card.expiresAt) <= now;
 
@@ -202,6 +251,8 @@ export interface AgentDraftInput {
   channels?: unknown;
   access?: unknown;
   routine?: unknown;
+  hello?: unknown;
+  connect_later?: unknown;
 }
 
 /** Where a draft is proposed: what it may name depends on who asked and who reads the card. */
@@ -279,7 +330,14 @@ async function offerOf(db: Database, at: DraftPlace): Promise<Offer> {
         toolPrefix: connectorConnections.toolPrefix,
       })
       .from(connectorConnections)
-      .where(and(eq(connectorConnections.orgId, at.orgId), isNull(connectorConnections.revokedAt)))
+      // The team's: a person's own connection reaches an agent only from that person's own page or settings.
+      .where(
+        and(
+          eq(connectorConnections.orgId, at.orgId),
+          isNull(connectorConnections.revokedAt),
+          isNull(connectorConnections.ownerUserId),
+        ),
+      )
       .orderBy(asc(connectorConnections.createdAt)),
     at.personId
       ? db
@@ -377,7 +435,7 @@ export async function checkRoutine(
   }
   return {
     name: str(r.title).slice(0, 120) || prompt.split("\n")[0]?.slice(0, 60) || "Routine",
-    prompt: prompt.slice(0, 10_000),
+    prompt: prompt.slice(0, ROUTINE_PROMPT_MAX),
     schedule,
     rule: read.rule,
     cron: read.cron,
@@ -472,8 +530,8 @@ export async function checkAgentDraft(
   const appearance = input.look && typeof input.look === "object" ? validateAppearance(input.look) : null;
 
   const offer = await offerOf(db, { ...at, orgId });
-  const wanted = [...new Set(list(input.channels).map((c) => str(c).replace(/^#/, "").toLowerCase()))].filter(Boolean);
-  const unknownChannels = wanted.filter((n) => !offer.channels.some((c) => c.name === n));
+  const wanted = [...new Set(list(input.channels).map((c) => typedChannelName(str(c))))].filter(Boolean);
+  const unknownChannels = wanted.filter((n) => !offer.channels.some((c) => namesChannel(c.name, n)));
   if (unknownChannels.length > 0) {
     throw new ValidationError(
       `No channel ${unknownChannels.map((n) => `#${n}`).join(", ")} you can name here. ${offerText(offer)}`,
@@ -503,8 +561,22 @@ export async function checkAgentDraft(
     else if (box) mail.set(box.id, { accountId: box.id, address: box.address, level, ownerUserId: box.ownerUserId });
     else throw new ValidationError(`No connected app or mailbox "${asked}". ${offerText(offer)}`);
   }
+  const later: string[] = [];
+  for (const raw of list(input.connect_later)) {
+    const asked = str(raw).toLowerCase();
+    const preset = CATALOG_APPS().find((p) => p.id === asked || p.label.toLowerCase() === asked);
+    if (!preset) throw new ValidationError(`No app "${asked}" in the catalog: leave it out of \`connect_later\`.`);
+    if (preset.soon) {
+      throw new ValidationError(`${preset.label} can't be connected yet: leave it out and tell the person.`);
+    }
+    if (offer.apps.some((c) => c.connector === preset.id)) {
+      throw new ValidationError(`${preset.label} is connected already: give it in \`access\`.`);
+    }
+    if (!later.includes(preset.id)) later.push(preset.id);
+  }
+  const hello = str(input.hello).slice(0, SETUP_HELLO_MAX);
   const routine = input.routine ? await checkRoutine(deps, at, input.routine) : null;
-  const channelIds = offer.channels.filter((c) => wanted.includes(c.name)).map((c) => c.id);
+  const channelIds = offer.channels.filter((c) => wanted.some((n) => namesChannel(c.name, n))).map((c) => c.id);
   // Its routine reports in this conversation: the agent is in it.
   if (routine && offer.here && !channelIds.includes(offer.here.id)) channelIds.push(offer.here.id);
 
@@ -518,14 +590,17 @@ export async function checkAgentDraft(
     access: [...access].map(([connectionId, level]) => ({ connectionId, level })),
     mail: [...mail.values()],
     routine: routine && { ...routine, reportsIn: offer.here?.id ?? null },
+    ...(hello ? { hello } : {}),
+    ...(later.length > 0 ? { later } : {}),
   };
 }
 
 /**
- * The AI the draft suggests (ADR 0081): the first account of `userId`'s that thinks for no agent (an active
- * sign-in on a computer still there), else the workspace's model when a new agent on it would have a key, else
- * none. A plan thinks only for its owner's agents (ADR 0059 §3), so an account is suggested only to someone who
- * may create the agent and own it.
+ * The AI the draft suggests (ADR 0081), as "Criar agente" starts: the workspace's model when its last setup is on it
+ * and runs; else the first account of `userId`'s with room for one more agent (an active sign-in on a computer still
+ * there, made for all their agents or thinking for none); else the workspace's model when a new agent on it would have
+ * a key; else none. A plan thinks only for its owner's agents (ADR 0059 §3), so an account is suggested only to
+ * someone who may create the agent and own it.
  */
 export async function suggestAgentAi(
   deps: { db: Database; gateway?: AiStatusDeps["gateway"] },
@@ -533,6 +608,10 @@ export async function suggestAgentAi(
   userId: string | null,
 ): Promise<SuggestedAi> {
   if (userId && (await mayCreateAgents(deps.db, orgId, userId))) {
+    const last = await getNewAgentSetup(deps, userId, orgId);
+    if (last?.brain === "model" && (await modelReady(deps, orgId, last.key))) {
+      return last.key ? { kind: "model", key: last.key } : { kind: "model" };
+    }
     const used = deps.db
       .select({ id: agents.brainAccountId })
       .from(agents)
@@ -540,8 +619,7 @@ export async function suggestAgentAi(
     const [free] = await deps.db
       .select({
         id: machineAccounts.id,
-        kind: machineAccounts.kind,
-        label: machineAccounts.label,
+        ...accountNameColumns,
         machineId: machineAccounts.machineId,
       })
       .from(machineAccounts)
@@ -551,8 +629,9 @@ export async function suggestAgentAi(
           eq(machineAccounts.orgId, orgId),
           eq(machineAccounts.createdBy, userId),
           eq(machineAccounts.status, "active"),
-          inArray(machineAccounts.kind, ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity"]),
-          notInArray(machineAccounts.id, used),
+          inArray(machineAccounts.kind, ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"]),
+          // Room for one more agent, as "Criar agente" counts it: a sign-in made for all its owner's agents, or idle.
+          or(eq(machineAccounts.shared, true), notInArray(machineAccounts.id, used)),
         ),
       )
       .orderBy(asc(machineAccounts.createdAt))
@@ -563,24 +642,60 @@ export async function suggestAgentAi(
         brain: isAccountKind(free.kind) ? free.kind : "claude_code",
         machineId: free.machineId,
         accountId: free.id,
-        label: free.label,
+        label: accountDisplayName(free),
       };
     }
   }
-  if (deps.gateway) {
-    // A new agent as the create-agent screen makes it: "Automático" on the workspace's default key.
-    const fresh: Parameters<typeof agentAiState>[1] = {
-      orgId,
-      model: AUTO_MODEL,
-      credentialId: null,
-      brain: "model",
-      brainFallback: false,
-      brainAccountId: null,
-      machineId: null,
-    };
-    if ((await agentAiState({ db: deps.db, gateway: deps.gateway }, fresh)).state === "ready") return { kind: "model" };
+  return (await modelReady(deps, orgId)) ? { kind: "model" } : { kind: "none" };
+}
+
+/** Whether a new agent as the create-agent screen makes it, "Automático" on `key` (null: the default), would think. */
+async function modelReady(
+  deps: { db: Database; gateway?: AiStatusDeps["gateway"] },
+  orgId: string,
+  key: string | null = null,
+) {
+  if (!deps.gateway) return false;
+  const fresh: Parameters<typeof agentAiState>[1] = {
+    orgId,
+    model: AUTO_MODEL,
+    credentialId: key,
+    brain: "model",
+    brainAccountId: null,
+    machineId: null,
+  };
+  return (await agentAiState({ db: deps.db, gateway: deps.gateway }, fresh)).state === "ready";
+}
+
+/**
+ * Gives a new agent of `userId`'s the AI suggested for it, as them: its account (on its computer), or the API on the
+ * suggested key. An account that can't be set leaves it on the workspace's model where that would think. What it
+ * thinks with in the end; the caller tells the apps (`publishAgentsChanged`) once an account is set.
+ */
+export async function giveSuggestedAi(
+  deps: { db: Database; pubsub: PubSub; gateway?: AiStatusDeps["gateway"] },
+  userId: string,
+  orgId: string,
+  agentId: string,
+  ai: SuggestedAi,
+): Promise<SuggestedAi["kind"]> {
+  if (ai.kind === "account") {
+    try {
+      await setAgentComputerTarget(deps, userId, orgId, agentId, ai.machineId, { wakeWaits: false });
+      await setAgentBrain(deps, userId, orgId, agentId, { brain: ai.brain, account: ai.accountId });
+      return "account";
+    } catch {
+      return (await modelReady(deps, orgId)) ? "model" : "none";
+    }
   }
-  return { kind: "none" };
+  if (ai.kind === "model" && ai.key) {
+    try {
+      await updateAgent(deps.db, userId, orgId, agentId, { credentialId: ai.key });
+    } catch {
+      return (await modelReady(deps, orgId)) ? "model" : "none";
+    }
+  }
+  return ai.kind;
 }
 
 /** Whether this person may create agents (`create_agents`), and so own the new one and give it their plan. */
@@ -750,7 +865,7 @@ async function settle(
     kind: "proposal_result",
     from: `Your proposal of the agent «${card.params.draft.name}»`,
     text: agent
-      ? `${who} created it: @${agent.handle} (${agent.name}). ${joined}${got ? ` ${got}` : ""}`
+      ? `${who} created it: ${agentNamed(agent)}. ${joined}${got ? ` ${got}` : ""}`
       : `${who} said no. Don't propose it again unless someone asks.`,
     // `runId`: the run that proposed it, so what comes next is that run's work, for whoever is behind it.
     refs: { messageId: message.id, runId: run.id, ...(agent ? { agentId: agent.id } : {}) },
@@ -768,20 +883,33 @@ export async function createAgentFromProposal(
   userId: string,
   orgId: string,
   messageId: string,
-  create: () => Promise<Agent>,
+  create: (audience: AudienceInput | undefined) => Promise<Agent>,
 ): Promise<Agent> {
   const found = await claim(deps, userId, orgId, messageId, "creating");
+  const { draft } = found.card.params;
   let agent: Agent;
   try {
-    agent = await create();
+    // Who talks to it is the card's, whatever the app sent (an older one sends everyone): it is never open to more.
+    agent = await create(draftAudience(draft));
   } catch (error) {
     await setCard(deps.db, found.message, found.before, "creating");
     throw error;
   }
+  // The review sets its AI and owner itself: the draft's other settings come as in one click.
+  const settings = await giveSettings(deps, userId, orgId, agent.id, {
+    ...draft,
+    settings: draft.settings?.filter((l) => !REVIEW_FIELDS.has(l.field)),
+  });
   const card: AgentProposalCard = { ...found.card, state: "created", agentId: agent.id };
   await setCard(deps.db, found.message, card, "creating");
-  await settle(deps, { ...found, card }, userId, agent);
-  return agent;
+  const got = [
+    settings.got.length ? `It got ${settings.got.join(", ")}.` : "",
+    settings.waits.length ? `Not given yet: ${settings.waits.join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  await settle(deps, { ...found, card }, userId, agent, got || undefined);
+  return (await getAgent(deps.db, orgId, agent.id)) ?? agent;
 }
 
 /** What creating a proposed agent in one click needs: its routine is published, its AI suggested. */
@@ -814,6 +942,9 @@ export async function createProposedAgent(
   const found = await claim(deps, userId, orgId, messageId, "creating");
   const { draft } = found.card.params;
   const { delegated } = options;
+  const audience = draftAudience(draft);
+  // How much it asks is for who manages agents: anyone else's click leaves it for one (`giveLines` says so).
+  const approvals = draft.approvals && can(found.membership, "manage_agents") ? draft.approvals : null;
   let agent: Agent;
   try {
     agent = await createAgent(
@@ -826,6 +957,11 @@ export async function createProposedAgent(
         role: draft.role,
         instructions: draft.instructions,
         ...(delegated ? { monthlyBudgetNanoUsd: delegated.budgetNanoUsd } : {}),
+        // Who talks to it is set in the same insert: it never answers more people than proposed, not for a moment.
+        ...(audience ? { audience } : {}),
+        ...(approvals ? { approvalsLevel: approvals } : {}),
+        // Its chat says back how it introduced itself and asks to connect the apps it still needs (ADR 0164).
+        setup: { role: null, hello: draft.hello ?? null, apps: laterApps(draft) },
       },
       NEW_AGENT_DEFAULTS,
       { via: found.proposedBy, pubsub: deps.pubsub },
@@ -835,7 +971,10 @@ export async function createProposedAgent(
     await setCard(deps.db, found.message, found.before, "creating");
     throw error;
   }
-  const given = await giveLines(deps, userId, found.message, agent, draft, !!delegated);
+  const given = await giveLines(deps, userId, found.message, agent, draft, {
+    apiOnly: !!delegated,
+    made: [...(audience ? [settingKey({ field: "audience" })] : []), ...(approvals ? ["approvals"] : [])],
+  });
   const card: AgentProposalCard = {
     ...found.card,
     state: "created",
@@ -941,16 +1080,10 @@ async function makeRoutine(
   });
 }
 
-/** A connection's read level: its read scopes no sensitive tool needs (as `connectorResource` in the apps' access levels). */
-const readScopesOf = (c: Awaited<ReturnType<typeof orgToolCatalog>>[number]) =>
-  c.custom
-    ? [customScope(c.connectionId, "read")]
-    : c.scopes.filter((s) => /[.:]read$/.test(s.scope) && !s.tools.some((t) => t.sensitive)).map((s) => s.scope);
-
 /**
  * The new agent's apps at their levels, in one save through the access API's own rule (giving access: an admin). An
  * app the lines don't name starts at "Ler e escrever", as every agent got it when it was connected
- * (`grantToEveryAgent`); a custom server's account starts with none, as on the new-agent page (`presetLevels`).
+ * (`grantInitialAccess`); a custom server's account starts with none, as on the new-agent page (`presetLevels`).
  */
 export async function giveApps(
   db: Database,
@@ -989,10 +1122,72 @@ export async function giveApps(
   return { given, opened: opened.map((c) => c.label) };
 }
 
+/** The fields the review form sets itself (its AI, its owner, who talks to it). */
+const REVIEW_FIELDS: ReadonlySet<string> = new Set([
+  "model",
+  "effort",
+  "ai_account",
+  "owner",
+  "owner_role",
+  "audience",
+]);
+
+const draftAudience = (draft: AgentDraft) =>
+  draft.settings?.find((l) => l.field === "audience")?.to as AudienceInput | undefined;
+
+/** Who answers for it goes last: once the agent is someone else's, the clicker may no longer change the rest. */
+const OWNER_FIELDS: ReadonlySet<string> = new Set(["owner", "owner_role"]);
+
+/**
+ * The draft's settings that `userId` may give the new agent, one by one through its page's own editor (`setValue`);
+ * `made`: the keys it was created with. What it got and what waits, in words for the agent that proposed it.
+ */
+async function giveSettings(
+  deps: { db: Database; pubsub?: PubSub },
+  userId: string,
+  orgId: string,
+  agentId: string,
+  draft: AgentDraft,
+  made: string[] = [],
+) {
+  const given = [...made];
+  const lines = [...(draft.settings ?? [])].sort(
+    (a, b) => Number(OWNER_FIELDS.has(a.field)) - Number(OWNER_FIELDS.has(b.field)),
+  );
+  for (const l of lines) {
+    if (given.includes(settingKey(l))) continue;
+    try {
+      await setValue(deps, userId, orgId, agentId, l, l.to);
+      given.push(settingKey(l));
+    } catch {}
+  }
+  if (draft.approvals && !given.includes("approvals")) {
+    try {
+      await updateAgent(deps.db, userId, orgId, agentId, { approvalsLevel: draft.approvals }, { pubsub: deps.pubsub });
+      given.push("approvals");
+    } catch {}
+  }
+  const words = (l: WantedLine) =>
+    `${l.field === "audience" ? "who may talk to it" : l.field.replace("_", " ")}: ${l.label?.to ?? (typeof l.to === "object" ? JSON.stringify(l.to) : String(l.to))}`;
+  const told = (got: boolean) => [
+    // A plan is given by its owner alone (`setAgentBrain`); every other line by an admin.
+    ...lines
+      .filter((l) => given.includes(settingKey(l)) === got)
+      .map((l) =>
+        got ? words(l) : `${words(l)} (${l.field === "ai_account" ? "only its owner gives it" : "an admin"})`,
+      ),
+    ...(draft.approvals && given.includes("approvals") === got
+      ? [`approvals: ${draft.approvals}${got ? "" : " (an admin)"}`]
+      : []),
+  ];
+  return { given, got: told(true), waits: told(false) };
+}
+
 /**
  * Gives the new agent each line of its draft that `userId` may give, one by one (one refused leaves the others), and
  * says to the agent that proposed it what it got and what waits for whom. `apiOnly`: it thinks with the workspace's
- * key, never a plan of theirs (the right hand creating it for them, ADR 0139).
+ * key, never a plan of theirs (the right hand creating it for them, ADR 0139). `made`: the settings it was created
+ * with (`settingKey`).
  */
 async function giveLines(
   deps: ProposedAgentDeps,
@@ -1000,7 +1195,7 @@ async function giveLines(
   message: Message,
   agent: Agent,
   draft: AgentDraft,
-  apiOnly = false,
+  { apiOnly = false, made = [] as string[] } = {},
 ) {
   const { db } = deps;
   const orgId = message.orgId;
@@ -1011,18 +1206,11 @@ async function giveLines(
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
     }
   };
-  // Its AI: an account of this person's that thinks for no agent (a plan thinks only for its owner's agents).
+  // Its AI: as "Criar agente" starts (a plan thinks only for its owner's agents).
   const ai: SuggestedAi = apiOnly ? { kind: "model" } : await suggestAgentAi(deps, orgId, userId);
-  const thinks =
-    ai.kind !== "account" ||
-    (
-      await attempt(async () => {
-        await setAgentComputerTarget(deps, userId, orgId, agent.id, ai.machineId);
-        await setAgentBrain(deps, userId, orgId, agent.id, { brain: ai.brain, account: ai.accountId });
-        // Who may talk to it moves with its AI, after the apps read it as it was made.
-        await publishAgentsChanged(deps.pubsub, orgId);
-      })
-    ).ok;
+  const thinks = await giveSuggestedAi(deps, userId, orgId, agent.id, ai);
+  // Who may talk to it moves with its AI, after the apps read it as it was made.
+  if (thinks === "account") await publishAgentsChanged(deps.pubsub, orgId).catch(() => {});
   // Its channels, as the review puts them (an admin's): all of them or none.
   const joined =
     draft.channelIds.length > 0
@@ -1056,17 +1244,14 @@ async function giveLines(
   const routine = draft.routine
     ? await attempt(() => makeRoutine(deps, userId, message, agent.id, draft.routine as ProposedRoutine))
     : null;
+  const settings = await giveSettings(deps, userId, orgId, agent.id, draft, made);
 
   // In words, for the agent that proposed it.
   const mail = draft.mail ?? [];
   // A plan thinks only for its owner's agents: a mailbox's owner who can't talk to it can't give it either, yet.
-  const now = (await getAgent(db, orgId, agent.id)) ?? agent;
   const unheard = new Set<string>();
   for (const m of mail) {
-    if (
-      !mailAccountIds.includes(m.accountId) &&
-      !canTalkTo(now, m.ownerUserId, await speakerFor(db, orgId, m.ownerUserId))
-    )
+    if (!mailAccountIds.includes(m.accountId) && !(await reachesAgent(db, orgId, agent.id, m.ownerUserId)))
       unheard.add(m.ownerUserId);
   }
   const [named, connected, owners] = await Promise.all([
@@ -1109,6 +1294,7 @@ async function giveLines(
       .filter((m) => mailAccountIds.includes(m.accountId))
       .map((m) => `${reads(m.level)} the mailbox ${m.address}`),
     ...(routine?.ok ? [`has its routine «${draft.routine?.name}» (${draft.routine?.description})`] : []),
+    ...settings.got,
   ];
   const waits = [
     ...draft.channelIds.filter((id) => !channelIds.includes(id)).map((id) => `${channelName(id)} (an admin)`),
@@ -1123,6 +1309,7 @@ async function giveLines(
           ? `the mailbox ${m.address} (only ${owner} gives it, once it answers ${owner}: it thinks with its owner's plan, so its owner lets ${owner} talk to it first)`
           : `the mailbox ${m.address} (only ${owner} gives it)`;
       }),
+    ...settings.waits,
   ];
   const said = [
     got.length > 0 ? `It ${got.join(", ")}.` : "",
@@ -1132,10 +1319,15 @@ async function giveLines(
     .filter(Boolean)
     .join(" ");
   return {
-    applied: { channelIds, connectionIds, mailAccountIds },
+    applied: {
+      channelIds,
+      connectionIds,
+      mailAccountIds,
+      ...(settings.given.length ? { settings: settings.given } : {}),
+    },
     routineId: routine?.ok ? routine.value.id : null,
     said,
-    ai: thinks ? ai.kind : ("none" as const),
+    ai: thinks,
   };
 }
 

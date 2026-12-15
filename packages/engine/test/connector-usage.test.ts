@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { gt, schema, sql } from "@agenteschat/db";
+import { eq, gt, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   analyticsRange,
   composioUsageHook,
@@ -10,13 +10,18 @@ import {
   countToolCall,
   createToolGateway,
   decideApproval,
+  enableProductEvents,
+  forgetActivationSeen,
   grantScopes,
   mailboxConnector,
   OPERATOR_EVENTS_KEEP_DAYS,
   operatorAnalytics,
   operatorConnectorAnalytics,
   orgOfComposioUser,
+  PRODUCT_EVENT_JOB,
+  type ProductEventPayload,
   postPersonMessage,
+  productDaysQuery,
   type ToolContext,
   type ToolDefinition,
   ValidationError,
@@ -251,6 +256,63 @@ describe("counting", () => {
   });
 });
 
+describe("activation: the first tool a person got done with a connected app (ADR 0274)", () => {
+  afterEach(() => {
+    enableProductEvents(false);
+    forgetActivationSeen();
+  });
+
+  const used = async (fx: Fixture) => {
+    const rows = await fx.db.select().from(schema.outbox).where(eq(schema.outbox.kind, PRODUCT_EVENT_JOB));
+    return rows.flatMap((r) => {
+      const payload = r.payload as unknown as ProductEventPayload;
+      return payload.items
+        .filter((i) => i.event === "connector_tool_used")
+        .map((i) => ({ userId: payload.userId, props: i.props }));
+    });
+  };
+
+  test("only a connector's call that worked, once per person; a custom server's key leaves as `custom`", async () => {
+    f = await setup();
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "context:read" }]);
+    enableProductEvents();
+    const tools = gateway();
+    const ctx = await runIn(f);
+    const call = (c: ToolContext, name: string) =>
+      tools.invoke(c, { toolUseId: `tu_${name}_${Math.random()}`, name, input: { q: "o cliente pediu reembolso" } });
+    // A tool of the product's own, an error and a throw: none.
+    await call(ctx, "search_context");
+    await call(ctx, "tickets_broken");
+    await call(ctx, "tickets_down");
+    expect(await used(f)).toEqual([]);
+    await call(ctx, "custom_list");
+    await call(ctx, "pg_prod_query");
+    await call(await runIn(f), "catalog_list_issues");
+    const events = await used(f);
+    expect(events).toEqual([
+      { userId: f.owner.id, props: { workspace: f.org.id, agent: f.agent.id, connector: "custom" } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("example.com");
+    expect(JSON.stringify(events)).not.toContain("reembolso");
+  });
+
+  test("a catalog's connector by its key; a routine's run sends nothing", async () => {
+    f = await setup();
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "context:read" }]);
+    enableProductEvents();
+    const tools = gateway();
+    // A routine's run (background): no person behind it.
+    const routine = await runIn(f);
+    await f.db.update(schema.agentRuns).set({ background: true }).where(eq(schema.agentRuns.id, routine.runId));
+    await tools.invoke(routine, { toolUseId: "tu_a", name: "catalog_list_issues", input: {} });
+    expect(await used(f)).toEqual([]);
+    await tools.invoke(await runIn(f), { toolUseId: "tu_b", name: "catalog_list_issues", input: {} });
+    expect(await used(f)).toEqual([
+      { userId: f.owner.id, props: { workspace: f.org.id, agent: f.agent.id, connector: "github" } },
+    ]);
+  });
+});
+
 describe("keys and labels", () => {
   test("hostnames only, never a path; ids and hostnames never meet; anything odd is `custom` or `other`", () => {
     const custom = (serverUrl: string) => connectorKeyOf({ connector: "custom:x", serverUrl });
@@ -427,7 +489,7 @@ describe("the operator's reads", () => {
   }
 
   test("the overview: totals, days, connectors with accounts keyed like their tools, Composio and its month, the product", async () => {
-    await world();
+    const w = await world();
     const r = range();
     const a = await operatorAnalytics(f.db, r);
     expect(a.since).toBe(
@@ -535,6 +597,30 @@ describe("the operator's reads", () => {
       events: 2,
       // Not the one made the month before.
       connections: 1,
+      // The month's per workspace: the idle one asked for an approval only, and Composio billed the other its events.
+      orgs: [
+        {
+          orgId: f.org.id,
+          connectors: [{ connector: "gmail", label: "Gmail" }],
+          calls: 2,
+          errors: 0,
+          executions: 3,
+          failures: 1,
+          events: 0,
+          connections: 1,
+        },
+        {
+          orgId: w.other.id,
+          connectors: [{ connector: "gmail", label: "Gmail" }],
+          calls: 0,
+          errors: 0,
+          executions: 0,
+          failures: 0,
+          events: 2,
+          connections: 0,
+        },
+      ],
+      orgsMore: false,
     });
     expect(a.product).toEqual({
       days: [{ day: r.today, runs: 2, tasks: 1, activeWorkspaces: 2, newWorkspaces: 1, signUps: 1 }],
@@ -613,6 +699,54 @@ describe("the operator's reads", () => {
       "db.beta",
     ])
       expect(text).not.toContain(secret);
+  });
+
+  test("the product over two days: per-day counts, and active workspaces counted once across the range", async () => {
+    f = await setup();
+    const [other] = await f.db.insert(schema.organizations).values({ name: "Beta" }).returning();
+    if (!other) throw new Error("no org");
+    const today = new Date();
+    const yesterday = new Date(today.getTime() - 86_400_000);
+    const event = (type: string, orgId: string | null, createdAt: Date) => ({ type, orgId, createdAt });
+    await f.db
+      .insert(schema.operatorEvents)
+      .values([
+        event("run.finished", f.org.id, yesterday),
+        event("run.finished", f.org.id, yesterday),
+        event("task.finished", other.id, yesterday),
+        event("user.signed_up", null, yesterday),
+        event("run.finished", f.org.id, today),
+        event("organization.created", other.id, today),
+        event("session.created", null, today),
+      ]);
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const a = await operatorAnalytics(f.db, { from: day(yesterday), to: day(today) });
+    expect(a.product).toEqual({
+      days: [
+        { day: day(yesterday), runs: 2, tasks: 1, activeWorkspaces: 2, newWorkspaces: 0, signUps: 1 },
+        { day: day(today), runs: 1, tasks: 0, activeWorkspaces: 1, newWorkspaces: 1, signUps: 0 },
+      ],
+      activeWorkspaces: 2,
+      keptDays: OPERATOR_EVENTS_KEEP_DAYS,
+    });
+    const empty = await operatorAnalytics(f.db, { from: "2001-01-01", to: "2001-01-02" });
+    expect(empty.product).toEqual({ days: [], activeWorkspaces: 0, keptDays: OPERATOR_EVENTS_KEEP_DAYS });
+  });
+
+  test("the product's days hash their groups: the day expression matches the statistics, so no sort of the range", async () => {
+    f = await setup();
+    // 30 days of events, 4 types and 50 workspaces: about 6,000 groups among 60,000 rows.
+    await f.db.execute(sql`insert into operator_events (id, type, org_id, created_at)
+      select gen_random_uuid(), (array['run.finished','task.finished','organization.created','user.signed_up'])[1 + i % 4],
+        orgs.ids[1 + (i * 7919) % 50], timestamptz '2001-01-01' + i * interval '43 seconds'
+      from generate_series(1, 60000) i, (select array_agg(gen_random_uuid()) ids from generate_series(1, 50)) orgs`);
+    await f.db.execute(sql`analyze operator_events`);
+    const plan = rowsOf<{ "QUERY PLAN": string }>(
+      await f.db.execute(sql`explain ${productDaysQuery(f.db, analyticsRange("2001-01-01", "2001-01-30"))}`),
+    )
+      .map((r) => r["QUERY PLAN"])
+      .join("\n");
+    expect(plan).toContain("HashAggregate");
   });
 
   test("at most 500 connectors and 500 workspaces, then `more`", async () => {

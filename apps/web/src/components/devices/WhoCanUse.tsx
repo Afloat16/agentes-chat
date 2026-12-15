@@ -1,9 +1,9 @@
 import type { DeviceAudience } from "@agenteschat/client";
 import { narrowsAudience } from "@agenteschat/client/lib/devices";
-import { Icon, Select } from "@agenteschat/ui";
+import { Icon, Select, SettingRow } from "@agenteschat/ui";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AudiencePeoplePicker } from "@/components/AgentAudience";
-import { PrefRow } from "@/components/NoticePrefs";
 import { AUDIENCE_ICON } from "./parts";
 
 const MODES = ["owner", "everyone", "people"] as const;
@@ -83,6 +83,11 @@ export function WhoPicker({
 /**
  * A device page's "Who can use it" line: the select at its end and the picker under it. Read-only (the value alone)
  * for someone who may not change it; `hint` behind the ⓘ ("Sharing a phone never shares Sam's MacBook Pro.").
+ *
+ * "Only some people or roles" with nobody picked is not a rule the server keeps (it stores the owner alone), so that
+ * choice lives here until someone is picked: the select shows it and the picker opens. Coming from "Everyone", the
+ * owner's choice closes the device to the owner alone at once; an admin's waits for the first pick, since after that
+ * save every pick would widen the rule, which an admin may not do.
  */
 export function WhoCanUseRow({
   value,
@@ -104,27 +109,24 @@ export function WhoCanUseRow({
   idPrefix: string;
 }) {
   const { t } = useTranslation();
+  const [picking, setPicking] = useState(false);
+  const shown: DeviceAudience =
+    picking && value.mode !== "people" ? { mode: "people", userIds: [], roleIds: [] } : value;
+  const change = (next: DeviceAudience) => {
+    const nobodyYet = next.mode === "people" && next.userIds.length === 0 && next.roleIds.length === 0;
+    setPicking(next.mode === "people");
+    if (nobodyYet && (value.mode === "owner" || narrowOnly)) return;
+    onChange(next);
+  };
   return (
     <>
-      <PrefRow
-        id={`${idPrefix}-who`}
-        icon="audiencePeople"
-        label={t("devices.who.title")}
-        hint={hint}
-        control={
-          <WhoSelect
-            size="sm"
-            value={value}
-            onChange={onChange}
-            narrowOnly={narrowOnly}
-            disabled={!editable || saving}
-          />
-        }
-      />
+      <SettingRow id={`${idPrefix}-who`} title={t("devices.who.title")} hint={hint}>
+        <WhoSelect size="sm" value={shown} onChange={change} narrowOnly={narrowOnly} disabled={!editable || saving} />
+      </SettingRow>
       {editable && (
         <WhoPicker
-          value={value}
-          onChange={onChange}
+          value={shown}
+          onChange={change}
           ownerUserId={ownerUserId}
           narrowFrom={narrowOnly ? value : undefined}
           idPrefix={idPrefix}

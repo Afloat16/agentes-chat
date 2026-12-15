@@ -241,9 +241,9 @@ describe("HTTP client: approvals, connectors, scopes (phases 2 and 3)", () => {
     expect((await api.connectors.catalog()).connectors).toEqual([{ id: "github" }] as never);
     expect(await api.connectors.list("o1")).toEqual([{ id: "c1" }] as never);
     await api.connectors.connectWithKey("o1", { connector: "sentry", apiKey: "sntrys_123456" });
-    expect(await api.connectors.startOAuth("o1", "github", { returnTo: "/org/o1/settings" })).toBe(
-      "https://gh/authorize",
-    );
+    expect(await api.connectors.startOAuth("o1", "github", { returnTo: "/org/o1/settings" })).toEqual({
+      authorizeUrl: "https://gh/authorize",
+    });
     await api.connectors.disconnect("o1", "c1");
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
       "GET /api/app/connectors/catalog",
@@ -380,7 +380,7 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       [`POST ${org}/artifacts/files`]: { status: 201, body: detail },
       [`POST ${org}/artifacts/a1/files`]: {
         status: 413,
-        body: { error: { code: "artifact.file_too_large", message: "The file is too large (max 50 MB)" } },
+        body: { error: { code: "artifact.file_too_large", message: "The file is too large (max 256 MB)" } },
       },
       [`GET ${org}/artifacts/a1/file?version=1`]: { status: 200, body: { raw: true } },
     });
@@ -539,7 +539,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       [`POST ${org}/issues/i1/comments`]: { status: 201, body: { id: "x" } },
       [`POST ${org}/issues/i1/ask-agent`]: { status: 200, body: issue },
       [`${org}/routines`]: { status: 200, body: { routines: [] } },
-      [`POST ${org}/routines/parse-schedule`]: { status: 200, body: { ok: false, error: "?" } },
       [`PATCH ${org}/routines/r1`]: { status: 200, body: { id: "r1" } },
       [`POST ${org}/routines/r1/run`]: { status: 200, body: { id: "r1" } },
       [`POST ${org}/routines/r1/stop`]: { status: 200, body: { id: "r1" } },
@@ -555,7 +554,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     await api.issues.comment("o1", "i1", "oi");
     await api.issues.askAgent("o1", "i1", "ag");
     expect(await api.routines.list("o1")).toEqual([]);
-    expect(await api.routines.parseSchedule("o1", "quando der")).toEqual({ ok: false, error: "?" });
     await api.routines.setActive("o1", "r1", false);
     await api.routines.runNow("o1", "r1");
     // ADR 0053: Parar, and "Assumir rotina".
@@ -568,7 +566,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       '{"done":true}',
       '{"text":"oi"}',
       '{"agentId":"ag"}',
-      '{"phrase":"quando der"}',
       '{"active":false}',
       "{}",
       "{}",
@@ -581,7 +578,14 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
   });
 
   test("a webhook routine's address: read it, a new one, a signing secret or none, Testar", async () => {
-    const hook = { url: "https://app.agentes.test/api/hooks/t", signed: true, methods: ["POST" as const], calls: [] };
+    const hook = {
+      url: "https://app.agentes.test/api/hooks/t",
+      signed: true,
+      methods: ["POST" as const],
+      groupBy: null,
+      trusted: false,
+      calls: [],
+    };
     const { fetch, calls } = fakeFetch({
       [`${org}/routines/r1/hook`]: { status: 200, body: hook },
       [`POST ${org}/routines/r1/hook/address`]: { status: 200, body: hook },
@@ -672,7 +676,6 @@ describe("phone app endpoints", () => {
       [`DELETE ${o}/threads/t1/follow`]: { status: 200, body: { threadId: "t1", channelId: "c1", following: false } },
       [`GET ${o}/active-runs`]: { status: 200, body: { runs: [{ runId: "r" }] } },
       [`POST ${o}/reminders`]: { status: 201, body: reminder },
-      [`GET ${o}/reminders`]: { status: 200, body: { reminders: [reminder] } },
       [`DELETE ${o}/reminders/r1`]: { status: 200, body: { ...reminder, done: true } },
     });
     const api = createHttpApi({ fetch });
@@ -688,7 +691,6 @@ describe("phone app endpoints", () => {
       messageId: "m1",
       at: "2030-01-01T09:00:00Z",
     });
-    expect((await api.reminders?.list("o1"))?.length).toBe(1);
     expect((await api.reminders?.cancel("o1", "r1"))?.done).toBe(true);
     expect(calls.map((c) => c.init.method)).toEqual([
       "GET",
@@ -698,7 +700,6 @@ describe("phone app endpoints", () => {
       "DELETE",
       "GET",
       "POST",
-      "GET",
       "DELETE",
     ]);
   });
@@ -747,5 +748,108 @@ describe("push devices (ADR 0035, ADR 0071)", () => {
     expect(await api.push.stale(["n1", "n2"])).toEqual(["n2"]);
     expect(calls.at(-1)?.init.method).toBe("POST");
     expect(JSON.parse(String(calls.at(-1)?.init.body))).toEqual({ ids: ["n1", "n2"] });
+  });
+});
+
+describe("the first agents my own AI proposed (ADR 0264)", () => {
+  const org = "/api/app/organizations/o1";
+  const proposal = {
+    id: "p 1",
+    about: "Loja online de roupas",
+    source: "paste",
+    options: [],
+    picked: null,
+    agentId: null,
+    createdAt: "2026-11-26T12:00:00.000Z",
+  };
+
+  test("my newest proposal unwrapped, null while none came", async () => {
+    const none = fakeFetch({ [`GET ${org}/first-agents`]: { status: 200, body: { proposal: null } } });
+    expect(await createHttpApi({ fetch: none.fetch }).firstAgents.latest("o1")).toBeNull();
+    const one = fakeFetch({ [`GET ${org}/first-agents`]: { status: 200, body: { proposal } } });
+    expect(await createHttpApi({ fetch: one.fetch }).firstAgents.latest("o1")).toEqual(proposal as never);
+    expect(one.calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([`GET ${org}/first-agents`]);
+  });
+
+  test("an answer pasted goes as JSON and comes back as the proposal; a pick names its option by index", async () => {
+    const picked = { agentId: "a1", handle: "iara", channelId: "c1" };
+    const { fetch, calls } = fakeFetch({
+      [`POST ${org}/first-agents`]: { status: 201, body: { proposal } },
+      [`POST ${org}/first-agents/p%201/pick`]: { status: 200, body: picked },
+    });
+    const api = createHttpApi({ fetch });
+    const input = {
+      about: "Loja online de roupas",
+      options: [{ name: "Iara", role: "Atendimento", why: "Responde clientes", tasks: ["Responder o chat da loja"] }],
+    };
+    expect(await api.firstAgents.paste("o1", input)).toEqual(proposal as never);
+    expect(await api.firstAgents.pick("o1", "p 1", 0)).toEqual(picked);
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      `POST ${org}/first-agents`,
+      `POST ${org}/first-agents/p%201/pick`,
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(input);
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ index: 0 });
+  });
+
+  test("a pasted answer the server can't read is refused with its code", async () => {
+    const { fetch } = fakeFetch({
+      [`POST ${org}/first-agents`]: {
+        status: 400,
+        body: { error: { code: "first_agents.invalid", message: "options: Required" } },
+      },
+    });
+    const error = await createHttpApi({ fetch })
+      .firstAgents.paste("o1", { options: [] })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe("first_agents.invalid");
+    expect((error as ApiError).status).toBe(400);
+  });
+
+  test("an agent from an area, and my first delivery read and armed as I leave the agent's step", async () => {
+    const made = { agentId: "a1", handle: "iara", channelId: "c1" };
+    const delivery = {
+      agentId: "a1",
+      area: "support",
+      task: "Ler os e-mails",
+      armedAt: null,
+      firedAt: null,
+      runId: null,
+      rest: null,
+    };
+    const { fetch, calls } = fakeFetch({
+      [`POST ${org}/first-agents/start`]: { status: 201, body: made },
+      [`GET ${org}/first-delivery`]: { status: 200, body: { delivery } },
+      [`PUT ${org}/first-delivery`]: {
+        status: 200,
+        body: { delivery: { ...delivery, armedAt: "2026-11-27T12:00:00.000Z" } },
+      },
+    });
+    const api = createHttpApi({ fetch });
+    const input = { area: "support", name: "Iara", role: "Atendimento", task: "Ler os e-mails", apps: ["zendesk"] };
+    expect(await api.firstAgents.start("o1", input)).toEqual(made);
+    expect(await api.firstAgents.delivery("o1")).toEqual(delivery);
+    expect(await api.firstAgents.keepDelivery("o1", "a1")).toEqual({
+      ...delivery,
+      armedAt: "2026-11-27T12:00:00.000Z",
+    });
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      `POST ${org}/first-agents/start`,
+      `GET ${org}/first-delivery`,
+      `PUT ${org}/first-delivery`,
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(input);
+    expect(JSON.parse(String(calls[2]?.init.body))).toEqual({ agentId: "a1" });
+    const none = fakeFetch({ [`GET ${org}/first-delivery`]: { status: 200, body: { delivery: null } } });
+    expect(await createHttpApi({ fetch: none.fetch }).firstAgents.delivery("o1")).toBeNull();
+  });
+
+  test("an agent brought from another app as my first agent, in the place of the one made a moment ago", async () => {
+    const adopted = { agentId: "a2", handle: "bruno", channelId: "d1" };
+    const { fetch, calls } = fakeFetch({ [`POST ${org}/first-agents/adopt`]: { status: 200, body: adopted } });
+    expect(await createHttpApi({ fetch }).firstAgents.adopt("o1", { agentId: "a2", replace: "a1" })).toEqual(adopted);
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([`POST ${org}/first-agents/adopt`]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ agentId: "a2", replace: "a1" });
   });
 });

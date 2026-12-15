@@ -1,30 +1,39 @@
 import type { Agent, Channel } from "@agenteschat/client";
 import {
-  keys,
   useArchiveChannel,
   useDms,
+  useDuplicateChannel,
   useMarkChannelRead,
+  useMarkChannelUnread,
   useMuteChannel,
   usePeople,
   useRoles,
+  useUnarchiveChannel,
 } from "@agenteschat/client";
+import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { editsAgent, managesAgent, startsDm } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { can, leavesChannel, managesChannel } from "@agenteschat/client/lib/permissions";
+import { leavesChannel, managesChannel } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { leaves, removes } from "@agenteschat/client/lib/roles";
-import { useQueryClient } from "@tanstack/react-query";
+import { othersWroteLast } from "@agenteschat/client/lib/unread";
+import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useApi } from "@/api/context";
-import { useSidebarPins } from "@/hooks/useSidebarPins";
+import { useDirectory } from "@/hooks/useDirectory";
+import { useMyRoleIds } from "@/hooks/useMyRoleIds";
+import { useSidebarFavorites } from "@/hooks/useSidebarPins";
 import { requestChannelDetails } from "@/lib/channel-details";
 import { copyText, type MenuEntry } from "@/lib/context-menu";
+import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 import { useLiveStore } from "@/realtime/context";
+import { useArchiveAgentDialog } from "./ArchiveAgentDialog";
 import { useOpenAgentPanel } from "./agent-panel-context";
 import { useChannelActions } from "./channel-actions";
+import { useDeleteAgentDialog } from "./DeleteAgentDialog";
 import { useLeaveChannelWithUndo } from "./LeaveChannelDialog";
 import { useOrg } from "./org-context";
 import { useRemoveMemberDialog } from "./RemoveMember";
@@ -35,32 +44,28 @@ import { isStoppable, useStopRun } from "./StopRun";
  * "…": a channel, an agent, a person. Each lists only what the app does and what the viewer may do.
  */
 
-const linkTo = (path: string) => `${window.location.origin}${path}`;
+// The address people open, also from the desktop app's own server at its loopback address (ADR 0265 §5).
+const linkTo = (path: string) => `${publicOrigin()}${path}`;
 
 /** An archived channel back as it was (the archive's Desfazer, Canais arquivados' Restaurar): it opens again. */
 export function useRestoreChannel() {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const api = useApi();
-  const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
-  const [pending, setPending] = useState(false);
-  // The call's own promise, not a mutation's callbacks: Desfazer runs after the screen that archived it closed.
+  const unarchive = useUnarchiveChannel(org.id);
+  // Back in the channels at once (`useUnarchiveChannel`), so its page opens now and the answer comes as a toast. The
+  // call's own promise, not a mutation's callbacks: Desfazer runs after the screen that archived it closed. A refusal
+  // puts the lists back and says so once, from the app's own handler.
   const run = (channel: Pick<Channel, "id" | "name">, onDone?: () => void) => {
-    setPending(true);
-    void api.chat
-      .unarchive(org.id, channel.id)
-      .then(async () => {
-        onDone?.();
-        await qc.invalidateQueries({ queryKey: keys.channels(org.id) });
-        toast.show(t("channel.restored", { channel: channel.name }));
-        await navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: channel.id } });
-      })
-      .catch((e: unknown) => toast.show(errorText(t, e), "error"))
-      .finally(() => setPending(false));
+    onDone?.();
+    void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: channel.id } });
+    void unarchive.mutateAsync(channel.id).then(
+      () => toast.show(t(modeKey(org, "channel.restored"), { channel: channel.name })),
+      () => undefined,
+    );
   };
-  return { run, pending };
+  return { run, pending: unarchive.isPending };
 }
 
 /** "Arquivar canal" with "Desfazer" in its toast; leaves the channel's page when it was open. */
@@ -72,19 +77,22 @@ export function useArchiveChannelWithUndo() {
   const router = useRouter();
   const archive = useArchiveChannel(org.id);
   const restore = useRestoreChannel();
-  const run = (channel: Pick<Channel, "id" | "name">, onDone?: () => void) =>
-    archive.mutate(channel.id, {
-      onSuccess: () => {
-        onDone?.();
-        if (router.state.location.pathname.includes(`/c/${channel.id}`))
-          void navigate({ to: "/org/$orgId", params: { orgId: org.id } });
-        toast.show(t("channel.archived", { channel: channel.name }), "info", {
+  const run = (channel: Pick<Channel, "id" | "name">, onDone?: () => void) => {
+    // It leaves the lists at once, so its page goes now too. The call's own promise, not a mutation callback: the
+    // screen that archived it may be gone when the answer comes.
+    onDone?.();
+    if (router.state.location.pathname.includes(`/c/${channel.id}`))
+      void navigate({ to: "/org/$orgId", params: { orgId: org.id } });
+    void archive.mutateAsync(channel.id).then(
+      () =>
+        toast.show(t(modeKey(org, "channel.archived"), { channel: channel.name }), "info", {
           label: t("channelCategories.undo"),
           run: () => restore.run(channel),
-        });
-      },
-      onError: (e) => toast.show(errorText(t, e), "error"),
-    });
+        }),
+      // A refusal puts the channel back and says so once, from the app's own handler.
+      () => undefined,
+    );
+  };
   return { run, pending: archive.isPending };
 }
 
@@ -92,19 +100,34 @@ export function useArchiveChannelWithUndo() {
 function useMarkRead() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const toast = useToast();
   const mark = useMarkChannelRead(org.id);
-  return (channelId: string | undefined, unread: number): MenuEntry[] =>
-    channelId && unread > 0
-      ? [
-          {
-            kind: "item",
-            id: "mark-read",
-            label: t("contextMenu.markRead"),
-            icon: "check",
-            run: () => mark.mutate(channelId),
-          },
-        ]
-      : [];
+  const unmark = useMarkChannelUnread(org.id);
+  /** `othersWrote`: its newest message is someone else's, so there is something to mark unread. */
+  return (channelId: string | undefined, unread: number, othersWrote: boolean): MenuEntry[] =>
+    !channelId
+      ? []
+      : unread > 0
+        ? [
+            {
+              kind: "item",
+              id: "mark-read",
+              label: t("contextMenu.markRead"),
+              icon: "check",
+              run: () => mark.mutate(channelId),
+            },
+          ]
+        : othersWrote
+          ? [
+              {
+                kind: "item",
+                id: "mark-unread",
+                label: t("contextMenu.markUnread"),
+                icon: "unreads",
+                run: () => unmark.mutate(channelId, { onError: (e) => toast.show(errorText(t, e), "error") }),
+              },
+            ]
+          : [];
 }
 
 /** "Copiar @handle". */
@@ -118,7 +141,7 @@ function useCopyHandle() {
             kind: "item",
             id: "copy-handle",
             label: t("contextMenu.copyHandle", { handle }),
-            icon: "copy",
+            icon: "at",
             run: () => void copyText(`@${handle}`, () => toast.show(t("contextMenu.handleCopied"))),
           },
         ]
@@ -161,7 +184,7 @@ function useMention() {
 
 /**
  * A channel (sidebar row, channel header): mark read, its details (edit for who manages it), `extra` (the sidebar's
- * Mover para… and Nova categoria), copy link, archive.
+ * Mudar de setor), copy link, archive.
  */
 export function useChannelMenu() {
   const { t } = useTranslation();
@@ -172,12 +195,14 @@ export function useChannelMenu() {
   const mute = useMuteChannel(org.id);
   const archive = useArchiveChannelWithUndo();
   const leave = useLeaveChannelWithUndo();
-  const pins = useSidebarPins();
+  const favorites = useSidebarFavorites();
+  const duplicate = useDuplicateChannel(org.id);
   return (c: Channel, extra: MenuEntry[] = []): MenuEntry[] => {
     const manages = managesChannel(c, me.user.id, org);
     return [
-      { kind: "header", label: `#${c.name}` },
-      ...markRead(c.id, c.unreadCount ?? 0),
+      // A personal workspace's group conversation goes by its name as written (ADR 0159).
+      { kind: "header", label: isPersonal(org) ? c.name : `#${c.name}` },
+      ...markRead(c.id, c.unreadCount ?? 0, c.isMember && !c.muted && othersWroteLast(c.lastMessage, me.user.id)),
       // Muted, it never looks unread to me (a mention of me still counts).
       ...(c.isMember
         ? [
@@ -204,7 +229,28 @@ export function useChannelMenu() {
           void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: c.id } });
         },
       },
-      ...(c.isMember ? [pins.entry("channels", c.id)] : []),
+      // A new channel with its settings, people and agents, never its messages; it opens on its details to rename it.
+      ...(manages
+        ? ([
+            {
+              kind: "item",
+              id: "duplicate",
+              label: t("channel.duplicate"),
+              icon: "copy",
+              run: () =>
+                duplicate.mutate(c.id, {
+                  onSuccess: ({ channel: copy, left }) => {
+                    const said = t(modeKey(org, "channel.duplicated"), { channel: copy.name });
+                    toast.show(left > 0 ? `${said} ${t("channel.duplicatedLeft", { count: left })}` : said);
+                    requestChannelDetails(copy.id);
+                    void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: copy.id } });
+                  },
+                  onError: (e) => toast.show(errorText(t, e), "error"),
+                }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(c.isMember || c.visibility === "public" ? [favorites.entry("channel", c.id)] : []),
       ...extra,
       { kind: "separator" },
       {
@@ -237,9 +283,10 @@ export function useChannelMenu() {
 }
 
 /**
- * An agent (sidebar row, its face or name in a message, its card's ⋯): talk, its profile, its computer (`openComputer`,
- * where the caller knows this person may open it), mention, copy @, mark its DM read, edit (its owner and admins), its
- * link, stop while it works, its id.
+ * An agent (sidebar row, its face or name in a message, its card's ⋯): talk (where its DM opens for me, `startsDm`), its
+ * profile, its computer (`openComputer`, where the caller knows this person may open it), mention, copy @, mark its DM
+ * read, edit (who edits it), its link, stop while it works, archive and delete (who manages it, never the right hand),
+ * its id.
  */
 export function useAgentMenu() {
   const { t } = useTranslation();
@@ -254,19 +301,30 @@ export function useAgentMenu() {
   const copyHandle = useCopyHandle();
   const copyId = useCopyId();
   const mention = useMention();
-  const pins = useSidebarPins();
+  const favorites = useSidebarFavorites();
+  const myRoleIds = useMyRoleIds();
+  const dir = useDirectory(org.id);
+  const archiveDialog = useArchiveAgentDialog();
+  const deleteDialog = useDeleteAgentDialog();
   /** `extra`: the sidebar row's own items (Mudar de grupo), after Fixar no topo. */
   return (
-    a: Pick<Agent, "id" | "name" | "handle" | "ownerUserId" | "builtin">,
+    a: Pick<
+      Agent,
+      "id" | "name" | "handle" | "ownerUserId" | "ownerRoleId" | "builtin" | "canTalk" | "canManage" | "canEdit"
+    >,
     extra: MenuEntry[] = [],
     openComputer?: () => void,
   ): MenuEntry[] => {
     const dm = dms?.find((d) => d.with.id === a.id);
-    const edits = can(org, "manage_agents") || a.ownerUserId === me.user.id;
+    // Its owner and who manages it land on its settings; who only edits how it works (its "Quem pode editar", ADR 0085
+    // addendum of 2026-11-17) on its instructions.
+    // Its owner: the person, or whoever holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
+    const settles = managesAgent(a) || ownsAgentAs(a, me.user.id, myRoleIds);
+    const edits = settles || editsAgent(a);
     const working = Object.values(live.get().streams.runs).filter(
       (r) => r.agentId === a.id && isStoppable(r) && runs.canStop(r),
     );
-    const page = (tab?: "settings") =>
+    const page = (tab?: "settings" | "instructions") =>
       void navigate({
         to: "/org/$orgId/agents/$agentId",
         params: { orgId: org.id, agentId: a.id },
@@ -274,20 +332,32 @@ export function useAgentMenu() {
       });
     return [
       { kind: "header", label: a.name },
-      {
-        kind: "item",
-        id: "dm",
-        label: t("profile.dm"),
-        icon: "message",
-        run: () => void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: a.id } }),
-      },
-      {
-        kind: "item",
-        id: "profile",
-        label: t("profile.viewProfile"),
-        icon: "agent",
-        run: () => (openPanel ? openPanel(a.id) : page()),
-      },
+      // Its DM only where the server opens it for me to write: someone's private agent, or one I only edit, would refuse
+      // it (ADR 0085 addendum of 2026-11-17), and so would my roles without `dm_agents`.
+      ...(startsDm(org, a)
+        ? ([
+            {
+              kind: "item",
+              id: "dm",
+              label: t("profile.dm"),
+              icon: "message",
+              run: () =>
+                void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: a.id } }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      // A teammate's private agent whose page doesn't open for me: no way to a page that isn't there.
+      ...(hidesAgentPage(dir.agentById.get(a.id))
+        ? []
+        : ([
+            {
+              kind: "item",
+              id: "profile",
+              label: t("profile.viewProfile"),
+              icon: "agent",
+              run: () => (openPanel ? openPanel(a.id) : page()),
+            },
+          ] satisfies MenuEntry[])),
       ...(openComputer
         ? ([
             {
@@ -300,15 +370,21 @@ export function useAgentMenu() {
           ] satisfies MenuEntry[])
         : []),
       // The right hand has its own row on top of the sidebar.
-      ...(isRightHand(a) ? [] : [pins.entry("agents", a.id)]),
+      ...(isRightHand(a) ? [] : [favorites.entry("agent", a.id)]),
       ...mention(a.handle),
       ...copyHandle(a.handle),
-      ...markRead(dm?.channelId, dm?.unread ?? 0),
+      ...markRead(dm?.channelId, dm?.unread ?? 0, othersWroteLast(dm?.lastMessage, me.user.id)),
       ...extra,
       { kind: "separator" },
       ...(edits
         ? ([
-            { kind: "item", id: "edit", label: t("contextMenu.editAgent"), icon: "edit", run: () => page("settings") },
+            {
+              kind: "item",
+              id: "edit",
+              label: t("contextMenu.editAgent"),
+              icon: "edit",
+              run: () => page(settles ? "settings" : "instructions"),
+            },
           ] satisfies MenuEntry[])
         : []),
       {
@@ -334,6 +410,35 @@ export function useAgentMenu() {
             },
           ] satisfies MenuEntry[])
         : []),
+      // Out of the team, as its page's Arquivar and Apagar: who manages it (`requireAgentManager`); the right hand stays.
+      ...(managesAgent(a) && !isRightHand(a)
+        ? ([
+            { kind: "separator" },
+            ...(archiveDialog
+              ? ([
+                  {
+                    kind: "item",
+                    id: "archive",
+                    label: t("contextMenu.archiveAgent"),
+                    icon: "archiveBox",
+                    run: () => archiveDialog(a),
+                  },
+                ] satisfies MenuEntry[])
+              : []),
+            ...(deleteDialog
+              ? ([
+                  {
+                    kind: "item",
+                    id: "delete",
+                    label: t("contextMenu.deleteAgent"),
+                    icon: "trash",
+                    danger: true,
+                    run: () => deleteDialog({ id: a.id, name: a.name }),
+                  },
+                ] satisfies MenuEntry[])
+              : []),
+          ] satisfies MenuEntry[])
+        : []),
       ...copyId(a.id),
     ];
   };
@@ -355,7 +460,7 @@ export function usePersonMenu() {
   const copyHandle = useCopyHandle();
   const copyId = useCopyId();
   const mention = useMention();
-  const pins = useSidebarPins();
+  const favorites = useSidebarFavorites();
   const viewer = { role: org.role, rank: org.rank, userId: me.user.id, permissions: org.permissions };
   return (p: { userId: string; name: string; handle?: string | null }, openCard?: () => void): MenuEntry[] => {
     const dm = dms?.find((d) => d.with.id === p.userId);
@@ -382,10 +487,10 @@ export function usePersonMenu() {
             { kind: "item", id: "profile", label: t("profile.viewProfile"), icon: "person", run: openCard },
           ] satisfies MenuEntry[])
         : []),
-      ...(mine ? [] : [pins.entry("people", p.userId)]),
+      ...(mine ? [] : [favorites.entry("person", p.userId)]),
       ...mention(handle),
       ...copyHandle(handle),
-      ...markRead(dm?.channelId, dm?.unread ?? 0),
+      ...markRead(dm?.channelId, dm?.unread ?? 0, othersWroteLast(dm?.lastMessage, me.user.id)),
       ...(out
         ? ([
             { kind: "separator" },

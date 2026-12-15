@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { AgentAction, AgentProposalCard, Message, Proposal } from "@agenteschat/client";
+import type { AgentProposalCard, Message, Proposal } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import {
   ADA_ID,
@@ -21,7 +21,10 @@ import {
 import { notification } from "./fakes/notifications";
 import { renderApp, screen, settle } from "./render";
 
-/** The right hand's cards (ADR 0137): a teammate's settings, a new agent in one click, and "Pedir a um admin". */
+/**
+ * The right hand's cards (ADR 0137): a teammate's settings, which its review applies or leaves out (ADR 0219), and a
+ * new agent in one click.
+ */
 
 afterEach(() => {
   cleanup();
@@ -55,7 +58,25 @@ const settingsRow = (over: Partial<Proposal> = {}): Proposal => ({
   decider: { type: "admins" },
   createdAt: NOW.toISOString(),
   decidedBy: null,
+  decidedByAgent: null,
+  review: null,
+  reviewed: false,
+  undoable: false,
+  undoneBy: null,
+  undoneAt: null,
   decidedAt: null,
+  ...over,
+});
+
+/** What Lodi's review decided (ADR 0219): applied, and the viewer may undo it, unless `over` says otherwise. */
+const byReview = (over: Partial<Proposal> = {}): Partial<Proposal> => ({
+  status: "accepted",
+  reviewed: true,
+  decidedByAgent: { agentId: LODI_ID, name: "Lodi" },
+  review: "Pedido por quem cuida da Ada.",
+  reviewLocale: "pt-BR",
+  undoable: true,
+  decidedAt: NOW.toISOString(),
   ...over,
 });
 
@@ -132,12 +153,25 @@ const asMember = (state: FakeState) => {
   meWithRole(state, []);
   return state;
 };
+/** The agent's bubbles of a change (`ChangeInChat`), and their sentences. */
+const lines = () => [...document.querySelectorAll<HTMLElement>(".ag-chg")];
+const said = () => lines().map((l) => l.querySelector(".ag-chg__sentence")?.textContent);
+/** How a card ended, without the review's line under it. */
+const ending = (c: HTMLElement) => c.querySelector(".rq__result-text")?.textContent;
+/** Nothing on a card of proposals to decide it with (ADR 0219). */
+const noDecision = (c: HTMLElement) => {
+  for (const name of ["Aplicar", "Recusar", "Descartar", "Pedir a um admin", /^Arquivar/, /^Apagar/])
+    expect(within(c).queryByRole("button", { name })).toBeNull();
+  expect(within(c).queryByRole("switch")).toBeNull();
+};
+const decided = (state: FakeState) =>
+  state.calls.filter((x) => ["proposals.accept", "proposals.refuse", "proposals.ask"].includes(x.method));
 
 describe("a teammate's settings, on the right hand's card", () => {
-  test("who may decide reads each line then and proposed, and Aplicar applies it as them", async () => {
+  test("each line then and proposed while its review weighs it, with nothing to apply", async () => {
     const { state } = await go(withCard(seedState(), settingsRow()));
     const c = card("Mudar as configurações da Ada");
-    for (const shown of ["Propõe uma mudança", "A Ada no Haiku", "Ada · Configurações", "@ada · Dev"])
+    for (const shown of ["Proposta de mudança", "A Ada no Haiku", "Ada · Configurações", "@ada · Dev"])
       expect(c.textContent).toContain(shown);
     const lines = [...c.querySelectorAll(".rq__setting")].map((l) => [
       l.querySelector("dt")?.textContent,
@@ -148,64 +182,31 @@ describe("a teammate's settings, on the right hand's card", () => {
     expect(lines[1]?.[0]).toBe("Orçamento mensal");
     expect(lines[1]?.[1]).toContain("10");
     expect(lines[1]?.[2]).toContain("20");
-    await click(within(c).getByRole("button", { name: "Aplicar" }));
-    expect(state.calls.find((x) => x.method === "proposals.accept")?.args.slice(1, 2)).toEqual(["set-1"]);
-    // The same card: the lines it changed still there, who applied it where the buttons were.
-    const applied = card("Mudar as configurações da Ada");
-    expect(applied.classList.contains("rq--ended")).toBe(true);
-    expect([...applied.querySelectorAll(".rq__setting dt")].map((dt) => dt.textContent)).toEqual([
-      "Modelo",
-      "Orçamento mensal",
-    ]);
-    expect(applied.querySelector(".rq__answer-text")?.textContent).toBe("Aplicado por você");
-    expect(within(applied).queryByRole("button", { name: "Aplicar" })).toBeNull();
+    expect(c.textContent).toContain("Avaliando…");
+    expect(c.classList.contains("rq--ended")).toBe(false);
+    noDecision(c);
+    expect(decided(state)).toEqual([]);
   });
 
-  test("Descartar refuses it; once applied, Desfazer on its line undoes it", async () => {
-    const receipt: AgentAction = {
-      id: "act-1",
-      kind: "agent.settings_changed",
-      agentId: LODI_ID,
-      messageId: "m-set",
-      requestedByUserId: "u-walter",
-      target: { type: "agent", id: ADA_ID, title: "Ada" },
-      params: { proposalId: "set-1", agentName: "Ada", fields: ["model"] },
-      createdAt: NOW.toISOString(),
-      undoableUntil: new Date(Date.now() + HOUR).toISOString(),
-      undoneAt: null,
-      undoneByUserId: null,
-      redoneAt: null,
-    };
-    const applied = settingsRow({
-      status: "accepted",
-      undoActionId: "act-1",
-      decidedBy: { userId: "u-walter", name: "Walter" },
-      decidedAt: NOW.toISOString(),
-      canDecide: false,
-    });
-    const { state } = await go(withCard(seedState(), applied, { actions: [receipt] }));
-    const line = card("Mudar as configurações da Ada");
-    // The card says what was applied: no second receipt under it.
-    expect(document.querySelectorAll(".ac-receipt").length).toBe(0);
+  test("made: one quiet line with what changed, and Undo puts it back", async () => {
+    const { state } = await go(withCard(seedState(), settingsRow(byReview())));
+    expect(screen().queryByRole("group", { name: "Mudar as configurações da Ada" })).toBeNull();
+    expect(said()).toEqual(["Mudei as configurações de Ada"]);
+    const line = lines()[0] as HTMLElement;
+    expect(line.textContent).toContain("Modelo: ");
+    expect(line.textContent).toContain("Orçamento mensal: ");
     await click(within(line).getByRole("button", { name: "Desfazer" }));
-    expect(state.calls.some((x) => x.method === "actions.undo" && x.args[1] === "act-1")).toBe(true);
-    expect(card("Mudar as configurações da Ada").textContent).toContain("Desfeito");
+    expect(state.calls.find((x) => x.method === "proposals.undo")?.args).toEqual([ORG_ID, "set-1"]);
+    expect(lines()[0]?.querySelector(".ag-chg__state")?.textContent).toBe("Desfeito por você");
   });
 
-  test("a member who can't decide sends it to an admin, then reads whom it went to", async () => {
-    const state = asMember(withCard(seedState(), settingsRow({ canDecide: false })));
-    await go(state);
-    const c = card("Mudar as configurações da Ada");
-    expect(c.textContent).toContain("Só admins fazem essas mudanças");
-    expect(within(c).queryByRole("button", { name: "Aplicar" })).toBeNull();
-    await click(within(c).getByRole("button", { name: "Pedir a um admin" }));
-    expect(state.calls.some((x) => x.method === "proposals.ask" && x.args[1] === "set-1")).toBe(true);
-    const sent = card("Mudar as configurações da Ada");
-    expect(sent.textContent).toContain("Aguardando um admin");
-    expect(sent.textContent).toContain("Enviado para João");
+  test("a member reads the same line, with Undo only when the server says they may put it back", async () => {
+    await go(asMember(withCard(seedState(), settingsRow(byReview({ canDecide: false, undoable: false })))));
+    expect(said()).toEqual(["Mudei as configurações de Ada"]);
+    expect(screen().queryByRole("button", { name: "Desfazer" })).toBeNull();
   });
 
-  test("an agent asking for its own skill: the same card, on itself, sent on by a member who can't decide", async () => {
+  test("an agent asking for its own skill: the same card, on itself, left out by its review with why", async () => {
     const state = asMember(seedState());
     const dm = seedDm(state, { type: "agent", id: ADA_ID });
     const row = settingsRow({
@@ -213,6 +214,12 @@ describe("a teammate's settings, on the right hand's card", () => {
       canDecide: false,
       settings: [{ field: "skill", skillId: "s-excel", from: false, to: true, label: { to: "excel" } }],
       why: "Preciso da skill excel para ler a planilha.",
+      ...byReview({
+        status: "refused",
+        undoable: false,
+        decidedByAgent: { agentId: ADA_ID, name: "Ada" },
+        review: "A planilha abre sem essa skill.",
+      }),
     });
     state.proposals.push(row);
     state.messages.push({
@@ -224,29 +231,17 @@ describe("a teammate's settings, on the right hand's card", () => {
     });
     await go(state, `dm/agent/${ADA_ID}`);
     const c = card("Mudar as configurações da Ada");
-    for (const shown of [
-      "Propõe uma mudança",
-      "Preciso da skill excel",
-      "Ada · Configurações",
-      "Só admins mudam as skills de um agente",
-    ])
+    for (const shown of ["Propôs uma mudança", "Preciso da skill excel", "Ada · Configurações"])
       expect(c.textContent).toContain(shown);
     const lines = [...c.querySelectorAll(".rq__setting")].map((l) =>
       [l.querySelector("dt"), l.querySelector("s"), l.querySelector("b")].map((x) => x?.textContent),
     );
     expect(lines).toEqual([["Skill excel", "Desligada", "Ligada"]]);
-    expect(within(c).queryByRole("button", { name: "Aplicar" })).toBeNull();
-    await click(within(c).getByRole("button", { name: "Pedir a um admin" }));
-    expect(state.calls.some((x) => x.method === "proposals.ask" && x.args[1] === "set-1")).toBe(true);
-  });
-
-  test("one line about the model says only admins change it", async () => {
-    const row = settingsRow({
-      canDecide: false,
-      settings: [{ field: "model", from: "claude-sonnet-5-5", to: "claude-haiku-5-5" }],
-    });
-    await go(asMember(withCard(seedState(), row)));
-    expect(card("Mudar as configurações da Ada").textContent).toContain("Só admins mudam o modelo de um agente");
+    expect(ending(c)).toBe("Não aplicado pela Ada");
+    expect(c.querySelector(".rq__result-note")?.textContent).toBe("A planilha abre sem essa skill.");
+    expect(c.querySelector(".rq__result-mark[data-done]")).toBeNull();
+    expect(within(c).queryByRole("button", { name: "Desfazer" })).toBeNull();
+    noDecision(c);
   });
 
   test("out of date: nothing to apply, and Refazer asks the right hand again", async () => {
@@ -260,8 +255,11 @@ describe("a teammate's settings, on the right hand's card", () => {
     expect(sent?.body).toBe("Refaz o card da Ada com os valores de agora");
   });
 
-  test("in the inbox of whoever decides, the same card with Aplicar and Recusar", async () => {
-    const state = withCard(seedState(), settingsRow({ requestedBy: { userId: "u-joao", name: "João" } }));
+  test("a change sent on before reviews (an older inbox row): its line once made", async () => {
+    const state = withCard(
+      seedState(),
+      settingsRow({ requestedBy: { userId: "u-joao", name: "João" }, ...byReview({ undoable: false }) }),
+    );
     state.notifications = [
       notification({
         id: "n-ask",
@@ -275,10 +273,27 @@ describe("a teammate's settings, on the right hand's card", () => {
     await go(state, "notifications");
     const row = document.querySelector('[data-n="n-ask"]') as HTMLElement;
     expect(row.querySelector(".nt-what")?.textContent).toBe("João pede uma mudança em Ada");
-    const c = within(row).getByRole("group", { name: "Mudar as configurações da Ada" });
-    expect(within(c).getByRole("button", { name: "Aplicar" })).toBeTruthy();
-    await click(within(c).getByRole("button", { name: "Recusar" }));
-    expect(state.calls.some((x) => x.method === "proposals.refuse" && x.args[1] === "set-1")).toBe(true);
+    // The card is in the open item, beside the list (ADR 0218).
+    await click(row);
+    const read = document.querySelector(".ib-read") as HTMLElement;
+    expect(read.querySelector(".ag-chg__sentence")?.textContent).toBe("Mudei as configurações de Ada");
+  });
+
+  test("a workspace card sent on reads as a change asked for, never as a new agent", async () => {
+    const state = withCard(seedState(), settingsRow());
+    state.notifications = [
+      notification({
+        id: "n-invite",
+        kind: "change_request",
+        waiting: true,
+        actors: [{ type: "user", id: "u-joao" }],
+        source: { action: "invite_people", agentId: LODI_ID, label: "bia@example.com" },
+        latest: { text: "bia@example.com" },
+      }),
+    ];
+    await go(state, "notifications");
+    const row = document.querySelector('[data-n="n-invite"]') as HTMLElement;
+    expect(row.querySelector(".nt-what")?.textContent).toBe("João pede uma mudança no workspace");
   });
 });
 
@@ -308,78 +323,41 @@ const withRemoval = (state: FakeState, over: Partial<Proposal> = {}, extra: Part
 };
 
 describe("archiving several agents, on one card", () => {
-  test("lists them all, Arquivar todos, and a switch leaves one out", async () => {
+  test("lists them all, saying its review is weighing them, with nothing to decide", async () => {
     const { state } = await go(withRemoval(seedState()));
     const c = card("Arquivar 2 agentes?");
     for (const shown of ["Vamos recomeçar o time do zero.", "Ada", "Atlas", "@ada"])
       expect(c.textContent).toContain(shown);
-    expect(within(c).getByRole("button", { name: "Arquivar todos" })).toBeTruthy();
-    await click(within(c).getByRole("switch", { name: "Incluir Atlas" }));
-    await click(within(card("Arquivar 2 agentes?")).getByRole("button", { name: "Arquivar 1" }));
-    const accepted = state.calls.filter((x) => x.method === "proposals.accept").map((x) => x.args[1]);
-    expect(accepted).toEqual(["rm-0"]);
+    expect(c.textContent).toContain("Avaliando…");
+    expect([...c.querySelectorAll(".proposal-row__status")].map((x) => x.textContent)).toEqual([
+      "Avaliando…",
+      "Avaliando…",
+    ]);
+    noDecision(c);
+    expect(decided(state)).toEqual([]);
   });
 
-  test("deleting for good asks for how many, typed, before any row is decided", async () => {
-    const { state } = await go(withRemoval(seedState(), { settings: [{ field: "delete", from: false, to: true }] }));
-    await click(within(card("Apagar 2 agentes para sempre?")).getByRole("button", { name: "Apagar todos" }));
-    expect(state.calls.some((x) => x.method === "proposals.accept")).toBe(false);
-    const dialog = screen().getByRole("dialog");
-    expect(dialog.textContent).toContain("Ada, Atlas");
-    const confirm = within(dialog).getByRole("button", { name: "Apagar" }) as HTMLButtonElement;
-    expect(confirm.disabled).toBe(true);
-    await act(async () => {
-      fireEvent.change(within(dialog).getByLabelText("Digite 2 para confirmar"), { target: { value: "2" } });
-    });
-    await click(confirm);
-    const accepted = state.calls.filter((x) => x.method === "proposals.accept").map((x) => x.args[1]);
-    expect(accepted).toEqual(["rm-0", "rm-1"]);
-  });
-
-  test("a member who can't archive sends every row to an admin", async () => {
-    const state = asMember(withRemoval(seedState(), { canDecide: false }));
+  test("archived: one sentence, a line each, with its own Undo", async () => {
+    const state = withRemoval(seedState(), byReview());
     await go(state);
-    const c = card("Arquivar 2 agentes?");
-    expect(c.textContent).toContain("Só admins arquivam um agente");
-    expect(within(c).queryByRole("button", { name: "Arquivar todos" })).toBeNull();
-    await click(within(c).getByRole("button", { name: "Pedir a um admin" }));
-    const asked = state.calls.filter((x) => x.method === "proposals.ask").map((x) => x.args[1]);
-    expect(asked).toEqual(["rm-0", "rm-1"]);
-    expect(card("Arquivar 2 agentes?").textContent).toContain("Enviado para");
+    expect(said()).toEqual(["Mudei as configurações de Ada e Atlas"]);
+    const rows = [...(lines()[0] as HTMLElement).querySelectorAll<HTMLElement>(".ag-chg__row")];
+    expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["Ada", "Atlas"]);
+    await click(within(rows[1] as HTMLElement).getByRole("button", { name: "Desfazer" }));
+    expect(state.calls.filter((x) => x.method === "proposals.undo").map((x) => x.args[1])).toEqual(["rm-1"]);
   });
 
-  test("archived: who did it, and Desfazer brings them all back", async () => {
-    const receipt = (id: string, agentId: string, name: string): AgentAction => ({
-      id,
-      kind: "agent.settings_changed",
-      agentId: LODI_ID,
-      messageId: "m-rm",
-      requestedByUserId: "u-walter",
-      target: { type: "agent", id: agentId, title: name },
-      params: { proposalId: id, agentName: name, fields: ["archive"] },
-      createdAt: NOW.toISOString(),
-      undoableUntil: new Date(Date.now() + HOUR).toISOString(),
-      undoneAt: null,
-      undoneByUserId: null,
-      redoneAt: null,
+  test("deleting asks once for all of them, saying what goes, and nothing happens before the click", async () => {
+    const state = withRemoval(seedState(), {
+      settings: [{ field: "delete", from: false, to: true }],
+      applicable: true,
     });
-    const state = withRemoval(
-      seedState(),
-      {
-        status: "accepted",
-        canDecide: false,
-        decidedBy: { userId: "u-walter", name: "Walter" },
-        decidedAt: NOW.toISOString(),
-      },
-      { actions: [receipt("act-a", ADA_ID, "Ada"), receipt("act-b", ATLAS_ID, "Atlas")] },
-    );
-    for (const p of state.proposals) if (p.id.startsWith("rm-")) p.undoActionId = p.id === "rm-0" ? "act-a" : "act-b";
     await go(state);
-    const c = card("Arquivar 2 agentes?");
-    expect(c.querySelector(".rq__answer-text")?.textContent).toBe("Aplicado por você");
-    expect([...c.querySelectorAll(".proposal-row__name")].map((b) => b.textContent)).toEqual(["Ada", "Atlas"]);
-    await click(within(c).getByRole("button", { name: "Desfazer" }));
-    expect(state.calls.some((x) => x.method === "actions.undoMessage" && x.args[1] === "m-rm")).toBe(true);
+    const c = card("Apago Ada e Atlas para sempre?");
+    expect(c.textContent).toContain("Instruções, memória e rotinas vão embora para sempre.");
+    expect(decided(state)).toEqual([]);
+    await click(within(c).getByRole("button", { name: "Apagar" }));
+    expect(decided(state).map((x) => x.args[1])).toEqual(["rm-0", "rm-1"]);
   });
 });
 

@@ -1,15 +1,25 @@
-import { type Database, type Executor, eq, schema } from "@agenteschat/db";
-import { isAutoModel, MODEL_TIERS, type ModelTier, modelForTier, modelInfo } from "@agenteschat/providers";
+import { and, type Database, desc, type Executor, eq, isNull, schema } from "@agenteschat/db";
+import {
+  endpointModelId,
+  isAutoModel,
+  MODEL_TIERS,
+  type ModelTier,
+  modelForTier,
+  modelInfo,
+  parseCustomModel,
+} from "@agenteschat/providers";
 import type { Agent } from "./agents";
 import { agentBrainSummaries, brainOf, CLAUDE_CODE_MODELS } from "./brain-settings";
 import type { BrainPlan } from "./brains/select";
 import type { BrainKind } from "./brains/types";
 import { caches } from "./cache";
-import { usableCredentialRow } from "./credentials";
+import { defaultCredentials, usableCredentialRow } from "./credentials";
 import { cutText } from "./format";
-import type { Judge } from "./judge";
+import type { Judge, JudgeGroup } from "./judge";
 import { missionOfThread } from "./missions";
+import { isRightHand } from "./right-hand";
 import { orgModelProvider } from "./router";
+import type { PreviousRun } from "./tool-loading";
 
 /**
  * "Automático": an agent whose model (or effort) is `auto` gets them
@@ -28,8 +38,13 @@ import { orgModelProvider } from "./router";
 export type AutoEffort = "low" | "medium" | "high";
 export const AUTO_EFFORTS: readonly AutoEffort[] = ["low", "medium", "high"];
 
-/** The judge answers within this, or the run starts on the medium tier with medium effort. */
-export const AUTO_MODEL_TIMEOUT_MS = 1500;
+/**
+ * The judge answers within this (or until the run's context is built, when later), or the run starts on the medium
+ * tier with medium effort.
+ */
+export const AUTO_MODEL_TIMEOUT_MS = 800;
+
+export const AUTO_SOURCES = ["judge", "timeout", "error", "none", "kept", "conversation"] as const;
 
 /** What the judge decided for a run (or why it fell back). */
 export interface AutoChoice {
@@ -37,8 +52,17 @@ export interface AutoChoice {
   effort: AutoEffort;
   /** One line, for the run's `context` step. */
   reason: string;
-  /** "judge", or why it is medium/medium ("timeout", "error", "none": no judge, "kept": resumed without one). */
-  source: "judge" | "timeout" | "error" | "none" | "kept";
+  /**
+   * "judge", or why it is medium/medium ("timeout", "error", "none": no judge, "kept": resumed without one), or
+   * "conversation": the previous run's here, kept (`keptAutoChoice`).
+   */
+  source: (typeof AUTO_SOURCES)[number];
+  /** The judge's probability for `tier`, where it gave one. */
+  tierP?: number;
+  /** The judge's probability for `effort`, where it gave one and its pick stood. */
+  effortP?: number;
+  /** When the judge chose what this run thinks with (ms): a kept choice carries its run's (`keptAutoChoice`). */
+  chosenAt?: number;
 }
 
 /** Kept on the transcript: the choice and the API model it mapped to (stable if the keys change mid-run). */
@@ -47,7 +71,7 @@ export interface AutoModelRecord extends AutoChoice {
 }
 
 /** What a run that couldn't ask thinks with: the everyday model, ordinary effort. */
-export function fallbackChoice(source: Exclude<AutoChoice["source"], "judge">): AutoChoice {
+export function fallbackChoice(source: Exclude<AutoChoice["source"], "judge" | "conversation">): AutoChoice {
   const why: Record<typeof source, string> = {
     timeout: "The judge didn't answer in time",
     error: "The judge failed",
@@ -61,17 +85,31 @@ export function fallbackChoice(source: Exclude<AutoChoice["source"], "judge">): 
 const ACTING =
   "acting for the person with tools (opening a site, taking a screenshot, clicking or filling in a page, running a command, changing files, sending something)";
 
+/** Never the small tier either: a doubt reads like a short question, yet the answer means checking the work again. */
+const CHECKING = 'doubting or questioning an earlier answer or result ("are you sure?", "why did that happen?")';
+
+/** Never the small tier either: a short message that moves work along reads like a quick turn and is not one. */
+const GOING_ON =
+  'a go-ahead or \'continue\' ("ok", "next", "pode seguir"), the next step of work already under way, setting up, configuring or testing something, or handing work to others and following it';
+
+/** The large tier: what a person publishes or hands a client reads as everyday writing to the judge and is not. */
+const CONTENT =
+  "writing or revising content for publication or for a client (a post, a caption, a script, a video or design brief, copy)";
+
+/** The large tier too: a short "I didn't like it" reads as everyday work, yet the tier just used fell short. */
+const REWORK =
+  "redoing work the person rejected, corrected or asked to change, or a brief that says an earlier result was rejected";
+
 const TIER_CRITERIA: Record<ModelTier, string> = {
-  small: `A quick, simple turn that only answers: a greeting or thanks, a short factual answer, a status, a yes/no. Little reasoning. Never ${ACTING}.`,
-  medium: `Everyday work: an answer that needs some care, ${ACTING}, a few tool calls, a summary, an ordinary fix, document or routine check.`,
-  large:
-    "Hard or high-stakes work: deep reasoning, a long multi-step task, planning, a subtle bug, writing or reviewing substantial code, or a mistake would be costly.",
+  small: `A quick, simple turn that only answers: a greeting or thanks, a short factual answer, a status, a yes/no to a plain question. Little reasoning. Never ${GOING_ON}. Never ${CHECKING}. Never ${ACTING}.`,
+  medium: `Everyday work: an answer that needs some care, ${ACTING}, ${GOING_ON}, a few tool calls, a summary, an ordinary fix, document or routine check. Never ${CONTENT}. Never ${REWORK}.`,
+  large: `Hard or high-stakes work: deep reasoning, a long multi-step task, planning, a subtle bug, writing or reviewing substantial code, ${CONTENT}, ${REWORK}, or a mistake would be costly.`,
 };
 
 const EFFORT_CRITERIA: Record<AutoEffort, string> = {
   low: "Answer right away: the task is clear and short.",
   medium: "Think enough for an ordinary task.",
-  high: "Think carefully and check the work: the task is hard, ambiguous or long.",
+  high: "Think carefully and check the work: the task is hard, ambiguous or long, or the person rejected an earlier result.",
 };
 
 const TIER_REASON: Record<ModelTier, string> = {
@@ -107,13 +145,43 @@ export async function chooseAutoModel(
     /** It has tools beyond the conversation. */
     tools: boolean;
     timeoutMs?: number;
+    /** The judge has until this settles too (the run's context is built): the run waits for it anyway. */
+    until?: Promise<void>;
+    /** Asked with the run's other start judgments (`JudgeGroup`). */
+    group?: JudgeGroup;
+    /**
+     * The same work every time (a routine's prompt, `routineAutoModel`'s key): a choice the judge made for it stands
+     * for a day, unasked.
+     */
+    cacheKey?: string;
   },
 ): Promise<AutoChoice> {
+  if (!input.cacheKey) return askAutoChoice(judge, input);
+  let asked = false;
+  const choice = (await caches.routineAutoModel.getOrLoad(
+    input.cacheKey,
+    () => {
+      asked = true;
+      return askAutoChoice(judge, input);
+    },
+    (c) => (c as AutoChoice).source === "judge",
+  )) as AutoChoice;
+  if (!asked) input.group?.skip("auto_model");
+  return choice;
+}
+
+async function askAutoChoice(
+  judge: Judge,
+  input: Omit<Parameters<typeof chooseAutoModel>[1], "cacheKey">,
+): Promise<AutoChoice> {
   const about =
-    "An AI agent of a team (`agent`) is about to work on `message` (`recent` is what was said before it; `run` says whether a routine started it in the background, whether it is part of a mission, whether it works on a computer with files and a shell, and whether it has tools). Missions and code work usually need more; greetings and quick questions the least.";
+    "An AI agent of a team (`agent`) is about to work on `message` (`recent` is what was said before it; `run` says whether a routine started it in the background, whether it is part of a mission, whether it works on a computer with files and a shell, and whether it has tools). Missions, code work, content for publication and redoing rejected work usually need more; greetings and quick questions the least.";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), input.timeoutMs ?? AUTO_MODEL_TIMEOUT_MS);
+    timer = setTimeout(
+      () => void Promise.resolve(input.until).then(() => resolve("timeout")),
+      input.timeoutMs ?? AUTO_MODEL_TIMEOUT_MS,
+    );
   });
   try {
     const answers = await Promise.race([
@@ -122,6 +190,7 @@ export async function chooseAutoModel(
         agentId: input.agentId,
         runId: input.runId,
         kind: "auto_model",
+        ...(input.group ? { group: input.group } : {}),
         state: {
           agent: {
             name: input.agent.name,
@@ -159,9 +228,25 @@ export async function chooseAutoModel(
       return fallbackChoice("error");
     }
     const tierP = percent(answers.tier?.probabilities?.[tier]);
-    const effortP = percent(answers.effort?.probabilities?.[effort]);
-    const reason = `${TIER_REASON[tier]}${tierP}; ${effort} effort${effortP}.`;
-    return { tier, effort, reason: reason.charAt(0).toUpperCase() + reason.slice(1), source: "judge" };
+    const sure = answers.effort?.probabilities?.[effort];
+    const unsureHigh =
+      effort === "high" && tier !== "large" && !input.routine && !input.mission && (sure ?? 1) < AUTO_HIGH_P;
+    const effortWhy = unsureHigh
+      ? `medium effort (high not sure enough${percent(sure)})`
+      : `${effort} effort${percent(sure)}`;
+    const reason = `${TIER_REASON[tier]}${tierP}; ${effortWhy}.`;
+    const p = answers.tier?.probabilities?.[tier];
+    return flooredAutoChoice(
+      {
+        tier,
+        effort: unsureHigh ? "medium" : effort,
+        reason: reason.charAt(0).toUpperCase() + reason.slice(1),
+        source: "judge",
+        ...(typeof p === "number" ? { tierP: p } : {}),
+        ...(typeof sure === "number" && !unsureHigh ? { effortP: sure } : {}),
+      },
+      input,
+    );
   } catch {
     return fallbackChoice("error");
   } finally {
@@ -169,9 +254,90 @@ export async function chooseAutoModel(
   }
 }
 
+/**
+ * The small tier only when the judge is this sure of it, else the medium one. A miss there costs a turn that stops at
+ * its first step (with a long tool list the smallest models give up on the task); a miss the other way costs a few
+ * cents.
+ */
+export const AUTO_SMALL_P = 0.75;
+
+/**
+ * High effort below the large tier only when the judge is this sure of it, else medium, where a person waits on the
+ * reply: higher effort thinks longer and makes more tool calls on the same task. Measured in production
+ * (2026-11-24 to 26, a person's message on the medium tier): half of the judge's high picks came under 60%, and a
+ * reply took a median 32 s at high against 21 s at medium on Claude Code, 52 s against 35 s on Codex. Medium is what
+ * Claude's own guidance starts agentic work at on Sonnet 5.5 and Opus 5.5's default. Routines and missions, with
+ * nobody waiting, keep the judge's pick, and the large tier keeps its effort.
+ */
+export const AUTO_HIGH_P = 0.6;
+
+/**
+ * The floor under a judged tier: a small one the judge isn't sure of, or one in a mission (its main session works
+ * through a plan), runs medium. Every other choice stands.
+ */
+export function flooredAutoChoice(choice: AutoChoice, run: { mission: boolean }): AutoChoice {
+  if (choice.source !== "judge" || choice.tier !== "small") return choice;
+  if (!run.mission && (choice.tierP ?? 1) >= AUTO_SMALL_P) return choice;
+  const why = run.mission ? "part of a mission" : `small not sure enough${percent(choice.tierP)}`;
+  const { tierP: _, ...rest } = choice;
+  return { ...rest, tier: "medium", reason: `Everyday work (${why}); ${choice.effort} effort.` };
+}
+
+/** How long a conversation keeps its "Automático" choice: the prompt cache's longest life (`cacheTtl` 1h). */
+export const AUTO_KEEP_MS = 60 * 60_000;
+/** A bigger tier, or more effort on the same tier, replaces the kept choice only when the judge is this sure. */
+export const AUTO_UPGRADE_P = 0.6;
+
+/**
+ * Within `AUTO_KEEP_MS` of when the judge chose for the agent's earlier run in this conversation (not of that run's
+ * end, so a busy conversation asks again every hour), that choice stands: another model or effort reads the whole
+ * prompt again uncached. Replaced by a bigger tier, or more effort on the same tier, the judge is sure of, and by a
+ * judged small tier (its uncached read costs about what the big tier's cached one does). A small tier is never kept:
+ * its prompt is cheap to read again, and it is the tier that falls short. A medium one, less effort or a judge that
+ * didn't answer waits for the hour.
+ */
+export function keptAutoChoice(
+  choice: AutoChoice,
+  previous: Pick<PreviousRun, "updatedAt" | "autoModel"> | null,
+  now = Date.now(),
+): AutoChoice {
+  const judged = choice.source === "judge" ? { ...choice, chosenAt: now } : choice;
+  const kept = previous?.autoModel;
+  const tier = kept?.tier as ModelTier;
+  const effort = kept?.effort as AutoEffort;
+  // A fallback (timeout, error) is no choice the judge made: nothing to keep.
+  if (!previous || (kept?.source !== "judge" && kept?.source !== "conversation")) return judged;
+  // A choice kept from before `chosenAt` was recorded dates from its run's end.
+  const chosenAt = typeof kept.chosenAt === "number" ? kept.chosenAt : previous.updatedAt.getTime();
+  if (now - chosenAt >= AUTO_KEEP_MS) return judged;
+  if (!MODEL_TIERS.includes(tier) || !AUTO_EFFORTS.includes(effort) || tier === "small") return judged;
+  if (choice.source === "judge") {
+    if (tier === choice.tier && effort === choice.effort) return judged;
+    if (choice.tier === "small") return judged;
+    const bigger = MODEL_TIERS.indexOf(choice.tier) > MODEL_TIERS.indexOf(tier);
+    if (bigger && (choice.tierP ?? 1) >= AUTO_UPGRADE_P) return judged;
+    const harder = choice.tier === tier && AUTO_EFFORTS.indexOf(choice.effort) > AUTO_EFFORTS.indexOf(effort);
+    if (harder && (choice.effortP ?? 1) >= AUTO_UPGRADE_P) return judged;
+  }
+  return {
+    tier,
+    effort,
+    reason: `Kept from the previous run here (asked: ${choice.tier} tier, ${choice.effort} effort).`,
+    source: "conversation",
+    chosenAt,
+  };
+}
+
 // ── One decision, mapped per brain ───────────────────────────────────────────
 
-type AutoAgent = Pick<Agent, "model" | "brain" | "brainModel" | "brainEffort">;
+type AutoAgent = Pick<Agent, "model" | "brain" | "brainModel" | "brainEffort"> & { builtin?: string | null };
+
+/**
+ * The agent's `auto` API model thinks in a run on `kind`: on the API brain, or as the right hand's stand-in on its key
+ * (the only computer brain the API stands in for). A computer brain whose model and effort are both pinned asks nothing.
+ */
+const autoApiModelFor = (agent: AutoAgent, kind: BrainKind) =>
+  isAutoModel(agent.model) && (kind === "model" || isRightHand(agent));
 
 /** The agent's effort is `auto` and it applies to this brain (its own computer brain, like `brainEffortFor`). */
 const autoEffortFor = (agent: AutoAgent, kind: BrainKind) =>
@@ -179,12 +345,12 @@ const autoEffortFor = (agent: AutoAgent, kind: BrainKind) =>
 
 /** Some setting of the agent is `auto`: the judge is asked early, while the run's context is built. */
 export const autoWanted = (agent: AutoAgent) =>
-  isAutoModel(agent.model) ||
+  autoApiModelFor(agent, brainOf(agent.brain)) ||
   (brainOf(agent.brain) !== "model" && (isAutoModel(agent.brainModel) || isAutoModel(agent.brainEffort)));
 
-/** This run needs a choice: its API model (also what a fallback to the API uses), its brain's model or effort. */
+/** This run needs a choice: its API model, its brain's model or effort. */
 export const needsAutoChoice = (agent: AutoAgent, plan: Pick<BrainPlan, "kind" | "model">) =>
-  isAutoModel(agent.model) || isAutoModel(plan.model) || autoEffortFor(agent, plan.kind);
+  autoApiModelFor(agent, plan.kind) || isAutoModel(plan.model) || autoEffortFor(agent, plan.kind);
 
 /** A computer brain's model for a tier: Claude Code's alias (`haiku`, `sonnet`, `opus`), a Codex model. */
 export function brainModelForTier(kind: BrainKind, tier: ModelTier): string | undefined {
@@ -198,7 +364,7 @@ export function brainModelForTier(kind: BrainKind, tier: ModelTier): string | un
 
 /** What auto sets for a run with this plan. */
 export interface AutoApplied {
-  /** The API model, when the agent's model is `auto` (the model brain, and a fallback to it). */
+  /** The API model, when the agent's model is `auto`. */
   apiModel?: string;
   /** The computer brain's model, when it is `auto` (undefined with `auto` set: the CLI's default). */
   brainModel?: string;
@@ -221,17 +387,37 @@ export async function orgAutoModels(db: Executor, orgId: string): Promise<AutoMo
 }
 
 /**
- * The API model for a tier on `provider`'s key: the workspace's own (`tiers`) while that provider lists it, else its
- * line's. Null for OpenRouter before its list is read: its line is the list, and another provider's model would need
- * another key.
+ * A workspace endpoint's models as Automático reads them (ADR 0146): the credential whose key calls them, and the
+ * models its admin chose with each one's last test call (`check`).
+ */
+export interface AutoEndpoint {
+  credentialId: string;
+  models: readonly { id: string; check?: "ok" | "no_tools" | "failed" }[];
+}
+
+/**
+ * The API model for a tier on `provider`'s key: the workspace's own (`tiers`) while it is still on that line, else its
+ * line's. A workspace endpoint has no line in the catalog (ADR 0146): one of its own models stands for the tier, since
+ * only its key can call them and the Anthropic fallback below would be refused as no AI. Null for a `custom` provider
+ * with no endpoint, and for OpenRouter before its list is read: its line is the list, and another provider's model
+ * would need another key.
  */
 export function autoModelFor(
   provider: string,
   tier: ModelTier,
   tiers?: Partial<Record<ModelTier, string>>,
+  endpoint?: AutoEndpoint | null,
 ): string | null {
   const own = tiers?.[tier];
-  if (own && modelInfo(own)?.provider === provider) return own;
+  // Another provider's (or another endpoint's) model needs another key: only this line's own pick stands.
+  const ownHere = own
+    ? provider === "custom"
+      ? endpoint?.credentialId === parseCustomModel(own)?.credentialId
+      : modelInfo(own)?.provider === provider && !modelInfo(own)?.estimated
+    : false;
+  if (own && ownHere) return own;
+  // An endpoint declares no catalog tiers: its one best model answers for every tier.
+  if (provider === "custom") return endpoint ? endpointModelId(endpoint.credentialId, endpoint.models) : null;
   return modelForTier(provider, tier) ?? (provider === "openrouter" ? null : modelForTier("anthropic", tier));
 }
 
@@ -239,8 +425,8 @@ export function autoModelFor(
  * Maps a choice onto the run's brain (the one place that does): the API model
  * for the tier on `provider`'s key (`autoModelFor`), Claude Code's alias,
  * Codex's model, and the effort where the agent left it to auto. The API brain
- * takes the effort only when its model is auto (it has no effort setting of its
- * own). `apiModel` from a resumed run's record wins, so the run keeps its model.
+ * takes the effort when its model is auto (a fixed model keeps the agent's own,
+ * `brainEffortFor`). `apiModel` from a resumed run's record wins, so the run keeps its model.
  */
 export function autoApplied(
   agent: AutoAgent,
@@ -248,10 +434,11 @@ export function autoApplied(
   choice: Pick<AutoModelRecord, "tier" | "effort" | "apiModel">,
   provider: string,
   tiers?: Partial<Record<ModelTier, string>>,
+  endpoint?: AutoEndpoint | null,
 ): AutoApplied {
   const out: AutoApplied = {};
-  if (isAutoModel(agent.model)) {
-    const model = choice.apiModel ?? autoModelFor(provider, choice.tier, tiers);
+  if (autoApiModelFor(agent, plan.kind)) {
+    const model = choice.apiModel ?? autoModelFor(provider, choice.tier, tiers, endpoint);
     if (model) out.apiModel = model;
   }
   if (plan.kind === "model") {
@@ -281,17 +468,63 @@ export function withAuto<A extends AutoAgent>(
   return { agent: applied.apiModel ? { ...agent, model: applied.apiModel } : agent, plan: next };
 }
 
+/** The endpoint of a stored key, as Automático maps its tiers onto it; null for any other provider or a key without one. */
+const endpointOf = (row: Awaited<ReturnType<typeof usableCredentialRow>>): AutoEndpoint | null => {
+  const endpoint = row?.options.endpoint;
+  return row?.provider === "custom" && endpoint ? { credentialId: row.id, models: endpoint.models } : null;
+};
+
 /**
- * The provider whose line an `auto` API model comes from: the agent's own
- * key's (unless revoked), else the organization's (`orgModelProvider`: its
- * default key's, its newest key's, else Anthropic).
+ * The workspace's endpoint key behind `orgModelProvider`'s `custom` answer, in the order that reads the provider from:
+ * its default key, else the newest one it has.
  */
-export async function autoProvider(db: Executor, agent: Pick<Agent, "orgId" | "credentialId">): Promise<string> {
+async function orgEndpointKey(db: Executor, orgId: string) {
+  const { legacy } = await defaultCredentials(db, orgId);
+  const def = legacy ? await usableCredentialRow(db, orgId, legacy) : null;
+  // A live default is where `orgModelProvider` read the provider from; a revoked one leaves the newest key.
+  if (def) return def.provider === "custom" ? def : null;
+  const [newest] = await db
+    .select({ id: schema.providerCredentials.id })
+    .from(schema.providerCredentials)
+    .where(and(eq(schema.providerCredentials.orgId, orgId), isNull(schema.providerCredentials.revokedAt)))
+    .orderBy(desc(schema.providerCredentials.createdAt))
+    .limit(1);
+  const row = newest ? await usableCredentialRow(db, orgId, newest.id) : null;
+  return row?.provider === "custom" ? row : null;
+}
+
+/** What an `auto` API model thinks with: the provider of its key, and the endpoint whose own models stand for its tier. */
+export interface AutoLine {
+  provider: string;
+  /** With `custom`: the workspace endpoint's models (ADR 0146). */
+  endpoint?: AutoEndpoint;
+}
+
+/**
+ * The line an `auto` API model comes from: the agent's own key's (unless revoked), else the organization's
+ * (`orgModelProvider`: its default key's, its newest key's, else Anthropic) — with the workspace endpoint behind it, so a
+ * `custom` key resolves to a model only that key can call.
+ */
+export async function autoLine(db: Executor, agent: Pick<Agent, "orgId" | "credentialId">): Promise<AutoLine> {
   if (agent.credentialId) {
     const own = await usableCredentialRow(db, agent.orgId, agent.credentialId);
-    if (own) return own.provider;
+    if (own) {
+      const endpoint = endpointOf(own);
+      return { provider: own.provider, ...(endpoint ? { endpoint } : {}) };
+    }
   }
-  return orgModelProvider(db, agent.orgId);
+  const provider = await orgModelProvider(db, agent.orgId);
+  if (provider !== "custom") return { provider };
+  const endpoint = endpointOf(await orgEndpointKey(db, agent.orgId));
+  return { provider, ...(endpoint ? { endpoint } : {}) };
+}
+
+/**
+ * The provider whose line an `auto` API model comes from (`autoLine`): the agent's own key's (unless revoked), else the
+ * organization's (`orgModelProvider`: its default key's, its newest key's, else Anthropic).
+ */
+export async function autoProvider(db: Executor, agent: Pick<Agent, "orgId" | "credentialId">): Promise<string> {
+  return (await autoLine(db, agent)).provider;
 }
 
 /**
@@ -308,7 +541,11 @@ export async function agentBrainLines(
   const out = await agentBrainSummaries(db, viewerId, orgId, agents);
   for (const a of agents) {
     const line = out.get(a.id);
-    if (line?.kind === "model" && isAutoModel(a.model)) out.set(a.id, { ...line, maker: await autoProvider(db, a) });
+    if (line?.kind !== "model" || !isAutoModel(a.model)) continue;
+    const { provider, endpoint } = await autoLine(db, a);
+    // An endpoint key with no model to call fails every run as no AI (`modelReady`): it names no maker.
+    if (provider === "custom" && !autoModelFor(provider, "medium", undefined, endpoint)) continue;
+    out.set(a.id, { ...line, maker: provider });
   }
   return out;
 }
