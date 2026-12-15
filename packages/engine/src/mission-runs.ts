@@ -1,7 +1,9 @@
 import { and, type Executor, eq, inArray, schema, sql } from "@agenteschat/db";
+import { samePrincipal } from "./authority";
 import { enqueue } from "./outbox";
 import { holdsMessages } from "./run-hold";
 import { ACTIVE_RUN_STATUSES, queueOnRun } from "./run-inbox";
+import { runState } from "./run-state";
 
 const { agentRuns } = schema;
 
@@ -32,7 +34,7 @@ export async function enqueueRunJob(
       id: agentRuns.id,
       orgId: agentRuns.orgId,
       status: agentRuns.status,
-      waitCode: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'code'`,
+      waitCode: sql<string | null>`${runState}->'waitingForBrain'->>'code'`,
     })
     .from(agentRuns)
     .where(
@@ -50,9 +52,14 @@ export async function enqueueRunJob(
   // Queued only while that run is still active; one that just ended, or one held by a decision (an
   // approval, the mission's own: `holdsMessages`), and the notice starts a run.
   // Paused near a usage limit (ADR 0118), the mission's work reads its notices when it picks up: a run of their own
-  // would be more of the same long work, paused at once.
+  // would be more of the same long work, paused at once. Only a run serving the same principal takes it (`mayJoin`).
   const usagePaused = active?.status === "waiting_input" && active.waitCode === "usage_pause";
-  if (active && (usagePaused || !(await holdsMessages(tx, active))) && (await queueOnRun(tx, active.id, message.id)))
+  if (
+    active &&
+    (usagePaused || !(await holdsMessages(tx, active))) &&
+    (await samePrincipal(tx, message.orgId, message.id, active.id)) &&
+    (await queueOnRun(tx, active.id, message.id))
+  )
     return { run: null, steered: active.id };
   const [run] = await tx
     .insert(agentRuns)

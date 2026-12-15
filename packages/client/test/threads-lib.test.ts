@@ -1,19 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import type { Message, ThreadInfo } from "../src/index";
 import {
-  contextMarks,
   excludedRuns,
+  hasThreadWork,
   hiddenByThreads,
   moveEdge,
+  opensInConversation,
   pickRow,
   type RangeSelection,
   selectionInfo,
   selectionOf,
   stepEdge,
+  stopThreadWork,
   suggestRange,
+  threadAnchor,
   threadMessageCount,
   threadStartOf,
   threadStatus,
+  threadTitle,
   timeSpan,
 } from "../src/lib/threads";
 
@@ -175,12 +179,6 @@ describe("what the channel shows", () => {
     count: 2,
   };
 
-  test("context messages still in the channel get the mark", () => {
-    expect([...contextMarks([thread({ context: ctx })], list, "c")]).toEqual(["a", "c"]);
-    expect(contextMarks([thread({ context: { ...ctx, moved: true } })], list, "c").size).toBe(0);
-    expect(contextMarks([thread({ context: ctx })], list, "other").size).toBe(0);
-  });
-
   test("closed and archived threads hide their replies; archived roots and range replies too", () => {
     const hidden = hiddenByThreads(
       [thread({ id: "x", state: "closed" }), thread({ id: "y", state: "archived" })],
@@ -202,5 +200,83 @@ describe("what the channel shows", () => {
     expect(threadMessageCount(thread({ replyCount: 3 }))).toBe(4);
     expect(threadMessageCount(thread({ replyCount: 3, context: ctx }))).toBe(5);
     expect(threadMessageCount(thread({ replyCount: 5, context: { ...ctx, moved: true } }))).toBe(5);
+  });
+});
+
+describe("where a thread opens", () => {
+  test("a channel's and a DM's in their conversation; a mission's, a task's and a file's on their own screen", () => {
+    expect(opensInConversation(thread())).toBe(true);
+    expect(opensInConversation(thread({ channelKind: "dm" }))).toBe(true);
+    const mission = { id: "mi", agentId: "a", status: "active" as const, planDone: 0, planTotal: 2, waitingYou: 0 };
+    expect(opensInConversation(thread({ mission }))).toBe(false);
+    for (const channelKind of ["task", "file", "code"] as const)
+      expect(opensInConversation(thread({ channelKind }))).toBe(false);
+  });
+
+  test("the conversation beside it opens at its root, at its range while that is there, at its end when archived", () => {
+    expect(threadAnchor(thread())).toBe("root");
+    const context = {
+      channelId: "c",
+      firstMessageId: "a",
+      lastMessageId: "b",
+      excludedMessageIds: [],
+      moved: false,
+      count: 2,
+    };
+    expect(threadAnchor(thread({ context }))).toBe("a");
+    expect(threadAnchor(thread({ context: { ...context, moved: true } }))).toBe("root");
+    expect(threadAnchor(thread({ context: { ...context, channelId: "other" } }))).toBe("root");
+    expect(threadAnchor(thread({ state: "closed" }))).toBe("root");
+    expect(threadAnchor(thread({ state: "archived" }))).toBeNull();
+  });
+});
+
+describe("a thread's work, as the task manager lists it", () => {
+  test("stopping the thread leaves a channel run on the same root alone", async () => {
+    const stopped: string[] = [];
+    const active = {
+      agentId: "ada",
+      channelId: "c",
+      threadId: "root",
+      triggerMessageId: "root",
+      status: "running",
+    } as const;
+    await stopThreadWork(
+      {
+        agents: {
+          activeRuns: async () => [
+            { ...active, runId: "channel", replyInThread: false },
+            { ...active, runId: "under-root", replyInThread: true },
+            { ...active, runId: "inside", triggerMessageId: "reply", replyInThread: false },
+          ],
+          cancelRun: async (_org, id) => {
+            stopped.push(id);
+          },
+        },
+      },
+      "org",
+      [thread({ working: true })],
+    );
+    expect(stopped).toEqual(["under-root", "inside"]);
+  });
+
+  test("a run at it or one waiting (approval, answer, computer, line) is work that closing asks about", () => {
+    expect(hasThreadWork({ working: true, wait: null })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: "input" })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: "approval" })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: null })).toBe(false);
+    expect(hasThreadWork({ working: false })).toBe(false);
+  });
+});
+
+describe("threadTitle", () => {
+  const names: Record<string, string> = { ada: "Ada", joao: "João" };
+  const nameOf = (handle: string) => names[handle.toLowerCase()];
+  test("its mentions by the names they stand for, as the message shows them; unknown handles and emails as typed", () => {
+    const thread = { title: null, rootText: "@ada login answers 401. **@Joao** and @someone, mail walter@example.com" };
+    expect(threadTitle(thread, nameOf)).toBe("@Ada login answers 401. @João and @someone, mail walter@example.com");
+    // Without names: as written, the text the title is edited from.
+    expect(threadTitle(thread)).toBe("@ada login answers 401. @Joao and @someone, mail walter@example.com");
+    expect(threadTitle({ title: "Ask @ada", rootText: "x" }, nameOf)).toBe("Ask @Ada");
   });
 });

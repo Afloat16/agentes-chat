@@ -9,8 +9,10 @@ import type {
   RoutineTarget,
   WebhookProvider,
 } from "../api/types";
-import type { RunStatus } from "./calendar";
 import { clockAt, whenAt } from "./format";
+
+/** How a run went, as its pixel and words say it. */
+export type RunStatus = "ok" | "silent" | "failed" | "skipped";
 
 /**
  * How Rotinas says a routine (ADR 0053 §11), as pure rules: its state and the one-tap fix for a pause,
@@ -88,6 +90,7 @@ export const RUN_CODES = [
   "waiting_plan_late",
   "waiting_budget_late",
   "stopped",
+  "stalled",
   "no_report",
   "handoff_blocked",
   "deleted",
@@ -102,12 +105,14 @@ export const RUN_CODES = [
   "provider_unavailable",
   "gave_up",
   "empty_reply",
+  "empty_reply_limit",
   "model_refused",
   "runner_outdated",
   "too_many_tool_calls",
   "stuck",
   "missing_credential",
   "credential_revoked",
+  "credential_unreadable",
   "credential_wrong_provider",
   "model_unlisted",
   "agent_archived",
@@ -121,6 +126,7 @@ export const RUN_CODES = [
   "computer_busy",
   "computer_failed",
   "computer_timeout",
+  "disk_full",
   "cli_failed",
   "account_missing",
   "our_error",
@@ -142,6 +148,9 @@ export function runOutcome(
     if (run.code === "waiting_budget") return { key: "routines.outcome.waitingBudget", values: {} };
     return { key: run.approvalId ? "routines.outcome.waitingApproval" : "routines.outcome.waiting", values: {} };
   }
+  // In line behind another routine of the same agent: which one it waits for.
+  if (run.status === "queued" && run.code === "waiting_routine" && run.codeParams?.routine)
+    return { key: "routines.outcome.queuedBehind", values: { name: run.codeParams.routine } };
   const fallback = `routines.outcome.${run.status}`;
   // A run that told people says so, whatever its code (`auto_report`: its final text became the report).
   if (!run.code || isRunAtWork(run.status) || run.status === "reported" || run.status === "silent")
@@ -157,6 +166,15 @@ export function runOutcome(
   if ((RUN_CODES as readonly string[]).includes(run.code))
     return { key: `routines.code.${run.code}`, values: { ...(run.codeParams ?? {}) }, fallback };
   return { key: fallback, values: {} };
+}
+
+/**
+ * What a routine at work says on its line: "Rodando agora", or, while its run waits in line behind another routine
+ * of the same agent, "Na fila: espera a rotina X terminar".
+ */
+export function atWorkWords(r: Pick<Routine, "recentRuns">): Words {
+  const behind = r.recentRuns.find((x) => x.status === "queued" && x.code === "waiting_routine");
+  return behind ? runOutcome(behind) : { key: "routines.runningNow", values: {} };
 }
 
 /** "Abrir na conversa": the agent's message for this run (a thread opens as a thread). */
@@ -209,6 +227,71 @@ export function pausedFix(r: Pick<Routine, "active" | "pausedReason" | "target">
     default:
       return "resume";
   }
+}
+
+// ── What it waits for, and when it runs next ─────────────────────────────────
+
+/** Started by something happening (an event, an email, a webhook call), not by the clock. */
+export const isEventDriven = (r: Pick<Routine, "trigger">) =>
+  r.trigger.type !== "schedule" && r.trigger.type !== "once";
+/** A run of it is working now (Parar stops it). */
+export const isRunning = (r: Pick<Routine, "state">) => r.state === "running";
+/** A one-off that already fired (or was cancelled): no switch, no "Rodar agora", nothing left to run. */
+export const hasFired = (r: Pick<Routine, "trigger" | "active">) => r.trigger.type === "once" && !r.active;
+
+/** What a routine started by something happening waits for (a connector's mail is an email too); null: the clock. */
+export function waitsFor(r: Pick<Routine, "trigger">): "email" | "webhook" | "event" | null {
+  if (!isEventDriven(r)) return null;
+  if (r.trigger.type === "email" || r.trigger.type === "connector") return "email";
+  return r.trigger.type === "webhook" ? "webhook" : "event";
+}
+
+/** The words for what it waits for, while nothing came in this week. */
+export const WAITING_KEYS = {
+  email: "mail.routine.waiting",
+  webhook: "routines.webhook.waiting",
+  event: "routines.waitingEvent",
+} as const;
+
+/**
+ * The line under the "when": working now, fired at (a one-off), paused, an event's or an email's week, or the
+ * next run (in minutes within the hour, hours and minutes within 20 hours, else the day and time).
+ */
+export type NextLine =
+  | { kind: "running" }
+  | { kind: "fired"; at: string }
+  | { kind: "canceled" }
+  | { kind: "paused" }
+  | { kind: "event" | "email" | "webhook"; week: number }
+  | { kind: "none" }
+  | { kind: "soon" }
+  | { kind: "minutes"; minutes: number }
+  | { kind: "hours"; h: number; m: number }
+  | { kind: "at"; iso: string };
+
+export function nextLine(
+  r: Pick<Routine, "state" | "trigger" | "active" | "lastRun" | "recentRuns" | "nextRunAt">,
+  now: Date,
+  listed?: readonly string[],
+): NextLine {
+  if (isRunning(r)) return { kind: "running" };
+  if (hasFired(r)) return r.lastRun ? { kind: "fired", at: r.lastRun.at } : { kind: "canceled" };
+  if (!r.active) return { kind: "paused" };
+  const waits = waitsFor(r);
+  if (waits) {
+    const week = r.recentRuns.filter((x) => now.getTime() - new Date(x.at).getTime() < 7 * 86_400_000).length;
+    return { kind: waits, week };
+  }
+  if (!r.nextRunAt) return { kind: "none" };
+  const next = Date.parse(r.nextRunAt);
+  const ms = next - now.getTime();
+  if (ms <= 60_000) return { kind: "soon" };
+  if (ms < 3_600_000) return { kind: "minutes", minutes: Math.floor(ms / 60_000) };
+  if (ms < 20 * 3_600_000)
+    return { kind: "hours", h: Math.floor(ms / 3_600_000), m: Math.floor((ms % 3_600_000) / 60_000) };
+  // The detail screen already lists its dated runs. Relative countdowns and live statuses still add information.
+  if (listed?.some((iso) => Date.parse(iso) === next)) return { kind: "none" };
+  return { kind: "at", iso: r.nextRunAt };
 }
 
 /**
@@ -421,7 +504,7 @@ export function busyOnComputer(
   if (
     !where.selfHost ||
     !brain ||
-    !["claude_code", "codex", "cursor", "opencode", "grok", "antigravity"].includes(brain.kind)
+    !["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"].includes(brain.kind)
   )
     return null;
   if (perDay < BUSY_RUNS_PER_DAY) return null;
@@ -435,6 +518,53 @@ export function busyOnComputer(
 export const eventWebhook = (event: RoutineEvent): WebhookProvider | null =>
   event === "sentry.issue_created"
     ? "sentry"
-    : event === "github.pr_opened" || event === "deploy.succeeded"
+    : event.startsWith("github.") || event === "deploy.succeeded"
       ? "github"
       : null;
+
+const CRON_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+/**
+ * A simple cron (minute hour day month weekday: numbers, lists, an hour step) as the rule the server would keep for it
+ * (`cronToRule` in packages/engine/src/rrule.ts), to say it in words before it exists; null when it doesn't map.
+ */
+export function cronRule(cron: string, timezone: string): ApiRule | null {
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [mi, h, dom, mon, dow] = parts as [string, string, string, string, string];
+  if (!/^\d+$/.test(mi)) return null;
+  const pad = (x: number) => String(x).padStart(2, "0");
+  const minute = pad(Number(mi));
+  let days: number[] | null = null;
+  if (dow !== "*") {
+    days = [];
+    for (const part of dow.split(",")) {
+      const range = /^(\d)-(\d)$/.exec(part);
+      if (range) for (let x = Number(range[1]); x <= Number(range[2]); x++) days.push(x % 7);
+      else if (/^\d$/.test(part)) days.push(Number(part) % 7);
+      else return null;
+    }
+  }
+  const byWeekday = days ? [...new Set(days)].sort().map((d) => CRON_DAYS[d] as string) : undefined;
+  const list = (field: string) => (/^\d+(,\d+)*$/.test(field) ? field.split(",").map(Number) : null);
+  const step = /^\*\/(\d+)$/.exec(h);
+  if (h === "*" || step) {
+    if (dom !== "*" || mon !== "*") return null;
+    return { freq: "hourly", interval: step ? Number(step[1]) : 1, times: [`00:${minute}`], timezone, byWeekday };
+  }
+  const hours = list(h);
+  if (!hours) return null;
+  const times = hours.map((x) => `${pad(x)}:${minute}`);
+  if (mon !== "*") {
+    const months = list(mon);
+    const monthDays = list(dom);
+    return months && monthDays && !byWeekday
+      ? { freq: "yearly", byMonth: months, byMonthDay: monthDays, times, timezone }
+      : null;
+  }
+  if (dom !== "*") {
+    const monthDays = list(dom);
+    return monthDays && !byWeekday ? { freq: "monthly", byMonthDay: monthDays, times, timezone } : null;
+  }
+  return byWeekday ? { freq: "weekly", byWeekday, times, timezone } : { freq: "daily", times, timezone };
+}

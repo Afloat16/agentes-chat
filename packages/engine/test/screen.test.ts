@@ -420,7 +420,7 @@ describe("checks", () => {
     expect((await findInPage({ judge: no, ...ids, question: "the total", observation: page })).answered).toBe("no");
   });
 
-  test("find on a long page: every request small enough for Jev; past 12 windows, those with the question's words", async () => {
+  test("find on a long page: every request small enough for Jev; past 6 windows, those with the question's words", async () => {
     const lines = Array.from(
       { length: 3000 },
       (_, i) => `- paragraph: line ${i + 1} ${"of a long report ".repeat(i % 7)}`,
@@ -434,7 +434,7 @@ describe("checks", () => {
       return keys.includes("L2901") ? { choice: "L2901", probabilities: { L2901: 0.9 } } : "none";
     });
     const found = await findInPage({ judge, ...ids, question: "the total", observation: page });
-    expect(judge.calls).toHaveLength(12);
+    expect(judge.calls).toHaveLength(6);
     // Jev reads at most 32k tokens per question: no request comes near it (a token is ~3 characters or more).
     for (const c of judge.calls) {
       expect(JSON.stringify(c.state).length + JSON.stringify(c.questions).length).toBeLessThan(45_000);
@@ -688,11 +688,11 @@ describe("plans", () => {
   });
 
   test("a read step at the end brings what the page says, with the page text kept apart", async () => {
-    const judge = createFakeJudge((kind, id, _state, q) => {
+    const judge = createFakeJudge((kind, id, state) => {
       if (kind !== "screen_find") return undefined;
       if (id === "answers") return 0.9;
-      const keys = Object.keys((q as { criteria: Record<string, string> }).criteria);
-      const line = keys.find((k) => (q as { criteria: Record<string, string> }).criteria[k]?.includes("Export"));
+      // The options are line ids: the line's text is in `state`.
+      const line = /^(L\d+): .*Export/m.exec((state.page as { lines: string }).lines)?.[1];
       return line ? { choice: line, probabilities: { [line]: 0.9 } } : "none";
     });
     const surface = fakeSurface(PAGES, "home");
@@ -752,6 +752,17 @@ describe("plans", () => {
       { do: "click", target: "the chart's settings gear" },
     ]);
     expect(blind.stopped?.reason).toContain("couldn't find");
+
+    // Text typed at a bare point may sit in another box (a chat's message box): no Enter right after it.
+    const typed = fakeSurface(PAGES, "home");
+    const spot = await runPlan({ judge, ...ids, surface: { ...withImage, ...typed }, scope: "a", vision: true }, [
+      { do: "fill", target: "the search box", text: "4411-2093" },
+      { do: "wait", seconds: 0.3 },
+      { do: "press", key: "Enter" },
+    ]);
+    expect(typed.actions.map((a) => a.kind)).toEqual(["fill", "pause"]);
+    expect(spot.steps.map((s) => s.status)).toEqual(["done", "done", "failed"]);
+    expect(spot.stopped?.reason).toContain("press Enter in its own step");
   });
 
   test("a target missing from a look kept from before is looked for again on the page as it is now", async () => {

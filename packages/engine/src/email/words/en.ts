@@ -18,6 +18,15 @@ export type Step = [title: string, text: string];
  * alone: with the word it may not fit a 320 px phone's line (digits run wide), and would then break inside again or
  * leave the word alone on a line of its own.
  */
+/** Sentences of inline parts, the missing ones left out: a space between two, none after a full-width stop ("。"). */
+export const sentences = (...parts: (Inline[] | null)[]): Inline[] =>
+  parts
+    .filter((p): p is Inline[] => p !== null)
+    .flatMap((p, i, all) => {
+      const end = all[i - 1]?.at(-1);
+      return i > 0 && !(typeof end === "string" && /[。！？]$/.test(end)) ? [" ", ...p] : p;
+    });
+
 export const atHost = (lead: string, word: string, host: string): Text =>
   host.length > 36 ? [`${lead} ${word} `, { nobr: `${host}.` }] : [`${lead} `, { nobr: `${word} ${host}.` }];
 
@@ -26,7 +35,7 @@ export const en = {
   sentBy: (host: string | null): Text =>
     host ? atHost("Sent by the agentes.chat server", "at", host) : "Sent by agentes.chat.",
   fallback: "Button not working? Copy this address into your browser:",
-  role: { owner: "an owner", member: "a member" } as Record<string, string>,
+  role: { owner: "an owner", member: "a member" },
   anAgent: "An agent",
   someone: "Someone",
   verify: {
@@ -36,7 +45,10 @@ export const en = {
     body: "One step left: confirm that this address is yours.",
     button: "Confirm email",
     small: "The link works for an hour. If you didn't sign up, you can ignore this email.",
-    why: "You got this email because this address was used to sign up for agentes.chat.",
+    why: (host: string | null): Text =>
+      host
+        ? atHost("You got this email because this address was used to sign up", "at", host)
+        : "You got this email because this address was used to sign up for agentes.chat.",
   },
   reset: {
     subject: "Reset your agentes.chat password",
@@ -44,9 +56,11 @@ export const en = {
     headline: "Choose a new password",
     body: "We got a request to reset the password for this address.",
     button: "Choose a new password",
-    note: "Didn't ask for this? Ignore this email. Your password stays the same.",
-    small: "The link works for an hour.",
-    why: "You got this email because someone asked to reset the password for this address on agentes.chat.",
+    small: "The link works for an hour. Didn't ask for this? Ignore this email.",
+    why: (host: string | null): Text =>
+      host
+        ? atHost("You got this email because someone asked to reset the password for this address", "at", host)
+        : "You got this email because someone asked to reset the password for this address on agentes.chat.",
   },
   invitation: {
     subject: "You're invited to a workspace on agentes.chat",
@@ -55,21 +69,29 @@ export const en = {
     body: (inviter: string, email: string | null, org: string, role: string): Text =>
       inviter
         ? [{ b: inviter }, `${email ? ` (${email})` : ""} invited you to join `, { b: org }, ` as ${role}.`]
-        : ["You're invited to join ", { b: org }, ` as ${role}.`],
-    what: "agentes.chat is where people and AI agents work together.",
+        : [{ b: org }, ` invited you to join as ${role}.`],
+    /**
+     * What the person starts with besides #general and the right hand (ADR 0184): the channels they join and the
+     * agents they work with, each list already joined in the language ("#support and #billing", each channel held
+     * whole), or null. `count`: how many of each, for languages whose words change with it.
+     */
+    starts: (channels: Inline[] | null, agents: Inline[] | null, _count: { channels: number; agents: number }): Text =>
+      sentences(channels && ["You'll start in ", ...channels, "."], agents && ["You'll work with ", ...agents, "."]),
+    /** The last place of a list cut short: how many more it holds (always 2 or more). */
+    more: (n: number) => `${n} more`,
+    /** A team's invitation only: what joining starts with (the member's own onboarding, ADR 0264). */
+    arrive: "When you join, your AI finds the task that takes most of your time and proposes an agent for it.",
     noteFrom: (inviter: string, note: string): Text => [{ b: inviter ? `${inviter}: ` : "Their note: " }, `“${note}”`],
     button: "Accept invitation",
     small: "The invitation works for 7 days. Accept it with this email address.",
-    why: (org: string) =>
-      `You got this email because someone at ${org} invited this address. If you don't know them, ignore it. Nothing happens until you accept.`,
+    why: (org: string) => `You got this email because someone at ${org} invited this address.`,
     /** A personal workspace's (ADR 0159): someone's family or friends, with no workspace name nor role to read. */
     personal: {
       body: (inviter: string, email: string | null): Text =>
         inviter
           ? [{ b: inviter }, `${email ? ` (${email})` : ""} invited you to their personal workspace on agentes.chat.`]
           : "You're invited to a personal workspace on agentes.chat.",
-      why: () =>
-        "You got this email because someone invited this address to their personal workspace. If you don't know them, ignore it. Nothing happens until you accept.",
+      why: () => "You got this email because someone invited this address to their personal workspace.",
     },
   },
   inviteRequest: {
@@ -80,7 +102,7 @@ export const en = {
       email
         ? [{ b: email }, " opened an expired invitation to ", { b: org }, " and asked for a new one."]
         : ["Someone with an expired invitation link to ", { b: org }, " asked for a new one."],
-    next: "If you expect them, send a new invitation from Members. If not, there's nothing to do.",
+    next: "If you expect them, send a new invitation from Members.",
     button: "Open Members",
     why: (org: string) => `You got this email because you created this invitation, or manage the members of ${org}.`,
     personal: {
@@ -111,10 +133,8 @@ export const en = {
       email
         ? ["We got a request to put ", { b: email }, " on the agentes.chat waiting list."]
         : "We got a request to put this address on the agentes.chat waiting list.",
-    approve: "Here, nothing important happens without a person approving it. That goes for this request too.",
     button: "Confirm my email",
-    small:
-      "The link works for 48 hours. Wasn't you? Ignore this email. Without the click, the address never joins the list.",
+    small: "The link works for 48 hours. Wasn't you? Ignore this email.",
     why: "You got this email because this address was entered on the agentes.chat waiting list.",
   },
   earlyAccess: {
@@ -122,21 +142,15 @@ export const en = {
     preheader: (days: number) => `Create your account within ${days} days, with this email address.`,
     headline: "Your access is ready",
     body: (email: string): Text => [{ b: email }, " can now create an account and a workspace on agentes.chat."],
-    what: "agentes.chat is where people and AI agents work together.",
     button: "Create my account",
-    small: (days: number) =>
-      `The link works for ${days} days, for this address only. Sign up with a password, or with Google, GitHub or Apple on this same address.`,
-    why: "You got this email because this address is on the agentes.chat waiting list, or was invited to agentes.chat. Nothing happens until you sign up.",
+    small: (days: number) => `The link works for ${days} days, for this address only.`,
+    why: "You got this email because this address is on the agentes.chat waiting list, or was invited to agentes.chat.",
   },
   earlyAccessAllowed: {
     subject: "You can now create your own workspace",
     preheader: "Sign in with the account you already have and set it up.",
     headline: "Create your own workspace",
-    body: (email: string): Text => [
-      "You can now create your own workspace on agentes.chat with ",
-      { b: email },
-      ", the account you already have.",
-    ],
+    body: (email: string): Text => ["Your account ", { b: email }, " can now create its own workspace."],
     button: "Create my workspace",
     why: "You got this email because this account was given early access to agentes.chat.",
   },
@@ -154,15 +168,24 @@ export const en = {
     warning: "At 100% it stops and says so in the channel. An admin can change the limit on the agent's page.",
     exhausted: "It won't answer until the month turns, or until an admin raises the limit.",
     button: "See the budget",
-    why: (org: string) =>
-      `You got this email because you own this agent, or are an admin of ${org}. It goes out at 80% and at 100%, once a month each.`,
+    why: (org: string) => `You got this email because you own this agent, or are an admin of ${org}.`,
     /** A personal workspace's (ADR 0159): one person and their own agents, no admin to ask. */
     personal: {
       warning: "At 100% it stops and tells you. You can change the limit on the agent's page.",
       exhausted: "It won't answer until the month turns, or until you raise the limit on the agent's page.",
-      why: () =>
-        "You got this email because this agent is one of yours. It goes out at 80% and at 100%, once a month each.",
+      why: () => "You got this email because this agent is one of yours.",
     },
+  },
+  diskFull: {
+    subject: { warning: "A computer's disk is 85% full", last: "A computer's disk is almost full" },
+    preheader: "Ask an agent to clear what nobody uses anymore.",
+    used: (used: string, size: string, computer: string, org: string) =>
+      `${used} of ${size} in use on ${computer} in ${org}. Once it fills, agents can't save anything.`,
+    fills:
+      "What usually fills it: agents' files and projects, caches from package managers, browsers and build tools, node_modules folders and container images. Ask an agent to clear caches and temporary files and remove what nobody uses anymore.",
+    bigger: (gb: string) => `Another plan comes with ${gb} of storage.`,
+    button: "See what takes the space",
+    why: (org: string) => `You got this email because you're an owner or admin of ${org}.`,
   },
   digest: {
     subject: (n: number) =>
@@ -184,16 +207,14 @@ export const en = {
     age: (h: number) => `${h}\u00a0h\u00a0ago`,
     more: (k: number) => `And ${k} more.`,
     button: (n: number): string => plural("en", n, { one: "Review the request", other: "Open approvals" }),
-    why: (org: string, hours: number | undefined) =>
-      `You got this email because you can approve these requests in ${org}.${hours ? ` It goes out when a request waits more than ${hours} hours, once per request.` : ""}`,
+    why: (org: string) => `You got this email because you can approve these requests in ${org}.`,
     personal: {
       body: (n: number): Text =>
         plural("en", n, {
           one: "One of your agents asked to do something that needs your approval.",
           other: "Your agents asked to do things that need your approval.",
         }),
-      why: (_org: string, hours: number | undefined) =>
-        `You got this email because you can approve these requests.${hours ? ` It goes out when a request waits more than ${hours} hours, once per request.` : ""}`,
+      why: (_org: string) => "You got this email because you can approve these requests.",
     },
   },
   ready: {
@@ -206,12 +227,7 @@ export const en = {
     headline: "Your agents' computer is ready",
     /** The picture's alt text: the computer, with the agents around it. */
     computer: "Your agents' computer",
-    body: (org: string): Text => [
-      "Thanks for waiting. ",
-      { b: org },
-      "'s computer is on and set up, with a user of its own for each agent. It stays on day and night, so your agents can work any time.",
-    ],
-    facts: { cpus: "CPUs", memory: "Memory", disk: "Disk" },
+    body: (org: string): Text => [{ b: org }, "'s computer is on and set up, with a user of its own for each agent."],
     next: "Next steps",
     steps: {
       ai: [
@@ -219,24 +235,18 @@ export const en = {
         "Sign in with your Claude or ChatGPT plan, another AI's coding plan, or an API key. Your agents think with it.",
       ] as Step,
       task: ["Give a first task.", "In #general, call an agent with @ and say what you need."] as Step,
-      watch: [
-        "Watch them work.",
-        "On an agent's page, press Open to see its computer live. Take control whenever you want, and hand it back when you're done.",
-      ] as Step,
+      watch: ["Watch them work.", "On an agent's page, press Open to see its computer live."] as Step,
       create: ["Create an agent.", "It works on this computer from the start."] as Step,
     },
     button: { ai: "Connect your AI", task: "Give a first task", create: "Create an agent" },
-    why: (org: string) =>
-      `You got this email because you own ${org} on agentes.chat. It's the only email about this computer.`,
+    why: (org: string) => `You got this email because you own ${org} on agentes.chat.`,
     /** A personal workspace's (ADR 0159): the person's computer for their agents, who they talk to directly. */
     personal: {
-      body: (): Text =>
-        "Thanks for waiting. Your agents' computer is on and set up, with a user of its own for each agent. It stays on day and night, so your agents can work any time.",
+      body: (): Text => "Your agents' computer is on and set up, with a user of its own for each agent.",
       steps: {
         task: ["Give a first task.", "Open a conversation with one of your agents and say what you need."] as Step,
       },
-      why: () =>
-        "You got this email because this workspace on agentes.chat is yours. It's the only email about this computer.",
+      why: () => "You got this email because this workspace on agentes.chat is yours.",
     },
   },
   joinRequest: {
@@ -244,16 +254,19 @@ export const en = {
     preheader: "Approve or deny it in Members. Nothing happens until you answer.",
     headline: "A request to join is waiting",
     body: (org: string): Text => ["They opened ", { b: org }, "'s invitation link and asked to join."],
-    note: "Approve only people you expect. They join as a member unless you pick another role on the page.",
+    /** In place of `body` for an outside collaborator's request (ADR 0191): `by`, who they work for. */
+    outside: (by: string): Text => [
+      "They ask to join as an outside collaborator for ",
+      { b: by },
+      ". They take no seat in your plan.",
+    ],
+    note: "Approve only people you expect." as Text,
     approve: "Approve",
     deny: "Deny",
-    more: "All waiting requests are in Members." as Text,
-    why: (org: string) =>
-      `You got this email because you're an owner or admin of ${org}. It goes out at most once an hour.`,
+    why: (org: string) => `You got this email because you're an owner or admin of ${org}.`,
     personal: {
       body: (): Text => "They opened your workspace's invitation link and asked to join.",
-      why: () =>
-        "You got this email because you look after who joins your workspace. It goes out at most once an hour.",
+      why: () => "You got this email because you look after who joins your workspace.",
     },
   },
   joinAnswer: {
@@ -315,6 +328,13 @@ export const en = {
   deletionCode: {
     subjectWorkspace: (code: string) => `${code} is your code to delete a workspace`,
     subjectAccount: (code: string) => `${code} is your code to delete your whole account`,
+    subjectReset: (code: string) => `${code} is your code to reset a workspace`,
+    reset: (org: string): Text => [
+      "Type this code to reset the workspace ",
+      { b: org },
+      ". Its agents, conversations, files and memory are erased at once, for good, and it starts over like a new one.",
+    ],
+    whyReset: (org: string) => `You got this email because your account asked to reset ${org} on agentes.chat.`,
     preheader: "Type it in agentes.chat to confirm. It works for 10 minutes.",
     headline: "Your code",
     workspace: (org: string): Text => [
@@ -327,13 +347,6 @@ export const en = {
       { b: email },
       ", not just one workspace. It's signed out everywhere at once and deleted for good 7 days later, and the workspaces only you are in close with it.",
     ],
-    support: (address: string): Text => [
-      "It works for 10 minutes, and nothing is deleted without it. If it wasn't you, don't share it and write to ",
-      { mail: address },
-      ".",
-    ],
-    noSupport:
-      "It works for 10 minutes, and nothing is deleted without it. If it wasn't you, don't share it and tell the people who run this server." as Text,
     whyWorkspace: (org: string) => `You got this email because your account asked to delete ${org} on agentes.chat.`,
     whyAccount: "You got this email because your account asked to be deleted on agentes.chat.",
     personal: {
@@ -342,6 +355,60 @@ export const en = {
         { b: org },
         ". It turns read-only at once and is deleted for good 7 days later.",
       ],
+    },
+  },
+  /** A sign-in for an account with no password (`sign_in_code`): the code to type on the sign-in page. */
+  signInCode: {
+    subject: (code: string) => `${code} is your code to sign in to agentes.chat`,
+    preheader: "Type it on the sign-in page. It works for 10 minutes.",
+    headline: "Your sign-in code",
+    body: (email: string): Text => ["Type this code on the sign-in page to sign in to the account ", { b: email }, "."],
+    support: (address: string): Text => [
+      "It works for 10 minutes. If it wasn't you, don't share it and write to ",
+      { mail: address },
+      ".",
+    ],
+    noSupport:
+      "It works for 10 minutes. If it wasn't you, don't share it and tell the people who run this server." as Text,
+    why: "You got this email because someone asked to sign in to your agentes.chat account with a code.",
+  },
+  emailChange: {
+    code: {
+      subject: (code: string) => `${code} is your code to change your email`,
+      preheader: "Type it in agentes.chat to confirm. It works for 10 minutes.",
+      headline: "Your code",
+      body: (email: string, newEmail: string): Text => [
+        "Type this code to change the email of the account ",
+        { b: email },
+        " to ",
+        { b: newEmail },
+        ".",
+      ],
+      why: "You got this email because your account asked to change its email on agentes.chat.",
+    },
+    link: {
+      subject: "Confirm your new email for agentes.chat",
+      preheader: "One click to sign in with this address from now on. The link works for an hour.",
+      headline: "Confirm your new email",
+      body: "One step left: confirm that this address is yours. Your account signs in with it from then on.",
+      button: "Confirm new email",
+      small: "The link works for an hour. If you didn't ask for this, you can ignore this email.",
+      why: "You got this email because someone asked to use this address for an agentes.chat account.",
+    },
+    changed: {
+      subject: "Your agentes.chat email changed",
+      preheader: "If it wasn't you, you can put this address back for 7 days.",
+      headline: "Your email changed",
+      body: (email: string, newEmail: string): Text => [
+        "The account ",
+        { b: email },
+        " now signs in with ",
+        { b: newEmail },
+        ".",
+      ],
+      notYou: "Wasn't you? Press the button within 7 days." as Text,
+      button: "This wasn't me",
+      why: "You got this email because this address was the email of an agentes.chat account.",
     },
   },
   deleting: {
@@ -354,7 +421,6 @@ export const en = {
       { b: org },
       `. It's read-only now and goes for good on ${day} at ${time}.`,
     ],
-    owner: "Changed your mind? Restore it before then.",
     button: "Restore the workspace",
     member: "If it's a mistake, ask an owner to restore it." as Text,
     why: (org: string) => `You got this email because you're in ${org} on agentes.chat.`,
@@ -367,7 +433,7 @@ export const en = {
     subject: "A workspace you're in is back",
     preheader: "An owner restored it. It works again.",
     headline: "The workspace is back",
-    body: (by: string, org: string): Text => [{ b: by }, " restored ", { b: org }, ". It works again."],
+    body: (by: string, org: string): Text => [{ b: by }, " restored ", { b: org }, "."],
     button: "Open the workspace",
     why: (org: string) => `You got this email because you're in ${org} on agentes.chat.`,
     personal: {
@@ -449,12 +515,38 @@ export const en = {
       noiseTokens: "Their tokens",
       noiseCostNanoUsd: "Their cost",
     } as Record<string, string>,
-    value: (today: string, average: string) => `${today} · 7-day average ${average}`,
+    /** Under a measure, beside its count for the day. */
+    average: (average: string) => `7-day average ${average}`,
     topStalls: "Most stalls",
     topNoise: "Most runs for nothing, with their cost",
-    none: "No workspace." as Text,
-    table: (day: string) => `The whole table: bun run report:autonomy --day ${day}`,
-    why: "You got this email because this address is in OPS_REPORT_EMAIL on this server. It goes out once a day.",
+    table: (command: Inline): Text => ["The whole table: ", command],
+    why: "You got this email because this address is in OPS_REPORT_EMAIL on this server.",
+  },
+  accountOpened: {
+    subject: (plan: string) => `More people can use your ${plan} account`,
+    preheader: (plan: string) => `What they do with it uses your ${plan} plan and its limits.`,
+    headline: "Someone changed who can use your AI account",
+    body: (by: string, account: string, plan: string): Text => [
+      { b: by },
+      ` changed who can use your ${plan} account `,
+      { b: account },
+      `. What they do with it uses your plan and its limits.`,
+    ],
+    setting: "Permission",
+    use: "Use in agents",
+    reply: "Answer everyone",
+    was: "Before",
+    now: "Now",
+    everyone: "Everyone in the workspace",
+    admins: "You and administrators",
+    onlyYou: "Only you",
+    agentOwner: "Only the agent's owner",
+    button: "Open AI accounts",
+    why: (org: string) =>
+      `You got this email because you connected this AI account in ${org} and someone else changed who can use it.`,
+    personal: {
+      why: () => "You got this email because you connected this AI account and someone else changed who can use it.",
+    },
   },
   planOpened: {
     subject: (plan: string) => `More people can talk to your agent on your ${plan} plan`,
@@ -466,40 +558,17 @@ export const en = {
       { b: agent },
       `. Their conversations with it use your ${plan} plan and its limits.`,
     ],
-    agent: "Agent",
-    by: "Changed by",
     was: "Before",
     now: "Now",
     everyone: "Everyone in the workspace",
     onlyYou: "Only you",
     you: "You",
-    note: "To undo it, change Who can talk on the agent's page.",
     button: "See who can talk",
     why: (org: string) =>
       `You got this email because an agent of yours in ${org} thinks with your plan and someone else changed who can talk to it.`,
     personal: {
       why: () =>
         "You got this email because an agent of yours thinks with your plan and someone else changed who can talk to it.",
-    },
-  },
-  planLent: {
-    subject: (plan: string) => `Your ${plan} plan now thinks for another agent`,
-    preheader: (plan: string) => `Its conversations use your ${plan} plan and its limits. You can take it back.`,
-    headline: "Someone connected your plan to an agent",
-    body: (by: string, agent: string, plan: string): Text => [
-      { b: by },
-      ` connected your ${plan} plan to `,
-      { b: agent },
-      ". Its conversations use your plan and its limits.",
-    ],
-    agent: "Agent",
-    by: "Connected by",
-    plan: "Plan",
-    note: "Take it back in one click from your notifications, and the agent stops thinking with your plan.",
-    button: "Open notifications",
-    why: (org: string) => `You got this email because someone in ${org} connected your plan to an agent.`,
-    personal: {
-      why: () => "You got this email because someone in your workspace connected your plan to an agent.",
     },
   },
   planWaiting: {
@@ -513,7 +582,7 @@ export const en = {
       return `${routines > 0 ? `${a}, ${c} and ${r}` : `${a} and ${c}`} are ready. They need an agentes.chat plan to start.`;
     },
     button: "See agentes.chat plans",
-    why: (org: string) => `You got this email because you run ${org} on agentes.chat. We send two of these, then stop.`,
+    why: (org: string) => `You got this email because you run ${org} on agentes.chat.`,
     /** A personal workspace's (ADR 0159): the person's agents and routines, no team nor channels. */
     personal: {
       subject: "Your agents are waiting",
@@ -523,8 +592,221 @@ export const en = {
         const r = plural("en", routines, { one: "1 routine", other: `${routines} routines` });
         return `Ready to go: ${routines > 0 ? `${a} and ${r}` : a}. All that's missing is an agentes.chat plan.`;
       },
-      why: () => "You got this email because this workspace on agentes.chat is yours. We send two of these, then stop.",
+      why: () => "You got this email because this workspace on agentes.chat is yours.",
     },
+    /**
+     * The workspace's first agent was picked from what the person's own AI proposed (ADR 0264): the two reminders
+     * speak of that agent and its first day instead of the counts. `first`: an hour after, `later`: on the third day.
+     * `ai`: the AI that proposed it ("Claude"), null when unknown. `feminine`: the agent's name reads as feminine, for
+     * the languages whose words agree with it ("a Ada", "o Caio"). `role`: inside a sentence, lower case unless it
+     * reads as a name. `today`: how many deliveries its first day holds.
+     */
+    picked: {
+      first: {
+        subject: "Your first agent is ready and waiting for you",
+        preheader: "Your AI found where to start. All that's left is to hire.",
+        headline: "Your first agent is ready",
+        body: (ai: string | null, agent: string, _feminine: boolean, role: string, today: number): Text => {
+          const ready = plural("en", today, {
+            one: ", with 1 delivery ready for today",
+            other: `, with ${today} deliveries ready for today`,
+          });
+          return [
+            `Your ${ai ?? "AI"} found where to start: `,
+            { b: agent },
+            ...(role ? [`, for ${role}`] : []),
+            ...(today > 0 ? [ready] : []),
+            ". All that's left is to hire.",
+          ];
+        },
+        button: "Hire the team",
+        personal: {
+          subject: "Your first agent is ready and waiting for you",
+          button: "Hire your agents",
+        },
+      },
+      later: {
+        subject: (today: number) =>
+          today > 1
+            ? `The first ${today} deliveries haven't started yet`
+            : today === 1
+              ? "The first delivery hasn't started yet"
+              : "Your first agent hasn't started yet",
+        preheader: "Hire today and the work starts today.",
+        headline: (today: number) =>
+          today > 1
+            ? `The first ${today} deliveries haven't started yet`
+            : today === 1
+              ? "The first delivery hasn't started yet"
+              : "Your first agent hasn't started yet",
+        /** Over the list of its first day's deliveries, or alone when it has none. `org`: the workspace's name. */
+        body: (agent: string, _feminine: boolean, today: number, org: string): Text =>
+          today > 0
+            ? ["What ", { b: agent }, " delivers on day one at ", { b: org }, ":"]
+            : [{ b: agent }, " is still waiting for the ", { b: org }, " plan to start."],
+        button: "Hire the team",
+        personal: {
+          body: (agent: string, _feminine: boolean, today: number, _org: string): Text =>
+            today > 0
+              ? ["What ", { b: agent }, " delivers on day one:"]
+              : [{ b: agent }, " is still waiting for your plan to start."],
+          button: "Hire your agents",
+        },
+      },
+    },
+  },
+  /** An outside chat surface linked to the account (ADR 0187), or unlinked by it. */
+  githubLinked: {
+    subject: "A GitHub account was linked to your agentes.chat account",
+    preheader: "If it wasn't you, you can unlink it for 7 days.",
+    headline: "A GitHub account was linked",
+    body: (login: string, day: string, time: string): Text => [
+      "The GitHub account ",
+      { b: login },
+      ` was linked to your account on ${day} at ${time}. Its comments on GitHub now wake agents as you.`,
+    ],
+    notYou:
+      "Wasn't you? Press the button within 7 days. The GitHub account is unlinked and every session of your account is signed out." as Text,
+    button: "This wasn't me",
+    why: "You got this email because a GitHub account was linked to your agentes.chat account.",
+  },
+  surface: {
+    linked: {
+      subject: (surface: string) => `${surface} was linked to your agentes.chat account`,
+      preheader: "Your assistant answers you there now. If it wasn't you, unlink it.",
+      headline: (surface: string) => `${surface} was linked`,
+      body: (surface: string, display: string, org: string): Text => [
+        { b: display },
+        ` on ${surface} now talks to your assistant in `,
+        { b: org },
+        ".",
+      ],
+      notYou: "Not you? Unlink it. Messages from there stop reaching your account at once.",
+      button: "Unlink it",
+      why: (surface: string) => `You got this email because ${surface} was linked to your agentes.chat account.`,
+      /** The picture's alt text: the assistant beside the phone. */
+      picture: "Your assistant, now on your phone too",
+    },
+    unlinked: {
+      subject: (surface: string) => `${surface} was unlinked from your agentes.chat account`,
+      preheader: "Its identity changed. Link it again in Settings if it was you.",
+      headline: (surface: string) => `${surface} was unlinked`,
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} was unlinked because its identity changed.`,
+      ],
+      small: "Link it again in Settings if it was you.",
+      why: (surface: string) => `You got this email because ${surface} was linked to your agentes.chat account.`,
+      /** The picture's alt text: the assistant beside the phone, switched off. */
+      picture: "Your assistant, no longer on your phone",
+    },
+    /** A sender on the surface asked to link the account (`requestLink`): `url`, the app's settings on the confirm step. */
+    request: {
+      subject: (surface: string) => `Someone asked to link ${surface} to your agentes.chat account`,
+      preheader: "Confirm it in the app only if you asked for it just now.",
+      headline: (surface: string) => `Link ${surface} to your account?`,
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} asked to talk to your assistant as you.`,
+      ],
+      /** The one line that says to stop before linking someone else's sender. */
+      onlyYou: (surface: string) =>
+        `Confirm only if this is you and you are on ${surface} right now. The chat there shows two digits. Type them in the app to link it.`,
+      button: "Open the app to confirm",
+      small: "The request works for 10 minutes, with one try. If it wasn't you, ignore this email.",
+      why: (surface: string) =>
+        `You got this email because someone on ${surface} asked to link your agentes.chat account.`,
+    },
+    /**
+     * The account's sender was linked to another account too (`confirmLink`). It never says which account. `url`: the
+     * undo page that ends this account's own link.
+     */
+    shared: {
+      subject: (surface: string) => `Another account was linked to your ${surface}`,
+      preheader: "Your own link works as before. If that wasn't you, unlink yours.",
+      headline: (surface: string) => `Another account on your ${surface}`,
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} talks to your assistant, and was just linked to another agentes.chat account too. Whoever writes from there chooses which account they talk to.`,
+      ],
+      notYou: "Wasn't you? Unlink yours. Messages from there stop reaching your account at once.",
+      button: "Unlink mine",
+      why: (surface: string) => `You got this email because ${surface} is linked to your agentes.chat account.`,
+    },
+    /**
+     * The code that proves a new address typed on the surface (`confirmSignUp`), under the headline and the subject of
+     * `joinCode`.
+     */
+    code: {
+      preheader: "Type it in the chat to create your account. It works for 10 minutes.",
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} asked to create an agentes.chat account with this address. If that's you, type this code in the chat there.`,
+      ],
+      small: "It works for 10 minutes. Don't give it to anyone. If it wasn't you, ignore this email.",
+      why: (surface: string) =>
+        `You got this email because someone on ${surface} typed this address to create an agentes.chat account.`,
+    },
+    /** The same code to an account with no workspace yet: typing it makes the person's workspace and links it. */
+    codeAccount: {
+      preheader: "Type it in the chat to link your account. It works for 10 minutes.",
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} asked to talk to your assistant as you. If that's you, type this code in the chat there.`,
+      ],
+      small: "It works for 10 minutes. Don't give it to anyone. If it wasn't you, ignore this email.",
+      why: (surface: string) =>
+        `You got this email because someone on ${surface} asked to link your agentes.chat account.`,
+    },
+    /** A sender asked to link an account whose workspaces' assistants may not talk to it (`requestLink`). */
+    unavailable: {
+      subject: (surface: string) => `Your assistant can't talk to you on ${surface} yet`,
+      preheader: "Nothing was linked. An admin of your workspace can change it.",
+      headline: (surface: string) => `${surface} wasn't linked`,
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} asked to talk to your assistant as you. In your workspaces, the assistant isn't open to you, so nothing was linked.`,
+      ],
+      askAdmin:
+        "To use it, ask an admin of your workspace to let the assistant talk to you. Then ask again from the chat.",
+      button: "Open agentes.chat",
+      small: "If it wasn't you, ignore this email.",
+      why: (surface: string) =>
+        `You got this email because someone on ${surface} asked to link your agentes.chat account.`,
+      /** The picture's alt text: the assistant beside the phone, switched off. */
+      picture: "Your assistant, not on your phone yet",
+    },
+  },
+  /** The answer of whoever runs the server to a member's request for help (ADR 0056). */
+  supportReply: {
+    subject: "An answer to your request for help",
+    preheader: "About the help you asked for on agentes.chat.",
+    headline: "An answer to your request for help",
+    /** Our own sentences, each under the word the operator API takes for it. */
+    answers: {
+      received: "We got your request and are looking into it.",
+      need_more: "We need to know more to help: what you were doing, what you expected and what happened instead.",
+      resolved: "What you reported is fixed.",
+      handed_over: "A person now has your request and will answer you.",
+    },
+    /**
+     * Who answers (agentes.chat, or the people who run a self-hosted server, named by its host), and that an AI
+     * assistant wrote it when one did, in one sentence.
+     */
+    from: (host: string | null, ai: boolean): Text =>
+      host
+        ? atHost(
+            ai
+              ? "An AI assistant wrote this answer for the people who run the agentes.chat server"
+              : "Answered by the people who run the agentes.chat server",
+            "at",
+            host,
+          )
+        : ai
+          ? "An AI assistant at agentes.chat wrote this answer."
+          : "Answered by agentes.chat.",
+    reply: (address: string): Text => ["To answer, write to ", { mail: address }, "."],
+    why: "You got this email because you asked for help on agentes.chat.",
   },
 };
 

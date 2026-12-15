@@ -32,8 +32,18 @@ interface Option {
 /** The ones the empty box offers first; the rest under "Mais filtros". */
 const MAIN_OPS: SearchOp[] = ["from", "in", "has", "mentions"];
 const DATE_OPS = new Set<SearchOp>(["before", "after", "during"]);
-/** The compact menu's mark for each main filter. */
-const OP_ICONS: Partial<Record<SearchOp, IconName>> = { from: "person", in: "channel", has: "attach" };
+/** The compact menu's mark for each filter. */
+const OP_ICONS: Record<SearchOp, IconName> = {
+  from: "person",
+  in: "channel",
+  has: "attach",
+  mentions: "at",
+  before: "calendar",
+  after: "calendar",
+  during: "calendar",
+  author: "members",
+  pinned: "pin",
+};
 
 /** A recent search as its chips (the operator in bold, a face or a #) and its words. */
 function RecentSearch({ text, directory, words }: { text: string; directory: SearchDirectory; words: SearchWords }) {
@@ -87,6 +97,8 @@ export function SearchBox({
   onClear,
   className,
   ops = SEARCH_OPS,
+  onEscape,
+  onLeave,
 }: {
   chips: SearchChip[];
   onChipsChange: (chips: SearchChip[]) => void;
@@ -112,6 +124,10 @@ export function SearchBox({
   className?: string;
   /** The operators it offers and turns into chips while typed (a DM's: no who or where). */
   ops?: readonly SearchOp[];
+  /** Escape with its menu already closed. */
+  onEscape?: () => void;
+  /** The focus left the box and its menu. */
+  onLeave?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const own = useRef<HTMLInputElement>(null);
@@ -201,7 +217,6 @@ export function SearchBox({
     for (const op of ops) {
       const main = MAIN_OPS.includes(op);
       if (!main && !more) continue;
-      const icon = OP_ICONS[op];
       options.push({
         key: op,
         label: t(`searchPage.option.${op}`),
@@ -210,11 +225,7 @@ export function SearchBox({
             <b>{words.ops[op]}:</b> {main ? t(`searchPage.optionHint.${op as "from"}`) : null}
           </>
         ),
-        leading: (
-          <span className="search-menu__icon">
-            {icon ? <Icon name={icon} /> : <span className="search-menu__at">@</span>}
-          </span>
-        ),
+        leading: <Icon name={OP_ICONS[op]} size={16} tone="muted" />,
         group: main ? t("searchPage.panel.filters") : t("searchPage.moreFilters"),
         className: "search-menu__filter",
         pick: () => insertOp(op),
@@ -225,11 +236,7 @@ export function SearchBox({
         key: "more",
         label: t("searchPage.moreFilters"),
         description: t("searchPage.moreFiltersHint"),
-        leading: (
-          <span className="search-menu__icon">
-            <Icon name="filter" />
-          </span>
-        ),
+        leading: <Icon name="filter" size={16} tone="muted" />,
         group: t("searchPage.panel.filters"),
         className: "search-menu__filter",
         pick: () => {
@@ -242,7 +249,7 @@ export function SearchBox({
       options.push({
         key: `recent:${r}`,
         label: <RecentSearch text={r} directory={directory} words={words} />,
-        leading: <Icon name="search" size={16} />,
+        leading: <Icon name="search" size={16} tone="faint" />,
         group: t("searchPage.recent"),
         className: "search-menu__recent",
         pick: () => onPickRecent(r),
@@ -301,6 +308,8 @@ export function SearchBox({
     } else if (e.key === "Escape" && shown) {
       e.preventDefault();
       setOpen(false);
+    } else if (e.key === "Escape") {
+      onEscape?.();
     } else if (e.key === "Backspace" && !text && chips.length) {
       onChipsChange(chips.slice(0, -1));
     }
@@ -312,7 +321,9 @@ export function SearchBox({
       className={cx("search-box", compact && "search-box--compact", className)}
       // Closes when the focus leaves the box and its menu (the date field inside the menu keeps it open).
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        setOpen(false);
+        onLeave?.();
       }}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a click on the field's padding focuses its input. */}

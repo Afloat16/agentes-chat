@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   foreignKey,
@@ -27,6 +28,8 @@ export interface MachinePlanUsage {
     label?: string;
     usedPercent: number;
     resetsAt?: string;
+    /** When this window was last read, where that is before `at` (`PlanWindow.at`). */
+    at?: string;
   }[];
   limited?: boolean;
   source: "turn" | "probe";
@@ -35,6 +38,32 @@ export interface MachinePlanUsage {
   models?: Record<string, { at: string; until?: string; region?: true; off?: true; inactive?: true }>;
   /** The model that last answered with the account's key (`PlanUsage.answered`). */
   answered?: string;
+  /** Stuck at its limit: when the server last asked its computer to read it again (`recheckStuckPlans`). */
+  checkedAt?: string;
+  /** A ChatGPT plan's credits (`PlanCredits` in `@agenteschat/adapters`). */
+  credits?: { left: boolean; unlimited?: true; balance?: number; ended?: true };
+  /** Its sign-in's owner turned on going on into those credits (`credits_on`), stamped by the server, never the runner. */
+  creditsOn?: true;
+}
+
+/** `AccountSignOut` in the machine protocol, as `machine_accounts.signed_out` keeps it. */
+export interface MachineAccountSignOut {
+  at: string;
+  by?: "turn" | "task";
+  httpStatus?: number;
+  cause?: string;
+  said?: string;
+  retried: boolean;
+}
+
+/**
+ * The provider put the account on hold or restricted it (Claude Code: "Your account is on hold and can't use Claude
+ * Code… appeal"), as `machine_accounts.provider_hold` keeps it: since when, and the provider's appeal link when its
+ * CLI printed one.
+ */
+export interface MachineAccountHold {
+  at: string;
+  appealUrl?: string;
 }
 
 /**
@@ -42,9 +71,42 @@ export interface MachinePlanUsage {
  * its desktops and its terminal (protocol 18), and the agents' use of their desktops (protocol 21).
  */
 export interface MachineExecutors {
-  /** `loggedIn`/`authMethod`/`plan`: from `claude auth status` (protocol 8; absent = unknown). */
-  claude?: { version: string; loggedIn?: boolean; authMethod?: string; plan?: string };
-  codex?: { version: string };
+  /**
+   * `loggedIn`/`authMethod`/`plan`: from `claude auth status` (protocol 8; absent = unknown). `outSince`: the server's
+   * stamp of when it was first reported signed out (`stampSignOuts`), while it stays so.
+   */
+  claude?: {
+    version: string;
+    loggedIn?: boolean;
+    authMethod?: string;
+    plan?: string;
+    outSince?: string;
+    /** The owner's user-scope MCP servers, names only (runner protocol 100, ADR 0032 addendum 2026-12-02). */
+    mcpServers?: { name: string; type: "stdio" | "http" | "sse"; needs?: string[]; optional?: string[] }[];
+    /**
+     * The models it lists (runner protocol 110): its stream-json `initialize` answer. `resolved`: what an alias runs now;
+     * `overflow`: an older model it lists apart.
+     */
+    models?: { id: string; label?: string; resolved?: string; overflow?: boolean }[];
+  };
+  /**
+   * `path`: the copy its runner starts, the newest it found. `loggedIn`/`authMethod`/`plan`: its own sign-in as its
+   * app-server's `account/read` says (`chatgpt` with its plan, `api_key`, `provider`), else `codex login status` on a
+   * sign-in it found (absent = unknown). `sandbox` (Windows, runner protocol 80): what holds its commands there, `none`
+   * where nothing could; absent until its runner knows.
+   */
+  codex?: {
+    version: string;
+    path?: string;
+    loggedIn?: boolean;
+    authMethod?: string;
+    plan?: string;
+    sandbox?: "mxc" | "unelevated" | "none";
+    /** As Claude Code's. */
+    outSince?: string;
+    /** The models it lists (runner protocol 110): its app-server's `model/list`. */
+    models?: { id: string; label?: string }[];
+  };
   /** Cursor's CLI (protocol 36, ADR 0114) and the models its sign-in lists; `inPlan`: the CLI said the plan includes it. */
   cursor?: { version: string; models?: { id: string; label?: string; inPlan?: boolean }[] };
   /** OpenCode's CLI (protocol 39, ADR 0132) and the models it lists; `free`: OpenCode's free tier. */
@@ -53,6 +115,23 @@ export interface MachineExecutors {
   grok?: { version: string; models?: { id: string; label?: string }[] };
   /** Google's Antigravity CLI (protocol 44, ADR 0143), and the models it lists. */
   antigravity?: { version: string; models?: { id: string; label?: string }[] };
+  /**
+   * Cognition's Devin CLI (protocol 89, ADR 0253), and the model families its accounts list: each one's levels, whether
+   * it has a faster variant, its window, and whether the plan serves it at no cost.
+   */
+  devin?: {
+    version: string;
+    models?: {
+      id: string;
+      label?: string;
+      free?: boolean;
+      efforts?: string[];
+      fast?: boolean;
+      contextWindow?: number;
+    }[];
+  };
+  /** A CLI that is there and can't start (`--version` keeps failing), with its own error line; `git_missing`: see `CLI_GIT_MISSING`. */
+  broken?: Partial<Record<"claude" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin", string>>;
   /** `hello.browser` (ADR 0040): whether the agent browser can run there; absent = not reported. */
   browser?: {
     available: boolean;
@@ -62,6 +141,7 @@ export interface MachineExecutors {
     /** `reason` as a code the apps word (protocol frames from older runners have none). */
     code?: string;
     chromeMissing?: true;
+    chromeForTesting?: true;
   };
   /** `hello.desktop` (ADR 0058): whether the agents' desktops can run there; absent = not reported. */
   desktop?: { available: boolean; reason?: string; code?: string; width?: number; height?: number };
@@ -69,14 +149,44 @@ export interface MachineExecutors {
   terminal?: { available: boolean; reason?: string; code?: string };
   /** `hello.desktopUse` (ADR 0062): whether agents can use their desktops there; absent = not reported. */
   desktopUse?: { available: boolean; reason?: string; code?: string };
+  /** `hello.apps` (ADR 0258): whether agents can use the person's apps there; absent = not reported. */
+  apps?: { available: boolean; reason?: string; code?: string };
   /** `hello.mode` (ADR 0058 §10): each agent works as its own OS user; absent = all as the runner's user. */
   mode?: "system";
+  /** `hello.windowsBuild` (runner protocol 80): a Windows computer's build (`10.0.19045`); absent elsewhere or older. */
+  windowsBuild?: string;
+  /**
+   * `hello.clis` (ADR 0228 §6): the coding CLIs its runner fetches by itself there, and where each fetch stands
+   * (`fetching` with bytes done and total, `ready`, or `failed` with why), updated by its `cli.fetch` frames.
+   */
+  copies?: {
+    fetchable?: ("claude" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin" | "git")[];
+    fetch?: Partial<
+      Record<
+        "claude" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin" | "git",
+        | { state: "fetching"; version: string; done: number; total: number | null }
+        | { state: "ready"; version: string }
+        | {
+            state: "failed";
+            version: string;
+            reason: "offline" | "hash_mismatch" | "no_build" | "disk_full" | "failed";
+          }
+      >
+    >;
+  };
   /** `hello.claudeLoginMethods` (protocol 50): what a new Claude sign-in for all agents can use there; absent: older. */
   claudeLoginMethods?: ("cli_login" | "setup_token" | "api_key")[];
   /** `hello.claudeLoginBlocked`: why the computer's self-check keeps `cli_login` for all agents off, kept until a check passes. */
   claudeLoginBlocked?: string;
   /** `hello.authEgressGroup` (protocol 50): root's Claude sign-in CLIs there run in the `agentes-auth` group. */
   authEgressGroup?: true;
+  /** `hello.app` (protocol 87): the agentes.chat app runs its runner; absent: from the terminal, or an older runner. */
+  app?: true;
+  /**
+   * `hello.permissions` and `permissions.changed`: the OS permissions its agents' work waits on there (macOS's Full
+   * Disk Access, Screen Recording…), one each, with what asked and when; absent: none reported.
+   */
+  permissions?: { permission: string; trigger: string; agentId?: string; since: string }[];
   /** `hello.toolchains` (bring your own devices): what it can build and drive phones with, by tool, its version. */
   toolchains?: Record<string, string>;
   /** The usage of the computer's own sign-ins (protocol 19), by brain; kept across reconnects. */
@@ -87,8 +197,28 @@ export interface MachineExecutors {
     opencode?: MachinePlanUsage;
     grok?: MachinePlanUsage;
     antigravity?: MachinePlanUsage;
+    devin?: MachinePlanUsage;
   };
   detectedAt?: string;
+}
+
+/** What we do to the workspace's own computer (`PUT …/maintenance`), worded by the apps (ADR 0257). */
+export const MAINTENANCE_KINDS = ["moving", "restarting", "updating", "converting", "host_maintenance"] as const;
+export type MaintenanceKind = (typeof MAINTENANCE_KINDS)[number];
+/**
+ * Why, or which step, as a code the apps word: a move's `copying` (it works, maybe slower) or `handover` (away for a
+ * minute or two), a restart's `unresponsive` (it stopped answering, so we restarted it).
+ */
+export const MAINTENANCE_DETAILS = ["copying", "handover", "unresponsive"] as const;
+export type MaintenanceDetail = (typeof MAINTENANCE_DETAILS)[number];
+
+export interface MachineMaintenanceRecord {
+  kind: MaintenanceKind;
+  /** ISO: when this kind of work began (kept while the operator says the same kind again). */
+  since: string;
+  /** ISO: when it should be back or done, as the operator expects; null: unknown. */
+  eta: string | null;
+  detail: MaintenanceDetail | null;
 }
 
 /** A computer's size as its runner reported it (protocol 22), the same shape as `MachineSize` in the protocol. */
@@ -97,6 +227,15 @@ export interface MachineSizeRecord {
   memoryGb: number;
   diskGb: number;
   limit?: { cpus: number; memoryGb: number };
+  /** Background tasks it runs at once (protocol 75), also as `runner.state` and `limits.set` said it since. */
+  maxTasks?: number;
+  /** Protocol 78: about how many more tasks fit now, where memory is read (`TaskRoomReport` in the protocol). */
+  room?: { more: number; freeGb: number; cpuBusy: boolean; pushHarder: boolean };
+  /** The processor's and the system's names (`MachineSize.cpuModel`, `system`); absent from an older runner. */
+  cpuModel?: string;
+  system?: string;
+  /** Physical cores (`MachineSize.cores`); `cpus` counts logical CPUs. Absent from an older runner and Windows. */
+  cores?: number;
 }
 
 /** How busy a computer got over the last day (protocol 22: `MachineLoad` in the protocol), and when it said so. */
@@ -112,8 +251,16 @@ export interface MachineLoadRecord {
   diskFreeGb?: number;
   diskUse?: number;
   sharedGb?: number;
-  /** The server's own mark: its admins heard of this disk passing the line, and won't again until it drops under 80%. */
-  diskWarned?: boolean;
+  /** The workspace disk's size in GB, and what takes it by kind (`MachineLoad.diskGb`, `diskParts`). */
+  diskGb?: number;
+  diskParts?: { projects: number; apps: number; agents: number; caches: number; system: number };
+  /** What the agents' temporary folders held in memory, GB (`MachineLoad.agentTmpRamGb`). */
+  agentTmpRamGb?: number;
+  /**
+   * The server's own mark: the highest line (0.85, 0.95) its admins heard of this disk passing, so they hear each once
+   * until it drops under 80%. `true`, from before the second line: the first.
+   */
+  diskWarned?: boolean | number;
   at: string;
 }
 
@@ -139,6 +286,7 @@ export interface MachineAccess {
     opencode?: boolean;
     grok?: boolean;
     antigravity?: boolean;
+    devin?: boolean;
     commands: boolean;
     browser?: boolean;
     desktop?: boolean;
@@ -153,6 +301,14 @@ export interface MachineAccess {
  * ADR 0056 §10; one per organization).
  */
 export type MachineKind = "connected" | "host" | "managed";
+
+/** One runner socket that closed: when it opened and closed, and the close code and reason. */
+export interface MachineDisconnect {
+  connectedAt: string;
+  at: string;
+  code: number;
+  reason: string;
+}
 
 /**
  * Connected computers (ADR 0025): machines people paired, where our runner
@@ -217,11 +373,22 @@ export const machines = pgTable(
     /** A background task interrupted by the machine going away resumes by itself when it comes back (ADR 0029). */
     resumeTasks: boolean().notNull().default(true),
     /**
+     * Its own ChatGPT sign-in's agents go on into the plan's credits once its windows are full, which OpenAI's
+     * Automatic Reload may charge to its owner's card: off unless its pairer turns it on (ADR 0118, 2026-12-09).
+     */
+    ownCreditsOn: boolean().notNull().default(false),
+    /**
      * Agents that used this computer when it was removed (set by the removal,
      * which leaves them with no computer). Reconnecting the same computer
      * gives it back to those that still have none, then clears this.
      */
     previousAgentIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /**
+     * The machine this computer became when it was connected to another workspace (ADR 0025, amendment of 2026-11-12:
+     * one runner home holds one connection). Set when that machine takes its token, cleared when this one comes back.
+     * Its proof lets that computer come back here as this row: it holds the other machine's token.
+     */
+    movedToMachineId: uuid().references((): AnyPgColumn => machines.id, { onDelete: "set null" }),
     /**
      * Who may point their agents at it as a target (bring your own devices): `owner` (its pairer, and agents working
      * for them), `everyone`, or `people` (`audience_user_ids`, anyone holding one of `audience_role_ids`, plus the
@@ -232,22 +399,79 @@ export const machines = pgTable(
     audienceRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /** An admin marked it the workspace's: it stays when its pairer leaves (an `owner` rule then reads as everyone). */
     belongsToWorkspace: boolean().notNull().default(false),
+    /**
+     * "Help when the team's computer is full or away" (ADR 0233): while an agent's own computer is full or away, a
+     * fresh turn of its owner's agents (anyone's, on a computer marked the workspace's) may think here instead, on a
+     * sign-in of the agent's owner. Only whoever connected it turns it on.
+     */
+    spillOwn: boolean().notNull().default(true),
+    /**
+     * "Use this computer for my agents' work" (ADR 0233 addendum): its owner's agents' fresh turns that aren't a
+     * person's reply (asks, routines, long work at its start) start here whenever it is free, before the line of
+     * their own computer. Only whoever connected it turns it on.
+     */
+    spillFirst: boolean().notNull().default(false),
+    /**
+     * ADR 0237, a person's computer (`connected`): its owner lets the workspace's own computer's web traffic go out
+     * through this computer's internet. On for every computer: the owners of those paired before the choice was shown
+     * heard it once in the inbox (`device.internet_shared`, migration 0351).
+     */
+    egressShare: boolean().notNull().default(true),
+    /** When it was last turned on or picked: the newest online one carries the traffic. Null: since it was paired. */
+    egressShareAt: timestamp({ withTimezone: true }),
+    /**
+     * With `egressShare` on: the workspace's agents use only this computer's internet (ADR 0237, amendment
+     * 2026-11-27 c), their AI calls included, and never their usual way. Offline, they have no internet until it is
+     * back. Only whoever connected it turns it on.
+     */
+    egressOnly: boolean().notNull().default(false),
+    /**
+     * A computer that borrows (`borrowsInternet`): the lent computer that carried its last connection, and when (written
+     * at most once a minute per server process). The apps say whose internet it uses while that is recent. `since`:
+     * when that computer began carrying them (absent on rows written before it was kept).
+     */
+    egressVia: jsonb().$type<{ machineId: string; at: string; since?: string | null }>(),
+    /**
+     * A lending computer (`connected`): when it last carried a lent connection, whoever borrowed (written at most once
+     * a minute per server process). Its page says "In use now" while that is recent.
+     */
+    egressLentAt: timestamp({ withTimezone: true }),
+    /**
+     * A lending computer (`connected`) online whose lent connections fail (`createEgressRelay`): since when. Borrowers
+     * pass it over and go their usual way, or have no internet where it is lent "only". Cleared by its next carried
+     * connection.
+     */
+    egressStalledAt: timestamp({ withTimezone: true }),
     /** Last known; trust it only with a recent `last_seen_at` (a replica may have died). */
     online: boolean().notNull().default(false),
     /** The server process holding its socket. */
     connectedReplica: text(),
     lastSeenAt: timestamp({ withTimezone: true }),
+    /** Its runner's last sockets that closed, newest first (at most `MACHINE_DISCONNECTS_KEPT`): why it went offline. */
+    disconnects: jsonb().$type<MachineDisconnect[]>().notNull().default([]),
     /**
      * The operator put the workspace's own computer (`managed`) in standby (ADR 0161): asleep by design, it is woken
      * when something wants it. Its runner's next hello clears it.
      */
     standbyAt: timestamp({ withTimezone: true }),
     /**
+     * In standby, when something first wanted it awake (`wantMachine`). People see it online only for a while after
+     * (`shownStandby`): one that never wakes shows its real state. Cleared with `standby_at`.
+     */
+    wakeWantedAt: timestamp({ withTimezone: true }),
+    /**
      * The operator says the workspace's own computer's agents wait for their way out (`PUT …/egress-waiting`): where
      * its network sends them only through a proxy, none works now, so their connections are refused for a while. The
      * apps show a line; null: they don't wait.
      */
     egressWaitingAt: timestamp({ withTimezone: true }),
+    /**
+     * When the operator last said what it does to the workspace's own computer (`PUT …/maintenance`, or `PUT …/moving`
+     * from before kinds, hence the name): the apps say that instead of offline (`shownMaintenance`). Null: nothing.
+     */
+    movingAt: timestamp({ withTimezone: true }),
+    /** What it does, as last said (`PUT …/maintenance`); null with `moving_at` set: a move told by `PUT …/moving`. */
+    maintenance: jsonb().$type<MachineMaintenanceRecord>(),
     /** Last time a run or a person wanted this computer (written at most every 30 s per server process). */
     wantedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -261,6 +485,40 @@ export const machines = pgTable(
     // managed computer again, brings the same row back.
     uniqueIndex("machines_host_org").on(t.orgId).where(sql`${t.kind} = 'host'`),
     uniqueIndex("machines_managed_org").on(t.orgId).where(sql`${t.kind} = 'managed'`),
+    index("machines_moved_to").on(t.movedToMachineId).where(sql`${t.movedToMachineId} is not null`),
+  ],
+);
+
+/**
+ * A proxy a workspace chose for its agents' web traffic (ADR 0262): the workspace's (`machine_id` null), which every
+ * computer of it uses, or one computer's, which wins there. It comes before a lent internet (ADR 0237) and the usual
+ * way out, and never falls back to them. The whole address, user and password included, is sealed (envelope
+ * encryption, as connections are); only its scheme, host and port are kept in the clear, for the apps.
+ */
+export const agentProxies = pgTable(
+  "agent_proxies",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    machineId: uuid().references(() => machines.id, { onDelete: "cascade" }),
+    scheme: text({ enum: ["http", "https", "socks5"] }).notNull(),
+    host: text().notNull(),
+    port: integer().notNull(),
+    /** It carries a user and password (in the sealed address). */
+    hasAuth: boolean().notNull().default(false),
+    secretCiphertext: text().notNull(),
+    wrappedDataKey: text().notNull(),
+    kekId: text().notNull(),
+    createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_proxies_org_workspace").on(t.orgId).where(sql`${t.machineId} is null`),
+    uniqueIndex("agent_proxies_machine").on(t.machineId).where(sql`${t.machineId} is not null`),
+    check("agent_proxies_port", sql`${t.port} between 1 and 65535`),
   ],
 );
 
@@ -344,18 +602,58 @@ export const machineAccounts = pgTable(
      */
     shared: boolean().notNull().default(false),
     /**
+     * Who it thinks for (ADR 0059 §3): `everyone` in the workspace (people's right hand and any agent), or only its
+     * `owner`'s. Only the person who connected it changes it, for every login of that account.
+     */
+    serves: text().notNull().default("everyone"),
+    /**
+     * A ChatGPT plan's agents go on into its credits once its windows are full, which OpenAI's Automatic Reload may
+     * charge to its owner's card: off unless its owner turns it on, for every login of the account (ADR 0118, 2026-12-09).
+     */
+    creditsOn: boolean().notNull().default(false),
+    /**
+     * Its three permissions, each an audience of people besides its owner, who always holds them: `owner` (nobody
+     * else), `admins` (administrators), `roles` or `people` (the ids below) or `everyone`. "Gerenciar" renames,
+     * removes it and sets "Usar em agentes"; "Usar em agentes" is whose agents (by the agent's owner) and right hand
+     * may think with it, and replaces `serves`, which stays only for older apps; "Atender todos" is whom an agent on it
+     * answers besides the agent's owner (`owner` there: the agent's owner alone).
+     */
+    manageMode: text().notNull().default("admins"),
+    manageUserIds: text().array().notNull().default(sql`'{}'::text[]`),
+    manageRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    useMode: text().notNull().default("everyone"),
+    useUserIds: text().array().notNull().default(sql`'{}'::text[]`),
+    useRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    replyMode: text().notNull().default("owner"),
+    replyUserIds: text().array().notNull().default(sql`'{}'::text[]`),
+    replyRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /**
+     * Its place in the workspace's order of use (ADR 0041 §6): at a plan's limit a run goes on with the next account
+     * that serves its agent, lowest first; null after every numbered one, oldest first.
+     */
+    useOrder: integer(),
+    /**
      * How it signs in (protocol 50): `cli_login`, `setup_token` or `api_key`. Set when its sign-in starts and from
      * what the runner reports, never cleared by a report that doesn't say; null: unknown.
      */
     authMethod: text(),
     /** The runner's last look at its status was inconclusive: `status` is the last conclusive one. */
     statusUnknown: boolean().notNull().default(false),
+    /** Why and when the computer marked it signed out (`AccountSignOut`); null while signed in or not said. */
+    signedOut: jsonb().$type<MachineAccountSignOut>(),
+    /**
+     * On hold by its provider since a turn was refused so (`MachineAccountHold`): no turn goes to it until a turn on
+     * it answers again or someone tries it again. Null: not held.
+     */
+    providerHold: jsonb().$type<MachineAccountHold>(),
     /** The Claude organization it signed in to, as the CLI reports it (no secret). */
     providerOrgId: text(),
     /** Why its last turn failed (a `ProviderFailureCause`), and when; and when a turn last succeeded. */
     lastFailureCause: text(),
     lastFailureAt: timestamp({ withTimezone: true }),
     lastSuccessAt: timestamp({ withTimezone: true }),
+    /** When it last became signed in (a sign-in finished, or a signed-out one came back); null: since `createdAt`. */
+    signedInAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp({ withTimezone: true }),
@@ -370,9 +668,10 @@ export const machineAccounts = pgTable(
 
 /**
  * How NEW Claude sign-ins for all agents are made on computers where each agent is its own OS user, set through
- * the operator API: `setup_token` everywhere, or `cli_login` for the listed workspaces (`selected`) or for all.
- * Elsewhere such a sign-in is always the CLI's own. A connection keeps the method it started with. One row for the
- * whole installation, so no `org_id`; a missing row reads as `setup_token`, `selected`, no workspaces.
+ * the operator API: `setup_token` everywhere, or `cli_login` for the listed workspaces (`selected`), for the listed
+ * ones plus `percent` of the rest (`percent`, by a stable hash of the workspace's id) or for all. Elsewhere such a
+ * sign-in is always the CLI's own. A connection keeps the method it started with. One row for the whole
+ * installation, so no `org_id`; a missing row reads as `setup_token`, `selected`, no workspaces, 0%.
  */
 export const claudeAuthSettings = pgTable(
   "claude_auth_settings",
@@ -381,17 +680,20 @@ export const claudeAuthSettings = pgTable(
     method: text({ enum: ["cli_login", "setup_token"] })
       .notNull()
       .default("setup_token"),
-    rollout: text({ enum: ["selected", "all"] })
+    rollout: text({ enum: ["selected", "percent", "all"] })
       .notNull()
       .default("selected"),
     orgIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /** With `percent`: the share of workspaces, 0–100, on top of the listed ones. */
+    percent: integer().notNull().default(0),
     /** When it last changed; null: never. */
     changedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     check("claude_auth_settings_one_row", sql`${t.id} = 1`),
     check("claude_auth_settings_method", sql`${t.method} in ('cli_login', 'setup_token')`),
-    check("claude_auth_settings_rollout", sql`${t.rollout} in ('selected', 'all')`),
+    check("claude_auth_settings_rollout", sql`${t.rollout} in ('selected', 'percent', 'all')`),
+    check("claude_auth_settings_percent", sql`${t.percent} between 0 and 100`),
     check("claude_auth_settings_org_ids", sql`coalesce(cardinality(${t.orgIds}), 0) <= 500`),
   ],
 );
@@ -421,6 +723,8 @@ export const machineDeviceCodes = pgTable(
     os: text().notNull().default("other"),
     arch: text().notNull().default(""),
     hostname: text().notNull().default(""),
+    /** Its maker's model as the runner read it ("MacBook Pro"); empty from older runners. Names it on confirm. */
+    model: text().notNull().default(""),
     runnerVersion: text().notNull().default(""),
     /** Optional extras a runner may send (copied to the machine row). */
     protocol: integer(),
@@ -583,6 +887,10 @@ export const machinePhones = pgTable(
     audienceUserIds: text().array().notNull().default(sql`'{}'::text[]`),
     audienceRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     lastSeenAt: timestamp({ withTimezone: true }),
+    /** Since when `state` and `reason` hold as they are: every report bumps `updated_at`, a change only this. */
+    stateSince: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** A setup step that stayed stuck since `state_since` was reported (once): cleared when the state or reason moves. */
+    stuckReportedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp({ withTimezone: true }),
@@ -625,8 +933,9 @@ export const machineConnectLinks = pgTable(
 );
 
 /**
- * An agent asked to use a device its requester isn't allowed on (bring your own devices). The device's owner
- * answers: `once` (that run, until `expires_at`), `always` (the requester joins its rule) or `denied`.
+ * An agent asked to use a device its requester isn't allowed on (bring your own devices). The device's owner answers:
+ * `once` (the requester, until `expires_at`; asked in a code session, that session while it is open: ADR 0215 §18),
+ * `always` (the requester joins its rule) or `denied`.
  */
 export const deviceAccessRequests = pgTable(
   "device_access_requests",
@@ -645,14 +954,28 @@ export const deviceAccessRequests = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     agentId: uuid(),
     runId: uuid(),
+    /**
+     * Asked in a code session (ADR 0215 §18): its yes then holds for that session while it is open, whoever in it
+     * asked, for its agent to use the device there and its people to watch it. The row counts nowhere else (an
+     * `always` still makes the requester join the device's rule). A plain uuid, like `agent_id` and `run_id`, because
+     * schema/code.ts imports this file.
+     */
+    codeSessionId: uuid(),
     /** What the agent wants to do there, in its words. */
     reason: text().notNull().default(""),
-    /** `pending`, `once`, `always`, `denied` or `expired`. */
+    /**
+     * `pending`, `once`, `always`, `denied` or `expired`. A `once` with `code_session_id` holds for that session while
+     * it is open, whatever its `expires_at` (ADR 0215 §18).
+     */
     status: text().notNull().default("pending"),
     decidedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp({ withTimezone: true }),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index().on(t.orgId, t.requesterUserId, t.status), index().on(t.orgId, t.machineId)],
+  (t) => [
+    index().on(t.orgId, t.requesterUserId, t.status),
+    index().on(t.orgId, t.machineId),
+    index().on(t.orgId, t.codeSessionId),
+  ],
 );

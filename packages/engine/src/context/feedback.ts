@@ -1,12 +1,14 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import { requireChannelAccess } from "../channels";
+import { threadIsConfidential } from "../confidential";
 import { NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
 import type { Judge } from "../judge";
 import { getMessage, groupReactions } from "../messages";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
+import { queueSurfaceReaction } from "../surfaces/reactions";
 import type { Approval } from "../tools/gateway";
 import {
   type ConsolidateResult,
@@ -31,6 +33,8 @@ export async function learnFromRefusal(
   approval: Approval,
 ): Promise<ConsolidateResult | null> {
   if (approval.status !== "refused") return null;
+  // Nothing of a confidential thread becomes memory (ADR 0190): the card's title and the reason given quote it.
+  if (await threadIsConfidential(deps.db, approval.orgId, approval.threadRootId)) return null;
   const outcome = await recordOutcome(deps.db, {
     orgId: approval.orgId,
     kind: "approval_refused",
@@ -230,8 +234,11 @@ export async function addAgentReaction(
     messageId: input.messageId,
     reactions,
   });
+  // The person's own message from the outside chat: they see the reaction there, and hear of it nowhere else.
+  // Cosmetic, so it never fails the reaction.
+  const toSurface = inserted.length > 0 && (await queueSurfaceReaction(db, input.orgId, message).catch(() => false));
   // A person's message: its author hears the agent reacted.
-  if (inserted.length > 0 && message.authorType === "person" && options.notify !== false) {
+  if (inserted.length > 0 && message.authorType === "person" && options.notify !== false && !toSurface) {
     await notifyReaction(
       { db, pubsub },
       { orgId: input.orgId, messageId: input.messageId, agentId: input.agentId },

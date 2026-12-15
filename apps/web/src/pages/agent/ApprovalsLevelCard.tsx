@@ -1,17 +1,18 @@
-import { type ApprovalsLevel, useUpdateAgent } from "@agenteschat/client";
-import { APPROVALS_LEVELS, shownApprovalsLevel } from "@agenteschat/client/lib/approvals-level";
-import { can } from "@agenteschat/client/lib/permissions";
-import { Card, Dialog, DialogBody, OptionList } from "@agenteschat/ui";
+import { useUpdateAgent } from "@agenteschat/client";
+import { approvalsLevelLine, shownApprovalsLevel } from "@agenteschat/client/lib/approvals-level";
+import { managesAgent } from "@agenteschat/client/lib/audience";
+import { Card, SettingRow, SettingRows } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PrefRow } from "@/components/NoticePrefs";
+import { ApprovalsLevelDialog } from "@/components/ApprovalsLevelDialog";
 import { useOrg } from "@/components/org-context";
 import { useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Aprovações (ADR 0173): how much the agent asks before acting, as one line with the choice
- * in sight. Whoever manages agents opens the three choices from it. A choice saves at once, outside the page's save
- * bar, and closes the dialog. Anyone else reads the line.
+ * Aplicativos → Aprovações (ADR 0173): how much the agent asks before acting, as one line with the choice
+ * in sight under its name, "· do workspace" after it while it has no choice of its own. Whoever manages the agent
+ * (`managesAgent`) opens the three choices from it. A choice saves at once, outside the page's save bar, and closes the dialog. Anyone else
+ * reads the line.
  */
 export function ApprovalsLevelCard() {
   const { t } = useTranslation();
@@ -23,37 +24,26 @@ export function ApprovalsLevelCard() {
   const title = t("approvalsLevel.title");
   return (
     <Card as="section" aria-label={title}>
-      <div className="settings-rows">
-        <PrefRow
+      <SettingRows>
+        <SettingRow
           id="agent-approvals-level"
-          icon="shield"
-          label={title}
-          value={t(`approvalsLevel.${level}.title`)}
-          onOpen={can(org, "manage_agents") ? () => setOpen(true) : undefined}
+          title={title}
+          status={approvalsLevelLine(t, agent, update)}
+          onOpen={managesAgent(agent) ? () => setOpen(true) : undefined}
         />
-      </div>
-      <Dialog
+      </SettingRows>
+      <ApprovalsLevelDialog
         open={open}
         onOpenChange={setOpen}
-        title={title}
-        description={t("approvalsLevel.lead", { name: agent.name })}
-        closeLabel={t("common.close")}
-        width={480}
-      >
-        <DialogBody>
-          <OptionList<ApprovalsLevel>
-            aria-label={title}
-            value={level}
-            disabled={update.isPending}
-            onValueChange={(next) => update.mutate({ approvalsLevel: next }, { onSuccess: () => setOpen(false) })}
-            options={APPROVALS_LEVELS.map((value) => ({
-              value,
-              title: t(`approvalsLevel.${value}.title`),
-              description: t(`approvalsLevel.${value}.text`),
-            }))}
-          />
-        </DialogBody>
-      </Dialog>
+        agentName={agent.name}
+        value={level}
+        saving={update.isPending}
+        onChoose={(next) => {
+          // The agent shows its level at once; a refusal puts it back.
+          update.mutate({ approvalsLevel: next });
+          setOpen(false);
+        }}
+      />
     </Card>
   );
 }

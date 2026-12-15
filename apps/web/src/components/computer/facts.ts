@@ -14,10 +14,13 @@ import {
   usesScreen,
 } from "@agenteschat/client";
 import { type AgentComputerFacts, entryState } from "@agenteschat/client/lib/agent-computer";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { computerEdition, setupView } from "@agenteschat/client/lib/computer";
 import { can } from "@agenteschat/client/lib/permissions";
+import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { useQuery } from "@tanstack/react-query";
 import { useOrg } from "@/components/org-context";
+import { useMyRoleIds } from "@/hooks/useMyRoleIds";
 import { useStreams } from "@/realtime/context";
 
 /** Outside the agent's conversations no event says when its request changes: it's asked again this often. */
@@ -40,21 +43,25 @@ function useScreenRun(agentId: string): LiveRun | undefined {
  * workspace's computer setup), its screen as this person may see it (`GET …/desktop`: a 403 means they may
  * not watch it, and see no entry), its computer, browser, open request and live work. `poll`: how often the
  * screen's state is asked again; `runs`: also ask whether the agent has a run going (its runs list, which
- * admins and its owner may read).
+ * admins and its owner may read); `wake`: the view opens the computer (`useDesktopStatus`); `enabled: false`: asks
+ * nothing, for a view that may not need it; `handoff: false`: leaves the browser's request out, for a view that only
+ * asks whether the computer opens.
  */
 export function useAgentComputer(
-  agent: Pick<Agent, "id" | "ownerUserId">,
-  options: { poll?: number | false; runs?: boolean } = {},
+  agent: Pick<Agent, "id" | "ownerUserId" | "ownerRoleId">,
+  options: { poll?: number | false; runs?: boolean; wake?: boolean; enabled?: boolean; handoff?: boolean } = {},
 ) {
   const { org, me } = useOrg();
+  const myRoleIds = useMyRoleIds();
   const api = useApi();
-  const setupQ = useComputerSetup(org.id);
+  const enabled = options.enabled ?? true;
+  const setupQ = useComputerSetup(org.id, enabled);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
-  const desktopQ = useDesktopStatus(org.id, agent.id, { poll: options.poll });
+  const desktopQ = useDesktopStatus(org.id, agent.id, { poll: options.poll, wake: options.wake, enabled });
   const forbidden = desktopQ.error instanceof ApiError && desktopQ.error.status === 403;
   const watches = desktopQ.isSuccess;
-  const machines = useMachines(org.id);
+  const machines = useMachines(org.id, enabled);
   const machine = machines.data?.find((m) => m.agents.some((a) => a.id === agent.id)) ?? null;
   const browserQ = useAgentBrowserSettings(org.id, agent.id, watches);
   const scopesQ = useQuery({
@@ -63,14 +70,16 @@ export function useAgentComputer(
     enabled: watches,
     retry: false,
   });
+  // The browser's own handoff. The right hand's browser has none (its window is on its place's desktop), so this
+  // stays the agent's whichever of its places the view shows.
   const handoffQ = useQuery({
     queryKey: keys.agentBrowserHandoff(org.id, agent.id),
     queryFn: () => api.browser.agentHandoff(org.id, agent.id),
-    enabled: watches,
+    enabled: watches && options.handoff !== false,
     retry: false,
     refetchInterval: HANDOFF_POLL_MS,
   });
-  const readsRuns = can(org, "view_usage") || agent.ownerUserId === me.user.id;
+  const readsRuns = can(org, "view_usage") || ownsAgentAs(agent, me.user.id, myRoleIds);
   const runningQ = useQuery({
     queryKey: keys.runningRuns(org.id, agent.id),
     queryFn: () => api.agents.runs(org.id, { agentId: agent.id, status: "running", limit: 1 }),
@@ -78,7 +87,11 @@ export function useAgentComputer(
     retry: false,
     refetchInterval: RUNNING_POLL_MS,
   });
-  const run = useScreenRun(agent.id);
+  // In a view of the right hand's shared place, the runs this person sees going on may be in their own: none is
+  // shown as this screen's work.
+  const shared = useSeat(agent.id) !== undefined;
+  const ownRun = useScreenRun(agent.id);
+  const run = shared ? undefined : ownRun;
   const desktop = desktopQ.data ?? null;
   const browserOpen = handoffQ.data && isOpenHandoff(handoffQ.data) ? handoffQ.data : null;
   // The screen's own request or take over, or the browser's when its window is on the screen.
@@ -95,7 +108,7 @@ export function useAgentComputer(
         browserGranted: (scopesQ.data ?? []).some((s) => s.connectionId === null && s.scope === BROWSER_TOOL_SCOPE),
         handoff: browserOpen ?? screenOpen,
         userId: me.user.id,
-        working: Boolean(run) || (runningQ.data?.length ?? 0) > 0,
+        working: Boolean(run) || (!shared && (runningQ.data?.length ?? 0) > 0),
       }
     : null;
   return {
@@ -119,10 +132,12 @@ export type AgentComputerView = ReturnType<typeof useAgentComputer>;
 
 /**
  * Whether this person may open the agent's computer from a shortcut (its card): they may watch it and it has one. A
- * self-hosted agent with no computer yet has nothing to open there (its page offers to pick one).
+ * self-hosted agent with no computer yet has nothing to open there (its page offers to pick one). No request on the
+ * agent's browser changes that, as only a computer has one, so none is read: a card in a channel reads the right
+ * hand's shared place alone, never the viewer's own (ADR 0175).
  */
-export function useOpensComputer(agent: Pick<Agent, "id" | "ownerUserId">): boolean {
-  const view = useAgentComputer(agent);
+export function useOpensComputer(agent: Pick<Agent, "id" | "ownerUserId" | "ownerRoleId">, enabled = true): boolean {
+  const view = useAgentComputer(agent, { enabled, handoff: false });
   const f = view.facts;
   return Boolean(view.ready && !view.forbidden && f && entryState(f).kind !== "noComputer");
 }

@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { PubSub } from "@agenteschat/adapters";
 import { PERMISSION_TOOL } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, inArray, isNull, or, schema, sql } from "@agenteschat/db";
-import { accountablePerson, messageRoot, type RunAuthority } from "./authority";
+import { serverText } from "@agenteschat/i18n";
+import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
+import { accountablePerson, messagePrincipal, messageRoot, type RunAuthority, runPrincipal } from "./authority";
 import {
   AUTONOMY_DEFAULTS,
   type AutonomySettings,
@@ -20,8 +22,9 @@ import { publishMessageCreated } from "./events";
 import { cutText } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, type Message, messageView } from "./messages";
-import { can, requireActiveMembership } from "./organizations";
+import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { personLocale } from "./requester";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import { deliverNoticeToRun } from "./run-resume";
 import { type AgentRun, replyThreadOf } from "./runs";
@@ -197,6 +200,8 @@ export async function costlyGate(
     return null;
   }
   if (signals.some((s) => s.state === "open")) return waitingRefusal(cost);
+  // The card names one person: with a role answering for the agent it names nobody, and the role's holders hear it
+  // and decide it as its owners (`notifyMessage`, `decideCostlyProposal`; ADR 0085, addendum of 2026-11-21).
   await proposeCostly(
     deps,
     run,
@@ -313,7 +318,7 @@ export async function decideCostlyProposal(
     .where(and(eq(messages.orgId, orgId), eq(messages.id, signal.messageId)));
   const card = proposalCardOf(message?.meta);
   const [agent] = await db
-    .select({ ownerUserId: agents.ownerUserId, autonomy: agents.autonomyBrakes, handle: agents.handle })
+    .select({ autonomy: agents.autonomyBrakes, handle: agents.handle, ...REACH_COLUMNS })
     .from(agents)
     .where(and(eq(agents.orgId, orgId), eq(agents.id, signal.agentId)));
   const membership = await requireActiveMembership(db, actorId, orgId);
@@ -322,7 +327,9 @@ export async function decideCostlyProposal(
     .from(organizationMembers)
     .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, actorId)));
   if (!card || !agent || !member) throw new NotFoundError("Proposal not found");
-  const manages = actorId === agent.ownerUserId || can(membership, "manage_agents");
+  // Its owner (or who holds its owner role, ADR 0085, addendum of 2026-11-21), or who manages it (`managesAgent`, ADR
+  // 0085 addendum of 2026-11-17).
+  const manages = ownsAgent(agent, actorId, membership.roleIds) || managesAgent(agent, actorId, membership);
   if (actorId !== card.forUserId && !manages) throw new NotFoundError("Proposal not found");
   // "Always" and "never" change the agent for everyone's work: only who may change the agent.
   if ((decision === "always" || decision === "never") && !manages)
@@ -463,7 +470,7 @@ export const LATER_SLOW_LOOK_MS = 15 * 60_000;
 export const LATER_MAX_LOOKS = LATER_LOOKS + 23 * 4;
 export const LATER_JOB = "autonomy.later";
 
-export type BrakeOutcome = "linked" | "digest" | "loop" | "later";
+export type BrakeOutcome = "linked" | "digest" | "news" | "loop" | "later";
 
 /**
  * Where people hear about a held item (the digest, the loop stop): the message's own conversation, or for a note into
@@ -474,7 +481,10 @@ export interface BrakeReport {
   threadId: string | null;
 }
 
-/** The cheap triage a wake on an unrequested item meets (ADR 0131 §5): work on it now, or noise for the digest. */
+/**
+ * The cheap triage a wake on an unrequested item meets (ADR 0131 §5): work on it now, noise for the digest, or news
+ * (no alert, nothing asked), which starts no run and stays out of the digest: the digest counts alerts alone.
+ */
 export async function triageItem(judge: Judge, input: { orgId: string; agentId: string | null; body: string }) {
   const answers = await judge.ask({
     orgId: input.orgId,
@@ -490,27 +500,31 @@ export async function triageItem(judge: Judge, input: { orgId: string; agentId: 
           work: "A request, a question, a hand-off, or a problem that is new, growing or high impact (many users, data loss, an outage, a security issue, a regression just shipped).",
           noise:
             "An alert or error report that is known, old, recurring at a low rate, benign or expected (a known freeze, a timeout that retries, a third-party blip, a client-side error from old versions): nothing to do now beyond a summary for a person.",
+          news: "Not an alert or error report, and nothing asked: a status update, a summary, a deploy or release note, an FYI. Nothing to do now.",
         },
       },
     },
   });
-  const p = answers.verdict?.probabilities?.noise ?? (answers.verdict?.choice === "noise" ? 1 : 0);
-  return p >= 0.6 ? ("noise" as const) : ("work" as const);
+  const p = (choice: "noise" | "news") =>
+    answers.verdict?.probabilities?.[choice] ?? (answers.verdict?.choice === choice ? 1 : 0);
+  return p("noise") >= 0.6 ? ("noise" as const) : p("news") >= 0.6 ? ("news" as const) : ("work" as const);
 }
+
+type Triage = Awaited<ReturnType<typeof triageItem>>;
 
 /**
  * The brakes on agents' wakes from a message nobody asked for directly (its chain roots in a routine, a webhook or an
  * agent's own work): per agent, open work on the same item takes it (`linked`, a note to that run), an item it already
  * tried `LOOP_MAX` times in a day stops (`loop`, one summary to a person), noise waits for the digest (`digest`), and
  * an agent at its cap of unrequested runs, or (for a routine's or a webhook's item) whose computer has turns waiting for
- * room, looks again later (`later`).
+ * room, looks again later (`later`). `triage: false`: work an agent handed on on purpose (`tell_agent`), never noise.
  * Returns the agents to wake now; every outcome is recorded (`autonomy_signals`).
  */
 export async function brakeWakes(
   deps: { db: Database; pubsub?: PubSub; judge?: Judge | null },
   message: Message,
   agentIds: string[],
-  options: { look?: number; reportIn?: BrakeReport } = {},
+  options: { look?: number; reportIn?: BrakeReport; triage?: boolean } = {},
 ): Promise<{ wake: string[]; held: Map<string, BrakeOutcome> }> {
   const held = new Map<string, BrakeOutcome>();
   if (agentIds.length === 0) return { wake: [], held };
@@ -518,7 +532,8 @@ export async function brakeWakes(
   const root = await messageRoot(db, message.orgId, message.id);
   if (root.kind === "person") return { wake: agentIds, held };
   const sig = signatureOf(message.body);
-  let triage: "work" | "noise" | null = null;
+  const principal = sig?.alert ? await messagePrincipal(db, message.orgId, message.id) : null;
+  let triage: Triage | null = null;
   // A full computer defers new work that a routine or a webhook started; agents' own chains already wait in calm
   // wakes' inbox and ranks (ADR 0032).
   const crowded =
@@ -531,14 +546,16 @@ export async function brakeWakes(
       message,
       agentId,
       sig,
+      principal,
       crowded.has(agentId),
       async () => {
         if (triage === null)
-          triage = deps.judge
-            ? await triageItem(deps.judge, { orgId: message.orgId, agentId, body: message.body }).catch(
-                () => "work" as const,
-              )
-            : "work";
+          triage =
+            deps.judge && options.triage !== false
+              ? await triageItem(deps.judge, { orgId: message.orgId, agentId, body: message.body }).catch(
+                  () => "work" as const,
+                )
+              : "work";
         return triage;
       },
       options.look ?? 0,
@@ -557,8 +574,10 @@ async function brakeOne(
   message: Message,
   agentId: string,
   sig: { key: string; title: string; alert: boolean } | null,
+  /** Whom the message is for (`messagePrincipal`): open work on the same item takes it only for the same one. */
+  principal: string | null,
   crowded: boolean,
-  triage: () => Promise<"work" | "noise">,
+  triage: () => Promise<Triage>,
   look: number,
   at: BrakeReport,
 ): Promise<BrakeOutcome | null> {
@@ -586,9 +605,11 @@ async function brakeOne(
     const key = sig.key;
     const checked = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`autonomy:${agentId}:${key}`}))`);
-      // §4: open work on the same item (a run still at it, or one just starting) takes the new report.
-      const [open] = await tx
-        .select({ run: agentRuns })
+      // §4: open work on the same item (a run still at it, or one just starting) takes the new report, when it serves
+      // the same principal (ADR 0053 §9, addendum of 2026-12-10): another webhook conversation's or another routine's
+      // report of a look-alike item is never read by that run; it is a wake of its own.
+      const candidates = await tx
+        .select({ run: agentRuns, messageId: autonomySignals.messageId })
         .from(autonomySignals)
         .leftJoin(
           agentRuns,
@@ -610,7 +631,19 @@ async function brakeOne(
           ),
         )
         .orderBy(desc(autonomySignals.createdAt))
-        .limit(1);
+        .limit(20);
+      let open: (typeof candidates)[number] | undefined;
+      for (const c of principal === null ? [] : candidates) {
+        const theirs = c.run
+          ? await runPrincipal(tx, orgId, c.run.id)
+          : c.messageId
+            ? await messagePrincipal(tx, orgId, c.messageId)
+            : null;
+        if (theirs === principal) {
+          open = c;
+          break;
+        }
+      }
       if (open) {
         await record(tx, "linked", { runId: open.run?.id ?? null, doneAt: new Date() });
         return { linked: open.run };
@@ -664,11 +697,19 @@ async function brakeOne(
     else await db.delete(autonomySignals).where(eq(autonomySignals.id, claim));
     claim = null;
   };
-  // §5: noise goes to the next digest, not to work.
-  if ((await triage().catch(() => "work" as const)) === "noise") {
+  // §5: noise goes to the next digest, not to work; news is recorded as done, never counted as an alert there. A
+  // first line that reports a failure is never news, whatever the judge says: it reaches a person in the digest at
+  // least, instead of vanishing.
+  const verdict = await triage().catch(() => "work" as const);
+  if (verdict === "noise" || (verdict === "news" && sig && FAILURE_LINE.test(sig.title))) {
     if (claim) await unclaim("digest");
     else await record(db, "digest");
     return "digest";
+  }
+  if (verdict === "news") {
+    await unclaim(null);
+    await record(db, "news", { doneAt: new Date() });
+    return "news";
   }
   // §7: at its cap of unrequested runs, or its computer already has turns waiting: later.
   if (look < LATER_MAX_LOOKS && (crowded || (await unrequestedAtCap(db, orgId, agentId)))) {
@@ -687,7 +728,15 @@ async function brakeOne(
   return null;
 }
 
-/** Whether an agent already has as many unrequested runs going as its settings allow. */
+/** Unrequested runs an agent may hold open at once, parked ones included, per slot of its cap (`maxUnrequested`). */
+export const UNREQUESTED_OPEN_PER_SLOT = 5;
+
+/**
+ * Whether an agent already has as many unrequested runs going as its settings allow. The cap bounds runs at work
+ * (queued or running): one parked on a person, an approval, its plan or its computer doesn't block the next item. Parked
+ * ones still count toward a looser ceiling (`UNREQUESTED_OPEN_PER_SLOT`), so a burst of distinct items can't open a card
+ * for a person each. Separate items each root their own stretch, so the stretch limits don't bound this.
+ */
 async function unrequestedAtCap(db: Executor, orgId: string, agentId: string) {
   const [agent] = await db
     .select({ autonomy: agents.autonomyBrakes })
@@ -695,7 +744,10 @@ async function unrequestedAtCap(db: Executor, orgId: string, agentId: string) {
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
   const max = autonomySettings(agent?.autonomy).maxUnrequested;
   const [row] = await db
-    .select({ n: sql<number>`count(distinct ${agentRuns.id})::int` })
+    .select({
+      working: sql<number>`count(distinct ${agentRuns.id}) filter (where ${agentRuns.status} in ('queued', 'running'))::int`,
+      open: sql<number>`count(distinct ${agentRuns.id})::int`,
+    })
     .from(autonomySignals)
     .innerJoin(
       agentRuns,
@@ -709,10 +761,13 @@ async function unrequestedAtCap(db: Executor, orgId: string, agentId: string) {
         inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
       ),
     );
-  return Number(row?.n ?? 0) >= max;
+  return Number(row?.working ?? 0) >= max || Number(row?.open ?? 0) >= max * UNREQUESTED_OPEN_PER_SLOT;
 }
 
-/** The person who hears about an agent's unrequested work: its owner. */
+/**
+ * The person who hears about an agent's unrequested work: its owner. A role answering for it names nobody here, and
+ * its holders hear the note instead (`notifyMessage`, ADR 0085, addendum of 2026-11-21).
+ */
 async function ownerOfAgent(db: Executor, orgId: string, agentId: string) {
   const [a] = await db
     .select({ ownerUserId: agents.ownerUserId })
@@ -730,13 +785,14 @@ async function postLoopStop(
   title: string,
 ) {
   const forUserId = await ownerOfAgent(deps.db, message.orgId, agentId);
+  const locale = await personLocale(deps.db, forUserId);
   const posted = await deps.db.transaction(async (tx) => {
     const m = await insertMessage(tx, {
       orgId: message.orgId,
       channelId: at.channelId,
       threadId: at.threadId,
       author: { type: "agent", agentId, runId: null, hop: message.hop + 1, stretchId: message.stretchId },
-      body: `I stopped working on this on my own: it came back ${LOOP_MAX} times in a day (${title}). Tell me how you want it handled.`,
+      body: serverText(locale, "chat.body.autonomy_loop", { count: String(LOOP_MAX), title }),
       meta: {
         autonomyNote: { kind: "loop", forUserId },
         bodyCode: "autonomy_loop",
@@ -780,6 +836,8 @@ export async function postAutonomyDigests(deps: { db: Database; pubsub?: PubSub 
   for (const d of due) {
     if (!d.channelId) continue;
     const forUserId = await ownerOfAgent(db, d.orgId, d.agentId);
+    // The line is read as the agent speaking: in its owner's language, never fixed English.
+    const locale = await personLocale(db, forUserId);
     const message = await db.transaction(async (tx) => {
       const items = await tx
         .update(autonomySignals)
@@ -810,7 +868,7 @@ export async function postAutonomyDigests(deps: { db: Database; pubsub?: PubSub 
         orgId: d.orgId,
         channelId: d.channelId as string,
         author: { type: "agent", agentId: d.agentId, runId: null, hop: 1, stretchId: null },
-        body: `${items.length} alerts looked known or harmless, so I didn't work on them:\n${lines}`,
+        body: `${serverText(locale, "chat.body.autonomy_digest", { count: String(items.length) })}\n${lines}`,
         meta: {
           autonomyNote: { kind: "digest", forUserId },
           bodyCode: "autonomy_digest",
@@ -882,7 +940,7 @@ export type { AgentRun };
  */
 export async function askStillOpen(
   db: Executor,
-  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId">,
+  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
 ) {
   const thread = replyThreadOf(run);
   const [last] = await db

@@ -11,23 +11,41 @@ import {
   isNull,
   ne,
   or,
+  rowsOf,
   schema,
   sql,
 } from "@agenteschat/db";
 import {
   type AccessLine,
   accessInputOf,
+  accessLevelNote,
   appHeldBy,
   grantsHash,
-  hasApp,
+  lineHolds,
+  lineNarrows,
   replaceableGrants,
   setAgentAccess,
+  undoneLine,
   withAccessLines,
+  withBefore,
 } from "../access";
-import { recordAgentActions, UNDO_WINDOW_MS } from "../agent-actions";
+import { noteOnMessage, publishMessageActions, UNDO_WINDOW_MS } from "../agent-actions";
 import { type AgentDeletionDeps, deleteAgent } from "../agent-deletion";
 import { type Agent, getAgent, updateAgent } from "../agents";
-import { audienceNotice, canTalkTo, seesAgentDetails, speakerFor } from "../audience";
+import {
+  agentEditorIds,
+  agentKeeperIds,
+  agentManagerIds,
+  agentOwnerIds,
+  audienceNotice,
+  canTalkTo,
+  editsAgent,
+  managesAgent,
+  OWNER_COLUMNS,
+  ownsAgent,
+  seesAgentDetails,
+  speakerFor,
+} from "../audience";
 import { recordAudit } from "../audit";
 import { caches, invalidateOrg } from "../cache";
 import { sha256 } from "../crypto";
@@ -36,6 +54,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishAgentsChanged, publishUserEvent } from "../events";
 import { cutText } from "../format";
 import type { Judge } from "../judge";
+import { ownTypedSql } from "../message-origin";
 import { notify, resolveNotifications } from "../notifications";
 import { can, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
@@ -44,27 +63,28 @@ import { isRightHand } from "../right-hand";
 import { deliverNoticeToRun } from "../run-resume";
 import { userVisibleChannels } from "../search";
 import {
-  agentApps,
   applySettings,
   deletes,
   maySettle,
-  type ReceiptLine,
   recordSettingsReceipt,
+  revertSettings,
   type SettingLine,
   settingLines,
   settingsDeciders,
+  settingsGroup,
+  settingsHold,
   settingsRows,
   type WantedLine,
 } from "../settings-proposals";
 import { editedByAgents, pinBlobs, runsCode, skillFolderFiles, writeSkillBody, writeSkillChange } from "../skills";
 import { ALL_TOOLS } from "../tools/scopes";
-import type { ToolContext } from "../tools/types";
 import {
   type ContextItem,
   checkContent,
   checkPermissionText,
   consolidateItem,
   getContextItems,
+  isQuote,
   itemVisibleIn,
   itemWords,
   REFUSED_CHANGE,
@@ -85,17 +105,109 @@ const {
 
 export type Proposal = typeof contextProposals.$inferSelect;
 
+export const SETTLE_JOB = "proposals.settle";
+
+/** Why a change reached the review and wasn't applied when it was made: the review weighs it by this. */
+export type SettleOrigin =
+  /** A lesson the team's memory kept seeing (`proposeFromItem`). */
+  | "memory"
+  /** The agent on its own: no person behind the run, or a fix to a skill it used. */
+  | "agent"
+  /** A person asked, but the run read outside content or what others wrote before making it. */
+  | "outside"
+  /** A person asked for a change they can't make themselves. */
+  | "asked_other"
+  /** A person asked for it (a settings card that wasn't applied at once). */
+  | "asked";
+
+/** What of the person's message the review reads, at most. */
+const WORDS_CHARS = 2000;
+
+/**
+ * Queues the review of new proposals (after the caller's commit, through the outbox; retried on a rate limit).
+ * `words`: what the person who asked wrote (`askedWords`), so the review can tell their wish from what a run read.
+ */
+export async function queueSettle(
+  db: Executor,
+  orgId: string,
+  ids: string[],
+  origin: SettleOrigin,
+  words?: string | null,
+) {
+  if (ids.length === 0) return;
+  const said = words?.trim() ? { words: cutText(words.trim(), WORDS_CHARS) } : {};
+  await enqueue(db, {
+    orgId,
+    kind: SETTLE_JOB,
+    payload: { ids, origin, ...said },
+    dedupeKey: `${SETTLE_JOB}:${ids[0]}`,
+  });
+}
+
+/**
+ * The message that started the run, when `userId` typed it in our apps (`ownTyped`, ADR 0250): the person's own words
+ * for a change they asked for, with the names of the files it attached. Null for a notice, a colleague's message, anything an agent wrote, and what was posted
+ * with a token, by an AI app or through a bridge (someone else's words may be in it).
+ */
+export async function askedWords(
+  db: Database,
+  ctx: { orgId: string; triggerMessageId?: string | null },
+  userId: string | null | undefined,
+): Promise<string | null> {
+  if (!userId || !ctx.triggerMessageId) return null;
+  const [m] = await db
+    .select({ body: messages.body, meta: messages.meta })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, ctx.orgId),
+        eq(messages.id, ctx.triggerMessageId),
+        ownTypedSql(),
+        eq(messages.authorUserId, userId),
+      ),
+    );
+  return m ? saidText(m) : null;
+}
+
+/** A message as a request: what it attached is part of it ("install this skill" with its .zip), its files by name. */
+export function saidText(m: { body: string; meta: Record<string, unknown> | null }) {
+  const files = Array.isArray(m.meta?.artifacts)
+    ? (m.meta.artifacts as { title?: unknown }[]).map((a) => a.title).filter((t): t is string => typeof t === "string")
+    : [];
+  return files.length > 0 ? `${m.body}\n(Attached: ${files.join(", ")})` : m.body;
+}
+
 /** The reason of a proposal whose agent gave none. */
 export const ASKED_IN_CONVERSATION = "Asked in conversation.";
 /** The team week's reasons for a settings row. */
 export const OVER_BUDGET_REASON = "It stopped at its monthly budget this week.";
 export const NO_CHANNEL_REASON = "It is in no channel.";
+export const IDLE_REASON = "It has not worked in four weeks, has no routine and no open task.";
+/** The four weeks `IDLE_REASON` speaks of. */
+export const IDLE_MS = 28 * 24 * 3_600_000;
+/**
+ * What `IDLE_REASON` says, over `agents a`: no run since `since`, no active routine, no open task. The week's card
+ * offers to archive an agent only while this holds, and the offer is applied only while it still does.
+ */
+export const idleAgentSql = (since: Date) => sql`(
+  not exists (select 1 from agent_runs r where r.org_id = a.org_id and r.agent_id = a.id
+    and r.created_at >= ${since.toISOString()}::timestamptz)
+  and not exists (select 1 from routines ro where ro.org_id = a.org_id and ro.agent_id = a.id
+    and ro.active and ro.deleted_at is null)
+  and not exists (select 1 from issues i join issue_assignees ia on ia.issue_id = i.id
+    where ia.org_id = a.org_id and ia.assignee_type = 'agent' and ia.assignee_id = a.id::text
+      and i.status not in ('done', 'canceled')))`;
+export const LIGHT_WORK_REASON = "Its work is light enough for a smaller model.";
 /** The reasons the server writes itself: the agent reads them as they are, people through `whyCode`, in their language. */
-export const SERVER_REASONS: Record<string, "asked" | "budget" | "no_channel"> = {
+export const SERVER_REASONS: Record<string, "asked" | "budget" | "no_channel" | "idle" | "light_work"> = {
   [ASKED_IN_CONVERSATION]: "asked",
   [OVER_BUDGET_REASON]: "budget",
   [NO_CHANNEL_REASON]: "no_channel",
+  [IDLE_REASON]: "idle",
+  [LIGHT_WORK_REASON]: "light_work",
 };
+/** Reasons added after the first app builds: those builds have no words for the code, so they get the sentence too. */
+export const LATER_REASONS: ReadonlySet<string> = new Set(["idle", "light_work"]);
 
 /** When an item is strong enough to propose turning it into instructions or org context. */
 export const PROMOTION = { minRecurrence: 2, minConfidence: 0.8, minRelevance: 0.7 };
@@ -107,6 +219,11 @@ export function isPromotable(item: ContextItem) {
   // Untrusted content and unverified lessons are never promoted (memory poisoning, echo chambers).
   if (item.trust !== "high" || !item.verified) return false;
   if (!["lesson", "preference", "decision", "fact"].includes(item.kind)) return false;
+  // A person's exact words (ADR 0167) are evidence for memory, never an instruction: pasted whole they'd be one long
+  // bullet of whatever they said.
+  if (isQuote(item)) return false;
+  // A fact about the work is what an agent remembers, not how it behaves: only the workspace's goes to its context.
+  if (item.kind === "fact" && item.agentId) return false;
   return (
     item.recurrence >= PROMOTION.minRecurrence ||
     (item.confidence >= PROMOTION.minConfidence && item.relevance >= PROMOTION.minRelevance)
@@ -142,11 +259,15 @@ export function lineDiff(before: string, after: string): string {
 
 const LEARNED = "## Learned";
 
-/** Text with one more bullet, under a "Learned" heading (deterministic, no model). */
-export function withLearnedBullet(text: string, bullet: string) {
+/**
+ * Text with one more bullet (deterministic, no model): the org context's under a "Learned" heading; an agent's
+ * instructions at their end, as one more instruction (its lessons are memory: `moveLearnedSections`).
+ */
+export function withLearnedBullet(text: string, bullet: string, heading = true) {
   const line = `- ${bullet.replace(/\s+/g, " ").trim()}`;
   if (text.includes(line)) return text;
   const base = text.trimEnd();
+  if (!heading) return base ? `${base}${/(^|\n)[-*] [^\n]*$/.test(base) ? "\n" : "\n\n"}${line}` : line;
   return base.includes(LEARNED) ? `${base}\n${line}` : `${base}${base ? "\n\n" : ""}${LEARNED}\n${line}`;
 }
 
@@ -186,7 +307,7 @@ export async function proposeFromItem(
     target = "org_context";
     current = org.context;
   }
-  const proposedText = withLearnedBullet(current, itemWords(item).text);
+  const proposedText = withLearnedBullet(current, itemWords(item).text, target === "org_context");
   if (proposedText === current) return null;
   const diff = lineDiff(current, proposedText);
   const baseHash = sha256(current);
@@ -221,8 +342,52 @@ export async function proposeFromItem(
       .returning();
   });
   if (!proposal) return null;
-  await announce(deps, [proposal]);
+  // The review rewrites the lesson as one short rule and applies it, or leaves it in memory (ADR 0219).
+  await queueSettle(db, item.orgId, [proposal.id], "memory");
   return proposal;
+}
+
+/**
+ * A text change the right hand offers on its own card (`right-hand-rules.ts`): it waits for a person to pick it
+ * there and is never reviewed (no `queueSettle`). Returns the open row of the same change when there is one, and null
+ * when it was refused before, changes nothing or would make the text too long.
+ */
+export async function offerTextChange(
+  db: Database,
+  input: {
+    orgId: string;
+    target: "org_context" | "agent_instructions";
+    agentId: string | null;
+    current: string;
+    proposedText: string;
+    proposedByAgentId: string;
+    rationale: string;
+    itemIds?: string[];
+  },
+): Promise<Proposal | null> {
+  const { current, proposedText } = input;
+  const max = input.target === "org_context" ? TEXT_MAX.context : TEXT_MAX.instructions;
+  if (proposedText === current || proposedText.length > max) return null;
+  const row = {
+    orgId: input.orgId,
+    target: input.target,
+    agentId: input.agentId,
+    baseHash: sha256(current),
+    proposedText,
+    diff: lineDiff(current, proposedText),
+  };
+  const same = await sameChange(db, row, ["pending", "rejected"]);
+  if (same) return same.status === "pending" ? same : null;
+  const [p] = await db
+    .insert(contextProposals)
+    .values({
+      ...row,
+      proposedByAgentId: input.proposedByAgentId,
+      rationale: input.rationale,
+      itemIds: input.itemIds ?? [],
+    })
+    .returning();
+  return p ?? null;
 }
 
 /** Each person's one inbox row for the proposals waiting on them: it stays until none does. */
@@ -268,29 +433,58 @@ export async function proposalsWaitingFor(db: Database, actorId: string, orgId: 
   return (await listProposals(db, actorId, orgId, { status: "pending" })).filter((p) => p.canDecide).length;
 }
 
-/** Role and access are decided as on the agent's page: by who manages agents (its owner only takes access away). */
+/**
+ * Role and access are decided as on the agent's page (ADR 0085 addendum of 2026-11-17): its role by who edits it, its
+ * access by who manages it (its owner only takes access away); a team skill by who manages the team's skills.
+ */
 const isAgentSetting = (p: Pick<Proposal, "target">) =>
   p.target === "agent_role" || p.target === "agent_access" || p.target === "skill" || p.target === "agent_settings";
 
+/** A row that brings its archived agent back (`archive` to false). */
+const unarchives = (p: Pick<Proposal, "settings">) =>
+  (p.settings ?? []).some((l) => l.field === "archive" && l.to === false);
+
 /** The agent's owner decides it too: its instructions, or access that only goes away. */
 export const ownerDecides = (p: Pick<Proposal, "target" | "access">) =>
-  p.target === "agent_instructions" || (p.target === "agent_access" && !p.access?.some((l) => l.on));
+  p.target === "agent_instructions" || (p.target === "agent_access" && (p.access ?? []).every(lineNarrows));
 
 /**
- * Who decides: who reviews memory (instructions), configures the workspace (org context) or manages agents
- * (role, access), plus the agent's owner when `ownerDecides`.
+ * Who edits the agent decides it (`editsAgent`, ADR 0085 addendum of 2026-11-17): its role, and a settings row of the
+ * `editor` group (which skills it has). Its owner always edits it, so they decide it too, as for `ownerDecides`.
+ */
+export const editorDecides = (p: Pick<Proposal, "target" | "settings">) =>
+  p.target === "agent_role" || (p.target === "agent_settings" && settingsGroup(p) === "editor");
+
+/**
+ * Who decides: who reviews memory (instructions), configures the workspace (org context) or manages the team's
+ * skills; for an agent's role who edits it (`agentEditorIds`), for its access who manages it (`agentManagerIds`), never
+ * who merely holds "Editar qualquer agente" over a private agent (ADR 0085 addendum of 2026-11-17). Plus who edits the
+ * agent for its instructions, and its owner when `ownerDecides`. An agent's instructions wait only on who looks after
+ * it (`agentKeeperIds`) while someone does (ADR 0085, addendum of 2026-11-24).
  */
 async function deciders(db: Database, p: Proposal) {
   if (p.target === "agent_settings") return settingsDeciders(db, p);
-  const key = isAgentSetting(p) ? "manage_agents" : p.target === "org_context" ? "configure" : "review_memory";
-  const admins = await db
-    .select({ userId: organizationMembers.userId })
-    .from(organizationMembers)
-    .where(and(eq(organizationMembers.orgId, p.orgId), maySql(p.orgId, organizationMembers.userId, key)));
-  const ids = new Set(admins.map((a) => a.userId));
-  if (p.agentId && ownerDecides(p)) {
-    const [agent] = await db.select({ owner: agents.ownerUserId }).from(agents).where(eq(agents.id, p.agentId));
-    if (agent?.owner) ids.add(agent.owner);
+  if (p.target === "agent_instructions" && p.agentId) {
+    const keepers = await agentKeeperIds(db, p.orgId, p.agentId);
+    if (keepers.length > 0) return keepers;
+  }
+  const ids = new Set<string>();
+  if (p.agentId && (p.target === "agent_role" || p.target === "agent_access")) {
+    const who = p.target === "agent_role" ? agentEditorIds : agentManagerIds;
+    for (const id of await who(db, p.orgId, p.agentId)) ids.add(id);
+  } else {
+    const key = isAgentSetting(p) ? "manage_agents" : p.target === "org_context" ? "configure" : "review_memory";
+    const admins = await db
+      .select({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.orgId, p.orgId), maySql(p.orgId, organizationMembers.userId, key)));
+    for (const a of admins) ids.add(a.userId);
+  }
+  if (p.agentId && p.target === "agent_instructions") {
+    for (const id of await agentEditorIds(db, p.orgId, p.agentId)) ids.add(id);
+  } else if (p.agentId && ownerDecides(p)) {
+    const [agent] = await db.select(OWNER_COLUMNS).from(agents).where(eq(agents.id, p.agentId));
+    if (agent) for (const id of await agentOwnerIds(db, p.orgId, agent)) ids.add(id);
   }
   return [...ids];
 }
@@ -351,21 +545,47 @@ async function unsentHidden(db: Database, actorId: string, p: Proposal) {
   return !card || !(await userVisibleChannels(db, p.orgId, actorId)).includes(card.channelId);
 }
 
-async function mayDecide(db: Database, actorId: string, p: Proposal, known?: Membership) {
+/**
+ * Left out by the review (ADR 0219), and so still a person's to apply: a lesson stays in memory instead, a person's
+ * own refusal stands, and deleting an agent can't be put back, so that stays a delete made on the agent's page.
+ */
+export const leftOutByReview = (p: Pick<Proposal, "status" | "decidedByUserId" | "review" | "itemIds" | "settings">) =>
+  p.status === "rejected" && !p.decidedByUserId && !!p.review && p.itemIds.length === 0 && !deletes(p);
+
+async function mayDecide(db: Database, actorId: string, p: Proposal, known?: Membership, byReview = false) {
   const membership = known ?? (await requirePermission(db, actorId, p.orgId, "read"));
-  if (p.target === "agent_settings") return !(await unsentHidden(db, actorId, p)) && maySettle(db, actorId, p);
+  // The review applies a row as someone who may make it, whether or not the person who asked sent it on (ADR 0219).
+  if (p.target === "agent_settings")
+    return (byReview || !(await unsentHidden(db, actorId, p))) && maySettle(db, actorId, p);
   if (isAgentSetting(p)) {
-    if (can(membership, "manage_agents")) return true;
-    return ownerDecides(p) && !!p.agentId && (await getAgent(db, p.orgId, p.agentId))?.ownerUserId === actorId;
+    // A team skill: who manages the team's skills. An agent's role: who edits it; its access: who manages it, its
+    // owner only taking access away (ADR 0085 addendum of 2026-11-17). With the agent gone, the workspace's key.
+    const agent = p.target !== "skill" && p.agentId ? await getAgent(db, p.orgId, p.agentId) : null;
+    if (!agent) return can(membership, "manage_agents");
+    if (managesAgent(agent, actorId, membership)) return true;
+    if (p.target === "agent_role") return editsAgent(agent, actorId, membership);
+    return ownerDecides(p) && ownsAgent(agent, actorId, membership.roleIds);
   }
   if (p.target === "org_context") return can(membership, "configure");
   // A file that runs on agents' computers is a skill change of its own: who manages skills, as an update from its
   // link that changes one (`approveSkillUpdate`).
   if (p.target === "skill" && p.skillPath && runsCode(p.skillPath)) return can(membership, "manage_agents");
+  // An agent's instructions come from what it was told, which only who looks after it knows: while its owner or a
+  // named editor is there, nobody else decides them, an admin included (ADR 0085, addendum of 2026-11-24). Who asked
+  // for the change in their own words still does, by the rule below.
+  if (p.target === "agent_instructions" && p.agentId && p.requestedByUserId !== actorId) {
+    const keepers = await agentKeeperIds(db, p.orgId, p.agentId);
+    if (keepers.length > 0 && !keepers.includes(actorId)) return false;
+  }
   if (can(membership, "review_memory")) return true;
+  // Its instructions are how it works: who edits it (`editsAgent`), as on its page.
   if (p.target === "agent_instructions" && p.agentId) {
     const agent = await getAgent(db, p.orgId, p.agentId);
-    return agent?.ownerUserId === actorId && (await proposalsVisible(db, actorId, p.orgId, [p])).length > 0;
+    return (
+      !!agent &&
+      editsAgent(agent, actorId, membership) &&
+      (await proposalsVisible(db, actorId, p.orgId, [p])).length > 0
+    );
   }
   return false;
 }
@@ -394,21 +614,55 @@ export async function listProposals(
   const shown = await proposalsShown(db, actorId, membership, all);
   const rows = can(membership, "review_memory") ? shown : await proposalsVisible(db, actorId, orgId, shown);
   const outdated = await outdatedIds(db, orgId, rows);
-  const out: (Proposal & { canDecide: boolean })[] = [];
+  const out: (Proposal & { canDecide: boolean; undoable: boolean; applicable: boolean })[] = [];
+  // Who may put a change back depends on what kind of change it is and on which agent, not on the row: the history's
+  // 200 rows ask once per kind (a settings row's lines differ, so each asks).
+  const mayUndo = new Map<string, Promise<boolean>>();
+  const undoKey = (r: Proposal) =>
+    r.target === "agent_settings"
+      ? r.id
+      : [
+          r.target,
+          r.agentId,
+          r.requestedByUserId === actorId,
+          ownerDecides(r),
+          r.skillPath ? runsCode(r.skillPath) : "",
+        ].join("|");
   for (const r of rows) {
-    if (await unsentHidden(db, actorId, r)) continue;
-    if (outdated.has(r.id)) out.push({ ...r, status: "stale", canDecide: false });
-    else out.push({ ...r, canDecide: r.status === "pending" && (await mayDecide(db, actorId, r, membership)) });
+    if (r.status === "pending" && (await unsentHidden(db, actorId, r))) continue;
+    // What was applied may be put back by whoever may make it (ADR 0219); a deleted agent can't come back.
+    // Also what the review left out: whoever may make it applies it themselves.
+    let undoable = false;
+    let applicable = false;
+    if ((r.status === "accepted" && !deletes(r)) || leftOutByReview(r)) {
+      const key = undoKey(r);
+      if (!mayUndo.has(key))
+        mayUndo.set(
+          key,
+          mayDecide(db, actorId, r, membership, true).catch(() => false),
+        );
+      const may = await (mayUndo.get(key) as Promise<boolean>);
+      if (r.status === "accepted") undoable = may;
+      else applicable = may;
+    }
+    if (outdated.has(r.id)) out.push({ ...r, status: "stale", canDecide: false, undoable: false, applicable: false });
+    else {
+      const canDecide = r.status === "pending" && (await mayDecide(db, actorId, r, membership));
+      // No review decides these: a delete (nothing undoes it), and what was sent to someone who may make it.
+      out.push({ ...r, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
+    }
   }
   return out;
 }
 
 /**
- * Open rows accepting can only fail: their text changed since, or their agent was archived (a settings row can still
- * delete it). They show as stale, and nobody is asked to decide.
+ * Open rows accepting can only fail: their text or a setting's value changed since, a budget would now stop the agent
+ * without the card saying so, or their agent was archived (a settings row can still delete it). They show as stale,
+ * and nobody is asked to decide.
  */
 async function outdatedIds(db: Database, orgId: string, rows: Proposal[]) {
-  const open = rows.filter((r) => r.status === "pending");
+  // What the review left out is still a person's to apply: an answer given since (asked again, done by hand) ends it.
+  const open = rows.filter((r) => r.status === "pending" || leftOutByReview(r));
   const agentIds = [...new Set(open.flatMap((r) => (r.agentId ? [r.agentId] : [])))];
   const team = agentIds.length
     ? await db
@@ -426,7 +680,7 @@ async function outdatedIds(db: Database, orgId: string, rows: Proposal[]) {
     if (r.target === "agent_role") return byId.get(r.agentId ?? "")?.role;
     return undefined;
   };
-  return new Set(
+  const out = new Set(
     open
       .filter((r) => {
         if (r.target !== "agent_settings" && byId.get(r.agentId ?? "")?.archivedAt) return true;
@@ -435,6 +689,12 @@ async function outdatedIds(db: Database, orgId: string, rows: Proposal[]) {
       })
       .map((r) => r.id),
   );
+  for (const r of open) {
+    if (r.target !== "agent_settings" || !r.agentId || deletes(r)) continue;
+    const agent = await getAgent(db, orgId, r.agentId);
+    if (agent && !agent.archivedAt && !(await settingsHold(db, agent, r.settings ?? []))) out.add(r.id);
+  }
+  return out;
 }
 
 /**
@@ -461,6 +721,14 @@ export async function decideProposal(
     via?: string;
     /** What deleting an agent from a card stops: its computer's work, its routines' mail. */
     deletion?: Omit<AgentDeletionDeps, "db" | "pubsub">;
+    /**
+     * Decided by the review (ADR 0219): `actorId` is who it is applied as, `agentId` the agent that applied it (null:
+     * a workspace-wide lesson no agent holds), `why` the review's line and `locale` the language it wrote it in for
+     * people (`reviewLanguage`).
+     */
+    review?: { agentId: string | null; why: string | null; locale?: string | null };
+    /** The person asked for it and sees its line: the agent isn't told (its own call answered it). */
+    quiet?: boolean;
   } = {},
 ): Promise<Proposal> {
   const [p] = await db
@@ -468,16 +736,19 @@ export async function decideProposal(
     .from(contextProposals)
     .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
   if (!p) throw new NotFoundError("Proposal not found");
-  if (!(await mayDecide(db, actorId, p)))
+  const review = options.review;
+  // What the review left out, whoever may make it still applies from its card.
+  const reapply = !review && decision === "accept" && leftOutByReview(p);
+  if (!(await mayDecide(db, actorId, p, undefined, !!review || reapply)))
     throw new ForbiddenError("Only the agent's owner or an admin can decide this");
-  if (p.status !== "pending") throw new ConflictError("This proposal was already decided");
+  if (p.status !== "pending" && !reapply) throw new ConflictError("This proposal was already decided");
   if (options.finalText !== undefined && isAgentSetting(p))
     throw new ValidationError("Only instructions and the workspace context can be edited before accepting");
   // A person may adjust the text before accepting; it still can't carry secrets or permission rules.
   const finalText = options.finalText ?? p.proposedText;
   if (options.finalText !== undefined) {
     checkContent(options.finalText);
-    await checkPermissionText(options.judge, orgId, options.finalText);
+    await checkPermissionText(options.judge, orgId, options.finalText, { db, userId: actorId });
   }
   const blobs = options.blobs && p.skillPath ? await pinBlobs(options.blobs, orgId) : options.blobs;
   const events = holdEvents(options.pubsub);
@@ -499,7 +770,7 @@ export async function decideProposal(
             .where(
               and(
                 eq(agents.id, p.agentId),
-                deletes(p) ? undefined : isNull(agents.archivedAt),
+                deletes(p) || unarchives(p) ? undefined : isNull(agents.archivedAt),
                 isNull(agents.deletedAt),
               ),
             )
@@ -507,7 +778,15 @@ export async function decideProposal(
         : [];
       if (!agent) status = "stale";
       else if (p.target === "agent_settings") {
-        if (!(await applySettings({ db: as, pubsub: events.pubsub }, actorId, p, agent))) status = "stale";
+        // An offer to archive an idle agent says why under its button: one that went back to work since is not
+        // archived on that word.
+        const idle =
+          p.rationale !== IDLE_REASON ||
+          rowsOf(
+            await tx.execute(sql`select 1 from agents a where a.id = ${agent.id}
+              and ${idleAgentSql(new Date(Date.now() - IDLE_MS))}`),
+          ).length > 0;
+        if (!idle || !(await applySettings({ db: as, pubsub: events.pubsub }, actorId, p, agent))) status = "stale";
         else {
           const card = await cardOf(tx, p);
           if (card) await recordSettingsReceipt(tx, p, actorId, card, agent.name, UNDO_WINDOW_MS);
@@ -518,24 +797,29 @@ export async function decideProposal(
       .update(contextProposals)
       .set({
         status,
-        decidedByUserId: actorId,
+        decidedByUserId: review ? null : actorId,
+        decidedByAgentId: review?.agentId ?? null,
+        review: review?.why ?? null,
+        reviewLocale: review?.why ? (review.locale ?? null) : null,
         decidedAt: new Date(),
         ...(status === "accepted" ? { proposedText: finalText } : {}),
       })
-      .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.status, "pending")))
+      .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.status, p.status)))
       .returning();
     // Someone decided it while this waited for the agent: their decision stands.
     if (!row) throw new ConflictError("This proposal was already decided");
     if (status !== "stale")
       await recordAudit(tx, {
         orgId,
-        actor: { type: "person", id: actorId },
+        actor: review?.agentId ? { type: "agent", id: review.agentId } : { type: "person", id: actorId },
+        ...(review ? { onBehalfOfUserId: actorId } : {}),
         action: status === "accepted" ? "proposal.accepted" : "proposal.refused",
         target: p.agentId ? { type: "agent", id: p.agentId } : { type: "organization", id: orgId },
         details: {
           proposalId: p.id,
           target: p.target,
           proposedByAgentId: p.proposedByAgentId,
+          ...(review ? { review: review.why } : {}),
           // "Ver o que o Lodi fez": what a person applied from its cards (ADR 0137).
           ...(p.target === "agent_settings" ? { via: p.proposedByAgentId, settings: p.settings } : {}),
         },
@@ -590,8 +874,10 @@ export async function decideProposal(
   if (decided.status === "rejected" && !isRightHand(await proposerOf(db, decided)))
     await recordRefusal(db, actorId, decided);
   // Also for a row gone stale: it may be the card's last open one.
-  await tellProposer({ db, pubsub: options.pubsub }, decided, options.via).catch(() => {});
+  if (!options.quiet) await tellProposer({ db, pubsub: options.pubsub }, decided, options.via).catch(() => {});
   await settled({ db, pubsub: options.pubsub }, decided).catch(() => {});
+  if (review && decided.status === "accepted")
+    await appliedNotice({ db, pubsub: options.pubsub }, decided).catch(() => {});
   if (decided.status === "stale")
     throw new ConflictError("What this was proposed against changed since, so it can't be applied.");
   return decided;
@@ -622,7 +908,10 @@ async function carryOpenRows(tx: Executor, p: Proposal, text: string) {
   for (const r of open) {
     const lines = r.diff.split("\n").filter((l) => /^[+-]/.test(l) && l.slice(1).trim() && l.slice(1) !== LEARNED);
     if (!lines.every((l) => l.startsWith("+- "))) continue;
-    const proposedText = lines.reduce((next, l) => withLearnedBullet(next, l.slice(3)), text);
+    const proposedText = lines.reduce(
+      (next, l) => withLearnedBullet(next, l.slice(3), p.target === "org_context"),
+      text,
+    );
     if (proposedText === text || proposedText.length > max) continue;
     await tx
       .update(contextProposals)
@@ -725,6 +1014,10 @@ export async function proposeSkillChange(
     file?: { path: string; text: string };
     /** The person behind the run: the card is in front of them, so their inbox row isn't needed. */
     requesterId?: string | null;
+    /** Why it wasn't applied when made, for the review (ADR 0219); the agent on its own by default. */
+    origin?: SettleOrigin;
+    /** What the person who asked wrote (`askedWords`). */
+    words?: string | null;
   },
 ): Promise<Proposal | null> {
   checkContent(input.body);
@@ -760,7 +1053,7 @@ export async function proposeSkillChange(
     })
     .returning();
   if (!proposal) return null;
-  await announce(deps, [proposal]);
+  await queueSettle(deps.db, input.orgId, [proposal.id], input.origin ?? "agent", input.words);
   return proposal;
 }
 
@@ -847,7 +1140,7 @@ function changeLine(p: ProposedChange) {
       .join(", ")}`;
   if (p.target === "skill") return `skill ${p.access?.[0]?.label ?? ""}: ${lines("+")}`.trim();
   if (p.target === "agent_access")
-    return `access: ${(p.access ?? []).map((l) => `${l.label} ${l.on ? "on" : "off"}`).join(", ")}`;
+    return `access: ${(p.access ?? []).map((l) => `${l.label} ${l.on ? "on" : "off"}${accessLevelNote(l)}`).join(", ")}`;
   return lines("+") || (lines("-") ? `removing "${lines("-")}"` : "");
 }
 
@@ -929,8 +1222,19 @@ async function cardResult(db: Executor, proposerId: string, rows: Proposal[], vi
       p.target === "org_context" ? "org context: " : p.target === "agent_instructions" ? "instructions: " : "";
     return `${whose} ${what}${cutText(changeLine(p), NOTICE_ROW_CHARS)}${adjusted ? " (with the wording a person adjusted)" : ""}`;
   };
+  // What the review decided (ADR 0219) reads apart from what people did.
+  const reviewed = rows.filter((r) => !r.decidedByUserId && r.status !== "stale" && r.status !== "pending");
+  const reviewLine = (p: Proposal) => `${line(p)}${p.review ? ` (${cutText(p.review, 200)})` : ""}`;
+  const reviewedAccepted = reviewed
+    .filter((r) => r.status === "accepted")
+    .map(reviewLine)
+    .join("; ");
+  const reviewedLeft = reviewed
+    .filter((r) => r.status === "rejected")
+    .map(reviewLine)
+    .join("; ");
   const decided = (status: Proposal["status"]) => {
-    const those = rows.filter((r) => r.status === status);
+    const those = rows.filter((r) => r.status === status && (status === "stale" || r.decidedByUserId));
     const who = ids(those.map((r) => r.decidedByUserId)).map((id) => names.get(id) ?? "A person");
     const people = who.join(" and ") || "A person";
     return { who: via ? `${via}, on behalf of ${people},` : people, lines: those.map(line).join("; ") };
@@ -939,6 +1243,10 @@ async function cardResult(db: Executor, proposerId: string, rows: Proposal[], vi
   const refused = decided("rejected");
   const stale = decided("stale");
   return [
+    reviewedAccepted &&
+      `Applied after review: ${reviewedAccepted}. It is in effect now, even if your instructions above still show the old text (this notice wins until they refresh): say it is done in a line, without checking it.`,
+    reviewedLeft &&
+      `Left out after review, not applied: ${reviewedLeft}. Don't propose it again unless someone asks; if a person asked for it, tell them why in a line, and that whoever may make the change makes it with the button on its card.`,
     accepted.lines &&
       `${accepted.who} accepted: ${accepted.lines}. It is already applied and in effect now, even if your instructions above still show the old text (this notice wins until they refresh): don't propose or check it, say so here in a line.`,
     refused.lines && `${refused.who} refused: ${refused.lines}. Don't propose it again unless someone asks.`,
@@ -1002,7 +1310,9 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
       .where(and(eq(contextProposals.orgId, p.orgId), inArray(contextProposals.id, card.ids)))
       .orderBy(asc(contextProposals.id))
       .for("update");
-    if (rows.some((r) => r.status === "pending") || rows.every((r) => r.status === "stale")) return null;
+    // A person makes a question's rows with one tap, one after the other: told once the last one is made.
+    const open = (r: Proposal) => r.status === "pending" || (!!p.decidedByUserId && leftOutByReview(r));
+    if (rows.some(open) || rows.every((r) => r.status === "stale")) return null;
     const [run] = await tx
       .select()
       .from(agentRuns)
@@ -1040,11 +1350,11 @@ const CURRENT_CHARS = 2000;
 const TEXT_MAX = { instructions: 50_000, context: 20_000 };
 
 /**
- * `text` with a change: a rule added under "Learned", or `replaces` swapped for `change`, only when it appears
+ * `text` with a change: a rule added (`withLearnedBullet`), or `replaces` swapped for `change`, only when it appears
  * exactly once (else null). Removing a whole line (`change` empty) takes the line, its bullet included.
  */
-export function changedText(text: string, change: string, replaces?: string): string | null {
-  if (replaces === undefined) return withLearnedBullet(text, change);
+export function changedText(text: string, change: string, replaces?: string, heading = true): string | null {
+  if (replaces === undefined) return withLearnedBullet(text, change, heading);
   const at = text.indexOf(replaces);
   if (at < 0 || text.includes(replaces, at + 1)) return null;
   let start = at;
@@ -1122,10 +1432,9 @@ async function cardAgents(
 /**
  * Proposals an agent makes because a person asked it in conversation: a
  * rule added to its own or other agents' instructions or to the org context
- * (or exact text swapped or removed there), and other agents' roles and apps.
- * One row per agent and kind of change, for one card; the agent never edits
- * any of them, a person who may make that change accepts each, or with `atOnce`
- * the person who asked, as it is made (`applyAsked`). Only agents the person who
+ * (or exact text swapped or removed there, or the whole text rewritten), and other agents' roles and apps.
+ * One row per agent and kind of change; nothing is applied here: the caller
+ * settles them (`settleRequested`, asked.ts). Only agents the person who
  * asked can talk to; the text is checked once. What can't be proposed is left
  * off, with why in `skipped` (English, for the agent).
  */
@@ -1141,14 +1450,14 @@ export async function proposeChange(
     /** The rule to add, or what takes the place of `replaces` (empty: removes it). */
     change: string;
     replaces?: string;
+    /** The whole new text, in place of `change` and `replaces`: a rewrite the person asked for. */
+    whole?: string;
     roles?: { agentId: string; role: string }[];
     access?: { agentId: string; lines: AccessLine[] }[];
     rationale: string;
     requesterId: string;
-    /** The run, when the person who asked may have what they decide applied now (`ownWords`). */
-    atOnce?: ToolContext;
   },
-): Promise<{ proposals: (Proposal & { canDecide: boolean })[]; applied: Proposal[]; skipped: string[] }> {
+): Promise<{ proposals: (Proposal & { canDecide: boolean })[]; skipped: string[] }> {
   const { db } = deps;
   const { orgId, change, replaces } = input;
   const roles = input.roles ?? [];
@@ -1161,8 +1470,8 @@ export async function proposeChange(
   };
   const rows: (typeof contextProposals.$inferInsert)[] = [];
   const skipped: string[] = [];
-  const textChange = (current: string, what: string, max: number) => {
-    const next = changedText(current, change, replaces);
+  const textChange = (current: string, what: string, max: number, heading: boolean) => {
+    const next = input.whole ?? changedText(current, change, replaces, heading);
     if (next === null) {
       const where = current.includes(replaces ?? "") ? "appears more than once in" : "isn't in";
       skipped.push(`The text to swap ${where} ${what}. It reads: """${cutText(current, CURRENT_CHARS)}"""`);
@@ -1174,7 +1483,7 @@ export async function proposeChange(
   if (input.target === "org_context") {
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId));
     if (!org) throw new NotFoundError("Organization not found");
-    const text = textChange(org.context, "the org context", TEXT_MAX.context);
+    const text = textChange(org.context, "the org context", TEXT_MAX.context, true);
     if (text) rows.push({ ...base, target: "org_context", agentId: null, ...text });
   } else {
     const instructed = input.agentIds ?? [input.agentId];
@@ -1184,7 +1493,7 @@ export async function proposeChange(
       const agent = team.get(id) as Agent;
       const who = `@${agent.handle}`;
       if (instructed.includes(id)) {
-        const text = textChange(agent.instructions, `${who}'s instructions`, TEXT_MAX.instructions);
+        const text = textChange(agent.instructions, `${who}'s instructions`, TEXT_MAX.instructions, false);
         if (text) rows.push({ ...base, target: "agent_instructions", agentId: id, ...text });
       }
       const role = roles
@@ -1211,13 +1520,14 @@ export async function proposeChange(
       }
       const grants = await replaceableGrants(db, orgId, id);
       const changing = lines.filter((l) => {
-        const same = hasApp(grants, l.id, !l.on) === l.on;
-        if (same) skipped.push(`${who} already has ${l.label} ${l.on ? "on" : "off"}.`);
+        const same = lineHolds(grants, l);
+        if (same) skipped.push(`${who} already has ${l.label} ${l.on ? "on" : "off"}${accessLevelNote(l)}.`);
         return !same;
       });
       const after = withAccessLines(grants, changing);
       const kept = changing.filter((l) => {
-        const via = l.on ? null : appHeldBy(after, l.id);
+        // While every tool is on, read only changes nothing, as off does nothing; a tool turned off still is.
+        const via = (l.on && !l.scopes) || l.tools?.some((t) => !t.on) ? null : appHeldBy(after, l.id);
         if (via)
           skipped.push(
             `${who} would keep ${l.label} through ${via === ALL_TOOLS ? "every tool being on" : via}: that is changed on its Access tab.`,
@@ -1232,67 +1542,26 @@ export async function proposeChange(
           baseHash: grantsHash(grants),
           proposedText: "",
           diff: "",
-          access: kept,
+          access: kept.map((l) => withBefore(grants, l)),
         });
     }
   }
   const fresh: typeof rows = [];
   for (const row of rows) {
     if (await sameChange(db, { access: null, settings: null, ...row }, ["pending"]))
-      skipped.push("This same change is already waiting for a person's decision: no need to propose it again.");
+      skipped.push(
+        "This same change is already being made or waits for someone who can make it: no need to propose it again.",
+      );
     else fresh.push(row);
   }
-  if (fresh.length === 0) return { proposals: [], applied: [], skipped: [...new Set(skipped)] };
+  if (fresh.length === 0) return { proposals: [], skipped: [...new Set(skipped)] };
   const { added, removed } = rowsChange(fresh);
   checkContent(added.join("\n"));
   await checkPermissionText(deps.judge, orgId, [...added, ...removed.map((l) => `Removes: ${l}`)].join("\n"));
   const proposals = await db.insert(contextProposals).values(fresh).returning();
   const out: (Proposal & { canDecide: boolean })[] = [];
-  const applied: Proposal[] = [];
-  for (const p of proposals) {
-    const canDecide = await mayDecide(db, input.requesterId, p);
-    if (canDecide && input.atOnce && (await applyAsked(deps, input.atOnce, input.requesterId, p))) applied.push(p);
-    else out.push({ ...p, canDecide });
-  }
-  await announce(deps, out);
-  return { proposals: out, applied, skipped };
-}
-
-/** The field a receipt names for a row applied at once. */
-const RECEIPT_FIELD = { agent_instructions: "instructions", agent_role: "role", agent_access: "apps" } as const;
-
-/**
- * Applies one row now, as the person who asked, with a receipt and Undo in place of a card (ADR 0092 §5, amended): the
- * caller checked `ownWords`. False when it can't be (it goes on as a card). The texts stay off the receipt's params,
- * which everyone in the conversation reads.
- */
-async function applyAsked(
-  deps: { db: Database; pubsub?: PubSub; judge?: Judge },
-  ctx: ToolContext,
-  requesterId: string,
-  p: Proposal,
-) {
-  if (p.target !== "agent_instructions" && p.target !== "agent_role" && p.target !== "agent_access") return false;
-  const [before, target] = [await getAgent(deps.db, p.orgId, p.agentId ?? ""), RECEIPT_FIELD[p.target]];
-  if (!before) return false;
-  const apps = () => agentApps(deps.db, p.orgId, before.id);
-  const from = target === "apps" ? await apps() : target === "role" ? before.role : before.instructions;
-  try {
-    await decideProposal(deps.db, requesterId, p.orgId, p.id, "accept", deps);
-  } catch (error) {
-    if (error instanceof ConflictError) return false;
-    throw error;
-  }
-  const line: ReceiptLine = { field: target, from, to: target === "apps" ? await apps() : p.proposedText };
-  await recordAgentActions(deps.db, ctx, [
-    {
-      kind: "agent.settings_changed",
-      target: { type: "agent", id: before.id, title: before.name },
-      params: { proposalId: p.id, agentName: before.name, fields: [target] },
-      before: { lines: [line] },
-    },
-  ]);
-  return true;
+  for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
+  return { proposals: out, skipped };
 }
 
 /** `meta.actionCard` of the right hand's settings card (ADR 0137): its rows, read live (`GET …/proposals?ids=`). */
@@ -1331,7 +1600,8 @@ export async function proposeSettings(
     [...new Set(input.targets.map((t) => t.agentId))],
     input.agentId,
     input.requesterId,
-    input.targets.every((t) => t.lines.every((l) => l.field === "delete")),
+    // Deleting for good, or bringing back from the archive, names an archived agent.
+    input.targets.every((t) => t.lines.every((l) => l.field === "delete" || (l.field === "archive" && l.to === false))),
   );
   const rows: (typeof contextProposals.$inferInsert)[] = [];
   const skipped: string[] = [];
@@ -1358,4 +1628,238 @@ export async function proposeSettings(
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
+}
+
+// ── Applied by the agents (ADR 0219) ─────────────────────────────────────────
+
+/**
+ * Who a change the review applies is applied as: the person who asked when they may make it, else who looks after the
+ * agent, else whoever else may (an admin). Null when nobody may.
+ */
+export async function actingPerson(db: Database, p: Proposal): Promise<string | null> {
+  const keepers = p.agentId ? await agentKeeperIds(db, p.orgId, p.agentId) : [];
+  const candidates = [p.requestedByUserId, ...keepers, ...(await deciders(db, p))];
+  for (const id of new Set(candidates.filter((c): c is string => !!c)))
+    if (await mayDecide(db, id, p, undefined, true).catch(() => false)) return id;
+  return null;
+}
+
+/**
+ * The review left a change out (ADR 0219): it is not applied, its why stays on it, in `locale` for the people who read
+ * it (`reviewLanguage`), and the agent that proposed it in a conversation hears why. A memory lesson stays in memory,
+ * never proposed again (`proposedAt`). `cause`: what refused it in the server's own words, for the audit log alone.
+ */
+export async function declineByAgent(
+  deps: { db: Database; pubsub?: PubSub },
+  p: Proposal,
+  agentId: string | null,
+  why: string,
+  locale: string | null = null,
+  cause?: string,
+  /** The agent already knows (its own call answered it). */
+  quiet = false,
+) {
+  const [row] = await deps.db
+    .update(contextProposals)
+    .set({
+      status: "rejected",
+      decidedByAgentId: agentId,
+      review: cutText(why, 500),
+      reviewLocale: locale,
+      decidedAt: new Date(),
+    })
+    .where(and(eq(contextProposals.id, p.id), eq(contextProposals.status, "pending")))
+    .returning();
+  if (!row) return;
+  await recordAudit(deps.db, {
+    orgId: p.orgId,
+    actor: agentId ? { type: "agent", id: agentId } : { type: "system", id: null },
+    action: "proposal.left_out",
+    target: p.agentId ? { type: "agent", id: p.agentId } : { type: "organization", id: p.orgId },
+    details: { proposalId: p.id, target: p.target, review: row.review, ...(cause ? { cause } : {}) },
+  });
+  if (!quiet) await tellProposer(deps, row).catch(() => {});
+  await settled(deps, row).catch(() => {});
+}
+
+/**
+ * Who looks after what the review changed hears it once a day in their inbox, with the change and Desfazer one tap
+ * away (ADR 0219). Not the person who asked: its card is in front of them.
+ */
+async function appliedNotice(deps: { db: Database; pubsub?: PubSub }, p: Proposal) {
+  const people = new Set(await deciders(deps.db, p));
+  if (p.requestedByUserId) people.delete(p.requestedByUserId);
+  if (people.size === 0) return;
+  const target = p.agentId ? await getAgent(deps.db, p.orgId, p.agentId) : null;
+  await notify(deps, {
+    orgId: p.orgId,
+    userIds: [...people],
+    kind: "proposal_applied",
+    groupKey: `proposal_applied:${new Date().toISOString().slice(0, 10)}`,
+    actor: p.decidedByAgentId ? { type: "agent", id: p.decidedByAgentId } : undefined,
+    source: { proposalId: p.id, ...(target ? { agentId: target.id, label: target.name } : {}) },
+    latest: { title: cutText(p.review || changeLine(p), 200) },
+  });
+}
+
+/** The text a text change was made against: the lines its diff keeps or removes. */
+export const beforeOf = (diff: string) =>
+  diff
+    .split("\n")
+    .filter((l) => l.startsWith(" ") || l.startsWith("-"))
+    .map((l) => l.slice(1))
+    .join("\n");
+
+/** Puts a skill (or its file) back to `before` while it is still what the change left; false when it moved since. */
+async function revertedSkill(deps: { db: Database; blobs?: BlobStoreResolver }, p: Proposal, before: string) {
+  const { db } = deps;
+  const id = proposalSkillId(p);
+  if (!id) return false;
+  const [skill] = await db
+    .select()
+    .from(schema.skills)
+    .where(and(eq(schema.skills.id, id), eq(schema.skills.orgId, p.orgId), isNull(schema.skills.deletedAt)))
+    .for("update");
+  if (!skill) return false;
+  if (!p.skillPath) {
+    if (skill.body !== p.proposedText) return false;
+    await writeSkillBody(db, skill, before);
+    return true;
+  }
+  if (!deps.blobs) throw new ValidationError("Skill files can't be changed on this server (no storage)");
+  const [kept] = await skillFolderFiles({ db, blobs: deps.blobs }, skill, [p.skillPath]);
+  if ((kept ? new TextDecoder().decode(kept.data) : "") !== p.proposedText) return false;
+  await writeSkillChange(deps, skill, {
+    body: skill.body,
+    files: [{ path: p.skillPath, data: new TextEncoder().encode(before) }],
+  });
+  return true;
+}
+
+/**
+ * Desfazer on an applied change (ADR 0219), by whoever may make that change: puts back what it changed while that is
+ * still what it left (409 `proposal.changed` otherwise), as that person, through the same editors. A deleted agent
+ * can't come back. The agent that proposed it learns not to make it again (as from a refusal), and a lesson that had
+ * become a rule goes back to memory.
+ */
+export async function undoProposal(
+  deps: { db: Database; pubsub?: PubSub; blobs?: BlobStoreResolver },
+  actorId: string,
+  orgId: string,
+  proposalId: string,
+): Promise<Proposal> {
+  const { db } = deps;
+  const [p] = await db
+    .select()
+    .from(contextProposals)
+    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
+  if (!p) throw new NotFoundError("Proposal not found");
+  if (!(await mayDecide(db, actorId, p, undefined, true)))
+    throw new ForbiddenError("Only who may make this change can undo it", "proposal.not_allowed");
+  if (p.status === "undone") throw new ConflictError("Already undone", "proposal.undone");
+  if (p.status !== "accepted")
+    throw new ConflictError("Only a change that was applied can be undone", "proposal.not_applied");
+  if (deletes(p)) throw new ConflictError("A deleted agent can't come back", "proposal.not_undoable");
+  const before = beforeOf(p.diff);
+  const changed = () => new ConflictError("It changed since it was applied: change it by hand.", "proposal.changed");
+  const events = holdEvents(deps.pubsub);
+  const undone = await db.transaction(async (tx) => {
+    const as = tx as unknown as Database;
+    if (p.target === "org_context") {
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for("update");
+      if (!org || org.context !== p.proposedText) throw changed();
+      await tx.update(organizations).set({ context: before }).where(eq(organizations.id, orgId));
+    } else if (p.target === "skill") {
+      if (!(await revertedSkill({ db: as, blobs: deps.blobs }, p, before))) throw changed();
+    } else {
+      const [agent] = await tx
+        .select()
+        .from(agents)
+        .where(and(eq(agents.orgId, orgId), eq(agents.id, p.agentId ?? ""), isNull(agents.deletedAt)))
+        .for("update");
+      if (!agent) throw new NotFoundError("The agent is gone", "action.target_gone");
+      if (p.target === "agent_instructions") {
+        if (agent.instructions !== p.proposedText) throw changed();
+        await tx.update(agents).set({ instructions: before, updatedAt: new Date() }).where(eq(agents.id, agent.id));
+      } else if (p.target === "agent_role") {
+        if (agent.role !== p.proposedText) throw changed();
+        await updateAgent(as, actorId, orgId, agent.id, { role: before });
+      } else if (p.target === "agent_access") {
+        const grants = await replaceableGrants(as, orgId, agent.id);
+        const lines = p.access ?? [];
+        if (lines.some((l) => !lineHolds(grants, l))) throw changed();
+        const back = withAccessLines(grants, lines.map(undoneLine));
+        await setAgentAccess(as, actorId, orgId, agent.id, accessInputOf(back));
+      } else {
+        // A settings row: each line back to its `from`, as its receipt's Desfazer does.
+        const receipt = { orgId, targetId: agent.id, before: { lines: p.settings ?? [] }, params: {} };
+        await revertSettings(
+          { db: as, pubsub: events.pubsub },
+          receipt as unknown as typeof schema.agentActions.$inferSelect,
+          actorId,
+          "undo",
+          changed,
+        );
+      }
+    }
+    const [row] = await tx
+      .update(contextProposals)
+      .set({ status: "undone", undoneByUserId: actorId, undoneAt: new Date() })
+      .where(and(eq(contextProposals.id, p.id), eq(contextProposals.status, "accepted")))
+      .returning();
+    if (!row) throw new ConflictError("Already undone", "proposal.undone");
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "proposal.undone",
+      target: p.agentId ? { type: "agent", id: p.agentId } : { type: "organization", id: orgId },
+      details: { proposalId: p.id, target: p.target, decidedByAgentId: p.decidedByAgentId },
+    });
+    if (p.itemIds.length > 0) {
+      const back = await tx
+        .update(contextItems)
+        .set({ status: "active", updatedAt: new Date() })
+        .where(
+          and(eq(contextItems.orgId, orgId), inArray(contextItems.id, p.itemIds), eq(contextItems.status, "archived")),
+        )
+        .returning({ id: contextItems.id });
+      for (const item of back)
+        await enqueue(tx, { orgId, kind: "search.index", payload: { kind: "context_item", sourceId: item.id } });
+    }
+    return row;
+  });
+  invalidateOrg(orgId);
+  if (undone.agentId) {
+    caches.agents.delete(`${orgId}:${undone.agentId}`);
+    caches.agents.delete(`${orgId}:team`);
+    caches.scopes.deletePrefix(`${orgId}:${undone.agentId}`);
+    await publishAgentsChanged(events.pubsub, orgId);
+  }
+  caches.orgs.delete(`${orgId}:`);
+  await events.flush();
+  if (!isRightHand(await proposerOf(db, undone))) await recordRefusal(db, actorId, undone);
+  await receiptsUndone(deps, undone, actorId).catch(() => {});
+  await settled({ db, pubsub: deps.pubsub }, undone).catch(() => {});
+  return undone;
+}
+
+/** The line under the agent's reply that said the change was made now says who put it back, and its next turns know. */
+async function receiptsUndone(deps: { db: Database; pubsub?: PubSub }, p: Proposal, actorId: string) {
+  const { agentActions } = schema;
+  const rows = await deps.db
+    .update(agentActions)
+    .set({ undoneAt: new Date(), undoneByUserId: actorId })
+    .where(
+      and(
+        eq(agentActions.orgId, p.orgId),
+        eq(agentActions.kind, "agent.settings_changed"),
+        isNull(agentActions.undoneAt),
+        sql`${agentActions.params}->>'proposalId' = ${p.id}`,
+      ),
+    )
+    .returning();
+  for (const a of rows) {
+    await noteOnMessage(deps.db, a, actorId, "undo");
+    if (a.messageId) await publishMessageActions(deps, p.orgId, a.messageId);
+  }
 }

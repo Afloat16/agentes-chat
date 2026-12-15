@@ -21,9 +21,10 @@ import {
   CHROME_MAX_SCALE,
   Chip,
   Count,
+  Disclosure,
   Icon,
   LineIcon,
-  PixelOrbit,
+  MESSAGE_CARD_X,
   PlanTrack,
   Text,
   useTheme,
@@ -31,12 +32,12 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { FoldedBody } from "../chat/FoldedBody";
-import { useCardTop } from "../chat/look";
+import { useCardTop, useCardWell, useMessageCardFrame } from "../chat/look";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook, genderOf } from "../shared/logic";
 import { PromptForm } from "../shared/PromptForm";
-import { successHaptic, tapHaptic, useSurface } from "../shared/parts";
+import { successHaptic, tapHaptic } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
 import { missionTrack, planProgress, recommendedOption, waitingCount } from "./logic";
 
@@ -72,61 +73,70 @@ export function MissionCardView({ mission: m, pinned = false }: { mission: Missi
   const { t } = useTranslation();
   const dir = useDirectory();
   const c = useColors();
-  const surface = useSurface();
+  const frame = useMessageCardFrame();
   const agent = dir.agentById.get(m.agentId);
   const color = agentLook(agent).color;
-  const { done, total } = planProgress(m);
+  const progress = planProgress(m);
   const waiting = waitingCount(m);
   const working = m.status === "active" && (m.runningTasks > 0 || (m.plan.doing ?? 0) > 0);
+  const status = working
+    ? t("mobile.mission.working", { name: agent?.name ?? "" })
+    : t(`mobile.mission.status.${m.status}`);
+  const waitLabel = waiting > 0 ? t("mobile.mission.waitingYou", { count: waiting }) : null;
+  const label = progress ? t("mobile.mission.cardLabel", { title: m.title, ...progress }) : m.title;
   return (
     <Pressable
       onPress={() => router.push(`/mission/${m.id}`)}
       accessibilityRole="button"
-      accessibilityLabel={t("mobile.mission.cardLabel", { title: m.title, done, total })}
-      style={({ pressed }) => [styles.mcard, surface, ownTop, pressed && styles.pressed]}
+      accessibilityLabel={[label, status, waitLabel].filter(Boolean).join(", ")}
+      style={({ pressed }) => [styles.mcard, frame.style, ownTop, pressed && styles.pressed]}
     >
       <View style={styles.row}>
         <Icon name="target" size={15} color={c.muted} />
-        <Text variant="caption" tone="muted" style={styles.bold}>
-          {t("mobile.mission.kind")}
-        </Text>
+        <Text variant="cardKind">{t("mobile.mission.kind")}</Text>
         <View style={styles.grow} />
         {/* The chip shrinks only inside something that can: a long agent's name ran past the card's edge. */}
         <View style={styles.chip}>
+          {/* At work, its agent's face in its aura leads the words (ADR 0084 §26), not a spinner in its colour. */}
           <Chip
             {...(working
-              ? { leading: <PixelOrbit color={color} size={11} /> }
+              ? { leading: <AgentFace agentId={m.agentId} size={14} mode="run" live={false} /> }
               : m.status === "done"
                 ? { icon: "checkc" as const }
                 : m.status === "paused"
                   ? { icon: "pause" as const }
                   : {})}
-            label={
-              working
-                ? t("mobile.mission.working", { name: agent?.name ?? "" })
-                : t(`mobile.mission.status.${m.status}`)
-            }
+            label={status}
           />
         </View>
       </View>
-      <Text variant="body" style={[styles.bold, pinned ? styles.titlePinned : styles.title]} numberOfLines={2}>
-        {m.title}
-      </Text>
-      <PlanTrack color={color} items={missionTrack(m)} />
-      <View style={[styles.row, styles.ft]}>
-        <Count value={done} size={13} />
-        <Text variant="caption" tone="faint">
-          {t("mobile.mission.ofTotal", { total })}
+      <View style={styles.row}>
+        <Text variant="cardTitle" style={[styles.grow, pinned ? styles.titlePinned : styles.title]} numberOfLines={2}>
+          {m.title}
         </Text>
-        {waiting > 0 ? (
-          <Text variant="caption" tone="ink" style={styles.bold}>
-            {" · "}
-            {t("mobile.mission.waitingYou", { count: waiting })}
-          </Text>
-        ) : null}
-        <View style={styles.grow} />
-        <Icon name="right" size={16} color={c.faint} />
+        {progress || waitLabel ? null : <Disclosure />}
       </View>
+      {progress ? <PlanTrack color={color} items={missionTrack(m)} /> : null}
+      {progress || waitLabel ? (
+        <View style={[styles.row, styles.ft]}>
+          {progress ? (
+            <>
+              <Count value={progress.done} size={13} />
+              <Text variant="footnote" tone="faint">
+                {t("mobile.mission.ofTotal", { total: progress.total })}
+              </Text>
+            </>
+          ) : null}
+          {waitLabel ? (
+            <Text variant="footnote" tone="ink" style={[styles.bold, styles.shrink]}>
+              {progress ? " · " : null}
+              {waitLabel}
+            </Text>
+          ) : null}
+          <View style={styles.grow} />
+          <Disclosure />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -153,10 +163,9 @@ export function SetupFailedCard({
   const ownTop = useCardTop(8);
   const { t } = useTranslation();
   const orgId = useOrgId();
-  const dir = useDirectory();
   const c = useColors();
   const { colors, fonts } = useTheme();
-  const surface = useSurface();
+  const frame = useMessageCardFrame();
   const toast = useToast();
   const byId = useMission(orgId, missionId);
   const byThread = useThreadMission(orgId, missionId ? null : threadId);
@@ -167,14 +176,12 @@ export function SetupFailedCard({
   const state = m?.worktreeState;
   const open = m ? m.status !== "done" && m.status !== "canceled" : false;
   return (
-    <View style={[styles.askcard, surface, ownTop]}>
+    <View style={[styles.askcard, frame.style, ownTop]}>
       <View style={styles.row}>
         <Icon name="code" size={15} color={c.muted} />
-        <Text variant="caption" tone="muted" style={styles.bold}>
-          {t("mobile.mission.setup.cap")}
-        </Text>
+        <Text variant="cardKind">{t("mobile.mission.setup.cap")}</Text>
       </View>
-      <Text variant="body" style={[styles.bold, styles.title]}>
+      <Text variant="cardTitle" style={styles.title}>
         {t(lost ? "mobile.mission.setup.lostTitle" : "mobile.mission.setup.failedTitle")}
       </Text>
       {lost ? (
@@ -194,7 +201,7 @@ export function SetupFailedCard({
       ) : null}
       {state === "preparing" ? (
         <View style={styles.row}>
-          <PixelOrbit color={agentLook(dir.agentById.get(m?.agentId ?? "")).color} size={11} />
+          <AgentFace agentId={m?.agentId} size={14} mode="run" live={false} />
           <Text variant="small" tone="muted">
             {t("mobile.mission.setup.preparing")}
           </Text>
@@ -254,7 +261,7 @@ export function ReviewCardView({ review: r, mission }: { review: MissionReview; 
   const orgId = useOrgId();
   const dir = useDirectory();
   const c = useColors();
-  const surface = useSurface();
+  const frame = useMessageCardFrame();
   const toast = useToast();
   const sheet = useSheet();
   const agentId = mission?.agentId ?? null;
@@ -265,7 +272,7 @@ export function ReviewCardView({ review: r, mission }: { review: MissionReview; 
   );
   if (r.status !== "pending") {
     return (
-      <View style={[styles.done, surface]}>
+      <View style={[styles.done, frame.style]}>
         <LineIcon
           name={r.status === "approved" ? "check" : "reply"}
           size={15}
@@ -282,14 +289,12 @@ export function ReviewCardView({ review: r, mission }: { review: MissionReview; 
   }
   const canAct = mission?.canAct ?? false;
   return (
-    <View style={[styles.askcard, surface, ownTop]}>
+    <View style={[styles.askcard, frame.style, ownTop]}>
       <View style={styles.row}>
         <Icon name="sparkle" size={15} color={c.muted} />
-        <Text variant="caption" tone="muted" style={styles.bold}>
-          {t("mobile.mission.review.ready")}
-        </Text>
+        <Text variant="cardKind">{t("mobile.mission.review.ready")}</Text>
       </View>
-      <Text variant="body" style={[styles.bold, styles.title]}>
+      <Text variant="cardTitle" style={styles.title}>
         {r.title}
       </Text>
       {r.summary ? (
@@ -378,7 +383,7 @@ export function DecisionCardView({ decision: d, mission }: { decision: MissionDe
   const api = useApi();
   const orgId = useOrgId();
   const c = useColors();
-  const surface = useSurface();
+  const frame = useMessageCardFrame();
   const toast = useToast();
   const canAct = mission?.canAct ?? false;
   const canOpine = mission ? mission.role === "comment" : false;
@@ -406,14 +411,14 @@ export function DecisionCardView({ decision: d, mission }: { decision: MissionDe
     });
   };
   return (
-    <View style={[styles.askcard, surface, ownTop]}>
+    <View style={[styles.askcard, frame.style, ownTop]}>
       <View style={styles.row}>
         <Icon name="flag" size={15} color={c.muted} />
-        <Text variant="caption" tone="muted" style={styles.bold}>
+        <Text variant="cardKind">
           {taken ? t("mobile.mission.decision.decided") : t("mobile.mission.decision.title")}
         </Text>
       </View>
-      <Text variant="body" style={[styles.bold, styles.title]}>
+      <Text variant="cardTitle" style={styles.title}>
         {d.question}
       </Text>
       <View style={styles.opts}>
@@ -428,16 +433,16 @@ export function DecisionCardView({ decision: d, mission }: { decision: MissionDe
               accessibilityState={{ selected: on }}
               style={({ pressed }) => [
                 styles.opt,
-                { backgroundColor: on ? c.ink : c.sunken },
+                { backgroundColor: on ? c.ink : frame.well },
                 pressed && styles.pressed,
               ]}
             >
-              {on ? <LineIcon variant="body" name="check" size={16} color={c.bg} /> : null}
-              <Text variant="body" style={[styles.optText, { color: on ? c.bg : c.ink }]}>
+              {on ? <LineIcon variant="subhead" name="check" size={16} color={c.bg} /> : null}
+              <Text variant="subhead" style={[styles.optText, { color: on ? c.bg : c.ink }]}>
                 {o}
               </Text>
               {o === rec ? (
-                <LineIcon variant="body" size={16}>
+                <LineIcon variant="subhead" size={16}>
                   <Text variant="caption" style={{ color: on ? c.bg : c.faint, opacity: on ? 0.7 : 1 }}>
                     {t("mobile.mission.decision.recommended")}
                   </Text>
@@ -448,7 +453,7 @@ export function DecisionCardView({ decision: d, mission }: { decision: MissionDe
         })}
       </View>
       {d.why && !taken ? (
-        <Text variant="caption" tone="faint" style={styles.summary}>
+        <Text variant="footnote" tone="faint" style={styles.summary}>
           {d.why}
         </Text>
       ) : null}
@@ -464,7 +469,7 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
   const api = useApi();
   const orgId = useOrgId();
   const c = useColors();
-  const surface = useSurface();
+  const frame = useMessageCardFrame();
   const toast = useToast();
   const sheet = useSheet();
   const dir = useDirectory();
@@ -480,7 +485,7 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
       <Pressable
         onPress={() => router.push(`/mission/${m.id}`)}
         accessibilityRole="button"
-        style={({ pressed }) => [styles.done, surface, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.done, frame.style, pressed && styles.pressed]}
       >
         <LineIcon name="check" size={15} color={c.ok} variant="small" />
         <Text variant="small" tone="muted" style={styles.grow} numberOfLines={2}>
@@ -494,10 +499,10 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
   const findings = m.findings ?? [];
   const investigated = findings.length > 0;
   return (
-    <View style={[investigated ? styles.inv : styles.askcard, surface, ownTop]}>
+    <View style={[investigated ? styles.inv : styles.askcard, frame.style, ownTop]}>
       <View style={styles.row}>
         <Icon name="target" size={15} color={c.muted} />
-        <Text variant="caption" tone="muted" style={[styles.bold, styles.shrink]}>
+        <Text variant="cardKind" style={styles.shrink}>
           {investigated
             ? t("missions.findings.proposed")
             : items.length > 0
@@ -505,15 +510,13 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
               : t("mobile.mission.plan.title")}
         </Text>
       </View>
-      <Text variant="body" style={[styles.bold, styles.title]}>
+      <Text variant="cardTitle" style={styles.title}>
         {m.title || goal}
       </Text>
       {investigated ? <Findings findings={findings} /> : null}
       {investigated && items.length > 0 ? (
         <View style={[styles.plHead, { borderTopColor: c.line }]}>
-          <Text variant="caption" tone="faint" style={styles.bold}>
-            {t("missions.findings.plan", { count: items.length })}
-          </Text>
+          <Text variant="cardKind">{t("missions.findings.plan", { count: items.length })}</Text>
         </View>
       ) : null}
       {items.slice(0, 4).map((it, i) => (
@@ -529,7 +532,7 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
         </View>
       ))}
       {items.length > 4 ? (
-        <Text variant="caption" tone="faint" style={styles.more}>
+        <Text variant="footnote" tone="faint" style={styles.more}>
           {t("mobile.mission.plan.more", { count: items.length - 4 })}
         </Text>
       ) : null}
@@ -600,7 +603,7 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
         </View>
       ) : null}
       {m.canAct && investigated ? (
-        <Text variant="caption" tone="faint" style={styles.note}>
+        <Text variant="footnote" tone="faint" style={styles.note}>
           {t("missions.findings.note")}
         </Text>
       ) : null}
@@ -618,6 +621,8 @@ const FINDING_ICON = { read: "search", data: "chart", decision: "help" } as cons
 function Findings({ findings }: { findings: MissionFinding[] }) {
   const { t } = useTranslation();
   const { colors, fonts } = useTheme();
+  // Each reference a well of the page's color on a message's card, the sunken gray on a raised one.
+  const well = useCardWell();
   return (
     <View style={styles.fd}>
       {findings.map((f, i) => {
@@ -637,7 +642,7 @@ function Findings({ findings }: { findings: MissionFinding[] }) {
               {f.refs && f.refs.length > 0 ? (
                 <View style={styles.refs}>
                   {f.refs.slice(0, 6).map((ref) => (
-                    <View key={ref} style={[styles.ref, { backgroundColor: colors.sunken }]}>
+                    <View key={ref} style={[styles.ref, { backgroundColor: well }]}>
                       <RNText
                         numberOfLines={1}
                         maxFontSizeMultiplier={CHROME_MAX_SCALE}
@@ -671,7 +676,7 @@ const styles = StyleSheet.create({
   title: { marginTop: 6, marginBottom: 10 },
   titlePinned: { marginTop: 4, marginBottom: 8 },
   ft: { marginTop: 8, gap: 6 },
-  askcard: { padding: 12, borderRadius: 20 },
+  askcard: { paddingVertical: 12, paddingHorizontal: MESSAGE_CARD_X, borderRadius: 20 },
   summary: { marginBottom: 10 },
   log: { fontSize: 12, lineHeight: 17, marginBottom: 10 },
   acts: { flexDirection: "row", gap: 8, marginTop: 4 },
@@ -681,7 +686,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: MESSAGE_CARD_X,
     paddingVertical: 10,
     borderRadius: 20,
   },

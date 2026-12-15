@@ -1,5 +1,6 @@
 import type { Message, ThreadInfo } from "../api/types";
 import { landedAfter } from "./timeline";
+import type { Wallpaper } from "./wallpaper";
 
 /**
  * How a person's conversations look (`chatPrefs` on their membership, on every device). `comfortable` is the original
@@ -8,8 +9,8 @@ import { landedAfter } from "./timeline";
  */
 export const CHAT_STYLES = ["comfortable", "left", "bubbles", "compact"] as const;
 export type ChatStyle = (typeof CHAT_STYLES)[number];
-/** My bubbles in `bubbles`: a light tint of the color, or the solid color. */
-export const CHAT_TONES = ["light", "strong"] as const;
+/** My bubbles: the theme’s ink or a light or strong shade of the conversation’s color. */
+export const CHAT_TONES = ["ink", "light", "strong"] as const;
 export type ChatTone = (typeof CHAT_TONES)[number];
 export const CHAT_OPEN_AT = ["latest", "read"] as const;
 export type ChatOpenAt = (typeof CHAT_OPEN_AT)[number];
@@ -20,6 +21,18 @@ export type ChatOpenAt = (typeof CHAT_OPEN_AT)[number];
  */
 export const CHAT_TEXT_SIZES = ["xs", "sm", "md", "lg", "xl"] as const;
 export type ChatTextSize = (typeof CHAT_TEXT_SIZES)[number];
+/**
+ * The sidebar's list of people and agents: `detailed` has a big face, the role as a tag, the time and the last message
+ * under the name (the phone's home); `compact` is one line, a small face and the role as a tag at the end.
+ */
+export const CHAT_LIST_STYLES = ["detailed", "compact"] as const;
+export type ChatListStyle = (typeof CHAT_LIST_STYLES)[number];
+/**
+ * Where the sidebar lists agents: `dms` with the people in Mensagens diretas, `sections` in Agentes and a part per
+ * sector, as the sidebar did before ADR 0260.
+ */
+export const CHAT_AGENT_LISTS = ["dms", "sections"] as const;
+export type ChatAgentList = (typeof CHAT_AGENT_LISTS)[number];
 
 /** Only what the person chose: a key not here follows the defaults below, so they can change for everyone else. */
 export interface ChatPrefs {
@@ -29,61 +42,67 @@ export interface ChatPrefs {
   dmTone?: ChatTone;
   openAt?: ChatOpenAt;
   textSize?: ChatTextSize;
+  /** The sidebar's list of people and agents (`CHAT_LIST_STYLES`). */
+  listStyle?: ChatListStyle;
+  /** Where the sidebar lists agents (`CHAT_AGENT_LISTS`). */
+  agentList?: ChatAgentList;
+  /** Show every message in full, without folding it behind See more. */
+  fullMessages?: boolean;
+  /** Requests waiting for me sit over the composer, a line in their message (off unless `true`: the cards stay in the messages). */
+  dockRequests?: boolean;
   /** "Always send": a report an agent offers about the app goes with its reply, without asking me. */
   feedbackAuto?: boolean;
+  /** The background behind every conversation (`./wallpaper.ts`); absent: none. */
+  wallpaper?: Wallpaper;
+  /** A conversation's own background, by channel id, over the two above; absent: as the others. */
+  wallpapers?: Record<string, Wallpaper>;
 }
 
-/** Owner's decision: a channel reads as one log, and in a DM right and left already say who spoke. */
-export const DEFAULT_CHANNEL_STYLE: ChatStyle = "left";
+/** Grouped bubbles on every device, unless the person chose a different look. */
+export const DEFAULT_CHANNEL_STYLE: ChatStyle = "bubbles";
 export const DEFAULT_DM_STYLE: ChatStyle = "bubbles";
-export const DEFAULT_CHAT_TONE: ChatTone = "light";
+export const DEFAULT_CHAT_TONE: ChatTone = "ink";
 /** Owner's decision: smaller words than before the setting existed, which `lg` comes close to. */
 export const DEFAULT_TEXT_SIZE: ChatTextSize = "md";
 /**
- * Owner's decision: a conversation opens where the person stopped reading. Only an explicit `openAt` is stored, so
- * whoever picked "latest" keeps it.
+ * Owner's decision: a conversation opens where the person stopped reading, at a "New" line. Only an explicit `openAt`
+ * is stored, so whoever picked "latest" keeps it.
  */
 export const DEFAULT_OPEN_AT: ChatOpenAt = "read";
 
 export const textSizeOf = (prefs: ChatPrefs | undefined): ChatTextSize => prefs?.textSize ?? DEFAULT_TEXT_SIZE;
+/** Owner's decision: the list reads like the phone's home, the last message under each name. */
+export const DEFAULT_LIST_STYLE: ChatListStyle = "detailed";
+export const listStyleOf = (prefs: ChatPrefs | undefined): ChatListStyle => prefs?.listStyle ?? DEFAULT_LIST_STYLE;
+/** Owner's decision (ADR 0260): agents sit with the people in Mensagens diretas unless the person moves them out. */
+export const DEFAULT_AGENT_LIST: ChatAgentList = "dms";
+export const agentListOf = (prefs: ChatPrefs | undefined): ChatAgentList => prefs?.agentList ?? DEFAULT_AGENT_LIST;
 export const openAtOf = (prefs: ChatPrefs | undefined): ChatOpenAt => prefs?.openAt ?? DEFAULT_OPEN_AT;
+/** Owner's decision: requests stay in their messages unless the person puts them over the composer (Aparência). */
+export const dockRequestsOf = (prefs: ChatPrefs | undefined): boolean => prefs?.dockRequests === true;
 
 /**
  * A conversation's vertical rhythm, the web's (`--msg-part-gap`, `--msg-turn-gap`, `--msg-card-gap`, `--msg-block`) and
  * the phone's: `part` between what stacks inside one group (a message's parts, the next row of the same turn), `turn`
  * between groups, measured from what shows to what shows. `card` is a card under a message, in its row or in one of its
- * own, the same in every look. `block` is a row's plate past its content, and takes no room. Two blocks fit in a part,
+ * own. In bubbles this is one more part of the turn. `block` is a row's plate past its content, and takes no room. Two blocks fit in a part,
  * so two tinted rows of a turn meet and never overlap.
  */
 export const CHAT_RHYTHM: Record<ChatStyle, { part: number; turn: number; card: number; block: number }> = {
-  left: { part: 8, turn: 20, card: 12, block: 4 },
-  comfortable: { part: 8, turn: 20, card: 12, block: 4 },
-  bubbles: { part: 8, turn: 16, card: 12, block: 1 },
-  compact: { part: 4, turn: 8, card: 12, block: 1 },
+  left: { part: 8, turn: 20, card: 8, block: 4 },
+  comfortable: { part: 8, turn: 20, card: 8, block: 4 },
+  bubbles: { part: 4, turn: 16, card: 4, block: 1 },
+  compact: { part: 4, turn: 8, card: 8, block: 1 },
 };
 
-/**
- * A channel's look by default in a personal workspace (ADR 0159): a group conversation of one person and their agents
- * reads like a chat app's, as a DM already does.
- */
-export const PERSONAL_CHANNEL_STYLE: ChatStyle = "bubbles";
-
-/** A channel's look for whoever hasn't chosen, by the workspace's mode. */
-export const defaultChannelStyle = (personal = false): ChatStyle =>
-  personal ? PERSONAL_CHANNEL_STYLE : DEFAULT_CHANNEL_STYLE;
-
-/**
- * What a conversation shows. A DM has two speakers; anything with more, or with no one person across, is a channel.
- * `personal`: the workspace is personal (ADR 0159), where a channel opens in bubbles too; the person's choice wins.
- */
-export function chatLookOf(
-  prefs: ChatPrefs | undefined,
-  dm: boolean,
-  personal = false,
-): { style: ChatStyle; tone: ChatTone } {
+/** Only a conversation with one other person or agent uses the DM settings. Groups use the channel settings. */
+export function chatLookOf(prefs: ChatPrefs | undefined, dm: boolean): { style: ChatStyle; tone: ChatTone } {
   return dm
     ? { style: prefs?.dmStyle ?? DEFAULT_DM_STYLE, tone: prefs?.dmTone ?? DEFAULT_CHAT_TONE }
-    : { style: prefs?.channelStyle ?? defaultChannelStyle(personal), tone: prefs?.channelTone ?? DEFAULT_CHAT_TONE };
+    : {
+        style: prefs?.channelStyle ?? DEFAULT_CHANNEL_STYLE,
+        tone: prefs?.channelTone ?? DEFAULT_CHAT_TONE,
+      };
 }
 
 /** Whether my own rows stand apart on the right. In the others, a row of mine is a row like anyone's. */

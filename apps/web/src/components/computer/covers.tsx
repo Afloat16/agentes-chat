@@ -1,14 +1,16 @@
 import type { Edition, Machine } from "@agenteschat/client";
 import { type CantShow, cantShowLine } from "@agenteschat/client/lib/agent-computer";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { commandInReason, toolOnCommand } from "@agenteschat/client/lib/machines";
+import { commandInReason, oneClickTerminal, toolOnCommand } from "@agenteschat/client/lib/machines";
 import type { AgentColor } from "@agenteschat/ui";
-import { Button } from "@agenteschat/ui";
+import { Button, InfoHint } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Cover } from "../browser/Cover";
-import { CommandBlock } from "../machine-bits";
+import { MachineToolButtons, useToolOneClick } from "../devices/ToolOneClick";
+import { CommandBlock, TerminalFallback } from "../machine-bits";
 import { Egress } from "./Egress";
+import { useDialogHead } from "./head";
 
 /** The stage with nothing live on it: the screen's shape, and the cover that says why. */
 export function Stage({ children }: { children: ReactNode }) {
@@ -21,16 +23,27 @@ export function Stage({ children }: { children: ReactNode }) {
 }
 
 /**
- * Watching, the line under the screen: what programs there can see. A cover the screen opens from by itself keeps it
- * too, so the screen opens where its cover was; a cover that stays until someone acts takes its room.
+ * Watching, the line under the screen: the way out its agents' connections take. A cover the screen opens from by
+ * itself keeps it too, so the screen opens where its cover was; a cover that stays until someone acts takes its room.
+ * Where the stage asks for it (`notice: "hint"`), an ⓘ at the line's end says the address sites see instead.
  */
 export function ScreenNotice({ name, machine }: { name: string; machine?: Machine | null }) {
   const { t } = useTranslation();
+  const head = useDialogHead();
+  if (head?.notice === "hint") {
+    const ip = machine?.kind === "managed" && machine.online ? machine.egress?.ip : null;
+    return (
+      <div className="dsk-line dsk-line--hint">
+        {ip ? (
+          <InfoHint name={t("common.about", { label: t("agentComputer.screen", agentGrammar(name)) })} align="end">
+            {t("machines.egress.line", { ip })}
+          </InfoHint>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="dsk-line">
-      <span className="dsk-words">
-        <span className="muted">{t("desktop.watch.notice", agentGrammar(name))}</span>
-      </span>
       <Egress machine={machine} compact />
     </div>
   );
@@ -66,6 +79,7 @@ export function CantShowCover({
 }) {
   const { t } = useTranslation();
   const g = agentGrammar(name);
+  const oneClick = useToolOneClick(machine);
   const again = (
     <Button size="sm" icon="refresh" onClick={onRetry}>
       {t("desktop.retry")}
@@ -77,6 +91,26 @@ export function CantShowCover({
     );
   }
   const fixer = edition === "selfhost" && machine?.canManage === true && machine.os !== "darwin";
+  // The screens' switches, one click each, for whoever connected it; anyone else asks them.
+  if (edition === "selfhost" && reason === "not_allowed" && machine && oneClick && oneClick.kind !== "outdated") {
+    const missing = (["desktop", "commands"] as const).filter((tool) => machine.access?.tools[tool] !== true);
+    return (
+      <Cover
+        color={color}
+        icon="dash"
+        text={t("agentComputer.state.screensOffOne", { computer })}
+        action={
+          <>
+            <span className="ac-acts">
+              <MachineToolButtons machine={machine} tools={missing} onAllowed={onRetry} />
+              {again}
+            </span>
+            <TerminalFallback command={oneClickTerminal(machine, oneClick, missing)} />
+          </>
+        }
+      />
+    );
+  }
   const command =
     reason === "not_allowed" && machine
       ? toolOnCommand(machine, "desktop")

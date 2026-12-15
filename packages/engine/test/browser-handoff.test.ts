@@ -56,6 +56,7 @@ import {
   waitIfPersonInControl,
 } from "../src";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { until } from "./live-fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
@@ -417,6 +418,12 @@ describe("browser_ask_person", () => {
     const out = await tool?.execute({ instructions: "Sign in to Stripe" }, ctx);
     expect(out?.isError).toBeUndefined();
     const [h] = await handoffs();
+    // The agent is told who reads its card (a computer brain's CLI sees this before it ends its turn).
+    const [asked] = await f.db
+      .select({ name: schema.users.name })
+      .from(schema.users)
+      .where(eq(schema.users.id, h?.requestedForUserId ?? ""));
+    expect(out?.content).toStartWith(`Asked ${asked?.name} for help`);
     const notices = await f.db
       .select()
       .from(schema.notifications)
@@ -1203,15 +1210,22 @@ describe("live view", () => {
     await startTakeover(live.handoffDeps, f.owner.id, f.org.id, f.agent.id);
     await Bun.sleep(5);
     const real = live.sendInput;
+    let trips = 0;
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
     live.sendInput = async (...args) => {
-      // Each round trip to the computer is slow (a far link).
-      await Bun.sleep(30);
+      // The first round trip to the computer is slow (a far link): it is held until the rest is typed, so the
+      // batching is proved by order, not by how fast a loaded machine runs the timers.
+      if (++trips === 1) await arrived;
       return real(...args);
     };
     const typed = "Olá, mundo! ação 123";
     const answers: Promise<unknown>[] = [];
     for (const [i, ch] of [...typed].entries()) {
       answers.push(live.input(f.owner.id, f.org.id, f.agent.id, [{ kind: "text", text: ch }]));
+      if (i === 0) await until(() => trips === 1, "the first key to leave", 30_000);
       // A Backspace in the middle stays a key, between the texts around it.
       if (i === 3) {
         answers.push(
@@ -1223,6 +1237,7 @@ describe("live view", () => {
       }
       await Bun.sleep(2);
     }
+    arrive();
     await Promise.all(answers);
     const batches = calls
       .filter((c) => c.op === "browser.input")
@@ -1231,7 +1246,7 @@ describe("live view", () => {
     const text = events.map((e) => (e.kind === "text" ? e.text : e.kind === "key" && e.type === "keyDown" ? "⌫" : ""));
     expect(text.join("")).toBe(`${typed.slice(0, 4)}⌫${typed.slice(4)}`);
     // The first key goes alone; what was typed while it travelled goes together.
-    expect(batches.length).toBeLessThanOrEqual(4);
+    expect(batches.length).toBe(2);
     // Each key stays its own text: a one-box-per-digit code field moves focus on every character.
     expect(events.filter((e) => e.kind === "text").map((e) => (e.kind === "text" ? e.text : ""))).toEqual([...typed]);
     live.close();
@@ -1374,7 +1389,7 @@ describe("live view", () => {
     expect(a.got.some((m) => m.type === "browser.ended")).toBe(false);
     expect(a.got.some((m) => m.type === "browser.status")).toBe(true);
 
-    // The page of the latest frame is used as it is; a browser showing no web page just starts again.
+    // The page of the latest frame is used as it is; a browser showing no web page opens on its start page.
     const page = (seq: number, url: string) => ({
       ...frame(f.agent.id, seq),
       metadata: { deviceWidth: 1280, deviceHeight: 720, url },
@@ -1383,7 +1398,7 @@ describe("live view", () => {
     expect(await restart()).toEqual(["browser.stop", "act:open", "browser.stream.start"]);
     expect(calls.find((c) => c.op === "browser.act")).toMatchObject({ args: ["https://www.facebook.com/"] });
     live.hubHooks.frame(machine.machineId, page(3, "about:blank"));
-    expect(await restart()).toEqual(["browser.stop", "browser.warm", "browser.stream.start"]);
+    expect(await restart()).toEqual(["browser.stop", "act:tab", "browser.stream.start"]);
 
     // It answers once closed; while it opens again, a view watching anew (the card's own retry) waits: never "closed".
     let opened = () => {};
@@ -1435,7 +1450,7 @@ describe("live view", () => {
     await live.restart(f.owner.id, f.org.id, f.agent.id);
     expect((await handoffs())[0]?.expiresAt.getTime()).toBeGreaterThan(Date.now() + CONTROL_GRACE_MS - 5_000);
     for (let i = 0; i < 50 && !calls.some((c) => c.op === "browser.stream.start"); i++) await Bun.sleep(2);
-    expect(calls.map((c) => c.op)).toEqual(["browser.act", "browser.stop", "browser.warm", "browser.stream.start"]);
+    expect(calls.map((c) => c.op)).toEqual(["browser.act", "browser.stop", "browser.act", "browser.stream.start"]);
     live.close();
   });
 
@@ -1527,6 +1542,28 @@ describe("live view", () => {
     const b = viewer(f.owner.id);
     expect((await remote.watch(b.viewer, f.org.id, f.agent.id)).streaming).toBe(false);
     expect(b.got[0]).toMatchObject({ type: "browser.unavailable", reason: "offline" });
+    // The workspace's own computer asleep in standby: coming back, never offline (ADR 0161).
+    await f.db
+      .update(schema.machines)
+      .set({ kind: "managed", standbyAt: new Date() })
+      .where(eq(schema.machines.id, machine.machineId));
+    const c = viewer(f.owner.id);
+    expect((await remote.watch(c.viewer, f.org.id, f.agent.id)).streaming).toBe(false);
+    expect(c.got[0]).toMatchObject({ type: "browser.unavailable", reason: "reconnecting" });
+  });
+
+  test("a browser a person drives from here gets no keep-alive read in front of their clicks", async () => {
+    await start();
+    const { hub, calls } = fakeHub();
+    const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
+    await live.watch(viewer(f.owner.id).viewer, f.org.id, f.agent.id);
+    await startTakeover(live.handoffDeps, f.owner.id, f.org.id, f.agent.id);
+    await Bun.sleep(20);
+    expect(calls.some((c) => c.op === "browser.stream.start" && c.mode === "control")).toBe(true);
+    const before = calls.length;
+    expect(await live.keepAlive()).toBe(0);
+    expect(calls.slice(before).some((c) => c.op === "browser.act")).toBe(false);
+    live.close();
   });
 
   test("a handoff changed on another server reaches the live view here", async () => {
@@ -1731,6 +1768,20 @@ describe("live view", () => {
       accepted: 1,
       refused: false,
       nowhere: true,
+    });
+    live.close();
+  });
+
+  test("the page's selection read for copy keys comes back with the answer", async () => {
+    await start();
+    const { hub } = fakeHub((r) => (r.op === "browser.input" ? { accepted: 1, copied: "Order 1234" } : undefined));
+    const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
+    await startTakeover({ db: f.db }, f.owner.id, f.org.id, f.agent.id);
+    const keys = [{ kind: "key" as const, type: "keyDown" as const, key: "c", modifiers: 2 }];
+    expect(await live.sendInput(f.owner.id, f.org.id, f.agent.id, keys)).toEqual({
+      accepted: 1,
+      refused: false,
+      copied: "Order 1234",
     });
     live.close();
   });

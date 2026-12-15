@@ -7,6 +7,7 @@ import type { Agent, Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, meWithRole, NOW, ORG_ID, seedState } from "./fake-api";
+import { hintOf } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -41,7 +42,7 @@ const click = async (el: HTMLElement, rounds = 6) => {
 const cardRow = (title: string) =>
   screen()
     .getAllByRole("article")
-    .find((a) => a.querySelector(".rq-open, .rq-done")?.textContent?.includes(title)) as HTMLElement;
+    .find((a) => a.querySelector(".rq-open, .rq-done, .rq")?.textContent?.includes(title)) as HTMLElement;
 const dialog = (name: string) => screen().queryByRole("dialog", { name });
 const withBrain = (state: State, agentId: string, kind: NonNullable<Agent["brain"]>["kind"]) => {
   const agent = state.agents.find((a) => a.id === agentId);
@@ -49,7 +50,7 @@ const withBrain = (state: State, agentId: string, kind: NonNullable<Agent["brain
 };
 
 describe("an agent's Connect card", () => {
-  test("in place of its text: the step for the agents it names, the agent's line, and Connect opens that step for them", async () => {
+  test("in place of its text: the step for the agents it names, the agent's line; one agent's own Who thinks opens on that step, Connect for several", async () => {
     const state = seedState();
     // A plan thinks only for its owner's agents (ADR 0059 §3): Walter connects his for his own.
     for (const a of state.agents) a.ownerUserId = "u-walter";
@@ -61,11 +62,11 @@ describe("an agent's Connect card", () => {
     const ada = cardRow("Conectar o plano do Claude para Ada");
     expect(ada.textContent).toContain("Você pediu para a Ada usar o seu plano.");
     expect(ada.textContent).not.toContain("server text");
-    // One agent named: the dialog is for her alone, on Claude's plan, with no choice of agent.
-    await click(within(ada).getByRole("button", { name: "Conectar" }));
-    const plan = dialog("Conectar uma IA para a Ada") as HTMLElement;
-    expect(within(plan).getByRole("region", { name: "Seu plano do Claude" })).toBeTruthy();
-    expect(within(plan).queryByRole("combobox", { name: "Agentes que usam este plano" })).toBeNull();
+    // One agent named: her own "Who thinks", on Claude's sign-in, never Connect's dialog.
+    await click(within(ada).getByRole("button", { name: "Conectar" }), 10);
+    expect(dialog("Conectar uma IA para a Ada")).toBeNull();
+    const plan = dialog("Adicionar conta do Claude") as HTMLElement;
+    expect(plan.querySelector(".bd-foot")).not.toBeNull();
     await click(within(plan).getByRole("button", { name: "Fechar" }));
     // Two: a choice between them, the first one named chosen.
     await click(
@@ -76,7 +77,7 @@ describe("an agent's Connect card", () => {
     expect(within(both).getByRole("combobox", { name: "Agentes que usam este plano" }).textContent).toContain("Atlas");
   });
 
-  test("an organization's key: no agent named, the key panel with its maker picked; it stays a button", async () => {
+  test("an organization's key: no agent named, Add account on its key with its maker picked; it stays a button", async () => {
     const state = seedState();
     state.messages.push(
       card("c-key", { what: "api_key", provider: "openai", agentIds: [], why: "Sua chave da OpenAI." }),
@@ -85,7 +86,10 @@ describe("an agent's Connect card", () => {
     const row = cardRow("Adicionar uma chave de API");
     expect(row.textContent).not.toContain("Conectado");
     await click(within(row).getByRole("button", { name: "Conectar" }));
-    const add = dialog("Conectar uma IA") as HTMLElement;
+    // The workspace's key, as in Settings: Add account's own key step, never Connect's dialog.
+    expect(dialog("Conectar uma IA")).toBeNull();
+    const add = screen().getByRole("dialog") as HTMLElement;
+    expect(within(add).getByRole("heading", { name: "Adicionar uma chave de API" })).toBeTruthy();
     expect(within(add).getByRole("combobox", { name: "Provedor" }).textContent).toBe("OpenAI");
   });
 
@@ -136,25 +140,35 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
   test("an MCP server's address: Conectar opens connecting by address with it filled in; once connected, one line", async () => {
     const state = seedState();
     state.messages.push(
-      offer("c-mcp", "connect_app", { url: "https://oauth.acme.example.com/mcp", why: "Você pediu o MCP da Acme." }),
+      offer("c-mcp", "connect_app", {
+        url: "https://oauth.acme.example.com/mcp",
+        signIn: "oauth",
+        scopes: ["read", "write"],
+        why: "Você pediu o MCP da Acme.",
+      }),
     );
     await open(state);
     const row = cardRow("Conectar oauth.acme.example.com");
     expect(row.textContent).toContain("Você pediu o MCP da Acme.");
+    expect(row.textContent).toContain("Entra com uma conta · Pede: read, write");
     expect(row.textContent).not.toContain("server text");
     await click(within(row).getByRole("button", { name: "Conectar" }));
-    const flow = dialog("Conectar servidor MCP") as HTMLElement;
+    const flow = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
     expect((within(flow).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe(
       "https://oauth.acme.example.com/mcp",
     );
+    // Its name is one of the advanced settings.
+    await click(within(flow).getByRole("button", { name: "Configurações avançadas" }), 2);
     await type(within(flow).getByLabelText("Nome"), "Acme");
     await click(within(flow).getByRole("button", { name: "Conectar" }), 8);
-    const done = cardRow("Conectar oauth.acme.example.com");
+    // Done: the server by the name it was connected under, and who uses it (the dialog's own sentence).
+    const done = cardRow("Conectado: Acme");
     expect(done.querySelector(".rq-open")).toBeNull();
-    expect(done.textContent).toContain("Conectado");
+    // The judge's guess comes in asking too (ADR 0016 addendum of 2026-12-09).
+    expect(done.textContent).toContain("2 ações pedem aprovação no chat.");
   });
 
-  test("a catalog service opens its own connect step; with no address, connecting by address asks for it", async () => {
+  test("a catalog service connects straight away, asking only what its server wants; with no address, connecting by address asks for it", async () => {
     const state = seedState({ connections: [] });
     state.messages.push(
       offer("c-linear", "connect_app", { connector: "linear", why: "Para ler as issues." }),
@@ -162,10 +176,15 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     );
     await open(state);
     await click(within(cardRow("Conectar Linear")).getByRole("button", { name: "Conectar" }));
-    expect(dialog("Conectar Linear")).toBeTruthy();
-    await click(within(dialog("Conectar Linear") as HTMLElement).getByRole("button", { name: "Fechar" }));
+    expect(state.calls.find((c) => c.method === "customConnectors.connect")?.args[1]).toMatchObject({
+      serverUrl: "https://mcp.linear.app/mcp",
+    });
+    // This server answers that it wants a key: only that is asked, under its name.
+    const linear = dialog("Linear") as HTMLElement;
+    expect(linear.querySelector(".ac-dialog__desc")?.textContent).toBe("mcp.linear.app pede uma chave de API.");
+    await click(within(linear).getByRole("button", { name: "Fechar" }));
     await click(within(cardRow("Adicionar um servidor MCP")).getByRole("button", { name: "Conectar" }));
-    const flow = dialog("Conectar servidor MCP") as HTMLElement;
+    const flow = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
     expect((within(flow).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe("");
   });
 
@@ -291,6 +310,18 @@ describe("what waits on a plan's limit: Não rodar", () => {
     expect(within(done).queryByRole("button", { name: "Não rodar" })).toBeNull();
   });
 
+  test("for who may change its AI: Adicionar outra conta opens its Quem pensa in place, never another page", async () => {
+    const state = seedState();
+    state.messages.push(note("w-add", {}));
+    await open(state);
+    const row = screen()
+      .getAllByRole("article")
+      .find((a) => a.textContent?.includes("Respondo assim que ele renovar")) as HTMLElement;
+    await click(within(row).getByRole("button", { name: "Adicionar outra conta" }));
+    await settle(8);
+    expect(screen().getByRole("dialog", { name: /^Quem pensa pel[oa] Atlas$/ })).toBeTruthy();
+  });
+
   test("a note that speaks for later turns in its conversation says how many it stops", async () => {
     const state = seedState();
     state.messages.push(note("w-three", { runIds: ["r-2", "r-3"] }));
@@ -328,6 +359,7 @@ describe("what waits on a plan's limit: Não rodar", () => {
         plan: "Claude",
         resetsAt: null,
         sharedWith: [ADA_ID],
+        chain: 2,
         rows: [
           row("r-a", { state: "answering" }),
           row("r-b"),
@@ -347,6 +379,10 @@ describe("what waits on a plan's limit: Não rodar", () => {
     // One title for the phase: it answers the first one, so it is picking up. The shared plan only behind the ⓘ.
     expect(dialog.querySelector(".ac-dialog__title")?.textContent).toContain("Atlas está retomando");
     expect(within(dialog).getByRole("button", { name: "Sobre a fila" })).toBeTruthy();
+    // Every account of its order at its limit comes first behind the ⓘ.
+    expect(hintOf("a fila", dialog).text).toBe(
+      "As 2 contas do Claude chegaram ao limite. Ada usa o mesmo plano do Claude. As conversas dos dois entram na mesma fila.",
+    );
     expect(dialog.textContent).not.toContain("mensagens depois");
     expect(dialog.textContent).not.toContain("Ver conversa");
     // Nothing skipped: no switch, the list alone.
@@ -681,6 +717,42 @@ describe("an agent's card to install or update a skill", () => {
     ]);
   });
 
+  test("a .zip sent in the conversation: Instalar reads it from Drive, its one skill picked, and installs it on for the agent", async () => {
+    const state = seedState();
+    const kit = { file: "f-kit", name: "kit-main.zip", skills: ["deploy"], why: "Faz deploys." };
+    state.messages.push(offer("c-zip", "install_skill", kit));
+    await open(state);
+    const row = cardRow("Instalar uma skill");
+    expect(row.textContent).toContain("Faz deploys.");
+    expect(row.textContent).toContain("kit-main.zip");
+    await click(within(row).getByRole("button", { name: "Instalar" }), 8);
+    const install = dialog("Instalar skill") as HTMLElement;
+    expect(install.textContent).toContain("kit-main.zip");
+    // Read on the server by its Drive id, nothing installed yet; no GitHub link kept for the way back.
+    expect(state.calls.filter((c) => c.method === "skills.import").map((c) => c.args[1])).toEqual([
+      { fileId: "f-kit", list: true },
+    ]);
+    expect(sessionStorage.getItem("agentes.skills.installFor")).toBeNull();
+    expect(
+      within(install)
+        .getByRole("checkbox", { name: /deploy/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(install).getByRole("checkbox", { name: "Fica ligada para Atlas" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await click(within(install).getByRole("button", { name: "Instalar" }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "skills.importPickedFile")?.args.slice(1)).toEqual([
+      "f-kit",
+      ["skills/deploy"],
+      ATLAS_ID,
+    ]);
+    // Done once the library has every skill its .zip names.
+    await settle(8);
+    expect(cardRow("Instalada")?.textContent).toContain("Instalada: kit-main.zip");
+  });
+
   test("unchecked, or on a link typed over the card's, what installs goes on for nobody; a same name says it replaces", async () => {
     const state = seedState();
     const api = createFakeApi(state);
@@ -819,21 +891,36 @@ describe("an agent's card to install or update a skill", () => {
     expect(picked(fromGithub)).toEqual([[contoso, ["skills/deploy"]]]);
   });
 
-  test("connecting GitHub from the card's dialog comes back to Skills with the agent, for its box", async () => {
-    setNavigateAway(() => {});
+  test("connecting GitHub from the card's dialog goes straight to GitHub and comes back to Skills with the agent, for its box", async () => {
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
     const state = seedState();
     state.connections = [];
     const link = "https://github.com/contoso/skills";
     state.messages.push(offer("c-skill", "install_skill", { url: link, why: "Lê o repositório privado." }));
     await open(state);
     await click(within(cardRow("Instalar uma skill")).getByRole("button", { name: "Instalar" }), 8);
-    await click(within(dialog("Instalar skill") as HTMLElement).getByRole("button", { name: "Conectar o GitHub" }), 2);
-    const flow = screen().getByRole("dialog", { name: "Conectar GitHub" });
-    await click(within(flow).getByRole("button", { name: "Continuar no GitHub" }), 4);
+    await click(within(dialog("Instalar skill") as HTMLElement).getByRole("button", { name: "Conectar o GitHub" }), 6);
+    expect(dialog("Conectar GitHub")).toBeNull();
     expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args[2]).toEqual({
-      returnTo: `/org/${ORG_ID}/settings/skills?install=${encodeURIComponent(link)}&agent=${ATLAS_ID}`,
+      returnTo: `/org/${ORG_ID}/skills?install=${encodeURIComponent(link)}&agent=${ATLAS_ID}`,
       serverUrl: undefined,
     });
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
+  });
+
+  test("a member who doesn't manage agents installs it as their own personal skill", async () => {
+    const state = seedState();
+    meWithRole(state, []);
+    const link = "https://github.com/acme/skills/tree/main/deploy";
+    state.messages.push(offer("c-skill", "install_skill", { url: link, why: "Faz deploys." }));
+    await open(state);
+    await click(within(cardRow("Instalar uma skill")).getByRole("button", { name: "Instalar" }), 8);
+    const install = dialog("Instalar skill") as HTMLElement;
+    expect(install.textContent).toContain("Só quem gerencia agentes adiciona skills da equipe.");
+    expect(state.calls.filter((c) => c.method === "skills.import").map((c) => c.args[1])).toEqual([
+      { url: link, list: true, personal: true },
+    ]);
   });
 
   test("done for everyone once the library has it, a member who doesn't manage agents too", async () => {
@@ -848,7 +935,7 @@ describe("an agent's card to install or update a skill", () => {
     expect(within(row).queryByRole("button", { name: "Instalar" })).toBeNull();
   });
 
-  test("an update waiting on its scripts: Revisar opens the skill, where it is applied", async () => {
+  test("an update waiting on its scripts: Review opens the skill's page, where it is applied", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     const [review] = await api.skills.list(ORG_ID);
@@ -860,9 +947,9 @@ describe("an agent's card to install or update a skill", () => {
     await settle(5);
     const row = cardRow("Atualizar uma skill");
     await click(within(row).getByRole("button", { name: "Revisar" }), 8);
-    const sheet = dialog(review.name) as HTMLElement;
-    expect(sheet.textContent).toContain("A atualização do link muda arquivos que rodam: scripts/lint.sh");
-    await click(within(sheet).getByRole("button", { name: "Aplicar atualização" }), 8);
+    const page = document.querySelector(".sk-one") as HTMLElement;
+    expect(page.textContent).toContain("A atualização do link muda arquivos que rodam: scripts/lint.sh");
+    await click(within(page).getByRole("button", { name: "Aplicar atualização" }), 8);
     expect(state.calls.some((c) => c.method === "skills.approveUpdate")).toBe(true);
   });
 });
@@ -895,7 +982,7 @@ describe("an agent's event proposal", () => {
     createdAt: NOW.toISOString(),
   });
 
-  test("a card in the conversation: Confirmar e convidar makes the event; then it says what was decided", async () => {
+  test("a request card in the conversation: Confirmar e convidar makes the event; then it says what was decided", async () => {
     const state = seedState();
     state.messages.push(proposalCard("pending"));
     const api = createFakeApi(state);
@@ -907,7 +994,17 @@ describe("an agent's event proposal", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(5);
     const row = cardRow("Revisão do PR");
-    expect(row.textContent).toContain("João");
+    // The chat's request card (ADR 0273, addendum of 2026-12-14, second round): the event on its first line, with no
+    // mark before it, when and who under it, the decision. What it is stays its name.
+    const card = row.querySelector('.rq[data-ask-kind="event"]') as HTMLElement;
+    expect(card.getAttribute("aria-label")).toContain("Revisão do PR");
+    expect(card.querySelector(".rq__top .rq__mark")).toBeNull();
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Revisão do PR");
+    expect(card.textContent).toContain("João");
+    expect([...card.querySelectorAll(".rq__foot button")].map((b) => b.textContent)).toEqual([
+      "Confirmar e convidar",
+      "Outro horário",
+    ]);
     await click(within(row).getByRole("button", { name: "Confirmar e convidar" }));
     expect(confirmed).toEqual(["p-cal"]);
     expect(cardRow("Revisão do PR").textContent).toContain("Evento criado");
@@ -920,7 +1017,7 @@ describe("an agent's event proposal", () => {
     state.messages.push(proposalCard("pending", "u-joao"));
     await open(state);
     const row = cardRow("Revisão do PR");
-    expect(row.textContent).toContain("João confirma");
+    expect(row.textContent).toContain("Esperando João");
     expect(within(row).queryByRole("button", { name: "Confirmar e convidar" })).toBeNull();
   });
 });

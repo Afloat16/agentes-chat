@@ -2,9 +2,9 @@ import { useNotificationCount } from "@agenteschat/client";
 import { workspaceLabel, workspaceNotes } from "@agenteschat/client/lib/deletion";
 import { MenuAt, MenuHeading, MenuItem, MenuReactions, MenuSeparator } from "@agenteschat/ui";
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { NEW_AGENT_EVENT } from "@/components/new-agent/NewAgentDialog";
+import { NEW_AGENT_EVENT } from "@/components/new-agent/events";
 import {
   copyText,
   keepsSystemMenu,
@@ -16,9 +16,10 @@ import {
 } from "@/lib/context-menu";
 import { inDesktopApp, thisMac } from "@/lib/desktop";
 import { useToast } from "@/lib/toast";
-import { openPalette } from "./CommandMenu";
+import { useNavDrawer } from "./NavDrawer";
 import { useOrg } from "./org-context";
-import { NEW_CHANNEL_EVENT, toggleSidebar } from "./Sidebar";
+import { openPalette } from "./palette";
+import { NEW_CHANNEL_EVENT, toggleSidebar } from "./sidebar-state";
 
 /**
  * The right click: draws our menu when a screen opens one (a message, a channel). In the desktop app links and empty
@@ -110,13 +111,14 @@ export function ContextMenuHost() {
   );
 }
 
-/** Entries as our menu's items: the desktop app's right click, and a message's menu on touch. */
-export function MenuEntries({ entries, onRun }: { entries: MenuEntry[]; onRun?: () => void }) {
+/** A row can defer building its entries until the menu opens. */
+export function MenuEntries({ entries, onRun }: { entries: MenuEntry[] | (() => MenuEntry[]); onRun?: () => void }) {
   const run = (fn: () => void) => () => {
     onRun?.();
     fn();
   };
-  return entries.map((e, i) => {
+  const items = typeof entries === "function" ? entries() : entries;
+  return items.map((e, i) => {
     const key = e.kind === "item" ? e.id : `${e.kind}-${i}`;
     if (e.kind === "separator") return <MenuSeparator key={key} />;
     if (e.kind === "header") return <MenuHeading key={key}>{e.label}</MenuHeading>;
@@ -151,12 +153,32 @@ const OWN_KEYS: Record<string, string> = { k: "search", "[": "back", "]": "forwa
 const ECHO_MS = 400;
 
 /**
+ * The person's organizations, for the app: its Go menu lists them, and on the server the app runs here a new one has
+ * this computer join it within seconds (main_window.rs `orgs` → `host_sync::trigger`), not at the app's next sync
+ * minutes later. The workspace sends them, and so does the onboarding, which creates a workspace before any of its
+ * pages open.
+ */
+export function useDesktopOrgs(organizations: Parameters<typeof workspaceNotes>[2] | undefined) {
+  const { t, i18n } = useTranslation();
+  const notes = organizations ? workspaceNotes(t, i18n.language, organizations) : null;
+  const list = organizations?.map((o) => ({ id: o.id, name: workspaceLabel(o.name, notes?.get(o.id)) }));
+  const key = list ? JSON.stringify(list) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list is sent when its content changes
+  useEffect(() => {
+    if (list && inDesktopApp()) void thisMac.orgs(list).catch(() => {});
+  }, [key]);
+}
+
+/**
  * The Mac's menu bar choices that are the site's (menus.rs `SITE_ACTIONS`): the app calls
  * `window.__agentesMenu(action)`. Mounted in the workspace, where they make sense.
  */
 export function MenuBarActions({ orgId }: { orgId: string }) {
-  const { t, i18n } = useTranslation();
   const router = useRouter();
+  // A window narrow enough for the drawer: View → sidebar opens and closes it, as the title bar's button does.
+  const navDrawer = useNavDrawer();
+  const drawer = useRef(navDrawer);
+  drawer.current = navDrawer;
   useEffect(() => {
     const keyed = new Map<string, number>();
     const onKey = (e: KeyboardEvent) => {
@@ -172,7 +194,7 @@ export function MenuBarActions({ orgId }: { orgId: string }) {
       search: openPalette,
       back: () => router.history.back(),
       forward: () => router.history.forward(),
-      toggleSidebar,
+      toggleSidebar: () => (drawer.current?.compact ? drawer.current.toggle() : toggleSidebar()),
       goHome: to(org),
       goWaiting: to(`${org}/notifications`),
       goTasks: to(`${org}/issues`),
@@ -194,15 +216,8 @@ export function MenuBarActions({ orgId }: { orgId: string }) {
     };
   }, [router, orgId]);
 
-  // The Go menu lists the person's organizations.
   const { me } = useOrg();
-  const notes = workspaceNotes(t, i18n.language, me.organizations);
-  const orgList = me.organizations.map((o) => ({ id: o.id, name: workspaceLabel(o.name, notes.get(o.id)) }));
-  const orgsKey = JSON.stringify(orgList);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the list is sent when its content changes
-  useEffect(() => {
-    void thisMac.orgs(orgList).catch(() => {});
-  }, [orgsKey]);
+  useDesktopOrgs(me.organizations);
 
   // The Dock's badge: what waits on the person in this organization (a dot for unread only).
   const counts = useNotificationCount(orgId).data;

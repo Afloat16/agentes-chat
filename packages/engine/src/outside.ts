@@ -1,6 +1,7 @@
 import { and, desc, type Executor, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
-import { type AuthorityRun, fedByRoutine, type RunAuthority, runAuthority } from "./authority";
+import { type AuthorityRun, fedByRoutine, type RunAuthority, runAuthority, transcriptKeys } from "./authority";
 import { caches, cachesEnabled } from "./cache";
+import { ownTypedSql } from "./message-origin";
 import { postedBySql } from "./message-place";
 
 const { agentRuns, agentRunSteps, messages } = schema;
@@ -23,6 +24,19 @@ const CONVERSATION_WINDOW = 30;
  */
 async function conversationReadOutside(db: Executor, run: OutsideRun, authority?: RunAuthority): Promise<boolean> {
   if (fedByRoutine(authority ?? (await runAuthority(db, run)))) return true;
+  const scope = await conversationScope(db, run);
+  if (!scope) return false;
+  if (scope.trigger.meta.readOutside === true) return true;
+  const [marked] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(scope.where, sql`${messages.meta}->>'readOutside' = 'true'`))
+    .limit(1);
+  return Boolean(marked);
+}
+
+/** The messages a run's context reads before its trigger (`buildRunContext`): its thread, and the channel's newest. */
+async function conversationScope(db: Executor, run: Pick<OutsideRun, "orgId" | "triggerMessageId">) {
   const [trigger] = await db
     .select({
       meta: messages.meta,
@@ -32,8 +46,7 @@ async function conversationReadOutside(db: Executor, run: OutsideRun, authority?
     })
     .from(messages)
     .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)));
-  if (!trigger) return false;
-  if (trigger.meta.readOutside === true) return true;
+  if (!trigger) return null;
   const topLevel = inArray(
     messages.id,
     db
@@ -54,20 +67,44 @@ async function conversationReadOutside(db: Executor, run: OutsideRun, authority?
   const inConversation = trigger.threadId
     ? or(eq(messages.id, trigger.threadId), eq(messages.threadId, trigger.threadId), topLevel)
     : topLevel;
-  const [marked] = await db
+  return {
+    trigger,
+    where: and(
+      eq(messages.orgId, run.orgId),
+      eq(messages.channelId, trigger.channelId),
+      isNull(messages.deletedAt),
+      inConversation,
+    ),
+  };
+}
+
+/**
+ * Whether the run's conversation holds words neither `person` typed (`ownTyped`) nor `agentId` wrote: a colleague's,
+ * another agent's, an app's or a relayed message. The agent's own `send_dm` posts (`meta.agentDm`, `meta.surfaceRelay`)
+ * carry what someone else asked it to pass on, so they count as others' words. They are in the agent's context, so a change made in that turn may
+ * be theirs rather than the person's (ADR 0092 §5).
+ */
+export async function conversationHasOthers(
+  db: Executor,
+  run: Pick<OutsideRun, "orgId" | "triggerMessageId">,
+  person: string,
+  agentId: string,
+): Promise<boolean> {
+  const scope = await conversationScope(db, run);
+  if (!scope) return false;
+  const [other] = await db
     .select({ id: messages.id })
     .from(messages)
     .where(
       and(
-        eq(messages.orgId, run.orgId),
-        eq(messages.channelId, trigger.channelId),
-        isNull(messages.deletedAt),
-        sql`${messages.meta}->>'readOutside' = 'true'`,
-        inConversation,
+        scope.where,
+        sql`not coalesce((${messages.authorUserId} = ${person} and ${ownTypedSql()})
+          or (${messages.authorType} = 'agent' and ${messages.authorAgentId} = ${agentId}
+            and not ${messages.meta} ? 'agentDm' and not ${messages.meta} ? 'surfaceRelay'), false)`,
       ),
     )
     .limit(1);
-  return Boolean(marked);
+  return Boolean(other);
 }
 
 /** Per run, once: what `conversationReadOutside` found (a run's conversation before it is fixed). */
@@ -78,7 +115,8 @@ export interface OutsideMemo {
 /**
  * Whether a run read content from outside the org (ADR 0117): its computer brain fetched the web itself, one of its
  * tool results came from outside (the gateway's `outside` mark), or its conversation already relays outside content
- * (`conversationReadOutside`). What such a run posts carries `meta.readOutside`, so the next agent reads it as
+ * (`conversationReadOutside`). A connected server's own instructions in its prompt don't count: like its tools'
+ * descriptions, they come with a connection the team chose, and every run of an agent with one would count. What such a run posts carries `meta.readOutside`, so the next agent reads it as
  * relayed and memory built from it stays low trust. It never stops, asks or refuses anything by itself. Once true it
  * stays true, so it is remembered per run (`caches.readOutsideRuns`); `memo` keeps the conversation's answer for the
  * rest of a run.
@@ -100,7 +138,7 @@ export async function runReadOutside(
   return read;
 }
 
-/** What the run read with its own calls, its conversation aside. */
+/** What the run read itself, its conversation aside: its own calls. */
 async function readOutsideItself(db: Executor, run: OutsideRun): Promise<boolean> {
   const tried = run.transcript?.harnessTried;
   return (
@@ -109,6 +147,10 @@ async function readOutsideItself(db: Executor, run: OutsideRun): Promise<boolean
   );
 }
 
+/**
+ * One of the run's tool results came from outside, or a message with `meta.readOutside` (a forwarded one, say) was
+ * steered into it while it worked. One statement for both: every run asks this.
+ */
 async function stepReadOutside(db: Executor, run: OutsideRun): Promise<boolean> {
   const [step] = await db
     .select({ id: agentRunSteps.id })
@@ -116,8 +158,15 @@ async function stepReadOutside(db: Executor, run: OutsideRun): Promise<boolean> 
     .where(
       and(
         eq(agentRunSteps.runId, run.id),
-        eq(agentRunSteps.kind, "tool_result"),
-        sql`${agentRunSteps.data}->'data'->>'outside' = 'true'`,
+        or(
+          and(eq(agentRunSteps.kind, "tool_result"), sql`${agentRunSteps.data}->'data'->>'outside' = 'true'`),
+          and(
+            eq(agentRunSteps.kind, "context"),
+            sql`exists (select 1 from messages m
+              where m.org_id = ${run.orgId} and m.meta->>'readOutside' = 'true'
+                and m.id in (select jsonb_array_elements_text(${agentRunSteps.data}->'steeredMessageIds')::uuid))`,
+          ),
+        ),
       ),
     )
     .limit(1);
@@ -144,7 +193,7 @@ async function outsideRun(db: Executor, orgId: string, runId: string) {
       orgId: agentRuns.orgId,
       triggerMessageId: agentRuns.triggerMessageId,
       background: agentRuns.background,
-      transcript: agentRuns.transcript,
+      transcript: transcriptKeys("steeredBy", "harnessTried"),
     })
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
@@ -159,8 +208,9 @@ const PERSON_WORDS_LIMIT = 200;
 
 /**
  * What people wrote in a conversation (its thread and the channel's top level), newest first, joined: an address,
- * handle or credential found here was written by a person, not read from outside. A person's message marked
- * `meta.readOutside` (sent through an AI app, ADR 0119) is left out.
+ * handle or credential found here was written by a person, not read from outside. Only what they typed in our apps
+ * counts (`ownTyped`, ADR 0250): a message posted with a token, sent through an AI app (ADR 0119) or bridged in is left
+ * out.
  */
 export async function personWords(
   db: Executor,
@@ -175,9 +225,8 @@ export async function personWords(
       and(
         eq(messages.orgId, orgId),
         eq(messages.channelId, channelId),
-        eq(messages.authorType, "person"),
+        ownTypedSql(),
         isNull(messages.deletedAt),
-        sql`coalesce(${messages.meta}->>'readOutside', '') <> 'true'`,
         threadId
           ? or(isNull(messages.threadId), eq(messages.id, threadId), eq(messages.threadId, threadId))
           : isNull(messages.threadId),
