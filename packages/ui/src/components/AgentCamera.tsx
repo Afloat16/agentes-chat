@@ -18,7 +18,7 @@ export interface AgentCameraProps {
   /** Grows by one per nod its worker sends: each new value plays one nod. */
   nodKey?: number;
   nodAmp?: number;
-  /** The reaction to play: a new `key` plays it again. */
+  /** The reaction to play, also on mount: a new `key` plays it again. Pass it only while it is new. */
   reaction?: { id: string; key: number } | null;
   /** A still frame, never animated (a long list of previews). */
   still?: boolean;
@@ -62,7 +62,7 @@ export function AgentCamera({
   const watch = useRef<ReturnType<typeof watchCamera> | null>(null);
   const nod = useRef<{ key: number; at?: { t0: number; amp: number } }>({ key: nodKey });
   if (nodKey !== nod.current.key) nod.current = { key: nodKey, at: { t0: now(), amp: nodAmp } };
-  const played = useRef<{ key: number; at?: { id: string; t0: number } }>({ key: reaction?.key ?? 0 });
+  const played = useRef<{ key: number; at?: { id: string; t0: number } }>({ key: Number.NaN });
   if (reaction && reaction.key !== played.current.key)
     played.current = { key: reaction.key, at: { id: reaction.id, t0: now() } };
   frame.current = {

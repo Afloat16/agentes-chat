@@ -49,8 +49,7 @@ function frame(ms: number) {
       if (!c.seen) continue;
       const calm = still || c.still;
       if (calm && !c.dirty) continue;
-      c.dirty = false;
-      draw(c.canvas, c.get(), calm, c.res);
+      c.dirty = draw(c.canvas, c.get(), calm, c.res) && calm;
     }
   }
   if ([...cams].some((c) => c.seen && (c.dirty || !(still || c.still)))) raf = requestAnimationFrame(frame);

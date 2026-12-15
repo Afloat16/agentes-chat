@@ -85,7 +85,7 @@ describe("call faces", () => {
     expect(parseFaceEvent({ k: "react", r: "dance" })).toBeNull();
     let s = applyFaceEvent(FACE_IDLE, { k: "react", r: "hello" }, 0);
     s = applyFaceEvent(s, { k: "react", r: "hello" }, 0);
-    expect(s.reaction).toEqual({ id: "hello", key: 2 });
+    expect(s.reaction).toEqual({ id: "hello", key: 2, at: 0 });
   });
 
   test("gaze points at the other tile, straight out at me, nowhere for nobody", () => {

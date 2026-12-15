@@ -82,8 +82,8 @@ export interface FaceState {
   speak: "pre" | "start" | null;
   /** A short happy face until this time (ms). */
   happyUntil: number;
-  /** The last reaction; `key` grows on each, so the same one twice plays twice. */
-  reaction: { id: CameraReaction; key: number } | null;
+  /** The last reaction and when it came (ms); `key` grows on each, so the same one twice plays twice. */
+  reaction: { id: CameraReaction; key: number; at: number } | null;
 }
 
 export const FACE_IDLE: FaceState = { gaze: null, nodKey: 0, nodAmp: 0, speak: null, happyUntil: 0, reaction: null };
@@ -99,7 +99,7 @@ export function applyFaceEvent(state: FaceState, event: FaceEvent, now: number):
     case "expr":
       return { ...state, happyUntil: now + event.ms };
     case "react":
-      return { ...state, reaction: { id: event.r, key: (state.reaction?.key ?? 0) + 1 } };
+      return { ...state, reaction: { id: event.r, key: (state.reaction?.key ?? 0) + 1, at: now } };
   }
 }
 

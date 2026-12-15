@@ -220,17 +220,20 @@ function orbit(g: G, x: number, y: number, c: number, still: boolean) {
   g.restore();
 }
 
-/** Draws `st` into `canvas` at `q` device pixels per CSS pixel; `still`: no motion (reduced motion, a preview). */
-export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: boolean, q: number) {
+/**
+ * Draws `st` into `canvas` at `q` device pixels per CSS pixel; `still`: no motion (reduced motion, a preview). True
+ * while a reaction plays: a still camera draws again until it ends, to come back to its rest pose.
+ */
+export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: boolean, q: number): boolean {
   const cw = Math.round(canvas.clientWidth * q);
   const ch = Math.round(canvas.clientHeight * q);
-  if (!cw || !ch) return;
+  if (!cw || !ch) return false;
   if (canvas.width !== cw || canvas.height !== ch) {
     canvas.width = cw;
     canvas.height = ch;
   }
   const g = canvas.getContext("2d") as G | null;
-  if (!g) return;
+  if (!g) return false;
   work ??= { far: mk(LW, LH), mid: mk(LW, LH), front: mk(LW, LH) };
   actor ??= mk(8, 8);
   const sc = sceneDrawing(st.scene);
@@ -332,4 +335,5 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
     playing.r.fx(g, head, still ? playing.r.dur * 0.45 : playing.e, t, playing.r.dur);
     g.restore();
   }
+  return playing !== null;
 }

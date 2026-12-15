@@ -18,6 +18,9 @@ import { openContextMenu } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useCallState, useCalls } from "./CallProvider";
 
+/** A reaction older than this doesn't play on a camera that shows only now (turned on, scrolled to). */
+const REACTION_FRESH_MS = 3000;
+
 /** A small number per agent, so two cameras never move in step. */
 const seedOf = (id: string) => {
   let h = 0;
@@ -170,7 +173,7 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
               gaze={gaze}
               nodKey={face?.nodKey}
               nodAmp={face?.nodAmp}
-              reaction={face?.reaction}
+              reaction={face?.reaction && Date.now() - face.reaction.at < REACTION_FRESH_MS ? face.reaction : null}
               label={t("call.cameraOf", { name, scene: cameraSceneName(t, scene?.id) })}
             />
           ) : undefined
