@@ -126,9 +126,20 @@ export const AgentJoining: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
-/** More agents for "Invite an agent": a long name and role among them, as Ada's but their own. */
+/**
+ * More agents and people for Invite: a long name and role among the agents, as Ada's but their own; a long-named
+ * person outside #eng, whom inviting adds to it.
+ */
 const moreAgents = (s: FakeState) => {
   const ada = s.agents.find((a) => a.id === ADA_ID);
+  const joao = s.members.find((m) => m.userId === "u-joao");
+  if (joao)
+    s.members.push({
+      ...joao,
+      userId: "u-anastasia",
+      name: "Anastasia Konstantinopoulou-Vasquez",
+      handle: "anastasia",
+    });
   if (!ada) return;
   const more = [
     ["Bea", "Support"],
@@ -155,11 +166,15 @@ const toInvite = (s: FakeState) => {
 
 const openInvite = async () => {
   await press("Join");
-  await press("Invite an agent");
-  return dialogOpen("Invite an agent");
+  const stage = await within(document.body).findByRole("region", { name: "The call" }, { timeout: 5000 });
+  await userEvent.click(within(stage).getByRole("button", { name: "Invite" }));
+  return dialogOpen("Invite to the call");
 };
 
-/** Invite an agent: the agents not in the call yet, each the kit's list row, a search over them. */
+/**
+ * Invite: the channel's people (and, for who may add them, everyone else, "Not in this channel yet"), then the agents
+ * not in the call yet, each the kit's list row, a search over them.
+ */
 export const InviteAgent: StoryObj = screen(ENG, { state: toInvite, play: async () => void (await openInvite()) });
 
 /** The search narrows the rows by name and role. */
@@ -167,7 +182,7 @@ export const InviteAgentSearch: StoryObj = screen(ENG, {
   state: toInvite,
   play: async () => {
     const dialog = await openInvite();
-    await userEvent.type(within(dialog).getByRole("searchbox", { name: "Search agents" }), "sup");
+    await userEvent.type(within(dialog).getByRole("searchbox", { name: "Search people and agents" }), "sup");
   },
 });
 
@@ -185,9 +200,19 @@ export const InviteAgentInviting: StoryObj = screen(ENG, {
   },
 });
 
-/** Every agent is in the call already: the dialog says so, with no search. */
+/** João invited: his tile rings on the stage until he answers, and he is no longer offered. */
+export const InvitePersonRinging: StoryObj = screen(ENG, {
+  state: toInvite,
+  play: async () => {
+    const dialog = await openInvite();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^João/ }));
+    await onPage('[data-call-identity="u:u-joao"]');
+  },
+});
+
+/** Everyone is in the call already: the dialog says so, with no search. */
 export const InviteAgentAllHere: StoryObj = screen(ENG, {
-  state: standup(),
+  state: standup({}, [{ kind: "person", id: "u-joao", state: "in", voice: null }]),
   play: async () => void (await openInvite()),
 });
 
@@ -242,6 +267,25 @@ export const RingingPerson: StoryObj = screen(ENG, {
       type: "call.ringing",
       callId: "call-ring-dm",
       channelId: "dm-u-joao",
+      from: { kind: "person", id: "u-joao" },
+    });
+    await dialogOpen(/is calling/);
+  },
+});
+
+/** Someone invited me to a channel's call I'm not in yet: who calls, "Voice call", never a place with no name. */
+export const RingingInvited: StoryObj = screen(ENG, {
+  state: (s) => {
+    s.voiceCalls = fakeVoiceCalls();
+    return s;
+  },
+  play: async (context) => {
+    await onPage(".ac-msg");
+    serverSays(context as never, "user", {
+      type: "call.ringing",
+      callId: "call-invited",
+      channelId: "c-not-mine-yet",
+      kind: "channel",
       from: { kind: "person", id: "u-joao" },
     });
     await dialogOpen(/is calling/);
