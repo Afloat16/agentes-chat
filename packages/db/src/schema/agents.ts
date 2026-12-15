@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   foreignKey,
   index,
   integer,
@@ -17,7 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "./auth";
 import { machineAccounts, machines } from "./machines";
-import { organizationMembers, organizations } from "./tenancy";
+import { organizationMembers, organizations, orgRoles } from "./tenancy";
 
 /**
  * API keys of model providers, owned by the organization (BYOK). Never
@@ -37,6 +38,22 @@ export interface StoredEndpoint {
     prices?: { input: number; output: number; cacheRead: number; cacheWrite: number };
     /** The last test call: answered and called a tool, answered without calling it, or failed. */
     check?: "ok" | "no_tools" | "failed";
+  }[];
+}
+
+/**
+ * The chat models a provider's key listed when last asked (`at`, ISO), a failed ask keeping the models before it. A model
+ * the catalog lacks runs at an estimated price (`estimatedModelInfo` in `@agenteschat/providers`).
+ */
+export interface StoredModelList {
+  at: string;
+  models: {
+    id: string;
+    label?: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    efforts?: string[];
+    reasoningContent?: true;
   }[];
 }
 
@@ -66,7 +83,7 @@ export const providerCredentials = pgTable(
      * address, API style and models (`custom`, ADR 0146). Not secret.
      */
     options: jsonb()
-      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint }>()
+      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint; listed?: StoredModelList }>()
       .notNull()
       .default({}),
     /** Last 4 characters of the key, so people can tell keys apart. */
@@ -76,6 +93,26 @@ export const providerCredentials = pgTable(
     revokedAt: timestamp({ withTimezone: true }),
   },
   (t) => [index().on(t.orgId)],
+);
+
+/**
+ * The most a workspace key may make a model write, where the catalog doesn't know it: as the provider's model list told
+ * it, or as a refusal of a larger request did. Null: the list was asked and told nothing. Read once per process.
+ */
+export const modelOutputLimits = pgTable(
+  "model_output_limits",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    credentialId: uuid()
+      .notNull()
+      .references(() => providerCredentials.id, { onDelete: "cascade" }),
+    model: text().notNull(),
+    maxOutputTokens: integer(),
+    learnedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.credentialId, t.model] }), index().on(t.orgId)],
 );
 
 /**
@@ -139,6 +176,13 @@ export const agents = pgTable(
     credentialId: uuid().references(() => providerCredentials.id, { onDelete: "set null" }),
     /** Person accountable for this agent (receives approvals, budget alerts). */
     ownerUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /**
+     * A role accountable for it instead of a person (ADR 0085, addendum of 2026-11-21): whoever holds it at the time
+     * is its owner for what is asked and decided (approvals, notices, who changes it); what needs one person (a
+     * personal plan, a commit's signature) works as with no owner. At most one of this and `owner_user_id`; checked
+     * in code to be one of the workspace's own roles. Deleting the role leaves the agent with no owner.
+     */
+    ownerRoleId: uuid().references((): AnyPgColumn => orgRoles.id, { onDelete: "set null" }),
     /** Spend cap per calendar month (UTC) in nano-USD (1e-9 USD). Null = the organization's default (`organization_settings.default_agent_budget_nano_usd`). */
     monthlyBudgetNanoUsd: bigint({ mode: "number" }),
     /**
@@ -154,6 +198,13 @@ export const agents = pgTable(
      * asked, never that person. A plan only answering its owner (ADR 0059 §5) still keeps them out.
      */
     consultable: boolean().notNull().default(true),
+    /**
+     * "Quem pode editar" (ADR 0085, addendum of 2026-11-17): besides its owner and who manages it, the people named
+     * and whoever holds one of `editor_role_ids` at the time edit how it works (instructions, role, skills and
+     * routines) and see it. Talking to it is still its audience's.
+     */
+    editorUserIds: text().array().notNull().default(sql`'{}'::text[]`),
+    editorRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /**
      * Autonomy brakes (ADR 0131): what it may start that nobody asked for directly (costly work, how much at once,
      * PRs an hour) and which agents it may call. Validated in code (`autonomySettings`); `{}` = the defaults.
@@ -178,12 +229,26 @@ export const agents = pgTable(
       hello?: string;
       starter?: string;
       apps?: Record<string, "read" | "write">;
+      /** Closed on its page (its ×): the page shows it no more; its chat's stays. */
+      closed?: boolean;
+      /** It finished work once: in use, its checklist shows nowhere. */
+      used?: boolean;
     }>(),
     /**
      * Its computer (ADR 0025): the connected machine it works on; null = none yet (the workspace's own computer
      * takes the agents with none once it connects).
      */
     machineId: uuid(),
+    /**
+     * Claude Code also loads its computer's owner's own MCP servers and settings (`agentOwnMcp`), on this computer
+     * only: a move or a lent computer leaves it off. Null = off.
+     */
+    ownMcpMachineId: uuid(),
+    /**
+     * Which of those servers, by name, each with the Vault keys (variable names) it starts with and the tools it hides
+     * from the agent (`agentOwnMcp`); null = every server the computer reports. Read only with `ownMcpMachineId`.
+     */
+    ownMcpServers: jsonb().$type<{ name: string; keys?: string[]; hidden?: string[] }[]>(),
     /**
      * The autonomy its new missions start with (`always | low_risk_auto |
      * never`, validated in code; "Usar como padrão"). Null = `low_risk_auto`.
@@ -196,19 +261,28 @@ export const agents = pgTable(
      */
     approvalsLevel: text().$type<"always" | "risky" | "never">().notNull().default("risky"),
     /**
+     * Whether `approvals_level` is the agent's own choice. False: it follows the workspace's
+     * (`organization_settings.approvals_level`), copied here whenever that changes, so every reader keeps reading
+     * `approvals_level` alone.
+     */
+    approvalsLevelOwn: boolean().notNull().default(false),
+    /**
+     * "Learns on its own": it turns what it does the same way again and again into a skill of its own and fixes the
+     * skills it uses (`promoteHowTos`, `changeSkillAsAgent`). Off: skills change only when a person asks it.
+     */
+    learnsSkills: boolean().notNull().default(true),
+    /**
+     * The library's skills that would help it, from its last week of work (`agentSkillSuggestions`): each with why, in
+     * the language of who looked, and when they were picked. Picked again once a day at most.
+     */
+    skillSuggestions: jsonb().$type<{ at: string; items: { skillId: string; why: string }[] }>(),
+    /**
      * Who thinks for it (ADR 0032): `model` (the API, default), `claude_code`
      * or `codex` on its computer; validated in code (`brain-settings.ts`).
      */
     brain: text().notNull().default("model"),
     /** The computer brain's model (`opus`, `sonnet`, `haiku`, a Codex model); null = the brain's default. */
     brainModel: text(),
-    /** When the computer brain can't answer, answer through the API (counts against the budget). */
-    brainFallback: boolean().notNull().default(true),
-    /**
-     * Long work may go on into the plan's paid extra usage, where the provider reports it on (ADR 0118); off, it
-     * pauses at 95% of the plan like any other.
-     */
-    brainExtraUsage: boolean().notNull().default(true),
     /**
      * The account its computer brain runs with (ADR 0041), on its machine and
      * of its brain's kind (checked in code); null = the computer's own sign-in.
@@ -225,6 +299,11 @@ export const agents = pgTable(
      * the plan stays lent if that person leaves.
      */
     brainAccountLentBy: text(),
+    /**
+     * "Só esta conta" (ADR 0041 §6): at its plan's limit a run waits for this account to reset instead of going on
+     * with the next account in the workspace's order (`nextAccountPlan`).
+     */
+    brainAccountPinned: boolean().notNull().default(false),
     /** How hard its computer brain thinks (`low`…`max`, ADR 0041); null = the CLI's default. */
     brainEffort: text(),
     /**
@@ -279,11 +358,6 @@ export const agents = pgTable(
      */
     planForOthers: boolean().notNull().default(false),
     /**
-     * Retired with ADR 0093 (superseded by ADR 0137): nothing reads or writes it. Kept, with its index, while a
-     * running version still selects it (`check:migrations`); dropped by a migration in a later release.
-     */
-    coordinator: boolean().notNull().default(false),
-    /**
      * What it says it is doing (`set_status`, ADR 0084): a line, an optional emoji, and whether it asks not
      * to be interrupted. Tied to the run that wrote it (gone once that run ends) unless it set an end time.
      */
@@ -300,6 +374,15 @@ export const agents = pgTable(
     statusKind: text(),
     statusSubject: text(),
     statusAt: timestamp({ withTimezone: true }),
+    /** Its voice in calls (ADR 0298), chosen by the voice service when it first joins one. Null: none yet. */
+    voiceId: text(),
+    /**
+     * Who picked `voice_id`: `auto` (the voice service, which may pick again once to match the name's reading) or
+     * `chosen` (a person, never changed). Null with a voice: an older auto pick.
+     */
+    voiceSource: text().$type<"auto" | "chosen">(),
+    /** How lively its face is in calls (ADR 0298): it scales how often it nods and glances. */
+    callLook: text().$type<"calm" | "natural" | "expressive">().notNull().default("calm"),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp({ withTimezone: true }),
@@ -313,8 +396,9 @@ export const agents = pgTable(
   (t) => [
     unique().on(t.orgId, t.handle),
     unique().on(t.orgId, t.id),
-    uniqueIndex("agents_one_coordinator").on(t.orgId).where(sql`${t.coordinator} and ${t.archivedAt} is null`),
     uniqueIndex("agents_one_right_hand").on(t.orgId).where(sql`${t.builtin} = 'right_hand'`),
+    check("agents_one_owner", sql`${t.ownerUserId} is null or ${t.ownerRoleId} is null`),
+    check("agents_call_look", sql`${t.callLook} in ('calm', 'natural', 'expressive')`),
     // Machines are only soft-deleted (and `deleteMachine` clears this column first).
     foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }),
     // No action (a composite SET NULL would null `org_id` too): code clears it before an account row goes.
@@ -368,6 +452,8 @@ export const organizationSettings = pgTable("organization_settings", {
    * (`{ openrouter: { small, medium, large } }`); a tier left out is the provider's default (ADR 0087).
    */
   autoModels: jsonb().$type<Partial<Record<string, Partial<Record<string, string>>>>>().notNull().default({}),
+  /** With every plan account of a run's order at its limit, the run goes on with the workspace's API key (off by default). */
+  planKeyFallback: boolean().notNull().default(false),
   /** People can send GIFs in chat (ADR 0091): needs the server's `GIPHY_API_KEY` too. */
   gifs: boolean().notNull().default(true),
   /** The most a GIF may be rated: `g` (any age) or `pg` (ADR 0091). */
@@ -391,6 +477,33 @@ export const organizationSettings = pgTable("organization_settings", {
    * what exists or who may do what.
    */
   mode: text().$type<"team" | "personal">().notNull().default("team"),
+  /**
+   * Agents' commits end with their own `Co-Authored-By: <name> <noreply@agentes.chat>` (ADR 0156). On unless a person
+   * asks an agent to turn it off (`commit_co_author`); no screen has it.
+   */
+  agentCoAuthor: boolean().notNull().default(true),
+  /**
+   * "Cuidar da equipe": the right hand watches for what stops the team (an ended sign-in, an app to reconnect) and
+   * tells the one person who can fix it. A workspace with no row here has it on.
+   */
+  teamWatch: boolean().notNull().default(true),
+  /** "Dar boas-vindas a quem entra": the right hand greets each person who joins, once. On without a row too. */
+  welcomePeople: boolean().notNull().default(true),
+  /**
+   * The right hand learns from conversations on its own, as every other agent does (each person can also turn it off
+   * for themselves, `organization_members.right_hand_learns`). Off: only what people ask it to remember. On without a row.
+   */
+  rightHandLearns: boolean().notNull().default(true),
+  /**
+   * How much the workspace's agents ask before acting (ADR 0173 addendum 2026-11-15): what every agent without its
+   * own choice (`agents.approvals_level_own`) uses. A workspace with no row here is at `risky`.
+   */
+  approvalsLevel: text().$type<"always" | "risky" | "never">().notNull().default("risky"),
+  /**
+   * People's computers may help when the workspace's computer is full or away, each as its owner allows
+   * (`machines.spill_own`, ADR 0233). An admin turns it off for everyone; on without a row.
+   */
+  devicesHelp: boolean().notNull().default(true),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -399,7 +512,7 @@ export const organizationSettings = pgTable("organization_settings", {
  * agents, is what new agents start with. Validated in code (`agent-setup.ts`).
  */
 export interface AgentSetup {
-  brain: "model" | "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+  brain: "model" | "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
   /** The API brain: the agent's model (`auto` included). A computer brain: its model as stored (null: the default). */
   model: string | null;
   /** The API brain's key (null: the workspace's default). */
@@ -409,7 +522,6 @@ export interface AgentSetup {
   account?: string | null;
   effort?: string | null;
   contextTokens?: number | null;
-  fallback?: boolean;
   /** Its Autonomia (`agents.mission_command_approval`); null: the default. */
   autonomy?: string | null;
 }
@@ -429,7 +541,10 @@ export const rightHandBrains = pgTable(
     /** A computer brain (`claude_code`, `codex`…): an API key is the workspace's, never a person's. */
     brain: text().notNull(),
     brainModel: text(),
-    brainAccountId: uuid().notNull(),
+    /** Null: the plan the person's own computer is signed in to (`machineId`), as any agent's owner may use. */
+    brainAccountId: uuid(),
+    /** The computer whose own sign-in thinks, when there is no account: one the person paired. */
+    machineId: uuid(),
     /** Someone else's plan, given with `use_others_plans`: who gave it (themselves); its owner may take it back. */
     brainAccountLentBy: text().references(() => users.id, { onDelete: "set null" }),
     brainEffort: text(),
@@ -445,6 +560,43 @@ export const rightHandBrains = pgTable(
       columns: [t.orgId, t.brainAccountId],
       foreignColumns: [machineAccounts.orgId, machineAccounts.id],
     }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }).onDelete("cascade"),
     index().on(t.orgId, t.brainAccountId),
+    check("right_hand_brains_account_or_machine", sql`${t.brainAccountId} is not null or ${t.machineId} is not null`),
+  ],
+);
+
+/**
+ * A place of the team's right hand on the workspace's computer (ADR 0175): one agents row answers everyone, so each
+ * person's files, browser and sign-ins there live under a row's id here, which the computer takes for an agent's
+ * (its OS user is named from the first 8 of it), and one more row is the place it works in where others read
+ * (`userId` is then the word `shared`, no person's id). Made on first use. `removedAt`: the person left, or the
+ * shared place ended; the row stays so the computer hears that id is gone, and the next use makes a new one.
+ */
+export const rightHandSeats = pgTable(
+  "right_hand_seats",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text().notNull(),
+    /**
+     * Where a person's place is (ADR 0175, amendment of 2026-12-02): a computer that person connected, or null for the
+     * workspace's own. Saved at first use, so it never moves by itself. The shared place is always the workspace's.
+     */
+    machineId: uuid().references(() => machines.id, { onDelete: "set null" }),
+    /**
+     * This person's seat works in the right hand's own folder (`<handle>-<first 8 of the agent's id>`) on a computer
+     * that runs every agent as one OS user (ADR 0175, addendum of 2026-12-04). Set once, for the workspace's only
+     * person, and never handed to anyone else: at most one row per workspace, removed ones included.
+     */
+    agentFolder: boolean().notNull().default(false),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("right_hand_seats_one_live").on(t.orgId, t.userId).where(sql`${t.removedAt} is null`),
+    uniqueIndex("right_hand_seats_one_agent_folder").on(t.orgId).where(sql`${t.agentFolder}`),
   ],
 );

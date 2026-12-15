@@ -17,6 +17,7 @@ import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   Button,
   Chip,
+  codeAndBold,
   DetailsDialog,
   DetailsSection,
   Dialog,
@@ -34,6 +35,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
+import { SiteIcon } from "@/components/browser/SiteIcon";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -50,11 +52,26 @@ import "./vault.css";
  * that manager's fields read-only here: only its note, a key's variable name and its access change in the app.
  */
 
-/** The kind's tile (or a connection's, by `icon`): the icon in a neutral square, the same in lists and dialogs. */
-export function VaultTile({ kind, icon, size = "md" }: { kind?: VaultItemKind; icon?: IconName; size?: "md" | "lg" }) {
+/**
+ * The kind's tile (or a connection's, by `icon`): the icon in a neutral square, the same in lists and dialogs. A login
+ * shows its website's icon there, the globe while it has none.
+ */
+export function VaultTile({
+  kind,
+  icon,
+  website,
+  size = "md",
+}: {
+  kind?: VaultItemKind;
+  icon?: IconName;
+  website?: string | null;
+  size?: "md" | "lg";
+}) {
+  const glyph = <Icon name={icon ?? KIND_ICON[kind ?? "login"]} size={size === "lg" ? 20 : 18} />;
+  const host = kind === "login" && !icon ? hostOf(vaultOrigin(website ?? "")) : null;
   return (
     <span className="vlt-tile" data-size={size} aria-hidden="true">
-      <Icon name={icon ?? KIND_ICON[kind ?? "login"]} size={size === "lg" ? 20 : 18} />
+      {host ? <SiteIcon host={host} fallback={glyph} /> : glyph}
     </span>
   );
 }
@@ -225,8 +242,19 @@ export function ItemFields({
             onChange={(e) => onDraft({ website: e.target.value })}
           />
         </Field>
-        <div className="ac-field">
-          <span className="ac-field__label">{t("vault.field.match")}</span>
+        <Field
+          label={t("vault.field.match")}
+          group
+          hint={{
+            name: t("common.about", { label: t("vault.field.match") }),
+            text:
+              draft.match === "exact"
+                ? origin
+                  ? t("vault.match.exactHelp", { origin })
+                  : t("vault.match.exactHelpNone")
+                : t("vault.match.siteHelp"),
+          }}
+        >
           <Segmented<VaultMatch>
             label={t("vault.field.match")}
             value={draft.match}
@@ -237,14 +265,7 @@ export function ItemFields({
               { value: "site", label: t("vault.match.site") },
             ]}
           />
-          <span className="ac-field__example">
-            {draft.match === "exact"
-              ? origin
-                ? t("vault.match.exactHelp", { origin })
-                : t("vault.match.exactHelpNone")
-              : t("vault.match.siteHelp")}
-          </span>
-        </div>
+        </Field>
         {filled(draft.username, fixed) && (
           <Field label={t("vault.field.username")}>
             <Input
@@ -269,7 +290,7 @@ export function ItemFields({
       <div className="vlt-fields">
         <Field
           label={t("vault.field.keyName")}
-          error={errors.keyName}
+          error={errors.keyName && codeAndBold(errors.keyName)}
           hint={{
             name: t("common.about", { label: t("vault.field.keyName") }),
             text: errors.keyName || readOnly ? undefined : t("vault.field.keyNameHelp"),
@@ -381,11 +402,7 @@ function SecretValue({
           )}
         </span>
       </div>
-      {error ? (
-        <span className="ac-field__error">{error}</span>
-      ) : (
-        canChange && item.hasSecret && <span className="ac-field__example">{t("vault.item.sealedHelp")}</span>
-      )}
+      {error && <span className="ac-field__error">{error}</span>}
     </div>
   );
 }
@@ -454,7 +471,6 @@ export function VaultItemDialog({
       key={fieldsPending ? "listed" : "detail"}
       item={item}
       uses={detail.data?.uses}
-      usesLoading={detail.isPending}
       usesFailed={detail.isError}
       fieldsPending={fieldsPending}
       unreadable={detail.data?.unreadable === true}
@@ -468,7 +484,6 @@ export function VaultItemDialog({
 function ItemDialog({
   item,
   uses,
-  usesLoading,
   usesFailed,
   fieldsPending,
   unreadable,
@@ -478,7 +493,6 @@ function ItemDialog({
 }: {
   item: VaultItem;
   uses: VaultUse[] | undefined;
-  usesLoading: boolean;
   /** The item's details didn't load: its uses are unknown, not none. */
   usesFailed: boolean;
   /** A contact whose fields haven't come yet (or didn't load): no form until they do. */
@@ -501,6 +515,8 @@ function ItemDialog({
   const [tried, setTried] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState(false);
+  // Only Save locks the form: an access change shows at once and saves behind it.
+  const [saving, setSaving] = useState(false);
   const moveTo: VaultScope = item.scope === "team" ? "personal" : "team";
   const moveLabel = moveTo === "team" ? t(modeKey(org, "vault.move.toTeam")) : t("vault.move.toPersonal");
   const patch = patchOf(item, draft, secret, external);
@@ -511,31 +527,39 @@ function ItemDialog({
   const save = async () => {
     setTried(true);
     if (Object.keys(draftErrors(t, item.kind, draft, secret ?? undefined, secret !== null)).length > 0) return;
+    setSaving(true);
     const saved = await actions.update(item.id, patch);
+    setSaving(false);
     if (!saved) return;
     toast.show(t("vault.item.saved"));
     onClose();
   };
-  const setAccess = async (next: VaultItem["access"]) => {
-    const saved = await actions.update(item.id, { access: next });
-    if (saved) toast.show(t("vault.access.saved"));
-    return saved !== null;
+  // Who has access shows at once and its dialog closes; a refusal puts it back and says why.
+  const setAccess = (next: VaultItem["access"]) => {
+    void actions.update(item.id, { access: next }).then((saved) => {
+      if (saved) toast.show(t("vault.access.saved"));
+    });
+    return true;
   };
   const follow = async (on: boolean) => {
     const saved = await actions.update(item.id, on ? { accessFromConnection: true } : { access: item.access });
     if (saved) toast.show(t("vault.access.saved"));
   };
-  const move = async () => {
-    if (!(await actions.move(item.id, moveTo))) return;
+  // Moved or deleted at once in the list behind, and the dialog closes; a refusal puts it back and says why.
+  const move = () => {
     setMoving(false);
-    toast.show(t("vault.move.moved"));
     onClose();
+    void actions.move(item.id, moveTo).then((moved) => {
+      if (moved) toast.show(t("vault.move.moved"));
+    });
   };
-  const remove = async () => {
-    if (!(await actions.remove(item.id))) return;
+  const remove = () => {
+    const title = item.title;
     setDeleting(false);
-    toast.show(t("vault.item.deleted", { title: item.title }));
     onClose();
+    void actions.remove(item.id).then((removed) => {
+      if (removed) toast.show(t("vault.item.deleted", { title }));
+    });
   };
 
   return (
@@ -547,7 +571,7 @@ function ItemDialog({
       className="vlt-details"
       size="lg"
       title={item.title}
-      icon={<VaultTile kind={item.kind} size="lg" />}
+      icon={<VaultTile kind={item.kind} website={item.website} size="lg" />}
       subtitle={
         <span className="vlt-details__sub">
           <span>{t(`vault.kind.${item.kind}`)}</span>
@@ -572,8 +596,8 @@ function ItemDialog({
             <Button onClick={onClose}>{t("common.cancel")}</Button>
             <Button
               variant="primary"
-              disabled={!dirty || actions.updating || fieldsPending}
-              loading={actions.updating}
+              disabled={!dirty || saving || fieldsPending}
+              loading={saving}
               onClick={() => void save()}
             >
               {t("common.save")}
@@ -585,7 +609,7 @@ function ItemDialog({
       }
     >
       <div className="vlt-layout">
-        <Locked when={actions.updating}>
+        <Locked when={saving}>
           <div className="vlt-details__main">
             {external && editable && <SettingNote icon="plug">{t("vault.item.editIn", { source })}</SettingNote>}
             {item.missing && <SettingNote icon="alert">{t("vault.item.missingText", { source })}</SettingNote>}
@@ -620,18 +644,13 @@ function ItemDialog({
           </div>
           {/* The fields on the left; who has access and its recent uses beside them (ADR 0144 §7). */}
           <aside className="vlt-aside">
+            {/* Personal or Team is the head's line: here the people and agents it reaches, then moving it. */}
             <DetailsSection title={t("vault.access.title")}>
-              <ScopeLine scope={item.scope} />
-              {movable && (
-                <Button size="sm" className="vlt-move" disabled={actions.moving} onClick={() => setMoving(true)}>
-                  {moveLabel}
-                </Button>
-              )}
               <AccessBlock
                 scope={item.scope}
                 access={item.access}
                 editable={editable && !item.accessFromConnection}
-                saving={actions.updating}
+                saving={saving}
                 onChange={setAccess}
               >
                 {external && editable && (
@@ -641,32 +660,32 @@ function ItemDialog({
                         ? t("vault.access.follows", { source })
                         : t("vault.access.own", { source })}
                     </span>
-                    <Button
-                      size="sm"
-                      disabled={actions.updating}
-                      onClick={() => void follow(!item.accessFromConnection)}
-                    >
+                    <Button size="sm" disabled={saving} onClick={() => void follow(!item.accessFromConnection)}>
                       {item.accessFromConnection ? t("vault.access.changeHere") : t("vault.access.useConnection")}
                     </Button>
                   </div>
                 )}
               </AccessBlock>
-            </DetailsSection>
-            <DetailsSection title={t("vault.use.title")} count={uses?.length || undefined}>
-              {usesLoading && !uses ? (
-                <LoadingList count={2} />
-              ) : usesFailed && !uses ? (
-                <p className="vlt-uses__none">{t("common.loadFailed")}</p>
-              ) : uses && uses.length > 0 ? (
-                <ul className="vlt-uses">
-                  {uses.map((u) => (
-                    <UseRow key={u.id} use={u} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="vlt-uses__none">{t("vault.use.none")}</p>
+              {movable && (
+                <Button size="sm" className="vlt-move" disabled={actions.moving} onClick={() => setMoving(true)}>
+                  {moveLabel}
+                </Button>
               )}
             </DetailsSection>
+            {/* Recent uses only once there are some (or they failed to load). */}
+            {(usesFailed && !uses) || (uses && uses.length > 0) ? (
+              <DetailsSection title={t("vault.use.title")} count={uses?.length || undefined}>
+                {uses && uses.length > 0 ? (
+                  <ul className="vlt-uses">
+                    {uses.map((u) => (
+                      <UseRow key={u.id} use={u} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="vlt-uses__none">{t("common.loadFailed")}</p>
+                )}
+              </DetailsSection>
+            ) : null}
           </aside>
         </Locked>
       </div>
@@ -676,11 +695,11 @@ function ItemDialog({
         title={t("vault.move.title", { title: item.title })}
         description={t(moveTo === "team" ? "vault.move.toTeamText" : "vault.move.toPersonalText")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setMoving(false)}>{t("common.cancel")}</Button>
-          <Button variant="primary" loading={actions.moving} disabled={actions.moving} onClick={() => void move()}>
+          <Button variant="primary" onClick={move}>
             {moveLabel}
           </Button>
         </DialogFooter>
@@ -691,11 +710,11 @@ function ItemDialog({
         title={t("vault.item.deleteTitle", { title: item.title })}
         description={t("vault.item.deleteText")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDeleting(false)}>{t("common.cancel")}</Button>
-          <Button variant="danger" loading={actions.removing} disabled={actions.removing} onClick={() => void remove()}>
+          <Button variant="danger" onClick={remove}>
             {t("vault.item.delete")}
           </Button>
         </DialogFooter>

@@ -1,8 +1,10 @@
 import { useComputerSetup, useMachines, useSetComputerTarget } from "@agenteschat/client";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { setupView } from "@agenteschat/client/lib/computer";
+import { maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { machineTitle } from "@agenteschat/client/lib/machines";
-import { can } from "@agenteschat/client/lib/permissions";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { useToast } from "@/ui";
@@ -21,18 +23,19 @@ import { errorHaptic, successHaptic } from "../shared/parts";
 export function usePickComputer(agentId: string): (() => void) | null {
   const { t } = useTranslation();
   const toast = useToast();
-  const { orgId, org } = useOrg();
+  const { orgId } = useOrg();
   const meId = useMeId();
   const dir = useDirectory();
   const machines = useMachines(orgId);
   const setupQ = useComputerSetup(orgId);
   const setTarget = useSetComputerTarget(orgId);
   const agent = dir.agentById.get(agentId);
-  if (!agent || !machines.data) return null;
+  // The right hand's place is each person's own, picked on its settings (the server refuses it here).
+  if (!agent || isRightHand(agent) || !machines.data) return null;
   const pick = agentComputerPick({
     agent,
     meId,
-    admin: can(org, "manage_agents"),
+    admin: managesAgent(agent),
     machines: machines.data,
     setup: setupView(setupQ.data, setupQ.dataUpdatedAt),
   });
@@ -63,7 +66,7 @@ export function usePickComputer(agentId: string): (() => void) | null {
       options: pick.choices.map((m) => ({
         key: m.id,
         label: machineTitle(m, host),
-        ...(m.online ? {} : { sub: t("machines.offline") }),
+        ...(m.online ? {} : { sub: m.maintenance ? maintenanceShort(t, m.maintenance) : t("machines.offline") }),
         leading: { kind: "icon" as const, name: computerIcon(m.os) },
       })),
     }).then((key) => {

@@ -3,10 +3,12 @@ import { and, eq, schema } from "@agenteschat/db";
 import { runAuthority } from "./authority";
 import { cancelRun } from "./cancel";
 import { andList } from "./format";
+import { runColumns } from "./run-state";
 import { listsEveryTool } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import {
   cleanPlan,
+  cleanProgressNote,
   liveWorksHere,
   moveToBackground,
   POST_UPDATE_TOOL,
@@ -26,7 +28,14 @@ const refused = (content: string): ToolOutput => ({ content, isError: true });
 
 /** What the run reads once it is background work: the same words on every brain (§0). */
 export const movedNote = (minutes: number) =>
-  `This is now background work (people were told). Keep going. Post short progress with ${POST_UPDATE_TOOL}; your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
+  `This is now background work (people were told). Keep going until it is done. Post short progress with ${POST_UPDATE_TOOL} (its progress_note keeps what's done, what's next and the key facts for you); your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
+
+/**
+ * What the run reads when the server moved it (the safety net): the people saw a line it didn't write, so its first
+ * update says, at once and in its own words, what it is doing, and names the work when nothing could.
+ */
+export const autoMovedNote = (minutes: number, titled: boolean) =>
+  `This took a while, so the server moved it to the background and told the people it goes on there. Keep going until it is done. Right away, post one line with ${POST_UPDATE_TOOL} saying in your own words what you are doing${titled ? "" : ", with `title`: a few words naming the work (it has no name yet)"}; after it, your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
 
 export const queuedNote =
   "This is now background work (people were told), but it waits in line: enough of your work is already running. Stop here without a reply; you'll be resumed here by yourself when it starts.";
@@ -41,7 +50,8 @@ const planSchema = {
   items: {
     type: "object",
     properties: {
-      text: { type: "string", minLength: 1, maxLength: 140 },
+      // No maxLength: `cleanPlan` cuts a long step, where a refusal would lose the whole update.
+      text: { type: "string", minLength: 1 },
       state: { type: "string", enum: ["todo", "doing", "done"] },
     },
     required: ["text"],
@@ -52,7 +62,7 @@ const planSchema = {
 async function runOf(ctx: ToolContext) {
   if (!ctx.runId || ctx.background || ctx.bridge?.taskId) return null;
   const [run] = await ctx.db
-    .select()
+    .select(runColumns)
     .from(agentRuns)
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.agentId, ctx.agentId)));
   return run && !run.background ? run : null;
@@ -124,15 +134,19 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
   };
   const update: ToolDefinition = {
     name: POST_UPDATE_TOOL,
-    description: `Only in background work (after ${WORK_IN_BACKGROUND_TOOL}): post one short progress line where people follow it (what's done, what's next), at most every 5 minutes. \`next_update_minutes\` (5–20, default 10) is your next promise: keep it. \`plan\` replaces your plan's steps. \`important\` for a blocker, an early result or a changed plan (still at most one a minute). Plain text, no markdown, no mentions.`,
+    description: `Only in background work (after ${WORK_IN_BACKGROUND_TOOL}): post one short progress line where people follow it (what's done, what's next), at most every 5 minutes. \`next_update_minutes\` (5–20, default 10) is your next promise: keep it. \`plan\` replaces your plan's steps. \`important\` for a blocker, an early result or a changed plan (still at most one a minute). \`title\` names the work only when you were told it has no name. Plain text, no markdown, no mentions.`,
     scope: "",
     inputSchema: {
       type: "object",
       properties: {
-        text: { type: "string", minLength: 1, maxLength: WORK_LIMITS.updateMax },
-        next_update_minutes: { type: "integer", minimum: WORK_LIMITS.nextMin, maximum: WORK_LIMITS.nextMax },
+        // Cut to `WORK_LIMITS.updateMax` by `postWorkUpdate`, never refused.
+        text: { type: "string", minLength: 1 },
+        // Clamped to 5–20 by `postWorkUpdate`, never refused: an agent's "30" means "later", not a wrong call.
+        next_update_minutes: { type: "number" },
         plan: planSchema,
         important: { type: "boolean" },
+        // Cut to `WORK_LIMITS.titleMax` by `postWorkUpdate`; a work that has a title keeps it.
+        title: { type: "string" },
       },
       required: ["text"],
       additionalProperties: false,
@@ -140,22 +154,41 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
     describe: (input) => ({ title: "Progress update", detail: str(input.text) }),
     async execute(input, ctx) {
       const run = await runOf(ctx);
-      if (!run) return refused("Only background work posts updates.");
+      if (!run) return { content: "Not posted: nothing runs in the background here. Say it in your reply." };
+      const note = cleanProgressNote(input.progress_note);
       const out = await postWorkUpdate({ db: ctx.db, pubsub: deps.pubsub }, run.id, {
         text: str(input.text),
         ...(typeof input.next_update_minutes === "number" ? { nextUpdateMin: input.next_update_minutes } : {}),
         plan: cleanPlan(input.plan),
         important: input.important === true,
+        ...(typeof input.title === "string" ? { title: input.title } : {}),
+        progressNote: note,
       });
-      if (!out.ok) return refused(out.reason);
+      if (!out.ok) return out.quiet ? { content: out.reason } : refused(out.reason);
       const due = out.work.nextUpdateAt?.toISOString().slice(11, 16);
-      return { content: `Posted.${due ? ` Your next update is due at ${due} UTC.` : ""} Keep working.` };
+      return {
+        content: `Posted.${note ? " Note saved." : ""}${due ? ` Your next update is due at ${due} UTC.` : ""} Keep working.`,
+      };
+    },
+  };
+  const { required: _text, ...updateSchema } = update.inputSchema;
+  /**
+   * `post_update` once the run is background work: it also keeps the progress note. Only there, so every other turn's
+   * tools stay as they were (the list changes at the move anyway).
+   */
+  const updateInWork: ToolDefinition = {
+    ...update,
+    description: `${update.description} \`progress_note\`: your own note, never shown to people, replacing the last one: what's done, what's next, and the key facts you would need if your earlier steps were gone (ids, paths, links, numbers, decisions). You read it again when this work goes on later. Send \`progress_note\` without \`text\` to save it alone, with no line for people.`,
+    inputSchema: {
+      ...updateSchema,
+      // Cut to `WORK_LIMITS.noteMax` (`cleanProgressNote`), never refused.
+      properties: { ...(updateSchema.properties as Record<string, unknown>), progress_note: { type: "string" } },
     },
   };
   const steer: ToolDefinition = {
     name: STEER_WORK_TOOL,
     description:
-      'Pass the person\'s message on, unchanged, to your background work it is about (by its id in "# Your background work here"). From who asked for the work, the work reads it as their words at its next step and keeps going; from anyone else, it runs once the work ends or is stopped, as them. Then tell them which in one short line, in their language.',
+      'Pass the person\'s message on, unchanged, to your background work it is about (by its id in "# Your background work here"). From who asked for the work, the work reads it as their words at its next step and keeps going; from anyone else, it runs once the work ends or is stopped, as them. Then tell them which in one short line, in their language. It takes only work_id: their message goes on as they wrote it, with no words of yours.',
     scope: "",
     inputSchema: {
       type: "object",
@@ -216,10 +249,11 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
       const run = await runOf(ctx);
       if (!run) return every ? [move, update] : [];
       const out: ToolDefinition[] = [];
-      if (every) out.push(move, update);
-      else if (run.workId) out.push(update);
+      if (every) out.push(move, run.workId ? updateInWork : update);
+      else if (run.workId) out.push(updateInWork);
       else if (await workEligible(ctx.db, run)) out.push(move, update);
-      if (!run.workId && (await liveWorksHere(ctx.db, run)).length > 0) out.push(steer, stop);
+      if (!run.workId && (await liveWorksHere(ctx.db, run, (await runAuthority(ctx.db, run)).personId)).length > 0)
+        out.push(steer, stop);
       return out;
     },
   };

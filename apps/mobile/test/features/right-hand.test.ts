@@ -10,11 +10,20 @@ import {
   rightHandOf,
   teamAnswered,
   tellsNameStory,
+  welcomeOpen,
+  welcomesMember,
 } from "@agenteschat/client/lib/right-hand";
 import { STICKER_STILL_T, WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import { stickerFrame } from "../../src/agent/sticker";
-import { agentStarters, buildConversations, homeLayout, rightHandPin } from "../../src/features/chats/logic";
+import {
+  agentStarters,
+  buildConversations,
+  pinnedRows,
+  recentRows,
+  rightHandPin,
+} from "../../src/features/chats/logic";
 import { SETTINGS_SECTIONS } from "../../src/features/settings/logic";
+import { chatScreenSource } from "./chat-screen-source";
 import { agent, at } from "./fixtures";
 
 const lodi = agent({ id: "a-lodi", name: "Lodi", builtin: "right_hand" });
@@ -26,21 +35,21 @@ const dm = (a: { id: string; name: string; handle: string }, minutesAgo: number,
   unread,
 });
 
-test("the right hand is its own row, its DM's unread kept, never one of Agentes' sorted rows", () => {
+test("the right hand is its own row, its DM's unread kept, never a row of Recentes nor a face on the strip", () => {
   const rows = buildConversations({ channels: [], dms: [dm(lodi, 1, 2), dm(theo, 5)], threads: [] });
   const { pin, rows: rest } = rightHandPin(rows, rightHandOf([theo, lodi]));
   expect(pin).toMatchObject({ kind: "dm", channelId: "d-a-lodi", unread: 2 });
-  const agents = homeLayout(rest, []).find((s) => s.key === "agents");
-  expect(agents?.rows.map((r) => r.key)).toEqual(["d:d-a-theo"]);
+  expect(recentRows(rest).map((r) => r.key)).toEqual(["d:d-a-theo"]);
+  // Even a favorite (on the web), it holds no place on the strip: its field is right above.
+  const favorites = [`agent:${lodi.id}`, `agent:${theo.id}`];
+  expect(pinnedRows(rest, agentStarters([theo]), favorites).map((r) => r.key)).toEqual(["d:d-a-theo"]);
 });
 
 test("Conversas asks the right hand from its own field under the greeting, never one of Agentes' rows", () => {
   const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
   const chats = src("chats/ChatsScreen.tsx");
-  // Its face wakes as Conversas arrives after the splash (once per launch).
-  expect(chats).toContain(
-    "<RightHandAsk row={pinned.pin} onStart={startDm} faceMode={wake.mode} faceStyle={wake.style} />",
-  );
+  // Its face wakes as Conversas arrives after the splash (once per launch), where it is: no hop.
+  expect(chats).toContain("<RightHandAsk row={pinned.pin} onStart={startDm} faceMode={wake.mode} />");
   expect(chats).toContain("after={ask}");
   expect(chats).not.toContain("kept: lead");
   expect(src("right-hand/Pin.tsx")).toContain('t("mobile.chat.messageTo", { name: row.with.name })');
@@ -98,14 +107,14 @@ test("its greeting's cards beside the checklist: one question at a time (ADR 015
   // On a billing hold an AI comes after the plan, a saved key reading ready changes nothing: no card asks.
   expect(introCards({ ...base, noAi: true, held: true })).toEqual([]);
   expect(introCards({ ...base, held: true })).toEqual([]);
-  // On a hold the greeting says how the team comes only while there is none; then what it does, on web and phone.
+  // On a hold the greeting says how the team comes only while there is none; otherwise the greeting stands alone.
   expect(introLeadKey(true, false)).toBe("rightHand.intro.heldLead");
-  expect(introLeadKey(true, true)).toBe("rightHand.intro.lead");
-  expect(introLeadKey(false, false)).toBe("rightHand.intro.lead");
+  expect(introLeadKey(true, true)).toBeNull();
+  expect(introLeadKey(false, false)).toBeNull();
   const src = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
   // A personal workspace reads its own sibling (ADR 0159), on both.
   for (const f of ["../../src/features/right-hand/Intro.tsx", "../../../web/src/components/RightHandIntro.tsx"])
-    expect(src(f)).toContain("t(modeKey(org, introLeadKey(held, team.length > 0)))");
+    expect(src(f)).toContain("const lead = introLeadKey(held, team.length > 0);");
 });
 
 test("how agents should talk waits for the team's first answer, so it never stands beside the first task", () => {
@@ -126,13 +135,65 @@ test("how agents should talk waits for the team's first answer, so it never stan
     expect(src(f)).toContain("answered: useTeamAnswered(");
 });
 
-test("the phone's greeting draws the checklist and Conversas has one line back to it, not a second list", () => {
+test("someone it greeted when they joined is asked one thing: Connect alone above its stored greeting", () => {
+  expect(welcomesMember({ bodyCode: "welcome_member", bodyParams: { org: "Acme" } })).toBe(true);
+  expect(welcomesMember({ bodyCode: "team_week" })).toBe(false);
+  expect(welcomesMember(null)).toBe(false);
+  const base = { noAi: false, aiKnown: true, askStyle: true, welcomed: true };
+  // How agents talk to them would be a second question beside what they look after.
+  expect(introCards(base)).toEqual([]);
+  expect(introCards({ ...base, welcomed: false })).toEqual(["style"]);
+  // With no AI the way to connect one stays, until a no-AI card in the conversation carries it.
+  expect(introCards({ ...base, noAi: true })).toEqual(["connect"]);
+  expect(introCards({ ...base, noAi: true, noAiCard: true })).toEqual([]);
+  expect(introCards({ ...base, noAi: true, held: true })).toEqual([]);
+  // Nor the line to build the team: the greeting already offers their first agent.
+  const again = { noAi: false, aiKnown: true, createsAgents: true, hasTeam: true, cards: [] };
+  expect(offersTeamSetup(again)).toBe(true);
+  expect(offersTeamSetup({ ...again, welcomed: true })).toBe(false);
+  const src = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
+  for (const f of ["../../src/features/right-hand/Intro.tsx", "../../../web/src/components/RightHandIntro.tsx"]) {
+    expect(src(f)).toMatch(/const welcomed = welcomeOpen\(messages, org\??\.role === "owner"\);/);
+    expect(src(f)).toMatch(/introCards\(\{[^}]*\bwelcomed\b[^}]*\}\)/);
+    expect(src(f)).toMatch(/offersTeamSetup\(\{[^}]*\bwelcomed\b[^}]*\}\)/);
+  }
+});
+
+test("its greeting of a newcomer is the one ask only until they answer it, whatever page it is on", () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+  const line = (id: string, n: number, type: "agent" | "person", meta: Record<string, unknown> = {}) => ({
+    id,
+    createdAt: at(n),
+    author: { type, id: type },
+    body: id,
+    meta,
+  });
+  const greeting = line("greeting", 1, "agent", { bodyCode: "welcome_member" });
+  expect(welcomeOpen([greeting], false)).toBe(true);
+  // What it says after by itself is no answer.
+  expect(welcomeOpen([greeting, line("card", 2, "agent", { bodyCode: "team_day" })], false)).toBe(true);
+  // Answered: the top of its DM asks what it asks anyone, also while that message is still sending.
+  expect(welcomeOpen([greeting, line("vendas", 2, "person")], false)).toBe(false);
+  expect(welcomeOpen([greeting, { ...line("vendas", 2, "person"), local: "pending" as const }], false)).toBe(false);
+  expect(welcomeOpen([greeting, { ...line("vendas", 2, "person"), local: "failed" as const }], false)).toBe(true);
+  // A long conversation: the greeting left the loaded page, and the answer is the same as with it loaded.
+  const page = Array.from({ length: 100 }, (_, i) => line(`m${i}`, 10 + i, i % 2 ? "agent" : "person"));
+  expect(welcomeOpen(page, false)).toBe(false);
+  expect(welcomeOpen([greeting, line("vendas", 2, "person"), ...page], false)).toBe(false);
+  // Never greeted, and an empty conversation.
+  expect(welcomeOpen([line("oi", 1, "person")], false)).toBe(false);
+  expect(welcomeOpen([], false)).toBe(false);
+  // Still loading: nothing shows and then leaves for someone it may have greeted. An owner never is, so theirs
+  // doesn't wait.
+  expect(welcomeOpen(undefined, false)).toBe(true);
+  expect(welcomeOpen(undefined, true)).toBe(false);
+});
+
+test("the phone's greeting draws the checklist, and Conversas holds only conversations (no line back to it)", () => {
   const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
   expect(src("right-hand/Intro.tsx")).toContain("<FirstRunCard agent={agent} channelId={channelId} />");
-  expect(src("chats/ChatsScreen.tsx")).toContain("<FirstRunLine />");
-  // One line that says who is setting up the team and how far ("Atlas is setting up the team · 1 of 3"); a personal
-  // workspace's says "your agents" (ADR 0159).
-  expect(src("chats/FirstRunLine.tsx")).toContain('t(modeKey(org, "mobile.chats.firstRunLine")');
+  // The checklist lives in the right hand's conversation only (ADR 0155, amendment of 2026-11-17).
+  expect(src("chats/ChatsScreen.tsx")).not.toContain("FirstRunLine");
   // The apps row names what it reads, as the web's does, never "Sem apps" with apps connected; an invitation waiting
   // finishes the people row, saying who; a personal workspace's rows read its own words (ADR 0159).
   const card = src("right-hand/FirstRun.tsx");
@@ -169,6 +230,28 @@ test("on a hold for its first plan the phone's card leads with the plan row: whe
   for (const banned of ["billingLink", "BillingLink", "planOffer", "plans.json"]) expect(card).not.toContain(banned);
 });
 
+test("its Computador row is always there: it opens the viewer's own place, or says why it has none", () => {
+  const screen = readFileSync(new URL("../../src/features/right-hand/SettingsScreen.tsx", import.meta.url), "utf8");
+  expect(screen).toContain("      <Computer agentId={agent.id} name={agent.name} />\n");
+  expect(screen).toContain("const none = rightHandNoComputer(view.desktopQ.data?.reason, selfHosted(auth.data));");
+  // With none there is nothing to open: no chevron, no press, and the reason under the row.
+  expect(screen).toContain('<GroupedRow icon="laptop" label={t("agentComputer.button")} />');
+  // Its place's line says whether the computer keeps it apart (`rightHandComputerLine`, from the computer's mode).
+  expect(screen).toContain("t(none ?? rightHandComputerLine(view.machine))");
+  // On a self-hosted server with none, the line links to making this server the agents' computer.
+  expect(screen).toContain('none === "rightHand.computerNoHomeServer" ? (');
+  // No computer of the workspace's own: whoever may add one opens Dispositivos from the row.
+  expect(screen).toContain(
+    'const add = none === "rightHand.computerNoHome" && can(org, "pair_computers") && !place?.own;',
+  );
+  expect(screen).toContain('onPress={() => router.push("/settings/devices")}');
+  // Where it works is picked as on the web (ADR 0175, amendment of 2026-12-02): the workspace's or one of theirs,
+  // and an offline one of theirs offers the workspace's as the way out.
+  expect(screen).toContain("const place = rightHandPlaceFacts(placeQ.data);");
+  expect(screen).toContain('label={t("rightHand.place.label", g)}');
+  expect(screen).toContain('label={t("rightHand.place.useWorkspace")}');
+});
+
 test("Configurações lists no section for it: its settings open from its own profile, on their screen", () => {
   const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
   expect(SETTINGS_SECTIONS.map((s) => s.id as string)).not.toContain("right_hand");
@@ -178,20 +261,24 @@ test("Configurações lists no section for it: its settings open from its own pr
 
 test("its DM, cards and profile treat it apart through the one shared helper", () => {
   const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
-  // No computer in its DM, and its own line; its field says "Mensagem para …" on one line, as every DM's.
-  const chat = src("chat/ChatScreen.tsx");
+  // Its computer in its DM as any agent's, and its own line; its field says "Mensagem para …" on one line, as every
+  // DM's.
+  const chat = chatScreenSource();
   expect(chat).toContain("isRightHand(dmAgent)");
   expect(chat).not.toContain('t("rightHand.composerHint")');
-  expect(chat).toMatch(/dmComputer = dmAgentId && !isThread && !rightHand/);
+  expect(chat).toContain("const dmComputer = dmAgentId && !isThread ? { agentId: dmAgentId, onOpen: leavePlace }");
+  expect(chat).toContain("const computerInBar = Boolean(dmAgentId && !isThread && computerWords && !queueInBar);");
   // Never archived or deleted from the phone.
   expect(src("agents/AgentEditScreen.tsx")).toContain("admin && !rightHand");
   // Its profile shows what it may use like any agent's (apps, built-in areas, mailboxes), without the AI row: its AI
   // is each person's, on its settings.
   const profile = src("agents/AgentProfileScreen.tsx");
   expect(profile).toContain("{details ? accessView : null}");
+  // Its computer card on its profile, as any agent's.
+  expect(profile).toContain("{details ? <AgentComputerCard agentId={id} style={styles.computer} /> : null}");
   expect(profile).toContain("const mailboxes = useAgentMailboxes(id, details);");
   expect(profile).toContain("{thinks && !rightHand ? (");
-  // No coordinator anywhere on the phone (ADR 0093, superseded by 0137).
+  // No coordinator anywhere on the phone (retired by ADR 0137).
   for (const f of [
     "agents/AgentEditScreen.tsx",
     "agents/edit.ts",
@@ -210,7 +297,7 @@ test("it waves on the person's first visit only: its DM never read by them, on a
   expect(firstVisitOf([dm(lodi, 1)], lodi.id)).toBe(false);
   // Decided by the conversation, so the greeting moving into the list with the first message keeps it, not playing
   // again; under the greeting, decorative, playing once.
-  const chat = readFileSync(new URL("../../src/features/chat/ChatScreen.tsx", import.meta.url), "utf8");
+  const chat = chatScreenSource();
   expect(chat).toContain('useRightHandWave(orgId, rightHand && dmAgent ? dmAgent.id : "")');
   expect(
     chat.match(/<RightHandIntro agent=\{dmAgent\} channelId=\{channelId\} waveFrom=\{waveFrom\} \/>/g),
@@ -221,7 +308,7 @@ test("it waves on the person's first visit only: its DM never read by them, on a
 });
 
 test("its wave moves, then ends on its still frame, so stopping shows no jump", () => {
-  const look = { color: "teal", eyes: "happy", accessory: "headset" };
+  const look = { color: "sky", eyes: "round", accessory: "headset" };
   const still = JSON.stringify(stickerFrame(look, "wave", 110, STICKER_STILL_T));
   expect(JSON.stringify(stickerFrame(look, "wave", 110, 0.1))).not.toBe(still);
   expect(JSON.stringify(stickerFrame(look, "wave", 110, WAVE_SECONDS))).toBe(still);

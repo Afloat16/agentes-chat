@@ -5,12 +5,16 @@
  * - `PATCH  …/machines/{id}` `{ name }`, `DELETE …/machines/{id}`
  * - `GET    …/machines/host` → `{ machineId, on }` (404 = `null`: no computer of the server's own here);
  * - `GET    …/computer-setup` → `{ mode, state, step, reason, … }` (`pair` unless a test calls `setSetup()`);
+ * - `GET|PUT …/me/right-hand-place` `{ machineId }` → where the viewer's right hand works (`setRightHandPlace()`;
+ *   none and nothing to pick by default)
  *   `POST …/machines/host` → `{ machineId, on: true }`
  * - `GET    /api/app/machines/device/{userCode}` → the computer that made the code (404 once gone)
  * - `POST   …/organizations/{orgId}/machines/device/{userCode}/confirm` `{ name? }` → 201, the machine
  *   (the same one when the code's `reconnect` names a machine of that organization)
  * - `POST   /api/app/machines/device/{userCode}/deny` → 204
  * - `POST   …/machines/{id}/access/reduce` `{ removeFolder?, disableTool? }` → the new access
+ * - `POST   …/machines/{id}/clis/check` → 200; `POST|GET|DELETE …/machines/{id}/cli-install` → `{ install }`
+ *   (`running` once started, until a test calls `setCliInstall()`); `POST …/cli-install/ask` → 200
  * - `GET    /api/desktop/latest?target=&arch=` → the release, or 404 (`null`)
  * - `GET    …/machines/outages` → `{ outages, targets }` (offline computers agents wait for)
  * - `GET    …/machines/{id}/queue` → the computer's line (`setQueue()`; nothing working or waiting by default)
@@ -28,22 +32,83 @@
  */
 import type {
   AccountLoginStatus,
+  AccountOrderGroup,
   AiAccounts,
   ApiClient,
+  CliInstall,
   ComputerQueue,
   ComputerSetup,
   DesktopRelease,
   DeviceRequest,
   HostComputer,
   Machine,
+  MachineAccount,
   MachineAccountKind,
   MachineOutages,
   MoveAgentsResult,
+  RightHandPlace,
   SecretBox,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
+import { orderAccounts } from "@agenteschat/client/lib/ai-accounts";
 import { isPlanId, planOf } from "@agenteschat/client/lib/plans";
 import { clone, type MockContext, MockNotFoundError } from "./context";
+
+/** The server's automatic names (`defaultAccountLabel`): the maker, or a coding plan's name. */
+const AUTO_NAMES: Record<string, string> = {
+  claude_code: "Claude",
+  codex: "ChatGPT",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  grok: "Grok",
+  antigravity: "Gemini",
+};
+const OLD_LABEL_WORDS = /^(code|pro\+?|max|ultra|team|teams|enterprise|plus|business|free)$/i;
+
+/**
+ * An account as the server sends it (`isDefaultAccountLabel`): `named` false while its name is the automatic one
+ * ("Claude", "Claude 2", an older "Claude Max 2"), true for any other. A test that sets `named` keeps it.
+ */
+export function withNamed<A extends Pick<MachineAccount, "label" | "kind" | "provider" | "named">>(a: A): A {
+  if (a.named !== undefined) return a;
+  const base = planOf(a.provider)?.label ?? AUTO_NAMES[a.kind] ?? "";
+  const rest = a.label.startsWith(base) ? a.label.slice(base.length).trim().split(/\s+/).filter(Boolean) : null;
+  if (rest && rest.length > 0 && /^\d+$/.test(rest[rest.length - 1] ?? "")) rest.pop();
+  const auto =
+    rest !== null &&
+    (rest.length === 0 || (rest.length === 1 && OLD_LABEL_WORDS.test(rest[0] ?? "") && a.label[base.length] === " "));
+  return { ...a, named: !auto };
+}
+
+/** A run may move to it (`movable`): a fixture's own say, else shared and signed in. */
+const movable = (a: AiAccounts["accounts"][number]) => a.movable ?? (a.shared === true && a.status === "active");
+
+/**
+ * The order of use as the server lists it: the viewer's Claude and ChatGPT sign-ins, by computer and kind, those a run
+ * never moves to last.
+ */
+function orderGroups(ai: AiAccounts): AccountOrderGroup[] {
+  const groups: AccountOrderGroup[] = [];
+  const listed = ai.accounts
+    .map((a, i) => ({ a, i }))
+    .filter(({ a }) => (a.kind === "claude_code" || a.kind === "codex") && a.provider === null)
+    .sort(
+      (x, y) =>
+        Number(movable(y.a)) - Number(movable(x.a)) ||
+        (x.a.useOrder ?? Infinity) - (y.a.useOrder ?? Infinity) ||
+        x.i - y.i,
+    );
+  for (const { a } of listed) {
+    let g = groups.find((x) => x.machineId === a.machineId && x.kind === a.kind);
+    if (!g) {
+      g = { machineId: a.machineId, computer: a.computer, kind: a.kind, accounts: [] };
+      groups.push(g);
+    }
+    // An admin may move anyone's: a fixture says so with its own `canMove`.
+    g.accounts.push({ ...withNamed(a), movable: movable(a), canMove: (a as { canMove?: boolean }).canMove ?? a.mine });
+  }
+  return groups;
+}
 
 export interface FakeMachines {
   client: ApiClient["machines"];
@@ -65,12 +130,16 @@ export interface FakeMachines {
   setOutages(outages: MachineOutages): void;
   /** A computer's line (`queue`); unset: nothing working or waiting on it. */
   setQueue(queue: ComputerQueue): void;
+  /** Where a computer's install of a coding CLI stands (`null`: none ran). */
+  setCliInstall(machineId: string, install: CliInstall | null): void;
   /** What `moveAgents` answers (default: every agent moved, nothing else). */
   setMoveResult(result: MoveAgentsResult | null): void;
   /** The server's own computer in the organization; `null` (default): it has none. */
   setHost(state: HostComputer | null): void;
   /** How far the workspace's own computer is (ADR 0056 §10); the default is `pair` (people connect theirs). */
   setSetup(setup: Partial<ComputerSetup>): void;
+  /** Where the viewer's right hand works and may move (ADR 0175); default: none, nothing to pick. */
+  setRightHandPlace(place: Partial<RightHandPlace>): void;
   /** The newest sign-in started (ADR 0041), with the code box sent for it, if any. */
   lastLogin(): { loginId: string; kind: MachineAccountKind; box: SecretBox | null; cancelled: boolean } | undefined;
   /** Every sign-in started, oldest first. */
@@ -109,9 +178,12 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
     machineId: null,
   };
   let setup: ComputerSetup = PAIR;
+  let place: RightHandPlace = { current: null, fallback: null, workspace: null, canPick: true, computers: [] };
   type Login = { loginId: string; kind: MachineAccountKind; box: SecretBox | null; cancelled: boolean };
   let ai: AiAccounts = { accounts: [], computers: [] };
+  let keyFallback = false;
   const logins: Login[] = [];
+  const installs = new Map<string, CliInstall | null>();
   const loginStatus = new Map<string, AccountLoginStatus>();
   const login = (loginId: string) => {
     const l = logins.find((x) => x.loginId === loginId && !x.cancelled);
@@ -169,6 +241,15 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
       },
       host: async () => clone(host),
       computerSetup: async () => clone(setup),
+      rightHandPlace: async () => clone(place),
+      setRightHandPlace: async (orgId, machineId) => {
+        log("machines.setRightHandPlace", orgId, machineId);
+        const own = machineId ? place.computers.find((m) => m.machineId === machineId) : null;
+        if (machineId && !own) throw new MockNotFoundError("Computador não encontrado.");
+        const home = place.workspace ? { machineId: place.workspace.machineId, own: false } : null;
+        place = { ...place, fallback: null, current: own ? { machineId: own.machineId, own: true } : home };
+        return clone(place);
+      },
       hostOn: async (orgId) => {
         log("machines.hostOn", orgId);
         if (!host) throw new MockNotFoundError("Sem computador deste servidor.");
@@ -218,6 +299,42 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         const tools = input.disableTool ? { ...access.tools, [input.disableTool]: false } : access.tools;
         m.access = { folders, tools };
         return clone(m.access);
+      },
+      allowTool: async (orgId, machineId, tool) => {
+        log("machines.allowTool", orgId, machineId, tool);
+        const m = find(machineId);
+        const access = m.access ?? { folders: [], tools: { claude: false, codex: false, commands: false } };
+        m.access = { ...access, tools: { ...access.tools, [tool]: true } };
+        return clone(m.access);
+      },
+      askTool: async (orgId, machineId, tool) => {
+        log("machines.askTool", orgId, machineId, tool);
+      },
+      refuseFolder: async (orgId, machineId, requestId) => {
+        log("machines.refuseFolder", orgId, machineId, requestId);
+        return { status: "denied" };
+      },
+      askFolder: async (orgId, machineId, input) => {
+        log("machines.askFolder", orgId, machineId, input);
+      },
+      fetchCli: async (orgId, machineId, cli) => {
+        log("machines.fetchCli", orgId, machineId, cli);
+        return { fetch: { state: "fetching", version: "1.0.0", done: 0, total: null } };
+      },
+      checkClis: async (orgId, machineId) => {
+        log("machines.checkClis", orgId, machineId);
+        find(machineId);
+      },
+      cliInstall: async (orgId, machineId, tool, action) => {
+        log("machines.cliInstall", orgId, machineId, tool, action);
+        find(machineId);
+        if (action === "start") installs.set(machineId, { tool, state: "running" });
+        const now = installs.get(machineId) ?? null;
+        if (action === "cancel" && now?.state === "running") installs.set(machineId, { ...now, state: "canceled" });
+        return { install: clone(installs.get(machineId) ?? null) };
+      },
+      askCliInstall: async (orgId, machineId, tool) => {
+        log("machines.askCliInstall", orgId, machineId, tool);
       },
       setPause: async (orgId, machineId, input) => {
         log("machines.setPause", orgId, machineId, input);
@@ -284,7 +401,9 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
       accountLogin: async (_orgId, _machineId, loginId) => {
         login(loginId);
         const waiting: AccountLoginStatus = { state: "waiting" };
-        return clone(loginStatus.get(loginId) ?? waiting);
+        const st = clone(loginStatus.get(loginId) ?? waiting);
+        // The account it signed in as the server sends it: whether its name is the automatic one.
+        return st.account ? { ...st, account: withNamed(st.account) } : st;
       },
       cancelAccountLogin: async (orgId, machineId, loginId) => {
         log("machines.cancelAccountLogin", orgId, machineId, loginId);
@@ -295,10 +414,85 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         log("machines.refreshAccountUsage", orgId);
       },
       // Read whenever an accounts screen renders: not logged.
-      aiAccounts: async () => clone(ai),
+      aiAccounts: async () => {
+        const all = clone(ai);
+        return { ...all, accounts: all.accounts.map(withNamed) };
+      },
       takeBackPlan: async (orgId, accountId, agentId) => {
         log("machines.takeBackPlan", orgId, accountId, agentId);
         return { agentIds: agentId ? [agentId] : [] };
+      },
+      // As the server: another active account of its owner's of that kind on that computer, else the API. A preview
+      // is a read: not logged.
+      releaseAccountAgents: async (orgId, accountId, agentIds, preview) => {
+        if (!preview) log("machines.releaseAccountAgents", orgId, accountId, [...agentIds]);
+        const account = ai.accounts.find((a) => a.id === accountId);
+        const next = ai.accounts.find(
+          (a) =>
+            a.id !== account?.id &&
+            a.machineId === account?.machineId &&
+            a.kind === account?.kind &&
+            a.ownerId === account?.ownerId &&
+            a.status === "active",
+        );
+        const results = agentIds.map((agentId) =>
+          account?.usedByIds?.includes(agentId)
+            ? {
+                agentId,
+                status: "moved" as const,
+                to: next
+                  ? { kind: "account" as const, accountId: next.id, name: next.label }
+                  : { kind: "api" as const },
+              }
+            : { agentId, status: "skipped" as const, reason: "not_on_account" as const },
+        );
+        if (!preview && account?.usedByIds) {
+          const ids = account.usedByIds;
+          const gone = new Set(agentIds.filter((id) => ids.includes(id)));
+          account.usedBy = account.usedBy.filter((_, i) => !gone.has(ids[i] ?? ""));
+          account.usedByIds = ids.filter((id) => !gone.has(id));
+        }
+        return { results };
+      },
+      setAccountServes: async (orgId, accountId, serves) => {
+        log("machines.setAccountServes", orgId, accountId, serves);
+        return { serves, agentIds: [] };
+      },
+      // Read whenever an order renders: not logged.
+      accountOrder: async () => ({ groups: clone(orderGroups(ai)), keyFallback, canConfigure: true }),
+      setAccountPermissions: async (orgId, accountId, input) => {
+        log("machines.setAccountPermissions", orgId, accountId, input);
+        const nobody = { mode: "owner" as const, userIds: [], roleIds: [] };
+        return {
+          permissions: {
+            manage: input.manage ?? { ...nobody, mode: "admins" },
+            use: input.use ?? { ...nobody, mode: "everyone" },
+            reply: input.reply ?? nobody,
+          },
+          agentIds: [],
+        };
+      },
+      setPlanCredits: async (orgId, target, on) => {
+        log("machines.setPlanCredits", orgId, target, on);
+        return { on };
+      },
+      setKeyFallback: async (orgId, on) => {
+        log("machines.setKeyFallback", orgId, on);
+        keyFallback = on;
+        return { on };
+      },
+      moveAccountInOrder: async (orgId, accountId, index) => {
+        log("machines.moveAccountInOrder", orgId, accountId, index);
+        const group = orderGroups(ai).find((g) => g.accounts.some((a) => a.id === accountId && a.movable));
+        if (!group) throw new MockNotFoundError("Conta não encontrada.");
+        // As the server: a place is an account's among those with one, its logins (`sameAs`) move together.
+        const accounts = orderAccounts(group.accounts.filter((a) => a.movable));
+        const moved = accounts.find((b) => b.some((a) => a.id === accountId)) ?? [];
+        const others = accounts.filter((b) => b !== moved);
+        others.splice(Math.min(index, others.length), 0, moved);
+        const ids = others.flat().map((a) => a.id);
+        for (const a of ai.accounts) if (ids.includes(a.id)) a.useOrder = ids.indexOf(a.id);
+        return clone(orderGroups(ai).find((g) => g.machineId === group.machineId && g.kind === group.kind) ?? group);
       },
       renameAccount: async (orgId, machineId, accountId, label) => {
         log("machines.renameAccount", orgId, machineId, accountId, label);
@@ -308,11 +502,27 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
           [...loginStatus.values()].find((st) => st.account?.id === accountId)?.account;
         if (!a) throw new MockNotFoundError("Conta não encontrada.");
         a.label = label;
+        a.named = true;
         return clone(a);
       },
       removeAccount: async (orgId, machineId, accountId) => {
         log("machines.removeAccount", orgId, machineId, accountId);
         ai = { ...ai, accounts: ai.accounts.filter((x) => x.id !== accountId) };
+      },
+      retryAccount: async (orgId, machineId, accountId) => {
+        log("machines.retryAccount", orgId, machineId, accountId);
+        const a = ai.accounts.find((x) => x.id === accountId);
+        if (!a) throw new MockNotFoundError("Conta não encontrada.");
+        a.hold = null;
+        return clone(a);
+      },
+      keepSignedInAccount: async (orgId, machineId, accountId, email) => {
+        log("machines.keepSignedInAccount", orgId, machineId, accountId, email);
+        const a = ai.accounts.find((x) => x.id === accountId);
+        if (!a) throw new MockNotFoundError("Conta não encontrada.");
+        a.email = email;
+        a.status = "active";
+        return clone(a);
       },
     },
     pair,
@@ -332,8 +542,14 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
     setQueue: (next) => {
       queues.set(next.machineId, clone(next));
     },
+    setCliInstall: (machineId, install) => {
+      installs.set(machineId, install ? clone(install) : null);
+    },
     setMoveResult: (next) => {
       moveResult = next;
+    },
+    setRightHandPlace: (next) => {
+      place = { ...place, ...clone(next) };
     },
     setSetup: (next) => {
       setup = { ...PAIR, mode: "external", state: "preparing", ...next };

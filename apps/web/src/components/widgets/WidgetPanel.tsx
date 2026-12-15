@@ -15,7 +15,9 @@ import {
   Composer,
   Dialog,
   DialogBody,
+  DialogFooter,
   Icon,
+  InlineName,
   Input,
   Locked,
   Select,
@@ -25,14 +27,14 @@ import {
 } from "@agenteschat/ui";
 import { WIDGET_SCHEDULES } from "@agenteschat/ui/widgets/spec";
 import type { TFunction } from "i18next";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { useFocusAtEnd, useSent } from "@/components/EditInPlace";
+import { useSent } from "@/components/EditInPlace";
 import { useOrg } from "@/components/org-context";
 import { useNow } from "@/hooks/useNow";
 import { useToast } from "@/lib/toast";
-import { failureText, useWidgetAgent, WidgetFace, WidgetFoot, widgetBodyText, widgetTitle } from "./parts";
+import { failureText, useWidgetAgent, useWidgetCardParts, widgetTitle } from "./parts";
 import { RemoveWidgetDialog } from "./RemoveWidgetDialog";
 import "./widgets.css";
 
@@ -64,20 +66,14 @@ export function WidgetPanel({
   // Renaming: the field's text while it is open, then what was sent until the widget comes back with it.
   const [naming, setNaming] = useState<string | null>(null);
   const sent = useSent<string>(widget?.title ?? "");
-  const field = useFocusAtEnd<HTMLInputElement>(naming !== null);
-  const cancelled = useRef(false);
   const shown = widget ? (sent.pending ?? widgetTitle(t, widget)) : gone ? t("dashboards.errors.widgetNotFound") : "";
   const startNaming = () => {
     if (!widget?.canEdit) return;
-    cancelled.current = false;
     // A widget its agent hasn't named yet starts empty, not with the name it shows meanwhile.
     setNaming(sent.pending ?? (widgetTitle(t, widget) === widget.title ? widget.title : ""));
   };
-  const saveName = () => {
-    if (naming === null || !widget) return;
-    const next = naming.trim();
-    setNaming(null);
-    if (cancelled.current || !next || next === widget.title) return;
+  const saveName = (next: string) => {
+    if (!widget || next === widget.title) return;
     sent.send(next);
     update.mutate(
       { widgetId: widget.id, title: next },
@@ -91,20 +87,13 @@ export function WidgetPanel({
   };
   const title: ReactNode =
     naming !== null ? (
-      <input
-        ref={field}
+      <InlineName
         className="wd__title-input"
         value={naming}
         maxLength={80}
         aria-label={t("widgets.panel.titleLabel")}
-        onChange={(e) => setNaming(e.target.value)}
-        onBlur={saveName}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" && e.key !== "Escape") return;
-          e.preventDefault();
-          cancelled.current = e.key === "Escape";
-          e.currentTarget.blur();
-        }}
+        onSave={saveName}
+        onDone={() => setNaming(null)}
       />
     ) : widget?.canEdit ? (
       // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a pointer shortcut; the pencil is the keyboard way
@@ -131,7 +120,7 @@ export function WidgetPanel({
           : undefined
       }
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       className="wd"
       actions={
         widget?.canEdit ? (
@@ -166,7 +155,7 @@ export function WidgetPanel({
     >
       <DialogBody className="wd__body">
         {widget ? (
-          <PanelBody orgId={orgId} widget={widget} onClose={onClose} />
+          <PanelBody orgId={orgId} widget={widget} />
         ) : gone ? (
           <p className="wd__none">{t("dashboards.errors.widgetNotFound")}</p>
         ) : (
@@ -175,21 +164,43 @@ export function WidgetPanel({
           </div>
         )}
       </DialogBody>
+      {widget?.canEdit && <RemoveWidget orgId={orgId} widget={widget} onClose={onClose} />}
     </Dialog>
   );
 }
 
-function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDetail; onClose: () => void }) {
+/** Remove, in the panel's footer: always in view under the scrolling body, never half under its edge. */
+function RemoveWidget({ orgId, widget, onClose }: { orgId: string; widget: WidgetDetail; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [removing, setRemoving] = useState(false);
+  return (
+    <DialogFooter>
+      <Button variant="ghost" size="sm" icon="trash" onClick={() => setRemoving(true)}>
+        {t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard")}
+      </Button>
+      <RemoveWidgetDialog
+        orgId={orgId}
+        widget={removing ? widget : null}
+        boardKind={widget.dashboard.kind}
+        onClose={() => setRemoving(false)}
+        onRemoved={onClose}
+      />
+    </DialogFooter>
+  );
+}
+
+function PanelBody({ orgId, widget }: { orgId: string; widget: WidgetDetail }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const now = useNow(60_000);
-  const { name, color } = useWidgetAgent(widget.agentId);
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, widget.canEdit);
-  const [removing, setRemoving] = useState(false);
   const say = (e: unknown) => toast.show(errorText(t, e, i18n.language), "error");
-  const removeLabel = t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard");
-  const status = widgetCardStatus(widget, now);
+  const { name, color, status, ...parts } = useWidgetCardParts(widget, {
+    now,
+    resolving: refresh.isPending,
+    onResolve: widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined,
+  });
   return (
     <>
       <WidgetCard
@@ -198,20 +209,9 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
         spec={widget.spec}
         status={status}
         color={color}
-        size={{ w: 2, h: 2 }}
+        size={{ w: 4, h: 4 }}
         locale={i18n.language}
-        buildingText={status === widget.status ? widgetBodyText(t, widget, name) : undefined}
-        face={<WidgetFace agentId={widget.agentId} name={name} />}
-        footer={
-          <WidgetFoot
-            widget={widget}
-            name={name}
-            color={color}
-            now={now}
-            resolving={refresh.isPending}
-            onResolve={widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined}
-          />
-        }
+        {...parts}
       />
       <HowItUpdates orgId={orgId} widget={widget} name={name} now={now} />
       <section className="wd__sec" aria-label={t("widgets.panel.history")}>
@@ -227,20 +227,6 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
         )}
       </section>
       {widget.canEdit && <AskChange orgId={orgId} widget={widget} name={name} />}
-      {widget.canEdit && (
-        <div className="wd__end">
-          <Button variant="ghost" size="sm" icon="trash" className="wd__remove" onClick={() => setRemoving(true)}>
-            {removeLabel}
-          </Button>
-        </div>
-      )}
-      <RemoveWidgetDialog
-        orgId={orgId}
-        widget={removing ? widget : null}
-        boardKind={widget.dashboard.kind}
-        onClose={() => setRemoving(false)}
-        onRemoved={onClose}
-      />
     </>
   );
 }
@@ -273,7 +259,7 @@ function HowItUpdates({
           title={t(`widgets.schedules.${widget.schedule}`)}
           sub={
             widget.schedule === "manual"
-              ? t("widgets.panel.askAnytime")
+              ? null
               : next
                 ? t("widgets.panel.next", { name, when: next })
                 : t("widgets.panel.noRoutine")
@@ -285,7 +271,6 @@ function HowItUpdates({
                 align="end"
                 aria-label={t("widgets.menu.schedule")}
                 value={widget.schedule}
-                disabled={update.isPending}
                 options={WIDGET_SCHEDULES.map((s) => ({ value: s, label: t(`widgets.schedulesShort.${s}`) }))}
                 onValueChange={(schedule) =>
                   schedule !== widget.schedule && update.mutate({ widgetId: widget.id, schedule }, { onError: say })
@@ -317,12 +302,11 @@ function HowItUpdates({
               initial={alert}
               saving={update.isPending}
               onCancel={() => setAlerting(false)}
-              onSave={(next) =>
-                update.mutate(
-                  { widgetId: widget.id, alert: next },
-                  { onSuccess: () => setAlerting(false), onError: say },
-                )
-              }
+              onSave={(next) => {
+                // The new alert shows at once; a refusal puts the old one back and says why.
+                setAlerting(false);
+                update.mutate({ widgetId: widget.id, alert: next }, { onError: say });
+              }}
             />
           )}
         </PanelRow>
@@ -483,9 +467,10 @@ function AskChange({ orgId, widget, name }: { orgId: string; widget: WidgetDetai
           );
         }}
         pills={
-          <span className="wd__to">
-            <AgentAvatar agentId={widget.agentId} name={name} size="xs" />
-            {t("widgets.panel.askTo", { name })}
+          // Who the change goes to, in the field's own chip (as in a conversation), the face in its tile as on Home.
+          <span className="ac-composer__pill">
+            <AgentAvatar agentId={widget.agentId} name={name} size="xs" framed />
+            <span className="ac-composer__pill-text">{t("widgets.panel.askTo", { name })}</span>
           </span>
         }
       />

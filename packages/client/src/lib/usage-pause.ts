@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
-import type { CatchUpClosed } from "../api/types";
+import type { CatchUpClosed, UsageQueue } from "../api/types";
+import { timeAgo } from "./format";
 import { usageWhen } from "./plan-usage";
 
 /**
@@ -20,9 +21,17 @@ export interface UsagePauseCard {
   window: string | null;
   plan: string;
   resetsAt: string | null;
+  /** The ChatGPT plan's credits ran out too. */
+  creditsEnded: boolean;
   continuedByUserId: string | null;
   continuedAt: string | null;
 }
+
+/** A wait's words (`meta.usageWait`), and that the plan's credits ran out too when it says so. */
+export const creditsEnded = (t: TFunction, wait: unknown, plan: unknown, text: string) =>
+  (wait as { creditsEnded?: unknown } | undefined)?.creditsEnded === true
+    ? `${text} ${t("chat.body.usage_credits_ended", { plan: String(plan ?? ""), defaultValue: "" })}`.trim()
+    : text;
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 
@@ -43,6 +52,7 @@ export function usagePauseCardOf(meta: Record<string, unknown> | null | undefine
     window: str(raw.window),
     plan: str(raw.plan) ?? "",
     resetsAt: str(raw.resetsAt),
+    creditsEnded: raw.creditsEnded === true,
     continuedByUserId: str(raw.continuedByUserId),
     continuedAt: str(raw.continuedAt),
   };
@@ -73,8 +83,31 @@ export function usagePauseText(t: TFunction, locale: string, card: UsagePauseCar
       : when
         ? say("usageCard.line", { when })
         : say("usageCard.lineUnknown", {});
-  return { title, line };
+  return { title, line: creditsEnded(t, card, card.plan, line) };
 }
+
+/**
+ * "As 3 contas do Claude chegaram ao limite. Respondo às 14:00, quando a primeira renovar.": a plan's line with every
+ * account of the order at its limit (`UsageQueue.chain`, ADR 0041 §6), in the words of the agent's note. Null for any
+ * other line.
+ */
+export function chainWaitText(
+  t: TFunction,
+  locale: string | undefined,
+  queue: Pick<UsageQueue, "plan" | "resetsAt" | "chain">,
+  now = new Date(),
+): string | null {
+  if (!queue.chain || !queue.plan) return null;
+  const say = t as unknown as (key: string, o: Record<string, unknown>) => string;
+  const words = { accounts: String(queue.chain), plan: queue.plan };
+  return queue.resetsAt
+    ? say("chat.body.plan_limit_all_wait", { ...words, when: usageWhen(t, locale, queue.resetsAt, now) })
+    : say("chat.body.plan_limit_all_wait_unknown", words);
+}
+
+/** "A conta Trabalho chegou ao limite. Sigo na conta Pessoal.": a run that went on with the next account (ADR 0041 §6). */
+export const accountMovedText = (t: TFunction, move: { from: string; to: string }) =>
+  (t as unknown as (key: string, o: Record<string, unknown>) => string)("chat.body.plan_account_moved", move);
 
 /**
  * Continuar agora and "Don't run it" are for the person behind the work, the agent's owner or an admin (the server's
@@ -122,24 +155,43 @@ export function usageWaitOf(meta: Record<string, unknown> | null | undefined): U
 }
 
 /**
- * The way out of a wait, on the agent's page, for a note whose wait isn't only time: another model for a model's own
- * limit or the region it needs (its owner or an admin), a higher limit for a spent budget (an admin). Null for a plan's
- * limit, which only time ends, and for anyone who couldn't do it.
+ * The way out of a wait, for a note whose wait needn't be only time: another account of its AI for a whole plan's limit
+ * and another model for a model's own limit or the region it needs (its owner or an admin), a higher limit for a spent
+ * budget (an admin). Null for anyone who couldn't do it, and for a turn the plan cut, which only its own account ends.
  */
 export function usageWaitFix(
   meta: Record<string, unknown> | null | undefined,
   who: { admin: boolean; owner: boolean },
 ) {
-  const code = meta?.bodyCode;
+  const code = typeof meta?.bodyCode === "string" ? meta.bodyCode : "";
   return waitFix(
-    code === "budget_wait" ? "budget" : typeof code === "string" && code.startsWith("plan_model_") ? "model" : null,
+    code === "budget_wait"
+      ? "budget"
+      : code.startsWith("plan_model_")
+        ? "model"
+        : PLAN_WAIT_NOTES.has(code)
+          ? "plan"
+          : null,
     who,
   );
 }
 
-/** `usageWaitFix`'s rule, for a wait on a spent budget (`budget`) or on one model's own refusal (`model`). */
-export function waitFix(on: "budget" | "model" | null, who: { admin: boolean; owner: boolean }) {
+/** Notes of a wait on a whole plan's limit that another account of its AI ends, the agent thinking with it at once. */
+const PLAN_WAIT_NOTES = new Set([
+  "plan_limit_wait",
+  "plan_limit_wait_unknown",
+  "plan_limit_wait_reset",
+  "plan_limit_all_wait",
+  "plan_limit_all_wait_unknown",
+]);
+
+/**
+ * `usageWaitFix`'s rule, for a wait on a spent budget (`budget`), on one model's own refusal (`model`) or on a whole
+ * plan's limit (`plan`).
+ */
+export function waitFix(on: "budget" | "model" | "plan" | null, who: { admin: boolean; owner: boolean }) {
   if (on === "budget") return who.admin ? ("raiseBudget" as const) : null;
+  if (on === "plan") return who.admin || who.owner ? ("addAccount" as const) : null;
   return on === "model" && (who.admin || who.owner) ? ("changeModel" as const) : null;
 }
 
@@ -179,3 +231,31 @@ export const closedNoteText = (t: TFunction, closed: CatchUpClosed) =>
       name: closed.who?.name ?? "",
     },
   );
+
+const PLAN_LIMIT_NOTES = new Set([
+  "plan_limit_wait",
+  "plan_limit_wait_unknown",
+  "plan_limit_wait_reset",
+  "plan_limit_all_wait",
+  "plan_limit_all_wait_unknown",
+  "plan_limit_cut",
+  "plan_limit_cut_unknown",
+]);
+
+/** A note waiting on a whole plan's limit, which the server reads again every few minutes ("Conferido há 4 min"). */
+export const planLimitNote = (meta: Record<string, unknown> | null | undefined) =>
+  typeof meta?.bodyCode === "string" && PLAN_LIMIT_NOTES.has(meta.bodyCode);
+
+/**
+ * "Conferido há 4 min" under a plan limit's wait note (web and phone): when its plan was last read or asked about
+ * (`UsageQueue.checkedAt`). Null for any other note, or with no time known.
+ */
+export function usageCheckedText(
+  t: TFunction,
+  meta: Record<string, unknown> | null | undefined,
+  checkedAt: string | null | undefined,
+  now = Date.now(),
+): string | null {
+  if (!checkedAt || !planLimitNote(meta)) return null;
+  return t("usageCard.checked", { when: timeAgo(t, checkedAt, now) });
+}

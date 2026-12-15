@@ -1,6 +1,15 @@
-import type { ComputerDeviceInput, DeviceAudience, PhoneDeviceInput } from "@agenteschat/client";
+import type {
+  ComputerDevice,
+  ComputerDeviceInput,
+  DeviceAudience,
+  DevicesList,
+  PersonalBrowser,
+  PhoneDevice,
+  PhoneDeviceInput,
+} from "@agenteschat/client";
 import { keys, useApi, useWifiPairState } from "@agenteschat/client";
 import { LINK_POLL_MS, linkPhase, linkPolls } from "@agenteschat/client/lib/devices";
+import { type CacheEdit, edit, optimistic } from "@agenteschat/client/lib/optimistic";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -9,53 +18,158 @@ import { useEffect, useState } from "react";
  * `machines`, which every computer event refreshes); `pollMs` also asks on a timer, while a dialog waits for a
  * phone or a computer to show up.
  */
-export const useDevices = (orgId: string, pollMs: number | false = false) => {
+export const useDevices = (orgId: string, pollMs: number | false | "browsers" = false, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.devices(orgId),
     queryFn: () => api.devices.list(orgId),
+    enabled,
     retry: false,
-    refetchInterval: pollMs,
+    refetchInterval: pollMs === "browsers" ? (q) => (q.state.data?.browsers?.length ? 25_000 : false) : pollMs,
     meta: { quiet: true },
   });
 };
 
-function useDevicesMutation<I, O>(orgId: string, run: (input: I) => Promise<O>) {
+/** `edits`: what the list shows at once, before the server answers (a refusal puts it back). */
+function useDevicesMutation<I, O>(
+  orgId: string,
+  run: (input: I) => Promise<O>,
+  edits: (input: I) => CacheEdit[] = () => [],
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: run,
     meta: { silent: true },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.machines(orgId) }),
+    ...optimistic(qc, edits),
+    // However it went: a read the change cut short is read again too.
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.machines(orgId) }),
   });
+}
+
+/** The devices list with a computer, or a phone under its computer, changed (null: taken out). */
+const computerEdit = (orgId: string, id: string, change: (c: ComputerDevice) => ComputerDevice | null) =>
+  edit<DevicesList>(keys.devices(orgId), (list) => ({
+    ...list,
+    devices: list.devices.flatMap((c) => {
+      if (c.id !== id) return [c];
+      const next = change(c);
+      return next ? [next] : [];
+    }),
+  }));
+const phoneEdit = (orgId: string, id: string, change: (p: PhoneDevice) => PhoneDevice | null) =>
+  edit<DevicesList>(keys.devices(orgId), (list) => ({
+    ...list,
+    devices: list.devices.map((c) =>
+      c.phones.some((p) => p.id === id)
+        ? {
+            ...c,
+            phones: c.phones.flatMap((p) => {
+              if (p.id !== id) return [p];
+              const next = change(p);
+              return next ? [next] : [];
+            }),
+          }
+        : c,
+    ),
+  }));
+
+export function usePairBrowser(orgId: string) {
+  const api = useApi();
+  return useMutation({ mutationFn: () => api.devices.pairBrowser(orgId), gcTime: 0, meta: { silent: true } });
+}
+export function useUpdateBrowser(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(orgId, ({ id, ...patch }: Pick<PersonalBrowser, "id" | "name" | "agentIds">) =>
+    api.devices.updateBrowser(orgId, id, patch),
+  );
+}
+export function useRemoveBrowser(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(orgId, (id: string) => api.devices.removeBrowser(orgId, id));
 }
 
 export function useUpdateComputer(orgId: string) {
   const api = useApi();
-  return useDevicesMutation(orgId, ({ id, ...input }: ComputerDeviceInput & { id: string }) =>
-    api.devices.updateComputer(orgId, id, input),
+  return useDevicesMutation(
+    orgId,
+    ({ id, ...input }: ComputerDeviceInput & { id: string }) => api.devices.updateComputer(orgId, id, input),
+    // Its name, who may use it, whose it is, its limit and its help show at once.
+    ({ id, name, audience, belongsToWorkspace, maxTasks, spill }) => [
+      computerEdit(orgId, id, (c) => ({
+        ...c,
+        ...(name !== undefined ? { name } : {}),
+        ...(audience !== undefined ? { audience } : {}),
+        ...(belongsToWorkspace !== undefined ? { belongsToWorkspace } : {}),
+        ...(maxTasks !== undefined ? { maxTasks } : {}),
+        ...(spill ? { spill: { ...c.spill, ...spill } } : {}),
+      })),
+    ],
+  );
+}
+
+/** Admins: people's computers may help when the workspace's is full or away (`devicesHelp`), or none may. */
+export function useSetDevicesHelp(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(
+    orgId,
+    (on: boolean) => api.devices.setHelp(orgId, on),
+    (on) => [edit<DevicesList>(keys.devices(orgId), (list) => ({ ...list, devicesHelp: on }))],
   );
 }
 
 export function useUpdatePhone(orgId: string) {
   const api = useApi();
-  return useDevicesMutation(orgId, ({ id, ...input }: PhoneDeviceInput & { id: string }) =>
-    api.devices.updatePhone(orgId, id, input),
+  return useDevicesMutation(
+    orgId,
+    ({ id, ...input }: PhoneDeviceInput & { id: string }) => api.devices.updatePhone(orgId, id, input),
+    ({ id, name, audience }) => [
+      phoneEdit(orgId, id, (p) => ({
+        ...p,
+        ...(name !== undefined ? { name } : {}),
+        ...(audience !== undefined ? { audience } : {}),
+      })),
+    ],
   );
 }
 
 export function useRemoveComputer(orgId: string) {
   const api = useApi();
-  return useDevicesMutation(orgId, (id: string) => api.devices.removeComputer(orgId, id));
+  return useDevicesMutation(
+    orgId,
+    (id: string) => api.devices.removeComputer(orgId, id),
+    (id) => [computerEdit(orgId, id, () => null)],
+  );
 }
 
 export function useForgetPhone(orgId: string) {
   const api = useApi();
-  return useDevicesMutation(orgId, (id: string) => api.devices.forgetPhone(orgId, id));
+  return useDevicesMutation(
+    orgId,
+    (id: string) => api.devices.forgetPhone(orgId, id),
+    (id) => [phoneEdit(orgId, id, () => null)],
+  );
 }
 
 export function useStopPhone(orgId: string) {
   const api = useApi();
   return useDevicesMutation(orgId, (id: string) => api.devices.stopPhone(orgId, id));
+}
+
+/** Ligar / Desligar a simulator or an emulator: it shows starting, or offline, at once (a refusal puts it back). */
+export function usePowerPhone(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(
+    orgId,
+    ({ id, on }: { id: string; on: boolean }) => api.devices.powerPhone(orgId, id, on),
+    ({ id, on }) => [
+      phoneEdit(orgId, id, (p) => ({
+        ...p,
+        status: on
+          ? { kind: "preparing", reason: "booting" }
+          : { kind: "offline", lastSeenAt: new Date().toISOString() },
+      })),
+    ],
+  );
 }
 
 export function useApproveRequest(orgId: string) {
@@ -67,7 +181,16 @@ export function useApproveRequest(orgId: string) {
 
 export function useDenyRequest(orgId: string) {
   const api = useApi();
-  return useDevicesMutation(orgId, (id: string) => api.devices.denyRequest(orgId, id));
+  return useDevicesMutation(
+    orgId,
+    (id: string) => api.devices.denyRequest(orgId, id),
+    (id) => [
+      edit<DevicesList>(keys.devices(orgId), (list) => ({
+        ...list,
+        requests: list.requests.filter((r) => r.id !== id),
+      })),
+    ],
+  );
 }
 
 export function useDecideAccess(orgId: string) {

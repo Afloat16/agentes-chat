@@ -24,6 +24,7 @@ import {
   McpBridge,
   type McpTaskInfo,
   McpToolCache,
+  mcpImageContent,
   missionExecutorArgs,
   missionFolderRules,
   runMcpServer,
@@ -92,11 +93,30 @@ test("MCP JSON-RPC: initialize, notifications, tools/list, tools/call and errors
     ),
   ).toEqual({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "Reported." }], isError: false } });
   expect(
-    await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_context" } }, call),
+    await handleMcpMessage(
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_context", arguments: { query: "q" } } },
+      call,
+    ),
   ).toMatchObject({ result: { content: [{ text: "Nope" }], isError: true } });
+  // A tool that needs arguments and got none (a long input cut off on the way): said plainly, nothing run.
+  for (const params of [{ name: "report" }, { name: "report", arguments: {} }]) {
+    expect(await handleMcpMessage({ jsonrpc: "2.0", id: 9, method: "tools/call", params }, call)).toEqual({
+      jsonrpc: "2.0",
+      id: 9,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: "report arrived with no arguments: the input was probably cut off on the way. Nothing was done. Call it again with summary.",
+          },
+        ],
+        isError: true,
+      },
+    });
+  }
   expect(calls).toEqual([
     ["report", { summary: "hi" }],
-    ["get_context", {}],
+    ["get_context", { query: "q" }],
   ]);
   expect(
     await handleMcpMessage({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "rm_rf" } }, call),
@@ -146,6 +166,41 @@ test("the bridge checks the task's token, needs a connection, relays the call an
   expect(resent[0]).toEqual(frames[1]);
   b.result({ type: "mcp.result", callId: (frames[1] as { callId: string }).callId, ok: true, text: "Reported." });
   expect(await second).toEqual({ ok: true, text: "Reported." });
+});
+
+test("pictures and PDFs a server tool returns reach the CLI as MCP image and resource content", async () => {
+  const { b, frames } = bridge({ token: "secret-token-1", missionId: "m1", running: true, serverToken: "srv-token-1" });
+  b.attach((f) => frames.push(f));
+  const png = { mediaType: "image/png", data: "iVBORw0KGgo=" };
+  const pdf = { mediaType: "application/pdf", data: "JVBERi0=", name: "relatório.pdf" };
+  const pending = b.handle({ taskId: TASK, token: "secret-token-1", tool: "read_artifact", args: {} });
+  await waitFor(() => frames.length === 1);
+  const sent = frames[0] as Extract<RunnerFrame, { type: "mcp.call" }>;
+  b.result({ type: "mcp.result", callId: sent.callId, ok: true, text: "File print.png.", images: [png, pdf] });
+  const reply = await pending;
+  expect(reply).toEqual({ ok: true, text: "File print.png.", images: [png, pdf] });
+  const answer = await handleMcpMessage(
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_artifact", arguments: {} } },
+    async () => reply,
+    undefined,
+    async () => [{ name: "read_artifact", description: "Read", inputSchema: { type: "object" } }],
+  );
+  expect(answer).toEqual({
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      content: [
+        { type: "text", text: "File print.png." },
+        { type: "image", data: png.data, mimeType: "image/png" },
+        {
+          type: "resource",
+          resource: { uri: "agentes://file/relat%C3%B3rio.pdf", mimeType: "application/pdf", blob: pdf.data },
+        },
+      ],
+      isError: false,
+    },
+  });
+  expect(mcpImageContent([])).toEqual([]);
 });
 
 test("a task's call cut by a drop goes again only to a server that runs it once, and says when it may have run", async () => {
@@ -284,6 +339,37 @@ test.skipIf(!posix)("stdio MCP server → local socket → bridge → server, en
   expect(parsed.find((m) => m.id === null)?.error).toMatchObject({ code: -32700 });
   expect(parsed.find((m) => m.id === 2)?.result?.content?.[0]?.text).toBe("ran update_plan");
   expect(frames.filter((f) => f.type === "mcp.call")).toHaveLength(1);
+});
+
+test("a request whose handling fails is still answered: Claude Code never waits on it for good", async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const lines: string[] = [];
+  output.on("data", (chunk: Buffer) => lines.push(...chunk.toString().split("\n").filter(Boolean)));
+  const server = runMcpServer({
+    taskId: TASK,
+    socketPath: "/nonexistent.sock",
+    token: "tok-123456789",
+    input,
+    output,
+    context: {},
+    ipc: () => Promise.reject(new Error("bridge gone")),
+  });
+  const send = (msg: Record<string, unknown>) => input.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
+  send({ id: 1, method: "tools/call", params: { name: "update_plan", arguments: { items: [] } } });
+  send({
+    id: 2,
+    method: "tools/call",
+    params: { name: "permission_prompt", arguments: { tool_name: "Bash", input: { command: "npm test" } } },
+  });
+  input.end();
+  expect(await server).toBe(0);
+  const parsed = lines.map(
+    (l) => JSON.parse(l) as { id: unknown; result?: { content: { text: string }[] }; error?: unknown },
+  );
+  expect(parsed.find((m) => m.id === 1)?.error).toMatchObject({ code: -32603, message: "Error: bridge gone" });
+  const prompt = parsed.find((m) => m.id === 2);
+  expect(JSON.parse(prompt?.result?.content[0]?.text ?? "{}")).toMatchObject({ behavior: "deny" });
 });
 
 test("executor arguments: Claude Code gets our MCP config, our tools allowed and the rules; quoting is safe", () => {
@@ -557,6 +643,65 @@ test("with a server token the bridge asks the server for the list and relays any
   });
 });
 
+test("a brain run's list is asked when its turn starts: the CLI's own ask joins it, the server asked once", async () => {
+  const { b, frames } = bridge({ token: "secret-token-1", missionId: "", running: true, serverToken: SERVER_TOKEN });
+  b.attach((f) => frames.push(f));
+  b.prefetch(TASK);
+  expect(frames).toMatchObject([{ type: "mcp.list", taskId: TASK, token: SERVER_TOKEN }]);
+  const listing = b.handle({ taskId: TASK, token: "secret-token-1", tool: "", args: {}, kind: "list" });
+  const tool = { name: "react", description: "React", inputSchema: { type: "object" } };
+  b.tools({ type: "mcp.tools", callId: (frames[0] as { callId: string }).callId, ok: true, tools: [tool] });
+  expect(await listing).toEqual({ ok: true, text: "", tools: [tool], memo: true });
+  expect(frames).toHaveLength(1);
+});
+
+test("a slow server: a brain process starts with its agent's last list, and the run's own replaces it once it lands", async () => {
+  const frames: RunnerFrame[] = [];
+  const info: McpTaskInfo = {
+    token: "secret-token-1",
+    missionId: "",
+    running: true,
+    agentId: "0193aaaa-0000-7000-8000-0000000000a1",
+    runId: "0193aaaa-0000-7000-8000-0000000000b1",
+    serverToken: SERVER_TOKEN,
+  };
+  const timed: number[] = [];
+  const b = new McpBridge({
+    socketPath: "unused",
+    task: (id) => (id === TASK ? info : null),
+    callTimeoutMs: 5000,
+    lastListAfterMs: 30,
+    onList: (_id, _at, ms) => timed.push(ms),
+  });
+  closers.push(() => b.close());
+  b.attach((f) => frames.push(f));
+  const ask = () => b.handle({ taskId: TASK, token: "secret-token-1", tool: "", args: {}, kind: "list" });
+  const names = (r: Awaited<ReturnType<typeof ask>>) => (r.ok ? (r.tools ?? []).map((t) => t.name) : r.error);
+  const answer = (i: number, name: string) =>
+    b.tools({
+      type: "mcp.tools",
+      callId: (frames[i] as { callId: string }).callId,
+      ok: true,
+      tools: [{ name, description: name, inputSchema: { type: "object" } }],
+    });
+  // The agent's first run: nothing kept yet, so its list waits for the server.
+  const first = ask();
+  await waitFor(() => frames.length === 1);
+  answer(0, "old_tool");
+  expect(names(await first)).toEqual(["old_tool"]);
+  // Its next run, on a new process: the server is slow, the agent's last list answers within the wait.
+  Object.assign(info, { runId: "0193aaaa-0000-7000-8000-0000000000b2" });
+  const started = Date.now();
+  expect(names(await ask())).toEqual(["old_tool"]);
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(frames).toHaveLength(2);
+  // The run's own lands: the next ask (the MCP process asks every second meanwhile) gets it, from here.
+  answer(1, "new_tool");
+  expect(names(await ask())).toEqual(["new_tool"]);
+  expect(frames).toHaveLength(2);
+  expect(timed.length).toBeGreaterThanOrEqual(3);
+});
+
 test("the bridge relays a whole source file; past the limit it says the way out", async () => {
   const { b, frames } = bridge({ token: "secret-token-1", missionId: "m1", running: true, serverToken: SERVER_TOKEN });
   b.attach((f) => frames.push(f));
@@ -785,6 +930,71 @@ test.skipIf(!posix)(
     expect(asked).toBe(2);
     input.end();
     expect(await server).toBe(0);
+  },
+  10_000,
+);
+
+test.skipIf(!posix)(
+  "a brain process started before its turn (a warm start) is told the turn's tools as soon as the turn begins",
+  async () => {
+    const home = tempDir("mcp-");
+    dirs.push(home);
+    const socketPath = path.join(home, "mcp.sock");
+    const info: McpTaskInfo = { token: "tok-123456789", missionId: "", running: false, idle: true, agentId: "a1" };
+    const next: McpTaskInfo = { token: "tok-987654321", missionId: "", running: false, idle: true, agentId: "a1" };
+    const other: McpTaskInfo = { ...next, agentId: "a2" };
+    const tasks: Record<string, McpTaskInfo> = { [TASK]: info, next, other };
+    const b = new McpBridge({ socketPath, task: (id) => tasks[id] ?? null, callTimeoutMs: 2000 });
+    closers.push(() => b.close());
+    await b.listen();
+    const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object", properties: {} } });
+    b.attach((f) => {
+      if (f.type !== "mcp.list") return;
+      queueMicrotask(() =>
+        b.tools({ type: "mcp.tools", callId: f.callId, ok: true, tools: [tool("find_tools"), tool("use_tool")] }),
+      );
+    });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const lines: Record<string, unknown>[] = [];
+    output.on("data", (chunk: Buffer) => {
+      for (const l of chunk.toString().split("\n").filter(Boolean)) lines.push(JSON.parse(l));
+    });
+    const server = runMcpServer({
+      taskId: TASK,
+      socketPath,
+      token: "tok-123456789",
+      input,
+      output,
+      refreshMs: 60_000,
+      pollMs: 20,
+    });
+    const send = (msg: Record<string, unknown>) => input.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
+    const listed = async (id: number) => {
+      send({ id, method: "tools/list" });
+      await waitFor(() => lines.some((l) => l.id === id));
+      const reply = lines.find((l) => l.id === id) as { result: { tools: { name: string }[] } };
+      return reply.result.tools.map((t) => t.name);
+    };
+    // Started with no turn yet: the executor lists at its start, before any run is there to ask for.
+    send({ id: 1, method: "initialize", params: {} });
+    await listed(2);
+    // The turn comes: told at once, and the list it reads again is the run's.
+    Object.assign(info, {
+      running: true,
+      idle: false,
+      runId: "0193aaaa-0000-7000-8000-0000000000b1",
+      serverToken: SERVER_TOKEN,
+    });
+    await waitFor(() => lines.some((l) => l.method === "notifications/tools/list_changed"), 2000);
+    expect(await listed(3)).toEqual(["find_tools", "use_tool"]);
+    input.end();
+    expect(await server).toBe(0);
+    // The agent's next process, started before its turn, lists what the agent's last run had; another agent's doesn't.
+    const ask = (taskId: string, token: string) => b.handle({ taskId, token, tool: "", args: {}, kind: "list" });
+    const names = (r: Awaited<ReturnType<typeof ask>>) => (r.ok ? (r.tools ?? []).map((t) => t.name) : r.error);
+    expect(names(await ask("next", "tok-987654321"))).toEqual(["find_tools", "use_tool"]);
+    expect(await ask("other", "tok-987654321")).toMatchObject({ ok: false, idle: true });
   },
   10_000,
 );

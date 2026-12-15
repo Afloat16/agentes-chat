@@ -1,5 +1,6 @@
+import type { TFunction } from "i18next";
 import type { ConsultationStatus, MessageConsultation } from "../api/types";
-import { daysBetween, formatShortDate } from "./format";
+import { agentGrammar } from "./grammar";
 import { reachOf } from "./reach";
 import { routineReplyOf } from "./routines";
 
@@ -19,7 +20,16 @@ export const NOTICE_KINDS = [
   "work_check_in",
   "run_stopped",
   "github_event",
+  "github_check",
   "work_follow_up",
+  "channel_work",
+  "hand_off",
+  "joined",
+  "left",
+  "member_joined",
+  "first_delivery",
+  "code_session",
+  "video_result",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -43,12 +53,18 @@ export interface MessageNotice {
  * them, the agent says in its reply.
  */
 export const AGENT_ONLY_NOTICES: ReadonlySet<string> = new Set<NoticeKind>([
+  "channel_work",
   "agent_note",
   "wait_result",
   "proposal_result",
   "poll_result",
   "work_check_in",
   "work_follow_up",
+  "member_joined",
+  // The brief of a person's first delivery (ADR 0264 addendum): the agent's reply is what they read.
+  "first_delivery",
+  // A clip it started ended (ADR 0293): the clip posts by itself; a failure, the agent tells.
+  "video_result",
 ]);
 
 /** A message that is a notice only its agent reads: left out of the conversation. */
@@ -97,45 +113,42 @@ export function noticeAgentHandle(notice: MessageNotice): string | null {
 /** `wake_skipped`: the handles an agent's mention couldn't wake (ADR 0097), for the line's names. */
 export const skippedHandles = (notice: MessageNotice) => (notice.refs.agentHandles ?? "").split(",").filter(Boolean);
 
-/** An automatic line in the conversation (a notice): nothing groups with it. */
-export const isEventLine = (meta: Meta) => noticeOf(meta) !== null;
+/** Who joined or left a channel (`joined`, `left`): the members its line names, in order (`refs.members`). */
+export interface JoinLine {
+  kind: "joined" | "left";
+  members: { type: "person" | "agent"; id: string }[];
+  /** Who added them; absent when they joined by themselves. */
+  byUserId: string | null;
+}
+
+export function joinLineOf(meta: Meta): JoinLine | null {
+  const n = noticeOf(meta);
+  if (!n || (n.kind !== "joined" && n.kind !== "left")) return null;
+  const members = (n.refs.members ?? "").split(",").flatMap((ref) => {
+    const [type, id] = ref.split(":");
+    return (type === "person" || type === "agent") && id ? [{ type, id } as const] : [];
+  });
+  return { kind: n.kind === "joined" ? "joined" : "left", members, byUserId: n.refs.by ?? null };
+}
+
+/** What the server posts in its own words, whoever is stored as its author: the workspace speaking, not a voice. */
+const SYSTEM_BODIES: ReadonlySet<unknown> = new Set(["call_recap", "call_voice_capped"]);
 
 /**
- * An agent's follow-up (`follow_up`), as its line reads: the one it set ("Ari volta às 18:30 para «ver o CI»",
- * `pending` while it can still be canceled), the same once it came ("Ari voltou às 18:30…") or once canceled,
- * with its day when that isn't today ("…em 31 out às 09:00…"), and at its time the one that woke it ("Ari voltou
- * para «ver o CI»"). `about` is the agent's words, quoted in the app's sentence. `key`/`values` are the shared
- * i18n; `when.time` formats a time for the reader, in `when.locale`.
+ * A line the workspace posts itself (a call's recap, the month's voice time used up): drawn with no sender, no face,
+ * name or time header, its time in the line or card. The author it is stored with stays for data and audit.
  */
-export function followUpLine(
-  notice: MessageNotice,
-  name: string,
-  when: { time: (iso: string) => string; locale: string },
-  now = new Date(),
-) {
-  if (notice.kind !== "follow_up") return null;
-  const { at = "", about = "", state, wake } = notice.refs;
-  const otherDay = Boolean(at) && daysBetween(at, now) !== 0;
-  const values = { name, about, time: at ? when.time(at) : "", day: otherDay ? formatShortDate(when.locale, at) : "" };
-  if (wake) return { key: "chat.notice.followUpWake" as const, values, pending: false };
-  if (state === "canceled")
-    return {
-      key: otherDay ? ("chat.notice.followUpCanceledOn" as const) : ("chat.notice.followUpCanceled" as const),
-      values,
-      pending: false,
-    };
-  if (state === "done")
-    return {
-      key: otherDay ? ("chat.notice.followUpDoneOn" as const) : ("chat.notice.followUpDone" as const),
-      values,
-      pending: false,
-    };
-  return {
-    key: otherDay ? ("chat.notice.followUpOn" as const) : ("chat.notice.followUp" as const),
-    values,
-    pending: state === "pending",
-  };
-}
+export const isSystemLine = (meta: Meta) => SYSTEM_BODIES.has(meta?.bodyCode);
+
+/** An automatic line in the conversation (a notice, a system line): nothing groups with it. */
+export const isEventLine = (meta: Meta) => noticeOf(meta) !== null || isSystemLine(meta);
+
+/**
+ * A return's line (`follow_up`, ADR 0037): the agent coming back to a conversation, set (`pending`, then `done` or
+ * `canceled`) or the notice that woke it (`wake`). Never drawn in the conversation (the agent's reply says it, its run's
+ * steps keep "Agendou a volta à conversa"): the bar above the composer holds the returns still to come.
+ */
+export const isReturnLine = (meta: Meta) => (meta?.notice as { kind?: unknown } | undefined)?.kind === "follow_up";
 
 /**
  * What a person reads of a notice, on the web and the phone alike: its line (`key`/`values`) and what "Ver" opens
@@ -148,8 +161,6 @@ export interface NoticeView {
   key: string;
   values: Record<string, string>;
   detail: { words: { key: string; values: Record<string, string> } } | { content: string } | null;
-  /** A follow-up still to come: it can be canceled. */
-  pending: boolean;
   /** Someone the agent doesn't answer wrote it on GitHub: a person here may ask the agent to answer ("Pedir resposta"). */
   answer: boolean;
 }
@@ -186,9 +197,14 @@ export function githubLineKey(r: Record<string, string>) {
 
 export function noticeView(
   m: { body: string; meta?: Meta | null },
-  names: { author: string; agentByHandle: (handle: string) => string | null },
-  when: { time: (iso: string) => string; locale: string },
-  now = new Date(),
+  names: {
+    author: string;
+    agentByHandle: (handle: string) => string | null;
+    /** A member's or a person's name by id (`joined`, `left`); absent: the line names its author. */
+    nameOf?: (member: { type: "person" | "agent"; id: string }) => string | null;
+    /** The names as one list in the reader's language ("Iara, Bento e Ada"). */
+    list?: (names: string[]) => string;
+  },
 ): NoticeView | null {
   const notice = noticeOf(m.meta ?? undefined);
   if (!notice) return null;
@@ -196,7 +212,6 @@ export function noticeView(
     key,
     values,
     detail,
-    pending: false,
     answer: false,
   });
   const kind = notice.kind as NoticeKind;
@@ -219,10 +234,6 @@ export function noticeView(
       return from
         ? line("chat.notice.consultReply", { from }, detail)
         : line("chat.notice.consultReplyAnon", {}, detail);
-    }
-    case "follow_up": {
-      const followUp = followUpLine(notice, names.author, when, now);
-      return followUp ? { ...line(followUp.key, followUp.values), pending: followUp.pending } : null;
     }
     case "wake_skipped": {
       const agents = skippedHandles(notice)
@@ -261,12 +272,65 @@ export function noticeView(
       if (r.answerFor) return line("chat.notice.github.asked", values, detail);
       return { ...line(githubLineKey(r), values, detail), answer: r.outside === "1" && !r.answeredBy };
     }
+    // A check that failed on a code session's branch (ADR 0215): which, and on which pull request or commit. "Ver"
+    // opens what the check itself said and its page; the agent's reply says what it does about it.
+    case "github_check": {
+      const r = notice.refs;
+      const values = {
+        check: r.check ?? "",
+        number: r.number ?? "",
+        commit: (r.sha ?? "").slice(0, 7),
+        repo: r.repo ?? "",
+      };
+      const said = [notice.text.trim(), r.url ?? ""].filter(Boolean).join("\n\n");
+      const key = r.number ? "chat.notice.github.checkFailed" : "chat.notice.github.checkFailedCommit";
+      return line(key, values, said ? { content: said } : null);
+    }
+    // A code session's milestone, told in the conversation it was opened from (ADR 0215 §19): its pull request opened
+    // or merged, or the session closed. A session's newest one may show as its card (`newestCodeSessionNotices`).
+    case "code_session": {
+      const r = notice.refs;
+      const key =
+        r.milestone === "pr_merged"
+          ? "chat.notice.codeSession.prMerged"
+          : r.milestone === "closed"
+            ? "chat.notice.codeSession.closed"
+            : "chat.notice.codeSession.prOpened";
+      return line(key, { title: r.title ?? "", number: r.number ?? "" });
+    }
+    // Another agent's request, in the DM of the agent it went to (the apps draw it as its pair row, `handOffOf`).
+    case "hand_off": {
+      const handle = noticeAgentHandle(notice);
+      return line("chat.notice.handOff", {
+        from: handle ? (names.agentByHandle(handle) ?? handle) : "",
+        to: names.author,
+      });
+    }
+    // Who joined or left the channel: everyone's line, with who added them.
+    case "joined":
+    case "left": {
+      const join = joinLineOf(m.meta ?? undefined);
+      const who = (join?.members ?? []).map((x) => names.nameOf?.(x) ?? null).filter((x): x is string => Boolean(x));
+      const values = {
+        who: who.length > 0 ? (names.list?.(who) ?? who.join(", ")) : names.author,
+        count: String(Math.max(1, join?.members.length ?? 1)),
+      };
+      if (kind === "left") return line("chat.notice.left", values);
+      const by = join?.byUserId ? names.nameOf?.({ type: "person", id: join.byUserId }) : null;
+      return by ? line("chat.notice.joinedBy", { ...values, by }) : line("chat.notice.joined", values);
+    }
+    // A return's line is the bar's (`isReturnLine`), never one of the conversation's.
+    case "follow_up":
+    case "member_joined":
     case "proposal_result":
     case "poll_result":
     case "work_check_in":
     case "work_follow_up":
+    case "channel_work":
     case "talker_reply":
     case "run_stopped":
+    case "first_delivery":
+    case "video_result":
       return line("chat.notice.other", { name: names.author });
     default:
       kind satisfies never;
@@ -275,44 +339,18 @@ export function noticeView(
 }
 
 /**
- * Notices that only matter while they happen, left out of the conversation once over (the agent's message says the
- * rest): a follow-up that came (its line now past, and the notice that woke the agent once its turn is over: the
- * agent said something after it there, or something else came after it while the agent isn't at work, `working`
- * holding the agents at work here), and an @mention that couldn't wake an agent when the message that named it is
- * here with its own line about it (`meta.reach`). A follow-up still to come or canceled stays.
+ * Notices left out of the conversation: a return's line in every state (`isReturnLine`: the bar holds the returns
+ * still to come, the agent's reply says the rest), and an @mention that couldn't wake an agent when the message that
+ * named it is here with its own line about it (`meta.reach`).
  */
-export function settledNotices(
-  messages: readonly {
-    id: string;
-    threadId: string | null;
-    author: { type: string; id: string | null };
-    createdAt: string;
-    meta?: Meta | null;
-  }[],
-  working: ReadonlySet<string> = new Set(),
-): Set<string> {
+export function settledNotices(messages: readonly { id: string; meta?: Meta | null }[]): Set<string> {
   const out = new Set<string>();
   const byId = new Map(messages.map((m) => [m.id, m]));
-  // The latest message that isn't a notice, by place, and by place and agent.
-  const latest = new Map<string, string>();
-  for (const m of messages) {
-    if (noticeOf(m.meta ?? undefined)) continue;
-    const place = m.threadId ?? "";
-    for (const key of [place, `${place}|${m.author.type === "agent" ? m.author.id : ""}`])
-      if ((latest.get(key) ?? "") < m.createdAt) latest.set(key, m.createdAt);
-  }
   for (const m of messages) {
     const notice = noticeOf(m.meta ?? undefined);
     if (!notice) continue;
-    if (notice.kind === "follow_up") {
-      if (notice.refs.state === "done") out.add(m.id);
-      else if (notice.refs.wake && m.author.id) {
-        const place = m.threadId ?? "";
-        const said = (latest.get(`${place}|${m.author.id}`) ?? "") > m.createdAt;
-        const after = (latest.get(place) ?? "") > m.createdAt;
-        if (said || (after && !working.has(m.author.id))) out.add(m.id);
-      }
-    } else if (notice.kind === "wake_skipped") {
+    if (notice.kind === "follow_up") out.add(m.id);
+    else if (notice.kind === "wake_skipped") {
       const named = byId.get(notice.refs.messageId ?? "");
       const told = new Set(reachOf(named?.meta).map((e) => e.handle.toLowerCase()));
       const handles = skippedHandles(notice);
@@ -381,8 +419,12 @@ export function routineReportText(messages: readonly Said[], noticeId: string | 
  */
 export interface StoppedNotice {
   runId: string;
+  /** The person who stopped it, or at whose word `byAgentId` did. */
   byUserId: string;
   byName: string;
+  /** The agent that stopped it at that person's word (the right hand), and its name then. */
+  byAgentId: string | null;
+  byAgentName: string;
   label: string;
   was: "working" | "waiting" | "queued";
   reason: string | null;
@@ -399,8 +441,51 @@ export function stoppedNoticeOf(meta: Meta): StoppedNotice | null {
     runId: s(r.runId),
     byUserId: s(r.byUserId),
     byName: s(r.byName),
+    byAgentId: s(r.byAgentId) || null,
+    byAgentName: s(r.byAgentName),
     label: s(r.label),
     was,
     reason: s(r.reason) || null,
   };
+}
+
+/** Whom a stop's line names: the agent that stopped it, the viewer ("You"), another person, or nobody. */
+export type Stopper = { kind: "agent"; agentId: string } | { kind: "you" } | { kind: "person"; userId: string } | null;
+
+/**
+ * Whom a stop's line names (ADR 0128): the agent that stopped it at a person's word (the right hand) is never "you",
+ * "you" only for the person who stopped it, any other person by name, and nobody when no person did (the system: its
+ * cause says why).
+ */
+export function stopperOf(
+  stop: { byUserId?: string | null; byAgentId?: string | null },
+  meId: string | null | undefined,
+): Stopper {
+  if (stop.byAgentId) return { kind: "agent", agentId: stop.byAgentId };
+  if (!stop.byUserId) return null;
+  return stop.byUserId === meId ? { kind: "you" } : { kind: "person", userId: stop.byUserId };
+}
+
+/** Looks up a stopper's name: the agent's (`agent`) or the person's (`person`); empty or missing when not known. */
+export interface StopperNames {
+  agent: (agentId: string) => string | null | undefined;
+  person: (userId: string) => string | null | undefined;
+}
+
+/** The name a stop's line gives its stopper (`stopperOf`); null for "you", for nobody, or when the name isn't known. */
+export function stopperName(stopper: Stopper, names: StopperNames): string | null {
+  if (stopper?.kind === "agent") return names.agent(stopper.agentId) || null;
+  if (stopper?.kind === "person") return names.person(stopper.userId) || null;
+  return null;
+}
+
+/**
+ * A stop pill's sentence (web and phone, the chat's pill and the task panel): "You stopped Ada", "Lodi stopped Ada" or
+ * "Ana stopped Ada"; null when there is no one to name, and the caller's own words for the stop say it.
+ */
+export function stopLine(t: TFunction, agent: string, stopper: Stopper, names: StopperNames): string | null {
+  const { context } = agentGrammar(agent);
+  if (stopper?.kind === "you") return t("taskManager.stopped.line", { agent, context });
+  const name = stopperName(stopper, names);
+  return name ? t("taskManager.stopped.lineBy", { name, agent, context }) : null;
 }

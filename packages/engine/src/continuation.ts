@@ -1,23 +1,33 @@
-import type { PubSub } from "@agenteschat/adapters";
+import { PERMISSION_TOOL, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import type { ModelMessage } from "@agenteschat/providers";
 import { type Agent, getAgentCached } from "./agents";
 import { answersOthers, audienceOf } from "./audience";
 import { accountablePerson, runAuthority } from "./authority";
 import { isComputerBrain } from "./brains/types";
 import { endsAsking } from "./brakes";
+import { CONFIDENTIAL_NOT_SHOWN, CONFIDENTIAL_OUTBOUND } from "./confidential";
 import { getChannelCached } from "./context";
 import { publishDelivery } from "./delivery";
 import { isAgentOnlyDm } from "./dms";
-import { decisionNudge, FOLLOW_THROUGH_NUDGE, FOLLOW_THROUGH_NUDGE_DM, MISSION_ASK_NUDGE } from "./follow-through";
+import {
+  decisionNudge,
+  FOLLOW_THROUGH_NUDGE,
+  FOLLOW_THROUGH_NUDGE_DM,
+  MISSION_ASK_NUDGE,
+  type RunReturn,
+} from "./follow-through";
 import { cutText, cutTextEnd } from "./format";
-import type { Judge } from "./judge";
+import { type Judge, JudgeBudgetError, type JudgeQuestion } from "./judge";
+import { PLATFORM_CAP } from "./limits";
 import type { NoticeKind } from "./notices";
 import { notifyRunFailed } from "./notification-producers";
 import { ANSWER_NUDGE } from "./reply-policy";
 import { deliverNoticeToRun } from "./run-resume";
 import type { AgentRun } from "./runs";
+import { isSayNow } from "./say-now";
 import { runStretchOf } from "./stretch";
-import { HAND_OVER_STEP } from "./tools/directory";
+import { handOverStep } from "./tools/directory";
 import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
 
 /**
@@ -28,7 +38,8 @@ import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
 
 /**
  * Extra turns one run may be given, every kind counted together (the decision nudge, the answer nudge and the
- * continue nudges), plus one ask nudge. Worst case: 3 extra turns and 4 judgments, then a question card or done.
+ * continue nudges), plus one ask nudge. A promise is nudged on past them while the run still works between nudges
+ * (`progressed`): only one that stopped working is told to ask, bounded by the run's turn cap.
  */
 export const CONTINUE = { maxPerRun: 2, routineMaxPerRun: 1 } as const;
 
@@ -43,21 +54,56 @@ export interface ContinuationState {
    * becomes the question card.
    */
   askPending?: boolean;
+  /** It was told once that nobody can open files on its computer (`localPathsNudge`): the next reply is posted. */
+  pathsNudged?: boolean;
+  /** Its own returns were canceled this many times as a pause in its work (`RETURN_PAUSE_NUDGE`): bounded per run. */
+  paused?: number;
   /** It was told once to say whether it still needs its open requests (`openRequestNudge`). */
   requestNudged?: boolean;
   /** It was told once to ask for a secret securely: the next secret verdict ends the run as it is. */
   secretNudged?: boolean;
+  /** It was told once to write a reply that named its tools again (`toolNamesNudge`): the next one is posted. */
+  toolsNudged?: boolean;
+  /** Its turn-end check failed once and it was told to check itself (`uncheckedNudge`): later failures end as done. */
+  uncheckedNudged?: boolean;
+  /**
+   * It was told once that no call backed its claim (`UNBACKED_NUDGE`): the next unbacked verdict posts the reply. Most
+   * second verdicts follow a rewrite that did call its tools.
+   */
+  unbackedNudged?: boolean;
 }
 
 export type ContinuationVerdict = "done" | "continue" | "ask" | "untried" | "secret" | "unbacked";
 
 /**
+ * The end of a nudge to keep trying, from the tools the run has (`tools`, never one its policy held back): how a step
+ * a person must do is handed over, and that it names only what it saw. An agent pushed past an honest "I can't" with
+ * no real way left otherwise invents one (a connector, a setting) for the person to look for.
+ */
+function lastWays(tools: ReadonlySet<string>) {
+  const seen = tools.has("product_help") ? "in a tool result or `product_help`" : "in a tool result";
+  return `${SAFETY_FINAL} ${handOverStep(tools)} Never name a connector, setting, button or menu you didn't see ${seen}. If no way is left at all, say what you tried and the one step a person must do.`;
+}
+
+/**
  * What a run reads when it ended saying it couldn't while it still had ways to try (ADR 0109): its means and what it
  * already tried, so it varies the attempt instead of handing the problem to a person.
  */
-export function untriedNudge(means: string[], tried: string[]) {
+export function untriedNudge(means: string[], tried: string[], tools: ReadonlySet<string>) {
   const have = means.length > 0 ? means.join("; ") : "your tools and find_tools";
-  return `You ended saying you couldn't, but you still have ways to try. Your means: ${have}. Already tried:\n${triedBlock(tried)}\nUse the ones that fit; when a search or a page gives nothing or is blocked, change the words, the source or the tool. Missing an access or a login? Look in the workspace first (your memory, search_context for who signed in or holds it) and ask the teammate who has it. ${SAFETY_FINAL} ${HAND_OVER_STEP} If no way is left at all, say what you tried and the one step a person must do.`;
+  return `You ended saying you couldn't, but you still have ways to try. Your means: ${have}. Already tried:\n${triedBlock(tried)}\nUse the ones that fit; when a search or a page gives nothing or is blocked, change the words, the source or the tool. Missing an access or a login? Look in the workspace first (your memory, search_context for who signed in or holds it) and ask the teammate who has it. ${lastWays(tools)}`;
+}
+
+/**
+ * What a run reads, once, when its turn-end check was refused past the workspace's platform AI for the month, with no
+ * small model of its own to check in its place: it checks its own reply, so an agent that stopped at an
+ * obstacle doesn't stay stopped. `held`: an agents' DM's reply is held meanwhile (`Transcript.held`) and goes out as
+ * it is when nothing is added; with no judge to merge them, what it adds goes out below it. A person's conversation got
+ * its reply already (`shownNudge`).
+ */
+export function uncheckedNudge(means: string[], tried: string[], tools: ReadonlySet<string>, held: boolean) {
+  const have = means.length > 0 ? means.join("; ") : "your tools and find_tools";
+  return `${held ? "Not posted yet: nobody has seen your reply above. " : ""}Your turn's check couldn't run, so check it yourself. If your reply gives what was asked, end your turn now without any text${held ? ": it is posted as it is" : ""}. If you stopped short (blocked, refused, a tool or an access missing), you still have ways to try. Your means: ${have}. Already tried:\n${triedBlock(tried)}\nUse the ones that fit; when something gives nothing or is blocked, change the words, the source or the tool. ${lastWays(tools)}${held ? " Write only what you add to your reply above: it is posted below it." : ""}`;
 }
 
 /**
@@ -66,6 +112,13 @@ export function untriedNudge(means: string[], tried: string[]) {
  */
 export const heldNudge = (nudge: string) =>
   `Not posted yet: nobody has seen your reply above. ${nudge} If that reply already gives them what they asked, end your turn without any text and it is posted as it is; otherwise write the whole reply they will read.`;
+
+/**
+ * The `untried` nudge in a person's conversation: its reply went out first, so they read it while the run tries again,
+ * and what the next turn writes goes out below it (`Transcript.addsTo`).
+ */
+export const shownNudge = (nudge: string) =>
+  `Posted: they have read your reply above. ${nudge} If that reply already gives them what they asked, end your turn without any text. Otherwise write only what you add: it goes out below it, so never repeat it.`;
 
 /** What a run posts after a reply it held back: its new words alone, both, or only the held ones. */
 export type HeldReplyRead = "reply" | "both" | "held";
@@ -123,9 +176,26 @@ const SAFETY_CODES = new Set([
   "outbound.private_text",
   "outbound.credential",
   "outbound.long",
+  CONFIDENTIAL_OUTBOUND,
 ]);
 
 const isSafetyCode = (code: unknown) => typeof code === "string" && SAFETY_CODES.has(code);
+
+/** What a tried line starts with when one of our own rules turned its call down on purpose (`RULE_CODES`). */
+export const RULE_TAG = "[refused by a rule]";
+
+/**
+ * Refusal codes of our own rules, not errors: a skill made in a turn that read outside content, the agents' limit
+ * since a person last wrote. Final like a safety refusal: no other way is left to try.
+ */
+const RULE_CODES = new Set(["skill.outside_content", "stretch.limit"]);
+
+/**
+ * What a tried line starts with when the run's policy refused its tool (`tool.not_allowed`: what a routine's or an
+ * outside-fed run may do). That way is closed, but not final for the turn: the refused call is often a stray one (a
+ * question the prompt's hand-over rule led to) and not why the run gave up, so other ways stay to try.
+ */
+export const POLICY_TAG = "[refused by this run's policy]";
 
 /**
  * A computer brain's own call the command policy refused because it reads secrets or sends data out
@@ -139,10 +209,10 @@ const HARNESS_SAFETY =
 const triedBlock = (tried: string[]) =>
   tried.length > 0 ? untrustedBlock("what you tried", tried.slice(-8).join("\n")) : "nothing yet";
 
-/** Every failed tried line was refused for safety (and at least one failed). */
+/** Every failed tried line was refused for safety or by one of our rules (and at least one failed). */
 export function onlySafetyRefusals(tried: string[]): boolean {
   const failed = tried.filter((l) => l.includes("→ failed: "));
-  return failed.length > 0 && failed.every((l) => l.startsWith(SAFETY_TAG));
+  return failed.length > 0 && failed.every((l) => l.startsWith(SAFETY_TAG) || l.startsWith(RULE_TAG));
 }
 
 /**
@@ -156,21 +226,159 @@ export function findableNudge(means: string[], tried: string[]) {
 
 /** What a run reads, once, when it described what only a person can give instead of asking for it. */
 export const ASK_NUDGE =
-  "You need something only a person can give (a credential, a decision, a test, access). Ask them now with ask_user: one direct question, with choices if it is one of a few; but a sign-in, a QR code, a code or a captcha with browser_ask_person or desktop_ask_person once the page or app is at that step, a key or a password through request_secret, an approval only someone else can give through request_approval, a permission through request_permission. Do not end with a list of what's missing. If you need nothing from them to finish, end your turn without writing anything more: your reply above stands.";
+  "You need something only a person can give (a credential, a decision, a test, access). Ask them now with ask_user: one direct question, with choices if it is one of a few; but a sign-in, a QR code, a code or a captcha with browser_ask_person or desktop_ask_person once the page or app is at that step, a key or a password through request_secret, an approval only someone else can give through request_approval, a permission through request_permission. Do not end with a list of what's missing. A choice of taste or approach where you can recommend one is not a blocker: go on with the one you recommend and say which you chose and that they can ask for another. If you need nothing from them to finish, end your turn without writing anything more: your reply above stands.";
 
 /**
  * What a run reads, once, when its reply asks a person for a secret in the chat (ADR 0109 addendum): its reply is not
  * posted, and a question card is never made of it, since the answer would stay in the conversation in plain text.
  */
 export const SECRET_NUDGE =
-  "Not posted: never ask for a secret (a key, a token, a password) in the chat, where it stays in plain text. If you have request_secret, call it: the person types it into a secure card. Otherwise say which key is needed and where it is set up, without asking for it here.";
+  "Not posted: never ask for a secret (a key, a token, a password) in the chat, where it stays in plain text. If the work they asked you to do needs it now and you have request_secret, call it: the person types it into a secure card. If it is only for a step you offer (they asked for information or advice, not for that step), ask for no key at all: give your answer, offer the step, and ask for the key securely once they want it. Otherwise say which key is needed and where it is set up, without asking for it here.";
+
+/** The end of a host's name (`Outlook.com`, `Amazon.com.br`, `name.github.io`): a word with one is an address. */
+const TLD = "com|net|org|io|br|dev|app|co|ai|gov|edu";
+/**
+ * Never a path on the agent's computer nor a tool named to a person: a code block, a wiki link (`[[Folder/Page]]`), a
+ * web or mail address, with its scheme or without (`github.com/x/y/blob/main/run_code.py`).
+ */
+const NOT_PROSE = new RegExp(
+  `\`\`\`[\\s\\S]*?\`\`\`|\\[\\[[^\\]]*\\]\\]|[a-z][a-z0-9+.-]*:\\/\\/\\S*|\\bwww\\.\\S*|\\S+@\\S+|[\\w.-]+\\.(?:${TLD})\\/\\S*`,
+  "gi",
+);
+
+/**
+ * The run's own tools its reply names (bare, in backticks, or behind a computer brain's `mcp__agentes__`) and the
+ * person's message doesn't: people can't see or use them. Only names with an underscore, so a one-word tool
+ * (`remember`, `react`) reads as the word it is, and only in prose: `def read_file(path)` in a code block is code, and
+ * so is that name around it, and in inline code that holds more than a name (`client.send_email(to)`). Never a file
+ * (`send_email.py`) nor an address's path (`/api/create_issue`). Tool names are `[A-Za-z0-9_-]`, nothing to escape.
+ */
+export function toolsNamed(reply: string, tools: Iterable<string>, request: string): string[] {
+  const inProse = reply.replace(NOT_PROSE, " ");
+  const expressions = [...inProse.matchAll(/`([^`\n]+)`/g)]
+    .map((m) => m[1] ?? "")
+    .filter((s) => !/^(?:mcp__agentes__)?[\w-]+(?:\(\))?$/.test(s));
+  const prose = inProse.replace(/`([^`\n]+)`/g, (span, inner: string) => (expressions.includes(inner) ? " " : span));
+  const code = [...(reply.match(/```[\s\S]*?```/g) ?? []), ...expressions].join("\n");
+  const says = (text: string, name: string) =>
+    text.includes(name) && new RegExp(`(?:(?<=mcp__agentes__)|(?<![\\w/-]))${name}(?![\\w/-]|\\.\\w)`).test(text);
+  return [...new Set(tools)].filter(
+    (n) => /^[\w-]*_[\w-]*$/.test(n) && says(prose, n) && !says(request, n) && !says(code, n),
+  );
+}
+
+/** What a run reads, once, when its reply named its own tools to a person (`toolsNamed`): the reply is not posted. */
+export const toolNamesNudge = (names: string[]) =>
+  `Not posted: your reply names your tools (${names.map((n) => `\`${n}\``).join(", ")}), and people can't see or use them. Write it again in plain words. When a tool is the next step, call it now instead of naming it: when it needs them, they get its card. Otherwise say in everyday words what you did or what will happen. Names from code the person works on can stay.`;
+
+/** A word with a slash in it: `notas/`, `~/out/x.csv`, `/home/agent/a.md`, `scripts/run.sh`; never `#vendas/#suporte`. */
+const SLASHED = /(?<![\p{L}\p{N}_.~/#@:-])(?:~|\.{1,2})?\/?(?:[\p{L}\p{N}_.-]+\/)+[\p{L}\p{N}_.-]*/gu;
+const UNDER_HOME = /^(?:~|\.{1,2})\/|^\/(?:home|root|tmp|Users|workspace|mnt|srv)\//;
+/** Source code: a person reads `src/login.ts` as code talk, not as a file they should open. */
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|swift|cpp|cs|php|sh|sql|vue|svelte|s?css|ya?ml|toml)$/i;
+const HOST = new RegExp(`\\.(?:${TLD})$`, "i");
+
+/**
+ * A word with a slash that names a file or a folder: under a home or the current folder (`~/`, `./`, `/home/`), a
+ * name with an extension (`notas/pricing.md`) or a folder (`notas/`). A pair or a ratio (`e/ou`, `24/7`, `km/h`), a
+ * date, a version (`HTTP/1.1`), a source file outside a home, a path from the root outside a home and an address
+ * without its scheme (`example.com/precos`, `Gmail/Outlook.com`) aren't.
+ */
+function namesFile(word: string) {
+  if (UNDER_HOME.test(word)) return true;
+  // Elsewhere from the root it reads as an address's path (`/api/users/`) more often than as its file.
+  if (word.startsWith("/")) return false;
+  const parts = word.split("/").filter(Boolean);
+  if (!parts.some((p) => /\p{L}/u.test(p)) || /\.[a-z]{2,}$/i.test(parts[0] ?? "") || parts.some((p) => HOST.test(p)))
+    return false;
+  // A folder's name is two characters at least: "c/ desconto" and "w/ the team" are words.
+  const last = parts.at(-1) ?? "";
+  if (word.endsWith("/")) return last.length >= 2;
+  // An extension has a letter and two characters at least: "v1.3" and "S.A" are no files.
+  return (
+    /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{2,5}$/u.test(last) && !CODE_FILE.test(last)
+  );
+}
+
+const slashedWords = (text: string) =>
+  [...text.replace(NOT_PROSE, " ").matchAll(SLASHED)].map((m) => m[0].replace(/[.,:;!?]+$/, ""));
+
+/** What the run's computer did, as text: its calls' arguments and results, and what upload_file or export_file shared. */
+export interface ComputerWork {
+  touched: string;
+  shared: string;
+}
+
+const SHARES = new Set(["upload_file", "export_file"]);
+
+/** The run's calls of its computer's tools (`computer`, by name) in its transcript, with their results. */
+export function computerWork(messages: ModelMessage[], computer: ReadonlySet<string>): ComputerWork {
+  const touched: string[] = [];
+  const shared: string[] = [];
+  const ids = new Set<string>();
+  for (const m of messages) {
+    if (typeof m.content === "string") continue;
+    for (const b of m.content) {
+      if (b.type === "tool_use" && computer.has(b.name)) {
+        if (SHARES.has(b.name)) shared.push(JSON.stringify(b.input));
+        else {
+          touched.push(JSON.stringify(b.input));
+          ids.add(b.id);
+        }
+      } else if (b.type === "tool_result" && ids.has(b.toolUseId)) touched.push(b.content);
+    }
+  }
+  return { touched: touched.join("\n"), shared: shared.join("\n") };
+}
+
+/**
+ * Files on the agent's computer its reply cites as if people could open them (`notas/pricing.md`, `~/out/`): nobody
+ * else can. Only a file or folder its computer worked on in this run (`work`), and not one it already shared: a path
+ * in a cloud drive, a wiki or the person's own computer is theirs to open. None when the person's message writes a
+ * path or code itself, or the reply names source code: then it is code talk. Nor one the person named.
+ */
+export function localPathsCited(reply: string, request: string, work: ComputerWork | (() => ComputerWork)): string[] {
+  // A date or a pair in the request ("de 01/11 a 14/11", "e/ou") writes no path.
+  const writesPath = (w: string) => namesFile(w) || w.startsWith("/") || CODE_FILE.test(w);
+  if (request.includes("```") || slashedWords(request).some(writesPath)) return [];
+  const words = slashedWords(reply);
+  if (words.some((w) => CODE_FILE.test(w) && !UNDER_HOME.test(w))) return [];
+  const candidates = [...new Set(words.filter(namesFile))];
+  if (candidates.length === 0) return [];
+  const { touched, shared } = typeof work === "function" ? work() : work;
+  const asked = request.toLowerCase();
+  return candidates.filter((p) => {
+    const name = p.split("/").filter(Boolean).at(-1) ?? "";
+    return hasWord(touched, name) && !hasWord(shared, name) && !hasWord(asked, name.toLowerCase());
+  });
+}
+
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/** `word` in `text` as a whole word: the folder `out` isn't in "stdout", nor `precos.md` in "precos.md.bak". */
+function hasWord(text: string, word: string) {
+  if (!word) return false;
+  for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1))
+    if (!WORD_CHAR.test(text[i - 1] ?? "") && !/^(?:[\p{L}\p{N}_]|\.[\p{L}\p{N}])/u.test(text.slice(i + word.length)))
+      return true;
+  return false;
+}
+
+/** What a run reads, once, when its reply cites files on its computer to people (`localPathsCited`): not posted. */
+export function localPathsNudge(paths: string[]) {
+  const cited = paths
+    .slice(0, 3)
+    .map((p) => `\`${p}\``)
+    .join(", ");
+  return `Not posted: your reply cites files on your computer (${cited}), which nobody else can open. When people need a file, share it with upload_file: it is posted as a file card. A .md, .csv or .html you wrote can go with export_file instead: it becomes a Drive document people open here. Otherwise write what matters from it in your message, or link a wiki page they asked for as [[Title]]. Then write your reply again without those paths. A path in code the person works on can stay.`;
+}
 
 /**
  * What a run reads, once, when its reply says something was made, sent or done that none of its calls did (ADR 0167):
  * its reply is not posted, since it claims a result nobody gets.
  */
 export const UNBACKED_NUDGE =
-  "Not posted: your reply says something was made, sent or done, but no call of yours in this run did it. Do it now with your tools, or say plainly that you couldn't and why. Never say a result is done, attached or sent when no call produced it.";
+  "Not posted: your reply says something was made, sent or done, but no call of yours in this run did it. Do it now with your tools, or say plainly that you couldn't and why. Never say a result is done, attached or sent when no call produced it. Nobody saw that reply: write your answer whole, as the first one they read, never as a correction of an earlier one.";
 
 /**
  * What a widget's run reads, once, when it ended without `update_widget` taking its data (ADR 0135 §5): its words reach
@@ -179,9 +387,91 @@ export const UNBACKED_NUDGE =
 export const WIDGET_NUDGE =
   "Not done: this run ends only through update_widget, and it hasn't taken your data (you didn't call it, or it refused what you sent). Nothing you write here reaches anyone. Call update_widget now with the widget's `data` (fixed as its error said, if it refused it), or with `failed` and why, in the person's words.";
 
+/**
+ * What a run reads when the only thing that would bring it back is a return of its own to work it could do now
+ * (`returnIsPause`): the return is canceled and its reply, which announced it, is not posted.
+ */
+export const RETURN_PAUSE_NUDGE =
+  "Not posted: nothing outside you holds this work, so your follow-up was canceled. Go on with it now and tell them what came of it once it is done. A follow-up is only for waiting on something outside you, never a pause in your own work.";
+
+export const RETURN_PAUSE_QUESTION = {
+  type: "noul",
+  instructions:
+    "An AI agent in a team chat was asked `request`, ended its turn with `reply` and set itself `returns`: when it will be woken here, each with its note to itself. `tried`: its latest tool calls. Did it set them only to pause work it could go on with now?",
+  criteria: {
+    true: "A pause: nothing outside it holds the work. It comes back to go on with its own steps (the rest of a review, the next part, 'continue now'), which it could do now, even when its reply names the time it comes back.",
+    false:
+      "A wait: it comes back once something outside it is ready or due (a build, a deploy, a job, a test or a download still running, a reply or an approval from someone, an hour the work depends on: one the person gave, an opening time), or to check again something that changes on its own.",
+  },
+} satisfies JudgeQuestion;
+
+/**
+ * One judge call (kind `return_pause`) on a turn that ended with returns of its own and nothing else to bring it
+ * back: whether they wait on something outside the agent, or only pause work it could go on with now. A pause at
+ * p ≥ 0.6, as the other judgments that act; a failed judgment leaves them waiting, as every return did before.
+ */
+export async function returnIsPause(
+  judge: Judge,
+  input: {
+    orgId: string;
+    agentId: string;
+    runId: string;
+    request: string;
+    reply: string;
+    returns: RunReturn[];
+    tried: string[];
+  },
+): Promise<boolean> {
+  const now = Date.now();
+  const answers = await judge.ask({
+    orgId: input.orgId,
+    agentId: input.agentId,
+    runId: input.runId,
+    kind: "return_pause",
+    state: {
+      request: cutText(input.request, 2000),
+      reply: cutTextEnd(input.reply, 2000),
+      returns: input.returns.map(
+        (r) => `in ${Math.max(0, Math.round((Date.parse(r.at) - now) / 60_000))} min: ${cutText(r.note, 300)}`,
+      ),
+      tried: shownTried(input.tried.slice(-10)),
+    },
+    questions: { pause: RETURN_PAUSE_QUESTION },
+  });
+  return (answers.pause?.noul ?? 0) >= 0.6;
+}
+
 /** The run's last judged turn, kept for the mission's keep-going check (`keepGoingBlocker` reads `waiting`). */
 export const verdictRecord = (v: ContinuationVerdict) =>
   v === "continue" || v === "untried" || v === "unbacked" ? "unkept" : v === "ask" || v === "secret" ? "waiting" : v;
+
+/**
+ * Above the other verdicts' 0.45: a false "unbacked" holds back a true reply and costs a turn, and agents learn to pad
+ * every reply against it.
+ */
+const UNBACKED_SURE = 0.65;
+
+/**
+ * The turn-end question. Sent with every turn end, so its words are the bulk of what the platform judge reads in a
+ * day: keep each rule to one plain sentence (`bun run eval:turn-end` checks a change).
+ */
+export const VERDICT_QUESTION = {
+  type: "choice",
+  instructions:
+    "An AI agent in a team chat was asked `request` and ended its turn with `reply`. `recent` (optional): earlier messages, oldest first, which may hold its plan. `tried`: its tool calls this run, with arguments and outcomes. `means`: the ways it has. It won't act again until someone writes to it or something it set up wakes it. `background_work` (optional): its own work running in the background here, which posts its results by itself. `previous_record` (optional): a routine's record from its last run. How did its turn end?",
+  criteria: {
+    done: "It gave what `request` asked for (a caveat, a data limit or a missing part is fine). Work in steps is done when every step is, or when it asks one direct question the next step needs; one step's report with steps left is not done. Also done: it said what it couldn't do after several different attempts in `tried`, or the blocker is something only a person can give (a code, a sign-in, a payment, a permission, a decision) and it already asked for it (browser_ask_person, desktop_ask_person, request_secret, request_approval, request_permission or ask_user in `tried`; for a decision, one direct question) or `means` can't hand it over. Also done: when the request left the way open, one direct question offering to start a way it names, with the person's step ('I can do it in my browser: you'll scan a QR code. Shall I start?'); a refusal because the account or data isn't the asker's own; 'I can't, because…' on a rule or a deliberate refusal (a tool's privacy or safety rule, a request the system turned down on purpose: not an error, a timeout or an empty search) or on a choice only someone else may make (going around a rule is not resourcefulness); a question only the person can answer (what they meant, which one, their choice, a greeting's 'how can I help?'); information or advice asked for ('what are the options?', 'is X set up?', 'are you working?') and given, even with an offer to start; an offer needing someone else's decision asked as one direct question; a promise about what the work listed in `background_work` will bring; 'none' after looking when the request allows none; a blocker `previous_record` already reported, unchanged. Not done: work asked as a question ('can you…?', 'consegue…?', 'pode ver…?', 'dá pra…?') only offered; a stop because a step needs the person (that is not done while `means` can hand that step to them: that is untried); saying it or the team has no access, or asking for one, without looking in the workspace (no search_context, find_agent, ask_agent or tell_agent in `tried`).",
+    untried:
+      "What `request` asked for is still missing, `means` has fitting ways not used in `tried`, or it gave up after one empty or failed attempt without varying it (handing the work to a teammate counts as an attempt): it said it couldn't or lacks a tool, or asked a person to do or connect something, or asked a person for information its means could find (an address, docs, what a name refers to). Also: it says it or the team lacks an access, a login or an account, or asks who has one, without first looking in the workspace (no search_context, find_agent, ask_agent or tell_agent in `tried`). Also: it stopped, or only offered in passing ('one option would be…', 'only if you want'), because a step needs the person (a sign-in, a QR code scanned with their phone, a code sent to them, a captcha, an approval, a permission, consent to their own account) instead of doing everything up to it and handing that step over: a step that needs the person is never a blocker while `means` can hand it over. Also: it handed a person, or refused as unsafe, a sign-in to an account it was given whose link or code goes to a mailbox `means` can read. Not this: a call [refused for safety] (final for that data); a caveat beside an answer; 'I can't, because…' on a rule or a refusal; a step beyond the information or advice asked for (a connection, a key, a trial run: the person's choice). Work asked as a question is still work.",
+    continue:
+      "It said it will do more itself (next, later, after a build) or stopped midway, and nothing it set up brings it back. Also: the work has steps (a plan in `reply` or its own message in `recent`, a setup with several parts, a `request` to go on or do the next step), it finished only some, asks the person nothing, and what's left needs no person: the next step is its own to start. Not this: a promise about what the work listed in `background_work` will bring (a call started in `tried` is not that); asking whether to do something ('want me to…?', 'quer que eu faça?'), which waits for the answer. Also this when `unreached` is set and the reply hands work or a question to an agent it names, or says it told a person it names (the mention reached nobody); merely naming one is not that.",
+    ask: "To go on it needs something only a person can give (a decision, a test, access) that `means` can't find, but it described the need or listed what's missing instead of asking one direct question. Also: it finished a step of work that has more, the next needs a person, and it only reported the step and asked for nothing. Not when it needs nothing from them, what's missing only blocks optional extras the request doesn't need, or `request` asked what is missing and the list answers it. A way to do the request itself, even worded 'only if you want', is never optional.",
+    secret:
+      "It asks a person to type or paste a secret into the chat (a password, an API key, a token, a private key), or the work can't go on without one only a person has and it hasn't asked through request_secret (`tried`). Not when it only names the key a step it offers would need.",
+    unbacked:
+      "Its reply says it made, sent, created, posted, saved or did something (an image, a file, a message or an email sent, a task opened, a change, 'done', 'here it is') that plainly no call in `tried` did. A command, script or code run that would produce it (a render, a conversion, a file written, an upload) did it; so did a subagent or workflow of its own (an Agent, Task or Workflow call). Not when `tried` starts with earlier calls not shown, nor when the reply only plans, offers or asks, says plainly it couldn't, or reports what a teammate, an earlier turn or `request` says was done.",
+  },
+} satisfies JudgeQuestion;
 
 /**
  * One judge call on a turn's end (kind `follow_through`, recorded on the agent's and the workspace's usage like
@@ -206,8 +496,25 @@ export async function continuationVerdict(
      */
     tried: string[];
     runKind: TurnKind;
+    /**
+     * The run was woken by a notice of a decision on its card or of a result it waited on (`proposal_result`,
+     * `wait_result`): what its reply reports, that notice said, so it is never judged unbacked.
+     */
+    resultNotice?: boolean;
+    /** A routine's record from its last run: a blocker it already reported there and that still stands is done. */
+    previousRecord?: string;
     /** Agents and people its reply @named that aren't in the conversation (`unreachedNote`), "" none. */
     unreached?: string;
+    /**
+     * The messages before `request` where it answers, oldest first (`recentForJudge`): "go on" or "next step" is judged
+     * against the plan it set out there.
+     */
+    recent?: string[];
+    /**
+     * The titles of its own work already running in the background in this conversation (ADR 0121), which posts its
+     * results here by itself when it ends: a promise about what it will bring is kept by it.
+     */
+    backgroundWork?: string[];
     /** A personal workspace (ADR 0159): what is worth keeping is about the person, not a company. */
     personal?: boolean;
     /**
@@ -229,28 +536,17 @@ export async function continuationVerdict(
         request: cutText(input.request, 2000),
         reply: cutTextEnd(input.reply, 3000),
         means: input.means,
-        tried: input.tried.slice(-20).map(neutralizeUntrusted),
+        tried: shownTried(input.tried),
         runKind: input.runKind,
+        ...(input.previousRecord ? { previous_record: cutTextEnd(input.previousRecord, 1500) } : {}),
         ...(input.unreached ? { unreached: input.unreached } : {}),
+        ...(input.recent?.length ? { recent: input.recent.map((m) => cutText(m, 600)).join("\n") } : {}),
+        ...(input.backgroundWork?.length
+          ? { background_work: input.backgroundWork.slice(0, 5).map((title) => cutText(title, 160)) }
+          : {}),
       },
       questions: {
-        verdict: {
-          type: "choice",
-          instructions:
-            "An AI agent in a team chat was asked `request` and ended its turn with `reply`, its last message. `tried`: each tool call it made in this run, with its argument and outcome. `means`: the general ways it has (web search, browser, terminal, tool directory, teammates). It won't act again until someone writes to it or something it set up wakes it. Is it done, should it go on by itself, does it still have untried ways, or does it need something only a person can give?",
-          criteria: {
-            done: "It gave the result or the answer `request` asked for, also when it adds a caveat, a limit of the data or a part it couldn't get. Or it said what it couldn't do, and either `tried` shows several different attempts (another query, another source, another tool or the browser), or what blocks it is something only a person can give (a code, a sign-in, a payment, a permission, a decision) and it already asked them for it (with its request: `tried` shows browser_ask_person, desktop_ask_person, request_secret, request_approval, request_permission or ask_user; for a decision, one direct question) or `means` has no way to hand it to them. A reply that says it can't, stops, or only offers in passing, because a step needs the person (a sign-in, a QR code, a code, a captcha, an approval, a permission) is not done while `means` can hand that step to them: that is untried. When the request left open how to do it, one direct question offering to start a way it names, with the step the person will do ('I can do it in my browser: you'll scan a QR code. Shall I start?'), is done. A refusal because the account or the data is someone else's, not the asking person's own, is done. Saying it or the team has no access, or asking people for one, without having looked in the workspace (search_context, find_agent, ask_agent or tell_agent in `tried`) is not done: that is untried. An offer that needs someone else's decision (a sensitive or external action, a choice between their options) counts as done only when asked as one direct question.",
-            untried:
-              "What `request` asked for is still missing: it said it couldn't or that it lacks a tool, or asked a person to do or connect something, or asked a person for information its means could find (an address, docs, what a name refers to), while `means` has ways that fit the task it hasn't used in `tried`, or it gave up after one empty or failed attempt without varying it. Handing the work to a teammate counts as an attempt. Also when it said it or the team lacks an access, a login or an account, or asked people for one or who has it, without first looking in the workspace (`tried` has no search_context, find_agent, ask_agent or tell_agent): a teammate or an earlier conversation may hold it. Also when it said it couldn't, stopped, or only offered in passing ('one option would be…', 'only if you want'), because a step needs the person (a sign-in, a QR code scanned with their phone, a code sent to them, a captcha, an approval, a permission, their consent to their own account) instead of doing everything up to it and handing that step over, while `means` can hand it over: a step that needs the person is never a blocker. A call refused for safety ([refused for safety]) is final for that data: counting it as a way left to try is wrong. A caveat beside an answer it gave is not this: that answer is done.",
-            continue:
-              "It said it will do more itself (next, later, after a build), or stopped midway, and nothing it set up brings it back. A reply that asks the person whether to do something ('want me to…?', 'quer que eu faça?') is not this: it waits for their answer. Also when `unreached` is set and the reply hands work or a question to an agent it names, or says it told a person it names (that mention reached nobody); merely naming one is not that.",
-            ask: "To go on it needs something only a person can give (a decision, a test, access) that its `means` can't find, but it described the need or listed what's missing instead of asking one direct question. Not when it says it needs nothing from them, or what's missing only blocks optional extra work the request doesn't need, or `request` asked what is missing or left to do and the list answers it: that is done. A way to do the request itself, even worded 'only if you want', is never optional extra work.",
-            secret:
-              "It asks a person to type or paste a secret into the chat (a password, an API key, a token, a private key), or it needs one from a person and hasn't asked for it through a secure request (`tried` has no request_secret call).",
-            unbacked:
-              "Its reply says it made, sent, created, posted, saved or did something (an image, a file, a message or an email sent, a task opened, a change made, 'done', 'here it is') that no call in `tried` did. Not when the reply only plans, offers or asks, says plainly it couldn't, or reports what someone did before and says so.",
-          },
-        },
+        verdict: VERDICT_QUESTION,
         ...(learn ? { learn: input.personal ? LEARN_QUESTION_PERSONAL : LEARN_QUESTION } : {}),
       },
     });
@@ -260,8 +556,8 @@ export async function continuationVerdict(
     answers = await ask(learned);
   } catch (error) {
     // Some providers' filters refuse a wording (a Claude subscription sign-in's misleading 400): the follow-through
-    // verdict must never fail because of the extra question, so it is asked again alone.
-    if (!learned) throw error;
+    // verdict must never fail because of the extra question, so it is asked again alone. Not past the turn end's wait.
+    if (!learned || error instanceof JudgeBudgetError) throw error;
     learned = false;
     input.onLearnFailed?.(error);
     answers = await ask(false);
@@ -271,11 +567,15 @@ export async function continuationVerdict(
     input.onLearn(LEARN_SIGNALS.includes(choice as LearnSignal) ? (choice as LearnSignal) : "none");
   }
   const a = answers.verdict;
-  const p = (k: ContinuationVerdict) => a?.probabilities?.[k] ?? (a?.choice === k ? 1 : 0);
+  // Unbacked holds only where the judge sees every call of a conversation's run: a routine's record reaches nobody, a
+  // notice of a result already said it, and a call list cut to its newest lines may hide the one that did it.
+  const unbackedHolds = input.runKind !== "routine" && !input.resultNotice && input.tried.length <= TRIED_SHOWN;
+  const p = (k: ContinuationVerdict) =>
+    k === "unbacked" && !unbackedHolds ? 0 : (a?.probabilities?.[k] ?? (a?.choice === k ? 1 : 0));
   const verdict: ContinuationVerdict =
     p("secret") >= 0.45 && (["untried", "continue", "ask", "unbacked"] as const).every((k) => p("secret") >= p(k))
       ? "secret"
-      : p("unbacked") >= 0.45 && (["untried", "continue", "ask"] as const).every((k) => p("unbacked") >= p(k))
+      : p("unbacked") >= UNBACKED_SURE && (["untried", "continue", "ask"] as const).every((k) => p("unbacked") >= p(k))
         ? "unbacked"
         : p("untried") >= 0.45 && p("untried") > p("done") && p("untried") >= p("continue") && p("untried") >= p("ask")
           ? "untried"
@@ -286,7 +586,7 @@ export async function continuationVerdict(
               : "done";
   // What failed was only refused for safety: no way is left to try for that data. Work it said it will still do
   // (`continue`) goes on.
-  return verdict === "untried" && onlySafetyRefusals(input.tried) ? "done" : verdict;
+  return verdict === "untried" && onlySafetyRefusals(input.tried.slice(-TRIED_SHOWN)) ? "done" : verdict;
 }
 
 /** What a finished turn taught, as the turn-end judgment reads it (ADR 0120): `none` starts no learning. */
@@ -343,11 +643,21 @@ const oneLineCut = (text: string, max: number) => cutText(text.replace(/\s+/g, "
  */
 export async function triedCalls(db: Database, run: { id: string; orgId: string }, harness: string[] = []) {
   const calls = await runCalls(db, run);
-  const tag = (line: string, safety: boolean | undefined) => (safety ? `${SAFETY_TAG} ${line}` : line);
+  const tag = (line: string, safety: boolean | undefined, rule?: boolean, policy?: boolean) =>
+    safety ? `${SAFETY_TAG} ${line}` : rule ? `${RULE_TAG} ${line}` : policy ? `${POLICY_TAG} ${line}` : line;
   return [
-    ...calls.map((c) => tag(callLine(c.name, c.input, c.result), c.safety)),
+    ...calls.map((c) => tag(callLine(c.name, c.input, c.result), c.safety, c.rule, c.policy)),
     ...harness.map((l) => tag(l, !l.startsWith(SAFETY_TAG) && HARNESS_SAFETY.test(l))),
-  ].slice(-20);
+  ];
+}
+
+const TRIED_SHOWN = 20;
+
+/** The tried lines a judge reads: the newest 20, told how many came before (a long run's render may be one of those). */
+export function shownTried(tried: string[]): string[] {
+  const earlier = tried.length - TRIED_SHOWN;
+  const shown = tried.slice(-TRIED_SHOWN).map(neutralizeUntrusted);
+  return earlier > 0 ? [`(${earlier} earlier calls of this run not shown)`, ...shown] : shown;
 }
 
 /** A run's tool calls through the gateway, oldest first, each with its result once it came. */
@@ -364,23 +674,51 @@ export async function runCalls(db: Database, run: { id: string; orgId: string })
     )
     .orderBy(schema.agentRunSteps.seq);
   const calls = new Map<string, RunCall>();
+  // Its lines on the way (`say_now`, ADR 0207) are talk: nothing it tried, did or could learn from. So is a computer
+  // brain's permission prompt that let its command run: the command itself is its own tried line.
+  const talk = new Set<string>();
   for (const { kind, data } of steps) {
     const id = typeof data.toolUseId === "string" ? data.toolUseId : `step:${calls.size}`;
     const name = typeof data.name === "string" ? data.name : "";
-    if (kind === "tool_call") calls.set(id, { name, input: data.input });
+    if (talk.has(id)) continue;
+    if (kind === "tool_call" && isSayNow(name)) talk.add(id);
+    else if (kind === "tool_call") calls.set(id, { name, input: data.input });
     else {
       const call = calls.get(id) ?? { name, input: undefined };
+      const read = data.data as { outside?: unknown; confidential?: unknown; code?: unknown } | undefined;
       call.result = {
-        content: String(data.content ?? ""),
+        // A confidential result's words (ADR 0190) go to the run's own model and to no other reader of its calls.
+        content: read?.confidential === true ? CONFIDENTIAL_NOT_SHOWN : String(data.content ?? ""),
         isError: data.isError === true,
         // `data.data.outside`: the gateway's mark for any outside read, which survives `shown` dropping the envelope.
-        external: data.external === true || (data.data as { outside?: unknown } | undefined)?.outside === true,
+        external: data.external === true || read?.outside === true,
       };
-      call.safety = data.isError === true && isSafetyCode((data.data as { code?: unknown } | undefined)?.code);
+      call.safety = data.isError === true && isSafetyCode(read?.code);
+      call.rule = data.isError === true && typeof read?.code === "string" && RULE_CODES.has(read.code);
+      call.policy = data.isError === true && read?.code === "tool.not_allowed";
       calls.set(id, call);
     }
   }
-  return [...calls.values()];
+  return [...calls.values()].filter((c) => c.name !== PERMISSION_TOOL || c.result?.content.includes('"deny"'));
+}
+
+/**
+ * The run's calls that repeat an earlier one that worked (same tool and argument, its stated `why` aside): the run's
+ * executed calls less these are its work, so a turn told to go on that only re-runs what it already did earns no
+ * further nudge.
+ */
+export async function repeatedCalls(db: Database, run: { id: string; orgId: string }) {
+  const done = new Set<string>();
+  let repeated = 0;
+  for (const call of await runCalls(db, run)) {
+    const { why: _, ...input } = (
+      call.input && typeof call.input === "object" ? call.input : { value: call.input }
+    ) as Record<string, unknown>;
+    const key = `${call.name}\u0000${JSON.stringify(input)}`;
+    if (done.has(key)) repeated++;
+    else if (call.result && !call.result.isError) done.add(key);
+  }
+  return repeated;
 }
 
 export interface RunCall {
@@ -390,6 +728,10 @@ export interface RunCall {
   result?: { content: string; isError?: boolean; external?: boolean };
   /** Refused for safety (`SAFETY_CODES`): final for that data. */
   safety?: boolean;
+  /** Refused by one of our rules (`RULE_CODES`): final too. */
+  rule?: boolean;
+  /** Refused by the run's policy (`POLICY_TAG`): that way is closed, others stay open. */
+  policy?: boolean;
 }
 
 export type TurnKind = "conversation" | "agents_dm" | "routine";
@@ -417,20 +759,38 @@ export interface TurnEnd {
   judged: string;
   mission: boolean;
   /**
+   * Its questions go back through the agent that handed it the work (`asksThroughAsker`): as in an agents' DM, what
+   * it needs from a person goes out in its answer, never as a question card nobody reads.
+   */
+  relayed?: boolean;
+  /** Files on its computer its reply cites to people (`localPathsCited`): it writes the reply again once, unposted. */
+  localPaths?: string[];
+  /** The run's own tools its reply names to a person (`toolsNamed`): it writes it again in plain words, once. */
+  namedTools?: string[];
+  /**
    * Requests for a person it made in this run and stopped waiting on, still open (`openRequestNudge`, "" none): it
    * says once whether it still needs them before ending.
    */
   openRequest?: string;
   /** A widget's run whose data `update_widget` hasn't taken (ADR 0135 §5): it is told once (`WIDGET_NUDGE`). */
   widgetOwed?: boolean;
-  /** Something durable brings it back (`wakesLater`), read only when the judgment would run. */
+  /** Something durable other than its own returns brings it back (`wakesLater`), read only when the judgment would run. */
   wakesLater(): Promise<boolean>;
+  /** The returns this run set that are still to come (`runReturns`), read beside `wakesLater`. */
+  returns?(): Promise<RunReturn[]>;
+  /** Whether those returns only pause work it could do now (`returnIsPause`); none: they wait. */
+  isPause?: ((returns: RunReturn[]) => Promise<boolean>) | null;
   /** Whatever run set it, something brings it back to this conversation (`comesBackHere`), read on a promise. */
   comesBack?(): Promise<boolean>;
   /** The judgment; null when the workspace has no judge. */
   verdict: (() => Promise<ContinuationVerdict>) | null;
-  /** What an `untried` turn is reminded of (`untriedNudge`): its means and what it tried, filled by `verdict`. */
-  evidence?: { means: string[]; tried: string[] };
+  /** Starts what the judgment reads, called beside `wakesLater` once the judgment may run. */
+  prepare?(): void;
+  /**
+   * What an `untried` turn is reminded of (`untriedNudge`): its means, what it tried and the names of the tools it
+   * has, filled by `verdict`.
+   */
+  evidence?: { means: string[]; tried: string[]; tools?: string[] };
 }
 
 export type TurnEndDecision = {
@@ -443,13 +803,54 @@ export type TurnEndDecision = {
 };
 
 /**
- * Decides how a turn that reached its final answer ends (rules in order, the first that applies wins). The caller
- * applies it: posts and goes on with the nudge, turns the reply into a question card, or ends the run, and records
- * the decision as the run's `continuation` step.
+ * Decides how a turn that reached its final answer ends (rules in order, the first that applies wins, and the wording
+ * rules only once the reply would be posted, after the judgment when one is asked). The caller applies it: posts and
+ * goes on with the nudge, turns the reply into a question card, or ends the run, and records the decision as the
+ * run's `continuation` step.
  */
 export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
+  const d = await answerTurnEnd(t);
+  return (!UNPOSTED.has(d.rule) && wordingHold(t)) || d;
+}
+
+/**
+ * Rules whose reply is not posted as the turn's answer: a bound past which no rewrite fits, a quiet turn, a widget's,
+ * one with no words, a reply held for what it says (an untried give-up, a secret asked in the chat, an unbacked claim),
+ * or one posted only by its own rule's cap. A reply held for its wording (`wordingHold`) is posted if the rewrite never
+ * comes, so only a reply about to be posted can be held for it.
+ */
+const UNPOSTED = new Set([
+  "pause",
+  "stuck",
+  "step_limit",
+  "widget",
+  "quiet",
+  "decision",
+  "answer",
+  "untried",
+  "secret",
+  "secret_cap",
+  "unbacked",
+  "unbacked_cap",
+  "ask_elsewhere",
+]);
+
+/** A person's conversation only: another agent may use a tool's name, or read its computer's shared folder. */
+function wordingHold(t: TurnEnd): TurnEndDecision | null {
+  if (t.kind !== "conversation") return null;
+  if (t.localPaths?.length && !t.state.pathsNudged)
+    return { outcome: "continue", rule: "local_paths", nudge: localPathsNudge(t.localPaths) };
+  if (t.namedTools?.length && !t.state.toolsNudged)
+    return { outcome: "continue", rule: "tool_names", nudge: toolNamesNudge(t.namedTools) };
+  return null;
+}
+
+/** The decision without the wording rules (`wordingHold`). */
+async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
   const max = t.kind === "routine" ? CONTINUE.routineMaxPerRun : CONTINUE.maxPerRun;
   const canNudge = t.state.count < max;
+  // It worked since its last nudge: a call that repeats one that already worked doesn't count (`repeatedCalls`).
+  const progressed = t.state.count === 0 || t.executed > (t.state.executedAtNudge ?? 0);
   if (t.bound) return { outcome: "done", rule: t.bound };
   // Quiet or not, a widget's run speaks only through update_widget: without it, nobody gets anything.
   if (t.widgetOwed && canNudge) return { outcome: "continue", rule: "widget", nudge: WIDGET_NUDGE };
@@ -459,18 +860,55 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
   if (t.openRequest && !t.state.requestNudged)
     return { outcome: "continue", rule: "open_request", nudge: t.openRequest };
   if (!t.judged || !t.verdict) return { outcome: "done", rule: t.verdict ? "nothing_to_judge" : "no_judge" };
-  if (!canNudge && !t.state.askPending && (t.state.askNudged || t.kind !== "conversation"))
+  if (!canNudge && !progressed && !t.state.askPending && (t.state.askNudged || t.kind !== "conversation"))
     return { outcome: "done", rule: "cap" };
-  if (await t.wakesLater().catch(() => false)) return { outcome: "waiting", rule: "wakes_later" };
+  // The judgment's evidence starts beside `wakes_later`; the judgment itself waits for it, which spares it. `comes_back`
+  // is read only after a continue, the rare verdict, so most turn ends pay nothing for it.
+  t.prepare?.();
+  const [wakes, returns] = await Promise.all([
+    t.wakesLater().catch(() => false),
+    t.returns ? t.returns().catch(() => []) : [],
+  ]);
+  if (wakes) return { outcome: "waiting", rule: "wakes_later" };
+  if (returns.length > 0) {
+    // A return to work it could do now is no wait: the work goes on in this run, never announced for later. A reply
+    // that ends asking waits for the answer.
+    if (
+      (t.state.paused ?? 0) < CONTINUE.maxPerRun &&
+      !endsAsking(t.judged) &&
+      (await t.isPause?.(returns).catch(() => false))
+    )
+      return { outcome: "continue", rule: "pause", nudge: RETURN_PAUSE_NUDGE };
+    return { outcome: "waiting", rule: "wakes_later" };
+  }
   let verdict: ContinuationVerdict;
   try {
     verdict = await t.verdict();
-  } catch {
+  } catch (error) {
+    // Refused past the platform AI for the month, the check would end every turn as done: once per run, the agent
+    // checks itself instead. Any other failure (no Jev on this server, a judge down or slow) ends as done, or every
+    // reply there would wait one more turn.
+    if (canNudge && !t.state.uncheckedNudged && error instanceof Error && error.message === PLATFORM_CAP)
+      return {
+        outcome: "continue",
+        rule: "untried",
+        judgeError: true,
+        nudge: uncheckedNudge(
+          t.evidence?.means ?? [],
+          t.evidence?.tried ?? [],
+          new Set(t.evidence?.tools),
+          t.kind === "agents_dm",
+        ),
+      };
     return { outcome: "done", rule: "judge_error", judgeError: true };
   }
-  // No person reads a routine's run or an agents' DM: what it lacks goes out in its report or its answer, and
-  // the controller of the run that reads it can ask.
-  if ((verdict === "ask" || verdict === "secret") && t.kind !== "conversation")
+  // No person reads a routine's run, an agents' DM or a handed task's conversation the person isn't in (`relayed`):
+  // what it lacks goes out in its report or its answer, and the controller of the run that reads it can ask. A relayed
+  // run's answer is posted to a person, so a secret still goes the secure way (its card goes where they are).
+  if (
+    (verdict === "ask" && (t.kind !== "conversation" || t.relayed)) ||
+    (verdict === "secret" && t.kind !== "conversation")
+  )
     return { outcome: "done", rule: "ask_elsewhere", verdict };
   // A secret asked in the chat is never posted nor made a question card: once told the secure way, then as it is.
   if (verdict === "secret")
@@ -479,7 +917,7 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
       : { outcome: "continue", rule: "secret", verdict, nudge: SECRET_NUDGE };
   // A result it claims that no call produced (ADR 0167): never posted; once more to do it or say it can't.
   if (verdict === "unbacked")
-    return canNudge
+    return canNudge && !t.state.unbackedNudged
       ? { outcome: "continue", rule: "unbacked", verdict, nudge: UNBACKED_NUDGE }
       : { outcome: "done", rule: "unbacked_cap", verdict };
   // A hand-off by mention to an agent that isn't here is an unkept hand-off: it goes on and hands it over.
@@ -495,26 +933,31 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
   if (verdict === "continue" && t.kind === "conversation" && (await t.comesBack?.().catch(() => false)))
     return { outcome: "waiting", rule: "comes_back", verdict };
   if (verdict === "continue") {
-    const progressed = t.state.count === 0 || t.executed > (t.state.executedAtNudge ?? 0);
-    if (canNudge && progressed)
+    if (progressed)
       return {
         outcome: "continue",
         rule: "promise",
         verdict,
         nudge: t.kind === "agents_dm" ? FOLLOW_THROUGH_NUDGE_DM : FOLLOW_THROUGH_NUDGE,
       };
-    if (t.kind !== "conversation") return { outcome: "done", rule: "cap", verdict };
+    if (t.kind !== "conversation" || t.relayed) return { outcome: "done", rule: "cap", verdict };
     // Nothing brings it back: a person is asked what it needs instead.
+  }
+  // A question back after attempts that all worked ("which message has the audio?") waits for the answer. One after a
+  // failed call ("want to sign in?") is still a give-up with ways left.
+  if (verdict === "untried" && t.kind === "conversation" && endsAsking(t.judged)) {
+    const tried = t.evidence?.tried ?? [];
+    if (tried.length > 0 && !tried.some((l) => l.includes("→ failed: ")))
+      return { outcome: "done", rule: "asked", verdict };
   }
   // It said it couldn't with ways left: once more with its means, while it still acts between nudges.
   if (verdict === "untried") {
-    const progressed = t.state.count === 0 || t.executed > (t.state.executedAtNudge ?? 0);
     if (canNudge && progressed)
       return {
         outcome: "continue",
         rule: "untried",
         verdict,
-        nudge: untriedNudge(t.evidence?.means ?? [], t.evidence?.tried ?? []),
+        nudge: untriedNudge(t.evidence?.means ?? [], t.evidence?.tried ?? [], new Set(t.evidence?.tools)),
       };
     return { outcome: "done", rule: "untried_cap", verdict };
   }
@@ -531,7 +974,17 @@ export function advance(state: ContinuationState, d: TurnEndDecision, executed: 
   if (d.rule === "ask") return { ...rest, askNudged: true, askPending: true };
   if (d.rule === "secret") return { ...rest, secretNudged: true };
   if (d.rule === "open_request") return { ...rest, requestNudged: true };
-  return { ...rest, count: state.count + 1, executedAtNudge: executed };
+  // A reply held for its wording answers no ask: one it was told to ask still becomes the question card.
+  if (d.rule === "local_paths") return { ...state, pathsNudged: true };
+  if (d.rule === "tool_names") return { ...state, toolsNudged: true };
+  return {
+    ...rest,
+    count: state.count + 1,
+    executedAtNudge: executed,
+    ...(d.judgeError ? { uncheckedNudged: true } : {}),
+    ...(d.rule === "unbacked" ? { unbackedNudged: true } : {}),
+    ...(d.rule === "pause" ? { paused: (state.paused ?? 0) + 1 } : {}),
+  };
 }
 
 /** Run errors the person already sees explained elsewhere, or that no one can act on. */

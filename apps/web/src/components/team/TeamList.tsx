@@ -1,14 +1,20 @@
-import type { AgentGroup, Team, TeamAgent } from "@agenteschat/client";
+import type { AgentGroup, OrgRole, Team, TeamAgent } from "@agenteschat/client";
 import { useApprovals, useRoles } from "@agenteschat/client";
+import { seesFactsOnly } from "@agenteschat/client/lib/agent-facts";
 import { agentSections } from "@agenteschat/client/lib/agent-groups";
-import { can } from "@agenteschat/client/lib/permissions";
+import { hasAgentOwner, ownerValueOf, ownsAgentAs, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { filterTeam, sortTeam, type TeamFilter, type TeamSort } from "@agenteschat/client/lib/team-views";
 import {
   Button,
   Card,
+  Checkbox,
   EmptyState,
   FilterToggle,
   Icon,
+  MenuItem,
+  MenuSeparator,
+  MoreMenu,
   RoleMark,
   SearchField,
   Select,
@@ -20,9 +26,10 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
-import { AgentGroupMenu, type GroupDialogFor, GroupNameDialog } from "@/components/AgentGroups";
+import { AgentGroupSub, type GroupDialogFor, GroupNameDialog } from "@/components/AgentGroups";
 import { useOrg } from "@/components/org-context";
-import { ReportsToMenu } from "./ReportsTo";
+import { AgentsAiDialog, AgentsBulkBar, OwnerDialog } from "./AgentsBulk";
+import { ReportsToSub } from "./ReportsTo";
 import { AgentNow, ChannelName, SectorMark, useTeamLookups } from "./shared";
 import "@/components/people-usage.css";
 
@@ -61,7 +68,9 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const look = useTeamLookups(groups);
-  const manages = can(org, "manage_agents");
+  // A row's menu moves its agent between setores and sets who it reports to: only for who manages that agent (ADR 0085
+  // addendum of 2026-11-17), so the column is there while I manage one of them.
+  const manages = agents.some((a) => managesAgent(a));
   const approvals = useApprovals(org.id).data ?? [];
   const waiting = new Set(approvals.filter((a) => a.status === "pending" && a.canDecide).map((a) => a.agentId));
   const [q, setQ] = useState("");
@@ -71,26 +80,33 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
   const groupBy = picked ?? (groups.length > 0 ? "sector" : "owner");
   const [sort, setSort] = useState<{ by: TeamSort; desc: boolean }>({ by: "name", desc: false });
   const [dialog, setDialog] = useState<GroupDialogFor | null>(null);
+  const [rowOpen, setRowOpen] = useState<{ kind: "ai" | "owner"; agent: TeamAgent } | null>(null);
+  // Picked to change together (Mudar IA, setor, responsável): the ones I manage or answer for.
+  const pickable = (a: TeamAgent) => managesAgent(a) || ownsAgentAs(a, me.user.id, look.myRoleIds);
+  const picks = agents.some(pickable);
+  const [pickedIds, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const rows = sortTeam(
     filterTeam(agents, {
       filter,
       q,
       meId: me.user.id,
+      myRoleIds: look.myRoleIds,
       waitingIds: waiting,
       channelName: (id) => look.channelById.get(id)?.name,
     }),
     sort.by,
     sort.desc,
-    { sector: (id) => look.sectorOf(id)?.name ?? "", owner: (id) => look.personName(id) },
+    { sector: (id) => look.sectorOf(id)?.name ?? "", owner: look.ownerName },
   );
+  // Mine: its owner, or holding the role that answers for it (ADR 0085, addendum of 2026-11-21).
   const counts = {
-    mine: agents.filter((a) => a.ownerUserId === me.user.id).length,
+    mine: agents.filter((a) => ownsAgentAs(a, me.user.id, look.myRoleIds)).length,
     working: agents.filter((a) => a.busy).length,
     waiting: agents.filter((a) => waiting.has(a.id)).length,
-    noOwner: agents.filter((a) => !a.ownerUserId).length,
+    noOwner: agents.filter((a) => !hasAgentOwner(a)).length,
   };
-  const head = (by: TeamSort, label: string) => (
-    <th aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : undefined}>
+  const head = (by: TeamSort, label: string, className?: string) => (
+    <th className={className} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : undefined}>
       <button
         type="button"
         className="pu-sort"
@@ -102,7 +118,20 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
     </th>
   );
   const showSector = groupBy !== "sector" && groups.length > 0;
-  const columns = 6 + (showSector ? 1 : 0) + (manages ? 1 : 0);
+  // Grouped by who answers for them, each heading names them: the column would repeat it on every row.
+  const showOwner = groupBy !== "owner";
+  const columns = 5 + (showSector ? 1 : 0) + (showOwner ? 1 : 0) + (manages ? 1 : 0) + (picks ? 1 : 0);
+  const chosen = rows.filter((a) => pickedIds.has(a.id) && pickable(a));
+  const shownPickable = rows.filter(pickable);
+  const pick = (ids: readonly string[], on: boolean) =>
+    setPicked((now) => {
+      const next = new Set(now);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
   // The count joins the title's own words, so a title led by a face or a mark shares their baseline.
   const section = (key: string, title: (count: ReactNode) => ReactNode, list: TeamAgent[]) =>
     list.length === 0 ? null : (
@@ -120,13 +149,35 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
     const channels = (a.channelIds ?? []).flatMap((id) => look.channelById.get(id) ?? []);
     const directory = look.dir.agentById.get(a.id);
     return (
-      <tr key={a.id} className="team-table__row">
-        <td>
+      <tr key={a.id} className="team-table__row" data-picked={pickedIds.has(a.id) || undefined}>
+        {picks && (
+          <td className="team-table__pick">
+            {pickable(a) && (
+              <Checkbox
+                checked={pickedIds.has(a.id)}
+                onCheckedChange={(on) => pick([a.id], on)}
+                aria-label={t("team.list.bulk.pick", { name: a.name })}
+              />
+            )}
+          </td>
+        )}
+        <td className="team-table__who">
           <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId: a.id }} className="team-who">
-            <AgentAvatar agentId={a.id} name={a.name} size="sm" />
+            <AgentAvatar agentId={a.id} name={a.name} size="sm" running={a.busy} />
             <span className="team-who__text">
               <b>{a.name}</b>
-              <span className="muted">@{a.handle}</span>
+              <span className="muted">
+                @{a.handle}
+                {seesFactsOnly(a) && (
+                  <>
+                    {" · "}
+                    <span className="team-private ac-iconline">
+                      <Icon name="lock" size={14} />
+                      {t("agentPage.facts.private")}
+                    </span>
+                  </>
+                )}
+              </span>
             </span>
           </Link>
         </td>
@@ -143,16 +194,22 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             )}
           </td>
         )}
-        <td>
-          {a.ownerUserId ? (
-            <span className="team-who">
-              <PersonAvatar id={a.ownerUserId} name={look.personName(a.ownerUserId)} size="xs" />
-              {look.personName(a.ownerUserId)}
-            </span>
-          ) : (
-            <span className="muted">{t("team.noOwner")}</span>
-          )}
-        </td>
+        {showOwner && (
+          <td>
+            {a.ownerRoleId ? (
+              <OwnerRoleWho role={look.dir.roleById.get(a.ownerRoleId)}>
+                {look.ownerName(null, a.ownerRoleId)}
+              </OwnerRoleWho>
+            ) : a.ownerUserId ? (
+              <span className="team-who">
+                <PersonAvatar id={a.ownerUserId} name={look.personName(a.ownerUserId)} size="xs" />
+                {look.personName(a.ownerUserId)}
+              </span>
+            ) : (
+              <span className="muted">{t("team.noOwner")}</span>
+            )}
+          </td>
+        )}
         <td>
           {channels.length === 0 ? (
             <span className="muted">{t("team.list.noChannel")}</span>
@@ -194,14 +251,23 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
         </td>
         {manages && (
           <td className="team-table__menu">
-            {directory && (
-              <AgentGroupMenu
-                agent={directory}
-                groups={groups}
-                onNewGroup={() => setDialog({ mode: "create", agentIds: [a.id] })}
-              >
-                <ReportsToMenu agent={a} team={agents} lodiId={look.lodi?.id} />
-              </AgentGroupMenu>
+            {directory && managesAgent(a) && (
+              // What the bar does for several, for this one; then where it sits and who it reports to.
+              <MoreMenu label={t("agentGroups.options", { name: a.name })}>
+                <MenuItem icon="bulb" onSelect={() => setRowOpen({ kind: "ai", agent: a })}>
+                  {t("team.list.bulk.ai")}
+                </MenuItem>
+                <MenuItem icon="person" onSelect={() => setRowOpen({ kind: "owner", agent: a })}>
+                  {t("team.list.bulk.owner")}
+                </MenuItem>
+                <MenuSeparator />
+                <AgentGroupSub
+                  agent={directory}
+                  groups={groups}
+                  onNewGroup={() => setDialog({ mode: "create", agentIds: [a.id] })}
+                />
+                <ReportsToSub agent={a} team={agents} lodiId={look.lodi?.id} />
+              </MoreMenu>
             )}
           </td>
         )}
@@ -216,8 +282,8 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
           section(
             group.id,
             (count) => (
-              <span className="team-sector">
-                <span className="team-eyebrow">{t("agentGroups.group")}</span>
+              // "Group by: department" above already names what each heading is.
+              <span className="ac-iconline team-table__group">
                 <SectorMark group={group} size={14} />
                 <span>
                   <b>{group.name}</b>
@@ -241,16 +307,27 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
       ];
     }
     if (groupBy === "owner") {
-      const owners = [...new Set(rows.map((a) => a.ownerUserId))];
-      return owners.map((id) =>
-        section(
-          id ?? "none",
+      // By who answers for them: a person, a role (`role:<id>`, ADR 0085, addendum of 2026-11-21) or nobody.
+      const NONE = "none";
+      const keyOf = (a: TeamAgent) => ownerValueOf(a, NONE);
+      const owners = [...new Set(rows.map(keyOf))];
+      return owners.map((key) => {
+        const roleId = roleOfOwnerValue(key);
+        return section(
+          key,
           (count) =>
-            id ? (
-              <span className="team-who">
-                <PersonAvatar id={id} name={look.personName(id)} size="xs" />
+            roleId ? (
+              <OwnerRoleWho role={look.dir.roleById.get(roleId)}>
                 <span>
-                  <b>{look.personName(id)}</b>
+                  <b>{look.ownerName(null, roleId)}</b>
+                  {count}
+                </span>
+              </OwnerRoleWho>
+            ) : key !== NONE ? (
+              <span className="team-who">
+                <PersonAvatar id={key} name={look.personName(key)} size="xs" />
+                <span>
+                  <b>{look.personName(key)}</b>
                   {count}
                 </span>
               </span>
@@ -260,14 +337,29 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
                 {count}
               </>
             ),
-          rows.filter((a) => a.ownerUserId === id),
-        ),
-      );
+          rows.filter((a) => keyOf(a) === key),
+        );
+      });
     }
     return rows.map(row);
   };
+  // A filter that would show nobody says nothing: it shows while it has someone, or while it is on.
+  const shownFilters = FILTERS.filter((f) => counts[f] > 0 || filter === f);
+  const grouping = (
+    <Select
+      size="sm"
+      aria-label={t("team.list.groupBy")}
+      value={groupBy}
+      onValueChange={setGroupBy}
+      options={(["sector", "owner", "none"] as const)
+        .filter((g) => g !== "sector" || groups.length > 0)
+        .map((g) => ({ value: g, label: t(`team.list.by.${g}`) }))}
+    />
+  );
   return (
     <>
+      {/* Group by ends the filters' row, so on a phone it scrolls with them instead of sitting alone on a row; with
+          no filter it is the toolbar's action, which takes that row whole. */}
       <Toolbar
         label={t("team.list.filterLabel")}
         search={
@@ -280,37 +372,49 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             aria-label={t("team.list.search")}
           />
         }
-        actions={
-          <Select
-            size="sm"
-            aria-label={t("team.list.groupBy")}
-            value={groupBy}
-            onValueChange={setGroupBy}
-            options={(["sector", "owner", "none"] as const)
-              .filter((g) => g !== "sector" || groups.length > 0)
-              .map((g) => ({ value: g, label: t(`team.list.by.${g}`) }))}
-          />
-        }
+        actions={shownFilters.length === 0 ? grouping : undefined}
       >
-        {FILTERS.map((f) => (
-          <FilterToggle
-            key={f}
-            pressed={filter === f}
-            onPressedChange={(on) => setFilter(on ? f : "all")}
-            count={counts[f]}
-          >
-            {t(`team.list.filter.${f}`)}
-          </FilterToggle>
-        ))}
+        {shownFilters.length > 0 && (
+          <>
+            {shownFilters.map((f) => (
+              <FilterToggle
+                key={f}
+                pressed={filter === f}
+                onPressedChange={(on) => setFilter(on ? f : "all")}
+                count={counts[f]}
+              >
+                {t(`team.list.filter.${f}`)}
+              </FilterToggle>
+            ))}
+            {grouping}
+          </>
+        )}
       </Toolbar>
       <Card className="pu-table-card team-table-card">
-        <table className="pu-table team-table">
+        <table className="pu-table team-table team-table--agents">
           <thead>
             <tr>
-              {head("name", t("team.list.col.agent"))}
+              {picks && (
+                <th className="team-table__pick">
+                  <Checkbox
+                    checked={
+                      chosen.length === 0 ? false : chosen.length === shownPickable.length ? true : "indeterminate"
+                    }
+                    disabled={shownPickable.length === 0}
+                    onCheckedChange={(on) =>
+                      pick(
+                        shownPickable.map((a) => a.id),
+                        on,
+                      )
+                    }
+                    aria-label={t("team.list.bulk.pickAll")}
+                  />
+                </th>
+              )}
+              {head("name", t("team.list.col.agent"), "team-table__who")}
               {head("role", t("team.list.col.role"))}
               {showSector && head("sector", t("agentGroups.group"))}
-              {head("owner", t("team.list.col.owner"))}
+              {showOwner && head("owner", t("team.list.col.owner"))}
               <th>{t("team.list.col.channels")}</th>
               <th>{t("team.list.col.now")}</th>
               {manages && (
@@ -342,7 +446,24 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
         )}
       </Card>
       {dialog && <GroupNameDialog purpose={dialog} onClose={() => setDialog(null)} />}
+      {rowOpen?.kind === "ai" && (
+        <AgentsAiDialog picked={[rowOpen.agent]} names={rowOpen.agent.name} onClose={() => setRowOpen(null)} />
+      )}
+      {rowOpen?.kind === "owner" && (
+        <OwnerDialog picked={[rowOpen.agent]} names={rowOpen.agent.name} onClose={() => setRowOpen(null)} />
+      )}
+      {chosen.length > 0 && <AgentsBulkBar picked={chosen} groups={groups} onClear={() => setPicked(new Set())} />}
     </>
+  );
+}
+
+/** A role that answers for agents (ADR 0085, addendum of 2026-11-21): its mark where a face goes, then its name. */
+function OwnerRoleWho({ role, children }: { role: OrgRole | undefined; children: ReactNode }) {
+  return (
+    <span className="team-who">
+      {role && <RoleMark color={role.color} icon={role.icon} size={18} />}
+      {children}
+    </span>
   );
 }
 
@@ -365,7 +486,8 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
         </thead>
         <tbody>
           {people.map((m) => {
-            const mine = agents.filter((a) => a.ownerUserId === m.userId);
+            // The agents they answer for, themselves or through a role they hold (ADR 0085, addendum of 2026-11-21).
+            const mine = agents.filter((a) => ownsAgentAs(a, m.userId, m.roleIds ?? []));
             const held = roles.filter((r) => m.roleIds?.includes(r.id));
             const leads = groups.filter((g) => g.leadUserId === m.userId || g.backupUserId === m.userId);
             return (

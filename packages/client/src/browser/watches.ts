@@ -21,7 +21,17 @@ export const BROWSER_UNWATCH_DELAY_MS = 1500;
  * Frames a second a view asks for (ADR 0040 §7.1): `preview` for a picture too small to need more, `control` while
  * a person drives. `max` (the server's `BROWSER_VIEW.maxFps`) adds no limit of its own: the stream's rate holds.
  */
-export const BROWSER_FPS = { preview: 1, control: 15, max: 15 } as const;
+export const BROWSER_FPS = {
+  preview: 1,
+  /**
+   * The phone's card in a conversation: its page always in view among the messages, a small picture that scrolls with
+   * them. Two a second follow the agent's work; every frame more is a JPEG through the app's JavaScript while the
+   * person scrolls (ADR 0040 §7.1).
+   */
+  card: 2,
+  control: 15,
+  max: 15,
+} as const;
 
 /** A view's rate as the server takes it: none is no limit of its own (`max`); anything else within 1..max. */
 export function browserFps(maxFps?: number): number {
@@ -29,26 +39,39 @@ export function browserFps(maxFps?: number): number {
   return Math.min(BROWSER_FPS.max, Math.max(1, maxFps));
 }
 
-/** `browser.watch` asking for `fps` (left out when it adds no limit, as every watch said before rates existed). */
+/**
+ * `browser.watch` asking for `fps` (left out when it adds no limit, as every watch said before rates existed). `open`:
+ * the person opened the agent's computer, so a closed browser opens.
+ */
 export function browserWatchFrame(
   agentId: string,
   fps: number,
+  open = false,
 ): Extract<BrowserWatchesFrame, { type: "browser.watch" }> {
-  return fps < BROWSER_FPS.max ? { type: "browser.watch", agentId, maxFps: fps } : { type: "browser.watch", agentId };
+  return {
+    type: "browser.watch",
+    agentId,
+    ...(fps < BROWSER_FPS.max ? { maxFps: fps } : {}),
+    ...(open ? { open: true } : {}),
+  };
 }
 
-/** One view's watch: call it when the view leaves; `setMaxFps` when the rate it needs changes (opened, closed). */
+/**
+ * One view's watch: call it when the view leaves; `setMaxFps` when the rate it needs changes (opened, closed),
+ * `setOpen` when it starts or stops wanting a closed browser opened.
+ */
 export interface BrowserWatch {
   (): void;
   setMaxFps(maxFps?: number): void;
+  setOpen(open: boolean): void;
 }
 
 export interface BrowserWatcher {
   /**
    * One view of this agent's browser starts, needing `maxFps` frames a second (none: the stream's own rate); call
-   * the result when it leaves.
+   * the result when it leaves. `open`: a closed browser opens for it.
    */
-  acquire(agentId: string, maxFps?: number): BrowserWatch;
+  acquire(agentId: string, maxFps?: number, open?: boolean): BrowserWatch;
   /** Watch again now (the server dropped the watch: a retry after `reconnecting`, an ended stream). */
   rewatch(agentId: string): void;
 }
@@ -62,7 +85,7 @@ export interface BrowserWatches extends BrowserWatcher {
 
 /** What the watches send on the socket. */
 export type BrowserWatchesFrame =
-  | { type: "browser.watch"; agentId: string; maxFps?: number }
+  | { type: "browser.watch"; agentId: string; maxFps?: number; open?: true }
   | { type: "browser.unwatch"; agentId: string }
   | { type: "browser.fps"; agentId: string; maxFps: number };
 
@@ -76,14 +99,14 @@ export function createBrowserWatches(options: {
     clearTimeout: (id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>),
   };
   const delay = options.unwatchDelayMs ?? BROWSER_UNWATCH_DELAY_MS;
-  type Entry = { views: Map<number, number>; leaving: unknown; asked: number };
-  /** Each agent's views (each one's rate), the pending unwatch, and the rate the server was last asked for. */
+  type Entry = { views: Map<number, number>; opens: Set<number>; leaving: unknown; asked: number };
+  /** Each agent's views (each one's rate), those that want it open, the pending unwatch, and the rate the server was last asked for. */
   const entries = new Map<string, Entry>();
   let nextView = 1;
   const rateOf = (views: Map<number, number>) => Math.max(1, ...views.values());
   const watch = (agentId: string, entry: Entry) => {
     entry.asked = rateOf(entry.views);
-    options.send(browserWatchFrame(agentId, entry.asked));
+    options.send(browserWatchFrame(agentId, entry.asked, entry.opens.size > 0));
   };
   /** A view's rate changed or a view left: the server hears it only when the most any of them needs did. */
   const retune = (agentId: string, entry: Entry) => {
@@ -94,7 +117,7 @@ export function createBrowserWatches(options: {
     options.send({ type: "browser.fps", agentId, maxFps: fps });
   };
   return {
-    acquire(agentId, maxFps) {
+    acquire(agentId, maxFps, open = false) {
       const view = nextView++;
       let entry = entries.get(agentId);
       if (entry) {
@@ -104,10 +127,11 @@ export function createBrowserWatches(options: {
           entry.leaving = null;
         }
       } else {
-        entry = { views: new Map(), leaving: null, asked: BROWSER_FPS.max };
+        entry = { views: new Map(), opens: new Set(), leaving: null, asked: BROWSER_FPS.max };
         entries.set(agentId, entry);
       }
       entry.views.set(view, browserFps(maxFps));
+      if (open) entry.opens.add(view);
       watch(agentId, entry);
       let released = false;
       const release = () => {
@@ -115,6 +139,7 @@ export function createBrowserWatches(options: {
         released = true;
         const e = entries.get(agentId);
         if (!e?.views.delete(view)) return;
+        e.opens.delete(view);
         if (e.views.size > 0) {
           retune(agentId, e);
           return;
@@ -132,7 +157,18 @@ export function createBrowserWatches(options: {
         e.views.set(view, browserFps(fps));
         retune(agentId, e);
       };
-      return Object.assign(release, { setMaxFps });
+      const setOpen = (wants: boolean) => {
+        const e = entries.get(agentId);
+        if (released || !e?.views.has(view) || e.opens.has(view) === wants) return;
+        if (!wants) {
+          e.opens.delete(view);
+          return;
+        }
+        e.opens.add(view);
+        // Watched again, so the server opens it now.
+        if (e.opens.size === 1) watch(agentId, e);
+      };
+      return Object.assign(release, { setMaxFps, setOpen });
     },
     rewatch(agentId) {
       const e = entries.get(agentId);

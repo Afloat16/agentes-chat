@@ -98,47 +98,38 @@ async function menuOf(row: HTMLElement) {
 }
 
 const agentRow = (name: string) =>
-  [...screen().getByRole("region", { name: "Agentes" }).querySelectorAll<HTMLElement>(".ac-foldrow")].find((row) =>
-    row.querySelector("b")?.textContent?.startsWith(name),
+  [...screen().getByRole("region", { name: "Agentes" }).querySelectorAll<HTMLElement>(".ac-disclosure--row")].find(
+    (row) => row.querySelector("b")?.textContent?.startsWith(name),
   ) as HTMLElement;
 
 describe("Pessoas", () => {
-  test("a row: the name and addresses whole, the roles under them or no roles line, one menu at its end", async () => {
+  test("a row: the face, the name and its roles on one line, the addresses whole under them, one ⋯ at its end", async () => {
     await open();
     const maria = personRow(LONG_NAME);
     expect(maria.querySelector(".members-person__ids")?.textContent).toBe(`@maria${LONG_EMAIL}`);
-    expect(maria.querySelectorAll(".members-roles > *")).toHaveLength(6);
+    expect(maria.querySelectorAll(".members-person__head > .members-roles > *")).toHaveLength(6);
     // Nobody's roles: no line for them, not an empty one.
     const bia = personRow("Bia");
     expect(bia.querySelector(".members-roles")).toBeNull();
-    // On the name's line: when they were here, then the menu's place, which ends every row whether it has one or not.
+    // On the name's line: when they were here, then the ⋯'s place; the addresses last, under all of it.
     for (const row of [maria, bia, personRow("João"), personRow("Walter")]) {
-      const [seen, menu] = [...row.children].slice(-2) as [HTMLElement, HTMLElement];
-      expect(seen.className).toBe("members-person__seen ac-captail ac-captop");
-      expect(menu.className).toBe("members-person__menu ac-captail ac-captop");
-      // The only button of the row besides the face and the name is its menu.
-      expect(within(row).queryByRole("button", { name: /^(Papéis de|Mensagem para) / })).toBeNull();
-      expect(menu.querySelectorAll("button")).toHaveLength(1);
+      const [seen, end, ids] = [...row.children].slice(-3) as [HTMLElement, HTMLElement, HTMLElement];
+      expect(seen.className).toBe("members-person__seen");
+      expect(end.className).toBe("members-person__menu");
+      expect(ids.classList.contains("members-person__ids")).toBe(true);
+      expect(within(row).queryByRole("button", { name: /^Cargos de / })).toBeNull();
+      // Messaging is in the ⋯, never a button of its own on the row.
+      expect(within(row).queryByRole("button", { name: /^Mensagem para / })).toBeNull();
     }
   });
 
-  test("the owner's menu: a message, the roles to give, removing. Their own row has no message", async () => {
+  test("the owner's ⋯: only what an admin does (roles, the password link, removing). Their own row: the roles", async () => {
     await open();
     // This server sends no email, so its owner also makes a member's new-password link.
-    const link = "Gerar link de senha novaPara quando a pessoa esqueceu a senha";
-    expect(await menuOf(personRow("Bia"))).toEqual([
-      "Mensagem direta",
-      "Adicionar papel",
-      link,
-      "Remover do workspace",
-    ]);
-    expect(await menuOf(personRow(LONG_NAME))).toEqual([
-      "Mensagem direta",
-      "Mudar papéis",
-      link,
-      "Remover do workspace",
-    ]);
-    expect(await menuOf(personRow("Walter"))).toEqual(["Mudar papéis"]);
+    const link = "Gerar link de senha nova";
+    expect(await menuOf(personRow("Bia"))).toEqual(["Mensagem direta", "Cargos", link, "Remover do workspace"]);
+    expect(await menuOf(personRow(LONG_NAME))).toEqual(["Mensagem direta", "Cargos", link, "Remover do workspace"]);
+    expect(await menuOf(personRow("Walter"))).toEqual(["Cargos"]);
   });
 
   test("giving a role from the menu", async () => {
@@ -148,7 +139,7 @@ describe("Pessoas", () => {
       fireEvent.pointerDown(within(bia).getByRole("button", { name: "Mais de Bia" }), { button: 0, ctrlKey: false }),
     );
     await settle(2);
-    const sub = screen().getByRole("menuitem", { name: "Adicionar papel" });
+    const sub = screen().getByRole("menuitem", { name: "Cargos" });
     expect(sub.getAttribute("aria-haspopup")).toBe("menu");
     await act(async () => fireEvent.keyDown(sub, { key: "Enter" }));
     await settle(2);
@@ -158,30 +149,36 @@ describe("Pessoas", () => {
     expect(personRow("Bia").querySelector(".members-roles")?.textContent).toBe("Financeiro");
   });
 
-  test("a member who manages nobody: a message to the others, and no menu on their own row, which keeps its room", async () => {
+  test("a member who manages nobody: the others' ⋯ holds only Message, their own row none", async () => {
     const state = worst();
     if (state.me) state.me.user = { ...state.me.user, id: "u-bia", name: "Bia" };
     const org = state.me?.organizations[0];
     if (org) org.role = "member";
-    // Another owner, so leaving is theirs to do.
-    await open(state);
+    // Another owner, so leaving is theirs to do (from their profile card or a right click).
+    const { router } = await renderApp(`/org/${ORG_ID}/settings/members`, { api: createFakeApi(state) });
+    await settle(6);
+    expect(within(personRow("Bia")).queryByRole("button", { name: /^Mais de / })).toBeNull();
     expect(await menuOf(personRow("João"))).toEqual(["Mensagem direta"]);
-    const mine = personRow("Bia");
-    const menu = within(mine).queryByRole("button", { name: /^Mais de / });
-    if (menu) expect(await menuOf(mine)).toEqual(["Sair do workspace"]);
-    else expect((mine.lastElementChild as HTMLElement).childElementCount).toBe(0);
+    await act(async () =>
+      fireEvent.pointerDown(within(personRow("João")).getByRole("button", { name: "Mais de João" }), { button: 0 }),
+    );
+    await settle(2);
+    await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Mensagem direta" })));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/person/u-joao`);
   });
 });
 
 describe("Agentes", () => {
   test("closed: the glyph, the name and who answers for it, a word only when its plan needs someone", async () => {
     await open();
-    const rows = screen().getByRole("region", { name: "Agentes" }).querySelectorAll(".ac-foldrow");
+    const rows = screen()
+      .getByRole("region", { name: "Agentes" })
+      .querySelectorAll<HTMLDetailsElement>(".ac-disclosure--row");
     expect(rows).toHaveLength(40);
     for (const row of rows) {
       const head = row.querySelector(".ac-foldrow__head") as HTMLElement;
-      expect(head.getAttribute("aria-expanded")).toBe("false");
-      expect((row.querySelector(".ac-foldrow__fold") as HTMLElement).inert).toBe(true);
+      expect(row.open).toBe(false);
       expect(head.querySelector(".ac-planmeter")).toBeNull();
     }
     const said = (name: string) => {
@@ -193,7 +190,9 @@ describe("Agentes", () => {
     expect(said("Apertado")).toEqual(["Quase no limite", "almost"]);
     expect(said("Quase")).toEqual(["Quase no limite", "critical"]);
     expect(said("Cheio")).toEqual(["No limite", "limited"]);
-    expect(agentRow("Sem dono").querySelector(".ac-foldrow__head")?.textContent).toBe("Sem donoSem responsável");
+    expect(agentRow("Sem dono").querySelector(".ac-foldrow__head")?.textContent).toBe(
+      "Sem donoResponsável: administradores",
+    );
     expect(agentRow("Quase").querySelector(".ac-foldrow__head")?.textContent).toBe(
       "Quase · SuporteResponsável: JoãoQuase no limite",
     );
@@ -201,12 +200,12 @@ describe("Agentes", () => {
 
   test("open: the account, the bar and when it renews, and the way to the agent's page. Each row opens on its own", async () => {
     await open();
-    const quase = agentRow("Quase");
-    const head = within(quase).getByRole("button", { name: /^Quase · Suporte/ });
+    const quase = agentRow("Quase") as HTMLDetailsElement;
+    const head = quase.querySelector(".ac-foldrow__head") as HTMLElement;
+    expect(head.textContent).toStartWith("Quase · Suporte");
     await act(async () => fireEvent.click(head));
-    expect(head.getAttribute("aria-expanded")).toBe("true");
-    const fold = quase.querySelector(".ac-foldrow__fold") as HTMLElement;
-    expect(fold.inert).toBe(false);
+    expect(quase.open).toBe(true);
+    const fold = quase.querySelector(".ac-disclosure__body") as HTMLElement;
     expect(fold.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude 2 · semana 95% · 5h 3%");
     expect(fold.querySelector(".ac-planmeter__state")?.textContent).toStartWith("Quase no limite · renova ");
     expect(within(fold).getByRole("meter")).toBeTruthy();
@@ -215,9 +214,9 @@ describe("Agentes", () => {
     );
     // No AI account: one quiet line says so over the way to its page.
     const none = agentRow("Sem conta");
-    await act(async () => fireEvent.click(within(none).getByRole("button", { name: /^Sem conta/ })));
-    expect(none.querySelector(".ac-foldrow__more")?.textContent).toBe("Sem IA conectadaVer perfil");
+    await act(async () => fireEvent.click(none.querySelector(".ac-foldrow__head") as HTMLElement));
+    expect(none.querySelector(".ac-disclosure__body")?.textContent).toBe("Sem IA conectadaVer perfil");
     // The first stays open.
-    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(quase.open).toBe(true);
   });
 });

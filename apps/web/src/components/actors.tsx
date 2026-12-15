@@ -37,7 +37,7 @@ export function useActors() {
       label: m.name,
       leading: avatar({ type: "person", id: m.userId }, "sm"),
     })),
-    ...dir.agents
+    ...[...dir.agentById.values()]
       .filter((a) => listsAgent(org, a) || `agent:${a.id}` === current)
       .map((a) => ({
         value: `agent:${a.id}`,
@@ -47,15 +47,4 @@ export function useActors() {
       })),
   ];
   return { dir, name, options, avatar, meId: me.user.id };
-}
-
-/** Avatar + name, inline. */
-export function ActorLabel({ actor }: { actor: Actor }) {
-  const { name, avatar } = useActors();
-  return (
-    <span className="actor-label">
-      {avatar(actor)}
-      <span>{name(actor)}</span>
-    </span>
-  );
 }

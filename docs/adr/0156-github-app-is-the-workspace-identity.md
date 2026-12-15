@@ -11,7 +11,8 @@
   `github-app-settings.ts` (the server's app: env or made with GitHub's manifest flow, the manifest, its state),
   `github-call.ts` (`githubCallAuth`, `githubListingHeaders`, `appPermissionsFor`), `signature.ts`;
   `connectors/connections.ts` (`syncGitHubAppConnection`, `GITHUB_APP_AUTH`, `revokeConnection`), `connectors/mcp.ts`,
-  `connectors/catalog.ts` (`sign`); `git/machine.ts` (bot author, the turn's credit line), `git/proxy.ts`, `git/tools.ts`;
+  `connectors/catalog.ts` (`sign`); `git/machine.ts` (bot author, the turn's credit line), `git/proxy.ts`, `git/tools.ts`,
+  `git/co-author-tool.ts`, `machine-hub.ts` (`withAgentName`), `apps/server/runner/co-authors.ts`;
   `apps/server/src/routes/github-app.ts`; migration 0242; screens: `packages/client/src/lib/github-app.ts` (what the
   panel shows, shared by the web and the phone), `apps/web/src/components/GitHubAppPanel.tsx` (the panel and the
   server's app card), `ConnectFlow.tsx`, `Connectors.tsx`, `apps/mobile/src/features/connectors/GitHubApp.tsx`
@@ -49,7 +50,7 @@ next to a person's connection. GitHub's MCP tools, which do most of the writing,
    line under it), nothing else: a signed comment quoted in a reply stays the reply's text. It is added whichever
    token the call goes with, when the call runs: approval cards show the agent's own words. The tools that sign say so in the
    catalog (`sign`); a pull request without a body gets the line alone.
-4. **Commit credit.** Commits credit the person (`Co-authored-by: Name <id+login@users.noreply.github.com>`) only when
+4. **Commit credit.** Commits credit the person (`Co-Authored-By: Name <id+login@users.noreply.github.com>`) only when
    they linked GitHub to sign in: the id from that sign-in, the login GitHub has for it now (cached for a day). Never
    their email; no linked account or no answer, no trailer. API commits (`push_files`, `create_or_update_file`) get it
    in their message; on agents' computers each turn says it next to where the turn starts, for the person behind the
@@ -131,7 +132,8 @@ next to a person's connection. GitHub's MCP tools, which do most of the writing,
   environment variable (the agent user's own `hosts.yml`, system mode only), an optional `gh` field in `git.sync` with
   a protocol bump, and it could never be signed. Brains already reach the signed tools through the bridge.
 - Assigning the pull request to the person, and listing repositories per installation in searches.
-- A `prepare-commit-msg` hook for the computer's credit, if the instruction proves unreliable.
+- A `prepare-commit-msg` hook for the computer's credit, if the instruction proves unreliable (the agent's own line
+  got its hook: addendum of 2026-11-13).
 
 ## Addendum (2026-11-08): agents work on GitHub on their own, as the app
 
@@ -230,6 +232,44 @@ its page on GitHub (`missingGitHubAppEvents`, from `GET /app`). `git/github-even
 - **Not done.** `pull_request_review_thread` (resolved threads) is subscribed but wakes nobody. Who wrote a review the
   bot left isn't known from a reply to it: the item's agent hears it. An edit to a comment wakes nobody.
 
+## Addendum (2026-12-02): GitHub read every minute where its webhook doesn't reach
+
+A self-hosted server on a private network (or with an app that has no webhook secret) never got GitHub's events, so its
+agents heard nothing on GitHub. `git/github-poll.ts` reads GitHub instead, on the worker loop every 60 seconds
+(`githubPoll`), whenever the server has an app and `githubPolls` holds: no webhook secret, or `reachableFromInternet
+(PUBLIC_URL)` is false (the rule Telegram's `getUpdates` fallback uses, ADR 0170). Nothing to set. agentes.chat's
+servers are reachable and keep the webhook alone.
+
+- **What it reads.** Per workspace with a bound, unsuspended installation: the repositories of its `github_items`
+  touched in the last 30 days and of its open code sessions, at most 25 per installation (`GITHUB_POLL_REPOS`), with
+  the installation's short repository token (`issues` and `pull_requests` read, no new permission). Per repository:
+  `GET /repos/{r}/issues/comments`, `/pulls/comments` and `/issues?state=all`, each with `since`, ascending by update,
+  100 at most (the rest comes next minute); and `GET /pulls/{n}/reviews` for the 10 items agents opened there most
+  recently (a number that answers 404 is an issue and isn't asked again). A merge or a close of an item an agent
+  opened asks `GET /issues/{n}` once for `closed_by`, which the list leaves out. A pull request opened on a repository
+  with an open code session asks `GET /pulls/{n}` once for its head branch, so one opened by hand from an agent's
+  `agentes/*` branch reaches its code session (ADR 0215) as the webhook's would.
+- **Cursors.** `github_poll_cursors` (migration 0379): per workspace, repository and stream, `since` (GitHub's own time
+  of the newest item read) and the answer's `etag`. A stream's first look only sets `since` to now, so no backlog
+  arrives. `since` is asked inclusively, so an unchanged answer keeps the same URL and comes back as a 304 to its
+  ETag, which GitHub doesn't count against the rate limit. Fewer than 100 calls left in the installation's hour, a 429,
+  or a 403 with `Retry-After` (GitHub's secondary limit) ends the workspace's round. Any other 403 is a permission the
+  installation lacks (an install that hasn't accepted `pull_requests`): that stream is skipped, and so are that
+  repository's reviews this round; the other streams and repositories are still read.
+- **Same path as the webhook.** Each new item is shaped as the webhook's payload and goes through `githubAppEventOf` and
+  `queueGitHubAppEvent`, so bots, our agents' signed text, who is behind the run, outside content and the right hand
+  stay as above. Only comments new since the cursor count (an edit isn't news, as on the webhook).
+- **Once, whichever comes first.** The job's dedupe key is now the event's own identity where GitHub's payload has one
+  (`issue_comment:<id>`, `pull_request_review_comment:<id>`, `review:<id>`, `closed:<repo>#<n>:<closed_at>`,
+  `opened:<repo>#<n>`), the webhook's delivery id otherwise: a webhook and a poll of the same event, or the poll's
+  inclusive re-read, queue it once.
+- **The panel.** `GET …/github-app` says `polled`. Settings › Connectors on the web and the phone then add one line
+  under the installed accounts: GitHub can't send its events here, agents check every minute on the repositories they
+  worked on, and mentions of the app elsewhere aren't heard.
+- **Not done.** Up to a minute late. Mentions of the app on repositories no agent worked on, review requests,
+  discussions and failed checks on an agent's branch (`check_run`) aren't polled. Reviews past the first 100 on one
+  pull request are missed. Several processes on one database each poll (deduped, at the cost of more calls).
+
 ## Addendum (2026-11-11): an organization's installation links only for one of its owners
 
 Decision 10 ties a new link to an install started here, by time: GitHub made the installation after the state was
@@ -258,3 +298,135 @@ to the owners) still holds a fresh state while an owner makes the installation o
 - **Not done.** Who made an installation isn't in what GitHub says of it (`GET /app/installations/{id}`), and the
   `installation.created` delivery that names its sender needs the webhook, which a server may run without (decision 8):
   the owner's role is what can always be asked.
+
+## Addendum (2026-11-13): every commit an agent makes ends with its own line
+
+Every commit an agent makes ends with `Co-Authored-By: Nick <noreply@agentes.chat>`, the agent's name (its handle when
+the name has nothing left once made one line without `<`, `>` or control characters, as for a person) at
+`AGENT_CO_AUTHOR_EMAIL` in `signature.ts`. That address is verified on agentes.chat's own GitHub account, so GitHub
+links every agent's line to it. It stacks with the coding CLI's own trailer (Claude Code's `Co-Authored-By: Claude …`)
+and with the person's credit of decision 4: the agent's line, then the person's, each never twice (compared in any
+capitals). On by default on agentes.chat and on every server. The lines are written `Co-Authored-By`, the
+capitals Claude Code uses (amended 2026-11-25; git and GitHub read the key in any capitals). A runner older than protocol
+85 (`CO_AUTHOR_CASE_PROTOCOL`) takes only `Co-authored-by` and drops any other line, so the server sends it that; a
+runner from 85 on takes either, as an older server sends.
+
+- **API commits.** `push_files` and `create_or_update_file` end their message with both (`runCoAuthors`,
+  `creditedMessage`), and so does a merge's `commit_message` when the agent writes one (`merge_pull_request`, the
+  catalog's `sign`). A merge without one keeps GitHub's own message: a squash's lists the merged commits, lines
+  included.
+- **Agents' computers.** The hub puts the agent's line on every `exec`, `brain.turn` and `task.start` it sends
+  (`AgentScope.coAuthors`, protocol 63), unless the workspace turned it off. The runner hands git, in the agent's own
+  processes only, `GIT_CONFIG_PARAMETERS` with `core.hooksPath` at `<runner home>/git-hooks` and the lines in
+  `AGENTES_CO_AUTHORS` (`apps/server/runner/co-authors.ts`, through `agentSecrets`): no repository and nobody's git
+  config changes, so a person's own git on that computer (self-host's user mode on someone's laptop) never sees it.
+  Every hook name is one shim that runs the repository's own hook of that name first, found by `git rev-parse --git-path
+  hooks` with the env's config as it was before ours: a repository's `core.hooksPath` (husky's `.husky/_`) keeps working
+  and keeps its hooks, and the shim never finds itself. A repository on Git LFS (an `lfs` folder in its git dir) with
+  none of its own gets LFS's four (`git lfs pre-push`, `post-checkout`, `post-commit`, `post-merge`): LFS installs its
+  hooks where `core.hooksPath` points, our folder, so in the agent's processes it never does, and without its `pre-push`
+  a push would leave the files out of the remote without a word. `commit-msg` then adds the lines the message lacks
+  (`git interpret-trailers --if-exists addIfDifferent`). One variable, never `GIT_CONFIG_COUNT`'s three: a CLI that
+  drops variables named like a key (Codex's default `*KEY*` filter) would leave git a count without its key, and git
+  refuses every command then. It covers the CLIs' and shells' commits in chat turns (delegated ones in system mode too,
+  through the bridge's agent), `run_code` and skill scripts, background tasks and a mission item's commit at its end
+  (the task's journal keeps the lines for it and for a start again). A live Claude Code process starts again, resumed,
+  when the lines change; Codex's app server already does when its env changes.
+- **Hook installers.** One run in an agent's process (lefthook, simple-git-hooks, `git lfs update --force`) writes where
+  `core.hooksPath` points, our folder, and `pre-commit install` and `git lfs install` refuse while it is set. The
+  computer brains' note (`COMPUTER_TOOLS_NOTE`) says to run them with `GIT_CONFIG_PARAMETERS=` before: the hooks land in
+  the repository, where the shim runs them. What one wrote into our folder anyway is put back at the agent's next piece
+  of work, so it never runs for another repository for long.
+- **The turn's instruction too.** The line next to where a chat turn starts names every line (the agent's and the
+  person's): an older runner has no hook, and `--no-verify` skips every hook. The person's credit stays on that line
+  alone on computers: it changes from turn to turn, and a live CLI's environment is its first turn's.
+- **The switch.** `organization_settings.agent_co_author` (migration 0262), on by default, and no screen: a person asks
+  any agent, which calls `commit_co_author` (`on`, `off` or `status`, `git/co-author-tool.ts`). It acts at once for the
+  whole workspace (each agent from its next turn), asks nobody at any approvals level (a `self` tool, as
+  `set_reply_style`), and needs a person behind the run, a member of the workspace (a routine's run changes nothing).
+  Each change is audited as `organization.agent_co_author_changed`: the agent, on behalf of the person who asked, the
+  run and the conversation, `details.on`.
+- **Not covered.** `git commit --no-verify` and `git -c core.hooksPath=…` on a computer whose turn had no instruction
+  (a shell command, a task), git inside an agent's containers, and what people type in an agent's terminal or desktop.
+  Git runs no `commit-msg` for a rebase, a cherry-pick or a revert: commits of others picked again get no line, and
+  neither does a revert.
+
+## Addendum (2026-12-03): GitHub's returns go back to the desktop app's window
+
+Creating the server's app and installing it from the desktop app ran GitHub in the system browser and ended there, on
+the web app, with the desktop window left where it was. Both now start with the window's `desktop:` + Conectores path
+(apps/web `oauthReturnPath`, only in apps that take connector returns), kept in the manifest's signed state and in the
+install's `oauth_states.returnTo`. The callbacks (`/github-app/manifest/callback`, `/github-app/callback` for
+`setup_action=install` and `update`, and every refusal they say) finish in the browser exactly as on the web, then land
+on `/desktop/back` with the app's link `agenteschat://desktop/connectors/oauth?org=…&state=github_app&code=created|installed`
+(or `error=` the web's `github_app_error` reason): the tab says the person went back to the app, with a button when the
+link doesn't open. The window's `/desktop/connector` says it as the web's return does, reads the GitHub app's state
+again and opens Conectores. The manifest has no organization of its own, so the link names the one in its path. No
+desktop release is needed: `deep_link.rs` already passes `org`, `state`, `code` and `error`. An update made on GitHub's
+own page carries no state, so it still lands on the web app. The server app's setup card also says, in one line, that
+the app asks for broad repository permissions while each call's token holds only what its tool needs (above).
+
+## Addendum (2026-12-03): who owns the server's app, its face, and linking a person's GitHub account
+
+- **Who owns it.** Creating the server's app asks who owns it on GitHub: the owner's own account (the default) or an
+  organization they own, by its login (we hold no token that lists a person's organizations). An organization's
+  manifest goes to `https://github.com/organizations/{org}/settings/apps/new`; the state carries the organization and
+  the app's name, "{workspace} agents" in the owner's language (34 characters at most; GitHub asks again and says when
+  a name is taken). `githubAppFacts` (`GET /app`) gives the panel the owner and the app's settings page.
+- **Its face.** GitHub has no API for an app's logo, and a logo-less app's bot shows its owner's picture, so readers
+  take its pull requests and comments for that person's. Creating the app lands on its page in Conectores, which asks
+  for one: our logo to download (`/icon-512.png`, 512 × 512) and the app's settings page, where Display information
+  takes it. A person's app installed on an organization also gets a line to move it there (Advanced › Transfer
+  ownership: the same id, keys and installations).
+- **Linking a person's GitHub account.** A comment on GitHub wakes an agent only from a member whose GitHub account is
+  linked (`accounts.providerId = 'github'`), which a person who signs in another way never had. The app's own sign-in
+  (its client id and secret, from the manifest conversion or `GITHUB_APP_CLIENT_*`) links it, so a self-hosted server
+  needs no separate OAuth app: `POST /github-app/link` → `/github-app/link/start` → GitHub's authorize page →
+  `/github-app/callback`, which tells this flow's signed state (`github-account-link`, ten minutes, the same person's
+  session) from an install's. The row it writes is the `github` sign-in row, so where the server also signs in with
+  GitHub it signs in too; one GitHub account maps to one person (`github_link.other_user`). The panel says whether the
+  reader is linked, with Link; the app's page offers "This is me" to a person who owns the app on GitHub.
+- **Sua conta › Formas de entrar** (`GET /me/sign-ins`, `DELETE /me/sign-ins/{provider}`) lists each provider linked,
+  or linkable: GitHub through the app where there is one, the others through Better Auth's `link-social` (the same
+  email only). Unlinking never removes the last way in (`sign_in.last`): a password, or another provider this server
+  signs in with. A GitHub account linked through the app on a server without GitHub sign-in never counts as one.
+- **Told every time.** Linking needs only a session, so a stolen one could link someone else's GitHub account, which
+  then wakes agents as the person and, where the server signs in with GitHub, signs in as them. Each new link (not the
+  same account again, nor one that fails) emails the person in their language: the login, when (their first
+  workspace's time zone) and "This wasn't me", a random token kept hashed in `verifications` (`github-undo:`), single
+  use, 7 days. Its page (`/email-undo?kind=github`, signed out, only its button acts since mail scanners open links)
+  calls `POST /github-link-undo`, which unlinks that account, puts back the GitHub account the link moved away from
+  (unless another person has it now) and ends every session of the person. A server that sends no email puts a
+  `new_sign_in` row (`reason` `github`) in the inbox instead, which opens Sua conta, where Unlink is.
+- **Phone.** Conta lists the linked providers with Unlink, and GitHub to link through the app. Linking Google or Apple
+  needs a browser session, so it is on the web only.
+- **Not done.** Choosing the organization or the name on the phone (it creates under the owner's account with the
+  default name).
+
+## Addendum 2026-12-04: the app's callback URL after the server's address moves
+
+GitHub sends a person back from linking only to a callback URL saved in the app's settings, and no API reads or
+changes them. A server on someone's computer can move from `:8443` to `:443` (ADR 0265), after which GitHub refused the
+link ("The redirect_uri is not associated with this application").
+
+- The saved app keeps the callback URLs it has on GitHub (`GitHubAppConfig.callbackUrls`): the manifest's, from the
+  `PUBLIC_URL` it was made at. One made before gets its manifest's from its homepage on GitHub (`GET /app`
+  `external_url`, the manifest's `url`), kept from then on. A `GITHUB_APP_*` app's are unknown: links go to this address,
+  as before.
+- `linkRedirectUri`: this address when the app has it; else, on a native server only, one it has on the same host name
+  at another https port, which the old port sends here (308, ADR 0265; anywhere else that port may be another service,
+  which would get the code); else nobody goes to GitHub: `POST /github-app/link` answers 409
+  `github_app.callback_missing` with the URL, and a link started before lands with `github_link_error=callback` (also
+  GitHub's own `redirect_uri_mismatch`).
+- The owner sees "Callback URL" on the server's app (a step to set up again, web and phone): the URL to copy, Open app
+  settings, and Done, try again, which keeps it (`POST /github-app/settings/callback`) since GitHub can't be asked.
+  Anyone else linking is told to ask the owner, with the URL to copy.
+
+## Addendum (2026-12-10): an event on a live work's item reaches that work
+
+"Events on an item go to its agent, in that conversation" (2026-11-08 above) started a run beside the agent's long work
+that opened the item: the work kept polling a pull request a person had merged meanwhile while the second run acted on
+it too. Now an event that would wake the agent, about an item whose recorded run is a live work run in that
+conversation, is delivered into that run (`deliverNoticeToRun`, read at its next step, `readOutside` as before). A work
+held on a decision (an approval, a question) reads nothing new until it comes, so there the event still starts a run of
+its own.

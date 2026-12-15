@@ -61,17 +61,27 @@ export function emailsFrom(text: string, already: readonly string[] = []): { val
 }
 
 /**
- * The address in a JWT's `email` claim (an ID token's), read without checking its signature: only to name the address
- * a sign-in was refused for, never to trust it. Undefined when there is none.
+ * A JWT's claims, read as UTF-8 without checking its signature: never to trust them, only to tell what a token is
+ * about. Undefined when it has none.
  */
-export function jwtEmail(token: string): string | undefined {
+export function jwtClaims(token: string): Record<string, unknown> | undefined {
   const payload = (token.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
   try {
-    const { email } = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "=")));
-    return typeof email === "string" && isEmail(email) ? email : undefined;
+    const binary = atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "="));
+    const claims: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0))));
+    return claims !== null && typeof claims === "object" ? (claims as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The address in a JWT's `email` claim (an ID token's): only to name the address a sign-in was refused for. Undefined
+ * when there is none.
+ */
+export function jwtEmail(token: string): string | undefined {
+  const email = jwtClaims(token)?.email;
+  return typeof email === "string" && isEmail(email) ? email : undefined;
 }
 
 /** Password rules from Better Auth (8–128 characters, nothing else). */
@@ -154,6 +164,19 @@ export function webmailOf(
 /** The text ended as a sentence: a full stop added unless it already ends with one, "!", "?" or "…". */
 export const endSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+/**
+ * A path in a line of text that wraps after its separators, never inside a folder's or a file's name unless it must: a
+ * zero-width space after each slash or backslash but a leading one, for text with no `<wbr>` (the phone's; the web's
+ * `softBreaks`).
+ */
+export const breaksAfterSlashes = (text: string) => text.replace(/(?<=.[\\/])(?=.)/g, "\u200B");
+
+/**
+ * An address that wraps after its "@", never inside its domain unless it must: a zero-width space after the "@", for
+ * text with no `<wbr>` (the phone's; the web's `softBreaks(email, "@")`).
+ */
+export const breaksAfterAt = (email: string) => email.replace(/@(?=.)/, "@\u200B");
+
 /** `text` around the last `part` in it (a value put into a sentence): what comes before and after, or null. */
 export function around(text: string, part: string): [before: string, after: string] | null {
   const at = part ? text.lastIndexOf(part) : -1;
@@ -215,21 +238,7 @@ export function excerpt(text: string, max: number, lines = 3) {
   return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
 }
 
-/** A name as a person types it to confirm: NFKC, without Unicode format characters (Cf), spaces collapsed, lower case. */
-const typedForm = (value: string) =>
-  value
-    .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-/**
- * Whether what someone typed to confirm a permanent step is `name` (deleting a workspace or an agent): case, extra
- * spaces and width forms aside, pasted text works, and invisible characters put in the name can't make it untypeable,
- * so a name that is only those needs nothing typed.
- */
-export const matchesName = (typed: string, name: string) => typedForm(typed) === typedForm(name);
+export { matchesName } from "@agenteschat/tokens/names";
 
 /** Text made safe inside HTML, as text or as an attribute value (quoted either way). */
 export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -256,6 +265,15 @@ export const visibleText = (text: string) =>
       return INVISIBLE.some(([from, to]) => code >= from && code <= to) ? `\\u{${code.toString(16)}}` : c;
     })
     .join("");
+
+/** Characters that only set a text's direction: they can make a value read in another order than it is sent in. */
+const DIRECTION = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** A value as it is sent, its direction characters written out (`visibleText`). Its line breaks stay. */
+export const sentText = (text: string) => text.replace(DIRECTION, visibleText);
+
+/** `sentText` on one line, for a title or a label: a line break in a value never starts a line of its own there. */
+export const sentLine = (text: string) => sentText(text).replace(/\s+/g, " ").trim();
 
 const oneSpaced = (text: string) => text.replace(/\s+/g, " ").trim();
 

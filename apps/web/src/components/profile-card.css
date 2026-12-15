@@ -5,7 +5,6 @@
   position: relative;
   width: 340px;
   max-width: calc(100vw - 24px);
-  max-height: min(720px, var(--radix-popover-content-available-height, calc(100dvh - 16px)));
   padding: 0;
   gap: 0;
   overflow-x: hidden;
@@ -88,7 +87,7 @@
 .mcard .profile-card__status {
   border-radius: var(--radius-md);
   background: var(--sunken);
-  box-shadow: none;
+  box-shadow: var(--sunken-edge, none);
 }
 .mcard .profile-card__status small {
   color: var(--muted);
@@ -103,8 +102,12 @@
   align-items: baseline;
   justify-content: space-between;
 }
-.mcard__label {
+/* One label look for every part of the card: a section's name, a fact's name and the "Detalhes" fold alike. */
+.mcard__label,
+.mcard .profile-card__facts dt,
+.mcard .profile-card__more > .ac-disclosure__summary {
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   color: var(--faint);
 }
@@ -168,6 +171,11 @@ html:not([data-pointer]) .mcard__edit:focus-visible {
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
+/* Under "Detalhes" the summary already parts it from the facts above. */
+.mcard .profile-card__more .profile-card__facts {
+  border-top: 0;
+  padding-top: 0;
+}
 /* A card taller than the room scrolls: its message field or buttons stay at its foot, 16px from the edge as at rest, on
    the card's own face that fades in over the 12px above it, so what scrolls passes under them instead of the edge
    cutting them. At rest they sit where they did (the fade takes the body's gap back). */
@@ -211,8 +219,6 @@ html:not([data-pointer]) .mcard__emoji:focus-visible {
   flex-direction: column;
   gap: 12px;
   width: 380px;
-  max-width: calc(100vw - 24px);
-  max-height: min(640px, var(--radix-popover-content-available-height, calc(100dvh - 16px)));
   overflow-y: auto;
   /* The foot's room is Cancelar and Salvar's own (below), so they pin to the edge with it. */
   padding: var(--menu-pad) var(--menu-pad) 0;
@@ -244,20 +250,6 @@ html:not([data-pointer]) .mcard__emoji:focus-visible {
   background: linear-gradient(to bottom, transparent, var(--glass-solid) 12px);
 }
 
-/* The right hand's "Como funciona" (ADR 0137): a fact a line, its icon muted. */
-.mcard__facts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--ink);
-}
-.mcard__facts .ac-icon {
-  color: var(--muted);
-}
 /* Two buttons sharing the card's width. */
 .profile-card__actions--split > .ac-btn {
   flex: 1 1 0;
