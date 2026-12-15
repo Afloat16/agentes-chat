@@ -1,5 +1,4 @@
-import { type SearchHit, useSearch } from "@agenteschat/client";
-import { hitText } from "@agenteschat/client/lib/media";
+import type { SearchHit } from "@agenteschat/client";
 import {
   groupHitsByPlace,
   SEARCH_HAS,
@@ -19,70 +18,65 @@ import {
   typingOperator,
 } from "@agenteschat/client/lib/search-filters";
 import { useTranslation } from "react-i18next";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
+import { StyleSheet, View } from "react-native";
+import Animated, { FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import {
   Button,
   EmptyState,
   Filters,
-  Icon,
-  PressScale,
+  Refreshing,
   SCREEN_X,
   SectionHeader,
+  SideScroll,
   SkeletonList,
   Text,
-  TOOL_H,
+  TOKEN_GAP,
+  Token,
   useReducedMotion,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { Note } from "../ai/parts";
 import { Face } from "../shared/Face";
-import { useColors, useOrgId, useWhen } from "../shared/hooks";
+import { LoadFailed, NoResults } from "../shared/FirstUse";
+import { useOrgId } from "../shared/hooks";
 import { previewOf } from "../shared/logic";
 import { ActionList, Tile } from "../shared/parts";
-import { hitHref } from "./logic";
+import { useSearchHits } from "./hooks";
+import { hitHref, searchPreview } from "./logic";
+import { ResultGroup } from "./ResultGroup";
 
-/** One size for every result's face or tile, in the search tab and in a conversation's search. */
+/** Faces and tiles in the operator picker use Material's avatar column (`ActionItem.avatar`). */
 export const RESULT_LEAD = 32;
 
-const CHIP_IN = FadeIn.duration(160);
 const CHIP_OUT = FadeOut.duration(120);
 
-/** The filters on the box (ADR 0123): each a pill with its ×. */
+/**
+ * The filters on the box (ADR 0123): each the kit's `Token` (a picked thing in a field) with its ×, on one line that
+ * scrolls sideways. A filter added or taken off while the box shows fades and the others slide; those there when it
+ * mounts just show.
+ */
 export function FilterChips({ chips, onRemove }: { chips: SearchChip[]; onRemove: (chip: SearchChip) => void }) {
   const { t, i18n } = useTranslation();
-  const c = useColors();
   const reduced = useReducedMotion();
-  // A filter added or taken off while the box shows fades and the others slide; those there when it mounts just show.
-  const motion = reduced ? {} : { entering: CHIP_IN, exiting: CHIP_OUT, layout: LinearTransition };
+  const motion = reduced ? {} : { exiting: CHIP_OUT, layout: LinearTransition.duration(200) };
   return (
     <LayoutAnimationConfig skipEntering skipExiting>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.chips}
-      >
+      <SideScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
         {chips.map((chip) => {
           const label = searchChipLabel(t, i18n.language, chip);
+          const remove = () => onRemove(chip);
           return (
             <Animated.View key={searchChipKey(chip)} {...motion}>
-              <PressScale
-                onPress={() => onRemove(chip)}
-                accessibilityRole="button"
-                accessibilityLabel={t("searchPage.removeFilter", { filter: label })}
-                // A 32-point pill: the slop makes its target 44 without spacing the row out.
-                hitSlop={{ top: 6, bottom: 6 }}
-                fill={false}
-                contentStyle={[styles.chip, { backgroundColor: c.sunken }]}
-              >
-                <Text variant="subhead">{label}</Text>
-                <Icon name="x" size={15} color={c.muted} />
-              </PressScale>
+              <Token
+                label={label}
+                fresh
+                onPress={remove}
+                onRemove={remove}
+                removeLabel={t("searchPage.removeFilter", { filter: label })}
+              />
             </Animated.View>
           );
         })}
-      </ScrollView>
+      </SideScroll>
     </LayoutAnimationConfig>
   );
 }
@@ -198,7 +192,8 @@ export function OperatorPicker({
     op === "from" || op === "mentions"
       ? suggestActors(typing.value, directory.actors).map((a) => ({
           key: `${a.type}:${a.id}`,
-          leading: <Face who={a} size={30} live={false} />,
+          leading: <Face who={a} size={RESULT_LEAD} live={false} />,
+          avatar: true,
           label: a.name,
           ...(a.handle ? { hint: `@${a.handle}` } : {}),
           oneLine: true,
@@ -207,7 +202,8 @@ export function OperatorPicker({
       : op === "in"
         ? suggestPlaces(typing.value, directory.places).map((p) => ({
             key: p.id,
-            leading: <Tile icon={p.dm ? "chat" : "hash"} size={30} />,
+            leading: <Tile icon={p.dm ? "chat" : "hash"} size={RESULT_LEAD} />,
+            avatar: true,
             label: p.dm ? t("searchPage.dm", { name: p.name }) : p.name,
             oneLine: true,
             onPress: () => onPick({ op, place: p }, rest),
@@ -281,21 +277,32 @@ export function FilteredResults({
   onPick?: (hit: SearchHit) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const c = useColors();
-  const when = useWhen();
-  const hits = useSearch(useOrgId(), text, ["message"], searchFilterInput(chips, sort));
+  const filters = searchFilterInput(chips, sort);
+  const hits = useSearchHits(useOrgId(), text, ["message"], filters);
   const list = hits.data ?? [];
+  const empty = hits.isSuccess && !hits.isPlaceholderData && list.length === 0;
+  const emptyTitle = empty
+    ? t("mobile.find.nothing", { q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" ") })
+    : "";
   const place = (id: string) => directory.places.find((p) => p.id === id);
   const placeName = (id: string) => {
     const p = place(id);
-    return p ? (p.dm ? t("searchPage.dm", { name: p.name }) : `#${p.name}`) : "";
-  };
-  // A thread's group: its title, and in a channel "thread in #channel" (a DM's needs no where).
-  const threadName = (title: string, channelId: string) => {
-    const p = place(channelId);
-    return [title, p && !p.dm ? t("searchPage.panel.threadIn", { channel: p.name }) : null].filter(Boolean).join(" · ");
+    return p ? (p.dm ? t("searchPage.dm", { name: p.name }) : `#${p.name}`) : t("mobile.find.messages");
   };
   const terms = searchTerms(text);
+  const query = JSON.stringify([text, filters]);
+  // Without a thread title, its first message can be a whole paragraph.
+  const threadName = (title: string, channelId: string) => {
+    const p = place(channelId);
+    const name = searchPreview(previewOf(title), terms).text;
+    const where = p && !p.dm ? t("searchPage.panel.threadIn", { channel: p.name }) : null;
+    return [name, where].filter(Boolean).join(" · ") || t("mobile.chat.thread");
+  };
+  const open = (hit: SearchHit) => {
+    onOpen();
+    if (onPick) onPick(hit);
+    else router.push(hitHref(hit));
+  };
   return (
     <View>
       <Filters
@@ -304,90 +311,63 @@ export function FilteredResults({
         onChange={(s) => onSort(s as SearchSort)}
       />
       <View style={styles.res}>
-        <View style={styles.bar}>
-          <Text tone="faint" accessibilityRole="text">
-            {list.length >= 100
-              ? t("searchPage.countMore", { count: 100 })
-              : list.length > 0
-                ? t("searchPage.count", { count: list.length })
-                : ""}
-          </Text>
-          {onClear && chips.length > 0 ? (
-            <Pressable
-              onPress={onClear}
-              accessibilityRole="button"
-              hitSlop={11}
-              style={({ pressed }) => [styles.clear, pressed && styles.pressed]}
-            >
-              <Text tone="faint">{t("searchPage.filtersApplied", { count: chips.length })}</Text>
-              <Icon name="x" size={17} color={c.muted} />
-            </Pressable>
-          ) : null}
-        </View>
+        {!empty ? (
+          <View style={styles.bar}>
+            <Text tone="faint" accessibilityRole="text">
+              {hits.isPlaceholderData
+                ? ""
+                : list.length >= 100
+                  ? t("searchPage.countMore", { count: 100 })
+                  : list.length > 0
+                    ? t("searchPage.count", { count: list.length })
+                    : ""}
+            </Text>
+            {onClear && chips.length > 0 ? (
+              // The kit's quiet button (its press, its tap, its 44-point target): × takes every filter off.
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="x"
+                label={t("searchPage.filtersApplied", { count: chips.length })}
+                onPress={onClear}
+              />
+            ) : null}
+          </View>
+        ) : null}
         {/* The results' own shape while they come, never a spinner. */}
         {hits.isLoading ? <SkeletonList rows={3} /> : null}
-        {hits.isError && !hits.data ? (
-          <View style={[styles.list, styles.failed]}>
-            <Note icon="x">{t("common.loadFailed")}</Note>
-            <Button size="sm" variant="secondary" label={t("common.retry")} onPress={() => void hits.refetch()} />
-          </View>
-        ) : null}
-        {groupHitsByPlace(list).map((g) => (
-          <View key={g.key}>
-            <SectionHeader title={g.thread ? threadName(g.thread.title, g.channelId) : placeName(g.channelId)} />
-            <View style={styles.list}>
-              <ActionList
-                items={g.hits.map((h) => ({
-                  key: h.sourceId,
-                  leading: h.author ? (
-                    <Face who={h.author} size={RESULT_LEAD} live={false} />
-                  ) : (
-                    <Tile icon="chat" size={RESULT_LEAD} />
-                  ),
-                  label: previewOf(hitText(t, h)),
-                  marks: terms,
-                  hint: [h.author?.name, when.short(h.createdAt)].filter(Boolean).join(" · "),
-                  onPress: () => {
-                    onOpen();
-                    if (onPick) onPick(h);
-                    else router.push(hitHref(h));
-                  },
-                }))}
+        {hits.isError && !hits.data ? <LoadFailed onRetry={() => void hits.refetch()} /> : null}
+        <Refreshing busy={hits.isPlaceholderData} label={t("common.loading")}>
+          <View pointerEvents={hits.isPlaceholderData ? "none" : "auto"} aria-hidden={hits.isPlaceholderData}>
+            {groupHitsByPlace(list).map((g) => (
+              <ResultGroup
+                key={g.key}
+                title={g.thread ? threadName(g.thread.title, g.channelId) : placeName(g.channelId)}
+                query={query}
+                items={g.hits.map((hit) => ({ hit, onPress: () => open(hit) }))}
+                terms={terms}
               />
-            </View>
+            ))}
+            {empty ? (
+              onClear && chips.length > 0 ? (
+                <NoResults icon="filter" title={emptyTitle} label={t("filters.clearAll")} onPress={onClear} />
+              ) : (
+                <EmptyState size="inline" title={emptyTitle} />
+              )
+            ) : null}
           </View>
-        ))}
-        {hits.isSuccess && list.length === 0 ? (
-          <EmptyState
-            size="inline"
-            title={t("mobile.find.nothing", {
-              q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" "),
-            })}
-            {...(onClear && chips.length > 0
-              ? { action: <Button variant="secondary" size="sm" label={t("filters.clearAll")} onPress={onClear} /> }
-              : {})}
-          />
-        ) : null}
+        </Refreshing>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { gap: 8, paddingHorizontal: SCREEN_X, paddingBottom: 8 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    minHeight: TOOL_H,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-  },
+  chips: { gap: TOKEN_GAP, paddingHorizontal: SCREEN_X, paddingBottom: 8 },
   // The operator's empty state, at the headers' text column.
   hint: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 6 },
   res: { paddingTop: 2 },
-  list: { paddingHorizontal: 16 },
-  failed: { marginTop: 14, gap: 8 },
+  list: { paddingHorizontal: SCREEN_X },
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -396,6 +376,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: SCREEN_X,
     paddingTop: 8,
   },
-  clear: { flexDirection: "row", alignItems: "center", gap: 4 },
-  pressed: { opacity: 0.6 },
 });

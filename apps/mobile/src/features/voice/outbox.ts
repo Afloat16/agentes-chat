@@ -1,10 +1,13 @@
-import { keys, type Message } from "@agenteschat/client";
+import { type ArtifactRef, keys, type LiveRef, type Message, parseResponse } from "@agenteschat/client";
+import { deviceFailure, noAnswer, type SendFailure, sendFailureOf } from "@agenteschat/client/lib/errors";
 import { upsertMessage } from "@agenteschat/client/lib/timeline";
 import type { QueryClient } from "@tanstack/react-query";
 import { Directory, File, Paths } from "expo-file-system";
 import { authedFetch } from "@/lib/auth";
-import { serverUrl } from "@/lib/server";
-import { retryDelayMs, uploadVerdict } from "./logic";
+import { reportError } from "@/lib/error-reports";
+import { placeKey } from "@/lib/server";
+import { serverOf } from "@/lib/server-choice";
+import { localVoiceMessage, retryDelayMs, uploadVerdict, voiceFields } from "./logic";
 
 /**
  * Recordings on their way to the server. A recording lands in the app's documents the moment it is sent and stays
@@ -23,17 +26,29 @@ export interface VoiceSend {
   durationMs: number;
   peaks: number[];
   language: string | null;
+  /** What was typed beside the take: above the player in the same message. */
+  text?: string;
+  /** Files sent with it, already uploaded. */
+  artifacts?: ArtifactRef[];
+  /** In a live file's conversation (ADR 0199): what was selected in the file, the message's `meta.liveRef`. */
+  liveRef?: LiveRef;
   createdAt: string;
   /** The server it was recorded on: it goes there, with that server's session, whichever is open (ADR 0154). */
   server?: string;
-  /** Why the last try didn't go (an HTTP status or the network's error), kept with the recording to tell it apart. */
+  /** Why the last try didn't go when the server never answered (the network's error), kept with the recording. */
   lastError?: string;
+  /** The server's answer to the last try that failed, said on its "Não enviada" row. */
+  failure?: SendFailure;
+  /** The server refused it for good: it waits for "Tentar de novo" or "Apagar gravação", never for the timer. */
+  refused?: boolean;
   tries?: number;
   /** The server took it: what's left is its own (the words, then the message). */
   accepted?: boolean;
 }
 
-export type VoiceRefusal = "limit" | "refused";
+export type VoiceRefusal = "limit" | "plan" | "refused" | "call";
+/** The server refused a recording for good: why, and what it carried. The take stays on its row, file and all. */
+export type OnVoiceRefused = (reason: VoiceRefusal, item: VoiceSend) => void;
 
 const folder = () => new Directory(Paths.document, "voice-outbox");
 const index = () => new File(folder(), "index.json");
@@ -66,31 +81,6 @@ function write() {
   }
 }
 
-/** The bubble until the real message arrives: my audio, not playable yet, no words. */
-/** Tries before the bubble says it didn't go (the first miss is often a blip the next try fixes). */
-const FAILED_AFTER = 2;
-
-export const localVoiceMessage = (item: VoiceSend): Message => ({
-  id: `local-${item.clientId}`,
-  channelId: item.channelId,
-  threadId: item.threadId,
-  author: { type: "person", id: item.authorId },
-  body: "",
-  mentionedAgentIds: [],
-  agentRunId: null,
-  meta: {
-    voice: { clipId: `local:${item.clientId}`, durationMs: item.durationMs, peaks: item.peaks },
-    // Why it didn't go yet, under "Não foi enviada" once it failed: a sender is never left guessing.
-    ...(item.lastError ? { sendError: item.lastError } : {}),
-    // The server has it (it answered 202): it posts the message once the words are made out, which can take a moment;
-    // the bubble stops saying "Enviando…" meanwhile (the recording is safe there).
-    ...(item.accepted ? { voiceAccepted: true } : {}),
-  },
-  clientId: item.clientId,
-  local: (item.tries ?? 0) >= FAILED_AFTER ? "failed" : "pending",
-  createdAt: item.createdAt,
-});
-
 const listKeys = (item: Pick<VoiceSend, "orgId" | "channelId" | "threadId">) => [
   keys.messages(item.orgId, item.channelId),
   ...(item.threadId ? [keys.thread(item.orgId, item.channelId, item.threadId)] : []),
@@ -109,10 +99,14 @@ export function removeBubble(qc: QueryClient, item: Pick<VoiceSend, "orgId" | "c
   }
 }
 
-/** Keeps why a try failed with the recording, and how many tries it took so far; its bubble says so. */
-function note(item: VoiceSend, why: string) {
+/** Keeps why a try failed with the recording (the server's answer, or the network's error), and how many tries it
+ * took so far; its bubble says so. */
+function note(item: VoiceSend, why: string | SendFailure, refused = false) {
+  const said = typeof why === "string" ? { lastError: why.slice(0, 200) } : { failure: why };
   queue = read().map((q) =>
-    q.clientId === item.clientId ? { ...q, lastError: why.slice(0, 200), tries: (q.tries ?? 0) + 1 } : q,
+    q.clientId === item.clientId
+      ? { ...q, lastError: undefined, failure: undefined, ...said, refused, tries: (q.tries ?? 0) + 1 }
+      : q,
   );
   write();
   const now = queue.find((q) => q.clientId === item.clientId);
@@ -139,24 +133,26 @@ async function upload(item: VoiceSend) {
     type: "audio/mp4",
     bytes: () => recording.bytes(),
   } as unknown as Blob);
-  form.append("durationMs", String(item.durationMs));
-  form.append("peaks", JSON.stringify(item.peaks));
-  form.append("clientId", item.clientId);
-  if (item.threadId) form.append("threadId", item.threadId);
-  if (item.replyTo) form.append("replyTo", item.replyTo);
-  if (item.language) form.append("language", item.language);
-  const server = item.server ?? serverUrl();
+  for (const [name, value] of voiceFields(item)) form.append(name, value);
+  // The place it was recorded on (a server, or one of its accounts: ADR 0183): it goes out as that account.
+  const place = item.server ?? placeKey();
   const res = await authedFetch(
-    `${server}/api/app/organizations/${item.orgId}/channels/${item.channelId}/voice`,
+    `${serverOf(place)}/api/app/organizations/${item.orgId}/channels/${item.channelId}/voice`,
     { method: "POST", body: form },
-    server,
+    place,
   );
-  if (res.status >= 400 && res.status < 500) {
-    const body = (await res.json().catch(() => null)) as { code?: string } | null;
-    if (body?.code === "voice_limit" || body?.code === "voice.limit") return "limit" as const;
-  }
-  const verdict = uploadVerdict(res.status);
-  if (verdict === "retry") note(item, `HTTP ${res.status}`);
+  if (res.ok) return "done" as const;
+  const error = await parseResponse(res).catch((e: unknown) => e);
+  const failure = sendFailureOf(error) ?? { status: res.status, code: `http_${res.status}`, message: "" };
+  const verdict =
+    failure.code === "voice_limit" || failure.code === "voice.limit"
+      ? ("limit" as const)
+      : failure.code === "voice.plan"
+        ? ("plan" as const)
+        : uploadVerdict(res.status);
+  // A failure on our side, once per take: a proxy's answer while the server restarts isn't one.
+  if (res.status >= 500 && !item.failure && !noAnswer(error)) reportError(error, { where: "voice.upload" });
+  note(item, failure, verdict !== "retry");
   return verdict;
 }
 
@@ -169,7 +165,7 @@ const laneOf = (item: VoiceSend) => `${item.server ?? ""}|${item.orgId}|${item.c
  * recording for a server out of reach, such as a team's own one behind a private network, used to hold back every
  * recording queued after it on every server, the network's timeout included: they all sat on "Enviando…".)
  */
-export async function flushVoice(qc: QueryClient, onRefused: (reason: VoiceRefusal) => void) {
+export async function flushVoice(qc: QueryClient, onRefused: OnVoiceRefused) {
   if (flushing) {
     again = true;
     return;
@@ -189,7 +185,10 @@ export async function flushVoice(qc: QueryClient, onRefused: (reason: VoiceRefus
     await Promise.all(
       [...lanes.values()].map(async (items) => {
         for (const item of items) {
+          if (item.refused) continue;
           const verdict = await upload(item).catch((error: unknown) => {
+            // Once per take: a phone where recordings can't be read or sent says why.
+            if (!item.tries && deviceFailure(error)) reportError(error, { where: "voice.upload" });
             note(item, error instanceof Error ? error.message : String(error));
             return "retry" as const;
           });
@@ -197,13 +196,12 @@ export async function flushVoice(qc: QueryClient, onRefused: (reason: VoiceRefus
             held = true;
             return;
           }
-          forget(item);
           if (verdict === "done") {
-            showBubble(qc, { ...item, accepted: true, lastError: undefined, tries: 0 });
+            forget(item);
+            showBubble(qc, { ...item, accepted: true, lastError: undefined, failure: undefined, tries: 0 });
             continue;
           }
-          removeBubble(qc, item);
-          onRefused(verdict === "limit" ? "limit" : "refused");
+          onRefused(verdict === "limit" || verdict === "plan" ? verdict : "refused", item);
         }
       }),
     );
@@ -223,13 +221,11 @@ export async function flushVoice(qc: QueryClient, onRefused: (reason: VoiceRefus
 }
 
 /** "Tentar de novo" on a voice note that didn't go: back to "Enviando…" and tried now, not at the next timer. */
-export function retryVoice(
-  qc: QueryClient,
-  clientId: string | null | undefined,
-  onRefused: (reason: VoiceRefusal) => void,
-) {
+export function retryVoice(qc: QueryClient, clientId: string | null | undefined, onRefused: OnVoiceRefused) {
   if (!clientId) return;
-  queue = read().map((q) => (q.clientId === clientId ? { ...q, tries: 0 } : q));
+  queue = read().map((q) =>
+    q.clientId === clientId ? { ...q, tries: 0, refused: false, failure: undefined, lastError: undefined } : q,
+  );
   write();
   const item = queue.find((q) => q.clientId === clientId);
   if (item) showBubble(qc, item);
@@ -237,17 +233,28 @@ export function retryVoice(
   void flushVoice(qc, onRefused);
 }
 
+/** "Apagar gravação" on a voice note that didn't go: its file and bubble go, and what it carried is returned. */
+export function discardVoice(qc: QueryClient, clientId: string | null | undefined): VoiceSend | undefined {
+  const item = read().find((q) => q.clientId === clientId);
+  if (!item) return undefined;
+  forget(item);
+  removeBubble(qc, item);
+  return item;
+}
+
 /** Takes a finished recording: moved to the app's documents and queued. */
 export function queueVoice(
   qc: QueryClient,
   uri: string,
   item: Omit<VoiceSend, "file" | "createdAt">,
-  onRefused: (reason: VoiceRefusal) => void,
+  onRefused: OnVoiceRefused,
 ) {
   if (!folder().exists) folder().create({ intermediates: true });
   const file = `${item.clientId}.m4a`;
-  new File(uri).move(new File(folder(), file));
-  const full: VoiceSend = { ...item, file, createdAt: new Date().toISOString(), server: serverUrl() };
+  // In place before it is queued: `move` is asynchronous since Expo SDK 58, and the flush below read the take before
+  // it landed ("FileNotFoundException … voice-outbox/<id>.m4a" on its first try).
+  new File(uri).moveSync(new File(folder(), file));
+  const full: VoiceSend = { ...item, file, createdAt: new Date().toISOString(), server: placeKey() };
   queue = [...read(), full];
   write();
   showBubble(qc, full);

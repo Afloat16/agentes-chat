@@ -13,6 +13,7 @@ import { openSecret, sealSecret } from "../crypto";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "../net-guard";
 import { requirePermission } from "../organizations";
+import { firstIn, productEvent } from "../product-events";
 import { identPath } from "./identifiers";
 
 const { dbConnections, agentScopes } = schema;
@@ -417,6 +418,22 @@ async function passwordOf(deps: DatabaseDeps, row: DbConnectionRow) {
   );
 }
 
+let idleSweep: ReturnType<typeof setInterval> | null = null;
+
+/** Closes the pools unused for `IDLE_MS`; the sweep stops once none is left. */
+function closeIdle(now: number) {
+  for (const [k, c] of clients) {
+    if (now - c.usedAt > IDLE_MS) {
+      clients.delete(k);
+      closeClient(c);
+    }
+  }
+  if (clients.size === 0 && idleSweep) {
+    clearInterval(idleSweep);
+    idleSweep = null;
+  }
+}
+
 /** A client for one database of a connection (backend only; its own database by default), from the pool. */
 export async function clientFor(
   deps: DatabaseDeps,
@@ -424,11 +441,11 @@ export async function clientFor(
   database = row.database,
 ): Promise<DatabaseClient> {
   const now = Date.now();
-  for (const [k, c] of clients) {
-    if (now - c.usedAt > IDLE_MS) {
-      clients.delete(k);
-      closeClient(c);
-    }
+  closeIdle(now);
+  // A burst of queries then silence: the pools close on their own, not at the next query, whenever it comes.
+  if (!idleSweep) {
+    idleSweep = setInterval(() => closeIdle(Date.now()), IDLE_MS);
+    idleSweep.unref?.();
   }
   const key = poolKey(row.id, database);
   const version = row.updatedAt.getTime();
@@ -583,6 +600,13 @@ export async function createDatabaseConnection(
       canWrite: tested.result.canWrite,
       ...wholeServerDetails(s, tested.result),
     },
+  });
+  await productEvent(deps.db, {
+    orgId,
+    userId: actorId,
+    event: "connector_connected",
+    props: { app: "database", provider: provider ?? "other", personal: false },
+    first: { event: "first_connector_connected", is: firstIn.connector(orgId) },
   });
   return { ok: true, connection: dbConnectionView(row) };
 }

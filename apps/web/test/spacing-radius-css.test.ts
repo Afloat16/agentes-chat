@@ -67,9 +67,11 @@ test("a rounded thing near a rounded box's edge has the box's radius less the ro
   expect(last(top, ".ac-seg__item", "border-radius")).toBe("calc(var(--seg-r) - var(--seg-in))");
   expect(last(top, ".ac-palette__list", "padding")).toBe("var(--palette-pad)");
   expect(last(top, ".ac-palette__item", "border-radius")).toBe("calc(var(--radius-section) - var(--palette-pad))");
-  // Menus whose search row and list hold the room themselves: the corner follows that room, not the default.
-  for (const menu of [".ac-tz__menu.ac-menu", ".ac-filter__menu.ac-menu"]) {
-    expect(last(top, menu, "--menu-pad")).toBe("6px");
+  // Menus whose search row and list hold the room themselves: the corner follows that room, not the default. A filter's
+  // is 8, so its search's focus halo stays whole inside the menu's edge.
+  const rooms = { ".ac-tz__menu.ac-menu": "6px", ".ac-filter__menu.ac-menu": "var(--space-2)" };
+  for (const [menu, room] of Object.entries(rooms)) {
+    expect(last(top, menu, "--menu-pad")).toBe(room);
     expect(last(top, menu, "padding")).toBe("0");
   }
   for (const inner of [".ac-tz__searchrow", ".ac-tz__list", ".ac-filter__list"])
@@ -96,6 +98,7 @@ test("a popover with words and controls of its own has the menu's room, its word
     tasks: topLevel(await read(join(SRC, "components/tasks/tasks.css"))),
     dashboards: topLevel(await read(join(SRC, "pages/dashboards.css"))),
     issues: topLevel(await read(join(SRC, "pages/issues.css"))),
+    view: topLevel(await read(join(SRC, "components/view-options.css"))),
     layout: topLevel(await read(join(SRC, "layout.css"))),
     card: topLevel(await read(join(SRC, "components/profile-card.css"))),
   };
@@ -103,7 +106,7 @@ test("a popover with words and controls of its own has the menu's room, its word
     ["calendar", ".cal-pop.ac-popover"],
     ["tasks", ".tm-confirm.ac-popover"],
     ["dashboards", ".nw-alert.ac-popover"],
-    ["issues", ".issues-display.ac-popover"],
+    ["view", ".view-options.ac-popover"],
     ["issues", ".issue-github__pop.ac-popover"],
     ["layout", ".profile-card"],
     ["card", ".mcard-audience.ac-popover"],
@@ -123,10 +126,10 @@ test("a popover with words and controls of its own has the menu's room, its word
   expect(last(sheets.calendar, ".cal-pop .cal-details__actions:has(>.ac-btn)", "margin-bottom")).toBe(neg);
   expect(last(sheets.tasks, ".tm-confirm__head", "padding")).toBe("var(--popover-in) var(--popover-in) 0");
   expect(last(sheets.dashboards, ".nw-alert__row", "padding")).toBe("var(--popover-in) var(--popover-in) 0");
-  expect(last(sheets.issues, ".issues-display__row", "padding-inline")).toBe("var(--popover-in)");
-  expect(last(sheets.issues, ".issues-display__foot", "padding")).toBe("14px var(--popover-in) var(--popover-in)");
+  expect(last(sheets.view, ".view-options__row", "padding-inline")).toBe("var(--popover-in)");
+  expect(last(sheets.view, ".view-options__foot", "padding")).toBe("14px var(--popover-in) var(--popover-in)");
   expect(last(sheets.issues, ".issue-github__field", "margin")).toBe("var(--popover-in) var(--popover-in) 0");
-  expect(last(sheets.issues, ".issues-layout", "border-radius")).toBe(
+  expect(last(sheets.view, ".view-layout", "border-radius")).toBe(
     "var(--radius-item) var(--radius-item) var(--radius-item) 4px",
   );
   expect(last(sheets.layout, ".channel-card>div", "padding")).toBe("var(--popover-in)");
@@ -146,16 +149,18 @@ test("a button inside a field is as far from its end as from its top and bottom,
   expect(last(kit, ".ac-date__foot", "padding-top")).toBe("var(--menu-pad)");
   expect(last(kit, ".ac-date__grid td", "padding")).toBe("1px");
   expect(last(kit, ".ac-date__day", "border-radius")).toBe("calc(var(--radius-item) - 1px)");
-  // A search field's clear and a filter chip's.
-  for (const [clear, h, r] of [
-    [".ac-searchfield__clear", "var(--tool-h, var(--control-h-md))", "var(--tool-r, var(--control-r-md))"],
-    [".ac-filter__clear", "var(--tool-h, var(--control-h-sm))", "var(--tool-r, var(--control-r-sm))"],
-  ] as const) {
-    expect(last(kit, clear, "--in")).toBe(`calc((${h} - 22px) / 2)`);
-    expect(last(kit, clear, "height")).toBe("22px");
-    expect(last(kit, clear, "border-radius")).toBe(`calc(${r} - var(--in))`);
-  }
-  expect(last(kit, ".ac-searchfield__clear", "right")).toBe("var(--in)");
+  // A search field's clear (its room set on the field, which its words end a step before) and a filter chip's.
+  expect(last(kit, ".ac-searchfield", "--clear-in")).toBe(
+    "calc((var(--tool-h, var(--control-h-md)) - var(--clear-size)) / 2)",
+  );
+  expect(last(kit, ".ac-searchfield__clear", "height")).toBe("var(--clear-size)");
+  expect(last(kit, ".ac-searchfield__clear", "border-radius")).toBe(
+    "calc(var(--tool-r, var(--control-r-md)) - var(--clear-in))",
+  );
+  expect(last(kit, ".ac-searchfield__clear", "right")).toBe("var(--clear-in)");
+  expect(last(kit, ".ac-filter__clear", "--in")).toBe("calc((var(--tool-h, var(--control-h-sm)) - 22px) / 2)");
+  expect(last(kit, ".ac-filter__clear", "height")).toBe("22px");
+  expect(last(kit, ".ac-filter__clear", "border-radius")).toBe("calc(var(--tool-r, var(--control-r-sm)) - var(--in))");
   expect(last(kit, ".ac-filter__clear", "margin-right")).toBe("var(--in)");
   // A token's ✕: 4px around a 20px circle in a 28px pill, 2px around 18px (r2) in a 22px one (r4).
   expect(last(kit, ".ac-token", "padding")).toBe("0 var(--token-px)");
@@ -164,9 +169,11 @@ test("a button inside a field is as far from its end as from its top and bottom,
   expect(last(kit, ".ac-token--sm", "--token-x-spare")).toBe("5px");
   expect(last(kit, ".ac-token--sm", "border-radius")).toBe("var(--radius-xs)");
   expect(last(kit, ".ac-token--sm .ac-token__remove", "border-radius")).toBe("var(--radius-cut)");
-  // The composer's row: one room on every side, its send button the card's corner less it.
+  // The composer's row: one room on every side; its buttons are circles, the card's corner a circle's plus that room.
   expect(last(kit, ".ac-composer__row", "padding")).toBe("var(--space-2)");
-  expect(last(kit, ".ac-composer__send", "border-radius")).toBe("var(--control-r-sm)");
+  expect(last(kit, ".ac-composer__send", "border-radius")).toBe("50%");
+  expect(last(kit, ".ac-composer", "border-radius")).toBe("var(--composer-r)");
+  expect(last(kit, ".ac-composer", "--composer-r")).toBe("calc(var(--composer-btn) / 2 + var(--space-2))");
   // The password field's eye: a 32px button in the ruler's 48px field, as far from its end as from its top and
   // bottom, its corner the field's less that room.
   const auth = topLevel(await read(join(SRC, "components/auth.css")));
@@ -184,24 +191,28 @@ test("every hairline between a card's rows, and over its foot, has one step of r
   expect(last(tokens, ":root", "--row-py")).toBe("var(--space-2)");
   expect(last(kit, ".ac-card", "gap")).toBe("var(--space-3)");
   expect(last(kit, ".ac-card__foot", "padding")).toBe("var(--row-py) var(--card-pad, 16px)");
-  const layout = topLevel(await read(join(SRC, "layout.css")));
-  expect(last(layout, ".settings-row", "padding")).toBe("var(--row-py) var(--card-pad)");
-  expect(last(layout, ".voice-engine__body", "padding")).toBe("var(--row-py) var(--card-pad)");
+  expect(last(kit, ".ac-setrows>.ac-setrow", "padding")).toBe("var(--row-py) var(--card-pad)");
   // Over a foot, the rows give back the card's gap: the last row's padding is all that's over the foot's hairline.
-  expect(last(layout, ".settings-rows:has(+.ac-card__foot)", "margin-bottom")).toBe("calc(-1 * var(--space-3))");
+  expect(last(kit, ".ac-setrows:has(+.ac-card__foot)", "margin-bottom")).toBe("calc(-1 * var(--space-3))");
   const roles = topLevel(await read(join(SRC, "components/roles/roles.css")));
-  expect(last(roles, ".roles-row", "padding")).toBe("var(--row-py) 20px");
-  expect(last(roles, ".roles-area", "padding")).toBe("var(--row-py) 0");
-  expect(last(roles, ".roles-look__row", "padding")).toBe("var(--row-py) 0");
+  // The cargos' list keeps 12 above and below its words (a list row's), each row's words past its grip's slot.
+  expect(last(roles, ".roles-row__open", "padding")).toBe(
+    "var(--space-3) var(--space-4) var(--space-3) var(--space-3)",
+  );
   // Limites are settings rows: every select on one right edge.
   const people = topLevel(await read(join(SRC, "components/people-usage.css")));
-  expect(declarations(people, ".pu-limits__row")).toEqual([]);
   expect(last(people, ".pu-pick__select", "width")).toBe("200px");
   const plan = topLevel(await read(join(SRC, "components/plan-usage.css")));
   // An account's row: one step above and below its words, the list's 16 at its sides, what it folds on the same sides.
   expect(last(plan, ".plan-row__head", "padding")).toBe("var(--space-3) var(--space-4)");
   expect(last(plan, ".plan-row__body", "padding")).toBe("0 var(--space-4)");
-  expect(last(plan, ".plan-row__body", "gap")).toBe("var(--space-3)");
+  expect(last(plan, ".plan-row__body", "gap")).toBe("var(--space-4)");
+  // A placed row's number starts on the row's 16 edge: its 4 of padding inside the 12 before it.
+  expect(last(plan, ".plan-row--placed > .plan-row__place", "margin")).toBe(
+    "var(--space-3) 0 0 calc(var(--space-4) - var(--space-1))",
+  );
+  // The grip and the number get no plate on hover.
+  expect(declarations(plan, ".plan-row__place--grip:hover")).toEqual([["color", "var(--ink)"]]);
 });
 
 test("the API keys: each row has the rows' room above and below, 16 at its sides", async () => {
@@ -220,4 +231,36 @@ test("the settings sidebar's links are the ruler's compact step, the default one
   expect(last(top, ".settings__groups", "gap")).toBe("var(--space-4)");
   const touch = atRule(css, "@media (pointer: coarse)");
   expect(last(touch, ".settings__link", "min-height")).toBe("var(--control-h-md)");
+});
+
+test("where nothing drags, a cargo's row ends in its ⋯ instead of a grip and a chevron, on the row's middle", async () => {
+  const roles = await read(join(SRC, "components/roles/roles.css"));
+  const top = topLevel(roles);
+  expect(last(top, ".roles-row > .roles-row__more", "display")).toBe("none");
+  // A 32 box on the name's line would leave the row 6 above what it holds and 12 below.
+  expect(last(top, ".roles-row > .roles-row__more", "align-self")).toBe("center");
+  expect(last(top, ".roles-row > .roles-row__more", "margin-inline-end")).toBe("var(--space-2)");
+  // As wide as its button on every row, Todos' and Dono's too: every count ends on one edge.
+  expect(last(top, ".roles-row > .roles-row__more", "width")).toBe("var(--control-h-sm)");
+  // At phone width and under a finger, whatever the width.
+  for (const block of ["@container (max-width: 520px)", "@media (pointer: coarse)"]) {
+    const css = atRule(roles, block);
+    expect([block, last(css, ".roles-row__slot", "display")]).toEqual([block, "none"]);
+    expect([block, last(css, ".roles-row > .roles-row__more", "display")]).toEqual([block, "flex"]);
+    expect([block, last(css, ".roles-row:has(> .roles-row__more) .roles-row__end > .ac-icon", "display")]).toEqual([
+      block,
+      "none",
+    ]);
+  }
+});
+
+test("Nome, cor e ícone's preview: its mark a word of the name's line on the capitals' middle, never a column", async () => {
+  const roles = topLevel(await read(join(SRC, "components/roles/roles.css")));
+  expect(last(roles, ".roles-preview", "display")).toBeUndefined();
+  expect(last(roles, ".roles-preview", "line-height")).toBe("28px");
+  // `.ac-icon--inline`'s rule for a 32 box whose baseline is its bottom edge (an inline-block that clips).
+  expect(last(roles, ".roles-preview__mark", "display")).toBe("inline-block");
+  expect(last(roles, ".roles-preview__mark", "overflow")).toBe("hidden");
+  expect(last(roles, ".roles-preview__mark", "vertical-align")).toBe("calc(var(--cap-top) - var(--cap-mid) - 16px)");
+  expect(last(roles, ".roles-preview__mark > .ac-rolemark", "display")).toBe("grid");
 });

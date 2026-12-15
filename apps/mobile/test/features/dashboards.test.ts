@@ -17,6 +17,7 @@ import {
   barWords,
   bleedPoints,
   bleedSeries,
+  bleedTip,
   boardMenuKeys,
   confirmTitle,
   dashboardWaitingCard,
@@ -51,7 +52,6 @@ import {
   testPhase,
   thumbRects,
   toggledEditRoles,
-  toggleRole,
   topRoundedPath,
   widgetPlace,
   widgetPreview,
@@ -59,7 +59,16 @@ import {
   widgetTones,
   withAudience,
   withEditors,
+  withRoles,
 } from "../../src/features/dashboards/logic";
+import {
+  chooseOption,
+  closeOptionPick,
+  openOptionPick,
+  optionPickNow,
+  PICK_SEARCH_FROM,
+  pickText,
+} from "../../src/features/dashboards/option-pick";
 import { appLinkFromUrl } from "../../src/features/links/app-links";
 import {
   boardHref,
@@ -71,6 +80,7 @@ import {
 } from "../../src/features/links/logic";
 import { routineTitle, targetIcon } from "../../src/features/routines/logic";
 import { TAB_GLYPHS } from "../../src/ui/tabGlyphs";
+import { pushedByDefault } from "../main-stack";
 import { notification } from "./fixtures";
 
 const board = (over: Partial<DashboardSummary> & { id: string }): DashboardSummary => ({
@@ -177,12 +187,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(roundRectPath(0, 0, 4, 4, 9)).not.toContain("-");
   });
 
-  test("the 2-column board: 2-wide widgets take a row, 1-wide ones pair up in order", () => {
-    const item = (id: string, w: 1 | 2) => ({ id, w });
-    const rows = phoneRows([item("a", 1), item("b", 1), item("c", 2), item("d", 1), item("e", 2), item("f", 1)]);
+  test("the 2-column board: widgets half the board wide or more take a row, quarter ones pair up in order", () => {
+    const item = (id: string, w: 2 | 4 | 8) => ({ id, w });
+    const rows = phoneRows([item("a", 2), item("b", 2), item("c", 4), item("d", 2), item("e", 8), item("f", 2)]);
     expect(rows.map((r) => r.map((x) => x.id))).toEqual([["a", "b"], ["c"], ["d"], ["e"], ["f"]]);
     expect(phoneRows([])).toEqual([]);
-    expect(phoneRows([item("a", 1), item("b", 1), item("c", 1)]).map((r) => r.length)).toEqual([2, 1]);
+    expect(phoneRows([item("a", 2), item("b", 2), item("c", 2)]).map((r) => r.length)).toEqual([2, 1]);
   });
 
   test("widgets in their board's order", () => {
@@ -193,11 +203,11 @@ describe("dashboards on the phone (ADR 0135)", () => {
   test("a thumbnail's tiles: two columns, wide ones on a row of their own, cut at the box", () => {
     const rects = thumbRects(
       [
-        { agentId: "a1", w: 1 },
-        { agentId: "a2", w: 1 },
-        { agentId: "a3", w: 2 },
-        { agentId: "a4", w: 1 },
-        { agentId: "a5", w: 1 },
+        { agentId: "a1", w: 2 },
+        { agentId: "a2", w: 2 },
+        { agentId: "a3", w: 4 },
+        { agentId: "a4", w: 2 },
+        { agentId: "a5", w: 2 },
       ],
       56,
       44,
@@ -209,7 +219,7 @@ describe("dashboards on the phone (ADR 0135)", () => {
     // The third row is cut to fit the box.
     expect(rects[3]).toMatchObject({ y: 35, h: 4 });
     // Past the box: left out.
-    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 2 }));
+    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 8 }));
     expect(thumbRects(wide, 56, 44)).toHaveLength(3);
   });
 
@@ -221,6 +231,29 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(formatWithUnit(42, "%", "en")).toBe("42%");
     expect(formatWithUnit(6, "min", "en")).toBe("6 min");
     expect(formatWithUnit(6, undefined, "en")).toBe("6");
+  });
+
+  test("a number's prefix is a text of its own on the number's baseline, so Android never cuts the digits", () => {
+    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
+    // As the first, smaller part of the number's own text, the line took its height and cut the digits' tops.
+    expect(view).not.toMatch(/\$\{spec\.prefix\}/);
+    expect(view).toContain(
+      "{spec.prefix ? <Text style={[styles.affix, { color: c.muted }]}>{spec.prefix}</Text> : null}",
+    );
+    expect(view).toContain('figure: { flexDirection: "row", alignItems: "baseline", gap: 4 },');
+  });
+
+  test("a bar chart is one canvas, never one native surface per bar", () => {
+    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
+    for (const part of ["function Bars(", "function CompactBars("]) {
+      const at = view.indexOf(part);
+      const body = view.slice(at, view.indexOf("\n}\n", at));
+      expect({ part, canvases: body.match(/<Canvas\b/g)?.length }).toEqual({ part, canvases: 1 });
+      // Each bar placed in the one canvas where its column centres it, on the pixel grid.
+      expect({ part, each: body.includes("x={PixelRatio.roundToNearestPixel(") }).toEqual({ part, each: true });
+    }
+    // A picked bar's neighbours fade with a layer of their own, as their values do with their column.
+    expect(view).toContain("<Group key={i} layer={dimmed(i) ? dimLayer : false}>");
   });
 
   test("bars keep every label while there's room, else every n-th; values only with room", () => {
@@ -242,12 +275,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(previewKind("auto", "bars")).toBe("bars");
     expect(previewKind("line", "bars")).toBe("line");
     const kpi = widgetPreview("today's sales vs. yesterday", "auto", null, words);
-    expect(kpi).toMatchObject({ kind: "kpi", w: 1 });
+    expect(kpi).toMatchObject({ kind: "kpi", w: 2 });
     // The ask is never the title: the screen names the preview (a suggestion's title, else the kind's word).
     expect(kpi).not.toHaveProperty("title");
     expect(kpi?.spec).toMatchObject({ kind: "kpi", note: "vsYesterday" });
     const line = widgetPreview("visits", "line", null, words);
-    expect(line).toMatchObject({ kind: "line", w: 2 });
+    expect(line).toMatchObject({ kind: "line", w: 4 });
     const days = [1, 2, 3, 4, 5, 6, 7].map((i) => `days.d${i}`);
     expect(line?.spec.kind === "line" ? line.spec.labels : []).toEqual(days);
   });
@@ -326,9 +359,9 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(fresh).toEqual({ audience: "workspace", roleIds: [], editPolicy: "viewers", editRoleIds: [] });
     const roles = { ...fresh, audience: "roles" as const };
     expect(audienceReady(roles)).toBe(false);
-    const picked = toggleRole(roles, "r1");
+    const picked = withRoles(roles, ["r1"]);
     expect(audienceReady(picked)).toBe(true);
-    expect(toggleRole(picked, "r1").roleIds).toEqual([]);
+    expect(withRoles(picked, []).roleIds).toEqual([]);
     expect(shareInputOf(picked)).toEqual({
       audience: "roles",
       roleIds: ["r1"],
@@ -372,8 +405,8 @@ describe("dashboards on the phone (ADR 0135)", () => {
       editRoleIds: ["r2"],
     });
     // A role out of who sees it leaves who edits; none left: only you and admins.
-    expect(toggleRole(draft, "r2")).toMatchObject({ roleIds: ["r1"], editPolicy: "owner", editRoleIds: [] });
-    expect(toggleRole(draft, "r1")).toMatchObject({ roleIds: ["r2"], editPolicy: "roles", editRoleIds: ["r2"] });
+    expect(withRoles(draft, ["r1"])).toMatchObject({ roleIds: ["r1"], editPolicy: "owner", editRoleIds: [] });
+    expect(withRoles(draft, ["r2"])).toMatchObject({ roleIds: ["r2"], editPolicy: "roles", editRoleIds: ["r2"] });
     expect(withAudience(draft, "private")).toMatchObject({ editPolicy: "owner", editRoleIds: [] });
     expect(withAudience(draft, "workspace")).toMatchObject({ editPolicy: "roles", editRoleIds: ["r2"] });
     expect(withEditors(draft, "viewers")).toMatchObject({ editPolicy: "viewers", editRoleIds: [] });
@@ -401,8 +434,8 @@ describe("dashboards on the phone (ADR 0135)", () => {
   });
 
   test("Organize: a widget trades places with the next widget; a home board's tiles keep theirs", () => {
-    const tile = (id: string) => ({ id, type: "tile" as const, w: 2, h: 1 });
-    const widget = (id: string) => ({ id, type: "widget" as const, w: 1, h: 1 });
+    const tile = (id: string) => ({ id, type: "tile" as const, w: 4, h: 3 });
+    const widget = (id: string) => ({ id, type: "widget" as const, w: 2, h: 2 });
     const items = [tile("waiting"), widget("a"), tile("working"), widget("b"), widget("c")];
     const ids = (list: { id: string }[]) => list.map((x) => x.id);
     expect(ids(moveWidgetItem(items, "b", -1))).toEqual(["waiting", "b", "working", "a", "c"]);
@@ -415,14 +448,14 @@ describe("dashboards on the phone (ADR 0135)", () => {
   });
 
   test("Organize saves only a change: the order or a size", () => {
-    const a = { id: "a", w: 1, h: 1 };
-    const b = { id: "b", w: 2, h: 1 };
+    const a = { id: "a", w: 2, h: 2 };
+    const b = { id: "b", w: 4, h: 2 };
     expect(layoutChanged([a, b], [a, b])).toBe(false);
     expect(layoutChanged([a, b], [b, a])).toBe(true);
-    expect(layoutChanged([a, b], [{ ...a, w: 2, h: 2 }, b])).toBe(true);
+    expect(layoutChanged([a, b], [{ ...a, h: 3 }, b])).toBe(true);
     expect(layoutChanged([a, b], [a])).toBe(true);
-    expect(isTall(2)).toBe(true);
-    expect(isTall(1)).toBe(false);
+    // Only a widget 4 rows tall draws its data big on the phone.
+    expect([isTall(2), isTall(3), isTall(4)]).toEqual([false, false, true]);
   });
 
   test("a board's menu offers only what the viewer may do; My Home is only organized", () => {
@@ -467,13 +500,15 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(boardMenuKeys(home, false)).toEqual(["home", "organize"]);
   });
 
-  test("a new widget's size: the one picked, else S for a number or a goal and M otherwise", () => {
-    expect(sizeFor("kpi", null)).toBe("s");
-    expect(sizeFor("goal", null)).toBe("s");
-    expect(sizeFor("bars", null)).toBe("m");
-    expect(sizeFor("kpi", "l")).toBe("l");
-    expect(widgetPreview("sales", "kpi", null, words, "l")).toMatchObject({ size: "l", w: 2, h: 2 });
-    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "m", w: 2, h: 1 });
+  test("a new widget's size: the one picked, else its kind's (ADR 0135 §23)", () => {
+    expect(sizeFor("kpi", null)).toBe("2x2");
+    expect(sizeFor("goal", null)).toBe("2x2");
+    expect(sizeFor("bars", null)).toBe("4x2");
+    expect(sizeFor("list", null)).toBe("4x3");
+    expect(sizeFor("days", null)).toBe("4x3");
+    expect(sizeFor("kpi", "8x4")).toBe("8x4");
+    expect(widgetPreview("sales", "kpi", null, words, "8x4")).toMatchObject({ size: "8x4", w: 8, h: 4 });
+    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "4x2", w: 4, h: 2 });
   });
 
   test("a message's charts reach Pin to a dashboard through its draft", () => {
@@ -532,12 +567,12 @@ describe("dashboards in links, notifications and routines", () => {
   });
 
   test("Dashboards is a screen pushed from the home, never a tab; the tab bar stays as it was", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)");
+    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
     expect(existsSync(join(app, "dashboards.tsx"))).toBe(true);
     expect(existsSync(join(app, "(tabs)", "dashboards"))).toBe(false);
-    expect(readFileSync(join(app, "_layout.tsx"), "utf8")).toContain('name="dashboards"');
+    expect(pushedByDefault("dashboards")).toBe(true);
     expect(readFileSync(join(app, "(tabs)", "_layout.tsx"), "utf8")).not.toContain("dashboards");
-    expect([...TAB_GLYPHS]).toEqual(["chats", "threads", "agents", "activity", "search"]);
+    expect([...TAB_GLYPHS]).toEqual(["chats", "drive", "agents", "activity", "search"]);
   });
 
   test("an alert or a failure opens its widget; a request to publish, its board", () => {
@@ -584,8 +619,27 @@ describe("the widget card", () => {
     expect(bleedSeries(line, false)).toEqual([1, 2]);
     expect(bleedSeries(line, true)).toBeNull();
     expect(bleedSeries({ ...line, note: "up" }, false)).toBeNull();
+    // On the home's strip a line always runs along the foot: its last value and note stand above it.
+    expect(bleedSeries({ ...line, note: "up" }, false, true)).toEqual([1, 2]);
     expect(bleedSeries({ kind: "bars", labels: ["a"], values: [1] }, false)).toBeNull();
     expect(bleedSeries(null, false)).toBeNull();
+  });
+
+  test("a tapped point of the trend says its date and the value with the number's unit, as the chat's points do", () => {
+    const kpi = bleedTip(
+      { kind: "kpi", value: 3, prefix: "R$", spark: [1200, 1800], sparkLabels: ["1 nov", "8 nov"] },
+      "pt-BR",
+    );
+    expect(kpi?.(1)).toBe("8 nov · R$ 1.800");
+    // No labels: the value alone; a suffix reads after it.
+    expect(bleedTip({ kind: "kpi", value: 3, suffix: "%", spark: [4, 5] }, "en")?.(0)).toBe("4%");
+    // A prefix and a suffix both read: a value in thousands never loses its "k".
+    expect(bleedTip({ kind: "kpi", value: 3, prefix: "$", suffix: "k", spark: [41.5, 45.3] }, "en")?.(1)).toBe(
+      "$ 45.3 k",
+    );
+    expect(bleedTip({ kind: "line", labels: ["a", "b"], values: [1, 2.5], unit: "ms" }, "en")?.(1)).toBe("b · 2.5 ms");
+    expect(bleedTip({ kind: "bars", labels: ["a"], values: [1] }, "en")).toBeNull();
+    expect(bleedTip(null, "en")).toBeNull();
   });
 
   test("the edge-to-edge line starts at the left edge, leaves room for its square and for the fade", () => {
@@ -661,5 +715,130 @@ describe("Who looks after it", () => {
     chooseAgent("a3");
     expect(applied).toEqual(["a2"]);
     expect(agentPickNow()).toBeNull();
+  });
+});
+
+describe("one of many, on a pushed screen", () => {
+  const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
+
+  test("the pick goes back to the form at once, and nothing goes back once the form closed", () => {
+    const applied: string[] = [];
+    openOptionPick({
+      title: "Onde entrega",
+      value: "c1",
+      options: [
+        { key: "c1", label: "#geral" },
+        { key: "dm", label: "DM", sub: "Só você vê" },
+      ],
+      apply: (key) => applied.push(key),
+    });
+    chooseOption("dm");
+    expect(applied).toEqual(["dm"]);
+    expect(optionPickNow()?.value).toBe("dm");
+    closeOptionPick();
+    chooseOption("c1");
+    expect(applied).toEqual(["dm"]);
+    expect(optionPickNow()).toBeNull();
+  });
+
+  test("a pick of several checks and unchecks, and the form follows each tap", () => {
+    const applied: string[][] = [];
+    openOptionPick({
+      many: true,
+      title: "Cargos",
+      values: ["r1"],
+      options: [
+        { key: "r1", label: "Vendas" },
+        { key: "r2", label: "Suporte" },
+      ],
+      apply: (keys) => applied.push(keys),
+    });
+    chooseOption("r2");
+    chooseOption("r1");
+    expect(applied).toEqual([["r1", "r2"], ["r2"]]);
+    const now = optionPickNow();
+    expect(now?.many ? now.values : null).toEqual(["r2"]);
+    closeOptionPick();
+  });
+
+  test("a search reads an option's words, its line, its group and its keywords, from the picker sheet's count", () => {
+    expect(pickText({ key: "k", label: "Resumo", sub: "Toda manhã", group: "Equipe", keywords: "daily" })).toBe(
+      "Resumo Toda manhã Equipe daily",
+    );
+    expect(pickText({ key: "k", label: "#geral" })).toBe("#geral");
+    expect(PICK_SEARCH_FROM).toBe(9);
+  });
+
+  test("the screen is the kit's grouped list, as the agent picker, and it leaves when no form opened it", () => {
+    const screen = src("dashboards/OptionPickScreen.tsx");
+    expect(screen).toContain("<GroupedRow");
+    expect(screen).toContain("checked={checked(o.key)}");
+    expect(screen).toContain("if (!pick) goBack();");
+    expect(screen).toContain('t("filters.clearSearch")');
+    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/option-pick.tsx"))).toBe(true);
+  });
+
+  test("New widget's board, a widget's title and alert: pushed screens, never opened in place in a card", () => {
+    const create = src("dashboards/NewWidgetScreen.tsx");
+    expect(create).toContain("openOptionPick({");
+    expect(create).not.toContain("pickDest");
+    expect(create).not.toContain("SheetHostProvider");
+    const widget = src("dashboards/WidgetScreen.tsx");
+    expect(widget).toContain('router.push(widgetEditHref(w.id, "title"))');
+    expect(widget).toContain('router.push(widgetEditHref(w.id, "alert"))');
+    expect(widget).toContain("onPress: pickSchedule");
+    expect(widget).not.toContain('open === "');
+    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/widget-edit/[id].tsx"))).toBe(true);
+  });
+
+  test("New widget: the card shows the widget, its settings are rows under it, the action at the page's foot", () => {
+    const create = src("dashboards/NewWidgetScreen.tsx");
+    // Nothing but the title and the ask in the card: no bell, no size switch, no footer of tiny picks.
+    expect(create).toContain("footer={null}");
+    expect(create).not.toContain('accessibilityRole="switch"');
+    expect(create).not.toContain("<PushedHeader");
+    for (const row of [
+      'label={t("dashboards.newWidget.who")}',
+      'label={t("dashboards.newWidget.format")}',
+      '<SizeRow key="size" value={sized} onChange={setSize} />',
+      'label={t("dashboards.newWidget.updates")}',
+      "toggle={alert}",
+      '<GroupedField key="condition" label={t("widgets.alert.condition")}>',
+    ])
+      expect(create).toContain(row);
+    expect(create).toContain('t("mobile.dashboards.newWidget.testReal")');
+    expect(create).toContain('t("mobile.dashboards.newWidget.addHome")');
+    // The home's strip ends on "Add" (who edits the board) beside "See all".
+    const strip = src("chats/HomeWidgets.tsx");
+    expect(strip).toMatch(/\{canAdd \? \(\s*<StripButton icon="plus" label=\{t\("widgets\.add\.word"\)\}/);
+    expect(strip).toContain('<StripButton icon="right" label={t("dashboards.seeAll")}');
+  });
+
+  test("a board's screens: no bare spinner, a way to retry, and the menu in the app's sheet", () => {
+    for (const file of [
+      "dashboards/BoardScreen.tsx",
+      "dashboards/BoardEditScreen.tsx",
+      "dashboards/ShareScreen.tsx",
+      "dashboards/OrganizeScreen.tsx",
+      "dashboards/WidgetScreen.tsx",
+      "dashboards/WidgetEditScreen.tsx",
+    ]) {
+      const code = src(file);
+      expect({ file, spinner: code.includes("ActivityIndicator"), missing: code.includes("<MissingScreen") }).toEqual({
+        file,
+        spinner: false,
+        missing: true,
+      });
+    }
+    const menu = src("dashboards/menu.tsx");
+    expect(menu).toContain("menu: items,");
+    expect(menu).toContain("chooseAction(");
+    expect(menu).not.toContain("useSheet");
+  });
+
+  test("Organize's rows move on the UI thread with the compiler-safe accessors and a settling spring", () => {
+    const organize = src("dashboards/OrganizeScreen.tsx");
+    expect(organize).not.toMatch(/\.value\b(?!s)/);
+    expect(organize).toContain("const SPRING = { duration: 400, dampingRatio: 0.8 };");
   });
 });

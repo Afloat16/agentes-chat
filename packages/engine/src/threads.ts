@@ -13,20 +13,26 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { outageIn, waitSinceIn, workStateOf } from "./agent-work";
+import { askedOfSql } from "./approvals";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
 import { type Channel, requireChannelAccess } from "./channels";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishMessageCreated, publishUserEvent } from "./events";
+import { publishChannelEvent, publishMessageCreated, publishPlaceVisited, publishUserEvent } from "./events";
+import { pendingReturns } from "./follow-through";
 import { followsThreadSql, threadReadAtSql } from "./follows";
+import { authorIdOf } from "./integrations/author";
 import { landedAfterSql } from "./message-place";
 import { type PreviewMeta, previewMeta, readableBody } from "./message-preview";
 import { type Message, messageView, replyExcerpt } from "./messages";
 import { pendingCommandsSql } from "./mission-command-rules";
-import { quietNoticeSql } from "./notices";
+import { quietNoticeSql, repliesCountSql } from "./notices";
+import { readConversationNotifications, resolveNotifications } from "./notifications";
 import { can, type Membership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
-import { taskReaderSql } from "./task-access";
+import { inChannelRun } from "./run-scope";
+import { fileConversationReaderSql, taskReaderSql } from "./task-access";
 
 const { threads, messages, channels, channelMembers } = schema;
 
@@ -63,6 +69,9 @@ export type ThreadChange =
   | "deleted";
 export type ThreadTab = "all" | "working" | "missions" | "closed" | "archived";
 
+/** What a thread's work waits on (`ThreadInfo.wait`). */
+export type ThreadWait = "approval" | "input" | "computer" | "queued";
+
 /** The most messages a context range may hold (after exclusions). */
 export const MAX_CONTEXT_MESSAGES = 500;
 export const MAX_THREAD_TITLE_LENGTH = 200;
@@ -76,7 +85,8 @@ export interface ThreadDeps {
   pubsub?: PubSub;
 }
 
-type Actor = { type: "person" | "agent"; id: string | null };
+/** An app (ADR 0251) shows by its `meta.app`: in a thread's faces only through its latest message. */
+type Actor = { type: "person" | "agent" | "app"; id: string | null };
 
 export interface ThreadContextView {
   channelId: string;
@@ -118,10 +128,27 @@ export interface ThreadInfo {
   lastMessage: { author: Actor; excerpt: string; meta: PreviewMeta | null; createdAt: string } | null;
   /** Distinct authors of the root and the replies: people and agents. */
   participants: Actor[];
-  /** An agent run is in progress (or waiting for approval or an answer) in this thread. */
+  /**
+   * An agent run here is queued or running, or one handed work by a run here (`tell_agent`, `ask_agent`, one hop)
+   * is: what works for this thread from two agents' DM counts here (ADR 0084 addendum of 2026-11-13).
+   */
   working: boolean;
-  /** An agent asked something here and the actor took part, or an approval here waits for the actor. */
+  /** An agent asked something here and the actor took part, or an approval here waits for the actor's decision. */
   needsYou: boolean;
+  /**
+   * What the work here waits on when nothing of it runs (and nothing waits on the actor): someone's approval, someone's
+   * answer, its computer, or a place in line (`queued`). Null: it works, or nothing is on.
+   */
+  wait: ThreadWait | null;
+  /** Since when the chip's state holds: what waits on the actor, the work (since it started or was handed off), the wait. */
+  since: string | null;
+  /** The agent of the run at it longest (working, else the one waiting): the chip's orbit takes its tones. */
+  worker: string | null;
+  /**
+   * The soonest return still to come here (a `follow_up` an agent set, `pendingReturns`), not yet past its time: the
+   * chip's "Retorno às 00:32" when nothing else is on. Null: none.
+   */
+  laterAt: string | null;
   /**
    * Open, and a cheap model judged its matter done after its last message
    * (`threads.assess`): the app offers to close it. Cleared by a new message,
@@ -499,6 +526,73 @@ export async function createThreadFromRange(
   return publishThread(deps, actorId, orgId, root.id, "created", { alsoChannelId: source.id });
 }
 
+/** The most top-level messages a code session's origin range holds (`insertOriginRange`). */
+export const ORIGIN_RANGE_MAX = 20;
+/** How many hours before the suggestion a code session's origin range reaches back, at most. */
+export const ORIGIN_RANGE_HOURS = 24;
+
+/**
+ * The conversation a code session was opened from, as the context range of the session's thread (ADR 0029, ADR 0215
+ * §11): the thread's root alone when the suggestion was made in a thread (its agent reads the rest with
+ * `read_conversation` when it needs it), else the last `ORIGIN_RANGE_MAX` or fewer top-level messages of the
+ * `ORIGIN_RANGE_HOURS` before the suggestion, ending at it. Written in the session's own transaction on its root's row:
+ * no root of its own, no audit, no event (nobody sees it as a thread). At run time it is read like any range, only
+ * while everyone in the session can see where it comes from (`rangeStillVisible`). False when nothing was written: the
+ * suggestion (or its thread's root) isn't a live top-level message there, or the row is there already.
+ */
+export async function insertOriginRange(
+  tx: Executor,
+  input: {
+    orgId: string;
+    channelId: string;
+    rootMessageId: string;
+    createdBy: string;
+    from: { channelId: string; messageId: string; threadId: string | null };
+  },
+): Promise<boolean> {
+  const { orgId, from } = input;
+  const last = from.threadId ?? from.messageId;
+  // Bounds read in the database: a JS Date drops the microseconds.
+  const lastAt = createdAtOf(orgId, last);
+  const ids = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.channelId, from.channelId),
+        isNull(messages.threadId),
+        isNull(messages.deletedAt),
+        from.threadId
+          ? eq(messages.id, from.threadId)
+          : and(
+              sql`${messages.createdAt} <= ${lastAt}`,
+              sql`${messages.createdAt} >= ${lastAt} - make_interval(hours => ${ORIGIN_RANGE_HOURS})`,
+            ),
+      ),
+    )
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(ORIGIN_RANGE_MAX);
+  const first = ids.at(-1)?.id;
+  if (!first || !ids.some((m) => m.id === last)) return false;
+  const written = await tx
+    .insert(threads)
+    .values({
+      orgId,
+      channelId: input.channelId,
+      rootMessageId: input.rootMessageId,
+      createdBy: input.createdBy,
+      contextChannelId: from.channelId,
+      contextFirstMessageId: first,
+      contextLastMessageId: last,
+      contextFirstAt: createdAtOf(orgId, first),
+      contextLastAt: lastAt,
+    })
+    .onConflictDoNothing({ target: [threads.orgId, threads.rootMessageId] })
+    .returning({ id: threads.id });
+  return written.length > 0;
+}
+
 /**
  * Renames a thread, or changes its range ("Ajustar trecho"). A moved range is
  * returned and moved again, so the channel and the thread stay consistent.
@@ -854,6 +948,9 @@ async function setThreadState(
       details: { channelId: root.channelId },
     });
   });
+  // Closing or archiving it reads it for whoever did (`threadReadAtSql`): its inbox rows and their other devices too.
+  if (action === "close" || action === "archive")
+    await threadReadEffects(deps, orgId, actorId, { channelId: root.channelId, threadId: root.id }, now);
   const change: ThreadChange = (
     { close: "closed", reopen: "reopened", archive: "archived", unarchive: "unarchived" } as const
   )[action];
@@ -924,7 +1021,7 @@ interface ThreadSqlRow {
   created_at: Date | string;
   body: string;
   root_meta: Record<string, unknown> | null;
-  author_type: "person" | "agent";
+  author_type: "person" | "agent" | "app";
   author_user_id: string | null;
   author_agent_id: string | null;
   reply_count: number | string;
@@ -945,6 +1042,8 @@ interface ThreadSqlRow {
   context_count: number | string | null;
   working: boolean;
   needs_you: boolean;
+  needs_you_since?: string | Date | null;
+  work_runs?: ThreadWorkRun[] | string | null;
   suggested_resolved?: boolean | null;
   following?: boolean | null;
   unread?: number | string | null;
@@ -980,6 +1079,94 @@ function decodeCursor(cursor: string): { at: string; id: string } {
 }
 
 const ACTIVE_RUN = sql`('queued', 'running', 'waiting_approval', 'waiting_input')`;
+
+/** A run still on for a thread: its own, or one a run of it handed work to. Times as ISO strings. */
+export interface ThreadWorkRun {
+  agent: string;
+  status: string;
+  machine: boolean;
+  outage: boolean;
+  code: string | null;
+  /** Its start, or the hand-off's for work handed to it. */
+  started: string;
+  /** Since when it waits (in line, on its computer, its plan, its provider), else its last change. */
+  waited: string;
+}
+
+/** A person may open a thread under a channel request while its agent is still answering in the channel. */
+const inThread = (run: SQL, root: SQL) => sql`${run}.thread_root_id = ${root} and not ${inChannelRun(run)}`;
+
+/**
+ * The runs still on for the listed thread `l`, as JSON (`ThreadWorkRun[]`): its own, and those its runs handed work to
+ * in two agents' DM (one hop: the open `agent_consultations` of a run here). Read only for the page's rows.
+ */
+const threadWorkRunsSql = (orgId: string) => sql`(select coalesce(json_agg(json_build_object('agent', x.agent,
+    'status', x.status, 'machine', x.machine, 'outage', x.outage, 'code', x.code, 'started', x.started,
+    'waited', x.waited)), '[]'::json)
+  from (
+    select ar.agent_id as agent, ar.status, ar.waiting_machine_id is not null as machine, ${outageIn("ar")} as outage,
+      coalesce(ar.state, ar.transcript)->'waitingForBrain'->>'code' as code, coalesce(ar.started_at, ar.created_at) as started,
+      ${waitSinceIn("ar")} as waited
+    from ${schema.agentRuns} ar
+    where ar.org_id = ${orgId}::uuid and ${inThread(sql`ar`, sql`l.id`)} and ar.status in ${ACTIVE_RUN}
+    union all
+    select hr.agent_id, hr.status, hr.waiting_machine_id is not null, ${outageIn("hr")},
+      coalesce(hr.state, hr.transcript)->'waitingForBrain'->>'code',
+      hc.created_at, ${waitSinceIn("hr")}
+    from ${schema.agentRuns} ar
+    join ${schema.agentConsultations} hc on hc.org_id = ${orgId}::uuid and hc.asker_run_id = ar.id and hc.status = 'open'
+    join ${schema.agentRuns} hr on hr.id = hc.target_run_id and hr.status in ${ACTIVE_RUN}
+    where ar.org_id = ${orgId}::uuid and ${inThread(sql`ar`, sql`l.id`)}
+  ) x)`;
+
+const WAIT_OF: Partial<Record<NonNullable<ReturnType<typeof workStateOf>>, ThreadWait>> = {
+  approval: "approval",
+  answer: "input",
+  computer: "computer",
+  queued: "queued",
+};
+
+/**
+ * What a thread's chip says of its work, after what waits on the actor: it works (since the oldest run at it started,
+ * or was handed the work), else what the work waits on (since the oldest of those waits began), else nothing.
+ */
+function threadWork(r: Pick<ThreadSqlRow, "needs_you" | "needs_you_since" | "work_runs">): {
+  wait: ThreadWait | null;
+  since: string | null;
+  worker: string | null;
+} {
+  const raw = r.work_runs ?? [];
+  const runs = (typeof raw === "string" ? JSON.parse(raw) : raw) as ThreadWorkRun[];
+  const oldest = (times: string[]) =>
+    times.length ? new Date(Math.min(...times.map((t) => Date.parse(t)))).toISOString() : null;
+  const states = runs.map((run) => ({
+    run,
+    state: workStateOf({
+      status: run.status,
+      onMachine: run.machine,
+      outage: run.outage,
+      waitCode: run.code,
+      you: false,
+    }),
+  }));
+  const working = states.filter((s) => s.state === "working").map((s) => s.run.started);
+  const neutral = (["approval", "answer", "computer", "queued"] as const).find((w) =>
+    states.some((s) => s.state === w),
+  );
+  const wait = working.length > 0 || !neutral ? null : (WAIT_OF[neutral] ?? null);
+  const shown = states
+    .filter((s) => (working.length > 0 ? s.state === "working" : s.state === neutral))
+    .sort((a, b) => Date.parse(a.run.started) - Date.parse(b.run.started));
+  const since =
+    r.needs_you && r.needs_you_since
+      ? new Date(r.needs_you_since).toISOString()
+      : working.length > 0
+        ? oldest(working)
+        : neutral
+          ? oldest(states.filter((s) => s.state === neutral).map((s) => s.run.waited))
+          : null;
+  return { wait, since, worker: shown[0]?.run.agent ?? null };
+}
 
 /**
  * Threads of the channels the actor reads (members only, like the channel's
@@ -1020,7 +1207,7 @@ async function queryThreads(
         or exists (select 1 from ${messages} am where am.org_id = ${orgId}::uuid and am.thread_id = l.id
           and am.author_agent_id = ${input.agentId}::uuid)
         or exists (select 1 from ${schema.agentRuns} ar2 where ar2.org_id = ${orgId}::uuid
-          and ar2.thread_root_id = l.id and ar2.agent_id = ${input.agentId}::uuid))`
+          and ${inThread(sql`ar2`, sql`l.id`)} and ar2.agent_id = ${input.agentId}::uuid))`
     : sql``;
   // One channel's list: an administrator reads it without being in it (ADR 0151). The Threads page stays their own.
   const inList = input.channelId
@@ -1033,7 +1220,7 @@ async function queryThreads(
         left join ${channelMembers} cm on cm.org_id = c.org_id and cm.channel_id = c.id and cm.user_id = ${userId}
         where c.org_id = ${orgId}::uuid and c.archived_at is null and c.kind in ('channel', 'dm') and ${inList}
       ), replies as (
-        select m.thread_id as root_id, count(*)::int as reply_count, max(m.created_at) as last_at
+        select m.thread_id as root_id, ${repliesCountSql(sql`m.meta`)} as reply_count, max(m.created_at) as last_at
         from ${messages} m
         where m.org_id = ${orgId}::uuid and m.channel_id in (select id from visible)
           and m.thread_id is not null and m.deleted_at is null
@@ -1064,18 +1251,22 @@ async function queryThreads(
               and not (cx.id = any(t.context_excluded_message_ids))
           ) end as context_count,
           exists (select 1 from ${schema.agentRuns} ar where ar.org_id = ${orgId}::uuid
-            and ar.thread_root_id = root.id and ar.status in ${ACTIVE_RUN}
-            -- Waiting for its computer to come back isn't working.
-            and ar.waiting_machine_id is null) as working,
-          (
-            exists (select 1 from ${schema.agentQuestions} aq where aq.org_id = ${orgId}::uuid
+            and ${inThread(sql`ar`, sql`root.id`)} and (ar.status in ('queued', 'running')
+              or exists (select 1 from ${schema.agentConsultations} hc
+                join ${schema.agentRuns} hr on hr.id = hc.target_run_id and hr.status in ('queued', 'running')
+                where hc.org_id = ${orgId}::uuid and hc.asker_run_id = ar.id and hc.status = 'open'))) as working,
+          (select min(y.at) from (
+            select aq.created_at as at from ${schema.agentQuestions} aq where aq.org_id = ${orgId}::uuid
               and aq.channel_id = root.channel_id and aq.thread_id = root.id and aq.status = 'open'
               and aq.expires_at > now()
-              and (aq.requested_for_user_id = ${userId} or (aq.requested_for_user_id is null and ${participated})))
-            or exists (select 1 from ${schema.approvals} ap where ap.org_id = ${orgId}::uuid
-              and ap.status = 'pending' and ap.thread_root_id = root.id
-              and (${maySql(orgId, userId, "approve_actions")} or ap.owner_user_id = ${userId}))
-          ) as needs_you,
+              and (aq.requested_for_user_id = ${userId} or (aq.requested_for_user_id is null and ${participated}))
+            union all
+            -- Whom it was asked of, as its inbox item (askedOfSql): the people it names, the agent's owner, a cover;
+            -- the admins only for an agent nobody answers for.
+            select ${schema.approvals.createdAt} from ${schema.approvals} where ${schema.approvals.orgId} = ${orgId}::uuid
+              and ${schema.approvals.status} = 'pending' and ${schema.approvals.threadRootId} = root.id
+              and ${askedOfSql(userId)}
+          ) y) as needs_you_since,
           -- The model's "resolved?" holds while no message came after the one it read.
           (coalesce(t.state, 'open') = 'open' and t.resolved_suggested_at is not null
             and t.resolved_suggested_at >= coalesce(r.last_at, root.created_at)) as suggested_resolved,
@@ -1098,14 +1289,15 @@ async function queryThreads(
         left join ${schema.missions} mi on mi.org_id = ${orgId}::uuid and mi.thread_root_id = root.id
         where root.thread_id is null and root.deleted_at is null
       )
-      select l.*, to_char(l.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
+      select l.*, l.needs_you_since is not null as needs_you, ${threadWorkRunsSql(orgId)} as work_runs,
+        to_char(l.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
         case when l.following then (select count(*)::int from (select 1 from ${messages} ur
           where ${unreadReplySql(orgId, userId, sql`l.id`, sql`l.joined_at`)} limit ${MAX_THREAD_UNREAD}) x) else 0 end
           as unread
       from listed l
       where ${stateFilter}
         ${agentFilter}
-        ${input.needsYou ? sql`and l.needs_you` : sql``}
+        ${input.needsYou ? sql`and l.needs_you_since is not null` : sql``}
         ${input.mine ? sql`and (l.created_by = ${userId} or l.participated)` : sql``}
         ${like ? sql`and (l.title ilike ${like} or l.body ilike ${like})` : sql``}
         ${cursor ? sql`and (l.last_at, l.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
@@ -1118,17 +1310,26 @@ async function queryThreads(
   return { rows: page, nextCursor: more && tail ? encodeCursor(tail.cursor_at, tail.id) : null };
 }
 
-/** Distinct authors and the latest reply of each thread on the page (two queries for the whole page). */
-async function threadExtras(db: Database, orgId: string, rows: ThreadSqlRow[]) {
+/**
+ * Distinct authors, the latest reply and the soonest return still to come (for `userId`) of each thread on the page:
+ * three queries for the whole page.
+ */
+async function threadExtras(db: Database, orgId: string, userId: string, rows: ThreadSqlRow[]) {
   const ids = rows.map((r) => r.id);
-  if (ids.length === 0) return { authors: new Map<string, Actor[]>(), latest: new Map<string, Message>() };
+  if (ids.length === 0)
+    return {
+      authors: new Map<string, Actor[]>(),
+      latest: new Map<string, Message>(),
+      later: new Map<string, string>(),
+    };
+  const channelIds = new Set(rows.map((r) => r.channel_id));
   const scope = and(
     eq(messages.orgId, orgId),
     inArray(messages.threadId, ids),
     isNull(messages.deletedAt),
     sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
   );
-  const [authorRows, latestRows] = await Promise.all([
+  const [authorRows, latestRows, returns] = await Promise.all([
     db
       .selectDistinct({
         threadId: messages.threadId,
@@ -1144,7 +1345,11 @@ async function threadExtras(db: Database, orgId: string, rows: ThreadSqlRow[]) {
       // The reply, not the agent's sticker or GIF after it (ADR 0091).
       .where(and(scope, sql`${messages.meta}->>'mediaAfter' is null`))
       .orderBy(messages.threadId, desc(messages.createdAt), desc(messages.id)),
+    pendingReturns(db, userId, orgId, channelIds.size === 1 ? { channelId: [...channelIds][0] } : {}),
   ]);
+  // Soonest first: each thread keeps its first one still ahead (a held one says its wait in the thread's bar).
+  const later = new Map<string, string>();
+  for (const r of returns) if (r.threadId && !r.held && !later.has(r.threadId)) later.set(r.threadId, r.at);
   const authors = new Map<string, Actor[]>();
   const push = (threadId: string, a: Actor) => {
     if (!a.id) return;
@@ -1160,7 +1365,7 @@ async function threadExtras(db: Database, orgId: string, rows: ThreadSqlRow[]) {
     push(a.threadId, { type: a.authorType, id: a.authorType === "person" ? a.userId : a.agentId });
   }
   const latest = new Map(latestRows.map((m) => [m.threadId ?? "", m]));
-  return { authors, latest };
+  return { authors, latest, later };
 }
 
 function toView(
@@ -1200,7 +1405,7 @@ function toView(
     lastActivityAt: toDate(r.last_at).toISOString(),
     lastMessage: last
       ? {
-          author: { type: last.authorType, id: last.authorType === "person" ? last.authorUserId : last.authorAgentId },
+          author: { type: last.authorType, id: authorIdOf(last) },
           excerpt: replyExcerpt(readableBody(last.body, last.meta)),
           meta: previewMeta(last.meta),
           createdAt: last.createdAt.toISOString(),
@@ -1209,6 +1414,8 @@ function toView(
     participants: extras.authors.get(r.id) ?? [],
     working: r.working === true,
     needsYou: r.needs_you === true,
+    ...threadWork(r),
+    laterAt: extras.later.get(r.id) ?? null,
     suggestedResolved: r.suggested_resolved === true,
     canManage: r.created_by === userId || (r.author_type === "person" && r.author_user_id === userId) || isAdmin,
     following: r.following === true,
@@ -1243,7 +1450,7 @@ export async function listThreads(
   if (input.channelId) await requireChannelAccess(db, actorId, input.orgId, input.channelId);
   const isAdmin = can(membership, "manage_channels");
   const { rows, nextCursor } = await queryThreads(db, actorId, input);
-  const extras = await threadExtras(db, input.orgId, rows);
+  const extras = await threadExtras(db, input.orgId, actorId, rows);
   return { threads: rows.map((r) => toView(r, extras, actorId, isAdmin)), nextCursor };
 }
 
@@ -1295,12 +1502,14 @@ export async function getThread(db: Database, actorId: string, orgId: string, ro
       context_count: null,
       working: false,
       needs_you: false,
+      needs_you_since: null,
+      work_runs: null,
       following: await followsRoot(db, orgId, actorId, root.id),
       cursor_at: root.createdAt.toISOString(),
     };
-    return toView(r, await threadExtras(db, orgId, [r]), actorId, isAdmin);
+    return toView(r, await threadExtras(db, orgId, actorId, [r]), actorId, isAdmin);
   }
-  return toView(found, await threadExtras(db, orgId, rows), actorId, isAdmin);
+  return toView(found, await threadExtras(db, orgId, actorId, rows), actorId, isAdmin);
 }
 
 /** What everyone may hear of a thread: nothing only the actor has (following it, its unread for them). */
@@ -1363,8 +1572,8 @@ function unreadReplySql(orgId: string, userId: string, root: SQL, joinedAt: SQL)
   return sql`ur.org_id = ${orgId}::uuid and ur.thread_id = ${root} and ur.deleted_at is null
     and (ur.author_user_id is null or ur.author_user_id <> ${userId})
     and not ${quietNoticeSql(sql`ur.meta`)} and ur.meta->>'mediaAfter' is null
-    and ${landedAfterSql({ createdAt: sql`ur.created_at`, id: sql`ur.id` }, sql`greatest(${joinedAt}, ${threadReadAtSql(userId, root)})`)}
-    and not exists (select 1 from ${threads} mt where mt.root_message_id = ${root}
+    and ${landedAfterSql({ createdAt: sql`ur.created_at`, id: sql`ur.id` }, sql`greatest(${joinedAt}, ${threadReadAtSql(orgId, userId, root)})`)}
+    and not exists (select 1 from ${threads} mt where mt.org_id = ${orgId}::uuid and mt.root_message_id = ${root}
       and ur.id = any(mt.context_moved_message_ids))`;
 }
 
@@ -1388,30 +1597,128 @@ export async function markThreadRead(
       target: [schema.threadReads.rootMessageId, schema.threadReads.userId],
       set: { lastReadAt: at },
     });
+  const place = { channelId: root.channelId, threadId: root.id };
+  await threadReadEffects(deps, orgId, actorId, place, at);
+  await publishPlaceVisited(deps.pubsub, orgId, actorId, { ...place, at });
+}
+
+/** A thread read up to `at` beyond `thread_reads`: its inbox rows read too, and the person's devices hear it. */
+async function threadReadEffects(
+  deps: ThreadDeps,
+  orgId: string,
+  actorId: string,
+  place: { channelId: string; threadId: string },
+  at: Date,
+) {
+  await resolveNotifications(deps, orgId, { place, userIds: [actorId], kind: "agent_reply" });
+  await readConversationNotifications(deps, orgId, actorId, place, at);
   await publishUserEvent(deps.pubsub, orgId, actorId, {
     type: "thread.read",
-    threadId: root.id,
-    channelId: root.channelId,
+    threadId: place.threadId,
+    channelId: place.channelId,
     lastReadAt: at.toISOString(),
   });
 }
+
+/** The threads I follow, in my channels and DMs, with a reply I haven't read: the Threads entry's mark counts them. */
+const unreadFollowedThreadsSql = (orgId: string, userId: string) => sql`select distinct ur.thread_id, ur.channel_id
+  from ${channelMembers} cm
+  join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
+    and c.kind in ('channel', 'dm')
+  join ${messages} ur on ur.channel_id = c.id
+    and ${unreadReplySql(orgId, userId, sql`ur.thread_id`, sql`cm.created_at`)}
+  where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
+    and ${followsThreadSql(orgId, userId, sql`ur.thread_id`)}`;
 
 /** How many threads I follow have a reply I haven't read (the Threads entry's mark), at most `MAX_THREAD_UNREAD`. */
 export async function countUnreadThreads(db: Database, userId: string, orgId: string): Promise<number> {
   await requirePermission(db, userId, orgId, "read");
   const [row] = rowsOf<{ n: number | string }>(
-    await db.execute(sql`select count(*)::int as n from (
-        select distinct ur.thread_id from ${channelMembers} cm
-        join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
-          and c.kind in ('channel', 'dm')
-        join ${messages} ur on ur.channel_id = c.id
-          and ${unreadReplySql(orgId, userId, sql`ur.thread_id`, sql`cm.created_at`)}
-        where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
-          and ${followsThreadSql(orgId, userId, sql`ur.thread_id`)}
-        limit ${MAX_THREAD_UNREAD}
-      ) x`),
+    await db.execute(
+      sql`select count(*)::int as n from (${unreadFollowedThreadsSql(orgId, userId)} limit ${MAX_THREAD_UNREAD}) x`,
+    ),
   );
   return Number(row?.n ?? 0);
+}
+
+/**
+ * How many threads wait on me (the Threads entry's red count), at most `MAX_THREAD_UNREAD`: in my channels and DMs, not
+ * archived, with an agent's open question for me (as "Precisa de você" reads it), an approval I may decide, or a reply
+ * that mentions me I haven't read. A mission's thread is left out: the mission list counts what waits there.
+ */
+export async function countWaitingThreads(db: Database, userId: string, orgId: string): Promise<number> {
+  await requirePermission(db, userId, orgId, "read");
+  const took = sql`(exists (select 1 from ${messages} pr where pr.org_id = ${orgId}::uuid
+      and pr.id = aq.thread_id and pr.author_user_id = ${userId})
+    or exists (select 1 from ${messages} pm where pm.org_id = ${orgId}::uuid and pm.thread_id = aq.thread_id
+      and pm.author_user_id = ${userId} and pm.deleted_at is null))`;
+  const [row] = rowsOf<{ n: number | string }>(
+    await db.execute(sql`with visible as (
+        select c.id, cm.created_at as joined_at from ${channelMembers} cm
+        join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
+          and c.kind in ('channel', 'dm')
+        where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
+      ), waiting as (
+        select aq.thread_id as root_id from ${schema.agentQuestions} aq
+        where aq.org_id = ${orgId}::uuid and aq.status = 'open' and aq.expires_at > now() and aq.thread_id is not null
+          and aq.channel_id in (select id from visible)
+          and (aq.requested_for_user_id = ${userId} or (aq.requested_for_user_id is null and ${took}))
+        union
+        select ${schema.approvals.threadRootId} from ${schema.approvals}
+        where ${schema.approvals.orgId} = ${orgId}::uuid and ${schema.approvals.status} = 'pending'
+          and ${schema.approvals.threadRootId} is not null and ${askedOfSql(userId)}
+        union
+        select ur.thread_id from visible v
+        join ${messages} ur on ur.channel_id = v.id and ${userId} = any(ur.mentioned_user_ids)
+          and ${unreadReplySql(orgId, userId, sql`ur.thread_id`, sql`v.joined_at`)}
+      )
+      select count(*)::int as n from (select w.root_id from waiting w
+        join ${messages} root on root.id = w.root_id and root.org_id = ${orgId}::uuid and root.thread_id is null
+          and root.deleted_at is null
+        join visible v on v.id = root.channel_id
+        left join ${threads} t on t.org_id = ${orgId}::uuid and t.root_message_id = root.id
+        where coalesce(t.state, 'open') <> 'archived'
+          and not exists (select 1 from ${schema.missions} mi where mi.org_id = ${orgId}::uuid
+            and mi.thread_root_id = root.id)
+        limit ${MAX_THREAD_UNREAD}) x`),
+  );
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * "Marcar tudo como lido" on Threads: every thread the Threads mark counts, read up to `at` as `markThreadRead` reads
+ * one (its inbox rows too), without visiting each. Returns how many it read.
+ */
+export async function markAllThreadsRead(
+  deps: ThreadDeps,
+  actorId: string,
+  orgId: string,
+  at = new Date(),
+): Promise<number> {
+  await requirePermission(deps.db, actorId, orgId, "read");
+  const rows = rowsOf<{ thread_id: string; channel_id: string }>(
+    await deps.db.execute(unreadFollowedThreadsSql(orgId, actorId)),
+  );
+  if (rows.length === 0) return 0;
+  await deps.db
+    .insert(schema.threadReads)
+    .values(
+      rows.map((r) => ({
+        orgId,
+        channelId: r.channel_id,
+        rootMessageId: r.thread_id,
+        userId: actorId,
+        lastReadAt: at,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [schema.threadReads.rootMessageId, schema.threadReads.userId],
+      set: { lastReadAt: at },
+    });
+  // ponytail: two inbox updates and one event per thread; one statement each if a person ever has thousands.
+  for (const r of rows)
+    await threadReadEffects(deps, orgId, actorId, { channelId: r.channel_id, threadId: r.thread_id }, at);
+  return rows.length;
 }
 
 /** A task's conversation with something I haven't read (ADR 0145): replies, and of them the ones that mention me. */
@@ -1443,6 +1750,41 @@ export async function unreadTaskConversations(db: Database, userId: string, orgI
   );
   return rows.map((r) => ({
     issueId: r.id,
+    unread: Number(r.following === true ? r.n : r.m),
+    mentions: Number(r.m),
+  }));
+}
+
+/** A live file's conversation with something I haven't read (ADR 0199): replies, and of them those that mention me. */
+export interface UnreadFile {
+  artifactId: string;
+  /** Replies I haven't read: every one in a conversation I follow, else only those that mention me. */
+  unread: number;
+  mentions: number;
+}
+
+/**
+ * The live files whose conversation has a reply I haven't read, by the threads' rule (`unreadReplySql`, at most
+ * `MAX_THREAD_UNREAD` each), only where I read the file now (`unreadTaskConversations` for files): people are never
+ * members of a file's channel, and a mention counts until I read it there.
+ */
+export async function unreadFileConversations(db: Database, userId: string, orgId: string): Promise<UnreadFile[]> {
+  await requirePermission(db, userId, orgId, "read");
+  const rows = rowsOf<{ id: string; following: boolean; n: number | string; m: number | string }>(
+    await db.execute(sql`select fa.id, f.following, u.n, u.m from ${schema.artifacts} fa
+        cross join lateral (select ${followsThreadSql(orgId, userId, sql`fa.conversation_root_id`)} as following) f
+        cross join lateral (select count(*)::int as n,
+            count(*) filter (where ${userId} = any(ur.mentioned_user_ids))::int as m
+          from (select ur.mentioned_user_ids from ${messages} ur
+            where ${unreadReplySql(orgId, userId, sql`fa.conversation_root_id`, sql`'-infinity'::timestamptz`)}
+            limit ${MAX_THREAD_UNREAD}) ur) u
+        where fa.org_id = ${orgId}::uuid and fa.conversation_channel_id is not null
+          and fa.conversation_root_id is not null and fa.deleted_at is null
+          and (u.m > 0 or (f.following and u.n > 0))
+          and ${fileConversationReaderSql(sql`fa.conversation_channel_id`, sql`${userId}`)}`),
+  );
+  return rows.map((r) => ({
+    artifactId: r.id,
     unread: Number(r.following === true ? r.n : r.m),
     mentions: Number(r.m),
   }));

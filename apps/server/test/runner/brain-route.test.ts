@@ -1,6 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import type { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import {
   type BrainRouteRequest,
   MACHINE_OPS,
@@ -16,6 +19,7 @@ import {
   newestLuna,
   routeWithPlan,
 } from "../../runner/brain-route";
+import { windowsShell } from "../../runner/executors";
 import { handleRequest, NEW_WORK_OPS, OP_ROUTES } from "../../runner/handlers";
 import { errorCode, removeDirs, tempDir, withContainersClient } from "./helpers";
 
@@ -264,6 +268,29 @@ test.skipIf(!posix)("killed past its time, with what it started; an answer that 
   expect(await errorCode(() => routeWithPlan(request({ prompt: "BAD_ROUTE" }), deps))).toBe("internal");
 });
 
+test("on Windows a route starts the CLI as every other start does (cliSpawn), with no console", async () => {
+  const { deps } = folders();
+  const seen: { file: string; args: readonly string[]; options: Record<string, unknown> }[] = [];
+  const fake = ((file: string, args: readonly string[], options: Record<string, unknown>) => {
+    seen.push({ file, args, options });
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    });
+    setTimeout(() => child.emit("close", 1), 0);
+    return child;
+  }) as unknown as typeof spawn;
+  const { claudeCommand: _, ...rest } = deps;
+  expect(await errorCode(() => routeWithPlan(request(), { ...rest, platform: "win32", spawn: fake }))).toBe("internal");
+  expect(seen).toHaveLength(1);
+  const [run] = seen;
+  // No claude.cmd on this PATH: cmd.exe's not found, as `cliSpawn` starts it (its quoting of a found one: cli-spawn.test).
+  expect(run?.file).toBe(windowsShell());
+  expect(run?.args).toEqual(["/d", "/c", "exit", "9009"]);
+  expect(run?.options.detached).toBe(false);
+});
+
 const AGENT = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0000";
 const SESSION = "0193aaaa-0000-7000-8000-000000000001";
 
@@ -313,6 +340,26 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "a route a person waits on closes the process kept idle on that sign-in and answers; a routing one stays busy",
+  async () => {
+    const { home, deps, claude } = folders();
+    const { m, turn } = devBrains(home);
+    expect((await turn()).type).toBe("done");
+    expect(m.holds(ACCOUNT)).toBe(true);
+    // Routing never closes an agent's warm process.
+    expect(await routeWithPlan(request(), { ...deps, brains: m })).toEqual({ busy: true });
+    expect(m.holds(ACCOUNT)).toBe(true);
+    // Writing a skill: the idle process gives way, and the route runs once it exited.
+    expect(await routeWithPlan(request({ yieldIdle: true }), { ...deps, brains: m })).not.toHaveProperty("busy");
+    expect(m.holds(ACCOUNT)).toBe(false);
+    expect(claude().filter((l) => l.route)).toHaveLength(1);
+    // Mid-turn it stays busy: a turn is never closed for a route.
+    const running = { holds: () => true, yieldIdle: async () => true };
+    expect(await routeWithPlan(request({ yieldIdle: true }), { ...deps, brains: running })).toEqual({ busy: true });
+  },
+);
+
+test.skipIf(!posix)(
   "a turn starting on that sign-in mid-route stops the route, and starts after it ended",
   async () => {
     const { home, deps, claude } = folders();
@@ -324,7 +371,9 @@ test.skipIf(!posix)(
     );
     for (let i = 0; i < 250 && !claude().some((l) => l.route); i++) await Bun.sleep(20);
     expect((await turn()).type).toBe("done");
-    expect(await route.catch((e: unknown) => String(e))).toBe("RunnerError: Claude Code didn't answer: canceled");
+    const stopped = await route.catch((e: { code?: unknown }) => e);
+    expect(String(stopped)).toBe("RunnerError: Claude Code didn't answer: canceled");
+    expect((stopped as { code?: unknown }).code).toBe("no_slot");
     expect(m.process(AGENT, SESSION)?.startedAt).toBeGreaterThanOrEqual(await ended);
   },
 );

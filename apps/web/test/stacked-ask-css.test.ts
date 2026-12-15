@@ -14,13 +14,18 @@ test("the take-control question stacks its buttons: take control, then Cancelar 
   ]);
 });
 
+test("a cover's card is opaque: the sky and the picture under it never show behind its words", async () => {
+  const box = declarations(await sheet("components/browser/browser.css"), ".brw-dim__box");
+  expect(box).toContainEqual(["background", "var(--raised)"]);
+});
+
 test("a card's last settings row is as deep under its control as above its title, over the card's foot", async () => {
-  const css = await sheet("layout.css");
+  const css = topLevel(await Bun.file(join(SRC, "../../../packages/ui/src/styles/components.css")).text());
   // The rows reach the card's edges (`--card-pad`) and the card spaces its children by `--space-3`: over a foot the
   // rows give that gap back, so the last row's own padding is all that's under it.
-  expect(declarations(css, ".settings-rows")).toContainEqual(["margin", "calc(-1 * var(--card-pad))"]);
-  expect(declarations(css, ".settings-row")).toContainEqual(["padding", "var(--row-py) var(--card-pad)"]);
-  expect(declarations(css, ".settings-rows:has(+ .ac-card__foot)")).toEqual([
+  expect(declarations(css, ".ac-setrows")).toContainEqual(["margin", "calc(-1 * var(--card-pad))"]);
+  expect(declarations(css, ".ac-setrows > .ac-setrow")).toContainEqual(["padding", "var(--row-py) var(--card-pad)"]);
+  expect(declarations(css, ".ac-setrows:has(+ .ac-card__foot)")).toEqual([
     ["margin-bottom", "calc(-1 * var(--space-3))"],
   ]);
   const card = await Bun.file(join(SRC, "../../../packages/ui/src/styles/components.css")).text();

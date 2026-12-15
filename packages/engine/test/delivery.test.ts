@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, rowsOf, schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
   addChannelMember,
@@ -8,8 +8,10 @@ import {
   createAgentRuns,
   deliverNoticeToRun,
   drainOutbox,
+  endedInboxesQuery,
   holdsMessages,
   insertMessage,
+  operatorRunTrace,
   postPersonMessage,
   queueOnRun,
   recoverStaleRuns,
@@ -19,7 +21,7 @@ import {
   sweepEndedInboxes,
   type ToolSource,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -116,6 +118,12 @@ describe("a run's inbox", () => {
   });
 });
 
+/** Each hand-on on a run's trail, as its trace tells it: why, and the run that took the messages. */
+const handedOn = async (runId: string) =>
+  ((await operatorRunTrace(f.db, runId, { limit: 200, secret: SECRET }))?.steps ?? [])
+    .filter((s) => s.toRunId)
+    .map((s) => [s.reason, s.toRunId]);
+
 describe("ending a run hands its unread messages on", () => {
   test("canceled while queued: the unread message gets a run of its own at once", async () => {
     f = await setup();
@@ -134,6 +142,8 @@ describe("ending a run hands its unread messages on", () => {
       newRunId: all[1]?.id,
       messageIds: [more.id],
     });
+    // Its trail says why it let them go and to which run: what an operator reads of it.
+    expect(await handedOn(first?.id ?? "")).toEqual([["canceled", all[1]?.id ?? null]]);
   });
 
   test("a stop (the judge) while it works: the other unread message is answered, the stop is not", async () => {
@@ -141,7 +151,7 @@ describe("ending a run hands its unread messages on", () => {
     let correction = "";
     const requests: string[] = [];
     f = await setup({
-      judge: (kind, _id, state) => (kind === "stop_request" && state.message === "para" ? 0.95 : 0),
+      judge: (kind, _id, state) => (kind === "steer_triage" ? (state.message === "para" ? "stop" : undefined) : 0),
       toolSources: [
         slowTool(async () => {
           correction = (await post("usa a branch dev", { threadId })).id;
@@ -238,22 +248,34 @@ describe("ending a run hands its unread messages on", () => {
     expect(all[0]?.pendingMessageIds).toEqual([]);
   });
 
+  test("the sweeper's read stays on the partial index agent_runs_inbox_idx", async () => {
+    f = await setup();
+    // The plan, not a time: it runs every 30 s on every replica, and a predicate that leaves the index's own
+    // expression scans every ended run.
+    const query = endedInboxesQuery(f.db, new Date(), 100);
+    const plan = rowsOf<{ "QUERY PLAN": string }>(await f.db.execute(sql`explain ${query.getSQL()}`))
+      .map((row) => row["QUERY PLAN"])
+      .join("\n");
+    expect(plan).toContain("agent_runs_inbox_idx");
+  });
+
   test("the agent's own fast reply is context only: the person's message is the trigger, alone it starts nothing", async () => {
     f = await setup();
     const ask = await post("@dev prepara o relatório");
     const more = await post("inclui setembro", { threadId: ask.id });
-    const fastReply = (body: string) =>
+    const [first] = await runs();
+    if (!first) throw new Error("no run");
+    // As the talker writes it: for the run it speaks for (`refs.runId`).
+    const fastReply = (body: string, runId: string) =>
       insertMessage(f.db, {
         orgId: f.org.id,
         channelId: f.general.id,
         threadId: ask.id,
         author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
         body,
-        meta: { talker: true, notice: { kind: "talker_reply", text: body } },
+        meta: { talker: true, notice: { kind: "talker_reply", text: body, refs: { runId } } },
       });
-    const said = await fastReply("Anotado, incluo setembro.");
-    const [first] = await runs();
-    if (!first) throw new Error("no run");
+    const said = await fastReply("Anotado, incluo setembro.", first.id);
     // The talker's reply goes first in the inbox (prepended), the person's after it.
     await f.db
       .update(schema.agentRuns)
@@ -264,7 +286,7 @@ describe("ending a run hands its unread messages on", () => {
     expect(all).toHaveLength(2);
     expect(all[1]?.triggerMessageId).toBe(more.id);
     // Only a fast reply left unread: nothing to answer.
-    const alone = await fastReply("Já volto.");
+    const alone = await fastReply("Já volto.", all[1]?.id ?? "");
     await f.db
       .update(schema.agentRuns)
       .set({ status: "failed", pendingMessageIds: [alone.id] })
@@ -446,6 +468,7 @@ describe("a run held by a decision takes nothing new: the agent stays responsive
       newRunId: all[1]?.id,
       messageIds: [more.id],
     });
+    expect(await handedOn(held.id)).toEqual([["held", all[1]?.id ?? null]]);
   });
 
   test("waiting on a person's answer: a message still goes to that run", async () => {
@@ -510,7 +533,7 @@ describe("a reply in a thread joins only the run of the agent it is for", () => 
       orgId: f.org.id,
       channelId: f.general.id,
       threadId: root.id,
-      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      author: { type: "agent", agentId: f.agent.id, runId: devRun?.id ?? "", hop: 1 },
       body: "Era essa tela. O @theo pode seguir daqui.",
     });
     const [theoRun] = await f.db.transaction((tx) => createAgentRuns(tx, devReply, [theo.id], "mention"));

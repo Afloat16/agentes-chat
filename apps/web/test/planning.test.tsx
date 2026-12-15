@@ -5,10 +5,12 @@ setupDom();
 
 import { ApiError, type Issue, type IssueWork } from "@agenteschat/client";
 import { toYmd } from "@agenteschat/client/lib/format";
+import { browserTimezone } from "@agenteschat/client/lib/routines";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { mondayOf } from "@/pages/CalendarPage";
 import { splitCriteria } from "@/pages/IssuesPage";
-import { ADA_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { pinClockInDescribe } from "./clock";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { nextCronRun, parseSchedulePhrase } from "./fakes/planning";
 import { renderApp, screen, settle } from "./render";
 
@@ -35,6 +37,17 @@ const go = async (path: string, api = createFakeApi(seedState())) => {
   return { ...r, api };
 };
 const column = (name: string) => screen().getByRole("region", { name });
+/** Opens "Assignee" from its button, ticks or unticks each of `names` in its dialog, and hands the dialog back open. */
+const pickWho = async (from: HTMLElement, names: string[]) => {
+  await click(within(from).getByRole("button", { name: /^Responsável/ }));
+  await settle(2);
+  const picker = screen().getByRole("dialog", { name: "Responsável" });
+  for (const name of names) {
+    await click(within(picker).getByRole("checkbox", { name: new RegExp(`^${name}`) }));
+    await settle(3);
+  }
+  return picker;
+};
 // The title after its number ("#131 Confirmação…" on one row).
 const cardTitles = (el: HTMLElement) =>
   Array.from(el.querySelectorAll(".issue-card__title")).map((x) => x.textContent?.replace(/^#\d+ /, ""));
@@ -61,17 +74,15 @@ describe("Issues (board and list)", () => {
     expect(column("Feito").textContent).toContain("2");
     // The route title link goes to the detail.
     expect(wa.getAttribute("href")).toBe(`/org/${ORG_ID}/issues/131`);
-    // An agent with a live run: "working now" with its step; on the card, its one state and the criteria done.
-    const now = screen().getByRole("region", { name: "Agentes trabalhando agora" });
-    expect(now.textContent).toContain("Timeout no agendamento em horários de pico");
-    expect(now.textContent).toContain("Atualizou uma tarefa · #129");
+    // An agent with a live run shows only on its card (its one state and the criteria done), never above the board.
+    expect(screen().queryByRole("region", { name: "Agentes trabalhando agora" })).toBeNull();
     const timeout = screen().getByRole("link", {
       name: "#129 Timeout no agendamento em horários de pico, Trabalhando",
     });
     expect(timeout.querySelector('[title="1 de 2 critérios de aceite"]')?.textContent).toBe("1/2");
   });
 
-  test("ten agents at work over the board: every card shows, and the board still ends its page for the page to scroll down to", async () => {
+  test("ten agents on tasks: the ones at work stay on the board, the stalled one is a count among the page's, and the board still ends its page", async () => {
     const state = seedState();
     const [ada] = state.agents;
     if (!ada) throw new Error("no agent");
@@ -93,7 +104,7 @@ describe("Issues (board and list)", () => {
           id: `iss-at-work-${k}`,
           number: 200 + k,
           title: `${name} revisa a integração do agendamento com o calendário da clínica, etapa ${k + 1} de ${names.length}`,
-          assignee: { type: "agent", id: `agent-at-work-${k}` },
+          assignees: [{ type: "agent", id: `agent-at-work-${k}` }],
           pullRequests: [],
           work: {
             ...work,
@@ -106,13 +117,20 @@ describe("Issues (board and list)", () => {
       return [...all, ...extra];
     };
     await go("issues", api);
-    const now = screen().getByRole("region", { name: "Agentes trabalhando agora" });
-    expect(now.querySelectorAll(".issues-now__card")).toHaveLength(10);
-    // Nothing comes after the board's split, up to the work area: when the cards above squeeze it, it keeps a window's
+    // Nobody at work gets a card above the board: their own cards on it already say so.
+    expect(screen().queryByRole("region", { name: "Agentes trabalhando agora" })).toBeNull();
+    // No strip over the board: one quiet count beside the page's others.
+    expect(screen().queryByRole("region", { name: "Tarefas paradas" })).toBeNull();
+    const stalled = screen().getByRole("button", { name: "1 parada" });
+    expect(stalled.closest(".ac-pagehead__count")).toBeTruthy();
+    // Nothing comes after the board's split, up to the work area: when what is above squeezes it, it keeps a window's
     // height and the page scrolls down to it (over-pages.css), with nothing for its columns to run over.
     let el: Element | null = document.querySelector(".issues-boardframe.page-split");
     expect(el).toBeTruthy();
-    for (; el && !el.matches(".shell__main"); el = el.parentElement) expect(el.nextElementSibling).toBeNull();
+    for (; el && !el.matches(".shell__main"); el = el.parentElement) {
+      expect(el.nextElementSibling).toBeNull();
+      expect(el.parentElement?.hasAttribute("data-has-split")).toBe(true);
+    }
   });
 
   test("a click opens the details dialog (kept in the URL); Escape closes it", async () => {
@@ -173,13 +191,28 @@ describe("Issues (board and list)", () => {
       await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
       await settle(2);
     };
-    // Me first, then the agents and the people with a task here, then nobody; then the priorities.
+    // Me first, then the agents and the people with a task here, then nobody; then the priorities; then the labels the
+    // tasks here have.
     let menu = await filterMenu("Filtro");
     expect(
       within(menu)
         .getAllByRole("menuitemcheckbox")
         .map((o) => o.querySelector(".ac-menu__label")?.textContent),
-    ).toEqual(["Eu", "Ada", "Atlas", "João", "Sem responsável", "Alta", "Normal", "Baixa"]);
+    ).toEqual([
+      "Eu",
+      "Ada",
+      "Atlas",
+      "João",
+      "Sem responsável",
+      "Alta",
+      "Normal",
+      "Baixa",
+      "agendamento",
+      "bug",
+      "ops",
+      "pesquisa",
+      "produto",
+    ]);
     await pickIn(menu, "Ada");
     // An open menu hides the rest of the page from the accessibility tree: read the board once it closes.
     await closeMenu();
@@ -219,6 +252,20 @@ describe("Issues (board and list)", () => {
     expect(rows).toHaveLength(7);
     expect(rows[0]?.textContent).toContain("#132");
     expect(rows.find((r) => r.textContent?.includes("#126"))?.textContent).toContain("Feito");
+    // The list is a table: one line of column names, one for each thing "Display" has on (no task here has a
+    // project, and "Project" still has its column), and every row's facts in those columns (issues.css gives each
+    // fact its column by `data-fact`).
+    const list = rows[0]?.closest(".issue-table") as HTMLElement;
+    expect([...list.querySelectorAll(".issue-table__head > [data-column]")].map((c) => c.textContent)).toEqual([
+      "Tarefa",
+      "Responsável",
+      "Projeto",
+      "Rótulo",
+      "Prioridade",
+      "Prazo",
+      "Critérios",
+      "GitHub",
+    ]);
     expect(state.issuesView?.layout).toBe("list");
   });
 
@@ -241,29 +288,34 @@ describe("Issues (board and list)", () => {
     await act(async () => fireEvent.paste(text, { clipboardData: { files: [print] } }));
     await settle(4);
     expect(within(dialog).getByRole("button", { name: "Remover image.png" })).toBeTruthy();
-    // Who takes it: a small button, each one by their face.
-    const who = within(dialog).getByRole("button", { name: "Responsável" });
-    who.focus();
-    await key(who, "Enter");
-    const leads = within(screen().getByRole("menu"))
-      .getAllByRole("menuitem")
-      .map((o) => {
-        const lead = o.querySelector<HTMLElement | SVGElement>(".ac-menu__leading > *");
-        const kind = lead?.getAttribute("data-kind");
-        return [
-          o.querySelector(".ac-menu__label")?.firstChild?.textContent,
-          kind === "agent" ? lead?.getAttribute("data-accessory") : kind ? lead?.textContent : lead?.style.width,
-        ];
-      });
+    // Who takes it: a small button that opens the people and agents, me first, each one by their face and a box.
+    const picker = await pickWho(dialog, []);
+    const leads = [...picker.querySelectorAll<HTMLElement>(".scope-row")].map((row) => {
+      const face = row.querySelector<HTMLElement>(".ac-avatar");
+      return [
+        row.querySelector(".scope-row__text > span")?.textContent,
+        face?.getAttribute("data-kind") === "agent" ? face.getAttribute("data-accessory") : face?.textContent,
+      ];
+    });
     expect(leads).toEqual([
-      ["Sem responsável", "18px"],
       ["Walter", "W"],
       ["João", "J"],
       ["Ada", "headphones"],
       ["Atlas", "crown"],
     ]);
-    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Ada" }));
+    expect(picker.textContent).toContain("0 selecionados");
+    // Several can have it: an agent and a person, on top as tokens in the order they were picked.
+    await click(within(picker).getByRole("checkbox", { name: /^Ada/ }));
+    await click(within(picker).getByRole("checkbox", { name: /^João/ }));
     await settle(3);
+    expect(picker.textContent).toContain("2 selecionados");
+    expect(within(picker).getByRole("button", { name: "Remover João" })).toBeTruthy();
+    await click(within(picker).getByRole("button", { name: "Pronto" }));
+    await settle(3);
+    expect(screen().queryByRole("dialog", { name: "Responsável" })).toBeNull();
+    const who = within(dialog).getByRole("button", { name: "Responsável: Ada e João" });
+    expect(within(who).getByRole("img", { name: "Ada e João" }).querySelectorAll(".ac-avatar")).toHaveLength(2);
+    expect(who.lastChild?.textContent).toBe("Ada e João");
     expect(dialog.textContent).toContain("com a descrição, os critérios e os anexos");
     const priority = within(dialog).getByRole("button", { name: "Prioridade: Normal" });
     priority.focus();
@@ -276,10 +328,14 @@ describe("Issues (board and list)", () => {
     // An agent picked at creation starts right away ("Pedir"): in progress.
     expect(cardTitles(column("Em andamento"))).toContain("Exportar agenda em PDF");
     const created = await api.issues.get(ORG_ID, 133);
+    // The first agent picked starts and comes first; the person picked with it has the task too.
     expect(created).toMatchObject({
       description: "Pedido de 18 reviews.",
       priority: "high",
-      assignee: { type: "agent" },
+      assignees: [
+        { type: "agent", id: ADA_ID },
+        { type: "person", id: "u-joao" },
+      ],
     });
     expect(created.criteria.map((c) => c.text)).toEqual(["Botão na agenda", "PDF com o logo da clínica"]);
     expect(created.artifacts).toHaveLength(1);
@@ -302,10 +358,7 @@ describe("Issues (board and list)", () => {
     await click(screen().getByRole("button", { name: "Nova tarefa" }));
     const dialog = screen().getByRole("dialog", { name: "Nova tarefa" });
     await type(within(dialog).getByLabelText("Título"), "Exportar agenda em PDF");
-    const who = within(dialog).getByRole("button", { name: "Responsável" });
-    who.focus();
-    await key(who, "Enter");
-    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Ada" }));
+    await click(within(await pickWho(dialog, ["Ada"])).getByRole("button", { name: "Pronto" }));
     await settle(3);
     await click(within(dialog).getByRole("button", { name: "Criar tarefa" }));
     await settle(8);
@@ -313,7 +366,7 @@ describe("Issues (board and list)", () => {
     expect(toast().textContent).toContain("Tarefa #133 criada, mas a Ada não começou.");
     expect(toast().textContent).toContain("A Ada só responde a Walter.");
     // It stays hers, waiting in A fazer.
-    expect((await api.issues.get(ORG_ID, 133)).assignee).toEqual({ type: "agent", id: ADA_ID });
+    expect((await api.issues.get(ORG_ID, 133)).assignees).toEqual([{ type: "agent", id: ADA_ID }]);
     await click(within(toast()).getByRole("button", { name: "Pedir de novo" }));
     await settle(8);
     expect(toast().textContent).toContain("Pedido enviado. A Ada trabalha na conversa da tarefa");
@@ -472,7 +525,7 @@ describe("Issue detail", () => {
     );
   });
 
-  test("at every width the fields are one strip under who made it, in the order Projeto, Coluna, Responsável, Prioridade, Prazo, Quem vê", async () => {
+  test("at every width the fields are one strip under who made it, in the order Projeto, Coluna, Responsável, Prioridade, Prazo, Depois de, Quem vê", async () => {
     await go("issues/131");
     // No side column, however wide the window.
     expect(screen().queryByRole("complementary", { name: "Detalhes da tarefa" })).toBeNull();
@@ -488,10 +541,11 @@ describe("Issue detail", () => {
       "Responsável",
       "Prioridade",
       "Prazo",
+      "Depois de uma tarefa",
       "Quem vê",
     ]);
     // A face in Responsável, the stage's mark in Coluna, the priority's in Prioridade.
-    expect(within(strip).getByRole("combobox", { name: "Responsável" }).querySelector(".ac-avatar")).toBeTruthy();
+    expect(within(strip).getByRole("button", { name: "Responsável: João" }).querySelector(".ac-avatar")).toBeTruthy();
     expect(within(strip).getByRole("combobox", { name: "Coluna" }).querySelector(".ac-icon")).toBeTruthy();
     expect(within(strip).getByRole("combobox", { name: "Prioridade" }).querySelector(".ac-icon")).toBeTruthy();
     // Then a hairline, its labels and "GitHub" to link one.
@@ -569,7 +623,7 @@ describe("Issue detail", () => {
     expect(criteria().textContent).toContain("0 de 5");
   });
 
-  test("in the dialog: the task's page at full height; Esc in the title being edited saves it and stays", async () => {
+  test("in the dialog: the task's page at full height; Esc in the title being edited goes back and stays, Enter saves", async () => {
     const { api } = await go("issues?open=131");
     const dialog = screen().getByRole("dialog", { name: "Confirmação do agendamento por WhatsApp" });
     expect(dialog.className).toContain("ac-details--fill");
@@ -585,25 +639,84 @@ describe("Issue detail", () => {
     expect(dialog.querySelectorAll(".issue-details__title")).toHaveLength(1);
     expect(bar.textContent).not.toContain("Criada por");
     await click(within(dialog).getByRole("button", { name: "Editar o título" }));
+    // Esc goes back to the title as it was, the dialog still open; Enter saves.
     const title = within(dialog).getByRole("textbox", { name: "Título" });
-    await type(title, "Confirmação por WhatsApp");
+    await type(title, "Something else");
     await act(async () => fireEvent.keyDown(title, { key: "Escape" }));
     await settle(4);
     expect(screen().getByRole("dialog")).toBeTruthy();
+    expect((await api.issues.get(ORG_ID, 131)).title).toBe("Confirmação do agendamento por WhatsApp");
+    await click(within(dialog).getByRole("button", { name: "Editar o título" }));
+    const again = within(dialog).getByRole("textbox", { name: "Título" });
+    await type(again, "Confirmação por WhatsApp");
+    await act(async () => fireEvent.keyDown(again, { key: "Enter" }));
+    await settle(4);
     expect((await api.issues.get(ORG_ID, 131)).title).toBe("Confirmação por WhatsApp");
+  });
+
+  test("Assignee on the task page: a dialog ticks several, each change saved at once; the button says who", async () => {
+    const { api } = await go("issues/131");
+    const strip = screen().getByRole("group", { name: "Detalhes da tarefa" });
+    const picker = await pickWho(strip, []);
+    // Me too, first: a task is often mine.
+    expect(
+      within(picker)
+        .getByRole("checkbox", { name: /^Walter/ })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(within(picker).getByRole("checkbox", { name: /^João/ }).getAttribute("aria-checked")).toBe("true");
+    expect(picker.textContent).toContain("1 selecionado");
+    // Each tick saves, with the dialog still open.
+    await click(within(picker).getByRole("checkbox", { name: /^Walter/ }));
+    await settle(4);
+    expect((await api.issues.get(ORG_ID, 131)).assignees).toEqual([
+      { type: "person", id: "u-joao" },
+      { type: "person", id: "u-walter" },
+    ]);
+    await click(within(picker).getByRole("checkbox", { name: /^Atlas/ }));
+    await settle(4);
+    expect(picker.textContent).toContain("3 selecionados");
+    // Taken off by its token on top.
+    await click(within(picker).getByRole("button", { name: "Remover João" }));
+    await settle(4);
+    expect((await api.issues.get(ORG_ID, 131)).assignees).toEqual([
+      { type: "person", id: "u-walter" },
+      { type: "agent", id: ATLAS_ID },
+    ]);
+    await click(within(picker).getByRole("button", { name: "Pronto" }));
+    await settle(4);
+    expect(screen().queryByRole("dialog", { name: "Responsável" })).toBeNull();
+    const who = within(strip).getByRole("button", { name: "Responsável: Walter e Atlas" });
+    expect(who.lastChild?.textContent).toBe("Walter e Atlas");
+    expect(within(who).getByRole("img", { name: "Walter e Atlas" })).toBeTruthy();
+    // An agent has it now: nothing offers to ask one.
+    expect(screen().queryByRole("region", { name: "Pedir a um agente" })).toBeNull();
+    // The history names who each change was about.
+    await tab("Histórico");
+    const history = screen().getByRole("region", { name: "Histórico" }).textContent ?? "";
+    expect(history).toContain("Walter atribuiu a tarefa a Atlas");
+    expect(history).toContain("Walter tirou João da tarefa");
+    await tab("Detalhes");
+    // Everyone off: the field's name with the person glyph.
+    const again = await pickWho(strip, ["Walter", "Atlas"]);
+    await click(within(again).getByRole("button", { name: "Pronto" }));
+    await settle(4);
+    expect((await api.issues.get(ORG_ID, 131)).assignees).toEqual([]);
+    expect(within(strip).getByRole("button", { name: "Responsável" }).querySelector(".ac-icon")).toBeTruthy();
   });
 
   test("Pedir à Ada: assigns the agent, moves to Em andamento and logs it", async () => {
     await go("issues/131");
     const ask = screen().getByRole("region", { name: "Pedir a um agente" });
-    expect(ask.textContent).toContain("Pedir à Ada para fazer esta tarefa");
-    expect(ask.textContent).toContain("A Ada lê o que precisa, comenta o plano aqui e faz.");
+    // Its buttons alone: no title over them, no sentence about how the agent works.
+    expect(ask.textContent).not.toContain("comenta o plano aqui");
     await click(within(ask).getByRole("button", { name: "Pedir à Ada" }));
     await settle(6);
     expect(screen().queryByRole("region", { name: "Pedir a um agente" })).toBeNull();
     const aside = screen().getByRole("group", { name: "Detalhes da tarefa" });
     expect(within(aside).getByRole("combobox", { name: "Coluna" }).textContent).toContain("Em andamento");
-    expect(within(aside).getByRole("combobox", { name: "Responsável" }).textContent).toContain("Ada");
+    // The agent asked comes first; who had the task keeps it.
+    expect(within(aside).getByRole("button", { name: "Responsável: Ada e João" })).toBeTruthy();
     await tab("Histórico");
     expect(screen().getByRole("region", { name: "Histórico" }).textContent).toContain("Walter pediu a Ada para fazer");
   });
@@ -648,8 +761,11 @@ describe("Issue detail", () => {
     expect(dialog.className).not.toContain("ac-details--side");
   });
 
-  test("a card with a conversation counts its messages among its facts; a turn live in it is the card's one state", async () => {
-    const api = createFakeApi(seedState());
+  test("a card with new replies counts its messages among its facts; a turn live in it is the card's one state", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    // Something new in it for me: a conversation all read is no news on a card.
+    state.unreadTasks = [{ issueId: (await api.issues.get(ORG_ID, 131)).id, unread: 1, mentions: 0 }];
     const list = api.issues.list;
     const conversation = {
       channelId: "task_c",
@@ -688,9 +804,12 @@ describe("Issue detail", () => {
     expect(screen().getByText("Olhem isto")).toBeTruthy();
   });
 
-  test("a missing issue says so", async () => {
+  test("a missing issue says so on a quiet page, the way back above it", async () => {
     await go("issues/999");
+    expect(screen().getByText("Tarefa não encontrada")).toBeTruthy();
     expect(screen().getByText("Esta tarefa não existe ou você não tem acesso.")).toBeTruthy();
+    // Not an error's red strip: nothing broke.
+    expect(document.querySelector(".ac-alert")).toBeNull();
   });
 
   test("the agent's work: the same step in a row once with how many; a refused command says so", async () => {
@@ -716,24 +835,48 @@ describe("Issue detail", () => {
       "Recusado: rm /etc/agentes",
     ]);
   });
+
+  test("the agent's work never names the task's own number; another task's stays", async () => {
+    const api = createFakeApi(seedState());
+    const get = api.issues.get;
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    api.issues.get = async (orgId, number) => {
+      const issue = await get(orgId, number);
+      if (!issue.work) return issue;
+      const steps = [
+        { tool: "update_issue", detail: "#7", at: at(2) },
+        { tool: "update_issue", detail: `#${number}`, at: at(1) },
+      ];
+      return { ...issue, work: { ...issue.work, steps } };
+    };
+    await go("issues/129", api);
+    const lines = [...document.querySelectorAll(".issue-work__steps li")];
+    expect(lines.map((li) => li.children[1]?.textContent)).toEqual([
+      "Atualizou uma tarefa · #7",
+      "Atualizou uma tarefa",
+    ]);
+  });
 });
 
 describe("Rotinas", () => {
   test("rows with agent, target, schedule, next and last run; no money", async () => {
     await go("routines");
     const weekly = screen().getByRole("article", { name: "Resumo da semana" });
-    expect(weekly.textContent).toContain("entrega em #eng");
+    // Two lines: its name, then when it runs and the next run. Where it delivers and its runs are in its details.
+    expect(weekly.textContent).not.toContain("entrega em #eng");
     expect(weekly.textContent).toContain("Toda semana, seg, às 09:00");
-    expect(weekly.textContent).toMatch(/Próxima/);
+    // When it runs next: "Roda agora" in the minute it is due (Mondays at 12:00 UTC), else its time.
+    expect(weekly.textContent).toMatch(/Próxima|Roda agora/);
     // No money on the rows.
     expect(weekly.textContent).not.toContain("US$");
-    // The last runs as a pixel strip, said in words.
-    expect(within(weekly).getByRole("img", { name: /^(Últimas execuções|Nenhuma execução)/ })).toBeTruthy();
+    expect(within(weekly).queryByRole("img", { name: /^(Últimas execuções|Nenhuma execução)/ })).toBeNull();
     const pr = screen().getByRole("article", { name: "Revisar PR aberto" });
     expect(pr.textContent).toContain("PR aberto no GitHub");
     expect(pr.textContent).toMatch(/Espera/);
-    // My own zone isn't repeated on the row.
-    expect(weekly.textContent).not.toContain("Brasília");
+    // Its zone (São Paulo, the profile's too) is named only on a device elsewhere, which draws the next run in its own.
+    expect(weekly.textContent?.includes("(horário\u00a0de\u00a0Brasília)")).toBe(
+      browserTimezone() !== "America/Sao_Paulo",
+    );
     expect(within(weekly).getByRole("switch", { name: "Ativa: Resumo da semana" }).getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -755,6 +898,20 @@ describe("Rotinas", () => {
     const horizon = screen().getByRole("region", { name: "Próximas horas" });
     const labels = () => [...horizon.querySelectorAll<HTMLButtonElement>(".routines-horizon__label")];
     const names = labels().map((b) => b.querySelector("b")?.textContent ?? "");
+    // Its times every 3 hours; those between the 6-hourly ones give way where they'd run into each other (a phone).
+    const times = [...horizon.querySelectorAll<HTMLElement>(".routines-horizon__scale span")];
+    expect(times.length).toBeGreaterThan(0);
+    for (const time of times)
+      expect(time.classList.contains("is-minor")).toBe(
+        !/^(00|06|12|18):00$/.test(time.textContent ?? "") && !time.classList.contains("is-day"),
+      );
+    const css = (await Bun.file(new URL("../src/pages/routines.css", import.meta.url).pathname).text()).replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    expect(css).toMatch(
+      /@container \(max-width: 480px\) \{\s*\.routines-horizon__scale span\.is-minor \{\s*display: none;/,
+    );
     // An agent with several routines has one lane, and no more lanes than the page shows at once.
     expect(names.length).toBeGreaterThan(0);
     expect(names.length).toBeLessThanOrEqual(5);
@@ -763,7 +920,8 @@ describe("Rotinas", () => {
     await click(labels()[0] as HTMLElement);
     await settle(4);
     expect(labels()[0]?.getAttribute("aria-pressed")).toBe("true");
-    for (const row of screen().getAllByRole("article")) expect(row.textContent).toContain(names[0] as string);
+    for (const row of screen().getAllByRole("article"))
+      expect(row.querySelector(".routine-row__who")?.textContent).toBe(names[0] as string);
     // Again: the filter goes away.
     await click(labels()[0] as HTMLElement);
     await settle(4);
@@ -832,7 +990,6 @@ describe("Rotinas", () => {
     await settle(5);
     const card = screen().getByRole("article", { name: "PRs parados" });
     expect(card.textContent).toContain("De segunda a sexta, às 08:30");
-    expect(card.textContent).toContain("Ainda não rodou");
   });
 
   test("Nova rotina: a template from one search fills the form, and all of it stays editable", async () => {
@@ -881,10 +1038,16 @@ describe("Rotinas", () => {
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Vigiar erros novos/);
     expect(dialog.textContent).toContain("Precisa deste app: Sentry");
     expect(dialog.textContent).toContain("A cada hora");
-    // The fake workspace has Sentry on neither list, so its page is one click away.
-    expect(within(dialog).getByRole("link", { name: "Abrir Conectores" }).getAttribute("href")).toBe(
-      `/org/${ORG_ID}/settings/connectors`,
+    // The fake workspace has Sentry on neither list, so its page in the app store is one click away, over this page.
+    const toStore = new URL(
+      within(dialog).getByRole("link", { name: "Abrir a loja de apps" }).getAttribute("href") ?? "",
+      "https://chat.example.com",
     );
+    expect([toStore.pathname, toStore.searchParams.get("apps"), toStore.searchParams.get("app")]).toEqual([
+      `/org/${ORG_ID}/routines`,
+      "store",
+      "sentry",
+    ]);
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Resumo diário de um canal/);
     expect(dialog.textContent).not.toContain("Precisa deste app");
     expect(dialog.textContent).toContain("De segunda a sexta, às 09:00");
@@ -894,7 +1057,7 @@ describe("Rotinas", () => {
     // A mailbox is the email trigger's own: the workspace has none, so its note and its link say what to do.
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Preparar respostas de email/);
     expect(within(dialog).getByRole("radio", { name: "Email" }).getAttribute("aria-checked")).toBe("true");
-    expect(dialog.textContent).toContain("Conecte uma caixa de email em Conectores primeiro.");
+    expect(dialog.textContent).toContain("Conecte uma caixa de email primeiro.");
     expect(within(dialog).getByRole("button", { name: "Criar rotina" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -1000,7 +1163,7 @@ describe("Rotinas", () => {
     // Where events come from: the Event field's ⓘ, which also describes the select.
     const about = within(dialog).getByRole("button", { name: "Sobre Evento" });
     expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "Vem pelos conectores da Acme. O agente recebe o evento como contexto.",
+      "Vem pelos apps da Acme. O agente recebe o evento como contexto.",
     );
     await pick(within(dialog).getByRole("combobox", { name: "Evento" }), "Deploy concluído");
     await type(within(dialog).getByLabelText("O que fazer"), "Confira os erros depois do deploy.");
@@ -1015,40 +1178,28 @@ describe("Rotinas", () => {
 });
 
 describe("Calendário", () => {
+  pinClockInDescribe();
   const openPanel = async () => {
     const show = screen().queryByRole("button", { name: "Mostrar painel" });
     if (show) await click(show);
   };
-  test("week of 7 days with events, routine runs and issue due dates; filter chips hide them", async () => {
+  test("week of 7 days with events and issue due dates, never routine runs; filter chips hide them", async () => {
     const api = createFakeApi(seedState());
     const monday = mondayOf(new Date());
     await api.issues.create(ORG_ID, { title: "Fechar a release", dueDate: toYmd(monday) });
-    await go("calendar", api);
+    await go("calendar?view=week", api);
     expect(screen().getByRole("heading", { level: 1, name: "Calendário" })).toBeTruthy();
     expect(document.querySelectorAll(".cal-week__col")).toHaveLength(7);
     expect(screen().getByRole("button", { name: "Daily de produto, 10:00–11:00" })).toBeTruthy();
-    expect(screen().getAllByRole("button", { name: "Rotina Erros do Sentry do dia, 18:00" })).toHaveLength(5);
-    expect(screen().getByRole("button", { name: "#133 Fechar a release, dia todo" })).toBeTruthy();
-    // A routine's run is a row at its time with its agent's face and name, never a pixel dot; a click opens it.
-    const routine = screen().getByRole("button", { name: "Rotina Resumo da semana, 09:00" });
-    expect(routine.classList.contains("cal-chip--run")).toBe(true);
-    expect(routine.querySelector(".ac-run-mark")).toBeNull();
-    expect(routine.querySelector(".cal-chip__title")?.textContent).toBe("Resumo da semana");
-    await click(routine);
-    await settle(2);
-    const runs = screen().getByRole("region", { name: "Resumo da semana" });
-    expect(runs.querySelector(".cal-details__owner")?.textContent).toBe("Atlas · Ops");
-    expect(runs.textContent).toContain("última: respondeu");
-    expect(within(runs).getByRole("link", { name: "Abrir rotina" }).getAttribute("href")).toContain("?open=");
-    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
-    await settle(2);
+    expect(screen().getByRole("button", { name: /^Prazos de tarefas · seg/ })).toBeTruthy();
+    // Routine forecasts never occupy slots on the time grid.
+    expect(screen().queryByRole("button", { name: /Resumo da semana|Erros do Sentry/ })).toBeNull();
 
     await openPanel();
     const filters = screen().getByRole("group", { name: "Filtros" });
-    await click(within(filters).getByRole("button", { name: /^Rotinas/ }));
-    expect(screen().queryByRole("button", { name: /Resumo da semana/ })).toBeNull();
+    expect(within(filters).queryByRole("button", { name: /^Rotinas/ })).toBeNull();
     await click(within(filters).getByRole("button", { name: /^Prazos de tarefas/ }));
-    expect(screen().queryByRole("button", { name: /Fechar a release/ })).toBeNull();
+    expect(screen().queryByRole("button", { name: /^Prazos de tarefas ·/ })).toBeNull();
     expect(screen().getByRole("button", { name: "Daily de produto, 10:00–11:00" })).toBeTruthy();
     // "Dias úteis": Monday to Friday only.
     await click(screen().getByRole("button", { name: "Dias úteis" }));
@@ -1056,14 +1207,13 @@ describe("Calendário", () => {
   });
 
   test("an event opens its details in a popover; an agent's proposal is confirmed by a person", async () => {
-    await go("calendar");
+    await go("calendar?view=week");
     await click(screen().getByRole("button", { name: "Daily de produto, 10:00–11:00" }));
     await settle(2);
     const details = screen().getByRole("region", { name: "Daily de produto" });
-    // Whose it is, first: who made it, their face and name.
-    const owner = details.firstElementChild as HTMLElement;
-    expect(owner.querySelector(".ac-who > .ac-avatar")?.getAttribute("data-kind")).toBe("person");
-    expect(owner.querySelector(".ac-who > b")?.textContent).toBe("Walter");
+    expect(within(details).getByRole("heading", { name: "Daily de produto" })).toBeTruthy();
+    const owner = within(details).getByText("Organizado por Walter");
+    expect(owner.parentElement?.querySelector(".ac-avatar")?.getAttribute("data-kind")).toBe("person");
     expect(within(details).getByRole("button", { name: "Editar" })).toBeTruthy();
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await settle(2);
@@ -1084,12 +1234,13 @@ describe("Calendário", () => {
 });
 
 describe("sidebar", () => {
-  test("Issues, Rotinas and Calendário are in the workspace navigation", async () => {
-    await go("issues");
+  test("Routines shares the calendar entry unless pinned separately", async () => {
+    await go("routines");
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
+    expect(within(nav).queryByRole("link", { name: "Rotinas" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Calendário" }).getAttribute("aria-current")).toBe("page");
     for (const [name, path] of [
       ["Tarefas", "issues"],
-      ["Rotinas", "routines"],
       ["Calendário", "calendar"],
     ]) {
       expect(within(nav).getByRole("link", { name }).getAttribute("href")).toBe(`/org/${ORG_ID}/${path}`);
@@ -1107,6 +1258,20 @@ describe("planning helpers", () => {
     const wed = new Date(2026, 9, 14, 12, 0);
     expect(nextCronRun("0 9 * * 1", wed)?.toDateString()).toBe(new Date(2026, 9, 19).toDateString());
     expect(nextCronRun("0 18 * * 1-5", wed)?.getHours()).toBe(18);
+  });
+
+  test("the mock's routine runs next when its rule's next runs say, in the routine's own zone", async () => {
+    const api = createFakeApi(seedState());
+    const rule = { freq: "weekly", byWeekday: ["MO"], times: ["09:00"], timezone: "Asia/Tokyo" } as const;
+    const routine = await api.routines.create(ORG_ID, {
+      name: "Backups",
+      agentId: ADA_ID,
+      prompt: "Confira os backups.",
+      target: { type: "channel", channelId: ENG_ID },
+      trigger: { type: "schedule", rule },
+    } as never);
+    const info = await api.routines.describeRule(ORG_ID, rule as never);
+    expect(routine.nextRunAt).toBe(info.ok ? (info.nextRuns[0] ?? "") : "");
   });
 
   test("criteria come from list lines", () => {

@@ -1,28 +1,63 @@
 import { and, arrayContained, asc, type Database, desc, eq, inArray, isNull, ne, or, schema } from "@agenteschat/db";
+import { managesAgent } from "./audience";
 import { type BundleRoutine, type BundleRule, IMPORT_LIMITS, type MigrationBundle, NOTE_KINDS } from "./imports";
 import { requirePermission } from "./organizations";
+import { RIGHT_HAND } from "./right-hand";
+import { WEBHOOK_EVENT } from "./routine-hooks";
 import type { RoutineTarget } from "./routines";
 
 const { organizations, agents, skills, skillFiles, agentSkills, channels, channelMembers, routines, contextItems } =
   schema;
 
 /** A stored skill as a `SKILL.md`: name, description and the rest of its frontmatter, then the body. */
-function skillMarkdown(s: { name: string; description: string; body: string; metadata: Record<string, unknown> }) {
+export function skillMarkdown(s: {
+  name: string;
+  description: string;
+  body: string;
+  metadata: Record<string, unknown>;
+}) {
   const frontmatter = Bun.YAML.stringify({ name: s.name, description: s.description, ...s.metadata }, null, 2);
   return `---\n${frontmatter.trimEnd()}\n---\n\n${s.body}\n`;
 }
 
 type RoutineRow = typeof routines.$inferSelect;
 
-/** A routine as the bundle carries it; null when its trigger or target can't move (events, mail). */
-function bundleRoutine(r: RoutineRow, channelIds: Set<string>): BundleRoutine | null {
+/** Why a routine stays behind, in the bundle's `leftOut`. */
+type RoutineLeftOut =
+  | "private_or_archived_channel"
+  | "reminder"
+  | "widget"
+  | "drive_file"
+  | "mail_trigger"
+  | "webhook_trigger"
+  | "event_trigger"
+  | "no_schedule";
+
+/**
+ * A routine as the bundle carries it, or why it can't move. One asked in a DM (or that posts in the person's DM)
+ * posts in the importer's DM with its agent; one asked in a thread of a public channel that comes posts in that
+ * channel. A private channel stays (an import would show what it is about), and so do triggers that need this
+ * workspace's own mailbox, address or connected app.
+ */
+function bundleRoutine(r: RoutineRow, publicChannels: Set<string>, dms: Set<string>): BundleRoutine | RoutineLeftOut {
   const target = r.target as unknown as RoutineTarget;
+  if (target.type === "widget") return "widget";
+  if (target.type === "artifact") return "drive_file";
+  if (target.type === "conversation" && target.reminder) return "reminder";
   const channel =
-    target.type === "dm"
+    target.type === "dm" || (target.type === "conversation" && dms.has(target.channelId))
       ? null
-      : target.type === "channel" && channelIds.has(target.channelId)
+      : publicChannels.has(target.channelId)
         ? target.channelId
         : undefined;
+  if (channel === undefined) return "private_or_archived_channel";
+  if (r.triggerType === "event") {
+    return r.event === "email.received"
+      ? "mail_trigger"
+      : r.event === WEBHOOK_EVENT
+        ? "webhook_trigger"
+        : "event_trigger";
+  }
   const trigger =
     r.triggerType === "schedule"
       ? r.rule
@@ -33,34 +68,47 @@ function bundleRoutine(r: RoutineRow, channelIds: Set<string>): BundleRoutine | 
       : r.triggerType === "once" && r.nextRunAt
         ? { at: r.nextRunAt.toISOString() }
         : null;
-  if (channel === undefined || !trigger) return null;
-  return { key: r.id, name: r.name, agent: r.agentId, prompt: r.prompt, channel, trigger };
+  if (!trigger) return "no_schedule";
+  return {
+    key: r.id,
+    name: r.name,
+    agent: r.agentId,
+    prompt: r.prompt,
+    channel,
+    trigger,
+    ...(r.active ? {} : { paused: true }),
+  };
 }
 
 /**
  * This workspace as a migration bundle (ADR 0055; `GET …/export`, admins),
  * importable into another one (self-host ↔ Cloud) through `applyImport`.
- * Keys are our ids. Agents with their look and the skills they have on;
- * skills as `SKILL.md` (their other files are listed as left out); public
- * channels with their agents; scheduled routines;
+ * Keys are our ids. Agents with their look and the skills they have on,
+ * only the ones the person manages (`managesAgent`: owners and administrators
+ * every one, ADR 0085 addendum of 2026-11-17), so a private agent's
+ * instructions never leave with who merely holds "Editar qualquer agente";
+ * the right hand too, marked (an import lands what it brings on that
+ * workspace's own, ADR 0137); skills as `SKILL.md` (their other files are
+ * listed as left out); public channels with their agents; scheduled routines,
+ * each one that stays listed with why;
  * memory everyone here can see, up to the import limit, most relevant
  * first. Never credentials, connections or their tokens, computers, runs,
  * usage, audit or messages.
  */
 export async function exportBundle(db: Database, actorId: string, orgId: string): Promise<MigrationBundle> {
-  await requirePermission(db, actorId, orgId, "manage_agents");
+  const membership = await requirePermission(db, actorId, orgId, "manage_agents");
   const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId));
-  const [agentRows, skillRows, channelRows] = await Promise.all([
+  const [allAgents, skillRows, channelRows] = await Promise.all([
     db
       .select()
       .from(agents)
-      // The right hand is the product's, not the team's (ADR 0137): never exported, so never imported elsewhere.
-      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.builtin)))
+      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt)))
       .orderBy(asc(agents.createdAt)),
     db
       .select()
       .from(skills)
-      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt)))
+      // Personal skills are their people's: they stay, as private channels do.
+      .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt), isNull(skills.ownerUserId)))
       .orderBy(asc(skills.createdAt)),
     // Private channels stay: an import would make them public, with what they're about.
     db
@@ -76,6 +124,7 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
       )
       .orderBy(asc(channels.createdAt)),
   ]);
+  const agentRows = allAgents.filter((a) => managesAgent(a, actorId, membership));
   const agentIds = agentRows.map((a) => a.id);
   const skillIds = skillRows.map((s) => s.id);
   const channelIds = new Set(channelRows.map((c) => c.id));
@@ -155,19 +204,35 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
       .limit(IMPORT_LIMITS.notes),
   ]);
 
+  const asked = routineRows.flatMap((r) => {
+    const target = r.target as unknown as RoutineTarget;
+    return target.type === "conversation" ? [target.channelId] : [];
+  });
+  const dms =
+    asked.length > 0
+      ? await db
+          .select({ id: channels.id })
+          .from(channels)
+          .where(and(eq(channels.orgId, orgId), eq(channels.kind, "dm"), inArray(channels.id, asked)))
+      : [];
+  const dmIds = new Set(dms.map((c) => c.id));
   const leftOut: MigrationBundle["leftOut"] = [];
   const bundleRoutines: BundleRoutine[] = [];
   for (const r of routineRows) {
-    const entry = bundleRoutine(r, channelIds);
-    if (entry) bundleRoutines.push(entry);
+    const entry = bundleRoutine(r, channelIds, dmIds);
+    if (typeof entry !== "string") bundleRoutines.push(entry);
     // A paused or finished one-off has no moment left to bring.
-    else if (r.triggerType !== "once") leftOut.push({ kind: "routine", label: r.name });
+    else if (r.triggerType !== "once") leftOut.push({ kind: "routine", label: r.name, reason: entry });
   }
   const versionOf = new Map(skillRows.map((s) => [s.id, s.version]));
   const nameOf = new Map(skillRows.map((s) => [s.id, s.name]));
   for (const f of files) {
     if (versionOf.get(f.skillId) === f.version)
-      leftOut.push({ kind: "file", label: `${nameOf.get(f.skillId)}/${f.path}`.slice(0, 500) });
+      leftOut.push({
+        kind: "file",
+        label: `${nameOf.get(f.skillId)}/${f.path}`.slice(0, 500),
+        reason: "skill_file",
+      });
   }
   return {
     format: "agenteschat.bundle",
@@ -175,6 +240,7 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
     source: { app: "agenteschat", ref: orgId, name: org?.name ?? "", files: [] },
     agents: agentRows.map((a) => ({
       key: a.id,
+      ...(a.builtin === RIGHT_HAND ? { builtin: RIGHT_HAND } : {}),
       name: a.name,
       handle: a.handle,
       role: a.role,

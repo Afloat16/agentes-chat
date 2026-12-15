@@ -1,5 +1,5 @@
 import type { Agent } from "@agenteschat/client";
-import { AvatarStack, FoldRow } from "@agenteschat/ui";
+import { AvatarStack, Disclosure } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -16,6 +16,7 @@ export function ConnectedRow({
   icon,
   name,
   chips,
+  meta,
   using,
   total,
   details,
@@ -24,23 +25,26 @@ export function ConnectedRow({
   icon: ReactNode;
   name: string;
   chips: ReactNode;
+  /** A line under the name at the row's full width (whose personal connection it is). */
+  meta?: ReactNode;
   using: Agent[];
   total: number;
-  /** One muted line each. */
-  details: (string | null | false)[];
+  /** One muted line each, always in the same order. */
+  details: ReactNode[];
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
-    <FoldRow
+    <Disclosure
       className="connected-row"
       face={icon}
-      title={
+      summary={
         <span className="list-title">
           <span>{name}</span>
           {chips}
         </span>
       }
+      meta={meta && <MetaLine>{meta}</MetaLine>}
       end={
         <span className="connected-row__who small muted">
           {using.length > 0 && (
@@ -55,14 +59,19 @@ export function ConnectedRow({
       }
     >
       {details.map(
-        (line) =>
+        (line, i) =>
           line && (
-            <span key={line} className="connected-row__text small muted">
+            // biome-ignore lint/suspicious/noArrayIndexKey: a line's place is what it is
+            <span key={i} className="connected-row__text small muted">
               {line}
             </span>
           ),
       )}
       {actions && <div className="ac-acts">{actions}</div>}
-    </FoldRow>
+    </Disclosure>
   );
+}
+
+function MetaLine({ children }: { children: ReactNode }) {
+  return <span className="ac-mediarow__meta connected-row__meta ac-iconline">{children}</span>;
 }

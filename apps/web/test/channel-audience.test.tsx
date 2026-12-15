@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
 import { ADMIN_ROLE_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, renderPage, screen, settle } from "./render";
+import { openChannelSettings, renderApp, renderPage, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -24,8 +24,8 @@ const access = async (dialog: HTMLElement, option: RegExp) => {
   await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
   await click(screen().getByRole("option", { name: option }));
 };
-/** "Papéis que veem o canal", its own dialog: tick these and "Pronto". */
-const rolesDialog = () => screen().getByRole("dialog", { name: "Papéis que veem o canal" });
+/** "Cargos que veem o canal", its own dialog: tick these and "Pronto". */
+const rolesDialog = () => screen().getByRole("dialog", { name: "Cargos que veem o canal" });
 const pickRoles = async (...names: RegExp[]) => {
   const d = rolesDialog();
   for (const name of names) await click(within(d).getByRole("checkbox", { name }));
@@ -39,7 +39,7 @@ describe("a channel for departments or roles (ADR 0125)", () => {
   test("Criar canal: the third choice asks for a role, then creates it private and limited to the roles ticked", async () => {
     const state = await go(GENERAL_ID);
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
-    const plus = within(nav).getByRole("button", { name: "Novo canal ou categoria" });
+    const plus = within(nav).getByRole("button", { name: "Novo canal" });
     await act(async () => {
       fireEvent.keyDown(plus, { key: "Enter" });
       fireEvent.keyUp(plus, { key: "Enter" });
@@ -49,7 +49,7 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Criar canal" });
     await act(async () => fireEvent.change(within(dialog).getByLabelText("Nome"), { target: { value: "vendas" } }));
-    await access(dialog, /Departamentos ou papéis/);
+    await access(dialog, /^Só alguns cargos/);
     await settle(3);
     // No role yet: their dialog opens by itself. Closed without one, the channel isn't created.
     await click(within(rolesDialog()).getByRole("button", { name: "Cancelar" }));
@@ -57,9 +57,9 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await click(within(dialog).getByRole("button", { name: "Criar #vendas" }));
     await settle(3);
     expect(calls(state, "chat.createChannel")).toEqual([]);
-    expect(dialog.textContent).toContain("Escolha pelo menos um papel.");
+    expect(dialog.textContent).toContain("Escolha pelo menos um cargo.");
 
-    await click(within(dialog).getByRole("button", { name: "Escolher papéis" }));
+    await click(within(dialog).getByRole("button", { name: "Escolher cargos" }));
     await settle(2);
     await pickRoles(/Admin/);
     // The role picked, under the field, removable.
@@ -73,13 +73,13 @@ describe("a channel for departments or roles (ADR 0125)", () => {
 
   test("Detalhes do canal: changed later, saved once a role is ticked; back to Público drops the roles", async () => {
     const state = await go(ENG_ID);
-    await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+    await openChannelSettings();
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "#eng" });
     // "Quem pode entrar" lives under Permissões (ADR 0134).
-    await click(within(dialog).getByRole("button", { name: "Permissões" }));
+    await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
     await settle(2);
-    await access(dialog, /Departamentos ou papéis/);
+    await access(dialog, /^Só alguns cargos/);
     await settle(3);
     expect(calls(state, "chat.update")).toEqual([]);
     await pickRoles(/Admin/);
@@ -89,14 +89,14 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await click(within(dialog).getByRole("button", { name: "Remover Admin" }));
     await settle(3);
     expect(calls(state, "chat.update")).toHaveLength(1);
-    expect(dialog.textContent).toContain("Escolha pelo menos um papel.");
-    await click(within(dialog).getByRole("button", { name: "Escolher papéis" }));
+    expect(dialog.textContent).toContain("Escolha pelo menos um cargo.");
+    await click(within(dialog).getByRole("button", { name: "Escolher cargos" }));
     await settle(2);
     await pickRoles(/Admin/);
     expect(calls(state, "chat.update")).toHaveLength(2);
 
     // Going public opens every message to the workspace: asked first.
-    await access(dialog, /Público/);
+    await access(dialog, /^Todos/);
     await settle(3);
     expect(calls(state, "chat.update")).toHaveLength(2);
     const ask = screen().getByRole("dialog", { name: "Tornar #eng público?" });
@@ -104,8 +104,9 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await settle(3);
     expect(calls(state, "chat.update")).toHaveLength(2);
 
-    const again = screen().getByRole("dialog", { name: /^#eng/ });
-    await access(again, /Público/);
+    // Still on its Permissões page, its title with "Salvo" after it.
+    const again = screen().getByRole("dialog", { name: /^Permissões/ });
+    await access(again, /^Todos/);
     await settle(3);
     await click(
       within(screen().getByRole("dialog", { name: "Tornar #eng público?" })).getByRole("button", {
@@ -151,6 +152,6 @@ describe("a group conversation in a personal workspace (ADR 0159)", () => {
       .map((o) => o.textContent ?? "");
     expect(options.some((o) => o.startsWith("Todos daqui podem entrar"))).toBe(true);
     expect(options.some((o) => o.startsWith("Só quem eu adicionar"))).toBe(true);
-    expect(options.some((o) => o.includes("Departamentos ou papéis"))).toBe(false);
+    expect(options.some((o) => o.includes("Departamentos ou cargos"))).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ import {
   fromMailLevel,
   MAIL_ACTIONS,
   mailAccessOf,
+  mailboxName,
   normalizePolicy,
   onlyForOwner,
   toMailLevel,
@@ -18,7 +19,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LevelRow, RulesToggle } from "@/components/AccessLevels";
-import { MailIcon, mailChoiceName } from "@/components/MailConnect";
+import { MailIcon } from "@/components/MailConnect";
 import { MailRulesPanel, rulesCount } from "@/components/MailRules";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -26,7 +27,7 @@ import { useToast } from "@/lib/toast";
 import { CardHead, useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Email (ADR 0038): one row per mailbox of the
+ * Aplicativos → Email (ADR 0038): one row per mailbox of the
  * organization, the same level as the other connectors (Sem acesso · Ler ·
  * Ler e escrever), "Pode apagar emails" (a level that writes) and the rules, opened from the name's line. Each mailbox saves on
  * its own ("Salvar"), outside the page's save bar. A mailbox still connecting
@@ -40,9 +41,12 @@ export function MailAccessCard() {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const { agent, can } = useAgentEdit();
-  const accounts = useMailAccounts(org.id);
+  // Someone else's mailbox shows only while this agent holds it (who manages connectors gets those, address-less).
+  const accounts = useMailAccounts(org.id, true, { others: true });
   const mail = useAgentMail(org.id, agent.id, (accounts.data?.length ?? 0) > 0);
-  const list = accounts.data ?? [];
+  const list = (accounts.data ?? []).filter(
+    (a) => !a.ownerUserId || a.ownerUserId === me.user.id || a.agents.some((x) => x.agentId === agent.id),
+  );
   // A server without email, or none connected: nothing to show here.
   if (list.length === 0) return null;
   const title = t("mail.agent.title");
@@ -60,7 +64,7 @@ export function MailAccessCard() {
       />
       <ul className="level-list" aria-label={t("mail.agent.title")}>
         {list.map((account) => {
-          const name = account.address || mailChoiceName(t, choiceOf(account));
+          const name = account.address || mailboxName(t, account);
           const may = mailAccessOf(account, { userId: me.user.id, talks: canTalk(agent), managesAgent: can("levels") });
           return account.status === "pending" ? (
             <LevelRow
@@ -96,7 +100,7 @@ export function MailAccessCard() {
   );
 }
 
-/** What a mailbox's state means for the agent, and the way to Conectores, where it is fixed. */
+/** What a mailbox's state means for the agent, and the way to Settings › Apps, where it is fixed. */
 function SeeInConnectors({ text }: { text: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -108,7 +112,7 @@ function SeeInConnectors({ text }: { text: string }) {
         to="/org/$orgId/settings/$section"
         params={{ orgId: org.id, section: "connectors" }}
       >
-        {t("mail.routine.openConnectors")}
+        {t("access.openConnectors")}
       </Link>
     </span>
   );

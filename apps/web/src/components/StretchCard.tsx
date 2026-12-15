@@ -1,10 +1,17 @@
-import type { Message } from "@agenteschat/client";
+import type { AppNotification, Message } from "@agenteschat/client";
 import { useApi, useSettings } from "@agenteschat/client";
-import { mayContinueStretch, type StretchCard, stretchCardText } from "@agenteschat/client/lib/action-cards";
+import {
+  mayContinueStretch,
+  type StretchCard,
+  stretchCardText,
+  stretchPauseMessageOf,
+} from "@agenteschat/client/lib/action-cards";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { EventPillAction } from "@agenteschat/ui";
+import { Button, EventPillAction } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usd } from "@/components/AgentFields";
@@ -38,12 +45,18 @@ export function StretchCardView({ message, card }: { message: Message; card: Str
   const continued = card.state === "continued";
   const by = card.continuedByUserId;
   const time = card.continuedAt ? clockAt(i18n.language, card.continuedAt) : "";
-  const may = mayContinueStretch(
-    card,
-    me.user.id,
-    (id) => dir.agentById.get(id)?.ownerUserId,
-    can(org, "manage_agents"),
-  );
+  // Who manages every one of its agents (ADR 0085 addendum of 2026-11-17), as the server's `continueStretch` checks,
+  // so a private agent on the card isn't restarted by who can't manage it; a card naming no agent, "Edit agents".
+  const manages =
+    card.agentIds.length > 0
+      ? card.agentIds.every((id) => managesAgent(dir.agentById.get(id)))
+      : can(org, "manage_agents");
+  // Its owner reads as me when I hold the role that answers for it (ADR 0085, addendum of 2026-11-21).
+  const ownerOf = (id: string) => {
+    const a = dir.agentById.get(id);
+    return a && ownsAgentAs(a, me.user.id, dir.rolesOf(me.user.id)) ? me.user.id : a?.ownerUserId;
+  };
+  const may = mayContinueStretch(card, me.user.id, ownerOf, manages);
   const go = async () => {
     setPending(true);
     try {
@@ -57,7 +70,7 @@ export function StretchCardView({ message, card }: { message: Message; card: Str
   const text = stretchCardText(t, card, names, cost);
   if (continued) {
     return (
-      <RequestDone done label={text}>
+      <RequestDone morphKey={`stretch:${message.id}`} done label={text}>
         {by === me.user.id
           ? t("stretchCard.continuedByYou", { time })
           : t("stretchCard.continued", {
@@ -69,6 +82,7 @@ export function StretchCardView({ message, card }: { message: Message; card: Str
   }
   return (
     <RequestOpen
+      morphKey={`stretch:${message.id}`}
       mine={may}
       icon="pause"
       label={text}
@@ -82,5 +96,36 @@ export function StretchCardView({ message, card }: { message: Message; card: Str
     >
       {text}
     </RequestOpen>
+  );
+}
+
+/**
+ * Continuar on an inbox row that tells of a pause card: the agents go on without opening the conversation. The row is
+ * done once they do (the server resolves it), so the button leaves with it.
+ */
+export function StretchContinueNotice({ n }: { n: AppNotification }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const messageId = stretchPauseMessageOf(n);
+  if (!messageId) return null;
+  const go = async () => {
+    setPending(true);
+    try {
+      await api.chat.answerNow(org.id, messageId);
+    } catch (error) {
+      toast.show(errorText(t, error), "error");
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="nt-steprow">
+      <Button size="sm" variant="primary" loading={pending} onClick={() => void go()}>
+        {t("run.continueRun")}
+      </Button>
+    </div>
   );
 }

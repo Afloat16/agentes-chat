@@ -18,6 +18,7 @@ import {
   usesOf,
   type WorkItem,
 } from "../../src/features/agents/logic";
+import { chatScreenSource } from "./chat-screen-source";
 import { agent, translator } from "./fixtures";
 
 const NOW = new Date(2026, 9, 17, 15, 0);
@@ -62,6 +63,29 @@ describe("Agentes: esperando você, trabalhando, livres", () => {
     expect(free.map((l) => l.agent.id)).toEqual(["iris"]);
   });
 
+  test("at work where you don't read: under Trabalhando by its work for you, once, never over what waits on you", () => {
+    const atWork = new Map([
+      ["iris", ago(0.3)],
+      ["nina", ago(2)],
+      ["theo", ago(0.2)],
+    ]);
+    const { waiting, working, free } = teamLines(
+      agents,
+      [work("nina", ago(1))],
+      [],
+      [{ id: "a1", agentId: "theo", title: "Merge PR #128", createdAt: ago(0.1) }],
+      new Map(),
+      atWork,
+    );
+    expect(waiting.map((l) => l.agent.id)).toEqual(["theo"]);
+    // Nina's own item first, as Início lists it; Iris by its work for you alone, with since when.
+    expect(working.map((l) => [l.agent.id, l.work?.what ?? null, l.at])).toEqual([
+      ["nina", "pesquisando os preços", ago(1)],
+      ["iris", null, ago(0.3)],
+    ]);
+    expect(free).toEqual([]);
+  });
+
   test("without requests it is the old split (nothing waiting)", () => {
     const { waiting, working, free } = teamLines(agents, [work("nina", ago(1))], []);
     expect(waiting).toEqual([]);
@@ -97,7 +121,7 @@ describe("Agentes: esperando você, trabalhando, livres", () => {
   });
 });
 
-describe("Perfil: o papel numa frase", () => {
+describe("Perfil: a função numa frase", () => {
   test("skips the prompt's self-introduction and keeps what follows the comma", () => {
     expect(plainRole("Você é o Theo, desenvolvedor do Time Lumen. Cuida do repositório.")).toBe(
       "Desenvolvedor do Time Lumen",
@@ -399,15 +423,20 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     expect(screen).toContain("label={thinksPlan ?? thinks.text}");
     expect(screen).toContain("{...(thinksUnder ? { sub: thinksUnder, subLines: 2 } : {})}");
     expect(screen).toContain("!isAuto(effortView.effectiveModel)");
+    // Its owner and admins change it on its AI page, pushed from this row; the conversation's bar has no button for it.
+    expect(screen).toContain("? { chevron: true, onPress: () => openAgentAi(agent.id) }");
+    expect(screen).not.toContain("ModelPickerSheet");
+    const chat = chatScreenSource();
+    expect(chat).not.toContain("DmModelButton");
     const t = await translator("pt-BR");
     expect(t("agentPage.work.cell.effort", { level: "médio" })).toBe("esforço médio");
   });
 
   test("the bars as the web colors them: each window by its own level, the words and the compact bar by the plan's", async () => {
     const parts = await Bun.file(new URL("../../src/features/usage/parts.tsx", import.meta.url).pathname).text();
-    expect(parts).toContain('const tone = c[PLAN_TONE[planLevel(shown.top?.used ?? 0, shown.state === "limited")]];');
-    expect(parts).toContain('{ color: c[PLAN_TONE[planLevel(used, state === "limited")]] }');
-    expect(parts).toContain("const level = planLevel(w.used);");
+    expect(parts).toContain("const tone = c[PLAN_TONE[shown.level]];");
+    expect(parts).toContain('{ color: c[PLAN_TONE[paid ? "almost" : planLevel(used, state === "limited")]] }');
+    expect(parts).toContain('const level = w.stale ? "ok" : planLevel(w.used);');
     expect(parts.match(/color=\{tone\}/g)).toHaveLength(2);
   });
 
@@ -444,7 +473,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(statusCardShown(line("wait", "waiting_plan"), { working: false, asking: true })).toBe(true);
   });
 
-  test("the screen: three views, the request as the shared card and out of the list, the jobs as rows, no pills", async () => {
+  test("the screen: the web's card, no views; the request as the shared card, the jobs as rows, no pills", async () => {
     // The screens are components the tests can't render: what they wire in, as text.
     const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
     const [screen, mail, computer] = await Promise.all([
@@ -452,40 +481,79 @@ describe("Perfil: agora, cada coisa uma vez", () => {
       read("agents/AgentMailSection.tsx"),
       read("computer/AgentComputerRow.tsx"),
     ]);
-    expect(screen).toContain('{ key: "today", label: t("common.today") }');
-    expect(screen).toContain('{ key: "access", label: t("agentPage.fields.levels") }');
-    expect(screen).toContain('{ key: "memory", label: t("agentPage.tabs.memory") }');
-    expect(screen).toContain('kind={{ icon: "shield", label: t("mobile.intentAgents.asksApproval") }}');
+    // No views: Access, Memory and what it did for you are rows of Details, each on its own pushed screen.
+    expect(screen).not.toContain("<Segmented");
+    expect(screen).toContain('onPress={() => openAgentView(id, "access")}');
+    expect(screen).toContain('onPress={() => openAgentView(id, "memory")}');
+    expect(screen).toContain('onPress={() => openAgentView(id, "did")}');
+    expect(screen).toContain('router.push({ pathname: "/agent-view/[id]", params: { id, v: view } })');
+    // Who may talk to it and who answers for it, as the web's card; no message field at the foot (a conversation with
+    // it opens from the conversations).
+    expect(screen).toContain("{agent ? <AudienceGroup agent={agent} /> : null}");
+    expect(screen).toContain('label={t("mobile.agent.responsible")}');
+    expect(screen).not.toContain("MessageDock");
+    // The request waiting on you as the conversation's card has it: no kind line (no shield, no "Asks your approval"),
+    // its title first; a screen reader still hears what it is.
+    const waiting = screen.slice(screen.indexOf("<WaitingCard"), screen.indexOf("/>", screen.indexOf("<WaitingCard")));
+    expect(waiting).toContain("title={approvalTitle(t, waitingNow)}");
+    expect(waiting).not.toContain("kind=");
+    expect(waiting).toContain('accessibilityLabel={[t("ask.kind.approval"), approvalTitle(t, waitingNow)].join(", ")}');
+    expect(screen).not.toContain("asksApproval");
+    // A card with no words beside its face has no top line: the title leads it.
+    const card = await read("shared/WaitingCard.tsx");
+    expect(card).toContain("{name || kind || where ? (");
+    expect(card).toContain("kind?: { icon: IconName; label: string };");
     expect(screen).toContain('!(waitingNow && l.href?.kind === "approval" && l.href.id === waitingNow.id)');
     expect(screen).toContain("statusCardShown(statusLine, { working: busy, asking: asking.length > 0 })");
-    expect(screen).toContain("<PixelOrbit color={look.color} size={14} />");
+    // What it works on now: each row led by its face in its aura, never a spinner beside it (ADR 0084 §26).
+    expect(screen).toContain(
+      'leading={<Face who={{ type: "agent", id }} size={GROUPED_ROW.lead} mode="run" live={false} />}',
+    );
+    expect(screen).not.toContain("PixelOrbit");
     // One surface level: grouped lists on the gray, no pills, sections or cards of its own.
     expect(screen).not.toContain("NowPill");
     expect(screen).not.toMatch(/<(Section|Card|Row)\b/);
-    // Mailboxes are rows of "Can use"; the computer is a named button beside Chat, as wide as it.
+    // Mailboxes are rows of "Can use"; asking for access stands alone under the name, and the computer is the card
+    // right under what it is on.
     expect(mail).toContain("export function useAgentMailboxes(agentId: string, enabled = true): MailboxLine[]");
+    expect(screen).not.toContain("AgentComputerButton");
+    expect(screen.indexOf("{nowBlock}\n            {/* Its computer right under what it is on")).toBeGreaterThan(-1);
     expect(screen).toContain(
-      "{details && !rightHand ? (\n              <View style={styles.grow}>\n                <AgentComputerButton agentId={id} />",
+      'acts: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8 },',
     );
-    expect(computer).toContain('wide\n      label={helps ? t("agentComputer.help") : t("agentComputer.button")}');
-    // The screen's recent picture on Today; the rules people gave on Memory, under what it learned; where it merges on
-    // Access; the right hand's own AI above how it works: each in the grouped lists, none a section of its own.
-    expect(screen).toContain("      {nowBlock}\n      <AgentComputerPicture agentId={id} />");
-    expect(computer).toContain("asksPicture(focused, view.desktopQ.data ?? null)");
+    expect(computer).toContain('label={helps ? t("agentComputer.help") : t("agentComputer.button")}');
+    // One card: the picture when there is one, the row with the status line always, in the lists' own relief.
+    expect(computer).toContain("{...(line ? { sub: line, subLines: 2 } : {})}");
+    expect(computer).toContain("{ backgroundColor: colors.raised, boxShadow:");
+    // Its computer right under what it is on, then who may talk to it. The rules people gave on Memory, under what it
+    // learned; where it merges on Access; the right hand's own AI above how it works: each in the grouped lists, none a
+    // section of its own.
     expect(screen).toContain(
-      "      {knows.data ? memoryKnows : null}\n      {/* What people told it to always do, under what it learned, as the web's Memória. */}\n      <GivenRules agentId={id} name={name} rightHand={rightHand} />",
+      "<AgentComputerCard agentId={id} style={styles.computer} />\n            <KeptRunningList agentId={id} />",
     );
+    expect(screen.indexOf("<KeptRunningList agentId={id} />")).toBeLessThan(
+      screen.indexOf("<AudienceGroup agent={agent} />"),
+    );
+    expect(computer).toContain("enabled: focused && view.ready && !view.forbidden,");
     expect(screen).toContain(
-      '<MergeReposSection agentId={id} name={name} mayEdit={mine || can(org, "manage_agents")} />',
+      "      {knows.data ? memoryKnows : knows.isError ? memoryFailed : null}\n      {/* What people told it to always do, under what it learned, as the web's Memória. */}\n      <GivenRules agentId={id} name={name} rightHand={rightHand} />",
     );
+    // Caderno first in Memória, as the web's: the shared page and the viewer's own, each edited in a sheet.
+    expect(screen).toContain(
+      "      <Notebook agentId={id} name={name} />\n      {knows.data ? memoryKnows : knows.isError ? memoryFailed : null}",
+    );
+    expect(screen).toContain("const pages = notebookPages(notebook.data);");
+    expect(screen).toContain("save.mutate(\n            { page: which, content: text },");
+    // Its owner or who manages it (the server's `canManage`): the "Edit agents" key alone doesn't reach every agent.
+    expect(screen).toContain("const decides = mine || managesAgent(agent);");
+    expect(screen).toContain("<MergeReposSection agentId={id} mayEdit={decides} />");
     expect(screen).toContain(
       '<GroupedHeader>{t("rightHand.settings.mine")}</GroupedHeader>\n            <RightHandMine',
     );
     const t = await translator("pt-BR");
-    const tabs = [t("common.today"), t("agentPage.fields.levels"), t("agentPage.tabs.memory")];
-    expect(tabs).toEqual(["Hoje", "Acesso", "Memória"]);
+    const tabs = [t("common.today"), t("agentPage.tabs.access"), t("agentPage.tabs.memory")];
+    expect(tabs).toEqual(["Hoje", "Aplicativos", "Memória"]);
     expect(t("ask.kind.approval")).toBe("Pede sua aprovação");
-    expect(t("mobile.intentAgents.asksApproval")).toBe("Pede sua aprovação");
     expect(t("mobile.agent.canUse")).toBe("Pode usar");
   });
 });
@@ -495,9 +563,21 @@ describe("an agent that doesn't answer me", () => {
   const admin = { permissions: ["manage_agents", "talk_to_agents"] } as unknown as OrgSummary;
   const member = { permissions: ["talk_to_agents"] } as unknown as OrgSummary;
 
-  test("Conversar on its page opens the locked conversation for who manages agents, not for a member outside", () => {
-    expect(listsAgent(admin, kept)).toBe(true);
+  test("its page says when a role can't write to it or its plan answers only its owner; the list names it for who manages it", async () => {
+    // As text (the screen is a component the tests can't render).
+    const screen = await Bun.file(
+      new URL("../../src/features/agents/AgentProfileScreen.tsx", import.meta.url).pathname,
+    ).text();
+    // A role that doesn't write to agents in DMs gets the way to its channel (ADR 0085 addendum of 2026-12-02).
+    expect(screen).toContain("const noDm = Boolean(agent) && canTalk(agent) && !writesDm(org, agent);");
+    // Its plan answering only its owner says so too.
+    expect(screen).toContain("const planOnly = Boolean(planKeepsOut(agent));");
+    // The Agents list still names it for who manages it (the server's `canManage`), its lock saying whom it answers, and
+    // for who edits it; "Edit agents" alone doesn't reach someone's private agent (ADR 0085 addendum of 2026-11-17).
+    expect(listsAgent(admin, { ...kept, canManage: true })).toBe(true);
+    expect(listsAgent(admin, kept)).toBe(false);
     expect(listsAgent(member, kept)).toBe(false);
+    expect(listsAgent(member, { ...kept, canEdit: true })).toBe(true);
     expect(listsAgent(member, { ...kept, canTalk: true })).toBe(true);
   });
 
@@ -557,4 +637,63 @@ describe("Perfil: the Modelo row says how it thinks on the value's line (#44)", 
     // The profile names Automático by its key's maker already (`apiModelName`): the note still says Automático.
     expect(modelRow(pt, { kind: "model", model: null, maker: "anthropic" }, "Claude").valueNote).toBe("Automático");
   });
+});
+
+describe("Perfil: the page's order and rhythm", () => {
+  const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
+
+  test("the head, the computer and the lists 24 apart, at the page's sides; no checklist here", async () => {
+    const screen = await read("agents/AgentProfileScreen.tsx");
+    expect(screen).toContain("prof: { paddingHorizontal: SCREEN_X, gap: 8 },");
+    expect(screen).toContain("computer: { marginTop: 24 },");
+    expect(screen).toContain("page: { paddingHorizontal: SCREEN_X },");
+    expect(screen).not.toMatch(/paddingHorizontal: (16|24)\b/);
+    // A new agent's checklist is its DM's (ADR 0155 §2): never on its page.
+    expect(screen).not.toContain("AgentSetupCard");
+    expect(screen).not.toContain("styles.setup");
+  });
+
+  test("what it can use: each built-in area is its name and its level, a line only where it speaks (no ⓘ per row)", async () => {
+    const screen = await read("agents/AgentProfileScreen.tsx");
+    expect(screen).not.toContain("areaLevelText(");
+    expect(screen).toContain("{...areaHelp(u.label.area, u.level)}");
+    // The lines that do speak stay: code on its computer, a browser with no Chrome.
+    expect(screen).toContain("const note = runCodeNote(t, area, agent?.brain?.kind, level);");
+  });
+
+  test("its computer is always there for whoever may watch it: its shape while it loads, the computer until a picture", async () => {
+    const card = await read("computer/AgentComputerRow.tsx");
+    // Loading: the card's shape, never nothing (only a refusal or an edition that failed to load draws nothing).
+    expect(card).toContain("if (view.forbidden) return null;");
+    expect(card).toContain(
+      "if (!view.ready || !f) return setupFailed ? null : <CardShape style={[styles.card, surface, style]} />;",
+    );
+    expect(card).toContain("const pulse = usePulse();");
+    // No picture yet: the computer itself, its kind and its state, on the agent's sky; the picture when it comes.
+    expect(card).toContain(
+      "<ComputerSky color={agentLook(dir.anyAgent(agentId)).color} style={StyleSheet.absoluteFill} />",
+    );
+    expect(card).toContain("kind={entryKind(f.edition, view.machine)}");
+    expect(card).toContain("state={entryPortrait(state, f.setup)}");
+    // Offline with no picture kept: the agent on its sky, dimmed as the kept picture is.
+    expect(card).toContain('const face = shows || state.kind === "offline";');
+    expect(card).toContain('state.kind === "offline" && styles.away');
+    expect(card).toMatch(/\{picture \? \(\s+<Image/);
+    // The frame keeps the screen's proportions, picture or not, and opens the computer as the row does.
+    expect(card).toContain(
+      'frame: { width: "100%", aspectRatio: 16 / 10, borderBottomWidth: StyleSheet.hairlineWidth },',
+    );
+    expect(card).toContain("<Pressable onPress={press} accessible={false} style={[styles.frame,");
+  });
+});
+
+test("the cover reads where the stack's bar really ends: Android's toolbar is taller than iOS's bar", async () => {
+  const screen = await Bun.file(
+    new URL("../../src/features/agents/AgentProfileScreen.tsx", import.meta.url).pathname,
+  ).text();
+  // The face fades, the name comes into the bar and the backdrop ends at the bar's foot on both platforms.
+  expect(screen).toContain("const barBottom = useContext(HeaderHeightContext) || insets.top + PEEK_BAR;");
+  expect(screen).toContain("const underBar = AVATAR_TOP - barBottom;");
+  expect(screen).toContain("height={barBottom}");
+  expect(screen).not.toContain("BAR_HEIGHT");
 });

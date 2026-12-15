@@ -5,13 +5,13 @@ import { firstName } from "@agenteschat/client/lib/format";
 import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
-import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
-import { RoleMark } from "../dashboards/parts";
+import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, RoleMark, useToast } from "@/ui";
+import { RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
-import { useColors, useDirectory, useMeId } from "../shared/hooks";
+import { LoadFailed } from "../shared/FirstUse";
+import { useDirectory, useMeId } from "../shared/hooks";
 import { goBack, successHaptic, tapHaptic } from "../shared/parts";
 import { findDevice, narrowsAudience } from "./logic";
 import { useDeviceMutation, useDevices } from "./queries";
@@ -24,14 +24,22 @@ const MODES: DeviceAudience["mode"][] = ["owner", "everyone", "people"];
  */
 export function DeviceAudienceScreen({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation();
-  const c = useColors();
   const list = useDevices();
   const found = findDevice(list.data?.devices, deviceId);
   if (!found) {
     return (
       <SettingsPage title={t("mobile.devices.audience.label")}>
         {list.isLoading ? (
-          <ActivityIndicator color={c.muted} style={styles.loading} />
+          // The rows' shape while they load, as the device's page.
+          <>
+            <Gap />
+            <GroupedList>
+              <RowBones />
+              <RowBones name={56} />
+            </GroupedList>
+          </>
+        ) : list.isError && !list.data ? (
+          <LoadFailed onRetry={() => void list.refetch()} />
         ) : (
           <EmptyState title={t("mobile.devices.page.notFound")} subtitle={t("mobile.devices.page.notFoundText")} />
         )}
@@ -114,10 +122,6 @@ function AudienceForm({
     mode === "owner" && !mine
       ? t("mobile.devices.audience.mode.ownerOf", { name: ownerName })
       : t(`mobile.devices.audience.mode.${mode}`);
-  const modeText = (mode: DeviceAudience["mode"]) =>
-    mode === "owner" && !mine
-      ? t("mobile.devices.audience.modeText.ownerOf", { name: ownerName })
-      : t(`mobile.devices.audience.modeText.${mode}`);
   const warning =
     audience.mode === "everyone"
       ? phone
@@ -139,8 +143,6 @@ function AudienceForm({
           <GroupedRow
             key={mode}
             label={modeLabel(mode)}
-            sub={modeText(mode)}
-            subLines={2}
             checked={audience.mode === mode}
             {...(allowed({ mode, userIds: audience.userIds, roleIds: audience.roleIds })
               ? { onPress: () => pick(mode) }
@@ -157,9 +159,10 @@ function AudienceForm({
             {roleList.map((r) => (
               <GroupedRow
                 key={r.id}
-                leading={<RoleMark color={r.color} size={22} />}
+                leading={<RoleMark color={r.color} icon={r.icon} size={22} />}
                 label={r.name}
                 checked={audience.roleIds.includes(r.id)}
+                many
                 {...(canAdd("roleIds", r.id)
                   ? { onPress: () => flip("roleIds", r.id) }
                   : { faint: true, disabled: true })}
@@ -171,6 +174,7 @@ function AudienceForm({
                 leading={<Face who={{ type: "person", id: m.userId }} size={26} live={false} />}
                 label={m.name}
                 checked={audience.userIds.includes(m.userId)}
+                many
                 {...(canAdd("userIds", m.userId)
                   ? { onPress: () => flip("userIds", m.userId) }
                   : { faint: true, disabled: true })}
@@ -183,7 +187,3 @@ function AudienceForm({
     </SettingsPage>
   );
 }
-
-const styles = StyleSheet.create({
-  loading: { marginVertical: 16 },
-});

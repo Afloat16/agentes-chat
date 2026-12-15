@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-01
-- Code: `packages/engine/src/burst.ts` (`waitForBurst`), `executor.ts` (the wait before the first turn, `deliverSteering(beforeStart)`, `widenRequest`), `live-steer.ts` (`renderSteered` `beforeStart`), `context.ts` ("# How to reply"), `steering.ts` (live delivery only for computer brains), `talker.ts` (`talkerPolicy`), `apps/server/src/engine.ts` (`quietMs`)
+- Code: `packages/engine/src/burst.ts` (`waitWhileTyping`), `cancel.ts` (`rerouteBurst`), `executor.ts` (the typing hold before the first turn and before a first short reply, `deliverSteering(beforeStart)`, `widenRequest`), `live-steer.ts` (`renderSteered` `beforeStart`), `context.ts` ("# How to reply"), `steering.ts` (live delivery only for computer brains), `talker.ts` (`talkerPolicy`), `apps/server/src/engine.ts` (`quietMs`)
 
 ## Context
 
@@ -42,3 +42,116 @@ Autonomy rules are unchanged (ADR 0097): nothing here grants anything, starts wo
 - **Joining later messages into a queued run only** (no wait): the worker claims a run in milliseconds, so the burst almost never finds it still queued.
 - **Waiting on the person's typing indicator**: precise on the web, but the phone and API clients don't send it, and it would tie the executor to presence. The quiet window works for every client.
 - **Holding the first answer when a message arrives during it** (post one combined answer): drops a reply the model already wrote and makes the next one refer to text nobody saw.
+
+## Addendum (2026-11-18): on a computer brain, each answer is its own message, as it comes
+
+What a model brain already did (an answer written while someone wrote is posted, then the run goes on) a computer brain didn't. When Claude Code's turn ended while a message handed to it mid-turn was still queued, the runner kept that answer, waited for the CLI's next turn (the one that reads the message) and joined both answers into one `done`, so the person got two answers glued in one message, and the first one only after the second was written. Codex's app-server did the same with the answer of a turn an urgent message ended. This is the third alternative above, which this ADR rejected, happening on the runner.
+
+Decision:
+
+1. **The server asks for each answer** (`BrainTurnRequest.answers: "each"`, no protocol step: a runner that doesn't read it joins as before). The runner then sends the answer of a CLI turn the request goes on from (a message still queued, work moved to the background, a background task's notice; for Codex, a turn an urgent message ended) as an `answer` event as soon as the CLI ends it, redacted like `done`, and `done` holds only what came after it (nothing when no next turn came).
+2. **The engine posts it at once** (`answerNow` in `executor.ts`), before reading anything the brain says after it, where the run answers, as its own message, and records it in the run's conversation before the message read next. What streamed before it is no longer the turn's text (`answered`), so a stop, a pause or the restart sweep never posts it again.
+3. **Held back where the turn's end would hold it back.** Only a conversation's run posts early (a routine speaks through its hand-off, long work's report goes home, a mission's and an agents' DM's answers are read whole). The silence word alone or the last message word for word is nothing to post; words the silence word closes, our tools named to a person, or a follow-through verdict of `secret`, `unbacked` or `untried` keep the answer for the turn's end, where it leads the final answer, joined as before, and the usual rules apply to the whole.
+
+Consequences: the person reads the first answer while the agent works on the next; the second answer comes in a message of its own. One follow-through judgment more per early answer, only when a message arrives mid-answer. Covered by the runner tests with the fake CLI (`apps/server/test/runner/brain.test.ts`, "the server takes each answer as it comes…") and `packages/engine/test/live-steer.test.ts` (two messages in order, the secret held back).
+
+## Addendum (2026-11-18, 2): the triage of a message sent mid-task
+
+Until now every message a person sent an agent at work went the same way: into the task, read at its next pause, answered with the task's end. The exceptions were the person's own: "Parar e mandar" to cut the step, and a plain "stop", which a separate Noul judged. That judgment missed the plainest stop of all: with the engine's own state, Jev put "para" at 0.05 and "para!" at 0.59 against a 0.6 bar, so typing "para" never stopped the agent.
+
+Decision:
+
+1. **One judgment says how the agent takes the message** (`steerHandling` in `judge.ts`, kind `steer_triage`): a Choice among `stop` (drop the task), `interrupt` (a correction that makes going on a waste, an urgent problem: read it now), `add` (a detail for the same task: the next pause, as before), `answer` (a greeting, a question about the work: a short reply now, the work goes on) and `queue` (a separate request: after the task, in a run of its own). Its state is the agent's name, what it works on (its request, grown with what the person added, else its trigger) and the message. A way less likely than `STEER_SURE` (0.6) is `add`, so a judge that isn't sure, fails or is off changes nothing. It runs after the send, never in its way, and never for a run of a confidential thread (the judge refuses, ADR 0190).
+2. **What each way does** (`steering.ts`): `stop` cancels as before. `interrupt` cuts a model brain's call (`interruptRun`, as "Parar e mandar"); a computer brain mid-turn now gets the message only once the triage said how, a moment after the send: urgent for a correction, and a turn that can't take it now is stopped and started again from it. `queue` takes the message out of what the task's steps read into `agent_runs.after_message_ids` (migration 0306, `queueAfterRun`); every ending hands it on with the unread messages (`takeToHandOn`), the sweeper too, and a run that pauses on what a message can't move hands it on at once. `answer` and `queue` get the fast reply at once (`talkerPolicy` no longer waits for a quiet run), which for a separate request says it's noted and comes after the task (`snapshot.afterTask`). Without a judge everything is as before.
+
+Measured before shipping on 52 messages written for it (synthetic, no conversation of anyone's): 49 right (94%), every stop, correction and addition right; the three misses were follow-ups on the same file taken as additions and an off-topic quick question taken for after the task, all under 0.45 confidence. About 300 ms and 740 input tokens a message.
+
+Consequences: a message sent mid-task costs one Jev call, as the stop check did (that one asked only for short messages). A separate request is answered in its own message after the task instead of inside its final answer. A misjudged `interrupt` costs a cut step, or on a computer whose turn can't take messages a restart from the message, the same as the person pressing "Parar e mandar".
+
+## Addendum (2026-11-19): a conversation answers what it was told while it answered
+
+A reply could go out after the conversation had moved on. While a run that had only greeted the person was still writing, they asked for something, and the greeting was posted as if the request had never come; only the next turn took the request up. With the triage on, the request would also have been left for "after the task" of a run that had no task.
+
+1. **A run is at work once it calls a tool** (`runAtWork` in `runs.ts`), other than a way of talking (a reaction, a question card, its background works' own tools). Until then it is a conversation.
+2. **A conversation takes what is added** (`steering.ts`): while the run only talks, the triage's `answer` and `queue` are read with its next step like `add`. Nothing is left for after it (`after_message_ids`), and the fast reply doesn't speak for it: the run itself answers in a moment. `stop` and `interrupt` act as before.
+3. **An overtaken reply is rewritten, not sent** (`executor.ts`, the turn's end): when a turn of a run that only talks ends with a short reply (`OVERTAKEN_MAX_CHARS`, 200: a greeting, a quick answer) and a person's message came while it was written (unread, `personAmong`), the reply isn't posted. A longer one is substance (an explanation, a result): it goes out, and the next turn answers what came, as a person would send what they wrote and then answer the follow-up. The next turn reads the new messages after a note with its unsent draft (`overtakenNote`) and answers all of it in one message, as a person who sees new messages before pressing send would. At most twice in a row (`OVERTAKEN_MAX`, `transcript.overtaken`), so someone who keeps writing still gets an answer; never for a run at work (its reply is a result, and goes out), background work, a mission or an agents' DM. A computer brain that reads messages mid-turn (Claude Code, Codex) is unchanged: each of its answers goes out as it comes (addendum of 2026-11-18).
+
+Consequences: messages in a row sent while the agent writes get one answer that reads all of them, on every brain whose turn ends before it reads them (the API model, OpenCode, Cursor and the others). The rewrite costs nothing extra: the next turn ran anyway to read the new messages.
+
+## Addendum (2026-11-19, 2): in a channel, a line for someone else isn't the agent's
+
+In a channel others share, a message joins an agent's task without @mentioning it in two ways. The floor takes the follow-up of the person it works for, in the main timeline, within 30 minutes (`floor_runs` in `messages.ts`). In a thread, a reply joins when that person writes there or the agent spoke last (`talkingTo`). Both are deterministic, and the router never sees those messages. So when the person who asked turned to a colleague, by name or @, the line went into the agent's task as theirs. The triage only asked how the agent takes it, never whether it was for the agent. The run then made it part of the request and owed an answer to it (`widenRequest`, `oweAnswer`), and the follow-through judge held it to that answer. Reading the message turned into answering it.
+
+1. **The triage also asks whether it is for the agent** (`steerHandling` `elsewhere`, in the same call, at no extra cost).
+   - **When it is asked:** only where the message could be for someone else (`sharedConversation` in `steering.ts`): a person's message in a channel (not a DM, a task's conversation or a mission's thread) that neither @mentions the agent nor quotes it, not sent with "Parar e mandar".
+   - **What the judge sees:** whether the person who asked for the task wrote the message, or someone else in the channel did (`written_by`).
+   - **How sure it must be:** `ELSEWHERE_SURE` (0.75), above `STEER_SURE`. An unsure judge leaves the message to the agent as before, because a follow-up of theirs the agent never reads costs more than a line it reads and leaves.
+2. **A line for someone else leaves the task unread** (`releaseFromRun` in `run-inbox.ts`):
+   - It comes out of the run's inbox and out of the message's `steeredRunIds`, so a reload's receipts, who wrote into the run, and the router's history no longer count it as sent there.
+   - The app hears `agent.run.released`, and the receipt says the agent saw it.
+   - The router decides who answers it (`ROUTE_RELEASED_JOB`, through `routePersonMessage` in `jobs.ts`), as for any message nobody mentioned, so it may go to nobody. The agent it left isn't a candidate (`routeMessage`'s `except`): the router leans toward the agent the person was just talking to (a lower bar for it), which would hand the message straight back. And only an agent the message speaks to answers it (`forSomeoneElse`: the step's addressee, or an agent it names), never the agent best placed to answer nor one a rule supplies (R5's "a message for the agents always gets one", the channel's one agent, a follow-up, a step's failure), since the triage already found it for someone else.
+   - Nothing is posted for the agent, and no fast reply speaks for it.
+3. **The run waits for the triage a moment** (`awaitTriage` on `takeInbox` and `unreadNow`).
+   - **Why:** a computer brain mid-turn already got such a message only once the triage said how (addendum of 2026-11-18, 2), but the API model reads its inbox at every step and could take the message before the judge answered.
+   - **How:** a message under triage carries `meta.triage` (`markTriage`, cleared once the decision is acted on). A step, and a turn's end checking for new messages, wait while one in the inbox does, never past `TRIAGE_GRACE_MS` (2 s) from its send. The check rides on the inbox read the run already makes, so nothing under triage costs no statement.
+   - **What it doesn't cover:** a message the run read before the judge answered stays read, as any message the run read.
+
+Consequences:
+- In a channel, an agent at work no longer answers what the person who asked said to someone else, nor people chatting in its thread.
+- Where it can only be for the agent (a DM, an @mention, a quote, "Parar e mandar"), nothing changes.
+- Without a judge, nothing changes.
+- An API-model step may wait up to 2 s for a line just written in its channel.
+- A wrong `elsewhere` is a follow-up that agent doesn't read; the router may give it to another agent, or to nobody.
+- Covered by `steer-triage.test.ts`. The triage eval (`eval/steer-triage.ts`) adds 20 channel lines: none for the agent may be taken for someone else's, and 80% of the lines for someone else must be.
+
+Measured before shipping with Jev on the eval's 72 lines (written for it, no conversation of anyone's): 67 right (93%).
+- Not one line for the agent was taken for someone else's, including those that name a person.
+- 8 of the 10 lines for someone else were caught. The two missed were lines to the whole group, which the agent reads as before.
+- The 52 earlier lines came out as before (49 right).
+
+## Addendum (2026-11-19, 3): the line before slow work
+
+ADR 0207 lets a run post one short line of what it will do before slow work (`say_now`), and the line keeps to this record: while a person's message waits unread in the run's inbox it isn't posted (the run reads the message next and answers all of it in one message, so the line never answers a conversation that has moved on); the call is a way of talking (`TALK_TOOLS`), so a run that has only said its line is still a conversation (`runAtWork`, the addendum above); and an answer posted early (`answerNow`) or at the turn's end drops leading sentences that only repeat the line (`withoutSaidNow`).
+
+## Addendum (2026-11-25): no fixed wait before replying
+
+Decision 1 and the router's quiet wait (ADR 0013) made every reply wait: a lone "bom dia" waited 2.5 s, later 1.2 s and 0.5 s past the person's message when they weren't typing, before the router decided or the run's first model call. Chat assistants start on a message at once; a timer for a message nobody is writing only delays every reply. This addendum replaces decision 1.
+
+1. **Start at once.** The router decides on a person's message as soon as its job runs (`continuedSoon` still lets their next message, when it is already there in a busy queue, decide for both, and the person's messages right before one are still read with it: `ROUTER_QUIET_MS` is now only how close messages are to be one request). A run started on a mention, a DM or a router's pick builds its context and makes its first model call at once. The delayed `message.route_quiet` job, the typing grace (`TYPING_GRACE_MS`) and `quietByTyping` are gone.
+2. **Follow-ups join the run.** What the same person sends in that conversation before the run's first model call joins its inbox and is read with it, as plain conversation lines (decision 2); what comes after reaches the turn under way as messages sent mid-run always have (a model brain's next step, a computer brain live, the triage of the addendum of 2026-11-18, 2). A first short reply written while the person wrote is rewritten with what they added (the addendum of 2026-11-19), so "oi" then "preciso de X" a second later gets one answer, to X.
+3. **Typing holds, nothing else does** (`waitWhileTyping`). Only while the apps show the person typing in that conversation (a `user.typing` frame, voice recording included, since their last message there and within its `TYPING_TTL_MS`, 5 s) does a run started on their message hold its first model call, until they send it or stop, at most `BURST_MAX_WINDOWS` × `quietMs` (10 s) from the trigger; Parar or a shutdown ends it at once. The same hold comes before posting the run's first short reply (`OVERTAKEN_MAX_CHARS`), so what they are typing is read before that reply goes out. No frame heard: no wait and no statement. A message from a connected AI app (`meta.via`, ADR 0119) never waits: no typing comes from there. Claude's API pre-warm (ADR 0043) runs during a hold only.
+4. **Re-route before anything shows** (`rerouteBurst`, run when a run on a person's message starts, not in a DM). When the follow-up went to another agent, by an @mention or the router's pick (the triage releasing it from the first run's inbox included), within `quietMs` of the message the router gave to the first agent, and that run has posted nothing and didn't get the follow-up too, the first run stops with `rerouted`: no stop line, its unread messages handed on as with any stop. A run the person started by naming the agent (a mention, a DM) is theirs to keep, and one that already spoke is left as it is.
+
+Consequences:
+- The router's stage on a run is its own decision time (`routerMs`, tens of milliseconds on rules, a Jev or small-model call otherwise), never a wait. A lone message's first model call starts as soon as its context is built.
+- A person who sends "oi" and nothing else gets an answer a second or two sooner; one who sends "oi" and then their request gets one answer, either because the request was in before the first call, because they were typing it, or because the short greeting was rewritten.
+- A follow-up for another agent may cost the first agent's cut call (its usage is recorded, as for any stop).
+- Covered by `queueing.test.ts` ("messages in a row", "a follow-up for another agent re-routes"), `router.test.ts` (decided at once; "o build quebrou" then "de novo"), `live-steer.test.ts`, `token-trim.test.ts` (B10) and the autonomy scenarios S54 and S55.
+
+## Addendum (2026-11-29): a turn that can't take messages reads them at its next call of our tools
+
+A person mentioned an agent whose computer brain was 16 minutes into one turn (browser work). That CLI takes no messages mid-turn, so live delivery had nothing to hand them to, and the fast reply (`talker.ts`) runs on the workspace's small model: with the workspace's platform AI used up and no key of its own, it couldn't answer, and nothing posts in its place (ADR 0131, addendum of 2026-11-19). The person heard nothing until the turn ended.
+
+Decision: every computer brain reads what waits in its run's inbox with the result of its next call of one of our tools (the runner's MCP bridge, `readAtToolBoundary` in `live-steer.ts`, called from `handleMissionMcpCall`). The text is the one a live read gets ("[New message from …, while you were working]: …").
+- One quick answer for what a boundary takes, never two: the people's messages it takes ask the agent once (after the last of them) to say in one line with `say_now` how it takes them, unless the fast reply already answered one of them (a `talkerReply` step). Each of them gets a `steerTriage` step (`reason: "boundary"`), written under the run's lock: with `line: true` when the line is asked, so `say_now` owes one line for them all (past its first line and the progress limits); either way a fast reply that comes later for any of them finds it under the same lock and stays quiet (`own_line`).
+- The taken messages leave the inbox for `transcript.boundaryInFlight` in the same transaction. The executing instance hears `run.steer.boundary` on the run's steer topic, confirms what is in flight as a live read: the messages join the transcript, widen the request, the answer is owed, and the apps hear `agent.run.read` ("Ada leu"); only then do they leave `boundaryInFlight`. What nobody confirmed (the event never reached the executor, or the write failed) goes back to the inbox at the turn's end (in the same transaction that takes it off), with the stale-run sweep when the executor died (`recovery.ts`), or is folded into the inbox, ahead of the unread ones, by the same update that ends the run (`transitionRun`), so its release or the ended-inbox sweep hands it on: read again rather than lost. A boundary takes nothing once the run has ended, so an ended run never holds in-flight ids (the ended-inbox sweep keeps the predicate of its partial index).
+- A person's message is taken once its triage said how (`steerTriage` step, but not `queue` or `elsewhere`: those are written before the message leaves the inbox), or `BOUNDARY_TRIAGE_MS` (10 s) after it was sent: by then a separate request has left the inbox for after the task and a stop has ended the run. Anything else (a notice) is taken at once.
+- Only a running run, never a mission task's token; a tool call that failed carries nothing (the next one does).
+- No model call of ours: the agent answers on what it already thinks with. The workspace's platform AI allowance is unchanged.
+- Rejected: the fast reply on the agent's own plan (its sign-in is busy with the very turn, `brain.route` serves only Claude Code and Codex, and it takes up to 30 s); a fixed line from the server in the agent's voice (removed by ADR 0131's addendum of 2026-11-19); raising the allowance.
+- A turn deep in one long call of the CLI's own tools (a shell command, an edit) still reads at its end, as before.
+- Covered by `live-steer.test.ts` ("reads one with the result of its next call of our tools", "waits for its triage at a tool boundary", "one quick answer", "a fast reply that went first", "whose executor never heard", "whose executor died", "two messages read at one tool boundary", "a fast reply to one of a tool boundary's messages", "fails to write", "after the turn's end", "on an ended run").
+
+## Addendum (2026-12-13): the triage knows who else is in the channel
+
+The addendum of 2026-11-19 (2) asked the judge whether a line is for the agent at all, but it saw only the message, the task and who wrote it. A request to a colleague by name, lowercase and with no comma ("sofia faz a capa"), reads as a request to the agent at work to a judge that doesn't know Sofia works here. The floor then kept it in that agent's task, the colleague never got it, and the agent answered it, sometimes by saying the colleague already had it.
+
+1. **What the judge sees:** where `elsewhere` is asked (`sharedConversation`), the channel's other agents, then its other people, the agent at work and the writer left out, at most `STEER_OTHERS_MAX` (30): `others_in_channel`, each with what it is (AI agent or person). And whom of them the message names (`message_names`), read the way the router reads names (`namesIn`, now in `names-in.ts`): a whole first name or handle, any case and accent. The criterion adds that a message naming a colleague only as someone for the agent to ask, involve or hand work to is the agent's.
+2. **How sure it must be:** `STEER_SURE` (0.6), not `ELSEWHERE_SURE`, when the message opens with the name or handle of another agent of the channel and never names the agent at work: that is how one calls a colleague. Let go, it goes to that agent (`forSomeoneElse`), so nothing is lost. A colleague named further on may be someone to ask ("pergunta pra Sofia…"), and a line that calls a person or names the agent at work too, so those keep `ELSEWHERE_SURE`.
+3. **What the agent is told:** "never relay to another agent what the person asked it directly: it got the message" holds except for a message that reached the agent while it worked and plainly asks another agent here without an @mention: only this agent got it, so it hands it over (`tell_agent`) and says so, never that the other already has it.
+
+Consequences:
+- Two more reads for a line that may be for someone else (the channel's agents and people), in parallel with the read of who asked for the task, never on the insert. Elsewhere nothing changes.
+- Covered by `steer-triage.test.ts` ("knowing who else is in the channel", "the triage knows who works here"). The triage eval adds 8 channel lines with a known team: 4 for a colleague by name, 4 that only name one, which must stay the agent's.
+
+Measured with Jev on the eval's 80 lines: 74 right (93%). Not one line for the agent was taken for someone else's ("pergunta pra Sofia…" stays the agent's), the 4 lines that call someone by name were all caught, lowercase and with no comma too, and 12 of the 14 lines for someone else were caught overall. The two missed are the same lines to the whole group as before.

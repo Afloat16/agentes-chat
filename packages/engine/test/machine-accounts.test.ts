@@ -2,10 +2,16 @@ import { afterEach, expect, test } from "bun:test";
 import {
   ACCOUNT_LOGIN_TTL_MS,
   ACCOUNTS_PROTOCOL,
+  ANTIGRAVITY_MAC_PROTOCOL,
+  ANTIGRAVITY_WINDOWS_PROTOCOL,
   accountCodeAad,
   BRAIN_PROTOCOL,
   CLAUDE_AUTH_PROTOCOL,
+  CLAUDE_RELOGIN_TOKEN_PROTOCOL,
+  CLI_COPIES_PROTOCOL,
+  GROK_WINDOWS_PROTOCOL,
   generateSecretKeyPair,
+  MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
   OPENCODE_KEY_PROVIDER,
   OPENCODE_PROTOCOL,
@@ -20,6 +26,9 @@ import {
   SHARED_ACCOUNTS_PROTOCOL,
   SHARED_CODEX_PROTOCOL,
   SHARED_GEMINI_PROTOCOL,
+  SHARED_GROK_PROTOCOL,
+  SHARED_LOGIN_OFF,
+  SHARED_LOGIN_STARTING,
   sealSecret,
 } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
@@ -29,17 +38,21 @@ import {
   beginAccountLogin,
   ConflictError,
   cancelAccountLogin,
+  claudeAuthBucket,
   claudeAuthMethodFor,
   claudeAuthPolicy,
+  createAgent,
   createMachineHub,
   deleteAccount,
   ForbiddenError,
   getAgentBrain,
   getMachineAccounts,
+  keepSignedInAccount,
   listAiAccounts,
   listMachineAccounts,
   type MachineHub,
   MachineOfflineError,
+  MachineRequestError,
   type MachineStatus,
   NotFoundError,
   noteModelLimit,
@@ -52,8 +65,11 @@ import {
   setAgentComputerTarget,
   setClaudeAuthPolicy,
   syncMachineAccounts,
+  usageWaitKey,
   ValidationError,
 } from "../src";
+import { isDefaultAccountLabel } from "../src/machine-accounts";
+import { TEAM_WATCH_JOB } from "../src/team-watch";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -77,6 +93,7 @@ afterEach(async () => {
 
 const CLAUDE_ID = "0193dddd-0000-4000-8000-000000000001";
 const CODEX_ID = "0193dddd-0000-4000-8000-000000000002";
+const GEMINI_ID = "0193dddd-0000-4000-8000-000000000007";
 const RUNNER = { hostname: "mac", os: "darwin", arch: "arm64", version: "0.9.0", workspace: "/Users/a/agentes" };
 
 /** A computer the fixture's owner connected, on a runner that knows accounts (Claude Code and Codex on it). */
@@ -108,7 +125,12 @@ async function sharedMachine() {
   return paired;
 }
 
-async function addAccount(machineId: string, id: string, kind: "claude_code" | "codex" | "opencode", over = {}) {
+async function addAccount(
+  machineId: string,
+  id: string,
+  kind: "claude_code" | "codex" | "opencode" | "antigravity",
+  over = {},
+) {
   await f.db.insert(schema.machineAccounts).values({
     id,
     orgId: f.org.id,
@@ -460,10 +482,13 @@ test("signing in: the person who connected the computer; the code is sealed to i
       id: login.loginId,
       kind: "claude_code",
       label: "Claude",
+      named: false,
       email: "ana@example.com",
       plan: "max",
       status: "active",
       statusKnown: true,
+      signedOut: null,
+      hold: null,
       ownerId: f.owner.id,
       ownerName: "ana",
       mine: true,
@@ -474,6 +499,12 @@ test("signing in: the person who connected the computer; the code is sealed to i
       keyHint: null,
       shared: false,
       providerOrgId: null,
+      serves: "everyone",
+      creditsOn: false,
+      useOrder: null,
+      sameAs: login.loginId,
+      // A login for one agent is never a next account.
+      movable: false,
     },
   });
   // Polled again: the same account, added once.
@@ -579,10 +610,20 @@ test("a coding plan's key: no sign-in page but the plan's key page, the key seal
   expect(row).toMatchObject({ provider: "zai", keyHint: "MnOp", email: null });
   expect(JSON.stringify(row)).not.toContain("0123456789abcdef");
 
-  // The same key again: another login of that account (one per agent), under its name. Another key is another.
+  // The same key again: another login of that account (one per agent), under its name and with its permissions.
+  // Another key is another.
+  await f.db
+    .update(schema.machineAccounts)
+    .set({ serves: "owner", useMode: "owner", replyMode: "everyone" })
+    .where(eq(schema.machineAccounts.id, login.loginId));
   const again = await add(KEY);
   expect(again.status).toMatchObject({ state: "done", account: { label: "GLM Coding", keyHint: "MnOp" } });
   expect(again.status.account?.id).not.toBe(login.loginId);
+  expect(await accountRow(again.status.account?.id ?? "")).toMatchObject({
+    serves: "owner",
+    useMode: "owner",
+    replyMode: "everyone",
+  });
   const second = await add(`${KEY.slice(0, -4)}WxYz`);
   expect(second.status.account).toMatchObject({ label: "GLM Coding 2", keyHint: "WxYz" });
 
@@ -606,6 +647,7 @@ test("a coding plan's key: no sign-in page but the plan's key page, the key seal
       machineId,
       name: "mac",
       online: expect.any(Boolean),
+      os: expect.any(String),
       mine: true,
       canAdd: true,
       keys: true,
@@ -617,6 +659,7 @@ test("a coding plan's key: no sign-in page but the plan's key page, the key seal
         opencode: false,
         grok: false,
         antigravity: false,
+        devin: false,
         key: false,
       },
       off: expect.any(Object),
@@ -627,6 +670,7 @@ test("a coding plan's key: no sign-in page but the plan's key page, the key seal
         opencode: expect.any(Boolean),
         grok: expect.any(Boolean),
         antigravity: expect.any(Boolean),
+        devin: expect.any(Boolean),
       },
       // Its Claude Code is signed in on its own, with no plan or usage known yet.
       own: { claude_code: {} },
@@ -646,7 +690,7 @@ test("a coding plan's key: no sign-in page but the plan's key page, the key seal
     .set({
       execAllowed: true,
       executors: {
-        claude: { version: "2.1.0", loggedIn: true, plan: "max" },
+        claude: { version: "2.1.300", loggedIn: true, plan: "max" },
         ownUsage: { claude_code: usage },
         detectedAt: new Date().toISOString(),
       },
@@ -662,8 +706,30 @@ test("a coding plan's key: no sign-in page but the plan's key page, the key seal
     .update(schema.machines)
     .set({
       executors: {
-        claude: { version: "2.1.0", loggedIn: false },
+        claude: { version: "2.1.300", loggedIn: false },
         ownUsage: { claude_code: usage },
+        detectedAt: new Date().toISOString(),
+      },
+    })
+    .where(eq(schema.machines.id, machineId));
+  expect((await listAiAccounts({ db: f.db }, f.owner.id, f.org.id)).computers[0]?.own).toEqual({});
+  // Codex's own sign-in as its runner reads it (an API key, or a model provider of its own config), usage or not.
+  await f.db
+    .update(schema.machines)
+    .set({
+      executors: {
+        codex: { version: "codex-cli 0.169.0", loggedIn: true, authMethod: "provider" },
+        detectedAt: new Date().toISOString(),
+      },
+    })
+    .where(eq(schema.machines.id, machineId));
+  expect((await listAiAccounts({ db: f.db }, f.owner.id, f.org.id)).computers[0]?.own).toEqual({ codex: {} });
+  await f.db
+    .update(schema.machines)
+    .set({
+      executors: {
+        codex: { version: "codex-cli 0.169.0", loggedIn: false },
+        ownUsage: { codex: usage },
         detectedAt: new Date().toISOString(),
       },
     })
@@ -732,6 +798,27 @@ test("a sign-in needs the computer online, a runner that knows accounts and a pr
   const old = await beginAccountLogin(codex.deps, f.owner.id, f.org.id, machineId, "codex").catch((e) => e);
   expect(old).toBeInstanceOf(ConflictError);
   expect(old.code).toBe("account.runner_old");
+});
+
+test("a sign-in on a computer asleep in standby wakes it once and goes on when it is back (ADR 0161)", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  const codex = fakeHub(machineId, () => ({ url: "https://auth.openai.com/codex/device", userCode: "ABCD-1234" }));
+  let awake = false;
+  const woke: string[] = [];
+  const hub = {
+    ...codex.deps.hub,
+    status: async () => ({ ...(await codex.deps.hub.status()), online: awake, standby: !awake }),
+    wake: async (_id: string, why: string) => {
+      woke.push(why);
+      awake = true;
+    },
+  };
+  expect(await beginAccountLogin({ ...codex.deps, hub }, f.owner.id, f.org.id, machineId, "codex")).toMatchObject({
+    kind: "codex",
+    url: "https://auth.openai.com/codex/device",
+  });
+  expect(woke).toEqual(["call"]);
 });
 
 test("the email that names the account: a plain address only, never one a shell would read", async () => {
@@ -893,10 +980,44 @@ test("Gemini's sign-in is made for all of its owner's agents from runner protoco
     );
     return (runner.calls.find((c) => c.action === "begin") as { shared?: boolean } | undefined)?.shared;
   };
+  await f.db.update(schema.machines).set({ os: "linux" }).where(eq(schema.machines.id, machineId));
   expect(await begun(SHARED_GEMINI_PROTOCOL)).toBe(true);
   // A Gemini Enterprise seat too.
   expect(await begun(SHARED_GEMINI_PROTOCOL, "enterprise")).toBe(true);
   expect(await begun(SHARED_GEMINI_PROTOCOL - 1)).toBeUndefined();
+  // A Mac signs in to Gemini from `ANTIGRAVITY_MAC_PROTOCOL` on: an older runner there refuses it.
+  await f.db
+    .update(schema.machines)
+    .set({ os: "darwin", protocol: ANTIGRAVITY_MAC_PROTOCOL })
+    .where(eq(schema.machines.id, machineId));
+  expect(await begun(ANTIGRAVITY_MAC_PROTOCOL)).toBe(true);
+  await expect(begun(ANTIGRAVITY_MAC_PROTOCOL - 1)).rejects.toMatchObject({ code: "account.runner_old" });
+});
+
+test("Gemini on Windows: from `ANTIGRAVITY_WINDOWS_PROTOCOL` on, one account a computer, said with the way out", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine(ANTIGRAVITY_WINDOWS_PROTOCOL);
+  await f.db.update(schema.machines).set({ os: "windows" }).where(eq(schema.machines.id, machineId));
+  const begun = async (protocol: number, again?: string) => {
+    const runner = fakeHub(
+      machineId,
+      (req) => (req.action === "begin" ? { url: "https://accounts.google.com/o/oauth2/auth?state=s1" } : {}),
+      { protocol },
+    );
+    await beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "antigravity", again);
+    return runner.calls.some((c) => c.action === "begin");
+  };
+  await expect(begun(ANTIGRAVITY_WINDOWS_PROTOCOL - 1)).rejects.toMatchObject({ code: "account.runner_old" });
+  expect(await begun(ANTIGRAVITY_WINDOWS_PROTOCOL)).toBe(true);
+  // The CLI keeps its sign-in in the Windows user's one Credential Manager: a second account would replace the first.
+  const first = "0193eeee-0000-7000-8000-0000000000e1";
+  await addAccount(machineId, first, "antigravity", { label: "Gemini", email: null, status: "signed_out" });
+  await expect(begun(ANTIGRAVITY_WINDOWS_PROTOCOL)).rejects.toMatchObject({ code: "account.windows_one_gemini" });
+  // Signing in again to that one stays open.
+  expect(await begun(ANTIGRAVITY_WINDOWS_PROTOCOL, first)).toBe(true);
+  // Elsewhere a computer keeps as many as it likes.
+  await f.db.update(schema.machines).set({ os: "linux" }).where(eq(schema.machines.id, machineId));
+  expect(await begun(ANTIGRAVITY_WINDOWS_PROTOCOL)).toBe(true);
 });
 
 test("Claude: an account another agent thinks with signs in again as a login of its own, under the account's name", async () => {
@@ -985,7 +1106,10 @@ test("signing in again as another account: it stays signed out with its agents, 
   expect(await again()).toMatchObject({
     state: "failed",
     signedInAs: "walt@gmail.com",
-    duplicate: { label: "Pessoal", account: { id: PESSOAL_ID, email: "walt@gmail.com", status: "active", usedBy: [] } },
+    duplicate: {
+      label: "Pessoal · Max",
+      account: { id: PESSOAL_ID, email: "walt@gmail.com", status: "active", usedBy: [] },
+    },
   });
   expect(runner.calls.filter((c) => c.action === "remove")).toEqual([]);
   expect(await accountRow(CLAUDE_ID)).toMatchObject(asItWas);
@@ -1012,6 +1136,124 @@ test("signing in again as another account: it stays signed out with its agents, 
   await reported("bob@other.com");
   expect(await accountRow(CLAUDE_ID)).toMatchObject(asItWas);
   expect((await agentRow()).brainAccountId).toBe(CLAUDE_ID);
+});
+
+test("signing in again as another account: Usar keeps that one for the account's agents, or moves them to the copy its owner has for all agents", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  const OTHER_ID = "0193dddd-0000-4000-8000-000000000003";
+  await addAccount(machineId, CLAUDE_ID, "claude_code", { status: "signed_out", plan: "max", shared: true });
+  await f.db
+    .update(schema.agents)
+    .set({ machineId, brain: "claude_code", brainAccountId: CLAUDE_ID })
+    .where(eq(schema.agents.id, f.agent.id));
+  let listed = [
+    { id: CLAUDE_ID, kind: "claude_code", loggedIn: true, email: "bob@example.com", plan: "pro", shared: true },
+  ];
+  const runner = fakeHub(machineId, (req) => (req.action === "list" ? { accounts: listed } : {}));
+  const use = (email: unknown, id = CLAUDE_ID) =>
+    keepSignedInAccount(runner.deps, f.owner.id, f.org.id, machineId, id, email);
+
+  // Not the address the person was shown, or no longer signed in there: refused, nothing changes.
+  await expect(use("carol@example.com")).rejects.toMatchObject({ code: "account.signed_in_as_gone" });
+  await expect(use("not an email")).rejects.toBeInstanceOf(ValidationError);
+  const member = await addMember(f.db, f.org.id, "member");
+  await expect(
+    keepSignedInAccount(runner.deps, member.id, f.org.id, machineId, CLAUDE_ID, "bob@example.com"),
+  ).rejects.toBeInstanceOf(ForbiddenError);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "signed_out", email: "ana@example.com" });
+
+  // The account that came back: this one becomes it, its agent keeps thinking with it.
+  expect(await use("BOB@example.com")).toMatchObject({ id: CLAUDE_ID, status: "active", email: "bob@example.com" });
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "active", email: "bob@example.com", plan: "pro" });
+  expect((await agentRow()).brainAccountId).toBe(CLAUDE_ID);
+  // The next report reads it as itself.
+  await syncMachineAccounts({ db: f.db, pubsub: f.pubsub }, f.org.id, machineId, listed as never);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "active", email: "bob@example.com" });
+
+  // Signed in again there as an account its owner already has for all agents: the agent moves there, this one goes.
+  // The copy is only for its owner's agents: a member's agent on this one doesn't follow, it is released.
+  await addAccount(machineId, OTHER_ID, "claude_code", {
+    email: "walt@example.com",
+    plan: "max",
+    shared: true,
+    useMode: "owner",
+  });
+  const [theirs] = await f.db
+    .insert(schema.agents)
+    .values({
+      orgId: f.org.id,
+      name: "Theo",
+      handle: "theo",
+      model: "claude-sonnet-5-5",
+      ownerUserId: member.id,
+      machineId,
+      brain: "claude_code",
+      brainAccountId: CLAUDE_ID,
+      brainAccountLentBy: member.id,
+    })
+    .returning();
+  await f.db
+    .update(schema.machineAccounts)
+    .set({ status: "signed_out" })
+    .where(eq(schema.machineAccounts.id, CLAUDE_ID));
+  listed = [
+    { id: CLAUDE_ID, kind: "claude_code", loggedIn: true, email: "walt@example.com", plan: "max", shared: true },
+    { id: OTHER_ID, kind: "claude_code", loggedIn: true, email: "walt@example.com", plan: "max", shared: true },
+  ];
+  expect(await use("walt@example.com")).toMatchObject({ id: OTHER_ID });
+  expect((await agentRow()).brainAccountId).toBe(OTHER_ID);
+  const [theo] = await f.db
+    .select()
+    .from(schema.agents)
+    .where(eq(schema.agents.id, theirs?.id ?? ""));
+  expect(theo).toMatchObject({ brainAccountId: null, brain: "model" });
+  expect((await accountRow(CLAUDE_ID))?.status ?? "gone").not.toBe("signed_out");
+  expect(runner.calls.filter((c) => c.action === "remove").map((c) => (c as { accountId: string }).accountId)).toEqual([
+    CLAUDE_ID,
+  ]);
+});
+
+test("removing an account moves its agents to another of its owner's of its kind there, signed in and for all agents", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  const [B, C, D, E] = [
+    "0193dddd-0000-4000-8000-000000000013",
+    "0193dddd-0000-4000-8000-000000000014",
+    "0193dddd-0000-4000-8000-000000000015",
+    "0193dddd-0000-4000-8000-000000000016",
+  ] as const;
+  const member = await addMember(f.db, f.org.id, "member");
+  const gemini = (id: string, over = {}) =>
+    addAccount(machineId, id, "antigravity", { label: "Gemini", shared: true, ...over });
+  await gemini(GEMINI_ID, { email: "ana@example.com" });
+  // Not the one: signed out, for one agent only, someone else's, or of another kind.
+  await gemini(B, { email: "b@example.com", status: "signed_out" });
+  await gemini(C, { email: "c@example.com", shared: false });
+  await gemini(D, { email: "d@example.com", createdBy: member.id });
+  await addAccount(machineId, E, "claude_code", { shared: true });
+  await f.db
+    .update(schema.agents)
+    .set({ machineId, brain: "antigravity", brainAccountId: GEMINI_ID })
+    .where(eq(schema.agents.id, f.agent.id));
+  const runner = fakeHub(machineId, () => ({}));
+
+  // None takes it: back to the API (Gemini never thinks with the computer's own sign-in).
+  await removeMachineAccount(runner.deps, f.owner.id, f.org.id, machineId, GEMINI_ID);
+  expect(await agentRow()).toMatchObject({ brain: "model", brainAccountId: null });
+
+  // A second one of the owner's, signed in for all their agents: the agents go there, still on Gemini.
+  const [F, G] = ["0193dddd-0000-4000-8000-000000000021", "0193dddd-0000-4000-8000-000000000022"];
+  await gemini(F, { email: "f@example.com" });
+  await gemini(G, { email: "g@example.com" });
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "antigravity", brainAccountId: F })
+    .where(eq(schema.agents.id, f.agent.id));
+  // G comes first in the order of use.
+  await f.db.update(schema.machineAccounts).set({ useOrder: 0 }).where(eq(schema.machineAccounts.id, G));
+  await removeMachineAccount(runner.deps, f.owner.id, f.org.id, machineId, F);
+  expect(await agentRow()).toMatchObject({ brain: "antigravity", brainAccountId: G });
 });
 
 /** A runner where ChatGPT signs in with a device code at once, as `email`. */
@@ -1120,7 +1362,7 @@ test("one login per agent where the account allows it: a key's logins share its 
   expect(again.duplicate).toBeUndefined();
 });
 
-test("rename and remove: the owner renames; the owner or the pairer removes; offline, a tombstone until the next hello", async () => {
+test("rename and remove: whoever manages it renames; they or the pairer remove; offline, a tombstone until the next hello", async () => {
   f = await setup();
   const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
   hubs.push(hub);
@@ -1131,8 +1373,17 @@ test("rename and remove: the owner renames; the owner or the pairer removes; off
     .set({ machineId, brain: "claude_code", brainAccountId: CLAUDE_ID })
     .where(eq(schema.agents.id, f.agent.id));
   const admin = await addMember(f.db, f.org.id, "admin", "bia");
+  const member = await addMember(f.db, f.org.id, "member", "caio");
   const online = fakeHub(machineId, () => ({}));
 
+  expect(
+    await renameMachineAccount(online.deps, member.id, f.org.id, machineId, CLAUDE_ID, "Meu").catch((e) => e),
+  ).toBeInstanceOf(ForbiddenError);
+  // "Gerenciar" is its owner's and the administrators' by default; "Só você" keeps the administrators out.
+  await f.db
+    .update(schema.machineAccounts)
+    .set({ manageMode: "owner" })
+    .where(eq(schema.machineAccounts.id, CLAUDE_ID));
   expect(
     await renameMachineAccount(online.deps, admin.id, f.org.id, machineId, CLAUDE_ID, "Meu").catch((e) => e),
   ).toBeInstanceOf(ForbiddenError);
@@ -1148,7 +1399,7 @@ test("rename and remove: the owner renames; the owner or the pairer removes; off
     await renameMachineAccount(online.deps, f.owner.id, f.org.id, machineId, CODEX_ID, "Outro").catch((e) => e),
   ).toBeInstanceOf(NotFoundError);
 
-  // An admin removes only where the computer or the account has no person.
+  // Outside "Gerenciar", an admin removes only where the computer or the account has no person.
   expect(
     await removeMachineAccount(online.deps, admin.id, f.org.id, machineId, CLAUDE_ID).catch((e) => e),
   ).toBeInstanceOf(ForbiddenError);
@@ -1264,6 +1515,50 @@ test("on a computer nobody connected, an admin removes any account; a member onl
   await removeMachineAccount(deps, caio.id, f.org.id, machineId, CODEX_ID);
   expect(calls.map((c) => (c.action === "remove" ? c.accountId : c.action))).toEqual([CLAUDE_ID, CODEX_ID]);
   expect(await accountRows(machineId)).toEqual([]);
+});
+
+test("a server's own computer, recorded as its owner's: any member signs their plan in, nobody touches another's", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  const caio = await addMember(f.db, f.org.id, "member", "caio");
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const runner = signingRunner(machineId, () => ({ loggedIn: true, email: "caio@example.com", plan: "pro" }));
+  // A computer its owner brought stays theirs to sign in on.
+  const brought = await beginAccountLogin(runner.deps, caio.id, f.org.id, machineId, "claude_code").catch((e) => e);
+  expect(brought.code).toBe("account.not_owner");
+  expect((await listAiAccounts({ db: f.db }, caio.id, f.org.id)).computers[0]?.canAdd).toBe(false);
+
+  await f.db.update(schema.machines).set({ kind: "host" }).where(eq(schema.machines.id, machineId));
+  expect((await listAiAccounts({ db: f.db }, caio.id, f.org.id)).computers[0]).toMatchObject({
+    canAdd: true,
+    mine: false,
+  });
+  const { login, status } = await signIn(runner, caio.id, machineId);
+  expect(status.account).toMatchObject({ mine: true });
+  expect(await accountRow(login.loginId)).toMatchObject({ createdBy: caio.id, status: "active" });
+  expect((await getMachineAccounts({ db: f.db }, bia.id, f.org.id, machineId)).accounts).toMatchObject([
+    { id: login.loginId, email: null, mine: false },
+  ]);
+  // Another member neither signs in again to it, renames it nor removes it.
+  for (const attempt of [
+    beginAccountLogin(runner.deps, bia.id, f.org.id, machineId, "claude_code", login.loginId),
+    renameMachineAccount({ db: f.db }, bia.id, f.org.id, machineId, login.loginId, "Meu"),
+    removeMachineAccount(runner.deps, bia.id, f.org.id, machineId, login.loginId),
+  ])
+    expect(await attempt.catch((e) => e)).toBeInstanceOf(ForbiddenError);
+  // The computer's own sign-in still thinks only for its owner's agents.
+  const theirs = await createAgent(
+    f.db,
+    caio.id,
+    f.org.id,
+    { name: "Iris", handle: "iris" },
+    { model: "claude-haiku-5-5" },
+  );
+  await f.db.update(schema.agents).set({ machineId }).where(eq(schema.agents.id, theirs.id));
+  await setAgentBrain({ db: f.db }, caio.id, f.org.id, theirs.id, { brain: "claude_code", account: login.loginId });
+  expect(
+    await setAgentBrain({ db: f.db }, caio.id, f.org.id, theirs.id, { account: null }).catch((e) => e),
+  ).toBeInstanceOf(ForbiddenError);
 });
 
 test("a person who leaves or deletes their account: their accounts are signed out everywhere, never inherited", async () => {
@@ -1397,7 +1692,6 @@ test("the agent's account: its owner's own only, on its computer, of its brain's
   });
   expect(lent.account).toBe("0193dddd-0000-4000-8000-000000000003");
   expect((await agentRow()).brainAccountLentBy).toBe(admin.id);
-  expect(await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent.plan_lent"))).toHaveLength(0);
 
   // Another brain kind: back to the computer's own sign-in, whoever changes it.
   const codex = await setAgentBrain(deps, admin.id, f.org.id, f.agent.id, { brain: "codex" });
@@ -1416,6 +1710,35 @@ test("the agent's account: its owner's own only, on its computer, of its brain's
     accountsSupported: false,
     ownSignIn: false,
   });
+});
+
+test("an admin connects a plan of their own for another member's agent; a plain member can't", async () => {
+  f = await setup();
+  const { machineId } = await sharedMachine();
+  const caio = await addMember(f.db, f.org.id, "member", "caio");
+  const admin = await addMember(f.db, f.org.id, "admin", "bia");
+  const dora = await addMember(f.db, f.org.id, "member", "dora");
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: caio.id, machineId, brain: "claude_code" })
+    .where(eq(schema.agents.id, f.agent.id));
+  const deps = { db: f.db };
+
+  // Caio's agent, on a computer everyone adds accounts to: the admin may sign a plan in there for it.
+  expect(await getAgentBrain(deps, admin.id, f.org.id, f.agent.id)).toMatchObject({
+    canManageAccounts: true,
+    canUsePlans: false,
+  });
+  await addAccount(machineId, CLAUDE_ID, "claude_code", { createdBy: admin.id, email: "bia@example.com" });
+  const saved = await setAgentBrain(deps, admin.id, f.org.id, f.agent.id, { brain: "claude_code", account: CLAUDE_ID });
+  expect(saved.account).toBe(CLAUDE_ID);
+  expect((await agentRow()).brainAccountLentBy).toBe(admin.id);
+
+  // Someone who neither owns nor manages it sees nothing of it and changes nothing.
+  const seen = await getAgentBrain(deps, dora.id, f.org.id, f.agent.id).catch((e) => e);
+  expect(seen).toBeInstanceOf(ForbiddenError);
+  const set = await setAgentBrain(deps, dora.id, f.org.id, f.agent.id, { account: null }).catch((e) => e);
+  expect(set).toBeInstanceOf(ForbiddenError);
 });
 
 test("a runner older than accounts: the page says accounts aren't supported", async () => {
@@ -1479,6 +1802,52 @@ test("plan usage: stored with the account, kept when the runner doesn't know it 
   expect(view?.usage).toEqual(usage(41, "2030-01-01T10:06:00.000Z"));
 });
 
+test("plan usage: another plan or key on the account drops the old plan's reading until the runner reads the new one", async () => {
+  f = await setup();
+  const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
+  hubs.push(hub);
+  const { token, machineId } = await ownedMachine(PLAN_USAGE_PROTOCOL);
+  const runner = connectedRunner(hub, token);
+  const account = (plan: string, keyHint: string, u?: PlanUsage): RunnerAccountInfo => ({
+    id: CLAUDE_ID,
+    kind: "claude_code",
+    loggedIn: true,
+    email: "ana@example.com",
+    plan,
+    keyHint,
+    ...(u ? { usage: u } : {}),
+  });
+  await runner.hello([account("max", "…f4ke", usage(99))], PLAN_USAGE_PROTOCOL);
+  // The same plan and key with nothing read yet: the last reading stays.
+  await runner.changed([account("max", "…f4ke")]);
+  expect((await accountRow(CLAUDE_ID))?.usage).toEqual(usage(99));
+  // Long work paused on that 99%.
+  const id = Bun.randomUUIDv7();
+  const waitKey = usageWaitKey({ code: "plan_limit", machineId, kind: "claude_code", accountId: CLAUDE_ID });
+  await f.db.insert(schema.agentRuns).values({
+    id,
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    channelId: f.general.id,
+    threadRootId: id,
+    triggerMessageId: id,
+    trigger: "mention",
+    hop: 1,
+    status: "waiting_input",
+    transcript: {
+      waitingForBrain: { kind: "claude_code", machineId, code: "usage_pause", waitKey, waitId: id },
+      usageWait: { parkedAt: Date.now() - 60_000 },
+    },
+  });
+  // Another plan with nothing read yet: the 99% was the old plan's, and nothing pauses on it any more.
+  await runner.changed([account("pro", "…f4ke")]);
+  expect((await accountRow(CLAUDE_ID))?.usage).toBeNull();
+  const woken = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  expect(woken.map((j) => j.payload)).toEqual([{ runId: id, wait: id }]);
+  await runner.changed([account("pro", "…f4ke", usage(19, "2030-01-01T10:06:00.000Z"))]);
+  expect((await accountRow(CLAUDE_ID))?.usage).toEqual(usage(19, "2030-01-01T10:06:00.000Z"));
+});
+
 test("an OpenCode Go reading keeps the models at their own limits, and a refusal with no window full isn't the account's", async () => {
   f = await setup();
   const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
@@ -1504,6 +1873,21 @@ test("an OpenCode Go reading keeps the models at their own limits, and a refusal
   // A full window is the account's limit, whatever model refused.
   await runner.changed([account({ ...usage(100, "2030-01-01T10:07:00.000Z"), limited: true })]);
   expect((await accountRow(CLAUDE_ID))?.usage?.limited).toBe(true);
+});
+
+test("a Gemini plan's usage an older runner still reports is never stored: Google's guidance keeps it unread", async () => {
+  f = await setup();
+  const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
+  hubs.push(hub);
+  const { machineId, token } = await ownedMachine(MACHINE_PROTOCOL_VERSION);
+  await addAccount(machineId, GEMINI_ID, "antigravity", { label: "Gemini" });
+  const runner = connectedRunner(hub, token);
+  const gemini: RunnerAccountInfo = { id: GEMINI_ID, kind: "antigravity", loggedIn: true, usage: usage(100) };
+  await runner.hello([gemini], MACHINE_PROTOCOL_VERSION);
+  await runner.changed([{ ...gemini, usage: usage(100, "2030-01-01T10:05:00.000Z") }]);
+  const row = await accountRow(GEMINI_ID);
+  expect(row?.status).toBe("active");
+  expect(row?.usage).toBeNull();
 });
 
 test("the computer's own sign-ins' usage: by brain, kept across hello, in the agent's brain view", async () => {
@@ -1536,9 +1920,11 @@ test("refreshing usage: the caller's own accounts, and their computers' own sign
   const member = await addMember(f.db, f.org.id, "member", "bea");
   await addAccount(machineId, CLAUDE_ID, "claude_code");
   await addAccount(machineId, CODEX_ID, "codex", { createdBy: member.id });
+  await addAccount(machineId, GEMINI_ID, "antigravity", { label: "Gemini" });
   const live = fakeHub(machineId, () => ({ accounts: [] }), { protocol: PLAN_USAGE_PROTOCOL });
   await refreshAiAccounts(live.deps, f.owner.id, f.org.id);
-  // The person who connected it: their account and the computer's own sign-ins.
+  // The person who connected it: their account and the computer's own sign-ins. Never a Gemini plan's, whose usage
+  // isn't read.
   expect(live.calls).toEqual([{ op: "account", action: "list", fresh: [CLAUDE_ID, "own:claude_code", "own:codex"] }]);
   await refreshAiAccounts(live.deps, member.id, f.org.id);
   expect(live.calls.at(-1)).toEqual({ op: "account", action: "list", fresh: [CODEX_ID] });
@@ -1551,6 +1937,69 @@ test("refreshing usage: the caller's own accounts, and their computers' own sign
   // Only members ask.
   const stranger = await addUser(f.db, "zed");
   expect(await refreshAiAccounts(live.deps, stranger.id, f.org.id).catch((e) => e)).toBeInstanceOf(ForbiddenError);
+});
+
+test("a Grok sign-in is asked for all agents only from protocol 67 (issue #319)", async () => {
+  f = await setup();
+  const ask = async (protocol: number) => {
+    const { machineId } = await ownedMachine(protocol);
+    const runner = fakeHub(
+      machineId,
+      (req) =>
+        req.action === "begin"
+          ? { url: "https://grok.com/device?user_code=KJ4D-9QRS" }
+          : req.action === "status"
+            ? { state: "waiting" }
+            : {},
+      { protocol },
+    );
+    await beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "grok");
+    return runner.calls[0] as unknown as Record<string, unknown>;
+  };
+  // An older runner lends the folder to one agent: no `shared` on the wire.
+  expect(await ask(SHARED_GROK_PROTOCOL - 1)).toEqual({
+    op: "account",
+    action: "begin",
+    kind: "grok",
+    loginId: expect.any(String),
+  });
+  // From 67: root keeps it and each agent's turn gets a copy.
+  expect(await ask(SHARED_GROK_PROTOCOL)).toMatchObject({ kind: "grok", shared: true });
+});
+
+test("Grok signs in on Windows from GROK_WINDOWS_PROTOCOL on; an older Windows runner is too old for it", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine(GROK_WINDOWS_PROTOCOL);
+  await f.db.update(schema.machines).set({ os: "windows" }).where(eq(schema.machines.id, machineId));
+  const begin = (protocol: number) => {
+    const runner = fakeHub(
+      machineId,
+      (req) => (req.action === "begin" ? { url: "https://grok.com/device?user_code=KJ4D-9QRS" } : {}),
+      { protocol },
+    );
+    return beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "grok");
+  };
+  expect(await begin(GROK_WINDOWS_PROTOCOL)).toMatchObject({ url: "https://grok.com/device?user_code=KJ4D-9QRS" });
+  await f.db
+    .update(schema.machines)
+    .set({ protocol: GROK_WINDOWS_PROTOCOL - 1 })
+    .where(eq(schema.machines.id, machineId));
+  await expect(begin(GROK_WINDOWS_PROTOCOL - 1)).rejects.toMatchObject({ code: "account.runner_old" });
+});
+
+test("Cursor on a Windows computer signs in from `CLI_COPIES_PROTOCOL`; an older runner is too old, never asked (issue #156)", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine(SHARED_GROK_PROTOCOL);
+  await f.db.update(schema.machines).set({ os: "windows" }).where(eq(schema.machines.id, machineId));
+  const runner = fakeHub(machineId, () => ({ url: "https://cursor.com/device" }), { protocol: SHARED_GROK_PROTOCOL });
+  const refused = await beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "cursor").catch((e) => e);
+  expect(refused).toMatchObject({ code: "account.runner_old" });
+  expect(runner.calls).toEqual([]);
+  // Its runner keeps each Cursor account's sign-in in its folder there (ADR 0228 §7).
+  await f.db.update(schema.machines).set({ protocol: CLI_COPIES_PROTOCOL }).where(eq(schema.machines.id, machineId));
+  const now = fakeHub(machineId, () => ({ url: "https://cursor.com/device" }), { protocol: CLI_COPIES_PROTOCOL });
+  await beginAccountLogin(now.deps, f.owner.id, f.org.id, machineId, "cursor");
+  expect(now.calls[0]).toMatchObject({ op: "account", action: "begin", kind: "cursor" });
 });
 
 test("one sign-in for all agents (protocol 29): asked for, it thinks for two agents, once; out and gone for both", async () => {
@@ -1578,6 +2027,7 @@ test("one sign-in for all agents (protocol 29): asked for, it thinks for two age
     opencode: true,
     grok: true,
     antigravity: true,
+    devin: true,
     key: true,
   });
 
@@ -1713,6 +2163,7 @@ test("where each agent is its own OS user, the switch decides: Claude's, ChatGPT
     opencode: false,
     grok: false,
     antigravity: true,
+    devin: false,
     key: true,
   });
   // A runner before protocol 58 shares Gemini's with no one.
@@ -1727,6 +2178,7 @@ test("where each agent is its own OS user, the switch decides: Claude's, ChatGPT
     opencode: false,
     grok: false,
     antigravity: false,
+    devin: false,
     key: true,
   });
   // A runner before protocol 38 shares Claude's and keys only, and an older one nothing.
@@ -1741,6 +2193,7 @@ test("where each agent is its own OS user, the switch decides: Claude's, ChatGPT
     opencode: false,
     grok: false,
     antigravity: false,
+    devin: false,
     key: true,
   });
   await f.db
@@ -1754,6 +2207,7 @@ test("where each agent is its own OS user, the switch decides: Claude's, ChatGPT
     opencode: false,
     grok: false,
     antigravity: false,
+    devin: false,
     key: false,
   });
 });
@@ -1932,6 +2386,7 @@ test("the Claude sign-in policy: no row is setup-token for the listed workspaces
     method: "setup_token",
     rollout: "selected",
     orgIds: [],
+    percent: 0,
     changedAt: null,
   });
   const at = new Date("2026-03-02T10:00:00Z");
@@ -1940,7 +2395,7 @@ test("the Claude sign-in policy: no row is setup-token for the listed workspaces
     { method: "cli_login", rollout: "selected", orgIds: [f.org.id.toUpperCase(), f.org.id] },
     at,
   );
-  expect(set).toEqual({ method: "cli_login", rollout: "selected", orgIds: [f.org.id], changedAt: at });
+  expect(set).toEqual({ method: "cli_login", rollout: "selected", orgIds: [f.org.id], percent: 0, changedAt: at });
   // The same again changes nothing, its time included.
   const again = await setClaudeAuthPolicy(f.db, { method: "cli_login", rollout: "selected", orgIds: [f.org.id] });
   expect(again.changedAt).toEqual(at);
@@ -1974,13 +2429,39 @@ test("the Claude sign-in policy: no row is setup-token for the listed workspaces
   ).rejects.toMatchObject({ code: "claude_auth.unknown_org" });
 
   const other = "0193dddd-0000-4000-8000-0000000000fe";
-  const listed = { method: "cli_login" as const, rollout: "selected" as const, orgIds: [f.org.id] };
+  const listed = { method: "cli_login" as const, rollout: "selected" as const, orgIds: [f.org.id], percent: 0 };
   expect(claudeAuthMethodFor(listed, f.org.id, true)).toBe("cli_login");
   expect(claudeAuthMethodFor(listed, other, true)).toBe("setup_token");
   expect(claudeAuthMethodFor({ ...listed, rollout: "all" }, other, true)).toBe("cli_login");
   expect(claudeAuthMethodFor({ ...listed, method: "setup_token", rollout: "all" }, f.org.id, true)).toBe("setup_token");
   // Where the agents are the runner's own user, always Claude's own login.
   expect(claudeAuthMethodFor({ ...listed, method: "setup_token" }, f.org.id, false)).toBe("cli_login");
+
+  // A percent: the listed ones plus the workspaces whose stable bucket is under it; a percent kept only with `percent`.
+  expect(claudeAuthBucket("0193DDDD-0000-4000-8000-0000000000FE")).toBe(claudeAuthBucket(other));
+  const ids = Array.from({ length: 1000 }, (_, i) => `0193dddd-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  const share = (percent: number) =>
+    ids.filter((id) => claudeAuthMethodFor({ ...listed, rollout: "percent", percent }, id, true) === "cli_login");
+  expect(share(0)).toEqual([]);
+  expect(share(100)).toHaveLength(1000);
+  // Pinned: a service that decides the same rollout outside core must give these same answers.
+  expect(ids.slice(0, 5).map(claudeAuthBucket)).toEqual([12, 96, 82, 17, 68]);
+  expect(share(20).length).toBeGreaterThan(150);
+  expect(share(20).length).toBeLessThan(250);
+  // Raising it only adds workspaces.
+  expect(share(30).filter((id) => !share(20).includes(id))).toHaveLength(share(30).length - share(20).length);
+  expect(claudeAuthMethodFor({ ...listed, rollout: "percent", percent: 0 }, f.org.id, true)).toBe("cli_login");
+  expect(claudeAuthMethodFor({ ...listed, method: "setup_token", rollout: "percent", percent: 100 }, other, true)).toBe(
+    "setup_token",
+  );
+  const pct = await setClaudeAuthPolicy(f.db, { method: "cli_login", rollout: "percent", orgIds: [], percent: 20 });
+  expect(pct).toMatchObject({ rollout: "percent", percent: 20 });
+  expect(
+    (await setClaudeAuthPolicy(f.db, { method: "cli_login", rollout: "all", orgIds: [], percent: 20 })).percent,
+  ).toBe(0);
+  await expect(
+    setClaudeAuthPolicy(f.db, { method: "cli_login", rollout: "percent", orgIds: [], percent: 101 }),
+  ).rejects.toBeInstanceOf(ValidationError);
 });
 
 test("a new Claude sign-in for all agents takes the policy's method once; signing in again keeps the row's", async () => {
@@ -1993,15 +2474,27 @@ test("a new Claude sign-in for all agents takes the policy's method once; signin
   expect(status).toMatchObject({ state: "done" });
   expect(await accountRow(login.loginId)).toMatchObject({ authMethod: "setup_token", status: "active" });
 
-  // The policy moves this workspace to Claude's own login: a runner that can't is refused, with nothing left behind.
+  // The policy moves this workspace to Claude's own login: a runner not ready for it yet signs this one in with a
+  // token, kept on its row, and the operators hear why.
   await setClaudeAuthPolicy(f.db, { method: "cli_login", rollout: "selected", orgIds: [f.org.id] });
-  const before = (await accountRows(machineId)).length;
-  const refused = fakeHub(machineId, () => ({ url: "https://claude.ai/x" }), over);
-  const error = await beginAccountLogin(refused.deps, f.owner.id, f.org.id, machineId, "claude_code").catch((e) => e);
+  const errors: unknown[][] = [];
+  const log = { error: (...a: unknown[]) => void errors.push(a), warn: () => {} };
+  const fallback = fakeHub(machineId, () => ({ url: "https://claude.ai/x" }), over);
+  const token = await beginAccountLogin({ ...fallback.deps, log }, f.owner.id, f.org.id, machineId, "claude_code");
+  expect(fallback.calls[0]).toMatchObject({ action: "begin", shared: true, method: "setup_token" });
+  expect(await accountRow(token.loginId)).toMatchObject({ authMethod: "setup_token", status: "signing_in" });
+  expect(errors).toHaveLength(1);
+  expect(errors[0]?.[1]).toMatchObject({ machineId, reason: "pending" });
+
+  // One that offers neither is refused, with nothing left behind.
+  const { machineId: none } = await systemMachine(CLAUDE_AUTH_PROTOCOL, []);
+  const before = (await accountRows(none)).length;
+  const refused = fakeHub(none, () => ({ url: "https://claude.ai/x" }), over);
+  const error = await beginAccountLogin(refused.deps, f.owner.id, f.org.id, none, "claude_code").catch((e) => e);
   expect(error).toBeInstanceOf(ConflictError);
   expect(error).toMatchObject({ code: "account.method_unsupported" });
   expect(refused.calls).toEqual([]);
-  expect((await accountRows(machineId)).length).toBe(before);
+  expect((await accountRows(none)).length).toBe(before);
 
   // Signing in again keeps the account's own method, whatever the policy says now.
   await f.db
@@ -2032,12 +2525,12 @@ test("a runner that can use Claude's own login for all agents gets it; an older 
   expect(runner.calls[0]).toMatchObject({ shared: true, method: "cli_login" });
   expect(await accountRow(login.loginId)).toMatchObject({ authMethod: "cli_login", status: "signing_in" });
 
-  // Below protocol 50 in system mode: setup-token is all it does, so the policy's own login is refused.
+  // Below protocol 50 in system mode: setup-token is all it does, so that is what the policy's own login gets.
   const { machineId: old } = await systemMachine(SHARED_ACCOUNTS_PROTOCOL, ["cli_login"]);
   const oldRunner = fakeHub(old, () => ({ url: "https://claude.ai/x" }), { protocol: SHARED_ACCOUNTS_PROTOCOL });
-  await expect(beginAccountLogin(oldRunner.deps, f.owner.id, f.org.id, old, "claude_code")).rejects.toMatchObject({
-    code: "account.method_unsupported",
-  });
+  const older = await beginAccountLogin(oldRunner.deps, f.owner.id, f.org.id, old, "claude_code");
+  expect(oldRunner.calls[0]).not.toHaveProperty("method");
+  expect(await accountRow(older.loginId)).toMatchObject({ authMethod: "setup_token" });
   await setClaudeAuthPolicy(f.db, { method: "setup_token", rollout: "selected", orgIds: [] });
   const legacy = signingRunner(old, () => ({ loggedIn: true, shared: true }), { protocol: SHARED_ACCOUNTS_PROTOCOL });
   const kept = await beginAccountLogin(legacy.deps, f.owner.id, f.org.id, old, "claude_code");
@@ -2081,6 +2574,73 @@ test("system mode: one agent's Claude login signed in again for all agents goes 
   await beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "claude_code", CLAUDE_ID);
   expect(runner.calls[0]).toMatchObject({ action: "begin", again: true, shared: true });
   expect(runner.calls[0]).not.toHaveProperty("method");
+});
+
+test("signing in again on Claude's own login the computer doesn't offer now: a signed-out one takes a token, a working one stays", async () => {
+  f = await setup();
+  const errors: unknown[][] = [];
+  const log = { error: (...a: unknown[]) => void errors.push(a), warn: () => {} };
+  const { machineId } = await systemMachine(CLAUDE_RELOGIN_TOKEN_PROTOCOL, ["setup_token"]);
+  await addAccount(machineId, CLAUDE_ID, "claude_code", {
+    status: "signed_out",
+    authMethod: "cli_login",
+    shared: true,
+  });
+  const over = { protocol: CLAUDE_RELOGIN_TOKEN_PROTOCOL };
+  const runner = fakeHub(machineId, () => ({ url: "https://claude.ai/x" }), over);
+  await beginAccountLogin({ ...runner.deps, log }, f.owner.id, f.org.id, machineId, "claude_code", CLAUDE_ID);
+  expect(runner.calls[0]).toMatchObject({ action: "begin", again: true, shared: true, method: "setup_token" });
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ authMethod: "setup_token" });
+  expect(errors[0]?.[1]).toMatchObject({ machineId, reason: "pending" });
+
+  // Offered, or a login still signed in: Claude's own login stays, and the runner waits for its check or says why.
+  for (const [methods, status] of [
+    [["setup_token", "cli_login"], "signed_out"],
+    [["setup_token"], "active"],
+  ] as const) {
+    const { machineId: other } = await systemMachine(CLAUDE_RELOGIN_TOKEN_PROTOCOL, [...methods]);
+    const id = crypto.randomUUID();
+    await addAccount(other, id, "claude_code", { status, authMethod: "cli_login", shared: true });
+    const kept = fakeHub(other, () => ({ url: "https://claude.ai/x" }), over);
+    await beginAccountLogin(kept.deps, f.owner.id, f.org.id, other, "claude_code", id);
+    expect(kept.calls[0]).toMatchObject({ action: "begin", again: true, method: "cli_login" });
+    expect(await accountRow(id)).toMatchObject({ authMethod: "cli_login" });
+  }
+
+  // A runner that can't switch isn't asked: it's to be updated.
+  const { machineId: old } = await systemMachine(CLAUDE_AUTH_PROTOCOL, ["setup_token"]);
+  const oldId = crypto.randomUUID();
+  await addAccount(old, oldId, "claude_code", { status: "signed_out", authMethod: "cli_login", shared: true });
+  const asked = fakeHub(old, () => ({ url: "https://claude.ai/x" }), { protocol: CLAUDE_AUTH_PROTOCOL });
+  await expect(beginAccountLogin(asked.deps, f.owner.id, f.org.id, old, "claude_code", oldId)).rejects.toMatchObject({
+    code: "account.method_unsupported",
+  });
+  expect(asked.calls).toHaveLength(0);
+});
+
+test("Claude's own login the computer can't run: still settling, or off for a new sign-in, says to wait; off, signing in again, says to connect again", async () => {
+  f = await setup();
+  for (const [said, again, code] of [
+    [SHARED_LOGIN_STARTING, true, "account.claude_login_starting"],
+    [SHARED_LOGIN_STARTING, false, "account.claude_login_starting"],
+    [SHARED_LOGIN_OFF, true, "account.claude_login_off"],
+    [SHARED_LOGIN_OFF, false, "account.claude_login_starting"],
+  ] as const) {
+    const { machineId } = await systemMachine(CLAUDE_RELOGIN_TOKEN_PROTOCOL, ["setup_token", "cli_login"]);
+    const id = again ? crypto.randomUUID() : undefined;
+    if (id) await addAccount(machineId, id, "claude_code", { status: "active", authMethod: "cli_login", shared: true });
+    await setClaudeAuthPolicy(f.db, { method: "cli_login", rollout: "selected", orgIds: [f.org.id] });
+    const runner = fakeHub(
+      machineId,
+      (req) => {
+        if (req.action === "begin") throw new MachineRequestError("unsupported", said);
+        return {};
+      },
+      { protocol: CLAUDE_RELOGIN_TOKEN_PROTOCOL },
+    );
+    const begun = beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "claude_code", id);
+    await expect(begun).rejects.toMatchObject({ code, params: { computer: expect.any(String) } });
+  }
 });
 
 test("a runner that says it signs in for all agents with a token alone is in system mode, whatever the hub kept", async () => {
@@ -2136,6 +2696,35 @@ test("reports: the method and Claude's organization stay when not said; an incon
   });
   await sync([{ ...base, loggedIn: false }]);
   expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "signed_out", authMethod: "setup_token" });
+});
+
+test("reports: why an account was signed out is kept until it signs in again; its CLI's words are its owner's", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine(CLAUDE_AUTH_PROTOCOL);
+  await addAccount(machineId, CLAUDE_ID, "claude_code", { authMethod: "cli_login" });
+  const sync = (accounts: RunnerAccountInfo[]) => syncMachineAccounts({ db: f.db }, f.org.id, machineId, accounts);
+  const base = { id: CLAUDE_ID, kind: "claude_code" as const, email: "ana@example.com" };
+  const signedOut = {
+    at: "2026-12-04T10:00:00.000Z",
+    by: "turn" as const,
+    httpStatus: 401,
+    cause: "auth_rejected" as const,
+    said: "OAuth token has been revoked",
+    retried: true,
+  };
+  const view = async (viewer: string | null) =>
+    (await listMachineAccounts({ db: f.db }, f.org.id, machineId, viewer))[0]?.signedOut;
+
+  await sync([{ ...base, loggedIn: false, signedOut }]);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "signed_out", signedOut });
+  expect(await view(f.owner.id)).toEqual({ at: signedOut.at, httpStatus: 401, said: signedOut.said });
+  expect(await view(null)).toEqual({ at: signedOut.at, httpStatus: 401, said: null });
+  // An inconclusive look keeps it; signed in again, it goes.
+  await sync([{ ...base, loggedIn: true, statusUnknown: true }]);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "signed_out", signedOut });
+  await sync([{ ...base, loggedIn: true }]);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "active", signedOut: null });
+  expect(await view(f.owner.id)).toBeNull();
 });
 
 test("a finished sign-in's account is checked like a hello's: unknown method, bad org id and long names left out", async () => {
@@ -2201,4 +2790,37 @@ test("hello keeps what a new Claude sign-in for all agents can use on the comput
   // An older runner says nothing: nothing of a newer one's stays.
   await runner.hello([], CLAUDE_AUTH_PROTOCOL - 1, { executors: { claude: { version: "2.1.304" } } });
   expect((await executors())?.claudeLoginMethods).toBeUndefined();
+});
+
+test("a name is the automatic one only as the server gives it; any other is its owner's", () => {
+  expect(isDefaultAccountLabel("claude_code", "Claude")).toBe(true);
+  expect(isDefaultAccountLabel("claude_code", "Claude 2")).toBe(true);
+  // Servers before ADR 0059's 2026-10-30 amendment put the plan in it.
+  expect(isDefaultAccountLabel("claude_code", "Claude Max 2")).toBe(true);
+  expect(isDefaultAccountLabel("codex", "ChatGPT 3")).toBe(true);
+  expect(isDefaultAccountLabel("claude_code", "GLM Coding 2", "zai")).toBe(true);
+  expect(isDefaultAccountLabel("claude_code", "Trabalho")).toBe(false);
+  expect(isDefaultAccountLabel("claude_code", "Claude pessoal")).toBe(false);
+  expect(isDefaultAccountLabel("claude_code", "Claudette")).toBe(false);
+  expect(isDefaultAccountLabel("claude_code", "ana@acme.com")).toBe(false);
+});
+
+test("an account that signs out has its people looked at once, at once; signing in again dates it", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  await addAccount(machineId, CLAUDE_ID, "claude_code");
+  const looks = async () =>
+    (await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, TEAM_WATCH_JOB))).length;
+  const report = (loggedIn: boolean) =>
+    syncMachineAccounts({ db: f.db, pubsub: f.pubsub }, f.org.id, machineId, [
+      { id: CLAUDE_ID, kind: "claude_code", loggedIn, email: "ana@example.com" },
+    ]);
+  await report(false);
+  await report(false);
+  expect((await accountRow(CLAUDE_ID))?.status).toBe("signed_out");
+  expect(await looks()).toBe(1);
+  expect((await accountRow(CLAUDE_ID))?.signedInAt).toBeNull();
+  await report(true);
+  expect((await accountRow(CLAUDE_ID))?.signedInAt).toBeInstanceOf(Date);
+  expect(await looks()).toBe(1);
 });

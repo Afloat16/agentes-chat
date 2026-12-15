@@ -1,15 +1,20 @@
 import { useEffect } from "react";
+import { PAINT_ATTRS } from "../theme";
+import {
+  VOICE_BAR as BAR,
+  barsIn,
+  VOICE_BAR_GAP as GAP,
+  VOICE_HANDLE as HANDLE,
+  playedBars,
+  resamplePeaks,
+} from "./voice-bars";
 
-const BAR = 3;
-const GAP = 2;
-
-function resample(peaks: readonly number[], n: number) {
-  if (peaks.length === 0) return Array.from({ length: n }, () => 0.06);
-  return Array.from({ length: n }, (_, i) => {
-    const from = Math.floor((i * peaks.length) / n);
-    const to = Math.max(from + 1, Math.floor(((i + 1) * peaks.length) / n));
-    return Math.max(...peaks.slice(from, to));
-  });
+/** Where `clientX` falls on a wave drawn with its handle: along the bars' span, 0 at the first bar, 1 after the last. */
+export function waveAt(canvas: HTMLElement, clientX: number) {
+  const r = canvas.getBoundingClientRect();
+  const { count, start } = playedBars(r.width);
+  const span = count * (BAR + GAP) - GAP;
+  return Math.min(1, Math.max(0, (clientX - r.left - start) / span));
 }
 
 /**
@@ -17,8 +22,6 @@ function resample(peaks: readonly number[], n: number) {
  * so the line is never half empty. Otherwise the whole recording, played up to `progress`. Colors come from the
  * canvas's `--voice-on` and `--voice-off`.
  */
-const HANDLE = 6;
-
 export function drawVoiceWave(
   canvas: HTMLCanvasElement | null,
   peaks: readonly number[],
@@ -42,9 +45,15 @@ export function drawVoiceWave(
   const css = getComputedStyle(canvas);
   const on = css.getPropertyValue("--voice-on").trim() || css.color;
   const off = css.getPropertyValue("--voice-off").trim() || on;
-  const n = Math.max(1, Math.floor((w + GAP) / (BAR + GAP)));
-  const data = live ? peaks.slice(-n) : resample(peaks, n);
-  const x0 = live ? w - data.length * (BAR + GAP) + GAP : 0;
+  const n = handle ? playedBars(w).count : barsIn(w);
+  const data = live ? peaks.slice(-n) : resamplePeaks(peaks, n);
+  const span = data.length * (BAR + GAP) - GAP;
+  // Live: the newest bar at the right edge. Otherwise centred on whole pixels, the same room at both ends.
+  const x0 = live ? w - span : Math.round((w - span) / 2);
+  // Where the audio is along the bars' span: a bar is played once its middle is behind it. The handle's middle is
+  // there too, kept a radius in from each end so it is never cut.
+  const at = x0 + progress * span;
+  const knob = Math.min(w - HANDLE, Math.max(HANDLE, at));
   if (live) {
     g.fillStyle = off;
     for (let px = x0 - (BAR + GAP); px > -BAR; px -= BAR + GAP) {
@@ -55,17 +64,17 @@ export function drawVoiceWave(
   }
   data.forEach((v, i) => {
     const bar = Math.max(3, Math.min(h, v * h));
-    g.fillStyle = live || (i + 0.5) / data.length <= progress ? on : off;
+    g.fillStyle = live || x0 + i * (BAR + GAP) + BAR / 2 <= at ? on : off;
     g.beginPath();
     if (g.roundRect) g.roundRect(x0 + i * (BAR + GAP), (h - bar) / 2, BAR, bar, 1.5);
     else g.rect(x0 + i * (BAR + GAP), (h - bar) / 2, BAR, bar);
     g.fill();
   });
-  // Where the audio is, to grab and drag; kept whole at both ends.
+  // Where the audio is, to grab and drag.
   if (handle) {
     g.fillStyle = on;
     g.beginPath();
-    g.arc(Math.min(w - HANDLE, Math.max(HANDLE, progress * w)), h / 2, HANDLE, 0, 7);
+    g.arc(knob, h / 2, HANDLE, 0, 7);
     g.fill();
   }
 }
@@ -79,7 +88,7 @@ export function useWaveRepaint(canvas: { current: HTMLCanvasElement | null }, pa
     const size = typeof ResizeObserver === "function" ? new ResizeObserver(paint) : null;
     size?.observe(el);
     const theme = typeof MutationObserver === "function" ? new MutationObserver(paint) : null;
-    theme?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    theme?.observe(document.documentElement, { attributes: true, attributeFilter: PAINT_ATTRS });
     return () => {
       size?.disconnect();
       theme?.disconnect();

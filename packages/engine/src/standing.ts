@@ -1,19 +1,33 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, isNotNull, ne, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNotNull, ne, type SQL, schema, sql } from "@agenteschat/db";
 import { en } from "@agenteschat/i18n/en";
 import { enqueueAccountContact } from "./account-contacts";
 import { recordAudit } from "./audit";
 import { profileIdOfKey } from "./browser/profiles";
-import { caches } from "./cache";
+import { caches, STANDING_CACHE_MS } from "./cache";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
 import type { Judge } from "./judge";
 import type { MachineHub } from "./machine-hub";
 import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notification-producers";
 import { enqueue } from "./outbox";
+import { productEvent, productEventsOn } from "./product-events";
+import { RIGHT_HAND } from "./right-hand";
+import { surfaceOn } from "./surfaces/config";
+import { unlinkAllFor } from "./surfaces/links";
 import { isAgentesCloud } from "./telemetry";
 
-const { organizations, agents, users, sessions, pushDevices, organizationMembers, machineProvisioning } = schema;
+const {
+  organizations,
+  agents,
+  users,
+  sessions,
+  pushDevices,
+  liveActivityDevices,
+  organizationMembers,
+  machineProvisioning,
+  rightHandSeats,
+} = schema;
 
 let cloudNotices = false;
 
@@ -249,6 +263,17 @@ export const heldOrg = sql<boolean>`(${organizations.standing} = 'suspended' or 
 /** A workspace that waits for its first plan: a person owns one at a time (ADR 0079 §2). */
 export const waitsForPlan = (s: WorkspaceStanding) => isBillingHold(s) && s.reason === "payment" && !s.deletionDueAt;
 
+/**
+ * `workRefusal`, sparing a workspace that only waits for its first plan: its onboarding connects the person's own AI
+ * app and takes the first agents it proposes before Checkout (ADR 0119 addendum of 2026-11-26, ADR 0264). Every other
+ * refusal stands: a suspension, a deletion, an unpaid or ended plan, any hold that isn't billing's.
+ */
+export function workRefusalBeforePlan(
+  standing: WorkspaceStanding | undefined,
+): OrgPausedError | OrgDeletingError | null {
+  return standing && waitsForPlan(standing) ? null : workRefusal(standing);
+}
+
 /** A workspace's standing, cached 5 s per process. An unknown id reads as active: what needs the row fails on its own. */
 export async function orgStanding(db: Executor, orgId: string): Promise<WorkspaceStanding> {
   return (await caches.standing.getOrLoad(`${orgId}:`, async () => {
@@ -268,10 +293,14 @@ async function agentHold(db: Executor, orgId: string, agentId: string): Promise<
   // A shared browser profile's stream goes by "profile:<id>": no agent, so no hold of its own (and no row to ask for).
   if (profileIdOfKey(agentId)) return null;
   return (await caches.standing.getOrLoad(`${orgId}:${agentId}`, async () => {
+    // A computer knows a seat of the right hand (a person's, the shared one) by the seat's id (ADR 0175): its hold is
+    // the right hand's.
+    const seatOfIt = sql`${agents.builtin} = ${RIGHT_HAND} and exists (select 1 from ${rightHandSeats} s
+      where s.id = ${agentId}::uuid and s.org_id = ${agents.orgId})`;
     const [row] = await db
       .select({ heldAt: agents.operatorHoldAt, reason: agents.operatorHoldReason })
       .from(agents)
-      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+      .where(and(eq(agents.orgId, orgId), sql`(${agents.id} = ${agentId}::uuid or (${seatOfIt}))`));
     return row?.heldAt ? { reason: row.reason } : null;
   })) as { reason: string | null } | null;
 }
@@ -351,14 +380,29 @@ export async function setOrgStanding(
 export const TEAM_HELLO_JOB = "team.hello";
 
 /**
+ * Looks whether a workspace's first deliveries can fire now (`fireFirstDeliveries` in first-delivery.ts, ADR 0264
+ * addendum). Kept here beside the hello so lifting a billing hold queues it without importing the onboarding.
+ */
+export const FIRST_DELIVERY_JOB = "first_delivery.check";
+
+/**
+ * Tells the workspace's people on the outside chat that its plan started, and answers the message each had kept
+ * there (`surfacePlanStarted` in surfaces/deliveries.ts). Kept here beside the hello for the same reason.
+ */
+export const SURFACE_PLAN_JOB = "surface.plan_started";
+
+/**
  * Puts the billing service's hold on a workspace, moves it to another code, or lifts it (`null`), through the same
- * write as `setOrgStanding`. Lifting the first plan's hold queues the team's hello. A suspension or any other hold is never replaced nor lifted from here: `applied` false,
+ * write as `setOrgStanding`. Lifting the first plan's hold queues the team's hello; lifting any of them looks at the
+ * first deliveries waiting (`FIRST_DELIVERY_JOB`). A suspension or any other hold is never replaced nor lifted from here: `applied` false,
  * as when it is already so. Null when there is no such workspace.
  */
 export async function setBillingHold(
   deps: StandingDeps,
   orgId: string,
   hold: BillingHold | null,
+  /** `payer`: the account that paid, when the billing service knows it (product analytics' `plan_started`). */
+  opts: { payer?: string | null } = {},
 ): Promise<{ applied: boolean; standing: OrgStanding } | null> {
   const done = await deps.db.transaction(async (tx) => {
     const [before] = await lockStanding(tx, orgId);
@@ -372,6 +416,19 @@ export async function setBillingHold(
         payload: { how: "paid" },
         dedupeKey: `${TEAM_HELLO_JOB}:${orgId}`,
       });
+    // The work its people's first deliveries waited for can start now (the first plan, above all): looked at at once,
+    // not at the sweep's next turn.
+    if (written && hold === null) await enqueue(tx, { orgId, kind: FIRST_DELIVERY_JOB, payload: {}, maxAttempts: 3 });
+    // Once: a line said twice is worse than none, and the page they paid on already said it. Run only once every
+    // process's cached standing has seen the lift, or the answer it restarts meets the hold again.
+    if (written && hold === null && surfaceOn())
+      await enqueue(tx, {
+        orgId,
+        kind: SURFACE_PLAN_JOB,
+        payload: { first: before.reason === "payment" },
+        maxAttempts: 1,
+        runAt: new Date(Date.now() + STANDING_CACHE_MS + 1_000),
+      });
     return { before, written };
   });
   if (!done) return null;
@@ -379,6 +436,21 @@ export async function setBillingHold(
   // A first plan is a start, not a return: the person paying just saw it, and nobody else is in yet to tell.
   const firstPlan = hold === null && done.before.reason === "payment";
   await standingWritten(deps, orgId, done.written, { notify: !firstPlan });
+  // Product analytics: the workspace's first plan, under the member who paid for it when the billing service (who lifts
+  // it) says who, else its first owner.
+  if (firstPlan && productEventsOn()) {
+    const m = schema.organizationMembers;
+    const memberOf = (who: SQL) =>
+      deps.db
+        .select({ userId: m.userId })
+        .from(m)
+        .where(and(eq(m.orgId, orgId), who))
+        .orderBy(m.createdAt)
+        .limit(1);
+    const [buyer] = opts.payer ? await memberOf(eq(m.userId, opts.payer)) : [];
+    const [owner] = buyer ? [buyer] : await memberOf(eq(m.role, "owner"));
+    await productEvent(deps.db, { orgId, userId: owner?.userId, event: "plan_started", once: orgId });
+  }
   return { applied: true, standing: done.written.after };
 }
 
@@ -436,6 +508,7 @@ async function standingWritten(
   { notify = true }: { notify?: boolean } = {},
 ) {
   caches.standing.delete(`${orgId}:`);
+  caches.membership.deletePrefix(`${orgId}:`);
   if (seen) {
     await publishOrgEvent(deps.pubsub, {
       type: "org.broadcast",
@@ -540,8 +613,7 @@ export async function deletionPending(db: Executor, userId: string) {
 
 /**
  * Blocks an account, or lets it back (the operator API). Blocked, it can't sign in (`auth.ts`), its sessions
- * and phones are gone, and every membership check reads it as no member (`getMembership`): that bites on
- * its next request, even while a browser's cookie cache still holds the session for minutes. Its open
+ * and phones are gone, and every membership check reads it as no member (`getMembership`). Its open
  * sockets in every workspace close (`membership.revoked`). Null when there is no such account.
  */
 export async function setUserBlocked(
@@ -564,6 +636,8 @@ export async function setUserBlocked(
     if (!change.blocked) return { ...row, sessionsRevoked: 0, orgIds: [] };
     const revoked = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
     await tx.delete(pushDevices).where(eq(pushDevices.userId, userId));
+    await tx.delete(liveActivityDevices).where(eq(liveActivityDevices.userId, userId));
+    await unlinkAllFor(tx, userId);
     const orgs = await tx
       .select({ orgId: organizationMembers.orgId })
       .from(organizationMembers)
@@ -572,7 +646,11 @@ export async function setUserBlocked(
   });
   if (!done) return null;
   const { orgIds, ...state } = done;
-  for (const orgId of orgIds)
+  // A block ended every session above: no process serves a kept one (`caches.sessions`).
+  if (state.sessionsRevoked > 0) caches.sessions.clear();
+  for (const orgId of orgIds) {
+    caches.membership.delete(`${orgId}:${userId}`);
     await publishOrgEvent(deps.pubsub, { type: "membership.revoked", orgId, userId, quiet: true });
+  }
   return state;
 }

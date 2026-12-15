@@ -1,26 +1,30 @@
 import { checkServer, normalizeServer, type ServerCheck, serverHost } from "@agenteschat/client/lib/server";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Quiet } from "@/features/auth/AuthFlow";
+import { Quiet } from "@/features/auth/sign-in-parts";
 import { connectToServer, problemText } from "@/features/server";
+import { connectHandoff } from "@/lib/connect-handoff";
+import { PERF_BENCH } from "@/lib/perf-bench";
 import { ALLOW_HTTP, serverUrl, signedInServers } from "@/lib/server";
 import { connectPlan } from "@/lib/server-choice";
 import { useSession } from "@/providers/session";
 import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
 import { Button } from "@/ui/Button";
 import { haptics } from "@/ui/haptics";
-import { router } from "@/ui/navigation";
+import { landOn } from "@/ui/navigation";
 import { Text } from "@/ui/Text";
 
 /** How long the token's session gets to arrive before the screen says so (never a screen that waits forever). */
 const SIGN_IN_WAIT_MS = 15_000;
+const switching = connectHandoff(SIGN_IN_WAIT_MS);
 
 /**
  * A connect link, `agenteschat://connect?server=…[&token=…]` (the web app's QR code, the self-host setup):
  * the server is checked and shown under the question, on that server's own sky (dusk on a team's own: you see where
  * you are going), and nothing changes until the person confirms, so a QR code never points the app somewhere else on
- * its own. With a token, the app lands signed in.
+ * its own. With a token, the app lands signed in. Opened over the app or the sign-in, the system's back returns there;
+ * "Not now" (or Close, on a link that isn't one) leaves for the app's start either way.
  */
 export default function Connect() {
   const { t } = useTranslation();
@@ -50,7 +54,7 @@ export default function Connect() {
 
   // The token's session arrives a moment after the answer: into the app once it has.
   useEffect(() => {
-    if (signingIn && session.signedIn) router.replace("/");
+    if (signingIn && session.signedIn) landOn("/");
   }, [signingIn, session.signedIn]);
   useEffect(() => {
     if (!signingIn || session.signedIn) return;
@@ -61,12 +65,33 @@ export default function Connect() {
     return () => clearTimeout(timer);
   }, [signingIn, session.signedIn]);
 
-  const leave = () => router.replace(session.signedIn ? "/" : "/sign-in");
+  const confirmed = useRef(false);
+  const signIn = useCallback(async (server: string, token: string, pending?: Promise<boolean> | null) => {
+    if (confirmed.current) return;
+    confirmed.current = true;
+    setBusy(true);
+    const connect = () => connectToServer({ server, token });
+    const result = pending ?? (serverUrl() === server ? connect() : switching.start(server, token, connect));
+    if (await result.catch(() => false)) return setSigningIn(true);
+    haptics.warning();
+    setBusy(false);
+    setRefused(true);
+  }, []);
+
+  // A server switch recreates this screen. Only resume a request that was already confirmed,
+  // for this exact link on the new server. Measuring builds can also start one without a tap.
+  useEffect(() => {
+    if (!token || !check?.ok || confirmed.current) return;
+    const pending = check.server === serverUrl() ? switching.take(check.server, token) : null;
+    if (pending || PERF_BENCH) void signIn(check.server, token, pending);
+  }, [check, token, signIn]);
+
+  const leave = () => landOn(session.signedIn ? "/" : "/sign-in");
 
   if (!server)
     return (
-      <AuthScaffold title={t("mobile.auth.connect.notALink")} onBack={leave}>
-        <Button variant="primary" wide label={t("mobile.common.back")} onPress={leave} />
+      <AuthScaffold title={t("mobile.auth.connect.notALink")}>
+        <Button variant="primary" wide label={t("mobile.common.close")} onPress={leave} />
       </AuthScaffold>
     );
 
@@ -77,16 +102,11 @@ export default function Connect() {
 
   const confirm = async () => {
     if (!check?.ok) return;
+    if (token) return signIn(check.server, token);
     setBusy(true);
-    const ok = await connectToServer({ server: check.server, token });
-    if (token && ok) return setSigningIn(true);
-    if (token) {
-      haptics.warning();
-      setBusy(false);
-      return setRefused(true);
-    }
+    await connectToServer({ server: check.server });
     // Signed in there already: its workspaces; otherwise its sign-in.
-    router.replace(signedInServers().includes(check.server) ? "/" : "/sign-in");
+    landOn(signedInServers().includes(check.server) ? "/" : "/sign-in");
   };
 
   const problem = check && !check.ok ? t(problemText(check.problem, target), { host }) : null;
@@ -99,7 +119,6 @@ export default function Connect() {
       subtitle={host}
       subtitleStrong
       skyHost={host}
-      onBack={leave}
       agentMode={!check || busy || signingIn ? "run" : "idle"}
     >
       {plan.signOut && !stuck ? (
@@ -113,7 +132,7 @@ export default function Connect() {
         </Text>
       ) : null}
       {stuck ? (
-        <Button variant="primary" wide label={t("mobile.common.continue")} onPress={() => router.replace("/sign-in")} />
+        <Button variant="primary" wide label={t("mobile.common.continue")} onPress={() => landOn("/sign-in")} />
       ) : problem ? (
         <Button variant="primary" wide label={t("mobile.common.retry")} onPress={() => setAttempt((a) => a + 1)} />
       ) : (

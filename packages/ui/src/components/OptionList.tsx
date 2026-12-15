@@ -1,6 +1,8 @@
 import { RadioGroup as RRadioGroup } from "radix-ui";
-import { Fragment, type ReactNode } from "react";
+import { type ButtonHTMLAttributes, Fragment, type ReactNode, useId } from "react";
 import { cx } from "../cx";
+import { Icon, type IconName } from "../icons/Icon";
+import { Chip } from "./Chip";
 import { useLocked } from "./Field";
 
 export interface OptionListItem<V extends string> {
@@ -10,7 +12,7 @@ export interface OptionListItem<V extends string> {
   tag?: ReactNode;
   /** One short line under the title. */
   description?: ReactNode;
-  /** Before the text: an illustration (`AutonomyPixels`), an icon, an avatar. Without it, a radio dot. */
+  /** Before the text: an illustration (`AutonomyPixels`), an icon, an avatar. No radio dot: the chosen one's border says it. */
   leading?: ReactNode;
   /** Shown but not choosable now (say why in `description`). */
   disabled?: boolean;
@@ -20,6 +22,8 @@ export interface OptionListItem<V extends string> {
   side?: ReactNode;
   /** Its settings, under the row while it is the one chosen, aligned with the row's text. */
   children?: ReactNode;
+  /** List only: its level in a tree (0 at the top), one thin guide line per level before it, as a file tree. */
+  depth?: number;
 }
 
 export interface OptionListProps<V extends string> {
@@ -34,12 +38,13 @@ export interface OptionListProps<V extends string> {
    * `rows` (default): full-width rows. `cards`: side by side, the illustration
    * on top; the chosen card's
    * settings go under all of them. One column on narrow screens. `tiles`: two
-   * per row, the leading icon on the title's line.
+   * per row, the leading icon on the title's line. `list`: plain compact rows (a list of places to pick, a
+   * folder tree), no borders, a quiet hover and chosen background.
    */
-  layout?: "rows" | "cards" | "tiles";
+  layout?: "rows" | "cards" | "tiles" | "list";
   /**
    * Rows only: the chosen row and its settings are one card, the
-   * settings full width under a hairline; rows with a leading keep their radio dot too.
+   * settings full width under a hairline.
    */
   attached?: boolean;
   className?: string;
@@ -49,7 +54,7 @@ export interface OptionListProps<V extends string> {
  * A vertical list of choices as full-width rows of the same height, one left
  * edge, neutral selection (e.g. a mission's Autonomia and Quem faz o
  * trabalho). Radix RadioGroup: `role="radio"` rows, one tab stop, arrow
- * keys move and select. A row leads with its illustration, or a radio dot.
+ * keys move and select. A row may lead with its illustration; no radio dot, the chosen row's border marks it.
  * The chosen row can carry its own settings (`children`) right under it.
  */
 export function OptionList<V extends string>({
@@ -65,7 +70,8 @@ export function OptionList<V extends string>({
   const locked = useLocked();
   const cards = layout === "cards";
   const tiles = layout === "tiles";
-  const card = attached && !cards && !tiles;
+  const list = layout === "list";
+  const card = attached && !cards && !tiles && !list;
   const item = (o: OptionListItem<V>) => (
     <RRadioGroup.Item
       key={o.value}
@@ -73,9 +79,12 @@ export function OptionList<V extends string>({
       disabled={o.disabled}
       className={cx("ac-optrow", o.leading ? "ac-optrow--lead" : undefined)}
     >
-      {(!o.leading || card) && <span className="ac-optrow__dot" aria-hidden="true" />}
+      {list &&
+        Array.from({ length: o.depth ?? 0 }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: one guide per level, never reordered
+          <span key={i} className="ac-optrow__guide" aria-hidden="true" />
+        ))}
       {o.leading && <span className="ac-optrow__lead">{o.leading}</span>}
-      {cards && o.leading && <span className="ac-optrow__dot ac-optrow__dot--corner" aria-hidden="true" />}
       <span className="ac-optrow__text">
         <span className="ac-optrow__title">
           {o.title}
@@ -94,6 +103,7 @@ export function OptionList<V extends string>({
         "ac-optlist",
         cards && "ac-optlist--cards",
         tiles && "ac-optlist--tiles",
+        list && "ac-optlist--list",
         (disabled || locked) && "ac-optlist--locked",
         card && "ac-optlist--attached",
         className,
@@ -130,5 +140,97 @@ export function OptionList<V extends string>({
         )
       )}
     </RRadioGroup.Root>
+  );
+}
+
+export interface OptionLinkItem {
+  /** Stable key, also the row's `data-option`. */
+  value: string;
+  title: ReactNode;
+  /** The way most people should take ("Recomendado"): a chip after the title. */
+  tag?: ReactNode;
+  /** One short line under the title. May hold a link: it stays clickable above the row's own button. */
+  description?: ReactNode;
+  /** Before the text: a provider's logo, an icon tile, an avatar. */
+  leading?: ReactNode;
+  /** Quiet words before the chevron ("Um login por agente"). */
+  side?: ReactNode;
+  /** In place of the chevron: `chevronDown` for a row that shows more rows here instead of opening steps. */
+  end?: IconName;
+  disabled?: boolean;
+  onSelect: () => void;
+  /** The row's button, beyond its click: focus and pointer handlers, `autoFocus`, `aria-expanded`. */
+  button?: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "onClick" | "disabled" | "children">;
+}
+
+/**
+ * A choice that opens its own steps (which app to bring a team from, which AI to connect, where to keep files): the
+ * `OptionList` row's look, each a button with a chevron at its end, the recommended way marked with a chip. Nothing
+ * stays chosen here: a pick moves on. The title is the button and stretches over the whole row, so a link in the
+ * description stays a link (a link can't sit inside a button).
+ */
+export function OptionLinks({
+  options,
+  className,
+  flat = false,
+  ...rest
+}: {
+  options: readonly OptionLinkItem[];
+  className?: string;
+  /**
+   * Flat rows, as a box's list: no card per row, a hairline between them, flush with the text around. The leading
+   * picture bare in its column (`--optlinks-lead` wide, 20 px by default), and what ends the row (`side`, the chevron)
+   * on the title's line, the description under them.
+   */
+  flat?: boolean;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+}) {
+  const id = useId();
+  return (
+    <ul className={cx("ac-optlist ac-optlinks", flat && "ac-optlinks--flat", className)} {...rest}>
+      {options.map((o) => {
+        const desc = o.description ? `${id}-${o.value}` : undefined;
+        // The chip sits outside the button: read with its line, so "Recomendado" is heard on the button too.
+        const tagId = o.tag ? `${id}-${o.value}-tag` : undefined;
+        const describedBy = [tagId, desc].filter(Boolean).join(" ") || undefined;
+        return (
+          <li
+            key={o.value}
+            data-option={o.value}
+            className={cx("ac-optrow ac-optrow--link", o.leading ? "ac-optrow--lead" : undefined)}
+            data-disabled={o.disabled ? "" : undefined}
+          >
+            {o.leading && <span className="ac-optrow__lead">{o.leading}</span>}
+            <span className="ac-optrow__text">
+              <span className="ac-optrow__title">
+                <button
+                  type="button"
+                  className="ac-optrow__hit"
+                  aria-describedby={describedBy}
+                  {...o.button}
+                  disabled={o.disabled}
+                  onClick={o.onSelect}
+                >
+                  {o.title}
+                </button>
+                {o.tag && (
+                  <Chip tone="info" className="ac-optrow__chip" id={tagId}>
+                    {o.tag}
+                  </Chip>
+                )}
+              </span>
+              {o.description && (
+                <span className="ac-optrow__desc" id={desc}>
+                  {o.description}
+                </span>
+              )}
+            </span>
+            {o.side && <span className="ac-optrow__side ac-optrow__side--link">{o.side}</span>}
+            <Icon name={o.end ?? "chevronRight"} size={16} className="ac-optrow__go" />
+          </li>
+        );
+      })}
+    </ul>
   );
 }

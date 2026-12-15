@@ -23,7 +23,14 @@ export type KeyPurpose =
   | "invitations"
   | "invitation-mail"
   | "routine-hooks"
-  | "github-app-manifest";
+  | "human-pass"
+  | "github-app-manifest"
+  | "github-account-link"
+  | "operator-input-digest"
+  | "browser-device-calls"
+  | "connector-media"
+  | "drive-public-link"
+  | "surface-sign-up";
 
 function deriveKey(masterSecret: string, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", masterSecret, "agentes.chat", `agentes.chat/${purpose}/v1`, 32));
@@ -132,6 +139,20 @@ export function inviteLinkToken(masterSecret: string, linkId: string): string {
   return createHmac("sha256", deriveKey(masterSecret, "invite-links")).update(linkId).digest("base64url");
 }
 
+/** A revocable Drive link: the database holds only its hash, and its managers can copy it again. */
+export function driveLinkToken(masterSecret: string, linkId: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "drive-public-link"))
+    .update(linkId)
+    .digest()
+    .subarray(0, 16)
+    .toString("base64url");
+}
+
+/** The signature of a link a vendor fetches a Drive file from for an hour (ADR 0170: Threads' and TikTok's media). */
+export function connectorMediaSignature(masterSecret: string, payload: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "connector-media")).update(payload).digest("base64url");
+}
+
 /**
  * The token of an email invitation (ADR 0090): an HMAC of its id, as a workspace's link, so its link can be copied
  * again and sending it again keeps it, while only its hash is stored.
@@ -152,6 +173,44 @@ export function invitationMailProof(masterSecret: string, invitationId: string):
 /** The token in a routine's webhook address (ADR 0106), made the same way from its hook's key id. */
 export function routineHookToken(masterSecret: string, keyId: string): string {
   return createHmac("sha256", deriveKey(masterSecret, "routine-hooks")).update(keyId).digest("base64url");
+}
+
+/**
+ * What stands for a tool call's input in the operator API (ADR 0056): an HMAC of a hash of the input, keyed by this
+ * server's secret and tied to the call's workspace, cut to 16 hex characters. Two calls of one workspace with equal
+ * inputs have the same digest; it compares with no other workspace's or server's, and leads back to nothing.
+ */
+export function operatorInputDigest(masterSecret: string, orgId: string, inputHash: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "operator-input-digest"))
+    .update(`${orgId}:${inputHash}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * The id of an outside chat's link request (ADR 0187 §11): the address typed there, sealed for this sender with this
+ * server's key, so the service hands it back with the emailed code and keeps nothing it can read.
+ */
+export function sealSurfaceAddress(masterSecret: string, externalId: string, email: string): string {
+  return aesGcmEncrypt(deriveKey(masterSecret, "surface-sign-up"), Buffer.from(email), `surface-sign-up|${externalId}`);
+}
+
+/** The address a request id holds, or null when it is another sender's, another server's or damaged. */
+export function openSurfaceAddress(masterSecret: string, externalId: string, requestId: string): string | null {
+  try {
+    const key = deriveKey(masterSecret, "surface-sign-up");
+    return aesGcmDecrypt(key, requestId, `surface-sign-up|${externalId}`).toString("utf8");
+  } catch (error) {
+    if (error instanceof SealedValueError) return null;
+    throw error;
+  }
+}
+
+/** A compact JWS (RFC 7515) of `claims` as a JWT, signed HS256 with the secret's UTF-8 bytes. */
+export function signJwtHs256(claims: Record<string, unknown>, secret: string): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part(claims)}`;
+  return `${signed}.${createHmac("sha256", secret).update(signed).digest("base64url")}`;
 }
 
 /** URL-safe random token, e.g. for invitation links. */

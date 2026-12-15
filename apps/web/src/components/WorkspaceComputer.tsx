@@ -20,15 +20,18 @@ import {
   useEtaNow,
   WORKSPACE_COMPUTER_KIND,
 } from "@agenteschat/client/lib/computer";
+import { maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { joinNames, lowerFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { namesComputers } from "@agenteschat/client/lib/machines";
 import { around, endSentence } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
+  AvatarStack,
   Button,
   Card,
   Chip,
+  CloseButton,
   ComputerIcon,
   ComputerPortrait,
   Icon,
@@ -41,6 +44,7 @@ import { Link, useMatchRoute } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { MachineChip } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
@@ -217,7 +221,7 @@ export function SetupWaitLines({ view, reader }: { view: SetupView; reader: Wait
   );
 }
 
-/** "4 CPUs · 8 GB de memória · 100 GB de disco", once the provisioner said. */
+/** "8 CPUs · 16 GB de memória · 200 GB de disco", once the provisioner said. */
 export function SetupFacts({ view }: { view: SetupView }) {
   const { t } = useTranslation();
   if (!view.specs) return null;
@@ -261,12 +265,7 @@ export function SetupWait({ view, reader, said }: { view: SetupView; reader: Wai
 function SetupChip({ view, machine }: { view: SetupView; machine: Machine | undefined }) {
   const { t } = useTranslation();
   if (view.phase !== "ready") return <Chip icon={PHASE_ICON[view.phase]}>{t(view.chipKey)}</Chip>;
-  const online = machine?.online ?? false;
-  return (
-    <Chip icon={online ? "check" : "dash"} className="machine-chip">
-      {online ? t("machines.online") : t("machines.offline")}
-    </Chip>
-  );
+  return <MachineChip online={machine?.online ?? false} maintenance={maintenanceOf(machine)} />;
 }
 
 /** The workspace's computer row of the list, once the provisioner made it. */
@@ -319,11 +318,11 @@ export function WorkspaceComputerCard({ view }: { view: SetupView }) {
       <Egress machine={machine} />
       {machine && machine.agents.length > 0 && (
         <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span className="row" style={{ gap: 4 }}>
+          <AvatarStack>
             {machine.agents.slice(0, 8).map((a) => (
               <AgentAvatar key={a.id} agentId={a.id} size="sm" name={a.name} />
             ))}
-          </span>
+          </AvatarStack>
           <span className="small muted">
             {t("machines.usedBy", {
               names: joinNames(
@@ -379,11 +378,11 @@ export function ComputerSetupNotice() {
           <b>{t(modeKey(org, setupNoticeTitleKey(view)), { org: org.name })}</b>
           {line && <span>{line}</span>}
         </span>
-        <span className="outage__crew">
+        <AvatarStack className="outage__crew">
           {waiting.slice(0, 4).map((a) => (
             <AgentAvatar key={a.id} agentId={a.id} name={a.name} size="sm" state="idle" labelled />
           ))}
-        </span>
+        </AvatarStack>
         <span className="outage__acts">
           <Button asChild variant="ghost" size="sm">
             <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }}>
@@ -391,13 +390,9 @@ export function ComputerSetupNotice() {
             </Link>
           </Button>
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
+        <CloseButton
+          label={t("computerSetup.notice.hide")}
           className="outage__close"
-          aria-label={t("computerSetup.notice.hide")}
           onClick={() => {
             storage.set(STORAGE_KEYS.setupNoticeHidden, key);
             setHidden(key);

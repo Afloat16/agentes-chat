@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { LiveConsult, LiveRun, LiveWork, Message, RunConsultation, SecretRequest } from "@agenteschat/client";
-import { activitySentence, barElapsed, barFaces, barWords } from "@agenteschat/client/lib/activity";
+import { activitySentence, barElapsed, barFaces, barWords, facesOf } from "@agenteschat/client/lib/activity";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
 import { runAround, runPosition } from "@agenteschat/client/lib/chat";
 import { consultBlocksNearEnd, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { formatInt } from "@agenteschat/client/lib/format";
 import { issueTakenOf, issueWorkOf } from "@agenteschat/client/lib/issues";
+import { isEventLine } from "@agenteschat/client/lib/notices";
 import {
   latestSecret,
   secretClosedBy,
@@ -19,8 +20,10 @@ import { secretOutcome } from "@agenteschat/client/lib/secret-words";
 import { toolCalls, toolNow, toolPhrase, toolWhy } from "@agenteschat/client/lib/work";
 import {
   AGENT_WORDS_MIN,
+  aboutFits,
   artifactsOf,
   awayRun,
+  blocksOf,
   buildRows,
   consultationsOf,
   eventLineOf,
@@ -48,6 +51,7 @@ import {
   reactionName,
   reactionPills,
   readMark,
+  readMessageAsOne,
   standsAlone,
   stoppableInLine,
   TABLE_COL_MAX,
@@ -60,6 +64,7 @@ import {
   workingEntries,
   workStepsOf,
 } from "../../src/features/chat/logic";
+import { type Row, visibleTurn } from "../../src/features/chat/screen/rows";
 import {
   outputTail,
   recentTurn,
@@ -74,10 +79,13 @@ import {
   withOpacity,
 } from "../../src/features/chat/turn";
 import { pacedClock } from "../../src/features/shared/logic";
+import { chatScreenSource } from "./chat-screen-source";
 import { at, message, translator } from "./fixtures";
 
 /** A screen's source, for the wiring a test can't render (React Native). */
 const source = (path: string) => Bun.file(new URL(`../../src/${path}`, import.meta.url).pathname).text();
+/** People typing, as `typingIn` gives them. */
+const typing = (...ids: string[]) => ids.map((id) => ({ id, kind: "typing" as const }));
 
 describe("timeline", () => {
   test("top-level messages and loaded thread replies, in time order, no duplicates", () => {
@@ -167,19 +175,40 @@ describe("timeline", () => {
     expect(runAround("mid", true, true)).toBe("solo");
   });
 
-  test("my row takes its place in the run: the bubble's corners and the time under the run's last", async () => {
-    expect(await source("features/chat/ChatScreen.tsx")).toContain(
-      "run={runPosition(item.grouped, item.continued ?? false)}",
+  test("VoiceOver groups plain words and leaves a row's actions individually reachable", () => {
+    const plain = message({ id: "m", meta: {} });
+    expect(readMessageAsOne(plain, false, false)).toBe(true);
+    expect(readMessageAsOne(plain, true, false)).toBe(false);
+    expect(readMessageAsOne(plain, false, true)).toBe(false);
+    expect(readMessageAsOne({ ...plain, meta: { approvalId: "a" } }, false, false)).toBe(false);
+    expect(readMessageAsOne({ ...plain, body: "See https://example.com" }, false, false)).toBe(false);
+  });
+
+  test("in a group each speaker starts a new byline and a divider breaks both neighbouring joins", () => {
+    const rows = buildRows(
+      ["lia", "lia", "lia", "me", "me", "ada", "lia"].map((id, i) =>
+        message({
+          id: String(i),
+          createdAt: new Date(1_800_000_000_000 + i * 1000).toISOString(),
+          author: id === "ada" ? { type: "agent", id } : { type: "person", id },
+        }),
+      ),
     );
-    const row = await source("features/chat/MessageRow.tsx");
-    expect(row).toContain("BUBBLE_RUN[run]");
-    expect(row).toContain('(run === "end" || run === "solo")');
+    const positions = (all: Row[]) =>
+      all
+        .map(visibleTurn)
+        .flatMap((row) => (row.kind === "message" ? [runPosition(row.grouped, row.continued ?? false)] : []));
+    expect(positions(rows)).toEqual(["start", "mid", "end", "start", "end", "solo", "solo"]);
+    // The day divider and the first two messages are followed by the unread boundary.
+    const split: Row[] = [...rows.slice(0, 3), { kind: "unseen", key: "new" }, ...rows.slice(3)];
+    expect(positions(split)).toEqual(["start", "end", "solo", "start", "end", "solo", "solo"]);
+    expect(split.map(visibleTurn)[4]).toMatchObject({ grouped: false, above: undefined });
   });
 
   test("reading marks read up to the message posted last, wherever its place, and counts a reply placed above as new", async () => {
-    const screen = await source("features/chat/ChatScreen.tsx");
+    const screen = chatScreenSource();
     expect(screen).toContain("const postedNow = useMemo(() => lastPostedId(list), [list]);");
-    expect(screen).toContain("if (peeking || !member || !postedNow) return;");
+    expect(screen).toContain("if (peeking || !focused || !inFront || !member || !postedNow) return;");
     expect(screen).toContain("unseenBelow(scrollRows, seenKey, seenPostedId)");
   });
 
@@ -242,13 +271,13 @@ describe("what a message carries", () => {
     expect(
       artifactsOf({ artifacts: [{ id: "f1", version: 2, title: "Relatório" }, { id: "f2", deleted: true }, {}] }),
     ).toEqual([
-      { id: "f1", version: 2, title: "Relatório", deleted: false },
+      { id: "f1", title: "Relatório", deleted: false },
       { id: "f2", title: "", deleted: true },
     ]);
     // A picture's size, when the server read it, rides along.
     expect(
       artifactsOf({ artifacts: [{ id: "p1", version: 1, title: "farol.png", width: 1024, height: 1536 }] }),
-    ).toEqual([{ id: "p1", version: 1, title: "farol.png", deleted: false, width: 1024, height: 1536 }]);
+    ).toEqual([{ id: "p1", title: "farol.png", deleted: false, width: 1024, height: 1536 }]);
   });
 });
 
@@ -351,7 +380,7 @@ describe("working line", () => {
     const personName = (id: string) => people[id];
     const agents = ["atlas", "ada", "infra"].map((agentId) => run({ runId: `r-${agentId}`, agentId }));
     // Someone the directory doesn't know (gone from the workspace) isn't named.
-    const entries = workingEntries(agents, [], name, ["u1", "u2", "u3", "gone"], personName);
+    const entries = workingEntries(agents, [], name, typing("u1", "u2", "u3", "gone"), personName);
     expect(entries.map((e) => `${e.type}:${e.id}`)).toEqual([
       "agent:atlas",
       "agent:ada",
@@ -362,15 +391,120 @@ describe("working line", () => {
     ]);
     expect(activitySentence(t, entries)).toBe("Atlas e mais 2 estão trabalhando · Marina e mais 2 estão digitando…");
     expect(barFaces(entries).map((e) => e.id)).toEqual(["atlas", "ada", "u1"]);
-    expect(activitySentence(t, workingEntries([], [], name, ["u1"], personName))).toBe("Marina está digitando…");
+    expect(activitySentence(t, workingEntries([], [], name, typing("u1"), personName))).toBe("Marina está digitando…");
+  });
+
+  test("someone recording a voice message joins the people's sentence as on the web: last, after who types", async () => {
+    const [pt, en] = await Promise.all([translator("pt-BR"), translator("en")]);
+    const people: Record<string, string> = { u1: "Marina", u2: "Rui", u3: "Gabi" };
+    const personName = (id: string) => people[id];
+    const voice = (...ids: string[]) => ids.map((id) => ({ id, kind: "voice" as const }));
+    const alone = workingEntries([], [], name, voice("u1"), personName);
+    expect(activitySentence(pt, alone)).toBe("Marina está gravando áudio…");
+    expect(activitySentence(en, alone)).toBe("Marina is recording audio…");
+    expect(activitySentence(pt, workingEntries([], [], name, voice("u1", "u2", "u3"), personName))).toBe(
+      "Marina e mais 2 estão gravando áudio…",
+    );
+    const mixed = workingEntries([], [], name, [...typing("u1"), ...voice("u2")], personName);
+    expect(activitySentence(pt, mixed)).toBe("Marina está digitando · Rui está gravando áudio…");
+    expect(barWords(pt, mixed)).toEqual(["", "", "Marina", " está digitando", " · ", "Rui", " está gravando áudio…"]);
+    // Both at it: each group shows its own faces after its mark, and nobody's face leads the line.
+    expect(barFaces(mixed)).toEqual([]);
+    expect(facesOf(mixed, "typing").map((e) => e.id)).toEqual(["u1"]);
+    expect(facesOf(mixed, "recordingVoice").map((e) => e.id)).toEqual(["u2"]);
+    const withAgent = workingEntries([run({ runId: "r", agentId: "ada" })], [], name, voice("u1"), personName);
+    expect(activitySentence(pt, withAgent)).toBe("Ada está trabalhando · Marina está gravando áudio…");
+    // Names cut short keep to what they drew, as who types' do.
+    expect(lineFit({ agents: 60.2, recorders: 41.5 }, true)).toEqual({ agents: 61, recorders: 42 });
+  });
+
+  test("the line draws the bars where the dots are, each verb with its own mark beside the other, nothing empty before them", async () => {
+    const lines = await source("features/chat/LiveRows.tsx");
+    const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
+    // The agents' line holds agents alone: no dots, no person's face, nobody typing beside them.
+    expect(line).not.toContain("TypingDots");
+    expect(line).not.toContain("typing");
+    expect(line).toContain("const entries = workingEntries(runs, consults, agentName);");
+    // People typing or recording are their own line above the composer: their mark and words, no faces.
+    const typers = lines.slice(lines.indexOf("export function TypingLine("), lines.indexOf("// The phrase turns"));
+    expect(typers).toContain("{someoneTypes(entries) && !bothAtIt(entries) ? <TypingDots color={c.muted} /> : null}");
+    expect(typers).not.toContain("Face");
+    // A bare line on the conversation's ground: no glass pill, no band sweeping behind it, the faces' plates the
+    // ground's own color.
+    expect(line).not.toContain("<Dither");
+    expect(line).not.toContain("glassSolid");
+    expect(line).toContain("const plate = [styles.tok, { backgroundColor: c.bg }];");
+    // The requests' lines over the composer are as bare.
+    const asks = await source("features/chat/asks.tsx");
+    const askLines = asks.slice(asks.indexOf("export function AskBar("), asks.indexOf("const styles"));
+    expect(askLines).not.toContain("glassSolid");
+    expect(askLines).not.toContain("<Sky");
+    expect(line).toContain("{faces.length > 0 ? (");
+    const words = lines.slice(lines.indexOf("function BarWords("), lines.indexOf("function TypingDots("));
+    expect(words).not.toContain("faces");
+    expect(words).toContain("<RecordingBars color={c.muted} />");
+    expect(words).toContain("<TypingDots color={c.muted} />");
+    // Short of room, the second group takes a line of its own: every verb stays whole.
+    expect(words).toContain("typing && recording ? styles.wrap : undefined");
+    // Still with Reduce Motion, in the voice wave's look.
+    const bars = lines.slice(lines.indexOf("function RecordingBars("), lines.indexOf("function TypingDots("));
+    expect(bars).toContain("reduced ? still :");
+    expect(lines).toContain("bar: { width: 3, height: 12, borderRadius: 1.5, opacity: 0.7 },");
+  });
+
+  test("opening any conversation tells the server, as the web does: its agent gets ready", async () => {
+    const data = (await source("features/chat/screen/useChatData.ts")).replace(/\s+/g, " ");
+    expect(data).toContain("if (focused && readable) connection?.sendOpen(channelId, threadId);");
+  });
+
+  test("the field focused and an agent picked after @ tell the server, as the web does: its computer may wake", async () => {
+    const data = (await source("features/chat/screen/useChatData.ts")).replace(/\s+/g, " ");
+    expect(data).toContain("connection?.sendIntent(channelId, threadId, signal, agentId)");
+    const send = (await source("features/chat/screen/useChatSend.tsx")).replace(/\s+/g, " ");
+    expect(send).toContain('onAgent={(agentId) => sendIntent("mention", agentId)}');
+    expect(send).toContain('const onFocusField = useCallback(() => sendIntent("focus"), [sendIntent]);');
+    const dock = (await source("features/chat/screen/ChatDock.tsx")).replace(/\s+/g, " ");
+    expect(dock).toContain("onFocusField={onFocusField}");
+    const picker = (await source("features/chat/MentionPicker.tsx")).replace(/\s+/g, " ");
+    expect(picker).toContain('if (o.type === "agent") onAgent?.(o.id); pick(o.handle);');
+    const field = (await source("ui/Composer.tsx")).replace(/\s+/g, " ");
+    expect(field).toContain("setFocused(true); onFocusField?.();");
+  });
+
+  test("the phone tells the conversation while it records (held or hands free, not paused) and while the take uploads", async () => {
+    const take = await source("features/voice/useVoiceTake.ts");
+    const tick = take.slice(take.indexOf("const tick = useCallback("), take.indexOf("const record = useCallback("));
+    expect(tick).toContain('if (phaseNow === "hold" || phaseNow === "locked") targetRef.current.onRecording?.();');
+    const screen = chatScreenSource();
+    // Recording never waits on what was just written (an agent asked in it waits for the take); the upload's frames do.
+    expect(screen).toContain(
+      'const onRecording = useCallback(() => sendTyping(threadId, undefined, "voice"), [sendTyping, threadId]);',
+    );
+    // Through the field's own component, which keeps what it is handed (`ChatComposer`).
+    const field = screen.slice(screen.indexOf("const ChatComposer = memo("), screen.indexOf("function ToLatest("));
+    expect(field).toContain("afterSend: onVoiceSent,\n    onRecording,\n  });");
+    expect(screen).toContain("!m.meta?.voiceAccepted &&");
+    expect(screen).toContain('const timer = setInterval(() => sendTyping(threadId, undefined, "voice", true), 1000);');
+    const live = (await source("features/chat/live.ts")).replace(/\s+/g, " ");
+    expect(live).toContain("throttle(Date.now(), text, kind, keepAlive)");
+    // Its message ends the line, also one too big for its event (`applyTypingEvent`, apps/web/test/live.test.ts).
+    expect(live).toContain("const typing = applyTypingEvent(state.typing, event, action.at);");
   });
 
   test("beside a long name typing, the agents' words give way first and leave whole when only a sliver would show", async () => {
     const t = await translator("en");
     const people: Record<string, string> = { u1: "Maria Fernanda Albuquerque" };
-    const entries = workingEntries([run({ runId: "r", agentId: "ada" })], [], name, ["u1"], (id) => people[id]);
+    const entries = workingEntries([run({ runId: "r", agentId: "ada" })], [], name, typing("u1"), (id) => people[id]);
     // The shared pieces, in the order they give way: the agents' words (and their " · "), then the names.
-    expect(barWords(t, entries)).toEqual(["Ada is working", " · ", "Maria Fernanda Albuquerque", " is typing…"]);
+    expect(barWords(t, entries)).toEqual([
+      "Ada is working",
+      " · ",
+      "Maria Fernanda Albuquerque",
+      " is typing…",
+      "",
+      "",
+      "",
+    ]);
     // What iOS drew of each: a cut-off "A" beside someone typing leaves, " · " with it.
     expect(lineFit({ agents: 4.7, typers: 170.3 }, true)).toEqual({ agents: null, typers: 171 });
     expect(lineFit({ agents: AGENT_WORDS_MIN }, true).agents).toBe(AGENT_WORDS_MIN);
@@ -390,7 +524,7 @@ describe("working line", () => {
   });
 
   test("the phrase turns as on the web: only the one shown and the one leaving are drawn, each shown whole", () => {
-    const words = (agents: string): LineWords => [agents, "", "", ""];
+    const words = (agents: string): LineWords => [agents, "", "", "", "", "", ""];
     const drawn = ({ was, now }: PhraseTurn) => [was, now].flatMap((w) => (w ? [w[0]] : []));
     const first: PhraseTurn = { now: words("Ada is working…"), was: null, n: 0, since: 1_000 };
     // A fast tool's start turns it...
@@ -416,7 +550,7 @@ describe("working line", () => {
   });
 
   test("a leaving phrase is drawn only during its crossfade, never under Reduce Motion, so it can't come back whole", () => {
-    const words = (agents: string): LineWords => [agents, "", "", ""];
+    const words = (agents: string): LineWords => [agents, "", "", "", "", "", ""];
     const turned: PhraseTurn = {
       now: words("Ada is working…"),
       was: words("Ada is checking GitHub…"),
@@ -436,17 +570,18 @@ describe("working line", () => {
   test("one agent on its own shows how long it has been at it, as on the web; several, or a question out, don't", async () => {
     const [pt, en] = await Promise.all([translator("pt-BR"), translator("en")]);
     const now = 1_000_000;
-    const ada = run({ runId: "r", agentId: "ada", status: "running", startedAt: now - 16_400 });
+    const ada = run({ runId: "r", agentId: "ada", status: "running", startedAt: now - 75_400 });
     const one = workingEntries([ada], [], name);
-    expect(barElapsed(pt, one, [ada], now)).toBe("16 s");
-    expect(barElapsed(en, one, [ada], now)).toBe("16s");
-    expect(barElapsed(pt, one, [ada], now + 49_000)).toBe("1 min 5 s");
-    expect(barElapsed(en, one, [ada], now - 15_000)).toBeNull();
+    expect(barElapsed(pt, one, [ada], now)).toBe("1 min");
+    expect(barElapsed(en, one, [ada], now)).toBe("1 min");
+    expect(barElapsed(pt, one, [ada], now + 60_000)).toBe("2 min");
+    // Its first minute shows no time.
+    expect(barElapsed(en, one, [ada], now - 16_000)).toBeNull();
     // Someone typing beside it doesn't take its time away, nor does a turn of its own that failed before.
-    const typing = workingEntries([ada], [], name, ["u1"], () => "Marina");
-    expect(barElapsed(en, typing, [ada], now)).toBe("16s");
-    const failed = run({ runId: "r0", agentId: "ada", status: "failed", startedAt: now - 90_000 });
-    expect(barElapsed(en, workingEntries([failed, ada], [], name), [failed, ada], now)).toBe("16s");
+    const typingToo = workingEntries([ada], [], name, typing("u1"), () => "Marina");
+    expect(barElapsed(en, typingToo, [ada], now)).toBe("1 min");
+    const failed = run({ runId: "r0", agentId: "ada", status: "failed", startedAt: now - 300_000 });
+    expect(barElapsed(en, workingEntries([failed, ada], [], name), [failed, ada], now)).toBe("1 min");
     const atlas = run({ runId: "r2", agentId: "atlas", status: "running", startedAt: now - 30_000 });
     expect(barElapsed(en, workingEntries([ada, atlas], [], name), [ada, atlas], now)).toBeNull();
     const asking: LiveConsult = {
@@ -462,15 +597,15 @@ describe("working line", () => {
     expect(barElapsed(en, workingEntries([ada], [asking], name), [ada], now)).toBeNull();
   });
 
-  test("left on its own mid-turn, an agent's seconds are right from the first draw and step evenly: one clock, read afresh as the line narrows", async () => {
+  test("left on its own mid-turn, an agent's time is right from the first draw and turns on the clock's reads: one clock, read afresh as the line narrows", async () => {
     const en = await translator("en");
     const U = 1_000_000;
-    const ada = run({ runId: "r", agentId: "ada", status: "running", startedAt: U - 148_700 });
+    const ada = run({ runId: "r", agentId: "ada", status: "running", startedAt: U - 87_700 });
     // Atlas is done. With two at work the clock moved once a minute, so it can be 50 s old: the new pace reads it afresh.
     const alone = workingEntries([ada], [], name);
     let clock = pacedClock({ every: 60_000, now: U - 50_000 }, 1000, U);
     const shown = [{ at: U, took: barElapsed(en, alone, [ada], clock.now) }];
-    expect(shown[0]?.took).toBe("2m 28s");
+    expect(shown[0]?.took).toBe("1 min");
     // Each second its interval reads the time; an event redraws the line in between (every 2.6 s here).
     const reads = Array.from({ length: 12 }, (_, k) => U + 4 + (k + 1) * 1000);
     const turns = Array.from({ length: 4 }, (_, k) => U + 4 + (k + 1) * 2600);
@@ -479,7 +614,8 @@ describe("working line", () => {
       const took = barElapsed(en, alone, [ada], clock.now);
       if (took !== shown.at(-1)?.took) shown.push({ at, took });
     }
-    expect(shown.slice(1, -1).map((s, i) => (shown[i + 2]?.at ?? 0) - s.at)).toEqual(Array(11).fill(1000));
+    // 90 s of work falls between the read at +2 s and the redraw at +2.6 s: the minute turns at the next read.
+    expect(shown.slice(1)).toEqual([{ at: U + 3004, took: "2 min" }]);
     // The line shows that clock, never a time read at each draw.
     const lines = await source("features/chat/LiveRows.tsx");
     const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
@@ -493,42 +629,47 @@ describe("working line", () => {
     const atlas = run({ runId: "s", agentId: "atlas" });
     expect(barWords(en, workingEntries([ada], [], name), markName)[0]).toBe(markName("Ada"));
     expect(barWords(en, workingEntries([ada, atlas], [], name))[0]).toBe("Ada and Atlas are working…");
-    // The agents at work lead it with their faces (no orbit).
+    // Whoever does the work leads it with its face in its aura (`AgentFace` at work, not the pixel orbit); the stack's
+    // small faces are the others.
     const lines = await source("features/chat/LiveRows.tsx");
     const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
-    expect(line).toContain("const faces = barFaces(entries);");
+    expect(line).toContain("const faces = talk ? [] : barFaces(entries).filter((e) => e !== lead);");
+    expect(line).toContain("const leadFace = talk ? TALK_FACE : LEAD_FACE;");
+    expect(line).toContain("auraSize={leadFace}");
     expect(line).not.toContain("PixelOrbit");
   });
 
   test("the line speaks for one agent at work: its step, its time right after it, and its stop", async () => {
     const en = await translator("en");
     const now = 1_000_000;
-    const ada = run({ runId: "r", agentId: "ada", status: "running", startedAt: now - 16_000 });
+    const ada = run({ runId: "r", agentId: "ada", status: "running", startedAt: now - 76_000 });
     const atlas = run({ runId: "s", agentId: "atlas", status: "running" });
     const alone = workingEntries([ada], [], name);
     expect(awayRun(alone, [ada])?.runId).toBe("r");
-    expect(barElapsed(en, alone, [ada], now)).toBe("16s");
+    expect(barElapsed(en, alone, [ada], now)).toBe("1 min");
     expect(lineStops(alone, [ada], () => true).map((r) => r.runId)).toEqual(["r"]);
     // Two agents at work: the line can't say whose time or stop.
     const both = workingEntries([ada, atlas], [], name);
     expect(awayRun(both, [ada, atlas])).toBeUndefined();
     expect(lineStops(both, [ada, atlas], () => true)).toEqual([]);
     // The step takes its own width, so its time follows the words instead of floating after a fixed gap; short of room
-    // it gives way first. The name is never cut: no line cap, no width cap, it wraps.
+    // it gives way first. The name keeps its width on one line (up to half the line, then "…"): a share of the step's
+    // shrinking wrapped it onto a second line and back as the step turned.
     const lines = await source("features/chat/LiveRows.tsx");
     expect(lines).toContain("barStep: { flexShrink: 1000, minWidth: 0 },");
-    expect(lines).toContain("awayName: { flexShrink: 1 },");
+    expect(lines).toContain('awayName: { flexShrink: 0, maxWidth: "50%" },');
     const away = lines.slice(lines.indexOf("function AwayStep("), lines.indexOf("const TURN"));
-    expect(away.slice(0, away.indexOf("{name}"))).not.toContain("numberOfLines");
+    expect(away.slice(0, away.indexOf("{name}"))).toContain("numberOfLines={1}");
     // No "Ver": no row to go back to while it works. "Parar", the word, is the one stop: the composer keeps only its send.
     const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
     expect(line).not.toContain("seeable");
     expect(line).toContain("const stopHere = stop?.runs ?? [];");
-    expect(line).toContain('<LineStop runs={stopHere} onStop={stop.onStop} place="word" />');
-    const screen = await source("features/chat/ChatScreen.tsx");
-    expect(screen).toContain(
-      "const working = useMemo<ComposerWorking | null>(() => (busyRuns.length === 0 ? null : {}), [busyRuns]);",
+    expect(line).toContain(
+      '<LineStop runs={stopHere} onStop={stop.onStop} place="word" variant={talk ? "small" : LINE_VARIANT} />',
     );
+    const screen = chatScreenSource();
+    expect(screen).toContain("const busy = busyRuns.length > 0;");
+    expect(screen).toContain("const working = useMemo<ComposerWorking | null>(() => (busy ? {} : null), [busy]);");
   });
 
   test("no row of its own while it works, writing or not: the line speaks; the reply rises in whole once posted", async () => {
@@ -536,7 +677,7 @@ describe("working line", () => {
     expect(lines).not.toContain("TurnRow");
     expect(lines).not.toContain("RevealText");
     expect(lines).not.toContain("WaitLine");
-    const screen = await source("features/chat/ChatScreen.tsx");
+    const screen = chatScreenSource();
     expect(screen).not.toContain('kind: "run"');
     expect(screen).toContain("entering={isFresh(item.key) ? ENTER : undefined}");
     // 24 points drawn, 44 to the finger.
@@ -725,6 +866,10 @@ describe("markdown", () => {
     expect(blocks[3]).toMatchObject({ kind: "bullet", ordinal: "2" });
     expect(blocks[5]).toEqual({ kind: "code", lang: "ts", text: "const a = 1;" });
   });
+  test("blocks: consecutive quote lines are one quote, a bare > a paragraph break inside it", () => {
+    expect(blocksOf("> a\n>\n> b")).toEqual([{ kind: "quote", inline: [{ kind: "text", text: "a\n\nb" }] }]);
+    expect(blocksOf(">\n> só\n>\nDepois.").map((b) => b.kind)).toEqual(["quote", "paragraph"]);
+  });
   test("blocks: <details> is one collapsed block whose body stays Markdown; a fenced one is code (ADR 0147)", () => {
     const blocks = parseBlocks(
       "Falta dar acesso.\n<details>\n<summary>Detalhes</summary>\n\nO app recebeu `403`.\n```\n</details>\n```\n</details>\nPronto.",
@@ -866,6 +1011,37 @@ describe("an agent's question (ask_user)", () => {
     expect(hidesBody(message({ id: "a2", author: { type: "agent", id: "dev" }, meta: { actionCard: connect } }))).toBe(
       false,
     );
+    // Why an agent gave no answer (`tellNoReply`): the message's words lead the Open card, never said twice.
+    const noReply = { kind: "open_page", forUserId: null, params: { page: "agent", agentId: "ada", why: "" } };
+    expect(
+      hidesBody(
+        message({
+          id: "a4",
+          author: { type: "agent", id: "lodi" },
+          body: "Your messages got no answer today.",
+          meta: { actionCard: noReply, bodyCode: "no_reply_mention_only" },
+        }),
+      ),
+    ).toBe(true);
+    // An Open card with its own line says it all: its fallback ("Open a screen") isn't printed above it.
+    const opens = { ...noReply, params: { page: "roles", why: "Os cargos." } };
+    expect(hidesBody(message({ id: "a5", author: { type: "agent", id: "lodi" }, meta: { actionCard: opens } }))).toBe(
+      true,
+    );
+    // A rule card asks its question whole, for one rule as for instructions that disagree.
+    const rule = (key: string) => ({
+      kind: "rule_choice",
+      forUserId: null,
+      proposalIds: ["p1"],
+      choices: [
+        { key, accept: ["p1"], agentIds: [] },
+        { key: key === "line" ? "line" : "just", accept: [], agentIds: ["ada"] },
+      ],
+    });
+    const ruleRow = (key: string) =>
+      message({ id: "a6", author: { type: "agent", id: "lodi" }, meta: { actionCard: rule(key) } });
+    expect(hidesBody(ruleRow("all"))).toBe(true);
+    expect(hidesBody(ruleRow("line"))).toBe(true);
     // A stretch's pause card says who stopped and why itself (ADR 0089).
     const paused = { kind: "stretch_paused", state: "paused", reason: "runs", limit: 50, agentIds: ["ada"] };
     expect(hidesBody(message({ id: "a3", author: { type: "agent", id: "dev" }, meta: { actionCard: paused } }))).toBe(
@@ -899,6 +1075,26 @@ describe("asking an agent to implement an issue", () => {
     expect(standsAlone(line)).toBe(true);
     expect(issueTakenOf({ issueTaken: { issueId: "x" } })).toBeNull();
     expect(issueWorkOf(message({ id: "plain" }).meta)).toBeNull();
+  });
+
+  test("a line the workspace posts itself (a call's recap, the voice time used up) stands alone, with no sender", () => {
+    const recap = message({
+      id: "recap",
+      author: { type: "agent", id: "lodi" },
+      body: "Call recap: Standup",
+      meta: { bodyCode: "call_recap", bodyParams: { name: "Standup" }, callRecap: { v: 1 } },
+    });
+    const capped = message({
+      id: "capped",
+      author: { type: "agent", id: "lodi" },
+      body: "Voice time for this month is used up.",
+      meta: { bodyCode: "call_voice_capped", bodyParams: { date: "2027-01-01" } },
+    });
+    // An automatic line to the list (`isEventLine`: `EventLine` draws it), never a message under a face and a name.
+    for (const m of [recap, capped]) {
+      expect(standsAlone(m)).toBe(true);
+      expect(isEventLine(m.meta)).toBe(true);
+    }
   });
 });
 
@@ -1051,15 +1247,27 @@ describe("an agent's turn: nothing drawn while it works, its work kept for the r
 
   test("the saved reply finds the work its run did, heard a moment ago", () => {
     const items = turnItems(run({ runId: "r9", work: [call("1", "sentry_list_issues", false)] }));
-    rememberTurn("r9", { items, quotes: {}, at: 1000 });
+    rememberTurn("r9", { items, at: 1000 });
     expect(recentTurn("r9", 2000)?.items).toEqual(items);
     expect(recentTurn("r9", 1000 + 60_000)).toBeNull();
     expect(recentTurn("nope", 2000)).toBeNull();
   });
 
   test("a stopped reply: who stopped it and whether it was continued", () => {
-    expect(stoppedOf({ canceled: { byUserId: "u1" } })).toEqual({ byUserId: "u1", continuedRunId: null });
-    expect(stoppedOf({ canceled: true })).toEqual({ byUserId: null, continuedRunId: null });
+    const none = { byAgentId: null, code: null, continuedRunId: null };
+    expect(stoppedOf({ canceled: { byUserId: "u1" } })).toEqual({ ...none, byUserId: "u1" });
+    expect(stoppedOf({ canceled: true })).toEqual({ ...none, byUserId: null });
+    // The right hand at u1's word, or the system's cause.
+    expect(stoppedOf({ canceled: { byUserId: "u1", byAgentId: "lodi" } })).toEqual({
+      ...none,
+      byUserId: "u1",
+      byAgentId: "lodi",
+    });
+    expect(stoppedOf({ canceled: { byUserId: null, code: "run.agent_archived" } })).toEqual({
+      ...none,
+      byUserId: null,
+      code: "run.agent_archived",
+    });
     expect(stoppedOf({})).toBeNull();
     const next = withContinued({ canceled: { byUserId: "u1", text: "Oi" }, other: 1 }, "r2");
     expect(next).toEqual({ canceled: { byUserId: "u1", text: "Oi", continuedRunId: "r2" }, other: 1 });
@@ -1107,7 +1315,6 @@ describe("automatic lines (notices) and fast replies", () => {
       key: "chat.notice.routineHandoff",
       values: { routine: "Sentry diário" },
       detail: { content: "3 erros novos" },
-      pending: false,
       answer: false,
     });
     const fromOnly = eventLineOf(
@@ -1132,11 +1339,30 @@ describe("automatic lines (notices) and fast replies", () => {
       names,
     );
     expect(line).toMatchObject({
+      kind: "card",
+      icon: "github",
       key: "chat.notice.github.commentIssue",
       values: { who: "drive-by", number: "5", repo: "acme/app" },
       detail: { content: "Pode revisar?\n\nhttps://github.com/acme/app/issues/5" },
       answer: true,
     });
+  });
+
+  test("a GitHub check has a detail to open only when there are words or a link, and never requests an answer", () => {
+    const check = (text: string) =>
+      eventLineOf(agentMsg("check", { notice: { kind: "github_check", text, refs: { number: "7" } } }), names);
+    expect(check("")).toMatchObject({ kind: "notice", icon: "github", detail: null, answer: false });
+    expect(check("Tests failed")).toMatchObject({
+      kind: "card",
+      icon: "github",
+      detail: { content: "Tests failed" },
+      answer: false,
+    });
+  });
+
+  test("asking for a reply can be the only button on a GitHub card", () => {
+    const notice = { kind: "github_event", text: "", refs: { outside: "1" } };
+    expect(eventLineOf(agentMsg("ask", { notice }), names)).toMatchObject({ kind: "card", detail: null, answer: true });
   });
 
   test("another agent's answer and note say its name, not the agent-facing handle (no @)", () => {
@@ -1166,60 +1392,20 @@ describe("automatic lines (notices) and fast replies", () => {
     });
   });
 
-  test("an agent's follow-up: when it will be back and for what (Cancel while it is to come), then the line that woke it", () => {
-    // Today, so the line needs no day.
-    const at = new Date(new Date().setHours(12, 0, 0, 0)).toISOString();
-    const when = { time: (iso: string) => (iso === at ? "12:00" : "?"), locale: "pt-BR" };
-    const refs = { runId: "r1", at, about: "ver o CI" };
-    const set = eventLineOf(
-      agentMsg("n1", { notice: { kind: "follow_up", text: "Check CI run 42", refs: { ...refs, state: "pending" } } }),
-      names,
-      when,
-    );
-    expect(set).toEqual({
-      kind: "notice",
-      icon: "clock",
-      key: "chat.notice.followUp",
-      values: { name: "Ada", about: "ver o CI", time: "12:00", day: "" },
-      // Its note to itself is the agent's: nothing to open.
-      detail: null,
-      pending: true,
-      answer: false,
-    });
-    const canceled = eventLineOf(
-      agentMsg("n2", { notice: { kind: "follow_up", text: "x", refs: { ...refs, state: "canceled" } } }),
-      names,
-      when,
-    );
-    expect(canceled?.key).toBe("chat.notice.followUpCanceled");
-    expect(canceled?.pending).toBe(false);
-    const woke = eventLineOf(
-      agentMsg("n3", { notice: { kind: "follow_up", text: "x", refs: { ...refs, wake: "1", followUpId: "n1" } } }),
-      names,
-      when,
-    );
-    expect(woke).toMatchObject({ key: "chat.notice.followUpWake", values: { name: "Ada", about: "ver o CI" } });
-  });
-
-  test("as on the web, a follow-up that came leaves the conversation once the agent's turn is over", () => {
+  test("as on the web, a return's line never shows (set, come, canceled, the one that woke it): the dock holds it", () => {
     const refs = { runId: "r1", at: "x", about: "ver o CI" };
     const at = (minute: number) => new Date(Date.UTC(2026, 10, 6, 20, minute)).toISOString();
+    const line = (id: string, more: Record<string, string>, minute: number) =>
+      agentMsg(id, { notice: { kind: "follow_up", text: "x", refs: { ...refs, ...more } } }, { createdAt: at(minute) });
     const list = [
-      agentMsg(
-        "set",
-        { notice: { kind: "follow_up", text: "x", refs: { ...refs, state: "done" } } },
-        { createdAt: at(0) },
-      ),
-      agentMsg(
-        "woke",
-        { notice: { kind: "follow_up", text: "x", refs: { ...refs, wake: "1" } } },
-        { createdAt: at(20) },
-      ),
+      line("pending", { state: "pending" }, 0),
+      line("canceled", { state: "canceled", canceledBy: "u1" }, 1),
+      line("done", { state: "done" }, 2),
+      line("woke", { wake: "1", followUpId: "done" }, 20),
     ];
     const ids = (rows: ReturnType<typeof buildRows>) =>
       rows.flatMap((r) => (r.kind === "message" ? [r.message.id] : []));
-    // At work: the line that woke it stays.
-    expect(ids(buildRows(list, undefined, new Set(["ada"])))).toEqual(["woke"]);
+    expect(ids(buildRows(list))).toEqual([]);
     const reply = message({
       id: "reply",
       author: { type: "agent", id: "ada" },
@@ -1227,6 +1413,32 @@ describe("automatic lines (notices) and fast replies", () => {
       createdAt: at(21),
     });
     expect(ids(buildRows([...list, reply]))).toEqual(["reply"]);
+  });
+
+  test("the dock's line shows her words only when they fit whole beside the sentence", () => {
+    // 390 points: the sentence takes most of the line, her words don't fit and leave it.
+    expect(aboutFits(250, 140, 180)).toBe(false);
+    // A wide screen: they fit, whole.
+    expect(aboutFits(600, 140, 180)).toBe(true);
+    expect(aboutFits(320, 140, 180)).toBe(true);
+    // Not laid out yet: nothing but the sentence.
+    expect(aboutFits(0, 140, 180)).toBe(false);
+    expect(aboutFits(600, 0, 180)).toBe(false);
+  });
+
+  test("the dock's line measures its sentence off the line, so a name never gives way to her words; a finger's target to touch", async () => {
+    const src = await source("features/chat/Returns.tsx");
+    // The visible sentence shrinks its name to make room: measured there, her words would stay once shown (a canceled
+    // return's next one would read "… retorna às 00:50 · …"). An unseen copy, out of the row, says its own width.
+    expect(src).toContain("<View style={styles.said}>{pieces}</View>");
+    expect(src).toMatch(/style=\{\[styles\.said, styles\.measure\]\}[^>]*onLayout=\{\(e\) => setSaid\(/);
+    expect(src.match(/setSaid\(/g)?.length).toBe(1);
+    // The 28-point line grown to a finger's target (`TOUCH`): 8 above and below for iOS's 44, as before, and 10 for
+    // Android's 48, the whole of its dock's row.
+    expect(src).toContain("hitSlop={{ top: (TOUCH - 28) / 2, bottom: (TOUCH - 28) / 2 }}");
+    expect(await source("ui/rhythm.ts")).toContain(
+      "export const TOUCH_OF: Readonly<Record<OS, number>> = { ios: 44, android: 48 };",
+    );
   });
 
   test("a wait's result names the agent that waited, and opens nothing written for the agent", () => {
@@ -1412,6 +1624,42 @@ describe("reading a conversation", () => {
   test("a thread view marks only its thread read, never its channel", () => {
     expect(readMark("c1", "t1")).toEqual({ kind: "thread", id: "t1" });
     expect(readMark("c1", null)).toEqual({ kind: "channel", id: "c1" });
+  });
+
+  // The mark is its own piece (`ReadMark`): its requests' states and the threads' replies redraw it, not the screen.
+  const readMarkOf = (screen: string) =>
+    screen.slice(
+      screen.indexOf("const ReadMark = memo("),
+      screen.indexOf("return null;", screen.indexOf("const ReadMark")),
+    );
+
+  test("only the screen in view reads: under another screen or with the app in the background nothing is marked, and coming back marks it", async () => {
+    const screen = chatScreenSource();
+    const reading = readMarkOf(screen);
+    // The screen's focus is read once, before "Novas" (which goes when the screen is left), and handed to the mark.
+    expect(screen.match(/const focused = useIsFocused\(\);/g)).toHaveLength(1);
+    expect(screen.indexOf("const focused = useIsFocused();")).toBeLessThan(
+      screen.indexOf("const peeking = useIsPreview();"),
+    );
+    expect(screen).toMatch(/<ReadMark[^>]*peeking=\{peeking\}\s*focused=\{focused\}/);
+    expect(reading).toContain("const inFront = useAppActive();");
+    expect(reading).toContain("if (peeking || !focused || !inFront || !member || !postedNow) return;");
+    // Both are among what the effect runs again on: back on the screen, or back in the app, it reads.
+    const again = reading.slice(reading.lastIndexOf("}, ["));
+    expect(again).toContain("focused, inFront,");
+    // In front means the app's state is "active", and it follows every change of it: a glance away (the notification
+    // shade) marks nothing either, unlike the socket that stays through it (test/app-active.test.ts).
+    const active = await source("lib/useAppActive.ts");
+    expect(active).toContain('useState(AppState.currentState === "active")');
+    expect(active).toContain("export function useAppActive(inactiveGraceMs = 0)");
+    expect(active).toContain('else listener(s === "active");');
+  });
+
+  test("a reply in one of the conversation's threads marks it read again", async () => {
+    const screen = chatScreenSource();
+    const reading = readMarkOf(screen);
+    expect(reading).toContain("const threadReplies = useThreadActivity(orgId, channelId);");
+    expect(reading.slice(reading.lastIndexOf("}, ["))).toContain("postedNow, threadReplies]);");
   });
 });
 

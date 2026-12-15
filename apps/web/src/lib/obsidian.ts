@@ -1,10 +1,12 @@
-import type {
-  ApiClient,
-  WikiImportNote,
-  WikiImportResult,
-  WikiImportSource,
-  WikiPageSummary,
+import {
+  type ApiClient,
+  newClientId,
+  type WikiImportNote,
+  type WikiImportResult,
+  type WikiImportSource,
+  type WikiPageSummary,
 } from "@agenteschat/client";
+import { MAX_UPLOAD_BYTES } from "@agenteschat/client/lib/files";
 import { readZip } from "@agenteschat/client/lib/zip";
 
 /*
@@ -62,7 +64,7 @@ export interface VaultReport {
 }
 
 export const MAX_VAULT_BYTES = 500 * 1024 * 1024;
-const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = MAX_UPLOAD_BYTES;
 const MAX_ATTACHMENTS = 300;
 const BATCH = 200;
 
@@ -482,7 +484,7 @@ export async function sendVaultNotes(
 }
 
 /**
- * Sends the embedded attachments to the Drive (each once, ≤ 50 MB), then
+ * Sends the embedded attachments to the Drive (each once, ≤ 256 MB), then
  * the notes in batches. Returns what the server made, what didn't come in
  * and why, and how many attachments went up.
  */
@@ -521,7 +523,7 @@ export async function importVault(
     }
     return attachments;
   });
-  const importId = crypto.randomUUID();
+  const importId = newClientId();
   const sent = await sendVaultNotes(
     api,
     orgId,
