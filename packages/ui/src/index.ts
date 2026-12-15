@@ -122,6 +122,19 @@ export {
 } from "./components/CallControls";
 export { CallTile, type CallTileProps, type CallTileState } from "./components/CallTile";
 export { CallTileSky } from "./components/CallTileSky";
+export { AgentCamera, type AgentCameraProps } from "./components/AgentCamera";
+export {
+  CAMERA_KINDS,
+  CAMERA_REACTIONS,
+  CAMERA_SCENES,
+  type CameraKind,
+  type CameraReaction,
+  type CameraSceneMeta,
+  cameraSceneMeta,
+  defaultCameraScenes,
+  isCameraReaction,
+  isCameraScene,
+} from "./camera/catalog";
 export { CardHorizon, horizonCrest, horizonHeight, horizonTones } from "./components/CardHorizon";
 export { type CardCut, CardMore, useCardCut } from "./components/CardMore";
 export { Carousel, type CarouselProps } from "./components/Carousel";

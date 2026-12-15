@@ -16591,6 +16591,13 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   height: 100%;
   object-fit: cover;
 }
+/* An agent's camera (`AgentCamera`): pixel art scaled up crisp. */
+.ac-agent-camera {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
 /* An agent's sky (`CallTileSky`): the box its canvas fills and measures. */
 .ac-call-sky {
   position: relative;
