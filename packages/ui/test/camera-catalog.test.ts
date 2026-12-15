@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  CAMERA_KINDS,
-  CAMERA_REACTIONS,
-  CAMERA_SCENES,
-  defaultCameraScenes,
-  roleTags,
-} from "../src/camera/catalog";
+import { CAMERA_KINDS, CAMERA_REACTIONS, CAMERA_SCENES, defaultCameraScenes, roleTags } from "../src/camera/catalog";
 import { reactionIds, sceneIds } from "../src/camera/draw";
 
 test("every room in the catalog is drawn, and every drawn room is in the catalog", () => {
@@ -19,7 +13,10 @@ test("every reaction named is drawn", () => {
 });
 
 const crew = (n: number, roles = ["engineering", "infra", "design", "finance", "sales", "support"]) =>
-  Array.from({ length: n }, (_, i) => ({ id: `agent-${i}-${(i * 7919) % 1000}`, role: roles[i % roles.length] as string }));
+  Array.from({ length: n }, (_, i) => ({
+    id: `agent-${i}-${(i * 7919) % 1000}`,
+    role: roles[i % roles.length] as string,
+  }));
 
 test("forty agents get forty different rooms, many suited to their role", () => {
   const agents = crew(40);

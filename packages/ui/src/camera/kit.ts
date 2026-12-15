@@ -101,7 +101,16 @@ export function clip(g: G, x: number, y: number, w: number, h: number, draw: () 
 }
 
 /** A window: what is outside, then its frame and a cross bar. */
-export function windowAt(g: G, x: number, y: number, w: number, h: number, frame: string, outside: () => void, bars = 1) {
+export function windowAt(
+  g: G,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  frame: string,
+  outside: () => void,
+  bars = 1,
+) {
   clip(g, x, y, w, h, outside);
   R(g, x - 2, y - 2, w + 4, 2, frame);
   R(g, x - 2, y + h, w + 4, 3, frame);
@@ -159,7 +168,14 @@ export function screen(g: G, x: number, y: number, w: number, h: number, scroll 
     const i = r + Math.floor(scroll);
     const indent = Math.floor(hh(i * 3.1) * 3) * 2;
     const len = Math.max(2, Math.floor(hh(i * 1.7) * (w - 6 - indent)));
-    R(g, x + 2 + indent, y + 2 + r * 2, Math.min(len, w - 4 - indent), 1, tones[Math.floor(hh(i * 5.3) * tones.length)] as string);
+    R(
+      g,
+      x + 2 + indent,
+      y + 2 + r * 2,
+      Math.min(len, w - 4 - indent),
+      1,
+      tones[Math.floor(hh(i * 5.3) * tones.length)] as string,
+    );
   }
 }
 
@@ -245,7 +261,17 @@ export function bulbs(g: G, x0: number, y0: number, x1: number, y1: number, sag:
   }
 }
 
-export function skyline(g: G, x: number, y: number, w: number, base: number, c: string, lit: string, seed: number, t: number | null) {
+export function skyline(
+  g: G,
+  x: number,
+  y: number,
+  w: number,
+  base: number,
+  c: string,
+  lit: string,
+  seed: number,
+  t: number | null,
+) {
   let cx = x;
   let i = 0;
   while (cx < x + w) {
@@ -269,9 +295,17 @@ export function desk(g: G, y: number, top: string, edge: string, grain = true) {
   R(g, -M, y, W + 2 * M, 4, top);
   R(g, -M, y, W + 2 * M, 1, mix(top, "#ffffff", 0.2));
   grad(g, -M, y + 4, W + 2 * M, H + M - y - 4, [edge, mix(edge, "#000000", 0.25), mix(edge, "#000000", 0.45)]);
-  if (grain) for (let i = 0; i < 9; i++) R(g, -M + hh(i) * (W + 2 * M), y + 6 + Math.floor(hh(i + 3) * 10), 6 + hh(i + 1) * 14, 1, mix(edge, "#000000", 0.18));
+  if (grain)
+    for (let i = 0; i < 9; i++)
+      R(
+        g,
+        -M + hh(i) * (W + 2 * M),
+        y + 6 + Math.floor(hh(i + 3) * 10),
+        6 + hh(i + 1) * 14,
+        1,
+        mix(edge, "#000000", 0.18),
+      );
 }
-
 
 export interface Layers {
   far: G;

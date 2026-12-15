@@ -1,4 +1,3 @@
-import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import type { TFunction } from "i18next";
 import type {
   CallParticipantKind,
@@ -145,10 +144,4 @@ export function inCallWords(
 ): string {
   if (here && where.channelId === here) return t("presence.inThisCall");
   return where.channelId && channelName ? t("presence.inCallAt", { channel: channelName }) : t("presence.inCall");
-}
-
-/** A camera room's name in the reader's language (unknown ids read as the first room's). */
-export function cameraSceneName(t: TFunction, id: string | null | undefined): string {
-  const known = cameraSceneMeta(id)?.id ?? "office";
-  return t(`agentPage.camera.scenes.${known}` as "agentPage.camera.scenes.office");
 }

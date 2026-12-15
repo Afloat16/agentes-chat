@@ -29,7 +29,6 @@ import {
   word,
 } from "./kit";
 
-
 const WALL = ["#f1e9de", "#ebe2d6", "#e4dacc"];
 
 export const SCENES: Scene[] = [
@@ -81,7 +80,15 @@ export const SCENES: Scene[] = [
       steam(l.front, 119, 61, t);
       // Dust in the sun.
       l.far.globalAlpha = 0.7;
-      for (let i = 0; i < 7; i++) R(l.far, 54 + ((hh(i) * 50 + t * (1 + hh(i + 1))) % 50), 20 + ((hh(i + 2) * 40 + t * 0.7) % 40), 1, 1, "#ffffff");
+      for (let i = 0; i < 7; i++)
+        R(
+          l.far,
+          54 + ((hh(i) * 50 + t * (1 + hh(i + 1))) % 50),
+          20 + ((hh(i + 2) * 40 + t * 0.7) % 40),
+          1,
+          1,
+          "#ffffff",
+        );
       l.far.globalAlpha = 1;
     },
   },
@@ -91,7 +98,15 @@ export const SCENES: Scene[] = [
     screenGlow: "#86a8ff",
     night: true,
     far(g) {
-      grad(g, -M, -M, W + 2 * M, H + 2 * M, [TEAM_NIGHT[2], TEAM_NIGHT[3], TEAM_NIGHT[4], TEAM_NIGHT[5]] as string[], "h");
+      grad(
+        g,
+        -M,
+        -M,
+        W + 2 * M,
+        H + 2 * M,
+        [TEAM_NIGHT[2], TEAM_NIGHT[3], TEAM_NIGHT[4], TEAM_NIGHT[5]] as string[],
+        "h",
+      );
       windowAt(g, 104, 8, 44, 42, "#1a2240", () => {
         grad(g, 104, 8, 44, 42, [TEAM_NIGHT[0], TEAM_NIGHT[1], TEAM_NIGHT[3]] as string[]);
         disc(g, 138, 16, 3, "#f4f1d8");
@@ -177,10 +192,19 @@ export const SCENES: Scene[] = [
     far(g) {
       grad(g, -M, -M, W + 2 * M, 16, ["#f2f4f8", "#e3e7ee"]);
       for (let i = 0; i < 6; i++) R(g, 6 + i * 28, 2, 16, 2, "#ffffff");
-      windowAt(g, -M, 14, W + 2 * M, 24, "#c9d0db", () => {
-        grad(g, -M, 14, W + 2 * M, 24, [SKY_TONES[5], SKY_TONES[6], SKY_TONES[7]] as string[]);
-        skyline(g, -M, 20, W + 2 * M, 38, "#b9c9e2", "#dfe9f8", 31, null);
-      }, 5);
+      windowAt(
+        g,
+        -M,
+        14,
+        W + 2 * M,
+        24,
+        "#c9d0db",
+        () => {
+          grad(g, -M, 14, W + 2 * M, 24, [SKY_TONES[5], SKY_TONES[6], SKY_TONES[7]] as string[]);
+          skyline(g, -M, 20, W + 2 * M, 38, "#b9c9e2", "#dfe9f8", 31, null);
+        },
+        5,
+      );
       grad(g, -M, 38, W + 2 * M, H, ["#d6dbe3", "#c4cad4", "#b7bec9"]);
     },
     mid(g) {
@@ -203,7 +227,8 @@ export const SCENES: Scene[] = [
       mug(g, 28, 62, "#3b82f6", 0);
     },
     live(l, t) {
-      const at = (_row: number, i: number, k: number, seed: number) => 4 + i * Math.round(36 * k) + (seed % 2) * 10 + Math.round(16 * k);
+      const at = (_row: number, i: number, k: number, seed: number) =>
+        4 + i * Math.round(36 * k) + (seed % 2) * 10 + Math.round(16 * k);
       const colors = [
         ["sky", "rose", "amber", "teal", "violet"],
         ["indigo", "green", "rose", "sky"],
@@ -392,7 +417,9 @@ export const SCENES: Scene[] = [
         for (let k = 0; k < 5; k++) R(g, 24 + (k % 2) * 3, 28 + k * 2, 2, 1, "#2b4a3a");
       });
       R(g, 106, 24, 46, 50, "#7c7f87");
-      for (let y = 24; y < 74; y += 4) for (let x = 106 + ((y / 4) % 2) * 3; x < 152; x += 7) R(g, x, y, 6, 3, hh(x + y) > 0.5 ? "#8d9099" : "#6c6f78");
+      for (let y = 24; y < 74; y += 4)
+        for (let x = 106 + ((y / 4) % 2) * 3; x < 152; x += 7)
+          R(g, x, y, 6, 3, hh(x + y) > 0.5 ? "#8d9099" : "#6c6f78");
       R(g, 116, 46, 26, 24, "#1a1210");
       R(g, 104, 22, 50, 3, "#5a3a26");
     },
@@ -419,4 +446,3 @@ export const SCENES: Scene[] = [
     },
   },
 ];
-

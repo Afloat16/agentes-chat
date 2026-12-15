@@ -1,6 +1,6 @@
 import type { Agent } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { cameraSceneName } from "@agenteschat/client/lib/call-card";
+import { cameraSceneName } from "@agenteschat/client/lib/camera";
 import { CAMERA_KINDS, CAMERA_SCENES, cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import type { TFunction } from "i18next";

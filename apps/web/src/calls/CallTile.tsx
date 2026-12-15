@@ -1,6 +1,6 @@
-import { cameraSceneName } from "@agenteschat/client/lib/call-card";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
+import { cameraSceneName } from "@agenteschat/client/lib/camera";
 import {
   AgentCamera,
   type AgentState,

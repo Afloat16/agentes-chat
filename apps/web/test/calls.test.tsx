@@ -110,6 +110,22 @@ describe("calls in a conversation", () => {
     expect(within(tile()).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
   });
 
+  test("Settings › Câmera: every room by kind, the one in use checked; a pick saves at once", async () => {
+    const state = seedState();
+    state.voiceCalls = fakeVoiceCalls();
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) ada.cameraScene = "lighthouse";
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { api: createFakeApi(state) });
+    await settle(8);
+    const card = screen().getByRole("radiogroup", { name: "Câmera" });
+    expect(within(card).getAllByRole("radio")).toHaveLength(56);
+    expect(within(card).getByRole("radio", { name: /Farol/ }).getAttribute("aria-checked")).toBe("true");
+    await click(within(card).getByRole("radio", { name: /Biblioteca à noite/ }));
+    expect(
+      state.calls.some((c) => c.method === "agents.update" && JSON.stringify(c.args).includes("library-night")),
+    ).toBe(true);
+  });
+
   test("captions turned off and back on open on the newest line", async () => {
     const lines = Array.from({ length: 12 }, (_, i) => ({
       id: `k${i}`,

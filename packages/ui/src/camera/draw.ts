@@ -321,7 +321,8 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
   put(ax - pad - key.side * s * 0.07, ay - pad + s * 0.03 + (key.side === 0 ? s * 0.04 : 0));
   g.restore();
   put(ax - pad, ay - pad);
-  if (st.mode === "thinking" && !playing) orbit(g, ax + s * 0.94, ay - s * 0.02, Math.max(2, Math.round(s * 0.065)), still);
+  if (st.mode === "thinking" && !playing)
+    orbit(g, ax + s * 0.94, ay - s * 0.02, Math.max(2, Math.round(s * 0.065)), still);
   layer(work.front, 1.35);
   if (playing?.r.fx) {
     const head: Head = { x: gx, y: gy, s: size };

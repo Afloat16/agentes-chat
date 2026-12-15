@@ -160,7 +160,6 @@ function arrow(g: G, x: number, y: number, dir: number) {
 
 /* ---------- the reactions ---------- */
 
-
 export const REACTIONS: Reaction[] = [
   {
     id: "agree",
@@ -175,7 +174,11 @@ export const REACTIONS: Reaction[] = [
   {
     id: "unsure",
     dur: 1.8,
-    pose: (e, d) => ({ tilt: 0.12 * env(e, d, 0.3, 0.5), turn: [0.25 * env(e, d, 0.3, 0.5), -0.15], look: [0.05, -0.06] }),
+    pose: (e, d) => ({
+      tilt: 0.12 * env(e, d, 0.3, 0.5),
+      turn: [0.25 * env(e, d, 0.3, 0.5), -0.15],
+      look: [0.05, -0.06],
+    }),
     fx: (g, a, e, _t, d) => say(g, a.x + a.s + 1, a.y - 2, "?", "#ffffff", env(e, d, 0.3, 0.4) * 0.8),
   },
   {
@@ -183,7 +186,11 @@ export const REACTIONS: Reaction[] = [
     dur: 3,
     pose: (e, d) => {
       const k = env(e, d, 0.5, 0.6);
-      return { lean: 0.05 * k, gaze: [-0.35, 0.05], gesture: e > 1.4 && e < 2.1 ? { kind: "nod", elapsed: e - 1.4, amp: 0.1 } : undefined };
+      return {
+        lean: 0.05 * k,
+        gaze: [-0.35, 0.05],
+        gesture: e > 1.4 && e < 2.1 ? { kind: "nod", elapsed: e - 1.4, amp: 0.1 } : undefined,
+      };
     },
   },
   {
@@ -198,7 +205,12 @@ export const REACTIONS: Reaction[] = [
   {
     id: "laugh",
     dur: 1.8,
-    pose: (e, d) => ({ expression: "happy", squash: Math.sin(e * 22) * 0.6 * env(e, d, 0.1, 0.6), hop: Math.abs(Math.sin(e * 11)) * 0.025 * env(e, d, 0.1, 0.6), blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: "happy",
+      squash: Math.sin(e * 22) * 0.6 * env(e, d, 0.1, 0.6),
+      hop: Math.abs(Math.sin(e * 11)) * 0.025 * env(e, d, 0.1, 0.6),
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, e, _t, d) => {
       const k = env(e, d, 0.1, 0.4);
       say(g, a.x + a.s + 1, a.y - 4 - Math.round(e * 3), "HA", "#ffffff", k);
@@ -208,20 +220,34 @@ export const REACTIONS: Reaction[] = [
   {
     id: "chuckle",
     dur: 1.2,
-    pose: (e, d) => ({ expression: e < d - 0.15 ? "happy" : undefined, squash: Math.sin(e * 18) * 0.35 * env(e, d, 0.1, 0.5) }),
+    pose: (e, d) => ({
+      expression: e < d - 0.15 ? "happy" : undefined,
+      squash: Math.sin(e * 18) * 0.35 * env(e, d, 0.1, 0.5),
+    }),
   },
   {
     id: "surprised",
     dur: 1.5,
-    pose: (e, d) => ({ expression: e < 1.1 ? "surprised" : undefined, lean: -0.05 * env(e, d, 0.08, 0.5), squash: -0.6 * env(e, d, 0.08, 0.5), hop: e < 0.25 ? 0.04 : 0 }),
+    pose: (e, d) => ({
+      expression: e < 1.1 ? "surprised" : undefined,
+      lean: -0.05 * env(e, d, 0.08, 0.5),
+      squash: -0.6 * env(e, d, 0.08, 0.5),
+      hop: e < 0.25 ? 0.04 : 0,
+    }),
     fx: (g, a, e, _t, d) => say(g, a.x + a.s + 1, a.y - 3, "!", "#ffffff", env(e, d, 0.05, 0.4)),
   },
   {
     id: "impressed",
     dur: 1.8,
-    pose: (e, d) => ({ expression: e < 0.5 ? "surprised" : "star", lean: 0.05 * env(e, d, 0.2, 0.5), blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: e < 0.5 ? "surprised" : "star",
+      lean: 0.05 * env(e, d, 0.2, 0.5),
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, e, t) => {
-      if (e > 0.5) for (let i = 0; i < 3; i++) if (Math.sin(t * 8 + i * 2) > 0) sparkle(g, a.x - 3 + i * (a.s / 2 + 3), a.y - 3 - (i % 2) * 3, "#fff3a0");
+      if (e > 0.5)
+        for (let i = 0; i < 3; i++)
+          if (Math.sin(t * 8 + i * 2) > 0) sparkle(g, a.x - 3 + i * (a.s / 2 + 3), a.y - 3 - (i % 2) * 3, "#fff3a0");
     },
   },
   {
@@ -237,7 +263,12 @@ export const REACTIONS: Reaction[] = [
   {
     id: "sympathetic",
     dur: 2.4,
-    pose: (e, d) => ({ eyes: "sad", tilt: 0.08 * env(e, d, 0.5, 0.6), turn: [0, 0.25 * env(e, d, 0.5, 0.6)], gesture: e > 0.9 && e < 1.6 ? { kind: "nod", elapsed: e - 0.9, amp: 0.09 } : undefined }),
+    pose: (e, d) => ({
+      eyes: "sad",
+      tilt: 0.08 * env(e, d, 0.5, 0.6),
+      turn: [0, 0.25 * env(e, d, 0.5, 0.6)],
+      gesture: e > 0.9 && e < 1.6 ? { kind: "nod", elapsed: e - 0.9, amp: 0.09 } : undefined,
+    }),
     fx: (g, a, e, _t, d) => {
       if (e > 0.8) {
         g.globalAlpha = env(e - 0.8, d - 0.8, 0.3, 0.5);
@@ -249,15 +280,27 @@ export const REACTIONS: Reaction[] = [
   {
     id: "excited",
     dur: 1.6,
-    pose: (e, d) => ({ expression: "star", hop: Math.abs(Math.sin(e * 9)) * 0.06 * env(e, d, 0.05, 0.4), squash: Math.sin(e * 18) * 0.3, blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: "star",
+      hop: Math.abs(Math.sin(e * 9)) * 0.06 * env(e, d, 0.05, 0.4),
+      squash: Math.sin(e * 18) * 0.3,
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, e, t) => {
-      for (let i = 0; i < 4; i++) if (Math.sin(t * 10 + i * 1.7) > 0.2) sparkle(g, a.x - 4 + (i % 2) * (a.s + 8), a.y + 4 + Math.floor(i / 2) * 10 - Math.round(e * 3), "#ffe07a");
+      for (let i = 0; i < 4; i++)
+        if (Math.sin(t * 10 + i * 1.7) > 0.2)
+          sparkle(g, a.x - 4 + (i % 2) * (a.s + 8), a.y + 4 + Math.floor(i / 2) * 10 - Math.round(e * 3), "#ffe07a");
     },
   },
   {
     id: "proud",
     dur: 2,
-    pose: (e, d) => ({ expression: "happy", turn: [0.1, -0.45 * env(e, d, 0.3, 0.5)], squash: -0.4 * env(e, d, 0.3, 0.5), blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: "happy",
+      turn: [0.1, -0.45 * env(e, d, 0.3, 0.5)],
+      squash: -0.4 * env(e, d, 0.3, 0.5),
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, _e, t) => {
       if (Math.sin(t * 6) > -0.2) sparkle(g, a.x + a.s + 2, a.y + 2, "#fff3a0", true);
     },
@@ -275,7 +318,12 @@ export const REACTIONS: Reaction[] = [
     dur: 1.8,
     pose: (e, d) => {
       const k = env(e, d, 0.35, 0.6);
-      return { expression: e > 0.3 && e < d - 0.3 ? "closed" : undefined, turn: [0, 0.65 * k], drop: 0.05 * k, squash: 0.3 * k };
+      return {
+        expression: e > 0.3 && e < d - 0.3 ? "closed" : undefined,
+        turn: [0, 0.65 * k],
+        drop: 0.05 * k,
+        squash: 0.3 * k,
+      };
     },
   },
   {
@@ -293,12 +341,18 @@ export const REACTIONS: Reaction[] = [
     pose: (e) => {
       if (e < 1.6) {
         const expression: Expression = e < 0.65 ? "happy" : "heart";
-        return { expression, turn: [0, -0.2], squash: Math.sin(e * 13) * 0.8 * Math.max(0, 1 - e / 1.2), hop: e < 0.6 ? Math.abs(Math.sin((e * Math.PI) / 0.3)) * 0.07 : 0 };
+        return {
+          expression,
+          turn: [0, -0.2],
+          squash: Math.sin(e * 13) * 0.8 * Math.max(0, 1 - e / 1.2),
+          hop: e < 0.6 ? Math.abs(Math.sin((e * Math.PI) / 0.3)) * 0.07 : 0,
+        };
       }
       return { expression: "happy" };
     },
     fx: (g, a, e) => {
-      if (e > 0.6 && e < 1.8) for (let i = 0; i < 2; i++) heart(g, a.x - 5 + i * (a.s + 6), a.y - 2 - Math.round((e - 0.6) * 6) - i * 2);
+      if (e > 0.6 && e < 1.8)
+        for (let i = 0; i < 2; i++) heart(g, a.x - 5 + i * (a.s + 6), a.y - 2 - Math.round((e - 0.6) * 6) - i * 2);
     },
   },
   {
@@ -328,15 +382,24 @@ export const REACTIONS: Reaction[] = [
   {
     id: "typing",
     dur: 3,
-    pose: (e, d) => ({ writing: true, turn: [0, 0.35 * env(e, d, 0.2, 0.3)], squash: Math.sin(e * 25) > 0.6 ? 0.15 : 0 }),
+    pose: (e, d) => ({
+      writing: true,
+      turn: [0, 0.35 * env(e, d, 0.2, 0.3)],
+      squash: Math.sin(e * 25) > 0.6 ? 0.15 : 0,
+    }),
     fx: (g, a, _e, t) => {
-      for (let i = 0; i < 8; i++) if (Math.sin(t * 30 + i * 2.3) > 0.5) R(g, a.x + 6 + i * 4, a.y + a.s + 1, 2, 1, "#ffffff");
+      for (let i = 0; i < 8; i++)
+        if (Math.sin(t * 30 + i * 2.3) > 0.5) R(g, a.x + 6 + i * 4, a.y + a.s + 1, 2, 1, "#ffffff");
     },
   },
   {
     id: "reading",
     dur: 3,
-    pose: (e, d) => ({ writing: true, turn: [0.1 * Math.sin(e * 2), 0.4 * env(e, d, 0.3, 0.4)], look: [0.03 * Math.sin(e * 2.5), 0.04] }),
+    pose: (e, d) => ({
+      writing: true,
+      turn: [0.1 * Math.sin(e * 2), 0.4 * env(e, d, 0.3, 0.4)],
+      look: [0.03 * Math.sin(e * 2.5), 0.04],
+    }),
     fx: (g, a, e, _t, d) => {
       if (env(e, d, 0.2, 0.2) > 0.5) page(g, a.x + a.s * 0.5 - 6, a.y + a.s - 10);
     },
@@ -352,7 +415,11 @@ export const REACTIONS: Reaction[] = [
   {
     id: "thinking",
     dur: 2.6,
-    pose: (e, d) => ({ eyes: "squint", turn: [0.35 * env(e, d, 0.3, 0.4), -0.6 * env(e, d, 0.3, 0.4)], look: [0.05, -0.1] }),
+    pose: (e, d) => ({
+      eyes: "squint",
+      turn: [0.35 * env(e, d, 0.3, 0.4), -0.6 * env(e, d, 0.3, 0.4)],
+      look: [0.05, -0.1],
+    }),
     fx: (g, a, e) => {
       const n = Math.floor(e * 2.5) % 4;
       for (let i = 0; i < n; i++) R(g, a.x + a.s + 2 + i * 3, a.y - 2, 2, 2, "#ffffff");
@@ -361,8 +428,14 @@ export const REACTIONS: Reaction[] = [
   {
     id: "idea",
     dur: 2,
-    pose: (e, d) => ({ expression: e > 0.45 ? "star" : undefined, turn: [0, -0.35 * env(e, d, 0.2, 0.4)], hop: e > 0.45 && e < 0.7 ? 0.05 : 0, blink: blinkOut(e, d) }),
-    fx: (g, a, e) => big(g, a.x + a.s / 2 - 7, a.y - 22 - (e > 0.45 && e < 0.7 ? 2 : 0), 2, () => bulb(g, 0, 0, e > 0.45 ? 1 : 0)),
+    pose: (e, d) => ({
+      expression: e > 0.45 ? "star" : undefined,
+      turn: [0, -0.35 * env(e, d, 0.2, 0.4)],
+      hop: e > 0.45 && e < 0.7 ? 0.05 : 0,
+      blink: blinkOut(e, d),
+    }),
+    fx: (g, a, e) =>
+      big(g, a.x + a.s / 2 - 7, a.y - 22 - (e > 0.45 && e < 0.7 ? 2 : 0), 2, () => bulb(g, 0, 0, e > 0.45 ? 1 : 0)),
   },
   {
     id: "points",
@@ -387,7 +460,12 @@ export const REACTIONS: Reaction[] = [
     dur: 2,
     pose: (e, d) => {
       const k = env(e, d, 0.5, 0.6);
-      return { expression: e > 0.3 && e < 1.6 ? "closed" : undefined, squash: -1 * k, hop: 0.03 * k, tilt: 0.06 * Math.sin(e * 3) * k };
+      return {
+        expression: e > 0.3 && e < 1.6 ? "closed" : undefined,
+        squash: -1 * k,
+        hop: 0.03 * k,
+        tilt: 0.06 * Math.sin(e * 3) * k,
+      };
     },
   },
   {
@@ -406,7 +484,11 @@ export const REACTIONS: Reaction[] = [
     dur: 3,
     pose: (e, d) => {
       const k = env(e, d, 0.8, 0.5);
-      return { eyes: e < d - 0.4 ? "sleepy" : undefined, drop: 0.04 * k * (0.6 + 0.4 * Math.sin(e * 1.5)), turn: [0, 0.3 * k] };
+      return {
+        eyes: e < d - 0.4 ? "sleepy" : undefined,
+        drop: 0.04 * k * (0.6 + 0.4 * Math.sin(e * 1.5)),
+        turn: [0, 0.3 * k],
+      };
     },
     fx: (g, a, e) => {
       for (let i = 0; i < 2; i++) {
@@ -424,7 +506,8 @@ export const REACTIONS: Reaction[] = [
     },
     fx: (g, a, e, t) => {
       puffs(g, a.x + a.s * 0.5, a.y + a.s * 0.55, e, 3, "#ffffff");
-      for (let i = 0; i < 3; i++) if (Math.sin(t * 4 + i * 2) > 0) sparkle(g, a.x - 4 + i * (a.s / 2 + 4), a.y - 4 + (i % 2) * 6, "#e8f4ff");
+      for (let i = 0; i < 3; i++)
+        if (Math.sin(t * 4 + i * 2) > 0) sparkle(g, a.x - 4 + i * (a.s / 2 + 4), a.y - 4 + (i % 2) * 6, "#e8f4ff");
     },
   },
   {
@@ -446,18 +529,26 @@ export const REACTIONS: Reaction[] = [
   {
     id: "goodbye",
     dur: 2,
-    pose: (e, d) => (e < 1.4 ? { gesture: { kind: "wave", elapsed: e } } : { expression: "happy", drop: 0.02 * env(e - 1.4, d - 1.4, 0.2, 0.3) }),
+    pose: (e, d) =>
+      e < 1.4
+        ? { gesture: { kind: "wave", elapsed: e } }
+        : { expression: "happy", drop: 0.02 * env(e - 1.4, d - 1.4, 0.2, 0.3) },
   },
   {
     id: "thumbs",
     dur: 1.6,
     pose: (e, d) => ({ expression: "happy", hop: e < 0.25 ? 0.03 : 0, blink: blinkOut(e, d) }),
-    fx: (g, a, e) => big(g, a.x + a.s + 3, a.y + a.s * 0.25 - (e < 0.25 ? Math.round(e * 12) : 3), 2, () => thumb(g, 0, 0)),
+    fx: (g, a, e) =>
+      big(g, a.x + a.s + 3, a.y + a.s * 0.25 - (e < 0.25 ? Math.round(e * 12) : 3), 2, () => thumb(g, 0, 0)),
   },
   {
     id: "clap",
     dur: 1.8,
-    pose: (e, d) => ({ expression: "happy", squash: Math.sin(e * 24) > 0.5 ? 0.4 * env(e, d, 0.1, 0.4) : 0, blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: "happy",
+      squash: Math.sin(e * 24) > 0.5 ? 0.4 * env(e, d, 0.1, 0.4) : 0,
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, e) => {
       if (Math.sin(e * 24) > 0.5)
         for (const side of [-1, 1]) {
@@ -471,7 +562,12 @@ export const REACTIONS: Reaction[] = [
   {
     id: "celebrate",
     dur: 2.6,
-    pose: (e, d) => ({ expression: e < 1.2 ? "star" : "happy", hop: Math.abs(Math.sin(e * 7)) * 0.08 * env(e, d, 0.05, 0.6), squash: Math.sin(e * 14) * 0.4 * env(e, d, 0.05, 0.6), blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: e < 1.2 ? "star" : "happy",
+      hop: Math.abs(Math.sin(e * 7)) * 0.08 * env(e, d, 0.05, 0.6),
+      squash: Math.sin(e * 14) * 0.4 * env(e, d, 0.05, 0.6),
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, e) => confetti(g, a, e),
   },
   {
@@ -489,17 +585,28 @@ export const REACTIONS: Reaction[] = [
     id: "sweat",
     dur: 2.2,
     pose: (e, d) => ({ eyes: "sad", turn: [0.4 * Math.sin(e * 2.2) * env(e, d, 0.2, 0.5), 0], squash: 0.15 }),
-    fx: (g, a, e) => drop(g, a.x + a.s - 4, a.y + 2 + Math.round(((e * 6) % 10)), "#8fd0ff"),
+    fx: (g, a, e) => drop(g, a.x + a.s - 4, a.y + 2 + Math.round((e * 6) % 10), "#8fd0ff"),
   },
   {
     id: "mindblown",
     dur: 2,
-    pose: (e, d) => ({ expression: e < 0.4 ? "surprised" : "dizzy", lean: -0.04 * env(e, d, 0.1, 0.5), squash: -0.5 * env(e, d, 0.1, 0.5), blink: blinkOut(e, d) }),
+    pose: (e, d) => ({
+      expression: e < 0.4 ? "surprised" : "dizzy",
+      lean: -0.04 * env(e, d, 0.1, 0.5),
+      squash: -0.5 * env(e, d, 0.1, 0.5),
+      blink: blinkOut(e, d),
+    }),
     fx: (g, a, e, t) => {
-      if (e > 0.4) for (let i = 0; i < 5; i++) {
-        const ang = t * 3 + (i / 5) * Math.PI * 2;
-        sparkle(g, a.x + a.s / 2 + Math.cos(ang) * (a.s * 0.55), a.y - 2 + Math.sin(ang) * 3, i % 2 ? "#fff3a0" : "#9ad0ff");
-      }
+      if (e > 0.4)
+        for (let i = 0; i < 5; i++) {
+          const ang = t * 3 + (i / 5) * Math.PI * 2;
+          sparkle(
+            g,
+            a.x + a.s / 2 + Math.cos(ang) * (a.s * 0.55),
+            a.y - 2 + Math.sin(ang) * 3,
+            i % 2 ? "#fff3a0" : "#9ad0ff",
+          );
+        }
     },
   },
 ];

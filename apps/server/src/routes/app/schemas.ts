@@ -726,8 +726,7 @@ export const Agent = z
       description: "How lively its face is in calls: how often it nods and glances.",
     }),
     cameraScene: z.string().nullable().optional().openapi({
-      description:
-        "The room its camera shows in calls: the one in use (its default when nobody chose one).",
+      description: "The room its camera shows in calls: the one in use (its default when nobody chose one).",
     }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({

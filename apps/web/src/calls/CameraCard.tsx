@@ -1,5 +1,5 @@
 import { type Agent, useUpdateAgent } from "@agenteschat/client";
-import { cameraSceneName } from "@agenteschat/client/lib/call-card";
+import { cameraSceneName } from "@agenteschat/client/lib/camera";
 import {
   AgentCamera,
   CAMERA_KINDS,

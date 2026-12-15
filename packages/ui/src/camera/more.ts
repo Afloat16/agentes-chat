@@ -48,7 +48,9 @@ const FH = H + 2 * M;
 
 export function sky(g: G, x: number, y: number, w: number, h: number, tod: Tod, seed = 1) {
   grad(g, x, y, w, h, SKY[tod]);
-  if (tod === "night") for (let i = 0; i < Math.round((w * h) / 70); i++) R(g, x + hh(i + seed) * w, y + hh(i * 3 + seed) * h * 0.7, 1, 1, i % 4 ? "#9fb2e8" : "#ffffff");
+  if (tod === "night")
+    for (let i = 0; i < Math.round((w * h) / 70); i++)
+      R(g, x + hh(i + seed) * w, y + hh(i * 3 + seed) * h * 0.7, 1, 1, i % 4 ? "#9fb2e8" : "#ffffff");
 }
 
 /** A soft ridge: hills, dunes, a forest edge. */
@@ -60,7 +62,17 @@ function ridge(g: G, x: number, w: number, base: number, amp: number, c: string,
   }
 }
 
-function peaks(g: G, x: number, w: number, base: number, amp: number, c: string, cap: string | null, seed: number, per = 34) {
+function peaks(
+  g: G,
+  x: number,
+  w: number,
+  base: number,
+  amp: number,
+  c: string,
+  cap: string | null,
+  seed: number,
+  per = 34,
+) {
   for (let i = 0; i < w; i++) {
     const j = i + seed * 13;
     const p = (j % per) / per;
@@ -83,7 +95,8 @@ function pines(g: G, x: number, w: number, base: number, c: string, seed: number
 }
 
 function puff(g: G, cx: number, cy: number, w: number, c: string) {
-  for (let i = 0; i < w; i += 3) disc(g, cx + i, cy - Math.sin((i / w) * Math.PI) * 2, 2 + Math.sin((i / w) * Math.PI) * 1.6, c);
+  for (let i = 0; i < w; i += 3)
+    disc(g, cx + i, cy - Math.sin((i / w) * Math.PI) * 2, 2 + Math.sin((i / w) * Math.PI) * 1.6, c);
 }
 
 /** Clouds drifting across a window (`t` null: where they rest). */
@@ -229,7 +242,8 @@ export function text(g: G, x: number, y: number, s: string, c: string) {
   let cx = x;
   for (const ch of s) {
     const f = FONT[ch];
-    if (f) for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (f[j * 3 + i] === "1") R(g, cx + i, y + j, 1, 1, c);
+    if (f)
+      for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (f[j * 3 + i] === "1") R(g, cx + i, y + j, 1, 1, c);
     cx += ch === " " ? 2 : 4;
   }
 }
@@ -280,12 +294,21 @@ function minimal(): Scene {
     key: { side: -1, color: "#fffaf0", a: 0.26 },
     far(g) {
       grad(g, -M, -M, FW, FH, ["#fbfaf7", "#f3f1ec", "#e9e6de"], "h");
-      windowAt(g, 10, 4, 30, 56, "#ffffff", () => {
-        sky(g, 10, 4, 30, 56, "day");
-        ridge(g, 10, 30, 58, 10, "#9cc59a", 2);
-        disc(g, 30, 44, 7, GREENS[2] as string);
-        R(g, 29, 48, 2, 12, "#6b4a33");
-      }, 0);
+      windowAt(
+        g,
+        10,
+        4,
+        30,
+        56,
+        "#ffffff",
+        () => {
+          sky(g, 10, 4, 30, 56, "day");
+          ridge(g, 10, 30, 58, 10, "#9cc59a", 2);
+          disc(g, 30, 44, 7, GREENS[2] as string);
+          R(g, 29, 48, 2, 12, "#6b4a33");
+        },
+        0,
+      );
       g.globalAlpha = 0.4;
       for (let y = 8; y < 80; y++) R(g, 42 + (y - 8) * 0.6, y, 22, 1, "#ffffff");
       g.globalAlpha = 1;
@@ -325,13 +348,23 @@ function attic(): Scene {
         const x0 = -M + i * 30;
         for (let y = -M; y < 40; y++) R(g, x0 + y * 0.9, y, 3, 1, "#3a2a22");
       }
-      windowAt(g, 60, 2, 40, 26, "#2a1f1a", () => {
-        grad(g, 60, 2, 40, 26, ["#3a4563", "#56607c", "#6d7590"]);
-      }, 1);
+      windowAt(
+        g,
+        60,
+        2,
+        40,
+        26,
+        "#2a1f1a",
+        () => {
+          grad(g, 60, 2, 40, 26, ["#3a4563", "#56607c", "#6d7590"]);
+        },
+        1,
+      );
       R(g, -M, 38, FW, 2, "#2a1f1a");
     },
     mid(g) {
-      for (let i = 0; i < 4; i++) R(g, 10 + (i % 2), 66 - i * 4, 22, 4, ["#c0504d", "#4f81bd", "#e3b448", "#8064a2"][i] as string);
+      for (let i = 0; i < 4; i++)
+        R(g, 10 + (i % 2), 66 - i * 4, 22, 4, ["#c0504d", "#4f81bd", "#e3b448", "#8064a2"][i] as string);
       R(g, 132, 46, 2, 24, "#2b2b33");
       R(g, 126, 40, 14, 7, "#e6a75a");
       books(g, 112, 70, 14, 7);
@@ -384,7 +417,15 @@ function retro(): Scene {
     live(l, t) {
       const bars = ["#e8e8e8", "#e8d84a", "#4ad8d8", "#4ad84a", "#d84ad8", "#d84a4a", "#4a4ad8"];
       const roll = Math.floor(t * 0.4) % 3;
-      for (let i = 0; i < 7; i++) R(l.mid, 124 + i * 3, 36, 3, 14, roll === 2 ? (hh(i + Math.floor(t * 8)) > 0.5 ? "#9a9a9a" : "#555555") : (bars[(i + roll) % 7] as string));
+      for (let i = 0; i < 7; i++)
+        R(
+          l.mid,
+          124 + i * 3,
+          36,
+          3,
+          14,
+          roll === 2 ? (hh(i + Math.floor(t * 8)) > 0.5 ? "#9a9a9a" : "#555555") : (bars[(i + roll) % 7] as string),
+        );
       glow(l.mid, 135, 44, 22, "#bfe1ff", 0.08);
       glow(l.mid, 16, 18, 26, "#ffb35c", 0.22 * flicker(t, 8));
     },
@@ -399,12 +440,21 @@ function nightDesk(): Scene {
     night: true,
     far(g) {
       R(g, -M, -M, FW, FH, "#14122a");
-      windowAt(g, 4, 6, 100, 46, "#0b0a1a", () => {
-        sky(g, 4, 6, 100, 46, "night", 3);
-        disc(g, 90, 14, 4, "#f4f1d8");
-        skyline(g, 4, 18, 100, 52, "#1e2148", "#7fa8ff", 5, null);
-        skyline(g, 4, 30, 100, 54, "#0f1230", "#ffd08a", 8, null);
-      }, 2);
+      windowAt(
+        g,
+        4,
+        6,
+        100,
+        46,
+        "#0b0a1a",
+        () => {
+          sky(g, 4, 6, 100, 46, "night", 3);
+          disc(g, 90, 14, 4, "#f4f1d8");
+          skyline(g, 4, 18, 100, 52, "#1e2148", "#7fa8ff", 5, null);
+          skyline(g, 4, 30, 100, 54, "#0f1230", "#ffd08a", 8, null);
+        },
+        2,
+      );
       R(g, 112, 10, 2, 60, "#1d1b33");
     },
     mid(g) {
@@ -485,7 +535,8 @@ function gamer(): Scene {
       grad(g, 131, 11, 20, 14, ["#46e0ff", "#2b6eb8"]);
       text(g, 133, 15, "GG", "#ffffff");
       shelf(g, 118, 40, 36, "#3a2b5a");
-      for (let i = 0; i < 4; i++) spr(g, 120 + i * 8, 31, spriteBody((["rose", "teal", "violet", "green"] as const)[i]), "#ffffff", 1);
+      for (let i = 0; i < 4; i++)
+        spr(g, 120 + i * 8, 31, spriteBody((["rose", "teal", "violet", "green"] as const)[i]), "#ffffff", 1);
     },
     mid(g) {
       R(g, 20, 52, 2, 18, "#3a3550");
@@ -504,7 +555,15 @@ function gamer(): Scene {
       const c = hues[Math.floor(t * 0.5) % hues.length] as string;
       R(l.far, -M, 44, FW, 1, c);
       glow(l.far, 80, 44, 70, c, 0.08);
-      for (let i = 0; i < 20; i++) R(l.front, 59 + (i % 10) * 4, 73 + Math.floor(i / 10) * 2, 3, 1, hues[(i + Math.floor(t * 6)) % hues.length] as string);
+      for (let i = 0; i < 20; i++)
+        R(
+          l.front,
+          59 + (i % 10) * 4,
+          73 + Math.floor(i / 10) * 2,
+          3,
+          1,
+          hues[(i + Math.floor(t * 6)) % hues.length] as string,
+        );
     },
   };
 }
@@ -541,7 +600,15 @@ function sunrise(): Scene {
     live(l, t) {
       cat(l.mid, 136, 56, "#f0a14a", t);
       l.far.globalAlpha = 0.7;
-      for (let i = 0; i < 6; i++) R(l.far, 52 + ((hh(i) * 40 + t * (1 + hh(i + 1))) % 40), 18 + ((hh(i + 2) * 40 + t * 0.6) % 40), 1, 1, "#ffffff");
+      for (let i = 0; i < 6; i++)
+        R(
+          l.far,
+          52 + ((hh(i) * 40 + t * (1 + hh(i + 1))) % 40),
+          18 + ((hh(i + 2) * 40 + t * 0.6) % 40),
+          1,
+          1,
+          "#ffffff",
+        );
       l.far.globalAlpha = 1;
     },
   };
@@ -566,7 +633,8 @@ function kitchen(): Scene {
       R(g, 126, 30, 28, 1, "#c6ccd2");
       R(g, 128, 18, 1, 8, "#9aa3ac");
       R(g, 128, 34, 1, 10, "#9aa3ac");
-      for (let i = 0; i < 4; i++) R(g, 134 + (i % 2) * 8, 10 + i * 5, 4, 3, ["#e45b5b", "#f0b43c", "#4fb06d", "#3f7de0"][i] as string);
+      for (let i = 0; i < 4; i++)
+        R(g, 134 + (i % 2) * 8, 10 + i * 5, 4, 3, ["#e45b5b", "#f0b43c", "#4fb06d", "#3f7de0"][i] as string);
     },
     mid(g) {
       R(g, 100, 46, 12, 9, "#d24a3a");
@@ -576,7 +644,8 @@ function kitchen(): Scene {
     },
     front(g) {
       R(g, -M, 74, FW, H + M - 74, "#ffffff");
-      for (let y = 74; y < H + M; y += 4) for (let x = -M + ((y / 4) % 2) * 4; x < W + M; x += 8) R(g, x, y, 4, 4, "#e05a5a");
+      for (let y = 74; y < H + M; y += 4)
+        for (let x = -M + ((y / 4) % 2) * 4; x < W + M; x += 8) R(g, x, y, 4, 4, "#e05a5a");
       R(g, -M, 74, FW, 1, "#f6d0d0");
       disc(g, 34, 72, 7, "#e8e0cf");
       R(g, 27, 72, 15, 3, "#e8e0cf");
@@ -634,18 +703,42 @@ function garden(rainy: boolean): Scene {
     key: { side: 1, color: rainy ? "#e0e6f0" : "#fff0c0", a: rainy ? 0.2 : 0.34 },
     far(g) {
       planks(g, ["#c7a27a", "#bd9870", "#d1ad85"], -M, -M, FW, FH, 6, false);
-      windowAt(g, 100, 8, 52, 40, "#f4efe6", () => {
-        if (rainy) grad(g, 100, 8, 52, 40, ["#9aa6b6", "#b6c0cc", "#cdd4dc"]);
-        else sky(g, 100, 8, 52, 40, "day");
-        ridge(g, 100, 52, 40, 4, rainy ? "#6e8a6e" : GREENS[3] as string, 4);
-        for (let x = 100; x < 152; x += 4) R(g, x, 36, 2, 8, "#f4f4f0");
-        R(g, 100, 38, 52, 1, "#f4f4f0");
-        R(g, 100, 44, 52, 4, rainy ? "#4f7a4f" : GREENS[2] as string);
-        for (let i = 0; i < 12; i++) disc(g, 102 + hh(i) * 48, 44 + hh(i + 1) * 3, 1, ["#ff7a9a", "#ffd34a", "#ffffff", "#c38bff"][i % 4] as string);
-      }, 1);
+      windowAt(
+        g,
+        100,
+        8,
+        52,
+        40,
+        "#f4efe6",
+        () => {
+          if (rainy) grad(g, 100, 8, 52, 40, ["#9aa6b6", "#b6c0cc", "#cdd4dc"]);
+          else sky(g, 100, 8, 52, 40, "day");
+          ridge(g, 100, 52, 40, 4, rainy ? "#6e8a6e" : (GREENS[3] as string), 4);
+          for (let x = 100; x < 152; x += 4) R(g, x, 36, 2, 8, "#f4f4f0");
+          R(g, 100, 38, 52, 1, "#f4f4f0");
+          R(g, 100, 44, 52, 4, rainy ? "#4f7a4f" : (GREENS[2] as string));
+          for (let i = 0; i < 12; i++)
+            disc(
+              g,
+              102 + hh(i) * 48,
+              44 + hh(i + 1) * 3,
+              1,
+              ["#ff7a9a", "#ffd34a", "#ffffff", "#c38bff"][i % 4] as string,
+            );
+        },
+        1,
+      );
       R(g, 12, 10, 24, 30, "#7a5a3e");
       R(g, 14, 12, 20, 26, "#5a8a5a");
-      for (let i = 0; i < 5; i++) R(g, 16 + i * 4, 30 - i * 3, 2, 8 + i * 3, ["#e45b5b", "#f0b43c", "#4fb06d", "#c38bff", "#3f7de0"][i] as string);
+      for (let i = 0; i < 5; i++)
+        R(
+          g,
+          16 + i * 4,
+          30 - i * 3,
+          2,
+          8 + i * 3,
+          ["#e45b5b", "#f0b43c", "#4fb06d", "#c38bff", "#3f7de0"][i] as string,
+        );
     },
     mid(g) {
       R(g, 10, 60, 20, 12, "#8a8f96");
@@ -708,7 +801,8 @@ function design(): Scene {
       R(g, 60, 74, 30, 3, "#2b2b33");
       R(g, 61, 75, 28, 1, "#4a4a55");
       R(g, 92, 72, 1, 4, "#e45b5b");
-      for (let i = 0; i < 5; i++) R(g, 24 + i * 3, 70, 2, 5, ["#e45b5b", "#f0b43c", "#4fb06d", "#3f7de0", "#9a5be0"][i] as string);
+      for (let i = 0; i < 5; i++)
+        R(g, 24 + i * 3, 70, 2, 5, ["#e45b5b", "#f0b43c", "#4fb06d", "#3f7de0", "#9a5be0"][i] as string);
     },
     live(l, t) {
       const k = (t * 0.25) % 1;
@@ -764,7 +858,8 @@ function recording(): Scene {
       }
       for (let m = 0; m < 2; m++) {
         const v = Math.min(1, level * 1.6 + 0.25 + 0.2 * Math.sin(t * 6 + m));
-        for (let i = 0; i < 10; i++) R(l.front, 22 + m * 104 + i * 1, 71, 1, 1, i < v * 10 ? (i > 7 ? "#ff6b6b" : "#5be38a") : "#2b2b33");
+        for (let i = 0; i < 10; i++)
+          R(l.front, 22 + m * 104 + i * 1, 71, 1, 1, i < v * 10 ? (i > 7 ? "#ff6b6b" : "#5be38a") : "#2b2b33");
       }
       glow(l.far, 118, 20, 24, "#ffcf9a", 0.12 * flicker(t, 2));
       if (level > 0.04) {
@@ -808,13 +903,29 @@ function painter(): Scene {
     },
     front(g) {
       desk(g, 76, "#c9b294", "#a68d6e", false);
-      for (let i = 0; i < 12; i++) disc(g, hh(i) * 160, 80 + hh(i + 2) * 8, 1 + hh(i + 4), ["#e45b5b", "#3f7de0", "#f0b43c", "#4fb06d"][i % 4] as string);
+      for (let i = 0; i < 12; i++)
+        disc(
+          g,
+          hh(i) * 160,
+          80 + hh(i + 2) * 8,
+          1 + hh(i + 4),
+          ["#e45b5b", "#3f7de0", "#f0b43c", "#4fb06d"][i % 4] as string,
+        );
       R(g, 106, 66, 7, 10, "#d8e4ef");
-      for (let i = 0; i < 4; i++) R(g, 107 + i * 2, 60 + (i % 2), 1, 7, ["#8a6a4a", "#3a3a3a", "#c9a77c", "#8a6a4a"][i] as string);
+      for (let i = 0; i < 4; i++)
+        R(g, 107 + i * 2, 60 + (i % 2), 1, 7, ["#8a6a4a", "#3a3a3a", "#c9a77c", "#8a6a4a"][i] as string);
     },
     live(l, t) {
       l.far.globalAlpha = 0.7;
-      for (let i = 0; i < 8; i++) R(l.far, 44 + ((hh(i) * 60 + t * (1 + hh(i + 1))) % 60), 16 + ((hh(i + 2) * 50 + t * 0.6) % 50), 1, 1, "#ffffff");
+      for (let i = 0; i < 8; i++)
+        R(
+          l.far,
+          44 + ((hh(i) * 60 + t * (1 + hh(i + 1))) % 60),
+          16 + ((hh(i + 2) * 50 + t * 0.6) % 50),
+          1,
+          1,
+          "#ffffff",
+        );
       l.far.globalAlpha = 1;
       clouds(l.far, 8, 4, 34, 24, t, "#ffffff", 2, 1);
     },
@@ -974,7 +1085,8 @@ function terrace(night: boolean): Scene {
         const top = 6 + Math.floor(hh(i) * 10);
         R(g, x, top, 30, 60, night ? mix(c, "#0a1030", 0.6) : c);
         for (let wy = top + 4; wy < 48; wy += 9)
-          for (let wx = x + 4; wx < x + 26; wx += 8) R(g, wx, wy, 5, 6, night ? (hh(wx + wy) > 0.4 ? "#ffd08a" : "#1a2040") : "#7f9ab8");
+          for (let wx = x + 4; wx < x + 26; wx += 8)
+            R(g, wx, wy, 5, 6, night ? (hh(wx + wy) > 0.4 ? "#ffd08a" : "#1a2040") : "#7f9ab8");
       }
       R(g, -M, 50, FW, 4, night ? "#2a2a33" : "#8a8a8a");
       R(g, -M, 54, FW, 2, night ? "#3a3a45" : "#b5b5b0");
@@ -1019,10 +1131,19 @@ function diner(): Scene {
     night: true,
     far(g) {
       R(g, -M, -M, FW, FH, "#2a2236");
-      windowAt(g, 4, 6, 152, 44, "#c9ccd6", () => {
-        grad(g, 4, 6, 152, 44, [TEAM_NIGHT[1], TEAM_NIGHT[3], "#2a2a4a"] as string[]);
-        skyline(g, 4, 20, 152, 50, "#151a33", "#ffd08a", 19, null);
-      }, 3);
+      windowAt(
+        g,
+        4,
+        6,
+        152,
+        44,
+        "#c9ccd6",
+        () => {
+          grad(g, 4, 6, 152, 44, [TEAM_NIGHT[1], TEAM_NIGHT[3], "#2a2a4a"] as string[]);
+          skyline(g, 4, 20, 152, 50, "#151a33", "#ffd08a", 19, null);
+        },
+        3,
+      );
     },
     mid(g) {
       R(g, -M, 48, FW, 26, "#b8323a");
@@ -1139,7 +1260,8 @@ function library(night: boolean): Scene {
       glow(l.front, 25, 72, night ? 34 : 20, "#c8ffb0", (night ? 0.3 : 0.16) * f);
       if (night) glow(l.far, 80, 2, 30, "#bcd0ff", 0.08);
       l.far.globalAlpha = 0.5;
-      for (let i = 0; i < 4; i++) R(l.far, 30 + ((hh(i) * 100 + t * 0.8) % 100), 20 + ((hh(i + 2) * 40 + t * 0.4) % 40), 1, 1, "#ffe8b8");
+      for (let i = 0; i < 4; i++)
+        R(l.far, 30 + ((hh(i) * 100 + t * 0.8) % 100), 20 + ((hh(i + 2) * 40 + t * 0.4) % 40), 1, 1, "#ffe8b8");
       l.far.globalAlpha = 1;
     },
   };
@@ -1155,20 +1277,31 @@ function bookshop(): Scene {
         shelf(g, -M, y + 10, 64, "#6b4a33");
         books(g, -M + 1, y + 10, 62, y * 7 + 3);
       }
-      windowAt(g, 104, 8, 52, 50, "#2a3a34", () => {
-        sky(g, 104, 8, 52, 50, "day");
-        R(g, 104, 30, 52, 28, "#d9c6a8");
-        for (let x = 108; x < 156; x += 12) R(g, x, 34, 6, 10, "#7f9ab8");
-        R(g, 104, 52, 52, 6, "#a8a49a");
-      }, 1);
+      windowAt(
+        g,
+        104,
+        8,
+        52,
+        50,
+        "#2a3a34",
+        () => {
+          sky(g, 104, 8, 52, 50, "day");
+          R(g, 104, 30, 52, 28, "#d9c6a8");
+          for (let x = 108; x < 156; x += 12) R(g, x, 34, 6, 10, "#7f9ab8");
+          R(g, 104, 52, 52, 6, "#a8a49a");
+        },
+        1,
+      );
       text(g, 112, 12, "BOOKS", "#d4a84a");
     },
     mid(g) {
-      for (let i = 0; i < 4; i++) R(g, 108 + (i % 2) * 2, 70 - i * 3, 22, 3, ["#c0504d", "#4f81bd", "#e3b448", "#9bbb59"][i] as string);
+      for (let i = 0; i < 4; i++)
+        R(g, 108 + (i % 2) * 2, 70 - i * 3, 22, 3, ["#c0504d", "#4f81bd", "#e3b448", "#9bbb59"][i] as string);
     },
     front(g) {
       desk(g, 76, "#8a5e3c", "#5e3e26");
-      for (let i = 0; i < 5; i++) R(g, 20 + (i % 2), 74 - i * 3, 24, 3, ["#8064a2", "#4bacc6", "#d27d48", "#c0504d", "#6b6f78"][i] as string);
+      for (let i = 0; i < 5; i++)
+        R(g, 20 + (i % 2), 74 - i * 3, 24, 3, ["#8064a2", "#4bacc6", "#d27d48", "#c0504d", "#6b6f78"][i] as string);
     },
     live(l, t) {
       cat(l.front, 24, 59, "#3a3a40", t);
@@ -1185,10 +1318,19 @@ function cowork(): Scene {
     far(g) {
       bricks(g, "#a85a44", "#7e3e2e", "#c06a52");
       for (let i = 0; i < 3; i++)
-        windowAt(g, 6 + i * 54, 6, 40, 34, "#2b2b33", () => {
-          sky(g, 6 + i * 54, 6, 40, 34, "day");
-          skyline(g, 6 + i * 54, 20, 40, 40, "#b9c9e2", "#ffffff", 30 + i, null);
-        }, 3);
+        windowAt(
+          g,
+          6 + i * 54,
+          6,
+          40,
+          34,
+          "#2b2b33",
+          () => {
+            sky(g, 6 + i * 54, 6, 40, 34, "day");
+            skyline(g, 6 + i * 54, 20, 40, 40, "#b9c9e2", "#ffffff", 30 + i, null);
+          },
+          3,
+        );
     },
     mid(g) {
       R(g, -M, 54, FW, 3, "#e8e0cf");
@@ -1232,7 +1374,17 @@ function tidy(): Scene {
       for (let i = 0; i < 30; i++) R(g, 13 + i, 30 - Math.round(i * 0.45 + Math.sin(i * 0.9) * 2), 1, 1, "#3f9a6a");
       R(g, 13, 31, 30, 1, "#c6ccd2");
       shelf(g, 108, 30, 46, "#e8ecef");
-      for (let i = 0; i < 9; i++) R(g, 110 + i * 5, 18, 4, 12, ["#3f7de0", "#3f7de0", "#2fb8b0", "#2fb8b0", "#4fb06d", "#4fb06d", "#f0b43c", "#f0b43c", "#e45b5b"][i] as string);
+      for (let i = 0; i < 9; i++)
+        R(
+          g,
+          110 + i * 5,
+          18,
+          4,
+          12,
+          ["#3f7de0", "#3f7de0", "#2fb8b0", "#2fb8b0", "#4fb06d", "#4fb06d", "#f0b43c", "#f0b43c", "#e45b5b"][
+            i
+          ] as string,
+        );
       for (let i = 0; i < 9; i++) R(g, 111 + i * 5, 24, 2, 3, "#ffffff");
       disc(g, 128, 8, 6, "#ffffff");
       disc(g, 128, 8, 5, "#f4f6f8");
@@ -1256,7 +1408,8 @@ function tidy(): Scene {
     live(l, t) {
       const s = Math.floor(t) % 60;
       const a = (s / 60) * Math.PI * 2 - Math.PI / 2;
-      for (let r = 0; r < 4; r++) R(l.far, 128 + Math.round(Math.cos(a) * r), 8 + Math.round(Math.sin(a) * r), 1, 1, "#e45b5b");
+      for (let r = 0; r < 4; r++)
+        R(l.far, 128 + Math.round(Math.cos(a) * r), 8 + Math.round(Math.sin(a) * r), 1, 1, "#e45b5b");
       R(l.far, 128, 5, 1, 3, "#2b2b33");
       R(l.far, 128, 8, 3, 1, "#2b2b33");
     },
@@ -1317,7 +1470,15 @@ function meeting(): Scene {
       R(g, 20, 31, 8, 4, "#ffffff");
       R(g, 19, 17, 10, 1, "#2b2b33");
       R(g, 24, 20, 1, 10, "#2b2b33");
-      for (let i = 0; i < 6; i++) R(g, 42 + (i % 2) * 5, 12 + Math.floor(i / 2) * 7, 4, 4, ["#ffe14a", "#ff9ec7", "#9ad0ff", "#ffe14a", "#b8f5d0", "#ff9ec7"][i] as string);
+      for (let i = 0; i < 6; i++)
+        R(
+          g,
+          42 + (i % 2) * 5,
+          12 + Math.floor(i / 2) * 7,
+          4,
+          4,
+          ["#ffe14a", "#ff9ec7", "#9ad0ff", "#ffe14a", "#b8f5d0", "#ff9ec7"][i] as string,
+        );
       R(g, 108, 10, 46, 28, "#1b1d23");
       R(g, -M, 48, FW, 4, "#c9d6e0");
       g.globalAlpha = 0.5;
@@ -1337,7 +1498,9 @@ function meeting(): Scene {
     live(l, t) {
       const slide = Math.floor(t / 4) % 3;
       R(l.far, 109, 11, 44, 26, "#ffffff");
-      if (slide === 0) for (let i = 0; i < 6; i++) R(l.far, 113 + i * 6, 33 - (6 + i * 3), 4, 6 + i * 3, i === 5 ? "#e45b5b" : "#3f7de0");
+      if (slide === 0)
+        for (let i = 0; i < 6; i++)
+          R(l.far, 113 + i * 6, 33 - (6 + i * 3), 4, 6 + i * 3, i === 5 ? "#e45b5b" : "#3f7de0");
       else if (slide === 1) {
         disc(l.far, 131, 24, 9, "#3f7de0");
         for (let y = -9; y <= 0; y++) R(l.far, 131, 24 + y, Math.round(Math.sqrt(81 - y * y)), 1, "#f0b43c");
@@ -1377,7 +1540,8 @@ function support(): Scene {
       const q = 3 + (Math.floor(t / 3) % 4);
       text(l.far, 54, 8, "Q", "#7fb0ff");
       for (let i = 0; i < q; i++) R(l.far, 60 + i * 5, 9, 3, 3, i === 0 ? "#ffcb6b" : "#7fb0ff");
-      for (let i = 0; i < 26; i++) R(l.far, 54 + i * 2, 22 - Math.round(4 + 3 * Math.sin(i * 0.6 + t * 0.5)), 1, 1, "#a5e075");
+      for (let i = 0; i < 26; i++)
+        R(l.far, 54 + i * 2, 22 - Math.round(4 + 3 * Math.sin(i * 0.6 + t * 0.5)), 1, 1, "#a5e075");
       for (const [x, c, ph] of [
         [10, "rose", 0],
         [26, "amber", 1],
@@ -1476,7 +1640,8 @@ function train(night: boolean): Scene {
               const x = x0 + 68 - ((t * 60 + hh(i) * 200) % 90);
               R(l.far, x, 30 + hh(i + 2) * 16, 6, 1, i % 3 ? "#ffd08a" : "#7fa8ff");
             }
-            for (let i = 0; i < 68; i++) R(l.far, x0 + i, 46 + Math.round(Math.sin((i + t * 30) * 0.08) * 1.5), 1, 6, "#0a0c18");
+            for (let i = 0; i < 68; i++)
+              R(l.far, x0 + i, 46 + Math.round(Math.sin((i + t * 30) * 0.08) * 1.5), 1, 6, "#0a0c18");
           } else {
             for (let i = 0; i < 68; i++) {
               const u = i + t * 8;
@@ -1506,7 +1671,8 @@ function subway(): Scene {
       R(g, -M, -M, FW, FH, "#c6ccd2");
       R(g, -M, -M, FW, 4, "#f4f8ff");
       R(g, -M, 4, FW, 8, "#e8ecef");
-      for (let i = 0; i < 5; i++) R(g, 2 + i * 32, 5, 28, 6, ["#ffe14a", "#9ad0ff", "#ff9ec7", "#b8f5d0", "#ffcb6b"][i] as string);
+      for (let i = 0; i < 5; i++)
+        R(g, 2 + i * 32, 5, 28, 6, ["#ffe14a", "#9ad0ff", "#ff9ec7", "#b8f5d0", "#ffcb6b"][i] as string);
       for (const x of [-M + 4, 54, 112]) R(g, x, 16, 44, 30, "#14161c");
       R(g, -M, 48, FW, 2, "#9aa0aa");
     },
@@ -1608,7 +1774,8 @@ function plane(): Scene {
     live(l, t) {
       for (const x of [10, 120])
         clip(l.far, x, 18, 26, 34, () => {
-          for (let i = 0; i < 4; i++) puff(l.far, x + 30 - ((t * 10 + hh(i + x) * 60) % 50), 40 + hh(i + 1) * 10, 10, "#ffffff");
+          for (let i = 0; i < 4; i++)
+            puff(l.far, x + 30 - ((t * 10 + hh(i + x) * 60) % 50), 40 + hh(i + 1) * 10, 10, "#ffffff");
           R(l.far, x, 34, 26, 2, "#c9ccd6");
           for (let k = 0; k < 14; k++) R(l.far, x + 12 + k, 34 - Math.round(k * 0.3), 14 - k, 1, "#c9ccd6");
           if (Math.sin(t * 5) > 0.7) R(l.far, x + 24, 30, 1, 1, "#ff4a4a");
@@ -1623,13 +1790,22 @@ function mountain(): Scene {
     key: { side: -1, color: "#fff6e0", a: 0.3 },
     far(g) {
       planks(g, ["#d8b48a", "#ccaa80", "#e0be94"], -M, -M, FW, FH, 6, false);
-      windowAt(g, 8, 6, 144, 46, "#8a6a4a", () => {
-        sky(g, 8, 6, 144, 46, "day");
-        peaks(g, 8, 144, 36, 24, "#8a9ab8", "#ffffff", 3, 40);
-        peaks(g, 8, 144, 44, 14, "#6a7a96", null, 7, 30);
-        R(g, 8, 44, 144, 8, "#7ab0d8");
-        pines(g, 8, 144, 46, "#2f5a3a", 4, 9);
-      }, 2);
+      windowAt(
+        g,
+        8,
+        6,
+        144,
+        46,
+        "#8a6a4a",
+        () => {
+          sky(g, 8, 6, 144, 46, "day");
+          peaks(g, 8, 144, 36, 24, "#8a9ab8", "#ffffff", 3, 40);
+          peaks(g, 8, 144, 44, 14, "#6a7a96", null, 7, 30);
+          R(g, 8, 44, 144, 8, "#7ab0d8");
+          pines(g, 8, 144, 46, "#2f5a3a", 4, 9);
+        },
+        2,
+      );
     },
     mid(g) {
       R(g, 130, 54, 16, 20, "#c0504d");
@@ -1669,7 +1845,8 @@ function beach(dawn: boolean): Scene {
       for (let x = -M; x < W + M; x += 3) R(g, x, 4, 1, 3 + Math.floor(hh(x) * 3), "#c49a4a");
       R(g, 2, -M, 4, 80, "#8a6a3a");
       R(g, 154, -M, 4, 80, "#8a6a3a");
-      for (let y = 30; y < 74; y++) R(g, 140 + Math.round(Math.sin(y * 0.1) * 1), y, 6, 1, y % 10 < 2 ? "#ffffff" : "#ff6a5a");
+      for (let y = 30; y < 74; y++)
+        R(g, 140 + Math.round(Math.sin(y * 0.1) * 1), y, 6, 1, y % 10 < 2 ? "#ffffff" : "#ff6a5a");
     },
     front(g) {
       desk(g, 76, "#c9a46a", "#a07e48");
@@ -1680,7 +1857,8 @@ function beach(dawn: boolean): Scene {
     live(l, t) {
       for (let k = 0; k < 9; k++) {
         const a = -Math.PI + (k / 8) * Math.PI + Math.sin(t * 0.8) * 0.06;
-        for (let i = 0; i < 16; i++) R(l.far, 131 + Math.cos(a) * i * 1.1, 16 + Math.sin(a) * i * 0.45 + (i * i) / 26, 2, 2, "#2e6a3a");
+        for (let i = 0; i < 16; i++)
+          R(l.far, 131 + Math.cos(a) * i * 1.1, 16 + Math.sin(a) * i * 0.45 + (i * i) / 26, 2, 2, "#2e6a3a");
       }
       for (let r = 0; r < 3; r++) {
         const y = 46 + r * 5 + Math.round(Math.sin(t * 0.9 + r) * 1);
@@ -1698,11 +1876,21 @@ function treehouse(): Scene {
     key: { side: -1, color: "#f0ffd0", a: 0.3 },
     far(g) {
       planks(g, ["#a8784e", "#9a6c44", "#b4845a"], -M, -M, FW, FH, 7, true);
-      windowAt(g, 96, 6, 56, 44, "#6a4a2a", () => {
-        sky(g, 96, 6, 56, 44, "day");
-        for (let i = 0; i < 14; i++) disc(g, 96 + hh(i) * 56, 6 + hh(i + 3) * 44, 5 + hh(i + 1) * 4, GREENS[1 + (i % 4)] as string);
-        R(g, 96, 34, 56, 3, "#6a4a2a");
-      }, 0);
+      windowAt(
+        g,
+        96,
+        6,
+        56,
+        44,
+        "#6a4a2a",
+        () => {
+          sky(g, 96, 6, 56, 44, "day");
+          for (let i = 0; i < 14; i++)
+            disc(g, 96 + hh(i) * 56, 6 + hh(i + 3) * 44, 5 + hh(i + 1) * 4, GREENS[1 + (i % 4)] as string);
+          R(g, 96, 34, 56, 3, "#6a4a2a");
+        },
+        0,
+      );
       R(g, 14, 10, 1, 60, "#c9a77c");
       R(g, 20, 10, 1, 60, "#c9a77c");
       for (let y = 14; y < 70; y += 7) R(g, 14, y, 7, 1, "#c9a77c");
@@ -1719,7 +1907,8 @@ function treehouse(): Scene {
     },
     live(l, t) {
       clip(l.far, 96, 6, 56, 44, () => {
-        for (let i = 0; i < 6; i++) disc(l.far, 100 + i * 10 + Math.sin(t * 0.9 + i) * 2, 8 + (i % 2) * 6, 4, GREENS[2 + (i % 2)] as string);
+        for (let i = 0; i < 6; i++)
+          disc(l.far, 100 + i * 10 + Math.sin(t * 0.9 + i) * 2, 8 + (i % 2) * 6, 4, GREENS[2 + (i % 2)] as string);
         const hop = Math.abs(Math.sin(t * 3)) > 0.9 ? 1 : 0;
         R(l.far, 120, 31 - hop, 3, 2, "#c0504d");
         R(l.far, 122, 30 - hop, 1, 1, "#c0504d");
@@ -1781,14 +1970,24 @@ function ski(): Scene {
     key: { side: -1, color: "#f0f6ff", a: 0.3 },
     far(g) {
       planks(g, ["#7a5236", "#6e4a30", "#86593a"], -M, -M, FW, FH, 6, false);
-      windowAt(g, 8, 6, 100, 50, "#4a3220", () => {
-        sky(g, 8, 6, 100, 50, "day");
-        peaks(g, 8, 100, 40, 26, "#dfe8f6", "#ffffff", 5, 60);
-        grad(g, 8, 36, 100, 20, ["#ffffff", "#e8f0fa"]);
-        pines(g, 8, 30, 54, "#2f5a3a", 2, 7);
-        pines(g, 80, 28, 54, "#2f5a3a", 6, 7);
-      }, 1);
-      for (const a of [1, -1]) for (let i = 0; i < 36; i++) R(g, 130 + a * (i * 0.5 - 9), 12 + i, 2, 1, a > 0 ? "#d24a3a" : "#3f7de0");
+      windowAt(
+        g,
+        8,
+        6,
+        100,
+        50,
+        "#4a3220",
+        () => {
+          sky(g, 8, 6, 100, 50, "day");
+          peaks(g, 8, 100, 40, 26, "#dfe8f6", "#ffffff", 5, 60);
+          grad(g, 8, 36, 100, 20, ["#ffffff", "#e8f0fa"]);
+          pines(g, 8, 30, 54, "#2f5a3a", 2, 7);
+          pines(g, 80, 28, 54, "#2f5a3a", 6, 7);
+        },
+        1,
+      );
+      for (const a of [1, -1])
+        for (let i = 0; i < 36; i++) R(g, 130 + a * (i * 0.5 - 9), 12 + i, 2, 1, a > 0 ? "#d24a3a" : "#3f7de0");
     },
     mid(g) {
       plant(g, 148, 72, 1.2, -1, "#7a5236");
@@ -1807,7 +2006,14 @@ function ski(): Scene {
         }
         for (let s = 0; s < 3; s++) {
           const p = (t * 0.08 + s * 0.33) % 1;
-          R(l.far, 60 + Math.sin(p * 18 + s) * 10 + s * 12, 36 + p * 18, 1, 2, ["#e45b5b", "#3f7de0", "#f0b43c"][s] as string);
+          R(
+            l.far,
+            60 + Math.sin(p * 18 + s) * 10 + s * 12,
+            36 + p * 18,
+            1,
+            2,
+            ["#e45b5b", "#3f7de0", "#f0b43c"][s] as string,
+          );
         }
         snow(l.far, 8, 6, 100, 50, t, 26);
       });
@@ -1823,12 +2029,23 @@ function lighthouse(): Scene {
     night: true,
     far(g) {
       R(g, -M, -M, FW, FH, "#3a3a48");
-      for (let y = -M; y < H + M; y += 5) for (let x = -M + ((y / 5) % 2) * 5; x < W + M; x += 10) R(g, x, y, 9, 4, hh(x + y) > 0.5 ? "#454556" : "#40404f");
-      windowAt(g, 20, 6, 120, 44, "#c9a43a", () => {
-        sky(g, 20, 6, 120, 44, "night", 4);
-        disc(g, 40, 14, 4, "#f4f1d8");
-        grad(g, 20, 36, 120, 14, ["#0e1a43", "#0a122e"]);
-      }, 3);
+      for (let y = -M; y < H + M; y += 5)
+        for (let x = -M + ((y / 5) % 2) * 5; x < W + M; x += 10)
+          R(g, x, y, 9, 4, hh(x + y) > 0.5 ? "#454556" : "#40404f");
+      windowAt(
+        g,
+        20,
+        6,
+        120,
+        44,
+        "#c9a43a",
+        () => {
+          sky(g, 20, 6, 120, 44, "night", 4);
+          disc(g, 40, 14, 4, "#f4f1d8");
+          grad(g, 20, 36, 120, 14, ["#0e1a43", "#0a122e"]);
+        },
+        3,
+      );
     },
     mid(g) {
       R(g, 4, 52, 12, 20, "#8a6a3a");
@@ -1867,7 +2084,8 @@ function observatory(): Scene {
     night: true,
     far(g) {
       grad(g, -M, -M, FW, FH, ["#2a2e40", "#22263a", "#1a1d2e"]);
-      for (let i = 0; i < 8; i++) for (let y = -M; y < 60; y++) R(g, 80 + (i - 4) * 22 + (i - 4) * (y + M) * 0.15, y, 1, 1, "#33384e");
+      for (let i = 0; i < 8; i++)
+        for (let y = -M; y < 60; y++) R(g, 80 + (i - 4) * 22 + (i - 4) * (y + M) * 0.15, y, 1, 1, "#33384e");
       clip(g, 60, -M, 40, 50, () => sky(g, 60, -M, 40, 50, "night", 11));
       R(g, 8, 20, 22, 18, "#14182a");
       for (let i = 0; i < 10; i++) R(g, 10 + hh(i) * 18, 22 + hh(i + 3) * 14, 1, 1, "#e8ecff");
@@ -1885,9 +2103,11 @@ function observatory(): Scene {
     },
     live(l, t) {
       clip(l.far, 60, -M, 40, 50, () => {
-        for (let i = 0; i < 6; i++) if (Math.sin(t * 3 + i * 7) > 0.6) R(l.far, 62 + hh(i) * 36, hh(i + 9) * 40, 1, 1, "#ffffff");
+        for (let i = 0; i < 6; i++)
+          if (Math.sin(t * 3 + i * 7) > 0.6) R(l.far, 62 + hh(i) * 36, hh(i + 9) * 40, 1, 1, "#ffffff");
         const p = (t * 0.25) % 3;
-        if (p < 0.5) for (let k = 0; k < 6; k++) R(l.far, 96 - p * 60 - k, 4 + p * 20 - k * 0.4, 1, 1, k ? "#9fb2e8" : "#ffffff");
+        if (p < 0.5)
+          for (let k = 0; k < 6; k++) R(l.far, 96 - p * 60 - k, 4 + p * 20 - k * 0.4, 1, 1, k ? "#9fb2e8" : "#ffffff");
       });
     },
   };
@@ -1929,8 +2149,19 @@ function cockpit(): Scene {
         const y = 28 + Math.sin(a) * r * 0.6;
         R(l.far, x, y, p > 0.6 ? 2 : 1, 1, p > 0.5 ? "#ffffff" : "#8a9ad8");
       }
-      for (let i = 0; i < 16; i++) R(l.front, 16 + (i % 8) * 3.5, 76 + Math.floor(i / 8) * 5, 2, 2, Math.sin(t * (1 + hh(i) * 3) + i) > 0 ? ["#4aff8a", "#ffcb6b", "#ff6b6b", "#46e0ff"][i % 4] as string : "#1e2a3a");
-      for (let i = 0; i < 26; i++) R(l.front, 118 + i, 84 - Math.round(3 + 3 * Math.sin(i * 0.5 + t * 2)), 1, 1, "#46e0ff");
+      for (let i = 0; i < 16; i++)
+        R(
+          l.front,
+          16 + (i % 8) * 3.5,
+          76 + Math.floor(i / 8) * 5,
+          2,
+          2,
+          Math.sin(t * (1 + hh(i) * 3) + i) > 0
+            ? (["#4aff8a", "#ffcb6b", "#ff6b6b", "#46e0ff"][i % 4] as string)
+            : "#1e2a3a",
+        );
+      for (let i = 0; i < 26; i++)
+        R(l.front, 118 + i, 84 - Math.round(3 + 3 * Math.sin(i * 0.5 + t * 2)), 1, 1, "#46e0ff");
     },
   };
 }
@@ -1990,15 +2221,24 @@ function moonbase(): Scene {
     far(g) {
       R(g, -M, -M, FW, FH, "#e6e9ee");
       for (let y = -M; y < H + M; y += 14) R(g, -M, y, FW, 1, "#cfd4db");
-      windowAt(g, 12, 8, 136, 40, "#b8bec8", () => {
-        R(g, 12, 8, 136, 40, "#04050c");
-        for (let i = 0; i < 40; i++) R(g, 12 + hh(i) * 136, 8 + hh(i + 4) * 28, 1, 1, "#c9d6ff");
-        disc(g, 118, 20, 7, "#2e6ab8");
-        disc(g, 116, 18, 3, "#4fb06d");
-        disc(g, 121, 23, 2, "#4fb06d");
-        ridge(g, 12, 136, 46, 6, "#8a8f9a", 3, 0.05);
-        for (let i = 0; i < 6; i++) disc(g, 20 + hh(i) * 120, 44 + hh(i + 1) * 3, 2, "#6e737e");
-      }, 2);
+      windowAt(
+        g,
+        12,
+        8,
+        136,
+        40,
+        "#b8bec8",
+        () => {
+          R(g, 12, 8, 136, 40, "#04050c");
+          for (let i = 0; i < 40; i++) R(g, 12 + hh(i) * 136, 8 + hh(i + 4) * 28, 1, 1, "#c9d6ff");
+          disc(g, 118, 20, 7, "#2e6ab8");
+          disc(g, 116, 18, 3, "#4fb06d");
+          disc(g, 121, 23, 2, "#4fb06d");
+          ridge(g, 12, 136, 46, 6, "#8a8f9a", 3, 0.05);
+          for (let i = 0; i < 6; i++) disc(g, 20 + hh(i) * 120, 44 + hh(i + 1) * 3, 2, "#6e737e");
+        },
+        2,
+      );
     },
     mid(g) {
       R(g, 136, 52, 18, 20, "#d0d5dc");
@@ -2073,4 +2313,3 @@ export const MORE_SCENES: Scene[] = [
   train(true),
   beach(true),
 ];
-

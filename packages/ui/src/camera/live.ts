@@ -27,8 +27,7 @@ let io: IntersectionObserver | null = null;
 let raf = 0;
 let last = 0;
 
-const reduced = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Loads the rooms and reactions once (a chunk of its own). */
 export function loadCamera(): Promise<void> {
@@ -62,7 +61,11 @@ function kick() {
 }
 
 /** Starts drawing `canvas`; returns what stops it. `get` is read each frame. */
-export function watchCamera(canvas: HTMLCanvasElement, get: () => CameraFrame, opts: { still?: boolean; res?: number }) {
+export function watchCamera(
+  canvas: HTMLCanvasElement,
+  get: () => CameraFrame,
+  opts: { still?: boolean; res?: number },
+) {
   const cam: Cam = { canvas, get, still: !!opts.still, res: opts.res ?? 1, seen: true, dirty: true };
   cams.add(cam);
   byCanvas.set(canvas, cam);

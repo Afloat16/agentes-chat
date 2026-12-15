@@ -92,8 +92,8 @@ import {
   useTeamTemplate,
 } from "@agenteschat/engine";
 import { contextWindowOf, nanoUsdToUsd, pricesAt, usdToNanoUsd } from "@agenteschat/providers";
-import { isCameraScene } from "@agenteschat/ui/camera/catalog";
 import { learnedPlanModels } from "@agenteschat/providers/plans";
+import { isCameraScene } from "@agenteschat/ui/camera/catalog";
 import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AppDeps,
@@ -230,16 +230,10 @@ const AgentFields = z.object({
   callLook: z.enum(["calm", "natural", "expressive"]).optional().openapi({
     description: "How lively its face is in calls (ADR 0298). Who edits its instructions may change it.",
   }),
-  cameraScene: z
-    .string()
-    .max(64)
-    .refine(isCameraScene, "Not a camera room")
-    .nullable()
-    .optional()
-    .openapi({
-      description:
-        "The room its camera shows in calls: an id of the camera rooms. Null: its default room again. Who edits its instructions may change it.",
-    }),
+  cameraScene: z.string().max(64).refine(isCameraScene, "Not a camera room").nullable().optional().openapi({
+    description:
+      "The room its camera shows in calls: an id of the camera rooms. Null: its default room again. Who edits its instructions may change it.",
+  }),
   brakes: AgentBrakes.partial().optional().openapi({
     description: "Its autonomy brakes (ADR 0131); the fields given change, the rest stay. Needs `manage_agents`.",
   }),

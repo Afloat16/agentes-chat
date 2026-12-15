@@ -1,4 +1,4 @@
-import { asc, eq, type Executor, schema } from "@agenteschat/db";
+import { asc, type Executor, eq, schema } from "@agenteschat/db";
 import { cameraSceneMeta, defaultCameraScenes, isCameraScene } from "@agenteschat/ui/camera/catalog";
 
 const { agents } = schema;
