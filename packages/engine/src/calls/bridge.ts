@@ -20,6 +20,7 @@ import {
   personLeft,
   publishCall,
 } from "./calls";
+import { agentCamera } from "./camera";
 import type { VoiceEvent } from "./types";
 
 const { calls, callParticipants, callUtterances, channels, agents, users, organizations, messages, outbox } = schema;
@@ -263,6 +264,7 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
     .where(and(eq(messages.channelId, call.channelId), isNull(messages.threadId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.createdAt))
     .limit(20);
+  const camera = await agentCamera(db, call.orgId, agentId);
   return {
     call: {
       orgId: call.orgId,
@@ -274,6 +276,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       name: agent.name.slice(0, 200),
       role: agent.role.slice(0, 500),
       persona: agent.instructions.slice(0, CONTEXT_TEXT),
+      // The room its camera shows, so it knows where people see it.
+      ...(camera ? { camera } : {}),
     },
     org: { name: (org?.name ?? "").slice(0, 200), context: (org?.context ?? "").slice(0, CONTEXT_TEXT) },
     roster: present.map((p) => ({

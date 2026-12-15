@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createFakeVoiceService } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { forgetVoiceConfig, SURFACE_PREFIX } from "@agenteschat/engine";
+import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { createLogger } from "../src/logger";
 import { OPERATOR_API_PREFIX, operatorFetch } from "../src/operator/app";
 import { VOICE_PREFIX } from "../src/voice-bridge/app";
@@ -79,12 +80,15 @@ test("the call's context names the agent, the workspace and who is in it", async
   const res = await call(`${VOICE_PREFIX}/calls/${callId}/context?agentId=${org.agentId}`, VOICE);
   const body = (await res.json()) as {
     call: { orgId: string; kind: string };
-    agent: { name: string };
+    agent: { name: string; camera: { scene: string; name: string; line: string } };
     org: { context: string };
     roster: { identity: string; kind: string }[];
   };
   expect(body.call).toMatchObject({ orgId: org.orgId, kind: "channel" });
   expect(body.agent.name).toBe("Dev");
+  // Where its camera shows it, so it can talk about its room.
+  expect(cameraSceneMeta(body.agent.camera.scene)?.line).toBe(body.agent.camera.line);
+  expect(body.agent.camera.name.length).toBeGreaterThan(0);
   expect(body.org.context).toBe("Acme builds rockets.");
   expect(body.roster.map((r) => r.kind).sort()).toEqual(["agent", "person"]);
 });

@@ -159,11 +159,6 @@ function tiles(g: G, x: number, y: number, w: number, h: number, c: string, line
   for (let j = 0; j < h; j += size) R(g, x, y + j, w, 1, line);
 }
 
-function frame(g: G, x: number, y: number, w: number, h: number, border: string, draw: () => void) {
-  R(g, x - 1, y - 1, w + 2, h + 2, border);
-  clip(g, x, y, w, h, draw);
-}
-
 function clipRound(g: G, cx: number, cy: number, r: number, draw: () => void) {
   g.save();
   g.beginPath();
@@ -184,13 +179,6 @@ function laptopBack(g: G, x: number, y: number, c = "#c9ced8") {
   R(g, x + 17, y, 1, 11, mix(c, "#000000", 0.2));
   disc(g, x + 9, y + 5, 1.5, mix(c, "#ffffff", 0.5));
   R(g, x - 2, y + 11, 22, 2, mix(c, "#000000", 0.15));
-}
-
-function floorLamp(g: G, x: number, top: number, bottom: number, shade: string, pole = "#2a2a33") {
-  R(g, x, top + 6, 1, bottom - top - 6, pole);
-  R(g, x - 5, bottom, 11, 2, pole);
-  R(g, x - 6, top, 13, 7, shade);
-  R(g, x - 6, top + 6, 13, 1, mix(shade, "#000000", 0.25));
 }
 
 function rug(g: G, y: number, a: string, b: string) {
@@ -245,8 +233,6 @@ export function text(g: G, x: number, y: number, s: string, c: string) {
     cx += ch === " " ? 2 : 4;
   }
 }
-
-const tone = (c: string, k: number) => (k >= 0 ? mix(c, "#ffffff", k) : mix(c, "#000000", -k));
 
 /* ---------- the rooms ---------- */
 

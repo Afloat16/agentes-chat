@@ -59,7 +59,15 @@ export const VoiceContext = z
       kind: z.enum(["dm", "channel"]),
       title: z.string().max(200),
     }),
-    agent: z.object({ name: z.string().max(200), role: z.string().max(500), persona: z.string().max(20_000) }),
+    agent: z.object({
+      name: z.string().max(200),
+      role: z.string().max(500),
+      persona: z.string().max(20_000),
+      camera: z
+        .object({ scene: z.string().max(64), name: z.string().max(200), line: z.string().max(500) })
+        .optional()
+        .openapi({ description: "The room its camera shows in the call: its id, name and one line of what it shows." }),
+    }),
     org: z.object({ name: z.string().max(200), context: z.string().max(20_000) }),
     roster: z
       .array(z.object({ identity: Identity, name: z.string().max(200), kind: z.enum(["person", "agent"]) }))

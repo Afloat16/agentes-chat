@@ -292,6 +292,25 @@
               "persona": {
                 "type": "string",
                 "maxLength": 20000
+              },
+              "camera": {
+                "type": "object",
+                "properties": {
+                  "scene": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "line": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": ["scene", "name", "line"],
+                "description": "The room its camera shows in the call: its id, name and one line of what it shows."
               }
             },
             "required": ["name", "role", "persona"]

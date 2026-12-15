@@ -67,6 +67,7 @@ export * from "./calendar";
 export * from "./calendar-tools";
 export * from "./calls/bridge";
 export * from "./calls/calls";
+export * from "./calls/camera";
 export * from "./calls/recap";
 export * from "./calls/tools";
 export * from "./calls/types";

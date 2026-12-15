@@ -84,7 +84,9 @@ export function word(g: G, x: number, y: number, text: string, c: string) {
   let cx = x;
   for (const ch of text) {
     const rows = GLYPH[ch];
-    if (rows) rows.forEach((row, j) => [...row].forEach((b, i) => b === "1" && R(g, cx + i, y + j, 1, 1, c)));
+    if (rows)
+      for (const [j, row] of rows.entries())
+        for (const [i, b] of [...row].entries()) if (b === "1") R(g, cx + i, y + j, 1, 1, c);
     cx += ch === " " ? 2 : 4;
   }
 }

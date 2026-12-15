@@ -203,7 +203,7 @@ export const SCENES: Scene[] = [
       mug(g, 28, 62, "#3b82f6", 0);
     },
     live(l, t) {
-      const at = (row: number, i: number, k: number, seed: number) => 4 + i * Math.round(36 * k) + (seed % 2) * 10 + Math.round(16 * k);
+      const at = (_row: number, i: number, k: number, seed: number) => 4 + i * Math.round(36 * k) + (seed % 2) * 10 + Math.round(16 * k);
       const colors = [
         ["sky", "rose", "amber", "teal", "violet"],
         ["indigo", "green", "rose", "sky"],
