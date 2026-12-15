@@ -1,6 +1,17 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { SYSTEM_RUNNER_HOME } from "@agenteschat/adapters/command-policy";
 import { parseAccess, type RunnerAccess, type RunnerPause } from "@agenteschat/adapters/machine-protocol";
 import { validateNetworkMark } from "./network-mark";
 
@@ -27,8 +38,10 @@ export interface RunnerConfig {
   workspace: string;
   /** Commands on (kept equal to `access.tools.commands` once `access` exists). */
   exec: boolean;
-  /** Background tasks at once on this computer (default 3). */
+  /** Background tasks at once on this computer (default: sized to it, `sizedTaskLimit`). */
   maxConcurrentTasks?: number;
+  /** The owner's Push harder (`TASK_ROOM_PROTOCOL`): tasks may fill memory down to 0.5 GB free, whatever the processor. */
+  pushHarder?: boolean;
   /** A background task is stopped after this many seconds (default 4 h). */
   taskMaxSeconds?: number;
   /** Brain turns (protocol 8): a Claude Code process with no turn this long is closed (default 10). */
@@ -74,6 +87,11 @@ export interface RunnerConfig {
    */
   services?: string[];
   /**
+   * System mode: each agent's /tmp on the system disk (`AGENT_DISK_TMP_ROOT`) instead of in its own tmpfs. An agent
+   * takes it at its first launch after the computer starts, so a change reaches it at the next boot.
+   */
+  agentTmpOnDisk?: true;
+  /**
    * After "leave" (unpair): the token `machineId` had, never used to connect,
    * only sent as proof when pairing again with the same server reconnects
    * that machine (ADR 0036 §5). Dropped by the next pairing.
@@ -117,6 +135,33 @@ export function runnerHome(env: NodeJS.ProcessEnv = process.env): string {
 
 export function configPath(home = runnerHome()) {
   return path.join(home, "config.json");
+}
+
+/**
+ * The homes of the organizations a server's own computer serves (`agentes-runner host`, ADR 0153 §5): one connection
+ * per organization, each in its own home — `<home>/orgs/<orgId>`, or `<home>/host/orgs/<orgId>` where the app keeps
+ * its own on a Mac. Only the homes with a token and a server are connections: a folder an organization left behind
+ * keeps neither, and the machine's own top-level config (the `mode: "system"` this home runs in) never has a token.
+ * The same homes `doctor` reads (`doctor.ts`, `connections`).
+ */
+export function hostOrgHomes(home = runnerHome()): string[] {
+  const inside = (dir: string) => {
+    try {
+      return readdirSync(dir)
+        .sort()
+        .map((name) => path.join(dir, name));
+    } catch {
+      return [];
+    }
+  };
+  return [...new Set([...inside(path.join(home, "orgs")), ...inside(path.join(home, "host", "orgs"))])].filter((h) => {
+    try {
+      const stored = readStoredConfig(h);
+      return Boolean(stored?.token && stored.server);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Expands a leading `~` and makes the path absolute. */
@@ -205,6 +250,7 @@ export function normalizeStored(raw: Record<string, unknown>): StoredConfig {
     ...(text(raw.workspace, 4000) ? { workspace: text(raw.workspace, 4000) } : {}),
     ...(typeof raw.exec === "boolean" ? { exec: raw.exec } : {}),
     ...(positive(raw.maxConcurrentTasks) ? { maxConcurrentTasks: positive(raw.maxConcurrentTasks) } : {}),
+    ...(raw.pushHarder === true ? { pushHarder: true } : {}),
     ...(positive(raw.taskMaxSeconds) ? { taskMaxSeconds: positive(raw.taskMaxSeconds) } : {}),
     ...(positive(raw.brainIdleMinutes) ? { brainIdleMinutes: positive(raw.brainIdleMinutes) } : {}),
     ...(positive(raw.brainMaxProcesses) ? { brainMaxProcesses: positive(raw.brainMaxProcesses) } : {}),
@@ -233,8 +279,24 @@ export function normalizeStored(raw: Record<string, unknown>): StoredConfig {
       : {}),
     ...(claudeSharedLogin ? { claudeSharedLogin } : {}),
     ...(services.length ? { services } : {}),
+    ...(raw.agentTmpOnDisk === true ? { agentTmpOnDisk: true as const } : {}),
     ...(text(raw.previousToken, 4000) ? { previousToken: text(raw.previousToken, 4000) } : {}),
   };
+}
+
+/**
+ * `agentTmpOnDisk` in this home's config or the computer's (`system`): each organization's runner on the server's own
+ * computer has a home of its own, while its operator writes the computer's. A config that can't be read keeps /tmp in
+ * memory rather than fail the launch.
+ */
+export function agentTmpOnDisk(home = runnerHome(), system = SYSTEM_RUNNER_HOME): boolean {
+  return [home, system].some((h) => {
+    try {
+      return readStoredConfig(h)?.agentTmpOnDisk === true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -265,9 +327,9 @@ export function pairedConfig(stored: StoredConfig, file = "config.json"): Runner
 
 /**
  * The coding CLIs that follow Codex's switch until they have one of their own (Cursor's, protocol 36; OpenCode's, 39;
- * Grok's, 43; the Antigravity CLI's, 44).
+ * Grok's, 43; the Antigravity CLI's, 44; the Devin CLI's, 89).
  */
-const FOLLOW_CODEX = ["cursor", "opencode", "grok", "antigravity"] as const;
+const FOLLOW_CODEX = ["cursor", "opencode", "grok", "antigravity", "devin"] as const;
 
 /**
  * The access to write back: while Cursor or OpenCode has no switch of its own (and this write doesn't set one), it
@@ -300,13 +362,14 @@ export function effectiveAccess(config: StoredConfig | null): RunnerAccess {
         opencode: tools.opencode ?? tools.codex,
         grok: tools.grok ?? tools.codex,
         antigravity: tools.antigravity ?? tools.codex,
+        devin: tools.devin ?? tools.codex,
       },
     };
   }
   const on = config ? config.exec !== false : false;
   return {
     folders: [],
-    tools: { claude: on, codex: on, cursor: on, opencode: on, grok: on, antigravity: on, commands: on },
+    tools: { claude: on, codex: on, cursor: on, opencode: on, grok: on, antigravity: on, devin: on, commands: on },
   };
 }
 

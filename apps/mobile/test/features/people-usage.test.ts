@@ -4,11 +4,33 @@ import { join } from "node:path";
 import { waitingCardOf } from "@agenteschat/client/lib/notifications";
 import { personAmount, usageLimitLine } from "@agenteschat/client/lib/person-usage";
 import { notificationHref } from "../../src/features/links/logic";
-import { peopleMonthLine } from "../../src/features/usage/logic";
+import { hasPeopleUsage, peopleMonthLine } from "../../src/features/usage/logic";
 import { notification, translator } from "./fixtures";
 
 // The words as keys with their values, so the line's pieces show without the strings loaded.
 const t = ((key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ""}`) as never;
+
+test("the first request prompt never replaces a person's spend, usage, limit or live work", () => {
+  const idle = { runs: 0, monthUsd: 0, limitUsd: null, now: null };
+  expect(hasPeopleUsage([])).toBe(false);
+  expect(hasPeopleUsage([idle, idle])).toBe(false);
+  expect(hasPeopleUsage([idle, { ...idle, runs: 1 }])).toBe(true);
+  expect(hasPeopleUsage([{ ...idle, monthUsd: 0.001 }])).toBe(true);
+  expect(hasPeopleUsage([{ ...idle, limitUsd: 0 }])).toBe(true);
+  expect(
+    hasPeopleUsage([
+      {
+        ...idle,
+        now: {
+          agentId: "ada",
+          place: { kind: "hidden" },
+          title: null,
+          startedAt: "2026-11-14T23:43:00Z",
+        },
+      },
+    ]),
+  ).toBe(true);
+});
 
 describe("a person's limit in Atividade (ADR 0141)", () => {
   const request = notification({
@@ -77,5 +99,29 @@ describe("Uso por pessoa's amounts on plans (#24)", () => {
     expect(list).toContain("personAmount(t, i18n.language, p.estimated, p.monthUsd)");
     expect(list).toContain("data.people.some((p) => p.estimated) ? (");
     expect(list).not.toContain("data.plansOnly");
+  });
+});
+
+describe("an account's use by kind on the phone (the web's KindShares)", () => {
+  // The account's agents and its kinds are on its own pushed screen, opened from its row on Uso.
+  const screen = readFileSync(join(import.meta.dir, "../../src/features/usage/UsageAccountScreen.tsx"), "utf8");
+
+  test("the kind rows sit under the agents, inside Detalhes, from the shared order and whole cells", () => {
+    const detail = screen.slice(screen.indexOf("function Detail("), screen.indexOf("function HandoffNudge("));
+    expect(detail.indexOf('<GroupedHeader>{t("usage.kinds.label")}</GroupedHeader>')).toBeGreaterThan(
+      detail.indexOf('<GroupedHeader>{t("shell.agents")}</GroupedHeader>'),
+    );
+    expect(detail.indexOf('<GroupedHeader>{t("shell.agents")}</GroupedHeader>')).toBeGreaterThan(
+      detail.indexOf("{details ? ("),
+    );
+    expect(screen).toContain("accountKinds(account)");
+    expect(screen).toContain("shareCells(t, i18n.language, window, { share: k.percent, tokens: k.tokens })");
+  });
+
+  test("near the limit only, the hint says why and its row opens the DM with that agent, ready to type", () => {
+    expect(screen).toContain("{near ? <HandoffNudge account={account} /> : null}");
+    expect(screen).toContain('<GroupedFooter>{t("usage.hint.handoffs")}</GroupedFooter>');
+    expect(screen).toContain("openDm({ agentId: target.id }, { compose: true })");
+    expect(screen).toContain('t("usage.hint.message", { name: target.name })');
   });
 });

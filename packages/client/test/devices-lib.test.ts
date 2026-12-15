@@ -1,40 +1,78 @@
 import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
+import { ApiError } from "../src/api/http";
 import type { ComputerDevice, DeviceAudience, PhoneDevice } from "../src/api/types";
+import { browserExtensionUrl } from "../src/lib/browser-extension";
 import {
   ANDROID_USB_DRIVERS,
   androidNotShowing,
   androidStage,
   androidSteps,
   audienceWords,
+  browserAccess,
+  browserPairingText,
+  browserRows,
+  browserStatus,
   controlRefusalText,
   deviceCounts,
   deviceNoticeOf,
   deviceRows,
   deviceWaitEventOf,
   deviceWaitOf,
+  doctorShown,
+  failedOnLocalNetwork,
   fixText,
+  helpingDevices,
+  IPHONE_RESTART_MS,
+  type IphoneRestartMemo,
+  type IphoneSeen,
   iosOf,
   iphoneNoTeam,
+  iphoneRestartNext,
+  iphoneRestartOf,
   iphoneSteps,
+  joinLends,
+  lendingDevice,
+  lendsInternet,
   linkPhase,
+  mayChangeTasks,
   mayTakePhone,
+  NO_IPHONE_RESTART,
   narrowsAudience,
   newComputerOf,
+  permissionWaitLines,
   phoneCloseState,
   phoneScreenCover,
   phoneScreenUrl,
+  powerChoice,
+  processorText,
   reasonText,
+  SPILL_USES,
   screenGesture,
+  shareInternetHint,
+  shareInternetText,
+  spilledText,
+  spillOfUse,
+  spillUseOf,
   statusDetail,
   statusPill,
+  statusSentence,
+  systemText,
+  taskChoices,
+  taskLimitLine,
+  tasksAutoText,
   waitEndedText,
   waitText,
   wifiHosts,
   wifiPairLive,
   wifiPairText,
+  XCODE_FIX_COMMAND,
+  xcodeBlockedOf,
+  xcodeFixLive,
+  xcodeFixStage,
 } from "../src/lib/devices";
+import { errorText } from "../src/lib/errors";
 
 const i18n = i18next.createInstance();
 void i18n.init({ lng: "en", fallbackLng: "en", resources, initAsync: false, interpolation: { escapeValue: false } });
@@ -73,6 +111,7 @@ const computer = (c: Partial<ComputerDevice>): ComputerDevice => ({
   memoryGb: 36,
   ownerUserId: "u-sam",
   belongsToWorkspace: false,
+  spill: { own: true },
   systemMode: false,
   audience: owner,
   status: { kind: "ready" },
@@ -83,6 +122,93 @@ const computer = (c: Partial<ComputerDevice>): ComputerDevice => ({
   mayManage: true,
   phones: [],
   ...c,
+});
+
+describe("devices as extra capacity", () => {
+  test("the line under a reply that thought elsewhere says where and why; any other reply has none", () => {
+    const org = { name: "Acme", mode: "team" as const };
+    expect(spilledText(t, { spilled: { to: "Bruno's MacBook", from: "Studio Mac", cause: "full" } }, org)).toBe(
+      "Thought on Bruno's MacBook: Studio Mac was full.",
+    );
+    // The workspace's own computer, named in its first owner's language, reads in the reader's.
+    expect(spilledText(t, { spilled: { to: "Bruno's MacBook", from: "Computador da Acme", cause: "full" } }, org)).toBe(
+      `Thought on Bruno's MacBook: ${t("computerSetup.title", { org: "Acme" })} was full.`,
+    );
+    expect(spilledText(t, { spilled: { to: "Bruno's MacBook", from: null, cause: "away" } }, org)).toBe(
+      "Thought on Bruno's MacBook: its computer was away.",
+    );
+    expect(spilledText(t, { speedFallback: true }, org)).toBeNull();
+    // Its owner uses that computer for their agents' work: nothing was wrong with the agent's own.
+    expect(spilledText(t, { spilled: { to: "Bruno's PC", from: "Studio Mac", cause: "chosen" } }, org)).toBe(
+      "Thought on Bruno's PC, which its owner uses for their agents' work.",
+    );
+  });
+
+  test("how a computer helps its owner's agents: never, when theirs is full or away, or first for their work", () => {
+    expect(spillUseOf({ spill: { own: false } })).toBe("off");
+    expect(spillUseOf({ spill: { own: true } })).toBe("help");
+    expect(spillUseOf({ spill: { own: true, first: true } })).toBe("first");
+    expect(SPILL_USES.map(spillOfUse)).toEqual([
+      { own: false, first: false },
+      { own: true, first: false },
+      { own: true, first: true },
+    ]);
+  });
+
+  test("the computers that help an agent: online, its owner's own or the workspace's, while the workspace lets them", () => {
+    const mine = computer({ id: "mine", ownerUserId: "u-ana" });
+    const theirs = computer({ id: "theirs", ownerUserId: "u-sam" });
+    const team = computer({ id: "team", ownerUserId: "u-sam", belongsToWorkspace: true });
+    const off = computer({ id: "off", ownerUserId: "u-ana", spill: { own: false } });
+    const away = computer({ id: "away", ownerUserId: "u-ana", status: { kind: "offline", lastSeenAt: null } });
+    const devices = [mine, theirs, team, off, away];
+    expect(helpingDevices({ devices }, "u-ana", "home").map((d) => d.id)).toEqual(["mine", "team"]);
+    expect(helpingDevices({ devices }, "u-ana", "mine").map((d) => d.id)).toEqual(["team"]);
+    expect(helpingDevices({ devices, devicesHelp: false }, "u-ana", "home")).toEqual([]);
+  });
+});
+
+describe("tasks at once", () => {
+  test("where tasks start on room: no count in the pill, what still fits in the row, why none does under the pill", () => {
+    const room = { more: 8, freeGb: 6.4, cpuBusy: false, pushHarder: false };
+    const busy = computer({ status: { kind: "busy", running: 3, max: null }, maxTasks: 5, taskRoom: room });
+    expect(statusPill(t, busy.status)).toBe("Busy · 3 running");
+    expect(tasksAutoText(t, busy)).toBe("Automatic · 3 running · room for about 8 more");
+    expect(taskLimitLine(t, busy, true)).toBeNull();
+    const full = { ...busy, taskRoom: { ...room, more: 0, freeGb: 1.4 } };
+    expect(tasksAutoText(t, full)).toBe("Automatic · 3 running · full for now");
+    expect(taskLimitLine(t, full, true)).toBe(
+      "No room for another task right now: 1.4 GB of memory free. Another can start once a running task ends or is canceled.",
+    );
+    // A busy processor holds no task: only a note while there is room; memory says why none fits.
+    expect(taskLimitLine(t, { ...busy, taskRoom: { ...room, cpuBusy: true } }, true)).toBe(
+      "The processor is busy right now, so tasks may run slower.",
+    );
+    expect(taskLimitLine(t, { ...full, taskRoom: { ...full.taskRoom, cpuBusy: true } }, true)).toContain(
+      "1.4 GB of memory free",
+    );
+    expect(taskLimitLine(t, { ...full, taskRoom: { ...full.taskRoom, freeGb: 0.6, pushHarder: true } }, false)).toBe(
+      "Pushing harder: 0.6 GB of memory free. Your own apps may slow down.",
+    );
+    expect(tasksAutoText(t, computer({ taskRoom: room }))).toBe("Automatic · 0 running · room for about 8 more");
+    expect(tasksAutoText(t, computer({}))).toBeNull();
+  });
+
+  test("a busy computer says its limit and where it changes; its owner changes it, an admin only on nobody's", () => {
+    const busy = computer({ status: { kind: "busy", running: 5, max: 5 }, maxTasks: 5 });
+    expect(taskLimitLine(t, busy, true)).toBe("Tasks at once here: 5. Change it below.");
+    expect(taskLimitLine(t, busy, false)).toBe("Tasks at once here: 5. The person who connected it can change that.");
+    expect(taskLimitLine(t, { ...busy, maxTasks: null, status: { kind: "busy", running: 3, max: 3 } }, true)).toBe(
+      "Tasks at once here: 3. Update its app to change that from here.",
+    );
+    expect(taskLimitLine(t, computer({}), true)).toBeNull();
+    expect(mayChangeTasks(busy, "u-sam", false)).toBe(true);
+    expect(mayChangeTasks(busy, "u-ana", true)).toBe(false);
+    expect(mayChangeTasks({ ...busy, ownerUserId: null }, "u-ana", true)).toBe(true);
+    expect(mayChangeTasks({ ...busy, machineKind: "managed", ownerUserId: null }, "u-ana", true)).toBe(false);
+    expect(taskChoices(7)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20]);
+    expect(taskChoices(4)).toHaveLength(11);
+  });
 });
 
 describe("status words", () => {
@@ -109,6 +235,38 @@ describe("status words", () => {
       statusDetail(t, "en-US", { kind: "offline", lastSeenAt: null, withHost: true }, { host: "Ana's iMac" }),
     ).toBe("with Ana's iMac");
     expect(statusDetail(t, "en-US", { kind: "ready" })).toBeNull();
+  });
+
+  test("a computer offline for a known cause: the row says why, its page adds the one way out in plain words", () => {
+    const off = (cause: "unresponsive" | "stopped" | "dropped") =>
+      ({ kind: "offline", lastSeenAt: at(14, 2), cause }) as const;
+    expect(statusDetail(t, "en-US", off("unresponsive"), { now: NOW })).toBe("stopped answering at 2:02 PM");
+    expect(statusDetail(t, "en-US", off("stopped"), { now: NOW })).toBe("agentes.chat stopped at 2:02 PM");
+    expect(statusDetail(t, "en-US", off("dropped"), { now: NOW })).toBe("connection dropped at 2:02 PM");
+    expect(statusSentence(t, "en-US", off("stopped"), { now: NOW })).toBe(
+      "The agentes.chat app stopped on this computer at 2:02 PM. Open the app again.",
+    );
+    expect(statusSentence(t, "en-US", off("stopped"), { now: NOW, cli: true })).toBe(
+      "agentes.chat stopped on this computer at 2:02 PM. Start it again there.",
+    );
+    // No command in the line: a Terminal install has it under Technical details.
+    for (const cause of ["unresponsive", "stopped", "dropped"] as const)
+      for (const cli of [false, true])
+        expect(statusSentence(t, "en-US", off(cause), { now: NOW, cli })).not.toMatch(/runner|`/);
+    const app = { kind: "connected", app: true };
+    const terminal = { kind: "connected", app: false };
+    expect(doctorShown(off("stopped"), terminal)).toBe(true);
+    expect(doctorShown(off("stopped"), app)).toBe(false);
+    expect(doctorShown(off("stopped"), { kind: "connected" })).toBe(false);
+    expect(doctorShown({ kind: "offline", lastSeenAt: at(14, 2) }, terminal)).toBe(false);
+    expect(doctorShown({ kind: "ready" }, terminal)).toBe(false);
+    // Connected to another workspace: said so (never which), in place of its last close; its page shows the way back.
+    const elsewhere = { ...off("dropped"), elsewhere: true } as const;
+    expect(statusDetail(t, "en-US", elsewhere, { now: NOW })).toBe("connected to another workspace");
+    expect(statusSentence(t, "en-US", elsewhere, { now: NOW, cli: true })).toBe(
+      "Connected to another workspace. Agents wait for it to come back.",
+    );
+    expect(doctorShown(elsewhere, terminal)).toBe(false);
   });
 });
 
@@ -146,7 +304,38 @@ describe("the list", () => {
       ["p1", false],
       ["p2", false],
     ]);
-    expect(deviceCounts(list)).toEqual({ all: 5, computers: 3, phones: 2 });
+    expect(deviceCounts(list)).toEqual({ all: 5, computers: 3, phones: 2, browsers: 0 });
+    expect(deviceCounts(list, 2)).toEqual({ all: 7, computers: 3, phones: 2, browsers: 2 });
+    expect(deviceRows(list, "browsers")).toEqual([]);
+  });
+
+  test("a personal profile is searchable by name or allowed agent and reports a pause even while offline", () => {
+    const b = { id: "b", name: "Trabalho", online: true, paused: false, agentIds: ["dev"], lastSeenAt: null };
+    const data = {
+      devices: [],
+      requests: [],
+      browsers: [b],
+      browserAgents: [
+        { id: "dev", name: "Café" },
+        { id: "other", name: "Extra" },
+      ],
+    };
+    expect(browserRows(data, "all", "CAFE")).toEqual([b]);
+    expect(browserRows(data, "browsers", "traba")).toEqual([b]);
+    expect(browserRows(data, "computers")).toEqual([]);
+    expect(browserRows(data, "all", "extra")).toEqual([]);
+    expect(browserAccess(data, b)).toEqual([{ id: "dev", name: "Café" }]);
+    expect(browserStatus(b)).toEqual({ kind: "ready" });
+    expect(browserStatus({ ...b, online: false, paused: true })).toEqual({ kind: "paused", until: null });
+    expect(browserStatus({ ...b, online: false })).toEqual({ kind: "offline", lastSeenAt: null });
+    expect(browserPairingText({ id: "b", server: "https://example.com", code: "sample", expiresAt: "" })).toBe(
+      "https://example.com sample",
+    );
+  });
+  test("the installer link keeps the server and port, without any account or pairing data", () => {
+    expect(browserExtensionUrl("https://guest@example.com:8443/org/team?code=private#session")).toBe(
+      "https://example.com:8443/downloads/agentes-chat-chromium.zip",
+    );
   });
   test("a search keeps a matching phone under its host", () => {
     expect(deviceRows(list, "all", "iphone").map((r) => r.device.id)).toEqual(["m", "p2"]);
@@ -279,6 +468,51 @@ describe("connecting a phone", () => {
     });
   });
 
+  test("iPhone: restarting for Developer Mode stays on that step, then waits on the person once back", () => {
+    const mac = computer({ toolchains: { xcode: "27.0", appleTeam: "Sam Rivera (Personal Team)" } });
+    // Gone from the Mac while restarting: the step stays, under way, instead of asking for the cable.
+    expect(Object.values(iphoneSteps(mac, null, true))).toEqual([
+      "done",
+      "done",
+      "done",
+      "done",
+      "done",
+      "current",
+      "waiting",
+      "waiting",
+    ]);
+    let memo: IphoneRestartMemo = NO_IPHONE_RESTART;
+    let now = 0;
+    const see = (phone: IphoneSeen) => {
+      memo = iphoneRestartNext(memo, phone, now);
+      return iphoneRestartOf(memo, phone, now);
+    };
+    const off = { key: "p-1", reason: "developer_mode_off" };
+    expect(see(off)).toBeNull();
+    now = 1000;
+    expect(see(null)).toBe("restarting");
+    now += IPHONE_RESTART_MS - 2000;
+    expect(see(null)).toBe("restarting");
+    // Back, the mode still off: it waits on the person to unlock it and tap Turn On.
+    expect(see(off)).toBe("back");
+    expect(see(off)).toBe("back");
+    // On: done with it.
+    expect(see({ key: "p-1", reason: null })).toBeNull();
+    expect(see(null)).toBeNull();
+    // Gone too long: plugged out, not restarting.
+    expect(see(off)).toBeNull();
+    now += 10;
+    expect(see(null)).toBe("restarting");
+    now += IPHONE_RESTART_MS;
+    expect(see(null)).toBeNull();
+    // Another iPhone shows up instead: its own step, nothing remembered.
+    expect(see({ key: "p-2", reason: "developer_mode_off" })).toBeNull();
+    // A phone gone from any other step was unplugged.
+    memo = NO_IPHONE_RESTART;
+    see({ key: "p-1", reason: "untrusted" });
+    expect(see(null)).toBeNull();
+  });
+
   test("iPhone: a team found without its name, an account with no team, refused taps, an iOS too old", () => {
     // A runner that tells the account apart from its team: a team is enough, an account alone is the person's step.
     expect(iphoneSteps(computer({ toolchains: { xcode: "27.0", appleAccount: "team" } }), null).account).toBe("done");
@@ -308,6 +542,51 @@ describe("connecting a phone", () => {
       "waiting",
       "waiting",
     ]);
+  });
+
+  test("iPhone: Xcode installed but blocked stays on the Xcode step, with the command that fixes it", () => {
+    const cli = computer({ toolchains: { xcodeBlocked: "command_line_tools" } });
+    expect(xcodeBlockedOf(cli)).toBe("command_line_tools");
+    expect(iphoneSteps(cli, null)).toMatchObject({ xcode: "needs", tools: "waiting" });
+    // One paste for either cause, with the first-launch packages the iPhone's build needs.
+    expect(XCODE_FIX_COMMAND.split("\n")).toEqual([
+      "sudo xcode-select -s /Applications/Xcode.app &&",
+      "sudo xcodebuild -license accept &&",
+      "sudo xcodebuild -runFirstLaunch",
+    ]);
+    expect(xcodeBlockedOf(computer({ toolchains: { xcodeBlocked: "license" } }))).toBe("license");
+    // Xcode answers (a stale reason never wins), an unknown reason, nothing said: not blocked.
+    expect(xcodeBlockedOf(computer({ toolchains: { xcode: "27.0", xcodeBlocked: "license" } }))).toBeNull();
+    expect(xcodeBlockedOf(computer({ toolchains: { xcodeBlocked: "toString" } }))).toBeNull();
+    expect(xcodeBlockedOf(computer({ toolchains: {} }))).toBeNull();
+    expect(xcodeBlockedOf(undefined)).toBeNull();
+    // A fix polls while the password window is open or its commands run, never after.
+    expect(["asking", "running"].map((state) => xcodeFixLive({ state }))).toEqual([true, true]);
+    expect(["done", "canceled", "no_answer", "failed", "unsupported"].some((state) => xcodeFixLive({ state }))).toBe(
+      false,
+    );
+    expect(xcodeFixLive(null)).toBe(false);
+  });
+
+  test("the Xcode step's fix: the button first, the Terminal way when picked or when the Mac can't", () => {
+    const may = { mayFix: true, terminal: false };
+    const fix = (state: string, kind = "select") => ({ kind, state });
+    expect(xcodeFixStage(null, "select", may)).toBe("offer");
+    expect(xcodeFixStage(fix("asking"), "select", may)).toBe("asking");
+    expect(xcodeFixStage(fix("running"), "select", { ...may, terminal: true })).toBe("running");
+    expect(xcodeFixStage(fix("done"), "select", may)).toBe("done");
+    expect(xcodeFixStage(fix("no_answer"), "select", may)).toBe("missed");
+    expect(xcodeFixStage(fix("canceled"), "select", may)).toBe("missed");
+    expect(xcodeFixStage(fix("failed"), "select", may)).toBe("failed");
+    expect(xcodeFixStage(fix("failed"), "select", { ...may, terminal: true })).toBe("terminal");
+    // Every command ran, yet the Mac still reports Xcode blocked: why, the command and Try again.
+    expect(xcodeFixStage({ ...fix("failed"), still: "license" }, "select", may)).toBe("still");
+    // Another kind's fix says nothing about this one.
+    expect(xcodeFixStage(fix("asking", "update"), "select", may)).toBe("offer");
+    // Someone who doesn't manage the Mac, an app too old, a Mac that can't: the command.
+    expect(xcodeFixStage(null, "select", { mayFix: false, terminal: false })).toBe("terminal");
+    expect(xcodeFixStage(null, "select", { ...may, outdated: true })).toBe("terminal");
+    expect(xcodeFixStage(fix("unsupported"), "select", may)).toBe("terminal");
   });
 
   test("the new reasons in words, and an iPhone too old names its iOS", () => {
@@ -371,6 +650,13 @@ describe("pairing over Wi-Fi", () => {
       "On that Mac, also turn on agentes.chat in System Settings › Privacy & Security › Local Network.",
     );
     expect(onMac("refused")).toBe("The phone didn't take that code. Check the code and the address, then pair again.");
+    // Those same causes, and only they, get the button to that setting in the app on that Mac.
+    expect(
+      (["same_wifi", "mdns_off", "timed_out", "refused", "outdated"] as const).map((reason) =>
+        failedOnLocalNetwork({ state: "failed", reason }),
+      ),
+    ).toEqual([true, true, true, false, false]);
+    expect(failedOnLocalNetwork({ state: "pairing" })).toBe(false);
     expect([
       wifiPairLive({ state: "connecting" }),
       wifiPairLive({ state: "connected" }),
@@ -446,6 +732,47 @@ describe("in the chat and the inbox", () => {
       forName: "Rui",
     });
     expect(deviceNoticeOf({ kind: "mention", source: {}, latest: {} } as never)).toBeNull();
+    // Someone asks the computer's owner to turn a tool on: the tool, and who asked (a person, not an agent).
+    const ask = {
+      kind: "device.tool_request",
+      actors: [{ type: "user", id: "u-caio" }],
+      source: { machineId: "m1", label: "Bia's Mac" },
+      latest: { reason: "browser" },
+    } as never;
+    expect(deviceNoticeOf(ask)).toMatchObject({
+      kind: "device.tool_request",
+      machineId: "m1",
+      device: "Bia's Mac",
+      tool: "browser",
+      askerId: "u-caio",
+      agentId: null,
+    });
+    // A computer paired before lends its internet now: the computer's name is never read as a person's.
+    expect(
+      deviceNoticeOf({
+        kind: "device.internet_shared",
+        source: { machineId: "m1", label: "Bia's Mac" },
+        latest: { title: "Bia's Mac" },
+      } as never),
+    ).toMatchObject({ kind: "device.internet_shared", machineId: "m1", device: "Bia's Mac", forName: null });
+    // An agent waits for a folder: the folder in `latest.title` (never read as a person's name), the computer and the
+    // agent in it.
+    const folder = {
+      kind: "device.folder_request",
+      actors: [{ type: "agent", id: "a-lia" }],
+      source: { machineId: "m1", label: "Bia's Mac", agentId: "a-lia", requestId: "fr1", userId: "u-rui" },
+      latest: { title: "/Users/bia/Music", text: "the playlist" },
+    } as never;
+    expect(deviceNoticeOf(folder)).toMatchObject({
+      kind: "device.folder_request",
+      machineId: "m1",
+      device: "Bia's Mac",
+      path: "/Users/bia/Music",
+      forName: null,
+      agentId: "a-lia",
+      userId: "u-rui",
+      text: "the playlist",
+    });
   });
 });
 
@@ -476,6 +803,29 @@ describe("a phone's screen", () => {
     expect(phoneCloseState(4502, "runner_outdated")).toEqual({ state: "outdated", retry: "never" });
     expect(phoneCloseState(4403)).toEqual({ state: "forbidden", retry: "never" });
     expect(phoneCloseState(1006)).toEqual({ state: "connecting", retry: "later" });
+  });
+
+  test("control that never showed a picture goes back to watching with its cause, instead of opening again behind a spinner", () => {
+    const opening = { opening: true };
+    const host = "Sam's MacBook Pro";
+    // The server's wait ran out, or the computer said the phone wasn't ready (its helper still building).
+    expect(phoneCloseState(4408, "timeout", opening)).toEqual({ state: "connecting", retry: "now", control: "late" });
+    expect(phoneCloseState(4502, "phone_not_ready", opening).control).toBe("late");
+    // It couldn't start there.
+    expect(phoneCloseState(4502, "internal", opening).control).toBe("failed");
+    expect(phoneCloseState(1011, "", opening).control).toBe("failed");
+    expect(controlRefusalText(t, "late", { name: "iPhone 17", host, agent: "Lia" })).toBe(
+      "Control didn't start in time. Sam's MacBook Pro is still getting iPhone 17 ready: try again in a minute.",
+    );
+    expect(controlRefusalText(t, "failed", { name: "iPhone 17", host, agent: "Lia" })).toBe(
+      "Couldn't take control of iPhone 17. Try again, or restart the agentes.chat app on Sam's MacBook Pro.",
+    );
+    // A dropped connection, or an answer that already says what happened, keeps its own meaning.
+    expect(phoneCloseState(1006, "", opening)).toEqual({ state: "connecting", retry: "later" });
+    expect(phoneCloseState(4503, "offline", opening)).toEqual({ state: "offline", retry: "later" });
+    expect(phoneCloseState(4502, "unsupported", opening).control).toBe("unsupported");
+    // Once live, a close opens control again as before.
+    expect(phoneCloseState(4408, "timeout")).toEqual({ state: "connecting", retry: "later" });
   });
 
   test("who may take control: free or theirs, or an agent they may stop; never another person's", () => {
@@ -538,5 +888,115 @@ describe("a phone's screen", () => {
     });
     // Off the picture's edge: kept on it.
     expect(screenGesture({ x: 0.5, y: 0.5, at: 0 }, { x: 1.4, y: -0.2, at: 200 })).toMatchObject({ x2: 1, y2: 0 });
+  });
+});
+
+describe("agents use a person's computer's internet (ADR 0237)", () => {
+  test("in use now, or which computer the agents use instead; nothing while off or with nothing to lend to", () => {
+    const mine = computer({ id: "m-mine", shareInternet: { on: true, inUse: false } });
+    const ana = computer({ id: "m-ana", name: "Ana's iMac", shareInternet: { on: true, inUse: true } });
+    const lending = lendingDevice([mine, ana]);
+    expect(lending?.id).toBe("m-ana");
+    expect(shareInternetText(t, ana, lending)).toBe("In use now");
+    expect(shareInternetText(t, mine, lending)).toBe("Agents use Ana's iMac now");
+    expect(shareInternetText(t, computer({ shareInternet: { on: false, inUse: false } }), lending)).toBeNull();
+    expect(shareInternetText(t, computer({ shareInternet: null }), lending)).toBeNull();
+    expect(lendingDevice([mine])).toBeNull();
+  });
+
+  test("the switch's hint: every TCP connection on the Cloud; on a self-hosted server, what follows proxy settings", () => {
+    const cloud = shareInternetHint(t, { cloud: true } as never);
+    expect(cloud).toContain("SSH");
+    expect(cloud).toContain("port 25");
+    expect(cloud).toContain("UDP");
+    const own = shareInternetHint(t, { cloud: false } as never);
+    expect(own).toContain("ignore proxy settings");
+    expect(own).toContain("port 25");
+    // Before the server's config arrives: the Cloud's words, as `selfHosted` reads it.
+    expect(shareInternetHint(t, undefined)).toBe(cloud);
+  });
+
+  test("a computer that joins lends where the server says computers lend; an older server: beside the workspace's own", () => {
+    expect(lendsInternet({ devices: [computer({})], lendsInternet: true })).toBe(true);
+    expect(lendsInternet({ devices: [computer({ machineKind: "managed" })], lendsInternet: false })).toBe(false);
+    expect(lendsInternet({ devices: [computer({ machineKind: "managed" })] })).toBe(true);
+    expect(lendsInternet({ devices: [computer({})] })).toBe(false);
+    expect(lendsInternet(undefined)).toBe(false);
+  });
+
+  test("where the server lends, a Linux computer that joins is a server box and borrows; on the Cloud it lends (ADR 0237)", () => {
+    const here = { devices: [], lendsInternet: true, serverBoxesBorrow: true };
+    expect(joinLends(here, "linux")).toBe(false);
+    expect(joinLends(here, "darwin")).toBe(true);
+    expect(joinLends({ devices: [], lendsInternet: true }, "linux")).toBe(true);
+    expect(joinLends({ devices: [], lendsInternet: false, serverBoxesBorrow: true }, "darwin")).toBe(false);
+  });
+});
+
+test("a computer's wait for an OS permission: what and where, the one way on, and who asked it for what", () => {
+  const disk = { permission: "disk", trigger: "ls ~/Desktop", since: "2026-11-26T18:00:00.000Z" } as const;
+  expect(permissionWaitLines(t, disk, "Sam's MacBook Pro", "Lia")).toEqual({
+    title: "Waiting for Full Disk Access on Sam's MacBook Pro",
+    next: "Allow it in the agentes.chat app there.",
+    asked: "Asked by Lia to run ls ~/Desktop",
+  });
+  expect(permissionWaitLines(t, { ...disk, trigger: "" }, "Mac").asked).toBeNull();
+  expect(permissionWaitLines(t, disk, "Mac").asked).toBe("Needed to run ls ~/Desktop");
+  const pt = i18n.cloneInstance({ lng: "pt-BR" }).t as TFunction;
+  expect(permissionWaitLines(pt, { ...disk, permission: "screen" }, "iMac").title).toBe(
+    "Aguardando Gravação de Tela em iMac",
+  );
+});
+
+test("Ligar on an offline simulator, Desligar on one running and free; never a real phone, its Mac away, or held", () => {
+  const sim = (p: Partial<PhoneDevice>) => phone({ platform: "ios", phoneKind: "simulator", ...p });
+  const off = { kind: "offline", lastSeenAt: null } as const;
+  expect(powerChoice(sim({ status: off }))).toBe("start");
+  expect(powerChoice(phone({ phoneKind: "emulator", status: off }))).toBe("start");
+  expect(powerChoice(sim({ status: { kind: "ready" } }))).toBe("stop");
+  expect(powerChoice(sim({ status: { kind: "preparing", reason: "booting" } }))).toBe("stop");
+  expect(powerChoice(phone({ status: off }))).toBeNull();
+  expect(powerChoice(sim({ status: { ...off, withHost: true } }))).toBeNull();
+  expect(
+    powerChoice(
+      sim({ status: { kind: "in_use", agentId: "a", agentName: "Lia", userId: null, userName: null, since: "" } }),
+    ),
+  ).toBeNull();
+  expect(powerChoice(sim({ status: off, mayUse: false, mayManage: false }))).toBeNull();
+  // The Mac's refusals in words: Xcode or the emulator missing, by platform; what it said when it failed.
+  const said = (code: string, params: Record<string, unknown>) => errorText(t, new ApiError(409, code, "", params));
+  expect(said("device.power_tool_missing", { platform: "ios", computer: "MacBook" })).toBe(
+    "MacBook needs Xcode to run simulators. Install Xcode from the App Store on that Mac.",
+  );
+  expect(said("device.power_tool_missing", { platform: "android", computer: "Build PC" })).toStartWith(
+    "Build PC doesn't have the Android Emulator.",
+  );
+  expect(said("device.power_start_failed", { name: "Pixel 8", computer: "Build PC", why: "PANIC: no image" })).toBe(
+    "Pixel 8 didn't start. Build PC said: PANIC: no image",
+  );
+});
+
+describe("a computer's system and processor", () => {
+  test("the version and the processor's name its runner said, the cores aside; an older runner's family and threads", () => {
+    const said = computer({ cpus: 14, cores: 14, cpuModel: "Apple M4 Pro", system: "macOS 26.1" });
+    expect(systemText(t, said)).toBe("macOS 26.1");
+    expect(processorText(t, said)).toEqual({ name: "Apple M4 Pro", cores: "14 cores" });
+    // Logical CPUs are threads: cores only where the runner counted them.
+    expect(processorText(t, computer({ cpus: 16, cores: 8, cpuModel: "AMD Ryzen 7 7700X" }))).toEqual({
+      name: "AMD Ryzen 7 7700X",
+      cores: "8 cores, 16 threads",
+    });
+    expect(processorText(t, computer({ cpus: 16, cores: null, cpuModel: "Intel Core i7-12700H" }))).toEqual({
+      name: "Intel Core i7-12700H",
+      cores: "16 threads",
+    });
+    const older = computer({});
+    expect(systemText(t, older)).toBe("macOS");
+    expect(processorText(t, older)).toEqual({ name: "12 threads", cores: null });
+    expect(processorText(t, computer({ cpus: null }))).toBeNull();
+    expect(processorText(t, computer({ cpus: null, cpuModel: "AMD EPYC 7763" }))).toEqual({
+      name: "AMD EPYC 7763",
+      cores: null,
+    });
   });
 });

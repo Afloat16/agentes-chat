@@ -100,6 +100,10 @@ describe("the wall", () => {
     expect(document.querySelector(".noai-banner")).toBeNull();
     await click(about, 2);
     expect(screen().getByRole("tooltip").textContent).toContain("O plano traz o computador dos agentes");
+    // A computer of one's own connected to the workspace isn't the free way: that is one's own server.
+    expect(screen().getByRole("tooltip").textContent).toContain(
+      "Um computador seu conectado aqui não substitui o plano. Rodar o agentes.chat no seu próprio servidor ou computador é grátis.",
+    );
   });
 
   test("a key saved before reads as ready and changes nothing: no answer starts, the wall stays", async () => {
@@ -258,13 +262,26 @@ describe("what stays out of reach on a hold", () => {
   test("a saved key can't be changed, only removed", async () => {
     await open(held(seedState()), "settings/keys");
     expect(screen().queryByRole("button", { name: "Trocar a chave" })).toBeNull();
-    expect(screen().getByRole("button", { name: "Apagar" })).toBeTruthy();
+    const more = screen().getByRole("button", { name: "Ações de Claude da Acme" });
+    more.focus();
+    await act(async () => {
+      fireEvent.keyDown(more, { key: "Enter" });
+      fireEvent.keyUp(more, { key: "Enter" });
+    });
+    await settle(2);
+    const menu = screen().getByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Apagar"]);
     expect(document.body.textContent).toContain("As chaves de API abrem com o plano do agentes.chat");
   });
 
   test("Membros offers no invitation link that would open on a refusal", async () => {
     await open(held(seedState()), "members");
     expect(screen().queryByRole("button", { name: "Copiar link de convite" })).toBeNull();
+    expect(document.querySelector(".settings__head-acts")?.querySelector('[aria-label="Mais opções"]')).toBeNull();
   });
 
   test("an agent's page says neither Sem IA nor Conectar", async () => {
@@ -312,11 +329,12 @@ describe("Lodi's DM on a hold", () => {
     expect(text).not.toContain("Como prefere que eu fale com você?");
   });
 
-  test("with a team on a hold, its lead says what it does, not how the team comes", async () => {
+  test("with a team on a hold, its greeting stays alone, never how the team comes", async () => {
     await open(withRightHand(held(seedState()), { setup: { role: null, done: [] } }), dm);
     const text = document.body.textContent ?? "";
     expect(text).not.toContain("Escolha o que a sua empresa faz");
-    expect(text).toContain("Crio os agentes, conecto os apps e convido as pessoas.");
+    expect(text).toContain("Oi, eu sou o Lodi. Monto o time com você.");
+    expect(text).not.toContain("Crio os agentes");
   });
 
   test("the plan leads with the card's one button, the AI row is next, the rest wait; no asks (ADR 0162)", async () => {

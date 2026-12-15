@@ -1,7 +1,13 @@
-import type { AgentBrain, BrainKind, MachineAccount, MachineAccountKind, PlanUsage } from "@agenteschat/client";
+import type {
+  AgentBrain,
+  BrainKind,
+  Credential,
+  MachineAccount,
+  MachineAccountKind,
+  PlanUsage,
+} from "@agenteschat/client";
 import {
   useAiAccounts,
-  useAiStatus,
   useComputerSetup,
   useCredentials,
   useModels,
@@ -14,22 +20,31 @@ import {
   accountChoices,
   accountTitle,
   lendable,
+  nextAccounts,
   offersSignInAgain,
+  ownSignInGoesFirst,
   ownSignInListed,
   ownSignInName,
   ownSignInTitle,
   signInOf,
+  unnamedAccount,
+  withSub,
 } from "@agenteschat/client/lib/ai-accounts";
-import { advancedContents, effortLevel, viewSpeedFits } from "@agenteschat/client/lib/brain-advanced";
+import { advancedContents, effortOf, viewSpeedFits } from "@agenteschat/client/lib/brain-advanced";
 import { computerNameOf, setupView } from "@agenteschat/client/lib/computer";
+import { maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { contextChoices, isContextLimit } from "@agenteschat/client/lib/context-limits";
 import { holdText } from "@agenteschat/client/lib/errors";
 import { firstName, namesText } from "@agenteschat/client/lib/format";
+import { machineTitle } from "@agenteschat/client/lib/machines";
 import {
   type AiChoice,
   aiChoiceOf,
+  dimmedLine,
   gateLine,
   kindOf,
+  type PlanChoice,
+  planGate,
   planHoldOf,
   planLabel,
   planMark,
@@ -46,15 +61,16 @@ import {
   planModel as planModelOf,
   planOf,
 } from "@agenteschat/client/lib/plans";
-import { apiProviderOf, isAuto, keyLine, modelChoices, providerLabel } from "@agenteschat/client/lib/providers";
+import { apiProviderOf, isAuto, keyLine, keySource, modelChoices } from "@agenteschat/client/lib/providers";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Icon, type IconName, ProviderLogo, planState } from "@agenteschat/ui";
+import { type IconName, planState } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { modelOptions as apiModelOptions, DEFAULT_KEY } from "@/components/AgentFields";
-import type { HaveItem } from "@/components/arrival/ConnectHave";
+import { type HaveItem, haveMark, renameOf } from "@/components/arrival/ConnectHave";
 import { useOrg } from "@/components/org-context";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useRenameAccount } from "@/hooks/useRenameAccount";
 import { limitOffers } from "@/lib/plan-usage";
 import { useAgentEdit } from "../context";
 import { type BrainMachine, homeFor, useWork } from "./work";
@@ -67,7 +83,15 @@ import { type BrainMachine, homeFor, useWork } from "./work";
  */
 
 /** The CLIs a computer's own sign-in can be, each one row where it can think for the agent. */
-const OWN_KINDS: readonly MachineAccountKind[] = ["claude_code", "codex", "cursor", "grok", "antigravity", "opencode"];
+const OWN_KINDS: readonly MachineAccountKind[] = [
+  "claude_code",
+  "codex",
+  "cursor",
+  "grok",
+  "antigravity",
+  "devin",
+  "opencode",
+];
 
 /** What picking a row does: it is the one in use, it thinks at once, it is taken from another agent, it signs in. */
 export type RowAct = "current" | "use" | "move" | "also" | "again" | "locked";
@@ -81,6 +105,8 @@ export interface BrainRow extends HaveItem {
   account?: MachineAccount;
   /** A key row's credential, or `DEFAULT_KEY`; none: whatever key the agent has. */
   keyId?: string;
+  /** A key just saved in "Add account": not in the fetched keys yet. */
+  credential?: Credential;
   act: RowAct;
   current: boolean;
   /** Someone else's plan: its owner hears of it by email. */
@@ -95,6 +121,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const { org } = useOrg();
   const { agent, g, saved, can, ownerFirst } = useAgentEdit();
   const work = useWork();
+  const rename = useRenameAccount();
   const dir = useDirectory(org.id);
   const edition = useComputerEdition(org.id);
   const setupQ = useComputerSetup(org.id);
@@ -104,14 +131,16 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const credentials = useCredentials(org.id, canDo(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
   const settings = useSettings(org.id);
-  // Answering through the API needs a key: the workspace's own, or the server's.
-  const apiKey = useAiStatus(org.id).data?.apiKey !== false;
   const ai = useAiAccounts(org.id, view.canUsePlans);
   const kind = view.brain;
   const savedCard = aiChoiceOf(view);
   const machines = view.machines;
   const nameOf = (name: string) => computerNameOf(t, org.name, name, isPersonal(org));
-  const computerName = nameOf(view.computer?.name ?? "");
+  const computerRow = work.machines.data?.find((m) => m.id === view.computer?.machineId);
+  // The server's own computer has no name until its runner's first sync: said as that computer meanwhile.
+  const computerName = nameOf(
+    machineTitle(computerRow ?? { name: view.computer?.name ?? "" }, t("machines.host.label")),
+  );
 
   // A coding plan thinks through Claude Code on the agent's computer, where its key is: it never moves.
   const homeOf = (c: AiChoice) => {
@@ -154,7 +183,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const cards: AiChoice[] = [
     "claude",
     "chatgpt",
-    ...(["cursor", "zen", "grok", "gemini"] as const).filter(
+    ...(["cursor", "zen", "grok", "gemini", "devin"] as const).filter(
       (c) =>
         savedCard === c ||
         [view.options, ...machines.map((m) => m.options)].flat().some((o) => o.kind === kindOf(c) && o.available),
@@ -167,14 +196,17 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     if (c === "key" || hold) return null;
     const where = homeOf(c);
     if (!where) return isPlanId(c) ? null : { icon: "block", text: t("agentPage.work.brain.none") };
-    if (away(c))
+    if (away(c)) {
+      const told = maintenanceOf(work.machines.data?.find((m) => m.id === where.machineId));
       return {
         icon: "alert",
-        text:
-          edition === "cloud"
+        text: told?.away
+          ? maintenanceNamed(t, told, nameOf(where.name))
+          : edition === "cloud"
             ? t("agentPage.work.brain.offCloud", { computer: nameOf(where.name) })
             : t("agentPage.work.brain.off", { computer: nameOf(where.name) }),
       };
+    }
     if (where.machineId === work.machineId) return null;
     return { icon: "computer", text: t("agentPage.work.brain.moves", { computer: nameOf(where.name) }) };
   };
@@ -196,10 +228,21 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
         hold: holdText(t, org.standing),
         kind: k,
         computer: computerName,
-        machine: work.machines.data?.find((m) => m.id === view.computer?.machineId),
+        machine: computerRow,
       })?.text ?? null
     );
   };
+
+  /**
+   * Why a plan can't sign in on the agent's computer yet ("Add account"), in Connect an AI's words: no computer, it
+   * is offline, its CLI isn't there or is off, the app there is too old.
+   */
+  const addGate = (c: PlanChoice) =>
+    dimmedLine(
+      t,
+      planGate({ choice: c, edition, setup: computerSetup, brain: view, computer: agentRow, standing: org.standing }),
+      { edition, kind: kindOf(c), computer: computerName, machine: computerRow ?? null },
+    );
 
   // ── the rows ──
   const mine = { key: "mine", label: t("connectAi.chat.mine") };
@@ -229,7 +272,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       : t("agentPage.work.brain.accountOf", { name: firstName(a.ownerName ?? "") });
     const alsoUsed =
       others.length > 0 && a.shared === true
-        ? t("agentPage.work.brain.accountAlso", { agents: namesText(t, others, 2) })
+        ? withSub(a, t("agentPage.work.brain.accountAlso", { agents: namesText(t, others, 2) }))
         : undefined;
     return {
       id: `account:${a.id}`,
@@ -239,12 +282,15 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       account: a,
       act,
       current,
-      title: accountTitle(a),
+      title: accountTitle(t, a),
+      unnamed: unnamedAccount(a),
+      // The accounts listed here are on the agent's computer.
+      rename: renameOf(t, a, view.computer?.machineId, rename),
       // Under its owner's name the group says whose it is; the one in use says it on its own line.
       about: !a.mine && !current ? undefined : (alsoUsed ?? accountAbout(t, c, agent.name)),
       whose,
       group: a.mine ? mine : { key: `owner:${a.ownerId}`, label: whose },
-      mark: <ProviderLogo id={a.provider ?? a.kind} size="xs" />,
+      mark: haveMark(a.provider ?? a.kind),
       usage: a.usage,
       // An account lives on the agent's computer: it thinks there only if its plan runs there.
       off: act === "locked" || (!current && !runsHere(plan)),
@@ -275,9 +321,11 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
         current,
         title: ownSignInName(t, view.ownSignIn && view.canUsePlans, computerName, k),
         about: ownPlan ? ownSignInTitle(t, { kind: k, plan: ownPlan }) : undefined,
-        whose: ownersWhose,
-        group: ownersGroup,
-        mark: <ProviderLogo id={k} size="xs" />,
+        // OpenCode's free models are nobody's: a neutral word, ranked after the plans with room.
+        ...(k === "opencode"
+          ? { whose: t("connectAi.chat.free"), group: { key: "free", label: t("connectAi.chat.free") }, free: true }
+          : { whose: ownersWhose, group: ownersGroup }),
+        mark: haveMark(k),
         usage: view.ownUsage[k] ?? null,
         off: !current && !runsHere(plan),
         lends: false,
@@ -289,8 +337,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   // The workspace's keys, for whoever may pick one (admins); anyone else gets the API as the agent has it.
   const all = models.data?.models ?? [];
   const apiProvider = apiProviderOf(saved.model, all);
-  const keyMark = (provider: string | undefined) =>
-    provider ? <ProviderLogo id={provider} size="xs" /> : <Icon name="key" size={16} className="arrival-have__mark" />;
   const keysGroup = { key: "keys", label: t("connectAi.chat.keys") };
   const keyCurrent = saved.key ?? DEFAULT_KEY;
   const keyRow = (keyId: string | undefined, title: string, about: string | undefined, provider?: string): BrainRow => {
@@ -307,7 +353,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       about,
       whose: keysGroup.label,
       group: keysGroup,
-      mark: keyMark(provider),
+      mark: haveMark(provider),
       usage: null,
       isKey: true,
       lends: false,
@@ -327,7 +373,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
             DEFAULT_KEY,
             t("newAgent.defaultKey"),
             def
-              ? t("newAgent.defaultKeyDesc", { provider: providerLabel(def.provider), hint: def.keyHint })
+              ? t("newAgent.defaultKeyDesc", { provider: keySource(def), hint: def.keyHint })
               : t("agentPage.work.brain.modelText", g),
             def?.provider ?? apiProvider,
           ),
@@ -354,7 +400,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
           : t("agentPage.work.brain.planText", { plan: planLabel(t, c) })),
     whose: ownersWhose,
     group: ownersGroup,
-    mark: c === "key" ? keyMark(apiProvider) : <ProviderLogo id={planMark(c)} size="xs" />,
+    mark: haveMark(c === "key" ? apiProvider : planMark(c)),
     usage: null,
     off: savedCard !== c && !homeOf(c),
     lends: false,
@@ -362,7 +408,11 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   });
   const planRows = cards.filter((c) => c !== "key" && !accountsOn(c) && homeOf(c)).map((c) => planRow(c));
 
-  const every = [...accountRows, ...ownRows, ...keyRows, ...planRows];
+  // Its AI, for the switch screen's groups ("Trocar a conta" by AI, not by person): a plan by its name, keys together.
+  const apiKeys = { key: "keys", label: t("connectAi.chat.apiKeys") };
+  const every = [...accountRows, ...ownRows, ...keyRows, ...planRows].map(
+    (r): BrainRow => ({ ...r, ai: r.choice === "key" ? apiKeys : { key: r.choice, label: planLabel(t, r.choice) } }),
+  );
   // What it thinks with now always has its row, even when nothing of that plan is listed (no sign-in there yet).
   const currentRow =
     every.find((r) => r.current) ??
@@ -373,10 +423,39 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // ── the account in use ──
   const usage: PlanUsage | null = currentRow?.usage ?? null;
-  const limitedNow = usage ? planState(usage).state === "limited" : false;
+  const limitedNow = usage ? planState(usage, Date.now(), view.extraUsage !== false).state === "limited" : false;
+  // The accounts its runs go on with at its limit, in order (ADR 0041 §6): null where none ever does (the computer's
+  // own sign-in only while it can think for it), none where it waits for its own.
+  const order = {
+    ownerId: agent.ownerUserId ?? null,
+    account: view.account,
+    kind,
+    pinned: view.accountPinned === true,
+    ...(view.scope ? { scope: view.scope } : {}),
+  };
+  const next = kind === "model" || (view.account === null && !view.ownSignIn) ? null : nextAccounts(allAccounts, order);
+  const moves = (next?.length ?? 0) > 0;
+  const full = (a: MachineAccount) =>
+    a.usage ? planState(a.usage, Date.now(), a.ownerId === agent.ownerUserId).state === "limited" : false;
+  // At its limit, the first account of the order with room takes its runs meanwhile. With none it is the agent that
+  // waits: then the way out is by hand.
+  const goesOnWith = limitedNow ? next?.find((a) => !full(a)) : undefined;
+  const waitsAtLimit = limitedNow && !goesOnWith;
+  // Alone on an added account: its computer's own sign-in, where it can think for it (and has room while this one is
+  // at its limit), goes first instead with this one after it.
+  const ownFirst =
+    kind !== "model" && ownSignInGoesFirst(allAccounts, order)
+      ? ownRows.find(
+          (r) =>
+            r.brain === kind &&
+            r.act === "use" &&
+            !r.off &&
+            !(limitedNow && r.usage && planState(r.usage, Date.now(), view.extraUsage !== false).state === "limited"),
+        )
+      : undefined;
   // At its limit, its owner's free accounts of the same plan with room, never another agent's (`limitOffers`).
   const offers =
-    limitedNow && kind !== "model"
+    waitsAtLimit && kind !== "model"
       ? limitOffers(listed, kind, view.account).flatMap(({ account }) => {
           const r = accountRow({ login: account, usedBy: account.usedBy, also: false });
           return r && !r.off && (r.act === "use" || r.act === "move") ? [r] : [];
@@ -422,7 +501,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // ── how it thinks ──
   const speedOn = viewSpeedFits(view);
-  const savedContext = isContextLimit(view.contextTokens) ? view.contextTokens : null;
+  const savedContext = view.contextTokens ?? null;
   // The context limits worth offering with the model chosen: under its window ("Automático": any of its line).
   const contextOptions = contextChoices(
     kind === "model"
@@ -432,10 +511,12 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       : isAuto(view.effectiveModel)
         ? undefined
         : plan
-          ? { modelId: planModelOf(plan, view.effectiveModel).id }
+          ? planModelOf(plan, view.effectiveModel)
           : option?.models.find((m) => m.value === (view.effectiveModel ?? option?.defaultModel)),
+    savedContext,
   );
-  const shownContext = savedContext !== null && contextOptions.includes(savedContext) ? savedContext : null;
+  // "Usar em outros agentes" accepts today's presets. An older stored cap belongs to this agent alone.
+  const shownContext = isContextLimit(savedContext) && contextOptions.includes(savedContext) ? savedContext : null;
   const moreLine = advancedContents(t, { kind, autoModel: isAuto(modelNow), speed: speedOn });
   // The computers this brain runs on: a choice of its own only where there are several.
   const runsOn = kind === "model" ? [] : machines.filter((m) => m.options.some((o) => o.kind === kind && o.available));
@@ -446,12 +527,12 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     savedCard,
     hold,
     edition,
-    apiKey,
     computerName,
     nameOf,
     homeOf,
     side,
     reason,
+    addGate,
     agentRow,
     allAccounts,
     listed,
@@ -460,6 +541,11 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     rows,
     usage,
     limitedNow,
+    waitsAtLimit,
+    next,
+    moves,
+    goesOnWith,
+    ownFirst,
     offers,
     signedOut,
     unknown,
@@ -481,10 +567,8 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     contextOptions,
     moreLine,
     runsOn,
-    effort: effortLevel(view.effort),
+    effort: effortOf(kind, view.effort),
     models: all,
     credentials: credentials.data ?? [],
   };
 }
-
-export type BrainState = ReturnType<typeof useBrainState>;

@@ -1,0 +1,173 @@
+/*
+ * A personal workspace's group conversation (ADR 0159, amendment of 2026-11-26): its face (`GroupFace`, its agents'
+ * tiles in the box of one face), its name beside that face when it is created, and its cover at the start of the
+ * conversation, as an agent's page has one.
+ */
+.group-face {
+  /* The box's side: a size given to the face, else a message face's. */
+  --group-face-side: var(--group-face, var(--name-face, 32px));
+  position: relative;
+  flex: none;
+  display: grid;
+  width: var(--group-face-side);
+  height: var(--group-face-side);
+}
+.group-face__picture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 30%;
+  background: var(--pane);
+}
+.group-face__picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.group-face__cell {
+  position: absolute;
+  display: grid;
+  grid-template-columns: 100%;
+  place-items: center;
+  overflow: hidden;
+}
+.group-face__body {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+}
+/* Two stand shoulder to shoulder. Let the hats and the second portrait cross the shared sky. */
+.group-face[data-count="2"] .group-face__cell {
+  overflow: visible;
+}
+.group-face[data-count="2"] .group-face__cell + .group-face__cell .group-face__body {
+  border-radius: 30%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+/* A fine seam only between the cells. The first portrait of three fills the left column. */
+.group-face[data-count="3"] .group-face__cell:not(:first-child)::after,
+.group-face[data-count="4"] .group-face__cell:nth-child(even)::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: var(--pane);
+}
+.group-face[data-count="3"] .group-face__cell:last-child::before,
+.group-face[data-count="4"] .group-face__cell:nth-child(n + 3)::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--pane);
+}
+/* Centre the whole silhouette in the row, keeping the opaque badge off the lower faces' eyes. */
+.group-face:has(> .group-face__more) {
+  top: calc(var(--space-1) * -0.5);
+}
+.group-face__picture:has(+ .group-face__more) {
+  transform: translateY(-1px);
+}
+.group-face__more {
+  position: absolute;
+  box-sizing: border-box;
+  left: 50%;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+  background: color-mix(in srgb, var(--ink) 8%, var(--pane));
+  box-shadow: 0 0 0 1px var(--pane);
+  color: var(--ink2);
+  display: grid;
+  place-items: center;
+  min-width: 2em;
+  height: 1.45em;
+  padding-inline: min(var(--space-1), calc(var(--group-face-side) * 0.09));
+  border-radius: 0.65em;
+  font-size: clamp(calc(var(--text-xs) * 0.75), calc(var(--group-face-side) * 0.275), var(--text-md));
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.group-face--empty {
+  place-items: center;
+  border-radius: 30%;
+  background: var(--plate-soft, var(--plate));
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+}
+.group-face--empty > .ac-icon {
+  width: 40%;
+  height: 40%;
+}
+
+/* Creating one: its face beside its name, from the label's top to the box's foot (62: the label, its gap and a 40 box),
+   where it stays when a line under the box says what is wrong. */
+.group-namerow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.group-namerow > :not(.group-face) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Its header: the face where a DM's face is (`.dm-who__text > .ac-avatar`). */
+.dm-who__text > .group-face {
+  float: left;
+  margin-right: var(--space-3);
+}
+
+/*
+ * Its cover, at the start of the conversation: the sky of an agent's page (`.agp-cover`), the group's face on its foot
+ * cut out by a ring of the conversation's own ground, its name and who is in it beside the face.
+ */
+.group-cover {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--space-6);
+}
+.group-cover__band.agp-cover {
+  border-radius: var(--radius-lg);
+}
+.group-cover__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+  padding: 0 var(--space-6);
+}
+.group-cover__face {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  margin-top: -44px;
+  padding: 6px;
+  border-radius: 22px;
+  background: var(--pane);
+}
+.group-cover__ident {
+  min-width: 0;
+  padding-bottom: var(--space-2);
+}
+.group-cover__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.group-cover__who {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.group-cover__hint {
+  margin: var(--space-4) var(--space-6) 0;
+  font-size: 14px;
+  color: var(--muted);
+}

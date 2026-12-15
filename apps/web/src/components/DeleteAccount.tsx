@@ -13,11 +13,10 @@ import { settingUp } from "@agenteschat/client/lib/guards";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Icon, type IconName, Locked } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { DeletionLine, DeletionProofField, ProofButton, useDeletionProof } from "@/components/DeleteWorkspace";
 import { ErrorState, LoadingLine } from "@/components/Loading";
-import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import "./deletion.css";
 
@@ -83,6 +82,7 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
     },
   });
   const proof = useDeletionProof(open, null, del.error);
+  const pending = del.isPending || proof.thisMac.pending;
   const { reset } = del;
   useEffect(() => {
     if (open) reset();
@@ -105,11 +105,9 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !pending && onClose()}
       title={t("deleteAccount.title")}
-      description={t("deleteAccount.intro")}
       closeLabel={t("common.close")}
-      width={520}
     >
       <form
         style={{ display: "contents" }}
@@ -118,7 +116,7 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
           if (ready && proof.ready && !del.isPending) del.mutate(proof.input);
         }}
       >
-        <Locked when={del.isPending}>
+        <Locked when={pending}>
           <DialogBody>
             {plan.isError ? (
               <ErrorState error={plan.error} onRetry={() => void plan.refetch()} />
@@ -141,7 +139,9 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
                       </DeletionLine>
                     ) : (
                       <DeletionLine key={o.id} icon="stageTodo">
-                        {t("deleteAccount.soleOwner", { name: named(o) })}
+                        {t(o.onlyOutside ? "deleteAccount.soleOwnerOutside" : "deleteAccount.soleOwner", {
+                          name: named(o),
+                        })}
                         <span className="deletion-acts">
                           <Link
                             className="ac-link"
@@ -200,7 +200,7 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
           </DialogBody>
         </Locked>
         <DialogFooter>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" onClick={onClose} disabled={pending}>
             {blockers.length > 0 ? t("common.close") : t("common.cancel")}
           </Button>
           {ready && (
@@ -211,20 +211,5 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
         </DialogFooter>
       </form>
     </Dialog>
-  );
-}
-
-/**
- * "Apagar conta" where Sua conta is out of reach (`accountOutOfReach`): a closed workspace's screen and the onboarding,
- * for someone with no workspace that opens. `trigger` draws the button; the dialog is kept in the address
- * (`?account=delete`), so a sign-in again (adding a password may ask for one) comes back to it.
- */
-export function DeleteAccountEntry({ trigger }: { trigger: (open: () => void) => ReactNode }) {
-  const [account, setAccount] = useOpenParam("account");
-  return (
-    <>
-      {trigger(() => setAccount("delete"))}
-      <DeleteAccountDialog open={account === "delete"} onClose={() => setAccount(null)} />
-    </>
   );
 }

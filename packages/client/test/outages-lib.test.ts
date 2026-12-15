@@ -54,8 +54,8 @@ describe("offline computers", () => {
       bodyCode: "brain_unavailable",
       brainUnavailable: { brain: "claude_code", code },
     });
-    expect(serverBody(t, "…", note("busy"))).toBe("chat.body.brain_busy");
-    // Still in line after a long while: the only busy note posted now.
+    // One wording for every note still in line, older ones too.
+    expect(serverBody(t, "…", note("busy"))).toBe("chat.body.brain_queued");
     expect(
       serverBody(t, "…", {
         bodyCode: "brain_unavailable",
@@ -65,5 +65,22 @@ describe("offline computers", () => {
     expect(serverBody(t, "…", note("machine_offline"))).toBe("chat.body.brain_unavailable");
     const busy = brainUnavailableOf(note("busy"));
     expect(busy && isOfflineNotice(busy)).toBe(false);
+  });
+
+  test("no internet: the computer its agents use only the internet of is offline, said with its name (ADR 0237)", () => {
+    const t = ((key: string, o?: Record<string, unknown>) => `${key} ${o?.computer ?? ""}`) as unknown as TFunction;
+    const meta = {
+      bodyCode: "brain_unavailable",
+      bodyParams: { brain: "Claude Code", computer: "Ana's laptop" },
+      brainUnavailable: { brain: "claude_code", code: "lent_offline", machineId: "m-ana" },
+    };
+    expect(serverBody(t, "…", meta)).toBe("chat.body.brain_unavailable_lent_offline Ana's laptop");
+    const n = brainUnavailableOf(meta);
+    expect(n && isOfflineNotice(n)).toBe(false);
+    // Online but passing nothing on: its own words.
+    const stalled = { ...meta, brainUnavailable: { ...meta.brainUnavailable, code: "lent_stalled" } };
+    expect(serverBody(t, "…", stalled)).toBe("chat.body.brain_unavailable_lent_stalled Ana's laptop");
+    const s = brainUnavailableOf(stalled);
+    expect(s && isOfflineNotice(s)).toBe(false);
   });
 });

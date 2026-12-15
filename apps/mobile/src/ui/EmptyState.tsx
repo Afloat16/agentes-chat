@@ -1,6 +1,6 @@
 import { type StickerLook, type StickerMood, WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { AgentAvatar } from "@/agent/AgentAvatar";
 import type { AgentLookInput } from "@/agent/looks";
 import { StickerCanvas } from "@/agent/StickerCanvas";
@@ -24,14 +24,24 @@ export interface EmptyStateProps {
    * compact and never with a picture. Without it, the loose block a list stands in for.
    */
   size?: "page" | "panel" | "inline";
+  /**
+   * `start`: the words on the left, at the start of their column, for a block standing among grouped lists whose
+   * headers and footers start there (a centered block under them reads as out of line). Centered by default.
+   */
+  align?: "center" | "start";
   /** The agent standing over the words: a place's own agent's look, or `true` for the default one. */
   agent?: StickerLook | true;
   /** What the agent does. A wave plays once and holds, the other moods loop. */
   mood?: StickerMood;
 }
 
+/** Centred words break into lines of about one length: no last word alone on a line of its own. */
+const EVEN_LINES = { textBreakStrategy: "balanced", lineBreakStrategyIOS: "standard" } as const;
+
 /** The agent's side: whole multiples of the sticker's 64-cell grid at the phones' densities. */
 const AGENT_SIDE = { page: 128, panel: 96 } as const;
+
+const ANDROID = Platform.OS === "android";
 
 /** The agents standing on the sky, the middle one awake. */
 const SOMEONE: readonly AgentLookInput[] = [
@@ -56,13 +66,15 @@ export function EmptyState({
   icon,
   action,
   size,
+  align = "center",
   agent,
   mood = "wave",
 }: EmptyStateProps) {
   const { colors } = useTheme();
   const inline = size === "inline";
+  const start = align === "start";
   return (
-    <View style={[styles.wrap, size === "page" && styles.page, inline && styles.inline]}>
+    <View style={[styles.wrap, size === "page" && styles.page, inline && styles.inline, start && styles.start]}>
       {agent && !inline ? (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <StickerCanvas
@@ -84,22 +96,33 @@ export function EmptyState({
           </View>
         </View>
       ) : icon && !inline ? (
-        <View style={[styles.tile, { backgroundColor: colors.sunken, borderColor: colors.line }]}>
+        // A bare icon over the words, as on the web: a plate under it was one more box.
+        <View style={styles.tile}>
           <Icon name={icon} size={24} color={colors.muted} />
         </View>
       ) : null}
-      <Text variant={inline ? "subhead" : "title"} accessibilityRole="header" style={styles.title}>
+      <Text
+        variant={inline ? "subhead" : "title"}
+        accessibilityRole="header"
+        {...(start ? null : EVEN_LINES)}
+        style={[styles.title, inline && !start && styles.measure, start && styles.startTitle]}
+      >
         {title}
       </Text>
       {subtitle ? (
-        <Text variant="subhead" tone="muted" style={styles.subtitle}>
+        <Text
+          variant="subhead"
+          tone="muted"
+          {...(start ? null : EVEN_LINES)}
+          style={[styles.subtitle, start && styles.startSubtitle]}
+        >
           {subtitle}
         </Text>
       ) : null}
       {action ? (
         // A row sized to its content: the button keeps its own width and height (in a column it could take
         // the flex space it sits in, and its own `alignSelf` would pin it to the left edge).
-        <View style={[styles.action, inline && styles.actionInline]}>{action}</View>
+        <View style={[styles.action, inline && styles.actionInline, start && styles.startAction]}>{action}</View>
       ) : null}
     </View>
   );
@@ -124,15 +147,21 @@ const styles = StyleSheet.create({
   tile: {
     width: 56,
     height: 56,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 24,
     marginBottom: 16,
   },
   title: { textAlign: "center" },
+  // An inline line (a list that didn't load) reads as one centred block with its button, never a line edge to edge.
+  measure: { maxWidth: 300 },
   subtitle: { textAlign: "center", marginTop: 6, maxWidth: 300 },
   action: { flexDirection: "row", alignSelf: "center", marginTop: 20 },
   actionInline: { marginTop: 12 },
+  start: { alignItems: "flex-start" },
+  // Semibold on iOS; Material's type stops at medium (Android).
+  startTitle: { textAlign: "left", fontWeight: ANDROID ? "500" : "600" },
+  // The column's whole width: a capped measure only made sense centered.
+  startSubtitle: { textAlign: "left", maxWidth: "100%" },
+  startAction: { alignSelf: "flex-start" },
 });

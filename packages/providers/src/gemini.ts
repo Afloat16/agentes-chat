@@ -1,4 +1,13 @@
-import { MODEL_CATALOG } from "./catalog";
+import { effortWithin, MODEL_CATALOG } from "./catalog";
+import {
+  decodeImage,
+  type ImageRequest,
+  type ImageResult,
+  type ImageUsage,
+  imageBlockedError,
+  MAX_IMAGES_PER_REQUEST,
+  type MadeImage,
+} from "./images";
 import { sseData } from "./sse";
 import {
   type ContentBlock,
@@ -11,6 +20,7 @@ import {
   type ModelResult,
   type ModelUsage,
   type PartialUsage,
+  PDF_MEDIA_TYPE,
   ProviderError,
   promptChars,
   type StopReason,
@@ -18,6 +28,7 @@ import {
   stableToolsFirst,
   systemText,
 } from "./types";
+import { decodeVideo, type VideoCheck, type VideoJob, type VideoRequest, videoBlockedError } from "./videos";
 
 /** The most `max_output_tokens` a call that isn't in the background may ask for: above it Google answers 400. */
 const MAX_OUTPUT_TOKENS = 65_536;
@@ -225,12 +236,229 @@ export function createGeminiProvider(
         throw mapped;
       }
     },
+    generateImage: (request, { apiKey }) => geminiImages(http, request, apiKey),
+    startVideo: (request, { apiKey }) => geminiStartVideo(http, request, apiKey),
+    checkVideo: (jobId, { apiKey, signal }) => geminiCheckVideo(http, jobId, apiKey, signal),
   };
+}
+
+/** An interaction's pictures (its `model_output` steps' image items, or older shapes' fields) and its words. */
+function imagesOf(body: Record<string, unknown>): { images: string[]; text: string } {
+  const images: string[] = [];
+  let text = "";
+  const take = (item: unknown) => {
+    if (!item || typeof item !== "object") return;
+    const o = item as Record<string, unknown>;
+    if ((o.type === "image" || o.type === "output_image") && typeof o.data === "string") images.push(o.data);
+    else if (o.type === "text" && typeof o.text === "string") text += o.text;
+    const output = o.output_image as Record<string, unknown> | undefined;
+    if (output && typeof output.data === "string") images.push(output.data);
+  };
+  const steps = Array.isArray(body.steps) ? body.steps : [];
+  for (const step of steps) {
+    if (!step || typeof step !== "object" || (step as Step).type !== "model_output") continue;
+    const content = (step as Step).content;
+    if (Array.isArray(content)) for (const item of content) take(item);
+    else take(content);
+  }
+  // Earlier shapes of the API answered with `outputs`, and a bare `output_image`.
+  if (images.length === 0) {
+    for (const item of Array.isArray(body.outputs) ? body.outputs : []) take(item);
+    take(body);
+  }
+  return { images, text: text.trim() };
+}
+
+/**
+ * Pictures over the Interactions API (ADR 0197): an image `response_format` (aspect and size), the prompt and the
+ * references as the input's items, one picture per call, so `count` calls one after another. A prompt Google blocks
+ * (its safety codes, or an answer in words with no picture) is `imageBlockedError`; a failure after some pictures came
+ * returns those, with the failure in `error`.
+ */
+async function geminiImages(http: typeof fetch, request: ImageRequest, apiKey: string): Promise<ImageResult> {
+  const made: MadeImage[] = [];
+  const usage: ImageUsage = { textInputTokens: 0, imageInputTokens: 0, outputTokens: 0 };
+  let model: string | undefined;
+  const count = Math.max(1, Math.min(MAX_IMAGES_PER_REQUEST, Math.floor(request.count)));
+  const body = {
+    model: request.model,
+    input: [
+      { type: "text", text: request.prompt },
+      ...(request.references ?? []).map((r) => ({ type: "image", mime_type: r.mediaType, data: r.data })),
+    ],
+    response_format: { type: "image", aspect_ratio: request.aspect, image_size: request.size ?? "1K" },
+    store: false,
+  };
+  for (let i = 0; i < count; i++) {
+    try {
+      let res: Response;
+      try {
+        res = await http("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify(body),
+          signal: request.signal,
+        });
+      } catch {
+        throw request.signal?.aborted
+          ? new ProviderError("request aborted", false)
+          : new ProviderError("could not reach provider", true);
+      }
+      const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || !answer) {
+        const error = (answer?.error ?? {}) as { code?: string; message?: string };
+        if (error.code && BLOCKED.has(error.code)) throw imageBlockedError(error.message);
+        throw errorOf(res.status, error.code, error.message);
+      }
+      if (typeof answer.model === "string") model = answer.model;
+      const status = typeof answer.status === "string" ? answer.status : undefined;
+      const first = (Array.isArray(answer.errors) ? answer.errors[0] : undefined) as
+        | { code?: string; message?: string }
+        | undefined;
+      if (first?.code && BLOCKED.has(first.code)) throw imageBlockedError(first.message);
+      if (status === "failed" || status === "cancelled")
+        throw errorOf(undefined, first?.code ?? "api_error", first?.message);
+      const u = answer.usage as Usage | undefined;
+      if (u) {
+        usage.textInputTokens += u.total_input_tokens ?? 0;
+        usage.outputTokens += (u.total_output_tokens ?? 0) + (u.total_thought_tokens ?? 0);
+      }
+      const { images, text } = imagesOf(answer);
+      if (images.length === 0) {
+        // An answer in words and no picture is the model declining the prompt.
+        if (text) throw imageBlockedError(text);
+        throw new ProviderError("the provider sent no picture", true);
+      }
+      for (const data of images.slice(0, count - made.length)) made.push(decodeImage(data));
+      if (made.length >= count) break;
+    } catch (error) {
+      const failure =
+        error instanceof ProviderError ? error : new ProviderError("could not read the provider's answer", true);
+      if (made.length === 0) throw failure;
+      return { images: made, ...(model ? { model } : {}), usage, error: failure };
+    }
+  }
+  return { images: made, ...(model ? { model } : {}), usage };
+}
+
+const INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions";
+
+/** An interaction's failure: Google's safety codes are a refusal, anything else keeps its words. */
+function interactionFailure(status: number | undefined, error: { code?: string; message?: string } | undefined) {
+  if (error?.code && BLOCKED.has(error.code)) return videoBlockedError(error.message);
+  return errorOf(status, error?.code, error?.message);
+}
+
+/**
+ * A clip handed to Gemini (ADR 0293) over the Interactions API in the background: the prompt and the pictures to start
+ * and end on as the input's items (two make an interpolation between them), a video `response_format` (shape,
+ * resolution, length as "8s"), `background` with `store` so the job outlives this call. Answers with the interaction's
+ * id; a prompt Google blocks is `videoBlockedError`.
+ */
+async function geminiStartVideo(http: typeof fetch, request: VideoRequest, apiKey: string): Promise<VideoJob> {
+  const frames = [request.firstFrame, request.lastFrame].filter((f) => f !== undefined);
+  let res: Response;
+  try {
+    res = await http(INTERACTIONS, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        model: request.model,
+        input: [
+          { type: "text", text: request.prompt },
+          ...frames.map((f) => ({ type: "image", mime_type: f.mediaType, data: f.data })),
+        ],
+        response_format: {
+          type: "video",
+          aspect_ratio: request.aspect,
+          resolution: request.resolution,
+          duration: `${request.seconds}s`,
+        },
+        background: true,
+        store: true,
+      }),
+      signal: request.signal,
+    });
+  } catch {
+    throw request.signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !answer) throw interactionFailure(res.status, answer?.error as { code?: string; message?: string });
+  const id = typeof answer.id === "string" ? answer.id : "";
+  if (!id) throw new ProviderError("the provider sent no job for the video", true);
+  return { jobId: id };
+}
+
+/** An interaction's video (its `model_output` steps' video items) and its words. */
+function videoOf(body: Record<string, unknown>): { data: string | null; text: string } {
+  let data: string | null = null;
+  let text = "";
+  for (const step of Array.isArray(body.steps) ? body.steps : []) {
+    if (!step || typeof step !== "object" || (step as Step).type !== "model_output") continue;
+    const content = (step as Step).content;
+    for (const item of Array.isArray(content) ? content : [content]) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (o.type === "video" && typeof o.data === "string" && !data) data = o.data;
+      else if (o.type === "text" && typeof o.text === "string") text += o.text;
+    }
+  }
+  return { data, text: text.trim() };
+}
+
+/**
+ * Where a clip's interaction stands at Gemini (`GET /v1beta/interactions/{id}`): working until it is `completed`, then
+ * its video (base64 in a `model_output` step), after which the stored interaction is deleted (Google keeps stored ones
+ * for weeks). An answer in words and no video is the model declining the prompt.
+ */
+async function geminiCheckVideo(
+  http: typeof fetch,
+  jobId: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<VideoCheck> {
+  const url = `${INTERACTIONS}/${encodeURIComponent(jobId)}`;
+  let res: Response;
+  try {
+    res = await http(url, { headers: { "x-goog-api-key": apiKey }, signal });
+  } catch {
+    throw signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !answer) throw interactionFailure(res.status, answer?.error as { code?: string; message?: string });
+  const status = typeof answer.status === "string" ? answer.status : "";
+  if (status !== "completed" && status !== "failed" && status !== "cancelled") return { state: "working" };
+  const first = (Array.isArray(answer.errors) ? answer.errors[0] : undefined) as
+    | { code?: string; message?: string }
+    | undefined;
+  let check: VideoCheck;
+  if (status !== "completed") check = { state: "failed", error: interactionFailure(undefined, first) };
+  else {
+    const { data, text } = videoOf(answer);
+    if (data) {
+      try {
+        check = { state: "done", video: decodeVideo(data) };
+      } catch (error) {
+        check = {
+          state: "failed",
+          error:
+            error instanceof ProviderError ? error : new ProviderError("could not read the provider's video", false),
+        };
+      }
+    } else check = { state: "failed", error: text ? videoBlockedError(text) : interactionFailure(undefined, first) };
+  }
+  // Best effort: a stored interaction holds the video at Google until deleted.
+  await http(url, { method: "DELETE", headers: { "x-goog-api-key": apiKey } }).catch(() => undefined);
+  return check;
 }
 
 function toBody(request: ModelRequest) {
   const least = MODEL_CATALOG[request.model]?.leastThinking === "minimal" ? "minimal" : "low";
-  const level = request.effort === "none" ? least : request.effort;
+  const level = request.effort === "none" ? least : effortWithin(request.effort);
   const system = systemText(request.system);
   return {
     model: request.model,
@@ -287,7 +515,11 @@ function toInput(messages: ModelMessage[]): Step[] {
           ...(name ? { name } : {}),
           result: [
             { type: "text", text: b.content },
-            ...(b.images ?? []).map((i) => ({ type: "image", data: i.data, mime_type: i.mediaType })),
+            ...(b.images ?? []).map((i) => ({
+              type: i.mediaType === PDF_MEDIA_TYPE ? "document" : "image",
+              data: i.data,
+              mime_type: i.mediaType,
+            })),
           ],
           ...(b.isError ? { is_error: true } : {}),
         });

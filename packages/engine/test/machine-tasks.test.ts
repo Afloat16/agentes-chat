@@ -7,21 +7,24 @@ import {
   TASK_ACCOUNTS_PROTOCOL,
   type TaskExecutor,
 } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   createAgent,
   createMachineHub,
   drainOutbox,
   grantScopes,
+  insertMessage,
   interruptOfflineMachineTasks,
   listMessages,
   type MachineHub,
   NEW_AGENT_DEFAULTS,
+  NOT_ASKED_TO_PUSH,
   postPersonMessage,
   queueMachineTask,
   RESUME_PROMPT,
   setAgentComputerTarget,
   startMachineTask,
+  TASK_OFFLINE_GRACE_MS,
   TASK_START_GRACE_MS,
   type TaskCall,
   TaskSignInError,
@@ -84,7 +87,11 @@ function taskRunner(
               type: "result",
               id: frame.id,
               ok: false,
-              error: { code: "no_slot", message: "This computer already runs 3 background tasks (its limit)" },
+              error: {
+                code: "no_slot",
+                message:
+                  "This computer already runs 3 background tasks (its limit). Wait for one to finish or cancel one.",
+              },
             });
           }
           const held = frame.executor === "shell" && !frame.approved ? options.holds?.(frame.command ?? "") : null;
@@ -290,6 +297,50 @@ describe("background tasks (ADR 0029)", () => {
     expect(runner.started[0]).not.toHaveProperty("approved");
   });
 
+  test("push_harder starts a task with less memory kept free only on the person's own words, never an agent's", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const paired = await pairedMachine();
+    const runner = taskRunner(f.machineHub as MachineHub);
+    await runner.hello(paired.token);
+    const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev run all 12 at once",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    if (!run) throw new Error("no run");
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.id,
+      channelId: f.general.id,
+      threadRootId: run.threadRootId,
+      triggerMessageId: msg.id,
+    };
+    const start = async (c: typeof ctx) => {
+      const out = await f.tools?.invoke(c, {
+        toolUseId: crypto.randomUUID(),
+        name: "start_task",
+        input: { title: "Suite 1", command: "npm test", push_harder: true },
+      });
+      if (out?.type !== "result") throw new Error(`expected a result, got ${out?.type}`);
+      return out.output;
+    };
+    expect((await start(ctx)).isError).toBeFalsy();
+    expect(runner.started[0]).toMatchObject({ command: "npm test", pushHarder: true });
+
+    // The same words from another agent in the conversation push nothing.
+    const relayed = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
+      body: "run all 12 at once",
+    });
+    const refused = await start({ ...ctx, triggerMessageId: relayed.id });
+    expect(refused).toMatchObject({ content: NOT_ASKED_TO_PUSH, isError: true });
+    expect(runner.started).toHaveLength(1);
+  });
+
   test("tools: list_tasks, task_status and cancel_task; a full computer answers task.no_slot", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     const paired = await pairedMachine();
@@ -359,7 +410,7 @@ describe("background tasks (ADR 0029)", () => {
     await full.hello(paired.token);
     const refused = await call("start_task", { title: "More", prompt: "do more" });
     expect(refused).toMatchObject({ isError: true, data: { code: "task.no_slot" } });
-    expect(refused.content).toContain("already runs 3 background tasks");
+    expect(refused.content).toEndWith("Wait for one to finish or cancel one.");
     expect(await taskRow((await tasks()).find((t) => t.title === "More")?.id ?? "")).toMatchObject({
       status: "failed",
     });
@@ -809,6 +860,23 @@ describe("background tasks (ADR 0029)", () => {
     await hub.stop();
     const statuses: unknown[] = [];
     f.pubsub.subscribe(orgTopic(f.org.id), (e) => statuses.push((e as { event?: unknown }).event));
+    // Still reconnecting (`shownReconnecting`): its check waits for that to end, and says nothing yet.
+    await drainOutbox(f.db, f.handlers);
+    expect(statuses).not.toContainEqual({ type: "machine.status", machineId: paired.machineId, online: false });
+    await f.db
+      .update(schema.machines)
+      .set({ lastSeenAt: new Date(Date.now() - TASK_OFFLINE_GRACE_MS - 1000) })
+      .where(eq(schema.machines.id, paired.machineId));
+    await f.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(
+        and(
+          eq(schema.outbox.kind, "machine.tasks_offline"),
+          eq(schema.outbox.status, "pending"),
+          sql`${schema.outbox.payload}->>'statusOnly' = 'true'`,
+        ),
+      );
     await drainOutbox(f.db, f.handlers);
     expect(statuses).toContainEqual({ type: "machine.status", machineId: paired.machineId, online: false });
     expect(await taskRow(row.id)).toMatchObject({ status: "running", endedAt: null });
@@ -1111,7 +1179,7 @@ describe("tasks sign in with their agent's own account (ADR 0041 §5.1, protocol
     await machine({ protocol: TASK_ACCOUNTS_PROTOCOL - 1 });
     // Nobody connected it, so nobody there can run an update command: the agent hears to try again later.
     expect(await refused(dev, "claude")).toBe(
-      "The runner on MacBook is too old to sign tasks in with your Claude account. Tell the person: the computer's runner needs an update before tasks can use your account, so try again later (until then do this work with run_code or a shell task).",
+      "The agentes.chat program on MacBook is too old to sign tasks in with your Claude account. Tell the person: agentes.chat on the computer needs an update before tasks can use your account, so try again later (until then do this work with run_code or a shell task).",
     );
     await machine({ protocol: MACHINE_PROTOCOL_VERSION });
     // His account signed out.

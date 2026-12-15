@@ -9,6 +9,8 @@ import {
   SECRET_NAME,
 } from "@agenteschat/adapters/secret-box";
 import { originOf } from "./browser";
+import { coAuthorEnv, coAuthorHooks, coAuthorLines, commitAuthorEnv } from "./co-authors";
+import { egressProxyEnv } from "./egress-relay";
 import { errnoCode, RunnerError } from "./errors";
 import { touchesGitInternals } from "./git-guard";
 import { agentFolderName, isInside, normalizeRequestPath, resolveInWorkspace } from "./paths";
@@ -21,12 +23,12 @@ import { runnerVault } from "./vault";
  * and `store.json` (delivered values), both mode 600. A site's password or
  * code (target `site`) never goes in `store.json`: this process keeps it in
  * memory for its browser for 15 minutes after activation (ADR 0144,
- * `vault.ts`), and one an older runner left there is removed.
+ * `vault.ts`).
  */
 interface Stored {
   name: string;
   /** `site`: only the agent browser types it, on that site; never a command's environment. */
-  target: { kind: "env" } | { kind: "file"; path: string } | { kind: "site"; site: string };
+  target: { kind: "env" } | { kind: "file"; path: string } | { kind: "site"; site: string; code?: true };
   value: string;
   deliveredAt: string;
   requestId?: string;
@@ -83,41 +85,9 @@ async function readRawStore(dir: string): Promise<Stored[]> {
 
 const isSite = (s: Stored | undefined) => s?.target?.kind === "site";
 
-/** The kept values: never a site's, even one an older runner wrote there before `purgeSitesLocked` removed it. */
+/** The kept values: never a site's. */
 async function readStore(dir: string): Promise<Stored[]> {
   return (await readRawStore(dir)).filter((s) => !isSite(s));
-}
-
-/** Folders whose `store.json` this process already rid of site secrets. */
-const purged = new Set<string>();
-
-/** ADR 0144: `store.json` rewritten without any `site` entry, once per folder per process (under its queue). */
-async function purgeSitesLocked(dir: string) {
-  if (purged.has(dir)) return;
-  purged.add(dir);
-  const all = await readRawStore(dir).catch(() => null);
-  if (!all?.some(isSite)) return;
-  await writeStore(
-    dir,
-    all.filter((s) => !isSite(s)),
-  );
-}
-
-/** From a reader (not under the queue): the rewrite waits its turn. */
-function purgeSoon(dir: string) {
-  if (purged.has(dir)) return;
-  void withQueue(dir, () => purgeSitesLocked(dir)).catch(() => {
-    purged.delete(dir);
-  });
-}
-
-/**
- * At start: every agent's `store.json` under `root` loses the site passwords an older runner kept there (ADR 0144).
- * Readers skip them meanwhile.
- */
-export async function dropStoredSiteSecrets(root: string): Promise<void> {
-  const names = await readdir(root).catch(() => [] as string[]);
-  for (const name of names) purgeSoon(path.join(root, name));
 }
 
 /** Written whole, then renamed: a crash never leaves half a file. */
@@ -189,7 +159,7 @@ function targetOf(raw: Stored["target"] | undefined): Stored["target"] {
   const site = String(raw.site);
   if (originOf(site) !== site)
     throw new RunnerError("bad_request", "A site secret's site must be its origin (https://host)");
-  return { kind: "site", site };
+  return raw.code === true ? { kind: "site", site, code: true } : { kind: "site", site };
 }
 
 /** `agentes-secret|v1|<request>|<org>|<name>|<target>`: the server's AAD must name this request, secret and target. */
@@ -236,10 +206,7 @@ export async function handleSecret(
 ): Promise<MachineReplies["secret"]> {
   if (!agent) throw new RunnerError("bad_request", "Secrets belong to an agent");
   const dir = dirOf(root, agent);
-  return withQueue(dir, async () => {
-    await purgeSitesLocked(dir);
-    return handleSecretLocked(dir, workspaceReal, req, options);
-  });
+  return withQueue(dir, () => handleSecretLocked(dir, workspaceReal, req, options));
 }
 
 async function handleSecretLocked(
@@ -296,13 +263,11 @@ async function handleSecretLocked(
       // value to commands, browser use, or files in the workspace.
       const staged = stagedFile(dir, req.requestId);
       await ensureDir(path.dirname(staged));
-      const payload = JSON.stringify(req);
-      try {
-        await writeFile(staged, payload, { flag: "wx", mode: 0o600 });
-      } catch (err) {
-        if (errnoCode(err) !== "EEXIST" || (await readFile(staged, "utf8")) !== payload) throw err;
-        // A lost stage reply may be retried with the same sealed box.
-      }
+      // The person's latest Send replaces what an earlier try staged: each try seals a new box, and a try whose reply
+      // was lost left its box here while the request stayed open.
+      const tmp = `${staged}.${process.pid}.${crypto.randomUUID()}.tmp`;
+      await writeFile(tmp, JSON.stringify(req), { mode: 0o600 });
+      await rename(tmp, staged);
       return { size: Buffer.byteLength(value) };
     }
     case "activate": {
@@ -471,6 +436,7 @@ async function installLocked(
     runnerVault.putSite(dir, {
       name: req.name,
       site: target.site,
+      ...(target.code ? { code: true as const } : {}),
       value: req.value,
       requestId: req.requestId,
       order: req.order,
@@ -539,7 +505,7 @@ export async function activatedSecret(
     action: "install",
     requestId,
     name: site.name,
-    target: { kind: "site", site: site.site },
+    target: site.code ? { kind: "site", site: site.site, code: true } : { kind: "site", site: site.site },
     value: site.value,
     order: site.order,
   };
@@ -557,24 +523,32 @@ export function handedSiteSecret(root: string, agent: AgentScope, requestId: str
 }
 
 /**
- * What commands of this agent get: env values (never a site's password: that one only its browser types), and a
- * redactor for everything that leaves the machine: every value kept, a site's password in memory, and every Vault
- * value opened here in the last 10 minutes (ADR 0144).
+ * What commands of this agent get: env values (never a site's password: that one only its browser types) and the git
+ * settings that end its commits with the request's `Co-Authored-By` lines (`co-authors.ts`, in `<runner
+ * home>/git-hooks`) and author them as the person the request names (`commitAuthorEnv`), and a redactor for everything that leaves the machine: every value kept, a site's password in
+ * memory, and every Vault value opened here in the last 10 minutes (ADR 0144).
  */
 export async function agentSecrets(root: string | undefined, agent: AgentScope | undefined) {
   if (!agent) return null;
   const dir = root ? dirOf(root, agent) : null;
-  if (dir) purgeSoon(dir);
   const secrets = dir ? await readStore(dir).catch(() => [] as Stored[]) : [];
   const values: { name: string; value: string }[] = [
     ...secrets.map((s) => ({ name: s.name, value: s.value })),
     ...(dir ? runnerVault.sitesOf(dir) : []).flatMap((s) => (s.value ? [{ name: s.name, value: s.value }] : [])),
     ...runnerVault.armedOf(String(agent.id ?? "")),
   ];
-  if (values.length === 0) return null;
-  const env: Record<string, string> = {};
+  const lines = coAuthorLines(agent);
+  const hooks = root && lines.length > 0 ? coAuthorHooks(path.join(path.dirname(root), "git-hooks")) : null;
+  const author = commitAuthorEnv(agent);
+  // ADR 0237: while this computer borrows a person's internet, the agent's programs go out through its proxy.
+  const proxy = egressProxyEnv();
+  if (values.length === 0 && !hooks && Object.keys(author).length === 0 && Object.keys(proxy).length === 0) return null;
+  const env: Record<string, string> = { ...proxy };
   // One kept before its name was reserved still never reaches the env.
   for (const s of secrets) if (s.target.kind === "env" && !isReservedSecretName(s.name)) env[s.name] = s.value;
+  if (hooks) Object.assign(env, coAuthorEnv(lines, hooks, { ...process.env, ...env }));
+  // After the agent's own values: a kept `GIT_AUTHOR_NAME` never replaces who the request says the commits are by.
+  Object.assign(env, author);
   return {
     env,
     files: secrets.flatMap((s) => (s.target.kind === "file" ? [s.target.path] : [])),
@@ -600,13 +574,12 @@ export async function secretValue(
   root: string | undefined,
   agent: AgentScope,
   name: string,
-): Promise<{ value: string; site: string | null } | null> {
+): Promise<{ value: string; site: string | null; code?: true } | null> {
   if (!root) return null;
   const dir = dirOf(root, agent);
-  purgeSoon(dir);
   // A site's password: in memory only (ADR 0144).
   const site = runnerVault.site(dir, name);
-  if (site?.value) return { value: site.value, site: site.site };
+  if (site?.value) return { value: site.value, site: site.site, ...(site.code ? { code: true as const } : {}) };
   const secrets = await readStore(dir).catch(() => [] as Stored[]);
   const held = secrets.filter((s) => s.name === name).at(-1);
   return held ? { value: held.value, site: null } : null;

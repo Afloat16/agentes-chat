@@ -1,16 +1,18 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, isNull, ne, or, schema, sql } from "@agenteschat/db";
-import { actionsFor, actionView, describeAction, publishMessageActions, UNDO_WINDOW_MS } from "./agent-actions";
-import { getAgentCached } from "./agents";
+import { actionsFor, actionView, noteOnMessage, publishMessageActions, UNDO_WINDOW_MS } from "./agent-actions";
+import { getAgent } from "./agents";
+import { editsAgent, managesAgent, ownsAgent } from "./audience";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
 import { addChannelMember, archiveChannel, removeChannelMember, unarchiveChannel } from "./channels";
-import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { getIssue, type IssueView, setCriterion, updateIssue, type WorkActor } from "./issues";
+import { updateChannel } from "./management";
 import { announceMessageMemories } from "./message-memories";
 import { assertActiveMembership, can, getMembership } from "./organizations";
 import { hookMethodsOf, routineHookKeys } from "./routine-hooks";
-import { nextRoutineTime } from "./routines";
+import { nextRoutineTime, requireTrustSetter } from "./routines";
 import { enqueueIndex } from "./search";
 import { revertSettings } from "./settings-proposals";
 import { restoreSkillSnapshot, type SkillSnapshot } from "./skill-updates";
@@ -18,7 +20,7 @@ import { writeSkillBody } from "./skills";
 import { closeThread, getThread, reopenThread, updateThread } from "./threads";
 import { canonicalJson } from "./tools/json-schema";
 import { deleteWikiPage, getWikiPage, getWikiVersion, restoreWikiPage, updateWikiPage } from "./wiki";
-import { revertWorkspaceAction } from "./workspace-actions";
+import { type ActionServices, revertWorkspaceAction } from "./workspace-actions";
 
 const {
   agentActions,
@@ -30,7 +32,6 @@ const {
   issueActivity,
   issues,
   messages,
-  users,
 } = schema;
 
 type Row = typeof agentActions.$inferSelect;
@@ -39,6 +40,8 @@ export interface AgentUndoDeps {
   db: Database;
   pubsub?: PubSub;
   now?: () => Date;
+  /** What a catalog action's Undo may need beyond the database (`ActionServices`). */
+  services?: ActionServices;
 }
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -55,12 +58,14 @@ export function issueSnapshot(i: IssueView): Record<string, unknown> {
     title: i.title,
     description: i.description,
     status: i.status,
+    column: i.columnId,
     priority: i.priority,
-    assignee: i.assignee ? { type: i.assignee.type, id: i.assignee.id } : null,
+    assignees: i.assignees.map((a) => ({ type: a.type, id: a.id })),
     labels: i.labels,
     project: i.project?.id ?? null,
     dueDate: i.dueDate,
     githubUrl: i.githubUrl,
+    after: i.after?.id ?? null,
     criteria: i.criteria.map((c) => ({ id: c.id, done: c.done })),
     files: i.artifacts.map((f) => f.id),
   };
@@ -96,12 +101,14 @@ async function applyIssueFields(
   if ("title" in values) patch.title = String(values.title ?? "");
   if ("description" in values) patch.description = String(values.description ?? "");
   if ("status" in values) patch.status = values.status as IssueView["status"];
+  if (typeof values.column === "string") patch.columnId = values.column;
   if ("priority" in values) patch.priority = values.priority as IssueView["priority"];
-  if ("assignee" in values) patch.assignee = (values.assignee as WorkActor | null) ?? null;
+  if ("assignees" in values) patch.assignees = (values.assignees as WorkActor[] | null) ?? [];
   if ("labels" in values) patch.labels = (values.labels as string[]) ?? [];
   if ("project" in values) patch.projectId = (values.project as string | null) ?? null;
   if ("dueDate" in values) patch.dueDate = (values.dueDate as string | null) ?? null;
   if ("githubUrl" in values) patch.githubUrl = (values.githubUrl as string | null) ?? null;
+  if ("after" in values) patch.afterIssueId = (values.after as string | null) ?? null;
   if (Array.isArray(values.files)) {
     const want = values.files as string[];
     const have = (await getIssue(deps.db, actor, orgId, { id: issueId })).artifacts.map((f) => f.id);
@@ -301,11 +308,12 @@ const handlers: Record<string, Handler> = {
         throw changedSince();
       }
       await updateIssue(deps, actor, a.orgId, issue.id, { status: "canceled" });
-      return { statusBefore: issue.status };
+      return { statusBefore: issue.status, columnBefore: issue.columnId };
     }
     if (issue.status !== "canceled") throw changedSince();
     await updateIssue(deps, actor, a.orgId, issue.id, {
       status: (state.statusBefore as IssueView["status"]) ?? "todo",
+      ...(typeof state.columnBefore === "string" ? { columnId: state.columnBefore } : {}),
     });
     return undefined;
   },
@@ -389,20 +397,30 @@ const handlers: Record<string, Handler> = {
     return undefined;
   },
 
-  async "routine.updated"(deps, a, _userId, direction) {
+  async "routine.updated"(deps, a, userId, direction) {
     const row = await routineRow(deps.db, a.orgId, a.targetId);
     if (!row || row.deletedAt) throw new NotFoundError("The routine is gone", "action.target_gone");
     const [from, to] = direction === "undo" ? [obj(a.after), obj(a.before)] : [obj(a.before), obj(a.after)];
-    // The methods its webhook address answers are kept with the address, not on the routine.
-    const { methods: fromMethods, ...fromRow } = from;
-    const { methods: toMethods, ...toRow } = to;
+    // The methods its webhook address answers, its grouping and its trust are kept with the address, not on the routine.
+    const { methods: fromMethods, groupBy: fromGroupBy, trusted: fromTrusted, ...fromRow } = from;
+    const { methods: toMethods, groupBy: toGroupBy, trusted: toTrusted, ...toRow } = to;
     const now = routineSnapshot(row);
     if (Object.keys(fromRow).some((k) => !same(now[k], fromRow[k]))) throw changedSince();
-    if (Array.isArray(toMethods)) {
-      if (!same((await routineHookKeys(deps.db, [row.id])).get(row.id)?.methods, fromMethods)) throw changedSince();
+    if (Array.isArray(toMethods) || "groupBy" in to || "trusted" in to) {
+      const hook = (await routineHookKeys(deps.db, [row.id])).get(row.id);
+      if (Array.isArray(toMethods) && !same(hook?.methods, fromMethods)) throw changedSince();
+      if ("groupBy" in to && !same(hook?.groupBy ?? null, fromGroupBy ?? null)) throw changedSince();
+      if ("trusted" in to && !same(hook?.trusted ?? false, fromTrusted ?? false)) throw changedSince();
+      // Turning trust back on is its creator's word, as `updateRoutine` takes it.
+      if (toTrusted === true && !hook?.trusted) requireTrustSetter(userId, row);
       await deps.db
         .update(routineHooks)
-        .set({ methods: hookMethodsOf(toMethods.map(String)), updatedAt: new Date() })
+        .set({
+          ...(Array.isArray(toMethods) ? { methods: hookMethodsOf(toMethods.map(String)) } : {}),
+          ...("groupBy" in to ? { groupBy: typeof toGroupBy === "string" ? toGroupBy : null } : {}),
+          ...("trusted" in to ? { trusted: toTrusted === true } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(routineHooks.routineId, row.id));
     }
     await setRoutine(deps.db, row, toRow);
@@ -428,6 +446,32 @@ const handlers: Record<string, Handler> = {
         { agentId, autoReply: obj(a.after).autoReply !== false },
         { pubsub: deps.pubsub },
       );
+    }
+    return undefined;
+  },
+
+  async "channel.lead_changed"(deps, a, userId, direction) {
+    const [from, to] = direction === "undo" ? [obj(a.after), obj(a.before)] : [obj(a.before), obj(a.after)];
+    const lead = (v: unknown) => (typeof v === "string" ? v : null);
+    const [channel] = await deps.db
+      .select({ leadAgentId: channels.leadAgentId, archivedAt: channels.archivedAt })
+      .from(channels)
+      .where(and(eq(channels.orgId, a.orgId), eq(channels.id, a.targetId)));
+    if (!channel || channel.archivedAt) throw new NotFoundError("The channel is gone", "action.target_gone");
+    if (channel.leadAgentId !== lead(from.leadAgentId)) throw changedSince();
+    try {
+      await updateChannel(
+        deps.db,
+        userId,
+        a.orgId,
+        a.targetId,
+        { leadAgentId: lead(to.leadAgentId) },
+        { pubsub: deps.pubsub },
+      );
+    } catch (error) {
+      // The agent it goes back to left the channel, or was archived, since.
+      if (error instanceof ValidationError && error.code === "channel.lead_not_member") throw changedSince();
+      throw error;
     }
     return undefined;
   },
@@ -561,6 +605,25 @@ handlers["skill.updated"] = async (deps, a, _userId, direction) => {
 
 handlers["agent.settings_changed"] = async (deps, a, userId, direction) => {
   await revertSettings(deps, a, userId, direction, changedSince);
+  // The change itself says the same: its line and its history read the proposal.
+  const id = (a.params as { proposalId?: unknown }).proposalId;
+  if (typeof id === "string") {
+    const undone = direction === "undo";
+    await deps.db
+      .update(schema.contextProposals)
+      .set(
+        undone
+          ? { status: "undone", undoneByUserId: userId, undoneAt: new Date() }
+          : { status: "accepted", undoneByUserId: null, undoneAt: null },
+      )
+      .where(
+        and(
+          eq(schema.contextProposals.orgId, a.orgId),
+          eq(schema.contextProposals.id, id),
+          eq(schema.contextProposals.status, undone ? "accepted" : "undone"),
+        ),
+      );
+  }
   return undefined;
 };
 
@@ -581,36 +644,33 @@ async function loadAction(db: Database, orgId: string, id: string) {
   return row;
 }
 
-/** The person the agent worked for, an admin, or the agent's owner. A change to skills: only an admin. */
+/**
+ * The person the agent worked for, who manages the agent (`managesAgent`, ADR 0085 addendum of 2026-11-17; with the
+ * agent gone, who holds "Editar qualquer agente"), or its owner. A change to its skills: who edits it (`editsAgent`),
+ * as on its page.
+ */
 async function requireMayUndo(db: Database, userId: string, a: Row) {
   const membership = await getMembership(db, userId, a.orgId);
   if (!membership) throw new NotFoundError("Action not found", "action.not_found");
   assertActiveMembership(membership);
-  if (can(membership, "manage_agents")) return;
-  // Skills are who manages agents' on the agent's page (`SETTING_GROUP`), though `setAgentSkills` takes its owner too.
+  // A settings change is on its target (the right hand's card changes another agent's): rights are that agent's, not
+  // those of the agent that wrote the card (ADR 0085 addendum of 2026-11-17).
+  const subjectId =
+    a.kind === "agent.settings_changed" && a.targetType === "agent" && a.targetId ? a.targetId : a.agentId;
+  const agent = await getAgent(db, a.orgId, subjectId);
+  if (agent ? managesAgent(agent, userId, membership) : can(membership, "manage_agents")) return;
+  // Which skills it has is who edits it (`SETTING_GROUP`), as `setAgentSkills` takes.
   const fields = (a.params as { fields?: unknown }).fields;
-  if (a.kind === "agent.settings_changed" && Array.isArray(fields) && fields.includes("skill"))
+  if (a.kind === "agent.settings_changed" && Array.isArray(fields) && fields.includes("skill")) {
+    if (agent && editsAgent(agent, userId, membership)) return;
     throw new ForbiddenError("Only an admin can undo or redo a change to an agent's skills", "action.skills_admins");
+  }
   if (a.requestedByUserId === userId) return;
-  const agent = await getAgentCached(db, a.orgId, a.agentId);
-  if (agent?.ownerUserId === userId) return;
+  if (agent && ownsAgent(agent, userId, membership.roleIds)) return;
   throw new ForbiddenError(
     "Only the person the agent worked for, its owner or an admin can undo this",
     "action.not_allowed",
   );
-}
-
-/** "Walter undid: created issue #23" on the agent's message, so its next turns know (`meta.actionNotes`). */
-async function noteOnMessage(db: Database, a: Row, userId: string, direction: Direction) {
-  if (!a.messageId) return;
-  const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  const note = `${user?.name ?? "Someone"} ${direction === "undo" ? "undid" : "redid"}: ${describeAction(actionView(a))}`;
-  await db
-    .update(messages)
-    .set({
-      meta: sql`jsonb_set(${messages.meta}, '{actionNotes}', coalesce(${messages.meta}->'actionNotes', '[]'::jsonb) || ${JSON.stringify([note])}::jsonb)`,
-    })
-    .where(and(eq(messages.orgId, a.orgId), eq(messages.id, a.messageId)));
 }
 
 async function toggle(deps: AgentUndoDeps, userId: string, orgId: string, id: string, direction: Direction) {

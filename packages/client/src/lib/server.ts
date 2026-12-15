@@ -23,6 +23,20 @@ export const helpUrl = (slug: string, locale: string, section?: string) =>
 export const APP_API = 1;
 
 /**
+ * `address` without the slashes it ends with, read from the end. Not by `/\/+$/`: a person types the address, and
+ * that pattern reads each run of slashes that doesn't end it again from each of its slashes, quadratic in its length.
+ */
+export function withoutTrailingSlashes(address: string): string {
+  let end = address.length;
+  while (end > 0 && address.charAt(end - 1) === "/") end--;
+  return address.slice(0, end);
+}
+
+/** A workspace's Settings section on the server's website (from the phone, which has no such screen). */
+export const webSettingsUrl = (server: string, orgId: string, section: string) =>
+  `${withoutTrailingSlashes(server)}/org/${encodeURIComponent(orgId)}/settings/${section}`;
+
+/**
  * `agenteschat://connect?server=<origin>[&token=<one-time sign-in>][&claim=<owner claim>]` opens the phone or
  * the desktop app on that server.
  */
@@ -115,6 +129,16 @@ export function connectLink(server: string, { token, claim }: Omit<ConnectLink, 
   return `agenteschat://connect?${query}`;
 }
 
+/** A typed sign-in code's letters and digits (`ABCD-EFGH`). */
+export const SIGN_IN_CODE_LENGTH = 8;
+
+/**
+ * A one-time sign-in of `server` as a link any browser opens (`/desktop/handover`): the token rides in the fragment,
+ * which no server, proxy log or link preview ever receives.
+ */
+export const signInLink = (server: string, token: string) =>
+  `${server.replace(/\/+$/, "")}/desktop/handover#token=${encodeURIComponent(token)}`;
+
 /**
  * The desktop app connects this computer with a connect link (`link`, as `ABCD-EFGH`) of `server`, after the
  * person confirms in the app; the link's maker still lets it join on the web.
@@ -172,7 +196,29 @@ export function readInstance(server: string, body: unknown): ServerCheck {
 // told apart by its words and everything else, a name not found included, reads as "unreachable".
 const CERTIFICATE = /certific|zertifikat|ssl|tls|trust anchor/i;
 
-async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number): Promise<ServerCheck> {
+/**
+ * The address a server on this computer answers at now, from its 421 `{ code: "server.moved", url }` at an older port
+ * of the same name (apps/server native-hosts.ts): https and that same host name only, else null.
+ */
+export function movedServer(server: string, body: unknown): string | null {
+  const { code, url } = (body ?? {}) as { code?: unknown; url?: unknown };
+  if (code !== "server.moved" || typeof url !== "string") return null;
+  const to = normalizeServer(url);
+  return to && isPortMove(server, to) ? to : null;
+}
+
+/** Whether `to` is another https port of `from`'s own host name: the only move a saved address follows by itself. */
+export function isPortMove(from: string, to: string): boolean {
+  try {
+    const a = new URL(from);
+    const b = new URL(to);
+    return a.protocol === "https:" && b.protocol === "https:" && a.origin !== b.origin && a.hostname === b.hostname;
+  } catch {
+    return false;
+  }
+}
+
+async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number, follow = true): Promise<ServerCheck> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   try {
@@ -180,6 +226,8 @@ async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number
       headers: { accept: "application/json" },
       signal: abort.signal,
     });
+    const moved = follow && res.status === 421 ? movedServer(server, await res.json().catch(() => null)) : null;
+    if (moved) return askInstance(moved, fetchFn, timeoutMs, false);
     if (res.status >= 500) return { ok: false, server, problem: "unreachable" };
     return readInstance(server, res.ok ? await res.json().catch(() => null) : null);
   } catch (error) {
@@ -191,14 +239,45 @@ async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number
 }
 
 /**
- * Asks a server (an origin from `normalizeServer`) whether these apps can use it. A server that names
- * another address as its own (`PUBLIC_URL`) is used there or not at all: its sign-in, realtime and
+ * Asks a server (an origin from `normalizeServer`) whether these apps can use it. A server that moved to another port
+ * of its name (`movedServer`) is asked there. A server that names another address as its own (`PUBLIC_URL`) is used
+ * there or not at all: its sign-in, realtime and
  * computer-pairing page accept only that address. That is an https address, or, for a server on this
  * computer, its own name for this computer (`http://localhost:3000` asked at `http://127.0.0.1:3000`).
  */
 export async function checkServer(server: string, fetchFn: FetchLike = fetch, timeoutMs = 8000): Promise<ServerCheck> {
   const here = await askInstance(server, fetchFn, timeoutMs);
   if (!here.ok) return here;
-  const own = normalizeServer(here.instance.url ?? "", { allowHttp: isLoopback(server) ? "loopback" : false });
-  return own && own !== server ? askInstance(own, fetchFn, timeoutMs) : here;
+  const own = normalizeServer(here.instance.url ?? "", { allowHttp: isLoopback(here.server) ? "loopback" : false });
+  return own && own !== here.server ? askInstance(own, fetchFn, timeoutMs) : here;
 }
+
+/** Where a workspace lives, said before its counts: the Cloud, the server the desktop app runs here, or one's own. */
+export type ServerPlace = "cloud" | "here" | "own";
+
+/** The place of a server from `GET /api/instance`'s `cloud` (and, in the desktop app, whether it is the app's own). */
+export const serverPlace = (cloud: boolean, thisComputer = false): ServerPlace =>
+  cloud ? "cloud" : thisComputer ? "here" : "own";
+
+/** Each place's line icon, the same on every surface. */
+export const SERVER_PLACE_ICON = { cloud: "cloud", here: "computer", own: "globe" } as const;
+
+/**
+ * "Onde fica o seu workspace?": what each option's chosen card says, with its line icon. The Cloud's are what it
+ * takes on, one's own server's what it leaves to you: the same axes, so the two read side by side.
+ */
+export const HOSTING_POINTS = {
+  cloud: [
+    ["hosting.cloud.on", "check"],
+    ["hosting.cloud.care", "check"],
+    ["hosting.cloud.ready", "check"],
+  ],
+  own: [
+    ["hosting.own.server", "database"],
+    ["hosting.own.care", "refresh"],
+    ["hosting.own.off", "power"],
+  ],
+} as const;
+
+/** The quiet line under the chosen card's points. */
+export const HOSTING_FOOT = { cloud: "hosting.cloud.price", own: "hosting.own.license" } as const;

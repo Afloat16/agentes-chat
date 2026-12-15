@@ -20,6 +20,8 @@ import {
   adbServerPort,
   agentGid,
   agentSubids,
+  agentTmpMemoryBytes,
+  idleTmpLines,
   readAgentUsers,
   systemLauncher,
 } from "../../runner/agent-users";
@@ -33,8 +35,10 @@ import { browserBand, browserPortsForUid } from "../../runner/browser-ports";
 import { Holds } from "../../runner/holds";
 import { LoopbackGuard, RUNNER_NFT_TABLE } from "../../runner/loopback-guard";
 import {
+  AGENT_DISK_TMP_ROOT,
   AGENT_RAM_ROOT,
   AGENT_TMP_CLEANUP,
+  AGENT_TMP_POOL,
   AGENT_TMP_ROOT,
   agentCgroup,
   agentSlice,
@@ -185,6 +189,10 @@ let A: AgentUser;
 let B: AgentUser;
 /** The third agent: the in-place upgrade's. */
 let C: AgentUser | undefined;
+/** The fourth: where its /tmp goes, boot after boot. */
+let D: AgentUser | undefined;
+/** The fifth: its /tmp in the agents' pool. */
+let E: AgentUser | undefined;
 let guard: LoopbackGuard;
 let policy: BindPolicyOptions;
 const running: ChildProcess[] = [];
@@ -353,7 +361,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
     runSync("ip", ["link", "del", GUEST.bridge]);
     runSync("ip", ["link", "del", GUEST.veth]);
     runSync("ip", ["netns", "del", GUEST.ns]);
-    for (const u of [A, B, C]) {
+    for (const u of [A, B, C, D, E]) {
       if (!u) continue;
       runSync("systemctl", ["stop", agentSlice(u.uid)]);
       runSync("userdel", ["-r", u.user]);
@@ -361,6 +369,10 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       rmSync(path.join(AGENT_RAM_ROOT, String(u.uid)), { recursive: true, force: true });
       rmSync(path.join(AGENT_TMP_ROOT, String(u.uid)), { recursive: true, force: true });
     }
+    runSync("umount", ["-l", path.join(AGENT_DISK_TMP_ROOT, "fs")]);
+    rmSync(AGENT_DISK_TMP_ROOT, { recursive: true, force: true });
+    runSync("umount", ["-l", AGENT_TMP_POOL]);
+    rmSync(AGENT_TMP_POOL, { recursive: true, force: true });
     rmSync(HOME, { recursive: true, force: true });
     rmSync(OPT, { recursive: true, force: true });
   });
@@ -717,6 +729,166 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
     expect(existsSync(fresh)).toBe(true);
   });
 
+  test("an agent's /tmp, in memory or switched to disk, is taken at its first launch after a boot; on disk, in a filesystem of the agents' own made anew at every boot", () => {
+    D = users.ensure({ id: "d0000000-0000-4000-8000-000000000004", handle: "d", name: "Agent D" });
+    const agent = D;
+    const tmpfs = path.join(AGENT_RAM_ROOT, String(agent.uid));
+    const fs = path.join(AGENT_DISK_TMP_ROOT, "fs");
+    const image = path.join(AGENT_DISK_TMP_ROOT, "image");
+    const own = path.join(fs, String(agent.uid));
+    /** One shell line as the agent, through a launch that says its /tmp is on disk or in memory. */
+    const sh = (onDisk: boolean, line: string) => {
+      const l = systemLauncher(agent, true, undefined, false, onDisk);
+      const r = spawnSync(l.prefix[0] as string, [...l.prefix.slice(1), "/bin/sh", "-c", line], {
+        cwd: "/",
+        env: l.env,
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      return `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n");
+    };
+    const seen = 'stat -f -c %T /tmp; stat -c "%U %a" /tmp; cat /tmp/marker 2>/dev/null || echo none';
+    /** What the system disk has free for users (bytes), and its free inodes. */
+    const system = () => {
+      const [blocks = 0, block = 0, inodes = 0] = must("stat", ["-f", "-c", "%a %S %d", "/var/cache"])
+        .split(" ")
+        .map(Number);
+      return { bytes: blocks * block, inodes };
+    };
+
+    // In memory at its first launch: its tmpfs, and nothing of it on disk.
+    expect(sh(false, `${seen}; echo memory > /tmp/marker`)).toEqual(["tmpfs", "root 1777", "none"]);
+    expect(existsSync(image)).toBe(false);
+    // A later launch that says disk changes nothing until the next boot: all its processes keep one /tmp.
+    expect(sh(true, seen)).toEqual(["tmpfs", "root 1777", "memory"]);
+
+    // Its next boot takes its tmpfs: on disk from its first launch, fresh, with the same owner and mode, in a
+    // filesystem of the agents' own (ext4 on a loop device, at most half what the system disk had free) under a folder
+    // another agent can't traverse.
+    must("umount", ["-l", tmpfs]);
+    const free = system();
+    const [disk = "", ...first] = sh(true, `${seen}; echo disk > /tmp/marker`);
+    expect(first).toEqual(["root 1777", "none"]);
+    expect(disk).not.toBe("tmpfs");
+    expect(must("findmnt", ["-n", "-o", "FSTYPE,SOURCE", fs])).toMatch(/^ext4\s+\/dev\/loop\d+$/);
+    const size = Number(must("findmnt", ["-bno", "SIZE", fs]));
+    expect(size).toBeLessThanOrEqual(free.bytes / 2);
+    expect(size).toBeGreaterThan(free.bytes / 4);
+    expect(must("stat", ["-c", "%U %a", AGENT_DISK_TMP_ROOT])).toBe("root 700");
+    expect(probe(B, "unix-connect", path.join(own, "marker"))).toBe("EACCES");
+    expect(sh(false, seen)).toEqual([disk, "root 1777", "disk"]);
+    expect(readFileSync(path.join(own, "marker"), "utf8")).toBe("disk\n");
+
+    // What agents leave there takes none of the system disk's inodes, and only that room.
+    const before = system();
+    expect(sh(true, "mkdir /tmp/many && cd /tmp/many && seq 5000 | xargs touch && ls | wc -l")).toEqual(["5000"]);
+    expect(before.inodes - system().inodes).toBeLessThan(1000);
+    expect(
+      sh(
+        true,
+        'fallocate -l $(($(stat -f -c "%a*%S" /tmp) - 33554432)) /tmp/fill && echo allocated; head -c 67108864 /dev/zero > /tmp/more 2>/dev/null || echo full',
+      ),
+    ).toEqual(["allocated", "full"]);
+    expect(system().bytes).toBeGreaterThan(before.bytes - 256 * 2 ** 20);
+    sh(true, "rm -rf /tmp/many /tmp/fill /tmp/more");
+
+    // systemd-tmpfiles removes the image only at boot: a later --remove leaves it.
+    const conf = path.join(HOME, "agentes-runner-boot.conf");
+    writeFileSync(conf, AGENT_TMP_CLEANUP);
+    expect(runSync("systemd-tmpfiles", ["--remove", conf]).code).toBe(0);
+    expect(existsSync(image)).toBe(true);
+    // A boot: its tmpfs and the agents' filesystem gone, then the boot's run, before any agent starts. Its next launch
+    // on disk makes the filesystem anew, empty.
+    must("umount", ["-l", tmpfs]);
+    must("umount", ["-l", fs]);
+    expect(runSync("systemd-tmpfiles", ["--create", "--remove", "--boot", conf]).code).toBe(0);
+    expect(existsSync(image)).toBe(false);
+    expect(sh(true, seen)).toEqual([disk, "root 1777", "none"]);
+    expect(must("findmnt", ["-n", "-o", "FSTYPE", fs])).toBe("ext4");
+  });
+
+  test("the agents' /tmp in memory is one tmpfs of a fifth of the RAM for all of them, and the pool where their filesystem on disk can't be made (ADR 0243)", () => {
+    E = users.ensure({ id: "e0000000-0000-4000-8000-000000000005", handle: "e", name: "Agent E" });
+    const agent = E;
+    const sh = (u: AgentUser, onDisk: boolean, line: string) => {
+      const l = systemLauncher(u, true, undefined, false, onDisk);
+      const r = spawnSync(l.prefix[0] as string, [...l.prefix.slice(1), "/bin/sh", "-c", line], {
+        cwd: "/",
+        env: l.env,
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      return `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n");
+    };
+    const ram = Number(/^MemTotal:\s+(\d+) kB$/m.exec(readFileSync("/proc/meminfo", "utf8"))?.[1]) * 1024;
+    const fsOf = 'stat -f -c "%T %i %b" /tmp';
+    // In memory: the pool, which A's /tmp is in too, a fifth of the RAM for all of them, root's and 0700.
+    const [own = ""] = sh(agent, false, `${fsOf}; head -c 8388608 /dev/zero > /tmp/eight`);
+    expect(own).toBe(sh(A, false, fsOf)[0] ?? "");
+    expect(own.startsWith("tmpfs ")).toBe(true);
+    expect(must("findmnt", ["-n", "-o", "FSTYPE", AGENT_TMP_POOL])).toBe("tmpfs");
+    const size = Number(must("findmnt", ["-bno", "SIZE", AGENT_TMP_POOL]));
+    expect(Math.abs(size - ram * 0.2)).toBeLessThan(ram * 0.01);
+    expect(must("stat", ["-c", "%U %a", AGENT_TMP_POOL])).toBe("root 700");
+    // Out of B's reach, and what it holds is in the computer's figure.
+    expect(sh(B, false, "ls /tmp")).not.toContain("eight");
+    expect(agentTmpMemoryBytes()).toBeGreaterThanOrEqual(8 * 2 ** 20);
+    sh(agent, false, "rm /tmp/eight");
+    // Its next boot with its /tmp on disk where that filesystem can't be made: the pool, and the launch runs.
+    must("umount", ["-l", path.join(AGENT_RAM_ROOT, String(agent.uid))]);
+    runSync("umount", ["-l", path.join(AGENT_DISK_TMP_ROOT, "fs")]);
+    rmSync(AGENT_DISK_TMP_ROOT, { recursive: true, force: true });
+    writeFileSync(AGENT_DISK_TMP_ROOT, "");
+    expect(sh(agent, true, `${fsOf}; echo ran`)).toEqual([own, "ran"]);
+    rmSync(AGENT_DISK_TMP_ROOT, { force: true });
+  });
+
+  test("a launch's mountinfo shows the agent's /tmp at /tmp alone: Codex's sandbox masks every alias it lists, and bwrap can't under a root-only folder", () => {
+    if (!E) throw new Error("no agent E");
+    const l = systemLauncher(E, true, undefined, false, false);
+    const r = spawnSync(l.prefix[0] as string, [...l.prefix.slice(1), "/bin/sh", "-c", "cat /proc/self/mountinfo"], {
+      cwd: "/",
+      env: l.env,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    const lines = (r.stdout ?? "").trim().split("\n");
+    const at = (target: string) => lines.filter((line) => line.split(" ")[4] === target);
+    const [tmp = ""] = at("/tmp");
+    expect(tmp).not.toBe("");
+    const dev = tmp.split(" ")[2];
+    expect(lines.filter((line) => line.split(" ")[2] === dev).map((line) => line.split(" ")[4])).toEqual(["/tmp"]);
+    const under = (root: string) => (line: string) => {
+      const target = line.split(" ")[4] ?? "";
+      return target === root || target.startsWith(`${root}/`);
+    };
+    expect(lines.filter(under(AGENT_RAM_ROOT))).toEqual([]);
+    expect(lines.filter(under(AGENT_TMP_POOL))).toEqual([]);
+    expect(lines.filter(under(AGENT_DISK_TMP_ROOT))).toEqual([]);
+    // The computer's own view keeps them.
+    expect(must("findmnt", ["-n", "-o", "FSTYPE", AGENT_TMP_POOL])).toBe("tmpfs");
+  });
+
+  test("systemd-tmpfiles takes the lines for agents with nothing running from its standard input: only their folders", () => {
+    if (!E) throw new Error("no agent E");
+    const left = path.join(agentTmp(E.uid), "agentes-isolation-left");
+    const other = path.join(agentTmp(A.uid), "agentes-isolation-other");
+    writeFileSync(left, "");
+    writeFileSync(other, "");
+    const clean = (lines: string) =>
+      spawnSync("systemd-tmpfiles", ["--clean", "-"], { input: lines, encoding: "utf8" });
+    // Fresh: kept.
+    const kept = clean(idleTmpLines([E.uid]));
+    expect(`${kept.stdout}${kept.stderr}`).not.toMatch(/fail|invalid|unknown/i);
+    expect(kept.status).toBe(0);
+    expect(existsSync(left)).toBe(true);
+    // The same lines at age 0 empty E's folders, and nobody else's.
+    expect(clean(idleTmpLines([E.uid]).replaceAll(" 6h", " 0")).status).toBe(0);
+    expect(existsSync(left)).toBe(false);
+    expect(existsSync(other)).toBe(true);
+    rmSync(other, { force: true });
+  });
+
   test.if(has(ADB))("adb: each agent its own server, at once", () => {
     const servers = [A, B].map((u) => runAs(u, [ADB, "start-server"], 60_000));
     try {
@@ -760,7 +932,14 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
   test.if(has(GRADLE))(
     "Gradle and the Kotlin daemon: two agents build at once, each with its own daemons",
     async () => {
-      const kotlin = /kotlinc-jvm (\d+\.\d+\.\d+)/.exec(runSync("kotlinc", ["-version"]).output)?.[1] ?? "2.2.21";
+      const kotlin =
+        process.env.AGENTES_TEST_KOTLIN ??
+        /kotlinc-jvm (\d+\.\d+\.\d+)/.exec(runSync("kotlinc", ["-version"]).output)?.[1] ??
+        "2.2.21";
+      // CI's guest hands over a read-only cache of the plugin and what it resolves (scripts/isolation-vm.sh): the builds
+      // run offline, never at Maven Central's mercy.
+      const ro = process.env.AGENTES_TEST_GRADLE_RO;
+      const gradle = ro ? `GRADLE_RO_DEP_CACHE=${ro} ${GRADLE} build --offline` : `${GRADLE} build`;
       const builds = [A, B].map((u) => {
         const dir = path.join(systemLauncher(u).home, "app");
         mkdirSync(path.join(dir, "src/main/kotlin"), { recursive: true });
@@ -771,7 +950,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
         );
         writeFileSync(path.join(dir, "src/main/kotlin/Main.kt"), 'fun main() = println("hi")\n');
         must("chown", ["-R", `${u.uid}:${agentGid(u.user)}`, dir]);
-        const c = launch(u, ["/bin/sh", "-c", `cd ${dir} && ${GRADLE} build --console=plain 2>&1`]);
+        const c = launch(u, ["/bin/sh", "-c", `cd ${dir} && ${gradle} --console=plain 2>&1`]);
         return new Promise<{ code: number | null; out: string }>((resolve) => {
           const child = spawn(c.argv[0] as string, c.argv.slice(1), {
             cwd: "/",
@@ -931,6 +1110,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
         "tcp",
         "-s",
         "0",
+        "-nocursor",
       ];
       // Up once its file socket is in the agent's own /tmp; whether it holds the abstract name is what's looked at.
       await hold(A, xvnc(61), () => existsSync(path.join(agentTmp(A.uid), ".X11-unix", "X61")));

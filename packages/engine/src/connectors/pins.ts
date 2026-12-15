@@ -1,12 +1,21 @@
 import { createHash } from "node:crypto";
 import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
+import { cachesEnabled, TtlCache } from "../cache";
 import { cutText } from "../format";
 import { canonicalJson } from "../tools/json-schema";
 import type { ConnectorConnection } from "./connections";
 import type { McpTool } from "./mcp";
+import { auditLabel } from "./personal";
 
 const pins = schema.connectorToolPins;
+
+/**
+ * Per connection, the fingerprints its pins held the last time a listing matched them all: every
+ * run lists its connections' tools, and a listing like that one is served without reading the pins again.
+ */
+// ponytail: per process; a pin another process moves shows here once this entry expires.
+const pinsSeen = new TtlCache<Map<string, string>>(60_000);
 
 export const toolFingerprint = (t: { description?: string | null; inputSchema?: unknown }) =>
   createHash("sha256")
@@ -19,7 +28,7 @@ export const toolFingerprint = (t: { description?: string | null; inputSchema?: 
  * pin moves to that version, with no person in between: `reclassify` first works out the tool's level again from
  * the new version (a custom server's; a catalog connector's level comes from our catalog by name), then the pin
  * moves and the workspace's audit log keeps what changed. When the level can't be worked out, the tool keeps its
- * pinned version until a later listing. A version left waiting in `pending_*` is settled the same way.
+ * pinned version until a later listing.
  */
 export async function applyToolPins(
   deps: {
@@ -27,22 +36,30 @@ export async function applyToolPins(
     reclassify?: () => Promise<unknown>;
     log?: { warn(message: string, data?: Record<string, unknown>): void };
   },
-  connection: Pick<ConnectorConnection, "id" | "orgId" | "label">,
+  connection: Pick<ConnectorConnection, "id" | "orgId" | "label" | "accountLabel" | "ownerUserId">,
   tools: McpTool[],
   pinned: (name: string) => boolean,
 ): Promise<McpTool[]> {
-  const names = tools.filter((t) => pinned(t.name)).map((t) => t.name);
-  if (names.length === 0) return tools;
+  const prints = new Map(tools.filter((t) => pinned(t.name)).map((t) => [t.name, toolFingerprint(t)]));
+  if (prints.size === 0) return tools;
+  const seen = cachesEnabled() ? pinsSeen.get(connection.id) : undefined;
+  if (seen && [...prints].every(([name, print]) => seen.get(name) === print)) return tools;
   const rows = await deps.db
     .select()
     .from(pins)
-    .where(and(eq(pins.orgId, connection.orgId), eq(pins.connectionId, connection.id), inArray(pins.toolName, names)));
+    .where(
+      and(
+        eq(pins.orgId, connection.orgId),
+        eq(pins.connectionId, connection.id),
+        inArray(pins.toolName, [...prints.keys()]),
+      ),
+    );
   const byName = new Map(rows.map((r) => [r.toolName, r]));
   const fresh: (typeof pins.$inferInsert)[] = [];
   const changed: { tool: McpTool; pin: typeof pins.$inferSelect; fingerprint: string }[] = [];
   for (const tool of tools) {
-    if (!pinned(tool.name)) continue;
-    const fingerprint = toolFingerprint(tool);
+    const fingerprint = prints.get(tool.name);
+    if (fingerprint === undefined) continue;
     const pin = byName.get(tool.name);
     if (!pin) {
       fresh.push({
@@ -54,10 +71,13 @@ export async function applyToolPins(
         inputSchema: tool.inputSchema ?? {},
       });
     } else if (pin.fingerprint !== fingerprint) changed.push({ tool, pin, fingerprint });
-    else if (pin.pendingFingerprint) await deps.db.update(pins).set(NOTHING_PENDING).where(eq(pins.id, pin.id));
   }
   if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
-  if (changed.length === 0) return tools;
+  if (changed.length === 0) {
+    // Every pin holds this very listing: the next listings like it need no read.
+    pinsSeen.set(connection.id, prints);
+    return tools;
+  }
   try {
     // Before the pin moves: a listing that finds the new pin may trust the stored level.
     await deps.reclassify?.();
@@ -79,7 +99,7 @@ export async function applyToolPins(
     // Only the listing that moves the pin records the change (another process may have listed the same version).
     const [row] = await deps.db
       .update(pins)
-      .set({ fingerprint, description, inputSchema: tool.inputSchema ?? {}, pinnedAt: new Date(), ...NOTHING_PENDING })
+      .set({ fingerprint, description, inputSchema: tool.inputSchema ?? {}, pinnedAt: new Date() })
       .where(and(eq(pins.id, pin.id), eq(pins.fingerprint, pin.fingerprint)))
       .returning({ id: pins.id });
     if (!row) continue;
@@ -99,13 +119,15 @@ export async function applyToolPins(
       actor: { type: "system", id: null },
       action: "connector.tool_definitions_changed",
       target: { type: "connector_connection", id: connection.id },
-      details: { connection: connection.label, tools: moved },
+      details: {
+        connection: auditLabel(connection),
+        tools: moved,
+        ...(connection.ownerUserId ? { personalOf: connection.ownerUserId } : {}),
+      },
     }).catch(() => {});
   }
   return tools;
 }
-
-const NOTHING_PENDING = { pendingFingerprint: null, pendingDescription: null, pendingSchema: null, changedAt: null };
 
 /**
  * The tools a custom server listed when an admin classified them, pinned as listed then (a tool already pinned

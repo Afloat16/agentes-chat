@@ -1,6 +1,6 @@
-import type { AgentStatus, Availability, MemberPresence, MemberStatus, StatusInput } from "@agenteschat/client";
+import type { Availability, MemberPresence, MemberStatus, StatusInput } from "@agenteschat/client";
 import { lowerFirst } from "@agenteschat/client/lib/format";
-import { clearsText, type UntilChoice, untilFor } from "@agenteschat/client/lib/presence";
+import { type AgentStatusIcon, clearsText, type UntilChoice, untilFor } from "@agenteschat/client/lib/presence";
 import type { TFunction } from "i18next";
 
 /**
@@ -53,7 +53,7 @@ export const isSuggestion = (draft: StatusDraft, text: string, emoji: string) =>
   draft.text.trim() === text && draft.emoji === emoji;
 
 /** The emojis offered for a line (the field's key): the suggestions' first, then common ones. */
-export const STATUS_EMOJIS: readonly string[] = "💬 📅 🎧 🍽️ 🤒 🏖️ ☕ 🚗 ✈️ 🏠 💻 🛠️ 📚 🧘 🏃 🎉 👶 💤".split(" ");
+export const STATUS_EMOJIS: readonly string[] = "💬 📅 🎧 🥪 🤒 🏖️ ☕ 🚗 ✈️ 🏠 💻 🛠️ 📚 🧘 🏃 🎉 👶 💤".split(" ");
 
 /** A person's line in one string: "📅 Em reunião" (the emoji first, when there is one). */
 export const lineText = (s: { emoji: string | null; text: string }) => (s.emoji ? `${s.emoji} ${s.text}` : s.text);
@@ -63,13 +63,16 @@ export function personLine(t: TFunction, language: string, s: MemberStatus, now 
   return s.until ? `${lineText(s)} · ${lowerFirst(clearsText(t, language, s.until, now), language)}` : lineText(s);
 }
 
-/** What an agent's presence is from (`presence.agentWhy.*`): active, on heavy work, idle since, held, no AI. */
-export function agentWhyKey(
-  presence: AgentStatus["presence"],
-  activeAt: string | null | undefined,
-  noAi: boolean,
-): "online" | "busy" | "away" | "awayNever" | "out" | "offline" | "noAi" {
-  if (noAi) return "noAi";
-  if (presence === "away") return activeAt ? "away" : "awayNever";
-  return presence;
+/**
+ * A line with an agent's status in it: the words before it (`lead`, "Trabalhando · "), our icon, then its words (ADR
+ * 0084, addendum of 2026-12-13: an agent's line never leads with an emoji). A person's line stays one string.
+ */
+export interface IconWords {
+  lead: string;
+  icon: AgentStatusIcon | null;
+  text: string;
 }
+export type StatusWords = string | IconWords;
+
+/** The line as words alone: what a screen reader says and what a changed line is told apart by. */
+export const wordsOf = (w: StatusWords): string => (typeof w === "string" ? w : `${w.lead}${w.text}`);

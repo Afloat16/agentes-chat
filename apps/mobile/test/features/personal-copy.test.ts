@@ -14,11 +14,9 @@ const at = (tree: object, path: string): unknown =>
 const PERSONAL = [
   "approval.leaves",
   "approval.trait.external",
-  "chats.newChannelHint",
   "chats.channelPlaceholder",
   "chats.createChannel",
   "new.channelFine",
-  "new.wikiHint",
   "chat.intent.roleIntro",
   "chat.intent.helloRole",
   "agents.teamSection",
@@ -42,9 +40,8 @@ describe("a personal workspace's words on the phone (ADR 0159)", () => {
 
   test("an agent's first words and its empty conversation's line read the mode", () => {
     expect(src("chat/FirstDay.tsx")).toContain('t(modeKey(org, "mobile.chat.intent.helloRole"), { role: intro.role })');
-    expect(src("chats/ConversationRowView.tsx")).toContain(
-      't(modeKey(org, "mobile.chat.intent.roleIntro"), { role: intro.role })',
-    );
+    // A conversation's row says it from what its screen worked out once for every row (`rowFacts`).
+    expect(src("chats/rowFacts.ts")).toContain('t(modeKey(org, "mobile.chat.intent.roleIntro"), { role: intro.role })');
   });
 
   test("Agents' free section and a new agent's toast: the person's agents, never a team they joined", () => {
@@ -54,15 +51,17 @@ describe("a personal workspace's words on the phone (ADR 0159)", () => {
     expect(create).toContain(': t("mobile.agents.created", { name: agent.name })');
   });
 
-  test("a request that leaves the workspace says the person's, on the card, the sheet and the chips", () => {
-    expect(src("chat/cards.tsx")).toContain('kindNote={high ? t(modeKey(org, "mobile.approval.leaves")) : undefined}');
+  test("a request that leaves the workspace says the person's, on the sheet", () => {
     const parts = src("approvals/parts.tsx");
+    // The request's one warning (ADR 0273, second addendum of 2026-12-15): what leaves a personal workspace goes to
+    // someone else. On the sheet its "See details" opens, never on the card's face.
+    expect(parts).toContain('const key = found.warning === "leaves" && personal ? "leavesPersonal" : found.warning;');
+    expect(src("chat/cards.tsx")).not.toContain("<ApprovalWarningLine");
+    expect(src("approvals/ApprovalSheet.tsx")).toContain("<ApprovalWarningLine approval={a} />");
     // Only "external" has a sibling: the other traits keep their one key.
     expect(parts).toContain(
       'trait === "external" && personal ? "mobile.approval.trait.externalPersonal" : `mobile.approval.trait.',
     );
-    expect(parts).toContain("label={t(traitKey(tr, personal))}");
-    expect(src("approvals/ApprovalSheet.tsx")).toContain("t(traitKey(tr, isPersonal(org)))");
   });
 
   test("a channel is a group conversation: New, its sheet and the conversation switcher", () => {
@@ -75,22 +74,21 @@ describe("a personal workspace's words on the phone (ADR 0159)", () => {
     expect(form).toContain('label={t(modeKey(org, "mobile.chats.createChannel"))}');
     const create = src("new/NewScreen.tsx");
     expect(create).toContain('label: isPersonal(org) ? t("mobile.new.channelPersonal") : t("missions.new.channel")');
-    expect(create).toContain('sub: t(modeKey(org, "mobile.chats.newChannelHint"))');
-    expect(create).toContain('sub: t(modeKey(org, "mobile.new.wikiHint"))');
     expect(src("chat/ConversationSwitcher.tsx")).toContain(
       'isPersonal(org) ? t("shell.channelsPersonal") : t("mobile.chat.switchChannels")',
     );
   });
 
-  test("connectors are suggested for the person and connected by whoever runs the workspace, never by name", () => {
-    expect(src("connectors/ConnectorsScreen.tsx")).toContain('? t("connectors.suggestedPersonal")');
-    expect(src("connectors/ConnectSheet.tsx")).toContain(
+  test("connectors are featured with no heading of the workspace's name, and connected by whoever runs it", () => {
+    // The suggested services are cards with no "Sugeridos para <workspace>" over them: no "for Personal" to word.
+    expect(src("connectors/ConnectorsScreen.tsx")).not.toContain("mobile.connectors.suggested");
+    expect(src("connectors/ServicePage.tsx")).toContain(
       't(modeKey(org, "mobile.connectors.adminsOnly"), { org: org?.name ?? "" })',
     );
   });
 
   test("the workspace's own computer is its person's agents', where missions wait for it too", () => {
-    expect(src("chat/sheets.tsx")).toContain(
+    expect(src("chat/NewMissionScreen.tsx")).toContain(
       't(modeKey(org, "computerSetup.titleInSentence"), { org: org?.name ?? "" })',
     );
   });

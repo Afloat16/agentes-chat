@@ -1,4 +1,4 @@
-import { ApiError, useAiStatus, useApi, useAuthConfig } from "@agenteschat/client";
+import { ApiError, newClientId, useAiStatus, useApi, useAuthConfig } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
@@ -6,22 +6,26 @@ import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
   Button,
   Chip,
+  CloseButton,
   Dialog,
   DialogBody,
   DialogFooter,
   type Expression,
   Icon,
   modKey,
+  overLimit,
   PixelSpinner,
+  pastedFiles,
   Textarea,
 } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { matchesNow, TOUCH } from "@/hooks/useMatchMedia";
+import { useTextLimit } from "@/hooks/useTextLimit";
 import { contextMenusOn, keepsSystemMenu, openContextMenu, selectedTextAt, setMenuReporter } from "@/lib/context-menu";
 import {
   closeFeedback,
@@ -39,6 +43,7 @@ import { useToast } from "@/lib/toast";
 import { useConnectionStatus } from "@/realtime/context";
 import { TeamScene } from "./TeamScene";
 import "./arrival.css";
+import { RowLabel } from "@/components/SidebarLines";
 
 /** As the server takes it (`FEEDBACK_MAX`). */
 const MAX = 4000;
@@ -116,6 +121,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
   const params = useRouterState({ select: (s) => JSON.stringify(s.matches.at(-1)?.params ?? {}) });
   const lead = rightHandOf(dir.agents) ?? dir.agents[0];
   const [text, setText] = useState("");
+  const textLimit = useTextLimit(MAX);
   const [sent, setSent] = useState(false);
   const [noting, setNoting] = useState(false);
   const [face, setFace] = useState<Expression>();
@@ -125,7 +131,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
   const [files, setFiles] = useState<Added[]>([]);
   const keys = useRef(0);
   // One id per message: sent again after a failure, the server sends it once.
-  const id = useRef(crypto.randomUUID());
+  const id = useRef(newClientId());
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -243,13 +249,13 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
       }),
     onError: (error) => toast.show(errorText(t, error), "error"),
     onSuccess: () => {
-      id.current = crypto.randomUUID();
+      id.current = newClientId();
       for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview);
       setSent(true);
     },
   });
   const uploading = files.some((f) => f.id === null);
-  const ready = text.trim() !== "" && !send.isPending && !uploading;
+  const ready = text.trim() !== "" && !overLimit(text, textLimit) && !send.isPending && !uploading;
   const title = sent ? t("feedback.thanks") : t("feedback.ask");
   const quote = quoting ? (about?.about.text ?? "") : "";
   return (
@@ -258,7 +264,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
       onOpenChange={(open) => !open && onClose()}
       title={title}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       bare
       initialFocus={box}
       // What was typed or added stays until it is sent or given up with a button.
@@ -274,15 +280,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
         >
           <Envelope sent={sent} />
         </TeamScene>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="arrival-hero__close"
-          aria-label={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton glass className="arrival-hero__close" onClick={onClose} />
       </div>
       <div className="arrival-lede" aria-live="polite">
         <p className="arrival-lede__title" aria-hidden="true">
@@ -341,7 +339,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
               ref={box}
               className="arrival-feedback__text"
               rows={about ? 4 : 5}
-              maxLength={MAX}
+              limit={textLimit}
               value={text}
               aria-label={t("feedback.ask")}
               placeholder={t("feedback.placeholder")}
@@ -351,7 +349,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
               }}
               // A screenshot on the clipboard is added as a file.
               onPaste={(e) => {
-                const pasted = [...e.clipboardData.files];
+                const pasted = pastedFiles(e.clipboardData);
                 if (pasted.length === 0) return;
                 e.preventDefault();
                 add(pasted);
@@ -382,13 +380,9 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
                         formatBytes(i18n.language, f.size)
                       )}
                     </span>
-                    <Button
+                    <CloseButton
+                      label={t("feedback.removeFile", { name: f.name })}
                       type="button"
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      icon="close"
-                      aria-label={t("feedback.removeFile", { name: f.name })}
                       onClick={() => remove(f)}
                     />
                   </li>
@@ -483,16 +477,21 @@ export function FeedbackHost() {
  * The way to the feedback form: a quiet row at the bottom of the sidebar, marked Beta. Only where the server takes
  * feedback (`FEEDBACK_EMAIL`): elsewhere there is no row.
  */
-export function FeedbackMark() {
+export function FeedbackMark({ lead }: { lead?: ReactNode }) {
   const { t } = useTranslation();
-  if (useAuthConfig().data?.feedback !== true) return null;
+  const on = useAuthConfig().data?.feedback === true;
+  // `lead` (a personal workspace's Settings gear) keeps the line where this server takes no feedback.
+  if (!on && !lead) return null;
   return (
     <div className="sidebar__feedback">
-      <button type="button" className="sidebar__item" aria-label={t("feedback.open")} onClick={() => openFeedback()}>
-        <Icon name="message" />
-        <span className="sidebar__item-label">{t("feedback.open")}</span>
-        <Chip>{t("feedback.mark")}</Chip>
-      </button>
+      {lead}
+      {on && (
+        <button type="button" className="sidebar__item" aria-label={t("feedback.open")} onClick={() => openFeedback()}>
+          <Icon name="message" />
+          <RowLabel>{t("feedback.open")}</RowLabel>
+          <Chip>{t("feedback.mark")}</Chip>
+        </button>
+      )}
     </div>
   );
 }

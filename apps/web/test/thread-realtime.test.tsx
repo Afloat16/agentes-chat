@@ -1,17 +1,17 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import { type ActiveRun, type Message, UNREAD_REFRESH_MS } from "@agenteschat/client";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { createStreamsStore } from "@/realtime/context";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
-type Surface = "panel" | "page";
+type Surface = "panel" | "link";
 
 const reply = (id: string, body: string, over: Partial<Message> = {}): Message => ({
   id,
@@ -51,13 +51,14 @@ async function open(surface: Surface, state: ReturnType<typeof seedState>) {
     const r = await openChannel(state);
     return { ...r, view: await openPanel() };
   }
+  // A thread's link: its channel, with the thread in the panel.
   const r = await renderApp(`/org/${ORG_ID}/threads/m-1`, { api: createFakeApi(state) });
-  await settle(8);
+  const view = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
   const socket = r.sockets.last();
   await act(async () => socket.open());
   await act(async () => socket.push({ type: "subscribed", channelId: ENG_ID }));
   await settle(3);
-  return { ...r, socket, view: document.body };
+  return { ...r, socket, view };
 }
 
 type Pushes = { push: (frame: unknown) => void };
@@ -67,7 +68,7 @@ const created = (socket: Pushes, m: Message) => event(socket, { type: "message.c
 const inView = (view: HTMLElement, text: string) =>
   [...view.querySelectorAll("article")].filter((a) => a.textContent?.includes(text));
 
-describe.each(["panel", "page"] as const)("%s", (surface) => {
+describe.each(["panel", "link"] as const)("%s", (surface) => {
   test("a person's reply", async () => {
     const state = seedState();
     const { socket, view } = await open(surface, state);
@@ -117,7 +118,7 @@ describe.each(["panel", "page"] as const)("%s", (surface) => {
     });
     await event(socket, { type: "agent.tool.output", ...run, toolUseId: "t1", stream: "stdout", text: "saida\n" });
     await settle(2);
-    await act(async () => fireEvent.click(within(view).getByRole("button", { name: "Ver código da Ada" })));
+    await act(async () => fireEvent.click(within(view).getByRole("button", { name: "Ver código" })));
     const live = view.querySelector(".live-code") as HTMLElement;
     expect(within(live).getByLabelText("Saída").querySelector(".live-code__stdout")?.textContent).toBe("saida\n");
     await event(socket, { type: "agent.tool", ...run, tool: null, toolUseId: "t1" });
@@ -175,19 +176,6 @@ describe.each(["panel", "page"] as const)("%s", (surface) => {
     expect(inView(view, "enquanto caiu")).toHaveLength(1);
   });
 
-  test("a reconnect: the header counts what came meanwhile", async () => {
-    const state = seedState();
-    const { socket, sockets, view } = await open(surface, state);
-    await act(async () => socket.drop());
-    state.messages.push(reply("r-1", "enquanto caiu"));
-    await act(() => new Promise((r) => setTimeout(r, 650)));
-    const next = sockets.last();
-    await act(async () => next.open());
-    await act(async () => next.push({ type: "subscribed", channelId: ENG_ID }));
-    await settle(5);
-    expect(view.querySelector(".thread-head__meta")?.textContent).toContain("1 resposta");
-  });
-
   test("a tab hidden a while: what came meanwhile shows", async () => {
     const state = seedState();
     const { view } = await open(surface, state);
@@ -203,21 +191,10 @@ describe.each(["panel", "page"] as const)("%s", (surface) => {
       await visibility("visible");
       await settle(5);
       expect(inView(view, "enquanto escondida")).toHaveLength(1);
-      expect(view.querySelector(".thread-head__meta")?.textContent).toContain("1 resposta");
     } finally {
       setSystemTime();
       Reflect.deleteProperty(document, "visibilityState");
     }
-  });
-
-  test("the header's count follows the replies", async () => {
-    const state = seedState();
-    const { socket, view } = await open(surface, state);
-    const m = reply("r-1", "a primeira");
-    state.messages.push(m);
-    await created(socket, m);
-    await settle(5);
-    expect(view.querySelector(".thread-head__meta")?.textContent).toContain("1 resposta");
   });
 
   test("@ada in a thread: her row at once, there and not beside it, one row once the server says", async () => {
@@ -271,11 +248,11 @@ test("the panel closed while a run works: reopened, its message once, whole", as
   await event(socket, { type: "agent.thinking", ...run });
   await event(socket, { type: "agent.typing", ...run });
   await settle(2);
-  await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar a thread" })));
+  await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar painel" })));
   await settle(3);
   const open1 = await openPanel();
   expect(open1.querySelector('.ac-typing[data-active="true"]')?.textContent).toContain("Ada");
-  await act(async () => fireEvent.click(within(open1).getByRole("button", { name: "Fechar a thread" })));
+  await act(async () => fireEvent.click(within(open1).getByRole("button", { name: "Fechar painel" })));
   await settle(3);
   const m = reply("r-1", "antes de fechar depois de fechar, salvo", {
     author: { type: "agent", id: ADA_ID },
@@ -401,7 +378,7 @@ describe("a thread opened after the live events began its list", () => {
       act(() => router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId } }));
     const side = await openPanel();
     expect(side).toBeTruthy();
-    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar a thread" })));
+    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar painel" })));
     await settle(3);
     await go(GENERAL_ID);
     await settle(4);
@@ -456,13 +433,13 @@ describe("other conversations shown as a thread", () => {
     expect(inView(side, "fixada na thread")).toHaveLength(1);
   });
 
-  test("a DM's thread: a live reply lands", async () => {
+  test("a DM's thread's link: a live reply lands in the panel", async () => {
     const state = seedState();
     seedDm(state, { type: "agent", id: ADA_ID });
     const channelId = `dm-${ADA_ID}`;
     const rootId = `m-${channelId}`;
     const r = await renderApp(`/org/${ORG_ID}/threads/${rootId}`, { api: createFakeApi(state) });
-    await settle(8);
+    const side = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
     const socket = r.sockets.last();
     await act(async () => socket.open());
     await act(async () => socket.push({ type: "subscribed", channelId }));
@@ -477,7 +454,7 @@ describe("other conversations shown as a thread", () => {
       }),
     );
     await settle(3);
-    expect(inView(document.body, "no dm")).toHaveLength(1);
+    expect(inView(side, "no dm")).toHaveLength(1);
   });
 
   test("a DM's thread in the panel: a live reply lands", async () => {
@@ -551,7 +528,10 @@ describe("other conversations shown as a thread", () => {
   });
 
   test("a board: a reply in a task's conversation moves its card's count, the conversation closed", async () => {
-    const api = createFakeApi(seedState());
+    const state = seedState();
+    const api = createFakeApi(state);
+    // Replies I haven't read: the card says how many messages (a conversation all read is no news on a card).
+    state.unreadTasks = [{ issueId: (await api.issues.get(ORG_ID, 131)).id, unread: 1, mentions: 0 }];
     const conversation = {
       channelId: "tc",
       rootId: "root_r",
@@ -572,8 +552,14 @@ describe("other conversations shown as a thread", () => {
       document.querySelector('[data-card="131"] .ac-factline__fact[title$="mensagens"]')?.textContent;
     expect(talking()).toBe("3");
     conversation.count = 4;
-    await act(async () => socket.push({ type: "event", scope: "org", event: { type: "issue.updated" } }));
-    await act(() => new Promise((done) => setTimeout(done, UNREAD_REFRESH_MS + 100)));
+    // No random spread on the board's read, so the wait stays inside Bun's default timeout.
+    const random = spyOn(Math, "random").mockReturnValue(0);
+    try {
+      await act(async () => socket.push({ type: "event", scope: "org", event: { type: "issue.updated" } }));
+      await act(() => new Promise((done) => setTimeout(done, UNREAD_REFRESH_MS + 100)));
+    } finally {
+      random.mockRestore();
+    }
     await settle(5);
     expect(talking()).toBe("4");
   });

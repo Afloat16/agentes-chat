@@ -9,11 +9,15 @@ import {
   workspacePath,
 } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
+import type { ToolImage } from "@agenteschat/providers";
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
+import { kickRoomQueue } from "./computer-queue";
 import { getContextItems, personMayRead } from "./context/items";
 import { ValidationError } from "./errors";
 import { cutText } from "./format";
+import { readAtToolBoundary } from "./live-steer";
+import { localToolPrompt } from "./local-mcp";
 import { fullMachinePath } from "./machine-access";
 import type { MachineMissionHooks } from "./machine-hub";
 import { createMachineSandboxProvider } from "./machine-provider";
@@ -47,9 +51,10 @@ import {
 } from "./missions";
 import { missionBrain } from "./missions-engine";
 import { resumeRunsWaitingForMachine } from "./run-resume";
-import { type BridgeIdentity, verifyRunToolToken } from "./run-tool-tokens";
+import { type RunToolTokenCheck, verifyRunToolToken } from "./run-tool-tokens";
 import { bridgeToolsFor, invokeToolForRun } from "./run-tools";
-import { SANDBOX_SCOPE } from "./sandbox";
+import { addRunStep } from "./runs";
+import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox";
 import { agentSearchChannels, searchVisible } from "./search";
 import { standingRefusal } from "./standing";
 import { maskSecrets } from "./tool-detail";
@@ -71,7 +76,9 @@ const { machineTasks } = schema;
  * task's own MCP process). Every answer is the text the executor reads.
  */
 export type McpCallFrame = Extract<RunnerFrame, { type: "mcp.call" }>;
-export type McpOutcome = { ok: true; text: string } | { ok: false; error: { code: string; message: string } };
+export type McpOutcome =
+  | { ok: true; text: string; images?: ToolImage[] }
+  | { ok: false; error: { code: string; message: string } };
 export type McpListFrame = Extract<RunnerFrame, { type: "mcp.list" }>;
 export type McpListOutcome =
   | { ok: true; tools: McpToolInfo[] }
@@ -287,7 +294,16 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
             const granted = await grantedScopeKeys(c.db, c.orgId, c.agentId).catch(() => new Set<string>());
             const asksFirst = (await approvalsLevelOf(c.db, c.orgId, c.agentId)) === "always";
             const canRun = granted.has(grantKey(null, SANDBOX_SCOPE));
-            return { content: runPermissionPrompt(input, { canRun, asksFirst }) };
+            // A tool of the owner's own MCP servers: a card per the agent's approvals level, waited on. They follow
+            // their own setting, not Run code: a turn loads them only when it is on (ADR 0252 addendum 2026-12-03).
+            const local = await localToolPrompt(
+              { db: c.db, pubsub: deps.pubsub },
+              c,
+              masked(input) as Record<string, unknown>,
+            );
+            if (local) return { content: local };
+            const filesOnly = !canRun && granted.has(grantKey(null, SANDBOX_FILES_SCOPE));
+            return { content: runPermissionPrompt(input, { canRun, asksFirst, filesOnly }) };
           }
           if (!live) return refused("mission.not_allowed", "This conversation has no open mission.");
           // Like its other tools: only a run its owner or a decider is behind, or one it woke, makes the mission act.
@@ -344,7 +360,7 @@ async function identityOf(
   deps: HookDeps,
   machineId: string,
   frame: { taskId: string; token?: string },
-): Promise<{ ok: true; identity: BridgeIdentity } | { ok: false; error: { code: string; message: string } }> {
+): Promise<RunToolTokenCheck> {
   if (frame.token) return verifyRunToolToken(deps.db, machineId, frame.token);
   // Legacy (protocol 5 to 7): the runner's own token check proves the call came from the task's MCP process.
   const task = /^[0-9a-f-]{36}$/i.test(frame.taskId) ? await getTask(deps.db, frame.taskId) : null;
@@ -374,7 +390,17 @@ export async function handleMissionMcpCall(
   frame: McpCallFrame,
 ): Promise<McpOutcome> {
   const who = await identityOf(deps, machineId, frame);
-  if (!who.ok) return refuse(who.error.code, who.error.message);
+  if (!who.ok) {
+    // Never reaches the gateway, so nothing else records it: the run's trace shows its calls were refused.
+    if (who.run) {
+      await addRunStep(deps.db, who.run, "error", {
+        reason: "bridge_refused",
+        code: who.error.code,
+        tool: frame.tool,
+      }).catch(() => {});
+    }
+    return refuse(who.error.code, who.error.message);
+  }
   const id = who.identity;
   const held = await standingRefusal(deps.db, id.orgId, id.agentId);
   if (held) return refuse(held.code, held.message);
@@ -385,7 +411,12 @@ export async function handleMissionMcpCall(
       name: frame.tool,
       input: frame.args,
     });
-    if (!out.result.isError) return { ok: true, text: out.result.content };
+    if (!out.result.isError) {
+      // What people wrote meanwhile rides on the result: a turn that can't take messages live reads them now.
+      const heard = id.taskId ? null : await readAtToolBoundary(deps, id.runId).catch(() => null);
+      const text = heard ? `${out.result.content}\n\n${heard}` : out.result.content;
+      return { ok: true, text, ...(out.result.images ? { images: out.result.images } : {}) };
+    }
     const code = out.code ?? "tool.failed";
     return refuse((id.taskId && TASK_CODES[code]) || code, out.result.content);
   } catch (error) {
@@ -662,5 +693,6 @@ export function createMissionHooks(deps: HookDeps): MachineMissionHooks {
       // Runs that waited for this computer's brain (ADR 0032 §5) try again.
       await resumeRunsWaitingForMachine(deps.db, machineId, { pubsub: deps.pubsub }).catch(() => undefined);
     },
+    roomFreed: (machineId) => kickRoomQueue(deps.db, machineId),
   };
 }

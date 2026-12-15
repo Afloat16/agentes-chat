@@ -2,15 +2,16 @@ import { previewBody } from "@agenteschat/client/lib/message-body";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Count, GroupedHeader, GroupedList, GroupedRow, SearchField, Text } from "@/ui";
+import { Button, Count, EmptyState, GroupedHeader, GroupedList, GroupedRow, SearchField } from "@/ui";
 import { type ConversationRow, rowName } from "../chats/logic";
 import { matches } from "../search/logic";
 import { AgentFace, Face } from "../shared/Face";
+import { GroupFace } from "../shared/GroupFace";
 import { useDirectory } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
-import { Tile } from "../shared/parts";
+import { ChannelTile } from "../shared/parts";
 import { useConversations } from "../shared/queries";
 
 type Conversation = Extract<ConversationRow, { kind: "dm" | "channel" }>;
@@ -51,7 +52,11 @@ export function ConversationSwitcher({
   // The sheets' rows (a face or a tile in the 32 column), as Novo's and the actions' sheets.
   const leading = (r: Conversation) =>
     r.kind === "channel" ? (
-      <Tile icon="hash" size={30} />
+      r.face ? (
+        <GroupFace agentIds={r.face.agentIds} personIds={r.face.personIds} count={r.face.count} size={30} />
+      ) : (
+        <ChannelTile channelId={r.channelId} size={30} />
+      )
     ) : r.with.type === "agent" ? (
       <AgentFace agentId={r.with.id} size={30} mode={r.working ? "run" : "idle"} live={false} />
     ) : (
@@ -69,9 +74,18 @@ export function ConversationSwitcher({
       <SheetTitle title={t("mobile.chat.switchTitle")} />
       <SearchField value={q} onChangeText={setQ} placeholder={t("mobile.chat.switchSearch")} autoCorrect={false} />
       {groups.length === 0 ? (
-        <Text variant="body" tone="muted" style={styles.empty}>
-          {t("mobile.chat.switchNone")}
-        </Text>
+        // Nothing matches what was typed: said, with the way back to every conversation.
+        <EmptyState
+          size="inline"
+          title={t("mobile.chat.switchNone")}
+          {...(q.trim()
+            ? {
+                action: (
+                  <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
+                ),
+              }
+            : {})}
+        />
       ) : (
         groups.map((g) => (
           <View key={g.key}>
@@ -102,7 +116,3 @@ export function ConversationSwitcher({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  empty: { paddingVertical: 8 },
-});

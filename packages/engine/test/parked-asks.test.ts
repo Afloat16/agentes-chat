@@ -22,6 +22,7 @@ import {
   type MachineStatus,
   parkedOnBlock,
   postPersonMessage,
+  queueOnRun,
   RESUME_AFTER_MS,
   receiptsFor,
   type ToolContext,
@@ -68,7 +69,7 @@ async function computerAgent(fx: Fixture) {
   const paired = await pairMachine(deps, fx.owner.id, fx.org.id, { name: "MacBook", ...RUNNER, exec: true });
   await fx.db
     .update(schema.agents)
-    .set({ machineId: paired.machineId, brain: "claude_code", brainFallback: false })
+    .set({ machineId: paired.machineId, brain: "claude_code" })
     .where(eq(schema.agents.id, fx.agent.id));
   return paired.machineId;
 }
@@ -159,9 +160,17 @@ async function twoAskers(verdicts: Parameters<typeof byAsker>[0]) {
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ada.id });
   const asked = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev o deploy saiu?" });
   await drainOutbox(f.db, handlers);
-  const second = await postPersonMessage(deps, caio.id, f.org.id, f.general.id, {
+  // Caio's ask in the waiting run's inbox, as another person's ask joined such a run before a run served one
+  // principal (ADR 0053 §9, addendum of 2026-12-10): runs still waiting from then keep both askers.
+  const [held] = await runsOf(f, f.agent.id);
+  const second = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: caio.id },
     body: "@dev cria a tarefa do rollback",
+    meta: { steeredRunIds: [held?.id ?? ""] },
   });
+  await queueOnRun(f.db, held?.id ?? "", second.id);
   await drainOutbox(f.db, handlers);
   /** Ada's reply in the thread under `root`, as another agent answering there. */
   const adaReplies = (root: string, body: string) =>
@@ -448,6 +457,20 @@ describe("release_waiting_agent: an agent that handled the ask lets the one wait
       expect((await continueRun(deps, bia.id, f.org.id, dev.id)).runId).toBeTruthy();
     });
   }
+
+  test("its reason is kept in a step of the released run; from a confidential thread's run, no reason is", async () => {
+    const stepOf = async (runId: string) =>
+      (await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, runId)))
+        .map((s) => s.data.releasedBy)
+        .find(Boolean);
+    const plain = await waitingBeside("plan");
+    await plain.tool.execute({ agent: "@dev", reason: "I said it shipped." }, plain.ctx);
+    expect(await stepOf(plain.dev.id)).toEqual({ agentId: plain.ada.id, reason: "I said it shipped." });
+    await f.close();
+    const sealed = await waitingBeside("plan");
+    await sealed.tool.execute({ agent: "@dev", reason: "The record said so." }, { ...sealed.ctx, confidential: true });
+    expect(await stepOf(sealed.dev.id)).toEqual({ agentId: sealed.ada.id, reason: "" });
+  });
 
   test("nothing running is stopped, and nobody else's wait is touched", async () => {
     const { dev, ctx, tool } = await waitingBeside("plan");

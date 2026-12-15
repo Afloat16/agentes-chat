@@ -1,6 +1,8 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { getAgent } from "./agents";
+import { noInternetWaits, type ReachCause } from "./agents-reach";
+import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { brainOf, brainOptions } from "./brain-settings";
 import type { ComputerBrainKind } from "./brains/types";
@@ -11,17 +13,22 @@ import { publishOrgEvent } from "./events";
 import { TASK_OFFLINE_GRACE_MS } from "./machine-tasks";
 import {
   getMachine,
-  inStandby,
   type MachineRow,
-  machineOnline,
   machinePause,
   mayBeHome,
+  type PlanDropped,
+  type ShownMaintenance,
   setAgentComputerTarget,
+  shownMaintenance,
+  shownMoving,
+  shownOnline,
+  shownReconnecting,
 } from "./machines";
 import { missionTurnFor } from "./missions-engine";
-import { can, requirePermission } from "./organizations";
+import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { missStaleRoutineRun } from "./routine-firing";
+import { runState } from "./run-state";
 
 const { machines, agents, agentRuns, routineRuns } = schema;
 
@@ -49,6 +56,10 @@ export interface MachineOutage {
   managed: boolean;
   /** ISO: the last sign of life. */
   offlineSince: string;
+  /** The workspace's own computer is away for what we do to it (`shownMoving`): it comes back by itself. */
+  moving: boolean;
+  /** What we do to it (`shownMaintenance`), which the apps say instead of offline. */
+  maintenance: ShownMaintenance | null;
   agents: OutageAgent[];
   /** Runs of these agents waiting for this computer. */
   waitingRuns: number;
@@ -97,11 +108,11 @@ async function waitingRunsFor(db: Database, orgId: string, machineIds: string[],
       threadRootId: agentRuns.threadRootId,
       triggerMessageId: agentRuns.triggerMessageId,
       machineId: agentRuns.waitingMachineId,
-      kind: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'kind'`,
+      kind: sql<string | null>`${runState}->'waitingForBrain'->>'kind'`,
       /** `machine_dropped`: its turn was cut and it waits quietly for a short while. */
-      code: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'code'`,
+      code: sql<string | null>`${runState}->'waitingForBrain'->>'code'`,
       /** Its computer just went (within the grace): it waits without a word. */
-      quiet: sql<boolean>`coalesce((${agentRuns.transcript}->'waitingForBrain'->>'quiet')::boolean, false)`,
+      quiet: sql<boolean>`coalesce((${runState}->'waitingForBrain'->>'quiet')::boolean, false)`,
       executed: sql<number>`coalesce(jsonb_array_length(${agentRuns.transcript}->'interruptedTurn'->'executed'), 0)`,
       routineRunId: routineRuns.id,
     })
@@ -120,25 +131,28 @@ async function waitingRunsFor(db: Database, orgId: string, machineIds: string[],
 /**
  * `GET …/machines/outages`: each offline computer that some agents think on
  * (computer brain pointed at it) or that runs wait for, with only the agents
- * this person may move (admins with `manage_agents`: all; others: their own
- * agents); and every other computer as a place to move them.
+ * this person may move (the ones they manage, `managesAgent`, ADR 0085 addendum
+ * of 2026-11-17, and their own); and every other computer as a place to move them.
  */
 export async function listMachineOutages(
   deps: OutageDeps,
   actorId: string,
   orgId: string,
-): Promise<{ outages: MachineOutage[]; targets: OutageTarget[] }> {
+): Promise<{
+  outages: MachineOutage[];
+  targets: OutageTarget[];
+  noInternet: { machineId: string; cause: ReachCause; agentIds: string[] }[];
+}> {
   const { db } = deps;
   const now = deps.now?.() ?? new Date();
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const admin = can(membership, "manage_agents");
   const rows = await db
     .select()
     .from(machines)
     .where(and(eq(machines.orgId, orgId), isNull(machines.deletedAt)))
     .orderBy(machines.createdAt);
-  // One in standby is asleep by design, never an outage (ADR 0161).
-  const offline = rows.filter((m) => !machineOnline(m, now) && !inStandby(m));
+  // One in standby is asleep by design, never an outage, until a wake of it is overdue (ADR 0161).
+  const offline = rows.filter((m) => !shownOnline(m, now));
   const offlineIds = offline.map((m) => m.id);
 
   const [onMachines, waiting] = offlineIds.length
@@ -147,10 +161,9 @@ export async function listMachineOutages(
           .select({
             id: agents.id,
             name: agents.name,
-            brain: agents.brain,
             machineId: agents.machineId,
-            ownerUserId: agents.ownerUserId,
             createdAt: agents.createdAt,
+            ...REACH_COLUMNS,
           })
           .from(agents)
           .where(and(eq(agents.orgId, orgId), inArray(agents.machineId, offlineIds), isNull(agents.archivedAt))),
@@ -165,16 +178,16 @@ export async function listMachineOutages(
         .select({
           id: agents.id,
           name: agents.name,
-          brain: agents.brain,
           machineId: agents.machineId,
-          ownerUserId: agents.ownerUserId,
           createdAt: agents.createdAt,
+          ...REACH_COLUMNS,
         })
         .from(agents)
         .where(and(eq(agents.orgId, orgId), inArray(agents.id, extraIds), isNull(agents.archivedAt)))
     : [];
   const byId = new Map([...onMachines, ...extra].map((a) => [a.id, a]));
-  const mayMove = (a: { ownerUserId: string | null }) => admin || a.ownerUserId === actorId;
+  const mayMove = (a: Parameters<typeof managesAgent>[0]) =>
+    ownsAgent(a, actorId, membership.roleIds) || managesAgent(a, actorId, membership);
 
   const outages: MachineOutage[] = [];
   for (const m of offline) {
@@ -208,7 +221,9 @@ export async function listMachineOutages(
     if (list.size === 0) continue;
     // Just gone (our own restart, a blip, its runner dialing again): not an outage yet, unless a run already
     // said it waits for it. The grace's end tells open apps to look again (`interruptOfflineMachineTasks`).
-    const fresh = now.getTime() - (m.lastSeenAt ?? m.updatedAt).getTime() < TASK_OFFLINE_GRACE_MS;
+    const fresh =
+      shownReconnecting(m, now) !== null ||
+      now.getTime() - (m.lastSeenAt ?? m.updatedAt).getTime() < TASK_OFFLINE_GRACE_MS;
     if (fresh && !waiting.some((r) => r.machineId === m.id && r.code !== "machine_dropped" && !r.quiet)) continue;
     const order = (id: string) => byId.get(id)?.createdAt.getTime() ?? 0;
     outages.push({
@@ -217,6 +232,8 @@ export async function listMachineOutages(
       platform: machinePlatform(m.os, m.kind),
       managed: m.kind === "managed",
       offlineSince: (m.lastSeenAt ?? m.updatedAt).toISOString(),
+      moving: shownMoving(m, now),
+      maintenance: shownMaintenance(m, now),
       agents: [...list.values()].sort((a, b) => order(a.agentId) - order(b.agentId)),
       waitingRuns,
     });
@@ -226,7 +243,7 @@ export async function listMachineOutages(
   const targets: OutageTarget[] = rows
     .filter((m) => !out.has(m.id) && mayBeHome(m))
     .map((m) => {
-      const online = machineOnline(m, now);
+      const online = shownOnline(m, now);
       return {
         kind: "machine" as const,
         machineId: m.id,
@@ -238,7 +255,14 @@ export async function listMachineOutages(
         reasonOff: !online ? "offline" : machinePause(m, now) ? "paused" : null,
       };
     });
-  return { outages, targets };
+  // Computers online whose agents have no internet (`agentsReach`): beside the outages, never in them, so no banner
+  // or "went offline" says it. Only the agents' presence reads it.
+  const noInternet = [...(await noInternetWaits(db, orgId))].map(([machineId, w]) => ({
+    machineId,
+    cause: w.cause,
+    agentIds: w.agentIds,
+  }));
+  return { outages, targets, noInternet };
 }
 
 export type MoveTarget = { kind: "machine"; machineId: string };
@@ -250,6 +274,8 @@ export interface MoveAgentsResult {
   resumed: number;
   /** Waiting runs that stay with the old computer (a cut-off turn that already ran tools there, or a mission's). */
   stillWaiting: number;
+  /** Moved agents whose plan is signed in only on the old computer: they think again once it is signed in here too. */
+  planDropped: ({ agentId: string } & PlanDropped)[];
 }
 
 /**
@@ -269,7 +295,6 @@ export async function moveAgentsFromMachine(
   const { db } = deps;
   const now = deps.now?.() ?? new Date();
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const admin = can(membership, "manage_agents");
   const from = await getMachine(db, orgId, machineId);
   if (!from) throw new NotFoundError("Computer not found", "machine.not_found");
   const agentIds = [...new Set(input.agentIds)];
@@ -281,7 +306,7 @@ export async function moveAgentsFromMachine(
   }
   const to = await getMachine(db, orgId, target.machineId);
   if (!to) throw new ConflictError("That computer isn't in this organization", "machine.target_not_found");
-  if (!machineOnline(to, now)) {
+  if (!shownOnline(to, now)) {
     throw new ConflictError(`${to.name} is offline`, "machine.target_offline", { name: to.name });
   }
   if (machinePause(to, now)) {
@@ -292,6 +317,7 @@ export async function moveAgentsFromMachine(
   const waiting = await waitingRunsFor(db, orgId, [from.id], agentIds);
   const moved: string[] = [];
   const skipped: MoveAgentsResult["skipped"] = [];
+  const planDropped: MoveAgentsResult["planDropped"] = [];
   for (const agentId of agentIds) {
     const agent = await getAgent(db, orgId, agentId);
     const related = agent?.machineId === from.id || waiting.some((r) => r.agentId === agentId);
@@ -299,7 +325,7 @@ export async function moveAgentsFromMachine(
       skipped.push({ agentId, reason: "not_found" });
       continue;
     }
-    if (!admin && agent.ownerUserId !== actorId) {
+    if (!ownsAgent(agent, actorId, membership.roleIds) && !managesAgent(agent, actorId, membership)) {
       skipped.push({ agentId, reason: "forbidden" });
       continue;
     }
@@ -309,8 +335,9 @@ export async function moveAgentsFromMachine(
       continue;
     }
     try {
-      await setAgentComputerTarget(deps, actorId, orgId, agentId, to.id);
+      const set = await setAgentComputerTarget(deps, actorId, orgId, agentId, to.id, { wakeWaits: false });
       moved.push(agentId);
+      if (set.planDropped) planDropped.push({ agentId, ...set.planDropped });
     } catch (error) {
       if (error instanceof ForbiddenError) skipped.push({ agentId, reason: "forbidden" });
       else if (error instanceof NotFoundError) skipped.push({ agentId, reason: "not_found" });
@@ -350,6 +377,7 @@ export async function moveAgentsFromMachine(
       skipped,
       resumed,
       stillWaiting,
+      planDropped,
     },
   });
   if (resumed > 0) await publishQueueChanged(deps.pubsub, orgId, from.id);
@@ -365,7 +393,7 @@ export async function moveAgentsFromMachine(
       },
     });
   }
-  return { moved, skipped, resumed, stillWaiting };
+  return { moved, skipped, resumed, stillWaiting, planDropped };
 }
 
 /**

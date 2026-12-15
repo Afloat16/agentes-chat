@@ -103,7 +103,7 @@ html:not([data-pointer]) .vault-drop__area:focus-visible {
   width: min(360px, 100%);
   height: 6px;
   border-radius: 99px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   overflow: hidden;
 }
 .vault-reading__bar i {
@@ -121,7 +121,7 @@ html:not([data-pointer]) .vault-drop__area:focus-visible {
 .vault-stats__item {
   padding: 12px 14px;
   border-radius: 16px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
 }
 .vault-stats__item b {
   display: block;
@@ -206,8 +206,12 @@ html:not([data-pointer]) .vault-drop__area:focus-visible {
   color: var(--faint);
   font-size: 12px;
 }
+/* The hint at the footer's start, its buttons at the end; wrapped under it, they start at its edge. */
 .vault-foot-hint {
   margin-right: auto;
+}
+.ac-dialog__foot:has(> .vault-foot-hint) {
+  justify-content: flex-start;
 }
 .vault-done {
   position: relative;

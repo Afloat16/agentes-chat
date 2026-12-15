@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { AGENT_GRADIENTS, mixHex } from "@agenteschat/ui/agent/engine";
 import { FORMING_LOOP_S, formingField } from "@agenteschat/ui/sky/forming";
+import { ripplesField } from "@agenteschat/ui/sky/ripples";
 import { phoneField } from "@agenteschat/ui/sky/workspace";
 import {
   BAYER,
@@ -25,10 +28,11 @@ import {
   skyField,
   statesUniform,
   sweepField,
+  teamField,
   trackField,
   webToneIndex,
 } from "../src/sky/math";
-import { EFFORT_SHADER, shaderSource } from "../src/sky/shaders";
+import { shaderSource } from "../src/sky/shaders";
 
 describe("Bayer thresholds", () => {
   test("the shader's formula equals the web's table for every cell", () => {
@@ -60,8 +64,21 @@ describe("the shader picks the same tone as the web", () => {
   test("sky", () => {
     expect(compare(skyField, 390, 260, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
   });
+  test("the sign-in's sky", () => {
+    expect(compare(teamField(0.9, 880), 390, 880, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
+  });
   test("fuse", () => {
     for (const rem of [0, 0.3, 0.7, 1]) compare(fuseField(rem), 300, 6, 2, 7, [0, 0.5, 2]);
+  });
+  test("a call tile's voice ripples, in each mode", () => {
+    for (const mode of ["quiet", "listening", "speaking", "thinking"] as const)
+      compare((u, v, t) => ripplesField(u, v, t, mode, 0.4, 180 / 180), 180, 180, 3, 7, [0, 0.45, 3.1]);
+  });
+  test("the ripples shader draws its field and its motes", () => {
+    const src = shaderSource("ripples");
+    expect(src).toContain("uniform float level;");
+    expect(src).toContain("float overlay(");
+    expect(src).toContain("(t + 0.6) * 1.4");
   });
   test("workspace sky", () => {
     expect(compare((u, v, t) => phoneField(u, v, t), 390, 200, 4, 4, [0, 2.1, 9.4])).toBeGreaterThan(1000);
@@ -100,6 +117,7 @@ describe("palettes", () => {
 test("every shader declares the uniforms the component passes", () => {
   for (const kind of [
     "sky",
+    "team",
     "computer",
     "fuse",
     "bar",
@@ -109,6 +127,8 @@ test("every shader declares the uniforms the component passes", () => {
     "horizon",
     "workspace",
     "forming",
+    "card",
+    "ask",
   ] as const) {
     const src = shaderSource(kind);
     for (const u of ["size", "px", "t", "last", "fade", "clear", "pal"])
@@ -117,12 +137,11 @@ test("every shader declares the uniforms the component passes", () => {
     expect(src).toContain("float field(");
   }
   expect(shaderSource("pill")).toContain("uniform float work;");
-  for (const u of ["size", "px", "pos", "steps", "t", "fillTone", "tipTone", "inkTone", "offTone"])
-    expect(EFFORT_SHADER).toMatch(new RegExp(`uniform \\w+ ${u}\\b`));
   expect(shaderSource("fuse")).toContain("uniform float remaining;");
   expect(shaderSource("bar")).toContain("uniform float value;");
   expect(shaderSource("track")).toContain("uniform float states[48];");
   expect(shaderSource("horizon")).toContain("uniform float level;");
+  expect(shaderSource("team")).toContain("uniform float glow;");
   // The workspace sky: its hour and the field's last tone, and clouds or stars drawn over it.
   const ws = shaderSource("workspace");
   expect(ws).toContain("uniform float hour;");
@@ -202,4 +221,15 @@ test("the computer's sky: its agents rise past the top and start again, at the s
   }
   expect(computerSpriteBlinks(sprite, 4 - sprite.blink)).toBe(true);
   expect(computerSpriteBlinks(sprite, 2)).toBe(false);
+});
+
+test("a drawing's uniforms hold while its tones and extras say the same: a parent drawn again rebuilds nothing", () => {
+  const dither = readFileSync(join(import.meta.dir, "../src/sky/Dither.tsx"), "utf8");
+  expect(dither).toContain(
+    'const { pal, last } = useMemo(() => paletteUniform(tonesKey ? tonesKey.split("|") : []), [tonesKey]);',
+  );
+  expect(dither).toContain(
+    "[size.width, size.height, pixel, last, fade, fadeTop, leftFrom, leftTo, clear, pal, extraUniforms],",
+  );
+  expect(dither).not.toContain("paletteUniform(tones)");
 });

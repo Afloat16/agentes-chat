@@ -49,6 +49,11 @@ pub fn labels(app: &AppHandle) -> HashMap<String, String> {
     app.state::<MenuParts>().labels.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Looks up one label without cloning the entire map.
+pub fn label(app: &AppHandle, key: &str) -> Option<String> {
+    app.state::<MenuParts>().labels.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+}
+
 /// An organization's name from the site's last list (the Go menu's).
 pub fn org_name(app: &AppHandle, id: &str) -> Option<String> {
     let parts = app.state::<MenuParts>();
@@ -96,9 +101,10 @@ fn site_call(function: &str, args: &[&str]) -> String {
     format!("window.{function}?.({})", args.join(","))
 }
 
-/// A choice for the site. From the menu bar it also brings the window forward (⌘K from Preferences lands in
-/// the window, not in a hidden page).
+/// A choice for the site. From the menu bar it also brings the window forward, and settings step aside (⌘K from
+/// This computer's settings lands in the site, not under the app layer, ADR 0265).
 fn to_site(app: &AppHandle, js: String) {
+    crate::app_layer::dismiss_settings(app);
     if let Some(page) = app.get_webview(main_window::LABEL) {
         let _ = page.eval(js);
         let _ = main_window::open(app, None);
@@ -129,11 +135,18 @@ pub fn on_event(app: &AppHandle, id: &str) {
     }
     let Some(action) = id.strip_prefix("app:") else { return };
     match action {
+        // ⌘, and the tray's item: This computer's settings, the app layer's (ADR 0265).
         "prefs" => {
-            let _ = crate::present(app, "prefs");
+            let _ = crate::app_layer::show(app, crate::app_layer::Route::settings(None, None));
+        }
+        // The tray's "needs you" line (Windows, Linux): the Overview, where each essential has its fix (ADR 0265 §7).
+        "attention" => {
+            let route = crate::app_layer::Route::settings(Some(crate::app_layer::Section::Overview), None);
+            let _ = crate::app_layer::show(app, route);
         }
         "serversAdd" => {
-            let _ = crate::present(app, "welcome");
+            let route = crate::app_layer::Route::first_run(Some(crate::app_layer::FirstRunMode::Add));
+            let _ = crate::app_layer::show(app, route);
         }
         "open" => crate::open_app(app),
         // The tray's line for the server here (Windows and Linux).
@@ -207,8 +220,8 @@ fn build_app_menu(
         .version(Some(app.package_info().version.to_string()))
         // The license's required attribution (NOTICE, AGPL-3.0 section 7(b)); never removed.
         .copyright(Some(
-            "Based on agentes.chat by Codari Global, LLC\n\
-             Copyright © 2026 Codari Global, LLC and contributors\n\
+            "Based on agentes.chat by AGENTESCHAT, LLC\n\
+             Copyright © 2026 AGENTESCHAT, LLC and contributors\n\
              AGPL-3.0-only, with no warranty",
         ))
         .build();
@@ -301,7 +314,7 @@ fn build_app_menu(
 
 const MAX_LABEL: usize = 120;
 
-/// "Servers ›": the servers this app opens (✓ the one open now), then Add a server… and Manage servers….
+/// "Servers ›": the servers this app opens (✓ the one open now), then Add a server and Manage servers.
 pub fn servers_menu(
     app: &AppHandle,
     l: &dyn Fn(&str) -> String,

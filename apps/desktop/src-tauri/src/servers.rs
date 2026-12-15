@@ -95,15 +95,19 @@ pub fn is_loopback(origin: &str) -> bool {
 
 /// What may follow a chosen server's origin: its sign-in or sign-up page, a new workspace (`/onboarding`, the
 /// welcome window's "Add a workspace", ADR 0154), or a link's one-time sign-in (`/desktop/handover#token=`) or owner
-/// claim (`/owner#claim=`), whose secrets the page takes out at once.
+/// claim (`/owner#claim=`), whose secrets the page takes out at once. And the server's accounts (ADR 0183): its
+/// sign-in for one more beside those signed in (`/login?add=1`), or its first page as one of them (`/?as=<id>`).
 pub fn page_path(page: &str) -> bool {
     let secret = |s: &str| (20..=200).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     match page {
-        "/login" | "/signup" | "/onboarding" => true,
-        _ => page
-            .strip_prefix("/desktop/handover#token=")
-            .or_else(|| page.strip_prefix("/owner#claim="))
-            .is_some_and(secret),
+        "/login" | "/signup" | "/onboarding" | "/login?add=1" => true,
+        _ => {
+            page.strip_prefix("/?as=").is_some_and(crate::workspaces::good_id)
+                || page
+                    .strip_prefix("/desktop/handover#token=")
+                    .or_else(|| page.strip_prefix("/owner#claim="))
+                    .is_some_and(secret)
+        }
     }
 }
 
@@ -141,10 +145,15 @@ fn lock(app: &AppHandle) -> std::sync::MutexGuard<'_, ServerFile> {
 }
 
 /// At start: the list as it was, or none yet (no `servers.json`: the first run).
+/// Only writes back if no file existed yet or sanitization changed it.
 pub fn load(app: &AppHandle) {
-    let file = read(app).unwrap_or_default();
+    let loaded = read(app);
+    let write_back = loaded.is_none();
+    let file = loaded.unwrap_or_default();
     *lock(app) = file.clone();
-    write(app, &file);
+    if write_back {
+        write(app, &file);
+    }
     for origin in &file.servers {
         grant(app, origin);
     }
@@ -152,6 +161,11 @@ pub fn load(app: &AppHandle) {
 
 pub fn get(app: &AppHandle) -> ServerFile {
     lock(app).clone()
+}
+
+/// Checks whether `origin` is in the server list without cloning the whole `Vec<String>`.
+pub fn contains(app: &AppHandle, origin: &str) -> bool {
+    lock(app).servers.iter().any(|s| s == origin)
 }
 
 pub fn current(app: &AppHandle) -> Option<Url> {
@@ -183,6 +197,18 @@ pub fn replace(app: &AppHandle, old: &str, new: &str) {
     crate::workspaces::trigger(app);
 }
 
+/// `replace` at the app's start, before its menus and windows exist (the server here's address in an older app's
+/// list, `local_server::migrate_list`): only the list, in memory and on disk.
+pub fn migrate(app: &AppHandle, old: &str, new: &str) {
+    grant(app, new);
+    let file = {
+        let mut file = lock(app);
+        file.replace(old, new);
+        file.clone()
+    };
+    write(app, &file);
+}
+
 pub fn remove(app: &AppHandle, origin: &str) {
     let file = {
         let mut file = lock(app);
@@ -192,6 +218,25 @@ pub fn remove(app: &AppHandle, origin: &str) {
     write(app, &file);
     crate::menus::servers_changed(app);
 }
+
+/// The main window's cookies of `origin` go. On this computer cookies are per host, not per port, so there only the
+/// sign-in the server here names after its port (`agentes-<PORT>.…`, ADR 0265 §5) goes: another server on 127.0.0.1
+/// keeps its own. From a thread of its own only (`cookies`).
+pub fn drop_cookies(app: &AppHandle, origin: &str) {
+    let (Some(page), Ok(url)) = (app.get_webview(crate::main_window::LABEL), origin.parse::<Url>()) else { return };
+    crate::cookies::remove(&page, move |c| crate::workspaces::own_cookie(c, &url));
+}
+
+/// What the main window's page may ask, on agentes.chat (`capabilities/main.json`) as on any other server (`grant`).
+const MAIN_PERMISSIONS: &[&str] = &[
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "allow-this-mac",
+    "allow-context-menu",
+    "allow-page-ready",
+    "allow-window-button",
+    "notification:allow-is-permission-granted",
+];
 
 /// The main window's capability for a server other than agentes.chat, for its own origin only.
 fn grant(app: &AppHandle, origin: &str) {
@@ -204,15 +249,13 @@ fn grant(app: &AppHandle, origin: &str) {
         return;
     }
     let id: String = origin.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let capability = CapabilityBuilder::new(format!("main-{id}"))
-        .remote(format!("{origin}/*"))
-        .local(false)
-        .webview(crate::main_window::LABEL)
-        .permission("core:window:allow-start-dragging")
-        .permission("core:window:allow-internal-toggle-maximize")
-        .permission("allow-this-mac")
-        .permission("allow-context-menu")
-        .permission("allow-page-ready");
+    let capability = MAIN_PERMISSIONS.iter().fold(
+        CapabilityBuilder::new(format!("main-{id}"))
+            .remote(format!("{origin}/*"))
+            .local(false)
+            .webview(crate::main_window::LABEL),
+        |capability, permission| capability.permission(*permission),
+    );
     if let Err(err) = app.add_capability(capability) {
         eprintln!("agentes.chat: no capability for {origin}: {err}");
         granted.remove(origin);
@@ -233,37 +276,36 @@ pub async fn server_choose(app: AppHandle, server: String, page: Option<String>)
     if page.as_deref().is_some_and(|p| !page_path(p)) {
         return Err("not a page to open".into());
     }
+    // The server here at its address for people (typed, or found by discovery) opens at its loopback one (ADR 0265 §5).
+    let origin = crate::local_server::origin_here(&app, &origin);
     choose(&app, &origin);
     let url: Url = format!("{origin}{}", page.as_deref().unwrap_or("")).parse().map_err(|_| "not a URL")?;
     crate::main_window::show_url(&app, url)
 }
 
 /// A server leaves the list: the window's sign-in there goes with it (its cookies; the account and the server stay),
-/// and a window still on it moves to the server open now, or hides when none is left. Async, with the cookies on a
+/// and a window still on it moves to the server open now, or to the first run when none is left. Async, with the cookies on a
 /// thread of their own: reading or deleting them from a sync command deadlocks on Windows (WebView2).
 #[tauri::command]
 pub async fn server_remove(app: AppHandle, server: String) -> Result<(), String> {
     remove(&app, &server);
     let page = app.get_webview(crate::main_window::LABEL);
     let showing = page.as_ref().and_then(|p| p.url().ok()).is_some_and(|u| u.origin().ascii_serialization() == server);
-    // Cookies are per host, not per port: on this computer they are also the other servers' here, so they stay.
-    if let (Some(page), Ok(url), false) = (page, server.parse::<Url>(), is_loopback(&server)) {
-        tauri::async_runtime::spawn_blocking(move || {
-            for cookie in page.cookies().unwrap_or_default().into_iter().filter(|c| crate::workspaces::sent_to(c, &url)) {
-                let _ = page.delete_cookie(cookie);
-            }
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+    // On this computer only the sign-in named after its port goes (`drop_cookies`): the others are other servers'.
+    {
+        let (app, server) = (app.clone(), server.clone());
+        tauri::async_runtime::spawn_blocking(move || drop_cookies(&app, &server)).await.map_err(|e| e.to_string())?;
     }
     // Its workspaces leave the window's list now, not at the next minute's read.
     crate::workspaces::trigger(&app);
     match current(&app) {
         Some(next) if showing => crate::main_window::show_url(&app, next)?,
+        // No server left: the window stays, with the first run over it (ADR 0265).
         None => {
-            if let Some(window) = app.get_window(crate::main_window::LABEL) {
-                let _ = window.hide();
+            if let Some(page) = app.get_webview(crate::main_window::LABEL) {
+                let _ = page.navigate("about:blank".parse().map_err(|_| "not a URL")?);
             }
+            crate::app_layer::show(&app, crate::app_layer::Route::first_run(None))?;
         }
         _ => {}
     }
@@ -271,8 +313,9 @@ pub async fn server_remove(app: AppHandle, server: String) -> Result<(), String>
 }
 
 /// "Sign out of this server" (Preferences › Servers): the server ends the window's session there (as the phone signs
-/// out, no `Origin`, `X-Agentes-Client: mobile`), its cookies go (not on this computer, where they are shared by
-/// port), and it stays in the list, signed out; a window on it goes to its sign-in. Async for the cookies (Windows).
+/// out, no `Origin`, `X-Agentes-Client: mobile`), its cookies go (on this computer, only those named after its port:
+/// `drop_cookies`), and it stays in the list, signed out; a window on it goes to its sign-in. Async for the cookies
+/// (Windows).
 #[tauri::command]
 pub async fn server_sign_out(app: AppHandle, server: String) -> Result<(), String> {
     if !get(&app).servers.iter().any(|s| *s == server) {
@@ -281,10 +324,10 @@ pub async fn server_sign_out(app: AppHandle, server: String) -> Result<(), Strin
     let url: Url = server.parse().map_err(|_| "not a URL")?;
     let Some(page) = app.get_webview(crate::main_window::LABEL) else { return Ok(()) };
     let showing = page.url().is_ok_and(|u| u.origin().ascii_serialization() == server);
-    let (asking, shared) = (server.clone(), is_loopback(&server));
+    let asking = server.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let cookies: Vec<_> =
-            page.cookies().unwrap_or_default().into_iter().filter(|c| crate::workspaces::sent_to(c, &url)).collect();
+            crate::cookies::read(&page).into_iter().filter(|c| crate::workspaces::sent_to(c, &url)).collect();
         let cookie = crate::workspaces::cookie_header(cookies.iter().map(|c| (c.name(), c.value())));
         if !cookie.is_empty() {
             let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(10)).redirects(0).build();
@@ -295,11 +338,7 @@ pub async fn server_sign_out(app: AppHandle, server: String) -> Result<(), Strin
                 .set("Content-Type", "application/json")
                 .send_string("{}");
         }
-        if !shared {
-            for cookie in cookies {
-                let _ = page.delete_cookie(cookie);
-            }
-        }
+        crate::cookies::remove(&page, move |c| crate::workspaces::own_cookie(c, &url));
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -314,6 +353,15 @@ pub async fn server_sign_out(app: AppHandle, server: String) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_server_s_pages_may_ask_what_agentes_chat_s_may() {
+        let file: serde_json::Value = serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
+        let listed: Vec<&str> = file["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        assert_eq!(listed, MAIN_PERMISSIONS);
+        // The notification plugin's stand-in asks this as every page loads: refused, it was an unhandled rejection.
+        assert!(MAIN_PERMISSIONS.contains(&"notification:allow-is-permission-granted"));
+    }
 
     #[test]
     fn addresses_the_app_may_open() {
@@ -347,6 +395,10 @@ mod tests {
         assert!(page_path("/login"));
         assert!(page_path("/signup"));
         assert!(page_path("/onboarding"));
+        assert!(page_path("/login?add=1"));
+        assert!(page_path("/?as=u_1-a"));
+        assert!(!page_path("/?as="));
+        assert!(!page_path("/?as=u1&next=//evil.example"));
         assert!(page_path(&format!("/desktop/handover#token={token}")));
         assert!(page_path(&format!("/owner#claim={token}")));
         assert!(!page_path("/desktop/handover#token=short"));
