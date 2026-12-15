@@ -250,8 +250,7 @@ export function AnswerWords({ text }: { text: string }) {
  * Decided (`answer`), it is the same card: its first line says it in the past ("Asked for your approval"), what was
  * asked stays to read, and one line of how it ended, who did it and when, in that state's color, takes the buttons'
  * place. A card with a `heading` (an approval, a secret) keeps what it is about (its title, where it acts, its preview
- * and "See …", so what was decided is still there to read) and drops what asked (the agent's why, the warning, the
- * buttons).
+ * and "See …", so what was decided is still there to read) and drops what asked (the agent's why, the buttons).
  *
  * While it waits for the viewer it registers with its conversation (`AskRegistryProvider`), so the bar above the
  * composer can say it waits while it is out of view; `data-ask-id` lets "Ver" find it and bring it back.
@@ -270,7 +269,6 @@ export function RequestCard({
   close,
   lead,
   heading,
-  warning,
   more,
   moreName,
   headless: headlessProp = false,
@@ -322,8 +320,6 @@ export function RequestCard({
    * how it ended.
    */
   heading?: { title: ReactNode; where?: ReactNode; mark?: ReactNode };
-  /** The one warning worth saying before deciding (production, leaving the company), on a line of its own. */
-  warning?: { text: ReactNode; icon: IconName; tone: "warn" | "quiet" };
   /** "Ver …" right under the preview, with no object line: it opens `details` in the preview's place. */
   more?: string;
   /** What a screen reader calls `more` when its words alone ("Details") would read like another button of the page. */
@@ -561,12 +557,6 @@ export function RequestCard({
       )}
       {heading && why}
       {inChat && waiting && <div className="rq__waits">{waiting}</div>}
-      {!folded && warning && (
-        <p className={cx("rq__warning", !inChat && "ac-iconline")} data-tone={warning.tone}>
-          {!inChat && <Icon name={warning.icon} size={14} />}
-          <span>{warning.text}</span>
-        </p>
-      )}
       {preview && !(open && details) && <div className="rq__preview">{preview}</div>}
       {opens && !inChat && (
         <RequestMore open={open} onClick={toggle} name={hideDetails ?? moreName}>

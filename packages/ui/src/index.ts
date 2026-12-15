@@ -121,6 +121,7 @@ export {
   type CallControlsWords,
 } from "./components/CallControls";
 export { CallTile, type CallTileProps, type CallTileState } from "./components/CallTile";
+export { CallTileSky } from "./components/CallTileSky";
 export { CardHorizon, horizonCrest, horizonHeight, horizonTones } from "./components/CardHorizon";
 export { type CardCut, CardMore, useCardCut } from "./components/CardMore";
 export { Carousel, type CarouselProps } from "./components/Carousel";
@@ -281,6 +282,7 @@ export {
   MessageVia,
 } from "./components/Message";
 export { stopPlayback } from "./components/media-playback";
+export { NightGround } from "./components/NightGround";
 export {
   type OptionLinkItem,
   OptionLinks,
@@ -580,6 +582,7 @@ export {
   startSky,
 } from "./sky/engine";
 export { FORMING_LOOP_S, formingField } from "./sky/forming";
+export { agentNight, type NightMode, type NightState, nightTones } from "./sky/night";
 export { teamGround, teamSky } from "./sky/team";
 export {
   agentTones,
