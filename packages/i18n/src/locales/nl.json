@@ -5727,6 +5727,11 @@
     "askPlainOther": "Ik heb een akkoord nodig om door te gaan:",
     "seeDetails": "Details bekijken",
     "hideDetails": "Details verbergen",
+    "trigger": {
+      "from": "Antwoord op {{name}}",
+      "plain": "Antwoord op een bericht",
+      "open": "Openen in het gesprek"
+    },
     "command": "Opdracht",
     "commandIn": "Opdracht in {{language}}",
     "notNow": "Niet nu",
@@ -7300,13 +7305,47 @@
       "action": "{{name}} archiveren",
       "action_female": "{{name}} archiveren",
       "button": "Archiveren",
-      "help": "Verdwijnt uit de lijst met agents en uit de kanalen, en routines stoppen. Gesprekken, geheugen en geschiedenis blijven bewaard.",
+      "help": "Verlaat het team. Jij kiest wie de routines, taken en kanalen overneemt. Gesprekken en geheugen blijven bewaard.",
       "title": "{{name}} archiveren?",
       "title_female": "{{name}} archiveren?",
       "text": "{{name}} verdwijnt uit de lijst met agents en uit de kanalen, en routines stoppen. Gesprekken, geheugen en geschiedenis blijven bewaard.",
       "text_female": "{{name}} verdwijnt uit de lijst met agents en uit de kanalen, en routines stoppen. Gesprekken, geheugen en geschiedenis blijven bewaard.",
       "done": "{{name}} is gearchiveerd.",
-      "done_female": "{{name}} is gearchiveerd."
+      "done_female": "{{name}} is gearchiveerd.",
+      "intro": "{{name}} verlaat het team. Kies wat er gebeurt met wat van hem afhangt.",
+      "intro_female": "{{name}} verlaat het team. Kies wat er gebeurt met wat van haar afhangt.",
+      "alone": "{{name}} verlaat het team. Niets hangt van hem af.",
+      "alone_female": "{{name}} verlaat het team. Niets hangt van haar af.",
+      "kept": "Blijft bewaard: geheugen, gesprekken, apps, sleutels, de computer en de aanmelding. Alles komt terug als je het uit het archief haalt.",
+      "handTo": "Overdragen aan {{name}}",
+      "takesOver": "{{name}} neemt het over",
+      "keepPaused": "Gepauzeerd laten",
+      "unassigned": "Niet toewijzen",
+      "nobody": "Niemand",
+      "who": "Wie neemt het over: {{group}}",
+      "routinesKept_one": "{{count}} routine blijft gepauzeerd.",
+      "routinesKept_other": "{{count}} routines blijven gepauzeerd.",
+      "groups": {
+        "routines": "Routines",
+        "widgets": "Dashboardwidgets",
+        "tasks": "Open taken",
+        "channels": "Kanalen",
+        "approvals": "Wacht op goedkeuring"
+      },
+      "widgetsOn_one": "Op het dashboard {{boards}}",
+      "widgetsOn_other": "Op de dashboards {{boards}}",
+      "widgetsAny": "Op de dashboards van de werkruimte",
+      "channelsLeads": "Leidt {{channels}}",
+      "channelsAnswers": "Werkt in {{channels}}",
+      "channelsBoth": "Leidt {{leads}} en werkt in {{answers}}",
+      "approvalsText": "Verzoeken waar nog niemand over besliste",
+      "surfacesText_one": "{{accounts}} antwoordt niet meer",
+      "surfacesText_other": "{{accounts}} antwoorden niet meer",
+      "outcome": {
+        "widgets": "Gaan mee met de routines",
+        "approvals": "Worden geannuleerd",
+        "surfaces": "Blijft gepauzeerd"
+      }
     },
     "delete": {
       "action": "{{name}} verwijderen",
@@ -11241,7 +11280,10 @@
     "confirmed": "Afspraak gemaakt en uitnodigingen verstuurd.",
     "proposalDismissed": "Voorstel afgewezen",
     "proposalWaits": "{{name}} bevestigt deze afspraak.",
+    "organizer": "Georganiseerd door {{name}}",
+    "deleteAsk": "Deze afspraak verwijderen?",
     "rsvp": {
+      "going": "Ga je?",
       "accept": "Ik kom",
       "decline": "Ik kom niet",
       "accepted": "komt",
@@ -11293,7 +11335,13 @@
       "endTime": "Einde",
       "timeInvalid": "Het einde moet na het begin liggen.",
       "repeat": "Herhalen",
+      "noRepeat": "Herhaalt niet",
+      "customRepeat": "Aangepaste herhaling",
+      "applyRepeat": "Herhaling toepassen",
       "participants": "Deelnemers",
+      "addGuest": "Toevoegen",
+      "addLocation": "Locatie of link toevoegen",
+      "addDescription": "Beschrijving toevoegen",
       "participantsSearch": "Mensen en agents zoeken",
       "participantsEmpty": "Niemand met die naam.",
       "location": "Locatie of link",
@@ -14325,9 +14373,14 @@
     "s3": "Je eigen opslag",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 of een andere S3-compatibele dienst.",
     "current": "In gebruik",
+    "split": {
+      "files": "Bestanden",
+      "computer": "Computer van de werkruimte"
+    },
     "computer": {
       "title": "Computer van de werkruimte",
       "used": "{{used}} van {{size}} in gebruik",
+      "inUse": "{{used}} in gebruik",
       "bar": "Schijf van de computer van de werkruimte",
       "measuring": "Meten wat de ruimte inneemt.",
       "part": {
@@ -14341,7 +14394,7 @@
       },
       "full": "Bijna vol, nog {{free}} over. Een agent kan caches en tijdelijke bestanden legen en verwijderen wat niemand meer gebruikt.",
       "ask": "Maak ruimte vrij op de computer van de werkruimte: leeg caches en tijdelijke bestanden (pakketbeheerders, browsers, buildtools), node_modules-mappen en container-images die niemand gebruikt, en vertel me daarna wat verder de meeste ruimte inneemt.",
-      "bigger": "Een ander abonnement heeft een schijf van {{gb}} GB."
+      "bigger": "Een ander abonnement heeft {{gb}} GB opslag."
     },
     "usage": {
       "files": "{{size}} aan bestanden",
@@ -17887,7 +17940,8 @@
       "undoForbidden": "Alleen de persoon voor wie de agent werkte, zijn eigenaar of een beheerder kan dit ongedaan maken.",
       "undoSkillsAdmins": "Alleen wie de agent mag bewerken, kan een wijziging in de skills ongedaan maken of opnieuw doen.",
       "ownerBoth": "De eigenaar is een persoon of een rol, niet allebei. Kies er één.",
-      "ownerRoleUnknown": "Die rol bestaat niet meer in deze werkruimte. Kies een andere eigenaar."
+      "ownerRoleUnknown": "Die rol bestaat niet meer in deze werkruimte. Kies een andere eigenaar.",
+      "archiveSuccessor": "Kies een agent uit het team aan wie je dit kunt overdragen."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",
@@ -22493,7 +22547,7 @@
     "planMonth": "{{plan}}, maandelijks",
     "planYear": "{{plan}}, jaarlijks",
     "people": "Mensen",
-    "files": "Bestanden",
+    "storage": "Opslag",
     "usedOf": "{{used}} van {{limit}}",
     "seatsPaid_one": "{{count}} betaalde plek",
     "seatsPaid_other": "{{count}} betaalde plekken",
@@ -24170,12 +24224,12 @@
     "onMonth": "Je zit op {{plan}}, maandelijks",
     "onYear": "Je zit op {{plan}}, jaarlijks",
     "room": {
-      "both_one": "Ruimte voor {{people}} persoon en {{files}} aan bestanden.",
-      "both_other": "Ruimte voor {{people}} mensen en {{files}} aan bestanden.",
-      "people_one": "Ruimte voor {{people}} persoon, zonder limiet op bestanden.",
-      "people_other": "Ruimte voor {{people}} mensen, zonder limiet op bestanden.",
-      "files": "Ruimte voor {{files}} aan bestanden, zonder limiet op mensen.",
-      "none": "Geen limiet op mensen of bestanden."
+      "both_one": "Ruimte voor {{people}} persoon en {{files}} opslag.",
+      "both_other": "Ruimte voor {{people}} mensen en {{files}} opslag.",
+      "people_one": "Ruimte voor {{people}} persoon, zonder limiet op opslag.",
+      "people_other": "Ruimte voor {{people}} mensen, zonder limiet op opslag.",
+      "files": "Ruimte voor {{files}} opslag, zonder limiet op mensen.",
+      "none": "Geen limiet op mensen of opslag."
     },
     "computer": {
       "on": "Je computer staat aan.",
@@ -26275,7 +26329,6 @@
       "place": "Spraakgesprek in {{place}}",
       "dm": "Spraakoproep",
       "decline": "Weigeren",
-      "reply": "Antwoorden",
       "answer": "Opnemen"
     },
     "stillHere": {

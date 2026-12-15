@@ -690,6 +690,7 @@
       "settings.sounds.volumeNormal"
     ],
     "fr": [
+      "agentPage.archive.groups.routines",
       "callRecap.minutes",
       "chat.consultPair.exchangeQuestion",
       "ask.card.question",
@@ -2254,6 +2255,7 @@
       "settings.sounds.volume"
     ],
     "nl": [
+      "agentPage.archive.groups.routines",
       "call.voiceWords.warm",
       "callRecap.transcript",
       "aiHub.detail.agents",
