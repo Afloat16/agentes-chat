@@ -1208,10 +1208,9 @@ describe("Calendário", () => {
     await click(screen().getByRole("button", { name: "Daily de produto, 10:00–11:00" }));
     await settle(2);
     const details = screen().getByRole("region", { name: "Daily de produto" });
-    // Whose it is, first: who made it, their face and name.
-    const owner = details.firstElementChild as HTMLElement;
-    expect(owner.querySelector(".ac-who > .ac-avatar")?.getAttribute("data-kind")).toBe("person");
-    expect(owner.querySelector(".ac-who > b")?.textContent).toBe("Walter");
+    expect(within(details).getByRole("heading", { name: "Daily de produto" })).toBeTruthy();
+    const owner = within(details).getByText("Organizado por Walter");
+    expect(owner.parentElement?.querySelector(".ac-avatar")?.getAttribute("data-kind")).toBe("person");
     expect(within(details).getByRole("button", { name: "Editar" })).toBeTruthy();
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await settle(2);

@@ -3042,6 +3042,23 @@
       }
     },
     /**
+     * A title and its count (`.ac-titlecount`: "Tarefas abertas 3"): one line at any width, the count whole beside the
+     * title. The title gives way first (an ellipsis); a count under its title, or cut, reads as a stray number.
+     */
+    titlecount(out) {
+      for (const el of document.querySelectorAll(".ac-titlecount")) {
+        if (!seen(el)) continue;
+        const kids = [...el.children].filter(seen);
+        const count = kids.at(-1);
+        if (kids.length < 2 || !count) continue;
+        const box = el.getBoundingClientRect();
+        const c = count.getBoundingClientRect();
+        const top = Math.min(...[...kids[0].getClientRects()].map((r) => r.top));
+        const cut = c.right > box.right + 0.5 || count.scrollWidth > count.clientWidth + 0.5;
+        if (Math.abs(c.top - top) > 2 || cut) out.push({ rule: "titlecount", node: el, el: sig(el), text: words(el) });
+      }
+    },
+    /**
      * Words a background is clipped to (`background-clip: text`, a light running across them) are that box's own:
      * WebKit (Safari, the Mac app's window) leaves out of the clip the words of a box inside it that it draws apart (an
      * inline-block, or a box while it animates), and words with no colour of their own then show as a gap. The check

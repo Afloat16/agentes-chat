@@ -314,6 +314,23 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
   align-items: flex-start;
   gap: 8px;
 }
+/* A title and its count ("Open tasks 3"): one line at any width. The title gives way with an ellipsis as a last
+   resort, never the count; the geometry rule `titlecount` holds it. */
+.ac-titlecount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+.ac-titlecount > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ac-titlecount > :not(:first-child) {
+  flex: none;
+}
 .ac-iconline > :first-child {
   flex: none;
   /* Browsers without the lh unit: the page's 22px line. */
@@ -5850,7 +5867,8 @@ html:not([data-pointer]) .ac-date__day:focus-visible {
 .ac-token {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  --token-gap: var(--space-1h);
+  gap: var(--token-gap);
   height: 28px;
   padding: 0 var(--token-px);
   border: 1px solid var(--line);
@@ -5859,8 +5877,7 @@ html:not([data-pointer]) .ac-date__day:focus-visible {
   font-size: 13px;
   color: var(--ink);
   --token-px: 10px;
-  /* The ✕ draws 8 of its button's 20 and fills the rest on hover: pulled out by that spare, it reads as far from the
-     edge as the words at the other end, and as near the words as a label's gap. */
+  /* The ✕ draws 8 of its button's 20. Its spare room counts towards the end padding. */
   --token-x-spare: 6px;
 }
 /* Never wider than the list: a long one (an e-mail address on a phone or in the agent's panel) ends in "…", its ✕
@@ -5885,7 +5902,8 @@ html:not([data-pointer]) .ac-date__day:focus-visible {
 }
 .ac-token__remove {
   flex: none;
-  margin-inline: calc(-1 * var(--token-x-spare) + 2px) calc(-1 * var(--token-x-spare));
+  /* Leave the same clear gap before the button in both token sizes. */
+  margin-inline: calc(var(--space-1) - var(--token-gap)) calc(-1 * var(--token-x-spare));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5918,7 +5936,7 @@ html:not([data-pointer]) .ac-token__remove:focus-visible {
 /* Inside a field (a search's filters): low enough to stay clear of its top and bottom, square-ish to read as the
    field's own. */
 .ac-token--sm {
-  gap: 4px;
+  --token-gap: var(--space-1);
   height: 22px;
   border-radius: var(--radius-xs);
   font-size: var(--text-xs);
@@ -11707,6 +11725,23 @@ html:not([data-pointer]) .ac-tools__via:focus-visible {
   background: var(--raised);
   box-shadow: var(--e1), var(--top);
 }
+/* A custom repeat dialog already supplies the surface and padding. */
+.ac-recur--event {
+  padding: 0;
+  box-shadow: none;
+  background: none;
+}
+.ac-recur--event .ac-recur__period {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ac-recur__business {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink2);
+  cursor: pointer;
+}
 .ac-recur__summary {
   margin: 0;
   font-weight: 600;
@@ -14635,6 +14670,25 @@ label.ac-setrow__title {
   flex: none;
   max-width: 100%;
   margin-left: auto;
+}
+/* A lone select at the end grows to the row's whole width once it goes under the words (a control is as wide as its
+   stack), and keeps its own width beside them: the words take a line's spare room first, by a grow far over its. */
+.ac-setrow:has(> .ac-setrow__end > .ac-select:only-child) > .ac-setrow__text {
+  flex-grow: 9999;
+}
+.ac-setrow__end:has(> .ac-select:only-child),
+.ac-setrow__end > .ac-select:only-child {
+  flex: 1 1 auto;
+}
+/* `fit` (`SettingRow`): the end beside the words only while the title and each line under it fit on one line there;
+   else it takes its own line under them, from their start edge (a lone select across the row). Decided by the
+   content at any width, never a breakpoint: a phone's group never has its choice fight its title for one line. */
+.ac-setrow--fit > .ac-setrow__text {
+  flex: 9999 1 content;
+}
+.ac-setrow--fit > .ac-setrow__end {
+  flex: 1 1 auto;
+  justify-content: flex-start;
 }
 /* A value before its control (the plan a row uses: its logo and name). */
 .ac-setrow__value {

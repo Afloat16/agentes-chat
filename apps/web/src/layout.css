@@ -3326,12 +3326,6 @@ html:not([data-pointer]) .table-card__more:focus-visible {
     padding-right: 16px;
   }
 }
-.actor-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
 .issue-label {
   margin-left: 0;
   background: var(--tray, var(--surface-sunken));
@@ -11451,6 +11445,25 @@ html:not([data-pointer]) .agp-subnav__item:focus-visible {
   margin: 0 0 16px;
   padding: 0;
   list-style: none;
+  color: var(--ink2);
+}
+/* Archiving an agent: what depends on it, a group a row, then what stays. */
+.agp-archive {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.agp-archive__count {
+  font-weight: 400;
+  color: var(--muted);
+}
+.agp-archive__outcome {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+}
+.agp-archive__kept {
+  margin: 0;
   color: var(--ink2);
 }
 /* The save bar and its list of changes */
