@@ -4587,6 +4587,9 @@
   "desktopNotice.secret_request": {
     "value": "An agent needs a secret from you"
   },
+  "desktopNotice.call_incoming": {
+    "value": "Incoming call"
+  },
   "desktopNotice.waiting": {
     "value": "Something is waiting for you"
   },
@@ -42279,6 +42282,15 @@
   "errors.call.agentNotMember": {
     "value": "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first."
   },
+  "errors.call.personNotHere": {
+    "value": "Only the people in this conversation join its call. Call anyone else from a channel you share."
+  },
+  "errors.call.personNotMember": {
+    "value": "{{personName}} isn't in this channel, and only its creator or an admin can add people. Ask one of them to add {{personName}} first."
+  },
+  "errors.call.personSelf": {
+    "value": "You're in this call already."
+  },
   "errors.surface.off": {
     "value": "Linking chat apps was turned off. Reload to see your settings as they are now."
   },
@@ -63470,10 +63482,31 @@
     "value": "Share your screen"
   },
   "call.invite": {
-    "value": "Invite an agent"
+    "value": "Invite"
+  },
+  "call.inviteTitle": {
+    "value": "Invite to the call"
   },
   "call.inviteNone": {
-    "value": "Every agent you can call is already here."
+    "value": "Everyone you can call is already here."
+  },
+  "call.inviteSearch": {
+    "value": "Search people and agents"
+  },
+  "call.inviteEmpty": {
+    "value": "No one matches “{{q}}”"
+  },
+  "call.invitePeople": {
+    "value": "People"
+  },
+  "call.inviteAgents": {
+    "value": "Agents"
+  },
+  "call.inviteJoins": {
+    "value": "Not in this channel yet"
+  },
+  "call.ringing": {
+    "value": "Ringing"
   },
   "call.inProgress": {
     "value": "Call in progress"

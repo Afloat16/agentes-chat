@@ -629,7 +629,8 @@ async function mayAnswer(db: Database, userId: string, orgId: string, channelId:
     await requireCaller(db, userId, orgId, channelId);
     return true;
   } catch (error) {
-    if (error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof ConflictError) return false;
+    if (error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof ConflictError)
+      return false;
     throw error;
   }
 }

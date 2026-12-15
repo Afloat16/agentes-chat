@@ -3457,8 +3457,8 @@
     "leave": "Esci",
     "captionsOn": "Mostra sottotitoli",
     "captionsOff": "Nascondi sottotitoli",
-    "inviteAgent": "Invita un agente",
-    "inviteTitle": "Invita un agente alla chiamata",
+    "inviteAgent": "Invita",
+    "inviteTitle": "Invita alla chiamata",
     "you": "Tu",
     "speaking": "{{name}} sta parlando",
     "chip": {

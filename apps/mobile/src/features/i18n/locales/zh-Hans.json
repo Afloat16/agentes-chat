@@ -3199,8 +3199,8 @@
     "leave": "离开",
     "captionsOn": "显示字幕",
     "captionsOff": "隐藏字幕",
-    "inviteAgent": "邀请智能体",
-    "inviteTitle": "邀请智能体加入通话",
+    "inviteAgent": "邀请",
+    "inviteTitle": "邀请加入通话",
     "you": "你",
     "speaking": "{{name}} 正在说话",
     "chip": {

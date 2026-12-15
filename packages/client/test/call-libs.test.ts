@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
 import { callIdentity, callRecapOf, parseCallIdentity, recapCanMakeTasks, transcriptTurns } from "../src/lib/call-card";
-import { callInvitees } from "../src/lib/call-invite";
 import { applyFaceEvent, FACE_IDLE, gazeToward, parseCaption, parseFaceEvent, rmsOfBytes } from "../src/lib/call-faces";
 import {
   CALL_IDLE_LEAVE_MS,
@@ -13,6 +12,7 @@ import {
   callIdleStage,
   callIdleStart,
 } from "../src/lib/call-idle";
+import { callInvitees } from "../src/lib/call-invite";
 import { CAPTIONS_KEPT, createCallStore, peopleIn, withCaption } from "../src/lib/call-store";
 
 describe("call idle", () => {

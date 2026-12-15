@@ -3709,8 +3709,9 @@ export const featureKeysEn = {
     leave: "Leave",
     captionsOn: "Show captions",
     captionsOff: "Hide captions",
-    inviteAgent: "Invite an agent",
-    inviteTitle: "Invite an agent to the call",
+    /** The call's ⋯ menu: people and agents. */
+    inviteAgent: "Invite",
+    inviteTitle: "Invite to the call",
     you: "You",
     speaking: "{{name}} is speaking",
     chip: {

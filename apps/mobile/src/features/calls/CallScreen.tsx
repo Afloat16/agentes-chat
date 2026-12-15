@@ -1,3 +1,5 @@
+import { useChannelMembers, useChannels } from "@agenteschat/client";
+import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -33,7 +35,7 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { useCallPlace, useJoinCall } from "./entry";
-import { agentsIn, callClock, callerOf, columnsFor, identityOf, ringsHere, tilesOf, voiceBackOn } from "./logic";
+import { callClock, callerOf, columnsFor, identityOf, ringsHere, tilesOf, voiceBackOn } from "./logic";
 import { CallTile, RoundControl } from "./parts";
 import { useCall, useCalls } from "./queries";
 import {
@@ -56,7 +58,7 @@ const CAPTION_FACE = 20;
  * A call, over everything (ADR 0297): it rings here (Answer, Message, Decline), it is on and this phone may join it, this
  * phone is in it (the stage), or it ended. Pulled down, the call goes on and the line over the tabs brings it back.
  */
-export function CallScreen({ callId }: { callId: string }) {
+export function CallScreen({ callId, answer = false }: { callId: string; answer?: boolean }) {
   const session = useCallSession();
   const mine = session?.callId === callId ? session : null;
   const call = useCall(callId);
@@ -66,12 +68,12 @@ export function CallScreen({ callId }: { callId: string }) {
   if (mine) return <Ended session={mine} />;
   if (call.isPending) return <SheetSurface>{null}</SheetSurface>;
   if (!call.data) return <SheetSurface>{<LoadFailed onRetry={() => void call.refetch()} />}</SheetSurface>;
-  if (ringsHere(call.data, meId)) return <Ring call={call.data} meId={meId} />;
+  if (ringsHere(call.data, meId)) return <Ring call={call.data} meId={meId} answer={answer} />;
   if (call.data.state === "live") return <Join call={call.data} />;
   return <Ended session={null} />;
 }
 
-function Ring({ call, meId }: { call: CallView; meId: string }) {
+function Ring({ call, meId, answer }: { call: CallView; meId: string; answer: boolean }) {
   const { t, i18n } = useTranslation();
   const calls = useCalls();
   const orgId = useOrgId();
@@ -82,6 +84,13 @@ function Ring({ call, meId }: { call: CallView; meId: string }) {
   const caller = callerOf(call, meId);
   const name = caller ? dir.nameOf({ type: caller.kind, id: caller.id }) : "";
   const place = useCallPlace(call.channelId);
+  // Answer pressed on the notification: answered once, as the screen opens.
+  const answered = useRef(false);
+  useEffect(() => {
+    if (!answer || answered.current) return;
+    answered.current = true;
+    void join(call.id, call.channelId);
+  }, [answer, join, call.id, call.channelId]);
   useEffect(() => {
     playSound("ring");
     haptics.warning();
@@ -241,6 +250,8 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const toast = useToast();
   const meId = useMeId() ?? "";
   const place = useCallPlace(session.channelId);
+  const members = useChannelMembers(orgId, session.channelId);
+  const channel = useChannels(orgId).data?.find((c) => c.id === session.channelId);
   const [width, setWidth] = useState(0);
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
@@ -267,25 +278,43 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   }, [session.idle]);
 
   const openChat = () => router.push(`/chat/${session.channelId}?end=1`);
+  // As the web's dialog: the conversation's people, then the agents, under one search; a person rings on every device
+  // of theirs, an agent joins. No empty sheet when everyone is here.
   const invite = async () => {
-    const inCall = agentsIn(call);
-    const options = dir.agents
-      .filter((a) => !a.former && !inCall.has(a.id))
-      .map((a) => ({
-        key: a.id,
+    const choices = callInvitees({
+      me: meId,
+      people: [...dir.memberById.values()],
+      agents: dir.agents.filter((a) => !a.former),
+      members: members.data,
+      mayAdd: channel?.can?.manage === true,
+      participants: call?.participants ?? [],
+    });
+    const options = [
+      ...choices.people.map((p) => ({
+        key: `person:${p.userId}`,
+        label: p.name,
+        ...(p.joins ? { sub: t("call.inviteJoins") } : {}),
+        leading: { kind: "person" as const, userId: p.userId },
+        section: t("call.invitePeople"),
+      })),
+      ...choices.agents.map((a) => ({
+        key: `agent:${a.id}`,
         label: a.name,
         ...(a.role.trim() ? { sub: a.role.trim() } : {}),
         leading: { kind: "agent" as const, agentId: a.id },
-      }));
-    // As the web's dialog: a search over every list of agents, and no empty sheet when they are all here.
+        section: t("call.inviteAgents"),
+      })),
+    ];
     if (options.length === 0) {
       toast({ title: t("call.inviteNone") });
       return;
     }
-    const agentId = await pickOne({ title: t("mobile.phoneCall.inviteTitle"), options, search: true });
-    if (!agentId) return;
+    const picked = await pickOne({ title: t("mobile.phoneCall.inviteTitle"), options, search: true });
+    if (!picked) return;
+    const [kind, id = ""] = picked.split(":");
     try {
-      await calls.addAgent(orgId, session.callId, agentId);
+      if (kind === "person") await calls.invitePerson(orgId, session.callId, id);
+      else await calls.addAgent(orgId, session.callId, id);
     } catch (error) {
       toast({ title: errorText(t, error, i18n.language), icon: "x" });
     }
@@ -295,7 +324,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
     const key = await pickOne({
       title: t("mobile.phoneCall.more"),
       options: [
-        { key: "invite", label: t("mobile.phoneCall.inviteAgent"), leading: { kind: "icon", name: "agent" } },
+        { key: "invite", label: t("mobile.phoneCall.inviteAgent"), leading: { kind: "icon", name: "plus" } },
         ...(hasAgent
           ? [
               {

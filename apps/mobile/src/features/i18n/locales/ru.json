@@ -3601,8 +3601,8 @@
     "leave": "Выйти",
     "captionsOn": "Показать субтитры",
     "captionsOff": "Скрыть субтитры",
-    "inviteAgent": "Пригласить агента",
-    "inviteTitle": "Пригласить агента в звонок",
+    "inviteAgent": "Пригласить",
+    "inviteTitle": "Пригласить в звонок",
     "you": "Вы",
     "speaking": "{{name}} говорит",
     "chip": {

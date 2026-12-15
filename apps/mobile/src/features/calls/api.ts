@@ -17,6 +17,8 @@ export interface CallsApi {
   decline(orgId: string, callId: string): Promise<void>;
   activity(orgId: string, callId: string): Promise<void>;
   addAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
+  /** Rings a person into the call on every device of theirs. */
+  invitePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
   transcript(orgId: string, callId: string): Promise<{ items: TranscriptItem[] }>;
   makeTasks(orgId: string, callId: string): Promise<unknown>;
@@ -29,7 +31,7 @@ export interface CallsApi {
 
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
 
-/** The calls over the app's own session, for a server whose shared client doesn't carry them yet. */
+/** The calls over the app's own session. */
 function httpCalls(): CallsApi {
   const request = createRequester({ baseUrl: serverUrl(), fetch: (url, init) => authedFetch(url, init) });
   const call = (orgId: string, callId: string) => `${org(orgId)}/calls/${enc(callId)}`;
@@ -46,6 +48,8 @@ function httpCalls(): CallsApi {
     activity: (orgId, callId) => request(`${call(orgId, callId)}/activity`, { method: "POST", json: {} }),
     addAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents`, { method: "POST", json: { agentId } }),
+    invitePerson: (orgId, callId, userId) =>
+      request(`${call(orgId, callId)}/people`, { method: "POST", json: { userId } }),
     removeAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
     transcript: (orgId, callId) => request(`${call(orgId, callId)}/transcript`),
@@ -58,7 +62,11 @@ function httpCalls(): CallsApi {
   };
 }
 
-/** The shared client's calls when it has them, else the app's own requests to the same routes. */
-export function callsApiOf(api: ApiClient): CallsApi {
-  return (api as ApiClient & { calls?: CallsApi }).calls ?? httpCalls();
+/**
+ * The phone's calls, always its own requests: the shared client's `calls` names them otherwise (`inviteAgent`,
+ * `voicePreviewUrl`) and has no `setAgentVoice`, so taking it made Invite and the voice samples throw. `api` is the
+ * server's client: a new one (another server) makes new requests.
+ */
+export function callsApiOf(_api: ApiClient): CallsApi {
+  return httpCalls();
 }

@@ -290,7 +290,7 @@ describe("the desktop app's notifications", () => {
       kind: "call_incoming",
       waiting: true,
       actors: [{ type: "user", id: "u_ana" }],
-      source: { callId: "call-1", channelId: "c1" },
+      source: { channelId: "c1" },
       latest: {},
     });
     expect(desktopNotice(t, "o1", ringing, undefined, (id) => (id === "u_ana" ? "Ana" : undefined))).toEqual({

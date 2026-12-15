@@ -3199,8 +3199,8 @@
     "leave": "退出",
     "captionsOn": "字幕を表示",
     "captionsOff": "字幕を隠す",
-    "inviteAgent": "エージェントを招待",
-    "inviteTitle": "通話にエージェントを招待",
+    "inviteAgent": "招待",
+    "inviteTitle": "通話に招待",
     "you": "あなた",
     "speaking": "{{name}}が話しています",
     "chip": {
