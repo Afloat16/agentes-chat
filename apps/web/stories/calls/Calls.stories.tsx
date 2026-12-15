@@ -17,6 +17,7 @@ const meta = {
         "calls/ConversationCall.tsx",
         "calls/RecapCard.tsx",
         "calls/VoiceCallsCard.tsx",
+        "calls/CameraCard.tsx",
         "calls/VoiceRoster.tsx",
         "calls/CallTile.tsx",
         "calls/CallButton.tsx",
@@ -137,6 +138,51 @@ export const VoiceCapped: StoryObj = screen(ENG, {
 export const AgentJoining: StoryObj = screen(ENG, {
   state: standup({}, [{ kind: "agent", id: ATLAS_ID, state: "joining", voice: "on" }], [ADA_ID]),
   play: async () => press("Join"),
+});
+
+/** Each agent's room, as Settings › Camera chose it. */
+const rooms = (s: FakeState) => {
+  for (const [id, scene] of [
+    [ADA_ID, "cafe"],
+    [ATLAS_ID, "servers"],
+  ])
+    for (const a of s.agents) if (a.id === id) a.cameraScene = scene;
+  return s;
+};
+
+/** Agents on camera (on by default): Ada in the café laughing at a joke, Atlas in the server room waving hello. */
+export const AgentCameras: StoryObj = screen(ENG, {
+  state: (s) => rooms(standup({ reactions: { [`a:${ADA_ID}`]: "laugh", [`a:${ATLAS_ID}`]: "hello" } })(s)),
+  play: async () => press("Join"),
+});
+
+/** Someone turned Atlas's camera off: its face on its sky again, Ada still on camera. */
+export const AgentCameraOff: StoryObj = screen(ENG, {
+  state: (s) => rooms(standup({ cameraOff: [`a:${ATLAS_ID}`] })(s)),
+  play: async () => press("Join"),
+});
+
+/** An agent tile's right click: turn its camera off for everyone. */
+export const AgentCameraMenu: StoryObj = screen(ENG, {
+  state: (s) => rooms(standup()(s)),
+  play: async () => {
+    await press("Join");
+    const tile = await within(document.body).findByRole("img", { name: /Atlas/ }, { timeout: 5000 });
+    const box = tile.getBoundingClientRect();
+    tile.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: box.left + 40, clientY: box.top + 40 }));
+  },
+});
+
+/** Settings › Camera on the agent's page: every room by kind, the one in use checked and moving. */
+export const AgentCameraSettings: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, {
+  state: (s) => {
+    s.voiceCalls = fakeVoiceCalls();
+    return rooms(s);
+  },
+  play: async () => {
+    const head = await within(document.body).findByRole("heading", { name: "Camera" }, { timeout: 5000 });
+    head.scrollIntoView({ block: "start" });
+  },
 });
 
 /** More agents for "Invite an agent": a long name and role among them, as Ada's but their own. */

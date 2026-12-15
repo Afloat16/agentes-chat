@@ -144,8 +144,9 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         }
       : undefined;
   return (
-    <div ref={setBox} className="call-tile-slot" data-call-identity={member.identity} onContextMenu={onContextMenu}>
+    <div ref={setBox} className="call-tile-slot" data-call-identity={member.identity}>
       <KitCallTile
+        onContextMenu={onContextMenu}
         name={me ? t("call.you") : name}
         state={state}
         chip={chip}
@@ -162,7 +163,9 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
               color={color}
               eyes={lookOf(agent)?.eyes}
               seed={seedOf(member.id)}
-              mode={member.activity === "thinking" ? "thinking" : member.activity === "speaking" ? "speaking" : "listening"}
+              mode={
+                member.activity === "thinking" ? "thinking" : member.activity === "speaking" ? "speaking" : "listening"
+              }
               level={level}
               gaze={gaze}
               nodKey={face?.nodKey}

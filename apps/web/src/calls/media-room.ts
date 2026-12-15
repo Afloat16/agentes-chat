@@ -1,8 +1,8 @@
 import type { CallJoin } from "@agenteschat/client";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
 import {
-  CAPTIONS_TOPIC,
   CAMERA_TOPIC,
+  CAPTIONS_TOPIC,
   FACE_TOPIC,
   packetJson,
   parseCaption,
