@@ -492,6 +492,30 @@ test("a call hears a confidential message only as its stub", async () => {
   await endCall(calls, call.id, "empty");
 });
 
+test("a call's hearing knows the workspace's names, the ones in the call first, archived agents left out", async () => {
+  const room = await channel("names-room");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const away = await addMember(f.db, f.org.id, "member", "Hana Example");
+  const [gone] = await f.db
+    .insert(schema.agents)
+    .values({
+      orgId: f.org.id,
+      name: "Retired Bot",
+      handle: "retired-bot",
+      model: "small-model",
+      archivedAt: new Date(),
+    })
+    .returning();
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const { names } = await voiceContext(calls, call.id, f.agent.id);
+  expect(names.slice(0, 2).sort()).toEqual([f.agent.name, f.owner.name].sort());
+  expect(names).toContain(away.name);
+  expect(names).not.toContain(gone?.name);
+  expect(new Set(names).size).toBe(names.length);
+  await endCall(calls, call.id, "empty");
+});
+
 test("the calls' own model: spoken answers and the recap go to the server's endpoint at its prices, nothing else can", async () => {
   const serverModel = {
     endpoint: { style: "anthropic" as const, baseURL: "https://api.example.com" },
