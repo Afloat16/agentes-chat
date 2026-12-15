@@ -137,6 +137,13 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
   return tiles;
 }
 
+/**
+ * Whether a client's `calls` are the phone's own shape (the picture worlds' fakes): the shared client's name some
+ * routes differently (`inviteAgent`, `voicePreviewUrl`) and have no `setAgentVoice`, so they never stand in.
+ */
+export const phoneCallsShape = (calls: unknown): boolean =>
+  typeof (calls as { addAgent?: unknown } | null | undefined)?.addAgent === "function";
+
 export type TileAction = "hand" | "quiet" | "silence" | "profile" | "remove";
 
 /**

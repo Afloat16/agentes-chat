@@ -17,6 +17,7 @@ import {
   liveCallIn,
   mayMakeTasks,
   offersCall,
+  phoneCallsShape,
   previewLang,
   type RoomMember,
   ringEventOf,
@@ -331,4 +332,11 @@ describe("words and places", () => {
     expect(liveCallIn([{ ...view, state: "ended" }], "dm-1")).toBeNull();
     expect(liveCallIn(undefined, "dm-1")).toBeNull();
   });
+});
+
+test("the phone takes a client's calls only in its own shape, never the shared client's", () => {
+  // The shared client's calls say `inviteAgent`: taking them broke inviting an agent and the voice picker.
+  expect(phoneCallsShape({ inviteAgent: async () => ({}), voicePreviewUrl: () => "" })).toBe(false);
+  expect(phoneCallsShape({ addAgent: async () => ({}) })).toBe(true);
+  expect(phoneCallsShape(undefined)).toBe(false);
 });

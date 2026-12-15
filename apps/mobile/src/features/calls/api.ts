@@ -1,6 +1,7 @@
 import { type ApiClient, createRequester, enc } from "@agenteschat/client";
 import { authedFetch } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
+import { phoneCallsShape } from "./logic";
 import type { CallJoin, CallLook, CallPresence, CallStart, CallView, TranscriptItem, VoiceOption } from "./types";
 
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
@@ -72,6 +73,6 @@ function httpCalls(): CallsApi {
  * and the voice picker on the phone. A test's fake client with the phone's own names still stands in.
  */
 export function callsApiOf(api: ApiClient): CallsApi {
-  const shared = (api as ApiClient & { calls?: Partial<CallsApi> }).calls;
-  return shared && typeof shared.addAgent === "function" ? (shared as CallsApi) : httpCalls();
+  const shared: unknown = (api as { calls?: unknown }).calls;
+  return phoneCallsShape(shared) ? (shared as CallsApi) : httpCalls();
 }
