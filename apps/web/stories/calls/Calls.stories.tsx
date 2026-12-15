@@ -158,9 +158,11 @@ const moreAgents = (s: FakeState) => {
   });
 };
 
-/** #eng's call with only Atlas in it, and more agents in the workspace to invite. */
+/** #eng's call with only Atlas in it, more agents in the workspace to invite, and me managing #eng (I may add people). */
 const toInvite = (s: FakeState) => {
   moreAgents(s);
+  const eng = s.channels.find((c) => c.id === ENG_ID);
+  if (eng) eng.can = { post: true, callAgents: true, manage: true };
   return standup({}, [], [ATLAS_ID])(s);
 };
 

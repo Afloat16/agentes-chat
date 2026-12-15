@@ -102,7 +102,7 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
   const muted =
     member.voice === "capped"
       ? t("call.capped", { name, date: voiceBackOn })
-      : member.kind === "person" && !member.micOn
+      : member.kind === "person" && !member.micOn && !joining
         ? t("call.micOff")
         : undefined;
   const [top, bottom] = agentGradient(color);

@@ -165,6 +165,8 @@ describe("calls in a conversation", () => {
     expect(screen().queryByRole("dialog", { name: "Convidar para a chamada" })).toBeNull();
     const tile = stage().querySelector<HTMLElement>('[data-call-identity="u:u-joao"]');
     expect(tile?.textContent).toContain("Chamando");
+    // Not in the call yet: no microphone to be off.
+    expect(tile?.querySelector('[aria-label="Microfone desligado"]')).toBeNull();
     await click(within(stage()).getByRole("button", { name: "Convidar" }));
     dialog = screen().getByRole("dialog", { name: "Convidar para a chamada" });
     expect(within(dialog).queryByRole("button", { name: /João/ })).toBeNull();
