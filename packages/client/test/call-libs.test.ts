@@ -80,6 +80,14 @@ describe("call faces", () => {
     expect(applyFaceEvent(s, { k: "expr", e: "happy", ms: 1500 }, 100).happyUntil).toBe(1600);
   });
 
+  test("a reaction is one the camera knows, and the same one twice plays twice", () => {
+    expect(parseFaceEvent({ k: "react", r: "laugh" })).toEqual({ k: "react", r: "laugh" });
+    expect(parseFaceEvent({ k: "react", r: "dance" })).toBeNull();
+    let s = applyFaceEvent(FACE_IDLE, { k: "react", r: "hello" }, 0);
+    s = applyFaceEvent(s, { k: "react", r: "hello" }, 0);
+    expect(s.reaction).toEqual({ id: "hello", key: 2 });
+  });
+
   test("gaze points at the other tile, straight out at me, nowhere for nobody", () => {
     const from = { x: 0, y: 0, width: 100, height: 100 };
     expect(gazeToward(from, { x: 200, y: 0, width: 100, height: 100 })).toEqual([1, 0]);

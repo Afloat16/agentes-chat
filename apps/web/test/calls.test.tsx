@@ -89,6 +89,26 @@ describe("calls in a conversation", () => {
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
   });
 
+  test("an agent's camera is on by default in its room; its tile's right click turns it off and back on", async () => {
+    const state = withCall(seedState());
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) ada.cameraScene = "lighthouse";
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const tile = () => stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`) as HTMLElement;
+    expect(within(tile()).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
+    const menu = async () => {
+      await act(async () => void fireEvent.contextMenu(tile(), { clientX: 40, clientY: 60 }));
+      await settle(4);
+    };
+    await menu();
+    await click(screen().getByRole("menuitem", { name: "Desligar a câmera de Ada" }));
+    expect(within(tile()).queryByRole("img", { name: /Câmera de Ada/ })).toBeNull();
+    await menu();
+    await click(screen().getByRole("menuitem", { name: "Ligar a câmera de Ada" }));
+    expect(within(tile()).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
+  });
+
   test("captions turned off and back on open on the newest line", async () => {
     const lines = Array.from({ length: 12 }, (_, i) => ({
       id: `k${i}`,

@@ -2,6 +2,7 @@ import type { CallJoin } from "@agenteschat/client";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
 import {
   CAPTIONS_TOPIC,
+  CAMERA_TOPIC,
   FACE_TOPIC,
   packetJson,
   parseCaption,
@@ -28,8 +29,9 @@ function memberOf(p: Participant): CallMember | null {
     id: who.id,
     speaking: p.isSpeaking,
     micOn: p.isMicrophoneEnabled,
-    cameraOn: p.isCameraEnabled,
+    cameraOn: agent ? p.attributes.camera !== "off" : p.isCameraEnabled,
     screenOn: p.isScreenShareEnabled,
+    scene: agent ? (p.attributes.scene ?? null) : null,
     activity: agent ? (ACTIVITIES.has(state) ? (state as CallAgentActivity) : "listening") : null,
     voice: agent ? (p.attributes.voice === "capped" ? "capped" : "on") : null,
   };
@@ -183,6 +185,10 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
         room.off(RoomEvent.TrackSubscribed, tryAttach).off(RoomEvent.LocalTrackPublished, tryAttach);
         track?.detach(el);
       };
+    },
+    async setAgentCamera(agentId, on) {
+      const data = new TextEncoder().encode(JSON.stringify({ agentId, on }));
+      await room.localParticipant.publishData(data, { reliable: true, topic: CAMERA_TOPIC });
     },
     level: levelRef,
     disconnect() {

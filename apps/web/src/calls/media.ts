@@ -26,6 +26,8 @@ export interface CallMedia {
   setScreen(on: boolean): Promise<void>;
   /** Shows a participant's camera or screen in a `<video>`; returns the detach. */
   attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
+  /** Asks the voice service to turn an agent's camera on or off for everyone in the call. */
+  setAgentCamera(agentId: string, on: boolean): Promise<void>;
   /** The smoothed level (0..1) of a participant's voice, read by the faces' loop; never React state. */
   level(identity: string): { current: number };
   disconnect(): void;

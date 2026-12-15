@@ -1,13 +1,29 @@
+import { cameraSceneName } from "@agenteschat/client/lib/call-card";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
-import { type AgentState, CallTileSky, CallTile as KitCallTile, playAgentReaction } from "@agenteschat/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  AgentCamera,
+  type AgentState,
+  CallTileSky,
+  cameraSceneMeta,
+  CallTile as KitCallTile,
+  playAgentReaction,
+} from "@agenteschat/ui";
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { openContextMenu } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useCallState, useCalls } from "./CallProvider";
+
+/** A small number per agent, so two cameras never move in step. */
+const seedOf = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
+  return h / 97;
+};
 
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
@@ -104,8 +120,31 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         ? t("call.micOff")
         : undefined;
   const level = calls?.level(member.identity);
+  // An agent's camera is on unless someone turned it off: its room (this call's, else its own) with its face in it.
+  const camera = member.kind === "agent" && member.cameraOn && !joining;
+  const scene = cameraSceneMeta(member.scene) ?? cameraSceneMeta(agent?.cameraScene);
+  const onContextMenu =
+    member.kind === "agent" && calls && !joining
+      ? (e: MouseEvent) => {
+          e.preventDefault();
+          openContextMenu(
+            e.clientX,
+            e.clientY,
+            [
+              {
+                kind: "item",
+                id: "call.camera",
+                label: member.cameraOn ? t("call.cameraOffFor", { name }) : t("call.cameraOnFor", { name }),
+                icon: member.cameraOn ? "cameraOff" : "camera",
+                run: () => calls.setAgentCamera(member.id, !member.cameraOn),
+              },
+            ],
+            e.target,
+          );
+        }
+      : undefined;
   return (
-    <div ref={setBox} className="call-tile-slot" data-call-identity={member.identity}>
+    <div ref={setBox} className="call-tile-slot" data-call-identity={member.identity} onContextMenu={onContextMenu}>
       <KitCallTile
         name={me ? t("call.you") : name}
         state={state}
@@ -114,7 +153,25 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         color={member.kind === "agent" ? color : undefined}
         muted={muted}
         backdrop={member.kind === "agent" ? <CallTileSky color={color} state={state} level={level} /> : undefined}
-        video={showVideo ? <video ref={video} autoPlay playsInline muted /> : undefined}
+        video={
+          showVideo ? (
+            <video ref={video} autoPlay playsInline muted />
+          ) : camera ? (
+            <AgentCamera
+              scene={scene?.id ?? "office"}
+              color={color}
+              eyes={lookOf(agent)?.eyes}
+              seed={seedOf(member.id)}
+              mode={member.activity === "thinking" ? "thinking" : member.activity === "speaking" ? "speaking" : "listening"}
+              level={level}
+              gaze={gaze}
+              nodKey={face?.nodKey}
+              nodAmp={face?.nodAmp}
+              reaction={face?.reaction}
+              label={t("call.cameraOf", { name, scene: cameraSceneName(t, scene?.id) })}
+            />
+          ) : undefined
+        }
         face={
           member.kind === "agent" ? (
             <AgentAvatar

@@ -15999,6 +15999,204 @@
   "agentPage.voice.looks.expressive": {
     "value": "Expressive"
   },
+  "agentPage.camera.title": {
+    "value": "Camera"
+  },
+  "agentPage.camera.sub": {
+    "value": "The room {{name}} shows on camera in calls."
+  },
+  "agentPage.camera.kinds.home": {
+    "value": "Home"
+  },
+  "agentPage.camera.kinds.offices": {
+    "value": "Offices"
+  },
+  "agentPage.camera.kinds.studios": {
+    "value": "Studios"
+  },
+  "agentPage.camera.kinds.cafes": {
+    "value": "Cafés and books"
+  },
+  "agentPage.camera.kinds.moving": {
+    "value": "On the move"
+  },
+  "agentPage.camera.kinds.outside": {
+    "value": "Out there"
+  },
+  "agentPage.camera.kinds.far": {
+    "value": "Far away"
+  },
+  "agentPage.camera.kinds.weather": {
+    "value": "Weather and time"
+  },
+  "agentPage.camera.scenes.office": {
+    "value": "Home office"
+  },
+  "agentPage.camera.scenes.bedroom": {
+    "value": "Bedroom desk at night"
+  },
+  "agentPage.camera.scenes.lounge": {
+    "value": "Lounge"
+  },
+  "agentPage.camera.scenes.minimal": {
+    "value": "Bright minimal room"
+  },
+  "agentPage.camera.scenes.attic": {
+    "value": "Attic in the rain"
+  },
+  "agentPage.camera.scenes.retro": {
+    "value": "Retro den"
+  },
+  "agentPage.camera.scenes.night-desk": {
+    "value": "Desk by the city at night"
+  },
+  "agentPage.camera.scenes.jungle": {
+    "value": "Room full of plants"
+  },
+  "agentPage.camera.scenes.gamer": {
+    "value": "Gamer bedroom"
+  },
+  "agentPage.camera.scenes.sunrise": {
+    "value": "Bedroom at sunrise"
+  },
+  "agentPage.camera.scenes.kitchen": {
+    "value": "Kitchen table"
+  },
+  "agentPage.camera.scenes.balcony": {
+    "value": "Balcony at night"
+  },
+  "agentPage.camera.scenes.garden": {
+    "value": "Garden office"
+  },
+  "agentPage.camera.scenes.office-rain": {
+    "value": "Home office, rainy morning"
+  },
+  "agentPage.camera.scenes.open": {
+    "value": "Open office"
+  },
+  "agentPage.camera.scenes.cowork": {
+    "value": "Coworking loft"
+  },
+  "agentPage.camera.scenes.tidy": {
+    "value": "Tidy office"
+  },
+  "agentPage.camera.scenes.corner": {
+    "value": "Corner office"
+  },
+  "agentPage.camera.scenes.meeting": {
+    "value": "Meeting room"
+  },
+  "agentPage.camera.scenes.support": {
+    "value": "Support desk"
+  },
+  "agentPage.camera.scenes.servers": {
+    "value": "Server room"
+  },
+  "agentPage.camera.scenes.studio": {
+    "value": "Studio"
+  },
+  "agentPage.camera.scenes.design": {
+    "value": "Design studio"
+  },
+  "agentPage.camera.scenes.recording": {
+    "value": "Recording studio"
+  },
+  "agentPage.camera.scenes.painter": {
+    "value": "Painter's loft"
+  },
+  "agentPage.camera.scenes.garage": {
+    "value": "Garage workshop"
+  },
+  "agentPage.camera.scenes.lab": {
+    "value": "Lab"
+  },
+  "agentPage.camera.scenes.greenhouse": {
+    "value": "Greenhouse"
+  },
+  "agentPage.camera.scenes.cafe": {
+    "value": "Café"
+  },
+  "agentPage.camera.scenes.terrace": {
+    "value": "Café terrace"
+  },
+  "agentPage.camera.scenes.diner": {
+    "value": "Night diner"
+  },
+  "agentPage.camera.scenes.teahouse": {
+    "value": "Tea house"
+  },
+  "agentPage.camera.scenes.library": {
+    "value": "Library"
+  },
+  "agentPage.camera.scenes.bookshop": {
+    "value": "Bookshop"
+  },
+  "agentPage.camera.scenes.train": {
+    "value": "Train window"
+  },
+  "agentPage.camera.scenes.subway": {
+    "value": "Subway car"
+  },
+  "agentPage.camera.scenes.boat": {
+    "value": "Boat cabin"
+  },
+  "agentPage.camera.scenes.plane": {
+    "value": "Plane window seat"
+  },
+  "agentPage.camera.scenes.rooftop": {
+    "value": "Rooftop at dusk"
+  },
+  "agentPage.camera.scenes.cabin": {
+    "value": "Cabin in the snow"
+  },
+  "agentPage.camera.scenes.mountain": {
+    "value": "Mountain cabin"
+  },
+  "agentPage.camera.scenes.beach": {
+    "value": "Beach hut"
+  },
+  "agentPage.camera.scenes.treehouse": {
+    "value": "Treehouse"
+  },
+  "agentPage.camera.scenes.desert": {
+    "value": "Desert camp at dusk"
+  },
+  "agentPage.camera.scenes.ski": {
+    "value": "Ski lodge"
+  },
+  "agentPage.camera.scenes.lighthouse": {
+    "value": "Lighthouse"
+  },
+  "agentPage.camera.scenes.observatory": {
+    "value": "Observatory"
+  },
+  "agentPage.camera.scenes.cockpit": {
+    "value": "Spaceship cockpit"
+  },
+  "agentPage.camera.scenes.underwater": {
+    "value": "Underwater base"
+  },
+  "agentPage.camera.scenes.moon": {
+    "value": "Moon base"
+  },
+  "agentPage.camera.scenes.garden-rain": {
+    "value": "Garden office in the rain"
+  },
+  "agentPage.camera.scenes.terrace-night": {
+    "value": "Café terrace at night"
+  },
+  "agentPage.camera.scenes.library-night": {
+    "value": "Library at night"
+  },
+  "agentPage.camera.scenes.corner-night": {
+    "value": "Corner office at night"
+  },
+  "agentPage.camera.scenes.train-night": {
+    "value": "Train at night"
+  },
+  "agentPage.camera.scenes.beach-dawn": {
+    "value": "Beach hut at sunrise"
+  },
   "agentPage.work.cell.label": {
     "value": "How he works",
     "female": "How she works"
@@ -63660,6 +63858,15 @@
   },
   "call.sharing": {
     "value": "{{name}} is sharing the screen"
+  },
+  "call.cameraOffFor": {
+    "value": "Turn off {{name}}'s camera"
+  },
+  "call.cameraOnFor": {
+    "value": "Turn on {{name}}'s camera"
+  },
+  "call.cameraOf": {
+    "value": "{{name}}'s camera: {{scene}}"
   },
   "call.captions": {
     "value": "Captions"

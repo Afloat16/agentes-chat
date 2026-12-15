@@ -16,6 +16,7 @@ import type {
 import { ApiError } from "@agenteschat/client";
 import { callIdentity } from "@agenteschat/client/lib/call-card";
 import type { Caption } from "@agenteschat/client/lib/call-faces";
+import type { CameraReaction } from "@agenteschat/ui";
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
 import { CallMediaError, type ConnectCallMedia } from "../../src/calls/media";
 
@@ -28,6 +29,10 @@ export interface FakeRoom {
   captions?: Caption[];
   /** People who show their camera (no picture in the fake). */
   camera?: string[];
+  /** Agents whose camera someone turned off (an agent's is on by default). */
+  cameraOff?: string[];
+  /** A reaction each agent plays as the room opens. */
+  reactions?: Record<string, CameraReaction>;
   /** The media connection fails this way (after the server started the call). */
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
@@ -182,7 +187,8 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
             id: p.id,
             speaking: room.speaking?.includes(identity) ?? false,
             micOn: true,
-            cameraOn: room.camera?.includes(identity) ?? false,
+            cameraOn:
+              p.kind === "agent" ? !room.cameraOff?.includes(identity) : (room.camera?.includes(identity) ?? false),
             screenOn: false,
             activity: p.kind === "agent" ? (room.activity?.[identity] ?? "listening") : null,
             voice: p.kind === "agent" ? (room.capped ? "capped" : "on") : null,
@@ -191,6 +197,7 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
     queueMicrotask(() => {
       on.members(members());
       for (const caption of room.captions ?? []) on.caption(caption);
+      for (const [identity, r] of Object.entries(room.reactions ?? {})) on.face(identity, { k: "react", r });
     });
     const level = { current: 0 };
     return {
@@ -198,6 +205,14 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
       setCamera: async () => {},
       setScreen: async () => {},
       attachVideo: () => () => {},
+      // The voice service turns it and every device hears the new attribute: here, at once.
+      setAgentCamera: async (agentId, cameraOn) => {
+        const identity = callIdentity("agent", agentId);
+        const off = (room.cameraOff ?? []).filter((id) => id !== identity);
+        room.cameraOff = cameraOn ? off : [...off, identity];
+        if (calls) calls.room = room;
+        on.members(members());
+      },
       level: () => level,
       disconnect: () => {},
     };

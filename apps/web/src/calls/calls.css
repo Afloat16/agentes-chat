@@ -361,6 +361,19 @@
   gap: var(--space-2);
 }
 
+/* Settings › Camera: the rooms by kind, each kind the kit's group heading over a grid of previews as wide as the card
+   allows. */
+.camera-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.camera-rooms__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));
+  gap: var(--space-3);
+}
+
 /* Invite an agent: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with
    the search field over them. Their padding alone keeps them apart: one plate shows at a time. */
 .call-invite {

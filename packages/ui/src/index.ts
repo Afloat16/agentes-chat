@@ -145,6 +145,7 @@ export {
   type CheckboxProps,
   Radio,
   RadioCard,
+  RadioPicture,
   RadioGroup,
   Switch,
 } from "./components/Checkbox";

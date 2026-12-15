@@ -370,7 +370,9 @@
       "plugins.settings.title",
       "codeSessions.summary.offline",
       "settings.sounds.volume",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "agentPage.camera.scenes.office",
+      "agentPage.camera.scenes.cafe"
     ],
     "es": [
       "agentPage.voice.looks.natural",
@@ -687,7 +689,8 @@
       "plugins.kind.plugin",
       "plugins.settings.title",
       "settings.kinds.video",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "agentPage.camera.scenes.cafe"
     ],
     "fr": [
       "agentPage.archive.groups.routines",
@@ -1254,7 +1257,10 @@
       "usageOverview.chart.budgetMoney",
       "settings.sounds.style",
       "settings.sounds.volume",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "agentPage.camera.kinds.studios",
+      "agentPage.camera.scenes.studio",
+      "agentPage.camera.scenes.cafe"
     ],
     "de": [
       "call.voiceWords.warm",
@@ -1810,7 +1816,10 @@
       "agentPage.tabs.access",
       "newAgent.steps.tools.name",
       "newAgent.steps.tools.title",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "agentPage.camera.kinds.studios",
+      "agentPage.camera.scenes.studio",
+      "agentPage.camera.scenes.cafe"
     ],
     "it": [
       "artifacts.versionShort",
@@ -2252,7 +2261,8 @@
       "usageOverview.chart.budget",
       "usageOverview.chart.budgetMoney",
       "usageOverview.pick.label",
-      "settings.sounds.volume"
+      "settings.sounds.volume",
+      "agentPage.camera.scenes.studio"
     ],
     "nl": [
       "agentPage.archive.groups.routines",
@@ -2982,7 +2992,11 @@
       "agentPage.tabs.access",
       "newAgent.steps.tools.name",
       "newAgent.steps.tools.title",
-      "settings.sounds.volume"
+      "settings.sounds.volume",
+      "agentPage.camera.title",
+      "agentPage.camera.scenes.studio",
+      "agentPage.camera.scenes.lab",
+      "agentPage.camera.scenes.cafe"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3917,7 +3931,8 @@
       "plugins.kind.plugin",
       "codeSessions.summary.offline",
       "settings.sounds.volume",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "agentPage.camera.scenes.studio"
     ],
     "tr": [
       "artifacts.versionShort",
@@ -4513,7 +4528,8 @@
       "plugins.agentLabel",
       "codeSessions.summary.offline",
       "live.conversation.what.element",
-      "usageOverview.chart.limit"
+      "usageOverview.chart.limit",
+      "agentPage.camera.scenes.studio"
     ],
     "ru": [
       "artifacts.versionShort",
