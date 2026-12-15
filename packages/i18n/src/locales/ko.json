@@ -25290,6 +25290,7 @@
     "mute": "음소거",
     "cameraOff": "카메라 끄기",
     "shareOn": "화면 공유",
+    "shareWithAgents": "화면 공유, 통화 중인 에이전트도 볼 수 있어요",
     "invite": "에이전트 초대",
     "inviteNone": "부를 수 있는 에이전트가 모두 여기 있어요.",
     "inProgress": "통화 중",

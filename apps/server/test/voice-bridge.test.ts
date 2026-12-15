@@ -79,12 +79,13 @@ test("the call's context names the agent, the workspace and who is in it", async
   const res = await call(`${VOICE_PREFIX}/calls/${callId}/context?agentId=${org.agentId}`, VOICE);
   const body = (await res.json()) as {
     call: { orgId: string; kind: string };
-    agent: { name: string };
+    agent: { name: string; computer: boolean };
     org: { context: string };
     roster: { identity: string; kind: string }[];
   };
   expect(body.call).toMatchObject({ orgId: org.orgId, kind: "channel" });
   expect(body.agent.name).toBe("Dev");
+  expect(body.agent.computer).toBe(false);
   expect(body.org.context).toBe("Acme builds rockets.");
   expect(body.roster.map((r) => r.kind).sort()).toEqual(["agent", "person"]);
 });
@@ -161,6 +162,108 @@ test("work asked out loud is posted as the person, naming the agent, and starts 
   expect(runs).toHaveLength(1);
   const chat = await call(`${VOICE_PREFIX}/chat`, VOICE, { json: { callId, agentId: org.agentId, text: "On it." } });
   expect(chat.status).toBe(200);
+});
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+const myId = async () => {
+  const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
+  return me.user?.id ?? me.id ?? "";
+};
+
+test("a spoken answer sees the screen a person shares, as a look's result before their last words", async () => {
+  const userId = await myId();
+  const before = t.provider.calls.length;
+  const res = await call(`${VOICE_PREFIX}/reply`, VOICE, {
+    json: {
+      callId,
+      agentId: org.agentId,
+      system: "You are in a call.",
+      messages: [
+        { role: "user", content: "Owner: hi Dev" },
+        { role: "assistant", content: "Hi!" },
+        { role: "user", content: "Owner: can you see my screen?" },
+      ],
+      maxTokens: 120,
+      screen: { speaker: `u:${userId}`, mediaType: "image/png", data: PNG },
+    },
+  });
+  expect(res.status).toBe(200);
+  await res.text();
+  const request = t.provider.calls.at(-1)?.request;
+  expect(t.provider.calls.length).toBe(before + 1);
+  expect(request?.tools?.map((x) => x.name)).toEqual(["look_at_shared_screen"]);
+  const [, answer, last] = request?.messages ?? [];
+  expect(answer?.content).toEqual([
+    { type: "text", text: "Hi!" },
+    { type: "tool_use", id: "call_screen", name: "look_at_shared_screen", input: {} },
+  ]);
+  expect(last?.content).toMatchObject([
+    { type: "tool_result", toolUseId: "call_screen", images: [{ mediaType: "image/png", data: PNG }] },
+    { type: "text", text: "Owner: can you see my screen?" },
+  ]);
+  // A screen from someone not in the call is never shown.
+  const stranger = await call(`${VOICE_PREFIX}/reply`, VOICE, {
+    json: {
+      callId,
+      agentId: org.agentId,
+      system: "x",
+      messages: [{ role: "user", content: "hi" }],
+      maxTokens: 10,
+      screen: { speaker: `u:${crypto.randomUUID()}`, mediaType: "image/png", data: PNG },
+    },
+  });
+  await stranger.text();
+  expect(t.provider.calls.at(-1)?.request.tools).toBeUndefined();
+  const bad = await call(`${VOICE_PREFIX}/reply`, VOICE, {
+    json: {
+      callId,
+      agentId: org.agentId,
+      system: "x",
+      messages: [{ role: "user", content: "hi" }],
+      maxTokens: 10,
+      screen: { speaker: `u:${userId}`, mediaType: "image/gif", data: PNG },
+    },
+  });
+  expect(bad.status).toBe(400);
+});
+
+test("work handed over keeps the speaker's own shared screen as a file on their message, never another's", async () => {
+  const userId = await myId();
+  const own = await call(`${VOICE_PREFIX}/handoff`, VOICE, {
+    json: {
+      callId,
+      agentId: org.agentId,
+      speaker: `u:${userId}`,
+      text: "fix what you see on my screen",
+      screen: { speaker: `u:${userId}`, mediaType: "image/png", data: PNG },
+    },
+  });
+  expect(own.status).toBe(200);
+  const [m] = await t.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, ((await own.json()) as { messageId: string }).messageId));
+  const files = (m?.meta as { artifacts?: { id: string }[] } | undefined)?.artifacts ?? [];
+  expect(files).toHaveLength(1);
+  const [file] = await t.db
+    .select()
+    .from(schema.artifacts)
+    .where(eq(schema.artifacts.id, files[0]?.id ?? ""));
+  expect(file?.channelId).toBe(org.channelId);
+  const other = await call(`${VOICE_PREFIX}/handoff`, VOICE, {
+    json: {
+      callId,
+      agentId: org.agentId,
+      speaker: `u:${userId}`,
+      text: "and this",
+      screen: { speaker: `u:${crypto.randomUUID()}`, mediaType: "image/png", data: PNG },
+    },
+  });
+  const [n] = await t.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, ((await other.json()) as { messageId: string }).messageId));
+  expect((n?.meta as { artifacts?: unknown } | undefined)?.artifacts).toBeUndefined();
 });
 
 test("the OpenAPI document is the committed contract", async () => {

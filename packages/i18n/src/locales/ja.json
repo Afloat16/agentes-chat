@@ -25298,6 +25298,7 @@
     "mute": "ミュート",
     "cameraOff": "カメラをオフ",
     "shareOn": "画面を共有",
+    "shareWithAgents": "画面を共有（通話中のエージェントにも表示されます）",
     "invite": "エージェントを招待",
     "inviteNone": "呼べるエージェントは全員参加しています。",
     "inProgress": "通話中",

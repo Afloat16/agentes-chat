@@ -77,6 +77,7 @@ export function CallTile({
   viewer,
   still,
   onCapped,
+  onWatch,
 }: {
   t: TFunction;
   tile: Tile;
@@ -86,6 +87,8 @@ export function CallTile({
   /** Reduced motion: faces keep their eyes and gaze, never a smile that comes and goes. */
   still: boolean;
   onCapped: (agentId: string) => void;
+  /** An agent showing its screen: a tap opens its computer. */
+  onWatch: (agentId: string) => void;
 }) {
   const { colors } = useTheme();
   const dir = useDirectory();
@@ -100,7 +103,7 @@ export function CallTile({
   const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
   return (
     <View
-      accessible
+      accessible={!tile.screen}
       accessibilityLabel={[name, chip].filter(Boolean).join(", ")}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
     >
@@ -127,6 +130,7 @@ export function CallTile({
         {chip ? (
           <View style={styles.chip}>
             {tile.chip === "thinking" ? <InkOrbit size={12} /> : null}
+            {tile.chip === "sharing" ? <Icon name="laptop" size={16} color={colors.muted} /> : null}
             <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
               {chip}
             </Text>
@@ -148,6 +152,15 @@ export function CallTile({
         >
           <Icon name="micOff" size={16} color={colors.amberInk} />
         </PressScale>
+      ) : null}
+      {tile.screen ? (
+        // The whole tile opens the agent's computer, as its screen shares in a person's call do on the web.
+        <PressScale
+          onPress={() => onWatch(tile.id)}
+          accessibilityRole="button"
+          accessibilityLabel={[name, chip, t("mobile.phoneCall.watchScreen", { name })].filter(Boolean).join(", ")}
+          style={StyleSheet.absoluteFill}
+        />
       ) : null}
     </View>
   );

@@ -978,6 +978,7 @@ export function buildEngine(o: EngineOptions) {
         gateway,
         replyModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
         recapModel: (orgId) => resolveSummaryModel(context, orgId),
+        files: artifacts,
         ...(config.VOICE_REPLY_URL &&
         config.VOICE_REPLY_API_KEY &&
         config.VOICE_REPLY_MODEL &&

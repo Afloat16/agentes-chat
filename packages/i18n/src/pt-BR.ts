@@ -27425,6 +27425,7 @@ export const ptBR = {
     mute: "Silenciar",
     cameraOff: "Desligar câmera",
     shareOn: "Compartilhar a tela",
+    shareWithAgents: "Compartilhar a tela, os agentes da chamada também veem",
     invite: "Convidar um agente",
     inviteNone: "Todos os agentes que você pode chamar já estão aqui.",
     inProgress: "Chamada em andamento",

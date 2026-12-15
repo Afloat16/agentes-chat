@@ -63457,6 +63457,9 @@
   "call.shareOn": {
     "value": "Share your screen"
   },
+  "call.shareWithAgents": {
+    "value": "Share your screen, agents in the call see it too"
+  },
   "call.invite": {
     "value": "Invite an agent"
   },

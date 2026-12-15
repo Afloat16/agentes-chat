@@ -59,7 +59,12 @@ export const VoiceContext = z
       kind: z.enum(["dm", "channel"]),
       title: z.string().max(200),
     }),
-    agent: z.object({ name: z.string().max(200), role: z.string().max(500), persona: z.string().max(20_000) }),
+    agent: z.object({
+      name: z.string().max(200),
+      role: z.string().max(500),
+      persona: z.string().max(20_000),
+      computer: z.boolean().openapi({ description: "It has a computer whose screen it may show in the call." }),
+    }),
     org: z.object({ name: z.string().max(200), context: z.string().max(20_000) }),
     roster: z
       .array(z.object({ identity: Identity, name: z.string().max(200), kind: z.enum(["person", "agent"]) }))
@@ -67,6 +72,20 @@ export const VoiceContext = z
     recentChat: z.array(z.object({ identity: Identity, text: z.string().max(4000), at: Iso })).max(20),
   })
   .openapi("VoiceContext");
+
+/** About 2 MB of picture: a screen at 1280 px wide, compressed. */
+const SCREEN_CHARS = 2_800_000;
+
+const Screen = z
+  .object({
+    speaker: z.string().regex(/^u:[A-Za-z0-9_-]{1,64}$/),
+    mediaType: z.enum(["image/png", "image/jpeg"]),
+    data: z.base64().max(SCREEN_CHARS),
+  })
+  .openapi("VoiceScreen", {
+    description:
+      "The latest picture of the screen a person (`speaker`) shares in the call, base64. A spoken answer sees it and keeps nothing; handed-over work keeps it as a file only when it is the speaker's own.",
+  });
 
 export const VoiceReply = z
   .object({
@@ -78,6 +97,7 @@ export const VoiceReply = z
       .min(1)
       .max(40),
     maxTokens: z.number().int().min(1).max(300),
+    screen: Screen.optional(),
   })
   .openapi("VoiceReply");
 
@@ -87,6 +107,7 @@ export const VoiceHandoff = z
     agentId: z.uuid(),
     speaker: z.string().regex(/^u:[A-Za-z0-9_-]{1,64}$/),
     text: z.string().min(1).max(4000),
+    screen: Screen.optional(),
   })
   .openapi("VoiceHandoff");
 

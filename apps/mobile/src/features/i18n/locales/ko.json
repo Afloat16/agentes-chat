@@ -3203,8 +3203,10 @@
     "chip": {
       "thinking": "생각하는 중",
       "ringing": "연결 중",
-      "joining": "{{name}} 님이 곧 참여합니다"
+      "joining": "{{name}} 님이 곧 참여합니다",
+      "sharing": "화면 공유 중"
     },
+    "watchScreen": "{{name}}의 화면 보기",
     "connecting": "연결하는 중",
     "reconnecting": "다시 연결하는 중",
     "micBlocked": "마이크가 차단되어 아무도 내 말을 듣지 못합니다. 설정에서 허용하세요.",

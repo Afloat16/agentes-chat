@@ -26071,6 +26071,7 @@
     "mute": "Stummschalten",
     "cameraOff": "Kamera ausschalten",
     "shareOn": "Bildschirm teilen",
+    "shareWithAgents": "Bildschirm teilen, die Agenten im Anruf sehen ihn auch",
     "invite": "Agenten einladen",
     "inviteNone": "Alle Agenten, die du anrufen kannst, sind schon hier.",
     "inProgress": "Anruf läuft",

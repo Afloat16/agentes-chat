@@ -61,7 +61,7 @@ export interface RoomMember {
   attributes: Readonly<Record<string, string>>;
 }
 
-export type TileChip = "thinking" | "joining" | "ringing";
+export type TileChip = "thinking" | "joining" | "ringing" | "sharing";
 
 export interface Tile {
   identity: string;
@@ -76,6 +76,8 @@ export interface Tile {
   camera: boolean;
   /** An agent whose voice time for the month is used up: it still listens and answers in the chat. */
   capped: boolean;
+  /** An agent showing its computer's screen in the call (a tap opens it). */
+  screen: boolean;
 }
 
 /** Speaking shows as the ring and listening is the rest state: only what the face can't say gets a chip. */
@@ -84,6 +86,7 @@ function agentChip(p: CallParticipant | undefined, member: RoomMember | undefine
   const state = member.attributes.state;
   if (member.speaking || state === "speaking") return null;
   if (state === "thinking") return "thinking";
+  if (member.attributes.screen === "on") return "sharing";
   return null;
 }
 
@@ -114,6 +117,7 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
       capped: kind === "agent" && voice === "capped",
+      screen: kind === "agent" && member?.attributes.screen === "on",
     });
   };
   for (const p of call?.participants ?? []) {

@@ -366,6 +366,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                   viewer={session.me}
                   still={reduced}
                   onCapped={setTipFor}
+                  onWatch={(agentId) => router.push(`/computer/${agentId}`)}
                 />
               ))
             : null}

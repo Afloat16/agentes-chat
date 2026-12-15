@@ -131,6 +131,38 @@ describe("calls in a conversation", () => {
     expect(stage().textContent).toContain("Atlas entra em instantes");
   });
 
+  test("an agent sharing its screen shows its computer on its tile, and sharing mine says agents see it", async () => {
+    const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getDisplayMedia: () => {} } });
+    await open(withCall(seedState(), { screens: [`a:${ADA_ID}`] }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const tile = stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`);
+    expect(tile?.textContent).toContain("Ada está compartilhando a tela");
+    await settle(8);
+    expect(tile?.querySelector(".call-tile-slot__screen")).not.toBeNull();
+    expect(within(stage()).getByRole("img", { name: "Tela da Ada, ao vivo" })).toBeTruthy();
+    expect(within(stage()).getByRole("button", { name: /os agentes da chamada também veem/ })).toBeTruthy();
+    if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  test("the room reads an agent's screen from its attributes, a person's from their track", async () => {
+    const { memberOf } = await import("../src/calls/media-room");
+    const person = (identity: string, attributes: Record<string, string>, screen: boolean) =>
+      memberOf({
+        identity,
+        attributes,
+        isSpeaking: false,
+        isMicrophoneEnabled: true,
+        isCameraEnabled: false,
+        isScreenShareEnabled: screen,
+      } as never);
+    expect(person(`a:${ADA_ID}`, { screen: "on" }, false)?.screenOn).toBe(true);
+    expect(person(`a:${ADA_ID}`, {}, true)?.screenOn).toBe(false);
+    expect(person("u:ana", { screen: "on" }, false)?.screenOn).toBe(false);
+    expect(person("u:ana", {}, true)?.screenOn).toBe(true);
+  });
+
   test("the header button starts the call; invite an agent asks the server", async () => {
     const state = voiceChannel(seedState());
     state.voiceCalls = fakeVoiceCalls();

@@ -292,9 +292,13 @@
               "persona": {
                 "type": "string",
                 "maxLength": 20000
+              },
+              "computer": {
+                "type": "boolean",
+                "description": "It has a computer whose screen it may show in the call."
               }
             },
-            "required": ["name", "role", "persona"]
+            "required": ["name", "role", "persona", "computer"]
           },
           "org": {
             "type": "object",
@@ -398,9 +402,31 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 300
+          },
+          "screen": {
+            "$ref": "#/components/schemas/VoiceScreen"
           }
         },
         "required": ["callId", "agentId", "system", "messages", "maxTokens"]
+      },
+      "VoiceScreen": {
+        "type": "object",
+        "properties": {
+          "speaker": {
+            "type": "string",
+            "pattern": "^u:[A-Za-z0-9_-]{1,64}$"
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": ["image/png", "image/jpeg"]
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 2800000
+          }
+        },
+        "required": ["speaker", "mediaType", "data"],
+        "description": "The latest picture of the screen a person (`speaker`) shares in the call, base64. A spoken answer sees it and keeps nothing; handed-over work keeps it as a file only when it is the speaker's own."
       },
       "VoicePosted": {
         "type": "object",
@@ -431,6 +457,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4000
+          },
+          "screen": {
+            "$ref": "#/components/schemas/VoiceScreen"
           }
         },
         "required": ["callId", "agentId", "speaker", "text"]

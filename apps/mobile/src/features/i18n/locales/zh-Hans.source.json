@@ -8057,6 +8057,12 @@
   "phoneCall.chip.joining": {
     "value": "{{name}} will join in a moment"
   },
+  "phoneCall.chip.sharing": {
+    "value": "Sharing its screen"
+  },
+  "phoneCall.watchScreen": {
+    "value": "Watch {{name}}'s screen"
+  },
   "phoneCall.connecting": {
     "value": "Connecting"
   },

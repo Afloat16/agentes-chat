@@ -3605,8 +3605,10 @@
     "chip": {
       "thinking": "Myśli",
       "ringing": "Dzwoni",
-      "joining": "{{name}} zaraz dołączy"
+      "joining": "{{name}} zaraz dołączy",
+      "sharing": "Udostępnia ekran"
     },
+    "watchScreen": "Zobacz ekran: {{name}}",
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
     "micBlocked": "Twój mikrofon jest zablokowany, więc nikt cię nie słyszy. Zezwól na niego w Ustawieniach.",

@@ -26894,6 +26894,7 @@
     "mute": "Couper le micro",
     "cameraOff": "Couper la caméra",
     "shareOn": "Partager votre écran",
+    "shareWithAgents": "Partager votre écran, les agents de l'appel le voient aussi",
     "invite": "Inviter un agent",
     "inviteNone": "Tous les agents que vous pouvez appeler sont déjà là.",
     "inProgress": "Appel en cours",

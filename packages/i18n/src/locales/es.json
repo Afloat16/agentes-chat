@@ -26744,6 +26744,7 @@
     "mute": "Silenciar",
     "cameraOff": "Apagar cámara",
     "shareOn": "Compartir tu pantalla",
+    "shareWithAgents": "Compartir tu pantalla, los agentes de la llamada también la ven",
     "invite": "Invitar a un agente",
     "inviteNone": "Todos los agentes que puedes llamar ya están aquí.",
     "inProgress": "Llamada en curso",

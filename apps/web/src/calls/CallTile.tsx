@@ -1,13 +1,17 @@
+import type { DesktopViewState } from "@agenteschat/client";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { type AgentState, agentGradient, CallTile as KitCallTile, playAgentReaction } from "@agenteschat/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 import { useCallState, useCalls } from "./CallProvider";
+
+/** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
+const AgentScreen = lazy(() => import("./AgentScreen"));
 
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
@@ -67,6 +71,10 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
     if (!showVideo || !el || !calls) return;
     return calls.attachVideo(member.identity, source, el);
   }, [calls, member.identity, showVideo, source]);
+  // An agent's screen shows while it opens and once live; one this person may not watch leaves the face.
+  const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
+  const agentScreen = member.kind === "agent" && member.screenOn && !joining;
+  const showScreen = agentScreen && (screenView === "connecting" || screenView === "live");
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
   const amp = face?.nodAmp;
@@ -115,7 +123,17 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         muted={muted}
         backdrop={
           member.kind === "agent" ? (
-            <div className="call-tile-slot__sky" style={{ background: `linear-gradient(${top}, ${bottom})` }} />
+            <>
+              <div className="call-tile-slot__sky" style={{ background: `linear-gradient(${top}, ${bottom})` }} />
+              {agentScreen && (
+                // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
+                <Suspense fallback={null}>
+                  <div className="call-tile-slot__screen" data-shown={showScreen || undefined}>
+                    <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
+                  </div>
+                </Suspense>
+              )}
+            </>
           ) : undefined
         }
         video={showVideo ? <video ref={video} autoPlay playsInline muted /> : undefined}

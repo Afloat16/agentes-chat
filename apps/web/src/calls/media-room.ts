@@ -17,7 +17,7 @@ import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } 
 const LEVEL_EVERY_MS = 20;
 const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
 
-function memberOf(p: Participant): CallMember | null {
+export function memberOf(p: Participant): CallMember | null {
   const who = parseCallIdentity(p.identity);
   if (!who) return null;
   const agent = who.kind === "agent";
@@ -29,7 +29,8 @@ function memberOf(p: Participant): CallMember | null {
     speaking: p.isSpeaking,
     micOn: p.isMicrophoneEnabled,
     cameraOn: p.isCameraEnabled,
-    screenOn: p.isScreenShareEnabled,
+    // An agent shows its computer's live view instead of a track (the voice service sets `screen` when asked).
+    screenOn: agent ? p.attributes.screen === "on" : p.isScreenShareEnabled,
     activity: agent ? (ACTIVITIES.has(state) ? (state as CallAgentActivity) : "listening") : null,
     voice: agent ? (p.attributes.voice === "capped" ? "capped" : "on") : null,
   };

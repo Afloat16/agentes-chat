@@ -26250,6 +26250,7 @@
     "mute": "Dempen",
     "cameraOff": "Camera uitzetten",
     "shareOn": "Scherm delen",
+    "shareWithAgents": "Je scherm delen, de agents in het gesprek zien het ook",
     "invite": "Agent uitnodigen",
     "inviteNone": "Alle agents die je kunt bellen zijn er al.",
     "inProgress": "Gesprek bezig",

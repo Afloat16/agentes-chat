@@ -3203,8 +3203,10 @@
     "chip": {
       "thinking": "Berpikir",
       "ringing": "Memanggil",
-      "joining": "{{name}} akan bergabung sebentar lagi"
+      "joining": "{{name}} akan bergabung sebentar lagi",
+      "sharing": "Membagikan layarnya"
     },
+    "watchScreen": "Lihat layar {{name}}",
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
     "micBlocked": "Mikrofon Anda diblokir, jadi tidak ada yang mendengar Anda. Izinkan di Pengaturan.",
