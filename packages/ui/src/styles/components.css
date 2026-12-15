@@ -16721,3 +16721,41 @@ html[data-snap] .ac-winbtns--on-dark .ac-winbtn--max {
 html[data-snap="press"] .ac-winbtns--on-dark .ac-winbtn--max {
   background: var(--on-dark-plate-strong);
 }
+
+/* A picture picker's choice (PictureTile): the picture fills a rounded tile at the camera's shape; the chosen one in
+   an ink ring; the one being applied under the kit's loader. */
+.ac-picture-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) var(--out);
+}
+.ac-picture-tile[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--raised),
+    0 0 0 4px var(--ink);
+}
+.ac-picture-tile:disabled {
+  cursor: default;
+}
+html:not([data-pointer]) .ac-picture-tile:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 4px;
+}
+.ac-picture-tile__busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--raised) 60%, transparent);
+}

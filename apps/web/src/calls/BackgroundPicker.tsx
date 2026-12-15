@@ -1,5 +1,5 @@
 import { CALL_BACKGROUNDS, type CallBackground } from "@agenteschat/client/lib/call-backgrounds";
-import { Button, cx, Icon, PixelSpinner, Popover } from "@agenteschat/ui";
+import { Button, Icon, PictureTile, Popover } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { paintCallArtOn } from "@/lib/call-art-paint";
@@ -62,13 +62,12 @@ export function BackgroundPicker({ size = "md" }: { size?: "md" | "sm" }) {
         {CALL_BACKGROUNDS.map((b) => {
           const name = t(`call.background.choice.${b.id}`);
           return (
-            <button
+            <PictureTile
               key={b.id}
-              type="button"
-              className={cx("call-bg__tile", b.kind === "blur" && `call-bg__tile--${b.id}`)}
-              aria-pressed={chosen.id === b.id}
-              aria-label={name}
-              title={name}
+              label={name}
+              className={b.kind === "blur" ? `call-bg__tile--${b.id}` : undefined}
+              pressed={chosen.id === b.id}
+              busy={pending === b.id}
               disabled={pending !== null}
               onClick={() => pick(b)}
             >
@@ -77,12 +76,7 @@ export function BackgroundPicker({ size = "md" }: { size?: "md" | "sm" }) {
               ) : (
                 <ArtThumb background={b.kind === "art" ? b : BLUR_SAMPLE} />
               )}
-              {pending === b.id && (
-                <span className="call-bg__busy">
-                  <PixelSpinner size={16} />
-                </span>
-              )}
-            </button>
+            </PictureTile>
           );
         })}
       </div>

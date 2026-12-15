@@ -4,7 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { fireEvent, render, within } from "@testing-library/react";
-import { Avatar, CallControls, CallTile } from "../src";
+import { Avatar, CallControls, CallTile, PictureTile } from "../src";
 
 const words = {
   mute: "Mute",
@@ -141,5 +141,20 @@ describe("CallTile", () => {
     expect(tile.hasAttribute("data-speaking")).toBe(true);
     expect(tile.querySelector(".ac-call-tile__face")).toBeNull();
     expect(tile.textContent).toContain("Ada will join in a moment");
+  });
+});
+
+describe("PictureTile", () => {
+  test("its name is its label and tip, it says whether it is chosen, and a busy one shows the kit's loader", () => {
+    const { container } = render(
+      <PictureTile label="Night sky" pressed busy disabled onClick={noop}>
+        <canvas />
+      </PictureTile>,
+    );
+    const tile = within(container).getByRole("button", { name: "Night sky" });
+    expect(tile.getAttribute("title")).toBe("Night sky");
+    expect(tile.getAttribute("aria-pressed")).toBe("true");
+    expect(tile.hasAttribute("disabled")).toBe(true);
+    expect(tile.querySelector(".ac-picture-tile__busy .ac-pixspin")).not.toBeNull();
   });
 });

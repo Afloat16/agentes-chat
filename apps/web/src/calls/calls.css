@@ -397,50 +397,15 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
-.call-bg__tile {
-  position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 9;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-  background: var(--sunken);
-  box-shadow: inset 0 0 0 1px var(--line2);
-  cursor: pointer;
-  transition: box-shadow var(--dur-fast) var(--out);
-}
-.call-bg__tile[aria-pressed="true"] {
-  box-shadow:
-    0 0 0 2px var(--raised),
-    0 0 0 4px var(--ink);
-}
-.call-bg__tile:disabled {
-  cursor: default;
-}
-html:not([data-pointer]) .call-bg__tile:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 4px;
-}
 .call-bg__art {
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
 }
-/* The blur tiles: the day sky, softened as the room behind the person will be. */
+/* The blur tiles: the meadow, softened as the room behind the person will be. */
 .call-bg__tile--blur-light .call-bg__art {
   filter: blur(1.5px);
 }
 .call-bg__tile--blur-strong .call-bg__art {
   filter: blur(4px);
-}
-.call-bg__busy {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--raised) 60%, transparent);
 }
