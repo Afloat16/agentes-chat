@@ -709,6 +709,8 @@ const APP_ONLY: Record<string, string> = {
   "POST /calls/:callId/activity": AT_THE_DEVICE,
   "POST /calls/:callId/agents": AT_THE_DEVICE,
   "DELETE /calls/:callId/agents/:agentId": AT_THE_DEVICE,
+  "POST /calls/:callId/agents/:agentId/quiet": AT_THE_DEVICE,
+  "DELETE /calls/:callId/people/:userId": AT_THE_DEVICE,
   "POST /calls/:callId/recap/tasks": GAP_STEP,
   "PUT /first-delivery": GAP_STEP,
   "POST /plugins/:pluginId/restart": GAP_STEP,
