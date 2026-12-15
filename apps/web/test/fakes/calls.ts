@@ -32,6 +32,8 @@ export interface FakeRoom {
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
   hang?: boolean;
+  /** Once in, the same person joins from another device: the room lets this tab go. */
+  moved?: boolean;
 }
 
 export interface FakeVoiceCalls {
@@ -192,6 +194,7 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
       on.members(members());
       for (const caption of room.captions ?? []) on.caption(caption);
     });
+    if (room.moved) setTimeout(() => on.status("moved"), 0);
     const level = { current: 0 };
     return {
       setMic: async () => {},

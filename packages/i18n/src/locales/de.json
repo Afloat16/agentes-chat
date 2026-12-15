@@ -26107,7 +26107,9 @@
       "idle": "Der Anruf wurde nach 5 stillen Minuten beendet.",
       "ended": "Der Anruf ist beendet.",
       "left": "Du hast den Anruf verlassen.",
-      "again": "Erneut anrufen"
+      "moved": "Du bist diesem Anruf auf einem anderen Gerät beigetreten.",
+      "again": "Erneut anrufen",
+      "joinHere": "Hier beitreten"
     },
     "problem": {
       "micBlocked": "Dein Mikrofon ist für diese Seite blockiert. Erlaube es in den Website-Einstellungen des Browsers und versuche es dann erneut.",

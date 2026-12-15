@@ -8,6 +8,7 @@ import {
   captionOf,
   captionsAfter,
   columnsFor,
+  endTellsServer,
   faceEventOf,
   gazeOf,
   IDLE_LEAVE_MS,
@@ -48,6 +49,17 @@ const member = (identity: string, o: Partial<RoomMember> = {}): RoomMember => ({
   camera: false,
   attributes: {},
   ...o,
+});
+
+describe("how a call ends here", () => {
+  test("leaving tells the server; an ended call, or a seat taken by the person's other device, never does", () => {
+    expect(endTellsServer("left")).toBe(true);
+    expect(endTellsServer("idle")).toBe(true);
+    expect(endTellsServer("failed")).toBe(true);
+    expect(endTellsServer("ended")).toBe(false);
+    // A leave now would take the newer device's seat away.
+    expect(endTellsServer("moved")).toBe(false);
+  });
 });
 
 describe("idle", () => {

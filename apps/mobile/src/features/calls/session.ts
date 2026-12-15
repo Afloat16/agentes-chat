@@ -18,9 +18,11 @@ import type { CallsApi } from "./api";
 import { startCallService, stopCallService } from "./call-service";
 import {
   activityDue,
+  type CallEnd,
   type CaptionLine,
   captionOf,
   captionsAfter,
+  endTellsServer,
   faceEventOf,
   type IdlePhase,
   idlePhase,
@@ -37,7 +39,7 @@ import type { CallJoin } from "./types";
  */
 
 export type CallStatus = "connecting" | "connected" | "reconnecting" | "ended";
-export type CallEnd = "left" | "idle" | "ended" | "failed";
+export type { CallEnd } from "./logic";
 
 export interface FaceState {
   gaze: string | null;
@@ -229,7 +231,7 @@ export async function joinCall(input: {
       onData,
       onStatus: (status) => {
         if (stale()) return;
-        if (status === "ended") void leaveCall("ended");
+        if (status === "ended" || status === "moved") void leaveCall(status);
         else set({ status });
       },
     });
@@ -255,7 +257,7 @@ export async function leaveCall(reason: CallEnd = "left") {
   const r = room;
   room = null;
   await r?.disconnect().catch(() => undefined);
-  if (reason !== "ended" && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
+  if (endTellsServer(reason) && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
   stopCallService();
   await endCallAudio();
   await endNotice(reason);

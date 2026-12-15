@@ -63544,8 +63544,14 @@
   "call.ended.left": {
     "value": "You left the call."
   },
+  "call.ended.moved": {
+    "value": "You joined this call on another device."
+  },
   "call.ended.again": {
     "value": "Call again"
+  },
+  "call.ended.joinHere": {
+    "value": "Join here"
   },
   "call.problem.micBlocked": {
     "value": "Your microphone is blocked for this site. Allow it in the browser's site settings, then try again."

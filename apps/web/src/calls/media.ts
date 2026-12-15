@@ -14,8 +14,11 @@ export interface CallMediaHandlers {
   members(list: CallMember[]): void;
   face(identity: string, event: FaceEvent): void;
   caption(caption: Caption): void;
-  /** The media connection dropped and is coming back, came back, or ended (the room closed, or I was removed). */
-  status(status: "reconnecting" | "connected" | "ended"): void;
+  /**
+   * The media connection dropped and is coming back, came back, or ended (the room closed). `moved`: I joined from
+   * another device, which took my seat.
+   */
+  status(status: "reconnecting" | "connected" | "ended" | "moved"): void;
   /** I am speaking (for idle auto-end). */
   speaking(): void;
 }

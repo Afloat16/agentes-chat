@@ -206,23 +206,42 @@ function Join({ call }: { call: CallView }) {
 
 function Ended({ session }: { session: CallSession | null }) {
   const { t } = useTranslation();
+  const { join, pending } = useJoinCall();
   const failed = session?.end === "failed";
+  const moved = session?.end === "moved";
   const length = session ? callClock(Date.now() - session.startedAt) : null;
   return (
     <SheetSurface>
       <View style={styles.centre}>
         <Text variant="display2" style={styles.centred}>
-          {t(failed ? "mobile.phoneCall.failedTitle" : "mobile.phoneCall.endedTitle")}
+          {t(
+            failed
+              ? "mobile.phoneCall.failedTitle"
+              : moved
+                ? "mobile.phoneCall.movedTitle"
+                : "mobile.phoneCall.endedTitle",
+          )}
         </Text>
         <Text variant="callout" tone="muted" style={styles.centred}>
           {failed
             ? t("mobile.phoneCall.failedText")
-            : session?.end === "idle"
-              ? t("mobile.phoneCall.endedIdle")
-              : length
-                ? t("mobile.phoneCall.endedLength", { time: length })
-                : t("mobile.phoneCall.endedOther")}
+            : moved
+              ? t("mobile.phoneCall.movedText")
+              : session?.end === "idle"
+                ? t("mobile.phoneCall.endedIdle")
+                : length
+                  ? t("mobile.phoneCall.endedLength", { time: length })
+                  : t("mobile.phoneCall.endedOther")}
         </Text>
+        {moved && session && (
+          <Button
+            variant="primary"
+            wide
+            label={t("mobile.phoneCall.joinHere")}
+            loading={pending}
+            onPress={() => void join(session.callId, session.channelId)}
+          />
+        )}
         <Button variant="secondary" wide label={t("mobile.phoneCall.close")} onPress={() => goBack()} />
       </View>
     </SheetSurface>

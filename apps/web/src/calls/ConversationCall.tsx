@@ -155,7 +155,7 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
         <p>{t(`call.ended.${s.ended}`)}</p>
         <div className="call-notice__acts">
           <Button size="sm" icon={"call"} onClick={() => void calls.start(channelId)}>
-            {t("call.ended.again")}
+            {t(s.ended === "moved" ? "call.ended.joinHere" : "call.ended.again")}
           </Button>
           <CloseButton onClick={calls.clearEnded} />
         </div>

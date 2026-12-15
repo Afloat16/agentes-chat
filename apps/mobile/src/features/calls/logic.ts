@@ -36,6 +36,12 @@ export function identityOf(identity: string): { kind: "person" | "agent"; id: st
 
 export type IdlePhase = "awake" | "prompt" | "leave";
 
+/** How this phone's call ended. `moved`: the person joined from another device, which took the seat. */
+export type CallEnd = "left" | "idle" | "ended" | "failed" | "moved";
+
+/** Whether ending tells the server: not when it ended the call, nor when the person's other device has the seat now. */
+export const endTellsServer = (end: CallEnd) => end !== "ended" && end !== "moved";
+
 /**
  * Where a quiet call stands for this device. Only a lone person (any number of agents) is asked: two or more people stay
  * connected in silence.

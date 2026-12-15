@@ -26781,7 +26781,9 @@
       "idle": "La llamada terminó tras 5 minutos de silencio.",
       "ended": "La llamada terminó.",
       "left": "Saliste de la llamada.",
-      "again": "Llamar de nuevo"
+      "moved": "Te uniste a esta llamada en otro dispositivo.",
+      "again": "Llamar de nuevo",
+      "joinHere": "Unirse aquí"
     },
     "problem": {
       "micBlocked": "Tu micrófono está bloqueado para este sitio. Permítelo en la configuración del sitio del navegador y vuelve a intentarlo.",

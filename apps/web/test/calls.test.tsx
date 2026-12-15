@@ -84,6 +84,17 @@ describe("calls in a conversation", () => {
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
   });
 
+  test("joined on another device: this tab says so and offers Join here, and never leaves for the other device", async () => {
+    const state = withCall(seedState(), { moved: true });
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(screen().getByText("Você entrou nesta chamada em outro dispositivo.")).toBeTruthy();
+    expect(screen().queryByRole("region", { name: "A chamada" })).toBeNull();
+    expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);
+    await click(screen().getByRole("button", { name: "Entrar aqui" }));
+    expect(state.calls.filter((c) => c.method === "calls.start")).toHaveLength(2);
+  });
+
   test("captions turned off and back on open on the newest line", async () => {
     const lines = Array.from({ length: 12 }, (_, i) => ({
       id: `k${i}`,
