@@ -48,11 +48,18 @@ service ignores both fields and answers the voice the agent has.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
-kind `voice` with the workspace and the agent; it never counts against the agent's budget. Real work asked out loud
-is posted in the conversation as the person who said it, naming the agent (`/handoff`, `meta.spoken`), so the
-agent's normal run takes it with its budget, tools and approvals. When that run ends, one read of its trigger message
-queues `call.say`, and the service speaks its answer when the room is quiet. Short written answers go in as the
-agent's own line (`/chat`).
+kind `voice` with the workspace and the agent; it never counts against the agent's budget. In a call the agent is
+the whole agent, as a thread of its conversation: what it can't answer from what it sees, it hands to its own run.
+Real work asked out loud (`/handoff`: the person's words and what the voice took them to mean) wakes the agent's
+normal run in the call's conversation through a `call_ask` notice only the agent reads, on behalf of the person who
+said it (`refs.personId`), with their words, the call's last lines and how to answer. Nothing is posted in anyone's
+name, and the run has its budget, tools and approvals. Its reply's spoken part (its prose before any list, table or
+code, without bare links) is said in the call, details staying in the chat; it is told to do only what was asked
+(no memories, tasks or messages nobody asked for). When that run ends, fails, is stopped or waits on an approval, one
+read of its trigger message queues `call.say` with the agent's voice now: an answer is spoken when the room is quiet,
+and the agent stops showing `working`, the state it shows from the handoff on. An agent in a live call changes its
+own voice when asked (`set_call_voice`, saved as chosen), and its answer comes in the new voice. Short written
+answers go in as the agent's own line (`/chat`).
 
 **The calls' own model.** A workspace signed in with a plan instead of an API key has no small model to answer
 with. `VOICE_REPLY_URL`, `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES` (all four or none)
