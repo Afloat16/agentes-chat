@@ -11,7 +11,11 @@ import {
   CLI_GIT_MISSING,
   CONTEXT_LIMIT_PROTOCOL,
   CONVERSATION_PROTOCOL,
+  FILES_TURN_PROTOCOL,
+  HELD_TURN_PROTOCOL,
+  isContextTokens,
   LOCKED_BRAIN_PROTOCOL,
+  type MachineReplies,
   type PubSub,
   parseBrainEvent,
   SPEED_PROTOCOL,
@@ -19,18 +23,36 @@ import {
   type WireBrainEvent,
 } from "@agenteschat/adapters";
 import { type Database, schema } from "@agenteschat/db";
+import { listedEffort } from "@agenteschat/providers/catalog";
 import { CLI_FLOORS, CLI_UPDATE_COMMAND, cliVersionProblem, type FloorCli } from "@agenteschat/providers/cli-floors";
 import { autoContextFor } from "@agenteschat/providers/context-limits";
+import { planModel, planOf } from "@agenteschat/providers/plans";
 import { getAgentCached } from "../agents";
+import { isShutdown } from "../cancel";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
-import { type MachineCaller, MachineRequestError, type MachineStatus } from "../machine-hub";
-import { MachineDroppedError, MachineOfflineError, MachinePausedError, pausedMessage } from "../machines";
+import type { OwnMcpFields, OwnMcpWithheld } from "../local-mcp";
+import {
+  computerBackSoon,
+  type MachineCaller,
+  type MachineCallOptions,
+  MachineRequestError,
+  type MachineStatus,
+} from "../machine-hub";
+import {
+  MachineDroppedError,
+  MachineOfflineError,
+  MachinePausedError,
+  maintenanceWords,
+  pausedMessage,
+} from "../machines";
 import { addPersonSpend } from "../person-usage";
+import { placeName } from "../places";
 import { apiNano } from "../plan-usage";
 import { runnerUpdateWay } from "../runner-update";
 import { noteModelRefusal, skipRefusedModel, withFailureCause } from "./failure-causes";
-import { computerPrompt, systemWithConversation } from "./prompt";
+import { inPhase } from "./phase";
+import { promptFields, systemWithConversation } from "./prompt";
 import {
   askingPermissions,
   BRAIN_NAMES,
@@ -76,14 +98,17 @@ import {
  */
 
 export interface ClaudeCodeBrainDeps {
-  hub: Pick<MachineCaller, "call" | "status">;
+  hub: Pick<MachineCaller, "call" | "status" | "wake">;
   pubsub: PubSub;
   /** The agent as the runner names its folder (`agentScopeFromDb`). */
   agentScope: (turn: BrainTurn) => Promise<AgentScope>;
   /** Keep one Claude Code process per thread alive between turns (default true; false for a background run). */
   keepAlive?: boolean;
-  /** Also load the machine owner's own MCP servers (default false: only our bridge). */
-  personalMcp?: (turn: BrainTurn) => boolean | Promise<boolean>;
+  /**
+   * The machine owner's own MCP servers this turn loads (`ownMcpFields`, default none: only our bridge). `warm`: no
+   * Vault key is released; null then means the turn's launch can't be guessed, so nothing warms.
+   */
+  ownMcp?: (turn: BrainTurn, agent: AgentScope, warm: boolean, signal?: AbortSignal) => Promise<OwnMcpFields | null>;
   /**
    * The turn's permission profile (missions: their own plan/work, branch prefix and allowed rules; other
    * runs: `work`, whoever woke them, ADR 0109). A `plan` turn needs `BRAIN_PROFILES_PROTOCOL` (an older runner's plan
@@ -106,6 +131,8 @@ export interface ClaudeCodeBrainDeps {
   finalGraceMs?: number;
   /** How long a `brain.steer` may take (default `STEER_CALL_MS`). */
   steerTimeoutMs?: number;
+  /** Tests: `HELD_TURN_WAIT_MS`. */
+  heldTurnWaitMs?: number;
 }
 
 /** A `brain.warm` answers once the CLI started, or a cold worker came up first; past this nobody waits on it. */
@@ -181,7 +208,7 @@ const err = (code: string, message: string, retryable: boolean): BrainEvent => (
 export function accountUnavailable(
   status: { name?: string; protocol?: number; kind?: string; executors?: { mode?: string } } | null,
   account: BrainAccount | undefined,
-  kind: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity",
+  kind: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin",
 ): { code: string; message: string } | null {
   if (!account) return null;
   const name = BRAIN_PLAN_NAMES[kind];
@@ -189,27 +216,40 @@ export function accountUnavailable(
   if (status?.protocol !== undefined && status.protocol < ACCOUNTS_PROTOCOL) {
     return {
       code: "runner_outdated",
-      message: `The runner${where} is too old for agents with their own ${name} account. ${runnerUpdateWay(status)}`,
+      message: `The agentes.chat program${where} is too old for agents with their own ${name} account. ${runnerUpdateWay(status)}`,
+    };
+  }
+  if (account.hold) {
+    return {
+      code: "account_on_hold",
+      message: `${name} put the account "${account.label}"${where} on hold. Its owner can appeal, or the agent can use another account.`,
     };
   }
   if (account.status === "signed_out") {
     return {
       code: "not_logged_in",
-      message: `The ${name} account "${account.label}"${where} is signed out. Its owner can sign in again in Settings, AI accounts.`,
+      message: `The ${name} account "${account.label}"${where} is signed out. Its owner can sign in again in ${placeName("ai")}.`,
     };
   }
   return null;
 }
 
+function modelOnPlan(turn: Pick<BrainTurn, "account" | "model">) {
+  const plan = planOf(turn.account?.provider);
+  return plan && planModel(plan, turn.model);
+}
+
 /** Sent only to a runner that knows accounts (protocol 13): older ones never see these fields. */
 export function accountFields(
   protocol: number | undefined,
-  turn: Pick<BrainTurn, "account" | "effort">,
+  turn: Pick<BrainTurn, "account" | "model" | "effort">,
 ): Pick<BrainTurnRequest, "account" | "effort"> {
   if (protocol !== undefined && protocol < ACCOUNTS_PROTOCOL) return {};
+  const levels = modelOnPlan(turn)?.efforts;
+  const effort = levels && turn.effort ? listedEffort(turn.effort, levels) : turn.effort;
   return {
     ...(turn.account ? { account: turn.account.id } : {}),
-    ...(turn.effort ? { effort: turn.effort } : {}),
+    ...(effort ? { effort } : {}),
   };
 }
 
@@ -219,12 +259,13 @@ export function accountFields(
  */
 export function contextFields(
   protocol: number | undefined,
-  turn: Pick<BrainTurn, "contextTokens">,
+  turn: Pick<BrainTurn, "contextTokens" | "account" | "model">,
   kind: string,
 ): Pick<BrainTurnRequest, "contextTokens"> {
   const tokens = turn.contextTokens || autoContextFor(kind);
   if (!tokens || (protocol !== undefined && protocol < CONTEXT_LIMIT_PROTOCOL)) return {};
-  return { contextTokens: tokens };
+  const window = kind === "claude_code" && modelOnPlan(turn)?.contextWindow;
+  return { contextTokens: isContextTokens(window) ? Math.min(tokens, window) : tokens };
 }
 
 /** The turn's speed, sent only to a runner that knows it (`SPEED_PROTOCOL`). */
@@ -289,7 +330,14 @@ export function cliOutdated(
 /** Why the turn can't go to this machine now (null: it can). With an account, the account decides the sign-in. */
 export function claudeCodeAvailability(status: MachineStatus | null, account?: BrainAccount): BrainEvent | null {
   if (!status) return err("machine_offline", "The agent's computer is not connected to the organization.", true);
-  if (!status.online) return err("machine_offline", `Claude Code on ${status.name} is offline.`, true);
+  if (!status.online) {
+    const away = status.maintenance?.away ? status.maintenance : null;
+    return err(
+      "machine_offline",
+      away ? maintenanceWords(status.name, away) : `Claude Code on ${status.name} is offline.`,
+      true,
+    );
+  }
   if (status.paused) {
     return err("machine_paused", pausedMessage(status.name, status.paused.until, status.paused.timezone), true);
   }
@@ -300,7 +348,7 @@ export function claudeCodeAvailability(status: MachineStatus | null, account?: B
   if (status.protocol < BRAIN_PROTOCOL) {
     return err(
       "runner_outdated",
-      `The runner on ${status.name} is too old for agents that think with Claude Code. ${runnerUpdateWay(status)}`,
+      `The agentes.chat program on ${status.name} is too old for agents that think with Claude Code. ${runnerUpdateWay(status)}`,
       true,
     );
   }
@@ -326,7 +374,7 @@ export function claudeCodeAvailability(status: MachineStatus | null, account?: B
  */
 export function toolOff(
   status: Pick<MachineStatus, "name" | "execAllowed" | "access">,
-  tool: "claude" | "codex" | "cursor" | "opencode" | "grok" | "antigravity",
+  tool: "claude" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin",
 ): { code: string; message: string } | null {
   const tools = status.access?.tools;
   const name = tool === "claude" ? "Claude Code" : BRAIN_NAMES[tool];
@@ -360,6 +408,78 @@ export function busyRefusal(error: unknown): BrainEvent | null {
     return err("busy", "The computer is busy with other requests.", true);
   }
   return null;
+}
+
+/**
+ * How long a turn whose computer dropped waits for it, still running, before the drop stands. Under the runner's
+ * `HELD_TURN_MS`, so the turn is still held there when the computer is back in time.
+ */
+export const HELD_TURN_WAIT_MS = 90_000;
+/** Drops one turn rides through: a computer that keeps dropping is left to the engine's own wait. */
+const HELD_TURN_DROPS = 3;
+
+/**
+ * `brain.turn` through short drops (`HELD_TURN_PROTOCOL`): the runner keeps the turn running when the link drops, so
+ * the turn waits for the computer (`computerBackSoon`; the run stays `running`) and takes the rest of the same turn
+ * over (`reattach`) instead of failing it and starting it again. A runner that no longer has it (it restarted) answers
+ * `not_found`, and the first drop stands: the engine's wait for the computer goes on from there.
+ */
+export async function callTurnThroughDrops(
+  hub: Pick<MachineCaller, "call" | "status" | "wake">,
+  machineId: string,
+  request: BrainTurnRequest & { agent?: AgentScope },
+  options: MachineCallOptions & { waitMs?: number } = {},
+): Promise<MachineReplies["brain.turn"]> {
+  const { waitMs = HELD_TURN_WAIT_MS, ...call } = options;
+  let dropped: unknown = null;
+  for (let drops = 0; ; drops++) {
+    try {
+      return await hub.call<"brain.turn">(
+        machineId,
+        { op: "brain.turn", ...request, ...(dropped ? { reattach: true } : {}) },
+        call,
+      );
+    } catch (error) {
+      if (!(error instanceof MachineDroppedError) || drops >= HELD_TURN_DROPS) throw dropped ?? error;
+      dropped ??= error;
+      const canceled = () => call.signal?.aborted === true;
+      const back = canceled()
+        ? null
+        : await computerBackSoon(hub, machineId, { waitMs, signal: call.signal, canceled });
+      if (back === null) {
+        // The runner holds the turn still, running on, and no cancel can reach it. Not on our own restart: the next
+        // server takes the turn over.
+        if (!isShutdown(call.signal?.reason)) void stopHeldTurn(hub, machineId, request, waitMs);
+        throw new MachineRequestError("canceled", "canceled");
+      }
+      if (!back) throw dropped;
+      const status = await hub.status(machineId).catch(() => null);
+      if ((status?.protocol ?? 0) < HELD_TURN_PROTOCOL) throw dropped;
+    }
+  }
+}
+
+/**
+ * Once the computer is back within `waitMs`, it ends the canceled run's turn it may still hold (`reattach: "stop"`).
+ * Never wakes it: a computer that sleeps holds no turn.
+ */
+async function stopHeldTurn(
+  hub: Pick<MachineCaller, "call" | "status">,
+  machineId: string,
+  request: BrainTurnRequest & { agent?: AgentScope },
+  waitMs: number,
+) {
+  for (const until = Date.now() + waitMs; ; await Bun.sleep(1_000)) {
+    const status = await hub.status(machineId).catch(() => null);
+    if (status?.online) {
+      if ((status.protocol ?? 0) < HELD_TURN_PROTOCOL) return;
+      await hub
+        .call<"brain.turn">(machineId, { op: "brain.turn", ...request, reattach: "stop" }, { timeoutMs: 30_000 })
+        .catch(() => {});
+      return;
+    }
+    if (Date.now() >= until) return;
+  }
 }
 
 /** A failed `brain.turn` request as the turn's error. */
@@ -427,24 +547,49 @@ class Queue {
   }
 }
 
+/** What the model reads when its agent's own MCP servers didn't all load (`OwnMcpFields.withheld`). */
+export const ownMcpMissingNote = (withheld: readonly OwnMcpWithheld[]) =>
+  [
+    "# Own MCP servers not loaded",
+    ...withheld.map((w) => `- ${w.name}: ${w.why.replace(/\.$/, "")}.`),
+    "Their tools aren't in this turn: don't call them. If the work needs them, say in your reply (or report) which ones didn't load and why, then go on with what you can do.",
+  ].join("\n");
+
+/**
+ * The turn's permissions as the computer's runner holds them: one before `FILES_TURN_PROTOCOL` reads `files` as `work`,
+ * so it gets the locked `chat` turn instead. A `chat` or `files` turn there loads the owner's servers the agent picked
+ * (`ownMcp`), which follow their own setting, not Run code, but for a run an app's message started; a `plan` turn
+ * never does.
+ */
+function heldPermissions(permissions: BrainTurnRequest["permissions"], protocol: number) {
+  const held: BrainTurnRequest["permissions"] =
+    permissions?.mode === "files" && protocol < FILES_TURN_PROTOCOL ? { mode: "chat" } : permissions;
+  const mode = held?.mode ?? "work";
+  const locked = mode === "chat" || mode === "files";
+  return { permissions: held, locked, ownMcp: mode === "work" || (locked && protocol >= FILES_TURN_PROTOCOL) };
+}
+
 export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
   return {
     kind: "claude_code",
     // The launch the turn below sends (its folder before `prepare` moves it to a checkout), without its words.
     async warm(turn: BrainTurn) {
       const session = turn.session;
-      if (!session || deps.keepAlive === false) return;
+      if (!session || deps.keepAlive === false) return false;
       const status = await deps.hub.status(session.machineId).catch(() => null);
-      if (!status || status.protocol < BRAIN_WARM_PROTOCOL || claudeCodeAvailability(status, turn.account)) return;
+      if (!status || status.protocol < BRAIN_WARM_PROTOCOL || claudeCodeAvailability(status, turn.account))
+        return false;
       try {
-        const [agent, personalMcp, asked] = await Promise.all([
-          deps.agentScope(turn),
-          Promise.resolve(deps.personalMcp?.(turn) ?? false),
-          deps.permissions?.(turn),
-        ]);
-        const permissions = askingPermissions(asked, true);
-        if (permissions?.mode === "chat") return;
-        await deps.hub.call<"brain.warm">(
+        const [agent, asked] = await Promise.all([deps.agentScope(turn), deps.permissions?.(turn)]);
+        // Locked down as its turn is (ADR 0137 §4), the same launch, so the turn takes this process. Every runner that
+        // warms (`BRAIN_WARM_PROTOCOL`) locks the CLI down.
+        const held = heldPermissions(askingPermissions(asked, true), status.protocol);
+        const { permissions } = held;
+        const own: Pick<BrainTurnRequest, "personalMcp" | "localMcp"> | null = !held.ownMcp
+          ? {}
+          : ((await deps.ownMcp?.(turn, agent, true)) ?? (deps.ownMcp ? null : {}));
+        if (!own) return false;
+        const reply = await deps.hub.call<"brain.warm">(
           session.machineId,
           {
             op: "brain.warm",
@@ -453,10 +598,11 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
             session: { id: session.id, resume: session.resume },
             cwd: session.cwd,
             ...(turn.model ? { model: turn.model } : {}),
-            personalMcp,
+            personalMcp: own.personalMcp === true,
+            ...(own.localMcp ? { localMcp: own.localMcp } : {}),
             // A code session's turn starts with its own tools (ADR 0215 §6): the warm process the same, or it isn't
             // the one the turn takes.
-            ...(session.codeSession ? { codeSession: true } : {}),
+            ...(session.codeSession && !held.locked ? { codeSession: true } : {}),
             ...(permissions ? { permissions } : {}),
             ...accountFields(status.protocol, turn),
             ...contextFields(status.protocol, turn, "claude_code"),
@@ -465,8 +611,10 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           },
           { timeoutMs: WARM_CALL_MS },
         );
+        return reply.open === true;
       } catch {
         // the turn starts its CLI itself
+        return false;
       }
     },
     async *run(asked: BrainTurn, io: BrainIO): AsyncIterable<BrainEvent> {
@@ -494,18 +642,19 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         if (event) queue.push({ kind: "event", event: toBrainEvent(event) });
       });
       try {
-        const [agent, personalMcp] = await Promise.all([
-          deps.agentScope(turn),
-          Promise.resolve(deps.personalMcp?.(turn) ?? false),
-        ]);
-        const permissions = askingPermissions(await deps.permissions?.(turn), (status?.protocol ?? 0) >= ASKS_PROTOCOL);
+        const agent = await deps.agentScope(turn);
+        const held = heldPermissions(
+          askingPermissions(await deps.permissions?.(turn), (status?.protocol ?? 0) >= ASKS_PROTOCOL),
+          status?.protocol ?? 0,
+        );
+        const { permissions } = held;
         // The team's right hand on a plan (ADR 0137 §4): only a runner that locks the CLI down to our tools gets it,
-        // in its own empty folder, with no checkout and none of the owner's servers.
+        // in its own empty folder, with no checkout. "Files only" works in the agent's folders, with no checkout either.
         const chat = permissions?.mode === "chat";
         if (chat && (status?.protocol ?? 0) < LOCKED_BRAIN_PROTOCOL) {
           yield err(
             "runner_outdated",
-            `The runner on the computer is too old to keep Claude Code to the right hand's tools. ${runnerUpdateWay(status)}`,
+            `The agentes.chat program on the computer is too old to keep Claude Code to agentes.chat's tools alone. ${runnerUpdateWay(status)}`,
             true,
           );
           return;
@@ -515,12 +664,20 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         if (permissions?.mode === "plan" && (status?.protocol ?? 0) < BRAIN_PROFILES_PROTOCOL) {
           yield err(
             "runner_outdated",
-            `The runner on the computer is too old to keep Claude Code within this agent's permissions. ${runnerUpdateWay(status)}`,
+            `The agentes.chat program on the computer is too old to keep Claude Code within this agent's permissions. ${runnerUpdateWay(status)}`,
             true,
           );
           return;
         }
-        const code = chat ? null : await (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
+        const prepared = held.locked ? null : (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
+        const code = prepared ? await inPhase(io, "code", prepared) : null;
+        // A `plan` turn, and a locked one on a runner before `FILES_TURN_PROTOCOL`, load none of the owner's servers,
+        // so no Vault key is released for them. After `prepare`: a Vault key sealed here opens on the computer within
+        // two minutes.
+        const own: OwnMcpFields = !held.ownMcp
+          ? {}
+          : ((await deps.ownMcp?.(turn, agent, false, io.signal).catch(() => ({}))) ?? {});
+        const start = [code?.start, own.withheld?.length ? ownMcpMissingNote(own.withheld) : ""].filter(Boolean);
         // A runner that takes the conversation apart reads it at the start of the session: the system text stays the
         // agent's, the same in each of its conversations (and its cached prefix with it).
         const apart = (status?.protocol ?? 0) >= CONVERSATION_PROTOCOL;
@@ -532,11 +689,12 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           ...(turn.model ? { model: turn.model } : {}),
           system: apart ? turn.system : systemWithConversation(turn, code?.prompt),
           ...(apart ? { conversation: [turn.conversation, code?.prompt].filter(Boolean).join("\n\n") } : {}),
-          prompt: computerPrompt(turn, code?.start),
+          ...promptFields(status?.protocol, turn, start.join("\n\n")),
           mcp: { token: deps.mcpToken?.(turn) ?? randomBytes(24).toString("base64url") },
           keepAlive: deps.keepAlive !== false,
-          personalMcp: personalMcp && !chat,
-          ...(session.codeSession && !chat ? { codeSession: true } : {}),
+          personalMcp: own.personalMcp === true,
+          ...(own.localMcp ? { localMcp: own.localMcp } : {}),
+          ...(session.codeSession && !held.locked ? { codeSession: true } : {}),
           ...(permissions ? { permissions } : {}),
           ...accountFields(status?.protocol, turn),
           ...contextFields(status?.protocol, turn, "claude_code"),
@@ -545,25 +703,28 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           // Each answer the turn finishes before it goes on is its own message (ADR 0112).
           answers: "each",
         };
-        deps.hub
-          .call<"brain.turn">(
-            session.machineId,
-            { op: "brain.turn", ...request, agent },
-            { signal: io.signal, ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}) },
-          )
-          .then(
-            (reply) => {
-              const final = parseBrainEvent(reply?.final);
-              queue.push({
-                kind: "reply",
-                final:
-                  final && isFinal(toBrainEvent(final))
-                    ? toBrainEvent(final)
-                    : err("runner_error", "The computer answered without an end to the turn.", false),
-              });
-            },
-            (error: unknown) => queue.push({ kind: "reply", final: claudeCodeCallError(error) }),
-          );
+        callTurnThroughDrops(
+          deps.hub,
+          session.machineId,
+          { ...request, agent },
+          {
+            signal: io.signal,
+            ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
+            ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+          },
+        ).then(
+          (reply) => {
+            const final = parseBrainEvent(reply?.final);
+            queue.push({
+              kind: "reply",
+              final:
+                final && isFinal(toBrainEvent(final))
+                  ? toBrainEvent(final)
+                  : err("runner_error", "The computer answered without an end to the turn.", false),
+            });
+          },
+          (error: unknown) => queue.push({ kind: "reply", final: claudeCodeCallError(error) }),
+        );
         // The turn is on its way: a person's messages can reach it mid-turn (an older runner reads them at the end).
         if (io.steerable && (status?.protocol ?? 0) >= STEER_PROTOCOL) {
           const target = {
@@ -618,7 +779,7 @@ export async function recordPlanUsage(
     orgId: string;
     agentId: string;
     runId?: string;
-    kind?: "agent" | "router";
+    kind?: "agent" | "router" | "summary";
     /** The person behind the run (ADR 0141): the row names them and their month counts the API-equivalent. */
     personId?: string | null;
     /** `claude_code` or `codex`. */

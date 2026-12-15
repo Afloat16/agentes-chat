@@ -42,7 +42,25 @@ const SINGLETONS = [
 ];
 const fromApp = path.join(projectRoot, "package.json");
 
-config.resolver.resolveRequest = (context, moduleName, platform) => {
+// Picture builds of the preview app only (.github/workflows/phone.yml): three modules and the pictures stub become the
+// made-up workspace's stand-ins in ./pictures. With the flag off nothing resolves there, so no other build holds any of
+// it; a store build that sets the flag is refused here, before anything is bundled, and so is any EAS build (a preview
+// build there goes to testers; EAS sets EAS_BUILD in its cloud and in `eas build --local`).
+const PICTURES = process.env.EXPO_PUBLIC_PICTURES === "1";
+if (PICTURES && ((process.env.APP_VARIANT ?? "production") !== "preview" || process.env.EAS_BUILD)) {
+  throw new Error("EXPO_PUBLIC_PICTURES=1 is for picture builds of the preview app (APP_VARIANT=preview), never EAS's");
+}
+const picturesDir = path.join(projectRoot, "pictures");
+const SWAPS = new Map(
+  [
+    ["src/lib/api.ts", "swap/api.ts"],
+    ["src/lib/auth.ts", "swap/auth.ts"],
+    ["src/lib/socket.ts", "swap/socket.ts"],
+    ["src/lib/pictures.ts", "host.tsx"],
+  ].map(([from, to]) => [path.join(projectRoot, from), path.join(picturesDir, to)]),
+);
+
+const resolveBase = (context, moduleName, platform) => {
   // lib0's react-native build of its randomness imports a package it doesn't depend on, and the phone has no
   // global `crypto`: Yjs gets `getRandomValues` from expo-crypto instead (ADR 0196 §2).
   if (moduleName === "lib0/webcrypto") {
@@ -54,5 +72,47 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
   return context.resolveRequest(context, moduleName, platform);
 };
+
+// The resolved file is matched, not the name it was asked by, so `@/lib/api`, `./api` and `../lib/api` all swap; the
+// stand-ins themselves still reach the real modules.
+config.resolver.resolveRequest = PICTURES
+  ? (context, moduleName, platform) => {
+      const found = resolveBase(context, moduleName, platform);
+      const swap = found.type === "sourceFile" ? SWAPS.get(found.filePath) : undefined;
+      return swap && !context.originModulePath.startsWith(picturesDir + path.sep)
+        ? { type: "sourceFile", filePath: swap }
+        : found;
+    }
+  : resolveBase;
+
+/**
+ * Inline requires: an import is required where it is first used instead of when its importer loads, so a launch runs
+ * the modules its first screen draws, not every module the layouts and providers import (Expo ships this off).
+ * `experimentalImportSupport` stays Expo's default.
+ *
+ * What still runs in order at launch: side-effect imports (`import "x"`) and calls at a module's top level are never
+ * inlined (app/_layout's error handlers and orientation, providers/push's foreground handler, the i18n setup in
+ * AppProviders), and the modules below are required as their importer loads:
+ * - Metro's own list (React, its JSX runtime, React Native): hot everywhere and loaded at launch anyway.
+ * - Gesture Handler, Reanimated and Worklets install their native bindings as they load, which their setup asks to
+ *   happen first, before any screen.
+ * - expo-router: the entry's own, loaded first anyway, and hot in every screen.
+ * Modules with state of their own (`SINGLETONS` above) don't care when they load, only that there is one copy.
+ */
+const NOT_INLINED = [
+  "React",
+  "react",
+  "react/jsx-dev-runtime",
+  "react/jsx-runtime",
+  "react-compiler-runtime",
+  "react-native",
+  "react-native-gesture-handler",
+  "react-native-reanimated",
+  "react-native-worklets",
+  "expo-router",
+];
+config.transformer.getTransformOptions = async () => ({
+  transform: { experimentalImportSupport: true, inlineRequires: true, nonInlinedRequires: NOT_INLINED },
+});
 
 module.exports = config;

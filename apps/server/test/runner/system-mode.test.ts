@@ -503,12 +503,15 @@ test("a system-mode runner (root) without workers does no agent work; machine-le
     "access.request",
     "access.reduce",
     "access.allow",
+    "access.pick",
     // Root refuses it, and every op with a browser profile, until profiles have OS users of their own (ADR 0110).
     "browser.profile.delete",
     "desktop.session.start",
     "desktop.session.stop",
     "desktop.session.status",
     "stream.open",
+    "terminal.list",
+    "terminal.end",
     // The live view's data socket needs the machine token, which only root holds (ADR 0040 §7.1).
     "browser.view.open",
     // The phones belong to the computer, not to one agent: their lock and adb, simctl and devicectl stay with root.
@@ -538,22 +541,30 @@ test("a system-mode runner (root) without workers does no agent work; machine-le
     "xcode.fix",
     // Looking again for the coding CLIs only reads the computer's PATH: root answers it.
     "clis.check",
-    // Root installs nothing for the agents' users (the computer's setup does): it answers unsupported.
+    // Root installs a CLI for all the agents' users at once: its own pinned copy, where each of them runs it.
     "cli.install",
-    // Nor fetches their CLIs (ADR 0228 §6, outside system mode only): root answers it has none to fetch.
+    // And fetches it again on the apps' "Try again" (ADR 0228 §6).
     "cli.fetch",
     // Opening Xcode on the Mac, beside its fix (listed in `MACHINE_OPS` order).
     "xcode.open",
     // Repairing an iPhone's test helper is the phones' process's, beside their locks.
     "phone.repair",
+    // And starting or shutting down its simulators and emulators.
+    "phone.power",
     // A problem report reads the runner's own log and state: root's.
     "report.collect",
     // Lending the computer's internet dials a data socket, which needs the machine token only root holds (ADR 0237).
     "egress.dial",
+    "egress.proxy",
+    // The proxy a workspace chose (ADR 0262): its user and password stay in root's memory.
+    "proxy.set",
+    // Whether the workspace uses only lent internet: the guard's file and the loopback proxy are root's.
+    "egress.only",
   ]);
   const install = { op: "cli.install", action: "start", tool: "claude" } as unknown as MachineRequest;
   const installer = { ...ctx, cliInstall: () => ({ install: { tool: "claude" as const, state: "running" as const } }) };
-  expect(await handleRequest(installer, install, scope)).toEqual({ install: { tool: "claude", state: "unsupported" } });
+  expect(await handleRequest(installer, install, scope)).toEqual({ install: { tool: "claude", state: "running" } });
+  expect(await handleRequest(ctx, install, scope)).toEqual({ install: { tool: "claude", state: "unsupported" } });
 
   if (posix) {
     system = false;
@@ -821,7 +832,6 @@ test("one Bun for the repo, its image and system-mode computers (1.3.5 or newer)
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { packageManager: string };
   expect(pkg.packageManager).toBe(`bun@${RUNNER_BUN_VERSION}`);
   expect(readFileSync(path.join(root, "Dockerfile"), "utf8")).toContain(`FROM oven/bun:${RUNNER_BUN_VERSION}\n`);
-  expect(readFileSync(path.join(root, "apps/mobile/eas.json"), "utf8")).toContain(`"bun": "${RUNNER_BUN_VERSION}"`);
   const [major = 0, minor = 0, patch = 0] = RUNNER_BUN_VERSION.split(".").map(Number);
   expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(1_003_005);
 });

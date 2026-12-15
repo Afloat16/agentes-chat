@@ -155,6 +155,13 @@
                 "heapTotalBytes": {
                   "type": "integer"
                 },
+                "externalBytes": {
+                  "type": ["integer", "null"],
+                  "description": "Memory outside the JS heap (strings and buffers held natively); null: not recorded yet."
+                },
+                "arrayBuffersBytes": {
+                  "type": ["integer", "null"]
+                },
                 "eventLoopP99Ms": {
                   "type": ["number", "null"],
                   "description": "How late its event loop ran what was due over its last minute; null before one ended."
@@ -237,6 +244,10 @@
                     "required": ["reports"]
                   },
                   "description": "What the apps that reported to it over its last minute measured, by platform (`ios`, `android`, `web`, and the desktop app on each system: `macos`, `windows`, `linux`): cold start to the first screen and to the first rows, JavaScript stalls, heap, the desktop's web view memory (`webviewBytes`), reads after each return to the app, socket reconnects. Null: no report."
+                },
+                "machineHellosBusy": {
+                  "type": "integer",
+                  "description": "Computers' reconnects it turned away busy over its last minute (`MACHINE_HELLOS_AT_ONCE`): each tries again 2 to 10 seconds later. Many after a restart is the cap at work, not computers down."
                 }
               },
               "required": [
@@ -248,11 +259,14 @@
                 "rssBytes",
                 "heapUsedBytes",
                 "heapTotalBytes",
+                "externalBytes",
+                "arrayBuffersBytes",
                 "eventLoopP99Ms",
                 "eventLoopMaxMs",
                 "heapSnapshot",
                 "routes",
-                "clientVitals"
+                "clientVitals",
+                "machineHellosBusy"
               ]
             },
             "description": "Every process on this database that wrote its vitals in the last 5 minutes (the app's and every worker's), the newest first."
@@ -576,6 +590,37 @@
             "maximum": 100000,
             "default": null,
             "description": "What vendors that bill this server per call (X) may charge for it in a UTC calendar month, in US$, as estimated from their price lists. A call that could take it past is refused (`connector.capped`), with nothing done. Null (or left out): no limit."
+          },
+          "biggerComputer": {
+            "type": ["object", "null"],
+            "properties": {
+              "cpus": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1024
+              },
+              "memoryGb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              }
+            },
+            "default": null,
+            "required": ["cpus", "memoryGb"],
+            "description": "Not a limit: the computer another plan gives. While agents wait for room on its computer, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them; never on the phone. Null (or left out): nothing offered."
+          },
+          "biggerDisk": {
+            "type": ["object", "null"],
+            "properties": {
+              "gb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              }
+            },
+            "default": null,
+            "required": ["gb"],
+            "description": "Not a limit: the computer's disk another plan gives, in GB. Once its disk is almost full, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them, and the email to them says it; never on the phone. Null (or left out): nothing offered."
           }
         },
         "required": ["members", "storageBytes", "uploadBytesPerDay", "platformUsdPerMonth"],
@@ -1122,6 +1167,14 @@
             "type": ["string", "null"],
             "description": "When the workspace's computer was last used: the latest of the workspace's runs and this computer's tasks of the last 7 days, the last time something wanted it, and its people's last visit. Null for every other computer, or when nothing says."
           },
+          "workedAt": {
+            "type": ["string", "null"],
+            "description": "`lastUsedAt` without its people's visit: the latest of the workspace's runs and this computer's tasks of the last 7 days and the last time something wanted it. A wake on a guess (`machine.wake_wanted` with `why: intent`) not followed by any of these is no use of it. Null for every other computer, or when nothing says."
+          },
+          "routineDueAt": {
+            "type": ["string", "null"],
+            "description": "When the workspace's computer is next needed by a routine: the soonest firing of an active scheduled or one-time routine (reminders left out) of an agent that works on it, its spread past the slot included. Pausing, editing or deleting a routine changes it at once; a slot just past stays until it fires, within minutes. Have the computer awake by then. Null for every other computer, or when none is due."
+          },
           "orgId": {
             "type": "string",
             "format": "uuid"
@@ -1225,6 +1278,27 @@
           "deletedAt": {
             "type": ["string", "null"],
             "description": "When it was removed. Always null in a workspace's list, which leaves removed computers out."
+          },
+          "egressStalledAt": {
+            "type": ["string", "null"],
+            "description": "A person's computer that lends its internet (ADR 0237): since when it is online but its lent connections fail, so the workspace's agents go their usual way, or have none where it is lent \"only\". Cleared by the next connection it carries. Null for every other computer."
+          },
+          "egressShare": {
+            "type": "boolean",
+            "description": "A person's computer: whether it lends its internet to the workspace's agents (ADR 0237). The column's value for every other computer, where it means nothing."
+          },
+          "egressOnly": {
+            "type": "boolean",
+            "description": "With `egressShare`: the workspace's agents use only this computer's internet (\"Use only this computer's internet\"), and have none while it carries nothing."
+          },
+          "egressVia": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The lending computer carrying this computer's agents' connections now (ADR 0237). Null: none does, and they go their own way."
+          },
+          "lentCutOffSince": {
+            "type": ["string", "null"],
+            "description": "The workspace's computer: since when its agents have no internet because they use only a person's computer's (\"Use only this computer's internet\") and none such carries it, offline or passing nothing on. Null: they have internet, and for every other computer."
           }
         },
         "required": [
@@ -1239,6 +1313,8 @@
           "standby",
           "busy",
           "lastUsedAt",
+          "workedAt",
+          "routineDueAt",
           "orgId",
           "executors",
           "accounts",
@@ -1246,7 +1322,12 @@
           "openTasks",
           "holds",
           "waitingRuns",
-          "deletedAt"
+          "deletedAt",
+          "egressStalledAt",
+          "egressShare",
+          "egressOnly",
+          "egressVia",
+          "lentCutOffSince"
         ]
       },
       "OperatorStandby": {
@@ -1267,6 +1348,53 @@
         },
         "required": ["waiting"]
       },
+      "OperatorMaintenance": {
+        "type": "object",
+        "properties": {
+          "maintenance": {
+            "type": ["object", "null"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["moving", "restarting", "updating", "converting", "host_maintenance"]
+              },
+              "since": {
+                "type": "string"
+              },
+              "eta": {
+                "type": ["string", "null"]
+              },
+              "detail": {
+                "type": ["string", "null"],
+                "enum": ["copying", "handover", "unresponsive", null]
+              }
+            },
+            "required": ["kind", "since", "eta", "detail"]
+          }
+        },
+        "required": ["maintenance"]
+      },
+      "OperatorMaintenanceInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": ["string", "null"],
+            "enum": ["moving", "restarting", "updating", "converting", "host_maintenance", null],
+            "description": "What is done to it: `moving` to another server, `restarting`, `updating` its software, `converting` its disk, `host_maintenance` of the server it runs on. Null: done."
+          },
+          "eta": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it should be back (away) or done (a move's copy, a conversion). Its people read it as about how long; null or absent: unknown."
+          },
+          "detail": {
+            "type": ["string", "null"],
+            "enum": ["copying", "handover", "unresponsive", null],
+            "description": "Which step, or why: a move's `copying` (it works, maybe slower) or `handover` (away a minute or two), a restart's `unresponsive` (it stopped answering)."
+          }
+        },
+        "required": ["kind"]
+      },
       "OperatorMoving": {
         "type": "object",
         "properties": {
@@ -1275,6 +1403,140 @@
           }
         },
         "required": ["moving"]
+      },
+      "OperatorAgentsReach": {
+        "type": "object",
+        "properties": {
+          "machineId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["connected", "host", "managed"]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "cause": {
+            "type": ["string", "null"],
+            "enum": ["lent_offline", "lent_stalled", "ours", "own", null],
+            "description": "Why its agents have no internet: `lent_offline` / `lent_stalled` the workspace uses only a person's computer's internet and it is offline or carries nothing, `ours` our side reconnects the workspace's computer, `own` a person's computer or a server with no internet of its own. Null: they reach it."
+          },
+          "since": {
+            "type": ["string", "null"],
+            "description": "When the outage began; it stays put for the whole cut."
+          },
+          "causeMachineId": {
+            "type": ["string", "null"],
+            "description": "The lent computer for a lent cause, else this one."
+          },
+          "lender": {
+            "type": ["object", "null"],
+            "properties": {
+              "machineId": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "stalled": {
+                "type": "boolean"
+              },
+              "only": {
+                "type": "boolean"
+              },
+              "pairedByUserId": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["machineId", "online", "stalled", "only", "pairedByUserId"]
+          },
+          "waitingRuns": {
+            "type": "integer",
+            "description": "Runs waiting on that outage now."
+          },
+          "lastNetworkFailureAt": {
+            "type": ["string", "null"]
+          },
+          "lastSuccessAt": {
+            "type": ["string", "null"]
+          },
+          "fix": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": ["lent_offline", "lent_stalled", "ours", "own", "ok"]
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": ["code", "words"],
+            "description": "Fixed English of ours for the cause and its fix: never anything a customer typed."
+          }
+        },
+        "required": [
+          "machineId",
+          "kind",
+          "ok",
+          "cause",
+          "since",
+          "causeMachineId",
+          "lender",
+          "waitingRuns",
+          "lastNetworkFailureAt",
+          "lastSuccessAt",
+          "fix"
+        ]
+      },
+      "OperatorMachineNetworkFailure": {
+        "type": "object",
+        "properties": {
+          "machineId": {
+            "type": "string"
+          },
+          "orgId": {
+            "type": "string"
+          },
+          "lastNetworkFailureAt": {
+            "type": "string"
+          },
+          "lastSuccessAt": {
+            "type": ["string", "null"]
+          },
+          "lentOnly": {
+            "type": ["object", "null"],
+            "properties": {
+              "lending": {
+                "type": "boolean"
+              },
+              "lenders": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machineId": {
+                      "type": "string"
+                    },
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "stalled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["machineId", "online", "paused", "stalled"]
+                }
+              }
+            },
+            "required": ["lending", "lenders"]
+          }
+        },
+        "required": ["machineId", "orgId", "lastNetworkFailureAt", "lastSuccessAt", "lentOnly"]
       },
       "OperatorSignup": {
         "type": "object",
@@ -2998,6 +3260,20 @@
                 "coldFirstEventP99Ms": {
                   "type": ["integer", "null"]
                 },
+                "firstRequestMedianMs": {
+                  "type": ["integer", "null"],
+                  "description": "Turn start to the CLI's first API request (newer runners): before it, the CLI's own work."
+                },
+                "firstRequestP90Ms": {
+                  "type": ["integer", "null"]
+                },
+                "apiWaitMedianMs": {
+                  "type": ["integer", "null"],
+                  "description": "The CLI's first API request to the API's first streamed message: the network and the API."
+                },
+                "apiWaitP90Ms": {
+                  "type": ["integer", "null"]
+                },
                 "firstTokenMedianMs": {
                   "type": ["integer", "null"],
                   "description": "Turn start to the model API's first streamed message (newer runners)."
@@ -3049,6 +3325,10 @@
                 "coldFirstEventMedianMs",
                 "coldFirstEventP90Ms",
                 "coldFirstEventP99Ms",
+                "firstRequestMedianMs",
+                "firstRequestP90Ms",
+                "apiWaitMedianMs",
+                "apiWaitP90Ms",
                 "firstTokenMedianMs",
                 "firstTokenP90Ms",
                 "firstAssistantMedianMs",
@@ -3077,7 +3357,7 @@
                 },
                 "cause": {
                   "type": "string",
-                  "description": "Why the turn started a new process: `new_session` (a session that never ran there: a new conversation, or a fresh session for an old one), `idle` (its process closed after its idle limit), `cap` (closed for another conversation of the agent), `memory` (closed to make room), `settings` (another launch: folder, permissions, account, sign-in), `warm_mismatch` (a warm start had another system text), `exited`, `closed` (after its last turn: canceled, died, a background turn), `restart` (it ran before, no process left: the runner restarted), `unsaid` (an older runner). Ignore values you don't know."
+                  "description": "Why the turn started a new process: `new_session` (a session that never ran there: a new conversation, or a fresh session for an old one), `idle` (its process closed after its idle limit), `cap` (closed for another conversation of the agent), `memory` (closed to make room), `settings` (another launch: folder, permissions, account, sign-in), `warm_mismatch` (a warm start had another system text), `exited`, `closed` (after its last turn: canceled, died, a background turn), `restart` (it ran before, no process left: the runner restarted), `warm_settings` (a warm start had another launch than its turn), `no_launch` (a warm start came before any turn of the agent on that sign-in kept its process there), `unsaid` (an older runner). Ignore values you don't know."
                 },
                 "turns": {
                   "type": "integer",
@@ -3145,6 +3425,270 @@
           "waits"
         ]
       },
+      "OperatorStageBreakdown": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "orgId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorStageGroup"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OperatorStageBreakdownMeasures"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorStageBreakdownMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "description": "A UTC day, YYYY-MM-DD.",
+                      "example": "2026-10-31"
+                    }
+                  },
+                  "required": ["day"]
+                }
+              ]
+            },
+            "description": "Per UTC day, oldest first."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorStageBreakdownMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["chat", "question", "lookup", "action", "task", "project", "agent", "background"],
+                      "description": "The kind of the run's ask (ADR 0254: Jev's read, else what the work did), `agent` (another agent's message started it) or `background` (a routine or long work)."
+                    }
+                  },
+                  "required": ["kind"]
+                }
+              ]
+            },
+            "description": "Each kind that had runs, in order."
+          },
+          "brains": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorStageBreakdownMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "brain": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["brain"]
+                }
+              ]
+            },
+            "description": "Most runs first; `other`: none the server knows."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorStageBreakdownMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["model"]
+                }
+              ]
+            },
+            "description": "The model of the run's first turn (`none`: no usage recorded, `custom`: a workspace's own endpoint), most runs first, at most 20."
+          },
+          "modelsMore": {
+            "type": "boolean"
+          },
+          "slowest": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "orgId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "agentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "brain": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": ["string", "null"]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["chat", "question", "lookup", "action", "task", "project", "agent", "background"],
+                  "description": "The kind of the run's ask (ADR 0254: Jev's read, else what the work did), `agent` (another agent's message started it) or `background` (a routine or long work)."
+                },
+                "totalMs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "groups": {
+                  "type": "object",
+                  "properties": {
+                    "waits": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "context": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pre_turn_sync": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "cli_init": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "cli_first_byte": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "model_write": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tools": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "finish": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "waits",
+                    "context",
+                    "pre_turn_sync",
+                    "cli_init",
+                    "cli_first_byte",
+                    "model_write",
+                    "tools",
+                    "finish"
+                  ]
+                }
+              },
+              "required": ["runId", "orgId", "agentId", "createdAt", "brain", "model", "kind", "totalMs", "groups"]
+            },
+            "description": "The 25 runs that took longest, slowest first: each one's waterfall is in its trace."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "orgId",
+          "groups",
+          "totals",
+          "days",
+          "kinds",
+          "brains",
+          "models",
+          "modelsMore",
+          "slowest"
+        ]
+      },
+      "OperatorStageGroup": {
+        "type": "string",
+        "enum": ["waits", "context", "pre_turn_sync", "cli_init", "cli_first_byte", "model_write", "tools", "finish"],
+        "description": "Where a run's time went, in the order a turn reaches it: `waits` for a computer (room or any other), `context` (the router's pick, the claim, the context built), `pre_turn_sync` (the agent's checkouts updated before a computer turn), `cli_init` (a new CLI process until ready), `cli_first_byte` (ready to the model API's first streamed message), `model_write` (the model writing, and an API model's whole turn), `tools`, `finish` (the turn's checks, saving, events)."
+      },
+      "OperatorStageBreakdownMeasures": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Runs created in the window that kept a stage profile."
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "p50Ms": {
+                "type": ["integer", "null"]
+              },
+              "p90Ms": {
+                "type": ["integer", "null"]
+              }
+            },
+            "required": ["p50Ms", "p90Ms"],
+            "description": "A run's time in all its claims (waits between them aside)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "p50Ms": {
+                  "type": ["integer", "null"]
+                },
+                "p90Ms": {
+                  "type": ["integer", "null"]
+                },
+                "group": {
+                  "$ref": "#/components/schemas/OperatorStageGroup"
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Of the runs, those that spent time in it."
+                }
+              },
+              "required": ["p50Ms", "p90Ms", "group", "runs"]
+            },
+            "description": "Every group, in order: the median and p90 of the runs that spent time in it."
+          }
+        },
+        "required": ["runs", "total", "groups"]
+      },
       "OperatorCliRuns": {
         "type": "object",
         "properties": {
@@ -3161,7 +3705,7 @@
               "properties": {
                 "cli": {
                   "type": "string",
-                  "description": "The coding CLI's name: `claude`, `codex`, `cursor`, `opencode`, `grok`, `antigravity`."
+                  "description": "The coding CLI's name: `claude`, `codex`, `cursor`, `opencode`, `grok`, `antigravity`, `devin`."
                 },
                 "version": {
                   "type": "string",
@@ -3209,11 +3753,11 @@
                 },
                 "brain": {
                   "type": "string",
-                  "description": "The brain by its name (`model`, `claude_code`, `codex`, `cursor`, `opencode`, `grok`, `antigravity`, `other`; `model` is a provider's API, `other` no turn yet). `all`: every brain."
+                  "description": "The brain by its name (`model`, `claude_code`, `codex`, `cursor`, `opencode`, `grok`, `antigravity`, `devin`, `other`; `model` is a provider's API, `other` no turn yet). `all`: every brain."
                 },
                 "trigger": {
                   "type": "string",
-                  "enum": ["all", "mention", "router", "dm", "forum"],
+                  "enum": ["all", "mention", "router", "dm"],
                   "description": "`dm`, `mention` or `router` (nobody was named). `all`: every trigger."
                 },
                 "runs": {
@@ -3354,6 +3898,252 @@
         },
         "required": ["from", "to", "bucket", "replies", "computerStarts", "waits"]
       },
+      "OperatorAskTimes": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string",
+            "enum": ["hour", "day"]
+          },
+          "orgId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OperatorAskMeasures"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorAskMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["chat", "question", "lookup", "action", "task", "project"]
+                    },
+                    "targetMs": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["kind", "targetMs"]
+                }
+              ]
+            },
+            "description": "Every kind, in order, with its target for the first reply."
+          },
+          "brains": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorAskMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "brain": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["brain"]
+                }
+              ]
+            },
+            "description": "By the brain of the ask's first run (`other`: none yet), most asks first."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorAskMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["model"]
+                }
+              ]
+            },
+            "description": "By the model of the ask's first run (`none`: no usage recorded), most asks first, at most 20."
+          },
+          "modelsMore": {
+            "type": "boolean"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/OperatorAskMeasures"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "description": "The bucket's start, UTC: `YYYY-MM-DDTHH:00:00Z`.",
+                      "example": "2026-10-30T00:00:00Z"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["all", "chat", "question", "lookup", "action", "task", "project"]
+                    }
+                  },
+                  "required": ["at", "kind"]
+                }
+              ]
+            },
+            "description": "Per bucket, oldest first: `all`, then each kind that had asks."
+          }
+        },
+        "required": ["from", "to", "bucket", "orgId", "totals", "kinds", "brains", "models", "modelsMore", "series"]
+      },
+      "OperatorAskMeasures": {
+        "type": "object",
+        "properties": {
+          "asks": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "People's messages that started agents' work, each with all the work it set off (ADR 0254): the hand-offs to other agents and their follow-ups, until a person wrote again."
+          },
+          "judged": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of them, the ones whose kind Jev read; the others' kind is what the work did."
+          },
+          "index": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The speed index, 0 to 100: replies within the kind's target, plus half of those within four times it, over the asks that count. A failure, and an ask with no reply past four times its target, count against; no AI or a hold, a stop by a person, a pass by every agent and an ask still within its time don't count. Null: none counted."
+          },
+          "satisfied": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tolerating": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "frustrated": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "firstActivity": {
+            "type": "object",
+            "properties": {
+              "p50Ms": {
+                "type": ["integer", "null"]
+              },
+              "p90Ms": {
+                "type": ["integer", "null"]
+              }
+            },
+            "required": ["p50Ms", "p90Ms"],
+            "description": "From the person's message to the first tool step or message."
+          },
+          "firstReply": {
+            "type": "object",
+            "properties": {
+              "p50Ms": {
+                "type": ["integer", "null"]
+              },
+              "p90Ms": {
+                "type": ["integer", "null"]
+              }
+            },
+            "required": ["p50Ms", "p90Ms"],
+            "description": "To the work's first message in the conversation; the server's own notices (no AI, a limit) aren't one."
+          },
+          "done": {
+            "type": "object",
+            "properties": {
+              "p50Ms": {
+                "type": ["integer", "null"]
+              },
+              "p90Ms": {
+                "type": ["integer", "null"]
+              }
+            },
+            "required": ["p50Ms", "p90Ms"],
+            "description": "To when its every run ended, and its long work, of the asks done."
+          },
+          "outcomes": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "setup": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "canceled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "open": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["done", "failed", "setup", "canceled", "open", "passed"],
+            "description": "`done` with a reply, `failed`, `setup` (no AI, a hold or a spent budget, before any reply), `canceled` by a person, `open` (a run or its long work goes on), `passed` (every agent passed)."
+          },
+          "multiAgent": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Asks two or more agents worked on."
+          },
+          "runsPerAsk": {
+            "type": ["number", "null"]
+          },
+          "toolsP50": {
+            "type": ["number", "null"],
+            "description": "Our tools' calls per ask, the median."
+          }
+        },
+        "required": [
+          "asks",
+          "judged",
+          "index",
+          "satisfied",
+          "tolerating",
+          "frustrated",
+          "firstActivity",
+          "firstReply",
+          "done",
+          "outcomes",
+          "multiAgent",
+          "runsPerAsk",
+          "toolsP50"
+        ]
+      },
       "OperatorAiAccounts": {
         "type": "object",
         "properties": {
@@ -3457,7 +4247,7 @@
                 },
                 "runtime": {
                   "type": "string",
-                  "description": "`claude_code`, `codex`, `grok`, `antigravity`, `cursor`, `opencode`, or `api` (an API key)."
+                  "description": "`claude_code`, `codex`, `grok`, `antigravity`, `cursor`, `opencode`, `devin`, or `api` (an API key)."
                 },
                 "authMethod": {
                   "$ref": "#/components/schemas/OperatorAiAuthMethod"
@@ -4874,7 +5664,7 @@
           },
           "trigger": {
             "type": "string",
-            "enum": ["mention", "router", "dm", "forum"],
+            "enum": ["mention", "router", "dm"],
             "description": "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it)."
           },
           "hop": {
@@ -4981,6 +5771,7 @@
                   "mission_stopped",
                   "mission_closed",
                   "mission_executor_changed",
+                  "code_session_closed",
                   "routine_superseded",
                   "routine_waiting_plan",
                   "routine_waiting_budget",
@@ -5149,7 +5940,7 @@
                 },
                 "code": {
                   "type": ["string", "null"],
-                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
+                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
                 },
                 "errorClass": {
                   "type": ["string", "null"],
@@ -5241,6 +6032,32 @@
                     "type": "string"
                   },
                   "description": "A `context` step's: the names of what it noted (`autoModel`, `brainFallback`, `passed`, `steeredMessageIds`…), never the notes."
+                },
+                "autoModel": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": ["judge", "timeout", "error", "none", "kept", "conversation"],
+                      "description": "`judge`: the judge chose; `conversation`: kept from the agent's earlier run in the conversation; `timeout`, `error`, `none` (no judge), `kept` (resumed without one): medium tier, medium effort."
+                    },
+                    "tier": {
+                      "type": ["string", "null"],
+                      "enum": ["small", "medium", "large", null]
+                    },
+                    "effort": {
+                      "type": ["string", "null"],
+                      "enum": ["low", "medium", "high", null],
+                      "description": "Null when the brain takes no effort setting."
+                    }
+                  },
+                  "required": ["source", "tier", "effort"],
+                  "description": "A `context` step with `autoModel`: the model tier and effort Automático chose."
+                },
+                "toolGroupsSource": {
+                  "type": ["string", "null"],
+                  "enum": ["judge", "timeout", "error", "none", null],
+                  "description": "A `context` step with `toolGroups`: `judge`, or why the run loaded its tools without the judge's answer (`timeout`, `error`, `none`)."
                 }
               },
               "required": [
@@ -5264,7 +6081,9 @@
                 "inputDigest",
                 "durationMs",
                 "messageId",
-                "records"
+                "records",
+                "autoModel",
+                "toolGroupsSource"
               ]
             },
             "description": "In order. Never a tool's input or result, a model's words or a prompt."
@@ -5462,10 +6281,35 @@
                         "minimum": 0,
                         "description": "A new process until it said it was ready."
                       },
+                      "sentMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "Turn start to when the runner handed it to its CLI: its own waits before (a turn the process ran by itself, a model switch)."
+                      },
                       "firstEventMs": {
                         "type": ["integer", "null"],
                         "minimum": 0,
                         "description": "Turn start to its first event."
+                      },
+                      "firstRequestMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "Turn start to the CLI's first API request: before it, the CLI's own work."
+                      },
+                      "toolsListMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "A new process: turn start to its first ask for agentes.chat's tools."
+                      },
+                      "toolsListWaitMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "How long that ask waited for its answer: the CLI says it is ready only after it."
+                      },
+                      "warmMismatchAt": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "A warm_mismatch turn: the character of its system text where the warm start's first differed."
                       },
                       "firstTokenMs": {
                         "type": ["integer", "null"],
@@ -5502,7 +6346,12 @@
                       "warm",
                       "cold",
                       "initMs",
+                      "sentMs",
                       "firstEventMs",
+                      "firstRequestMs",
+                      "toolsListMs",
+                      "toolsListWaitMs",
+                      "warmMismatchAt",
                       "firstTokenMs",
                       "firstAssistantMs",
                       "retries",
@@ -5512,11 +6361,245 @@
                     ]
                   },
                   "description": "How each of its turns on a computer started, as the computer said, at most 50."
+                },
+                "turns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "brain": {
+                        "type": "string",
+                        "description": "`model` (a provider's API), a coding CLI's kind, or `other`."
+                      },
+                      "model": {
+                        "type": ["string", "null"],
+                        "description": "The model it asked for; null: its default."
+                      },
+                      "atMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "From the claim's start to the turn's."
+                      },
+                      "ms": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "end": {
+                        "type": "string",
+                        "description": "`done`, the code it failed with, or `thrown`."
+                      },
+                      "preTurnMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "The work before its model (the checkouts)."
+                      },
+                      "firstEventMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "Turn start to its first event, on the server."
+                      },
+                      "firstTextMs": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "Turn start to its first text, on the server."
+                      },
+                      "tools": {
+                        "type": ["object", "null"],
+                        "properties": {
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "ms": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "maxMs": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": ["count", "ms", "maxMs"],
+                        "description": "The calls it ran itself; `ms`: those it said it started, summed."
+                      },
+                      "runner": {
+                        "type": ["object", "null"],
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "description": "Its computer's measures, as in `computerTurns`."
+                      },
+                      "evidence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "A slow or failed turn: what the CLI's debug log said during it, timed from the turn's start, scrubbed."
+                      },
+                      "system": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "A computer brain's system text by its blocks, each a short hash: two turns whose hashes differ show which block changed."
+                      }
+                    },
+                    "required": [
+                      "brain",
+                      "model",
+                      "atMs",
+                      "ms",
+                      "end",
+                      "preTurnMs",
+                      "firstEventMs",
+                      "firstTextMs",
+                      "tools",
+                      "runner",
+                      "evidence",
+                      "system"
+                    ]
+                  },
+                  "description": "Each brain turn as the server saw it, at most 50."
+                },
+                "slow": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "stage": {
+                        "type": "string",
+                        "enum": ["context", "pre_turn", "init", "first_byte", "reply"]
+                      },
+                      "ms": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "budgetMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cause": {
+                        "type": "string",
+                        "description": "What took the time: a context step, `checkouts`, a cold start's cause, `api_retry`, `wait`, a failure's code, or a reply's largest stage."
+                      },
+                      "turn": {
+                        "type": ["integer", "null"],
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["stage", "ms", "budgetMs", "cause", "turn"]
+                  },
+                  "description": "The budgets it broke (`SLOW_TURN_BUDGETS`)."
+                },
+                "waterfall": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "span": {
+                        "type": "string"
+                      },
+                      "startMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "ms": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["span", "startMs", "ms"]
+                  },
+                  "description": "Its stages and its turns' marks on one time line from its start; a mark is 0 ms."
                 }
               },
-              "required": ["endedAt", "totalMs", "queries", "stages", "stagesCut", "computerTurns"]
+              "required": [
+                "endedAt",
+                "totalMs",
+                "queries",
+                "stages",
+                "stagesCut",
+                "computerTurns",
+                "turns",
+                "slow",
+                "waterfall"
+              ]
             },
             "description": "Where the time went each time a worker took the run up (a claim), oldest first: the last 10 the run kept, none on a run that kept none. A wait between two claims is in neither."
+          },
+          "waterfall": {
+            "type": "object",
+            "properties": {
+              "segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "claim": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Its claim's place in `claims`."
+                    },
+                    "stage": {
+                      "type": "string",
+                      "description": "The stage's name without its turn (`model`, `context`…)."
+                    },
+                    "turn": {
+                      "type": ["integer", "null"],
+                      "minimum": 0,
+                      "description": "The turn it is of (`model#2`: 2), null for none."
+                    },
+                    "part": {
+                      "type": ["string", "null"],
+                      "description": "A computer turn's step of its `model` stage (`pre_turn_sync`, `cli_init`, `cli_first_byte`, `tools`, `model_write`); null for the stage whole."
+                    },
+                    "group": {
+                      "type": "string",
+                      "enum": [
+                        "waits",
+                        "context",
+                        "pre_turn_sync",
+                        "cli_init",
+                        "cli_first_byte",
+                        "model_write",
+                        "tools",
+                        "finish"
+                      ],
+                      "description": "Its group in `/analytics/stage-breakdown`."
+                    },
+                    "startMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "From the first claim's start."
+                    },
+                    "ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["claim", "stage", "turn", "part", "group", "startMs", "ms"]
+                }
+              },
+              "cut": {
+                "type": "boolean",
+                "description": "It had more than 500 segments."
+              }
+            },
+            "required": ["segments", "cut"],
+            "description": "The claims as one timeline, in the order they ran: a computer turn's steps are its shares, drawn one after the other (tools run while the model's turn goes on)."
           },
           "machine": {
             "type": ["object", "null"],
@@ -5549,7 +6632,7 @@
             "description": "The computer it is tied to; null: none."
           }
         },
-        "required": ["run", "steps", "stepCount", "asks", "jobs", "moreJobs", "usage", "claims", "machine"]
+        "required": ["run", "steps", "stepCount", "asks", "jobs", "moreJobs", "usage", "claims", "waterfall", "machine"]
       },
       "OperatorAsk": {
         "type": "object",
@@ -5922,7 +7005,7 @@
                     },
                     "authorType": {
                       "type": "string",
-                      "enum": ["person", "agent"]
+                      "enum": ["person", "agent", "app"]
                     },
                     "authorUserId": {
                       "type": ["string", "null"]
@@ -6105,7 +7188,7 @@
                     },
                     "trigger": {
                       "type": "string",
-                      "enum": ["mention", "router", "dm", "forum"],
+                      "enum": ["mention", "router", "dm"],
                       "description": "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it)."
                     },
                     "hop": {
@@ -6212,6 +7295,7 @@
                             "mission_stopped",
                             "mission_closed",
                             "mission_executor_changed",
+                            "code_session_closed",
                             "routine_superseded",
                             "routine_waiting_plan",
                             "routine_waiting_budget",
@@ -6401,7 +7485,7 @@
               },
               "authorType": {
                 "type": "string",
-                "enum": ["person", "agent"]
+                "enum": ["person", "agent", "app"]
               },
               "authorUserId": {
                 "type": ["string", "null"]
@@ -7005,7 +8089,7 @@
               "properties": {
                 "group": {
                   "type": ["string", "null"],
-                  "description": "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, or who it is billed to."
+                  "description": "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, who it is billed to, or what it was for."
                 },
                 "billedTo": {
                   "type": "string",
@@ -7291,6 +8375,7 @@
                         "mission_stopped",
                         "mission_closed",
                         "mission_executor_changed",
+                        "code_session_closed",
                         "routine_superseded",
                         "routine_waiting_plan",
                         "routine_waiting_budget",
@@ -7609,6 +8694,32 @@
           }
         },
         "required": ["routines", "next"]
+      },
+      "OperatorRoutineTrusted": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "trusted"]
+      },
+      "OperatorRoutinePaused": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "paused"]
       },
       "OperatorNotificationPage": {
         "type": "object",
@@ -8807,6 +9918,146 @@
           }
         },
         "required": ["name"]
+      },
+      "OperatorDbHealth": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When it was read."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "application": {
+                  "type": "string",
+                  "description": "Its `application_name`; empty for none."
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "waitEventType": {
+                  "type": ["string", "null"]
+                },
+                "waitEvent": {
+                  "type": ["string", "null"]
+                },
+                "querySeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its statement started."
+                },
+                "xactSeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its transaction started; null outside one."
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "fingerprint": {
+                  "type": ["string", "null"],
+                  "description": "Its statement with every string and number a `?` and every comment gone, 500 characters at most; null where it can't be read so (a comment inside another) or the role may not see it."
+                }
+              },
+              "required": [
+                "pid",
+                "application",
+                "state",
+                "waitEventType",
+                "waitEvent",
+                "querySeconds",
+                "xactSeconds",
+                "blockedBy",
+                "fingerprint"
+              ]
+            },
+            "description": "This database's client sessions that are not idle, the one open longest first, 100 at most."
+          },
+          "locks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "lockType": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "relation": {
+                  "type": ["string", "null"],
+                  "description": "The table's or index's name, for a lock on one."
+                },
+                "waitSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["pid", "blockedBy", "lockType", "mode", "relation", "waitSeconds"]
+            },
+            "description": "Each lock not granted, the longest waiting first, 100 at most."
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": ["application", "state", "count"]
+            },
+            "description": "This database's client connections by application and state, the most first."
+          },
+          "replication": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "lagBytes": {
+                  "type": ["number", "null"],
+                  "description": "WAL not yet replayed there; null on a standby."
+                },
+                "replayLagSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["application", "state", "lagBytes", "replayLagSeconds"]
+            },
+            "description": "Each replica streaming from this database; empty with none."
+          }
+        },
+        "required": ["at", "sessions", "locks", "connections", "replication"]
       }
     },
     "parameters": {}
@@ -9520,6 +10771,12 @@
                 "properties": {
                   "hold": {
                     "$ref": "#/components/schemas/OperatorBillingHold"
+                  },
+                  "payer": {
+                    "type": ["string", "null"],
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "The account that paid, when lifting the first plan's hold: product analytics' `plan_started` goes under them when they are a member, else under the workspace's first owner (ADR 0274)."
                   }
                 },
                 "required": ["hold"]
@@ -10178,19 +11435,13 @@
                   },
                   "reason": {
                     "type": "string",
-                    "enum": ["capacity", "approval"],
-                    "description": "With `waiting`: capacity; ignored otherwise. `approval`, from an older client, reads as capacity."
+                    "enum": ["capacity"],
+                    "description": "With `waiting`: capacity; ignored otherwise."
                   },
                   "expectedReadyAt": {
                     "type": "string",
                     "format": "date-time",
                     "description": "With `preparing`: when the computer should be ready, at most 7 days ahead; ignored otherwise. A wait counts down to the earliest time it was told: a later one, or a report without one, leaves it as it is, so people see the wait run over."
-                  },
-                  "etaSeconds": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 604800,
-                    "description": "From an older client, in place of `expectedReadyAt`: read as that many seconds from now."
                   },
                   "specs": {
                     "allOf": [
@@ -10413,7 +11664,7 @@
       "put": {
         "tags": ["Operator"],
         "summary": "Say the workspace's computer is in standby, or no longer",
-        "description": "Say it when you put the computer to sleep (`true`), or that it no longer is (`false`; its first hello clears it too). In standby nothing is wrong to its people: it opens as it wakes, and it is never listed as disconnected. Whatever wants it meanwhile (a run, a person opening it, a request to it) records `machine.wake_wanted` in the events feed, at most every 10 seconds per computer: wake it then. A run waits up to a minute for it before it tells its people the computer isn't answering. `true` again keeps the first time it was said. 404 when the workspace has no such managed computer.",
+        "description": "Say it when you put the computer to sleep (`true`), or that it no longer is (`false`; its first hello clears it too). In standby nothing is wrong to its people: it opens as it wakes, and it is never listed as disconnected. Whatever wants it meanwhile (a run, a person opening it, a request to it) records `machine.wake_wanted` in the events feed, at most every 10 seconds per computer: wake it then. `why: intent` is a guess that a run comes soon (a person opened a conversation with its agents, or is writing to them): wake it as you can, but don't make room for it nor page when it fails, and it may sleep again sooner when no work follows (`workedAt`). A run waits up to a minute for it before it tells its people the computer isn't answering. `true` again keeps the first time it was said. 404 when the workspace has no such managed computer.",
         "parameters": [
           {
             "schema": {
@@ -10579,11 +11830,90 @@
         }
       }
     },
+    "/orgs/{orgId}/machines/{machineId}/maintenance": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Say what is done to the workspace's computer, or that it is done",
+        "description": "Say it when a move, a restart, an update, a disk conversion or its host's maintenance begins, again at each step (the same kind keeps its start), and `kind: null` once it is done or called off. While the computer is away its people see what is done, why and about when it is back, never that it is offline, and agents waiting for it say the same; online, only a move's copy and a conversion show (it may be slower). Shown until 30 minutes past `eta` (at most a day after the latest word), or two hours after the latest word with no `eta`. Removing the computer ends it. A change comes as `machine.updated`. 404 when the workspace has no such managed computer.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "machineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorMaintenanceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorMaintenance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/orgs/{orgId}/machines/{machineId}/moving": {
       "put": {
         "tags": ["Operator"],
         "summary": "Say the workspace's computer is moving to another server, or no longer",
-        "description": "Say it (`true`) when its move starts, and `false` once its runner paired on the new server, or the move was cancelled or failed. While it is away its people see that it is moving and comes back in a few minutes, never that it is offline or not answering, for at most two hours after the latest `true` (say it again at each step of a long move). Removing the computer ends it. A change comes as `machine.updated`. 404 when the workspace has no such managed computer.",
+        "description": "From before `PUT …/maintenance`, which says it with a time and a step: `true` is `kind: moving`, `false` ends a move (another kind said meanwhile, such as a restart, stays). Say it (`true`) when its move starts, and `false` once its runner paired on the new server, or the move was cancelled or failed. While it is away its people see that it is moving and comes back in a few minutes, never that it is offline or not answering, for at most two hours after the latest `true` (say it again at each step of a long move). Removing the computer ends it. A change comes as `machine.updated`. 404 when the workspace has no such managed computer.",
         "parameters": [
           {
             "schema": {
@@ -10715,6 +12045,136 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/agents-reach": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Whether each of the workspace's computers' agents reach the internet, and why not",
+        "description": "Oldest computer first. The same answer the apps read (the agents' line, their receipt, the computer's page, the inbox item): the cause, since when, the computer cut off, the lent computer's facts, how many runs wait on it, its sign-ins' last network failure and success, and the fix in fixed words. Ids, times and counts only: never a name anyone typed.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "computers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperatorAgentsReach"
+                      }
+                    }
+                  },
+                  "required": ["computers"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/machine-network": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Workspaces' own computers whose agents can't get out now",
+        "description": "Each workspace's own computer whose newest failed turn on an AI sign-in failed for want of a network (DNS or connection errors: what a run reads as the provider's outage) within `minutes`, later than any turn on its sign-ins succeeded. `lentOnly`: its workspace uses only the internet of the people's computers listed, so a restart of its own computer changes nothing; null where it doesn't.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 30
+            },
+            "required": false,
+            "name": "minutes",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "machines": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperatorMachineNetworkFailure"
+                      }
+                    }
+                  },
+                  "required": ["machines"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {
@@ -11694,6 +13154,80 @@
         }
       }
     },
+    "/analytics/stage-breakdown": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Where the time goes: each run's time by stage group, per day, kind of ask, brain and model",
+        "description": "Of the runs created in the window that kept a stage profile: 2 days at most across workspaces, 31 in one (`orgId`). Counts, times, ids and the server's own words only: no message, no name.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "An ISO 8601 instant: runs created at or after it.",
+              "example": "2026-11-25T00:00:00Z"
+            },
+            "required": true,
+            "description": "An ISO 8601 instant: runs created at or after it.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "An ISO 8601 instant: runs created before it. After `from`, at most 2 days apart across workspaces and 31 with `orgId`. Else 400 `analytics.range`.",
+              "example": "2026-11-26T00:00:00Z"
+            },
+            "required": true,
+            "description": "An ISO 8601 instant: runs created before it. After `from`, at most 2 days apart across workspaces and 31 with `orgId`. Else 400 `analytics.range`.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Only this workspace's runs."
+            },
+            "required": false,
+            "description": "Only this workspace's runs.",
+            "name": "orgId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorStageBreakdown"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`analytics.range`: the dates)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cli-runs": {
       "get": {
         "tags": ["Operator"],
@@ -11832,6 +13366,92 @@
         }
       }
     },
+    "/analytics/asks": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Time per task: how long people's asks took, by kind, with a speed index",
+        "description": "Of the asks people made in the window, 31 days at most, across workspaces or in one: Jev's read of each one's kind (or what its work did), the time to the first activity, the first reply and done, and how they ended. Counts and times only: no message, no name.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "An ISO 8601 instant: asks made at or after it.",
+              "example": "2026-11-19T00:00:00Z"
+            },
+            "required": true,
+            "description": "An ISO 8601 instant: asks made at or after it.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "An ISO 8601 instant: asks made before it, at most 31 days after `from`. Else 400 `analytics.range`.",
+              "example": "2026-11-26T00:00:00Z"
+            },
+            "required": true,
+            "description": "An ISO 8601 instant: asks made before it, at most 31 days after `from`. Else 400 `analytics.range`.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["hour", "day"],
+              "default": "day",
+              "description": "The series per UTC hour or day."
+            },
+            "required": false,
+            "description": "The series per UTC hour or day.",
+            "name": "bucket",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "One workspace's asks; every workspace's without it."
+            },
+            "required": false,
+            "description": "One workspace's asks; every workspace's without it.",
+            "name": "orgId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorAskTimes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`analytics.range`: the dates)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/analytics/ai-accounts": {
       "get": {
         "tags": ["Operator"],
@@ -11933,7 +13553,7 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity"]
+              "enum": ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"]
             },
             "required": false,
             "name": "kind",
@@ -13620,11 +15240,11 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["agent", "day", "hour", "model", "provider", "payer"],
-              "description": "`payer`: who it is billed to. Absent: the total alone."
+              "enum": ["agent", "day", "hour", "model", "provider", "payer", "purpose"],
+              "description": "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone."
             },
             "required": false,
-            "description": "`payer`: who it is billed to. Absent: the total alone.",
+            "description": "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone.",
             "name": "groupBy",
             "in": "query"
           },
@@ -14125,6 +15745,176 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperatorRoutinePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/routines/{routineId}/trusted": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Mark a webhook routine as called by the workspace's own systems, or not",
+        "description": "Trusted, its calls' runs are not fed by a webhook: they act as any routine's run, with its creator's authority and its agent's approvals level (code runs on its computer, the owner's MCP servers load). Off (every routine's default), they act for nobody. Recorded in the workspace's audit log as `operator.routine_trusted_changed` when it changes. 404: no webhook routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "trusted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["trusted"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutineTrusted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/routines/{routineId}/paused": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Pause or resume a routine",
+        "description": "As a person does on the routine's page: paused, it has no next run, its work in progress stops and what was approved ahead for it is withdrawn; resumed, it runs from its next slot and why it paused itself is cleared. For an outage, or a routine that harms its workspace. Recorded in the workspace's audit log as `operator.routine_paused_changed` when it changes. 404: no routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["paused"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutinePaused"
                 }
               }
             }
@@ -15487,6 +17277,35 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/db-health": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "What this server's database is doing",
+        "description": "Its sessions, lock waits, connections and replicas, from Postgres' statistics views alone: never a table's rows, and never a statement with its values. Postgres shows the server's role the state and statement of its own sessions alone, unless the role holds pg_read_all_stats.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorDbHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {

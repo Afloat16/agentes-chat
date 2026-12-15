@@ -103,8 +103,7 @@ export function FeedbackOfferRow({ message: m }: { message: Message }) {
             label={t(open ? "feedback.offer.hide" : sent ? "feedback.offer.view" : "feedback.offer.see")}
             onPress={() => setOpen(!open)}
           />
-          {/* A server from before the choice can't keep it. */}
-          {sent && org?.chatPrefs !== undefined ? (
+          {sent && org ? (
             <RowAction
               label={t(always ? "feedback.offer.askFirst" : "feedback.offer.always")}
               disabled={prefs.isPending}
@@ -129,10 +128,10 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     ...ROW_CARD_INSET,
     borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
   },
   // The "small" line (20) on a 32 row's middle, as the other cards' first line.
   tx: { paddingTop: (32 - 20) / 2 },

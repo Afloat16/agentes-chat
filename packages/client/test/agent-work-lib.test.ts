@@ -8,6 +8,7 @@ import {
   barEntries,
   type ConsultWithDetails,
   consultDetails,
+  consultLines,
   lineStep,
 } from "../src/lib/activity";
 import {
@@ -21,6 +22,7 @@ import {
   threadWorkState,
   threadWorkWord,
   workDetail,
+  workForConversation,
   workLine,
   workTime,
 } from "../src/lib/agent-work";
@@ -58,24 +60,26 @@ const work = (over: Partial<AgentWork> = {}): AgentWork => ({
 const names = { agentName: (id: string) => ({ ada: "Ada", theo: "Theo" })[id] };
 
 describe("an agent's list line (ADR 0084 addendum)", () => {
-  test("for whom or where it works, what it waits on, how long, in the state's tone", () => {
+  test("its status (where or for whom apart), what it waits on, how long, in the state's tone", () => {
     const line = (w: AgentWork, here?: string) => workLine(t, "pt-BR", w, { ...names, here }, NOW);
+    // The line is a status, the same for every row; where or for whom rides beside it for the row's title.
     expect(line(work({ forAgentId: "ada" }))).toEqual({
-      text: "ajudando a Ada",
+      text: "trabalhando",
       short: "trabalhando",
       time: "22 min",
       tone: "working",
+      place: "ajudando a Ada",
     });
-    expect(line(work({ forAgentId: "theo" }))?.text).toBe("ajudando o Theo");
-    expect(line(work())?.text).toBe("#vendas");
-    expect(line(work(), "c-vendas")?.text).toBe("aqui");
-    expect(line(work({ channelKind: "dm", channelName: null }))?.text).toBe("trabalhando");
-    // Where the viewer reads nothing: the bare state.
+    expect(line(work({ forAgentId: "theo" }))?.place).toBe("ajudando o Theo");
+    expect(line(work())?.place).toBe("#vendas");
+    expect(line(work(), "c-vendas")?.place).toBe("aqui");
+    // Nothing more known than that it works: no place at all.
+    expect(line(work({ channelKind: "dm", channelName: null }))).not.toHaveProperty("place");
     expect(line(work({ channelId: null, channelKind: null, channelName: null }))?.text).toBe("trabalhando");
-    expect(line(work({ routine: true, channelId: null }))?.text).toBe("numa rotina");
-    // Someone else's DM: says it is private, rather than a bare "trabalhando" that reads as nothing to open.
+    expect(line(work({ routine: true, channelId: null }))?.place).toBe("numa rotina");
+    // Someone else's DM: its place says it is private, rather than nothing to open.
     const hidden = work({ channelId: null, channelKind: null, channelName: null, private: true });
-    expect(line(hidden)?.text).toBe("numa conversa particular");
+    expect(line(hidden)?.place).toBe("numa conversa particular");
     // The card's line says it already.
     expect(workDetail(t, hidden, names)).toBeNull();
     expect(line(work({ state: "you", ask: "approval", since: ago(3) }))).toEqual({
@@ -89,7 +93,10 @@ describe("an agent's list line (ADR 0084 addendum)", () => {
     expect(line(work({ state: "computer" }))?.text).toBe("esperando o computador");
     expect(line(work({ state: "outage" }))?.text).toBe("IA não responde");
     expect(line(work({ state: "queued" }))).toMatchObject({ text: "na fila", short: "na fila", tone: "neutral" });
-    expect(workLine(en, "en", work({ forAgentId: "ada" }), names, NOW)?.text).toBe("helping Ada");
+    expect(workLine(en, "en", work({ forAgentId: "ada" }), names, NOW)).toMatchObject({
+      text: "working",
+      place: "helping Ada",
+    });
     expect(workLine(t, "pt-BR", null, names, NOW)).toBeNull();
   });
 
@@ -169,6 +176,19 @@ describe("a thread's chip", () => {
 });
 
 describe("a return (ADR 0037 addendum of 2026-11-13)", () => {
+  test("only a return in this conversation's main timeline belongs in its preview", () => {
+    const later = work({ state: "later", threadId: null });
+    expect(workForConversation(later, later.channelId)).toBe(later);
+    expect(workForConversation(later, "dm")).toBeNull();
+    expect(workForConversation({ ...later, threadId: "t" }, later.channelId)).toBeNull();
+    expect(workForConversation({ ...later, channelId: null }, null)).toBeNull();
+    expect(workForConversation(later, undefined)).toBeNull();
+    for (const state of ["working", "you", "approval"] as const) {
+      const busy = work({ state });
+      expect(workForConversation(busy, "dm")).toBe(busy);
+    }
+  });
+
   const at = (min: number) => new Date(NOW + min * 60_000).toISOString();
   const soon = at(33);
   const late = at(23 * 60);
@@ -315,7 +335,8 @@ describe("the bar's hand-off (ADR 0095 addendum)", () => {
 
   test("the other agent's step, its wait, or what waits on you, with the lists' clock", () => {
     expect(sentence({ step: "lendo o Drive" })).toBe("Atlas lendo o Drive…");
-    expect(sentence({})).toBe("Atlas está trabalhando…");
+    // At work and nothing more said: in the words of the reply that comes after it.
+    expect(sentence({})).toBe("Atlas ajudando a Ada…");
     expect(sentence({ yours: "approval" })).toBe("Atlas espera sua aprovação…");
     expect(sentence({ wait: "approval" })).toBe("O Atlas espera uma aprovação…");
     expect(sentence({ wait: "queued" })).toBe("Atlas está na fila…");
@@ -329,6 +350,64 @@ describe("the bar's hand-off (ADR 0095 addendum)", () => {
       { ...live(), wait: "approval", waitSince: NOW - 180_000 },
     ]);
     expect(barConsultTime("pt-BR", waits?.consult, NOW)).toBe("3 min");
+  });
+
+  test("the phone's two lines: whoever does the work and its time, then its step on a line of its own", () => {
+    const lines = (details: Partial<ConsultWithDetails>, tr: TFunction = t) =>
+      consultLines(
+        tr,
+        "pt-BR",
+        barEntries([], [], name, () => undefined, [{ ...live(), ...details }]),
+        NOW,
+      );
+    expect(lines({ id: "q1" })).toEqual({
+      worker: { id: "atlas", name: "Atlas" },
+      time: "22 min",
+      step: "Ajudando a Ada",
+      tone: "muted",
+      atWork: true,
+      id: "q1",
+    });
+    expect(lines({ kind: "question", since: NOW - 12_000 })).toMatchObject({
+      worker: { id: "atlas" },
+      time: "12 s",
+      step: "Respondendo à Ada",
+    });
+    // The other agent's own step, starting with a capital on its line.
+    expect(lines({ step: "lendo o Drive" })?.step).toBe("Lendo o Drive");
+    // What waits on you: amber, no clock; someone else's approval keeps its own.
+    expect(lines({ yours: "approval" })).toMatchObject({
+      time: null,
+      step: "Espera sua aprovação",
+      tone: "yours",
+      atWork: false,
+    });
+    expect(lines({ wait: "approval", waitSince: NOW - 180_000 })).toMatchObject({
+      time: "3 min",
+      step: "Espera uma aprovação",
+      atWork: false,
+    });
+    expect(lines({ wait: "queued" })).toMatchObject({ time: null, step: "Na fila" });
+    // It came back: whoever asked writes, under its own name.
+    expect(lines({ kind: "question", status: "answered" })).toMatchObject({
+      worker: { id: "ada", name: "Ada" },
+      time: null,
+      step: "Escrevendo, o Atlas respondeu",
+      atWork: true,
+    });
+    expect(lines({ status: "answered" })?.step).toBe("Escrevendo, o Atlas terminou");
+    expect(lines({ status: "failed" })?.step).toBe("Escrevendo, o Atlas não terminou");
+    expect(lines({ kind: "question" }, en)?.step).toBe("Answering Ada");
+    expect(lines({ kind: "question", status: "answered" }, en)?.step).toBe("Writing, Atlas answered");
+    // No question out: the one-line sentence tells it.
+    expect(
+      consultLines(
+        t,
+        "pt-BR",
+        barEntries([], [], name, () => undefined, []),
+        NOW,
+      ),
+    ).toBeNull();
   });
 
   test("what the list and the cards add: its id, its wait, whose card waits on you, its step", () => {

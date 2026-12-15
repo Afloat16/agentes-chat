@@ -1,27 +1,45 @@
 import type { SignInProvider } from "@agenteschat/client";
 import { expoClient } from "@better-auth/expo/client";
 import { createAuthClient } from "better-auth/react";
+import Constants from "expo-constants";
 import { getRandomBytes } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import i18n from "i18next";
+import { useSyncExternalStore } from "react";
 import { SCHEME } from "@/config";
+import { createCookieCache } from "./cookie-cache";
 import { placeKey, prefixOf } from "./server";
 import { cookieTo, serverOf } from "./server-choice";
 import { challengeOf, newVerifier } from "./sign-in-proof";
 
 /**
- * Better Auth for the app (ADR 0035 §3): the session cookie lives in SecureStore (Expo plugin), social
- * sign-in goes through the system browser and comes back on `agenteschat://`. Every request says the app's
- * language in `Accept-Language`, as the web's does: an account made here keeps it, and its first emails come in it.
+ * What says this is the app, on every request (ADR 0035 §3): the app header, and its version so the server can tell
+ * which builds are still in use before it drops what it keeps for older ones.
  */
-const createClient = (server: string, storagePrefix: string) =>
+const APP_IDENTITY: Record<string, string> = {
+  "X-Agentes-Client": "mobile",
+  ...(Constants.expoConfig?.version ? { "X-Agentes-App-Version": Constants.expoConfig.version } : {}),
+};
+
+/** A sign-out request, by its path. */
+const SIGN_OUT = /\/sign-out(?:[?#]|$)/;
+
+/**
+ * Better Auth for the app (ADR 0035 §3): the session cookie lives in SecureStore (Expo plugin) and in memory once read
+ * (`readCookie`), social sign-in goes through the system browser and comes back on `agenteschat://`. Every request
+ * says the app's language in `Accept-Language`, as the web's does: an account made here keeps it, and its first
+ * emails come in it.
+ */
+const createClient = (place: string, server: string, storagePrefix: string) =>
   createAuthClient({
     baseURL: server,
     basePath: "/api/auth",
     fetchOptions: {
-      headers: { "X-Agentes-Client": "mobile" },
+      headers: APP_IDENTITY,
       onRequest: (request) => {
         if (i18n.language) request.headers.set("accept-language", i18n.language);
+        // Signing out: the plugin empties its store as the request starts, and nothing sends the old cookie again.
+        if (SIGN_OUT.test(String(request.url))) forgetCookie(place);
       },
     },
     plugins: [expoClient({ scheme: SCHEME, storagePrefix, storage: SecureStore })],
@@ -39,8 +57,17 @@ const clients = new Map<string, AuthClient>();
 export function authClient(place: string = placeKey()): AuthClient {
   let client = clients.get(place);
   if (!client) {
-    client = createClient(serverOf(place), prefixOf(place));
+    client = createClient(place, serverOf(place), prefixOf(place));
     clients.set(place, client);
+    // The plugin signals once it stored a new session cookie (a sign-in, a session renewed): read again then. The call
+    // a subscription makes as it starts is not one.
+    let subscribing = true;
+    client.$store.listen("$sessionSignal", () => {
+      if (!subscribing) void refreshCookie(place);
+    });
+    subscribing = false;
+    // The place's one read from SecureStore starts now (or is joined), before its first request needs it.
+    void readCookie(place);
   }
   return client;
 }
@@ -55,6 +82,7 @@ export async function forgetSession(place: string = placeKey()): Promise<void> {
   await authClient(place)
     .signOut({ fetchOptions: { signal: cancelled.signal } })
     .catch(() => {});
+  forgetCookie(place);
 }
 
 /**
@@ -73,6 +101,8 @@ export async function signInOneTime(token: string, place: string = placeKey()): 
  * the browser comes back with a code in place of the session, and the two together get the session here. A link that
  * brings a code this app didn't ask for signs in nobody, and the code alone is worth nothing to whoever sees the link.
  * A server from before this sends the session in the link itself, as it always did, and has nothing to trade.
+ * `refused`: the refusal's code a declined sign-in brings back the same way, null when nothing came back (the browser
+ * was closed), absent when the server didn't say (one from before it did, or no answer).
  */
 export async function signInWithBrowser(
   request: {
@@ -89,30 +119,51 @@ export async function signInWithBrowser(
     ...request,
     additionalData: { ...request.additionalData, challenge: challengeOf(verifier) },
   });
-  if (!res.error) await client.$fetch("/phone/redeem", { method: "POST", body: { verifier } }).catch(() => null);
-  return res;
+  const traded = res.error
+    ? null
+    : await client
+        .$fetch<{ refused?: string | null }>("/phone/redeem", { method: "POST", body: { verifier } })
+        .catch(() => null);
+  return { ...res, refused: traded?.data?.refused };
 }
 
-const cookies = new Map<string, string>();
+/**
+ * Each place's session cookie in memory (`createCookieCache`): read from SecureStore once (the Expo plugin keeps it
+ * there), so a request never waits on the Keychain. Read again when the plugin stores a new one (`$sessionSignal`), when
+ * a request is refused (a 401) and as a session starts; emptied as a sign-out starts.
+ */
+const cookies = createCookieCache((place) => authClient(place).getCookie());
 
-/** A server's session cookie (the current one's by default), read fresh from SecureStore and kept for the synchronous callers. */
-export async function readCookie(place: string = placeKey()): Promise<string> {
-  let cookie = "";
-  try {
-    cookie = await authClient(place).getCookie();
-  } catch {
-    cookie = "";
-  }
-  cookies.set(place, cookie);
-  return cookie;
-}
+/** Reads a place's cookie from SecureStore again and keeps it (the current place's by default). */
+export const refreshCookie = (place: string = placeKey()): Promise<string> => cookies.refresh(place);
+
+/** A sign-out started: no request sends the session again. */
+const forgetCookie = (place: string) => cookies.forget(place);
+
+/**
+ * A place's session cookie (the current one's by default): from memory once read, else the read from SecureStore on
+ * its way (started when the place's auth client was made).
+ */
+export const readCookie = (place: string = placeKey()): Promise<string> => cookies.get(place);
+
+/** The cookie kept for a place, or undefined before its first read: a caller that has it skips a turn. */
+export const cookieNow = (place: string = placeKey()): string | undefined => cookies.now(place);
 
 /** The last cookie read for a server (the WebSocket factory is synchronous). */
-export const lastCookie = (place: string = placeKey()) => cookies.get(place) ?? "";
+export const lastCookie = (place: string = placeKey()) => cookies.now(place) ?? "";
 
-/** Headers every app request carries (ADR 0035 §3: no `Origin`, the app header and the cookie). */
+/**
+ * A place's cookie for what draws with it (people's photos, our server's pictures, voice clips), or undefined until it
+ * has been read: a launch now draws from the saved copy before the first request has read it, and a picture asked for
+ * without the session is refused and stays empty. Draws again when the cookie arrives or changes.
+ */
+export function useSessionCookie(place: string = placeKey()): string | undefined {
+  return useSyncExternalStore(cookies.subscribe, () => cookies.now(place));
+}
+
+/** Headers every app request carries (ADR 0035 §3: no `Origin`, the app header, its version and the cookie). */
 export function appHeaders(currentCookie: string): Record<string, string> {
-  const headers: Record<string, string> = { "X-Agentes-Client": "mobile" };
+  const headers: Record<string, string> = { ...APP_IDENTITY };
   if (currentCookie) headers.Cookie = currentCookie;
   return headers;
 }

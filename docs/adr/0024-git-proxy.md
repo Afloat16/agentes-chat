@@ -1,6 +1,6 @@
 # 0024. Git in the agents' computers through our proxy (the token never enters the machine)
 
-- Status: Accepted. Superseded in part by ADR 0077 (2026-10-28): the cloud computer's credential (`sandboxes.id`, `git_token_gen`, issued on every start), its setup inside that computer and **Network**; connected computers (the addendum) are every agent's computer, and the proxy is mounted on every server
+- Status: Accepted. Amended by ADR 0077 (2026-10-28): the cloud computer's credential, setup and network are gone; connected computers (the addendum) are every agent's computer, and the proxy is mounted on every server
 - Date: 2026-10-15
 
 ## Decision
@@ -9,18 +9,7 @@ Agents use real `git clone/commit/push` against private repositories from their 
 
 **Endpoint.** `/api/git/{orgId}/{connectionId}/{owner}/{repo}.git/{info/refs | git-upload-pack | git-receive-pack}`. It uses no session cookie and no CSRF: the computer signs in with HTTP Basic, and the password is our credential.
 
-**Per-computer credential.**
-- `agtgit1.<claims>.<hmac>`: an HMAC (key derived from `AGENTES_SECRET`, purpose `git-proxy`) over org, agent, computer (`sandboxes.id`), a revocation generation (`sandboxes.git_token_gen`) and an expiry (6 h).
-- It is issued on every start of the computer and refreshed after 3 h of use (`sandboxes.git_token_issued_at`).
-- Bumping the generation (`revokeComputerGitCredentials`) or deleting the computer kills every token at once.
-- It is not a GitHub secret: it only works against our proxy, for that agent's policy.
-
-**In the computer.** Set up as its user (no environment variables):
-- `~/.config/agentes/git-token` (mode 600) and a three-line credential helper that prints it, configured only for our origin;
-- `url.<proxy>.insteadOf https://github.com/` (and `git@github.com:`), so `git clone https://github.com/owner/repo` just works;
-- commit author "Theo (agentes) <theo@agents.agentes.chat>", `push.autoSetupRemote`.
-
-**Network.** Our host is always reachable from the computer. With the org's network `blocked` or `allowlist`, the provider gets an allowlist that includes our host. The computer row still shows the org's own mode.
+**Credential and setup.** A connected computer's, in the addendum below.
 
 **Policy (checked in the proxy on every request):**
 - The agent needs `github:git.read` (fetch/clone) or `github:git.write` (push, which implies read) on that GitHub connection. These are grants of the connection, deniable like any other.
@@ -63,7 +52,7 @@ Older runners drop unknown ops, so the server never sends `git.sync` below proto
 
 **`git_clone` on a connected machine.** Scope `github:git.read` only (no `sandbox:run`, no approval); the Tool Gateway checks the repository list as for every GitHub tool. Long timeout (30 min), progress as `agent.tool.output`. In a mission's thread it refuses: the mission has its own folder.
 
-**Before each chat turn of a computer brain** (Claude Code, Codex; not missions): `prepareAgentCode` sends `git.sync` with the agent's explicit repositories (`clone: false`) and `existing: true`, bounded to 20 s; any failure leaves the turn as before. The turn's `cwd` becomes the checkout the conversation names (newest message first, `owner/name` or a bare name), else the agent's first repository, else its first checkout; the agent's folder stays reachable (`--add-dir`, Codex `writable_roots`). The runner carries the Claude Code session file to the new folder's project, so a conversation keeps its session when its folder changes. The "# Your code" block (`codePrompt`, `git/repos.ts`) lists the checkouts with their paths and default branches, the branch rule and `open_pull_request`, and the granted repositories not cloned yet ("call git_clone first; it needs no approval").
+**Beside each chat turn of a computer brain** (Claude Code, Codex, Cursor, OpenCode, Grok, Antigravity, Devin; not missions): `prepareAgentCode` sends `git.sync` with the agent's explicit repositories (`clone: false`) and `existing: true`, bounded to 60 s, without waiting for it: the turn starts from the checkouts as the last sync left them (`agent_checkouts`, one row per agent and computer), and the next turn reads how this one went. A sync starts at most once every 3 minutes, whichever process runs the turn (claimed in one statement); a repository whose update failed (a timeout, a locked `.git/config`, a refusal) is left out for 5 minutes, doubling with each failure in a row up to an hour. No turn waits for it, not even the first on a computer or one whose message names a repository: the turn's prompt says how fresh the checkouts are ("being updated right now, last updated 3 min ago"), and when the task needs the newest code the agent says so in one line (`say_now`) and waits inside its turn with `wait_for_code` (it waits for the sync running in this process or another, starts one when none started in the last 30 s, at most 75 s), while the bar reads "Atualizando o código…"; the agent can also pull by itself. A mission turn's credential refresh runs beside it too. The runner updates one checkout at a time and removes a `.git/config.lock` older than a minute (left by a git killed mid-write). It writes every checkout's GitHub token before the first fetch, so the agent's own `git pull` has a fresh one while the sync goes on. A `git_clone` is recorded in `agent_checkouts` at once, so the next turn starts in it without waiting for a sync. Any failure leaves the turn as before. The turn's `cwd` becomes the checkout the conversation names (newest message first, `owner/name` or a bare name), else the agent's first repository, else its first checkout; the agent's folder stays reachable (`--add-dir`, Codex `writable_roots`). The runner carries the Claude Code session file to the new folder's project, so a conversation keeps its session when its folder changes. The "# Your code" block (`codePrompt`, `git/repos.ts`) lists the checkouts with their paths and default branches, the branch rule and `open_pull_request`, and the granted repositories not cloned yet ("call git_clone first; it needs no approval").
 
 **Permissions of the brain.** Outside missions the turn's branch prefix is `agentes/<handle>/` (what the proxy accepts). `git clone <https url> [dir]`, `git fetch` and `git pull` whose target is inside the agent's folders count as read-only calls (no person asked, `readOnlyCall`), unless they carry options that run programs or read other config (`-c`, `-u`, `--upload-pack`, `--config`, `--template`…) or name local paths and `ext::`/`file:` transports. The deny list is unchanged: no push to the default branch, no force push, no `gh pr merge`, no deploys.
 

@@ -13,6 +13,10 @@ export const strings: Partial<PushStrings> = {
   questionBody: "Tik om te antwoorden.",
   mentionTitle: (a) => `${a} heeft je vermeld`,
   replyTitle: (a) => `${a} heeft geantwoord`,
+  callIncomingTitle: (a) => `${a} belt je`,
+  callIncomingBody: "Tik om op te nemen.",
+  callMissedTitle: (a) => `Gemiste oproep van ${a}`,
+  callMissedBody: "Tik om terug te bellen.",
   missionStoppedTitle: "Een missie is gestopt",
   routineFailedTitle: "Een routine is niet afgerond",
   runFailedTitle: (a) => `${a} kon het niet afronden`,
@@ -32,10 +36,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "Er is een nieuwe computer bij de werkruimte gekomen",
   computerReadyTitle: "De computer van je werkruimte staat klaar",
   computerReadyBody: "Open de pagina van een agent om hem live te zien.",
-  computerDownTitle: (n) => `${n} reageert niet`,
-  computerDownBody: "Het werk van je agents erop wacht. Tik om te zien wat je kunt doen.",
-  computerBackTitle: (n) => `${n} is terug`,
-  computerBackBody: (away) => `Hij was ${away} weg. Het werk dat wachtte gaat nu verder.`,
+  noInternetTitle: "Agents hebben geen internet",
+  noInternetLentOffline: (c) => `Ze gebruiken alleen het internet van ${c}, en die is offline.`,
+  noInternetLentStalled: (c) => `Ze gebruiken alleen het internet van ${c}, en die deelt het nu niet.`,
+  noInternetOwn: (c) => `${c} heeft geen internet. Controleer de verbinding.`,
+  diskFullTitle: (c) => `De schijf van ${c} is bijna vol`,
+  diskFullBody: "Vraag een agent caches en bestanden te verwijderen die niemand meer gebruikt.",
   browserHandoffTitle: (a) => `${a} heeft je nodig in de browser`,
   browserHandoffReminderTitle: (a) => `${a} heeft je nog nodig in de browser`,
   browserHandoffBody: "Tik om het scherm te openen.",
@@ -69,9 +75,12 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Tik om toe te laten of te weigeren.",
   waitingTitle: "Er wacht iets op je",
   openBody: "Tik om te openen.",
+  cutBody: "Gestopt voordat het klaar was. Vraag het opnieuw om verder te gaan.",
+  movedBody: "Dit duurt even, dus ik ga op de achtergrond verder.",
   sentGif: "Heeft een GIF gestuurd",
   sentSticker: "Heeft een sticker gestuurd",
   sentVoice: "Heeft een spraakbericht gestuurd",
+  onBehalfOf: (p) => `Namens ${p}`,
   usageWarningTitle: (p) => `Je hebt ${p}% van je limiet deze maand gebruikt`,
   usageReachedMineTitle: "Je hebt je gebruikslimiet voor deze maand bereikt",
   usageMineBody: "Tik om je gebruik te zien.",
@@ -86,6 +95,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a} (voor ${p}) vraagt om je ${d} te gebruiken` : `${a} vraagt om je ${d} te gebruiken`,
   deviceAccessBody: "Tik om één keer of altijd toe te staan, of om nee te zeggen.",
+  talkRequestTitle: (p, a) => `${p} wil met ${a} praten`,
+  talkRequestBody: "Sta het deze keer toe, altijd, of nu niet.",
   deviceToolTitle: (a, d) => `${a} vraagt je een tool aan te zetten op je ${d}`,
   deviceToolBody: "Tik om hem met één klik aan te zetten.",
   deviceCliTitle: (a, d) => `${a} vraagt je een programma te installeren op je ${d}`,
@@ -93,11 +104,13 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} vraagt om ${f} op je ${d}` : `${a} vraagt om een map op je ${d}`),
   deviceFolderBody: "Sta het toe in de app op die computer.",
   adminAskTitle: (a, what, l) =>
-    what === "channel_agent"
-      ? `${a} vraagt je een agent toe te voegen aan #${l}`
-      : what === "create_agents"
-        ? `${a} vraagt om agents te mogen maken`
-        : `${a} vraagt je de ${l}-webhook voor routines in te stellen`,
+    what === "voice"
+      ? `${a} vraagt je spraakberichten aan te zetten`
+      : what === "channel_agent"
+        ? `${a} vraagt je een agent toe te voegen aan #${l}`
+        : what === "create_agents"
+          ? `${a} vraagt om agents te mogen maken`
+          : `${a} vraagt je de ${l}-webhook voor routines in te stellen`,
   deviceWaitingTitle: (p, d) => `De agent van ${p} wacht op je ${d}`,
   deviceWaitingBody: "Hij begint zodra die terug is.",
   teamWeekReady: "De week van je team staat klaar",

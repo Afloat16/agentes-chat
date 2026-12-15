@@ -187,8 +187,8 @@ const Content = z
   ])
   .openapi("ArtifactContent");
 
-/** A file upload (multipart): at most 50 MB. */
-const fileField = z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 50 MB)." });
+/** A file upload (multipart): at most 256 MB. */
+const fileField = z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 256 MB)." });
 const multipart = <T extends z.ZodType>(schema: T) => ({
   required: true,
   content: { "multipart/form-data": { schema } },
@@ -388,7 +388,7 @@ const FILE_FORMATS = ["csv", "patch", "pdf", "docx", "xlsx", "pptx", "json", "md
 const LIVE_DOWNLOAD: Partial<Record<string, "xlsx" | "pptx">> = { spreadsheet: "xlsx", slides: "pptx" };
 /** What `exportLive` writes of a live file as it stands now (ADR 0198). */
 const LIVE_EXPORTS = ["xlsx", "csv", "pptx", "pdf"] as const;
-/** How long the bucket's link a redirect sends to lives: a video keeps reading from it while its page stays open. */
+/** How long the bucket's link a download is sent to lives. */
 const FILE_LINK_TTL_SECONDS = 3600;
 
 /** A download's headers: always an attachment, never sniffed as another type, never run as a page. */
@@ -400,14 +400,15 @@ const attachmentHeaders = (file: { contentType: string; filename: string }) => (
 });
 
 /**
- * A version's stored bytes. What a browser loads for an element or a page (a video, a download), which follows a
- * redirect to another origin without CORS, goes to the bucket's signed link. A script's fetch (the previews: the
- * bucket may allow no CORS) and apps that send no fetch metadata get the bytes from us, read in parts as they go. An
- * asked version never changes, so it is cached for good; the newest is checked again each time.
+ * A version's stored bytes. A download (a navigation) goes to the bucket's signed link. Everything else gets the
+ * bytes from us, read in parts as they go: a script's fetch (the previews: the bucket may allow no CORS), apps that
+ * send no fetch metadata, and a video or a sound in the page. Those never go to the bucket's own address, which some
+ * networks refuse (its TLS reset by name) while ours stays reachable: an element sent there sat black or failed,
+ * while the same file played from us in the viewer. An asked version never changes, so it is cached for good; the
+ * newest is checked again each time.
  */
 async function storedFile(c: Context, file: StoredDownload, versioned: boolean) {
-  const mode = c.req.header("sec-fetch-mode");
-  if (mode === "navigate" || mode === "no-cors") {
+  if (c.req.header("sec-fetch-mode") === "navigate") {
     const url = await file.store.signedUrl(file.key, {
       expiresInSeconds: FILE_LINK_TTL_SECONDS,
       filename: file.filename,
@@ -425,9 +426,6 @@ async function storedFile(c: Context, file: StoredDownload, versioned: boolean) 
       ? "private, max-age=31536000, immutable, no-transform"
       : "private, no-cache, no-transform",
     etag,
-    // A video's own load is sent to the bucket: bytes cached for a load under CORS (a fetch, the comment stage's
-    // video) must never answer it, since Chrome fails a video whose first bytes came from here and the next from there.
-    vary: "sec-fetch-mode",
   };
   if (etagMatches(c.req.header("if-none-match"), etag)) return new Response(null, { status: 304, headers });
   // A part of another version than the one the client holds (`If-Range`) would mix two files: the whole one instead.
@@ -518,6 +516,10 @@ export function artifactRoutes(deps: AppDeps) {
             .optional()
             .openapi({ description: "`nextCursor` of the page before." }),
           limit: z.coerce.number().int().min(1).max(ARTIFACT_PAGE_MAX).optional(),
+          counts: z
+            .enum(["0", "1"])
+            .optional()
+            .openapi({ description: "Pass `0` to omit per-kind counts on the first page." }),
         }),
       },
       responses: {
@@ -559,11 +561,16 @@ export function artifactRoutes(deps: AppDeps) {
         offset,
       });
       const page = rows.slice(0, limit);
+      const wantCounts = !query.cursor && query.counts !== "0";
+      const [artifacts, counts] = await Promise.all([
+        withPersonFacts(db, userId, orgId, page),
+        wantCounts ? countArtifacts(db, person(userId), orgId, filters) : Promise.resolve(undefined),
+      ]);
       return c.json(
         {
-          artifacts: await withPersonFacts(db, userId, orgId, page),
+          artifacts,
           nextCursor: rows.length > limit ? String(offset + limit) : null,
-          ...(query.cursor ? {} : { counts: await countArtifacts(db, person(userId), orgId, filters) }),
+          ...(counts !== undefined ? { counts } : {}),
         },
         200,
       );
@@ -604,7 +611,7 @@ export function artifactRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/files",
       tags,
       security,
-      summary: "Upload a file as is (any type, ≤ 50 MB) to the Drive, or to a channel you belong to",
+      summary: "Upload a file as is (any type, ≤ 256 MB) to the Drive, or to a channel you belong to",
       request: {
         params: OrgParams,
         body: multipart(
@@ -641,7 +648,7 @@ export function artifactRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/{artifactId}/files",
       tags,
       security,
-      summary: "Upload a new version of a file (≤ 50 MB)",
+      summary: "Upload a new version of a file (≤ 256 MB)",
       request: {
         params: ArtifactParams,
         body: multipart(z.object({ file: fileField, note: z.string().max(500).optional() })),
@@ -1338,7 +1345,8 @@ export function artifactRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, folderId } = c.req.valid("param");
-      return c.json(await deleteFolder(artifacts(), c.get("user").id, orgId, folderId), 200);
+      const { trashed, kept } = await deleteFolder(artifacts(), c.get("user").id, orgId, folderId);
+      return c.json({ trashed, kept }, 200);
     },
   );
 

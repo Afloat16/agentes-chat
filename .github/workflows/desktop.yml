@@ -12,7 +12,7 @@ name: Desktop
 #   Windows  agentes_<v>_x64-setup.exe, agentes_<v>_arm64-setup.exe (+ .sha256, + .sig: the installer is its own
 #            updater bundle)
 #   Linux    agentes_<v>_{amd64,arm64}.deb (+ .sha256), agentes_<v>_{amd64,arm64}.AppImage (+ .sha256, + .sig)
-# Every app carries the runner and agent-browser (ADR 0040), and the server's own files, built once from the
+# Every app carries the runner, agent-browser (ADR 0040) and agent-desktop (ADR 0258), and the server's own files, built once from the
 # same commit (the `server` job: JavaScript and WebAssembly, the same on every system), for "Run agentes.chat
 # on this computer" (ADR 0066; tauri.native.conf.json adds them to the resources). `none` only builds the
 # current version as artifacts. `platforms` can leave systems out, also from a release: the server gives each
@@ -65,7 +65,7 @@ permissions:
 
 jobs:
   version:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
@@ -166,7 +166,7 @@ jobs:
   # packages' licenses) and shipped among each app's resources (tauri.native.conf.json), signed with the app.
   server:
     needs: version
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -231,7 +231,10 @@ jobs:
 
       # The updater key is always required. Signing and notarization (Developer ID .p12 + App Store Connect API
       # key) are optional (ADR 0036 §10): with all six Apple secrets the app is signed and notarized; with none,
-      # it is ad-hoc signed and the first open asks for "Open Anyway"; some but not all is a mistake.
+      # it is signed with our own certificate when MACOS_SELF_SIGNED_P12 and its password are set (not notarized,
+      # but every version keeps one designated requirement, so macOS's privacy grants such as Screen Recording
+      # survive updates, ADR 0255 §6), else ad-hoc signed; the first open asks for "Open Anyway" in both; some but
+      # not all Apple secrets is a mistake.
       - name: Signing secrets
         id: signing
         shell: bash
@@ -243,6 +246,8 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          MACOS_SELF_SIGNED_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
+          MACOS_SELF_SIGNED_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is missing"
@@ -254,8 +259,13 @@ jobs:
             if [ -z "${!name}" ]; then MISSING+=("$name"); fi
           done
           if [ "${#MISSING[@]}" -eq "${#APPLE[@]}" ]; then
-            echo "::warning::No Apple signing secrets: the macOS app is ad-hoc signed, not notarized"
             echo "apple=false" >> "$GITHUB_OUTPUT"
+            if [ -n "$MACOS_SELF_SIGNED_P12" ] && [ -n "$MACOS_SELF_SIGNED_PASSWORD" ]; then
+              echo "::warning::No Apple signing secrets: the macOS app is signed with our own certificate, not notarized"
+              echo "selfsigned=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::No Apple signing secrets: the macOS app is ad-hoc signed, not notarized"
+            fi
             exit 0
           fi
           if [ "${#MISSING[@]}" -gt 0 ]; then
@@ -312,6 +322,19 @@ jobs:
           chmod +x "$BIN_DIR"/agent-browser-*
           lipo -info "$BIN_DIR/agent-browser-universal-apple-darwin"
 
+      # agent-desktop ships next to the runner too (ADR 0258), with its macOS helper beside it: the pinned
+      # release, checked against machine-protocol.ts's SHA-256, lipo'd for the universal build. Tauri re-signs
+      # both with the Developer ID, so macOS credits Accessibility to the agentes.chat app.
+      - name: Fetch agent-desktop
+        shell: bash
+        run: |
+          bun apps/desktop/scripts/fetch-agent-desktop.ts "$BIN_DIR" aarch64-apple-darwin x86_64-apple-darwin
+          for name in agent-desktop agent-desktop-macos-helper; do
+            lipo -create -output "$BIN_DIR/$name-universal-apple-darwin" \
+              "$BIN_DIR/$name-aarch64-apple-darwin" "$BIN_DIR/$name-x86_64-apple-darwin"
+            lipo -info "$BIN_DIR/$name-universal-apple-darwin"
+          done
+
       # The server's files (the `server` job), among the app's resources (tauri.native.conf.json).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -358,9 +381,41 @@ jobs:
             --target universal-apple-darwin --config src-tauri/tauri.native.conf.json
             ${{ inputs.profiling && '--features devtools' || '' }}
 
+      # Our own code-signing certificate (apps/desktop/scripts/self-signed-cert.sh), in a keychain of this job,
+      # trusted for code signing so codesign takes it; the build names it as the signing identity. Nothing is
+      # notarized, so no APPLE_* variables.
+      - name: Our signing certificate
+        if: ${{ steps.signing.outputs.selfsigned == 'true' }}
+        shell: bash
+        env:
+          MACOS_SELF_SIGNED_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
+          MACOS_SELF_SIGNED_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PASSWORD=$(openssl rand -hex 24)
+          printf '%s' "$MACOS_SELF_SIGNED_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KC_PASSWORD" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASSWORD" "$KC"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$MACOS_SELF_SIGNED_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASSWORD" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          openssl pkcs12 -in "$RUNNER_TEMP/signing.p12" -clcerts -nokeys -passin env:MACOS_SELF_SIGNED_PASSWORD \
+            -out "$RUNNER_TEMP/signing.pem" 2>/dev/null \
+            || openssl pkcs12 -legacy -in "$RUNNER_TEMP/signing.p12" -clcerts -nokeys \
+              -passin env:MACOS_SELF_SIGNED_PASSWORD -out "$RUNNER_TEMP/signing.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain \
+            "$RUNNER_TEMP/signing.pem"
+          IDENTITY=$(openssl x509 -in "$RUNNER_TEMP/signing.pem" -noout -subject -nameopt multiline \
+            | sed -n 's/^ *commonName *= *//p')
+          security find-identity -v -p codesigning "$KC" | grep -F "\"$IDENTITY\""
+          printf '{"bundle":{"macOS":{"signingIdentity":"%s"}}}' "$IDENTITY" > "$RUNNER_TEMP/signing.conf.json"
+          echo "SIGNING_CONFIG=--config $RUNNER_TEMP/signing.conf.json" >> "$GITHUB_ENV"
+          echo "SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
       # No Apple secrets: no APPLE_* variables at all (an empty one still counts as set for the bundler), and
-      # no hardened runtime, which with an ad-hoc signature keeps WebKit's content process from starting.
-      - name: Build the app (universal, ad-hoc signed)
+      # no hardened runtime, which with an ad-hoc or our own signature keeps WebKit's content process from starting.
+      - name: Build the app (universal, ad-hoc or our own signature)
         if: ${{ steps.signing.outputs.apple != 'true' }}
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
@@ -373,7 +428,8 @@ jobs:
           tauriScript: bun run tauri
           args: >-
             --target universal-apple-darwin --config src-tauri/tauri.native.conf.json
-            --config src-tauri/tauri.adhoc.conf.json ${{ inputs.profiling && '--features devtools' || '' }}
+            --config src-tauri/tauri.adhoc.conf.json ${{ env.SIGNING_CONFIG }}
+            ${{ inputs.profiling && '--features devtools' || '' }}
 
       - name: Check the signature and the notarization
         shell: bash
@@ -385,12 +441,24 @@ jobs:
           codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/agentes-runner"
           codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/agent-browser"
           "$APP/Contents/MacOS/agent-browser" --version
+          codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/agent-desktop"
+          codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/agent-desktop-macos-helper"
+          "$APP/Contents/MacOS/agent-desktop" --version
+          test -s "$APP/Contents/Resources/licenses/agent-desktop/LICENSE"
           test -s "$APP/Contents/Resources/licenses/agent-browser/LICENSE"
           test -s "$APP/Contents/Resources/licenses/bun/LICENSE.md"
           test -s "$APP/Contents/Resources/LICENSE"
           test -s "$APP/Contents/Resources/NOTICE"
           test -s "$APP/Contents/Resources/server/native.js"
           test -s "$APP/Contents/Resources/web/index.html"
+          if [ "$APPLE" != "true" ] && [ -n "$SIGNING_IDENTITY" ]; then
+            # One designated requirement for every version: the identifier and our certificate, never a cdhash.
+            codesign -dv --verbose=2 "$APP" 2>&1 | grep -qF "Authority=$SIGNING_IDENTITY"
+            codesign -d -r- "$APP" 2>&1 | grep 'designated =>' | grep -q 'certificate'
+            codesign -d -r- "$APP" 2>&1 | grep 'designated =>' | grep -vq 'cdhash'
+            echo "::notice::Signed with our own certificate: no notarization, the first open asks for Open Anyway"
+            exit 0
+          fi
           if [ "$APPLE" != "true" ]; then
             codesign -dv "$APP" 2>&1 | grep -q '^Signature=adhoc$'
             echo "::notice::Ad-hoc signed: no notarization, the first open asks for Open Anyway"
@@ -452,7 +520,7 @@ jobs:
             triple: aarch64-pc-windows-msvc
             bun: bun-windows-arm64
             browser: win32-x64
-    runs-on: ${{ matrix.arch == 'arm64' && (vars.CI_RUNNER_WINDOWS_ARM || 'windows-11-arm') || 'windows-latest' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
     timeout-minutes: 60
     env:
       BIN_DIR: apps/desktop/src-tauri/binaries
@@ -497,6 +565,12 @@ jobs:
             "https://github.com/vercel-labs/agent-browser/releases/download/v$AB_VERSION/$ASSET"
           echo "$SHA  $OUT" | sha256sum -c -
           "$OUT" --version
+
+      - name: Fetch agent-desktop
+        shell: bash
+        run: |
+          bun apps/desktop/scripts/fetch-agent-desktop.ts "$BIN_DIR" ${{ matrix.triple }}
+          "$BIN_DIR/agent-desktop-${{ matrix.triple }}.exe" --version
 
       # The server's files (the `server` job), among the app's resources (tauri.native.conf.json).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -546,6 +620,8 @@ jobs:
           RELEASE=apps/desktop/src-tauri/target/release
           test -s "$RELEASE/agentes-runner.exe"
           test -s "$RELEASE/agent-browser.exe"
+          test -s "$RELEASE/agent-desktop.exe"
+          test -s "$RELEASE/licenses/agent-desktop/LICENSE"
           test -s "$RELEASE/server/native.js"
           test -s "$RELEASE/web/index.html"
           test -s "$RELEASE/licenses/bun/LICENSE.md"
@@ -593,7 +669,7 @@ jobs:
             bun: bun-linux-arm64
             browser: linux-arm64
             pkg: arm64
-    runs-on: ${{ matrix.arch == 'arm64' && (vars.CI_RUNNER_UBUNTU_22_ARM || 'ubuntu-22.04-arm') || (vars.CI_RUNNER_UBUNTU_22 || 'ubuntu-22.04') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 60
     env:
       BIN_DIR: apps/desktop/src-tauri/binaries
@@ -642,6 +718,10 @@ jobs:
             "https://github.com/vercel-labs/agent-browser/releases/download/v$AB_VERSION/$ASSET"
           echo "$SHA  $OUT" | sha256sum -c -
           chmod +x "$OUT"
+
+      - name: Fetch agent-desktop
+        shell: bash
+        run: bun apps/desktop/scripts/fetch-agent-desktop.ts "$BIN_DIR" ${{ matrix.triple }}
 
       # The server's files (the `server` job), among the app's resources (tauri.native.conf.json).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -703,7 +783,7 @@ jobs:
         shell: bash
         run: |
           dpkg-deb -c "out/agentes_${VERSION}_${{ matrix.pkg }}.deb" > deb.txt
-          for f in /agentes-runner /agent-browser /server/native.js /web/index.html /licenses/bun/LICENSE.md /licenses/agent-browser/LICENSE; do
+          for f in /agentes-runner /agent-browser /agent-desktop /server/native.js /web/index.html /licenses/bun/LICENSE.md /licenses/agent-browser/LICENSE /licenses/agent-desktop/LICENSE; do
             grep -q -- "$f\$" deb.txt || { echo "::error::$f is not in the deb"; exit 1; }
           done
 
@@ -715,7 +795,7 @@ jobs:
           APPIMAGE="$PWD/out/agentes_${VERSION}_${{ matrix.pkg }}.AppImage"
           dir=$(mktemp -d)
           (cd "$dir" && "$APPIMAGE" --appimage-extract > /dev/null)
-          for name in agentes-runner agent-browser; do
+          for name in agentes-runner agent-browser agent-desktop; do
             cmp "$BIN_DIR/$name-${{ matrix.triple }}" "$dir/squashfs-root/usr/bin/$name" \
               || { echo "::error::The AppImage's $name isn't the one built"; exit 1; }
           done
@@ -773,7 +853,7 @@ jobs:
     needs: [version, macos, windows, linux]
     # A system left out is skipped, and a skipped need would skip this job too.
     if: ${{ !cancelled() && !failure() && needs.version.outputs.tag != '' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write

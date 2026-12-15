@@ -18,12 +18,12 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { deciderOf, everyoneLineOf } from "@agenteschat/client/lib/routing";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import { memo, useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  FacePile,
   GroupedHeader,
   GroupedList,
   GroupedRow,
@@ -35,7 +35,8 @@ import {
   useToast,
 } from "@/ui";
 import { openAgentAi, openAgentModel } from "../ai/AgentAiScreen";
-import { openConnectAi } from "../ai/NoAiCard";
+import { brainStepOf, opensAgentBrain } from "../ai/brain-flow";
+import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
 import { Note, OpenPage, usePlanHold } from "../ai/parts";
 import { ReportProblemButton } from "../report/ReportProblemButton";
 import { AgentFace, Face } from "../shared/Face";
@@ -50,6 +51,7 @@ import {
   markOf,
   phaseKey,
   type ReceiptLine,
+  type ReceiptMarkView,
   receiptLine,
   receiptRows,
   receiptShows,
@@ -57,10 +59,11 @@ import {
 import { requestComposerText } from "./composer-request";
 import { useQuietInset } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
+import { useRowEnv } from "./row-env";
 
 /** Under a reply whose picture or PDF reached its AI as text only: "Trocar modelo", for who may change the agent. */
 export function FilesTextOnlyFix({ message: m }: { message: Message }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const agentId = m.author.id;
@@ -100,7 +103,7 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
   /** Its promise settles when the retry did what it could (the line shows it is trying until then). */
   onRetry: (m: Message) => Promise<unknown> | undefined;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const { orgId, org } = useOrg();
   const meId = useRowMeId();
   const dir = useRowDirectory();
@@ -133,7 +136,7 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
   const failedAgent =
     line.words?.key === "receipts.failed" && line.words.agents.length === 1 ? line.words.agents[0] : null;
   const failure = failedAgent ? receipt?.failures?.[failedAgent] : undefined;
-  const why = failedAgent && failure ? runFailureLine(t, name(failedAgent), failure, i18n.language) : null;
+  const why = failedAgent && failure ? runFailureLine(t, name(failedAgent), failure, language) : null;
   const fix =
     failedAgent && failure
       ? failedRunFix(failure.code, {
@@ -152,7 +155,18 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
           (notYours || noAiLine?.connect === false || !mayConnectAi(only ? dir.agentById.get(only) : null, meId, org))
         ? null
         : line.action;
+  // One agent's no-AI line, for who may change its AI: its own brain screens at the step the line asked for (the web's
+  // "Who thinks"), the message answered once it can think; else Connect, which says who connects it.
   const connect = () => {
+    if (only && opensAgentBrain(dir.agentById.get(only), meId, dir.memberById))
+      return openAgentBrain(
+        only,
+        brainStepOf(
+          { intent: receipt?.noAi?.intent, provider: receipt?.noAi?.provider },
+          { keys: can(org, "manage_credentials"), hold: held },
+        ),
+        m.id,
+      );
     openConnectAi({
       from: m.id,
       ...(receipt?.noAi?.intent ? { intent: receipt.noAi.intent } : {}),
@@ -195,16 +209,11 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         {line.faces.length > 0 ? (
-          <View style={styles.faces}>
+          <FacePile size={16} ground={c.bg} more={line.more}>
             {line.faces.map((id) => (
               <AgentFace key={id} agentId={id} size={16} live={false} framed={false} />
             ))}
-            {line.more > 0 ? (
-              <Text variant="caption" tone="faint">
-                +{line.more}
-              </Text>
-            ) : null}
-          </View>
+          </FacePile>
         ) : null}
         <Mark mark={line.mark} color={c.muted} />
         {line.words ? (
@@ -234,7 +243,9 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
           label={t(fix === "useKey" ? "noAi.rightHand.useKey" : `usageCard.${fix}`)}
           onPress={() =>
             fix === "useKey"
-              ? openConnectAi({ agentId: failedAgent, intent: "api_key" })
+              ? opensAgentBrain(dir.agentById.get(failedAgent), meId, dir.memberById)
+                ? openAgentBrain(failedAgent, { at: "key" })
+                : openConnectAi({ agentId: failedAgent, intent: "api_key" })
               : fix === "changeModel"
                 ? openAgentModel(failedAgent)
                 : openAgentAi(failedAgent)
@@ -263,7 +274,8 @@ export const EveryoneLine = memo(function EveryoneLine({
   receipt: MessageReceipt | undefined;
   mine: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
+  const c = useColors();
   const dir = useRowDirectory();
   const inset = useQuietInset();
   const name = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
@@ -273,11 +285,11 @@ export const EveryoneLine = memo(function EveryoneLine({
     <View style={[styles.line, mine ? styles.end : [styles.start, { paddingLeft: inset }]]}>
       <InfoHint name={t("common.about", { label: t("receipts.everyone.who") })} text={line.hint} variant="caption">
         <View style={styles.row}>
-          <View style={styles.faces}>
+          <FacePile size={16} ground={c.bg}>
             {line.faces.slice(0, FACES).map((id) => (
               <AgentFace key={id} agentId={id} size={16} live={false} framed={false} />
             ))}
-          </View>
+          </FacePile>
           <Text variant="caption" tone="muted" style={styles.words}>
             {line.text}
           </Text>
@@ -328,17 +340,34 @@ export const ReceiptMark = memo(function ReceiptMark({
   /** Over a solid bubble: the mark's color in place of the page's. */
   ink?: string;
 }) {
-  const { t } = useTranslation();
+  // Only what decides whether there is a mark is read here: most rows wear none, and the mark's own reads (the
+  // words, the sheet, the toast, the directory) mount with one (`ShownMark`).
   const orgId = useOrgId();
+  const steer = useSteerState(orgId, m.channelId, mine ? m.id : "");
+  const view = markOf(steer, seenBy, receipt);
+  if (!view) return null;
+  return <ShownMark message={m} view={view} receipt={receipt} {...(ink ? { ink } : {})} />;
+});
+
+/** The mark `ReceiptMark` found: faces and our small marks; a tap says its words (the agents' sheet, or a note). */
+function ShownMark({
+  message: m,
+  view,
+  receipt,
+  ink,
+}: {
+  message: Message;
+  view: ReceiptMarkView;
+  receipt?: MessageReceipt | undefined;
+  ink?: string;
+}) {
+  const { t } = useRowEnv();
   const dir = useRowDirectory();
   const c = useColors();
   const tint = ink ?? c.muted;
   const reduced = useReducedMotion();
   const sheet = useSheet();
   const toast = useToast();
-  const steer = useSteerState(orgId, m.channelId, mine ? m.id : "");
-  const view = markOf(steer, seenBy, receipt);
-  if (!view) return null;
   const label = markLabel(t, view, {
     agent: (id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent"),
     person: (id) => dir.nameOf({ type: "person", id }) || t("mobile.chat.someone"),
@@ -383,7 +412,7 @@ export const ReceiptMark = memo(function ReceiptMark({
       </Pressable>
     </Animated.View>
   );
-});
+}
 
 function Mark({ mark, color }: { mark: ReceiptLine["mark"]; color: string }) {
   if (mark === "none") return null;
@@ -391,7 +420,7 @@ function Mark({ mark, color }: { mark: ReceiptLine["mark"]; color: string }) {
 }
 
 /** The web's icon for what a rule follows: the reply, the one person with the agent, the thread. */
-const RULE_ICON: Record<Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "coordinator" | "alone">, IconName> = {
+const RULE_ICON: Record<Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "alone">, IconName> = {
   reply: "replyTo",
   only_agent: "person",
   follow_up: "reply",
@@ -414,7 +443,7 @@ function ReceiptsSheet({
   action: "retry" | "connect" | null;
   onAction: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const { orgId, org } = useOrg();
   const dir = useRowDirectory();
   const sheet = useSheet();
@@ -480,10 +509,10 @@ function ReceiptsSheet({
       {mentionNeeded ? (
         <>
           <Note icon="info">{t("receipts.mentionNeededHint")}</Note>
-          <OpenPage href={helpUrl("who-answers", i18n.language)} label={t("routing.how")} />
+          <OpenPage href={helpUrl("who-answers", language)} label={t("routing.how")} />
         </>
       ) : null}
-      <Note icon="clock">{sentAtLine(t, i18n.language, m.createdAt)}</Note>
+      <Note icon="clock">{sentAtLine(t, language, m.createdAt)}</Note>
       {action ? (
         <Button
           variant={action === "connect" ? "primary" : "secondary"}
@@ -503,7 +532,6 @@ const styles = StyleSheet.create({
   end: { alignSelf: "flex-end", paddingRight: 16, paddingLeft: 64 },
   start: { alignSelf: "flex-start", paddingRight: 16 },
   row: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
-  faces: { flexDirection: "row", alignItems: "center", gap: 2 },
   words: { flexShrink: 1 },
   // A face (16) and a mark (12, the caption's size) at most: the time's line under my turn and a name line's end
   // hold it.

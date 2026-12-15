@@ -1,6 +1,7 @@
 import type { ComputerBrain, MachineOutage, MachineOutages, OutageTarget } from "@agenteschat/client";
 import { useMachineOutages, useMachines, useMoveAgents } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
+import { maintenanceLine, maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { awayText } from "@agenteschat/client/lib/computer-queue";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, timeAgo } from "@agenteschat/client/lib/format";
@@ -21,12 +22,13 @@ import {
   Button,
   Checkbox,
   Chip,
+  CloseButton,
   ComputerIcon,
   Dialog,
   DialogBody,
   DialogFooter,
   EventPillAction,
-  Icon,
+  HintLine,
   Locked,
   OptionList,
   type OptionListItem,
@@ -117,40 +119,28 @@ function OutageNotice({
     o.agents.map((a) => a.name),
     t,
   );
+  const away = maintenanceOf(o);
   const sub = [
-    cloud && !o.moving ? t("outage.cloudSub") : null,
+    cloud && !away ? t("outage.cloudSub") : null,
     t("outage.waitFor", { count: o.agents.length, names }),
     o.waitingRuns > 0 ? t("outage.stopped", { count: o.waitingRuns }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="outage" role="status">
+    <div className="outage outage--wraps" role="status">
       <ComputerIcon kind={computerKind(o.platform)} size={20} className="outage__icon" />
       <span className="outage__text">
         <b>
           {here
             ? t("machines.thisMac.outageTitle", { ago: timeAgo(t, o.offlineSince, now) })
-            : o.moving
-              ? t("machines.moving.line")
+            : away
+              ? maintenanceLine(t, away)
               : cloud
                 ? t("outage.titleCloud", { name: o.name, ago: timeAgo(t, o.offlineSince, now) })
                 : t("outage.title", { name: o.name, ago: timeAgo(t, o.offlineSince, now) })}
         </b>
         <span>{sub}</span>
-      </span>
-      <span className="outage__crew">
-        {o.agents.map((a) => (
-          <AgentAvatar
-            key={a.agentId}
-            agentId={a.agentId}
-            name={t("outage.asleep", { name: a.name })}
-            size="sm"
-            state="idle"
-            expression="closed"
-            labelled
-          />
-        ))}
       </span>
       <span className="outage__acts">
         <Button asChild variant="ghost" size="sm">
@@ -166,15 +156,7 @@ function OutageNotice({
         )}
         <ReportProblem place="computer" code="computer.offline" context={{ machineId: o.machineId }} />
       </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        icon="close"
-        className="outage__close"
-        aria-label={t("outage.dismiss")}
-        onClick={onDismiss}
-      />
+      <CloseButton label={t("outage.dismiss")} className="outage__close" onClick={onDismiss} />
       {open && <SwitchComputerDialog open={open} onOpenChange={setOpen} outage={o} data={data} />}
     </div>
   );
@@ -235,10 +217,6 @@ export function SwitchComputerDialog({
   // The chosen one can't take the agents anymore (a computer went off, other brains): the first that can.
   const valid = options.some((x) => x.value === target && !x.disabled);
   const value = valid ? target : firstOpen;
-  const names = joinNames(
-    o.agents.map((a) => a.name),
-    t,
-  );
   const nameOf = (agentId: string) => o.agents.find((a) => a.agentId === agentId)?.name ?? agentId;
   const submit = () => {
     const chosen = targets.find((x) => x.machineId === value);
@@ -291,9 +269,7 @@ export function SwitchComputerDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t("outage.dialog.title")}
-      description={t("outage.dialog.text", { count: o.agents.length, name: o.name, names })}
       closeLabel={t("outage.dialog.close")}
-      width={520}
       className="outage-dialog"
     >
       <Locked when={move.isPending}>
@@ -308,35 +284,40 @@ export function SwitchComputerDialog({
             />
           )}
           {!firstOpen && <p className="small muted outage-dialog__none">{t("outage.dialog.none")}</p>}
-          <p className="outage-dialog__h outage-dialog__h--gap">{t("outage.dialog.who")}</p>
+          <p className="outage-dialog__h outage-dialog__h--gap">
+            <HintLine
+              name={t("common.about", { label: t("outage.dialog.who") })}
+              hint={t("outage.dialog.hint", { name: o.name })}
+            >
+              {t("outage.dialog.who")}
+            </HintLine>
+          </p>
           <div className="outage-dialog__who">
             {o.agents.map((a) => {
               const check = `${id}-${a.agentId}`;
               const waiting = waitingText(t, a.waiting);
               return (
                 <label key={a.agentId} htmlFor={check} className="outage-dialog__agent">
-                  <Checkbox
-                    id={check}
-                    aria-label={a.name}
-                    checked={picked.includes(a.agentId)}
-                    onCheckedChange={(on) =>
-                      setPicked((p) => (on ? [...p, a.agentId] : p.filter((x) => x !== a.agentId)))
-                    }
-                  />
-                  <AgentAvatar agentId={a.agentId} name={a.name} size="sm" state="idle" expression="closed" />
-                  <span className="outage-dialog__name">{a.name}</span>
+                  <span className="outage-dialog__line">
+                    <Checkbox
+                      id={check}
+                      aria-label={a.name}
+                      checked={picked.includes(a.agentId)}
+                      onCheckedChange={(on) =>
+                        setPicked((p) => (on ? [...p, a.agentId] : p.filter((x) => x !== a.agentId)))
+                      }
+                    />
+                    <AgentAvatar agentId={a.agentId} name={a.name} size="sm" state="idle" expression="closed" />
+                    <span className="outage-dialog__name">{a.name}</span>
+                  </span>
                   {waiting && <small>{waiting}</small>}
                 </label>
               );
             })}
           </div>
-          <p className="outage-dialog__hint ac-iconline">
-            <Icon name="info" size={16} />
-            <span>{t("outage.dialog.hint", { name: o.name })}</span>
-          </p>
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={t("outage.dialog.note", { name: o.name })}>
+      <DialogFooter bar>
         <Button onClick={() => onOpenChange(false)}>{t("outage.dialog.cancel")}</Button>
         <Button variant="primary" disabled={picked.length === 0 || !value} loading={move.isPending} onClick={submit}>
           {t("outage.dialog.submit", { count: picked.length })}
@@ -361,7 +342,7 @@ export function WaitingCard({ notice, agentId }: { notice: BrainUnavailable; age
   const agent = useDirectory(org.id).agentById.get(who ?? "");
   const switches = selfHost && managesAgent(agent);
   const [open, setOpen] = useState(false);
-  const { outages, outage, mine, state, name, moving } = useWaitState(notice, agentId);
+  const { outages, outage, mine, state, name, away } = useWaitState(notice, agentId);
   const waiting = mine ? waitingText(t, mine.waiting) : null;
   if (state !== "waiting") {
     const text = state === "back" ? t("outage.card.back", { name }) : t("outage.card.moved");
@@ -371,7 +352,7 @@ export function WaitingCard({ notice, agentId }: { notice: BrainUnavailable; age
       </RequestDone>
     );
   }
-  const title = moving ? t("machines.moving.named", { computer: name }) : t("outage.card.waiting", { name });
+  const title = away ? maintenanceNamed(t, away, name) : t("outage.card.waiting", { name });
   return (
     <>
       <RequestOpen
@@ -428,9 +409,11 @@ function useWaitState(notice: BrainUnavailable, agentId: string | null) {
   const seen = useRef<string | null>(null);
   if (outage) seen.current = outage.name;
   const name = outage?.name ?? machine?.name ?? seen.current ?? t("outage.someComputer");
-  // Away moving to another server: the outages say it to who manages the agent, the computers list to anyone.
-  const moving = outage?.moving === true || (machine?.moving === true && !machine.online);
-  return { outages, outage, mine, state, name, moving };
+  // Away for what we do to it (a move, a restart…): the outages say it to who manages the agent, the computers list
+  // to anyone.
+  const fromList = machine && !machine.online ? maintenanceOf(machine) : null;
+  const away = maintenanceOf(outage) ?? (fromList?.away ? fromList : null);
+  return { outages, outage, mine, state, name, away };
 }
 
 /** "Away 3 min" on the waiting note's author line, beside its time, while its computer is still gone. */

@@ -22,7 +22,6 @@ type Request = {
   email: string;
   note: string | null;
   verified: boolean;
-  confirmed: boolean;
 };
 const DAY = 86_400_000;
 
@@ -134,7 +133,6 @@ test("a link only asks: the same link every time, no sign-up from it, and an app
     email: "ana@example.com",
     note: "Paula's new designer",
     verified: true,
-    confirmed: false,
   });
 
   await t.drain();
@@ -197,7 +195,7 @@ test("a server without email keeps the typed ask: no code, and the same answer w
   expect(await requests(owner, orgId)).toEqual([]);
   await t.drain();
   expect(await requests(owner, orgId)).toEqual([
-    expect.objectContaining({ email: "ana@example.com", verified: false, confirmed: false }),
+    expect.objectContaining({ email: "ana@example.com", verified: false }),
   ]);
 });
 
@@ -310,7 +308,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect((await ask(bia, token, {})).status).toBe(200);
   expect(await preview(bia)).toMatchObject({ request: { status: "pending", reason: null } });
   const [request] = await requests(owner, orgId);
-  expect(request).toMatchObject({ email: "bia@example.com", confirmed: true });
+  expect(request).toMatchObject({ email: "bia@example.com", verified: true });
 
   const admin = await adminRole(owner, orgId);
   const res = await owner(`/api/app/organizations/${orgId}/join-requests/${request?.id}/approve`, {
@@ -347,7 +345,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect(mailTo("cris@example.com").filter((m) => m.subject.startsWith(code))).toHaveLength(1);
   expect((await ask(cris, token, { code })).status).toBe(201);
   const [unconfirmed] = await requests(owner, orgId);
-  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true, confirmed: false });
+  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true });
   const [account] = await t.db.select().from(schema.users).where(eq(schema.users.email, "cris@example.com"));
   expect(account?.emailVerified).toBe(false);
   const invited = await owner(`/api/app/organizations/${orgId}/join-requests/${unconfirmed?.id}/approve`, {
@@ -548,6 +546,47 @@ test("an ask with a password: approval makes the account, and the asking page si
     json: { email: "rafa@example.com", password: "correct horse battery" },
   });
   expect(signIn.status).toBe(200);
+});
+
+test("an ask for an address whose account was never confirmed: the page opens the invitation; signed in confirmed, it waits in `me`", async () => {
+  const { owner, orgId, token } = await start({ ALLOW_SIGNUP: "true" });
+  const lia = browser(t);
+  await signUp(lia, "lia@example.com");
+  await unconfirm(t, "lia@example.com");
+  // Asked signed out, the address proven with its code, as someone who forgot they had an account does.
+  const anon = browser(t);
+  const code = await codeFor(anon, token, "lia@example.com");
+  const asked = await ask(anon, token, {
+    name: "Lia",
+    email: "lia@example.com",
+    code,
+    password: "correct horse battery",
+  });
+  const { key } = (await asked.json()) as { key: string };
+  const [request] = await requests(owner, orgId);
+  const approved = await owner(`/api/app/organizations/${orgId}/join-requests/${request?.id}/approve`, { json: {} });
+  const { url } = (await approved.json()) as { outcome: string; url: string };
+  const invitation = url.split("/invite/")[1] ?? "";
+  await t.drain();
+  const emailed = mailTo("lia@example.com").flatMap(
+    (m) => m.text.match(/\/invite\/[\w-]+\?mail=([\w-]{43})/)?.[1] ?? [],
+  );
+
+  // The page that asked is handed the invitation as its email links it, once.
+  const claim = () => anon(`/api/app/invitations/${token}/requests/claim`, { json: { key } });
+  expect(await (await claim()).json()).toEqual({ status: "invited", token: invitation, mail: emailed.at(-1) });
+  expect(await (await claim()).json()).toEqual({ status: "closed" });
+
+  // Signed in unconfirmed, nothing is offered: anyone can sign up with an address that isn't theirs.
+  const me = async () => (await (await lia("/api/app/me")).json()) as { invitations?: unknown[] };
+  expect((await me()).invitations).toBeUndefined();
+  // Confirmed (a reset, the confirmation link), the invitation waits for them, and the link's page opens it.
+  await t.db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.email, "lia@example.com"));
+  expect((await me()).invitations).toEqual([{ orgId, orgName: "Acme", token: invitation }]);
+  const preview = (await (await lia(`/api/app/invitations/${token}`)).json()) as { you?: { invitation?: string } };
+  expect(preview.you?.invitation).toBe(invitation);
+  expect((await lia(`/api/app/invitations/${invitation}/accept`, { json: {} })).status).toBe(200);
+  expect((await me()).invitations).toBeUndefined();
 });
 
 test("sign-up from the invitation's email: no 'confirm your email'; from a copied link or none, it goes (ADR 0090)", async () => {

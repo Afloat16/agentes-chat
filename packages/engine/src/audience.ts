@@ -381,6 +381,7 @@ export const seesAgentDetails = (a: AgentAccessFields, userId: string, membershi
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({
+  owns: ownsAgent(a, userId, membership?.roleIds ?? []),
   canManage: managesAgent(a, userId, membership),
   canEdit: editsAgent(a, userId, membership),
   canManageRoutines: managesRoutinesOf(a, userId, membership),
@@ -427,13 +428,15 @@ export const hidesAgentPage = (a: AgentAccessFields, userId: string, membership:
  * owner, an administrator or who its "Quem pode editar" names, so a teammate's agent doesn't discover it either.
  */
 export const findsAgent = (a: AgentAccessFields, person: string | null, speaker: Speaker) =>
-  canTalkTo(a, person, speaker) &&
-  (!isPrivateAgent(a) ||
-    (!!person &&
-      (ownsAgent(a, person, speaker.roleIds) ||
-        speaker.admin === true ||
-        a.editorUserIds.includes(person) ||
-        a.editorRoleIds.some((id) => speaker.roleIds.includes(id)))));
+  canTalkTo(a, person, speaker) && (!isPrivateAgent(a) || knowsPrivateAgent(a, person, speaker));
+
+/** Who may know a private agent (`isPrivateAgent`) exists: its owner, an administrator, who "Quem pode editar" names. */
+export const knowsPrivateAgent = (a: AgentAccessFields, person: string | null, speaker: Speaker) =>
+  !!person &&
+  (ownsAgent(a, person, speaker.roleIds) ||
+    speaker.admin === true ||
+    a.editorUserIds.includes(person) ||
+    a.editorRoleIds.some((id) => speaker.roleIds.includes(id)));
 
 /** The agent, for someone who sees how it works (`seesAgentDetails`); 403 `agent.details_hidden` for anyone else. */
 export async function requireAgentDetails(db: Database, userId: string, orgId: string, agentId: string) {
@@ -487,16 +490,61 @@ export async function agentIdsSeen(db: Database, userId: string, orgId: string) 
  * In a channel (`channelId`), `talk_to_agents` is the person's in that channel, with its exceptions (ADR 0134).
  */
 export function audienceSql(alias: string, userId: SQL, options: { channelId?: SQL } = {}): SQL {
-  const a = sql.raw(alias);
-  const talks = options.channelId
-    ? channelMaySql(sql`${a}.org_id`, options.channelId, userId, "talk_to_agents")
-    : maySql(sql`${a}.org_id`, userId, "talk_to_agents");
   return sql`coalesce((${userId} is not null and ${ownsAgentSql(alias, userId)})
-    or ((${a}.audience_mode = 'everyone'
-        or (${userId} is not null and ${a}.audience_mode = 'people' and (${userId} = any(${a}.audience_user_ids)
-          or exists (select 1 from organization_member_roles amr where amr.org_id = ${a}.org_id
-            and amr.user_id = ${userId} and amr.role_id = any(${a}.audience_role_ids)))))
-      and (${userId} is null or (${talks} and ${replyAllowsSql(alias, userId)}))), false)`;
+    or (${audienceTakesSql(alias, userId)}
+      and (${userId} is null or (${talksSql(alias, userId, options.channelId)} and ${replyAllowsSql(alias, userId)}))), false)`;
+}
+
+/** `audienceSql`'s audience alone: everyone, or the person by name or by one of their roles. */
+function audienceTakesSql(alias: string, userId: SQL): SQL {
+  const a = sql.raw(alias);
+  return sql`(${a}.audience_mode = 'everyone'
+    or (${userId} is not null and ${a}.audience_mode = 'people' and (${userId} = any(${a}.audience_user_ids)
+      or exists (select 1 from organization_member_roles amr where amr.org_id = ${a}.org_id
+        and amr.user_id = ${userId} and amr.role_id = any(${a}.audience_role_ids)))))`;
+}
+
+/** `talk_to_agents`, in the channel with its exceptions when there is one (ADR 0134). */
+function talksSql(alias: string, userId: SQL, channelId?: SQL): SQL {
+  const org = sql`${sql.raw(alias)}.org_id`;
+  return channelId ? channelMaySql(org, channelId, userId, "talk_to_agents") : maySql(org, userId, "talk_to_agents");
+}
+
+/**
+ * Which of `audienceSql`'s checks turns this person down, in its order: the agent's audience (`audience`), their
+ * roles' `talk_to_agents` (`talk`), or the "Atende outras pessoas" of the plan it thinks with (`plan`, off by default).
+ */
+async function refusalOf(
+  db: Executor,
+  a: Pick<Agent, "orgId" | "id">,
+  ask: { userId: string; channelId?: string },
+  besidesAudience = false,
+): Promise<"audience" | "talk" | "plan"> {
+  const u = sql`${ask.userId}::text`;
+  const [row] = await db
+    .select({
+      takes: sql<boolean>`coalesce(${ownsAgentSql("agents", u)} or ${audienceTakesSql("agents", u)}, false)`,
+      talks: sql<boolean>`coalesce(${talksSql("agents", u, ask.channelId ? sql`${ask.channelId}::uuid` : undefined)}, false)`,
+      replies: sql<boolean>`coalesce(${replyAllowsSql("agents", u)}, false)`,
+    })
+    .from(agents)
+    .where(and(eq(agents.orgId, a.orgId), eq(agents.id, a.id)));
+  if (!row || (!besidesAudience && !row.takes)) return "audience";
+  if (!row.talks) return "talk";
+  return row.replies ? "audience" : "plan";
+}
+
+/**
+ * What would still turn this person down once the agent's audience took them: their `talk_to_agents` here (`talk`,
+ * the channel's exceptions included) or its plan (`plan`). Null: its audience alone.
+ */
+export async function refusalBesidesAudience(
+  db: Executor,
+  a: Pick<Agent, "orgId" | "id">,
+  ask: { userId: string; channelId: string },
+): Promise<"talk" | "plan" | null> {
+  const why = await refusalOf(db, a, ask, true);
+  return why === "audience" ? null : why;
 }
 
 /** `audienceSql` for one agent and person: who may start its runs, its plan's "Atender todos" included. */
@@ -628,8 +676,31 @@ async function answered(db: Database, a: Agent) {
   return { roles: inOrder(picked, roles), people: inOrder(ids, people) };
 }
 
-/** Who the agent answers, as a stable code and params (the app says it in the person's language). */
-export async function audienceDetail(db: Database, a: Agent) {
+/**
+ * Why the agent won't answer, as a stable code and params (the app says it in the person's language). With the person
+ * (`ask`), the check that turned them down: their roles don't talk to agents (`audience.no_talk`), or its plan answers
+ * only its owner (`audience.plan_owner_only`); else, or without them, whom it answers.
+ */
+export async function audienceDetail(db: Database, a: Agent, ask?: { userId: string; channelId?: string }) {
+  const why = ask ? await refusalOf(db, a, ask) : "audience";
+  if (why === "talk")
+    return {
+      code: "audience.no_talk",
+      params: { agentId: a.id, agentName: a.name },
+      english: "Your roles don't include “Talk to agents”. An admin can add it to one of them.",
+    };
+  if (why === "plan") {
+    // Named only when the plan is its owner's own: the one it answers is the one whose plan it is.
+    const planOwner = await replyPlanOwner(db, a);
+    const owner = planOwner?.id === a.ownerUserId ? planOwner : null;
+    return {
+      code: "audience.plan_owner_only",
+      params: { agentId: a.id, agentName: a.name, ...(owner ? { ownerUserId: owner.id, ownerName: owner.name } : {}) },
+      english: owner
+        ? `${a.name} answers only ${owner.name}: it uses ${owner.name}'s plan.`
+        : `${a.name} thinks with a plan that answers only its owner. Whoever looks after ${a.name} can turn on “Answers other people” on its page.`,
+    };
+  }
   const { roles, people } = await answered(db, a);
   const names = [...roles, ...people].map((r) => r.name);
   const code = names.length === 0 ? "audience.nobody" : "audience.only";
@@ -643,15 +714,26 @@ export async function audienceDetail(db: Database, a: Agent) {
   return { code, params, english: englishNotice(a.name, names) };
 }
 
+/** Who signed in the plan account the agent thinks with (`audience.plan_owner_only`): null when nobody did. */
+async function replyPlanOwner(db: Executor, a: Pick<Agent, "orgId" | "brainAccountId">) {
+  if (!a.brainAccountId) return null;
+  const [row] = await db
+    .select({ id: users.id, name: users.name })
+    .from(schema.machineAccounts)
+    .innerJoin(users, eq(users.id, schema.machineAccounts.createdBy))
+    .where(and(eq(schema.machineAccounts.orgId, a.orgId), eq(schema.machineAccounts.id, a.brainAccountId)));
+  return row ?? null;
+}
+
 const englishNotice = (agentName: string, names: string[]) => {
   if (names.length === 0) return `${agentName} isn't replying to anyone right now.`;
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `${agentName} only replies to ${list}.`;
 };
 
-/** The ForbiddenError for someone the agent doesn't answer, with code and params. */
-export async function audienceError(db: Database, a: Agent) {
-  const d = await audienceDetail(db, a);
+/** The ForbiddenError for someone the agent doesn't answer (`userId`), with code and params. */
+export async function audienceError(db: Database, a: Agent, userId: string | null) {
+  const d = await audienceDetail(db, a, userId ? { userId } : undefined);
   return new ForbiddenError(d.english, d.code, d.params);
 }
 
@@ -687,7 +769,7 @@ export async function notifyBlocked(
           params: { agentId, agentName: agent.name },
           english: "You don't call agents in this channel.",
         }
-      : await audienceDetail(deps.db, agent);
+      : await audienceDetail(deps.db, agent, { userId, channelId: input.channelId });
     const text = detail.english;
     out.push({ agentId, text, code: detail.code, params: detail.params });
     await publishUserEvent(deps.pubsub, orgId, userId, {
@@ -878,7 +960,7 @@ export const editorsOf = (a: Pick<Agent, "editorUserIds" | "editorRoleIds">): Ag
  * Changes who edits the agent's instructions, role, skills and routines ("Quem pode editar", ADR 0085, addendum of
  * 2026-11-17): its owner or who manages it, as who talks to it. Its owner always edits, so naming them adds nothing;
  * someone no longer in the workspace drops out, and every role must be one of the workspace's own. The team's right
- * hand is the product's (ADR 0137): nobody edits how it works. `checked`: the caller already decided who may
+ * hand has no list (ADR 0137): who manages agents edits it. `checked`: the caller already decided who may
  * (`audienceEditable`). Audited as `agent.editors_changed`.
  */
 export async function setAgentEditors(

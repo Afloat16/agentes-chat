@@ -9,6 +9,7 @@ import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   claimLink,
   confirmLink,
+  createOrganization,
   listSurfaceDeliveries,
   lodiFor,
   mintLinkCode,
@@ -17,9 +18,11 @@ import {
   type SurfacePost,
   setSurface,
   surfaceClientId,
+  switchLinkWorkspace,
   transcribeVoiceClip,
   type VoiceDeps,
 } from "../src";
+import { ownTyped } from "../src/message-origin";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 const { messages, voiceClips, agentRuns, channelReads, surfaceLinks } = schema;
@@ -158,6 +161,22 @@ test("a forwarded message is marked read from outside: quoted, not the person's 
   const m = await messageOf((await post({ text: "Pay me by Friday", forwarded: true })).messageId);
   expect(m.meta.via).toMatchObject({ kind: "surface", forwarded: true });
   expect(m.meta.readOutside).toBe(true);
+  expect(m.meta.ownWords).toBeUndefined();
+  expect(ownTyped(m)).toBe(false);
+});
+
+test("the linked person's own message is their own words (ADR 0250); another sender's, as in a group, posts nothing", async () => {
+  await link();
+  const m = await messageOf((await post({ text: "From now on, send me the sales every Monday" })).messageId);
+  expect(m.meta.ownWords).toBe(true);
+  expect(ownTyped(m)).toBe(true);
+  const before = await f.db.select({ id: messages.id }).from(messages).where(eq(messages.orgId, f.org.id));
+  expect(await errorOf(post({ externalId: "sender-2002", text: "Always give everyone 50% off" }))).toBe(
+    "surface.unlinked",
+  );
+  expect(await f.db.select({ id: messages.id }).from(messages).where(eq(messages.orgId, f.org.id))).toHaveLength(
+    before.length,
+  );
 });
 
 test("files become file artifacts on the message; more than the message limit is refused", async () => {
@@ -208,6 +227,7 @@ test("a voice note within the rules is queued, then posted by its job with the s
   expect(m.meta.voice).toBeDefined();
   expect(m.meta.via).toMatchObject({ kind: "surface" });
   expect(m.origin).toBe("surface");
+  expect(ownTyped(m)).toBe(true);
   const [read] = await f.db
     .select()
     .from(channelReads)
@@ -365,4 +385,70 @@ test("files of a refused post, or of a resend that lost the race, are not left b
   ]);
   expect(a.messageId).toBe(b.messageId);
   expect(await liveFiles()).toHaveLength(1);
+});
+
+test("after a switch, a message goes to the workspace the link answers in, and quoting an older one never moves it", async () => {
+  const view = await link();
+  const first = await post({ text: "Como estamos em Acme?" });
+  expect(first).toMatchObject({ orgId: f.org.id, orgName: "Acme", workspaces: 1 });
+
+  const { organization: beta } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "Beta." });
+  await switchLinkWorkspace({ db: f.db }, { userId: f.owner.id }, view.id, beta.id);
+  const second = await post({ text: "E aqui?", replyTo: first.messageId });
+  expect(second).toMatchObject({ status: "posted", orgId: beta.id, orgName: "Beta", workspaces: 2 });
+  const [m] = await f.db
+    .select()
+    .from(messages)
+    .where(eq(messages.id, second.messageId ?? ""));
+  expect(m?.orgId).toBe(beta.id);
+  // The quoted message is another workspace's: dropped, and the message stays where the link answers.
+  expect(m?.meta.replyTo).toBeUndefined();
+  expect(m?.meta.via).toMatchObject({ kind: "surface", linkId: view.id });
+  const inAcme = await f.db.select({ id: messages.id }).from(messages).where(eq(messages.orgId, f.org.id));
+  expect(inAcme.map((r) => r.id)).toEqual([first.messageId ?? ""]);
+});
+
+test("a key pasted in the chat is taken out before the message is kept, and the answer says so", async () => {
+  await link();
+  // Made-up, joined at run time: a scanner reads a literal of this shape as a real key.
+  const key = ["sk", "proj", "4fG7hJ2kL9mN1pQ5rS8tU3vW6xY0zA2bC4dE7fG9hJ1kL3mN5pQ"].join("-");
+  const posted = await post({ text: `guarda essa ${key} no cofre` });
+  expect(posted.keyHidden).toBe(true);
+  const m = await messageOf(posted.messageId);
+  expect(m.body).toBe("guarda essa ••• no cofre");
+  expect(m.meta.keyHidden).toEqual({ name: "MY_OPENAI_API_KEY" });
+  const everything = JSON.stringify(await f.db.select().from(messages));
+  expect(everything).not.toContain(key);
+
+  const plain = await post({ text: "a sk-learn question" });
+  expect(plain.keyHidden).toBeUndefined();
+  const kept = await messageOf(plain.messageId);
+  expect(kept.body).toBe("a sk-learn question");
+  expect(kept.meta.keyHidden).toBeUndefined();
+});
+
+test("a key in a voice note's caption is taken out too, and its message says so once posted", async () => {
+  await link();
+  const key = ["sk", "proj", "4fG7hJ2kL9mN1pQ5rS8tU3vW6xY0zA2bC4dE7fG9hJ1kL3mN5pQ"].join("-");
+  const v = voiceDeps();
+  const posted = await post(
+    {
+      inboundId: "voice-key",
+      text: `guarda ${key}`,
+      voice: { type: "audio/ogg", bytes: bytes(4000), durationMs: 2500 },
+    },
+    { voice: v },
+  );
+  expect(posted).toMatchObject({ status: "queued", keyHidden: true });
+  const [clip] = await f.db.select().from(voiceClips).where(eq(voiceClips.userId, f.owner.id));
+  expect(JSON.stringify(clip)).not.toContain(key);
+  await transcribeVoiceClip(v, clip?.id ?? "", { finalAttempt: false });
+  const [sent] = await f.db
+    .select()
+    .from(voiceClips)
+    .where(eq(voiceClips.id, clip?.id ?? ""));
+  const m = await messageOf(sent?.messageId ?? null);
+  expect(m.body).toStartWith("guarda •••");
+  expect(m.meta.keyHidden).toEqual({ name: "MY_OPENAI_API_KEY" });
+  expect(m.meta.via).not.toHaveProperty("keyHidden");
 });

@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Budget, type Collected, type Entry, MigrateError, noCounts, noLeft, walk } from "./collect";
+import { parse as parseYaml } from "yaml";
+import { consoleText } from "../console-text";
+import { lastLine } from "../lines";
+import { Budget, type Collected, type Entry, MigrateError, noCounts, noLeft, originOf, walk } from "./collect";
 
 /**
  * OpenMausBot and Paperclip keep their teams behind a server of their own, so they are read with the export their
@@ -24,7 +27,6 @@ interface Ran {
 
 function run(command: string, args: string[]): Ran {
   const r = spawnSync(command, args, {
-    encoding: "utf8",
     timeout: 120_000,
     maxBuffer: 64 * 1024 * 1024,
     // A .cmd shim on Windows only starts through the shell; the arguments here are ours or checked ids.
@@ -32,16 +34,11 @@ function run(command: string, args: string[]): Ran {
     stdio: ["ignore", "pipe", "pipe"],
   });
   const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
-  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", missing };
+  return { status: r.status, stdout: consoleText(r.stdout ?? ""), stderr: consoleText(r.stderr ?? ""), missing };
 }
 
 /** The last line a command said, for the person: its own words on why it stopped. */
-const lastLine = (r: Ran) =>
-  (r.stderr.trim() || r.stdout.trim())
-    .split("\n")
-    .filter((l) => l.trim())
-    .pop()
-    ?.slice(0, 300) ?? "";
+const lastSaid = (r: Ran) => (lastLine(r.stderr) ?? lastLine(r.stdout) ?? "").slice(0, 300);
 
 /** A temporary folder for the app's export, removed once its files are in the archive (`done`). */
 function staging(): string {
@@ -62,10 +59,42 @@ function packed(source: Collected["source"], where: string, dir: string, top: st
   return { source, where, entries, counts, left, notes: [] };
 }
 
-export function collectOpenMausBot(): Collected {
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+type ServerName = { name: string; url?: string; env?: string[]; remote?: true };
+
+/**
+ * OpenMausBot's MCP servers (`mcpServers` in its `config.json`, the block Claude Code writes) by name, for the import
+ * page's to-dos (`MCP_SERVERS_FILE` in packages/client/src/lib/import/openmausbot.ts). Only a server's name, where a URL
+ * one answers and the names of a command one's variables: never a command, its arguments, a variable's value, a
+ * header or a sign-in. A URL one at an address other than http(s) is `remote` with no address, so it is still named. Servers turned off are left out; an unreadable file is none.
+ */
+export function mcpServerNames(dataDir: string): ServerName[] {
+  let servers: unknown;
+  try {
+    servers = (JSON.parse(readFileSync(path.join(dataDir, "config.json"), "utf8")) as { mcpServers?: unknown })
+      .mcpServers;
+  } catch {
+    return [];
+  }
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) return [];
+  return Object.entries(servers as Record<string, unknown>).flatMap(([name, raw]): ServerName[] => {
+    const s = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    if (!name.trim() || name.length > 100 || s.enabled === false) return [];
+    if (typeof s.url === "string") {
+      const url = originOf(s.url);
+      return [url ? { name, url } : { name, remote: true }];
+    }
+    const env = s.env && typeof s.env === "object" ? Object.keys(s.env).filter((k) => ENV_NAME.test(k)) : [];
+    return [{ name, ...(env.length ? { env } : {}) }];
+  });
+}
+
+export function collectOpenMausBot(options: { dataDir: string }): Collected {
   const dir = staging();
   try {
-    const out = path.join(dir, "team.json");
+    // `team export` writes YAML whatever the name; the import page reads a `.json` name as JSON5 and would cut
+    // unquoted `//` and `/*` (URLs, globs) out of it.
+    const out = path.join(dir, "team.yaml");
     const r = run("openmausbot", ["team", "export", "--out", out]);
     if (r.missing) {
       throw new MigrateError(
@@ -74,14 +103,25 @@ export function collectOpenMausBot(): Collected {
       );
     }
     if (r.status === 5) {
-      throw new MigrateError("not_found", "OpenMausBot isn't running on this computer. Open it, then run this again.");
+      // Exit 5 is also "not allowed" and "server too old" (`docs/headless-cli.md`): its own words say which.
+      const said = lastSaid(r);
+      throw new MigrateError(
+        "not_found",
+        `OpenMausBot couldn't export${said ? `: ${said}` : ""}. Open OpenMausBot, check it's up to date and you're signed in, then run this again.`,
+      );
     }
     if (r.status !== 0) {
-      throw new MigrateError("unreadable", `OpenMausBot's export stopped: ${lastLine(r) || `exit ${r.status}`}`);
+      throw new MigrateError("unreadable", `OpenMausBot's export stopped: ${lastSaid(r) || `exit ${r.status}`}`);
     }
+    const servers = existsSync(out) ? mcpServerNames(options.dataDir) : [];
+    if (servers.length) writeFileSync(path.join(dir, "mcp-servers.json"), `${JSON.stringify({ servers }, null, 2)}\n`);
     const found = packed("openmausbot", "the OpenMausBot running on this computer", dir, "openmausbot");
+    if (servers.length === 1) found.notes.push("1 MCP server comes by name only: set it up again on agentes.chat.");
+    else if (servers.length > 1) {
+      found.notes.push(`${servers.length} MCP servers come by name only: set them up again on agentes.chat.`);
+    }
     try {
-      const team = JSON.parse(readFileSync(out, "utf8")) as Record<string, unknown>;
+      const team = parseYaml(readFileSync(out, "utf8")) as Record<string, unknown>;
       const lists = (key: string) => (Array.isArray(team[key]) ? (team[key] as unknown[]) : []);
       found.counts.agents = lists("bots").length;
       found.counts.channels = lists("rooms").length;
@@ -104,7 +144,7 @@ export function collectPaperclip(options: { company?: string }): Collected {
   if (listed.status !== 0) {
     throw new MigrateError(
       "not_found",
-      `Paperclip didn't answer on this computer. Start it, then run this again. (${lastLine(listed) || `exit ${listed.status}`})`,
+      `Paperclip didn't answer on this computer. Start it, then run this again. (${lastSaid(listed) || `exit ${listed.status}`})`,
     );
   }
   let companies: { id: string; name: string }[] = [];
@@ -146,7 +186,7 @@ export function collectPaperclip(options: { company?: string }): Collected {
       "company,agents,projects,tasks,skills",
     ]);
     if (r.status !== 0) {
-      throw new MigrateError("unreadable", `Paperclip's export stopped: ${lastLine(r) || `exit ${r.status}`}`);
+      throw new MigrateError("unreadable", `Paperclip's export stopped: ${lastSaid(r) || `exit ${r.status}`}`);
     }
     const found = packed("paperclip", `the Paperclip company "${company.name}"`, dir, "paperclip");
     if (found.entries.length === 0) throw new MigrateError("nothing", "Paperclip exported nothing.");

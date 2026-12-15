@@ -15,6 +15,7 @@ import { AuditScreen } from "./AuditScreen";
 import { GeneralScreen } from "./GeneralScreen";
 import { usePersonalView } from "./hooks";
 import { ImportScreen } from "./ImportScreen";
+import { IntegrationsScreen } from "./IntegrationsScreen";
 import { MediaSettingsScreen } from "./MediaSettingsScreen";
 import { SkillsScreen } from "./SkillsScreen";
 import { StorageScreen } from "./StorageScreen";
@@ -22,7 +23,7 @@ import { settingsFallback, settingsSplit } from "./split";
 import { WorkspaceScreen } from "./WorkspaceScreen";
 
 /**
- * Each page a row of the settings opens, drawn as its route draws it (`app/(app)/(main)/settings/*`, `usage`,
+ * Each page a row of the settings opens, drawn as its route draws it (`app/(app)/(main,sheet)/settings/*`, `usage`,
  * `connectors`, `me/members`, `me/account`), so it can stand beside the list (`SETTINGS_PAGES` names them).
  */
 const SETTINGS_PAGE_VIEWS = {
@@ -37,6 +38,7 @@ const SETTINGS_PAGE_VIEWS = {
   "/settings/vault": () => <VaultScreen />,
   "/settings/access": () => <AccessScreen />,
   "/settings/apps": () => <AppsScreen />,
+  "/settings/integrations": () => <IntegrationsScreen />,
   "/settings/devices": () => <DevicesScreen />,
   "/settings/storage": () => <StorageScreen />,
   "/settings/import": () => <ImportScreen />,

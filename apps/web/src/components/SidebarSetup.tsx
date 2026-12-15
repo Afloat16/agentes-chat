@@ -40,6 +40,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { moveStep } from "@/lib/keys";
 import { useOrg } from "./org-context";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
 
@@ -47,7 +48,6 @@ import { sectionName, useSectionOrder } from "./SidebarOrder";
 export const SIDEBAR_TOOLS = {
   // The inbox: what waits on me, what is new and what I decided, in one place.
   waiting: { to: "/org/$orgId/notifications", icon: "inbox" },
-  proposals: { to: "/org/$orgId/proposals", icon: "bulb" },
   threads: { to: "/org/$orgId/threads", icon: "thread" },
   issues: { to: "/org/$orgId/issues", icon: "issues" },
   wiki: { to: "/org/$orgId/wiki", icon: "book" },
@@ -129,9 +129,10 @@ export function ToolList({ items, row }: { items: SidebarItem[]; row: (id: Sideb
       "aria-keyshortcuts": MOVE_KEYS,
       "data-drop": mark?.id === id ? mark.where : undefined,
       onKeyDown: (e: KeyboardEvent) => {
-        if (!e.altKey || !e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        const step = moveStep(e);
+        if (!step) return;
         e.preventDefault();
-        put(moveShownTool(order, shown, id, e.key === "ArrowUp" ? -1 : 1), e.currentTarget);
+        put(moveShownTool(order, shown, id, step), e.currentTarget);
       },
       onDragStart: (e: DragEvent) => {
         dragging.current = id;
@@ -174,15 +175,18 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
   const save = useSetSidebarItem(org.id, personal);
   const sections = useSectionOrder(org.id, personal);
   const tools = useToolOrder(org.id, personal);
-  // Code only where it has anything for me (ADR 0215 §12); the arrows move a tool past its shown neighbour.
-  const shown = offeredTools(tools.order, useOverview(org.id).data?.code, items);
+  // Code only where it has anything for me (ADR 0215 §12); the arrows move a tool past its shown neighbour. A team's
+  // inbox is the first row of its list, never moved: only the column's tools are placed here.
+  const shown = offeredTools(tools.order, useOverview(org.id).data?.code, items).filter(
+    (id) => personal || id !== "waiting",
+  );
   // What another device changed since this one loaded shows as the dialog opens.
   useEffect(() => {
     if (open) void refetch();
   }, [open, refetch]);
   const options = (id: SidebarItem): SegmentedOption<SidebarPlace>[] => [
     { value: "always", label: t("shell.sidebarSetup.always") },
-    { value: "more", label: t("shell.sidebarSetup.more") },
+    { value: "more", label: id === "routines" ? t("calendar.title") : t("shell.sidebarSetup.more") },
     ...(SIDEBAR_COUNTED.includes(id)
       ? [{ value: "auto" as const, label: t("shell.sidebarSetup.auto"), title: t("shell.sidebarSetup.autoHint") }]
       : []),
@@ -192,15 +196,13 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title={t("shell.customizeSidebar")}
-      description={t("shell.sidebarSetup.description")}
       closeLabel={t("common.close")}
-      width={640}
     >
       <DialogBody>
         <ul className="sidebar-setup">
           {shown.map((id, i) => (
             <li key={id} className="sidebar-setup__row">
-              <span className="settings-row__icon" aria-hidden="true">
+              <span className="sidebar-setup__icon" aria-hidden="true">
                 <Icon name={SIDEBAR_TOOLS[id].icon} size={16} />
               </span>
               <span className="sidebar-setup__name">{t(`shell.${id}`)}</span>
@@ -237,48 +239,53 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
             </li>
           ))}
         </ul>
-        <div className="ac-field__label-row">
-          <h3 className="sidebar-setup__heading">{t("shell.sidebarSetup.order")}</h3>
-          <button
-            type="button"
-            className="ac-link ac-link--muted small"
-            disabled={sameOrder(sections.order, sidebarSections(personal))}
-            onClick={() => sections.put([...sidebarSections(personal)])}
-          >
-            {t("contextMenu.restoreOrder")}
-          </button>
-        </div>
-        <p className="small muted sidebar-setup__hint">{t("shell.sidebarSetup.orderHint")}</p>
-        <ol className="sidebar-setup sidebar-setup--order">
-          {sections.order.map((id, i) => (
-            <li key={id} className="sidebar-setup__row" data-section={id}>
-              <span className="settings-row__icon ac-num" aria-hidden="true">
-                {i + 1}
-              </span>
-              <span className="sidebar-setup__name">{sectionName(t, id, personal)}</span>
-              <span className="sidebar-setup__moves">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="chevronUp"
-                  aria-label={`${t("contextMenu.moveUp")}: ${sectionName(t, id, personal)}`}
-                  disabled={i === 0}
-                  onClick={() => sections.put(moveSection(sections.order, id, -1))}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="chevronDown"
-                  aria-label={`${t("contextMenu.moveDown")}: ${sectionName(t, id, personal)}`}
-                  disabled={i === sections.order.length - 1}
-                  onClick={() => sections.put(moveSection(sections.order, id, 1))}
-                />
-              </span>
-            </li>
-          ))}
-        </ol>
+        {/* A team's list keeps its fixed order (ADR 0260): only a personal workspace orders its parts. */}
+        {personal && (
+          <>
+            <div className="ac-field__label-row">
+              <h3 className="sidebar-setup__heading">{t("shell.sidebarSetup.order")}</h3>
+              <button
+                type="button"
+                className="ac-link ac-link--muted"
+                disabled={sameOrder(sections.order, sidebarSections(personal))}
+                onClick={() => sections.put([...sidebarSections(personal)])}
+              >
+                {t("contextMenu.restoreOrder")}
+              </button>
+            </div>
+            <p className="small muted sidebar-setup__hint">{t("shell.sidebarSetup.orderHint")}</p>
+            <ol className="sidebar-setup sidebar-setup--order">
+              {sections.order.map((id, i) => (
+                <li key={id} className="sidebar-setup__row" data-section={id}>
+                  <span className="sidebar-setup__icon ac-num" aria-hidden="true">
+                    {i + 1}
+                  </span>
+                  <span className="sidebar-setup__name">{sectionName(t, id, personal)}</span>
+                  <span className="sidebar-setup__moves">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconOnly
+                      icon="chevronUp"
+                      aria-label={`${t("contextMenu.moveUp")}: ${sectionName(t, id, personal)}`}
+                      disabled={i === 0}
+                      onClick={() => sections.put(moveSection(sections.order, id, -1))}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconOnly
+                      icon="chevronDown"
+                      aria-label={`${t("contextMenu.moveDown")}: ${sectionName(t, id, personal)}`}
+                      disabled={i === sections.order.length - 1}
+                      onClick={() => sections.put(moveSection(sections.order, id, 1))}
+                    />
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
       </DialogBody>
       <DialogFooter>
         <Button

@@ -5,7 +5,7 @@ setupDom();
 
 import { formatUserCode, locationText, normalizeUserCode } from "@agenteschat/client/lib/machines";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
+import { createFakeApi, fakeDevicesOf, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -14,11 +14,19 @@ const click = (el: Element) => act(async () => fireEvent.click(el));
 const CODE = "K7Q4ZP";
 
 /** `/conectar?code=` with a computer waiting for that code (ADR 0036 §5). */
-async function open(path = `/conectar?code=${CODE}`, device = true) {
+async function open(
+  path = `/conectar?code=${CODE}`,
+  device = true,
+  lendsInternet?: boolean,
+  os?: string,
+  serverBoxesBorrow?: boolean,
+) {
   const state = seedState();
   const api = createFakeApi(state);
   const machines = fakeMachinesOf.get(api) as NonNullable<ReturnType<typeof fakeMachinesOf.get>>;
-  if (device) machines.addDevice(CODE);
+  if (device) machines.addDevice(CODE, os ? { os } : undefined);
+  if (lendsInternet !== undefined)
+    fakeDevicesOf.get(api)?.set({ devices: [], requests: [], lendsInternet, serverBoxesBorrow });
   const r = await renderApp(path, { api });
   await settle(6);
   return { ...r, state, api, machines };
@@ -44,17 +52,25 @@ describe("/conectar: confirm a computer's code", () => {
     expect(page.textContent).toContain("MacBook do Walter");
     expect(page.textContent).toContain("macOS · walter-mbp");
     expect(page.textContent).toContain("Perto de Curitiba, PR, Brasil");
-    expect(page.textContent).toContain("Pediu agora");
-    expect(page.textContent).toContain("Só confirme se você acabou de abrir isso no seu computador.");
-    expect(within(page).getByRole("combobox", { name: "Workspace" }).textContent).toContain("Acme");
+    expect(page.textContent).not.toContain("Pediu");
+    // A normal step's caution is one quiet line before the buttons, never a notice box.
+    const note = within(page).getByText("Só confirme se você acabou de abrir isso no seu computador.");
+    expect(note.closest(".ac-alert")).toBeNull();
+    expect(note.classList.contains("muted")).toBe(true);
+    expect(note.nextElementSibling?.classList.contains("connect-page__actions")).toBe(true);
+    // One workspace is no choice: no picker.
+    expect(within(page).queryByRole("combobox", { name: "Workspace" })).toBeNull();
     const name = within(page).getByLabelText("Nome do computador") as HTMLInputElement;
     expect(name.value).toBe("MacBook do Walter");
     await act(async () => fireEvent.change(name, { target: { value: "Mac do escritório" } }));
     await click(within(page).getByRole("button", { name: "Conectar" }));
     await settle(4);
     expect(calls(state, "machines.confirmDevice")).toEqual([[ORG_ID, CODE, { name: "Mac do escritório" }]]);
-    expect(document.body.textContent).toContain("Pronto. Pode voltar para o computador.");
-    expect(document.body.textContent).toContain("Mac do escritório entrou na Acme. Nenhum agente usa ainda");
+    // One line under the title, in the card's words: no note apart under the button.
+    expect(document.body.textContent).toContain(
+      "Mac do escritório entrou na Acme. Para usar, escolha na página de um agente.",
+    );
+    expect(document.querySelector(".connect-page > p")).toBeNull();
     const link = screen().getByRole("link", { name: "Ver o computador" });
     await click(link);
     await settle(6);
@@ -74,13 +90,59 @@ describe("/conectar: confirm a computer's code", () => {
     expect(calls(state, "devices.updateComputer").map((a) => a.at(-1))).toEqual([{ spill: { own: false } }]);
   });
 
+  test("on a self-hosted server that lends: its internet for the agents, on unless turned off here (ADR 0237)", async () => {
+    const label = "Agentes usam a internet deste computador";
+    await open(undefined, true, false);
+    expect(
+      within(document.querySelector(".connect-page") as HTMLElement).queryByRole("switch", { name: label }),
+    ).toBeNull();
+    cleanup();
+    const { state } = await open(undefined, true, true);
+    const page = document.querySelector(".connect-page") as HTMLElement;
+    const lend = within(page).getByRole("switch", { name: label });
+    expect(lend.getAttribute("aria-checked")).toBe("true");
+    await click(lend);
+    await click(within(page).getByRole("button", { name: "Conectar" }));
+    await settle(6);
+    expect(calls(state, "devices.updateComputer").map((a) => a.at(-1))).toEqual([
+      { spill: { own: true }, shareInternet: false },
+    ]);
+  });
+
+  test("where the server lends, a Linux computer is a server that borrows: its internet off unless turned on here (ADR 0237)", async () => {
+    const label = "Agentes usam a internet deste computador";
+    const linux = async (serverBoxesBorrow = true) => {
+      const r = await open(undefined, true, true, "linux", serverBoxesBorrow);
+      const page = document.querySelector(".connect-page") as HTMLElement;
+      return { ...r, page, lend: within(page).getByRole("switch", { name: label }) };
+    };
+    const left = await linux();
+    expect(left.lend.getAttribute("aria-checked")).toBe("false");
+    await click(within(left.page).getByRole("button", { name: "Conectar" }));
+    await settle(6);
+    expect(calls(left.state, "devices.updateComputer").map((a) => a.at(-1))).toEqual([{ spill: { own: true } }]);
+    cleanup();
+    const on = await linux();
+    await click(on.lend);
+    await click(within(on.page).getByRole("button", { name: "Conectar" }));
+    await settle(6);
+    expect(calls(on.state, "devices.updateComputer").map((a) => a.at(-1))).toEqual([
+      { spill: { own: true }, shareInternet: true },
+    ]);
+    cleanup();
+    // The Cloud: a Linux computer lends as any other, and the switch says so.
+    const cloud = await linux(false);
+    expect(cloud.lend.getAttribute("aria-checked")).toBe("true");
+  });
+
   test("Não fui eu: the computer isn't connected", async () => {
     const { state } = await open();
     await click(screen().getByRole("button", { name: "Não fui eu" }));
     await settle(4);
     expect(calls(state, "machines.denyDevice")).toEqual([[CODE]]);
     expect(calls(state, "machines.confirmDevice")).toEqual([]);
-    expect(document.body.textContent).toContain("O computador não foi conectado.");
+    expect(document.body.textContent).toContain("Se não foi você quem abriu, ninguém ganhou acesso.");
+    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
   });
 
   test("an unknown or expired code says so and asks to start again on the computer", async () => {
@@ -88,6 +150,7 @@ describe("/conectar: confirm a computer's code", () => {
     expect(screen().getByText("Código expirado")).toBeTruthy();
     expect(document.body.textContent).toContain("Esse código expirou. Comece de novo no computador.");
     expect(screen().queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
   });
 
   test("a code that expires while the page is open, or is gone when confirming", async () => {
@@ -122,8 +185,11 @@ describe("/conectar: confirm a computer's code", () => {
     await settle(6);
     const page = document.querySelector(".connect-page") as HTMLElement;
     expect(within(page).getByRole("heading", { name: "Reconectar o Mac da Ana?" })).toBeTruthy();
-    expect(page.textContent).toContain("Os agentes que usavam este computador voltam a usar.");
-    expect(page.textContent).toContain("Na Acme, com o mesmo nome e as mesmas permissões.");
+    // Said once, under the title.
+    expect(page.textContent).toContain(
+      "Ele volta para a Acme com o mesmo nome e as mesmas permissões, e os agentes dele voltam a usar.",
+    );
+    expect(page.textContent).not.toContain("Na Acme");
     expect(within(page).queryByRole("combobox", { name: "Workspace" })).toBeNull();
     expect(within(page).queryByLabelText("Nome do computador")).toBeNull();
     await click(within(page).getByRole("button", { name: "Reconectar" }));
@@ -134,9 +200,27 @@ describe("/conectar: confirm a computer's code", () => {
     expect(machines.all()).toHaveLength(1);
   });
 
-  test("no code in the link", async () => {
+  test("no code in the link: says so, and the way on", async () => {
     await open("/conectar", false);
-    expect(document.body.textContent).toContain("Falta o código. Abra o link que aparece no computador.");
+    expect(screen().getByText("Falta o código")).toBeTruthy();
+    expect(document.body.textContent).toContain("Abra o link que aparece no computador.");
+    expect(document.body.textContent).not.toContain("Conectar este computador?");
+    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
+  });
+
+  test("someone who may connect computers nowhere: the page says so first, with no form to send", async () => {
+    const state = seedState();
+    for (const org of state.me?.organizations ?? []) org.permissions = ["read", "post"];
+    const api = createFakeApi(state);
+    fakeMachinesOf.get(api)?.addDevice(CODE);
+    await renderApp(`/conectar?code=${CODE}`, { api });
+    await settle(6);
+    expect(screen().getByText("Você não pode conectar computadores")).toBeTruthy();
+    expect(document.body.textContent).toContain("Peça a um admin do workspace para conectar ou para liberar você.");
+    expect(screen().queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(screen().queryByRole("button", { name: "Não fui eu" })).toBeNull();
+    expect(document.body.textContent).not.toContain("Só confirme se você acabou de abrir isso");
+    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
   });
 
   test("code helpers: normalized, shown as K7Q·4ZP; location text", () => {

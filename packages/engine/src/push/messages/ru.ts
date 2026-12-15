@@ -13,6 +13,10 @@ export const strings: Partial<PushStrings> = {
   questionBody: "Нажмите, чтобы ответить.",
   mentionTitle: (a) => `${a} упоминает вас`,
   replyTitle: (a) => `Новый ответ от ${a}`,
+  callIncomingTitle: (a) => `${a} звонит вам`,
+  callIncomingBody: "Нажмите, чтобы ответить.",
+  callMissedTitle: (a) => `Пропущенный звонок от ${a}`,
+  callMissedBody: "Нажмите, чтобы перезвонить.",
   missionStoppedTitle: "Миссия остановлена",
   routineFailedTitle: "Регулярная задача не завершилась",
   runFailedTitle: (a) => `${a}: не удалось завершить`,
@@ -32,10 +36,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "В рабочем пространстве новый компьютер",
   computerReadyTitle: "Компьютер вашего рабочего пространства готов",
   computerReadyBody: "Откройте страницу агента, чтобы смотреть вживую.",
-  computerDownTitle: (n) => `${n} не отвечает`,
-  computerDownBody: "Работа ваших агентов на нём ждёт. Нажмите, чтобы узнать, что делать.",
-  computerBackTitle: (n) => `${n} снова на связи`,
-  computerBackBody: (away) => `Он был недоступен ${away}. Ожидавшая работа продолжается.`,
+  noInternetTitle: "У агентов нет интернета",
+  noInternetLentOffline: (c) => `Они используют только интернет ${c}, а он не в сети.`,
+  noInternetLentStalled: (c) => `Они используют только интернет ${c}, а он сейчас им не делится.`,
+  noInternetOwn: (c) => `У ${c} нет интернета. Проверьте подключение.`,
+  diskFullTitle: (c) => `Диск ${c} почти заполнен`,
+  diskFullBody: "Попросите агента удалить кэши и файлы, которыми никто не пользуется.",
   browserHandoffTitle: (a) => `${a}: нужна ваша помощь в браузере`,
   browserHandoffReminderTitle: (a) => `${a}: всё ещё нужна ваша помощь в браузере`,
   browserHandoffBody: "Нажмите, чтобы открыть экран.",
@@ -69,9 +75,12 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Нажмите, чтобы впустить или отклонить.",
   waitingTitle: "Вас кое-что ждёт",
   openBody: "Нажмите, чтобы открыть.",
+  cutBody: "Остановлено, не закончив. Спросите ещё раз, чтобы продолжить.",
+  movedBody: "Это займёт время, поэтому я продолжу в фоне.",
   sentGif: "Отправлен GIF",
   sentSticker: "Отправлен стикер",
   sentVoice: "Отправлено голосовое сообщение",
+  onBehalfOf: (p) => `От имени: ${p}`,
   usageWarningTitle: (p) => `Использовано ${p}% вашего лимита в этом месяце`,
   usageReachedMineTitle: "Вы достигли лимита использования в этом месяце",
   usageMineBody: "Нажмите, чтобы посмотреть использование.",
@@ -87,6 +96,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a} (для ${p}) просит доступ к вашему устройству ${d}` : `${a} просит доступ к вашему устройству ${d}`,
   deviceAccessBody: "Нажмите, чтобы разрешить один раз, всегда или отказать.",
+  talkRequestTitle: (p, a) => `${p} хочет поговорить с ${a}`,
+  talkRequestBody: "Разрешите ответить один раз, всегда или не сейчас.",
   deviceToolTitle: (a, d) => `${a} просит включить инструмент на вашем ${d}`,
   deviceToolBody: "Нажмите, чтобы включить в один клик.",
   deviceCliTitle: (a, d) => `${a} просит установить программу на вашем ${d}`,
@@ -94,11 +105,13 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} просит ${f} на вашем ${d}` : `${a} просит папку на вашем ${d}`),
   deviceFolderBody: "Разрешите её в приложении на этом компьютере.",
   adminAskTitle: (a, what, l) =>
-    what === "channel_agent"
-      ? `${a} просит добавить агента в #${l}`
-      : what === "create_agents"
-        ? `${a} просит разрешить создавать агентов`
-        : `${a} просит настроить вебхук ${l} для рутин`,
+    what === "voice"
+      ? `${a} просит включить голосовые сообщения`
+      : what === "channel_agent"
+        ? `${a} просит добавить агента в #${l}`
+        : what === "create_agents"
+          ? `${a} просит разрешить создавать агентов`
+          : `${a} просит настроить вебхук ${l} для рутин`,
   deviceWaitingTitle: (p, d) => `Агент для ${p} ждёт ваше устройство ${d}`,
   deviceWaitingBody: "Начнёт, когда оно вернётся.",
   teamWeekReady: "Итоги недели команды готовы",

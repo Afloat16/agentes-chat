@@ -3,6 +3,7 @@ import { PERMISSION_TOOL } from "../lib/activity";
 import { type CliLine, type CliProgress, cliLineOf, cliProgressOf, mergeCliProgress } from "../lib/cli-tools";
 import { isMediaAfterReply } from "../lib/media";
 import { NO_AI } from "../lib/no-ai";
+import { activeRunThreadId } from "../lib/threads";
 
 /** Failures whose card in the conversation is all there is to say: no AI, or the person at their limit (ADR 0141). */
 const carded = (error: string | undefined) => error === NO_AI || error === "person_limit";
@@ -32,7 +33,7 @@ export interface RunSteeredEvent {
   /** The new message asked it to stop: the run is wrapping up (may come in a second event). */
   stop?: boolean;
   /** Into a run waiting for its computer: in line for room (`queued`) or for it to come back (`away`). */
-  computer?: "queued" | "away" | "line";
+  computer?: "queued" | "away" | "line" | "offline" | "reconnecting";
   /** Into a run waiting on its plan's limit or its budget. */
   usage?: "plan" | "budget";
   /** Into a run parked on an outage: it retries by itself. */
@@ -121,7 +122,8 @@ export interface LiveRun {
   runId: string;
   agentId: string;
   channelId: string;
-  threadId: string;
+  /** Where the reply will appear, null in the main timeline. A provisional row still carries its guessed root. */
+  threadId: string | null;
   /**
    * It answers in the thread under the message that asked it (ADR 0214), as the server's active-run list says. Unknown
    * for a row only live events made: their `threadId` is already where it answers.
@@ -155,6 +157,8 @@ export interface LiveRun {
   intent?: string;
   /** Its line on the way (`say_now`) is in the conversation: a late `agent.intent` says nothing more. */
   said?: boolean;
+  /** A step before the model has the turn that is taking a while (`agent.phase`): `code`, its checkouts updating. */
+  phase?: LivePhase;
   /** "Parar" was pressed and the server hasn't confirmed yet. */
   stopping?: boolean;
   /** Its browser command waits for a shared profile someone else has (ADR 0110). */
@@ -215,6 +219,8 @@ export type LiveWork =
       requestId?: string;
       /** A rule ("Aprovar sempre") let it run without asking: whose person, a reads one or not. */
       autoApproved?: { by: string | null; reads: boolean };
+      /** The phone a phone tool's call reached, told by its end (`agent.tool`'s `phoneId`, ADR 0215 §18). */
+      phoneId?: string;
       /** What it wrote before this call (`agent.tool`'s `said`): the live trail quotes it above the call's line. */
       said?: string;
       /** A call of the computer brain's own in a code session (`agent.step`, ADR 0215): its line, as in a terminal. */
@@ -325,7 +331,12 @@ export interface AgentToolEvent {
    * answer to that request (`failed` when they said no), which ends the line that waited for it.
    */
   requestId?: string | null;
+  /** On the end of a call that reached a phone (ADR 0215 §18): which phone, for a code session to show it. */
+  phoneId?: string | null;
 }
+
+/** What an `agent.tool` end tells of its call. */
+type CallEndFields = "failed" | "slip" | "held" | "why" | "refusal" | "requestId" | "autoApproved" | "phoneId";
 
 /** A computer brain's own call (Claude Code's Read, Codex's shell) that ended with no `agent.tool`: its step line. */
 export interface AgentStepEvent {
@@ -356,6 +367,18 @@ export interface AgentIntentEvent {
   text: string;
 }
 
+export type LivePhase = "code";
+
+/** A step before the model has the turn that is taking a while, and its end (`phase: null`). */
+export interface AgentPhaseEvent {
+  type: "agent.phase";
+  channelId: string;
+  threadId: string;
+  runId: string;
+  agentId: string;
+  phase: LivePhase | null;
+}
+
 export interface StreamsState {
   runs: Record<string, LiveRun>;
   /** Runs heard to stop, and when: late deltas for them are ignored. */
@@ -367,6 +390,9 @@ export interface StreamsState {
 }
 
 export const emptyStreams: StreamsState = { runs: {}, finished: {} };
+
+/** A call line whose start named no call id: no end can name it either. */
+const ANON_CALL = "call-";
 
 const provisionalId = (agentId: string, threadId: string) => `pending:${agentId}:${threadId}`;
 
@@ -429,7 +455,7 @@ function settleAfterRun(
 
 function upsert(
   state: StreamsState,
-  event: { runId: string; agentId: string; channelId: string; threadId: string },
+  event: { runId: string; agentId: string; channelId: string; threadId: string | null },
   patch: Partial<LiveRun>,
 ) {
   // A flat run (DMs: thread null) answers whatever message we guessed: any "pensando…" of the agent
@@ -480,6 +506,7 @@ type StreamEvent =
   | AgentToolEvent
   | AgentStepEvent
   | AgentIntentEvent
+  | AgentPhaseEvent
   | AgentToolOutputEvent
   | AgentToolProgressEvent
   | RunCanceledEvent
@@ -569,10 +596,7 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       // A new call starts fresh; `tool: null` (the call ended) keeps the last code and output on screen.
       const newCall = event.tool !== null;
       let work = current?.work ?? [];
-      const end = (
-        w: Extract<LiveWork, { kind: "call" }>,
-        how: Pick<AgentToolEvent, "failed" | "slip" | "held" | "why" | "refusal" | "requestId" | "autoApproved"> = {},
-      ) => ({
+      const end = (w: Extract<LiveWork, { kind: "call" }>, how: Pick<AgentToolEvent, CallEndFields> = {}) => ({
         ...w,
         running: false,
         ...(w.since !== undefined ? { ms: Math.max(0, Date.now() - w.since) } : {}),
@@ -583,6 +607,7 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
         ...(how.refusal ? { refusal: how.refusal } : {}),
         ...(how.requestId ? { requestId: how.requestId } : {}),
         ...(how.autoApproved ? { autoApproved: how.autoApproved } : {}),
+        ...(how.phoneId ? { phoneId: how.phoneId } : {}),
       });
       if (!newCall && event.requestId && !event.toolUseId) {
         // A person's answer to a command that waited on them: the line that waited ends as they decided.
@@ -591,14 +616,19 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
         work = work.map((w) => (w.kind === "call" && waited(w) ? end({ ...w, held: false }, event) : w));
         return upsert(state, event, { work });
       }
+      // Read-only calls of one turn run side by side, each ending by its own id. A line with no id of its own (or a
+      // start with none) can't be matched to its end, so the next start ends it, as calls one at a time always did.
+      const besides =
+        newCall && event.toolUseId
+          ? work.filter((w) => w.kind === "call" && w.running && !w.id.startsWith(ANON_CALL))
+          : [];
       if (newCall) {
-        // A new call means the previous ones ended.
         work = [
-          ...work.map((w) => (w.kind === "call" && w.running ? end(w) : w)),
+          ...work.map((w) => (w.kind === "call" && w.running && !besides.includes(w) ? end(w) : w)),
           {
             kind: "call" as const,
             since: Date.now(),
-            id: event.toolUseId ?? `call-${work.length}`,
+            id: event.toolUseId ?? `${ANON_CALL}${work.length}`,
             tool: event.tool ?? "",
             ...(event.said ? { said: event.said } : {}),
             connector: event.connector ?? null,
@@ -624,20 +654,38 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
         });
         work.reverse();
       }
+      // A call that ended beside others still running: the bar stays on the latest of those.
+      const still = newCall ? undefined : [...work].reverse().find((w) => w.kind === "call" && w.running);
+      const at =
+        still?.kind === "call"
+          ? {
+              tool: still.tool,
+              connector: still.connector,
+              service: still.service ?? null,
+              serviceIcon: still.serviceIcon ?? null,
+              toolDetail: still.detail,
+            }
+          : {
+              tool: event.tool,
+              connector: event.connector ?? null,
+              service: event.service ?? null,
+              serviceIcon: event.serviceIcon ?? null,
+              toolDetail: event.detail ?? null,
+            };
       return upsert(state, event, {
         // At a call or between calls, not writing: its next `agent.typing` says it writes.
         status: "thinking",
         work,
-        tool: event.tool,
-        connector: event.connector ?? null,
-        service: event.service ?? null,
-        serviceIcon: event.serviceIcon ?? null,
-        toolDetail: event.detail ?? null,
-        ...(newCall ? { code: event.code ?? null, output: [] } : {}),
+        ...at,
+        // A call means the model has the turn: whatever came before it is over, even if its end was never heard.
+        ...(newCall ? { code: event.code ?? null, output: [], phase: undefined } : {}),
         // A new call is the step now: its own words, or none (the call's verb says it). The computer's permission
         // check before a command is no step of its own: the command it lets through was told a moment before
         // (`agent.step`) and stays the step while it runs, or the bar would say "thinking" for as long as it takes.
-        ...(newCall && !(event.tool === PERMISSION_TOOL && !event.said && current?.step)
+        // Calls started beside one another share the first one's words.
+        ...(newCall &&
+        !(event.tool === PERMISSION_TOOL && !event.said && current?.step) &&
+        !(besides.length > 0 && !event.said)
           ? { step: event.said ? { said: event.said } : undefined }
           : {}),
       });
@@ -648,7 +696,7 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       const step = { tool: event.tool, ...(event.said ? { said: event.said } : {}) };
       // In a code session (ADR 0215) the call is a line of the work too: its start adds it, its end closes it.
       const cli = cliLineOf(event.cli);
-      if (!cli || !event.toolUseId) return upsert(state, event, { step });
+      if (!cli || !event.toolUseId) return upsert(state, event, { step, phase: undefined });
       const work = current.work ?? [];
       const at = work.findIndex((w) => w.kind === "call" && w.id === event.toolUseId);
       const told = work[at];
@@ -674,7 +722,7 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
         ...(event.said ? { said: event.said } : {}),
         cli,
       };
-      return upsert(state, event, { step, work: [...work, line] });
+      return upsert(state, event, { step, work: [...work, line], phase: undefined });
     }
     case "agent.tool.progress": {
       if (state.finished[event.runId]) return state;
@@ -698,6 +746,13 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       if (state.finished[event.runId] || !r || r.said) return state;
       return { ...state, runs: { ...state.runs, [event.runId]: { ...r, intent: event.text } } };
     }
+    case "agent.phase": {
+      const r = state.runs[event.runId];
+      if (state.finished[event.runId] || !r) return state;
+      // A phase this app doesn't know says nothing: the line stays as it was.
+      const phase = event.phase === "code" ? event.phase : undefined;
+      return { ...state, runs: { ...state.runs, [event.runId]: { ...r, phase } } };
+    }
     case "agent.tool.output": {
       if (state.finished[event.runId]) return state;
       const current = state.runs[event.runId];
@@ -720,6 +775,13 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
     }
     case "message.created": {
       const m = event.message;
+      // Lodi reads a package without a model run. The card itself is the reply, so no run will clear the guess.
+      if (
+        m?.author?.type === "agent" &&
+        m.author.id &&
+        (m.meta?.actionCard as { kind?: unknown } | undefined)?.kind === "agent_package"
+      )
+        return settleAfterRun(state, { agentId: m.author.id, channelId: event.channelId, threadId: m.threadId });
       const saidFor = (m?.meta?.sayNow as { runId?: unknown } | undefined)?.runId;
       if (typeof saidFor === "string") {
         const r = state.runs[saidFor];
@@ -955,7 +1017,9 @@ export function reconcileRuns(
       const heardSince = served !== undefined && (r.lastEventAt ?? 0) >= served;
       const missed = served !== undefined && (mine === undefined || (served - mine > WORK_MISSED_MS && !heardSince));
       const workingSince = missed ? served : mine;
-      // What the server knows better: where it started, and that it's alive.
+      // A turn can move under its first message while we aren't listening (ADR 0261). A newer live event
+      // already knows where it went. Older servers only send a root, which can't tell us where it answers.
+      const refreshPlace = a.replyInThread !== undefined && (r.lastEventAt ?? 0) <= askedAt;
       const lastEventAt = Math.max(r.lastEventAt ?? 0, heartbeat ?? 0) || r.lastEventAt;
       s = {
         ...s,
@@ -964,7 +1028,7 @@ export function reconcileRuns(
           [a.runId]: {
             ...r,
             ...(a.triggerMessageId ? { triggerMessageId: a.triggerMessageId } : {}),
-            ...(a.replyInThread !== undefined ? { replyInThread: a.replyInThread } : {}),
+            ...(refreshPlace ? { threadId: activeRunThreadId(a), replyInThread: a.replyInThread } : {}),
             ...(startedAt ? { startedAt } : {}),
             ...(workingSince !== undefined ? { workingSince } : {}),
             ...(lastEventAt ? { lastEventAt } : {}),
@@ -976,9 +1040,9 @@ export function reconcileRuns(
     // Waiting for an approval: the card shows it, not a live row.
     if (a.status === "waiting_approval") continue;
     s = upsert(s, a, {
+      threadId: activeRunThreadId(a),
       status: "thinking",
       startedAt: startedAt ?? now,
-      // A server from before `workingMs` only knows the run's first start.
       workingSince: served ?? startedAt ?? now,
       lastEventAt: now,
       ...(a.triggerMessageId ? { triggerMessageId: a.triggerMessageId } : {}),
@@ -1008,7 +1072,7 @@ export const inMainTimeline = (
  * `threadId` being that message, until the thread has a reply. Not the app's own guess: that one shows in the channel.
  */
 export const repliesUnder = (r: LiveRun, messageId: string) =>
-  r.threadId === messageId && r.replyInThread !== false && !r.provisional && r.status !== "failed";
+  r.threadId === messageId && r.replyInThread !== false && !r.provisional && agentStateOfRun(r) !== "idle";
 
 /** The agents replying under each message of the main timeline (`repliesUnder`) whose thread has no line yet. */
 export function replyingUnder(
@@ -1018,7 +1082,7 @@ export function replyingUnder(
 ): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const r of runs) {
-    if (!topLevelIds.has(r.threadId) || lined.has(r.threadId) || !repliesUnder(r, r.threadId)) continue;
+    if (!r.threadId || !topLevelIds.has(r.threadId) || lined.has(r.threadId) || !repliesUnder(r, r.threadId)) continue;
     const ids = out.get(r.threadId) ?? [];
     if (!ids.includes(r.agentId)) out.set(r.threadId, [...ids, r.agentId]);
   }
@@ -1029,13 +1093,8 @@ export function replyingUnder(
 export const runsInChannel = (state: StreamsState, channelId: string) =>
   Object.values(state.runs).filter((r) => r.channelId === channelId);
 
-/** Agents currently executing anywhere we listen to (sidebar ring). */
-export const runningAgents = (state: StreamsState) =>
-  new Set(
-    Object.values(state.runs)
-      .filter((r) => r.status === "running" || r.status === "queued" || r.status === "thinking")
-      .map((r) => r.agentId),
-  );
+/** The sidebar and the activity menu share the same pass through runs as the avatars. */
+export const runningAgents = (state: StreamsState) => new Set(activityOf(state).agents.keys());
 
 /** Provisional rows older than `maxAgeMs` (no server event since): their message ids, to resync. */
 export function staleProvisional(state: StreamsState, now: number, maxAgeMs: number) {
@@ -1043,7 +1102,7 @@ export function staleProvisional(state: StreamsState, now: number, maxAgeMs: num
 }
 
 /** Drops provisional rows of these threads. */
-export function dropProvisional(state: StreamsState, threadIds: Set<string>): StreamsState {
+export function dropProvisional(state: StreamsState, threadIds: ReadonlySet<string | null>): StreamsState {
   const runs = Object.fromEntries(
     Object.entries(state.runs).filter(([, r]) => !(r.provisional && threadIds.has(r.threadId))),
   );
@@ -1090,11 +1149,57 @@ export function agentStateOfRun(r: LiveRun): "idle" | "thinking" | "writing" {
   return "idle";
 }
 
-/** Where the agent is working now (a run thinking or writing), or null. */
+type BusyState = Exclude<ReturnType<typeof agentStateOfRun>, "idle">;
+interface AgentActivity {
+  firstChannel: string;
+  state: BusyState;
+  byChannel: Map<string, BusyState>;
+}
+
+// Runs are immutable snapshots. All avatars, thread lines and sidebar rows reading one update share a single pass.
+const activityByRuns = new WeakMap<
+  StreamsState["runs"],
+  {
+    agents: Map<string, AgentActivity>;
+    threads: Map<string, string>;
+  }
+>();
+
+function activityOf({ runs }: StreamsState) {
+  const known = activityByRuns.get(runs);
+  if (known) return known;
+  const agents = new Map<string, AgentActivity>();
+  const threads = new Map<string, string>();
+  for (const run of Object.values(runs)) {
+    const state = agentStateOfRun(run);
+    if (state === "idle") continue;
+    const { agentId, channelId, threadId } = run;
+    // A guess for a top-level message carries that message's id until the server says where it will reply.
+    if (threadId && (!run.provisional || run.triggerMessageId)) {
+      const key = `${channelId}:${threadId}`;
+      if (!threads.has(key)) threads.set(key, agentId);
+    }
+    const agent = agents.get(agentId);
+    if (!agent) {
+      agents.set(agentId, { firstChannel: channelId, state, byChannel: new Map([[channelId, state]]) });
+      continue;
+    }
+    if (state === "writing") agent.state = state;
+    if (state === "writing" || !agent.byChannel.has(channelId)) agent.byChannel.set(channelId, state);
+  }
+  const activity = { agents, threads };
+  activityByRuns.set(runs, activity);
+  return activity;
+}
+
+/** The first agent at work inside this thread, before the thread list catches up. */
+export function liveThreadWorker(state: StreamsState, channelId: string, threadId: string): string | null {
+  return activityOf(state).threads.get(`${channelId}:${threadId}`) ?? null;
+}
+
+/** Where the agent is working now (the first run thinking or writing), or null. */
 export function agentWorkingIn(state: StreamsState, agentId: string): string | null {
-  for (const r of Object.values(state.runs))
-    if (r.agentId === agentId && agentStateOfRun(r) !== "idle") return r.channelId;
-  return null;
+  return activityOf(state).agents.get(agentId)?.firstChannel ?? null;
 }
 
 /** An agent's state across its live runs (optionally in one channel): writing beats thinking beats idle. */
@@ -1103,12 +1208,6 @@ export function agentStateIn(
   agentId: string,
   channelId?: string,
 ): "idle" | "thinking" | "writing" {
-  let best: "idle" | "thinking" | "writing" = "idle";
-  for (const r of Object.values(state.runs)) {
-    if (r.agentId !== agentId || (channelId && r.channelId !== channelId)) continue;
-    const s = agentStateOfRun(r);
-    if (s === "writing") return "writing";
-    if (s === "thinking") best = "thinking";
-  }
-  return best;
+  const agent = activityOf(state).agents.get(agentId);
+  return (channelId ? agent?.byChannel.get(channelId) : agent?.state) ?? "idle";
 }

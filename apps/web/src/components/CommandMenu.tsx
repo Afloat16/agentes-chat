@@ -1,11 +1,13 @@
-import { useAuthConfig, useChannels, useOverview, useSidebarItems, useWikiTree } from "@agenteschat/client";
+import { useAuthConfig, useChannels, useOverview, useRecents, useSidebarItems, useWikiTree } from "@agenteschat/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { canTalk, listsAgent, managesAgent, opensDm } from "@agenteschat/client/lib/audience";
+import { canTalk, listsAgent, managesAgent, startsDm, writesDm } from "@agenteschat/client/lib/audience";
 import { joinable } from "@agenteschat/client/lib/channel-access";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
+import { listTime } from "@agenteschat/client/lib/format";
 import { can, makesAgents } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
+import { recentFace, recentName, recentTarget, recentWhere } from "@agenteschat/client/lib/recents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { offersCode } from "@agenteschat/client/lib/sidebar-items";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -13,39 +15,33 @@ import { Avatar, CommandPalette, Icon, type PaletteItem } from "@agenteschat/ui"
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { useAppStore } from "@/components/app-store-context";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
+import { goToTarget } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
 import { useDirectory } from "@/hooks/useDirectory";
+import { RECENT_ICON } from "@/lib/recents";
 import { type ThemePreference, useTheme } from "@/lib/theme";
 import { SETTINGS_SECTIONS } from "@/pages/settings-sections";
 import { isPaletteShortcut } from "./palette";
 
+/** The places ⌘K opens on, before everything else (the concept's eight). */
+const PALETTE_RECENTS = 8;
+
 /**
- * The ⌘K palette: go to any channel, agent, person, page or settings section,
+ * The ⌘K palette: where I was on any device first (⌘K ↵ takes me back), then go to any channel, agent, person, page
+ * or settings section,
  * change something (the theme, a new channel or agent), or ask an agent (opens
  * its DM with the text in the composer). Typing also finds each agent's own
  * options: its tabs, its settings and "Change AI model".
  */
 export function CommandMenu() {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const dir = useDirectory(org.id);
-  const channels = useChannels(org.id);
-  const server = useAuthConfig().data;
-  // Code only where it has anything for me, as in the sidebar (ADR 0215 §12).
-  const code = offersCode(useOverview(org.id).data?.code, useSidebarItems(org.id).data);
-  const navigate = useNavigate();
-  const invite = useInviteDialog();
-  const newAgent = useNewAgent();
-  const theme = useTheme();
   const [creatingChannel, setCreatingChannel] = useState(false);
   const [open, setOpen] = useState(false);
-  // The wiki only when the palette is open (no request on every page).
-  const wiki = useWikiTree(org.id, open);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -62,10 +58,56 @@ export function CommandMenu() {
     };
   }, []);
 
+  return (
+    <>
+      {creatingChannel && <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />}
+      {open && <CommandMenuOpen onOpenChange={setOpen} setCreatingChannel={setCreatingChannel} />}
+    </>
+  );
+}
+
+/** Mounted only while ⌘K is open so unread/channel/directory updates never rebuild palette items while closed. */
+function CommandMenuOpen({
+  onOpenChange,
+  setCreatingChannel,
+}: {
+  onOpenChange: (open: boolean) => void;
+  setCreatingChannel: (open: boolean) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
+  const channels = useChannels(org.id);
+  const server = useAuthConfig().data;
+  // Code only where it has anything for me, as in the sidebar (ADR 0215 §12).
+  const code = offersCode(useOverview(org.id).data?.code, useSidebarItems(org.id).data);
+  const navigate = useNavigate();
+  const invite = useInviteDialog();
+  const newAgent = useNewAgent();
+  const appStore = useAppStore();
+  const theme = useTheme();
+  const wiki = useWikiTree(org.id, true);
+  const recents = useRecents(org.id, true);
+
   const goTo = t("palette.goTo");
   const items = useMemo<PaletteItem[]>(() => {
     const orgId = org.id;
     const list: PaletteItem[] = [];
+    const wereGroup = t("recents.palette");
+    const now = new Date();
+    for (const p of (recents.data ?? []).slice(0, PALETTE_RECENTS)) {
+      const face = recentFace(p);
+      const name = face ? dir.authorName(face) : "";
+      list.push({
+        key: `r:${p.channelId}:${p.threadId ?? ""}`,
+        group: wereGroup,
+        label: recentName(p),
+        sub: recentWhere(t, p),
+        trail: listTime(t, i18n.language, p.at, now),
+        mark: face ? <ActorAvatar actor={face} name={name} size="sm" /> : <Icon name={RECENT_ICON[p.kind]} size={16} />,
+        onSelect: () => goToTarget(navigate, orgId, recentTarget(p)),
+      });
+    }
     for (const c of channels.data ?? []) {
       if (!c.isMember && !joinable(c)) continue;
       list.push({
@@ -78,10 +120,10 @@ export function CommandMenu() {
         onSelect: () => void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId, channelId: c.id } }),
       });
     }
-    // An agent goes to its DM: only one whose DM opens for me (`opensDm`, ADR 0085 addendum of 2026-11-17). One I only
-    // edit is among its own options below, on its page.
+    // An agent goes to its DM: only one whose DM opens for me to write (`startsDm`, ADR 0085 addendum of 2026-11-17).
+    // One I only edit is among its own options below, on its page.
     for (const a of dir.agents) {
-      if (!opensDm(a)) continue;
+      if (!startsDm(org, a)) continue;
       list.push({
         key: `a:${a.id}`,
         group: goTo,
@@ -108,7 +150,6 @@ export function CommandMenu() {
       { key: "home", to: "/org/$orgId/home", icon: "home", label: t("shell.home") },
       { key: "dashboards", to: "/org/$orgId/dashboards", icon: "chart", label: t("dashboards.title") },
       { key: "waiting", to: "/org/$orgId/notifications", icon: "inbox", label: t("shell.waiting") },
-      { key: "proposals", to: "/org/$orgId/proposals", icon: "bulb", label: t("shell.proposals") },
       { key: "issues", to: "/org/$orgId/issues", icon: "issues", label: t("shell.issues") },
       { key: "routines", to: "/org/$orgId/routines", icon: "routines", label: t("shell.routines") },
       { key: "task-manager", to: "/org/$orgId/task-manager", icon: "stageProgress", label: t("taskManager.title") },
@@ -116,6 +157,8 @@ export function CommandMenu() {
       { key: "calendar", to: "/org/$orgId/calendar", icon: "calendar", label: t("shell.calendar") },
       { key: "drive", to: "/org/$orgId/drive", icon: "drive", label: t("shell.drive") },
       { key: "team", to: "/org/$orgId/team", icon: "agent", label: t("shell.team") },
+      // Skills is a page of its own (ADR 0020, amendment of 2026-11-25), no longer a settings section to find here.
+      { key: "skills", to: "/org/$orgId/skills", icon: "bolt", label: t("shell.skills") },
       { key: "members", to: "/org/$orgId/members", icon: "members", label: t("shell.members") },
       { key: "search", to: "/org/$orgId/search", icon: "search", label: t("shell.searchWorkspace") },
     ] as const;
@@ -152,69 +195,7 @@ export function CommandMenu() {
         mark: <Icon name="plus" size={16} />,
         onSelect: () => void navigate({ to: "/org/$orgId/wiki", params: { orgId }, search: { new: "" } }),
       });
-    // Each agent's own options, only for a typed query ("ada model", "instructions").
-    const agentsGroup = t("palette.agents");
-    // A personal workspace's bar has fewer tabs (ADR 0159); "advanced" is where its sections land, not a place to name.
-    const tabs = AGENT_TABS.filter(
-      (tab) => tab !== "advanced" && (!isPersonal(org) || (PERSONAL_AGENT_TABS as readonly string[]).includes(tab)),
-    );
-    // The roles I hold: an agent one of them answers for is mine too (ADR 0085, addendum of 2026-11-21).
-    const myRoleIds = dir.members.find((m) => m.userId === me.user.id)?.roleIds ?? [];
-    for (const a of dir.agents) {
-      if (!listsAgent(org, a)) continue;
-      const mark = <AgentAvatar agentId={a.id} size="sm" name={a.name} />;
-      const keywords = [a.handle, t("palette.agentKeywords")].join(" ");
-      const params = { orgId, agentId: a.id };
-      // Who manages the agent changes everything; its owner who thinks, its look, audience and computer (the server's
-      // rules, per agent: ADR 0085 addendum of 2026-11-17).
-      const manages = managesAgent(a);
-      const edits = manages || ownsAgentAs(a, me.user.id, myRoleIds);
-      if (edits)
-        list.push({
-          key: `am:${a.id}`,
-          group: agentsGroup,
-          label: t("palette.agentOption", { name: a.name, what: t("palette.changeModel") }),
-          keywords: [keywords, t("palette.changeModelKeywords")].join(" "),
-          mark,
-          searchOnly: true,
-          // "Quem pensa" opens from the address (`?sec=brain`).
-          onSelect: () => void navigate({ to: "/org/$orgId/agents/$agentId", params, search: { sec: "brain" } }),
-        });
-      for (const tab of tabs)
-        list.push({
-          key: `at:${a.id}:${tab}`,
-          group: agentsGroup,
-          label: t("palette.agentOption", {
-            name: a.name,
-            what: tab === "overview" ? t("palette.agentPage") : t(`agentPage.tabs.${tab}`),
-          }),
-          keywords,
-          mark,
-          searchOnly: true,
-          onSelect: () =>
-            void navigate({
-              to: "/org/$orgId/agents/$agentId",
-              params,
-              search: { tab: tab === "overview" ? undefined : tab },
-            }),
-        });
-      if (!edits) continue;
-      for (const sec of AGENT_SECTIONS) {
-        // "Quem pensa" is the model item above; archiving is for who manages the agent; the right hand's page has no
-        // "Quem pode editar" (its workings are the product's, ADR 0137).
-        if (sec === "brain" || (sec === "danger" && !manages) || (sec === "editors" && isRightHand(a))) continue;
-        list.push({
-          key: `as:${a.id}:${sec}`,
-          group: agentsGroup,
-          label: t("palette.agentOption", { name: a.name, what: t(`agentPage.settings.${sec}`) }),
-          keywords,
-          mark,
-          searchOnly: true,
-          onSelect: () =>
-            void navigate({ to: "/org/$orgId/agents/$agentId", params, search: { tab: "settings", sec } }),
-        });
-      }
-    }
+    // Before the agents' options: a section's name an agent's tab shares ("Aplicativos") finds the section first.
     const settingsGroup = t("palette.settingsGroup");
     for (const s of SETTINGS_SECTIONS) {
       if (!s.allowed(org, server)) continue;
@@ -233,6 +214,7 @@ export function CommandMenu() {
           t(`settings.sectionText.${s.id}`, { defaultValue: "" }),
           s.id === "usage" ? t("palette.keysKeywords") : "",
           s.id === "account" ? t("palette.accountKeywords") : "",
+          s.id === "vault" ? t("palette.vaultKeywords") : "",
         ].join(" "),
         mark: s.id === "account" ? <MyFace size="xs" /> : <Icon name={s.icon} size={16} />,
         onSelect: () => void navigate({ to: "/org/$orgId/settings/$section", params: { orgId, section: s.id } }),
@@ -255,6 +237,74 @@ export function CommandMenu() {
         onSelect: () => theme.setPreference(value),
       });
     }
+    // Each agent's own options, only for a typed query ("ada model", "instructions").
+    const agentsGroup = t("palette.agents");
+    // A personal workspace's bar has fewer tabs (ADR 0159); "advanced" is where its sections land, not a place to name.
+    const tabs = AGENT_TABS.filter(
+      (tab) => tab !== "advanced" && (!isPersonal(org) || (PERSONAL_AGENT_TABS as readonly string[]).includes(tab)),
+    );
+    // The roles I hold: an agent one of them answers for is mine too (ADR 0085, addendum of 2026-11-21).
+    const myRoleIds = dir.members.find((m) => m.userId === me.user.id)?.roleIds ?? [];
+    for (const a of dir.agents) {
+      if (!listsAgent(org, a)) continue;
+      const mark = <AgentAvatar agentId={a.id} size="sm" name={a.name} />;
+      const keywords = [a.handle, t("palette.agentKeywords")].join(" ");
+      // The agent's name alone finds its page; a word past it finds the rest, never a dozen "Ada ·" rows for "ada".
+      const subject = `${a.name} ${a.handle}`;
+      const params = { orgId, agentId: a.id };
+      // Who manages the agent changes everything; its owner who thinks, its look, audience and computer (the server's
+      // rules, per agent: ADR 0085 addendum of 2026-11-17).
+      const manages = managesAgent(a);
+      const edits = manages || ownsAgentAs(a, me.user.id, myRoleIds);
+      if (edits)
+        list.push({
+          key: `am:${a.id}`,
+          group: agentsGroup,
+          label: t("palette.agentOption", { name: a.name, what: t("palette.changeModel") }),
+          keywords: [keywords, t("palette.changeModelKeywords")].join(" "),
+          mark,
+          searchOnly: true,
+          subject,
+          // "Quem pensa" opens from the address (`?sec=brain`).
+          onSelect: () => void navigate({ to: "/org/$orgId/agents/$agentId", params, search: { sec: "brain" } }),
+        });
+      for (const tab of tabs)
+        list.push({
+          key: `at:${a.id}:${tab}`,
+          group: agentsGroup,
+          label: t("palette.agentOption", {
+            name: a.name,
+            what: tab === "overview" ? t("palette.agentPage") : t(`agentPage.tabs.${tab}`),
+          }),
+          keywords,
+          mark,
+          searchOnly: true,
+          subject: tab === "overview" ? undefined : subject,
+          onSelect: () =>
+            void navigate({
+              to: "/org/$orgId/agents/$agentId",
+              params,
+              search: { tab: tab === "overview" ? undefined : tab },
+            }),
+        });
+      if (!edits) continue;
+      for (const sec of AGENT_SECTIONS) {
+        // "Quem pensa" is the model item above; archiving is for who manages the agent; the right hand's page has no
+        // "Quem pode editar": who manages agents edits it (ADR 0137).
+        if (sec === "brain" || (sec === "danger" && !manages) || (sec === "editors" && isRightHand(a))) continue;
+        list.push({
+          key: `as:${a.id}:${sec}`,
+          group: agentsGroup,
+          label: t("palette.agentOption", { name: a.name, what: t(`agentPage.settings.${sec}`) }),
+          keywords,
+          mark,
+          searchOnly: true,
+          subject,
+          onSelect: () =>
+            void navigate({ to: "/org/$orgId/agents/$agentId", params, search: { tab: "settings", sec } }),
+        });
+      }
+    }
     // Things to make: a channel, an agent.
     if (can(org, "create_channels"))
       list.push({
@@ -275,6 +325,16 @@ export function CommandMenu() {
         // One dialog for every way in (ADR 0164); outside the shell, the full form.
         onSelect: () =>
           newAgent ? newAgent.open() : void navigate({ to: "/org/$orgId/agents/new", params: { orgId } }),
+      });
+    // The app store over the page (ADR 0016 addendum of 2026-12-13): an app to find and connect.
+    if (appStore)
+      list.push({
+        key: "do:apps",
+        group: t("palette.actions"),
+        label: t("appStore.title"),
+        keywords: t("palette.appsKeywords"),
+        mark: <Icon name="apps" size={16} />,
+        onSelect: () => appStore(),
       });
     // Things to do, not places: the workspace's invite dialog (ADR 0090).
     if (invite && can(org, "invite_people"))
@@ -306,6 +366,8 @@ export function CommandMenu() {
     return list;
   }, [
     channels.data,
+    recents.data,
+    dir.authorName,
     wiki.data,
     dir.agents,
     dir.members,
@@ -316,13 +378,16 @@ export function CommandMenu() {
     navigate,
     t,
     goTo,
+    i18n.language,
     invite,
     newAgent,
+    appStore,
     theme,
+    setCreatingChannel,
   ]);
 
   // "Pedir a um agente": the agents I can talk to, with what was typed.
-  const askable = useMemo(() => dir.agents.filter((a) => canTalk(a)), [dir.agents]);
+  const askable = useMemo(() => dir.agents.filter((a) => canTalk(a) && writesDm(org, a)), [dir.agents, org]);
   const extra = useCallback(
     (q: string): PaletteItem[] => {
       const text = q.trim();
@@ -349,18 +414,15 @@ export function CommandMenu() {
   );
 
   return (
-    <>
-      <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />
-      <CommandPalette
-        open={open}
-        onOpenChange={setOpen}
-        items={items}
-        extra={extra}
-        label={t("palette.open")}
-        placeholder={t("palette.placeholder")}
-        listLabel={t("palette.results")}
-        emptyText={(q) => t("palette.empty", { q })}
-      />
-    </>
+    <CommandPalette
+      open
+      onOpenChange={onOpenChange}
+      items={items}
+      extra={extra}
+      label={t("palette.open")}
+      placeholder={t("palette.placeholder")}
+      listLabel={t("palette.results")}
+      emptyText={(q) => t("palette.empty", { q })}
+    />
   );
 }

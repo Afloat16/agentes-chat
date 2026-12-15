@@ -5,9 +5,12 @@ import {
   type AgentScope,
   type BrainRouteRequest,
   type BrainTurnRequest,
+  type BrainWarmReply,
+  type BrainWarmRequest,
   type MachineRequest,
   MISSION_RULES_NO_GIT,
   SHARED_LOGIN_OFF,
+  SHARED_LOGIN_STARTING,
   type TaskStart,
   type ToolNotice,
   type TurnContext,
@@ -152,7 +155,8 @@ export class AccountBrains {
    * agent's is made first, and the check asked again.
    */
   private async readiness(account: string, agent: AgentScope, signal: AbortSignal) {
-    if (this.o.accounts.cliSharedState(account) === "deferred") {
+    const before = this.o.accounts.cliSharedState(account);
+    if (before === "deferred" || before === "starting") {
       await this.o.workers.agentReady(agent, signal);
       await this.o.recheck();
     }
@@ -163,6 +167,7 @@ export class AccountBrains {
   private async mustBeReady(account: string, agent: AgentScope, signal: AbortSignal) {
     const state = await this.readiness(account, agent, signal);
     if (state === "off") throw new RunnerError("unsupported", SHARED_LOGIN_OFF);
+    if (state === "starting") throw new RunnerError("unsupported", SHARED_LOGIN_STARTING);
     if (state === "signed_out") throw new RunnerError("not_found", ACCOUNT_SIGNED_OUT);
   }
 
@@ -202,9 +207,14 @@ export class AccountBrains {
     const state = await this.readiness(account, agent, scope.signal);
     if (state !== "ready") {
       const final: WireBrainEvent =
-        state === "off"
-          ? { type: "error", code: "unsupported", message: SHARED_LOGIN_OFF, retryable: true }
-          : { type: "error", code: "not_logged_in", message: ACCOUNT_SIGNED_OUT, retryable: true };
+        state === "signed_out"
+          ? { type: "error", code: "not_logged_in", message: ACCOUNT_SIGNED_OUT, retryable: true }
+          : {
+              type: "error",
+              code: "unsupported",
+              message: state === "starting" ? SHARED_LOGIN_STARTING : SHARED_LOGIN_OFF,
+              retryable: true,
+            };
       emit(final);
       return final;
     }
@@ -238,6 +248,27 @@ export class AccountBrains {
       release();
       scope.signal.removeEventListener("abort", cancel);
     }
+  }
+
+  /**
+   * `brain.warm` on the sign-in: its CLI starts here as its turn would start it (`BrainManager.prewarm`), with the
+   * agent's last text on this same sign-in, so nothing of another sign-in's goes into it.
+   */
+  async prewarm(
+    req: BrainWarmRequest,
+    agent: AgentScope,
+    scope: Pick<RequestScope, "signal">,
+  ): Promise<BrainWarmReply> {
+    const account = String(req.account);
+    if ((await this.readiness(account, agent, scope.signal)) !== "ready") return { open: false, started: false };
+    const user = await this.o.workers.agentReady(agent, scope.signal);
+    return this.brains.prewarm(req, {
+      agent,
+      folder: "",
+      signal: scope.signal,
+      emit: () => {},
+      delegated: await this.delegated(account, agent, user, scope.signal),
+    });
   }
 
   /**

@@ -1,12 +1,25 @@
 import type { ComputerDevice, DeviceStatus, PhoneDevice } from "@agenteschat/client";
 import { useRoles } from "@agenteschat/client";
+import { joinLends, permissionWaitLines } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, View } from "react-native";
 import { ComputerPortrait } from "@/computer/ComputerPortrait";
 import { useOrg } from "@/providers/org";
-import { Button, Chip, CodeWords, fieldText, GroupedField, GroupedList, Icon, InkOrbit, Text, useToast } from "@/ui";
+import {
+  Button,
+  Chip,
+  CodeWords,
+  fieldText,
+  GroupedField,
+  GroupedList,
+  GroupedRow,
+  Icon,
+  InkOrbit,
+  Text,
+  useToast,
+} from "@/ui";
 import { AskButtons } from "../chat/asks";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useMeId, useWhen } from "../shared/hooks";
@@ -104,7 +117,7 @@ export function JoinRequestCard({ request: r }: { request: DeviceJoin }) {
       <Text variant="small" tone="muted">
         {joinFacts(t, r)}
       </Text>
-      <JoinInternetLine />
+      <JoinInternetLine os={r.os} />
       <View style={styles.buttons}>
         <JoinButtons request={r} />
       </View>
@@ -112,10 +125,10 @@ export function JoinRequestCard({ request: r }: { request: DeviceJoin }) {
   );
 }
 
-/** Under Let it join, in a workspace with its own computer: this computer will lend it its internet (ADR 0237). */
-export function JoinInternetLine() {
+/** Under Let it join, where computers lend their internet: this one will too, but a server box (ADR 0237). */
+export function JoinInternetLine({ os }: { os: string }) {
   const { t } = useTranslation();
-  const lends = useDevices().data?.devices.some((d) => d.machineKind === "managed") === true;
+  const lends = joinLends(useDevices().data, os);
   return lends ? (
     <Text variant="small" tone="muted">
       {t("devices.shareInternetJoin")}
@@ -203,7 +216,6 @@ export function ConnectedHero({ portrait, title, line }: { portrait: ReactNode; 
  */
 export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "name" | "mayManage"> }) {
   const { t } = useTranslation();
-  const c = useColors();
   const toast = useToast();
   const [name, setName] = useState(phone.name);
   const rename = useDeviceMutation((api, orgId, v: string) => api.devices.updatePhone(orgId, phone.id, { name: v }));
@@ -214,7 +226,7 @@ export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "nam
       return;
     }
     rename.mutate(clean, {
-      onSuccess: () => toast({ title: t("mobile.devices.page.renamed", { name: clean }), icon: "check" }),
+      onSuccess: successHaptic,
       onError: (err) => {
         setName(phone.name);
         toast({ title: errorText(t, err), icon: "x" });
@@ -230,13 +242,33 @@ export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "nam
         </Text>
       </GroupedField>
     );
+  return <DeviceNameField name={name} onChange={setName} onEnd={save} disabled={rename.isPending} />;
+}
+
+export function DeviceNameField({
+  name,
+  onChange,
+  onEnd,
+  disabled,
+  maxLength,
+}: {
+  name: string;
+  onChange: (value: string) => void;
+  onEnd?: () => void;
+  disabled: boolean;
+  maxLength?: number;
+}) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const label = t("mobile.devices.page.name");
   return (
     <GroupedField label={label}>
       <TextInput
         value={name}
-        onChangeText={setName}
-        onEndEditing={save}
-        editable={!rename.isPending}
+        onChangeText={onChange}
+        onEndEditing={onEnd}
+        maxLength={maxLength}
+        editable={!disabled}
         returnKeyType="done"
         autoCorrect={false}
         accessibilityLabel={label}
@@ -261,3 +293,33 @@ const styles = StyleSheet.create({
   bold: { fontWeight: "600" },
   buttons: { marginTop: 12 },
 });
+
+/**
+ * The OS permissions a computer waits on, under its state: what and where, that it is allowed in the agentes.chat app
+ * there (the only place it can be), and which agent asked it for what. Nothing while none waits.
+ */
+export function PermissionWaits({ device }: { device: ComputerDevice }) {
+  const { t } = useTranslation();
+  const dir = useDirectory();
+  const needs = device.permissions ?? [];
+  if (needs.length === 0) return null;
+  return (
+    <GroupedList>
+      {needs.map((need) => {
+        const agent = need.agentId ? dir.nameOf({ type: "agent", id: need.agentId }) : "";
+        const words = permissionWaitLines(t, need, device.name, agent || undefined);
+        return (
+          <GroupedRow
+            key={need.permission}
+            icon="lock"
+            label={words.title}
+            labelLines={0}
+            sub={words.asked ? `${words.next} ${words.asked}` : words.next}
+            subLines={0}
+            subTone="amber"
+          />
+        );
+      })}
+    </GroupedList>
+  );
+}

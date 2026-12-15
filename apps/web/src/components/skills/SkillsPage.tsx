@@ -10,10 +10,10 @@ import {
   DialogFooter,
   EmptyState,
   Icon,
-  Menu,
   MenuCheckboxItem,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   PageHeader,
   SearchField,
   Select,
@@ -29,6 +29,7 @@ import { useOrg } from "@/components/org-context";
 import { InstallSkillDialog } from "@/components/Skills";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { SkillFaces, SkillMark, skillLine, skillTitle } from "./common";
@@ -70,6 +71,7 @@ export function SkillsPage({
   const navigate = useNavigate();
   const toast = useToast();
   const admin = can(org, "manage_agents");
+  usePageTitle([t("skills.title")]);
   const dir = useDirectory(org.id);
   const skills = useSkills(org.id);
   const settings = useSkillSettings(org.id, admin);
@@ -198,15 +200,11 @@ export function SkillsPage({
               </Button>
             )
           ) : others && admin ? (
-            <Menu
-              align="end"
-              label={t("agent.moreActions")}
-              trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={t("agent.moreActions")} />}
-            >
+            <MoreMenu label={t("agent.moreActions")}>
               <MenuItem icon="trash" danger onSelect={() => setRemoving(s)}>
                 {t("skills.remove")}
               </MenuItem>
-            </Menu>
+            </MoreMenu>
           ) : (
             stateOf(s)
           )}
@@ -339,11 +337,7 @@ export function SkillsPage({
               clearLabel={t("filters.clearSearch")}
             />
             {!forAgent && (admin || mayTeach) && (
-              <Menu
-                align="end"
-                label={t("agent.moreActions")}
-                trigger={<Button variant="ghost" iconOnly icon="more" aria-label={t("agent.moreActions")} />}
-              >
+              <MoreMenu label={t("agent.moreActions")}>
                 {admin && settings.data && (
                   <MenuCheckboxItem
                     icon="bulb"
@@ -365,9 +359,10 @@ export function SkillsPage({
                     </MenuItem>
                   </>
                 )}
-              </Menu>
+              </MoreMenu>
             )}
-            {teachButton}
+            {/* Empty, the page's own Teach is the one way in. */}
+            {!(skills.isSuccess && everything.length === 0) && teachButton}
           </>
         }
       />
@@ -405,10 +400,12 @@ export function SkillsPage({
             {t("skills.page.fromLinkLower")}
           </button>{" "}
           {t("skills.page.or")}{" "}
-          <button type="button" className="ac-link" onClick={() => setInstalling("zip")}>
-            {t("skills.page.fromZipLower")}
-          </button>
-          .
+          <span className="sk-foot__end">
+            <button type="button" className="ac-link" onClick={() => setInstalling("zip")}>
+              {t("skills.page.fromZipLower")}
+            </button>
+            .
+          </span>
         </p>
       )}
 
@@ -451,7 +448,7 @@ export function SkillsPage({
         title={t("skills.removeTitle", { name: removing ? skillTitle(removing) : "" })}
         description={skillRemovalText(t, [])}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
@@ -460,16 +457,7 @@ export function SkillsPage({
             disabled={action.isPending}
             loading={action.isPending}
             onClick={() =>
-              removing &&
-              action.mutate(
-                { type: "remove", id: removing.id },
-                {
-                  onSuccess: () => {
-                    toast.show(t("skills.removed", { name: skillTitle(removing) }));
-                    setRemoving(null);
-                  },
-                },
-              )
+              removing && action.mutate({ type: "remove", id: removing.id }, { onSuccess: () => setRemoving(null) })
             }
           >
             {t("skills.remove")}

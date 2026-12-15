@@ -4,6 +4,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   type MachineReplies,
   type MachineRequest,
+  type OsPermission,
   openSecret,
   type PubSub,
   type SecretRequest,
@@ -103,7 +104,7 @@ export interface FakeRunnerOptions {
     req: Extract<Request, { op: "exec" }>,
     out: (stream: "stdout" | "stderr", chunk: string) => void,
   ) =>
-    | { exitCode: number; stdout: string; stderr: string; timedOut?: boolean }
+    | { exitCode: number; stdout: string; stderr: string; timedOut?: boolean; permission?: OsPermission }
     | "hang"
     /** The runner refuses it (`approval_needed`: its command policy held it). */
     | { fail: { code: string; message: string } };
@@ -245,6 +246,16 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
       }
       case "list":
         return ok({ entries: [...files.entries()].map(([path, d]) => ({ path, isDir: false, size: d.byteLength })) });
+      case "search": {
+        const under = [...files.entries()].filter(([p]) => !req.path || p === req.path || p.startsWith(`${req.path}/`));
+        const hits = under.flatMap(([p, d]) =>
+          Buffer.from(d)
+            .toString("utf8")
+            .split("\n")
+            .flatMap((text, i) => (text.includes(req.pattern) ? [{ path: p, line: i + 1, text }] : [])),
+        );
+        return ok({ hits: hits.slice(0, req.maxResults), truncated: hits.length > req.maxResults });
+      }
       case "push": {
         const data = files.get(req.path);
         if (!data) return fail("not_found", `no ${req.path}`);
@@ -257,12 +268,16 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
           contentType: "",
         });
       }
+      case "egress.proxy":
+        return ok({ on: req.on });
       case "keep.start":
       case "keep.end": {
         const refused = options.keep?.(req);
         if (refused) return fail(refused.fail.code, refused.fail.message);
         return ok(req.op === "keep.start" ? { held: true } : { ended: true });
       }
+      case "browser.picture":
+        return ok({ picture: { data: Buffer.from("a page").toString("base64"), width: 1, height: 1 } });
       case "pull": {
         try {
           const data = (await options.pull?.(req)) ?? new Uint8Array();

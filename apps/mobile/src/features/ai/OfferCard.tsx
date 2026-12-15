@@ -1,27 +1,37 @@
 import {
   CardVia,
   type Message,
+  proxyTestLine,
+  useAgentProxyMutations,
   useAgents,
   useAllInvitations,
+  useAskAdmins,
   useCalendarProposal,
   useCatalog,
   useChannels,
   useConnections,
   useCustomServers,
+  useInstallSpeechLocal,
   useMembers,
+  useSettings,
   useSkills,
+  useSpeechLocal,
 } from "@agenteschat/client";
 import {
   actionCardOf,
-  connectAppDone,
+  connectAppItem,
+  connectSignInLine,
   installSkillDone,
+  installSkillSource,
   inviteDone,
+  openPageWords,
   skillUpdateState,
 } from "@agenteschat/client/lib/action-cards";
 import { APP_PAGES, appPagePath } from "@agenteschat/client/lib/app-pages";
 import { slotText } from "@agenteschat/client/lib/calendar";
-import { connectedItems, personalServesAgents } from "@agenteschat/client/lib/connected";
+import { connectedItems, connectedSummary, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { formatBytes } from "@agenteschat/client/lib/files";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { hostOf } from "@agenteschat/client/lib/import/shared";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -29,13 +39,14 @@ import { connectorName } from "@agenteschat/client/lib/scopes";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { EventPillAction, EventPillText, Text, useToast } from "@/ui";
+import { Button, EventPillAction, EventPillText, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { AskDone, AskWaiting } from "../chat/asks";
+import { AskButtons, AskDone, AskFoot, AskNote, AskWaiting } from "../chat/asks";
 import { openWebPath } from "../links/open-web";
 import { openedFromCard } from "../settings/install-from-card";
 import { useDirectory, useMeId } from "../shared/hooks";
 import { PersonLimitNote } from "../usage/people";
+import { AgentPackageCard } from "./AgentPackageCard";
 import { OfferApprovals } from "./OfferApprovals";
 import { OfferPeople } from "./OfferPeople";
 import { OfferShell } from "./OfferShell";
@@ -51,8 +62,10 @@ import { OfferShell } from "./OfferShell";
 export function OfferCard({ message: m }: { message: Message }) {
   const card = actionCardOf(m.meta);
   if (m.author.type !== "agent" || !card) return null;
-  if (card.kind === "connect_app") return <ConnectApp card={card} />;
+  if (card.kind === "agent_package") return <AgentPackageCard message={m} card={card} />;
+  if (card.kind === "connect_app") return <ConnectApp card={card} messageId={m.id} />;
   if (card.kind === "invite_people") return <Invite card={card} />;
+  if (card.kind === "proxy_setup") return <ProxyOffer card={card} messageId={m.id} />;
   if (card.kind === "install_skill") return <InstallSkill card={card} agentId={m.author.id} />;
   if (card.kind === "update_skills") return <UpdateSkills card={card} postedAt={m.createdAt} />;
   if (card.kind === "approvals")
@@ -62,7 +75,8 @@ export function OfferCard({ message: m }: { message: Message }) {
       </CardVia>
     );
   if (card.kind === "member_changes") return <OfferPeople card={card} message={m} />;
-  if (card.kind === "open_page") return <OpenScreen card={card} />;
+  if (card.kind === "open_page") return <OpenScreen message={m} card={card} />;
+  if (card.kind === "voice_setup") return <VoiceSetupOffer card={card} />;
   if (card.kind === "person_limit") return <PersonLimitNote card={card} />;
   if (card.kind === "calendar_proposal") return <CalendarProposalOffer message={m} card={card} />;
   return null;
@@ -70,9 +84,12 @@ export function OfferCard({ message: m }: { message: Message }) {
 
 type Card = NonNullable<ReturnType<typeof actionCardOf>>;
 
-function ConnectApp({ card }: { card: Extract<Card, { kind: "connect_app" }> }) {
+function ConnectApp({ card, messageId }: { card: Extract<Card, { kind: "connect_app" }>; messageId: string }) {
   const { t } = useTranslation();
   const { orgId, org } = useOrg();
+  const dir = useDirectory();
+  const toast = useToast();
+  const ask = useAskAdmins(orgId);
   const catalog = useCatalog();
   const connections = useConnections(orgId);
   const servers = useCustomServers(orgId);
@@ -80,19 +97,74 @@ function ConnectApp({ card }: { card: Extract<Card, { kind: "connect_app" }> }) 
   const def = defs.find((d) => d.id === card.connector);
   const name = def ? connectorName(t, def) : card.url ? hostOf(card.url) : "";
   const title = name ? t("actionCard.connect_app.title", { name }) : t("actionCard.connect_app.mcp");
-  const done = connectAppDone(card, connectedItems(connections.data ?? [], servers.data ?? [], defs));
+  const item = connectAppItem(card, connectedItems(connections.data ?? [], servers.data ?? [], defs));
   const query = def ? `connect=${encodeURIComponent(def.id)}` : `mcp=${encodeURIComponent(card.url ?? "")}`;
+  // Every member connects it, as their own when they may not add the team's; GitHub only for the team.
+  const may = can(org, "manage_connectors") || personalServesAgents(card.connector);
+  const deciders = joinNames(
+    (card.deciderIds ?? []).map((id) => dir.nameOf({ type: "person", id })).filter(Boolean),
+    t,
+  );
+  const signIn = connectSignInLine(t, card);
   return (
     <OfferShell
       icon="globe"
       title={title}
       why={card.why}
-      detail={card.url}
-      done={done ? `${t("actionCard.connected")}: ${title}` : null}
-      // Every member connects it, as their own when they may not add the team's; GitHub only for the team.
-      action={can(org, "manage_connectors") || personalServesAgents(card.connector) ? t("actionCard.connect") : null}
+      detail={[card.url, signIn].filter(Boolean).join("\n") || undefined}
+      done={item ? `${t("actionCard.connected")}: ${itemName(t, item)}` : null}
+      doneNote={item ? (item.ownerUserId ? t("connectors.personal.done") : connectedSummary(t, item)) : undefined}
+      action={may ? t("actionCard.connect") : null}
       onAction={() => router.push(`/connectors?${query}` as never)}
-      blocked={t("actionCard.connect_app.adminOnly")}
+      blocked={
+        deciders ? t("actionCard.connect_app.whoCan", { names: deciders }) : t("actionCard.connect_app.adminOnly")
+      }
+      ask={{
+        label: t("adminAsk.ask"),
+        disabled: ask.isPending || ask.isSuccess,
+        loading: ask.isPending,
+        onPress: () =>
+          ask.mutate(
+            { what: "connector", messageId },
+            {
+              onSuccess: () => toast({ title: t("adminAsk.sent"), icon: "check" }),
+              onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
+            },
+          ),
+      }}
+    />
+  );
+}
+
+/** The web's "Use this proxy" (`offer_proxy`): Save for who may set it; saved, where agents come out. */
+function ProxyOffer({ card, messageId }: { card: Extract<Card, { kind: "proxy_setup" }>; messageId: string }) {
+  const { t, i18n } = useTranslation();
+  const { orgId, org } = useOrg();
+  const toast = useToast();
+  const act = useAgentProxyMutations(orgId);
+  const where = card.machineName ?? t("actionCard.proxy.everyComputer");
+  const exit = card.exit
+    ? proxyTestLine(
+        t,
+        "ip" in card.exit ? { ok: true, ...card.exit } : { ok: false, reason: card.exit.failed },
+        i18n.language,
+      )
+    : "";
+  const may = card.machineId === null ? can(org, "configure") : true;
+  return (
+    <OfferShell
+      icon="globe"
+      title={t("actionCard.proxy.title", { proxy: card.label })}
+      why={card.why}
+      detail={`${t("actionCard.proxy.for", { where })}${card.hasAuth ? ` · ${t("agentProxy.withSignIn")}` : ""}`}
+      done={
+        card.savedAt
+          ? [t("actionCard.proxy.saved", { proxy: card.label, where }), exit].filter(Boolean).join(" · ")
+          : null
+      }
+      action={may && !act.fromCard.isPending ? t("actionCard.proxy.save") : null}
+      onAction={() => act.fromCard.mutate(messageId, { onError: (e) => toast({ title: errorText(t, e), icon: "x" }) })}
+      blocked={t("actionCard.proxy.adminOnly")}
     />
   );
 }
@@ -135,13 +207,22 @@ function InstallSkill({ card, agentId }: { card: Extract<Card, { kind: "install_
       icon="brain"
       title={t("actionCard.install_skill.title")}
       why={card.why}
-      detail={card.url}
-      done={installSkillDone(card, skills.data ?? []) ? `${t("actionCard.install_skill.done")}: ${card.url}` : null}
+      detail={installSkillSource(card)}
+      done={
+        installSkillDone(card, skills.data ?? [])
+          ? `${t("actionCard.install_skill.done")}: ${installSkillSource(card)}`
+          : null
+      }
       action={t("actionCard.install_skill.open")}
       onAction={() => {
-        if (agentId) openedFromCard({ url: card.url, agentId });
+        // The card's link, or its .zip's Drive id: what the route names to keep its agent (`routeAgent`).
+        const source = card.file?.id ?? card.url ?? "";
+        if (agentId) openedFromCard({ url: source, agentId });
+        const agent = agentId ? `&agent=${encodeURIComponent(agentId)}` : "";
         router.push(
-          `/settings/skills/new?url=${encodeURIComponent(card.url)}${agentId ? `&agent=${encodeURIComponent(agentId)}` : ""}` as never,
+          (card.file
+            ? `/settings/skills/new?file=${encodeURIComponent(card.file.id)}&name=${encodeURIComponent(card.file.name)}${agent}`
+            : `/settings/skills/new?url=${encodeURIComponent(source)}${agent}`) as never,
         );
       }}
       blocked=""
@@ -177,30 +258,113 @@ function UpdateSkills({ card, postedAt }: { card: Extract<Card, { kind: "update_
   );
 }
 
-function OpenScreen({ card }: { card: Extract<Card, { kind: "open_page" }> }) {
-  const { t } = useTranslation();
+/**
+ * The web's `VoiceSetupCardView`: the server's owner downloads the speech model to the server's computer in one tap
+ * when it fits there (anything else: Settings › Voice on a computer), anyone else asks the owner.
+ */
+function VoiceSetupOffer({ card }: { card: Extract<Card, { kind: "voice_setup" }> }) {
+  const { t, i18n } = useTranslation();
+  const { orgId } = useOrg();
+  const toast = useToast();
+  const me = useMeId();
+  const settings = useSettings(orgId).data;
+  const owner = settings?.speechOwner ?? null;
+  const isOwner = owner !== null && owner.userId === me;
+  const local = useSpeechLocal(isOwner).data;
+  const install = useInstallSpeechLocal();
+  const ask = useAskAdmins(orgId);
+  const fits = local?.fit === "fits" && local.status.state === "off";
+  const installing = settings?.speechState === "installing";
+  const fail = (e: unknown) => toast({ title: errorText(t, e), icon: "x" });
+  return (
+    <OfferShell
+      icon="mic"
+      title={t("voice.offer.title")}
+      why={card.why}
+      done={settings?.speechState === "ready" ? t("voice.offer.on") : null}
+      action={
+        installing
+          ? null
+          : isOwner && fits
+            ? t("voice.offer.download", { size: formatBytes(i18n.language, local.sizeBytes) })
+            : !isOwner && owner
+              ? t("voice.setup.ask", { name: owner.name })
+              : null
+      }
+      onAction={() =>
+        isOwner
+          ? install.mutate(undefined, {
+              onSuccess: () => toast({ title: t("voice.local.downloadingPhone"), icon: "check" }),
+              onError: fail,
+            })
+          : ask.mutate(
+              { what: "voice" },
+              {
+                onSuccess: () => toast({ title: t("voice.setup.asked", { name: owner?.name ?? "" }), icon: "check" }),
+                onError: fail,
+              },
+            )
+      }
+      blocked={t(
+        installing ? "voice.local.downloading" : isOwner ? "voice.setup.ownerPhone" : "voice.setup.memberTextNoName",
+      )}
+    />
+  );
+}
+
+/**
+ * The web's offer to open a screen, in the agent's turn as one of its messages: the step the person takes there in its
+ * words (`openPageWords`), then a button that names where it goes (the page on the website where the phone has none).
+ * Who can't reads it under the button, which stays off.
+ */
+function OpenScreen({ message, card }: { message: Message; card: Extract<Card, { kind: "open_page" }> }) {
+  const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
   const agents = useAgents(orgId);
   const channels = useChannels(orgId);
   const page = APP_PAGES[card.page];
-  const title =
+  const screen =
     card.page === "agent"
-      ? (agents.data?.find((a) => a.id === card.agentId)?.name ?? "")
+      ? (agents.data?.find((a) => a.id === card.agentId)?.name ?? t("channel.unknownAgent"))
       : card.page === "channel"
-        ? `#${channels.data?.find((c) => c.id === card.channelId)?.name ?? ""}`
+        ? (channels.data?.find((c) => c.id === card.channelId)?.name ?? "")
         : t(page.label as never);
   const here = appPagePath(page.phone, card);
   const web = appPagePath(page.web, card);
-  const allowed = !page.may || can(org, page.may);
+  const allowed = Boolean(here || web) && (!page.may || can(org, page.may));
+  const agentId = message.author.id ?? "";
+  const { lead, button } = openPageWords(t, card, message, {
+    screen,
+    web: !here,
+    locale: i18n.language,
+  });
   return (
-    <OfferShell
-      icon="out"
-      title={title}
-      why={card.why}
-      done={null}
-      action={allowed && (here || web) ? t(here ? "rightHand.open.open" : "rightHand.open.web") : null}
-      onAction={() => (here ? router.push(here as never) : openWebPath(`/org/${orgId}${web ?? ""}`))}
-      blocked={t("rightHand.open.notAllowed")}
+    <AskNote
+      agentId={agentId}
+      lead={lead}
+      foot={
+        <AskFoot>
+          {/* Who may not open it reads why, with no dead button over the line that says it. */}
+          {allowed ? (
+            <AskButtons
+              primary={
+                <Button
+                  variant="primary"
+                  size="card"
+                  wide
+                  wrap
+                  label={button}
+                  onPress={() => (here ? router.push(here as never) : openWebPath(`/org/${orgId}${web ?? ""}`))}
+                />
+              }
+            />
+          ) : (
+            <Text variant="footnote" tone="muted">
+              {t("rightHand.open.notAllowed")}
+            </Text>
+          )}
+        </AskFoot>
+      }
     />
   );
 }
