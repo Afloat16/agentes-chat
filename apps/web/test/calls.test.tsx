@@ -66,6 +66,8 @@ describe("calls in a conversation", () => {
 
   test("someone's call: Join; in it, the tiles (Ada listening, with no chip for it), captions, and leaving says so", async () => {
     const state = withCall(seedState(), {
+      // Her camera off: her face on her own sky.
+      cameraOff: [`a:${ADA_ID}`],
       captions: [
         { id: "k1", speaker: `a:${ADA_ID}`, text: "O deploy das 10h falhou na migração.", final: true, lang: "pt" },
       ],
@@ -97,6 +99,7 @@ describe("calls in a conversation", () => {
     await click(screen().getByRole("button", { name: "Entrar" }));
     const tile = () => stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`) as HTMLElement;
     expect(within(tile()).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
+    expect(tile().querySelector(".ac-call-sky")).toBeNull();
     const menu = async () => {
       const face = tile().querySelector(".ac-call-tile") as HTMLElement;
       await act(async () => void fireEvent.contextMenu(face, { clientX: 40, clientY: 60 }));

@@ -156,7 +156,10 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         speaking={speaking}
         color={member.kind === "agent" ? color : undefined}
         muted={muted}
-        backdrop={member.kind === "agent" ? <CallTileSky color={color} state={state} level={level} /> : undefined}
+        backdrop={
+          // Under its camera the sky would draw for nobody.
+          member.kind === "agent" && !camera ? <CallTileSky color={color} state={state} level={level} /> : undefined
+        }
         video={
           showVideo ? (
             <video ref={video} autoPlay playsInline muted />
