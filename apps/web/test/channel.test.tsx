@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState, withChatPrefs } from "./fake-api";
-import { openChannelSettings, renderApp, screen, settle } from "./render";
+import { moreItems, openChannelSettings, pickMore, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -321,7 +321,7 @@ describe("Canal", () => {
     expect(after.textContent).toContain("Aprovado por você");
   });
 
-  test("a card's quiet choices: 'Aprovar sempre' in a request's details approves the like ones waiting beside it", async () => {
+  test("a card's quiet choices: 'Aprovar sempre' in a request's ⋯ approves the like ones waiting beside it", async () => {
     const state = seedState();
     const [merge] = state.approvals;
     if (!merge) throw new Error("no approval");
@@ -350,11 +350,12 @@ describe("Canal", () => {
     if (!first) throw new Error("no request");
     await act(async () => fireEvent.click(within(first).getByRole("button", { name: "Ver detalhes" })));
     await settle(2);
-    const always = within(first).getByRole("button", { name: "Aprovar sempre" });
-    expect(always.getAttribute("aria-description")).toContain("de agora em diante");
-    expect(within(first).getByRole("button", { name: "Mudar quando perguntar" })).toBeTruthy();
-    await act(async () => fireEvent.click(always));
-    await settle(4);
+    // Its own ⋯ after its decision.
+    const acts = first.querySelector(".rq__item-acts") as HTMLElement;
+    const items = await moreItems(acts);
+    expect(items.find((e) => e.name === "Aprovar sempre")?.description).toContain("de agora em diante");
+    expect(items.map((e) => e.name)).toContain("Mudar quando perguntar");
+    await pickMore(acts, "Aprovar sempre");
     expect(state.calls.find((c) => c.method === "approvals.approve")?.args).toEqual([ORG_ID, "ap-g1", undefined, true]);
     expect(state.calls.find((c) => c.method === "approvals.decideMany")?.args).toEqual([
       ORG_ID,

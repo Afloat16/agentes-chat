@@ -5907,6 +5907,11 @@
     "askPlainOther": "J'ai besoin d'un accord pour continuer :",
     "seeDetails": "Voir les détails",
     "hideDetails": "Masquer les détails",
+    "trigger": {
+      "from": "En réponse à {{name}}",
+      "plain": "En réponse à un message",
+      "open": "Ouvrir dans la conversation"
+    },
     "command": "Commande",
     "commandIn": "Commande en {{language}}",
     "notNow": "Pas maintenant",
@@ -7545,13 +7550,50 @@
       "action": "Archiver {{name}}",
       "action_female": "Archiver {{name}}",
       "button": "Archiver",
-      "help": "Quitte la liste des agents et les canaux, et les routines s'arrêtent. Les conversations, la mémoire et l'historique sont conservés.",
+      "help": "Quitte l'équipe. Vous choisissez qui reprend ses routines, ses tâches et ses canaux. Les conversations et la mémoire sont conservées.",
       "title": "Archiver {{name}} ?",
       "title_female": "Archiver {{name}} ?",
       "text": "{{name}} quitte la liste des agents et les canaux, et les routines s'arrêtent. Les conversations, la mémoire et l'historique sont conservés.",
       "text_female": "{{name}} quitte la liste des agents et les canaux, et les routines s'arrêtent. Les conversations, la mémoire et l'historique sont conservés.",
       "done": "{{name}} a été archivé.",
-      "done_female": "{{name}} a été archivée."
+      "done_female": "{{name}} a été archivée.",
+      "intro": "{{name}} quitte l'équipe. Choisissez ce que devient ce qui dépend de lui.",
+      "intro_female": "{{name}} quitte l'équipe. Choisissez ce que devient ce qui dépend d'elle.",
+      "alone": "{{name}} quitte l'équipe. Rien ne dépend de lui.",
+      "alone_female": "{{name}} quitte l'équipe. Rien ne dépend d'elle.",
+      "kept": "Conservés : mémoire, conversations, apps, clés, l'ordinateur et la connexion. Tout revient si vous le désarchivez.",
+      "handTo": "Confier à {{name}}",
+      "takesOver": "{{name}} prend le relais",
+      "keepPaused": "Laisser en pause",
+      "unassigned": "Laisser sans responsable",
+      "nobody": "Personne",
+      "who": "Qui prend le relais : {{group}}",
+      "routinesKept_one": "{{count}} routine est restée en pause.",
+      "routinesKept_many": "{{count}} routines sont restées en pause.",
+      "routinesKept_other": "{{count}} routines sont restées en pause.",
+      "groups": {
+        "routines": "Routines",
+        "widgets": "Widgets de tableau de bord",
+        "tasks": "Tâches ouvertes",
+        "channels": "Canaux",
+        "approvals": "En attente d'approbation"
+      },
+      "widgetsOn_one": "Sur le tableau de bord {{boards}}",
+      "widgetsOn_many": "Sur les tableaux de bord {{boards}}",
+      "widgetsOn_other": "Sur les tableaux de bord {{boards}}",
+      "widgetsAny": "Sur les tableaux de bord de l'espace de travail",
+      "channelsLeads": "Pilote {{channels}}",
+      "channelsAnswers": "Travaille dans {{channels}}",
+      "channelsBoth": "Pilote {{leads}} et travaille dans {{answers}}",
+      "approvalsText": "Des demandes que personne n'a encore tranchées",
+      "surfacesText_one": "{{accounts}} ne répond plus",
+      "surfacesText_many": "{{accounts}} ne répondent plus",
+      "surfacesText_other": "{{accounts}} ne répondent plus",
+      "outcome": {
+        "widgets": "Suivent les routines",
+        "approvals": "Sont annulées",
+        "surfaces": "Reste en pause"
+      }
     },
     "delete": {
       "action": "Supprimer {{name}}",
@@ -11612,7 +11654,10 @@
     "confirmed": "Événement créé et invitations envoyées.",
     "proposalDismissed": "Proposition écartée",
     "proposalWaits": "{{name}} confirme cet événement.",
+    "organizer": "Organisé par {{name}}",
+    "deleteAsk": "Supprimer cet événement ?",
     "rsvp": {
+      "going": "Vous venez ?",
       "accept": "J'y vais",
       "decline": "Je n'y vais pas",
       "accepted": "y va",
@@ -11664,7 +11709,13 @@
       "endTime": "Fin",
       "timeInvalid": "La fin doit être après le début.",
       "repeat": "Répétition",
+      "noRepeat": "Ne se répète pas",
+      "customRepeat": "Récurrence personnalisée",
+      "applyRepeat": "Appliquer la récurrence",
       "participants": "Participants",
+      "addGuest": "Ajouter",
+      "addLocation": "Ajouter un lieu ou un lien",
+      "addDescription": "Ajouter une description",
       "participantsSearch": "Rechercher des personnes et des agents",
       "participantsEmpty": "Personne de ce nom.",
       "location": "Lieu ou lien",
@@ -18412,7 +18463,8 @@
       "undoForbidden": "Seuls la personne pour qui l'agent a travaillé, son responsable ou un admin peuvent annuler cela.",
       "undoSkillsAdmins": "Seules les personnes qui peuvent modifier l'agent peuvent annuler ou rétablir une modification de ses compétences.",
       "ownerBoth": "Le propriétaire est une personne ou un rôle, pas les deux. Choisissez-en un.",
-      "ownerRoleUnknown": "Ce rôle n'existe plus dans cet espace de travail. Choisissez un autre propriétaire."
+      "ownerRoleUnknown": "Ce rôle n'existe plus dans cet espace de travail. Choisissez un autre propriétaire.",
+      "archiveSuccessor": "Choisissez un agent de l'équipe à qui vous pouvez confier cela."
     },
     "account": {
       "notRestorable": "Ce compte ne peut plus être restauré.",
@@ -26937,7 +26989,6 @@
       "place": "Appel vocal dans {{place}}",
       "dm": "Appel vocal",
       "decline": "Refuser",
-      "reply": "Répondre",
       "answer": "Décrocher"
     },
     "stillHere": {

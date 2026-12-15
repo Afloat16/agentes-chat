@@ -26,6 +26,7 @@
     },
     "./brand/marks": "./src/brand/marks.ts",
     "./icons/data": "./src/icons/data.ts",
+    "./icons/window": "./src/icons/window.ts",
     "./presence/badge": "./src/presence/badge.ts",
     "./presence/status-icons": "./src/presence/status-icons.ts",
     "./sfx": "./src/sfx/synth.ts",

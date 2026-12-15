@@ -14006,6 +14006,15 @@
   "approval.hideDetails": {
     "value": "Hide details"
   },
+  "approval.trigger.from": {
+    "value": "In reply to {{name}}"
+  },
+  "approval.trigger.plain": {
+    "value": "In reply to a message"
+  },
+  "approval.trigger.open": {
+    "value": "Open in conversation"
+  },
   "approval.command": {
     "value": "Command"
   },
@@ -17916,7 +17925,7 @@
     "value": "Archive"
   },
   "agentPage.archive.help": {
-    "value": "Leaves the agent list and the channels, and routines stop. Conversations, memory and history are kept."
+    "value": "Leaves the team. You choose who takes over its routines, tasks and channels. Conversations and memory are kept."
   },
   "agentPage.archive.title": {
     "value": "Archive {{name}}?"
@@ -17926,6 +17935,90 @@
   },
   "agentPage.archive.done": {
     "value": "{{name}} was archived."
+  },
+  "agentPage.archive.intro": {
+    "value": "{{name}} leaves the team. Choose what happens to what depends on it."
+  },
+  "agentPage.archive.alone": {
+    "value": "{{name}} leaves the team. Nothing depends on it."
+  },
+  "agentPage.archive.kept": {
+    "value": "Kept: memory, conversations, apps, keys, its computer and sign-in. Unarchiving brings it all back."
+  },
+  "agentPage.archive.handTo": {
+    "value": "Hand to {{name}}"
+  },
+  "agentPage.archive.takesOver": {
+    "value": "{{name}} takes over"
+  },
+  "agentPage.archive.keepPaused": {
+    "value": "Leave paused"
+  },
+  "agentPage.archive.unassigned": {
+    "value": "Leave unassigned"
+  },
+  "agentPage.archive.nobody": {
+    "value": "Nobody"
+  },
+  "agentPage.archive.who": {
+    "value": "Who takes over: {{group}}"
+  },
+  "agentPage.archive.routinesKept": {
+    "value": {
+      "one": "1 routine stayed paused.",
+      "other": "{{count}} routines stayed paused."
+    }
+  },
+  "agentPage.archive.groups.routines": {
+    "value": "Routines"
+  },
+  "agentPage.archive.groups.widgets": {
+    "value": "Dashboard widgets"
+  },
+  "agentPage.archive.groups.tasks": {
+    "value": "Open tasks"
+  },
+  "agentPage.archive.groups.channels": {
+    "value": "Channels"
+  },
+  "agentPage.archive.groups.approvals": {
+    "value": "Waiting for approval"
+  },
+  "agentPage.archive.widgetsOn": {
+    "value": {
+      "one": "On the {{boards}} board",
+      "other": "On the {{boards}} boards"
+    }
+  },
+  "agentPage.archive.widgetsAny": {
+    "value": "On the workspace's dashboards"
+  },
+  "agentPage.archive.channelsLeads": {
+    "value": "Leads {{channels}}"
+  },
+  "agentPage.archive.channelsAnswers": {
+    "value": "Works in {{channels}}"
+  },
+  "agentPage.archive.channelsBoth": {
+    "value": "Leads {{leads}} and works in {{answers}}"
+  },
+  "agentPage.archive.approvalsText": {
+    "value": "Requests nobody has decided yet"
+  },
+  "agentPage.archive.surfacesText": {
+    "value": {
+      "one": "{{accounts}} stops answering",
+      "other": "{{accounts}} stop answering"
+    }
+  },
+  "agentPage.archive.outcome.widgets": {
+    "value": "Go with the routines"
+  },
+  "agentPage.archive.outcome.approvals": {
+    "value": "Get canceled"
+  },
+  "agentPage.archive.outcome.surfaces": {
+    "value": "Stays paused"
   },
   "agentPage.delete.action": {
     "value": "Delete {{name}}"
@@ -27128,6 +27221,15 @@
   "calendar.proposalWaits": {
     "value": "{{name}} confirms this event."
   },
+  "calendar.organizer": {
+    "value": "Organized by {{name}}"
+  },
+  "calendar.deleteAsk": {
+    "value": "Delete this event?"
+  },
+  "calendar.rsvp.going": {
+    "value": "Are you going?"
+  },
   "calendar.rsvp.accept": {
     "value": "Going"
   },
@@ -27263,8 +27365,26 @@
   "calendar.form.repeat": {
     "value": "Repeats"
   },
+  "calendar.form.noRepeat": {
+    "value": "Doesn't repeat"
+  },
+  "calendar.form.customRepeat": {
+    "value": "Custom recurrence"
+  },
+  "calendar.form.applyRepeat": {
+    "value": "Apply recurrence"
+  },
   "calendar.form.participants": {
     "value": "Participants"
+  },
+  "calendar.form.addGuest": {
+    "value": "Add"
+  },
+  "calendar.form.addLocation": {
+    "value": "Add location or link"
+  },
+  "calendar.form.addDescription": {
+    "value": "Add description"
   },
   "calendar.form.participantsSearch": {
     "value": "Search people and agents"
@@ -43484,6 +43604,9 @@
   },
   "errors.agent.ownerRoleUnknown": {
     "value": "That role no longer exists in this workspace. Pick another owner."
+  },
+  "errors.agent.archiveSuccessor": {
+    "value": "Choose an agent of the team you can hand this to."
   },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
@@ -63564,9 +63687,6 @@
   },
   "call.ring.decline": {
     "value": "Decline"
-  },
-  "call.ring.reply": {
-    "value": "Reply"
   },
   "call.ring.answer": {
     "value": "Answer"

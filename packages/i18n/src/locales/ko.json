@@ -5503,6 +5503,11 @@
     "askPlainOther": "계속하려면 확인이 필요해요:",
     "seeDetails": "자세히 보기",
     "hideDetails": "자세히 숨기기",
+    "trigger": {
+      "from": "{{name}}님에게 답장",
+      "plain": "메시지에 대한 답장",
+      "open": "대화에서 열기"
+    },
     "command": "명령",
     "commandIn": "{{language}} 명령",
     "notNow": "나중에",
@@ -6973,10 +6978,39 @@
     "archive": {
       "action": "{{name}} 보관",
       "button": "보관",
-      "help": "에이전트 목록과 채널에서 빠지고 루틴이 멈춰요. 대화, 메모리, 기록은 유지돼요.",
+      "help": "팀에서 빠져요. 루틴, 작업, 채널을 누가 맡을지 직접 골라요. 대화와 메모리는 유지돼요.",
       "title": "{{name}}을(를) 보관할까요?",
       "text": "{{name}}은(는) 에이전트 목록과 채널에서 빠지고 루틴이 멈춰요. 대화, 메모리, 기록은 유지돼요.",
-      "done": "{{name}}을(를) 보관했어요."
+      "done": "{{name}}을(를) 보관했어요.",
+      "intro": "{{name}}이(가) 팀에서 빠져요. 의존하는 항목을 어떻게 할지 골라 주세요.",
+      "alone": "{{name}}이(가) 팀에서 빠져요. 의존하는 항목은 없어요.",
+      "kept": "메모리, 대화, 앱, 키, 컴퓨터, 로그인은 유지돼요. 보관을 해제하면 모두 돌아와요.",
+      "handTo": "{{name}}에게 넘기기",
+      "takesOver": "{{name}}이(가) 맡기",
+      "keepPaused": "일시 중지 상태로 두기",
+      "unassigned": "담당자 없이 두기",
+      "nobody": "없음",
+      "who": "맡을 대상: {{group}}",
+      "routinesKept_other": "루틴 {{count}}개는 일시 중지 상태로 남았어요.",
+      "groups": {
+        "routines": "루틴",
+        "widgets": "대시보드 위젯",
+        "tasks": "열린 작업",
+        "channels": "채널",
+        "approvals": "승인 대기"
+      },
+      "widgetsOn_other": "{{boards}} 대시보드에 있음",
+      "widgetsAny": "워크스페이스 대시보드에 있음",
+      "channelsLeads": "{{channels}} 담당",
+      "channelsAnswers": "{{channels}}에서 활동",
+      "channelsBoth": "{{leads}} 담당, {{answers}}에서 활동",
+      "approvalsText": "아직 아무도 결정하지 않은 요청",
+      "surfacesText_other": "{{accounts}}이(가) 응답을 멈춰요",
+      "outcome": {
+        "widgets": "루틴과 함께 이동해요",
+        "approvals": "취소돼요",
+        "surfaces": "일시 중지돼요"
+      }
     },
     "delete": {
       "action": "{{name}} 삭제",
@@ -10735,7 +10769,10 @@
     "confirmed": "일정을 만들고 초대를 보냈어요.",
     "proposalDismissed": "제안을 넘겼어요",
     "proposalWaits": "{{name}}님이 이 일정을 확정해요.",
+    "organizer": "{{name}} 님이 주최",
+    "deleteAsk": "이 일정을 삭제할까요?",
     "rsvp": {
+      "going": "참석하나요?",
       "accept": "참석",
       "decline": "불참",
       "accepted": "참석",
@@ -10787,7 +10824,13 @@
       "endTime": "종료",
       "timeInvalid": "종료 시간은 시작 시간 이후여야 해요.",
       "repeat": "반복",
+      "noRepeat": "반복 안 함",
+      "customRepeat": "맞춤 반복",
+      "applyRepeat": "반복 적용",
       "participants": "참석자",
+      "addGuest": "추가",
+      "addLocation": "장소 또는 링크 추가",
+      "addDescription": "설명 추가",
       "participantsSearch": "사람과 에이전트 검색",
       "participantsEmpty": "그 이름을 가진 사람이 없어요.",
       "location": "장소 또는 링크",
@@ -17189,7 +17232,8 @@
       "undoForbidden": "에이전트가 도와준 사람, 에이전트 소유자 또는 관리자만 되돌릴 수 있어요.",
       "undoSkillsAdmins": "스킬 변경은 에이전트를 편집할 수 있는 사람만 되돌리거나 다시 할 수 있어요.",
       "ownerBoth": "소유자는 사람이나 역할 중 하나만 될 수 있어요. 하나를 선택하세요.",
-      "ownerRoleUnknown": "이 워크스페이스에 그 역할이 더 이상 없어요. 다른 소유자를 선택하세요."
+      "ownerRoleUnknown": "이 워크스페이스에 그 역할이 더 이상 없어요. 다른 소유자를 선택하세요.",
+      "archiveSuccessor": "이 일을 넘길 수 있는 팀 에이전트를 골라 주세요."
     },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",
@@ -25329,7 +25373,6 @@
       "place": "{{place}} 음성 통화",
       "dm": "음성 통화",
       "decline": "거절",
-      "reply": "답장",
       "answer": "받기"
     },
     "stillHere": {

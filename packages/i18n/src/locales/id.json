@@ -5523,6 +5523,11 @@
     "askPlainOther": "Aku perlu persetujuan untuk lanjut:",
     "seeDetails": "Lihat detail",
     "hideDetails": "Sembunyikan detail",
+    "trigger": {
+      "from": "Membalas {{name}}",
+      "plain": "Membalas sebuah pesan",
+      "open": "Buka di percakapan"
+    },
     "command": "Perintah",
     "commandIn": "Perintah {{language}}",
     "notNow": "Jangan sekarang",
@@ -6997,10 +7002,39 @@
     "archive": {
       "action": "Arsipkan {{name}}",
       "button": "Arsipkan",
-      "help": "Keluar dari daftar agen dan kanal, dan rutinitas berhenti. Percakapan, memori, dan riwayat tetap disimpan.",
+      "help": "Keluar dari tim. Kamu memilih siapa yang mengambil alih rutinitas, tugas, dan kanalnya. Percakapan dan memori tetap disimpan.",
       "title": "Arsipkan {{name}}?",
       "text": "{{name}} keluar dari daftar agen dan kanal, dan rutinitas berhenti. Percakapan, memori, dan riwayat tetap disimpan.",
-      "done": "{{name}} sudah diarsipkan."
+      "done": "{{name}} sudah diarsipkan.",
+      "intro": "{{name}} keluar dari tim. Pilih apa yang terjadi pada hal yang bergantung padanya.",
+      "alone": "{{name}} keluar dari tim. Tidak ada yang bergantung padanya.",
+      "kept": "Tetap disimpan: memori, percakapan, aplikasi, kunci, komputer, dan login. Semuanya kembali kalau kamu membatalkan arsip.",
+      "handTo": "Serahkan ke {{name}}",
+      "takesOver": "{{name}} mengambil alih",
+      "keepPaused": "Biarkan dijeda",
+      "unassigned": "Biarkan tanpa penanggung jawab",
+      "nobody": "Tidak ada",
+      "who": "Siapa yang mengambil alih: {{group}}",
+      "routinesKept_other": "{{count}} rutinitas tetap dijeda.",
+      "groups": {
+        "routines": "Rutinitas",
+        "widgets": "Widget dasbor",
+        "tasks": "Tugas terbuka",
+        "channels": "Kanal",
+        "approvals": "Menunggu persetujuan"
+      },
+      "widgetsOn_other": "Di dasbor {{boards}}",
+      "widgetsAny": "Di dasbor ruang kerja",
+      "channelsLeads": "Memimpin {{channels}}",
+      "channelsAnswers": "Bekerja di {{channels}}",
+      "channelsBoth": "Memimpin {{leads}} dan bekerja di {{answers}}",
+      "approvalsText": "Permintaan yang belum diputuskan siapa pun",
+      "surfacesText_other": "{{accounts}} berhenti menjawab",
+      "outcome": {
+        "widgets": "Ikut rutinitas",
+        "approvals": "Dibatalkan",
+        "surfaces": "Tetap dijeda"
+      }
     },
     "delete": {
       "action": "Hapus {{name}}",
@@ -10794,7 +10828,10 @@
     "confirmed": "Acara dibuat dan undangan terkirim.",
     "proposalDismissed": "Usulan ditolak",
     "proposalWaits": "{{name}} mengonfirmasi acara ini.",
+    "organizer": "Diselenggarakan oleh {{name}}",
+    "deleteAsk": "Hapus acara ini?",
     "rsvp": {
+      "going": "Kamu ikut?",
       "accept": "Hadir",
       "decline": "Tidak hadir",
       "accepted": "hadir",
@@ -10846,7 +10883,13 @@
       "endTime": "Selesai",
       "timeInvalid": "Waktu selesai harus setelah waktu mulai.",
       "repeat": "Berulang",
+      "noRepeat": "Tidak berulang",
+      "customRepeat": "Pengulangan khusus",
+      "applyRepeat": "Terapkan pengulangan",
       "participants": "Peserta",
+      "addGuest": "Tambah",
+      "addLocation": "Tambahkan lokasi atau tautan",
+      "addDescription": "Tambahkan deskripsi",
       "participantsSearch": "Cari orang dan agen",
       "participantsEmpty": "Tidak ada yang bernama itu.",
       "location": "Lokasi atau tautan",
@@ -17252,7 +17295,8 @@
       "undoForbidden": "Hanya orang yang dibantu agen, pemiliknya, atau Admin yang bisa membatalkan ini.",
       "undoSkillsAdmins": "Hanya yang bisa mengedit agen yang bisa membatalkan atau mengulang perubahan pada skill-nya.",
       "ownerBoth": "Pemiliknya orang atau peran, bukan keduanya. Pilih salah satu.",
-      "ownerRoleUnknown": "Peran itu sudah tidak ada di ruang kerja ini. Pilih pemilik lain."
+      "ownerRoleUnknown": "Peran itu sudah tidak ada di ruang kerja ini. Pilih pemilik lain.",
+      "archiveSuccessor": "Pilih agen dari tim yang bisa kamu serahi ini."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",
@@ -25441,7 +25485,6 @@
       "place": "Panggilan suara di {{place}}",
       "dm": "Panggilan suara",
       "decline": "Tolak",
-      "reply": "Balas",
       "answer": "Angkat"
     },
     "stillHere": {

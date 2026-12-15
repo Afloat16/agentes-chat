@@ -22,8 +22,9 @@ import type { AppLocale } from "@agenteschat/i18n/locale";
 import { renameSheet, SYSTEM, setValues, sheetIds, sheetLocale, writeDocument } from "@agenteschat/live";
 import { type ExampleWords, exampleWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { macWith, planAccount, used } from "../../web/stories/agents/limits";
-import { bundle, installedStudio, packageStory, studioApps } from "../../web/stories/chat/agent-package";
+import { bundle, installedStudio, largerStudio, packageStory, studioApps } from "../../web/stories/chat/agent-package";
 import { views as landscapes, report } from "../../web/stories/chat/album";
+import { dailySummary } from "../../web/stories/chat/daily-summary";
 import { channelEvents } from "../../web/stories/chat/events";
 import { groupFaces } from "../../web/stories/chat/group-faces";
 import { groupedMessages } from "../../web/stories/chat/grouped";
@@ -1457,14 +1458,26 @@ export const CALL_RINGING_ID = "call-ringing";
 export const CALL_LIVE_ID = "call-live";
 
 /**
- * Calls on (ADR 0297): Atlas calling Walter, a call on in Ada's DM with João in it, a recap Lodi posted in #eng after
- * a standup with its action items, and the voices an agent may take. The made-up workspace's server has no calls, so
+ * Calls on (ADR 0297): Atlas calling Walter, a call on in Ada's DM with João in it, the voice time used up and a recap
+ * in #eng after a long-named standup with its action items (both posted with no sender), and the voices an agent may
+ * take. The made-up workspace's server has no calls, so
  * the world hands the app the calls' answers itself.
  */
 const callsWorld: World = {
   signedIn: true,
   state: (state) => {
     team(state);
+    state.messages.push({
+      id: "m-capped",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: LODI_ID },
+      body: "Voice time for this month is used up.",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: ago(9),
+      meta: { bodyCode: "call_voice_capped", bodyParams: { date: "2027-01-01" } },
+    });
     state.messages.push({
       id: "m-recap",
       channelId: ENG_ID,
@@ -1480,7 +1493,7 @@ const callsWorld: World = {
         callRecap: {
           v: 1,
           callId: "call-standup",
-          title: "Standup",
+          title: "Standup with the infrastructure and mobile teams",
           startedAt: ago(17),
           endedAt: ago(3),
           durationMs: 14 * 60_000,
@@ -1488,6 +1501,7 @@ const callsWorld: World = {
             { kind: "person", id: "u-walter", name: "Walter" },
             { kind: "agent", id: ADA_ID, name: "Ada" },
             { kind: "agent", id: ATLAS_ID, name: "Atlas" },
+            { kind: "person", id: "u-joao", name: "João" },
           ],
           actionItems: [
             {
@@ -1499,10 +1513,10 @@ const callsWorld: World = {
             },
             {
               id: "i2",
-              text: "Retry the deploy after the fix",
+              text: "Retry the deploy after the fix and post what the migration step logged",
               owner: { kind: "agent", id: ATLAS_ID },
-              due: null,
-              taskNumber: null,
+              due: "Friday",
+              taskNumber: 129,
             },
             {
               id: "i3",
@@ -1702,7 +1716,9 @@ export const WORLDS: Record<string, World> = {
   },
   stopped: { signedIn: true, state: stoppedReplies },
   team: { signedIn: true, state: team, prepare: teamApi, made: firstFile },
+  "daily-summary": { signedIn: true, state: dailySummary },
   "package-review": { signedIn: true, ...packageStory(bundle) },
+  "package-large": { signedIn: true, ...packageStory(largerStudio) },
   "package-apps": { signedIn: true, ...packageStory(studioApps) },
   "package-installed": { signedIn: true, ...packageStory(installedStudio) },
   "published-file": publishedFile("2027-04-05T15:00:00.000Z"),
