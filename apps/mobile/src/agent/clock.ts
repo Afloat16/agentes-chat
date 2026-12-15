@@ -12,10 +12,34 @@ export interface ClockTimers {
 export type FrameListener = (t: number) => void;
 
 export interface FrameClock {
-  subscribe(listener: FrameListener): () => void;
+  /**
+   * `atWork`: an agent at work (its face in "run" or "think"), whose motion is the sign of its work: a list moving
+   * (`holdIdle`) never stops it, only a `hold` or the app paused do.
+   */
+  subscribe(listener: FrameListener, atWork?: boolean): () => void;
   setPaused(paused: boolean): void;
+  /**
+   * Holds every living thing still while something more important moves (a screen sliding in): the clock stops until
+   * each hold is released. Returns the release (calling it twice releases once).
+   */
+  hold(): () => void;
+  /**
+   * Holds idle living things still while a list moves: their frames share the thread that places the rows. An agent at
+   * work keeps moving (an aura frozen under the finger read as a stuck app). Returns the release, as `hold`'s.
+   */
+  holdIdle(): () => void;
+  /**
+   * Tells `listener` whether an agent at work holds still (a `hold`, or the app paused; never a list moving), at once
+   * and each time that changes, whether anyone listens to the frames or not: what moves on another clock (the UI
+   * thread's aura) holds with this one. Returns the stop.
+   */
+  watchStill(listener: (still: boolean) => void): () => void;
   /** Seconds since the clock was made. */
   time(): number;
+  /** A transition or the app being in the background. Independent of how many faces are mounted. */
+  readonly still: boolean;
+  /** Idle-only work yields to a moving list as well as to transitions. */
+  readonly idleHeld: boolean;
   readonly running: boolean;
 }
 
@@ -27,16 +51,27 @@ const defaultTimers: ClockTimers = {
 
 export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers): FrameClock {
   const listeners = new Set<FrameListener>();
+  const workListeners = new Set<FrameListener>();
+  const stillListeners = new Set<(still: boolean) => void>();
   const t0 = timers.now();
   let paused = false;
+  let holds = 0;
+  let idleHolds = 0;
   let id: unknown = null;
+  let still = false;
   const time = () => (timers.now() - t0) / 1000;
   const tick = () => {
     const t = time();
-    for (const l of [...listeners]) l(t);
+    if (idleHolds === 0) for (const l of [...listeners]) l(t);
+    for (const l of [...workListeners]) l(t);
   };
   const sync = () => {
-    const want = listeners.size > 0 && !paused;
+    const nowStill = paused || holds > 0;
+    if (nowStill !== still) {
+      still = nowStill;
+      for (const l of [...stillListeners]) l(still);
+    }
+    const want = !paused && holds === 0 && (workListeners.size > 0 || (listeners.size > 0 && idleHolds === 0));
     if (want && id === null) id = timers.setInterval(tick, Math.round(1000 / fps));
     else if (!want && id !== null) {
       timers.clearInterval(id);
@@ -44,11 +79,12 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
     }
   };
   return {
-    subscribe(listener) {
-      listeners.add(listener);
+    subscribe(listener, atWork = false) {
+      const set = atWork ? workListeners : listeners;
+      set.add(listener);
       sync();
       return () => {
-        listeners.delete(listener);
+        set.delete(listener);
         sync();
       };
     },
@@ -56,7 +92,42 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
       paused = next;
       sync();
     },
+    hold() {
+      holds += 1;
+      sync();
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        holds -= 1;
+        sync();
+      };
+    },
+    holdIdle() {
+      idleHolds += 1;
+      sync();
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        idleHolds -= 1;
+        sync();
+      };
+    },
+    watchStill(listener) {
+      stillListeners.add(listener);
+      listener(still);
+      return () => {
+        stillListeners.delete(listener);
+      };
+    },
     time,
+    get still() {
+      return still;
+    },
+    get idleHeld() {
+      return still || idleHolds > 0;
+    },
     get running() {
       return id !== null;
     },

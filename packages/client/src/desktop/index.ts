@@ -3,8 +3,11 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { useApi } from "../api/context";
 import { ApiError } from "../api/http";
 import { keys } from "../api/keys";
-import type { BrowserHandoff, DesktopPictureView, DesktopStatus } from "../api/types";
+import type { AgentHolds, BrowserHandoff, DesktopPictureView, DesktopStatus } from "../api/types";
 import { handoffScreen } from "../browser";
+import { edit, optimistic } from "../lib/optimistic";
+import { type Seat, screenId } from "../lib/seat";
+import { useSeat } from "../lib/seat-context";
 import { type SocketBase, socketUrl } from "../realtime/connection";
 
 /**
@@ -48,6 +51,7 @@ export const DESKTOP_CLOSE = {
   normal: 1000,
   forbidden: 4403,
   notFound: 4404,
+  late: 4408,
   hidden: 4409,
   controlEnded: 4410,
   tooMany: 4429,
@@ -58,13 +62,14 @@ export const DESKTOP_CLOSE = {
 /**
  * What a viewer socket's close means for the panel; `reason` is the server's (4502: the computer's error code).
  * `preview`: a browser card's view (ADR 0058 §7), which never waits on the screen by itself: only a dropped socket
- * opens it again, anything else puts the card back on its browser's frames.
+ * opens it again, anything else puts the card back on its browser's frames. `full`: busy because as many people watch
+ * as the screen takes (`too_many_streams`), not for too many opens in a minute or a card giving its room.
  */
 export function desktopCloseState(
   code: number,
   reason = "",
   o: { preview?: boolean } = {},
-): { state: DesktopViewState; retry: DesktopRetry } {
+): { state: DesktopViewState; retry: DesktopRetry; full?: true } {
   const next = closeState(code, reason);
   if (!o.preview) return next;
   // The screen isn't running, and a card never starts it.
@@ -72,7 +77,7 @@ export function desktopCloseState(
   return next.state === "connecting" ? next : { ...next, retry: "never" };
 }
 
-function closeState(code: number, reason: string): { state: DesktopViewState; retry: DesktopRetry } {
+function closeState(code: number, reason: string): { state: DesktopViewState; retry: DesktopRetry; full?: true } {
   switch (code) {
     // Control isn't this person's (any more): open again, now as a watcher.
     case DESKTOP_CLOSE.controlEnded:
@@ -84,6 +89,7 @@ function closeState(code: number, reason: string): { state: DesktopViewState; re
     case DESKTOP_CLOSE.notFound:
       return { state: "unavailable", retry: "never" };
     case DESKTOP_CLOSE.tooMany:
+      if (reason === "too_many_streams") return { state: "busy", retry: "later", full: true };
       return { state: "busy", retry: "later" };
     case DESKTOP_CLOSE.unreachable:
       return { state: "offline", retry: "later" };
@@ -102,6 +108,41 @@ function closeState(code: number, reason: string): { state: DesktopViewState; re
     default:
       return { state: "connecting", retry: "later" };
   }
+}
+
+/**
+ * Why the screen isn't open yet, said under its cover with Tentar de novo: the last try's close (`desktopOpenWhy`), or
+ * `slow` once it took `DESKTOP_SLOW_MS` with no try failed.
+ */
+export type DesktopOpenWhy = "slow" | "late" | "dropped" | "offline" | "refused";
+
+/** How long the screen may take to open before its cover says so: a desktop that starts takes up to 90 s. */
+export const DESKTOP_SLOW_MS = 30_000;
+/** Still not open this long after it began, a failed try stops the retries: only Tentar de novo opens it again. */
+export const DESKTOP_GIVE_UP_MS = 120_000;
+
+/**
+ * A try to open the screen that failed (a close `desktopCloseState` retries while it shows opening or offline): its cause
+ * for the cover, and whether it stops trying by itself, the screen opening since `since`. Null for any other close
+ * (control changing hands, a state with its own cover).
+ */
+export function desktopOpenFailed(
+  code: number,
+  reason: string,
+  since: number,
+  now = Date.now(),
+): { why: Exclude<DesktopOpenWhy, "slow">; gaveUp: boolean } | null {
+  const next = closeState(code, reason);
+  if (next.retry !== "later" || (next.state !== "connecting" && next.state !== "offline")) return null;
+  const why =
+    code === DESKTOP_CLOSE.late
+      ? "late"
+      : code === DESKTOP_CLOSE.unreachable
+        ? "offline"
+        : code === DESKTOP_CLOSE.refused
+          ? "refused"
+          : "dropped";
+  return { why, gaveUp: now - since >= DESKTOP_GIVE_UP_MS };
 }
 
 /** What `GET …/desktop`'s `reason` means for the screen. */
@@ -202,10 +243,11 @@ export const desktopRetryMs = (attempt: number) => RETRY_MS[Math.min(attempt, RE
  */
 export function desktopSocketUrl(
   base: SocketBase,
-  v: { orgId: string; agentId: string; mode: DesktopMode; switches?: boolean; preview?: boolean },
+  v: { orgId: string; agentId: string; mode: DesktopMode; switches?: boolean; preview?: boolean; seat?: Seat },
 ) {
   // In this order, one key at a time: an optional key may not be undefined in the address's parameters.
   const params: Record<string, string | number> = { orgId: v.orgId, agentId: v.agentId };
+  if (v.seat) params.seat = v.seat;
   if (v.preview) params.preview = 1;
   else if (v.switches) params.switch = 1;
   params.mode = v.preview ? "watch" : v.mode;
@@ -222,16 +264,22 @@ export function desktopModeFrame(text: string): DesktopMode | null {
   }
 }
 
-/** The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back). */
+/**
+ * The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back).
+ * `wake`: a view that opens the computer, which wakes one in standby, so it asks afresh as it opens. Everything else (a
+ * card, a header, a profile) only peeks.
+ */
 export const useDesktopStatus = (
   orgId: string,
   agentId: string,
-  options: { enabled?: boolean; poll?: number | false } = {},
+  options: { enabled?: boolean; poll?: number | false; wake?: boolean } = {},
 ) => {
   const api = useApi();
+  const seat = useSeat(agentId);
   return useQuery({
-    queryKey: keys.agentDesktop(orgId, agentId),
-    queryFn: () => api.desktop.status(orgId, agentId),
+    queryKey: keys.agentDesktop(orgId, screenId(agentId, seat)),
+    queryFn: () => api.desktop.status(orgId, agentId, seat, !options.wake),
+    ...(options.wake ? { refetchOnMount: "always" as const } : {}),
     enabled: options.enabled ?? true,
     retry: false,
     refetchInterval: options.poll ?? false,
@@ -252,42 +300,56 @@ export const useAgentHolds = (orgId: string, agentId: string, options: { enabled
   });
 };
 
-/** A person's Stop on one of them: the list is read again however it went. Its caller says a failure. */
+/**
+ * A person's Stop on one of them: it leaves the list at once (a refusal puts it back), and the list is read again
+ * however it went. Its caller says a failure.
+ */
 export function useStopHold(orgId: string, agentId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     meta: { silent: true },
     mutationFn: (holdId: string) => api.desktop.stopHold(orgId, agentId, holdId),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.agentHolds(orgId, agentId) }),
+    ...optimistic(qc, (holdId: string) => [
+      edit<AgentHolds>(keys.agentHolds(orgId, agentId), (view) => ({
+        ...view,
+        holds: view.holds.filter((h) => h.id !== holdId),
+      })),
+    ]),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.agentHolds(orgId, agentId) }),
   });
 }
 
-/** How often the picture of an agent's screen is asked again while it works there. */
+/** How often the picture of an agent's computer is asked again while it works there. */
 export const PICTURE_WORKING_MS = 5_000;
-/** While nothing moves there, or there is no picture to show. */
+/** While nothing moves there, there is no picture to show, or it is the last one kept. */
 export const PICTURE_IDLE_MS = 30_000;
 
-/**
- * Whether the picture is asked at all: only while it is on the person's screen, and of a screen that runs, so nobody
- * looking at a DM ever starts a stopped one.
- */
-export const asksPicture = (shown: boolean, status: Pick<DesktopStatus, "available" | "running"> | null) =>
-  shown && status?.available === true && status.running;
-
 export const pictureRefreshMs = (working: boolean, last: DesktopPictureView | undefined) =>
-  working && last?.picture ? PICTURE_WORKING_MS : PICTURE_IDLE_MS;
+  working && last?.picture && !last.picture.kept ? PICTURE_WORKING_MS : PICTURE_IDLE_MS;
 
-/** A recent picture of the agent's screen, never a stream: see `asksPicture` for `enabled`. */
-export const useDesktopPicture = (orgId: string, agentId: string, options: { enabled: boolean; working: boolean }) => {
+/**
+ * The last picture of the agent's computer, never a stream: its screen now where one runs, else the last one kept of
+ * its browser. Asking starts and wakes nothing. Null for a person who may no longer watch it. `once`: as a view opens,
+ * not again.
+ */
+export const useDesktopPicture = (
+  orgId: string,
+  agentId: string,
+  options: { enabled: boolean; working?: boolean; once?: boolean },
+): DesktopPictureView["picture"] => {
   const api = useApi();
-  return useQuery({
-    queryKey: keys.agentDesktopPicture(orgId, agentId),
-    queryFn: () => api.desktop.picture(orgId, agentId),
+  const seat = useSeat(agentId);
+  const q = useQuery({
+    queryKey: keys.agentDesktopPicture(orgId, screenId(agentId, seat)),
+    queryFn: () => api.desktop.picture(orgId, agentId, seat),
     enabled: options.enabled,
     retry: false,
-    refetchInterval: (q) => pictureRefreshMs(options.working, q.state.data),
+    refetchInterval: (q) => (options.once ? false : pictureRefreshMs(options.working === true, q.state.data)),
   });
+  // React Query keeps the last good answer past a refusal.
+  const lost = q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404);
+  return lost ? null : (q.data?.picture ?? null);
 };
 
 /**
@@ -455,4 +517,112 @@ export function useBrowserScreen(
     status,
     report,
   };
+}
+
+// ── A terminal on the agent's computer (ADR 0058 §6) ─────────────────────────
+
+/** A terminal's size, inclusive (mirror of `STREAM_LIMITS.cols` and `.rows` in `@agenteschat/adapters`). */
+export const TERMINAL_SIZE = { cols: [20, 400], rows: [5, 200] } as const;
+
+/** A size the server takes: it refuses a terminal of any other, and closes one resized out of it. */
+export function terminalSize(cols: number, rows: number) {
+  const within = (n: number, [min, max]: readonly [number, number]) =>
+    Math.min(max, Math.max(min, Number.isFinite(n) ? Math.floor(n) : min));
+  return { cols: within(cols, TERMINAL_SIZE.cols), rows: within(rows, TERMINAL_SIZE.rows) };
+}
+
+/**
+ * A person's socket to a terminal as the agent: the shell's bytes both ways, binary; text frames `resize` out, and
+ * `exit` and `cwd_ignored` in. `session`: a code session's, started in its worktree (ADR 0215).
+ */
+export function terminalSocketUrl(
+  base: SocketBase,
+  v: { orgId: string; agentId: string; cols: number; rows: number; session?: string; seat?: Seat; keep?: string },
+) {
+  // One key at a time: an optional key may not be undefined in the address's parameters.
+  const params: Record<string, string | number> = { orgId: v.orgId, agentId: v.agentId, cols: v.cols, rows: v.rows };
+  if (v.session) params.session = v.session;
+  if (v.seat) params.seat = v.seat;
+  // The terminal's name: its shell stays for whoever comes back with it (a page read again).
+  if (v.keep) params.keep = v.keep;
+  return socketUrl(base, "/api/terminal", params);
+}
+
+/**
+ * What a terminal shows once its socket closed. `ended`: its shell ended (or was ended); `screening`: this server opens
+ * no terminal (ADR 0076 §7); `forbidden`: only who may drive the computer opens one; `outdated`: the app on the computer
+ * is too old; `unavailable`: no terminal for this agent there (its switch off, a computer that can't run one, no
+ * computer); `sessionFull`, `ownFull` and `machineFull`: a cap the computer met (ADR 0215 §4), the session's
+ * terminals, the agent's own folder's, or every terminal on the computer (`TERMINAL_CAPS`); `failed`: anything else, a
+ * dropped connection among them.
+ */
+export type TerminalEnd =
+  | "ended"
+  | "screening"
+  | "forbidden"
+  | "offline"
+  | "outdated"
+  | "unavailable"
+  | "busy"
+  | "sessionFull"
+  | "ownFull"
+  | "machineFull"
+  | "paused"
+  | "failed";
+
+/**
+ * The terminal caps the computer keeps (mirror of `STREAM_LIMITS.terminalsPerSession`, `.terminalsPerAgent` and
+ * `.terminalsPerMachine` in `@agenteschat/adapters`, from protocol 107), for the words only: the computer counts, and
+ * a close's reason says which cap it met (ADR 0215 §4).
+ */
+export const TERMINAL_CAPS = { session: 3, own: 3, computer: 10 } as const;
+
+/** The values a terminal's end words take (`{{max}}`: the cap it met); none for any other state. */
+export function terminalEndParams(end: string): { max?: number } {
+  if (end === "sessionFull") return { max: TERMINAL_CAPS.session };
+  if (end === "ownFull") return { max: TERMINAL_CAPS.own };
+  if (end === "machineFull") return { max: TERMINAL_CAPS.computer };
+  return {};
+}
+
+/** What a terminal socket's close means (`reason`: the server's, or the computer's error code). */
+export function terminalCloseState(code: number, reason = ""): TerminalEnd {
+  switch (code) {
+    case DESKTOP_CLOSE.normal:
+      return "ended";
+    case DESKTOP_CLOSE.forbidden:
+      // Signed out, or a workspace closed meanwhile, is no question of the computer.
+      return reason === "forbidden" ? "forbidden" : "failed";
+    case DESKTOP_CLOSE.notFound:
+      return reason === "no_terminal" ? "screening" : "unavailable";
+    case DESKTOP_CLOSE.tooMany:
+      // Which of a computer's caps a terminal counted by group met (ADR 0215 §4); an older computer's, or too many
+      // opens in a minute, stays busy.
+      if (reason === "terminals_session_full") return "sessionFull";
+      if (reason === "terminals_own_full") return "ownFull";
+      if (reason === "terminals_machine_full") return "machineFull";
+      return "busy";
+    case DESKTOP_CLOSE.unreachable:
+      return "offline";
+    case DESKTOP_CLOSE.refused:
+      if (reason === "runner_outdated") return "outdated";
+      if (reason === "machine_paused") return "paused";
+      if (reason === "not_allowed" || reason === "terminal_unavailable") return "unavailable";
+      return "failed";
+    default:
+      return "failed";
+  }
+}
+
+/**
+ * What a terminal's text frame says: its shell ended (`exit`), or its computer, too old for the folder asked, started
+ * it in the agent's folder (`cwd_ignored`, ADR 0215); null for any other.
+ */
+export function terminalFrame(text: string): "exit" | "moved" | "cwd_ignored" | null {
+  try {
+    const type = (JSON.parse(text) as { type?: unknown }).type;
+    return type === "exit" || type === "moved" || type === "cwd_ignored" ? type : null;
+  } catch {
+    return null;
+  }
 }

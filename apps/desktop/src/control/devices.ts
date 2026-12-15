@@ -38,11 +38,21 @@ export const isSignedOut = (err: unknown) =>
 export const thisComputer = (list: DevicesList | undefined, home: Home): ComputerDevice | null =>
   list?.devices.find((d) => d.id === home.status?.machine?.id) ?? null;
 
-/** The server a home's devices are asked on: the server here's homes point at its loopback, its window at its address. */
-export const deviceServer = (home: Home, local: { run: boolean; url: string | null; publicUrl: string | null }) => {
+/**
+ * The server a home's devices are asked on, with the window's session there: the server here's homes point at its
+ * loopback address, which is where the window on this computer opens it and signs in (ADR 0265 §5).
+ */
+export const deviceServer = (
+  home: Home,
+  local: { run: boolean; url: string | null; localUrl?: string | null; publicUrl: string | null },
+) => {
   const server = homeServer(home);
-  return local.run && server && server === local.url && local.publicUrl ? local.publicUrl : server;
+  const here = local.run && server && (server === local.url || server === local.publicUrl);
+  return here ? (local.localUrl ?? local.url ?? server) : server;
 };
+
+/** The workspace's agents on the web, each one's "Quem pensa" a click away (where an account is given to agents). */
+export const agentsPageUrl = (server: string, orgId: string) => `${server}/org/${encodeURIComponent(orgId)}/team`;
 
 /** The web's Android steps for a phone plugged into this computer (its connect dialog, live with this computer). */
 export const androidStepsUrl = (server: string, orgId: string, machineId: string) =>
@@ -53,9 +63,6 @@ export const iphoneStepsUrl = (server: string, orgId: string, machineId: string)
   `${server}/org/${encodeURIComponent(orgId)}/settings/devices/iphone-setup?computer=${encodeURIComponent(machineId)}`;
 
 // ── The iPhone setup ─────────────────────────────────────────────────────────
-
-/** Preferences opens the welcome window as the iPhone setup (read once by that window, then cleared). */
-export const IPHONE_SETUP_PREF = "iphoneSetup";
 
 export const IPHONE_SETUP_STEPS = [
   "xcode",
@@ -77,6 +84,7 @@ export const iphoneHere = (phones: readonly RunnerPhone[] | undefined) =>
 const PHONE_STEP: Partial<Record<string, IphoneSetupStep>> = {
   xcode_missing: "xcode",
   xcode_too_old: "xcode",
+  ios_behind_xcode: "helper",
   device_support: "tools",
   untrusted: "connected",
   locked: "connected",
@@ -99,11 +107,13 @@ const PHONE_STEP: Partial<Record<string, IphoneSetupStep>> = {
 /**
  * Where the setup stands: steps before the first undone one are done, that one is the Mac's to do (`active`) or the
  * person's (`needs`), the rest wait. The Mac's own steps come first; the iPhone's come from its reason, which turns
- * a step done by itself once the iPhone reports it. Null `setup`: still asking the Mac.
+ * a step done by itself once the iPhone reports it. Null `setup`: still asking the Mac. An iPhone restarting to turn
+ * Developer Mode on (`restarting`, `useIphoneRestart`) stays on that step, under way.
  */
 export function iphoneSteps(
   setup: ControlIphoneSetup | null,
   phone: RunnerPhone | null,
+  restarting = false,
 ): { states: Record<IphoneSetupStep, IphoneStepState>; current: IphoneSetupStep | null; done: number } {
   const reason = phone?.state === "ready" ? undefined : phone?.reason;
   const fromPhone = reason ? PHONE_STEP[reason] : undefined;
@@ -114,7 +124,7 @@ export function iphoneSteps(
   else if (setup.platform.state !== "installed" || fromPhone === "tools")
     [at, mac] = ["tools", setup.platform.state !== "failed"];
   else if (!setup.account || fromPhone === "account") at = "account";
-  else if (!phone) [at, mac] = ["connected", true];
+  else if (!phone) [at, mac] = [restarting ? "developerMode" : "connected", true];
   else if (fromPhone) [at, mac] = [fromPhone, fromPhone === "helper" && phone.state === "preparing"];
   else if (phone.state !== "ready") [at, mac] = ["helper", phone.state === "preparing"];
   const index = at ? IPHONE_SETUP_STEPS.indexOf(at) : IPHONE_SETUP_STEPS.length;

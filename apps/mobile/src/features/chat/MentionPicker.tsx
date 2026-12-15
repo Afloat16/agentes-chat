@@ -3,9 +3,9 @@ import { everyoneSuggestion } from "@agenteschat/client/lib/everyone";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, Text as RNText, StyleSheet, View } from "react-native";
+import { Text as RNText, StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
-import { Icon, OPTION_ROW, PressScale, Text, useTheme, useToast } from "@/ui";
+import { Icon, OPTION_ROW, PressScale, RowPressable, Text, useTheme, useToast } from "@/ui";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { type MentionOption, mentionOptions, splitMatch } from "./mentions";
@@ -34,9 +34,12 @@ export function MentionPicker({
   channelId,
   members,
   everyone = false,
+  onAgent,
 }: {
   query: string;
   pick: (handle: string) => void;
+  /** An agent picked: its id. */
+  onAgent?: (agentId: string) => void;
   channelId: string;
   /** The channel's members; null = no sections and no "Adicionar" (a DM). */
   members: ReadonlySet<string> | null;
@@ -62,7 +65,7 @@ export function MentionPicker({
       {
         onSuccess: () => {
           void qc.invalidateQueries({ queryKey: keys.roster(orgId, channelId) });
-          toast({ title: t("mobile.mention.added", { name: o.name }), agentId: o.id });
+          // No toast: the conversation's own line says who joined, for everyone.
           pick(o.handle);
         },
         onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
@@ -71,8 +74,8 @@ export function MentionPicker({
 
   return (
     <Animated.View
-      entering={reducedMotion ? undefined : FadeInDown.duration(160)}
-      exiting={reducedMotion ? undefined : FadeOut.duration(100)}
+      entering={reducedMotion ? undefined : CARD_IN}
+      exiting={reducedMotion ? undefined : CARD_OUT}
       accessibilityRole="list"
       accessibilityLabel={t("mobile.mention.list")}
       style={[
@@ -84,11 +87,11 @@ export function MentionPicker({
       ]}
     >
       {all ? (
-        <Pressable
+        <RowPressable
           onPress={() => pick(all)}
           accessibilityRole="button"
           accessibilityLabel={`@${all}, ${t("mentions.everyone")}`}
-          style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.sunken }]}
+          style={styles.row}
         >
           <View style={[styles.everyone, { backgroundColor: c.sunken }]}>
             <Icon name="members" size={14} color={c.ink2} />
@@ -102,7 +105,7 @@ export function MentionPicker({
               {t("mentions.everyone")}
             </Text>
           </Text>
-        </Pressable>
+        </RowPressable>
       ) : null}
       {options.map((o, i) => {
         const prev = options[i - 1];
@@ -118,11 +121,14 @@ export function MentionPicker({
                 {o.inChannel ? t("mobile.mention.inChannel") : t("mobile.mention.outside")}
               </Text>
             ) : null}
-            <Pressable
-              onPress={() => pick(o.handle)}
+            <RowPressable
+              onPress={() => {
+                if (o.type === "agent") onAgent?.(o.id);
+                pick(o.handle);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`${o.name}, @${o.handle}`}
-              style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.sunken }]}
+              style={styles.row}
             >
               {i > 0 && !heading ? <View style={[styles.divider, { backgroundColor: c.line2 }]} /> : null}
               <Face who={{ type: o.type, id: o.id }} size={FACE} />
@@ -154,7 +160,7 @@ export function MentionPicker({
                   </Text>
                 </PressScale>
               ) : null}
-            </Pressable>
+            </RowPressable>
           </Fragment>
         );
       })}
@@ -162,6 +168,9 @@ export function MentionPicker({
   );
 }
 
+/** The card comes in as the keys bring it and goes as they take it away: built once, never while it redraws. */
+const CARD_IN = FadeInDown.duration(160);
+const CARD_OUT = FadeOut.duration(100);
 /** A row's inset, its face and the gap to the name: the hairline above starts where the name does. */
 const INSET = 14;
 const FACE = OPTION_ROW.face;

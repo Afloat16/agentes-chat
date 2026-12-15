@@ -2,16 +2,20 @@ import type { Adapters } from "@agenteschat/adapters";
 import { type Config, connectorOAuthApps } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
+  type ActionServices,
   type AiStatusDeps,
+  baseUrlFor,
   type ConnectorTriggerDeps,
   closedRefusal,
   composioConnectorsOf,
   connectOverHttp,
   ForbiddenError,
   getMembership,
+  hostOrigin,
   MisconfiguredError,
   OrgDeletingError,
   orgStanding,
+  type RoutineDeps,
   type RoutineHookConfig,
   type RoutineHookDeps,
   requireAgentDetails,
@@ -21,6 +25,7 @@ import { OpenAPIHono, z } from "@hono/zod-openapi";
 import { createMiddleware } from "hono/factory";
 import { type Auth, type SessionUser, sessionUser, signInPageUrl } from "../../auth";
 import { apiError, errorResponse, validationHook } from "../../http/errors";
+import { trustedLoopbackOrigin } from "../../http/native-hosts";
 import type { Logger } from "../../logger";
 import type { AppExtras } from "./extras";
 
@@ -48,7 +53,7 @@ export const hookConfig = (config: Config): RoutineHookConfig => ({
 export const routineHookDeps = (deps: AppDeps): RoutineHookDeps => ({
   db: deps.db,
   hooks: hookConfig(deps.config),
-  keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+  keyWrappers: [deps.adapters.keyWrapper],
   rateLimiter: deps.adapters.rateLimiter,
   pubsub: deps.adapters.pubsub,
 });
@@ -58,7 +63,7 @@ export const routineConnectorDeps = (deps: AppDeps): ConnectorTriggerDeps => {
   const composio = composioConnectorsOf(deps.adapters.mail);
   return {
     db: deps.db,
-    keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+    keyWrappers: [deps.adapters.keyWrapper],
     oauthApps: connectorOAuthApps(deps.config),
     publicUrl: deps.config.PUBLIC_URL,
     http: deps.extras?.http,
@@ -68,10 +73,56 @@ export const routineConnectorDeps = (deps: AppDeps): ConnectorTriggerDeps => {
   };
 };
 
+/** What a routine's changes need from the server, as its page's route passes them. */
+export const routineDepsOf = (deps: AppDeps): RoutineDeps => ({
+  db: deps.db,
+  pubsub: deps.adapters.pubsub,
+  context: deps.extras?.context,
+  mail: deps.adapters.mail,
+  hooks: hookConfig(deps.config),
+  connectors: routineConnectorDeps(deps),
+});
+
+/** What the right hand's catalog actions need from the server, as each screen's route passes it (`ActionServices`). */
+export const actionServices = (deps: AppDeps): ActionServices => {
+  const connectors = routineConnectorDeps(deps);
+  return {
+    hooks: routineHookDeps(deps),
+    routines: { context: deps.extras?.context, mail: deps.adapters.mail, hooks: hookConfig(deps.config), connectors },
+    connectors,
+    mail: {
+      keyWrappers: connectors.keyWrappers,
+      mail: deps.adapters.mail,
+      publicUrl: deps.config.PUBLIC_URL,
+      resolveHost: deps.extras?.resolveHost,
+    },
+    ...(deps.extras?.artifacts ? { artifacts: deps.extras.artifacts } : {}),
+    hub: deps.extras?.sandbox?.machines?.hub ?? null,
+  };
+};
+
+/**
+ * Where a link for the person acting through this request points (ADR 0194): its registered host, else `PUBLIC_URL`.
+ * Without a trailing slash.
+ */
+export const requestBaseUrl = (deps: Pick<AppDeps, "db" | "config">, headers: Headers) =>
+  baseUrlFor(deps.db, deps.config.PUBLIC_URL, headers.get("host"));
+
+/**
+ * The server's own loopback origin when this request came to it while people use `PUBLIC_URL` (a native server,
+ * ADR 0265 §5), else null: what must come back to the origin it started at (an MCP server's sign-in and the callback's
+ * landing) goes there. Grants nothing: the Host only picks which of the server's own origins answers.
+ */
+export function requestLoopback(config: Config, headers: Headers): string | null {
+  const origin = trustedLoopbackOrigin(config);
+  return origin && headers.get("host")?.toLowerCase() === new URL(origin).host ? origin : null;
+}
+
 /** Allowed browser origins for state-changing requests and WebSocket upgrades. */
 export function allowedOrigins(config: Config): Set<string> {
   return new Set([
     new URL(config.PUBLIC_URL).origin,
+    ...(config.EXTRA_TRUSTED_ORIGINS ?? []),
     ...(config.NODE_ENV === "development" ? ["http://localhost:5173"] : []),
   ]);
 }
@@ -85,16 +136,23 @@ export function allowedOrigins(config: Config): Set<string> {
  */
 export const APP_CLIENT_HEADER = "x-agentes-client";
 export const MOBILE_CLIENT = "mobile";
+/** The phone app's version, on each of its requests (`appVersionOf`). */
+export const APP_VERSION_HEADER = "x-agentes-app-version";
+
+/** The phone app's version from its header, or null when absent or not shaped like one (`0.1.30`, `1.2.0-rc.1`). */
+export function appVersionOf(headers: Headers): string | null {
+  const version = headers.get(APP_VERSION_HEADER);
+  return version && /^[0-9A-Za-z.+-]{1,32}$/.test(version) ? version : null;
+}
 
 /**
  * CSRF rule for state-changing requests and WebSocket upgrades: with an
- * `Origin`, it must be one of ours; without one, only the phone app
- * (`X-Agentes-Client: mobile`) gets through. Either way the session still
- * comes from the cookie.
+ * `Origin`, it must be one of ours (`origins`, or this request's registered host's, `hostOrigin`); without one, only
+ * the phone app (`X-Agentes-Client: mobile`) gets through. Either way the session still comes from the cookie.
  */
-export function requestOriginAllowed(origins: Set<string>, headers: Headers): boolean {
+export async function requestOriginAllowed(db: Database, origins: Set<string>, headers: Headers): Promise<boolean> {
   const origin = headers.get("origin");
-  if (origin) return origins.has(origin);
+  if (origin) return origins.has(origin) || origin === (await hostOrigin(db, headers));
   return headers.get(APP_CLIENT_HEADER) === MOBILE_CLIENT;
 }
 
@@ -109,6 +167,10 @@ export function requestOriginAllowed(origins: Set<string>, headers: Headers): bo
  */
 export const MULTIPART_PATHS = [
   /\/organizations\/[^/]+\/artifacts(\/[^/]+)?\/files$/,
+  // A picture dropped on a live file (ADR 0196 §8).
+  /\/organizations\/[^/]+\/artifacts\/[^/]+\/assets$/,
+  // The app's picture of the place a comment points at in a picture, a video or a PDF (ADR 0208).
+  /\/organizations\/[^/]+\/artifacts\/[^/]+\/marks$/,
   /\/organizations\/[^/]+\/imports\/files$/,
   /\/organizations\/[^/]+\/channels\/[^/]+\/voice$/,
   /\/feedback\/files$/,
@@ -125,7 +187,7 @@ export function createAppRouter(deps: AppDeps) {
   // `requestOriginAllowed`) and be JSON (a plain HTML form can't send it).
   app.use("*", async (c, next) => {
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
-    if (!requestOriginAllowed(origins, c.req.raw.headers)) {
+    if (!(await requestOriginAllowed(deps.db, origins, c.req.raw.headers))) {
       return apiError(c, 403, "bad_origin", "Cross-origin request refused");
     }
     const type = c.req.header("content-type") ?? "";
@@ -197,11 +259,11 @@ export function agentDetailsGate(deps: Pick<AppDeps, "auth" | "db">) {
 
 /**
  * What a workspace being deleted still takes (ADR 0088 §7): restoring or deleting it, the person's own settings there,
- * their inbox and what they read, opening a DM it already has (`openDm` starts none then) and the payer's way to its
- * invoices and card (`billing-link`).
+ * their inbox and what they read, opening a DM it already has (`openDm` starts none then), the payer's way to its
+ * invoices and card (`billing-link`) and their move of its plan to another workspace (`plan-move`).
  */
 const OPEN_WHILE_DELETING =
-  /\/organizations\/[^/]+\/(?:deletion(?:\/code)?|me(?:\/.*)?|notification-prefs|notifications\/.+|(?:channels|threads)\/[^/]+\/read|dms|billing-link)$/;
+  /\/organizations\/[^/]+\/(?:deletion(?:\/code)?|me(?:\/.*)?|notification-prefs|notifications\/.+|(?:channels|threads)\/[^/]+\/read|dms|billing-link|plan-move)$/;
 
 /**
  * Before every route under a workspace: one being deleted reads as ever but changes nothing, so any write but leaving it
@@ -225,10 +287,10 @@ export function readOnlyWhileDeleting(deps: Pick<AppDeps, "auth" | "db">) {
   });
 }
 
-/** The sign-in page, coming back to this request's address once signed in. */
-export function signInPage(publicUrl: string, requestUrl: string) {
-  const { pathname, search } = new URL(requestUrl);
-  return signInPageUrl(publicUrl, { redirect: pathname + search });
+/** The sign-in page, coming back to this request's path once signed in (on the origin the browser asked). */
+export function signInPage(requestUrl: string) {
+  const { pathname, search } = new URL(requestUrl, "http://localhost");
+  return signInPageUrl({ redirect: pathname + search });
 }
 
 /**
@@ -236,10 +298,10 @@ export function signInPage(publicUrl: string, requestUrl: string) {
  * connecting): with none in this browser, the sign-in page first, and the return finishes once signed in. Never the
  * API's JSON 401 on screen.
  */
-export function signInFirst(auth: Auth, publicUrl: string) {
+export function signInFirst(auth: Auth) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const user = c.get("user") ?? (await sessionUser(auth, c.req.raw.headers));
-    if (!user) return c.redirect(signInPage(publicUrl, c.req.url), 302);
+    if (!user) return c.redirect(signInPage(c.req.url), 302);
     c.set("user", user);
     await next();
   });

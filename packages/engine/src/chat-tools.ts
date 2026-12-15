@@ -2,31 +2,37 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, count, desc, eq, isNull, or, schema, sql } from "@agenteschat/db";
 import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
-import { answersAgentsOnly } from "./consultations";
+import { channelNameIs, typedChannelName } from "./channels";
+import { answersAgentsOnly, askerSpeaksIn } from "./consultations";
 import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
 import { openPersonAgentDm } from "./dms";
 import { publishMessageCreated } from "./events";
-import { cutText } from "./format";
+import { cutText, firstName, looseName } from "./format";
 import type { GifMedia } from "./media";
 import type { AgentGifPoster } from "./media-tools";
 import { messageLink } from "./message-links";
-import {
-  insertMessage,
-  MAX_MESSAGE_LENGTH,
-  messageView,
-  unreachedAgents,
-  unreachedNote,
-  unreachedPeople,
-} from "./messages";
+import { insertMessage, messageView, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
-import { actingRoutineOfCall, personBehindCall } from "./requester";
+import { actingRoutineOfCall, personBehindCall, triggerPerson } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { isRoutineRoomKey } from "./routine-brief";
 import { personCanPost } from "./routine-state";
 import type { ArtifactLink } from "./run-tools";
 import { replyThreadOf } from "./runs";
 import { accountInUse } from "./standing";
+import { surfaceOn } from "./surfaces/config";
+import {
+  planSurfaceRelay,
+  queueSurfaceRelay,
+  RELAY_PER_PAIR_DAY,
+  RELAY_PER_RECIPIENT_DAY,
+  RELAY_PER_REQUESTER_DAY,
+  type RelayOutcome,
+  type RelayPlan,
+  relayLine,
+  relayOutcome,
+} from "./surfaces/relay";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { withWikiLinks } from "./wiki-links";
 import { movableRun, moveRun } from "./works";
@@ -51,19 +57,88 @@ const AGENTS_ONLY =
 
 /**
  * Why a message the agent sends elsewhere was sent: the message that asked (`fromMessageId`, in its thread
- * `fromThreadId`), so the agent's later runs there can quote it and link to it (`originNotes` in context.ts). Who
- * asked isn't on it: everyone there gets the message, and a request from a DM stays in that DM.
+ * `fromThreadId`), so the agent's later runs there can quote it and link to it (`originNotes` in context.ts), and the
+ * person who asked (`byUserId`), whom the apps name on it ("on behalf of …") so a reader never takes it for the agent's own
+ * words to them. What they said stays where they said it.
  */
-const origin = (ctx: ToolContext) => ({
+const origin = (ctx: ToolContext, byUserId: string | null) => ({
   fromChannelId: ctx.channelId,
   fromMessageId: ctx.triggerMessageId,
   fromThreadId: ctx.threadRootId,
+  ...(byUserId ? { byUserId } : {}),
+});
+
+/** How long `send_dm` waits for the outside chat's service to take a relay: it polls about once a second. */
+const RELAY_WAIT_MS = 15_000;
+
+/** What `send_dm` tells the agent became of `outside_chat`, so it tells the person who asked the truth. */
+function relayNote(name: string, relay: RelayPlan | null, outcome: RelayOutcome | null): string {
+  const chat = `${name}'s ${surfaceOn()?.name ?? "outside"} chat`;
+  if (!relay)
+    return ` It went only to the app: only a person's own words to the workspace's assistant can send it to ${chat}.`;
+  if ("refused" in relay) {
+    if (relay.refused === "unlinked") return ` ${name} has no linked chat you may reach, so it is only in the app.`;
+    if (relay.refused === "requester")
+      return ` It went only to the app: the person who asked may not post in this workspace, so it can't go to ${chat}.`;
+    const limit = {
+      pair_limit: `${RELAY_PER_PAIR_DAY} a day from the same person`,
+      recipient_limit: `${RELAY_PER_RECIPIENT_DAY} a day for each person`,
+      requester_limit: `${RELAY_PER_REQUESTER_DAY} a day from the same person to everyone`,
+    }[relay.refused];
+    return ` Not sent to ${chat}: the limit there (${limit}) is reached, so it is only in the app.`;
+  }
+  if (outcome === "sent") return ` It also went to ${chat}, as the message or as a notice there to open it.`;
+  if (outcome === "unsent") return ` ${chat} could not take it now, so it is only in the app.`;
+  return ` It is on its way to ${chat}: if it can't go, it stays in the app.`;
+}
+
+/**
+ * Whether the person behind the call asked for the relay in their own words (`triggerPerson`): never a token's, an AI
+ * app's, a forwarded or another agent's message. After the run read a page or an email, the message that asked must
+ * name the outside chat and the teammate (`to`), so a line in what it read can't be what sent it there.
+ */
+async function relayAsked(
+  ctx: ToolContext,
+  requester: string,
+  readOutside: boolean,
+  to: { name: string; handle: string | null; email: string },
+): Promise<boolean> {
+  const surface = surfaceOn();
+  const asked = surface ? await triggerPerson(ctx) : null;
+  if (!surface || asked?.id !== requester) return false;
+  return !readOutside || (textNames(asked.body, [surface.name]) && textNames(asked.body, personNames(to)));
+}
+
+/** `send_dm` as the right hand reads it while the server bridges an outside chat: it may reach the teammate there. */
+const withOutsideChat = (tool: ToolDefinition, surface: string): ToolDefinition => ({
+  ...tool,
+  inputSchema: {
+    ...tool.inputSchema,
+    properties: {
+      ...(tool.inputSchema.properties as Record<string, unknown>),
+      outside_chat: {
+        type: "boolean",
+        description: `true only when the person asked in so many words to reach them on ${surface} ("send it to her ${surface}"): it also goes to their linked ${surface} chat, under a line in their language saying who asked, so write only what to say. Never from habit or a guess. The result says where it went: tell the person exactly that.`,
+      },
+    },
+  },
 });
 
 /** Posting where the run already is: a reply. */
 const SAME_CONVERSATION = "That is this conversation: just reply.";
+/** `move_here` refused where a channel replies in threads (ADR 0214): the run's own, or the one it would move to. */
+const threadsOnlyText = (own: boolean, channel: string) =>
+  `${own ? "Agents reply in threads here: this work stays in the thread under the message that asked you" : `Agents reply in threads in #${channel}: no work moves to its top level`}. Post without \`move_here\`.`;
 
-/** `post_message`'s GIF, listed only when the agent may send one (`AgentGifPoster.offered`). */
+/**
+ * A run answering another agent, asked to post where that agent speaks (`askerSpeaksIn`): the agent that asked
+ * delivers its work there, so a post of its own would repeat it, and at the channel's top level even when the
+ * person asked in a thread. The agents' conversation already says so ("Don't also answer where … asked").
+ */
+const askerSpeaksThere = (channel: string) =>
+  `#${channel} is where the agent that asked you answers, with what you give it: put what you made in your answer (each file's artifact id) and post nothing there yourself.`;
+
+/** `post_message`'s and `send_dm`'s GIF, listed only when the agent may send one (`AgentGifPoster.offered`). */
 const GIF_PROPERTY = {
   type: "string",
   maxLength: 100,
@@ -73,7 +148,7 @@ const GIF_HELP =
   ' When someone (or the routine you run) asks for a GIF there, add one with `gif`: what it shows as a short search in English (e.g. "good night moon"), whatever language the conversation is in. It goes in the same message, with the text or alone. Never post a link to a GIF site instead.';
 
 /**
- * The GIF `post_message` posts for `search` in `channelId`, or what to tell the model when none goes: for a person's
+ * The GIF `post_message` or `send_dm` posts for `search` in `channelId`, or what to tell the model when none goes: for a person's
  * request or a routine whose creator is still there (`routine`: its creator asked for its posts, ADR 0091 addendum
  * 2026-11-09), never for a run nobody asked for, with GIFs on for the agent, found the way `send_gif` finds one.
  * Looked up before anything is posted or copied, so a failed search leaves nothing behind.
@@ -84,7 +159,7 @@ async function gifToPost(
   input: { search: unknown; requester: string | null; routine: boolean; channelId: string },
 ): Promise<{ gif: GifMedia } | { error: string }> {
   if (!input.requester && !input.routine) {
-    return { error: "Only a person's request or a routine posts a GIF: post the text alone." };
+    return { error: "Only a person's request or a routine sends a GIF: send the text alone." };
   }
   const found = poster
     ? await poster.find(ctx, input.search, `${ctx.runId}:${input.channelId}`, {
@@ -95,13 +170,13 @@ async function gifToPost(
   if ("gif" in found) return found;
   switch (found.none) {
     case "off":
-      return { error: "GIFs are off here: post the text alone, without `gif`." };
+      return { error: "GIFs are off here: send the text alone, without `gif`." };
     case "empty":
       return { error: 'Say what the GIF shows in a few English words, e.g. "good night".' };
     case "down":
-      return { error: "GIF search isn't answering right now: try again, or post without `gif`." };
+      return { error: "GIF search isn't answering right now: try again, or send it without `gif`." };
     case "not_found":
-      return { error: `No GIF found for "${found.query}". Try other words in English, or post without \`gif\`.` };
+      return { error: `No GIF found for "${found.query}". Try other words in English, or send it without \`gif\`.` };
   }
 }
 
@@ -114,9 +189,28 @@ export const plainName = (v: string) =>
     .trim()
     .replace(/^@/, "");
 
+/** Whether `text` names one of `names` as whole words, whatever the case, accents or punctuation around them. */
+export function textNames(text: string, names: (string | null)[]): boolean {
+  const spaced = (v: string) =>
+    ` ${plainName(v)
+      .replace(/[^\p{L}\p{N}_]+/gu, " ")
+      .trim()} `;
+  const words = spaced(text);
+  return names.some((n) => n && spaced(n).trim() !== "" && words.includes(spaced(n)));
+}
+
+/** What a person is named by in a message: full name, first name, @handle, email. */
+export const personNames = (p: { name: string; handle: string | null; email?: string }) => [
+  p.name,
+  p.name.split(/\s+/)[0] ?? "",
+  p.handle,
+  p.email ?? null,
+];
+
 /**
- * Who in the organization `who` names: their @handle, email, full name, or a first name only one person
- * has. Several: the agent asks which one. A blocked account or one waiting for its deletion is nobody, as for
+ * Who in the organization `who` names: their @handle, email, full name, or a first name. A first name nobody has as
+ * written also finds its other spellings (`looseName`: "Deborah" finds "Débora"), then the first names it starts
+ * (4 letters or more). Several: the agent asks which one. A blocked account or one waiting for its deletion is nobody, as for
  * `getMembership`; `includeBlocked` is for acting on their membership (removing them, changing their role).
  */
 export async function findMember(
@@ -140,7 +234,20 @@ export async function findMember(
     (p) => (p.handle && plainName(p.handle) === q) || plainName(p.email) === q || plainName(p.name) === q,
   );
   if (exact.length > 0) return exact;
-  return people.filter((p) => plainName(p.name).split(/\s+/)[0] === q.split(/\s+/)[0] && !q.includes(" "));
+  const loose = looseName(q);
+  if (q.includes(" ")) return people.filter((p) => looseName(p.name) === loose);
+  const first = (p: { name: string }) => plainName(firstName(p.name));
+  const named = people.filter((p) => first(p) === q);
+  if (named.length > 0) return named;
+  // An agent's name finds nobody by another spelling or a start: "Lodi" (an agent) never DMs "Lodiana".
+  const agents = await ctx.db
+    .select({ name: schema.agents.name, handle: schema.agents.handle })
+    .from(schema.agents)
+    .where(eq(schema.agents.orgId, ctx.orgId));
+  if (agents.some((a) => plainName(a.handle) === q || plainName(firstName(a.name)) === q)) return [];
+  const sounds = people.filter((p) => looseName(firstName(p.name)) === loose);
+  if (sounds.length > 0 || q.length < 4) return sounds;
+  return people.filter((p) => first(p).startsWith(q));
 }
 
 /** What `send_dm` does, as the model reads it. */
@@ -168,20 +275,22 @@ const SEND_DM_PERSONAL = {
 export function createChatToolSource(deps: {
   pubsub?: PubSub;
   artifacts: ArtifactDeps;
-  /** `post_message`'s GIF (`createAgentGifPoster`); absent: it has no `gif`. */
+  /** `post_message`'s and `send_dm`'s GIF (`createAgentGifPoster`); absent: they have no `gif`. */
   gif?: AgentGifPoster;
+  /** How long `send_dm` waits to tell what became of a relay to a teammate's outside chat (`relayOutcome`). */
+  relayWaitMs?: number;
 }): ToolSource {
   const tools: ToolDefinition[] = [
     {
       name: POST_MESSAGE_TOOL,
       description:
-        'Post a new message in another channel, e.g. "manda no #geral". `channel`: its name. `move_here`: asked to continue in a channel or out of a thread (its own channel too): your replies and background work go on at its top level, and a line here links there. Files: `artifact_ids`; one from a DM goes as a copy. Only channels the person who asked is in (when nobody asked, yours). Then say where you posted. For this conversation, just reply.',
+        'Post a new message in another channel, e.g. "manda no #geral". `channel`: its name. `move_here`: asked to continue in a channel or out of a thread (its own channel too): your replies and background work go on at its top level, and a line here links there. Files: `artifact_ids`; one from a DM goes as a copy. Only channels the person who asked is in (when nobody asked, yours). Then say where you posted. From a thread, its own channel posts at its top level.',
       scope: "",
       inputSchema: {
         type: "object",
         properties: {
           channel: { type: "string", minLength: 1, maxLength: 100 },
-          text: { type: "string", maxLength: MAX_MESSAGE_LENGTH },
+          text: { type: "string" },
           move_here: { type: "boolean" },
           artifact_ids: {
             type: "array",
@@ -203,15 +312,21 @@ export function createChatToolSource(deps: {
           // A routine posts where its creator can post, as itself: never with their files.
           const routine = requester ? null : await actingRoutineOfCall(ctx);
           const creator = routine?.creatorUserId ?? null;
-          const name = str(input.channel).trim().replace(/^#/, "").toLowerCase();
+          const name = typedChannelName(str(input.channel));
           const { channels, channelMembers } = schema;
           const [found] = await ctx.db
-            .select({ id: channels.id, name: channels.name, visibility: channels.visibility, dmKey: channels.dmKey })
+            .select({
+              id: channels.id,
+              name: channels.name,
+              visibility: channels.visibility,
+              dmKey: channels.dmKey,
+              replyInThreads: channels.replyInThreads,
+            })
             .from(channels)
             .where(
               and(
                 eq(channels.orgId, ctx.orgId),
-                eq(channels.name, name),
+                channelNameIs(name),
                 eq(channels.kind, "channel"),
                 isNull(channels.archivedAt),
               ),
@@ -240,15 +355,34 @@ export function createChatToolSource(deps: {
                 : "you are";
             return { content: `No channel #${name} that ${who} in.`, isError: true };
           }
+          const here = channel.id === ctx.channelId;
+          if (!here && (await askerSpeaksIn(ctx.db, ctx.orgId, ctx.runId, channel.id))) {
+            return { content: askerSpeaksThere(channel.name), isError: true };
+          }
           const moving = input.move_here === true;
           const [run] = await ctx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
-          const here = channel.id === ctx.channelId;
+          // A channel that replies in threads keeps a run there (ADR 0214): it never moves to a main timeline. A run
+          // under its own first message (ADR 0261) was asked in a main timeline: it moves like one.
+          const underOwnLine = async () =>
+            (
+              await ctx.db
+                .select({ id: schema.messages.id })
+                .from(schema.messages)
+                .where(
+                  and(
+                    eq(schema.messages.orgId, ctx.orgId),
+                    eq(schema.messages.id, ctx.threadRootId),
+                    sql`${schema.messages.meta} ? 'turnThread'`,
+                  ),
+                )
+            ).length > 0;
+          const keptHere = Boolean(run?.replyInThread) && !(moving && (await underOwnLine()));
+          const threadsOnly = keptHere || channel.replyInThreads;
+          if (moving && threadsOnly) return { content: threadsOnlyText(keptHere, channel.name), isError: true };
           const inThread = replyThreadOf(ctx) !== null;
-          const movable = (moving || (here && inThread)) && !!run && (await movableRun(ctx.db, run));
-          if (here && !(moving && inThread && movable)) {
-            const out = inThread && movable ? " To continue at this channel's top level instead, set `move_here`." : "";
-            return { content: `${SAME_CONVERSATION}${out}`, isError: true };
-          }
+          const movable = (moving || (here && inThread)) && !threadsOnly && !!run && (await movableRun(ctx.db, run));
+          // From a thread of the same channel, a post there is a new message at its top level: what was asked.
+          if (here && !inThread) return { content: SAME_CONVERSATION, isError: true };
           if (moving && !movable) {
             return { content: "This work stays where it is: post without `move_here`.", isError: true };
           }
@@ -316,7 +450,7 @@ export function createChatToolSource(deps: {
               ...(files.length > 0 ? { artifacts: files } : {}),
               // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
               ...(gif ? { media: gif } : {}),
-              postedFrom: origin(ctx),
+              postedFrom: origin(ctx, requester),
               ...(unreached.length > 0 ? { unreachedAgents: unreached } : {}),
               ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
               ...((await runReadOutsideById(ctx.db, ctx.orgId, ctx.runId)) ? { readOutside: true } : {}),
@@ -362,7 +496,7 @@ export function createChatToolSource(deps: {
         type: "object",
         properties: {
           person: { type: "string", minLength: 1, maxLength: 200 },
-          text: { type: "string", maxLength: MAX_MESSAGE_LENGTH },
+          text: { type: "string" },
           artifact_ids: {
             type: "array",
             items: { type: "string", minLength: 36, maxLength: 36 },
@@ -386,7 +520,10 @@ export function createChatToolSource(deps: {
           if (!requester && !creator) return { content: "Only a person's request can send a DM.", isError: true };
           const text = str(input.text).trim();
           const ids = [...new Set((Array.isArray(input.artifact_ids) ? input.artifact_ids : []).map(String))];
-          if (!text && ids.length === 0) return { content: "Give a text or files to send.", isError: true };
+          const gifAsked = str(input.gif).trim() !== "";
+          if (!text && ids.length === 0 && !gifAsked) {
+            return { content: "Give a text, files or a GIF to send.", isError: true };
+          }
           const matches = await findMember(ctx, str(input.person));
           if (matches.length === 0) {
             return { content: `No one called "${str(input.person)}" in this organization.`, isError: true };
@@ -415,6 +552,18 @@ export function createChatToolSource(deps: {
           }
           const dm = await openPersonAgentDm(ctx.db, ctx.orgId, to.userId, ctx.agentId);
           if (dm.id === ctx.channelId) return { content: SAME_CONVERSATION, isError: true };
+          // Found before any file is copied or anything is sent, as post_message finds its GIF.
+          let gif: GifMedia | null = null;
+          if (gifAsked) {
+            const found = await gifToPost(deps.gif, ctx, {
+              search: input.gif,
+              requester,
+              routine: routine !== null,
+              channelId: dm.id,
+            });
+            if ("error" in found) return { content: found.error, isError: true };
+            gif = found.gif;
+          }
           // Files are brought as post_message brings them: the same file when the DM can see it, a copy from
           // another DM or a private channel the person who asked is in. A routine has no requester, so it sends
           // only files from its own room, never ones from its creator's conversations.
@@ -444,21 +593,65 @@ export function createChatToolSource(deps: {
             body: text,
           });
           const missed = await unreachedPeople(ctx.db, { orgId: ctx.orgId, channelId: dm.id, body: text });
+          const readOutside = await runReadOutsideById(ctx.db, ctx.orgId, ctx.runId);
+          // Asked to reach them on the outside chat (ADR 0187 §13): only the right hand, only in the person's own words
+          // (`relayAsked`), so a page, an email, a forwarded message or another agent can't send it there.
+          const relay: RelayPlan | null =
+            input.outside_chat === true &&
+            requester &&
+            (await relayAsked(ctx, requester, readOutside, to)) &&
+            (await isRightHandId(ctx.db, ctx.orgId, ctx.agentId))
+              ? await planSurfaceRelay(ctx.db, { orgId: ctx.orgId, requesterId: requester, recipientId: to.userId })
+              : null;
+          const [asker] =
+            relay && requester
+              ? await ctx.db
+                  .select({ name: schema.users.name })
+                  .from(schema.users)
+                  .where(eq(schema.users.id, requester))
+              : [];
           const message = await insertMessage(ctx.db, {
             orgId: ctx.orgId,
             channelId: dm.id,
             threadId: null,
             author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: run?.hop ?? 0 },
-            body: text,
+            body: relay && asker ? `${relayLine(relay.locale, asker.name)}${text ? `\n\n${text}` : ""}` : text,
             // Started by the agent on someone's behalf: the person is notified (an agent's reply isn't).
             meta: {
               ...(files.length > 0 ? { artifacts: files } : {}),
-              agentDm: origin(ctx),
+              // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
+              ...(gif ? { media: gif } : {}),
+              // Sent to the person who asked: nobody else to name.
+              agentDm: origin(ctx, requester === to.userId ? null : requester),
               ...(unreached.length > 0 ? { unreachedAgents: unreached } : {}),
               ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
-              ...((await runReadOutsideById(ctx.db, ctx.orgId, ctx.runId)) ? { readOutside: true } : {}),
+              ...(readOutside ? { readOutside: true } : {}),
+              // On every send asked for the outside chat, so one refused stays in the app even while the teammate's DM
+              // is on the surface (`queueSurfaceDelivery`). The name only on one that may go: the service's notice
+              // names who the message's own line names, as it was sent.
+              ...(input.outside_chat === true
+                ? {
+                    surfaceRelay: {
+                      byUserId: requester,
+                      ...(relay && "linkId" in relay && asker ? { name: asker.name } : {}),
+                    },
+                  }
+                : {}),
             },
           });
+          const queued =
+            relay && "linkId" in relay && requester
+              ? await queueSurfaceRelay(ctx.db, {
+                  orgId: ctx.orgId,
+                  linkId: relay.linkId,
+                  requesterId: requester,
+                  recipientId: to.userId,
+                  message,
+                })
+              : null;
+          const deliveryId = queued && "deliveryId" in queued ? queued.deliveryId : null;
+          const relayed: RelayPlan | null =
+            queued && "refused" in queued && relay ? { refused: queued.refused, locale: relay.locale } : relay;
           await enqueue(ctx.db, {
             orgId: ctx.orgId,
             kind: "notifications.message",
@@ -473,9 +666,11 @@ export function createChatToolSource(deps: {
             target: { type: "message", id: message.id },
             details: {
               toUserId: to.userId,
+              ...(relayed ? { outsideChat: "linkId" in relayed ? "queued" : relayed.refused } : {}),
               fromChannelId: ctx.channelId,
               requesterUserId: requester,
               artifactIds: files.map((f) => f.id),
+              ...(gif ? { gifId: gif.id } : {}),
               ...(routine ? { routineId: routine.routineId, creatorUserId: creator } : {}),
             },
           });
@@ -484,8 +679,16 @@ export function createChatToolSource(deps: {
             if (view) await publishMessageCreated(deps.pubsub, view);
           }
           const note = unreachedNote(unreached, `your DM with ${to.name}`, false, missed, routine !== null);
+          const outside =
+            input.outside_chat === true
+              ? relayNote(
+                  to.name,
+                  relayed,
+                  deliveryId ? await relayOutcome(ctx.db, deliveryId, deps.relayWaitMs ?? RELAY_WAIT_MS) : null,
+                )
+              : "";
           return {
-            content: `Sent to ${to.name} in your DM with them${files.length > 0 ? ` with ${files.length} file(s)` : ""}: ${messageLink(ctx.orgId, message)}. Tell the person who asked.${note ? ` ${note}` : ""}`,
+            content: `Sent to ${to.name} in your DM with them${gif ? " with a GIF" : ""}${files.length > 0 ? ` with ${files.length} file(s)` : ""}: ${messageLink(ctx.orgId, message)}.${outside} Tell the person who asked.${note ? ` ${note}` : ""}`,
             data: { message: { id: message.id, channelId: dm.id } },
           };
         } catch (error) {
@@ -494,22 +697,33 @@ export function createChatToolSource(deps: {
       },
     },
   ];
-  const [postMessage, ...others] = tools as [ToolDefinition, ...ToolDefinition[]];
-  // The same tool with `gif` where the agent may send one (for a person or a routine); the call checks again.
-  const postWithGif: ToolDefinition = {
-    ...postMessage,
-    description: `${postMessage.description}${GIF_HELP}`,
-    inputSchema: {
-      ...postMessage.inputSchema,
-      properties: { ...(postMessage.inputSchema.properties as Record<string, unknown>), gif: GIF_PROPERTY },
-    },
-  };
+  // The same tools with `gif` where the agent may send one (for a person or a routine); the call checks again.
+  const withGif = (tool: ToolDefinition): ToolDefinition =>
+    tool.name === POST_MESSAGE_TOOL || tool.name === SEND_DM_TOOL
+      ? {
+          ...tool,
+          description: `${tool.description}${GIF_HELP}`,
+          inputSchema: {
+            ...tool.inputSchema,
+            properties: { ...(tool.inputSchema.properties as Record<string, unknown>), gif: GIF_PROPERTY },
+          },
+        }
+      : tool;
+  const toolsWithGif = tools.map(withGif);
+  const personalWithGif = { [SEND_DM_TOOL]: `${SEND_DM_PERSONAL[SEND_DM_TOOL]}${GIF_HELP}` };
   return {
     name: "chat",
     tools: async (ctx) => {
       const gif = ctx.runId && deps.gif ? await deps.gif.offered(ctx) : false;
+      const surface = surfaceOn();
+      const listed = gif ? toolsWithGif : tools;
+      // The right hand alone may reach a teammate's linked outside chat (ADR 0187 §13), and only while there is one.
+      const own =
+        surface && (await isRightHandId(ctx.db, ctx.orgId, ctx.agentId))
+          ? listed.map((tool) => (tool.name === SEND_DM_TOOL ? withOutsideChat(tool, surface.name) : tool))
+          : listed;
       // A personal workspace (ADR 0159): the people here are the person and maybe their family.
-      return inWorkspaceWords(ctx.db, ctx.orgId, [gif ? postWithGif : postMessage, ...others], SEND_DM_PERSONAL);
+      return inWorkspaceWords(ctx.db, ctx.orgId, own, gif ? personalWithGif : SEND_DM_PERSONAL);
     },
   };
 }
@@ -519,11 +733,12 @@ const REACT_LOOKBACK = 50;
 
 /**
  * The run's conversation, newest first, with who wrote each message as the agent sees them: its thread when the run
- * is in one (`threadRootId` is the root), else the channel's main timeline. `id`: that one message only.
+ * is in one (`threadRootId` is the root) or answers under its trigger (ADR 0214), else the channel's main timeline.
+ * `id`: that one message only.
  */
 function conversationMessages(ctx: ToolContext, id?: string) {
   const m = schema.messages;
-  const inThread = ctx.threadRootId !== ctx.triggerMessageId;
+  const inThread = ctx.threadRootId !== ctx.triggerMessageId || ctx.replyInThread === true;
   return ctx.db
     .select({
       id: m.id,
@@ -599,7 +814,7 @@ export function createReactToolSource(deps: { pubsub?: PubSub }): ToolSource {
   const tool: ToolDefinition = {
     name: REACT_TOOL,
     description:
-      'React with one emoji instead of replying, when a message only acknowledges or thanks ("valeu", "ok, pode seguir"), or when asked to react. Reacts to the message you answer; for another one, `to` its author ("@caio", "Ana"), plus `quote` (a few of its words) if not their latest. Then end with no text. Never react and also reply.',
+      'React with one emoji instead of replying, when a message only acknowledges or thanks ("valeu", "perfeito"), or when asked to react. Reacts to the message you answer; for another one, `to` its author ("@caio", "Ana"), plus `quote` (a few of its words) if not their latest. Then end with no text. Never react and also reply.',
     scope: "",
     inputSchema: {
       type: "object",

@@ -11,9 +11,13 @@ import {
   ASK_IN_CHAT,
   type CommandProfile,
   type CommandScope,
+  commandCall,
+  homeSecretBashRules,
   INLINE_CODE_DENY_RULES,
   localVerdict,
   MISSION_DENY_RULES,
+  maskKeyShapes,
+  outboundCallProblem,
   PUSH_ASK_RULES,
   SECRET_BASH_DENY_RULES,
   SECRET_READ_DENY_RULES,
@@ -34,6 +38,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { commandApproval, lonePush, pushesOwnBranches, pushThroughProxy } from "./command-gate";
 import { RUNNER_VERSION } from "./errors";
+import { type LocalSpawn, serveLocal, toolPrefixOf } from "./local-mcp";
 
 /**
  * The local `agentes` MCP server of a mission task (protocol 5, ADR 0029).
@@ -88,14 +93,44 @@ export interface McpTaskInfo {
    */
   idle?: boolean;
   /**
+   * The agent a brain process thinks for: between turns its list is the one this agent's last run got, so a process
+   * started before its first turn (`brain.warm`) lists the agent's tools, as its turn will, not the fixed mission ones.
+   */
+  agentId?: string;
+  /**
    * A CLI with the delegated profile: Claude Code's own tools, served here (`delegated-tools.ts`). Its relay opens a
    * `session`, the only way to them; every other executor's list and calls stay as they are.
    */
   delegated?: DelegatedSurface;
+  /** A brain process's local MCP servers with Vault keys (`relay-local`), by name: the runner starts them. */
+  local?: Map<string, LocalSpawn>;
 }
 
 /** One block of a tool's result (MCP `content`). */
-export type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+export type McpContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string }
+  /** A PDF a tool returned, as an embedded resource: the CLIs keep it as a file their own reader opens. */
+  | { type: "resource"; resource: { uri: string; mimeType: string; blob: string } };
+
+/** A picture or a PDF in a server tool's answer (`MCP_IMAGES_PROTOCOL`), base64. */
+export type McpImage = { mediaType: string; data: string; name?: string };
+
+/** A server tool's pictures as MCP content: images as `image`, a PDF as an embedded `resource`. */
+export function mcpImageContent(images: readonly McpImage[]): McpContent[] {
+  return images.map((i) =>
+    i.mediaType === "application/pdf"
+      ? {
+          type: "resource" as const,
+          resource: {
+            uri: `agentes://file/${encodeURIComponent(i.name ?? "file.pdf")}`,
+            mimeType: i.mediaType,
+            blob: i.data,
+          },
+        }
+      : { type: "image" as const, data: i.data, mimeType: i.mediaType },
+  );
+}
 export type McpToolResult = { content: McpContent[]; isError: boolean };
 
 /** What `delegated-tools.ts` serves on a session. */
@@ -170,9 +205,10 @@ export interface IpcRequest {
   args: Record<string, unknown>;
   /**
    * `list`: the tools this task (or run) may use (`tool` and `args` unused). `session`: a delegated CLI's relay (the
-   * rest of the connection is MCP itself, `runMcpRelay`). Default: a call.
+   * rest of the connection is MCP itself, `runMcpRelay`). `local`: a brain process's local MCP server named `tool`,
+   * which the runner starts with its Vault keys (the rest of the connection is that server's MCP). Default: a call.
    */
-  kind?: "call" | "list" | "session";
+  kind?: "call" | "list" | "session" | "local";
 }
 
 /**
@@ -180,14 +216,38 @@ export interface IpcRequest {
  * answer. `memo`: a list the daemon answers again by itself for the same run (`LIST_MEMO_MS`), so asking often is free.
  */
 export type IpcReply =
-  | { ok: true; text: string; tools?: McpToolInfo[]; memo?: boolean }
+  | { ok: true; text: string; images?: McpImage[]; tools?: McpToolInfo[]; memo?: boolean }
   | { ok: false; error: string; transient?: boolean; idle?: boolean };
+
+/** A frame's pictures, when each is one (anything else in their place is dropped). */
+const validImages = (v: unknown): v is McpImage[] =>
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every((i) => typeof i === "object" && i !== null && typeof i.mediaType === "string" && typeof i.data === "string");
 
 /** What a tool name may look like (the Tool Gateway's rule). */
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /** The pseudo tool name of a list request (in pending and resend bookkeeping). */
 const LIST = "tools/list";
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The arguments a listed tool's schema requires (none for an unknown tool or a schema without `required`). */
+function requiredArgs(tool: { inputSchema: unknown } | undefined): string[] {
+  const schema = tool?.inputSchema;
+  const required = isRecord(schema) ? schema.required : undefined;
+  return Array.isArray(required) ? required.filter((r): r is string => typeof r === "string") : [];
+}
+
+/**
+ * A call that arrives with no arguments, most often a very long input (a big file write) cut off on the way: passing
+ * `{}` on would answer with a confusing "missing field" from deep inside the tool, and the agent can't tell why.
+ */
+export function noArgumentsError(tool: string, required: readonly string[]) {
+  const needs = required.length > 0 ? ` with ${required.join(", ")}` : " with its arguments";
+  return `${tool} arrived with no arguments: the input was probably cut off on the way. Nothing was done. Call it again${needs}.`;
+}
 
 /** A listed tool as the server sent it (anything else is dropped). */
 function isToolInfo(v: unknown): v is McpToolInfo {
@@ -270,14 +330,27 @@ export class McpBridge {
   private readonly waiting = new Map<string, { frame: RunnerFrame; tool: string }>();
   /** The list each MCP process got last (by its task or process id), for the run it was for. */
   private readonly lists = new Map<string, { run: string; at: number; reply: IpcReply }>();
+  /** The list each agent's brain run got last (`McpTaskInfo.agentId`), most recent last. */
+  private readonly agentLists = new Map<string, IpcReply>();
+  /** Each MCP process's list on its way from the server, for the run it was asked for (`runList`). */
+  private readonly listing = new Map<string, { run: string; reply: Promise<IpcReply> }>();
 
   constructor(
     private readonly opts: {
       socketPath: string;
       /** The task's MCP token and state (from the task journal). */
       task: (taskId: string) => McpTaskInfo | null;
+      /**
+       * A tool call of `taskId`'s starts being relayed (+1) or got its answer (-1): a brain process waits on us
+       * meanwhile, so its turn's silence isn't its own (`BrainManager.bridgeCall`).
+       */
+      onCall?: (taskId: string, delta: 1 | -1) => void;
+      /** A list ask of `taskId`'s, made at `at`, was answered in `ms` (`BrainManager.bridgeList`). */
+      onList?: (taskId: string, at: number, ms: number) => void;
       log?: (line: string) => void;
       callTimeoutMs?: number;
+      /** Tests: `LAST_LIST_AFTER_MS`. */
+      lastListAfterMs?: number;
     },
   ) {}
 
@@ -395,7 +468,11 @@ export class McpBridge {
     if (!p) return;
     clearTimeout(p.timer);
     this.pending.delete(frame.callId);
-    p.resolve(frame.ok ? { ok: true, text: String(frame.text ?? "") } : { ok: false, error: frame.error.message });
+    p.resolve(
+      frame.ok
+        ? { ok: true, text: String(frame.text ?? ""), ...(validImages(frame.images) ? { images: frame.images } : {}) }
+        : { ok: false, error: frame.error.message },
+    );
   }
 
   /** The server's answer to a list (protocol 8). */
@@ -420,37 +497,34 @@ export class McpBridge {
     }
     if (!info.running) {
       // A brain process between turns: its background refresh waits for the next turn, quietly.
-      if (info.idle)
+      if (info.idle) {
+        const last = req.kind === "list" && info.agentId ? this.agentLists.get(info.agentId) : undefined;
+        if (last) return last;
         return { ok: false, error: "No turn is running right now. Try again in your next turn.", idle: true };
+      }
       return { ok: false, error: "This task has ended." };
     }
     if (req.kind === "list") {
       // An older server gave no token: the fixed mission tools.
       if (!info.serverToken) return { ok: true, text: "", tools: [...MISSION_MCP_TOOLS] };
-      // Each MCP process asks every second: the same run's list is answered here, the server asked for a new run
-      // (a brain process's next turn) or once the last answer is `LIST_MEMO_MS` old.
-      const run = `${info.runId ?? taskId}:${info.serverToken}`;
-      const now = Date.now();
-      const last = this.lists.get(taskId);
-      if (last && last.run === run && now - last.at < LIST_MEMO_MS) return last.reply;
-      const callId = randomBytes(12).toString("hex");
-      const reply = await this.relayAndWait(
-        callId,
-        LIST,
-        { type: "mcp.list", callId, taskId: info.runId ?? taskId, token: info.serverToken },
-        true,
-      );
-      if (!reply.ok) return reply;
-      for (const [id, l] of this.lists) if (now - l.at >= LIST_MEMO_MS) this.lists.delete(id);
-      const kept: IpcReply = { ...reply, memo: true };
-      this.lists.set(taskId, { run, at: now, reply: kept });
-      return kept;
+      const at = Date.now();
+      const fresh = this.runList(taskId, info, info.serverToken);
+      // A starting Claude Code says it is ready only once it has our list: past a short wait it starts with the agent's
+      // last one, and the run's own is announced when it lands (the server checks every call anyway).
+      const last = info.agentId ? this.agentLists.get(info.agentId) : undefined;
+      const waitMs = this.opts.lastListAfterMs ?? LAST_LIST_AFTER_MS;
+      const reply = await (last
+        ? Promise.race([fresh, new Promise<IpcReply>((resolve) => setTimeout(() => resolve(last), waitMs).unref?.())])
+        : fresh);
+      this.opts.onList?.(taskId, at, Date.now() - at);
+      return reply;
     }
     const tool = typeof req.tool === "string" ? req.tool.slice(0, 64) : "";
     // A bridge (server token): any tool the server lists; the server decides. Else the fixed mission tools.
     const known = info.serverToken ? TOOL_NAME.test(tool) : MISSION_MCP_TOOLS.some((t) => t.name === tool);
     if (!known) return { ok: false, error: `Unknown tool ${tool}` };
-    const given = req.args && typeof req.args === "object" && !Array.isArray(req.args) ? req.args : {};
+    if (!isRecord(req.args)) return { ok: false, error: noArgumentsError(tool, []) };
+    const given = req.args;
     if (JSON.stringify(given).length > MCP_ARGS_MAX_CHARS) {
       return {
         ok: false,
@@ -486,7 +560,55 @@ export class McpBridge {
       args,
       ...(info.serverToken ? { token: info.serverToken } : {}),
     };
-    return this.relayAndWait(callId, tool, frame, !info.runId || RESEND_SAFE.has(tool));
+    this.opts.onCall?.(taskId, 1);
+    try {
+      return await this.relayAndWait(callId, tool, frame, !info.runId || RESEND_SAFE.has(tool));
+    } finally {
+      this.opts.onCall?.(taskId, -1);
+    }
+  }
+
+  /**
+   * A brain process's run started (`BrainManager`): its list is asked now, while its CLI starts, so the CLI's own ask
+   * finds it here or on its way instead of waiting for the server from then on.
+   */
+  prefetch(taskId: string) {
+    const info = this.opts.task(taskId);
+    if (info?.running && info.serverToken) void this.runList(taskId, info, info.serverToken);
+  }
+
+  /**
+   * The run's list: answered here for the same run (each MCP process asks every second) until `LIST_MEMO_MS` old, one
+   * ask on its way shared, else asked from the server.
+   */
+  private runList(taskId: string, info: McpTaskInfo, token: string): Promise<IpcReply> {
+    const run = `${info.runId ?? taskId}:${token}`;
+    const now = Date.now();
+    const last = this.lists.get(taskId);
+    if (last && last.run === run && now - last.at < LIST_MEMO_MS) return Promise.resolve(last.reply);
+    const asked = this.listing.get(taskId);
+    if (asked?.run === run) return asked.reply;
+    const callId = randomBytes(12).toString("hex");
+    const reply = this.relayAndWait(
+      callId,
+      LIST,
+      { type: "mcp.list", callId, taskId: info.runId ?? taskId, token },
+      true,
+    ).then((r) => {
+      if (this.listing.get(taskId)?.reply === reply) this.listing.delete(taskId);
+      if (!r.ok) return r;
+      for (const [id, l] of this.lists) if (now - l.at >= LIST_MEMO_MS) this.lists.delete(id);
+      const kept: IpcReply = { ...r, memo: true };
+      this.lists.set(taskId, { run, at: now, reply: kept });
+      if (info.agentId) {
+        this.agentLists.delete(info.agentId);
+        this.agentLists.set(info.agentId, kept);
+        if (this.agentLists.size > AGENT_LISTS_KEPT) this.agentLists.delete(this.agentLists.keys().next().value ?? "");
+      }
+      return kept;
+    });
+    this.listing.set(taskId, { run, reply });
+    return reply;
   }
 
   private relayAndWait(callId: string, tool: string, frame: RunnerFrame, resend: boolean) {
@@ -541,12 +663,34 @@ export class McpBridge {
         this.session(socket, req, rest);
         return;
       }
+      if (req.kind === "local") {
+        socket.off("data", onData);
+        this.local(socket, req, rest);
+        return;
+      }
       void this.handle(req).then((reply) => {
         if (reply.ok === false && !reply.idle) this.opts.log?.(`mcp ${String(req.tool)} refused: ${reply.error}`);
         socket.end(`${JSON.stringify(reply)}\n`);
       });
     };
     socket.on("data", onData);
+  }
+
+  /**
+   * A brain process's local server with Vault keys (ADR 0144 addendum 2026-12-02): started here, in the agent's
+   * folder, with the keys in its environment only; what it answers goes back with their values hidden.
+   */
+  private local(socket: Socket, req: IpcRequest, rest: string) {
+    const info = typeof req.taskId === "string" ? this.opts.task(req.taskId) : null;
+    const def = typeof req.tool === "string" ? info?.local?.get(req.tool) : undefined;
+    if (!info || !def || typeof req.token !== "string" || !sameToken(info.token, req.token)) {
+      this.opts.log?.(`mcp local ${String(req.tool)} refused: no such server for this process`);
+      socket.end(`${JSON.stringify({ ok: false, error: "Not allowed: no such MCP server for this process." })}\n`);
+      return;
+    }
+    this.sessions.add(socket);
+    socket.once("close", () => this.sessions.delete(socket));
+    serveLocal(socket, def, info.cwd ?? os.homedir(), rest);
   }
 
   /** A delegated CLI's relay: from here on the connection is MCP, served in this process, as the agent. */
@@ -656,16 +800,20 @@ export const ALWAYS_LOADED: ReadonlySet<string> = new Set([
   "react",
   "ask_user",
   "ask_choices",
+  // The line before slow work (ADR 0207): in hand from the first round. The server also marks it `upFront`.
+  "say_now",
   "request_approval",
   "remember",
   "update_memory",
   "forget",
   "save_how_to",
+  "notebook_write",
   "search_context",
   "load_skill",
   "update_skill",
   "read_wiki_page",
   "search_wiki",
+  "product_help",
   "ask_agent",
   "tell_agent",
   "follow_up",
@@ -685,6 +833,15 @@ type JsonRpcId = string | number | null;
 export type ToolCaller = (tool: string, args: Record<string, unknown>) => Promise<IpcReply>;
 /** The run's tools as the bridge knows them now (protocol 8). */
 export type ToolLister = () => Promise<readonly McpToolInfo[]>;
+
+/** Agents whose last list the daemon keeps for their brain processes between turns (`McpBridge.agentLists`). */
+const AGENT_LISTS_KEPT = 200;
+
+/**
+ * How long a list ask waits for the server before the agent's last list answers it (`McpBridge.handle`). Claude Code
+ * holds its ready line (`system/init`) until our list comes, so a slow server would add its whole time to the start.
+ */
+export const LAST_LIST_AFTER_MS = 500;
 
 /** How long the MCP process trusts its list before asking again (a `tools/list` within this is answered locally). */
 export const TOOLS_CACHE_MS = 30_000;
@@ -715,6 +872,8 @@ export class McpToolCache {
   private asking: Promise<boolean> | null = null;
   /** The daemon answered the last ask by itself (between turns, or the same run's list): asking often is free. */
   local = false;
+  /** The executor was handed the fixed mission tools for want of a list: the first real one is announced. */
+  fellBack = false;
 
   constructor(
     private readonly fetch: () => Promise<IpcReply>,
@@ -729,7 +888,9 @@ export class McpToolCache {
     const now = (this.opts.now ?? Date.now)();
     if (this.list && now - this.loadedAt < (this.opts.ttlMs ?? TOOLS_CACHE_MS)) return this.list;
     await this.refresh();
-    return this.list ?? MISSION_MCP_TOOLS;
+    if (this.list) return this.list;
+    this.fellBack = true;
+    return MISSION_MCP_TOOLS;
   }
 
   /** Asks the server; true when the list differs from the one before (not on the first load). */
@@ -748,7 +909,8 @@ export class McpToolCache {
     if (idle) this.loadedAt = 0;
     if (!reply?.ok || !reply.tools) return false;
     const key = JSON.stringify(reply.tools);
-    const changed = this.list !== null && key !== this.key;
+    const changed = (this.list !== null && key !== this.key) || this.fellBack;
+    this.fellBack = false;
     this.list = reply.tools;
     this.key = key;
     this.loadedAt = (this.opts.now ?? Date.now)();
@@ -848,21 +1010,34 @@ export async function handleMcpMessage(
       // kept-alive one), and the server runs any tool the agent may use, or says why not and what to call instead.
       const served = Boolean(list) && !context.local;
       if (!served && !tools.some((t) => t.name === name)) return rpcError(id, -32602, `Unknown tool: ${name}`);
-      const args =
-        typeof params.arguments === "object" && params.arguments !== null && !Array.isArray(params.arguments)
-          ? (params.arguments as Record<string, unknown>)
-          : {};
+      const args = isRecord(params.arguments) ? params.arguments : {};
       // Claude Code's permission prompt: always an answer it understands (allow or deny JSON), never an error.
       if (name === PERMISSION_TOOL) {
-        const answer = await permissionPrompt(args, call, { ...(scope ? { scope } : {}), profile, ...context });
+        const answer = await permissionPrompt(args, call, { ...(scope ? { scope } : {}), profile, ...context }).catch(
+          (err): PermissionAnswer => ({
+            behavior: "deny",
+            message: `This command couldn't be checked (${String(err).slice(0, 200)}). Run it another way, or split it into simpler steps.`,
+          }),
+        );
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(answer) }] } };
+      }
+      const required = requiredArgs(tools.find((t) => t.name === name));
+      if (required.length > 0 && Object.keys(args).length === 0) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: { content: [{ type: "text", text: noArgumentsError(name, required) }], isError: true },
+        };
       }
       const reply = await call(name, args);
       return {
         jsonrpc: "2.0",
         id,
         result: {
-          content: [{ type: "text", text: reply.ok ? reply.text : reply.error }],
+          content: [
+            { type: "text", text: reply.ok ? reply.text : reply.error },
+            ...(reply.ok && reply.images ? mcpImageContent(reply.images) : []),
+          ],
           isError: !reply.ok,
         },
       };
@@ -902,7 +1077,7 @@ type McpContext = PromptContext & { delegated?: DelegatedSurface };
  * the runner asks the same for each of Codex's command and file approvals (ADR
  * 0053 §3): one decision for both. First what the computer decides by itself
  * (`localVerdict`): deny-list commands and secrets are refused at once (never
- * shown to anyone); plain reads (`ls` of any folder, read-only git, a GET with
+ * shown to anyone; the server is told, for the run's steps); plain reads (`ls` of any folder, read-only git, a GET with
  * curl in a work turn) are allowed at once, with no card and nothing posted;
  * in a `plan` turn everything else is refused. Then pushes, read with git
  * (`commandApproval`): one that waits for a person is refused here with why
@@ -938,16 +1113,28 @@ export async function permissionPrompt(
   const verdict = localVerdict(toolName, input, opts.scope, opts.profile ?? "work", how);
   // A background task's executor has no run_code to be pointed to: it keeps "stop and say so".
   const said = (message: string) => (opts.asks === "never" && !opts.task ? unaskedMessage(message) : message);
-  if (verdict?.behavior === "deny") return { behavior: "deny", message: said(verdict.message) };
+  const asked = {
+    tool_name: toolName.slice(0, 64),
+    input,
+    ...(typeof args.tool_use_id === "string" ? { tool_use_id: args.tool_use_id.slice(0, 128) } : {}),
+    ...(opts.scope ? { scope: opts.scope } : {}),
+  };
+  if (verdict?.behavior === "deny") {
+    const message = said(verdict.message);
+    reportRefusal(call, asked, { code: verdict.code, message });
+    return { behavior: "deny", message };
+  }
   if (verdict?.behavior === "allow") return { behavior: "allow", updatedInput: input };
-  if (toolName === "Bash" && typeof input.command === "string") {
+  // Pushes, by any tool that runs a command (PowerShell's too).
+  const command = commandCall(toolName, input)?.command;
+  if (command !== undefined) {
     const own = opts.branches ?? [];
     const cwd = opts.scope?.cwd ?? null;
-    const held = await commandApproval(input.command, { cwd, own, how, script: true });
+    const held = await commandApproval(command, { cwd, own, how, script: true });
     if (held) return { behavior: "deny", message: held.never ? held.message : said(held.message) };
     // A push alone to its own branches, or through our git proxy (which decides someone else's branch with a
     // person's grant, so no card here asks first). An agent that always asks is asked for these too.
-    const push = lonePush(input.command);
+    const push = lonePush(command);
     const alone = opts.local || opts.asks !== "always";
     if (push && alone && (opts.local || pushesOwnBranches(push, own) || (await pushThroughProxy(push, cwd)))) {
       return { behavior: "allow", updatedInput: input };
@@ -970,12 +1157,7 @@ export async function permissionPrompt(
       return { error: "agentes.chat answered something unexpected." };
     }
   };
-  let out = await ask({
-    tool_name: toolName.slice(0, 64),
-    input,
-    ...(typeof args.tool_use_id === "string" ? { tool_use_id: args.tool_use_id.slice(0, 128) } : {}),
-    ...(opts.scope ? { scope: opts.scope } : {}),
-  });
+  let out = await ask(asked);
   const requestId = "request_id" in out && typeof out.request_id === "string" ? out.request_id : "";
   for (;;) {
     if ("error" in out && out.error) return { behavior: "deny", message: `Not allowed: ${out.error}` };
@@ -987,6 +1169,24 @@ export async function permissionPrompt(
     await sleep(opts.pollMs ?? PERMISSION_POLL_MS);
     out = await ask({ request_id: requestId });
   }
+}
+
+/**
+ * Tells the server of a call the computer refused by itself (`localVerdict`), so the run keeps a step of it: nothing
+ * is asked and the answer changes nothing. Not awaited: a runner that is reconnecting must not hold the refusal. A key
+ * the command carries (the reason for an `outbound.credential` refusal) never leaves the computer.
+ */
+export function reportRefusal(
+  call: ToolCaller,
+  asked: { tool_name: string; input: Record<string, unknown> } & Record<string, unknown>,
+  refused: { code: string; message: string },
+) {
+  const masked = redactDeep(asked.input, maskKeyShapes) as Record<string, unknown>;
+  // A key the policy still finds after masking (percent-encoded, a private key): the call goes without its input.
+  const input = outboundCallProblem(asked.tool_name, masked)?.code === "outbound.credential" ? {} : masked;
+  void call(PERMISSION_TOOL, { ...asked, input, refused: { code: refused.code, message: refused.message } }).catch(
+    () => undefined,
+  );
 }
 
 /**
@@ -1044,7 +1244,7 @@ export async function runMcpServer(options: {
     const often = !cache.loaded || cache.local;
     const ms = often ? (options.pollMs ?? TOOLS_POLL_MS) : (options.refreshMs ?? TOOLS_REFRESH_MS);
     refresher = setTimeout(() => {
-      if (!cache.loaded) refreshLater();
+      if (!cache.loaded && !cache.fellBack) refreshLater();
       else void cache.refresh().finally(refreshLater);
     }, ms);
     refresher.unref?.();
@@ -1067,7 +1267,11 @@ export async function runMcpServer(options: {
       .then((res) => {
         if (res) write(res);
       })
-      .catch(() => undefined)
+      // A request left unanswered keeps Claude Code waiting on it for good, its turn quiet until the stall check.
+      .catch((err) => {
+        const id = (message as { id?: unknown } | null)?.id;
+        if (typeof id === "string" || typeof id === "number") write(rpcError(id, -32603, String(err).slice(0, 200)));
+      })
       .finally(() => inflight.delete(p));
     inflight.add(p);
   }
@@ -1087,20 +1291,49 @@ export function runMcpRelay(options: {
   taskId: string;
   socketPath: string;
   token: string;
+  /** `relay-local`: the brain process's local server of this name, started by the runner with its Vault keys. */
+  local?: string;
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
 }): Promise<number> {
   return new Promise((resolve) => {
     const socket = createConnection(options.socketPath);
+    const output = options.output ?? process.stdout;
+    let code = 0;
     socket.once("error", () => resolve(1));
-    socket.once("close", () => resolve(0));
+    socket.once("close", () => resolve(code));
     socket.once("connect", () => {
-      const hello: IpcRequest = { kind: "session", taskId: options.taskId, token: options.token, tool: "", args: {} };
+      const hello: IpcRequest = options.local
+        ? { kind: "local", taskId: options.taskId, token: options.token, tool: options.local, args: {} }
+        : { kind: "session", taskId: options.taskId, token: options.token, tool: "", args: {} };
       socket.write(`${JSON.stringify(hello)}\n`);
       (options.input ?? process.stdin).pipe(socket);
-      socket.pipe(options.output ?? process.stdout);
+      // The daemon's refusal (or a local server that never started) is no MCP: said on stderr, which the CLI logs, and
+      // the relay fails, so the CLI shows the server as failed rather than reading the line as its answer.
+      socket.once("data", (first: Buffer) => {
+        const refused = relayRefusal(first.toString("utf8"));
+        if (refused) {
+          process.stderr.write(`agentes-runner mcp: ${refused}\n`);
+          code = 1;
+          socket.destroy();
+          return;
+        }
+        output.write(first);
+        socket.pipe(output);
+      });
     });
   });
+}
+
+/** The error of a `{ ok: false }` line the daemon ends a relay with, or null for the MCP server's own bytes. */
+function relayRefusal(chunk: string): string | null {
+  if (!chunk.startsWith('{"ok":false')) return null;
+  try {
+    const line = JSON.parse(chunk.split("\n")[0] as string) as { ok?: unknown; error?: unknown };
+    return line.ok === false ? String(line.error ?? "refused") : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── How executors get it ─────────────────────────────────────────────────────
@@ -1134,11 +1367,16 @@ export function mcpScopeFromEnv(env: NodeJS.ProcessEnv): CommandScope | undefine
   const runnerHome = env.AGENTES_RUNNER_HOME?.trim();
   // Windows has no HOME, as a rule: the home is USERPROFILE (without one, `~` would read as the agent's folder).
   const home = env.HOME || (process.platform === "win32" ? env.USERPROFILE : undefined);
+  const runtime = env.XDG_RUNTIME_DIR?.trim();
   return {
     cwd,
     folders: folders.length ? folders : [cwd],
     ...(home ? { home } : {}),
     ...(runnerHome && path.isAbsolute(runnerHome) ? { runnerHome } : {}),
+    // A system-mode launch's engines live in the agent's runtime dir (`systemLauncher`).
+    ...(runtime && path.isAbsolute(runtime) && env.DOCKER_HOST?.startsWith(`unix://${runtime}/`)
+      ? { rootlessContainers: true }
+      : {}),
   };
 }
 
@@ -1172,6 +1410,15 @@ const NOBODY_TO_ASK = "nobody can approve commands inside a background task";
 
 /** The tools of such a task's MCP process: the prompt alone. */
 const PROMPT_ONLY = MISSION_MCP_TOOLS.filter((t) => t.name === PERMISSION_TOOL);
+
+/**
+ * Claude Code saves an MCP result past `MAX_MCP_OUTPUT_TOKENS` to `<CLAUDE_CONFIG_DIR>/projects/<cwd>/<session>/
+ * tool-results/` and tells the model to Read it there. A sign-in's folder sits in the runner's home, which every turn's
+ * deny rules keep from its tools (deny outranks every allow, and no rule leaves one folder out), and a locked turn has
+ * no Read at all: the model never saw the output. Off, the CLI cuts the result inline and tells the model to page
+ * (`ENABLE_MCP_LARGE_OUTPUT_FILES`, read off the 2.1.336 binary; a version without it ignores it).
+ */
+export const NO_MCP_RESULT_FILES_ENV = { ENABLE_MCP_LARGE_OUTPUT_FILES: "false" } as const;
 
 /** The MCP config Claude Code reads (`--mcp-config <file>`): our server, bound to the task. */
 export function claudeMcpConfig(input: {
@@ -1359,22 +1606,46 @@ export const CHAT_DENIED_TOOLS = [
 ] as const;
 
 /**
+ * A `files` turn's own tools (ADR 0252 addendum 2026-12-03): its files in its folders, and ToolSearch for ours. Never a
+ * shell.
+ */
+export const FILES_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "ToolSearch"] as const;
+/** Everything a `chat` turn is denied but a `files` turn's own tools. */
+export const FILES_DENIED_TOOLS = CHAT_DENIED_TOOLS.filter((t) => !(FILES_TOOLS as readonly string[]).includes(t));
+
+/**
  * A `chat` turn's guard, read on Claude Code's `system` `init` (it lists every tool the model gets, and the MCP
  * servers): anything but our bridge (`mcp__agentes__…`, server `agentes`) is a breach, and so is an `init` without
  * the lists. A tool a new version adds that `--tools ""` doesn't take away stops the turn before it can run.
+ * `servers`: the owner's servers the turn loads (`localMcp`, named as in its MCP config), with their tools.
  */
-export const chatToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, []);
+export const chatToolsBreach = (init: Record<string, unknown>, servers: readonly string[] = []) =>
+  toolsBreach(init, [], servers);
+
+/** A `files` turn's (ADR 0252 addendum 2026-12-03): `chatToolsBreach` with Claude Code's own file tools too. */
+export const filesToolsBreach = (init: Record<string, unknown>, servers: readonly string[] = []) =>
+  toolsBreach(init, FILES_TOOLS, servers);
 
 /** The same for a delegated CLI, which keeps ToolSearch to load our tools and nothing else of its own. */
 export const delegatedToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, ["ToolSearch"]);
 
-function toolsBreach(init: Record<string, unknown>, own: readonly string[]): string | null {
+function toolsBreach(
+  init: Record<string, unknown>,
+  own: readonly string[],
+  local: readonly string[] = [],
+): string | null {
   const version = typeof init.claude_code_version === "string" ? ` ${init.claude_code_version.slice(0, 40)}` : "";
   if (!Array.isArray(init.tools) || !Array.isArray(init.mcp_servers)) {
     return `Claude Code${version} didn't list its tools, so the turn stopped before it began.`;
   }
-  const tools = init.tools.filter((t) => typeof t !== "string" || !(t.startsWith("mcp__agentes__") || own.includes(t)));
-  const servers = init.mcp_servers.filter((s) => (s as { name?: unknown } | null)?.name !== "agentes");
+  const prefixes = ["mcp__agentes__", ...local.map(toolPrefixOf)];
+  const tools = init.tools.filter(
+    (t) => typeof t !== "string" || !(prefixes.some((p) => t.startsWith(p)) || own.includes(t)),
+  );
+  const servers = init.mcp_servers.filter((s) => {
+    const name = (s as { name?: unknown } | null)?.name;
+    return name !== "agentes" && !(typeof name === "string" && local.includes(name));
+  });
   if (tools.length === 0 && servers.length === 0) return null;
   const names = [
     ...tools.map((t) => String(t)),
@@ -1384,17 +1655,43 @@ function toolsBreach(init: Record<string, unknown>, own: readonly string[]): str
 }
 
 /**
+ * A turn with hidden tools of the owner's servers (`hiddenToolRules`): its `init` must list its tools, and none of
+ * them. One still listed means the deny rule didn't take it off the model's list, and the turn stops before it runs.
+ */
+export function hiddenToolsBreach(init: Record<string, unknown>, rules: readonly string[]): string | null {
+  const version = typeof init.claude_code_version === "string" ? ` ${init.claude_code_version.slice(0, 40)}` : "";
+  if (!Array.isArray(init.tools))
+    return `Claude Code${version} didn't list its tools, so the turn stopped before it began.`;
+  const listed = init.tools.filter((t): t is string => typeof t === "string" && rules.includes(t));
+  if (listed.length === 0) return null;
+  return `Claude Code${version} still offers tools hidden from this agent (${listed.slice(0, 8).join(", ")}), so the turn stopped before it could use them.`;
+}
+
+/** A turn's settings with its hidden tools denied too (`hiddenToolRules`). */
+export const withHiddenTools = <T extends { permissions: { deny: string[] } }>(
+  settings: T,
+  rules: readonly string[],
+) =>
+  rules.length
+    ? { ...settings, permissions: { ...settings.permissions, deny: [...settings.permissions.deny, ...rules] } }
+    : settings;
+
+/**
  * Denied in every profile (Claude Code checks deny rules before allow rules):
- * the deny list, credential stores (shell and read tools) and code given
- * inline to an interpreter, which `Bash(node *)`, `Bash(python3 *)` would
- * otherwise allow (ADR 0053 §3).
+ * the deny list and credential stores (shell and read tools) (ADR 0053 §3).
  */
 export const ALWAYS_DENY_RULES: readonly string[] = [
   ...MISSION_DENY_RULES,
   ...SECRET_BASH_DENY_RULES,
   ...SECRET_READ_DENY_RULES,
-  ...INLINE_CODE_DENY_RULES,
 ];
+
+/**
+ * A `work` turn's `ask` rules, which outrank allow rules: every push, and code given inline to an interpreter, which
+ * `Bash(node *)`, `Bash(python3 *)` would otherwise allow. Both reach our prompt tool, so the server decides (a
+ * mission's card; outside one, ordinary work).
+ */
+const WORK_ASK_RULES: readonly string[] = [...PUSH_ASK_RULES, ...INLINE_CODE_DENY_RULES];
 
 /** What a `plan` turn never gets: edits. Reading the web is a read (ADR 0109). */
 const PLAN_DENY = ["Edit", "Write", "NotebookEdit"];
@@ -1407,11 +1704,11 @@ const PLAN_DENY = ["Edit", "Write", "NotebookEdit"];
  * also `git -C <path> …`; Claude Code checks each part of a pipeline). `work`: edits (`acceptEdits`), the same
  * read-only commands, plain file work, git work, pull requests, tests and
  * builds. Merges, deploys and publishing are denied (deny rules win over
- * allow rules); every push is `ask` (`PUSH_ASK_RULES`, which outranks allow
- * rules), so the prompt tool reads where it goes.
+ * allow rules); every push and inline code is `ask` (`WORK_ASK_RULES`, which outrank allow
+ * rules), so the prompt tool reads where it goes; `plan` and `chat` deny inline code.
  */
 export function claudePermissionSettings(
-  mode: "plan" | "work" | "chat",
+  mode: "plan" | "work" | "chat" | "files",
   missionAllow: string[] = [],
   /** An item's mission folder when it runs elsewhere (its worktree or subfolder). */
   missionFolder?: string,
@@ -1423,6 +1720,8 @@ export function claudePermissionSettings(
     promptReads?: boolean;
     /** The runner's home when it isn't under `.agentes-runner` (system mode): read by no tool or command either. */
     runnerHome?: string;
+    /** The CLI's home, where shell reads are allow rules: its `~/.claude` and the like by their real path too. */
+    home?: string;
     /**
      * The agent always asks (ADR 0173): a `work` turn allows only what reads, so every edit and every other command
      * reaches our prompt tool, and from there the server.
@@ -1431,12 +1730,30 @@ export function claudePermissionSettings(
   } = {},
 ) {
   const shellReads = opts.promptReads ? [] : readOnlyShell();
-  const home = opts.runnerHome?.startsWith("/") && !opts.runnerHome.includes("*") ? opts.runnerHome : null;
-  const homeDeny = home ? [`Read(/${home}/**)`, `Bash(*${home}/*)`] : [];
+  const plain = (p: string | undefined) => (p?.startsWith("/") && !p.includes("*") ? p : null);
+  const home = plain(opts.runnerHome);
+  const personal = plain(opts.home);
+  const homeDeny = [
+    ...(home ? [`Read(/${home}/**)`, `Bash(*${home}/*)`] : []),
+    ...(personal ? homeSecretBashRules(personal) : []),
+  ];
   // The team's right hand on a person's plan (protocol 41): our tools only, every tool of Claude Code's own refused.
   if (mode === "chat") {
     return {
-      permissions: { allow: ["mcp__agentes"], deny: [...CHAT_DENIED_TOOLS, ...ALWAYS_DENY_RULES, ...homeDeny] },
+      permissions: {
+        allow: ["mcp__agentes"],
+        deny: [...CHAT_DENIED_TOOLS, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
+      },
+    };
+  }
+  // "Files only" (ADR 0252 addendum 2026-12-03): its file tools in its folders, edits accepted there by the launch's
+  // mode; any other of its own tools refused, and an edit elsewhere reaches our prompt tool, which refuses it.
+  if (mode === "files") {
+    return {
+      permissions: {
+        allow: ["mcp__agentes"],
+        deny: [...FILES_DENIED_TOOLS, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
+      },
     };
   }
   if (mode === "plan") {
@@ -1455,7 +1772,7 @@ export function claudePermissionSettings(
           ...missionFolderRules(missionFolder, ["Read"]),
         ],
         ask: [...PUSH_ASK_RULES],
-        deny: [...PLAN_DENY, ...ALWAYS_DENY_RULES, ...homeDeny],
+        deny: [...PLAN_DENY, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
       },
     };
   }
@@ -1463,7 +1780,7 @@ export function claudePermissionSettings(
     return {
       permissions: {
         allow: ["mcp__agentes", ...shellReads, ...missionFolderRules(missionFolder, ["Read"])],
-        ask: [...PUSH_ASK_RULES],
+        ask: [...WORK_ASK_RULES],
         deny: [...ALWAYS_DENY_RULES, ...homeDeny],
       },
     };
@@ -1487,7 +1804,7 @@ export function claudePermissionSettings(
         // What a person allowed for the whole mission ("Aprovar sempre nesta missão").
         ...missionAllow.filter(isSafeRule).slice(0, 100),
       ],
-      ask: [...PUSH_ASK_RULES],
+      ask: [...WORK_ASK_RULES],
       deny: [...ALWAYS_DENY_RULES, ...homeDeny],
     },
   };

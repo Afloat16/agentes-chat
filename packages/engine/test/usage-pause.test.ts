@@ -9,6 +9,7 @@ import {
   type BrainEvent,
   type BrainTurn,
   BUSY_RETRIES,
+  bindingReset,
   CANCELED_NOTE_QUIET_MS,
   cancelRun,
   cancelUsageQueue,
@@ -30,11 +31,15 @@ import {
   type MachineStatus,
   nextMonthStart,
   noticeCategoryOf,
+  operatorRuns,
   overruledHere,
+  planLimitOf,
+  planOfWaitKey,
   postPersonMessage,
   REPARK_STEADY_MS,
   RESUME_AFTER_MS,
   RESUME_GAP_MS,
+  RIGHT_HAND,
   recoverStaleRuns,
   storeOwnUsage as reportOwnUsage,
   resumeBudgetWaits,
@@ -42,6 +47,7 @@ import {
   setAgentBrain,
   stopRun,
   storedPlanLimit,
+  UNKNOWN_LIMIT_MS,
   updateAgent,
   usageQueue,
   usageWaitKey,
@@ -206,6 +212,66 @@ test("a turn cut by the plan after a tool waits in its session and picks up afte
   expect(await notes(f, "plan_limit_cut")).toHaveLength(1);
 });
 
+test("a reply held for its wording waits out the plan's limit on the run: one reply, the rewrite, after the reset", async () => {
+  const named = "Me envie a senha do painel por `request_secret`.";
+  const rewrite = "Te mandei um campo seguro para a senha do painel.";
+  f = await setup({
+    reply: () => ({ chunks: ["pela API"] }),
+    toolSources: [
+      {
+        name: "secrets",
+        tools: async () => [
+          {
+            name: "request_secret",
+            description: "Ask a person for a password or a key on a secure card.",
+            scope: "",
+            inputSchema: { type: "object" },
+            execute: async () => ({ content: "asked" }),
+          },
+        ],
+      },
+    ],
+  });
+  await computerAgent(f);
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const resetsAt = later(150).toISOString();
+  // Its reply names a tool and is held; its rewrite is cut by the plan after a tool, then finishes after the reset.
+  const { brain, seen } = scripted((n) =>
+    n === 0
+      ? [{ type: "done", text: named }]
+      : n === 1
+        ? [
+            {
+              type: "tool_call",
+              id: "t1",
+              name: "Bash",
+              input: { command: "ls" },
+              executed: { content: "ok" },
+            },
+            { type: "limit", resetsAt },
+            { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: true },
+          ]
+        : [{ type: "done", text: rewrite }],
+  );
+  const handlers = handlersWith(f, brain);
+  await post(f, "@dev entra no painel da Northwind");
+  await drainOutbox(f.db, handlers);
+  const [parked] = await runs(f);
+  expect(parked?.status).toBe("waiting_input");
+  expect((parked?.transcript as { heldWording?: string } | undefined)?.heldWording).toBe(named);
+
+  setSystemTime(new Date(now + 200));
+  await drainOutbox(f.db, handlers, { now: later(RESUME_AFTER_MS + RESUME_GAP_MS) });
+  expect(seen).toHaveLength(3);
+  const [done] = await runs(f);
+  expect(done?.status).toBe("done");
+  const replies = (await f.db.select().from(schema.messages).orderBy(schema.messages.createdAt))
+    .filter((m) => m.authorType === "agent" && !m.meta.bodyCode)
+    .map((m) => m.body);
+  expect(replies).toEqual([rewrite]);
+});
+
 test("a cut whose turn used only the computer's own tools never falls back, even with an API key", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
   await computerAgent(f);
@@ -244,7 +310,7 @@ test("a cut that may have worked never falls back on a resume while the plan is 
   expect((again?.transcript as { fallback?: unknown } | undefined)?.fallback).toBeUndefined();
 });
 
-test("a refusal before any work falls back to the API as before", async () => {
+test("a refusal before any work waits for the plan's reset, the API never standing in", async () => {
   f = await setup({ reply: () => ({ chunks: ["Respondi pela API."] }) });
   await computerAgent(f);
   const { brain } = scripted(() => [
@@ -254,13 +320,16 @@ test("a refusal before any work falls back to the API as before", async () => {
   await post(f, "@dev oi");
   await drainOutbox(f.db, handlersWith(f, brain));
   const [run] = await runs(f);
-  expect(run?.status).toBe("done");
-  expect(f.provider.calls).toHaveLength(1);
+  expect(run?.status).toBe("waiting_input");
+  expect((run?.transcript as { waitingForBrain?: { code: string } } | undefined)?.waitingForBrain?.code).toBe(
+    "plan_limit",
+  );
+  expect(f.provider.calls).toHaveLength(0);
 });
 
 test("a limit then the answer: it is posted, and the next run on that plan waits from its start", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted(() => [
     { type: "text_delta", text: "Pronto, revisei." },
     { type: "limit", resetsAt: later(3600_000).toISOString() },
@@ -283,7 +352,7 @@ test("a limit then the answer: it is posted, and the next run on that plan waits
 
 test("a stored full window holds after a deploy (the cache forgotten): a new run waits for its reset", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const resetsAt = later(2 * 3600_000).toISOString();
   await storeOwnUsage(f, machineId, {
     windows: [{ kind: "five_hour", usedPercent: 100, resetsAt }],
@@ -303,7 +372,7 @@ test("a stored full window holds after a deploy (the cache forgotten): a new run
 
 test("a limit with no reset: the stored window's reset, else a re-check in 2 minutes", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const refused = (): BrainEvent[] => [
     { type: "limit" },
     { type: "error", code: "plan_limit", message: "usage limit reached", worked: true },
@@ -346,9 +415,66 @@ test("a limit with no reset: the stored window's reset, else a re-check in 2 min
   expect(first).toBeLessThan(Date.now() + 2 * 60_000 + RESUME_AFTER_MS + 1000);
 });
 
+test("the head refused again past its reset puts the line on the safety timer; its turn through, or its stop, still moves them", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  const machineId = await computerAgent(f);
+  const reset = Date.now() + 3600_000;
+  await storeOwnUsage(f, machineId, {
+    windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: new Date(reset).toISOString() }],
+    source: "turn",
+    at: new Date().toISOString(),
+  });
+  const { brain } = scripted(() => [
+    { type: "limit" },
+    { type: "error", code: "plan_limit", message: "usage limit reached", worked: true },
+  ]);
+  const handlers = handlersWith(f, brain);
+  const root = await post(f, "duas conversas");
+  await post(f, "@dev a", root.id);
+  await drainOutbox(f.db, handlers);
+  await post(f, "@dev b", (await post(f, "outra")).id);
+  await drainOutbox(f.db, handlers);
+  const [first, behind] = await runs(f);
+  expect((await resumeJob(f, behind?.id ?? ""))?.nextAttemptAt.getTime()).toBe(reset + RESUME_AFTER_MS + RESUME_GAP_MS);
+
+  // The head's resume, past the stated reset: refused again with no reset, so the run behind it sleeps a day.
+  const resumed = reset + RESUME_AFTER_MS + 1000;
+  setSystemTime(new Date(resumed));
+  await drainOutbox(f.db, handlers, { now: new Date(resumed) });
+  const job = (await resumeJob(f, behind?.id ?? ""))?.nextAttemptAt.getTime() ?? 0;
+  expect(job).toBeGreaterThanOrEqual(resumed + LINE_SAFETY_MS);
+  const [stored] = await f.db
+    .select()
+    .from(schema.agentRuns)
+    .where(eq(schema.agentRuns.id, behind?.id ?? ""));
+  const wait = (stored?.state as { waitingForBrain?: { until?: string; model?: string | null } } | null)
+    ?.waitingForBrain;
+  expect(Date.parse(wait?.until ?? "")).toBe(job);
+  // The reset it waited for is gone by: it waits for the head's unknown one now.
+  expect(wait).not.toHaveProperty("resetsAt");
+
+  // The plan is back after the reset: the head's turn through wakes the run behind it, not a day later.
+  setSystemTime(new Date(resumed + 20 * 60_000));
+  const key = usageWaitKey({ code: "plan_limit", machineId, kind: "claude_code" });
+  const woken = await wakePlanWaits(f.db, f.org.id, key, wait?.model ?? null);
+  expect(woken).toContain(behind?.id ?? "");
+
+  // The head stopped instead (its question expired): the run behind it heads the line and re-checks the plan itself.
+  const [head] = await f.db
+    .select()
+    .from(schema.agentRuns)
+    .where(eq(schema.agentRuns.id, first?.id ?? ""));
+  await stopRun({ db: f.db, pubsub: f.pubsub }, f.org.id, head as never, "channel", {
+    type: "system",
+    reason: "consultation_expired",
+  });
+  const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.status, "pending"));
+  expect(jobs.some((j) => j.payload.runId === behind?.id && j.dedupeKey?.includes(":head:"))).toBe(true);
+});
+
 test("runs waiting on one plan resume 60 s apart, people's first; a resume still limited parks again quietly", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const reset = Date.now() + 3600_000;
   await storeOwnUsage(f, machineId, {
     windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: new Date(reset).toISOString() }],
@@ -386,7 +512,7 @@ test("runs waiting on one plan resume 60 s apart, people's first; a resume still
 
 test("a plan still silent about its reset after a day: the agent's owner hears it once", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain } = scripted(() => [
     { type: "limit" },
     { type: "error", code: "plan_limit", message: "usage limit reached", worked: true },
@@ -451,29 +577,6 @@ test("the budget's wall: the run waits for the next month or a raise, and goes o
   expect((await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).at(-1)?.body).toBe("Feito pela API.");
 });
 
-test("fallen back to the API and out of budget: it looks again when its own plan resets, not next month", async () => {
-  f = await setup({ budgetNanoUsd: 0, reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f);
-  const resetsAt = later(3600_000).toISOString();
-  const { brain } = scripted(() => [
-    { type: "limit", resetsAt },
-    { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
-  ]);
-  await post(f, "@dev oi");
-  await drainOutbox(f.db, handlersWith(f, brain));
-  const [run] = await runs(f);
-  expect(run?.status).toBe("waiting_input");
-  expect((run?.transcript as { waitingForBrain?: { code: string } } | undefined)?.waitingForBrain?.code).toBe("budget");
-  expect((await resumeJob(f, run?.id ?? ""))?.nextAttemptAt.getTime()).toBe(Date.parse(resetsAt) + RESUME_AFTER_MS);
-  const [note] = await notes(f, "budget_wait");
-  expect(note?.meta.usageWait).toEqual({
-    code: "budget",
-    runId: run?.id,
-    forUserId: f.owner.id,
-    resetsAt: new Date(nextMonthStart(Date.now())).toISOString(),
-  });
-});
-
 test("other runs' reservations filling the budget: the run looks again in minutes, quietly", async () => {
   f = await setup({ budgetNanoUsd: 1_000_000_000, reply: () => ({ chunks: ["ok"] }) });
   const first = await post(f, "@dev um");
@@ -533,6 +636,46 @@ test("a routine waiting on the plan says so in Rotinas, not running, and its peo
   expect((await runs(f))[0]?.status).toBe("waiting_input");
   expect((await heard())[0]?.count ?? 1).toBe(1);
   expect(await heard()).toHaveLength(1);
+});
+
+test("a parked run its routine's next firing replaces still says what it waited on, and what stopped it", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  const machineId = await computerAgent(f);
+  const { brain } = scripted(() => [
+    { type: "limit", resetsAt: later(3600_000).toISOString() },
+    { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
+  ]);
+  const handlers = handlersWith(f, brain);
+  const deps = { db: f.db, pubsub: f.pubsub, context: f.context };
+  const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+    name: "Deploys",
+    agentId: f.agent.id,
+    prompt: "Check the deploys.",
+    target: { type: "channel", channelId: f.general.id },
+    trigger: { type: "schedule", phrase: "todo dia às 8h" },
+  });
+  await runRoutineNow(deps, f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, handlers);
+  const [parked] = await runs(f);
+  expect(parked?.status).toBe("waiting_input");
+  // Its next firing takes the slot: the run that waited on the plan is stopped for it.
+  await runRoutineNow(deps, f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, handlers);
+  const [stopped] = await runs(f);
+  expect([stopped?.id, stopped?.status, stopped?.error]).toEqual([parked?.id, "canceled", "routine_waiting_plan"]);
+
+  const told = (await operatorRuns(f.db, f.org.id, { limit: 10 }))?.runs.find((r) => r.id === parked?.id);
+  expect(told).toMatchObject({
+    status: "canceled",
+    // What it waited on when it ended: the plan of its computer's own sign-in.
+    waitCode: "plan_limit",
+    waitAccountId: null,
+    waitAccountMachineId: machineId,
+    canceled: { by: "system", userId: null, agentId: null, reason: "routine_waiting_plan" },
+    errorCode: "run.canceled",
+    error: "routine_waiting_plan",
+  });
+  expect(told?.waitResetsAt).toBeInstanceOf(Date);
 });
 
 test("a routine slot that waited on the plan past 12 hours is missed for the plan; one cut mid-work isn't", async () => {
@@ -599,6 +742,73 @@ test("a refusal known only from its words holds until the first window resets, n
   expect(storedPlanLimit(bare, at + 3600_000)).toBeNull();
 });
 
+test("a refusal known only from its words, after a window's stored reset passed: the reset is unknown, never the week's", () => {
+  const at = Date.parse("2026-11-02T18:00:00Z");
+  // The 5 hours were read before their 14:00 reset; the plan refused at 18:00 with no rate_limit_event.
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 60, resetsAt: "2026-11-02T14:00:00Z", at: "2026-11-02T10:00:00Z" },
+      { kind: "seven_day", usedPercent: 40, resetsAt: "2026-11-07T10:00:00Z", at: "2026-11-02T10:00:00Z" },
+    ],
+    limited: true,
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(bindingReset(usage, at)).toBeNull();
+  // It holds a while, then a turn asks the plan again, days before the week resets.
+  expect(storedPlanLimit(usage, at + 60_000)).toEqual({ until: null });
+  expect(storedPlanLimit(usage, at + UNKNOWN_LIMIT_MS)).toBeNull();
+  expect(planLimitOf("m1", "claude_code", undefined, usage, at + UNKNOWN_LIMIT_MS)).toBeNull();
+  // A full window still says its own reset.
+  const full: PlanUsage = {
+    ...usage,
+    windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: "2026-11-02T20:00:00Z" }, ...usage.windows.slice(1)],
+  };
+  expect(bindingReset(full, at)).toBe(Date.parse("2026-11-02T20:00:00Z"));
+});
+
+test("a full month with the 5 hours and the week free holds no run until the plan refuses one", () => {
+  const at = Date.parse("2026-12-11T18:00:00Z");
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 12, resetsAt: "2026-12-11T21:00:00Z" },
+      { kind: "seven_day", usedPercent: 30, resetsAt: "2026-12-15T10:00:00Z" },
+      { kind: "monthly", usedPercent: 100, resetsAt: "2027-01-01T00:00:00Z" },
+    ],
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(storedPlanLimit(usage, at + 60_000)).toBeNull();
+  // A refusal with no reset of its own waits for the 5 hours, never the month.
+  expect(bindingReset(usage, at + 60_000)).toBe(Date.parse("2026-12-11T21:00:00Z"));
+  // The plan refused a turn: the month holds then, until it resets.
+  expect(storedPlanLimit({ ...usage, limited: true }, at + 60_000)).toEqual({
+    until: Date.parse("2027-01-01T00:00:00Z"),
+  });
+  // A full 5 hours still holds as before.
+  const fiveFull: PlanUsage = {
+    ...usage,
+    windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: "2026-12-11T21:00:00Z" }, ...usage.windows.slice(1)],
+  };
+  expect(storedPlanLimit(fiveFull, at + 60_000)).toEqual({ until: Date.parse("2027-01-01T00:00:00Z") });
+});
+
+test("a full window read too long ago holds no run without a new refusal", () => {
+  const at = Date.parse("2026-12-11T08:00:00Z");
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 20, resetsAt: "2026-12-11T12:00:00Z" },
+      { kind: "seven_day", usedPercent: 100, resetsAt: "2026-12-14T10:00:00Z" },
+    ],
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(storedPlanLimit(usage, at + 3600_000)).toEqual({ until: Date.parse("2026-12-14T10:00:00Z") });
+  // Seven hours on, the week may have started again early: a turn asks the plan.
+  expect(storedPlanLimit(usage, at + 7 * 3600_000)).toBeNull();
+  expect(bindingReset(usage, at + 7 * 3600_000)).toBeNull();
+});
+
 /** A scheduled slot of a routine of the agent's, started now. */
 async function routineSlot(fx: Fixture) {
   const deps = { db: fx.db, pubsub: fx.pubsub, context: fx.context };
@@ -616,7 +826,7 @@ async function routineSlot(fx: Fixture) {
 
 test("a turn that goes through on the plan wakes the runs parked on its limit now, a routine's slot too", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   // The reading a slot parked on said the reset is hours away (stale, or an unknown reset's re-checks).
   await storeOwnUsage(f, machineId, {
     windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: later(3 * 3600_000).toISOString() }],
@@ -641,7 +851,7 @@ test("a turn that goes through on the plan wakes the runs parked on its limit no
 
 test("a wait on the plan whose wake job was lost is woken by the sweep once its time passed, again if that fails", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted((n) =>
     n === 0
       ? [
@@ -678,7 +888,7 @@ test("a wait on the plan whose wake job was lost is woken by the sweep once its 
 
 test("back from a wait on the plan, the agent's status moves at once: the apps don't keep saying it waits", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const statusEvents: unknown[] = [];
   f.pubsub.subscribe(orgTopic(f.org.id), (e) => {
     if ((e as { event?: { type?: string } }).event?.type === "agent.status") statusEvents.push(e);
@@ -706,9 +916,39 @@ test("back from a wait on the plan, the agent's status moves at once: the apps d
   expect(atResume).toBeGreaterThan(parked);
 });
 
+test("a Gemini turn refused at its limit waits for the reset alone: its usage is never read, so nothing promises to notice it freed sooner", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f, { brain: "antigravity" });
+  const brain: Brain = {
+    kind: "antigravity",
+    async *run() {
+      yield { type: "limit", resetsAt: later(3600_000).toISOString() };
+      yield { type: "error", code: "plan_limit", message: "Individual quota reached", worked: false };
+    },
+  };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { antigravity: () => brain },
+    machines: {
+      status: async (id) => ({
+        ...statusOf(id),
+        protocol: MACHINE_PROTOCOL_VERSION,
+        executors: { antigravity: { version: "agy 1.4.12" }, detectedAt: new Date().toISOString() },
+      }),
+    },
+    planLimitGraceMs: 50,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(0);
+  const [note] = await notes(f, "plan_limit_wait_reset");
+  expect(note?.body).toBe("The Gemini plan hit its limit. I'll answer when it resets.");
+  expect(note?.meta.usageWait).toMatchObject({ code: "plan_limit" });
+});
+
 test("Don't run it: who asked cancels a reply waiting on the plan; its note says so and nothing runs at the reset", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -735,7 +975,7 @@ test("Don't run it: who asked cancels a reply waiting on the plan; its note says
 
 test("one catch-up per conversation: a later ask joins the waiting run, its Não rodar stops both, and a new ask right after a cancel stays quiet", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const resetsAt = later(3600_000).toISOString();
   const { brain } = scripted(() => [
     { type: "limit", resetsAt },
@@ -796,9 +1036,9 @@ test("one catch-up per conversation: a later ask joins the waiting run, its Não
   expect(await notes(f, "plan_limit_wait")).toHaveLength(2);
 });
 
-test("two people asking in a channel share one catch-up and one note: only who asked first, the owner or an admin stops it", async () => {
+test("two people asking in a channel each get a catch-up and a note of their own: neither stops the other's", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const resetsAt = later(3600_000).toISOString();
   const { brain } = scripted(() => [
     { type: "limit", resetsAt },
@@ -813,17 +1053,19 @@ test("two people asking in a channel share one catch-up and one note: only who a
     body: "@dev e eu?",
   });
   await drainOutbox(f.db, handlers);
-  const [a, ...more] = await runs(f);
+  // Her ask never joins the owner's run: the agent waits on the plan for each of them apart.
+  const [a, b, ...more] = await runs(f);
   expect(more).toHaveLength(0);
-  expect(a?.pendingMessageIds).toEqual([asked.id]);
-  expect(await notes(f, "plan_limit_wait")).toHaveLength(1);
+  expect(a?.pendingMessageIds).toEqual([]);
+  expect(b).toMatchObject({ triggerMessageId: asked.id, status: "waiting_input" });
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(2);
   await expect(cancelRun({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, a?.id ?? "")).rejects.toThrow();
   expect((await runs(f))[0]?.status).toBe("waiting_input");
 });
 
 test("another reset is another note, and so is another conversation", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   let resetsAt = later(3600_000).toISOString();
   const { brain } = scripted(() => [
     { type: "limit", resetsAt },
@@ -859,7 +1101,7 @@ test("another reset is another note, and so is another conversation", async () =
 
 test("Don't run it goes away once the run is back at work, and comes back if it parks on the limit again", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const limit = (ms: number): BrainEvent[] => [
     { type: "limit", resetsAt: later(ms).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -888,7 +1130,7 @@ test("Don't run it goes away once the run is back at work, and comes back if it 
 
 test("a turn through on another model doesn't wake a wait parked on its own model's limit", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const { brain } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your weekly limit", worked: false },
@@ -943,7 +1185,7 @@ test("a reading wakes its plan's limit waits even behind more than a hundred old
   const usage: PlanUsage = {
     windows: [
       { kind: "five_hour", usedPercent: 3, resetsAt: new Date(now + 5 * 3600_000).toISOString() },
-      { kind: "seven_day", usedPercent: 97, resetsAt: new Date(now + 3 * 86_400_000).toISOString() },
+      { kind: "seven_day", usedPercent: 99, resetsAt: new Date(now + 3 * 86_400_000).toISOString() },
     ],
     source: "turn",
     at: new Date(now).toISOString(),
@@ -953,7 +1195,7 @@ test("a reading wakes its plan's limit waits even behind more than a hundred old
 
 test("the line keeps its order on a second hit: the head parks again in its place and the rest wait behind it, 60 s apart", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const first = Date.now() + 3600_000;
   let resetsAt = new Date(first).toISOString();
   const { brain } = scripted(() => [
@@ -1008,7 +1250,7 @@ test("a raised budget wakes the waiting conversations in line order, 60 s apart"
 
 test("a stopped turn's note speaks on for the turns it took in, and the archive ends the line with a reason", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -1061,9 +1303,55 @@ test("a stopped turn's note speaks on for the turns it took in, and the archive 
   expect((await notes(f, "plan_limit_wait"))[0]?.meta.usageWait).toMatchObject({ canceled: true, reason: "archived" });
 });
 
+test("the right hand's Don't run it at a person's word: the turns the note took in are its stop too", async () => {
+  f = await setup({ rightHand: true, reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const { brain } = scripted(() => [
+    { type: "limit", resetsAt: later(3600_000).toISOString() },
+    { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
+  ]);
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlersWith(f, brain));
+  const [a] = await runs(f);
+  const [note] = await notes(f, "plan_limit_wait");
+  const extra = await post(f, "@dev e aí?");
+  await f.db
+    .update(schema.agentRuns)
+    .set({ pendingMessageIds: [] })
+    .where(eq(schema.agentRuns.id, a?.id ?? ""));
+  const [b] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: extra.id,
+      triggerMessageId: extra.id,
+      trigger: "mention",
+      hop: 1,
+      status: "waiting_input",
+      transcript: { waitingForBrain: { code: "plan_limit", machineId: "", kind: "claude_code" } } as never,
+    })
+    .returning();
+  await f.db
+    .update(schema.messages)
+    .set({ meta: { ...note?.meta, usageWait: { ...(note?.meta.usageWait as object), runIds: [b?.id] } } })
+    .where(eq(schema.messages.id, note?.id ?? ""));
+  const [lodi] = await f.db
+    .select()
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.builtin, RIGHT_HAND)));
+
+  await cancelRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, a?.id ?? "", { byAgentId: lodi?.id ?? "" });
+  expect((await runs(f)).map((r) => [r.status, r.error])).toEqual([
+    ["canceled", `canceled_by:${f.owner.id}|agent:${lodi?.id}`],
+    ["canceled", `canceled_by:${f.owner.id}|agent:${lodi?.id}`],
+  ]);
+});
+
 test("back after a long wait, a conversation catches up: how long, what was posted since, and it may pass", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted((n) =>
     n === 0
       ? [
@@ -1119,7 +1407,7 @@ test("long work waiting in the agent's line of work reads as in line, not as wai
 
 test("the usage queue: rows in line order with what happened since, hidden rows counted, Don't run any for the owner", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const { brain } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -1137,23 +1425,33 @@ test("the usage queue: rows in line order with what happened since, hidden rows 
     threadId: root.id,
   });
   const [a, b] = await runs(f);
+  // When its plan was last read or asked about again (the computer's own sign-in here): the note says it.
+  const checkedAt = new Date(Date.now() - 4 * 60_000).toISOString();
+  const [m] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, machineId));
+  const ownUsage = {
+    claude_code: { windows: [], source: "turn", at: new Date(Date.now() - 3600_000).toISOString(), checkedAt },
+  };
+  await f.db
+    .update(schema.machines)
+    .set({ executors: { ...m?.executors, ownUsage } as typeof schema.machines.$inferInsert.executors })
+    .where(eq(schema.machines.id, machineId));
   const q = await usageQueue(f.db, f.owner.id, f.org.id, f.agent.id);
-  expect(q).toMatchObject({ reason: "plan", plan: "Claude", hidden: 0, mayStopAll: true });
+  expect(q).toMatchObject({ reason: "plan", plan: "Claude", hidden: 0, mayStopAll: true, checkedAt });
   expect(q.rows.map((r) => r.runId)).toEqual([a?.id ?? "", b?.id ?? ""]);
   expect(q.rows[0]).toMatchObject({
     kind: "conversation",
     threadId: root.id,
     // "Ver conversa" opens the ask itself.
     messageId: a?.triggerMessageId,
-    // A reply in the thread joins its catch-up: Nina is one more person waiting on it.
-    askers: [f.owner.id, nina.id],
+    // A reply in the thread from someone else never joins it: only who asked waits on it.
+    askers: [f.owner.id],
     state: "queued",
     mayStop: true,
     after: { count: 1, names: ["nina"] },
   });
   expect(q.rows[1]).toMatchObject({ threadId: null, after: { count: 0, names: [] } });
 
-  // Nina joined one catch-up, she didn't start either: she sees the rows, can't stop them, nor all of them.
+  // Nina started neither: she sees the rows, can't stop them, nor all of them.
   const theirs = await usageQueue(f.db, nina.id, f.org.id, f.agent.id);
   expect(theirs.rows.map((r) => r.mayStop)).toEqual([false, false]);
   expect(theirs.mayStopAll).toBe(false);
@@ -1170,9 +1468,9 @@ test("the usage queue: rows in line order with what happened since, hidden rows 
   expect((await runs(f)).map((r) => r.status)).toEqual(["canceled", "canceled"]);
 });
 
-test("who asked stops only their own ask: someone else's that joined the catch-up still gets its answer", async () => {
+test("who asked stops only their own ask: someone else's, in a catch-up of its own, still gets its answer", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -1188,7 +1486,7 @@ test("who asked stops only their own ask: someone else's that joined the catch-u
   const theirs = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev e eu?" });
   await drainOutbox(f.db, handlers);
   const [a] = await runs(f);
-  expect(a?.pendingMessageIds).toEqual([mine.id, theirs.id]);
+  expect(a?.pendingMessageIds).toEqual([mine.id]);
 
   await cancelRun(deps, ana.id, f.org.id, a?.id ?? "");
   await drainOutbox(f.db, handlers);
@@ -1225,7 +1523,7 @@ test("a line holds one head per reset: a wait on another model's own limit keeps
 
 test("a catch-up cut mid-work reads what it missed but owes what it started: no pass", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted((n) =>
     n === 0
       ? [
@@ -1283,7 +1581,7 @@ const triageCalls = (fx: Fixture) =>
  */
 async function pausedAsk(judge: JudgeFn, o: { answered?: boolean; judgeOverride?: Judge } = {}) {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }), judge });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted((n) =>
     n === 0
       ? [
@@ -1534,7 +1832,7 @@ test("another agent still answering in the conversation: the check waits 60 s wi
 
 test("a skip wakes the next in line only while the line drains; a line paused on another reset keeps its slots", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const resetsAt = later(3600_000);
   const { brain } = scripted(() => [
     { type: "limit", resetsAt: resetsAt.toISOString() },
@@ -1563,7 +1861,7 @@ test("a skip wakes the next in line only while the line drains; a line paused on
 
 test("two skips on one line make one owner notice counting both; one in a conversation the owner can't read isn't counted", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }), judge: checks("solved", "nina") });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted((n) =>
     n < 3
       ? [
@@ -1609,7 +1907,7 @@ test("two skips on one line make one owner notice counting both; one in a conver
 
 test("the owner who asked hears it once, as who asked, not again in the owner's count", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }), judge: checks("solved", "nina") });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -1632,7 +1930,7 @@ test("the owner who asked hears it once, as who asked, not again in the owner's 
 
 test("who asked withdrawing it closes it with no notice to them", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }), judge: checks("not_needed", "bia") });
-  await computerAgent(f, { brainFallback: false });
+  await computerAgent(f);
   const { brain, seen } = scripted(() => [
     { type: "limit", resetsAt: later(3600_000).toISOString() },
     { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
@@ -1658,7 +1956,7 @@ test("who asked withdrawing it closes it with no notice to them", async () => {
 
 /** An OpenCode Go key account on a runner that knows accounts, its agent on `model`, the account read as `usage`. */
 async function goAgent(fx: Fixture, model: string, usage: PlanUsage) {
-  const machineId = await computerAgent(fx, { brainFallback: false, brainModel: model });
+  const machineId = await computerAgent(fx, { brainModel: model });
   const accountId = crypto.randomUUID();
   await fx.db.insert(schema.machineAccounts).values({
     id: accountId,
@@ -1887,16 +2185,53 @@ describe("a model OpenCode refuses for the key (a 403: the model or the account 
     expect(seen.at(-1)?.model).toBe("deepseek-v4.1-flash");
   });
 
-  test("Automático with no model known to answer: it waits naming the model refused", async () => {
+  test("Automático with no model known to answer: one go on a tagged model of the plan, then it waits naming that one", async () => {
     f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
     await goAgent(f, "auto", reading());
     const { brain, seen } = scripted(() => [{ type: "error", code: "claude_failed", message: FORBIDDEN }]);
     await post(f, "@dev oi");
     await drainOutbox(f.db, accountHandlers(f, brain));
-    expect(seen).toHaveLength(1);
+    expect(seen.map((t) => t.model)).toEqual(["sonnet", "glm-5.3"]);
     expect(waitOf((await runs(f))[0])).toMatchObject({ scope: "off" });
     const [note] = await notes(f, "plan_model_off_wait");
-    expect(note?.meta.bodyParams).toMatchObject({ model: "MiniMax M3" });
+    expect(note?.meta.bodyParams).toMatchObject({ model: "GLM-5.3" });
+  });
+
+  test("Automático's stand-in says so under the reply, once, and the refusal stays until someone picks the model again", async () => {
+    f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+    const { accountId } = await goAgent(f, "auto", reading());
+    const { brain, seen } = scripted((n) =>
+      n === 0 ? [{ type: "error", code: "claude_failed", message: FORBIDDEN }] : [{ type: "done", text: "feito" }],
+    );
+    await post(f, "@dev oi");
+    await drainOutbox(f.db, accountHandlers(f, brain));
+    expect(seen.map((t) => t.model)).toEqual(["sonnet", "glm-5.3"]);
+    const replies = (await listMessages(f.db, f.owner.id, f.org.id, f.general.id, {})).filter(
+      (m) => m.author.type === "agent" && m.body === "feito",
+    );
+    expect(replies[0]?.meta.modelStandIn).toMatchObject({
+      plan: "OpenCode Go",
+      from: "MiniMax M3",
+      to: "GLM-5.3",
+      model: "glm-5.3",
+      account: accountId,
+    });
+    // A day later MiniMax M3 is still held: the next run starts on the model that answers, and says nothing.
+    setSystemTime(new Date(Date.now() + 86_400_000));
+    try {
+      await post(f, "@dev e agora?");
+      await drainOutbox(f.db, accountHandlers(f, brain));
+      expect(seen.at(-1)?.model).toBe("glm-5.3");
+      const last = (await listMessages(f.db, f.owner.id, f.org.id, f.general.id, {})).filter(
+        (m) => m.author.type === "agent" && m.body === "feito",
+      );
+      expect(last.at(-1)?.meta.modelStandIn).toBeUndefined();
+    } finally {
+      setSystemTime();
+    }
+    expect((await accountUsage(f, accountId))?.models?.["minimax-m3"]).toMatchObject({ off: true });
+    await setAgentBrain({ db: f.db }, f.owner.id, f.org.id, f.agent.id, { model: "minimax-m3" });
+    expect((await accountUsage(f, accountId))?.models?.["minimax-m3"]).toBeUndefined();
   });
 
   test("no active Go subscription: the account's words, no stand-in that would be refused too, the key signed in", async () => {
@@ -1949,7 +2284,7 @@ test("a full window of the OpenCode Go account is still the account's limit", as
 
 test("a fresh reading with room wakes the waits on the plan's limit, in line, before their reset", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const reset = later(4 * 3600_000).toISOString();
   await storeOwnUsage(f, machineId, {
     windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: reset }],
@@ -1989,7 +2324,7 @@ test("a fresh reading with room wakes the waits on the plan's limit, in line, be
 
 test("a wait woken into the same limit backs off to its own reset, with no new note and no more wakes", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
-  const machineId = await computerAgent(f, { brainFallback: false });
+  const machineId = await computerAgent(f);
   const reset = later(3600_000).toISOString();
   const { brain, seen } = scripted(() => [
     { type: "limit", resetsAt: reset },
@@ -2066,4 +2401,20 @@ describe("a model its plan's live list dropped", () => {
     expect(seen.map((turn) => turn.model)).toEqual(["hy3"]);
     expect(await dropped(f)).toEqual([]);
   });
+});
+
+test("a plan's wait key reads back as its computer and its account; a budget's, or anything else, as nothing", () => {
+  const machineId = crypto.randomUUID();
+  const accountId = crypto.randomUUID();
+  const plan = (account?: string) =>
+    planOfWaitKey(usageWaitKey({ code: "plan_limit", machineId, kind: "claude_code", accountId: account }));
+  expect(plan(accountId)).toEqual({ machineId, accountId });
+  // The computer's own sign-in: no account.
+  expect(plan()).toEqual({ machineId, accountId: null });
+  expect(planOfWaitKey(usageWaitKey({ code: "budget", agentId: crypto.randomUUID() }))).toBeNull();
+  for (const other of [null, undefined, 7, "", "plan", `plan:${machineId}:codex`, `plan:${machineId}:codex:own:more`]) {
+    expect(planOfWaitKey(other)).toBeNull();
+  }
+  // Only ids come out of it.
+  expect(planOfWaitKey("plan:some words:codex:more words")).toEqual({ machineId: null, accountId: null });
 });

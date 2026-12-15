@@ -1,10 +1,12 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, like, or, schema, sql } from "@agenteschat/db";
 import { isCustomModel, isKnownModel, isOpenRouterModel } from "@agenteschat/providers";
+import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { driveFolder, isIdHandle, isSecretFile } from "@agenteschat/ui/names";
 import { createAgent, freeHandle, HANDLE_PATTERN, updateAgent } from "./agents";
 import { type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
 import { ARTIFACT_LIMITS, type ArtifactDeps, createFileArtifact } from "./artifacts";
+import { managesAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { addChannelMember, CHANNEL_NAME_PATTERN, createChannel } from "./channels";
 import type { ConnectorTriggerDeps } from "./connector-triggers";
@@ -12,7 +14,9 @@ import { addContextItemByPerson, editContextItem, holdsSecret, looksLikeSecret }
 import { nextCronTime, zonedParts } from "./cron";
 import { sha256 } from "./crypto";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
+import { handleLetters } from "./format";
 import { can, requirePermission } from "./organizations";
+import type { RoutineHookConfig } from "./routine-hooks";
 import { createRoutine, type RoutineDeps, type RoutineTriggerInput, routineTimezone, updateRoutine } from "./routines";
 import { localDate, nextOccurrence, normalizeRule, type ScheduleRule } from "./rrule";
 import { type ParsedSkill, parseSkillMarkdown, saveSkill, setAgentSkills } from "./skills";
@@ -31,12 +35,20 @@ export interface MigrationBundle {
   channels: BundleChannel[];
   routines: BundleRoutine[];
   notes: BundleNote[];
-  todo: { kind: "connection" | "app" | "secret" | "model" | "file"; label: string; url?: string; agents: string[] }[];
-  leftOut: { kind: string; label: string }[];
+  todo: {
+    kind: "connection" | "app" | "secret" | "model" | "file" | "path" | "webhook" | "computer";
+    label: string;
+    url?: string;
+    agents: string[];
+  }[];
+  /** What stays behind, with why when the export knows (`reason`: a code such as `private_or_archived_channel`). */
+  leftOut: { kind: string; label: string; reason?: string }[];
 }
 
 export interface BundleAgent {
   key: string;
+  /** The workspace's right hand (ADR 0137): never made by an import, what it brings lands on the importer's own. */
+  builtin?: "right_hand";
   name: string;
   handle: string;
   role: string;
@@ -44,6 +56,12 @@ export interface BundleAgent {
   model: string | null;
   appearance: { color?: string; eyes?: string; accessory?: string };
   skills: string[];
+  /**
+   * How much it asks, from the source's approval mode: set when it is made, never changed by a later import, and
+   * out of its hash like the model. `never` lands only for who manages agents; `always` for anyone, since a file may
+   * make an agent stricter, never wider.
+   */
+  approvals?: "always" | "never";
 }
 
 export interface BundleSkill {
@@ -66,7 +84,16 @@ export type BundleRule = Omit<ScheduleRule, "freq" | "timezone" | "start" | "byS
   bySetPos?: number | number[] | null;
 };
 
-export type BundleTrigger = { cron: string; timezone: string | null } | { rule: BundleRule } | { at: string };
+/**
+ * When an imported routine runs: a schedule (`cron`, `rule`, `at`), a call to an address of its own (`webhook`, made
+ * new here: the other app's address belongs to it), or an event this server has (`event`).
+ */
+export type BundleTrigger =
+  | { cron: string; timezone: string | null }
+  | { rule: BundleRule }
+  | { at: string }
+  | { webhook: true }
+  | { event: "github.pr_opened" };
 
 export interface BundleRoutine {
   key: string;
@@ -75,6 +102,8 @@ export interface BundleRoutine {
   prompt: string;
   channel: string | null;
   trigger: BundleTrigger;
+  /** Off where it comes from: made paused. An update keeps it as the person left it, and the hash leaves it out. */
+  paused?: boolean;
 }
 
 export const NOTE_KINDS = ["fact", "preference", "decision", "note", "lesson"] as const;
@@ -114,6 +143,8 @@ export interface ImportItemResult {
   trimmed?: string[];
   renamedTo?: string;
   targetId?: string;
+  /** A new agent's own approvals level from the bundle; none: it follows the workspace's. */
+  approvals?: "always" | "never";
 }
 
 export interface ImportInput {
@@ -147,7 +178,7 @@ const FIELD = {
   channelName: 80,
   topic: 500,
   routineName: 120,
-  prompt: 10_000,
+  prompt: ROUTINE_PROMPT_MAX,
   noteTitle: 300,
   note: 8000,
 };
@@ -176,7 +207,11 @@ export interface ImportState {
   skills: Map<string, string>;
   /** Channel names (archived ones and DMs too) → id; `open`: a live public channel agents can join. */
   channels: Map<string, { id: string; open: boolean }>;
+  /** This workspace's right hand (ADR 0137), where a bundle's right hand lands. */
+  rightHand: string | null;
   now: Date;
+  /** The importer manages agents: only then does a bundle's `never` (no approvals) land. */
+  manageAgents?: boolean;
 }
 
 type Work =
@@ -189,10 +224,19 @@ type Work =
       model: string | null;
       look: AgentAppearance | null;
       skills: string[];
+      approvals?: "always" | "never";
     }
   | { kind: "skill"; skill: ParsedSkill }
   | { kind: "channel"; name: string; topic: string; adopt: boolean; agents: { key: string; autoReply: boolean }[] }
-  | { kind: "routine"; name: string; prompt: string; agent: string; channel: string | null; trigger: BundleTrigger }
+  | {
+      kind: "routine";
+      name: string;
+      prompt: string;
+      agent: string;
+      channel: string | null;
+      trigger: BundleTrigger;
+      paused: boolean;
+    }
   | { kind: "note"; agent: string | null; noteKind: BundleNote["kind"]; title: string; content: string };
 
 export type PlannedItem = ImportItemResult & { hash: string; work?: Work };
@@ -205,15 +249,6 @@ function fit(text: string, max: number, field: string, trimmed: string[]) {
   trimmed.push(field);
   return text.slice(0, max);
 }
-
-/** Letters and digits without accents, as the apps make a handle from a name (`handleFrom` in packages/client). */
-const handleLetters = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]/g, "")
-    .slice(0, 32);
 
 /** What OpenBot.run calls an agent nobody named. */
 const UNNAMED = /^new agent$/i;
@@ -258,6 +293,7 @@ function onceRule(at: Date, zone: string): ScheduleRule {
 
 /** Why a trigger can't land, or null. Zones the bundle leaves out are checked in UTC. */
 function triggerProblem(trigger: BundleTrigger, now: Date): ImportSkipReason | null {
+  if ("webhook" in trigger || "event" in trigger) return null;
   try {
     if ("cron" in trigger)
       return nextCronTime(trigger.cron, trigger.timezone || "UTC", now) ? null : "schedule_in_past";
@@ -365,7 +401,7 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
   };
   // Every agent is read first, picked or not, so the handle a new one gets never depends on the pick.
   const read = new Map<string, ReturnType<typeof readAgent>>();
-  for (const a of bundle.agents) if (!read.has(a.key)) read.set(a.key, readAgent(a));
+  for (const a of bundle.agents) if (!a.builtin && !read.has(a.key)) read.set(a.key, readAgent(a));
   // The handles someone chose in the other app come first: one made from a name never takes them. An id the
   // other app gave its agent is no handle, so that agent gets one from its name.
   const handles = new Set(state.handles);
@@ -381,11 +417,20 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
     }
   }
   for (const a of bundle.agents) {
+    // Every workspace has its own right hand: an import never makes one, it brings its routines and notes to this one.
+    if (a.builtin === "right_hand") {
+      if (!take("agent", a.key)) continue;
+      const item = { kind: "agent" as const, key: a.key, label: a.name || a.handle || a.key, hash: "" };
+      if (state.rightHand) add({ ...item, action: "unchanged", targetId: state.rightHand });
+      else skip(item, "invalid");
+      continue;
+    }
     const r = read.get(a.key);
     if (!r || !take("agent", a.key)) continue;
-    // The model is chosen here when the agent is created (onboarding picks one the workspace's key runs):
-    // never a change at the source.
-    const hash = digest({ ...a, model: null });
+    // The model and how much it asks are chosen here when the agent is created (onboarding picks a model the
+    // workspace's key runs): never a change at the source.
+    const { approvals: wantedApprovals, ...hashed } = a;
+    const hash = digest({ ...hashed, model: null });
     const item = { kind: "agent" as const, key: a.key, label: r.name || a.handle || a.key, hash };
     if (!r.name) {
       skip(item, "invalid");
@@ -411,13 +456,18 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
       continue;
     }
     const { trimmed, name, role, instructions, look } = r;
+    const approvals =
+      step.action === "create" && (wantedApprovals === "always" || (wantedApprovals === "never" && state.manageAgents))
+        ? wantedApprovals
+        : undefined;
     add({
       ...item,
       ...step,
       ...(step.action === "create" && a.model && !model ? { reason: "model_not_in_catalog" as const } : {}),
       ...(handle !== r.wanted ? { renamedTo: handle } : {}),
+      ...(approvals ? { approvals } : {}),
       trimmed,
-      work: { kind: "agent", name, handle, role, instructions, model, look, skills: a.skills },
+      work: { kind: "agent", name, handle, role, instructions, model, look, skills: a.skills, approvals },
     });
   }
 
@@ -467,7 +517,9 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
   for (const r of bundle.routines) {
     if (!take("routine", r.key)) continue;
     const trimmed: string[] = [];
-    const hash = digest(r);
+    // On or off is the person's once it is here: never a reason to update.
+    const { paused, ...hashed } = r;
+    const hash = digest(hashed);
     const name = fit(r.name.trim(), FIELD.routineName, "name", trimmed);
     const prompt = fit(r.prompt.trim(), FIELD.prompt, "prompt", trimmed);
     const item = { kind: "routine" as const, key: r.key, label: name || prompt.slice(0, 60) || r.key, hash };
@@ -488,7 +540,15 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
       ...item,
       ...compare("routine", r.key, hash),
       trimmed,
-      work: { kind: "routine", name, prompt, agent: r.agent, channel: r.channel, trigger: r.trigger },
+      work: {
+        kind: "routine",
+        name,
+        prompt,
+        agent: r.agent,
+        channel: r.channel,
+        trigger: r.trigger,
+        paused: paused === true,
+      },
     });
   }
 
@@ -561,13 +621,14 @@ export async function loadImportState(
         handle: agents.handle,
         previousHandles: agents.previousHandles,
         archivedAt: agents.archivedAt,
+        builtin: agents.builtin,
       })
       .from(agents)
       .where(eq(agents.orgId, orgId)),
     db
       .select({ id: skills.id, slug: skills.slug, deletedAt: skills.deletedAt })
       .from(skills)
-      .where(eq(skills.orgId, orgId)),
+      .where(and(eq(skills.orgId, orgId), isNull(skills.ownerUserId))),
     db
       .select({
         id: channels.id,
@@ -638,6 +699,7 @@ export async function loadImportState(
         { id: c.id, open: c.kind === "channel" && c.visibility === "public" && c.archivedAt === null },
       ]),
     ),
+    rightHand: agentRows.find((a) => a.builtin === "right_hand")?.id ?? null,
     now,
   };
 }
@@ -651,6 +713,8 @@ export interface ImportDeps {
   pubsub: PubSub;
   /** An update that moves a connector routine (ADR 0130) to a schedule takes its webhook back at the provider. */
   connectors?: ConnectorTriggerDeps;
+  /** A routine another app started by a webhook gets an address of its own here (ADR 0106). */
+  hooks?: RoutineHookConfig;
 }
 
 const publicItem = ({ hash: _hash, work: _work, ...item }: PlannedItem): ImportItemResult => item;
@@ -680,9 +744,10 @@ export async function applyImport(
   defaults: { model: string },
 ): Promise<ImportPlan> {
   const { db, pubsub } = deps;
-  await requirePermission(db, actorId, orgId, "create_agents");
+  const membership = await requirePermission(db, actorId, orgId, "create_agents");
+  const manageAgents = can(membership, "manage_agents");
   const { source } = input.bundle;
-  const state = await loadImportState(db, actorId, orgId, source);
+  const state = { ...(await loadImportState(db, actorId, orgId, source)), manageAgents };
   const plan = planImport(input, state);
   if (input.dryRun) return { items: plan.items.map(publicItem) };
   const writes = plan.items.filter((i) => i.action === "create" || i.action === "update").length;
@@ -694,7 +759,7 @@ export async function applyImport(
     );
   }
 
-  const routineDeps: RoutineDeps = { db, pubsub, connectors: deps.connectors };
+  const routineDeps: RoutineDeps = { db, pubsub, connectors: deps.connectors, hooks: deps.hooks };
   const ids: Record<ImportItemKind, Map<string, string>> = {
     agent: new Map(),
     skill: new Map(),
@@ -703,6 +768,7 @@ export async function applyImport(
     note: new Map(),
   };
   for (const m of state.made.values()) if (m.live) ids[m.kind].set(m.key, m.targetId);
+  for (const i of plan.items) if (i.action === "unchanged" && i.targetId) ids[i.kind].set(i.key, i.targetId);
   const remember = async (item: PlannedItem, targetId: string, adopted = false) => {
     ids[item.kind].set(item.key, targetId);
     item.targetId = targetId;
@@ -745,6 +811,8 @@ export async function applyImport(
       return { type: "schedule", phrase: trigger.cron, ...(trigger.timezone ? { timezone: trigger.timezone } : {}) };
     }
     if ("rule" in trigger) return { type: "schedule", rule: asRule(trigger.rule) };
+    if ("webhook" in trigger) return { type: "webhook" };
+    if ("event" in trigger) return { type: "event", event: trigger.event };
     return { type: "schedule", rule: onceRule(new Date(trigger.at), await routineTimezone(db, actorId, orgId)) };
   };
 
@@ -769,8 +837,10 @@ export async function applyImport(
         let agentId = item.targetId;
         if (!agentId) {
           const model = work.model ? { model: work.model } : {};
-          const input = { ...fields, ...model, handle: work.handle };
-          agentId = (await createAgent(db, actorId, orgId, input, defaults, { pubsub })).id;
+          const asks = work.approvals && manageAgents ? { approvalsLevel: work.approvals } : {};
+          const input = { ...fields, ...model, ...asks, handle: work.handle };
+          const asksAlways = work.approvals === "always";
+          agentId = (await createAgent(db, actorId, orgId, input, defaults, { pubsub, asksAlways })).id;
         } else await updateAgent(db, actorId, orgId, agentId, fields, { pubsub });
         await remember(item, agentId);
         if (work.look) await setAgentAppearance(db, actorId, orgId, agentId, work.look, { pubsub });
@@ -806,7 +876,8 @@ export async function applyImport(
           await remember(item, item.targetId);
           return;
         }
-        const routine = await createRoutine(routineDeps, actorId, orgId, fields).catch((error) => {
+        const made = work.paused ? { ...fields, paused: true } : fields;
+        const routine = await createRoutine(routineDeps, actorId, orgId, made).catch((error) => {
           if (!(error instanceof ValidationError && error.code === "routine.too_many")) throw error;
           item.reason = "too_many_routines";
           return createRoutine(routineDeps, actorId, orgId, { ...fields, paused: true });
@@ -947,8 +1018,8 @@ function driveTitle(folder: string, path: string) {
  * agent (its page lists it; the audit names the importer). A path the agent already has a file at (outside the
  * trash, whatever its folder is named now) stays as it was: `exists`, so importing again never overwrites. Never a credential store, by its name (`isSecretFile`) or
  * by what it holds, whatever its type (`holdsSecret`: a private key, or a key or a password in its text, as for
- * memory). The Drive's limits apply: 50 MB a file, the workspace's storage and daily uploads (409 `storage.full`,
- * `storage.daily_full`). Who may import, into an agent their own import brought (or anyone's, who manages agents).
+ * memory). The Drive's limits apply: 256 MB a file, the workspace's storage and daily uploads (409 `storage.full`,
+ * `storage.daily_full`). Who may import, into an agent their own import brought (or one they manage).
  */
 export async function copyImportedFile(
   deps: ArtifactDeps,
@@ -965,8 +1036,14 @@ export async function copyImportedFile(
 ): Promise<{ status: "created" | "exists"; artifactId: string; title: string; folder: string }> {
   const { db } = deps;
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
-  // The file is credited to the agent: only into one this person's import brought, unless they manage agents.
-  if (!can(membership, "manage_agents")) {
+  const [agent] = await db
+    .select({ name: agents.name, ...REACH_COLUMNS })
+    .from(agents)
+    .where(and(eq(agents.id, input.agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
+  if (!agent) throw new NotFoundError("Agent not found");
+  // The file is credited to the agent: only into one this person's import brought, unless they manage that agent
+  // (`managesAgent`, ADR 0085 addendum of 2026-11-17).
+  if (!managesAgent(agent, actorId, membership)) {
     const [mine] = await db
       .select({ id: importItems.id })
       .from(importItems)
@@ -990,11 +1067,6 @@ export async function copyImportedFile(
   if (isSecretFile(path) || isSecretFile(name) || holdsSecret(input.bytes)) {
     throw new ValidationError("files with keys or sign-ins are never copied to the Drive", "import.secret_file");
   }
-  const [agent] = await db
-    .select({ name: agents.name })
-    .from(agents)
-    .where(and(eq(agents.id, input.agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
-  if (!agent) throw new NotFoundError("Agent not found");
   const folder = driveFolder(agent.name);
   // Trimmed as the Drive stores titles. What the agent already has at this path, whatever its folder is named now.
   const title = driveTitle(folder, path).trim();

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../cx";
 import { movesByKeys, trackInput } from "../device";
 import { EDGE_ROOM } from "../floating";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon } from "../icons/Icon";
 import { useFieldControl } from "./Field";
 
@@ -21,7 +22,7 @@ export interface SelectOption<V extends string = string> {
    * click on it (which never picks the option), and while the keys rest on the option; always its description.
    */
   hint?: string;
-  /** A row that does something rather than a choice ("Nova categoria…"): a line sets the first one apart. */
+  /** A row that does something rather than a choice ("New category"): a line sets the first one apart. */
   action?: boolean;
 }
 
@@ -80,7 +81,7 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
   const hide = () => setAt(null);
   const keep = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
-    // The chosen option shows by its background and a check at its end, whose room every row keeps: names line up.
+    // The chosen option shows by its plate and its heavier name: no check column, so a row's end is its own.
     <RSelect.Item
       value={toRadix(o.value)}
       disabled={o.disabled}
@@ -124,9 +125,6 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
           </span>
         </span>
       )}
-      <svg className="ac-menu__check" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="m5.5 10.5 3 3 6-7" />
-      </svg>
       {at &&
         createPortal(
           <span
@@ -189,6 +187,8 @@ export function Select<V extends string = string>({
 }: SelectProps<V>) {
   const wiring = useFieldControl({ id });
   const chosen = options.find((o) => o.value === value);
+  // Its options whole where the window holds them, as `Menu`'s: on the other side, else over the trigger.
+  const fit = usePullToFit("--radix-select-content-available-height", { scroller: "[data-radix-select-viewport]" });
   return (
     <div className={cx("ac-select", size === "sm" && "ac-select--sm", className)}>
       <RSelect.Root
@@ -222,9 +222,11 @@ export function Select<V extends string = string>({
         </RSelect.Trigger>
         <RSelect.Portal>
           <RSelect.Content
+            ref={fit.ref}
             className="ac-menu ac-menu--select"
             position="popper"
-            sideOffset={4}
+            side={fit.side}
+            sideOffset={4 - fit.pull}
             collisionPadding={EDGE_ROOM}
             align={align}
             aria-label={listLabel ?? rest["aria-label"]}

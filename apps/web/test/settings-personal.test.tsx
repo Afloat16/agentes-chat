@@ -5,7 +5,8 @@ setupDom();
 
 import type { OrgRole } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADMIN_ROLE_ID, ATLAS_ID, createFakeApi, ORG_ID, seedRoles, seedState } from "./fake-api";
+import { ADMIN_ROLE_ID, createFakeApi, ORG_ID, seedRoles, seedState } from "./fake-api";
+import { shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
 /* Settings in a personal workspace (ADR 0159 §3, §4): one short list and Advanced, About you with the Mode row, the
@@ -45,14 +46,15 @@ const settingsCalls = (state: State) =>
   state.calls.filter((c) => c.method === "orgs.updateSettings").map((c) => c.args[1]);
 
 describe("a personal workspace's settings list", () => {
-  test("one list without groups: the six sections, then Advanced, closed; About you opens first", async () => {
+  test("one list without groups: the seven sections, then Advanced, closed; About you opens first", async () => {
     await go(alone());
     expect(nav().querySelector(".settings__group-label")).toBeNull();
     expect(rows()).toEqual([
       "Sua conta",
+      "Aparência",
       "Sobre você",
       "IA e uso",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Cofre",
       "Dispositivos",
       "Avançado",
@@ -66,10 +68,11 @@ describe("a personal workspace's settings list", () => {
     await go(personal());
     expect(rows()).toEqual([
       "Sua conta",
+      "Aparência",
       "Sobre você",
       "Pessoas",
       "IA e uso",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Cofre",
       "Dispositivos",
       "Avançado",
@@ -81,18 +84,22 @@ describe("a personal workspace's settings list", () => {
     await click(within(nav()).getByRole("button", { name: "Avançado" }));
     expect(within(nav()).getByRole("button", { name: "Avançado" }).getAttribute("aria-expanded")).toBe("true");
     const all = rows();
-    for (const name of ["Pessoas", "Auditoria", "Armazenamento"]) {
+    for (const name of ["Pessoas", "Cargos", "Auditoria", "Armazenamento"]) {
       expect(all).toContain(name);
       expect(all.indexOf(name)).toBeGreaterThan(all.indexOf("Avançado"));
     }
-    expect(all.filter((name) => name === "Conectores e MCPs")).toHaveLength(1);
-    expect(all.indexOf("Conectores e MCPs")).toBeLessThan(all.indexOf("Avançado"));
-    // Notifications are a tab of Your account, Skills of Connectors, Roles of People: not listed again.
-    for (const name of ["Notificações", "Skills", "Papéis e permissões"]) expect(all).not.toContain(name);
+    expect(all.filter((name) => name === "Aplicativos")).toHaveLength(1);
+    expect(all.indexOf("Aplicativos")).toBeLessThan(all.indexOf("Avançado"));
+    // Notifications are a tab of Your account, and Skills a page of its own in the sidebar: not listed here.
+    for (const name of ["Notificações", "Skills"]) expect(all).not.toContain(name);
     cleanup();
-    await go(alone(), "settings/skills");
-    expect(marked()).toBe("Conectores e MCPs");
-    expect(screen().getByRole("tab", { name: "Skills" }).getAttribute("aria-selected")).toBe("true");
+    // Skills' old settings address opens its page (ADR 0020, amendment of 2026-11-25).
+    const { router } = await renderApp(`/org/${ORG_ID}/settings/skills`, { api: createFakeApi(alone()) });
+    await settle(6);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/skills`);
+    cleanup();
+    await go(alone(), "settings/connectors");
+    expect(marked()).toBe("Aplicativos");
     // The Vault has its own line in a personal workspace's list, so it is no tab here.
     expect(screen().queryByRole("tab", { name: "Cofre" })).toBeNull();
   });
@@ -102,18 +109,18 @@ describe("a personal workspace's settings list", () => {
     expect(within(nav()).getByRole("button", { name: "Avançado" }).getAttribute("aria-expanded")).toBe("true");
     expect(marked()).toBe("Auditoria");
     cleanup();
-    // Roles is on People's page, alone under Advanced or in the list with someone else here.
+    // Cargos is a section of its own (ADR 0085 addendum of 2026-11-13), under Advanced in a personal workspace.
     await go(personal(), "settings/roles");
-    expect(marked()).toBe("Pessoas");
+    expect(marked()).toBe("Cargos");
   });
 
   test("the old address of AI accounts opens AI and usage, where the accounts and the keys are", async () => {
     await go(personal(), "settings/keys");
     expect(marked()).toBe("IA e uso");
     expect(screen().getByRole("region", { name: "Contas" })).toBeTruthy();
-    expect(screen().getByRole("region", { name: "Chaves de provedor" })).toBeTruthy();
+    expect(screen().getByRole("region", { name: "Chaves de API" })).toBeTruthy();
     // Connectors and Skills are sections of their own: not on this page.
-    expect(screen().queryByRole("heading", { level: 2, name: "Conectores e MCPs" })).toBeNull();
+    expect(screen().queryByRole("heading", { level: 2, name: "Aplicativos" })).toBeNull();
     expect(screen().queryByRole("heading", { level: 2, name: "Skills" })).toBeNull();
   });
 
@@ -164,7 +171,7 @@ describe("About you", () => {
     await click(screen().getByRole("button", { name: "Mudar para time" }));
     const dialog = screen().getByRole("dialog", { name: "Mudar para um workspace de time" });
     expect(dialog.querySelectorAll(".deletion-lines > li")).toHaveLength(3);
-    expect(dialog.textContent).toContain("Seus agentes, conversas, rotinas e arquivos continuam como estão.");
+    expect(dialog.textContent).not.toContain("continuam como estão");
     const name = within(dialog).getByLabelText("Nome do workspace") as HTMLInputElement;
     expect(name.value).toBe("Acme");
     await type(name, "Oficina");
@@ -172,7 +179,7 @@ describe("About you", () => {
     await settle(6);
     expect(settingsCalls(state)).toContainEqual({ mode: "team", name: "Oficina" });
     // The shell reshapes from `me`: Settings are a team's again.
-    expect(screen().getByRole("heading", { level: 2, name: "Geral" })).toBeTruthy();
+    expect(screen().getByRole("heading", { level: 2, name: "Workspace" })).toBeTruthy();
   });
 
   test("an empty name can't switch to team", async () => {
@@ -239,30 +246,41 @@ describe("inviting in a personal workspace", () => {
 
   test("Copy invitation link asks too, and copies only once answered", async () => {
     const state = await go(personal(), "settings/members");
-    await click(screen().getByRole("button", { name: "Copiar link de convite" }));
+    const head = document.querySelector(".settings__head-acts") as HTMLElement;
+    await act(async () =>
+      fireEvent.pointerDown(within(head).getByRole("button", { name: "Mais opções" }), { button: 0, ctrlKey: false }),
+    );
+    await settle(2);
+    await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Copiar link de convite" })));
+    await settle(2);
     expect(question()).toBeTruthy();
     expect(state.calls.some((c) => c.method === "invites.createLink")).toBe(false);
     await click(within(question()).getByRole("button", { name: "Cancelar" }));
     expect(screen().queryByRole("dialog", { name: "Quem você vai convidar?" })).toBeNull();
   });
 
-  test("a family member joins with a plain choice: uses the agents, or helps run it (Admin)", async () => {
+  test("a family member joins with a plain choice, Pode: uses the agents, or helps run it (Admin), each said behind ⓘ", async () => {
     await go(personal(), "settings/members");
     await click(screen().getAllByRole("button", { name: "Convidar pessoas" })[0] as HTMLElement);
     await click(within(question()).getByRole("button", { name: "Continuar" }));
     const dialog = screen().getByRole("dialog", { name: "Convidar alguém para o seu workspace" });
-    const emails = within(dialog).getByLabelText("E-mails");
-    await type(emails, "nova@exemplo.com.br");
-    await act(async () => fireEvent.keyDown(emails, { key: "Enter" }));
-    await click(within(dialog).getByRole("button", { name: "Continuar" }));
-    expect(dialog.textContent).toContain("O que Nova pode fazer aqui?");
-    const options = [...dialog.querySelectorAll(".invite-roles .ac-option__title")].map((o) => o.textContent);
-    expect(options).toEqual(["Usa os agentes", "Ajuda a cuidar daqui"]);
+    expect([...dialog.querySelectorAll(".ac-field__label")].map((l) => l.textContent)).toEqual([
+      "Para",
+      "Pode",
+      "Conversas",
+      "Agentes",
+    ]);
+    const can = within(dialog).getByRole("combobox", { name: "Pode" });
+    expect(can.textContent).toBe("Usa os agentes");
+    can.focus();
+    await act(async () => fireEvent.keyDown(can, { key: "Enter" }));
+    const options = screen().getAllByRole("option");
+    expect(options.map((o) => shownText(o).trim())).toEqual(["Usa os agentes", "Ajuda a cuidar daqui"]);
     // What the helper sees is said, DMs left out.
-    expect(dialog.textContent).toContain("menos as suas conversas diretas");
+    expect(document.body.textContent).toContain("menos as suas conversas diretas");
   });
 
-  test("another role comes after the two by its name; the agents that answer everyone are named; Admin is sent", async () => {
+  test("another role comes after the two by its name; Admin is sent", async () => {
     const state = personal();
     const [admin, everyone] = seedRoles() as [OrgRole, OrgRole];
     state.roles = [
@@ -270,34 +288,28 @@ describe("inviting in a personal workspace", () => {
       { ...admin, id: "role-kids", name: "Crianças", permissions: ["post"], position: 1 },
       everyone,
     ];
-    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
-    if (atlas) atlas.audience = { mode: "owner", userIds: [] };
     await go(state, "settings/members");
     await click(screen().getAllByRole("button", { name: "Convidar pessoas" })[0] as HTMLElement);
     await click(within(question()).getByRole("button", { name: "Continuar" }));
     const dialog = screen().getByRole("dialog", { name: "Convidar alguém para o seu workspace" });
-    const emails = within(dialog).getByLabelText("E-mails");
-    await type(emails, "nova@exemplo.com.br");
-    await act(async () => fireEvent.keyDown(emails, { key: "Enter" }));
-    await click(within(dialog).getByRole("button", { name: "Continuar" }));
-    const cards = [...dialog.querySelectorAll<HTMLElement>(".invite-roles button")];
-    expect(cards.map((c) => c.querySelector(".ac-option__title")?.textContent)).toEqual([
-      "Usa os agentes",
-      "Ajuda a cuidar daqui",
-      "Crianças",
-    ]);
-    // Ada answers everyone, Atlas only its owner: only Ada is named, a way to whom she answers.
-    expect(dialog.textContent).toContain("Ada vai responder a quem entrar.");
-    expect(dialog.textContent).not.toContain("Atlas vai");
-    expect(within(dialog).getByRole("link", { name: "Ada" }).getAttribute("href")).toContain("sec=audience");
-    await click(cards[1] as HTMLElement);
-    await click(within(dialog).getByRole("button", { name: "Continuar" }));
-    for (let i = 0; i < 2 && !within(dialog).queryByRole("button", { name: "Convidar 1 pessoa" }); i++)
-      await click(within(dialog).getByRole("button", { name: "Continuar" }));
+    const to = within(dialog).getByLabelText("Para");
+    await type(to, "nova@exemplo.com.br");
+    await act(async () => fireEvent.keyDown(to, { key: "Enter" }));
+    const can = within(dialog).getByRole("combobox", { name: "Pode" });
+    can.focus();
+    await act(async () => fireEvent.keyDown(can, { key: "Enter" }));
+    expect(
+      screen()
+        .getAllByRole("option")
+        .map((o) => shownText(o).trim()),
+    ).toEqual(["Usa os agentes", "Ajuda a cuidar daqui", "Crianças"]);
+    await click(screen().getByRole("option", { name: /Ajuda a cuidar daqui/ }));
+    await settle(2);
     await click(within(dialog).getByRole("button", { name: "Convidar 1 pessoa" }));
     await settle(6);
     expect(state.calls.find((c) => c.method === "orgs.inviteMany")?.args[1]).toMatchObject({
-      invites: [{ email: "nova@exemplo.com.br", roleIds: [ADMIN_ROLE_ID] }],
+      emails: ["nova@exemplo.com.br"],
+      roleIds: [ADMIN_ROLE_ID],
     });
   });
 });

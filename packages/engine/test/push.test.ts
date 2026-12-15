@@ -18,13 +18,13 @@ import { unplainLeaves } from "../../i18n/test/plain-marks";
 import {
   addChannelMember,
   approvalIsHighRisk,
-  checkPushReceipts,
   createJobHandlers,
   createLocalKeyWrapper,
   deliverPush,
   drainOutbox,
   listMembers,
   listPushDevices,
+  markChannelRead,
   markNotificationRead,
   noticeCategoryOf,
   noticePrefsOf,
@@ -33,15 +33,19 @@ import {
   notifyApproval,
   openDm,
   PUSH_ACTIVE_DELAY_MS,
-  PUSH_RECEIPTS_DELAY_MS,
   postPersonMessage,
+  pushFrom,
+  pushGrouping,
+  pushIsQuiet,
   pushLocale,
   pushQuote,
+  pushStandIn,
   pushStrings,
-  pushTicketsOf,
   registerPushDevice,
+  remindNotifications,
   renderPush,
   sealSecret,
+  setApprovalWording,
   setNoticePref,
   snoozeNotification,
   unregisterPushDevice,
@@ -52,6 +56,7 @@ import {
   vapidSubject,
   wakeSnoozedNotifications,
 } from "../src";
+import { postWelcome } from "../src/right-hand-welcome";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -62,18 +67,19 @@ afterEach(async () => {
 });
 
 const deps = () => ({ db: f.db, pubsub: f.pubsub });
-const TOKEN_BIA = "ExponentPushToken[bia-phone-0001]";
-const TOKEN_BIA_EN = "ExponentPushToken[bia-tablet-0001]";
+/** An iPhone's APNs device token (ADR 0178). */
+const TOKEN_BIA = "b1a0".repeat(16);
+const TOKEN_BIA_EN = "b1a1".repeat(16);
 /** An Android phone's FCM registration token (ADR 0152). */
 const FCM_BIA = `bia-android:APA91b${"a".repeat(140)}`;
 
 /** Bia in #general with a phone (pt-BR), and the fake sender wired into the job handlers. */
-async function withPhone(options: { unregistered?: string[]; goneLater?: string[]; pushServer?: string } = {}) {
+async function withPhone(options: { unregistered?: string[]; pushServer?: string } = {}) {
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await listMembers(f.db, f.org.id); // assigns handles
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
   await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
-  const push = createFakePushSender({ unregistered: options.unregistered, goneLater: options.goneLater });
+  const push = createFakePushSender({ unregistered: options.unregistered });
   const handlers = createJobHandlers({ ...f.jobDeps, push, pushServer: options.pushServer });
   const drain = () => drainOutbox(f.db, handlers);
   return { bia, push, drain };
@@ -101,6 +107,9 @@ function webSubscription(endpoint: string, sessionId: string, locale = "pt-BR") 
 const BROWSER = "https://fcm.googleapis.com/fcm/send/bia-laptop";
 const BROWSER_OLD = "https://updates.push.services.mozilla.com/wpush/v2/bia-old";
 
+/** A person's photo at a sign-in provider's address. */
+const PHOTO = "https://photos.example.com/ana.png";
+
 const pushJobs = async () =>
   (await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "push.send"))).map((j) => j.payload);
 
@@ -114,6 +123,43 @@ describe("push text", () => {
     // The person's language first, then the device's.
     expect(pushLocale("fr", "pt-BR")).toBe("fr");
     expect(pushLocale(null, "pt-BR")).toBe("pt-BR");
+  });
+
+  test("who a push is from: their name, what the title said besides it, a photo only from outside (ADR 0071)", () => {
+    const agent = { type: "agent" as const, id: "agent-1" };
+    const person = { type: "user" as const, id: "user-1" };
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: "Dev" }, agent)).toEqual({
+      id: "agent-1",
+      kind: "agent",
+      name: "Dev",
+      line: "Precisa da sua aprovação",
+    });
+    expect(pushFrom("en", { waiting: false, kind: "mention", actorName: "Ana", text: "look" }, person, PHOTO)).toEqual({
+      id: "user-1",
+      kind: "person",
+      name: "Ana",
+      line: "Mentioned you",
+      photo: PHOTO,
+    });
+    // A message or a reply speaks for itself. A photo kept here needs the session: the phone draws its own.
+    const dm = pushFrom("pt-BR", { waiting: false, kind: "dm", actorName: "Ana", text: "oi" }, person, "/api/a.png");
+    expect(dm).toEqual({ id: "user-1", kind: "person", name: "Ana" });
+    const reply = pushFrom("pt-BR", { waiting: false, kind: "agent_reply", actorName: "Dev", text: "Pronto" }, agent);
+    expect(reply).toEqual({ id: "agent-1", kind: "agent", name: "Dev" });
+    // Where the name's particle binds what follows to it, the whole title.
+    expect(pushFrom("ja", { waiting: false, kind: "approval", actorName: "Dev" }, agent)?.line).toBe(
+      "Dev があなたの承認を待っています",
+    );
+    // A title naming nobody, the reminder of all that waits, no name, no actor: none, the app's icon.
+    const routine = { waiting: false, kind: "routine_failed", actorName: "Dev", title: "Relatório" };
+    expect(pushFrom("pt-BR", routine, agent)).toBeNull();
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: "Dev", still: 3 }, agent)).toBeNull();
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: " " }, agent)).toBeNull();
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: "Dev" }, undefined)).toBeNull();
+    // A long name is cut where the phones' checks allow.
+    expect(pushFrom("pt-BR", { waiting: false, kind: "dm", actorName: "A".repeat(200), text: "oi" }, agent)?.name).toBe(
+      `${"A".repeat(79)}…`,
+    );
   });
 
   test("no semicolon, no em dash in any push, as the phone shows it", () => {
@@ -165,8 +211,20 @@ describe("push text", () => {
       highRisk: true,
       routine: "Deploys",
     });
-    expect(fromRoutine.body).toBe("Routine «Deploys»: Deploy api to production. Open the app to review it.");
+    expect(fromRoutine.body).toBe("Routine “Deploys”: Deploy api to production. Open the app to review it.");
+    // With the apps' words for the request, a device in any language reads what is asked, with its own risk line.
+    const worded = { kind: "approval", waiting: true, actorName: "Dev", title: "Deploy api to production" } as const;
+    const titleIn = (locale: string) => (locale === "pt-BR" ? "Publicar a api em produção" : "Deploy the api");
+    expect(renderPush("pt-BR", { ...worded, titleIn }).body).toBe("Publicar a api em produção");
+    expect(renderPush("pt-BR", { ...worded, titleIn, highRisk: true }).body).toBe(
+      "Publicar a api em produção. Abra o app para revisar com calma.",
+    );
+    expect(renderPush("en", { ...worded, titleIn }).body).toBe("Deploy the api");
     expect(renderPush("en", { kind: "dm", waiting: false, actorType: "user", text: "hi" }).title).toBe("Someone");
+    // An agent's DM sent for someone else says for whom, so it never reads as the agent's own.
+    expect(
+      renderPush("pt-BR", { kind: "dm", waiting: false, actorName: "Lodi", onBehalfOf: "Ana", text: "oi" }),
+    ).toEqual({ title: "Lodi", body: "Em nome de Ana: oi" });
     expect(renderPush("pt-BR", { kind: "routine_waiting_plan", waiting: false, title: "Deploys" })).toEqual({
       title: "Uma rotina está esperando o plano renovar",
       body: "Deploys · Ela roda quando ele renovar.",
@@ -178,7 +236,7 @@ describe("push text", () => {
   test("widgets and dashboards: the alert in the agent's words, why a widget didn't update, a board to publish", () => {
     const alert = renderPush("pt-BR", {
       kind: "widget_alert",
-      waiting: true,
+      waiting: false,
       actorName: "Theo",
       actorType: "agent",
       label: "Vendas hoje",
@@ -218,11 +276,39 @@ describe("push text", () => {
     expect(pushQuote({ text: "_Interrupted by a server restart._", meta: { interrupted: { text: "" } } })).toBeNull();
   });
 
+  test("a reply with no words of the agent's still says something: why it stopped, or that it went on alone", () => {
+    const cut = { text: "_Claude Code stopped before finishing._", meta: { brainInterrupted: { text: "" } } };
+    const moved = { text: "This will take a while…", meta: { bodyCode: "work_auto_moved" } };
+    expect(pushStandIn(cut)).toBe("cut");
+    expect(pushStandIn(moved)).toBe("moved");
+    expect(pushStandIn({ text: "Fiz metade", meta: { brainInterrupted: { text: "Fiz metade" } } })).toBeNull();
+    expect(pushStandIn({ text: "Te mandei o contrato" })).toBeNull();
+    const reply = (standIn: "cut" | "moved") =>
+      renderPush("pt-BR", { kind: "agent_reply", waiting: false, actorName: "Ada", text: null, standIn });
+    expect(reply("cut")).toEqual({
+      title: "Ada respondeu",
+      body: "Parou antes de terminar. Peça de novo para continuar.",
+    });
+    expect(reply("moved").body).toBe("Isso vai levar um tempo, então sigo em segundo plano.");
+    // Any other body the server wrote: an English device reads its English, another language the way to open it.
+    const proposal = { kind: "agent_reply", waiting: false, actorName: "Ada", serverText: "Event proposal: Sync" };
+    expect(renderPush("en", proposal).body).toBe("Event proposal: Sync");
+    expect(renderPush("pt-BR", proposal).body).toBe("Toque para abrir.");
+  });
+
   test("high risk follows the approval card's rule", () => {
     expect(approvalIsHighRisk({ tool: "github.merge_pull_request", scope: "github:merge" })).toBe(false);
     expect(approvalIsHighRisk({ tool: "deploy", scope: "railway:deploy" })).toBe(true);
     expect(approvalIsHighRisk({ tool: "send_email", scope: "gmail:send" })).toBe(true);
     expect(approvalIsHighRisk({ tool: "post_message", scope: "chat:send" })).toBe(false);
+    // The app's own message to a person of the workspace; a connected chat app's is still a send outside.
+    expect(approvalIsHighRisk({ tool: "send_dm", scope: "" })).toBe(false);
+    expect(approvalIsHighRisk({ tool: "slack_send_dm", scope: "" })).toBe(true);
+    // Read in the tool's own name: a connection named for sending does not make its draft a send.
+    const broadcast = { tool: "millionsend_create_broadcast", scope: "custom:c1:write" };
+    expect(approvalIsHighRisk(broadcast)).toBe(true);
+    expect(approvalIsHighRisk({ ...broadcast, prefix: "millionsend" })).toBe(false);
+    expect(approvalIsHighRisk({ ...broadcast, tool: "millionsend_send_broadcast", prefix: "millionsend" })).toBe(true);
   });
 });
 
@@ -242,10 +328,80 @@ describe("push delivery", () => {
       notificationId: n?.id,
       channelId: f.general.id,
       messageId: sent.id,
+      // Whose it is: a device signed in with several accounts opens it as theirs (ADR 0183).
+      user: bia.id,
     });
+    // Who it is from, for the phone to show their face and name (ADR 0071, addendum of 2026-12-10).
+    expect(push.sent[0]?.from).toEqual({ id: f.owner.id, kind: "person", name: "ana", line: "Mencionou você" });
     // A retried job sends nothing new (one job per notification).
     await drain();
     expect(push.sent).toHaveLength(1);
+  });
+
+  test("a token moves to whoever registers it; nobody named in `sharedWith` gains one (ADR 0183)", async () => {
+    f = await setup();
+    const { bia } = await withPhone();
+    const eve = await addMember(f.db, f.org.id, "member", "eve");
+    const dan = await addMember(f.db, f.org.id, "member", "dan");
+    // The same phone signed in as Eve beside Bia. While a token is one person's in the database, it is the last
+    // one to register who hears it; naming someone who never registered it gives them nothing either way.
+    await registerPushDevice(f.db, eve.id, {
+      token: TOKEN_BIA,
+      platform: "ios",
+      locale: "en",
+      sharedWith: [bia.id, dan.id],
+    });
+    expect((await listPushDevices(f.db, eve.id)).map((d) => d.token)).toEqual([TOKEN_BIA]);
+    expect(await listPushDevices(f.db, dan.id)).toEqual([]);
+    // Registered again: still one row, refreshed.
+    await registerPushDevice(f.db, eve.id, {
+      token: TOKEN_BIA,
+      platform: "ios",
+      locale: "pt-BR",
+      sharedWith: [bia.id],
+    });
+    expect((await listPushDevices(f.db, eve.id)).map((d) => d.locale)).toEqual(["pt-BR"]);
+    // The phone changed hands: Bia alone now, and Eve stops hearing it.
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    expect(await listPushDevices(f.db, eve.id)).toEqual([]);
+    expect(await listPushDevices(f.db, bia.id)).toHaveLength(1);
+  });
+
+  test("what the right hand writes by itself pushes its own words under its name, never as a reply", async () => {
+    f = await setup({ rightHand: true });
+    const { bia, push, drain } = await withPhone();
+    const eve = await addMember(f.db, f.org.id, "member", "eve");
+    await f.db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, eve.id));
+    await registerPushDevice(f.db, eve.id, { token: TOKEN_BIA_EN, platform: "ios", locale: "en" });
+    await postWelcome(f.jobDeps, f.org.id, { userId: bia.id });
+    await postWelcome(f.jobDeps, f.org.id, { userId: eve.id });
+    await drain();
+    const sent = (to: string) => push.sent.filter((p) => p.to === to).map((p) => [p.title, p.body, p.data?.kind]);
+    expect(sent(TOKEN_BIA)).toEqual([
+      [
+        "Lodi",
+        "Você acabou de entrar na Acme. Do que você cuida por aqui? Me conta e eu monto seu primeiro agente com você.",
+        "dm",
+      ],
+    ]);
+    expect(sent(TOKEN_BIA_EN)).toEqual([
+      [
+        "Lodi",
+        "You just joined Acme. What do you look after here? Tell me and I set up your first agent with you.",
+        "dm",
+      ],
+    ]);
+    // Its face over its words, in place of the app's icon (ADR 0071, addendum of 2026-12-10).
+    expect(push.sent.map((p) => [p.from?.kind, p.from?.name, p.from?.line])).toEqual([
+      ["agent", "Lodi", undefined],
+      ["agent", "Lodi", undefined],
+    ]);
+    // Reading the conversation takes it out of the inbox, as it does an agent's reply there.
+    const [row] = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
+    expect(row?.doneAt).toBeNull();
+    await markChannelRead(f.db, bia.id, f.org.id, String(row?.source.channelId));
+    const [read] = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
+    expect(read?.doneAt).not.toBeNull();
   });
 
   test("each push names the server it came from, so a phone on several servers opens the right one", async () => {
@@ -260,6 +416,7 @@ describe("push delivery", () => {
     f = await setup();
     const { bia, push, drain } = await withPhone();
     await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA_EN, platform: "android", locale: "en" });
+    await f.db.update(schema.users).set({ image: PHOTO }).where(eq(schema.users.id, f.owner.id));
     const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Te mandei o contrato" });
     await drain();
@@ -268,6 +425,11 @@ describe("push delivery", () => {
       [TOKEN_BIA_EN, "ana", "Te mandei o contrato"],
     ]);
     expect(push.sent[0]?.data).toMatchObject({ kind: "dm", channelId: dm.id, dmId: dm.id });
+    // Their name over what they said, and a photo from a sign-in provider, for a phone that saved no face for them.
+    expect(push.sent.map((m) => m.from)).toEqual([
+      { id: f.owner.id, kind: "person", name: "ana", photo: PHOTO },
+      { id: f.owner.id, kind: "person", name: "ana", photo: PHOTO },
+    ]);
   });
 
   test("Lembrar depois reaches the person's phone when its time comes, even read before or merged", async () => {
@@ -401,6 +563,29 @@ describe("push delivery", () => {
     });
   });
 
+  test("the day's one reminder reaches the phone saying how many things still wait", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "agent_question",
+      groupKey: "agent_question:q1",
+      waiting: true,
+      actor: { type: "agent", id: f.agent.id },
+      source: { channelId: f.general.id },
+      latest: { text: "Qual branch?" },
+    });
+    await drain();
+    expect(
+      await remindNotifications(deps(), f.org.id, "agent_question:q1", { reminder: true, still: 3 }, "day-1", [bia.id]),
+    ).toBe(1);
+    await drain();
+    expect(push.sent).toHaveLength(2);
+    expect(push.sent[1]?.title).toBe(renderPush("pt-BR", { kind: "agent_question", waiting: true, still: 3 }).title);
+    expect(push.sent[1]?.title).toContain("3");
+  });
+
   test("an approval a routine asked: its why and origin in the inbox, the routine's name in the push", async () => {
     f = await setup();
     const { bia, push, drain } = await withPhone();
@@ -442,6 +627,41 @@ describe("push delivery", () => {
     });
   });
 
+  test("an approval's push says what is asked in the device's language once the apps' words are handed in", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    setApprovalWording((locale, approval) => `[${locale}] ${approval.tool}`);
+    try {
+      const [approval] = await f.db
+        .insert(schema.approvals)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          channelId: f.general.id,
+          threadRootId: crypto.randomUUID(),
+          toolUseId: "toolu_worded",
+          tool: "github.merge_pull_request",
+          scope: "github:merge",
+          params: { pr: 42 },
+          actionHash: "hash-worded",
+          title: "Merge PR #42",
+          detail: '{"pr":42}',
+          expiresAt: new Date(Date.now() + 3600_000),
+        })
+        .returning();
+      if (!approval) throw new Error("no approval");
+      await notifyApproval(deps(), approval, [bia.id]);
+      await drain();
+      expect(push.sent[0]).toMatchObject({
+        to: TOKEN_BIA,
+        title: "Dev precisa da sua aprovação",
+        body: "[pt-BR] github.merge_pull_request",
+      });
+    } finally {
+      setApprovalWording(null);
+    }
+  });
+
   test("an unregistered token is deleted", async () => {
     f = await setup();
     const { bia, push, drain } = await withPhone({ unregistered: [TOKEN_BIA] });
@@ -451,35 +671,85 @@ describe("push delivery", () => {
     expect(await listPushDevices(f.db, bia.id)).toEqual([]);
   });
 
-  test("receipts ~15 min later: a device gone since is deleted, a working one stays", async () => {
+  test("an iPhone is pushed as the app and the environment it registered with", async () => {
     f = await setup();
-    const { bia, push, drain } = await withPhone({ goneLater: [TOKEN_BIA] });
-    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA_EN, platform: "android", locale: "en" });
+    const { bia, push, drain } = await withPhone();
+    // The phone's own token again, now saying which build it is; an Android phone says neither.
+    await registerPushDevice(f.db, bia.id, {
+      token: TOKEN_BIA,
+      platform: "ios",
+      locale: "pt-BR",
+      appId: "chat.agentes.app.preview",
+      sandbox: true,
+    });
+    await registerPushDevice(f.db, bia.id, {
+      token: FCM_BIA,
+      platform: "android",
+      locale: "en",
+      appId: "chat.agentes.app",
+      sandbox: true,
+    });
+    const devices = await listPushDevices(f.db, bia.id);
+    expect(devices.map((d) => [d.platform, d.appId, d.apnsSandbox])).toEqual([
+      ["ios", "chat.agentes.app.preview", true],
+      ["android", null, false],
+    ]);
     await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia oi" });
     await drain();
-    expect(push.sent).toHaveLength(2);
-    const [job] = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "push.receipts"));
-    expect(job?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + PUSH_RECEIPTS_DELAY_MS - 60_000);
-    // Not due yet: nothing asked.
-    await drain();
-    expect(push.receiptRequests).toEqual([]);
-    expect((await listPushDevices(f.db, bia.id)).length).toBe(2);
+    expect(push.sent.map((m) => [m.platform, m.apns])).toEqual([
+      ["ios", { topic: "chat.agentes.app.preview", sandbox: true }],
+      ["android", undefined],
+    ]);
 
-    const later = new Date(Date.now() + PUSH_RECEIPTS_DELAY_MS + 60_000);
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, push }), { now: later });
-    expect(push.receiptRequests).toHaveLength(1);
-    expect((await listPushDevices(f.db, bia.id)).map((d) => d.token)).toEqual([TOKEN_BIA_EN]);
+    // Registered again without them (a store build that read no profile): the sender's first app, production.
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    push.sent.length = 0;
+    await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia de novo" });
+    await drain();
+    expect(push.sent.find((m) => m.platform === "ios")?.apns).toEqual({});
   });
 
-  test("checkPushReceipts ignores malformed tickets and senders without receipts", async () => {
-    f = await setup();
-    expect(pushTicketsOf([{ id: "a", token: "t" }, { id: 1 }, null, "x"])).toEqual([{ id: "a", token: "t" }]);
-    expect(pushTicketsOf(undefined)).toEqual([]);
-    const noReceipts = { id: "x", send: async () => [] };
-    expect(await checkPushReceipts({ db: f.db, push: noReceipts }, [{ id: "a", token: "t" }])).toEqual({
-      checked: 0,
-      removed: 0,
+  test("on an iPhone, news nobody acts on comes quietly; pushes group by conversation and an agent's answers replace each other", async () => {
+    // ADR 0071, addendum of 2026-12-07.
+    const quiet = ["routine_failed", "mission_stopped", "issue_comment", "reaction", "plan_reset_unknown"];
+    for (const kind of quiet) expect([kind, pushIsQuiet(kind, false)]).toEqual([kind, true]);
+    const loud = ["mention", "dm", "agent_reply", "thread_reply", "run_failed", "machine_connected", "device.in_use"];
+    for (const kind of loud) expect([kind, pushIsQuiet(kind, false)]).toEqual([kind, false]);
+    // Whatever waits on the person rings, its kind aside.
+    expect(pushIsQuiet("routine_paused", true)).toBe(false);
+    const id = crypto.randomUUID();
+    const channelId = crypto.randomUUID();
+    const threadId = crypto.randomUUID();
+    expect(pushGrouping({ id, kind: "agent_reply" }, { channelId, threadId })).toEqual({
+      thread: `t:${threadId}`,
+      collapseId: `reply:${threadId}`,
     });
+    expect(pushGrouping({ id, kind: "mention" }, { channelId })).toEqual({ thread: `c:${channelId}`, collapseId: id });
+    expect(pushGrouping({ id, kind: "routine_failed" }, {})).toEqual({ thread: "k:routine_failed", collapseId: id });
+
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    await registerPushDevice(f.db, bia.id, { token: FCM_BIA, platform: "android", locale: "pt-BR" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia oi" });
+    await drain();
+    const ios = push.sent.find((m) => m.platform === "ios");
+    expect(ios).toMatchObject({ thread: `c:${f.general.id}`, collapseId: ios?.data.notificationId });
+    expect(ios?.quiet).toBeUndefined();
+    const android = push.sent.find((m) => m.platform === "android");
+    expect([android?.thread, android?.collapseId, android?.quiet]).toEqual([undefined, undefined, undefined]);
+
+    // A routine that failed: quiet on her iPhone.
+    push.sent.length = 0;
+    await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "routine_failed",
+      groupKey: "routine_failed:r1",
+      source: { routineId: crypto.randomUUID() },
+      latest: { title: "Relatório" },
+    });
+    await drain();
+    expect(push.sent.find((m) => m.platform === "ios")).toMatchObject({ quiet: true, thread: "k:routine_failed" });
   });
 
   test("no phone, no job", async () => {
@@ -548,6 +818,38 @@ describe("Android push (FCM)", () => {
     const webPush = createFakeWebPushSender({ failing: [BROWSER] });
     await registerPushDevice(f.db, bia.id, webSubscription(BROWSER, await signIn(bia.id)));
     await expect(deliverPush({ db: f.db, push, webPush }, n?.id ?? "")).rejects.toMatchObject({ retryable: true });
+  });
+
+  test("a server with no Apple key: the iPhone stays registered, no retry, and it is pushed once the key is there", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    await registerPushDevice(f.db, bia.id, { token: FCM_BIA, platform: "android", locale: "pt-BR" });
+    const [n] = await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "mention",
+      groupKey: "mention:no-apns",
+      actor: { type: "agent", id: f.agent.id },
+      source: { channelId: f.general.id },
+      latest: { text: "oi" },
+    });
+    const fcm = createFakePushSender();
+    const keyless = createPhonePushSender({ android: fcm, ios: null });
+    expect(await deliverPush({ db: f.db, push: keyless }, n?.id ?? "")).toEqual({ sent: 1, removed: 0, failed: 0 });
+    expect(fcm.sent.map((m) => m.to)).toEqual([FCM_BIA]);
+    expect(await listPushDevices(f.db, bia.id)).toHaveLength(2);
+
+    // Only the iPhone: nothing sent is still no failure, so the outbox doesn't try again.
+    const onlyIos = createPhonePushSender({ android: null, ios: null });
+    expect(await deliverPush({ db: f.db, push: onlyIos }, n?.id ?? "")).toEqual({ sent: 0, removed: 0, failed: 0 });
+    expect(await listPushDevices(f.db, bia.id)).toHaveLength(2);
+
+    // The key arrives: the same registration is pushed, with no new build and no new sign-in.
+    const apns = createFakePushSender();
+    const keyed = createPhonePushSender({ android: createFakePushSender(), ios: apns });
+    expect((await deliverPush({ db: f.db, push: keyed }, n?.id ?? "")).sent).toBe(2);
+    expect(apns.sent.map((m) => m.to)).toEqual([TOKEN_BIA]);
   });
 });
 
@@ -767,6 +1069,35 @@ describe("web push delivery", () => {
     });
   });
 
+  test("a push not delivered carries its sender's status only when that is its one failure", async () => {
+    f = await setup();
+    const { bia, webPush } = await withBrowser({ failing: [BROWSER] });
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    const [n] = await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "dm",
+      groupKey: "dm:status",
+      actor: { type: "user", id: f.owner.id },
+      source: { channelId: f.general.id },
+      latest: { text: "oi" },
+    });
+    const refused: PushSender = {
+      id: "refused",
+      send: async () => {
+        throw new PushError("refused", false, 403);
+      },
+    };
+    await expect(deliverPush({ db: f.db, push: refused }, n?.id ?? "")).rejects.toMatchObject({
+      retryable: false,
+      status: 403,
+    });
+    // The browser failed beside it, another way: no one number says how this push failed.
+    const both = await deliverPush({ db: f.db, push: refused, webPush }, n?.id ?? "").catch((error: unknown) => error);
+    expect(both).toBeInstanceOf(PushError);
+    expect((both as PushError).status).toBeUndefined();
+  });
+
   test("someone with the app open: a mention waits 45 s and goes only if still unread", async () => {
     f = await setup();
     const { bia, webPush } = await withBrowser();
@@ -919,5 +1250,16 @@ describe("VAPID keys", () => {
     expect(subject("http://localhost:3000", "agentes.chat <ping@localhost>")).toBe(VAPID_FALLBACK_SUBJECT);
     expect(subject("http://localhost:3000", "Ops <ops@acme.com>")).toBe("mailto:ops@acme.com");
     expect(subject("http://localhost:3000", "not an address")).toBe(VAPID_FALLBACK_SUBJECT);
+    // The first `<…>` that holds an address, as before; one with a space, an empty side or no `>` is passed over.
+    expect(subject("http://localhost:3000", "<a b@c.com> <@acme.com> <ops@> <ops@acme.com> <x@y.com>")).toBe(
+      "mailto:ops@acme.com",
+    );
+    // Long runs are read once: `@`s with nothing that closes them, slashes that don't end the address.
+    const started = performance.now();
+    expect(subject("http://localhost:3000", `<${"!@".repeat(100_000)}`)).toBe(VAPID_FALLBACK_SUBJECT);
+    const slashes = `https://chat.acme.com${"/".repeat(200_000)}a`;
+    expect(subject(slashes)).toBe(slashes);
+    expect(subject(`${slashes}///`)).toBe(slashes);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

@@ -3,21 +3,26 @@ import { and, type Database, type Executor, eq, gt, inArray, isNull, rowsOf, sch
 import { getAgentCached } from "./agents";
 import { accountablePerson, runAuthorityById } from "./authority";
 import { caches, cachesEnabled } from "./cache";
+import { announceCodeSessionById } from "./code-session-events";
 import {
   type ComputerDevice,
   type DeviceRule,
   type DeviceStatus,
+  type DevicesList,
   listDevices,
   type MachinePhoneRow,
   machineRule,
   mayUseDevice,
   type PhoneDevice,
   phoneRule,
+  sessionAllows,
 } from "./devices";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { formatDuration } from "./machine-task-text";
 import { taskRequester } from "./machine-tasks";
+import { maintenancePhrase } from "./machines";
 import { notify, resolveNotifications } from "./notifications";
+import { place } from "./places";
 import { personAtComputerWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -179,8 +184,9 @@ export type UseCheck =
 
 /**
  * Whether the run's agent may use this device for its requester: always on its own computer (its home), else the
- * device's rule (an iPhone's is its host's) or an access the owner granted. Not allowed: the owner is asked once
- * (`device_access_requests`, and a `device.access_request` notification), and the answer says so.
+ * device's rule (an iPhone's is its host's) or an access the owner granted; in a code session, then the session's
+ * consent (ADR 0215 §18). Not allowed: the owner is asked once (`device_access_requests`, and a
+ * `device.access_request` notification; in a code session, once for the whole session), and the answer says so.
  */
 export async function checkDeviceUse(
   deps: { db: Database; pubsub?: PubSub },
@@ -192,9 +198,11 @@ export async function checkDeviceUse(
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
   if (target.kind === "computer" && agent?.machineId === target.computer.id) return { ok: true, requester };
   const rule = targetRule(target);
-  const allowed = requester
+  const personal = requester
     ? await mayUseDevice(ctx.db, ctx.orgId, requester, rule, { runId: ctx.runId })
     : rule.audience.mode === "everyone" || (rule.ownerUserId === null && rule.belongsToWorkspace);
+  const sessionId = ctx.codeSession?.id;
+  const allowed = personal || (sessionId ? await sessionAllows(ctx.db, ctx.orgId, sessionId, rule) : false);
   if (allowed) return { ok: true, requester };
   const owner = rule.ownerUserId;
   const names = await firstNames(ctx.db, [owner, requester]);
@@ -207,15 +215,25 @@ export async function checkDeviceUse(
     return {
       ok: false,
       requester,
-      message: `${name} is ${ruleText}, not for ${forWhom}. Nobody can be asked for it: an admin can change who uses it under Settings › Devices. Use another device.`,
+      message: `${name} is ${ruleText}, not for ${forWhom}. Nobody can be asked for it: an admin can change who uses it under ${place("devices")}. Use another device.`,
     };
   }
-  const requestId = await askDeviceOwner(deps, ctx, target, { owner, requester, why, requesterName: forWhom });
+  // From a confidential thread (ADR 0190) the owner is asked with none of the run's words: they may not be in the
+  // conversation, and neither the request nor its notification goes with the thread's prune.
+  const requestId = await askDeviceOwner(deps, ctx, target, {
+    owner,
+    requester,
+    why: ctx.confidential ? "" : why,
+    requesterName: forWhom,
+  });
+  const asked = sessionId
+    ? `${ownerName} was asked to let you use it in this code session (they answer Allow for this session, Always or No).`
+    : `${ownerName} was asked to let you (they answer Allow once, Always or No).`;
   return {
     ok: false,
     requester,
     requestId,
-    message: `${name} is ${ruleText}, so you can't use it for ${forWhom}. ${ownerName} was asked to let you (they answer Allow once, Always or No). Tell the person, then call wait_for_device("${targetName(target)}") to start by yourself if they say yes, or use another device.`,
+    message: `${name} is ${ruleText}, so you can't use it for ${forWhom}. ${asked} Tell the person, then call wait_for_device("${targetName(target)}") to start by yourself if they say yes, or use another device.`,
   };
 }
 
@@ -260,7 +278,11 @@ export async function noteDeviceInUse(
   }).catch(() => undefined);
 }
 
-/** The owner's pending request for this person on this device, or a new one (and its notification). */
+/**
+ * The owner's pending request for this person on this device, or a new one (and its notification). In a code session
+ * (ADR 0215 §18) there is one open request per session and device, whoever in it asked, and its answer holds for the
+ * session; a person's own lookup never takes one asked in a session.
+ */
 async function askDeviceOwner(
   deps: { db: Database; pubsub?: PubSub },
   ctx: ToolContext,
@@ -270,15 +292,20 @@ async function askDeviceOwner(
   const now = new Date();
   const machineId = targetMachineId(target);
   const phoneId = target.kind === "phone" ? target.phone.id : null;
+  const sessionId = ctx.codeSession?.id ?? null;
   const [open] = await ctx.db
     .select({ id: deviceAccessRequests.id })
     .from(deviceAccessRequests)
     .where(
       and(
         eq(deviceAccessRequests.orgId, ctx.orgId),
-        eq(deviceAccessRequests.requesterUserId, input.requester),
+        sessionId
+          ? eq(deviceAccessRequests.codeSessionId, sessionId)
+          : and(eq(deviceAccessRequests.requesterUserId, input.requester), isNull(deviceAccessRequests.codeSessionId)),
         eq(deviceAccessRequests.status, "pending"),
-        phoneId ? eq(deviceAccessRequests.phoneId, phoneId) : eq(deviceAccessRequests.machineId, machineId ?? ""),
+        phoneId
+          ? eq(deviceAccessRequests.phoneId, phoneId)
+          : and(eq(deviceAccessRequests.machineId, machineId ?? ""), isNull(deviceAccessRequests.phoneId)),
         gt(deviceAccessRequests.expiresAt, now),
       ),
     )
@@ -293,6 +320,7 @@ async function askDeviceOwner(
       requesterUserId: input.requester,
       agentId: ctx.agentId,
       runId: ctx.runId,
+      codeSessionId: sessionId,
       reason: input.why.slice(0, 300),
       expiresAt: new Date(now.getTime() + ACCESS_REQUEST_MS),
     })
@@ -313,12 +341,20 @@ async function askDeviceOwner(
       requestId: row.id,
       userId: input.requester,
       runId: ctx.runId,
+      ...(sessionId ? { codeSessionId: sessionId } : {}),
       label: targetName(target),
     },
     latest: { title: input.requesterName, ...(input.why ? { text: input.why } : {}) },
   }).catch(() => undefined);
   return row.id;
 }
+
+/**
+ * The person's steps when iOS refuses UI testing on an iPhone, and what isn't needed: agents were seen asking for the
+ * helper to be rebuilt in Xcode and for terminal access.
+ */
+const IPHONE_UI_STEPS =
+  "Ask the person, on the iPhone: Settings → Privacy & Security → Developer Mode on; Settings → Developer → Enable UI Automation on (off and on again if it already is); enter the passcode when it asks; keep it unlocked. Then Check again in its setup. Nothing needs rebuilding and no terminal access is needed: the Mac builds and renews the test helper by itself.";
 
 /** What to tell the person for a phone that needs them, by its reason (`PhoneReason`), and whether it ends by itself. */
 export function phoneReasonText(
@@ -346,7 +382,7 @@ export function phoneReasonText(
       };
     case "ui_automation_off":
       return {
-        text: `${phone} needs UI Automation: Settings → Developer → Enable UI Automation. Ask the person to turn it on.`,
+        text: `iOS doesn't allow UI Automation on ${phone} yet. ${IPHONE_UI_STEPS}`,
         byItself: false,
       };
     case "xcode_missing":
@@ -354,6 +390,11 @@ export function phoneReasonText(
     case "xcode_too_old":
       return {
         text: `${phone} runs an iOS newer than Xcode on ${host} can drive. Ask the person to install the Xcode matching the iPhone's iOS (27 for iOS 27), then run \`xcrun devicectl manage ddis update\`.`,
+        byItself: false,
+      };
+    case "ios_behind_xcode":
+      return {
+        text: `${phone} runs an iOS older than the one Xcode on ${host} is for. Ask the person to update the iPhone: Settings → General → Software Update.`,
         byItself: false,
       };
     case "helper_missing":
@@ -375,7 +416,7 @@ export function phoneReasonText(
       };
     case "ui_not_authorized":
       return {
-        text: `${phone} refused the test helper's taps. Ask the person to unlock it and enter its passcode if it asks, and if it keeps happening to turn Settings → Developer → Enable UI Automation off and on.`,
+        text: `Screen capture on ${phone} works, but iOS refuses the test helper's taps and other actions. ${IPHONE_UI_STEPS}`,
         byItself: false,
       };
     case "team_limit":
@@ -416,7 +457,11 @@ export function phoneReasonText(
 export const waitHint = (name: string) =>
   `Call wait_for_device("${name}") to start by yourself when it's ready, or use another device (computer_status lists them).`;
 
-/** A person decided an access request (the device's owner only): `once` (this run, a day), `always` (joins its rule), `no`. */
+/**
+ * A person decided an access request (the device's owner only): `once` (this run, a day), `always` (joins its rule),
+ * `no`. Asked in a code session (`codeSessionId`, ADR 0215 §18), `once` is Allow for this session: it holds, with
+ * `always`, for that session while it is open, and the session's people are told.
+ */
 export async function decideDeviceAccess(
   deps: { db: Database; pubsub?: PubSub },
   actorId: string,
@@ -428,6 +473,7 @@ export async function decideDeviceAccess(
   runId: string | null;
   machineId: string | null;
   phoneId: string | null;
+  codeSessionId: string | null;
 }> {
   const [row] = await deps.db
     .select()
@@ -445,10 +491,13 @@ export async function decideDeviceAccess(
   if (rule.ownerUserId !== actorId) throw new ForbiddenError("Only the device's owner can answer this");
   if (row.status !== "pending") throw new ValidationError("This request was already answered");
   const status = decision === "no" ? "denied" : decision;
-  await deps.db
+  // Only while it is still pending: of two answers at once (two of the owner's screens), one stands.
+  const [decided] = await deps.db
     .update(deviceAccessRequests)
     .set({ status, decidedByUserId: actorId, decidedAt: new Date() })
-    .where(eq(deviceAccessRequests.id, row.id));
+    .where(and(eq(deviceAccessRequests.id, row.id), eq(deviceAccessRequests.status, "pending")))
+    .returning({ id: deviceAccessRequests.id });
+  if (!decided) throw new ValidationError("This request was already answered");
   if (decision === "always") {
     // The requester joins the rule the owner reads (the phone's own, or for an iPhone its host's).
     const followsHost = phone ? phone.followsHost : true;
@@ -463,7 +512,15 @@ export async function decideDeviceAccess(
     }
   }
   await resolveNotifications(deps, orgId, { groupKey: `device-access:${row.id}` }).catch(() => 0);
-  return { status, runId: row.runId, machineId: row.machineId, phoneId: row.phoneId };
+  // Who may watch the phone in the session changed with the answer (`CodeSession.devices[].watch`).
+  if (row.codeSessionId) await announceCodeSessionById(deps, orgId, row.codeSessionId).catch(() => undefined);
+  return {
+    status,
+    runId: row.runId,
+    machineId: row.machineId,
+    phoneId: row.phoneId,
+    codeSessionId: row.codeSessionId,
+  };
 }
 
 /** Whether the workspace has a device besides this computer: the `computer` argument is offered then. */
@@ -475,11 +532,13 @@ export interface DeviceRoster {
 
 async function loadRoster(db: Executor, orgId: string): Promise<DeviceRoster> {
   const rows = rowsOf<{ kind: string; id: string; name: string; os: string }>(
-    await db.execute(sql`select 'computer' as kind, m.id::text as id, m.name, m.os from machines m
+    // In a fixed order: the list is in the agent's system text, which a computer's warm CLI and the prompt cache match.
+    await db.execute(sql`select 'computer' as kind, m.id::text as id, m.name, m.os, m.created_at from machines m
       where m.org_id = ${orgId}::uuid and m.deleted_at is null
       union all
-      select 'phone', p.id::text, p.name, p.platform from machine_phones p
-      where p.org_id = ${orgId}::uuid and p.deleted_at is null`),
+      select 'phone', p.id::text, p.name, p.platform, p.created_at from machine_phones p
+      where p.org_id = ${orgId}::uuid and p.deleted_at is null
+      order by kind, created_at, id`),
   );
   return {
     computers: rows.filter((r) => r.kind === "computer").map(({ id, name, os }) => ({ id, name, os })),
@@ -529,6 +588,8 @@ function statusWords(s: DeviceStatus, people: Map<string, string>) {
       return `getting ready (${s.reason})`;
     case "paused":
       return `paused by its owner${s.until ? ` until ${s.until}` : ""}`;
+    case "moving":
+      return s.maintenance ? maintenancePhrase(s.maintenance) : "moving to another server, back in a few minutes";
     case "offline":
       return `${s.withHost ? "offline with its computer" : "offline"} (${seenAgo(s.lastSeenAt)})`;
     case "unsupported":
@@ -540,7 +601,8 @@ function phoneLine(p: PhoneDevice, people: Map<string, string>) {
   const kind = p.phoneKind === "device" ? "" : ` ${p.phoneKind}`;
   const system = `${p.platform === "ios" ? "iOS" : "Android"}${p.osVersion ? ` ${p.osVersion}` : ""}`;
   const model = p.model && p.model !== p.name ? `${p.model}, ` : "";
-  return `"${p.name}" (${model}${system}${kind}): ${statusWords(p.status, people)}`;
+  const start = kind && p.status.kind === "offline" && !p.status.withHost ? "; simulator_start starts it" : "";
+  return `"${p.name}" (${model}${system}${kind}): ${statusWords(p.status, people)}${start}`;
 }
 
 /** The switches agents' tools need on a computer, as people call them. */
@@ -607,7 +669,7 @@ function computerLine(d: ComputerDevice, people: Map<string, string>, requester:
     .join(", ");
   const phones = d.phones.map((p) => phoneLine(p, people));
   return [
-    `- "${d.name}" (${facts}; ${owner}${d.systemMode ? "; each agent its own user" : ""}): ${statusWords(d.status, people)}.`,
+    `- "${d.name}" (${facts}; ${owner}${d.systemMode ? "; each agent its own user" : ""}): ${statusWords(d.status, people)}${d.maintenance && !d.maintenance.away ? ` (${maintenancePhrase(d.maintenance)})` : ""}.`,
     tools ? `  Tools: ${tools}.` : "",
     off ? `  ${off}` : "",
     ...phones.map((line) => `  Phone ${line}.`),
@@ -659,11 +721,13 @@ export async function devicesForRequester(
     };
   }
   // Its own computer is said above (`computer_status`), not listed again.
-  const home = (await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.machineId ?? null;
+  const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+  const home = agent?.machineId ?? null;
   const listed = devices.filter((d) => d.id !== home || d.phones.length > 0);
   const usable = listed.filter((d) => d.mayUse || d.id === home || d.phones.some((p) => p.mayUse));
   const others = listed.filter((d) => !usable.includes(d));
   if (usable.length === 0 && others.length === 0) return { text: "" };
+  const free = helpers(all, agent?.ownerUserId ?? null, home);
   return {
     text: [
       `# Devices you may use for ${forWhom}`,
@@ -682,11 +746,52 @@ export async function devicesForRequester(
       others.length > 0
         ? `Not shared with ${forWhom} (using one asks its owner): ${others.map((d) => `"${d.name}"`).join(", ")}.`
         : "",
+      free.length > 0
+        ? `Free now to help with long work: ${free.map((d) => `"${d.name}"`).join(", ")}. start_task with computer "auto" starts on your own computer when it has room, else on one of them.`
+        : "",
       "Name a computer with `computer` on run_code, start_task and the file tools, and a phone with the phone tools' `phone`. When one isn't ready, wait_for_device starts by itself once it is.",
     ]
       .filter(Boolean)
       .join("\n"),
   };
+}
+
+/** Room for more work there now: nothing running, or less than its limit (or room left, where tasks start on room). */
+const roomNow = (d: ComputerDevice) =>
+  d.status.kind === "ready" ||
+  (d.status.kind === "busy" && (d.status.max === null ? (d.taskRoom?.more ?? 0) > 0 : d.status.running < d.status.max));
+
+/**
+ * The computers that may take an agent's long work now when its own has no room ("Help when the team's computer is
+ * full or away", ADR 0233): its owner lets it help in a workspace that lets devices help, the person the agent works for
+ * may use it, it has room, and it's the agent's owner's own or one marked the workspace's (never someone else's own
+ * computer, where commands would run as its owner).
+ */
+function helpers(list: DevicesList, agentOwner: string | null, home: string | null) {
+  if (!list.devicesHelp) return [];
+  return list.devices.filter(
+    (d) =>
+      d.id !== home &&
+      d.machineKind !== "managed" &&
+      d.spill.own &&
+      d.mayUse &&
+      roomNow(d) &&
+      (d.belongsToWorkspace || (agentOwner !== null && d.ownerUserId === agentOwner)),
+  );
+}
+
+/**
+ * `start_task`'s `computer: "auto"`: "" (the agent's own computer) while it has room or nothing else does, else the
+ * name of a computer that helps (`helpers`).
+ */
+export async function autoComputer(ctx: ToolContext): Promise<string> {
+  const requester = await deviceRequester(ctx);
+  const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+  if (!requester || !agent?.machineId) return "";
+  const list = await listDevices(ctx.db, ctx.orgId, requester).catch(() => null);
+  const home = list?.devices.find((d) => d.id === agent.machineId);
+  if (!list || !home || roomNow(home)) return "";
+  return helpers(list, agent.ownerUserId ?? null, agent.machineId)[0]?.name ?? "";
 }
 
 /**

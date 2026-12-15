@@ -1,6 +1,9 @@
-import type { Credential, Member } from "@agenteschat/client";
+import type { Credential, Member, OrgRole } from "@agenteschat/client";
+import { useRoles } from "@agenteschat/client";
+import { ownerRoles, roleOfOwnerValue, roleOwnerValue } from "@agenteschat/client/lib/agent-owner";
 import { apiPickOptions, type BrainPickOption, brainPickText } from "@agenteschat/client/lib/brain-picker";
-import { keyLine, type ModelChoice, providerLabel } from "@agenteschat/client/lib/providers";
+import { formatBudgetUsd, usdSign } from "@agenteschat/client/lib/format";
+import { keyLine, keySource, type ModelChoice } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   AffixInput,
@@ -10,6 +13,7 @@ import {
   type AgentAppearance,
   Avatar,
   agentGradient,
+  Button,
   Carousel,
   ChosenValue,
   ColorPicker,
@@ -22,6 +26,7 @@ import {
   matchesWords,
   Popover,
   ProviderLogo,
+  RoleMark,
   SearchSelect,
   Select,
   type SelectOption,
@@ -49,19 +54,16 @@ import { QUICK_BUDGETS, ROLE_IDS, ROLE_PRESETS, readBudget } from "@/lib/new-age
  * the budget and the instruction tips; the role as a tag and text edited in place.
  */
 
-/** Select value for "Sem responsável" (the API takes `ownerUserId: null`). */
+/**
+ * Select value for "Admins", an agent with no owner (the API takes `ownerUserId: null` and `ownerRoleId: null`). A person's value is their
+ * id, a role's `role:<id>` (`roleOwnerValue`, ADR 0085, addendum of 2026-11-21).
+ */
 export const NO_OWNER = "__none__";
 /** Value of the "Chave padrão do workspace" option (the API takes `credentialId: null`). */
 export const DEFAULT_KEY = "__default__";
 
-/** "$10", "US$ 12,50": whole amounts without cents, as the language writes dollars. */
-export const usd = (_t: TFunction, locale: string, n: number) =>
-  new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(n);
+/** `formatBudgetUsd`, as the web's forms call it. */
+export const usd = (_t: TFunction, locale: string, n: number) => formatBudgetUsd(locale, n);
 
 /**
  * The model picker's options: each provider's models under its name, OpenRouter's good picks before the rest of its
@@ -191,9 +193,7 @@ export function keyOptions(
     {
       value: DEFAULT_KEY,
       label: t("newAgent.defaultKey"),
-      description: def
-        ? t("newAgent.defaultKeyDesc", { provider: providerLabel(def.provider), hint: def.keyHint })
-        : undefined,
+      description: def ? t("newAgent.defaultKeyDesc", { provider: keySource(def), hint: def.keyHint }) : undefined,
       leading:
         def || provider ? (
           <ProviderLogo id={def?.provider ?? provider ?? ""} size="sm" />
@@ -229,19 +229,64 @@ const tryOn = (onPreview: LookPickProps["onPreview"], patch: LookPatch) =>
     ? { onPointerEnter: () => onPreview(patch), onPointerLeave: () => onPreview(null) }
     : ({} as Record<string, never>);
 
-/** The choices of a look row: wrapping ("Criar agente") or one sliding row (the agent's settings). */
+const WIDE_LETTER = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u;
+const CYRILLIC = /[Ѐ-ӿ]/u;
+
+/**
+ * About how wide a name is, in ems of its own type, before the page can measure it: a CJK letter 1, a Cyrillic one
+ * 0.72, a space 0.25, any other 0.6, never under the real width of a ready language's longest name.
+ */
+export function nameEm(name: string): number {
+  let em = 0;
+  for (const letter of name)
+    em += WIDE_LETTER.test(letter) ? 1 : CYRILLIC.test(letter) ? 0.72 : letter === " " ? 0.25 : 0.6;
+  return em;
+}
+
+/**
+ * The choices of a look row: wrapping ("Criar agente") or one sliding row (the agent's settings). Wrapping, every tile
+ * is as wide as the row's longest name (`--newag-name`), each name on one line: guessed from its letters, then measured.
+ */
 function ChoiceRow({
   label,
+  names,
   carousel,
   acc,
   children,
 }: {
   label: string;
+  names: string[];
   carousel?: boolean;
   acc?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const row = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<number | null>(null);
+  const guess = Math.ceil(Math.max(0, ...names.map(nameEm)) * 10) / 10;
+  const key = names.join("\n");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the names change (another language)
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    let live = true;
+    const measure = () => {
+      if (!live) return;
+      let em = 0;
+      for (const name of el.querySelectorAll<HTMLElement>(".newag__opt-name")) {
+        const size = Number.parseFloat(getComputedStyle(name).fontSize);
+        if (name.offsetWidth > 0 && size > 0) em = Math.max(em, name.offsetWidth / size);
+      }
+      // A page that lays nothing out (a test) keeps the guess.
+      setMeasured(em > 0 ? Math.ceil(em * 100) / 100 : null);
+    };
+    measure();
+    // The type may still be loading: measured again once it is in.
+    document.fonts?.ready.then(measure);
+    return () => {
+      live = false;
+    };
+  }, [key]);
   if (carousel)
     return (
       <Carousel label={label} previousLabel={t("look.previous")} nextLabel={t("look.next")} className="newag__car">
@@ -250,7 +295,13 @@ function ChoiceRow({
     );
   return (
     // biome-ignore lint/a11y/useSemanticElements: pressable options, not a native fieldset
-    <div className={acc ? "newag__opts newag__opts--acc" : "newag__opts"} role="group" aria-label={label}>
+    <div
+      ref={row}
+      className={acc ? "newag__opts newag__opts--acc" : "newag__opts"}
+      role="group"
+      aria-label={label}
+      style={{ "--newag-name": `${measured ?? guess}em` } as CSSProperties}
+    >
       {children}
     </div>
   );
@@ -343,7 +394,7 @@ function CustomColor({ look, onPick }: LookPickProps) {
 function EyesChoices({ look, onPick, onPreview, carousel }: LookPickProps & { carousel?: boolean }) {
   const { t } = useTranslation();
   return (
-    <ChoiceRow label={t("look.eyes")} carousel={carousel}>
+    <ChoiceRow label={t("look.eyes")} names={AGENT_EYES.map((e) => t(`look.eyesNames.${e}`))} carousel={carousel}>
       {AGENT_EYES.map((e) => (
         <button
           key={e}
@@ -360,7 +411,7 @@ function EyesChoices({ look, onPick, onPreview, carousel }: LookPickProps & { ca
               appearance={{ ...look, eyes: e, accessory: "none" }}
             />
           </span>
-          {t(`look.eyesNames.${e}`)}
+          <span className="newag__opt-name">{t(`look.eyesNames.${e}`)}</span>
         </button>
       ))}
     </ChoiceRow>
@@ -370,7 +421,12 @@ function EyesChoices({ look, onPick, onPreview, carousel }: LookPickProps & { ca
 function AccessoryChoices({ look, onPick, onPreview, carousel }: LookPickProps & { carousel?: boolean }) {
   const { t } = useTranslation();
   return (
-    <ChoiceRow label={t("look.accessory")} carousel={carousel} acc>
+    <ChoiceRow
+      label={t("look.accessory")}
+      names={AGENT_ACCESSORIES.map((a) => t(`look.accessories.${a}`))}
+      carousel={carousel}
+      acc
+    >
       {AGENT_ACCESSORIES.map((a) => (
         <button
           key={a}
@@ -392,7 +448,7 @@ function AccessoryChoices({ look, onPick, onPreview, carousel }: LookPickProps &
               />
             )}
           </span>
-          {t(`look.accessories.${a}`)}
+          <span className="newag__opt-name">{t(`look.accessories.${a}`)}</span>
         </button>
       ))}
     </ChoiceRow>
@@ -431,8 +487,10 @@ export function LookRows({
 }
 
 /**
- * "Responsável": a member (you marked) or "Sem responsável". Each with their role under the name, which a personal
- * workspace leaves out (ADR 0159): a family knows who is who.
+ * "Owner": a role (whoever holds it at the time, ADR 0085, addendum of 2026-11-21), a member (you marked) or
+ * "Admins" (no owner: the admins answer for it). The roles come first under "Roles", the people under "People"; with no role to offer (`ownerRoles`: the
+ * workspace's own, none holding `administrator`) the list has no headings, as before. Each person with their role
+ * under the name, which a personal workspace leaves out (ADR 0159): a family knows who is who.
  */
 export function OwnerSelect({
   value,
@@ -447,18 +505,38 @@ export function OwnerSelect({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const roles = !isPersonal(org);
+  const roles = useRoles(org.id).data?.roles ?? [];
+  const showsRole = !isPersonal(org);
+  // The role it has now stays offered even if it no longer could be (it got `administrator`): the trigger shows it.
+  const picked = roleOfOwnerValue(value);
+  const allowed = new Set(ownerRoles(roles).map((r) => r.id));
+  const offered = roles.filter((r) => allowed.has(r.id) || r.id === picked);
+  const grouped = offered.length > 0;
   return (
     <Select
       aria-label={t("newAgent.owner")}
       value={value}
       onValueChange={onChange}
+      renderValue={(o) => {
+        // In the trigger a role's mark is a face's size there (20px).
+        const role = offered.find((r) => roleOwnerValue(r.id) === o.value);
+        const leading = role ? <RoleMark color={role.color} icon={role.icon} size={20} /> : o.leading;
+        return <ChosenValue option={{ ...o, leading }} />;
+      }}
       options={[
+        ...offered.map((r) => ({
+          value: roleOwnerValue(r.id),
+          label: r.name,
+          description: t("audience.roleMembers", { count: r.people }),
+          leading: <RoleMark color={r.color} icon={r.icon} size={24} />,
+          group: t("audience.roles"),
+        })),
         ...members.map((m) => ({
           value: m.userId,
           label: m.userId === meId ? t("newAgent.you", { name: m.name }) : m.name,
-          ...(roles ? { description: t(`roles.${m.role}`) } : {}),
+          ...(showsRole ? { description: t(`roles.${m.role}`) } : {}),
           leading: <Avatar kind="person" size="sm" name={m.name} imageUrl={m.image} />,
+          ...(grouped ? { group: t("audience.people") } : {}),
         })),
         {
           value: NO_OWNER,
@@ -476,12 +554,23 @@ export function OwnerSelect({
 }
 
 /**
- * "Responsável" where it can't be changed: the person and their role (a team's workspace), or "Sem responsável".
+ * "Owner" where it can't be changed: the person and their role (a team's workspace), the role that answers for it and
+ * how many hold it (ADR 0085, addendum of 2026-11-21), or "Admins" (no owner).
  */
-export function OwnerValue({ member, meId }: { member: Member | undefined; meId: string }) {
+export function OwnerValue({ member, meId, role }: { member: Member | undefined; meId: string; role?: OrgRole }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const role = member && !isPersonal(org) ? t(`roles.${member.role}`) : null;
+  if (role)
+    return (
+      <div className="agp-person">
+        <RoleMark color={role.color} icon={role.icon} size={36} />
+        <span className="agp-person__t">
+          <b className="ac-captop">{role.name}</b>
+          <span>{t("audience.roleMembers", { count: role.people })}</span>
+        </span>
+      </div>
+    );
+  const roleName = member && !isPersonal(org) ? t(`roles.${member.role}`) : null;
   return (
     <div className="agp-person">
       {member ? (
@@ -493,14 +582,14 @@ export function OwnerValue({ member, meId }: { member: Member | undefined; meId:
       )}
       <span className="agp-person__t">
         {/* With the role under it the name takes the face's top; alone, it centres on the tile. */}
-        <b className={role ? "ac-captop" : undefined}>
+        <b className={roleName ? "ac-captop" : undefined}>
           {member
             ? member.userId === meId
               ? t("newAgent.you", { name: member.name })
               : member.name
             : t("newAgent.noOwnerOption")}
         </b>
-        {role && <span>{role}</span>}
+        {roleName && <span>{roleName}</span>}
       </span>
     </div>
   );
@@ -530,7 +619,7 @@ export function KeySelect({
 
 /** A plan brain (Claude Code, Codex, Cursor, OpenCode, Grok Build, the Antigravity CLI) on a computer, chosen while creating an agent. */
 export interface PlanChoice {
-  kind: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity";
+  kind: "claude_code" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
   machineId: string;
   /** One account there (an agent's proposal suggests a free one, ADR 0081); none: the computer's own sign-in. */
   accountId?: string;
@@ -592,7 +681,7 @@ export function BudgetField({
         className={custom ? "newag__money-field newag__money-field--on" : "newag__money-field"}
       >
         <AffixInput
-          prefix="US$"
+          prefix={usdSign(locale)}
           inputMode="decimal"
           value={custom ? value : ""}
           onChange={(e) => onChange(e.target.value)}
@@ -610,20 +699,18 @@ export function BudgetField({
 export function InstructionTips({ helper, onAdd }: { helper: string; onAdd: (text: string) => void }) {
   const { t } = useTranslation();
   return (
-    <div className="newag__tips">
+    // Quiet buttons under the text, as the new agent's card has them: what each adds is in its name.
+    <div className="newag__tips ac-acts">
       {(["do", "avoid", "help"] as const).map((tip) => (
-        <button
+        <Button
           key={tip}
-          type="button"
-          className="newag__tip"
+          size="sm"
+          variant="ghost"
+          icon="plus"
           onClick={() => onAdd(t(`newAgent.tips.${tip}.text`, { name: helper }))}
         >
-          <b>
-            <Icon name="plus" size={14} />
-            {t(`newAgent.tips.${tip}.title`)}
-          </b>
-          <span>{t(`newAgent.tips.${tip}.desc`)}</span>
-        </button>
+          {t(`newAgent.tips.${tip}.title`)}
+        </Button>
       ))}
     </div>
   );
@@ -783,7 +870,7 @@ export function InPlaceText({
 }
 
 /**
- * The agent's role as a tag: the icon "Criar agente" gives that role (`roleIcon`) and its name ("Sem cargo" when
+ * The agent's role as a tag: the icon "Criar agente" gives that role (`roleIcon`) and its name ("Sem função" when
  * empty), a pencil on hover. With `onChange`, a click turns it into a field of the same shape over the roles the app
  * knows (a combobox): every one as it opens, the one it has highlighted and marked; typing filters them and offers
  * what was typed as a role of its own. Arrows move, Enter picks the highlighted one (or what was typed), Esc puts it

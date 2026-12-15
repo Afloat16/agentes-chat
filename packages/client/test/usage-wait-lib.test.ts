@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import { waitsForComputer } from "../src/lib/machine-outages";
 import { serverBody } from "../src/lib/message-body";
-import { modelLimitText, usageWhen } from "../src/lib/plan-usage";
-import { usageWaitFix } from "../src/lib/usage-pause";
+import { modelLimitText, modelStandInKey, modelStandInText, usageWhen } from "../src/lib/plan-usage";
+import { accountMovedText, chainWaitText, planLimitNote, usageCheckedText, usageWaitFix } from "../src/lib/usage-pause";
 
 /** Says the key and its values, so a test reads which words were picked. */
 const t = ((key: string, values: Record<string, unknown> = {}) => {
@@ -27,6 +27,11 @@ test("a note about a plan's limit or the budget says when, in the reader's zone"
   expect(serverBody(t, "x", { bodyCode: "plan_limit_wait_unknown", bodyParams: { plan: "Kimi" } }, "en")).toBe(
     'chat.body.plan_limit_wait_unknown {"plan":"Kimi","when":""}',
   );
+  // A ChatGPT plan whose credits ran out too says so after it.
+  const wait = { code: "plan_limit", resetsAt: soon, creditsEnded: true };
+  expect(
+    serverBody(t, "x", { bodyCode: "plan_limit_wait", bodyParams: { plan: "ChatGPT" }, usageWait: wait }, "en"),
+  ).toEndWith(' chat.body.usage_credits_ended {"plan":"ChatGPT"}');
   // An older note about the limit, sent as the computer being unavailable, says the plan's words.
   expect(
     serverBody(t, "x", {
@@ -99,9 +104,10 @@ test("a model's own limit: the note names the model and the way out, the brain c
   expect(modelLimitText(t, "en", region, "opencode", "deepseek-v4.1-flash", now)).toBe(
     'brain.modelRegion {"model":"DeepSeek V4.1 Flash"}',
   );
-  expect(
-    modelLimitText(t, "en", region, "opencode", "deepseek-v4.1-flash", new Date(now.getTime() + 3600_000)),
-  ).toBeNull();
+  // The region holds until something changes: the key, the model chosen again, a turn on it going through.
+  expect(modelLimitText(t, "en", region, "opencode", "deepseek-v4.1-flash", new Date(now.getTime() + 86_400_000))).toBe(
+    'brain.modelRegion {"model":"DeepSeek V4.1 Flash"}',
+  );
   // Refused for the key: the model or the account switched off in OpenCode.
   const off = { models: { "minimax-m3": { at, off: true as const } } };
   expect(modelLimitText(t, "en", off, "opencode", "sonnet", now)).toBe('brain.modelOff {"model":"MiniMax M3"}');
@@ -115,9 +121,21 @@ test("a model's own limit: the note names the model and the way out, the brain c
     'chat.body.plan_inactive_wait {"model":"MiniMax M3","when":""}',
   );
   expect(usageWaitFix({ bodyCode: "plan_inactive_wait" }, { admin: true, owner: true })).toBeNull();
+  // Automático answered with another model: the line under the reply, and nothing for a malformed or absent one.
+  const standIn = { modelStandIn: { plan: "OpenCode Go", from: "MiniMax M3", to: "GLM-5.3" } };
+  expect(modelStandInText(t, standIn)).toBe(
+    'chat.modelStandIn.text {"plan":"OpenCode Go","from":"MiniMax M3","to":"GLM-5.3"}',
+  );
+  expect(modelStandInText(t, { modelStandIn: { plan: "x", from: 1, to: "y" } })).toBeNull();
+  expect(modelStandInText(t, {})).toBeNull();
+  // Its key, for "Usar o GLM-5.3 em todos": only on a reply that says which computer and account it ran on.
+  expect(modelStandInKey(standIn)).toBeNull();
+  expect(
+    modelStandInKey({ modelStandIn: { ...standIn.modelStandIn, model: "glm-5.3", machineId: "m1", account: "a1" } }),
+  ).toEqual({ machineId: "m1", account: "a1", model: "glm-5.3", to: "GLM-5.3" });
 });
 
-test("a wait's way out: another model for its owner or an admin, a higher budget for an admin, none for a plan's limit", () => {
+test("a wait's way out: another model or another account for its owner or an admin, a higher budget for an admin", () => {
   const anyone = { admin: false, owner: false };
   const owner = { admin: false, owner: true };
   const admin = { admin: true, owner: false };
@@ -133,5 +151,64 @@ test("a wait's way out: another model for its owner or an admin, a higher budget
   }
   expect(usageWaitFix({ bodyCode: "budget_wait" }, admin)).toBe("raiseBudget");
   expect(usageWaitFix({ bodyCode: "budget_wait" }, owner)).toBeNull();
-  expect(usageWaitFix({ bodyCode: "plan_limit_wait" }, admin)).toBeNull();
+  // A whole plan's limit: one more account of its AI thinks for it at once.
+  for (const bodyCode of ["plan_limit_wait", "plan_limit_wait_unknown", "plan_limit_all_wait"]) {
+    expect(usageWaitFix({ bodyCode }, owner)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, admin)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, anyone)).toBeNull();
+  }
+  // A turn the plan cut after it worked waits for its own account: another one couldn't finish it.
+  expect(usageWaitFix({ bodyCode: "plan_limit_cut" }, admin)).toBeNull();
+});
+
+test("a plan limit's note says when the plan was last checked; no other note does", () => {
+  const now = Date.parse("2030-01-01T12:00:00.000Z");
+  const four = new Date(now - 4 * 60_000).toISOString();
+  expect(usageCheckedText(t, { bodyCode: "plan_limit_wait" }, four, now)).toBe(
+    'usageCard.checked {"when":"format.minutesAgo {\\"count\\":4}"}',
+  );
+  expect(usageCheckedText(t, { bodyCode: "plan_model_off_wait" }, four, now)).toBeNull();
+  expect(usageCheckedText(t, { bodyCode: "plan_limit_wait" }, null, now)).toBeNull();
+  expect(planLimitNote({ bodyCode: "plan_limit_cut_unknown" })).toBe(true);
+  expect(planLimitNote({ bodyCode: "budget_wait" })).toBe(false);
+});
+
+test("every account of the order at its limit: how many and when the first resets, as a plan limit's note", () => {
+  const soon = new Date(Date.now() + 60_000).toISOString();
+  const body = serverBody(
+    t,
+    "fallback",
+    {
+      bodyCode: "plan_limit_all_wait",
+      bodyParams: { plan: "Claude", accounts: "3" },
+      usageWait: { code: "plan_limit", resetsAt: soon },
+    },
+    "en",
+  );
+  expect(body.startsWith("chat.body.plan_limit_all_wait ")).toBe(true);
+  expect(body).toContain('"accounts":"3"');
+  expect(body).toContain("chat.usageWhen.");
+  expect(planLimitNote({ bodyCode: "plan_limit_all_wait_unknown" })).toBe(true);
+  // The line of a move says which accounts, in the reader's words.
+  expect(serverBody(t, "x", { bodyCode: "plan_account_moved", bodyParams: { from: "Trabalho", to: "Pessoal" } })).toBe(
+    'chat.body.plan_account_moved {"from":"Trabalho","to":"Pessoal"}',
+  );
+});
+
+test("an agent's line with every account of the order at its limit: the note's words, with when the first resets", () => {
+  const now = new Date();
+  const soon = new Date(now.getTime() + 60_000).toISOString();
+  const all = chainWaitText(t, "en", { plan: "Claude", resetsAt: soon, chain: 3 }, now);
+  expect(all?.startsWith('chat.body.plan_limit_all_wait {"accounts":"3","plan":"Claude","when":"chat.usageWhen.')).toBe(
+    true,
+  );
+  expect(chainWaitText(t, "en", { plan: "Claude", resetsAt: null, chain: 2 })).toBe(
+    'chat.body.plan_limit_all_wait_unknown {"accounts":"2","plan":"Claude"}',
+  );
+  // One account waiting, or an older server: nothing to say about the order.
+  expect(chainWaitText(t, "en", { plan: "Claude", resetsAt: soon, chain: null })).toBeNull();
+  expect(chainWaitText(t, "en", { plan: "Claude", resetsAt: soon })).toBeNull();
+  expect(accountMovedText(t, { from: "Trabalho", to: "Pessoal" })).toBe(
+    'chat.body.plan_account_moved {"from":"Trabalho","to":"Pessoal"}',
+  );
 });

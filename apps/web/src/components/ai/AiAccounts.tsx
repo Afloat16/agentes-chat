@@ -1,18 +1,21 @@
-import type { AiAccounts as AiAccountsView } from "@agenteschat/client";
-import { keys, useAiAccounts, useAiStatus, useApi, useMachines } from "@agenteschat/client";
+import type { AiAccounts as AiAccountsView, AiHubAccount } from "@agenteschat/client";
+import { keys, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
+import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import {
-  agentsToGive,
+  accountTitle,
+  againLogin,
   endsOnClaude,
   groupPlans,
   identityUnknown,
+  nextAccountOf,
   offersSignInAgain,
   type PlanAccount,
+  signInNote,
   unusedCopies,
 } from "@agenteschat/client/lib/ai-accounts";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
-import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { agentAi, aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { isPlanId, planOf, signInProviderOf } from "@agenteschat/client/lib/plans";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
@@ -21,191 +24,134 @@ import {
   DialogBody,
   DialogFooter,
   Field,
+  Icon,
   Input,
   Locked,
-  Menu,
   MenuItem,
+  MoreMenu,
   SettingNote,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useOrg } from "@/components/org-context";
-import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import { AddAccount } from "./AddAccountFlow";
-import { PlanHold, usePlanHold } from "./ConnectAiSteps";
+import { CliFetchLine } from "./CliFetchLine";
+import { UseOnAgentsDialog } from "./UseOnAgents";
 
 /*
- * What the owner of a plan account does with it (ADR 0059), where Configurações › IA e uso opens the account: what its
- * sign-in needs, then giving it to one more agent where it thinks for all of them (`shared`), renaming it, signing in
- * again (a new key for a coding plan, to every login) and disconnecting it. Its logins (one per agent) act as one.
+ * What can be done with an AI account in "Contas de IA" (ADR 0059), as its detail's ⋯ menu: renaming it and
+ * disconnecting it (whoever manages it), signing in again and dropping copies (its owner), giving a coding plan's key
+ * to every agent. Its logins (one per agent) act as one.
  */
 
 type Row = AiAccountsView["accounts"][number];
-type Open = { type: "rename" | "again" | "remove"; account: PlanAccount<Row> };
+type Open = "rename" | "again" | "remove" | "all";
 
-/** The viewer's own account's notes and actions, by one of its logins; nothing for an account that isn't theirs. */
-export function AccountActions({ machineId, accountId }: { machineId: string; accountId: string }) {
+/** The ⋯ of an account's detail; nothing when the viewer can do nothing with it. */
+export function AccountMenu({
+  logins,
+  canManage,
+  label,
+}: {
+  logins: readonly AiHubAccount[];
+  canManage: boolean;
+  /** The menu's name ("Mais ações"). */
+  label: string;
+}) {
   const { t } = useTranslation();
-  const { org, me } = useOrg();
+  const { org } = useOrg();
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
   const ai = useAiAccounts(org.id);
   const machines = useMachines(org.id);
-  const dir = useDirectory(org.id);
-  const status = useAiStatus(org.id);
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
-  const account = groupPlans(ai.data?.accounts ?? []).find((g) =>
-    g.logins.some((l) => l.id === accountId && l.machineId === machineId),
-  );
+  const account = groupPlans(logins)[0];
   const a = account?.logins.find((l) => l.shared === true) ?? account?.logins[0];
   if (!account || !a) return null;
-  const { logins, signedOut, unknown } = account;
   const names = (list: string[]) => joinNames(list, t);
   const refetch = () => {
-    for (const key of [keys.aiAccounts(org.id), keys.planUsage(org.id)]) void qc.invalidateQueries({ queryKey: key });
+    for (const key of [keys.aiAccounts(org.id), keys.planUsage(org.id), keys.agents(org.id)])
+      void qc.invalidateQueries({ queryKey: key });
   };
-  const machine = machines.data?.find((m) => m.id === a.machineId);
   const computer = computerNameOf(t, org.name, a.computer, isPersonal(org));
-
-  // One more of the person's agents thinks with an account made for all of them there: no sign-in.
-  const giveTo = async (agent: { id: string; name: string }) => {
-    setBusy(true);
-    try {
-      await api.agents.setBrain(org.id, agent.id, { brain: a.kind, account: a.id });
-      toast.show(t("aiAccounts.done.savedAgent", { agent: agent.name, label: a.label }));
-      refetch();
-      for (const key of [keys.agents(org.id), keys.aiStatus(org.id), keys.agentBrain(org.id, agent.id)])
-        void qc.invalidateQueries({ queryKey: key });
-    } catch {
-      toast.show(t("agentPage.work.failed"), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const give = agentsToGive({
-    account: a,
-    agents: dir.agents,
-    machine,
-    viewerId: me.user.id,
-    onKey: (id) => agentAi(dir.agentById.get(id), aiStateOf(status.data, id)) === "key",
-  });
-
   // Every login of the account goes; `copies`: only those that think for no agent, each a sign-in made again.
-  const remove = async (gone: Row[], done: string) => {
+  const remove = async (gone: readonly Row[], done: string) => {
     setBusy(true);
     try {
       for (const l of gone) await api.machines.removeAccount(org.id, l.machineId, l.id);
       toast.show(done);
       setOpen(null);
-      void qc.invalidateQueries({ queryKey: keys.agents(org.id) });
-    } catch {
-      toast.show(t("agentPage.work.failed"), "error");
+    } catch (e) {
+      toast.show(errorText(t, e), "error");
     } finally {
       refetch();
       setBusy(false);
     }
   };
-
-  const copies = unusedCopies(account);
+  const copies = a.mine ? unusedCopies(account) : [];
+  // Where its agents go once it's disconnected: another account of its owner's of its kind there, else none.
+  const next = nextAccountOf(account.logins, ai.data?.hub?.accounts ?? ai.data?.accounts ?? []);
   const plan = planOf(a.provider);
-  const allOut = signedOut.length === logins.length;
-  // Of an account with a login per agent, the agents whose login is out.
-  const outFor = allOut ? [] : signedOut.flatMap((l) => l.usedBy);
-  // The email is the account's own line: here only what stands for it.
-  const identity = a.email
-    ? null
-    : a.keyHint
-      ? t("aiAccounts.page.keyEnds", { hint: a.keyHint })
-      : identityUnknown(a, machine)
-        ? t("aiAccounts.page.identityUnknown")
-        : null;
+  const again = a.mine && (account.logins.some(offersSignInAgain) || Boolean(plan));
+  const all = Boolean(plan) && a.status === "active" && a.rights.canUse;
+  if (!canManage && !again && !all && copies.length === 0) return null;
   return (
-    <div className="ai-accounts__own">
-      {identity && <span className="small muted">{identity}</span>}
-      {signedOut.length > 0 && (
-        <SettingNote icon="alert">
-          {outFor.length > 0
-            ? t("aiAccounts.page.signedOutFor", { count: outFor.length, agents: names(outFor) })
-            : plan
-              ? t("aiAccounts.page.keyRefused")
-              : t("aiAccounts.page.signedOut")}
-        </SettingNote>
-      )}
-      {signedOut.length === 0 && unknown.length > 0 && (
-        <SettingNote icon="info">{t("aiAccounts.page.statusUnknown")}</SettingNote>
-      )}
-      {copies.length > 0 && (
-        <SettingNote icon="repeat">{t("aiAccounts.page.copies", { count: copies.length })}</SettingNote>
-      )}
-      <div className="ac-acts ai-accounts__acts">
-        {give.length === 1 && give[0] ? (
-          <Button variant="link" disabled={busy} onClick={() => give[0] && void giveTo(give[0])}>
-            {t("aiAccounts.page.useFor", agentGrammar(give[0].name))}
-          </Button>
-        ) : (
-          give.length > 1 && (
-            <Menu
-              label={t("aiAccounts.page.useForMenu")}
-              trigger={
-                <Button variant="link" disabled={busy}>
-                  {t("aiAccounts.page.useForMenu")}
-                </Button>
-              }
-            >
-              {give.map((g) => (
-                <MenuItem key={g.id} onSelect={() => void giveTo(g)}>
-                  {g.name}
-                </MenuItem>
-              ))}
-            </Menu>
-          )
+    <>
+      <MoreMenu label={label} disabled={busy}>
+        {canManage && (
+          <MenuItem icon="edit" onSelect={() => setOpen("rename")}>
+            {t("aiAccounts.page.rename")}
+          </MenuItem>
         )}
-        <Button variant="link" disabled={busy} onClick={() => setOpen({ type: "rename", account })}>
-          {t("aiAccounts.page.rename")}
-        </Button>
-        {(logins.some(offersSignInAgain) || plan) && (
-          <Button variant="link" disabled={busy} onClick={() => setOpen({ type: "again", account })}>
+        {again && (
+          <MenuItem icon="key" onSelect={() => setOpen("again")}>
             {plan ? t("aiAccounts.page.newKey") : t("aiAccounts.page.signInAgain")}
-          </Button>
+          </MenuItem>
+        )}
+        {all && (
+          <MenuItem icon="members" onSelect={() => setOpen("all")}>
+            {t("aiAccounts.page.useAll")}
+          </MenuItem>
         )}
         {copies.length > 0 && (
-          <Button
-            variant="link"
-            disabled={busy}
-            onClick={() => void remove(copies, t("aiAccounts.page.copiesRemoved", { count: copies.length }))}
+          <MenuItem
+            icon="repeat"
+            onSelect={() => void remove(copies, t("aiAccounts.page.copiesRemoved", { count: copies.length }))}
           >
             {t("aiAccounts.page.removeCopies")}
-          </Button>
+          </MenuItem>
         )}
-        <Button
-          variant="link"
-          className="ac-link--danger"
-          disabled={busy}
-          onClick={() => setOpen({ type: "remove", account })}
-        >
-          {t("aiAccounts.page.disconnect")}
-        </Button>
-      </div>
-
-      {open?.type === "rename" && open.account.logins[0] && (
-        <RenameDialog
-          account={open.account.logins[0]}
+        {canManage && (
+          <MenuItem icon="trash" danger onSelect={() => setOpen("remove")}>
+            {t("aiAccounts.page.disconnect")}
+          </MenuItem>
+        )}
+      </MoreMenu>
+      {open === "all" && (
+        <UseOnAgentsDialog
+          initial={{ brain: a.kind, account: a.id, machineId: a.machineId, model: null }}
+          allPicked
           onClose={() => setOpen(null)}
-          onSaved={(label) => {
-            toast.show(t("aiAccounts.page.renamed", { label }));
+        />
+      )}
+      {open === "rename" && (
+        <RenameDialog
+          account={a}
+          onClose={() => setOpen(null)}
+          onSaved={() => {
             setOpen(null);
             refetch();
           }}
         />
       )}
-      {open?.type === "again" && (
+      {open === "again" && (
         <AgainDialog
-          account={open.account}
-          local={ai.data?.computers.find((c) => c.machineId === a.machineId)?.mine}
+          account={account}
           onClose={() => setOpen(null)}
           onDone={() => {
             setOpen(null);
@@ -213,20 +159,21 @@ export function AccountActions({ machineId, accountId }: { machineId: string; ac
           }}
         />
       )}
-      {open?.type === "remove" && (
+      {open === "remove" && (
         <Dialog
           open
           onOpenChange={(o) => !o && !busy && setOpen(null)}
-          title={t("aiAccounts.page.disconnectTitle", { label: a.label })}
+          title={t("aiAccounts.page.disconnectTitle", { label: accountTitle(t, a) })}
           description={[
             account.usedBy.length > 0
-              ? t("aiAccounts.page.disconnectAgents", {
+              ? t(next ? "aiAccounts.page.disconnectMoves" : "aiAccounts.page.disconnectAgents", {
                   count: account.usedBy.length,
                   agents: names(account.usedBy),
                   computer,
+                  ...(next ? { next: accountTitle(t, next) } : {}),
                 })
               : t("aiAccounts.page.disconnectNone", { computer }),
-            ...(logins.some((l) =>
+            ...(account.logins.some((l) =>
               endsOnClaude(
                 l,
                 machines.data?.find((m) => m.id === l.machineId),
@@ -236,7 +183,7 @@ export function AccountActions({ machineId, accountId }: { machineId: string; ac
               : []),
           ].join(" ")}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <DialogFooter>
             <Button disabled={busy} onClick={() => setOpen(null)}>
@@ -246,14 +193,129 @@ export function AccountActions({ machineId, accountId }: { machineId: string; ac
               variant="danger"
               loading={busy}
               disabled={busy}
-              onClick={() => void remove(logins, t("aiAccounts.page.disconnected", { label: a.label }))}
+              onClick={() =>
+                void remove(account.logins, t("aiAccounts.page.disconnected", { label: accountTitle(t, a) }))
+              }
             >
               {t("aiAccounts.page.disconnect")}
             </Button>
           </DialogFooter>
         </Dialog>
       )}
+    </>
+  );
+}
+
+/**
+ * What an account's detail says before its limits: what its sign-in needs (signed out, or not checked), how many of its
+ * logins are copies nobody thinks with, and what stands for it when there is no email (a key's end).
+ */
+export function AccountNotes({
+  logins,
+  title,
+  signIn,
+}: {
+  logins: readonly AiHubAccount[];
+  /** The detail's title: an identity line that says the same stays out. */
+  title: string;
+  /** Signed out: the way back in, as the note's own action, so the fix leads the detail. */
+  signIn?: ReactNode;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const machines = useMachines(org.id);
+  const account = groupPlans(logins)[0];
+  const a = account?.logins.find((l) => l.shared === true) ?? account?.logins[0];
+  if (!account || !a) return null;
+  const note = signInNote(t, account, Boolean(planOf(a.provider)), i18n.language);
+  const copies = a.mine ? unusedCopies(account) : [];
+  // Its CLI being fetched on its computer (ADR 0228 §6), or why that failed.
+  const computer = machines.data?.find((m) => m.id === a.machineId);
+  const fetching = computer?.cliFetch?.[CLI_OF_BRAIN[a.kind] ?? ""];
+  const fetchShown = Boolean(computer && fetching && fetching.state !== "ready");
+  const named = a.email
+    ? a.email
+    : a.keyHint
+      ? t("aiAccounts.page.keyEnds", { hint: a.keyHint })
+      : a.mine &&
+          identityUnknown(
+            a,
+            machines.data?.find((m) => m.id === a.machineId),
+          )
+        ? t("aiAccounts.page.identityUnknown")
+        : null;
+  const identity = named === title ? null : named;
+  const held = account.logins.find((l) => l.hold)?.hold ?? null;
+  if (!note && copies.length === 0 && !identity && !fetchShown && !held) return null;
+  return (
+    <div className="aa-notes">
+      {note && (
+        <SettingNote
+          icon={note.state === "out" ? "alert" : "info"}
+          {...(note.state === "out" && signIn ? { action: signIn } : {})}
+        >
+          {note.text}
+        </SettingNote>
+      )}
+      {identity && <span className="small muted">{identity}</span>}
+      {held && <HeldNote account={a} appealUrl={held.appealUrl} />}
+      {computer && fetchShown && <CliFetchLine machine={computer} cli={CLI_OF_BRAIN[a.kind]} />}
+      {copies.length > 0 && (
+        <SettingNote icon="repeat">{t("aiAccounts.page.copies", { count: copies.length })}</SettingNote>
+      )}
     </div>
+  );
+}
+
+/**
+ * Its provider put the account on hold: the way out is its appeal link, and once the appeal went through, "Try again"
+ * (whoever manages it) lifts the hold so the next turn tries it. Its agents' owners choose another account on each
+ * agent's page.
+ */
+function HeldNote({ account, appealUrl }: { account: AiHubAccount; appealUrl: string | null }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await api.machines.retryAccount(org.id, account.machineId, account.id);
+      for (const key of [keys.aiAccounts(org.id), keys.planUsage(org.id), keys.agents(org.id)])
+        void qc.invalidateQueries({ queryKey: key });
+      toast.show(t("aiAccounts.held.retried"));
+    } catch (e) {
+      toast.show(errorText(t, e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const maker = account.provider ? (planOf(account.provider)?.label ?? "Claude") : "Claude";
+  return (
+    <SettingNote
+      icon="alert"
+      action={
+        <span className="ac-acts">
+          {appealUrl && (
+            <Button asChild size="sm">
+              <a href={appealUrl} target="_blank" rel="noopener noreferrer">
+                <Icon name="external" size={14} />
+                {t("aiAccounts.held.appeal")}
+              </a>
+            </Button>
+          )}
+          {account.rights.canManage && (
+            <Button size="sm" disabled={busy} onClick={() => void retry()}>
+              {t("aiAccounts.held.retry")}
+            </Button>
+          )}
+        </span>
+      }
+    >
+      {t("aiAccounts.held.note", { maker })}
+    </SettingNote>
   );
 }
 
@@ -261,26 +323,24 @@ export function AccountActions({ machineId, accountId }: { machineId: string; ac
  * Signing in again: a coding plan's new key goes to every login of the account, a sign-in to its first login out
  * (else one unchecked, else its first). Closes once each login took it.
  */
-function AgainDialog({
+export function AgainDialog({
   account,
-  local,
   onClose,
   onDone,
 }: {
   account: PlanAccount<Row>;
-  local: boolean | undefined;
   onClose: () => void;
   onDone: () => void;
 }) {
   const { t } = useTranslation();
   const hold = usePlanHold();
   const added = useRef(new Set<string>());
-  const a = account.signedOut[0] ?? account.unknown[0] ?? account.logins[0];
+  const a = againLogin(account);
   if (!a) return null;
   const key = isPlanId(a.provider);
   const fanOut = key ? account.logins.map((l) => ({ id: l.id, again: l.id })) : undefined;
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={a.label} closeLabel={t("common.close")} width={520}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={accountTitle(t, a)} closeLabel={t("common.close")}>
       <DialogBody>
         {hold ? (
           <PlanHold hold={hold} />
@@ -291,7 +351,6 @@ function AgainDialog({
             computer={a.computer}
             again={a.id}
             email={a.email}
-            local={local}
             {...(signInProviderOf(a.provider) ? { provider: signInProviderOf(a.provider) } : {})}
             {...(fanOut ? { fanOut } : {})}
             onBack={onClose}
@@ -319,16 +378,18 @@ function RenameDialog({
   const { org } = useOrg();
   const api = useApi();
   const toast = useToast();
-  const [label, setLabel] = useState(account.label);
+  // The automatic name ("Claude 2") is no name of theirs: the field starts empty, showing the email.
+  const given = account.named === true ? account.label : "";
+  const [label, setLabel] = useState(given);
   const [busy, setBusy] = useState(false);
   const name = label.trim();
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t("aiAccounts.page.renameTitle", { label: account.label })}
+      title={t("aiAccounts.page.renameTitle", { label: accountTitle(t, account) })}
       closeLabel={t("common.close")}
-      width={420}
+      size="sm"
     >
       <form
         onSubmit={(e) => {
@@ -354,13 +415,18 @@ function RenameDialog({
                 text: t("aiAccounts.done.name"),
               }}
             >
-              <Input value={label} maxLength={40} onChange={(e) => setLabel(e.target.value)} />
+              <Input
+                value={label}
+                maxLength={40}
+                placeholder={account.email ?? t("aiAccounts.rename.placeholder")}
+                onChange={(e) => setLabel(e.target.value)}
+              />
             </Field>
           </DialogBody>
         </Locked>
         <DialogFooter>
           <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!name || name === account.label}>
+          <Button type="submit" variant="primary" loading={busy} disabled={!name || name === given}>
             {t("common.save")}
           </Button>
         </DialogFooter>

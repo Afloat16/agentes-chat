@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { en } from "@agenteschat/i18n";
-import type { TFunction } from "i18next";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
 import type { Proposal } from "../src/api/types";
 import {
+  addedWords,
   appLabel,
-  cardDecidedBy,
   cardHead,
-  cardOutcome,
   cardProposalIds,
   changedLines,
-  chosenRows,
+  changeSentence,
+  changeState,
   memoryLine,
   messageProposalCards,
-  onlyKey,
+  namesInternals,
   pendingOnAgent,
   proposalSections,
   proposalTarget,
@@ -20,10 +20,8 @@ import {
   proposalWhy,
   proposerOf,
   removalOf,
-  rowStatus,
+  reviewWords,
   settingLineText,
-  sortProposals,
-  staleCount,
 } from "../src/lib/proposals";
 
 const t = ((key: string, o?: Record<string, unknown>) =>
@@ -49,6 +47,12 @@ const row = (id: string, patch: Partial<Proposal> = {}): Proposal => ({
   decider: { type: "admins" },
   createdAt: "2026-10-31T12:00:00.000Z",
   decidedBy: null,
+  decidedByAgent: null,
+  review: null,
+  reviewed: false,
+  undoable: false,
+  undoneBy: null,
+  undoneAt: null,
   decidedAt: null,
   ...patch,
 });
@@ -75,6 +79,8 @@ describe("what waits on an agent's page", () => {
       row("c", { agentId: "ada", target: { type: "agent_role", agentId: "ada" } }),
       row("d", { agentId: "theo", target: { type: "agent_instructions", agentId: "theo" } }),
       { ...skill, id: "e", status: "accepted" as const },
+      // Applied and then put back (ADR 0219): nothing for the review to weigh.
+      { ...skill, id: "f", status: "undone" as const },
     ];
     expect(pendingOnAgent(list, "ada").map((p) => p.id)).toEqual(["b", "a"]);
   });
@@ -110,6 +116,16 @@ describe("a name and a look on a settings card", () => {
     expect(line.from).toBe("rightHand.value.lookDefault");
     expect(line.to).toBe("#123456 · look.eyesNames.happy · look.accessories.crown");
   });
+  test("an effort reads as its level; none as the model's own, auto as Automático", () => {
+    expect(settingLineText(t, "pt-BR", { field: "effort", from: null, to: "xhigh" }, names)).toEqual({
+      field: "rightHand.field.effort",
+      from: "agentPage.work.brain.efforts.none",
+      to: "agentPage.work.brain.efforts.xhigh",
+    });
+    expect(settingLineText(t, "pt-BR", { field: "effort", from: "auto", to: "low" }, names).from).toBe(
+      "agentPage.work.brain.efforts.auto",
+    );
+  });
   test("Responde a reads the agents' names the server gave, or none", () => {
     expect(
       settingLineText(
@@ -124,15 +140,24 @@ describe("a name and a look on a settings card", () => {
       from: "rightHand.value.none",
       to: "rightHand.value.anAgent",
     });
-    expect(onlyKey({ settings: [{ field: "reports_to", from: null, to: "a-bea" }] })).toBe(
-      "rightHand.card.only.reports_to",
-    );
+  });
+  test("a department reads by its name, or none", () => {
+    expect(settingLineText(t, "pt-BR", { field: "group", from: "Operações", to: "Vendas" }, names)).toEqual({
+      field: "rightHand.field.group",
+      from: "Operações",
+      to: "Vendas",
+    });
+    expect(settingLineText(t, "pt-BR", { field: "group", from: "Vendas", to: null }, names)).toEqual({
+      field: "rightHand.field.group",
+      from: "Vendas",
+      to: "rightHand.value.none",
+    });
   });
 });
 
 describe("a skill line on a settings card", () => {
   const names = { model: (id: string) => id, person: () => undefined, channel: () => undefined, role: () => undefined };
-  test("reads as the skill by its name, off to on, and only admins change it, as on the agent's page", () => {
+  test("reads as the skill by its name, off to on", () => {
     expect(
       settingLineText(
         t,
@@ -145,9 +170,6 @@ describe("a skill line on a settings card", () => {
       from: "rightHand.value.skillOff",
       to: "rightHand.value.skillOn",
     });
-    const key = onlyKey({ settings: [{ field: "skill", skillId: "s-excel", from: true, to: false }] });
-    expect(key).toBe("rightHand.card.only.skill");
-    expect(en.rightHand.card.only.skill).toBe("Only admins change an agent's skills");
   });
 });
 
@@ -189,33 +211,14 @@ describe("a card of proposals", () => {
     ]);
   });
 
-  test("Aceitar acts on the open rows the viewer may decide and left on: 'todos' only when that is every open row", () => {
-    const rows = [row("1"), row("2"), row("3", { canDecide: false }), row("4", { status: "accepted" })];
-    expect(chosenRows(rows.slice(0, 2), new Set())).toMatchObject({ all: true });
-    const some = chosenRows(rows, new Set(["2"]));
-    expect(some.chosen.map((p) => p.id)).toEqual(["1"]);
-    expect(some.all).toBe(false);
-    // A row waiting for someone else keeps the count honest even with every switch on.
-    expect(chosenRows(rows, new Set())).toMatchObject({ all: false });
-    expect(chosenRows([row("1", { stale: true })], new Set()).chosen).toEqual([]);
-  });
-
-  test("a row says whom it waits for, or how it ended; only stale failures count as stale", () => {
-    expect(rowStatus(t, row("1"))).toBeNull();
-    expect(rowStatus(t, row("1", { canDecide: false }))).toBe("proposals.waitingAdmin");
-    expect(rowStatus(t, row("1", { canDecide: false, decider: { type: "user", userId: "u", name: "Heitor" } }))).toBe(
-      'proposals.waitingFor {"name":"Heitor"}',
-    );
-    expect(rowStatus(t, row("1", { stale: true }))).toBe("proposals.stale");
-    expect(rowStatus(t, row("1", { status: "refused", canDecide: false }))).toBe("proposals.refused");
-    expect(staleCount([{ error: { status: 409 } }, { error: { status: 403 } }, { error: null }])).toBe(1);
-  });
-
   test("apps in the person's language: a built-in scope translated, a connection by its own name", () => {
     expect(appLabel(t, { id: "browser:use", label: "Use a browser", on: true })).toBe(
       "scopes.browser_use.label=Use a browser",
     );
     expect(appLabel(t, { id: "connector:c1", label: "Linear", on: true })).toBe("Linear");
+    expect(appLabel(t, { id: "connector:c1", label: "Linear", on: true, level: "read" })).toBe(
+      "Linear · access.level.read",
+    );
   });
 
   test("the head: what one row changes, how many agents several change, or one agent's changes", () => {
@@ -255,56 +258,6 @@ describe("a card of proposals", () => {
   });
 });
 
-describe("how a decided card ended", () => {
-  const accepted = { status: "accepted" } as const;
-  const refused = { status: "refused" } as const;
-
-  test("rows that agree say their status", () => {
-    expect(cardOutcome(t, [row("1", accepted), row("2", accepted)])).toEqual({
-      accepted: true,
-      label: "proposals.accepted",
-    });
-    expect(cardOutcome(t, [row("1", refused)])).toEqual({ accepted: false, label: "proposals.refused" });
-    expect(cardOutcome(t, [row("1", { stale: true })])).toEqual({ accepted: false, label: "proposals.stale" });
-  });
-
-  test("rows that differ say how many were accepted", () => {
-    expect(cardOutcome(t, [row("1", accepted), row("2", { stale: true })])).toEqual({
-      accepted: true,
-      label: 'proposals.acceptedSome {"done":1,"total":2}',
-    });
-  });
-});
-
-describe("who decided a card", () => {
-  const ana = { userId: "u-ana", name: "Ana" };
-
-  test("one person deciding every row the same way is named, the viewer as you", () => {
-    const rows = [row("1", { status: "accepted", decidedBy: ana }), row("2", { status: "accepted", decidedBy: ana })];
-    expect(cardDecidedBy(t, rows, "u-me")).toBe('rightHand.card.appliedBy {"name":"Ana"}');
-    expect(cardDecidedBy(t, rows, "u-ana")).toBe("rightHand.card.appliedByYou");
-    expect(cardDecidedBy(t, [row("1", { status: "refused", decidedBy: ana })], "u-me")).toBe(
-      'rightHand.card.declinedBy {"name":"Ana"}',
-    );
-    expect(cardDecidedBy(t, [row("1", { status: "refused", decidedBy: ana })], "u-ana")).toBe(
-      "rightHand.card.declinedByYou",
-    );
-  });
-
-  test("rows that ended apart, a newer text or nobody on record say only how the card ended", () => {
-    const bia = { userId: "u-bia", name: "Bia" };
-    expect(
-      cardDecidedBy(
-        t,
-        [row("1", { status: "accepted", decidedBy: ana }), row("2", { status: "accepted", decidedBy: bia })],
-        "u-me",
-      ),
-    ).toBe("proposals.accepted");
-    expect(cardDecidedBy(t, [row("1", { stale: true })], "u-me")).toBe("proposals.stale");
-    expect(cardDecidedBy(t, [row("1", { status: "accepted" })], "u-me")).toBe("proposals.accepted");
-  });
-});
-
 describe("the server's reasons", () => {
   test("a code reads in the person's language, an agent's words as they are", () => {
     expect(proposalWhy(t, { why: "Fica mais claro.", whyCode: null })).toBe("Fica mais claro.");
@@ -312,17 +265,6 @@ describe("the server's reasons", () => {
     expect(proposalWhy(t, { why: "Remover", whyCode: "refused" })).toBe('proposals.whyCode.refused {"text":"Remover"}');
     expect(proposalWhy(t, { why: "", whyCode: "seen" })).toBe("proposals.whyCode.seen");
     expect(proposalWhy(t, { why: "", whyCode: "no_channel" })).toBe("proposals.whyCode.noChannel");
-  });
-  test("what waits on me first, then on someone else, then what ended", () => {
-    const row = (id: string, status: Proposal["status"], canDecide: boolean, createdAt: string) =>
-      ({ id, status, canDecide, createdAt }) as Proposal;
-    const sorted = sortProposals([
-      row("ended", "accepted", false, "2026-11-05"),
-      row("other", "pending", false, "2026-11-04"),
-      row("old", "pending", true, "2026-11-01"),
-      row("new", "pending", true, "2026-11-02"),
-    ]);
-    expect(sorted.map((p) => p.id)).toEqual(["new", "old", "other", "ended"]);
   });
   test("a lesson from a refusal says so", () => {
     expect(memoryLine(t, { text: "Remover", how: "refused" })).toBe('memory.fromRefusal {"text":"Remover"}');
@@ -339,5 +281,144 @@ describe("removalOf", () => {
     expect(removalOf([line("archive"), line("model")])).toBeNull();
     expect(removalOf([{ settings: [...line("archive").settings, ...line("model").settings] }])).toBeNull();
     expect(removalOf([])).toBeNull();
+  });
+});
+
+describe("the review's line as people read it (ADR 0219)", () => {
+  const settings = { target: { type: "agent_settings" as const, agentId: "bia" } };
+  const instructions = { target: { type: "agent_instructions" as const, agentId: "bia" } };
+
+  test("a line the review wrote for people shows as it is, in any change", () => {
+    const why = "Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela.";
+    expect(reviewWords(t, { ...settings, review: why, reviewLocale: "pt-BR" })).toBe(why);
+    expect(reviewWords(t, { ...settings, review: null, reviewLocale: "pt-BR" })).toBeNull();
+    expect(reviewWords(t, { ...settings, review: "  ", reviewLocale: "pt-BR" })).toBeNull();
+  });
+
+  test("never a line naming a setting or a tool by its id, a field, an id or JSON, however it came", () => {
+    const named = [
+      "Turning on channel_add for Bia is a settings change no person asked for, so it is left out.",
+      "Raise MONTHLY_BUDGET for Bia.",
+      "Its channelId is not set.",
+      "Moved to 0198a3f2-6c1e-7a4b-9f00-12ab34cd56ef.",
+      'Sets {"mode":"owner"} on Bia.',
+      "Run `update_agent` again.",
+    ];
+    for (const review of named) {
+      expect({ review, internal: namesInternals(review) }).toEqual({ review, internal: true });
+      for (const p of [settings, instructions])
+        expect({ review, shown: reviewWords(t, { ...p, review, reviewLocale: "pt-BR" }) }).toEqual({
+          review,
+          shown: null,
+        });
+    }
+    // People's words, with a channel and a model's name in them, are words.
+    for (const words of ["Coloca a Bia no #general.", "Haiku → Sonnet custa menos.", "Responde pelo iPhone."])
+      expect({ words, internal: namesInternals(words) }).toEqual({ words, internal: false });
+  });
+
+  test("from before the review wrote for people: shown only on a text change, whose language it took", () => {
+    const old = "Turning on the seat in #general is a settings change nobody asked for.";
+    // A setting's line was written in English for the agent: the row says only how it ended.
+    expect(reviewWords(t, { ...settings, review: old })).toBeNull();
+    expect(reviewWords(t, { ...settings, review: old, reviewLocale: null })).toBeNull();
+    // A change to instructions took their language.
+    expect(reviewWords(t, { ...instructions, review: "Já está nas instruções." })).toBe("Já está nas instruções.");
+  });
+
+  test("a kept line that told people to add an API key is never shown, in any language", () => {
+    for (const review of [
+      "Not applied: no AI account here could review it. Add one with an API key in Settings\u00a0›\u00a0AI and usage, or make the change yourself.",
+      "Não aplicado: nenhuma conta de IA daqui pôde revisar. Adicione uma com chave de API em Configurações\u00a0›\u00a0IA e uso, ou faça a mudança por conta própria.",
+      "適用されていません。設定 › AIと使用量でAPIキー付きのアカウントを追加するか、ご自身で変更してください。",
+    ])
+      for (const p of [settings, instructions]) expect(reviewWords(t, { ...p, review, reviewLocale: "en" })).toBeNull();
+  });
+
+  test("the server's own lines from before read in the reader's language, on any change", () => {
+    const lines: [string, string][] = [
+      ["The review gave no answer.", "proposals.reviewLine.noAnswer"],
+      ["Left out after review.", "proposals.reviewLine.leftOut"],
+      ["The rule it made was refused by the content checks.", "proposals.reviewLine.ruleRefused"],
+      ["The lesson didn't make a rule that fits the current text.", "proposals.reviewLine.noRule"],
+      ["Nobody in the workspace may make this change.", "proposals.reviewLine.nobodyMay"],
+    ];
+    for (const [review, key] of lines) {
+      expect(reviewWords(t, { ...settings, review })).toBe(key);
+      expect(reviewWords(t, { ...instructions, review })).toBe(key);
+    }
+    // Written for people already: as it is.
+    expect(reviewWords(t, { ...settings, review: "Left out after review.", reviewLocale: "en" })).toBe(
+      "Left out after review.",
+    );
+  });
+});
+
+describe("a change in a conversation, in the agent's words", () => {
+  const lang = (lng: string) => {
+    const instance = i18next.createInstance();
+    void instance.init({ lng, fallbackLng: "en", resources, initAsync: false, interpolation: { escapeValue: false } });
+    return instance.t;
+  };
+  const pt = lang("pt-BR");
+  const en = lang("en");
+  const names: Record<string, string> = { "agent-a": "Ada", "agent-b": "Atlas", "agent-c": "Theo" };
+  const name = (id: string) => names[id] ?? id;
+  const skill = row("s", { target: { type: "skill", agentId: "agent-a", skillId: "sk-1", name: "relatorios" } });
+
+  test("where each row stands", () => {
+    expect(changeState(row("a", { applicable: true, status: "refused" }))).toBe("ask");
+    expect(changeState(row("a", { stale: true, status: "accepted" }))).toBe("stale");
+    expect(changeState(row("a", { status: "accepted" }))).toBe("made");
+    expect(changeState(row("a", { status: "undone" }))).toBe("undone");
+    expect(changeState(row("a", { status: "refused" }))).toBe("leftOut");
+    expect(changeState(row("a"))).toBe("waiting");
+  });
+
+  test("made, proposed or asked, a sentence per kind of change", () => {
+    expect(changeSentence(pt, "pt-BR", [skill], name, "made")).toBe("Corrigi a skill <b>relatorios</b>");
+    expect(changeSentence(pt, "pt-BR", [skill], name, "proposed")).toBe("Propus corrigir a skill <b>relatorios</b>");
+    expect(changeSentence(pt, "pt-BR", [skill], name, "ask")).toBe("Corrijo a skill <b>relatorios</b>?");
+    expect(changeSentence(pt, "pt-BR", [role("a")], name, "proposed")).toBe("Propus mudar a função de <b>Ada</b>");
+    expect(changeSentence(en, "en", [access("a")], name, "ask")).toBe("Should I change the apps of <b>Ada</b>?");
+    const context = row("x", { target: { type: "org_context" } });
+    expect(changeSentence(pt, "pt-BR", [context], name, "proposed")).toBe(
+      "Propus mudar o que <b>todos os agentes</b> sabem",
+    );
+  });
+
+  test("several agents are said once, each name bold on its own", () => {
+    const rows = [row("a"), row("b"), row("c")];
+    expect(changeSentence(pt, "pt-BR", rows.slice(0, 2), name, "proposed")).toBe(
+      "Propus mudar as instruções de <b>Ada</b> e <b>Atlas</b>",
+    );
+    expect(changeSentence(en, "en", rows, name, "made")).toBe(
+      "Changed the instructions of <b>Ada</b>, <b>Atlas</b>, and <b>Theo</b>",
+    );
+  });
+
+  test("changes of different kinds say what they are for; deleting asks once, for good", () => {
+    expect(changeSentence(pt, "pt-BR", [row("a"), role("a")], name, "proposed")).toBe(
+      "Propus mudanças para <b>Ada</b>",
+    );
+    const del = (id: string) =>
+      row(id, {
+        target: { type: "agent_settings", agentId: `agent-${id}` },
+        settings: [{ field: "delete", from: false, to: true }],
+      });
+    expect(changeSentence(pt, "pt-BR", [del("a"), del("b")], name, "ask")).toBe(
+      "Apago <b>Ada</b> e <b>Atlas</b> para sempre?",
+    );
+    expect(changeSentence(pt, "pt-BR", [del("a")], name, "made")).toBe("Mudei as configurações de <b>Ada</b>");
+  });
+
+  test("the new words of a text change, past headings and list marks, or the words it takes out", () => {
+    expect(addedWords(changedLines(row("a")))).toEqual({ text: "Responder em português.", gone: false });
+    expect(
+      addedWords(
+        changedLines({ before: "# Regras\n- Seja breve.\n- Cite a fonte.", after: "# Regras\n- Seja breve." }),
+      ),
+    ).toEqual({ text: "Cite a fonte.", gone: true });
+    expect(addedWords(changedLines({ before: "Igual.", after: "Igual." }))).toBeNull();
   });
 });

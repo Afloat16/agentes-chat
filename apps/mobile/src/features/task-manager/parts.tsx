@@ -1,50 +1,53 @@
 import { type ManagedTask, useContinueTasks } from "@agenteschat/client";
-import { type TaskWaitGroup, taskTime, taskWaitGroups, taskWaitGroupText } from "@agenteschat/client/lib/task-manager";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
-import { useState } from "react";
-import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
-import Animated, { FadeIn } from "react-native-reanimated";
 import {
-  Button,
-  fieldText,
-  Icon,
-  MEDIA_ROW,
-  MediaRow,
-  PixelOrbit,
-  PixelStop,
-  PixelStopped,
-  Text,
-  useReducedMotion,
-  weights,
-} from "@/ui";
+  type TaskWaitGroup,
+  taskTime,
+  taskWaitGroups,
+  taskWaitGroupText,
+  waitsOnYou,
+} from "@agenteschat/client/lib/task-manager";
+import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import { useTranslation } from "react-i18next";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
+import { Button, Icon, LineIcon, PixelStop, PixelStopped, Text, useReducedMotion } from "@/ui";
 import { useFailed } from "../routines/hooks";
-import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { isHeld, type RowState, taskStateWords } from "./logic";
 
 /**
  * The pieces the task manager's list, a task's screen and an agent's tasks share (ADR 0128): a task's mark and state,
- * its "Parar", and the confirmation that stopping several asks for.
+ * and its "Parar".
  */
-
-/** A reason's length at most: the server's (ADR 0128). */
-const REASON_MAX = 500;
 
 /** A task mark's glyph; its box is 4 pt wider, so a clock's corners aren't cut. */
 const MARK = 12;
 
-/** A task's mark: the agent's orbit while it works, the waiting clock (amber: it waits on you), queued, stopping. */
-export function TaskMark({ state, color, size = MARK }: { state: RowState; color: AgentColorName; size?: number }) {
+/**
+ * A task's mark: the clock in ink while it works (the agent's face beside it, in its aura, says it works: ADR 0084
+ * §26), the waiting mark (amber: it waits on you), the faint clock while queued, held or waiting on someone else
+ * (`yours` false), stopping.
+ */
+export function TaskMark({
+  state,
+  size = MARK,
+  tone,
+  yours = true,
+}: {
+  state: RowState;
+  size?: number;
+  tone?: string;
+  yours?: boolean;
+}) {
   const c = useColors();
   return (
     <View style={[styles.mark, { width: size + 4, height: size + 4 }]}>
       {state === "working" ? (
-        <PixelOrbit color={color} size={size} />
+        <Icon name="clock" size={size + 1} color={tone ?? c.ink2} />
       ) : state === "stopping" ? (
         <PixelStopped size={size} />
-      ) : state === "queued" || isHeld(state) ? (
+      ) : state === "queued" || isHeld(state) || !yours ? (
         <Icon name="clock" size={size + 1} color={c.faint} />
       ) : (
         <Icon name="wait" size={size + 1} color={c.amber} />
@@ -59,33 +62,50 @@ export function useAgentColor(agentId: string): AgentColorName {
 }
 
 /**
- * "Trabalhando · 6:12", "Espera seu ok · 18 min" (amber: it waits on a person), "Parando…"; a wait wraps whole, with
- * what comes next under it ("Volta sáb às 18:00", or when it should start in the computer's line).
+ * "Trabalhando · 6:12", "Quer seu ok · 18 min" (amber: it waits on you; someone else's ok stays ink), "Parando…"
+ * under the agent's name on a task's screen; a wait wraps whole, its mark on its first line's capitals, with what comes
+ * next under it ("Volta sáb às 18:00", or when it should start in the computer's line). `said`: the words in place of
+ * the state's own (what it asks of you, which its screen's request says next, so nothing more goes under them).
  */
-export function StateLine({ task, state, now }: { task: ManagedTask; state: RowState; now: number }) {
+export function StateLine({
+  task,
+  state,
+  now,
+  said,
+}: {
+  task: ManagedTask;
+  state: RowState;
+  now: number;
+  said?: string | null;
+}) {
   const { t, i18n } = useTranslation();
   const c = useColors();
-  const color = useAgentColor(task.agentId);
-  const waits = state === "ok" || state === "answer";
-  const words = taskStateWords(t, i18n.language, task, state, now);
+  const waits = (state === "ok" || state === "answer") && waitsOnYou(task);
+  const own = taskStateWords(t, i18n.language, task, state, now);
+  const words = said ? { state: said, next: null } : own;
   const line = (
-    <View style={styles.row}>
-      <TaskMark state={state} color={color} />
-      <Text variant="footnote" style={[styles.semibold, styles.shrink, { color: waits ? c.amber : c.ink2 }]}>
-        {words.state}
-      </Text>
-      {state === "stopping" ? null : (
-        <Text variant="caption" tone="faint" style={styles.num}>
-          · {taskTime(t, task, now)}
-        </Text>
+    <View style={styles.first}>
+      {/* At work, the agent's face over it wears its aura (ADR 0084 §26): the words alone say what it does. */}
+      {state === "working" ? null : (
+        <LineIcon variant="small" size={MARK + 4} mark>
+          <TaskMark state={state} yours={waits} />
+        </LineIcon>
       )}
+      <Text variant="small" style={[styles.shrink, { color: waits ? c.amber : c.ink2 }]}>
+        {words.state}
+        {state === "stopping" ? null : (
+          <Text variant="small" tone="faint" style={styles.num}>
+            {` · ${taskTime(t, task, now)}`}
+          </Text>
+        )}
+      </Text>
     </View>
   );
   if (!words.next) return line;
   return (
     <View style={styles.stack}>
       {line}
-      <Text variant="caption" tone="faint" style={styles.starts}>
+      <Text variant="footnote" tone="faint" style={styles.starts}>
         {words.next}
       </Text>
     </View>
@@ -177,96 +197,11 @@ export function StopButton({
   );
 }
 
-/** The optional "why" the agent reads when it is stopped. */
-export function ReasonField({
-  value,
-  onChange,
-  placeholder,
-  autoFocus = false,
-}: {
-  value: string;
-  onChange: (text: string) => void;
-  placeholder: string;
-  autoFocus?: boolean;
-}) {
-  const c = useColors();
-  return (
-    <View style={[styles.field, { backgroundColor: c.raised, borderColor: c.line2 }]}>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor={c.faint}
-        accessibilityLabel={placeholder}
-        style={[fieldText("subhead"), styles.input, { color: c.ink }]}
-        maxLength={REASON_MAX}
-        autoFocus={autoFocus}
-        returnKeyType="done"
-      />
-    </View>
-  );
-}
-
-/**
- * Stopping several of an agent's tasks asks first, in place (never a floating card): how many and whose, that the
- * agent is told, an optional reason it reads, Cancelar and "Parar N".
- */
-export function StopConfirm({
-  agentId,
-  count,
-  helpers = 0,
-  onCancel,
-  onStop,
-}: {
-  agentId: string;
-  count: number;
-  /** One task and the agents it asked, stopped together. */
-  helpers?: number;
-  onCancel: () => void;
-  onStop: (reason: string) => void;
-}) {
-  const { t } = useTranslation();
-  const dir = useDirectory();
-  const [why, setWhy] = useState("");
-  const name = dir.nameOf({ type: "agent", id: agentId }) || t("channel.unknownAgent");
-  return (
-    <View style={styles.confirm} accessibilityRole="alert">
-      <MediaRow
-        size="row"
-        face={<AgentFace agentId={agentId} size={MEDIA_ROW.row.face} live={false} />}
-        name={
-          helpers
-            ? t("taskManager.confirm.chainTitle", { count: helpers, name })
-            : t("taskManager.confirm.title", { count, name })
-        }
-      >
-        <Text variant="footnote" tone="muted">
-          {helpers ? t("taskManager.confirm.chainBody") : t("taskManager.confirm.short", { name })}
-        </Text>
-      </MediaRow>
-      <View style={styles.confirmRow}>
-        <View style={styles.grow}>
-          <ReasonField value={why} onChange={setWhy} placeholder={t("taskManager.confirm.reason")} />
-        </View>
-        <Button variant="ghost" size="sm" label={t("mobile.common.cancel")} onPress={onCancel} />
-        <Button
-          variant="primary"
-          size="sm"
-          label={t("taskManager.confirm.stop", { count: count + helpers })}
-          leading={(color) => <PixelStop size={10} color={color} moving={false} />}
-          onPress={() => onStop(why)}
-        />
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   mark: { alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  row: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
-  semibold: { fontWeight: weights.semibold },
+  // The mark on the words' first line however many they take (`LineIcon`).
+  first: { flexDirection: "row", alignItems: "flex-start", gap: 6, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  grow: { flex: 1, minWidth: 0 },
   num: { fontVariant: ["tabular-nums"], flexShrink: 0 },
   stack: { gap: 2, minWidth: 0 },
   // Under the state's words: past its mark's box and the row's gap.
@@ -278,8 +213,4 @@ const styles = StyleSheet.create({
   stopCompact: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   stoppingCompact: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.6 },
-  field: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, minHeight: 36 },
-  input: { paddingVertical: 8 },
-  confirm: { gap: 10 },
-  confirmRow: { flexDirection: "row", alignItems: "center", gap: 8 },
 });

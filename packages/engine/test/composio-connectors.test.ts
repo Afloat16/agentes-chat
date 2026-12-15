@@ -14,6 +14,7 @@ import {
   ARTIFACT_LIMITS,
   acceptCustomSuggestion,
   actionLevel,
+  addChannelMember,
   ConflictError,
   type CustomDeps,
   classifyByRules,
@@ -22,9 +23,12 @@ import {
   composioToolkitUrl,
   composioToolName,
   composioUsageOf,
+  composioUserId,
   connectCustomServer,
   connectorListing,
+  createAgent,
   createConnectorToolSource,
+  createFileArtifact,
   createToolGateway,
   ForbiddenError,
   handleComposioWebhook,
@@ -69,6 +73,24 @@ async function world(options: { cap?: number } = {}) {
     tool("GOOGLEDRIVE_DOWNLOAD_FILE", ["readOnlyHint"]),
     tool("GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE", ["readOnlyHint"]),
     tool("GOOGLEDRIVE_CREATE_FILE_FROM_TEXT"),
+    {
+      slug: "GOOGLEDRIVE_UPLOAD_FILE",
+      description: "GOOGLEDRIVE_UPLOAD_FILE (fake)",
+      inputSchema: {
+        type: "object",
+        properties: {
+          file_to_upload: {
+            type: "object",
+            file_uploadable: true,
+            properties: { name: { type: "string" }, mimetype: { type: "string" }, s3key: { type: "string" } },
+            required: ["name", "mimetype", "s3key"],
+          },
+          folder_to_upload_to: { type: "string" },
+        },
+        required: ["file_to_upload"],
+      },
+      tags: [],
+    },
     tool("GOOGLEDRIVE_CREATE_FOLDER"),
     tool("GOOGLEDRIVE_MOVE_FILE"),
     tool("GOOGLEDRIVE_CREATE_COMMENT"),
@@ -92,12 +114,17 @@ async function world(options: { cap?: number } = {}) {
     composioPollMs: 0,
   };
   /** Connects Drive as `actor` signed in to `email` at Composio, as the callback finishes it. */
-  const connect = async (email: string, options: { actor?: string; connectionId?: string } = {}) => {
+  const connect = async (
+    email: string,
+    options: { actor?: string; connectionId?: string; personal?: boolean; initialAgentIds?: string[] } = {},
+  ) => {
     const actor = options.actor ?? f.owner.id;
     const started = await connectCustomServer(deps, actor, f.org.id, {
       serverUrl: DRIVE,
       returnTo: "/org/x/settings/connectors",
       connectionId: options.connectionId,
+      personal: options.personal,
+      initialAgentIds: options.initialAgentIds,
     });
     if (started.status !== "oauth") throw new Error(`expected oauth, got ${started.status}`);
     const state = new URL(started.authorizeUrl).searchParams.get("state") ?? "";
@@ -113,8 +140,8 @@ async function world(options: { cap?: number } = {}) {
   return { fake, composio, deps, connect, signedIn };
 }
 
-async function runOf(fx: Fixture): Promise<ToolContext> {
-  const msg = await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, fx.general.id, {
+async function runOf(fx: Fixture, author = fx.owner.id): Promise<ToolContext> {
+  const msg = await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, author, fx.org.id, fx.general.id, {
     body: "organize a pasta do cliente",
   });
   const [run] = await fx.db
@@ -146,11 +173,12 @@ const call = (gateway: ReturnType<typeof createToolGateway>, ctx: ToolContext, n
   gateway.invoke(ctx, { toolUseId: `call-${++seq}`, name, input: input as Record<string, unknown> });
 
 describe("the entries", () => {
-  test("22 services, each once: explicit actions under one prefix, names that never collide, no meta tool", () => {
+  test("24 services, each once: explicit actions under one prefix, names that never collide, no meta tool", () => {
     const ways = MCP_PRESETS.filter((p) => p.composio);
     expect(ways.map((p) => p.id).sort()).toEqual(
       [
         "asana",
+        "canva",
         "drive",
         "dropbox",
         "facebook",
@@ -162,6 +190,7 @@ describe("the entries", () => {
         "instagram",
         "intercom",
         "linkedin",
+        "meta-ads",
         "microsoft-teams",
         "onedrive",
         "pinterest",
@@ -225,6 +254,20 @@ describe("the entries", () => {
     expect(social.map((id) => [id, mcpPreset(id)?.category])).toEqual(social.map((id) => [id, "social"]));
   });
 
+  test("Meta Ads: reads go on their own; what can spend asks every time, deleting asks", () => {
+    const way = mcpPreset("meta-ads")?.composio;
+    if (!way) throw new Error("no Composio way for Meta Ads");
+    expect(way.actions.filter((a) => composioMcpTool(way, tool(a)).destructiveHint === true)).toEqual([
+      "METAADS_CREATE_CAMPAIGN",
+      "METAADS_CREATE_AD_SET",
+      "METAADS_CREATE_AD",
+      "METAADS_UPDATE_CAMPAIGN",
+      "METAADS_SET_AD_OBJECT_STATUS",
+      "METAADS_DELETE_AD_OBJECT",
+    ]);
+    expect(composioToolName(way, "METAADS_GET_INSIGHTS")).toBe("get_insights");
+  });
+
   test("Instagram's publish step and a LinkedIn link share are posts: plain writes, while any other publish or share asks", () => {
     expect(
       [
@@ -267,6 +310,9 @@ describe("the entries", () => {
     });
     expect(entry(without, "asana")?.via).toBeUndefined();
     expect(entry(without, "linear")).toMatchObject({ available: true, serverUrl: "https://mcp.linear.app/mcp" });
+    // Meta's server takes only the workspace's own app: it stays the way only without Composio.
+    expect(entry(without, "meta-ads")).toMatchObject({ available: true, serverUrl: "https://mcp.facebook.com/ads" });
+    expect(entry(without, "meta-ads")?.via).toBeUndefined();
 
     const withKey = connectorListing({ oauthApps: {}, composio: { client: createFakeComposioClient().client } });
     expect(entry(withKey, "drive")).toMatchObject({ available: true, via: "composio", auth: ["oauth"] });
@@ -276,11 +322,22 @@ describe("the entries", () => {
       via: "composio",
       serverUrl: composioToolkitUrl("asana"),
     });
-    // Still Em breve: Composio has no toolkit for Mercado Pago, and would connect Vercel only with a pasted key.
+    expect(entry(withKey, "meta-ads")).toMatchObject({
+      available: true,
+      soon: false,
+      via: "composio",
+      auth: ["oauth"],
+      serverUrl: composioToolkitUrl("metaads"),
+    });
+    expect(entry(withKey, "linear")).toMatchObject({ serverUrl: "https://mcp.linear.app/mcp" });
+    // Still Em breve: Composio has no toolkit for Mercado Pago, and would connect Vercel only with a pasted key; their
+    // sign-in through the desktop app (ADR 0299) waits for a real one to prove it. Canva's goes through Composio.
     for (const id of ["mercadopago", "vercel"]) {
       expect(entry(withKey, id)).toMatchObject({ available: false, soon: true });
       expect(entry(withKey, id)?.via).toBeUndefined();
     }
+    expect(entry(withKey, "canva")).toMatchObject({ available: true, via: "composio" });
+    expect(entry(without, "canva")).toMatchObject({ available: false, soon: true });
     // Each service once, and every entry has its mark.
     expect(new Set(withKey.map((e) => e.id)).size).toBe(withKey.length);
     expect(withKey.filter((e) => !e.iconUrl).map((e) => e.id)).toEqual([]);
@@ -483,6 +540,46 @@ describe("tools through Composio", () => {
     expect(asked.approval.approveAlways).toEqual({ tool: "create_folder", actions: [] });
   });
 
+  test("a package sign-in through Composio keeps the selected agents across the callback", async () => {
+    const w = await world();
+    const editor = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Editor", handle: "editor", instructions: "Review the brief.", role: "Editor", ownerUserId: f.owner.id },
+      { model: f.agent.model },
+    );
+    const { connection } = await w.connect("studio@example.com", { personal: true, initialAgentIds: [editor.id] });
+    const scopes = await f.db
+      .select()
+      .from(schema.agentScopes)
+      .where(eq(schema.agentScopes.connectionId, connection.id));
+    expect(scopes.map((s) => s.agentId)).toEqual([editor.id]);
+    expect(JSON.stringify(w.fake.state.links)).not.toContain(editor.id);
+  });
+
+  test("a personal sign-in is made and used under its person's own account id there, never the workspace's", async () => {
+    const w = await world();
+    const walter = await addMember(f.db, f.org.id, "member", "walter");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: walter.id });
+    await f.db.update(schema.agents).set({ ownerUserId: walter.id }).where(eq(schema.agents.id, f.agent.id));
+    const { connection, code } = await w.connect("walter@example.com", { actor: walter.id, personal: true });
+    expect(connection.ownerUserId).toBe(walter.id);
+    const his = composioUserId(f.org.id, walter.id);
+    expect(w.fake.state.links.at(-1)?.userId).toBe(his);
+    const gateway = createToolGateway({
+      sources: [createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps })],
+    });
+    w.fake.answer("GOOGLEDRIVE_FIND_FILE", { files: [{ id: "f1", name: "Notes" }] });
+    const found = await call(gateway, await runOf(f, walter.id), "google_drive_find_file", { q: "notes" });
+    expect(found).toMatchObject({ type: "result", output: { content: expect.stringContaining("Notes") } });
+    expect(w.fake.state.executions.at(-1)?.account).toEqual({
+      connectedAccountId: code,
+      userId: his,
+      toolkit: "googledrive",
+    });
+  });
+
   test("an action our rules make ask asks at once, on a connection whose tools were stored before they did", async () => {
     const w = await world();
     const { connection } = await w.connect("ana@acme.com");
@@ -535,6 +632,54 @@ describe("tools through Composio", () => {
     expect(w.fake.state.fetched).toEqual(["https://files.example/r1", "https://files.example/n1"]);
   });
 
+  test("an .xlsx from the Drive uploads as it is: the agent names the Drive file, Composio gets its bytes", async () => {
+    const w = await world();
+    await w.connect("ana@acme.com");
+    const gateway = createToolGateway({
+      sources: [createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps })],
+    });
+    const ctx = await runOf(f);
+    // What agents see: a Drive file's id, never Composio's storage key.
+    const listed = (await gateway.list(ctx)).find((t) => t.name === "google_drive_upload_file");
+    expect(listed?.inputSchema.properties).toMatchObject({ file_to_upload: { type: "string" } });
+    const data = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    const xlsx = await createFileArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Consolidado",
+      name: "consolidado.xlsx",
+      bytes: data,
+      channelId: f.general.id,
+    });
+    const out = await call(gateway, ctx, "google_drive_upload_file", { file_to_upload: `file ${xlsx.id}` });
+    if (out.type !== "result") throw new Error(`expected a result, got ${out.type}`);
+    expect(out.output.isError).toBe(false);
+    expect(w.fake.state.uploads).toMatchObject([
+      {
+        toolkit: "googledrive",
+        slug: "GOOGLEDRIVE_UPLOAD_FILE",
+        name: "consolidado.xlsx",
+        mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+    ]);
+    expect(w.fake.state.uploads[0]?.data).toEqual(data);
+    expect(w.fake.state.executions.at(-1)).toMatchObject({
+      slug: "GOOGLEDRIVE_UPLOAD_FILE",
+      args: {
+        file_to_upload: {
+          name: "consolidado.xlsx",
+          mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          s3key: "uploads/1/consolidado.xlsx",
+        },
+      },
+    });
+    // A path on the computer, or anything that isn't a Drive file: said plainly, nothing sent.
+    const path = await call(gateway, ctx, "google_drive_upload_file", {
+      file_to_upload: "/workspace/out/relatorio.docx",
+    });
+    if (path.type !== "result") throw new Error(`expected a result, got ${path.type}`);
+    expect(path.output).toMatchObject({ isError: true, content: expect.stringContaining("upload_file") });
+    expect(w.fake.state.uploads).toHaveLength(1);
+  });
+
   test("a link anywhere in a file, under any key, is fetched only off our own network", async () => {
     const w = await world();
     await w.connect("ana@acme.com");
@@ -579,7 +724,7 @@ describe("tools through Composio", () => {
     );
     expect(asked).toEqual([["https://files.example/big", ARTIFACT_LIMITS.fileBytes]]);
     expect(JSON.parse(kept)).toEqual({
-      file: { file: "backup.zip", error: "The file is over 50 MB, too large to keep." },
+      file: { file: "backup.zip", error: "The file is over 256 MB, too large to keep." },
     });
   });
 

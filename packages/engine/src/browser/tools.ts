@@ -3,13 +3,17 @@ import {
   BROWSER_DEVICE_SIZES,
   BROWSER_DEVICES,
   BROWSER_FAST_PROTOCOL,
+  BROWSER_LAYOUT_PROTOCOL,
+  BROWSER_TABS_KEPT,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_VIEWPORT_SIDE,
   BROWSER_WARM_PROTOCOL,
   type BrowserBatchCommand,
   type BrowserSetup,
+  type BrowserTabs,
   type BrowserViewport,
   browserSetupOf,
+  browserTabsOf,
   browserViewportOf,
   chromeFailureKind,
   type ErrorReporter,
@@ -25,14 +29,21 @@ import {
   vaultAad,
   vaultRuleLabel,
 } from "@agenteschat/adapters";
+import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import { and, type Database, desc, eq, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
+import { ToolOffError, ValidationError } from "../errors";
 import type { Judge } from "../judge";
+import type { ScreenRenderer } from "../live/screen-renderer";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { requestMadePassword, requestVaultKey, vaultUpdateText } from "../machine-provider";
 import { MachineOfflineError, MachinePausedError } from "../machines";
 import { missionOfRun } from "../mission-context";
-import { getSandboxSettings, SANDBOX_SCOPE, withConnectedMachine } from "../sandbox";
+import { notifyComputerNoChrome } from "../notification-producers";
+import type { NotificationDeps } from "../notifications";
+import { isRightHand } from "../right-hand";
+import { machineScope, screenKey } from "../right-hand-seats";
+import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
 import {
   actsBeforeOpening,
   createLookMemory,
@@ -55,6 +66,7 @@ import {
 } from "../screen";
 import { requestSecretTool } from "../secret-request-tool";
 import { REQUEST_SECRET_TOOL, SITE_SECRET_TTL_TEXT, siteSecretGone } from "../secrets";
+import { sessionFolder, sessionPathOn, shownPath } from "../session-paths";
 import { toolDetail } from "../tool-detail";
 import type { JsonSchema } from "../tools/json-schema";
 import {
@@ -94,6 +106,7 @@ import {
   requirePageRead,
   waitIfPersonInControl,
 } from "./handoff";
+import { noteBrowserRun } from "./pictures";
 import {
   agentBrowserProfiles,
   type BrowserProfileView,
@@ -114,6 +127,7 @@ import {
   COMMAND_SECONDS,
   LOOK,
   OPEN_SECONDS,
+  OPENED_PAGE,
   observationOf,
   type VaultTyping,
 } from "./surface";
@@ -129,7 +143,7 @@ export {
 import { publishChannelEvent } from "../events";
 import { cutText } from "../format";
 import { outboundRefusal } from "../outbound";
-import { releaseProfileTurns } from "../runs";
+import { releaseProfileTurns, replyThreadOf } from "../runs";
 import { neutralizeUntrusted } from "../untrusted";
 
 const { agents, agentRuns, secretRequests, users } = schema;
@@ -195,12 +209,13 @@ export async function warmAgentBrowser(
   },
 ): Promise<boolean> {
   const { orgId, agentId, threadRootId } = at;
-  if (!(await agentUsesScreen(db, orgId, agentId))) return false;
+  const agent = await getAgentCached(db, orgId, agentId);
+  // The right hand's Chrome is a seat's (ADR 0175), started by the first request that reaches that seat: never ahead.
+  if (isRightHand(agent) || !(await agentUsesScreen(db, orgId, agentId))) return false;
   const mission = !at.machineId && threadRootId ? await missionOfRun({ db, orgId, agentId, threadRootId }) : null;
   const status = await agentBrowserStatus(db, hub, orgId, agentId, at.machineId ?? mission?.machineId ?? null);
   if (!status.available || !status.online || status.protocol < BROWSER_WARM_PROTOCOL) return false;
   if (await openHandoffOn(db, orgId, agentId, "browser")) return false;
-  const agent = await getAgentCached(db, orgId, agentId);
   const desktop = await browserOnDesktop(db, orgId, agentId, status.machineId);
   const reply = await hub.call<"browser.warm">(status.machineId, {
     op: "browser.warm",
@@ -316,10 +331,24 @@ export async function reportChromeFailure(
   error: unknown,
   at: { orgId: string; agentId: string; runId?: string; machineId: string },
   now = Date.now(),
+  /** A Chrome missing on a person's computer is also told to them (`notifyComputerNoChrome`, once a day). */
+  tell?: NotificationDeps,
 ) {
-  if (!errors || !(error instanceof MachineRequestError) || error.code !== "browser_unavailable") return;
+  if (!(error instanceof MachineRequestError) || error.code !== "browser_unavailable") return;
   const kind = chromeFailureKind(error.message);
   if (!kind) return;
+  if (tell && kind === "missing") {
+    const machine = await hub?.status(at.machineId).catch(() => null);
+    if (machine && machine.kind !== "managed") {
+      await notifyComputerNoChrome(
+        tell,
+        { id: machine.id, orgId: machine.orgId, name: machine.name, pairedByUserId: machine.pairedByUserId ?? null },
+        new Date(now),
+        true,
+      ).catch(() => undefined);
+    }
+  }
+  if (!errors) return;
   const key = `${at.machineId}:${kind}`;
   if (now - (chromeReported.get(key) ?? Number.NEGATIVE_INFINITY) < CHROME_REPORT_EVERY_MS) return;
   // ponytail: per-process memory, so each replica reports once; a shared table if replicas multiply.
@@ -412,14 +441,20 @@ export function browserErrorText(error: string) {
  */
 export function runnerFailureText(error: string | undefined, code?: string): string {
   const said = error || "the command failed";
+  if (code === "browser_stuck") {
+    return `${said.replace(/\.$/, "")}. ${NOT_RESPONDING}`;
+  }
   if (code === "get_blocked") {
     return "The page tried to send the password in its address, and the computer stopped that request: nothing was sent. Don't type it on that page again; tell the person the site's sign-in looks wrong.";
   }
   if (code === "not_code_field") {
-    return "Those aren't fields for a code (text, number or one-time-code boxes), so nothing was typed. Read the page and give the code's boxes, in order.";
+    return "Those aren't fields for a code (text, number or one-time-code boxes), so nothing was typed. Read the page and give the code's field, or its boxes in order.";
   }
   if (code === "unguarded") {
-    return `The browser didn't confirm in time that it can keep the password out of the page's addresses, so nothing was typed. Running it again won't change that on this page: ask the person to type it themselves with ${ASK_PERSON_TOOL}.`;
+    return `The browser didn't confirm that it can keep the password out of the page's addresses, so nothing was typed. Try once more; if it is refused again, ask the person to type it themselves with ${ASK_PERSON_TOOL}.`;
+  }
+  if (code === "browser_restarted") {
+    return "The browser had to be restarted before the password could be typed, so nothing was typed. It is open again: read the page again (its numbers changed and its fields are empty; open the sign-in if it isn't there), then run that step again. The person doesn't need to do anything.";
   }
   // Its code stays ahead of the words: `vaultTypingRefusal` reads it for a login and words it its own way.
   if (code === "in_frame") {
@@ -428,6 +463,10 @@ export function runnerFailureText(error: string | undefined, code?: string): str
   if (code && (VAULT_TYPE_REFUSALS as readonly string[]).includes(code)) return browserErrorText(`${code}: ${said}`);
   return browserErrorText(said);
 }
+
+/** After a browser that stopped answering: what the agent does, and doesn't, next. */
+const NOT_RESPONDING =
+  "Don't guess why and don't try again right away: tell the person the browser on that computer isn't responding, and that the agentes.chat app's log there says why.";
 
 /** Why a secret can't be typed in the browser. */
 function secretMissingText(name: string, held: { site: string | null; gone?: boolean } | null) {
@@ -481,6 +520,15 @@ export function vaultTypingRefusal(text: string, site: string): string {
   }
 }
 
+/** The browser switched off on its computer mid-run: the whole call stops, carrying the switch for the reply's card. */
+function refuseIfOff(error: unknown, status: { machineId: string; machineName: string }) {
+  if (error instanceof MachineRequestError && error.code === "not_allowed")
+    throw new ToolOffError(explain(error, status.machineName), { machineId: status.machineId, tool: "browser" });
+}
+
+/** " within N s", from the hub's timeout words. */
+const secondsIn = (message: string) => / within \d+ s/.exec(message)?.[0] ?? "";
+
 /** Runner refusals → what the agent reads. */
 function explain(error: unknown, machineName: string): string {
   if (error instanceof MachineOfflineError || error instanceof MachinePausedError) return error.message;
@@ -489,11 +537,11 @@ function explain(error: unknown, machineName: string): string {
     case "browser_unavailable":
       return `The browser isn't available on the computer ${machineName}: ${error.message.replace(/\.$/, "")}. Tell the person.`;
     case "not_allowed":
-      return `The browser is turned off on the computer ${machineName}. Only the person at that computer can turn it on; tell the people.`;
+      return `The browser is turned off on the computer ${machineName}. Whoever connected it turns it on with the button under your reply; tell the people.`;
     case "paused":
       return `The owner paused the computer ${machineName}: nothing new can start there until they resume it. Tell the people.`;
     case "timeout":
-      return `The browser took too long (${error.message}). The page may still be loading: read it again, or wait for something specific with browser_wait.`;
+      return `The computer ${machineName} didn't answer${secondsIn(error.message)} and didn't say why. ${NOT_RESPONDING}`;
     case "canceled":
       return error.message;
     default:
@@ -536,6 +584,31 @@ function emulatedLine(v: NonNullable<BrowserViewport> | undefined): string {
   return v
     ? `\nEvery tab shows as a ${v.device} (${v.width}×${v.height}) until you open with viewport desktop and no size, or your browser closes.`
     : "";
+}
+
+/**
+ * The agent's tabs, when it has more than one or the runner closed some: how many, which one it is on, the others by
+ * title (the sites' words: data) and host.
+ */
+function tabsLine(t: BrowserTabs | undefined): string {
+  if (!t || (t.count <= 1 && !t.closed)) return "";
+  const name = (tab: BrowserTabs["open"][number]) => {
+    const title = neutralizeUntrusted(tab.title).replace(/\s+/g, " ").trim().slice(0, 80);
+    return title ? `"${title}" (${tab.host})` : tab.host;
+  };
+  const own = t.open.find((tab) => tab.current);
+  const others = t.open.filter((tab) => tab !== own).map(name);
+  const more = t.count - t.open.length;
+  const list = [
+    own ? `this one: ${name(own)}` : "",
+    others.length > 0 ? `others: ${others.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : "",
+  ].filter(Boolean);
+  const counts = new Map<string, number>();
+  for (const host of t.closed ?? []) counts.set(host, (counts.get(host) ?? 0) + 1);
+  const closed = [...counts].map(([host, n]) => (n > 1 ? `${host} ×${n}` : host)).join(", ");
+  return `\nTabs open: ${t.count}${list.length > 0 ? ` (${list.join("; ")})` : ""}.${
+    closed ? ` Closed to keep your tabs tidy: ${closed}.` : ""
+  }`;
 }
 
 /** An image a judge can take (Jev: each side 280 to 1568 pixels), or null. */
@@ -585,9 +658,14 @@ function trailOf(report: PlanReport) {
         tool,
         ...(detail ? { detail } : {}),
         ...(s.status === "failed" && !s.ran ? { failed: true as const } : {}),
+        ...(tool === "browser_open" && s.status === "done" ? { opened: true as const } : {}),
       };
     });
 }
+
+/** Before the browser: a connected app's own tools, when they can do it. */
+const APP_TOOLS_FIRST =
+  "When a connected app's tools can do the task (its API), use them instead: they take seconds where its site takes minutes.";
 
 /** A CSS selector rather than words (`#avatar`, `.dropzone input`, `input[type=file]`). */
 const CSS_SELECTOR = /^[\w-]*(?:[#.][\w-]+|\[[^\]]+\])/;
@@ -674,12 +752,7 @@ const STEP_SCHEMA: JsonSchema = {
 };
 
 /** A `browser_do` step from the model's input (unknown fields dropped). */
-function stepOf(v: unknown): ScreenStep | null {
-  const out = screenStepOf(v, VERBS);
-  // The browser scrolls the page: a scroll's target (scrolling over an element, on a desktop) isn't looked for.
-  if (out?.do === "scroll") delete out.target;
-  return out;
-}
+const stepOf = (v: unknown): ScreenStep | null => screenStepOf(v, VERBS);
 
 /** Without a judge, words can't be matched: only numbers and exact names work. */
 const NO_JUDGE: Judge = {
@@ -701,14 +774,16 @@ const NO_JUDGE: Judge = {
  * are typed by the runner from what `request_secret` delivered: the value
  * never reaches the server.
  */
-export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { readPage: BrowserPageReader } {
+export function createBrowserToolSource(
+  deps: BrowserToolDeps,
+): ToolSource & { readPage: BrowserPageReader; screens: ScreenRenderer } {
   const hub = deps.machines?.hub;
   const judge = deps.judge ?? NO_JUDGE;
   const targets = deps.targets ?? createTargetCache();
   const now = deps.now ?? Date.now;
   /** The page each agent last saw: what changes are counted from, and the first target found on. */
   const seen = createLookMemory(now);
-  const seenKey = (ctx: ToolContext) => `${ctx.orgId}:${ctx.agentId}`;
+  const seenKey = screenKey;
 
   /** Bia's card says she waits for Ada's profile, and stops saying it once she has it (or gave up). */
   const announceWait = (
@@ -718,7 +793,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     publishChannelEvent(deps.pubsub, {
       type: "agent.browser.waiting",
       channelId: ctx.channelId,
-      threadId: ctx.threadRootId === ctx.triggerMessageId ? null : ctx.threadRootId,
+      threadId: replyThreadOf(ctx),
       runId: ctx.runId,
       agentId: ctx.agentId,
       wait,
@@ -743,7 +818,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         if (t.ok) return t;
         if (t.reason === "busy") return { ok: false, text: await busyText(ctx.db, ctx.orgId, t) };
         await switchRunBrowser(ctx.db, ctx.runId, null);
-        seen.forget(seenKey(ctx));
+        seen.forget(await seenKey(ctx));
         return {
           ok: false,
           text:
@@ -762,7 +837,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
 
   async function machineOf(ctx: ToolContext) {
     const mission = await missionOfRun(ctx);
-    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null);
+    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null, ctx);
   }
 
   /**
@@ -782,6 +857,12 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         profile: { id: string; name: string } | null;
         /** The page size its browser emulated at its last answer (protocol 52); undefined at its own. */
         emulated: () => NonNullable<BrowserViewport> | undefined;
+        /** Its tabs at its last answer; undefined from a runner that doesn't say. */
+        tabs: () => BrowserTabs | undefined;
+        /** What a request of another kind carries (ADR 0276): the agent, its sites, its desktop, the profile. */
+        target: { agent: AgentScope; allowedDomains?: string[]; desktop?: true; profile?: { id: string } };
+        /** The profile's turn renewed before a request (null: still this run's, or the agent's own browser). */
+        renew: () => Promise<BrowserReply | null>;
       }
     | { ok: false; text: string }
   > {
@@ -809,7 +890,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       if (!got.ok) return got;
       turn = got;
       // Another agent (or a person) had it last: what this run knew of the page is gone.
-      if (turn.fresh) seen.forget(seenKey(ctx));
+      if (turn.fresh) seen.forget(await seenKey(ctx));
       status = {
         available: true,
         machineId: row.machineId,
@@ -824,7 +905,14 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       status = own;
     }
     const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
-    const scope = scopeOf(ctx.agentId, agent);
+    // The right hand's browser is the seat's its run works in, a person's own or the shared one (ADR 0175).
+    let scope: AgentScope;
+    try {
+      scope = await machineScope(caller, ctx, status.machineId);
+    } catch (error) {
+      if (error instanceof SandboxUnavailableError) return { ok: false, text: error.message };
+      throw error;
+    }
     const setup: BrowserSetup = {};
     const addSetup = (reply: { setup?: unknown }) => {
       const s = browserSetupOf(reply.setup) ?? {};
@@ -859,10 +947,13 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     const fast = status.protocol >= BROWSER_FAST_PROTOCOL;
     let reached = false;
     let emulated: NonNullable<BrowserViewport> | undefined;
+    let tabs: BrowserTabs | undefined;
     // The live view, take over and Stop follow the computer the browser runs on (a mission's or the agent's own).
     const reachedOnce = async () => {
       if (reached || profileId) return;
       reached = true;
+      // Its turn's end takes the page's picture for the agent's card (ADR 0040 §22).
+      if (ctx.runId) noteBrowserRun(ctx.runId, { orgId: ctx.orgId, agentId: ctx.agentId, machineId: status.machineId });
       await rememberBrowserMachine(ctx.db, ctx.orgId, ctx.agentId, status.machineId).catch(() => {});
     };
     const failed = (error: string | undefined, code?: string): BrowserReply => ({
@@ -886,11 +977,16 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
           ctx.signal,
         );
       } catch (error) {
-        await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId });
+        await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
+          db: ctx.db,
+          pubsub: deps.pubsub,
+        });
+        refuseIfOff(error, status);
         return { ok: false, text: explain(error, status.machineName) };
       }
       addSetup(reply);
       emulated = emulatedOf(reply.emulated);
+      tabs = browserTabsOf(reply.tabs);
       await reachedOnce();
       return reply.success ? { ok: true, data: reply.data } : failed(reply.error, reply.code);
     };
@@ -927,11 +1023,16 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
             ctx.signal,
           );
         } catch (error) {
-          await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId });
+          await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
+            db: ctx.db,
+            pubsub: deps.pubsub,
+          });
+          refuseIfOff(error, status);
           return [{ ok: false, text: explain(error, status.machineName) }];
         }
         addSetup(reply);
         emulated = emulatedOf(reply.emulated);
+        tabs = browserTabsOf(reply.tabs);
         await reachedOnce();
         return reply.answers.map((a) => (a.success ? { ok: true, data: a.data } : failed(a.error, a.code)));
       },
@@ -976,6 +1077,14 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       setup,
       profile: turn ? { id: turn.profile.id, name: turn.profile.name } : null,
       emulated: () => emulated,
+      tabs: () => tabs,
+      target: {
+        agent: scope,
+        ...(domains ? { allowedDomains: domains } : {}),
+        ...(desktop ? { desktop: true as const } : {}),
+        ...(profileId ? { profile: { id: profileId } } : {}),
+      },
+      renew,
     };
   }
 
@@ -992,7 +1101,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
     const url = urlOf(r.data);
     return {
-      content: `${done(r.data)}${emulatedLine(linked.emulated())}`,
+      content: `${done(r.data)}${emulatedLine(linked.emulated())}${tabsLine(linked.tabs())}`,
       data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...(extra?.(r.data) ?? {}) },
     };
   }
@@ -1065,12 +1174,12 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       // The profile's grants are read again here: one given meanwhile counts before the value is read.
       const released = await releaseVaultLogin(vault, run, id, origin, await vaultProfile(ctx, profile));
       const rule = formatVaultRule(released.rule);
-      const agent = scopeOf(ctx.agentId, await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
+      const agent = await machineScope(hub, ctx, status.machineId);
       const key = await requestVaultKey(hub, status.machineId, agent, "type Vault logins", ctx.signal);
       const box = await sealSecret(
         key.publicKey,
         released.password,
-        vaultAad({ keyId: key.keyId, agentId: ctx.agentId, use: { kind: "fill", rule } }),
+        vaultAad({ keyId: key.keyId, agentId: agent.id, use: { kind: "fill", rule } }),
       ).catch(() => {
         // Never the sealing's own words (they could name the value's size), nor the login's title (ADR 0144 §4).
         throw new Error(`The Vault login ${id} couldn't be prepared for your computer.`);
@@ -1139,7 +1248,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       if (!held?.site || held.gone) return { content: secretMissingText(name, held), isError: true };
       sites.set(name, held.site);
     }
-    const key = seenKey(ctx);
+    const key = await seenKey(ctx);
     let paused: ToolOutput | null = null;
     // A take over that begins and ends within one step leaves no open handoff to see: it is checked too.
     const started = new Date();
@@ -1187,7 +1296,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     }
     const f = formatPlanReport(report);
     // Said on every answer while it lasts: a later run, or another agent on a profile, didn't choose it.
-    const summary = `${f.summary}${emulatedLine(linked.emulated())}`;
+    const summary = `${f.summary}${emulatedLine(linked.emulated())}${tabsLine(linked.tabs())}`;
     const content = f.screen ? `${summary}\n${wrapPage(f.screen)}` : summary;
     const url = report.after?.url ?? null;
     const timing = {
@@ -1247,7 +1356,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       if (!website?.startsWith("https://")) {
         return { content: "Open the site's HTTPS page with the password field first.", isError: true };
       }
-      const agent = scopeOf(ctx.agentId, await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
+      const agent = await machineScope(hub, ctx, linked.status.machineId);
       const value = await requestMadePassword(hub, linked.status.machineId, agent, input, ctx.signal);
       const profile = await vaultProfile(ctx, linked.profile);
       const saved = await saveMadePassword(
@@ -1312,7 +1421,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     const given = screenRef(target);
     if (given) return `@${given}`;
     if (CSS_SELECTOR.test(target.trim())) return target.trim();
-    const key = seenKey(ctx);
+    const key = await seenKey(ctx);
     let page = seen.within(key, FRESH_LOOK_MS);
     if (!page) {
       const r = await link.act(LOOK);
@@ -1426,7 +1535,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   const definitions: ToolDefinition[] = [
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} For search results use web_search, not a search engine here. Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
       {
         type: "object",
         properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: STEP_SCHEMA } },
@@ -1449,7 +1558,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     tool(
       "browser_open",
-      `${BROWSER_TOOL_INFO.browser_open.description} The browser is yours alone and keeps its logins between runs. It answers with what you can act on there. To open a page and do something on it, use one browser_do that starts with \`open\` instead. To see a site as on a phone or a tablet (a responsive check), open it with \`viewport\`: \`phone\` is ${BROWSER_DEVICE_SIZES.phone.width}×${BROWSER_DEVICE_SIZES.phone.height} with touch and a phone's user agent, \`tablet\` ${BROWSER_DEVICE_SIZES.tablet.width}×${BROWSER_DEVICE_SIZES.tablet.height}; \`width\` and \`height\` set an exact size. Every tab keeps it (browser_read, browser_screenshot and the person watching see it) until you open with \`viewport\` \`desktop\` and no size, the window's own.`,
+      `${BROWSER_TOOL_INFO.browser_open.description} ${APP_TOOLS_FIRST} The browser is yours alone and keeps its logins between runs. It answers with what you can act on there. To open a page and do something on it, use one browser_do that starts with \`open\` instead. To see a site as on a phone or a tablet (a responsive check), open it with \`viewport\`: \`phone\` is ${BROWSER_DEVICE_SIZES.phone.width}×${BROWSER_DEVICE_SIZES.phone.height} with touch and a phone's user agent, \`tablet\` ${BROWSER_DEVICE_SIZES.tablet.width}×${BROWSER_DEVICE_SIZES.tablet.height}; \`width\` and \`height\` set an exact size. Every tab keeps it (browser_read, browser_screenshot and the person watching see it) until you open with \`viewport\` \`desktop\` and no size, the window's own.`,
       {
         type: "object",
         properties: {
@@ -1504,16 +1613,16 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     tool(
       "browser_tabs",
-      `${BROWSER_TOOL_INFO.browser_tabs.description} Links that open a new tab (sign-in windows) show up here: switch to it to read it.`,
+      `${BROWSER_TOOL_INFO.browser_tabs.description} Links that open a new tab (sign-in windows) show up here: switch to it to read it. browser_open and browser_do reuse the tab you are on: add a tab only to keep two sites at once, and close it when done. Your answers list your tabs; past ${BROWSER_TABS_KEPT}, the least recently used closes.`,
       {
         type: "object",
         properties: {
           action: { type: "string", enum: ["list", "open", "switch", "close"] },
           url: { type: "string", description: "For `open`: the address.", maxLength: 2048 },
-          index: {
-            type: "integer",
-            description: "For `switch` and `close`: the tab's number from `list`.",
-            minimum: 0,
+          tab: {
+            type: "string",
+            description: "For `switch` and `close`: the tab's id from `list` (`t2`), or its label.",
+            maxLength: 64,
           },
         },
         required: ["action"],
@@ -1521,7 +1630,12 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       },
       async (input, ctx) => {
         const action = str(input.action);
-        const index = typeof input.index === "number" ? String(Math.max(0, Math.round(input.index))) : null;
+        // `agent-browser` takes a tab by id (`t2`), label or target id, never by position: it refuses a bare number.
+        // Its subcommand words are no tab either: a switch to `close` would close the tab the agent is on.
+        const tab = str(input.tab).trim() || null;
+        if (tab !== null && (!/^[A-Za-z0-9][\w-]*$/.test(tab) || /^(\d+|new|list|close)$/i.test(tab))) {
+          return { content: "Give the tab's id from `list`, like `t2`, not its position.", isError: true };
+        }
         let args: string[];
         if (action === "list") args = [];
         else if (action === "open") {
@@ -1533,10 +1647,9 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
           if (refused) return refused;
           args = ["new", ...(url ? [url] : [])];
         } else if (action === "switch") {
-          if (index === null)
-            return Promise.resolve({ content: "Say which tab (`index` from `list`).", isError: true });
-          args = [index];
-        } else args = ["close", ...(index !== null ? [index] : [])];
+          if (tab === null) return { content: "Say which tab (`tab`: its id from `list`).", isError: true };
+          args = [tab];
+        } else args = ["close", ...(tab !== null ? [tab] : [])];
         return run(ctx, { command: "tab", args, timeoutSeconds: COMMAND_SECONDS }, (d) =>
           action === "list"
             ? dataText(d)
@@ -1578,7 +1691,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
         const page = whole ? observationOf(r.data) : null;
-        if (page) seen.remember(seenKey(ctx), page);
+        if (page) seen.remember(await seenKey(ctx), page);
         const sized = emulatedLine(linked.emulated()).slice(1);
         const head = `${url ? `Page: ${neutralizeUntrusted(url)}\n` : ""}${sized ? `${sized}\n` : ""}`;
         if (question && page && deps.judge) {
@@ -1617,7 +1730,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     step(
       "browser_click",
-      `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be, without agreeing to anything. ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be (a cookie banner is accepted). ${changes}`,
       targetSchema(),
       (input) => ({ do: "click", target: str(input.target) }),
     ),
@@ -1662,6 +1775,11 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         properties: {
           direction: { type: "string", enum: ["up", "down", "left", "right"] },
           pixels: { type: "integer", minimum: 50, maximum: 10_000, description: "Default 800." },
+          target: {
+            ...targetProp,
+            description:
+              "A list or panel that scrolls inside the page (a chat list, a sidebar): its number (`e7`) or words. Without it the page scrolls.",
+          },
         },
         required: ["direction"],
         additionalProperties: false,
@@ -1670,6 +1788,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         do: "scroll",
         direction: str(input.direction) as ScreenStep["direction"],
         pixels: int(input.pixels, 800, 50, 10_000),
+        ...(str(input.target).trim() ? { target: str(input.target) } : {}),
       }),
     ),
     tool(
@@ -1687,20 +1806,28 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         ["path"],
       ),
       async (input, ctx) => {
-        const path = agentFolderPath(str(input.path));
-        if (!path) return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
+        const rel = agentFolderPath(str(input.path));
+        if (!rel) return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
         if (await runBrowserProfile(ctx.db, ctx)) {
           return { content: PROFILE_FILES_TEXT, isError: true };
         }
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
+        // In a code session, on its computer, the file is in the session's folder (ADR 0215 §3).
+        const at = sessionFolder(ctx, { machineId: linked.status.machineId });
+        let path: string;
+        try {
+          path = sessionPathOn(ctx, linked.status.machineId, rel);
+        } catch (error) {
+          return { content: error instanceof Error ? error.message : String(error), isError: true };
+        }
         const field = await selectorFor(ctx, str(input.target), linked.link, "upload");
         if (typeof field !== "string") return { content: field.error, isError: true };
         const r = await linked.link.act({ command: "upload", args: [field, path], timeoutSeconds: OPEN_SECONDS });
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
         return {
-          content: `Sent ${path}. Read the page (browser_read) to see what the site did with it.`,
+          content: `Sent ${shownPath(path, at)}. Read the page (browser_read) to see what the site did with it.`,
           data: url ? { url } : {},
         };
       },
@@ -1708,7 +1835,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     step(
       "browser_type_secret",
-      `${BROWSER_TOOL_INFO.browser_type_secret.description} Give \`secret\`, the name you asked for with request_secret giving its \`site\` (it must have been delivered to this computer), or \`login\`, a Vault login's id from vault_list (type its username yourself with browser_fill). It is typed only into password or one-time-code fields, and only while the page is on that site. A code split in one box per character: give \`targets\`, every box in order, instead of \`target\`.`,
+      `${BROWSER_TOOL_INFO.browser_type_secret.description} Give \`secret\`, the name you asked for with request_secret giving its \`site\` (it must have been delivered to this computer), or \`login\`, a Vault login's id from vault_list (type its username yourself with browser_fill). A password is typed only into a password field; a code asked for with request_secret's \`code\` goes into the code's field (a plain text box too). Only while the page is on that site. A code split in one box per character: give \`targets\`, every box in order, instead of \`target\`.`,
       {
         type: "object",
         properties: {
@@ -1861,16 +1988,27 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       },
       async (input, ctx) => {
         const given = str(input.path);
-        const chosen = given
-          ? agentFolderPath(given)
-          : `screenshots/${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
-        if (!chosen) return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
-        // The image is a PNG, whatever the name asked for; and agent-browser's `screenshot [selector] [path]` reads a
-        // lone name without a slash or an image extension (`notes.txt`, `code`) as a selector, not where to save it.
-        const path = /\.png$/i.test(chosen) ? chosen : `${chosen.replace(/\.[^./]*$/, "")}.png`;
+        const rel = given ? agentFolderPath(given) : "";
+        if (rel === null) {
+          return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
+        }
         if (await runBrowserProfile(ctx.db, ctx)) return { content: PROFILE_FILES_TEXT, isError: true };
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
+        // In a code session, on its computer, it goes in the session's folder: by default under its `.agentes/`, which
+        // git doesn't track (ADR 0215 §3).
+        const at = sessionFolder(ctx, { machineId: linked.status.machineId });
+        let chosen: string;
+        try {
+          chosen = rel
+            ? sessionPathOn(ctx, linked.status.machineId, rel)
+            : `${at ? `${at}/.agentes/` : ""}screenshots/${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+        } catch (error) {
+          return { content: error instanceof Error ? error.message : String(error), isError: true };
+        }
+        // The image is a PNG, whatever the name asked for; and agent-browser's `screenshot [selector] [path]` reads a
+        // lone name without a slash or an image extension (`notes.txt`, `code`) as a selector, not where to save it.
+        const path = /\.png$/i.test(chosen) ? chosen : `${chosen.replace(/\.[^./]*$/, "")}.png`;
         const r = await linked.link.act({
           command: "screenshot",
           args: [path, ...(input.full_page === true ? ["--full"] : [])],
@@ -1878,8 +2016,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         });
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
+        const where = at ? `${shownPath(path, at)} in this session's folder` : `${path} in your folder`;
         const saved = {
-          content: `Saved ${path} in your folder.${emulatedLine(linked.emulated())}`,
+          // A computer brain (Claude Code, Codex) sees pictures only when it opens them with its own Read.
+          content: `Saved ${where}.${ctx.bridge ? " Open it with your own Read tool to look at it." : ""}${emulatedLine(linked.emulated())}`,
           data: { ...(url ? { url } : {}), path },
         };
         if (input.share !== true) return { ...saved, content: `${saved.content} ${SHARE_HINT}` };
@@ -1890,8 +2030,8 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       "browser_close",
       `${BROWSER_TOOL_INFO.browser_close.description} To restart your browser, close it and open the page again with browser_open. While a person has your browser, close it only when the person using it asks you to restart it: that ends their turn. It also closes by itself after a while unused.`,
       { type: "object", properties: {}, additionalProperties: false },
-      (_input, ctx) => {
-        seen.forget(seenKey(ctx));
+      async (_input, ctx) => {
+        seen.forget(await seenKey(ctx));
         return run(
           ctx,
           { command: "close", args: [], timeoutSeconds: COMMAND_SECONDS },
@@ -1908,21 +2048,94 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
    * serves one; null otherwise.
    */
   async function readPage(ctx: ToolContext, url: string) {
-    if (!hub) return null;
-    const open = definitions.find((d) => d.name === "browser_open");
-    const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
-    if (!open || !isAllowed(toolAccess(granted, open))) return null;
+    if (!hub || !(await mayBrowse(ctx))) return null;
     const linked = await linkFor(ctx, { own: true });
     if (!linked.ok) return null;
-    const [opened, look] = await linked.link.batch([
-      { command: "open", args: [url], timeoutSeconds: OPEN_SECONDS },
-      { command: "snapshot", args: [], timeoutSeconds: COMMAND_SECONDS },
-    ]);
+    // A cookie wall (Google's consent, from an exit in Europe) is accepted before the page is read.
+    const commands = [{ command: "open", args: [url], timeoutSeconds: OPEN_SECONDS }, ...OPENED_PAGE, LOOK];
+    const replies = await linked.link.batch(commands);
+    const opened = replies[0];
+    const look = replies.length === commands.length ? replies.at(-1) : undefined;
     // The agent has a browser, the page didn't open (a site off its list, a timeout): an empty page, so a search
     // tries its next engine.
     if (!opened?.ok || !look?.ok) return { text: "", url: null };
     return { text: dataText(look.data), url: urlOf(look.data) };
   }
+
+  /** Whether the agent may use its browser at all (`browser:use`), as its tools are gated. */
+  async function mayBrowse(ctx: ToolContext) {
+    const open = definitions.find((d) => d.name === "browser_open");
+    const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
+    return !!open && isAllowed(toolAccess(granted, open));
+  }
+
+  /**
+   * A canvas's screens laid out by the agent's own browser, and its tab captured as markup (ADR 0276). Behind
+   * `browser:use`, as `readPage`. A layout never goes to a shared profile (`own`): its context is the agent's own
+   * Chrome's, with no network. A capture is of the tab the run's commands go to, a profile's included (§4).
+   */
+  const screens: ScreenRenderer = {
+    async layout(ctx, request: PageLayoutRequest) {
+      if (!hub || !(await mayBrowse(ctx))) return { layout: null };
+      const linked = await linkFor(ctx, { own: true });
+      if (!linked.ok) return { layout: null };
+      const { status } = linked;
+      if (!status.online || status.chromeMissing || status.protocol < BROWSER_LAYOUT_PROTOCOL) return { layout: null };
+      try {
+        const reply = await hub.call<"browser.layout">(
+          status.machineId,
+          {
+            op: "browser.layout",
+            request,
+            agent: linked.target.agent,
+            ...(linked.target.desktop ? { desktop: true } : {}),
+          },
+          { signal: ctx.signal, timeoutMs: (PAGE_LAYOUT_LIMITS.seconds + 10) * 1000 },
+        );
+        return { layout: reply.layout };
+      } catch (error) {
+        if (error instanceof MachineRequestError)
+          return { layout: null, why: runnerFailureText(error.message, error.code) };
+        return { layout: null, why: explain(error, status.machineName) };
+      }
+    },
+    async snapshot(ctx) {
+      if (!hub) throw new ValidationError("Connected computers are not available on this server.");
+      if (!(await mayBrowse(ctx))) {
+        throw new ValidationError("You may not use the browser. Ask for it with request_permission.");
+      }
+      const caller = hub;
+      const linked = await linkFor(ctx);
+      if (!linked.ok) throw new ValidationError(linked.text);
+      const { status } = linked;
+      if (status.protocol < BROWSER_LAYOUT_PROTOCOL) {
+        throw new ValidationError(vaultUpdateText({ name: status.machineName, kind: status.kind }, "capture pages"));
+      }
+      const refused = await linked.renew();
+      if (refused && !refused.ok) throw new ValidationError(refused.text);
+      const { desktop: _desktop, ...target } = linked.target;
+      try {
+        const reply = await callWhenBack(
+          caller,
+          status.machineId,
+          () =>
+            caller.call<"browser.snapshot">(
+              status.machineId,
+              { op: "browser.snapshot", ...target },
+              { signal: ctx.signal, timeoutMs: (PAGE_LAYOUT_LIMITS.seconds + 25) * 1000 },
+            ),
+          ctx.signal,
+        );
+        return reply.snapshot;
+      } catch (error) {
+        // The runner's words: the browser off on that computer, nothing open, a page off the agent's sites.
+        if (error instanceof MachineRequestError && error.code !== "timeout" && error.code !== "canceled") {
+          throw new ValidationError(runnerFailureText(error.message, error.code));
+        }
+        throw new ValidationError(explain(error, status.machineName));
+      }
+    },
+  };
 
   /** `browser_profile` (ADR 0110): one switch for the run instead of a parameter on every tool. */
   const profileTool = (profiles: { id: string; name: string; machineId: string }[]): ToolDefinition => ({
@@ -1945,7 +2158,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     },
     async execute(input, ctx) {
       const name = str(input.name).trim();
-      seen.forget(seenKey(ctx));
+      seen.forget(await seenKey(ctx));
       if (name.toLowerCase() === "own") {
         await switchRunBrowser(ctx.db, ctx.runId, null);
         return { content: "Your browser calls go to your own browser now." };
@@ -1994,6 +2207,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   return {
     name: "browser",
     readPage,
+    screens,
     async tools(ctx) {
       if (!hub) return [];
       // Most agents have no browser: the cached grants decide before any machine lookup. Without them the

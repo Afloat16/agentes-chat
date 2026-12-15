@@ -251,7 +251,7 @@ export function RangeRows({
           const inRange = j >= info.ia && j <= info.ib;
           const left = inRange && sel.excluded.has(m.id);
           const run = runs.heads.get(m.id);
-          const name = dir.authorName(m.author);
+          const name = dir.authorName(m.author, m.meta);
           const time = formatTime(i18n.language, m.createdAt);
           const toggle = () => adjust.change(pickRow(list, sel, m.id));
           return (
@@ -303,7 +303,7 @@ function ExcludedLine({ run, onOpen, onInclude }: { run: Message[]; onOpen: () =
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const names = [...new Set(run.map((m) => dir.authorName(m.author)))];
+  const names = [...new Set(run.map((m) => dir.authorName(m.author, m.meta)))];
   const label =
     run.length === 1
       ? t("threads.adjust.leftOne", { name: names[0] ?? "" })
@@ -331,6 +331,8 @@ function ExcludedLine({ run, onOpen, onInclude }: { run: Message[]; onOpen: () =
 export function RangeBar({ adjust }: { adjust: RangeAdjust }) {
   const { t, i18n } = useTranslation();
   const { thread, info, blind, channelName } = adjust;
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
   const left = info?.left.length ?? 0;
   return (
     <>
@@ -353,7 +355,11 @@ export function RangeBar({ adjust }: { adjust: RangeAdjust }) {
       )}
       <section className="thsel-bar" aria-label={t("threads.adjust.region")}>
         <div className="thsel-bar__text">
-          {thread && <span className="thsel-bar__what">{t("threads.adjust.of", { title: threadTitle(thread) })}</span>}
+          {thread && (
+            <span className="thsel-bar__what">
+              {t("threads.adjust.of", { title: threadTitle(thread, dir.mentionName) })}
+            </span>
+          )}
           <b>{t("threads.messages", { count: info?.count ?? 0 })}</b>
           {info?.from && info.to && (
             <span className="thsel-bar__span">{timeSpan(i18n.language, info.from, info.to)}</span>

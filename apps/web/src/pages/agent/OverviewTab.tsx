@@ -1,17 +1,18 @@
-import { useAgentDetail, useChannels, useProposals, useRuns } from "@agenteschat/client";
+import { useAgentDetail, useChannels, useRuns } from "@agenteschat/client";
 import { whenAt } from "@agenteschat/client/lib/format";
-import { pendingOnAgent, proposalTitle } from "@agenteschat/client/lib/proposals";
 import { excerpt } from "@agenteschat/client/lib/text";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Card, Icon } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AgentSetupCard } from "@/components/AgentSetup";
+import { SignedOutLines } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
-import { useDirectory } from "@/hooks/useDirectory";
+import { ownsOrManages } from "@/lib/agent-edit";
+import { AppsCard } from "./AppsCard";
 import { CardHead, useAgentEdit } from "./context";
 import { Ficha } from "./Ficha";
-import { ReadOnlyNote, RunIcon, runWhere } from "./pieces";
+import { RunIcon, runWhere } from "./pieces";
 
 /** "What it does": the start of its instructions in plain words, up to three lines and this many characters. */
 const DOES_PREVIEW = 280;
@@ -20,78 +21,45 @@ const DOES_PREVIEW = 280;
 const RECENT = 3;
 
 /**
- * Overview, one column: what waits on someone, what it does, the Ficha (how it works and who it works with, each
+ * Overview, one column: what waits on someone, what it does, the apps it may use, the Ficha (how it works and who it works with, each
  * row opening its dialog) and its recent work.
  */
 export function OverviewTab() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const { agent, g, viewer, goTo, can, ownerFirst } = useAgentEdit();
+  const { agent, g, viewer, goTo, can } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
-  const proposals = useProposals(org.id);
-  const runs = useRuns(org.id, agent.id, viewer !== "member");
+  const runs = useRuns(org.id, agent.id, ownsOrManages(viewer));
   const channels = useChannels(org.id);
-  const pending = pendingOnAgent(proposals.data ?? [], agent.id);
   const approvals = detail.data?.pendingApprovals ?? 0;
   const recent = (runs.data ?? []).slice(0, RECENT);
-  const decides = viewer !== "member";
+  const decides = ownsOrManages(viewer);
   return (
     <>
-      <ReadOnlyNote />
       {/* A new agent's checklist (ADR 0155 §2), while something is left. */}
       <AgentSetupCard agent={agent} place="profile" />
+      <SignedOutLines agentIds={[agent.id]} />
       <div className="agp-overview">
-        {(approvals > 0 || pending.length > 0) && (
+        {approvals > 0 && (
           <div className="agp-attns">
-            {approvals > 0 && (
-              <div className="agp-attn ac-mediarow">
-                <span className="ac-mediarow__face">
-                  <span className="agp-ib agp-ib--warn">
-                    <Icon name="lock" size={16} />
-                  </span>
+            <div className="agp-attn ac-mediarow">
+              <span className="ac-mediarow__face">
+                <span className="agp-ib agp-ib--warn">
+                  <Icon name="lock" size={16} />
                 </span>
-                <span className="ac-mediarow__head">
-                  <b>{t("agentPage.overview.approvals", { count: approvals })}</b>
-                </span>
-                <span className="ac-mediarow__end ac-mediarow__end--wrap">
-                  <Button asChild size="sm">
-                    <Link to="/org/$orgId/approvals" params={{ orgId: org.id }}>
-                      {t("agentPage.overview.seeApprovals")}
-                    </Link>
-                  </Button>
-                </span>
-                <span className="ac-mediarow__body agp-attn__sub">
-                  {decides ? t("agentPage.overview.approvalsYou") : t("agentPage.overview.approvalsWait")}
-                </span>
-              </div>
-            )}
-            {pending.map((p) => (
-              <div key={p.id} className="agp-attn ac-mediarow">
-                <span className="ac-mediarow__face">
-                  <span className="agp-ib agp-ib--warn">
-                    <Icon name="document" size={16} />
-                  </span>
-                </span>
-                <span className="ac-mediarow__head">
-                  <b>{t("agentPage.overview.proposes", g)}</b>
-                </span>
-                <span className="ac-mediarow__end ac-mediarow__end--wrap">
-                  <Button size="sm" onClick={() => goTo("memory")}>
-                    {t("agentPage.overview.review")}
-                  </Button>
-                </span>
-                <span className="ac-mediarow__body agp-attn__sub">
-                  {proposalTitle(t, p, org, (id) => dir.agentById.get(id)?.name ?? agent.name)} ·{" "}
-                  {p.canDecide
-                    ? t("approval.waitingYou")
-                    : p.decider.type === "user"
-                      ? t("proposals.waitingFor", { name: p.decider.name })
-                      : t("proposals.waitingAdmin")}
-                </span>
-              </div>
-            ))}
+              </span>
+              <span className="ac-mediarow__head">
+                <b>{t("agentPage.overview.approvals", { count: approvals })}</b>
+              </span>
+              <span className="ac-mediarow__end ac-mediarow__end--wrap">
+                <Button asChild size="sm">
+                  <Link to="/org/$orgId/approvals" params={{ orgId: org.id }}>
+                    {t("agentPage.overview.seeApprovals")}
+                  </Link>
+                </Button>
+              </span>
+            </div>
           </div>
         )}
 
@@ -117,51 +85,49 @@ export function OverviewTab() {
           )}
         </Card>
 
+        <AppsCard />
+
         <div className="agp-col agp-overview__side">
           <Ficha />
         </div>
 
-        <Card as="section" className="agp-card agp-overview__recent" aria-labelledby="ov-recent">
-          <CardHead
-            id="ov-recent"
-            icon="routines"
-            title={t("agentPage.overview.recent")}
-            action={
-              decides ? (
+        {decides && (
+          <Card as="section" className="agp-card agp-overview__recent" aria-labelledby="ov-recent">
+            <CardHead
+              id="ov-recent"
+              icon="routines"
+              title={t("agentPage.overview.recent")}
+              action={
                 <Button variant="link" onClick={() => goTo("activity")}>
                   {t("agentPage.overview.seeAll")}
                 </Button>
-              ) : null
-            }
-          />
-          {!decides ? (
-            <p className="small muted">
-              {t("agentPage.activity.hidden", { owner: ownerFirst ?? t("roles.adminLower") })}
-            </p>
-          ) : recent.length === 0 ? (
-            <p className="small muted">{t("agent.runsNone")}</p>
-          ) : (
-            <ul className="agp-list">
-              {recent.map((r) => (
-                <li key={r.id} className="agp-li ac-faceline">
-                  <RunIcon run={r} />
-                  <span className="agp-li__t">
-                    <b className="ac-captop">
-                      {r.private ? t("agent.runPrivate") : excerpt(r.what, 200) || t("agent.runNoText")}
-                    </b>
-                    <span>
-                      {runWhere(t, r, channels.data ?? [])}
-                      {r.repo ? ` · ${r.repo}` : ""}
+              }
+            />
+            {recent.length === 0 ? (
+              <p className="small muted">{t("agent.runsNone")}</p>
+            ) : (
+              <ul className="agp-list">
+                {recent.map((r) => (
+                  <li key={r.id} className="agp-li ac-faceline">
+                    <RunIcon run={r} />
+                    <span className="agp-li__t">
+                      <b className="ac-captop">
+                        {r.private ? t("agent.runPrivate") : excerpt(r.what, 200) || t("agent.runNoText")}
+                      </b>
+                      <span>
+                        {runWhere(t, r, channels.data ?? [])}
+                        {r.repo ? ` · ${r.repo}` : ""}
+                      </span>
                     </span>
-                  </span>
-                  <span className="agp-li__tail ac-captop">
-                    <span className="agp-li__when">{whenAt(t, locale, r.createdAt)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+                    <span className="agp-li__tail ac-captop">
+                      <span className="agp-li__when">{whenAt(t, locale, r.createdAt)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
       </div>
     </>
   );

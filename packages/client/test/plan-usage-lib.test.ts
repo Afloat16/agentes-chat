@@ -1,15 +1,32 @@
 import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
-import type { AgentBrainLine, AiAccounts, AiComputer, AiStatus, PlanAccountUsage, PlanUsage } from "../src/api/types";
+import type {
+  AccountOrderGroup,
+  AgentBrainLine,
+  AiAccounts,
+  AiComputer,
+  AiStatus,
+  PlanAccountUsage,
+  PlanUsage,
+} from "../src/api/types";
 import {
+  accountKinds,
   accountOwner,
   accountShares,
+  apiBudgetShare,
+  budgetLevel,
   groupUsageAccounts,
+  loginsText,
+  notSharedText,
+  noWindowsText,
   ownPlanLines,
   planMeterText,
+  planModelUsage,
   SHARES_SHOWN,
-  shareFacts,
+  servesText,
+  shareCells,
   splitUsage,
+  usageOrderSections,
   usageShown,
   workspaceUsesApi,
 } from "../src/lib/plan-usage";
@@ -58,12 +75,15 @@ describe("what an agent's usage shows where its budget did (ADR 0063 §5)", () =
   });
 });
 
-test("the compact line names a window short; a provider's own window by its name", () => {
+test("the compact line names a window short; a known label in the app's words, another by its name", () => {
   const t = ((key: string) => key) as unknown as TFunction;
   const text = planMeterText(t, "en");
   expect(text.short({ kind: "five_hour" })).toBe("aiAccounts.usage.short.five_hour");
   expect(text.short({ kind: "seven_day_opus" })).toBe("aiAccounts.usage.short.seven_day_opus");
-  expect(text.short({ kind: "other", label: "Extra usage" })).toBe("Extra usage");
+  expect(text.short({ kind: "other", label: "Extra usage" })).toBe("aiAccounts.usage.short.extraUsage");
+  expect(text.window({ kind: "other", label: "OAuth apps" })).toBe("aiAccounts.usage.window.oauthApps");
+  expect(text.window({ kind: "other", label: "Fable" })).toBe("Fable");
+  expect(text.window({ kind: "other", label: "constructor" })).toBe("constructor");
   expect(text.short({ kind: "other" })).toBe("aiAccounts.usage.short.other");
   expect(text.window({ kind: "seven_day" })).toBe("aiAccounts.usage.window.seven_day");
 });
@@ -159,13 +179,13 @@ describe("your plans with their limits (Sua conta, the profile menu near a limit
     });
     const view = {
       computers: [computer({ claude_code: { plan: "max", usage: HOURS } })],
-      accounts: [account("a1"), account("a3", { label: "Trabalho" }), glm],
+      accounts: [account("a1"), account("a3", { label: "Trabalho", named: true }), glm],
     };
-    // Named as "Seus planos" names them: the plan once, after a name that doesn't say it.
+    // A computer's own sign-in by its maker and plan; an account by the name its owner gave it, else its email.
     expect(ownPlanLines(t, view, [onOwn()], ME)).toEqual([
       { key: "m1:claude_code", logo: "claude_code", name: "Claude · Max", usage: HOURS },
-      { key: "a1", logo: "claude_code", name: "Claude Team", usage: HOURS },
-      { key: "a3", logo: "claude_code", name: "Trabalho · Team", usage: HOURS },
+      { key: "a1", logo: "claude_code", name: "a1@acme.com", usage: HOURS },
+      { key: "a3", logo: "claude_code", name: "Trabalho", usage: HOURS },
       { key: "a2", logo: "zai", name: "GLM Coding", usage: HOURS },
     ]);
   });
@@ -220,7 +240,7 @@ describe("your plans with their limits (Sua conta, the profile menu near a limit
     expect(lines([onOwn("Ada", { kind: "codex" })])).toEqual(["a1"]);
   });
 
-  test("two plans of one name say which: their computers, or on the same computer an account's email", () => {
+  test("two plans of one name say which: their computers, or on the same computer the account's email and plan", () => {
     const names = (view: AiAccounts, agents: ReturnType<typeof onOwn>[]) =>
       ownPlanLines(t, view, agents, ME).map((p) => p.name);
     const max = { claude_code: { plan: "max", usage: HOURS } };
@@ -229,15 +249,20 @@ describe("your plans with their limits (Sua conta, the profile menu near a limit
     expect(names(own, agents)).toEqual(["Claude · Max on MacBook", "Claude · Max on iMac"]);
     expect(names({ ...own, computers: own.computers.slice(0, 1) }, agents)).toEqual(["Claude · Max"]);
 
-    // The MacBook's own sign-in on Max and an account named "Claude" on Max.
+    // The MacBook's own sign-in on Max and an account on Max: the account goes by its email, nothing to tell apart.
     const claude = account("a1", { label: "Claude", plan: "max", email: "ana@work.com" });
     const onMac = { computers: [computer(max)], accounts: [claude] };
-    expect(names(onMac, [onOwn()])).toEqual(["Claude · Max on MacBook", "Claude · Max · ana@work.com"]);
-    const onImac = { ...onMac, accounts: [{ ...claude, machineId: "m2", computer: "iMac" }] };
-    expect(names(onImac, [onOwn()])).toEqual(["Claude · Max on MacBook", "Claude · Max on iMac"]);
+    expect(names(onMac, [onOwn()])).toEqual(["Claude · Max", "ana@work.com"]);
+    // Two accounts on one computer that their owner named alike: their emails and plans say which.
+    const work = account("a1", { label: "Trabalho", named: true, plan: "max", email: "ana@work.com" });
+    const home = { ...work, id: "a2", email: "ana@home.com" };
+    expect(names({ computers: [], accounts: [work, home] }, [])).toEqual([
+      "Trabalho · ana@work.com · Max",
+      "Trabalho · ana@home.com · Max",
+    ]);
     // The same account signed in on both computers.
     const both = { computers: [], accounts: [claude, { ...claude, id: "a2", machineId: "m2", computer: "iMac" }] };
-    expect(names(both, [])).toEqual(["Claude · Max on MacBook", "Claude · Max on iMac"]);
+    expect(names(both, [])).toEqual(["ana@work.com on MacBook", "ana@work.com on iMac"]);
   });
 });
 
@@ -341,9 +366,14 @@ describe("an agent's line under an account's bars, and whose the account is", ()
     `${key}${o ? `(${Object.values(o).join(",")})` : ""}`) as unknown as TFunction;
 
   test("the share only while a window has parts; tokens, else that it is on it now, else nothing", () => {
-    expect(shareFacts(t, "en", "week", { share: 48, tokens: 1200 })).toMatch(/^ · week 48\s?% · usageViews\.tokens\(/);
-    expect(shareFacts(t, "en", null, { share: 0, tokens: 0, now: true })).toBe(" · usageViews.usesNow");
-    expect(shareFacts(t, "en", null, { share: 0, tokens: 0 })).toBe("");
+    const cells = shareCells(t, "en", "week", { share: 48, tokens: 1200 });
+    expect(cells.share).toMatch(/^48\u00a0?%$/);
+    expect(cells.tokens).toMatch(/^usageViews\.tokens\(/);
+    expect(shareCells(t, "en", null, { share: 0, tokens: 0, now: true })).toEqual({
+      share: null,
+      tokens: "usageViews.usesNow",
+    });
+    expect(shareCells(t, "en", null, { share: 0, tokens: 0 })).toEqual({ share: null, tokens: null });
   });
 
   test("the owner by first name; no owner named, no words", () => {
@@ -435,5 +465,227 @@ describe("the viewer's own logins of one account are one row (IA e uso › Conta
     const list = [row("a"), row("b")];
     expect(groupUsageAccounts(list, { accounts: [login("a"), login("b", { keyHint: "9z9z" })] })).toHaveLength(2);
     expect(groupUsageAccounts(list, undefined)).toEqual(list);
+  });
+
+  test("one seat connected by two people is one row led by the viewer's own login, with how many logins it stands for", () => {
+    const t = ((key: string, o?: Record<string, unknown>) =>
+      o ? `${key} ${JSON.stringify(o)}` : key) as unknown as TFunction;
+    const rows = groupUsageAccounts(
+      [
+        row("a", { provider: null, ownerName: "Bia", mine: false, seat: "s1", serves: "everyone" }),
+        row("b", { provider: null, ownerName: "Caio", mine: true, seat: "s1", serves: "everyone" }),
+        row("c", { provider: null, ownerName: "Caio", mine: true, seat: "s2", serves: "owner" }),
+      ],
+      undefined,
+    );
+    // Where Bia's login stood, but Caio's own leads, so he keeps "Quem usa" on it.
+    expect(rows.map((r) => [r.accountId, r.mine, r.logins ?? 1])).toEqual([
+      ["b", true, 2],
+      ["c", true, 1],
+    ]);
+    expect(rows.map((r) => loginsText(t, r))).toEqual(['usageViews.logins {"count":2}', null]);
+  });
+
+  test("who uses a plan, in a few words: everyone, only you, only its owner; nothing for a computer's own sign-in", () => {
+    const t = ((key: string, o?: Record<string, unknown>) =>
+      o ? `${key} ${JSON.stringify(o)}` : key) as unknown as TFunction;
+    expect(servesText(t, { serves: "everyone", ownerName: "Bia Lima", mine: false })).toBe(
+      "usageViews.serves.everyone",
+    );
+    expect(servesText(t, { serves: "owner", ownerName: "Bia Lima", mine: true })).toBe("usageViews.serves.onlyYou");
+    expect(servesText(t, { serves: "owner", ownerName: "Bia Lima", mine: false })).toBe(
+      'usageViews.serves.only {"name":"Bia"}',
+    );
+    expect(servesText(t, { serves: null, ownerName: "Bia", mine: false })).toBeNull();
+  });
+});
+
+describe("the quota per model of a plan whose models have limits of their own", () => {
+  const NOW = new Date("2026-11-13T12:00:00.000Z");
+  const LATER = "2026-11-14T18:00:00.000Z";
+  const words: Record<string, string> = {
+    "aiAccounts.usage.notShared": "{{maker}} doesn't share usage here.",
+    "aiAccounts.usage.geminiNotShared": "Google doesn't share usage here. See it in the Antigravity app.",
+    "usageViews.noWindows": "No limits read yet.",
+    "usageViews.models.exhausted": "No quota left · resets {{when}}",
+    "usageViews.models.exhaustedUnknown": "No quota left",
+    "usageViews.models.off": "Turned off",
+    "usageViews.models.region": "Needs the Global region",
+    "usageViews.models.inactive": "No active subscription",
+    "chat.usageWhen.at": "at {{time}}",
+    "chat.usageWhen.on": "on {{day}} at {{time}}",
+    "chat.usageWhen.date": "on {{date}}",
+  };
+  const t = ((key: string, o?: Record<string, string>) =>
+    (words[key] ?? key).replace(/{{(\w+)}}/g, (_, k: string) => o?.[k] ?? "")) as unknown as TFunction;
+  const withModels = (models: PlanUsage["models"]): PlanUsage => ({
+    ...usage([{ kind: "monthly", usedPercent: 20 }]),
+    models,
+  });
+
+  test("one line per model at a limit of its own, in the plan's order, each with what remains", () => {
+    const rows = planModelUsage(
+      t,
+      "en",
+      withModels({
+        "minimax-m3": { at: NOW.toISOString(), off: true },
+        "glm-5.3": { at: NOW.toISOString(), until: LATER },
+        // Its reset already passed: no line, never a stale "no quota left".
+        "deepseek-v4.1-pro": { at: NOW.toISOString(), until: "2026-11-13T11:00:00.000Z" },
+      }),
+      "opencode",
+      NOW,
+    );
+    expect(rows.map((r) => r.label)).toEqual(["MiniMax M3", "GLM-5.3"]);
+    expect(rows[1]?.text).toContain("No quota left");
+    expect(rows[1]?.text).toContain("resets");
+  });
+
+  test("an exhausted or switched-off model is said so, never 0% or a made-up number", () => {
+    const rows = planModelUsage(
+      t,
+      "en",
+      withModels({
+        "glm-5.3": { at: NOW.toISOString(), until: LATER },
+        "minimax-m3": { at: NOW.toISOString(), off: true },
+      }),
+      "opencode",
+      NOW,
+    );
+    expect(rows.find((r) => r.id === "glm-5.3")?.text).toMatch(/^No quota left/);
+    expect(rows.find((r) => r.id === "minimax-m3")?.text).toBe("Turned off");
+    // No percentage at all: nobody read one.
+    expect(rows.map((r) => r.text).join(" ")).not.toContain("%");
+  });
+
+  test("a plan with no usage source names its maker; another plan or no plan invents nothing", () => {
+    // MiniMax publishes no usage endpoint (`plans.ts`): nothing to list, and the line says whose usage it is.
+    expect(notSharedText(t, { kind: "claude_code", provider: "minimax" })).toBe("MiniMax doesn't share usage here.");
+    expect(
+      planModelUsage(t, "en", withModels({ "glm-5.3": { at: NOW.toISOString(), off: true } }), "minimax", NOW),
+    ).toEqual([]);
+    // Plans we do read, and a computer's own sign-in (its CLI reports it), aren't "no reading".
+    expect(notSharedText(t, { kind: "claude_code", provider: "opencode" })).toBeNull();
+    expect(notSharedText(t, { kind: "claude_code", provider: null })).toBeNull();
+    expect(notSharedText(t, { kind: "codex", provider: null })).toBeNull();
+    expect(planModelUsage(t, "en", withModels({ "glm-5.3": { at: NOW.toISOString() } }), null, NOW)).toEqual([]);
+  });
+
+  test("a sign-in whose limits no computer reads says so, never that they come after its next use", () => {
+    // Grok Build, Cursor and Devin report no windows: only a refusal at the limit ever says anything about them.
+    expect(notSharedText(t, { kind: "grok", provider: null })).toBe("Grok Build doesn't share usage here.");
+    expect(notSharedText(t, { kind: "cursor", provider: null })).toBe("Cursor doesn't share usage here.");
+    expect(noWindowsText(t, { kind: "devin", provider: null, agents: [{} as never] })).toBe(
+      "Devin CLI doesn't share usage here.",
+    );
+  });
+
+  test("a Gemini account, personal or an Enterprise seat, says Google doesn't share its usage and where to see it", () => {
+    const said = "Google doesn't share usage here. See it in the Antigravity app.";
+    for (const provider of [null, "enterprise"]) {
+      expect(notSharedText(t, { kind: "antigravity", provider })).toBe(said);
+      expect(noWindowsText(t, { kind: "antigravity", provider, agents: [] })).toBe(said);
+    }
+    expect(noWindowsText(t, { kind: "claude_code", provider: null, agents: [{} as never] })).toBe(
+      "No limits read yet.",
+    );
+  });
+});
+
+describe("usageOrderSections: the usage list by order of use", () => {
+  const row = (machineId: string, kind: "claude_code" | "codex", accountId: string | null) => ({
+    machineId,
+    kind,
+    accountId,
+  });
+  const group = (machineId: string, kind: "claude_code" | "codex", ids: string[]): AccountOrderGroup => ({
+    machineId,
+    computer: "MacBook",
+    kind,
+    accounts: ids.map((id) => ({ id }) as AccountOrderGroup["accounts"][number]),
+  });
+  const ids = (sections: ReturnType<typeof usageOrderSections<ReturnType<typeof row>>>) =>
+    sections.map((s) => [s.group ? `${s.group.machineId}:${s.group.kind}` : null, s.rows.map((r) => r.accountId)]);
+
+  test("an order's rows come together first to last, where its first row was; the rest stay as they came", () => {
+    const rows = [
+      row("m1", "claude_code", null),
+      row("m1", "claude_code", "b"),
+      row("m1", "codex", "x"),
+      row("m1", "claude_code", "a"),
+      row("m1", "claude_code", "c"),
+    ];
+    const groups = [group("m1", "claude_code", ["a", "b", "c"]), group("m1", "codex", ["x"])];
+    expect(ids(usageOrderSections(rows, groups))).toEqual([
+      [null, [null]],
+      ["m1:claude_code", ["a", "b", "c"]],
+      [null, ["x"]],
+    ]);
+  });
+
+  test("an order with one row shown is any other row, and no orders keep the list as it is", () => {
+    const rows = [row("m1", "claude_code", "a"), row("m2", "claude_code", "b")];
+    expect(ids(usageOrderSections(rows, [group("m1", "claude_code", ["a", "z"])]))).toEqual([[null, ["a", "b"]]]);
+    expect(ids(usageOrderSections(rows, undefined))).toEqual([[null, ["a", "b"]]]);
+  });
+
+  test("a row stands at its account's place, whichever of the account's logins it goes by", () => {
+    const placed: AccountOrderGroup = {
+      machineId: "m1",
+      computer: "MacBook",
+      kind: "claude_code",
+      accounts: [
+        { id: "t1", sameAs: "t1" },
+        { id: "p", sameAs: "p" },
+        { id: "t2", sameAs: "t1" },
+      ] as AccountOrderGroup["accounts"],
+    };
+    const rows = [row("m1", "claude_code", "p"), row("m1", "claude_code", "t2")];
+    expect(ids(usageOrderSections(rows, [placed]))).toEqual([["m1:claude_code", ["t2", "p"]]]);
+  });
+});
+
+describe("an account's use by kind", () => {
+  const t = ((key: string, o?: Record<string, string>) =>
+    `${key}${o ? `(${Object.values(o).join(" ")})` : ""}`) as unknown as TFunction;
+
+  test("handoffs, people, routines, in that order whatever the server's; kinds with no tokens left out", () => {
+    const kinds = accountKinds({
+      kinds: [
+        { kind: "routines", tokens: 1_400_000, percent: 7 },
+        { kind: "people", tokens: 0, percent: 0 },
+        { kind: "handoffs", tokens: 6_900_000, percent: 37 },
+      ],
+    });
+    expect(kinds.map((k) => k.kind)).toEqual(["handoffs", "routines"]);
+    expect(accountKinds({})).toEqual([]);
+  });
+
+  test("a kind with a share of the week but no tokens this month (a week that began last month) stays listed", () => {
+    const kinds = accountKinds({ kinds: [{ kind: "handoffs", tokens: 0, percent: 37 }] });
+    expect(kinds.map((k) => k.kind)).toEqual(["handoffs"]);
+    const cells = shareCells(t, "en", "week", { share: 37, tokens: 0 });
+    expect(cells.share).toMatch(/^37\u00a0?%$/);
+    expect(cells.tokens).toBeNull();
+  });
+
+  test("each cell stays whole: no breaking space inside one", () => {
+    const cells = shareCells(t, "en", "week", { share: 37, tokens: 6_900_000 });
+    expect(cells.share).not.toContain(" ");
+    expect(cells.tokens).not.toContain(" ");
+    expect(shareCells(t, "en", null, { share: null, tokens: 0 })).toEqual({ share: null, tokens: null });
+  });
+});
+
+describe("an agent's row in the workspace's API card", () => {
+  test("its share comes from the money when the server sent it, else from the server's rounded percent", () => {
+    expect(apiBudgetShare({ budgetPercent: 0, costUsd: 0.04, budgetUsd: 50 })).toBeCloseTo(0.08);
+    expect(apiBudgetShare({ budgetPercent: 23, costUsd: 11.5, budgetUsd: 50 })).toBe(23);
+    expect(apiBudgetShare({ budgetPercent: 12.5 })).toBe(12.5);
+    expect(apiBudgetShare({ budgetPercent: 100, costUsd: 3, budgetUsd: 0 })).toBe(100);
+  });
+
+  test("its tone: none below the gateway's warning at 80%, almost from there, over from 100%", () => {
+    expect([0, 79.9, 80, 99.9, 100, 140].map(budgetLevel)).toEqual([null, null, "almost", "almost", "over", "over"]);
   });
 });
