@@ -128,5 +128,7 @@ export const CALLS_CHANGED = "calls.changed";
 export interface CallRinging {
   callId: string;
   channelId: string;
+  /** A DM's call, or a channel's someone was invited to. Absent from a server from before: a DM's. */
+  kind?: CallKind;
   from: { kind: CallParticipantKind; id: string };
 }

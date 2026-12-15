@@ -284,11 +284,13 @@ export async function startOrJoinCall(
 async function ring(deps: CallsDeps, call: CallRow, channel: ChannelRow, userId: string, from: string) {
   const now = nowOf(deps);
   await setPerson(deps.db, call, userId, "ringing", now, from);
+  // One timer per ring: a person rung again (after a decline or a miss) gets a fresh one, and the old one finds a
+  // newer ring than its own and leaves it be.
   await enqueue(deps.db, {
     orgId: call.orgId,
     kind: CALL_RING_TIMEOUT_JOB,
-    payload: { callId: call.id, userId },
-    dedupeKey: `${CALL_RING_TIMEOUT_JOB}:${call.id}:${userId}`,
+    payload: { callId: call.id, userId, ringAt: now.toISOString() },
+    dedupeKey: `${CALL_RING_TIMEOUT_JOB}:${call.id}:${userId}:${now.getTime()}`,
     runAt: new Date(now.getTime() + RING_MS),
   });
   deps.wake?.();
@@ -296,6 +298,7 @@ async function ring(deps: CallsDeps, call: CallRow, channel: ChannelRow, userId:
     type: "call.ringing",
     callId: call.id,
     channelId: call.channelId,
+    kind: channel.kind === "dm" ? "dm" : "channel",
     from: { kind: "person", id: from },
   });
   await notify(deps, {
@@ -398,8 +401,11 @@ async function endIfNobodyLeftToAnswer(deps: CallsDeps, call: CallRow, channel: 
   else await publishCall(deps, call, "call.updated");
 }
 
-/** The ring's time ran out (`call.ring_timeout`): still ringing, the person missed it. */
-export async function ringTimedOut(deps: CallsDeps, callId: string, userId: string) {
+/**
+ * The ring's time ran out (`call.ring_timeout`): still ringing, the person missed it. `ringAt` is the ring this timer
+ * was set for: a later ring of the same person (rung again) has its own timer.
+ */
+export async function ringTimedOut(deps: CallsDeps, callId: string, userId: string, ringAt?: Date) {
   const [call] = await deps.db.select().from(calls).where(eq(calls.id, callId));
   if (!call) return;
   const missed = await deps.db
@@ -410,6 +416,7 @@ export async function ringTimedOut(deps: CallsDeps, callId: string, userId: stri
         eq(callParticipants.callId, call.id),
         eq(callParticipants.userId, userId),
         eq(callParticipants.state, "ringing"),
+        ringAt ? sql`${callParticipants.updatedAt} <= ${ringAt.toISOString()}` : undefined,
       ),
     )
     .returning({ invitedBy: callParticipants.invitedByUserId });
@@ -575,6 +582,56 @@ export async function inviteAgent(deps: CallsDeps, userId: string, orgId: string
   await bringAgent(deps, call, channel, membership, userId, agentId);
   await publishCall(deps, call, "call.updated");
   return callView(deps.db, call, channel.kind);
+}
+
+/**
+ * Rings a person into the call, on every device of theirs: the same ring as a DM's. Only someone who may be in the
+ * conversation: in a DM, its own people; in a channel, who reads it, or whom the caller may add to it (added first).
+ * Someone in the call already is left as they are; someone who declined or missed it is rung again.
+ */
+export async function invitePerson(deps: CallsDeps, userId: string, orgId: string, callId: string, personId: string) {
+  const { call } = await callFor(deps, userId, orgId, callId);
+  if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
+  const { channel } = await requireCaller(deps.db, userId, orgId, call.channelId);
+  await requireAvailable(deps, orgId);
+  if (personId === userId) throw new ValidationError("You are in this call already", "call.person_self");
+  const name = await personName(deps.db, personId);
+  if (channel.kind === "dm") {
+    if (!dmPeople(channel.dmKey).includes(personId)) {
+      throw new ForbiddenError("Only the people of this conversation join its call", "call.person_not_here");
+    }
+  } else if (!(await mayAnswer(deps.db, personId, orgId, channel.id))) {
+    try {
+      await addChannelMember(deps.db, userId, orgId, channel.id, { userId: personId }, { pubsub: deps.pubsub });
+    } catch (error) {
+      if (!(error instanceof ForbiddenError || error instanceof ValidationError)) throw error;
+    }
+    if (!(await mayAnswer(deps.db, personId, orgId, channel.id))) {
+      throw new ForbiddenError(
+        `${name || "This person"} isn't in this channel, and only its creator or an admin can add them`,
+        "call.person_not_member",
+        { userId: personId, personName: name },
+      );
+    }
+  }
+  const [row] = await deps.db
+    .select({ state: callParticipants.state })
+    .from(callParticipants)
+    .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, personId)));
+  if (row?.state !== "in" && row?.state !== "ringing") await ring(deps, call, channel, personId, userId);
+  await publishCall(deps, call, "call.updated");
+  return callView(deps.db, call, channel.kind);
+}
+
+/** Whether this person could answer a call here: they may post in the conversation (`requireCaller`). */
+async function mayAnswer(db: Database, userId: string, orgId: string, channelId: string) {
+  try {
+    await requireCaller(db, userId, orgId, channelId);
+    return true;
+  } catch (error) {
+    if (error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof ConflictError) return false;
+    throw error;
+  }
 }
 
 export async function removeAgent(deps: CallsDeps, userId: string, orgId: string, callId: string, agentId: string) {

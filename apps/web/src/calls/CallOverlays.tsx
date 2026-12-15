@@ -79,14 +79,15 @@ function RingDialog() {
   const navigate = useNavigate();
   if (!calls || !ring) return null;
   const who = name(ring.from.kind, ring.from.id);
-  const isDm = isDmOf(ring.channelId) || !known;
+  // A channel's ring says so (someone invited me to its call); one from a server from before is a DM's.
+  const isDm = ring.kind ? ring.kind === "dm" : isDmOf(ring.channelId) || !known;
   const title = t("call.ring.title", { name: who });
-  const where = isDm ? t("call.ring.dm") : t("call.ring.place", { place: place(ring.channelId) });
+  const where = isDm || !known ? t("call.ring.dm") : t("call.ring.place", { place: place(ring.channelId) });
   const agent = ring.from.kind === "agent";
   const [top, bottom] = agentGradient(lookOf(agent ? dir.anyAgent(ring.from.id) : undefined)?.color ?? "sky");
   // A ring is a DM's call: its DM opens by who calls, even one with no message yet, which no list has.
   const openRing = () =>
-    known
+    known || !isDm
       ? open(ring.channelId)
       : void navigate(
           ring.from.kind === "agent"

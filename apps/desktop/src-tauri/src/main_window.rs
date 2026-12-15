@@ -1356,6 +1356,12 @@ fn checked(request: &Value) -> Result<Value, String> {
                 }
                 out["stop"] = json!({ "orgId": org()?, "phoneId": phone });
             }
+            // A call ringing the person (ADR 0298): the icon keeps calling until they come.
+            match request.get("ring") {
+                None => {}
+                Some(Value::Bool(ring)) => out["ring"] = json!(ring),
+                Some(_) => return Err("bad notification".into()),
+            }
             Ok(out)
         }
         Some("cacheGet") => {
@@ -1426,6 +1432,18 @@ fn notify(app: &AppHandle, request: &Value, site: &Url) {
     });
     let (title, body) = (request["title"].as_str().unwrap_or_default(), request["body"].as_str().unwrap_or_default());
     show_notice(app, title, body, url, stop);
+    if request["ring"].as_bool() == Some(true) {
+        ring(app);
+    }
+}
+
+/// A call ringing the person while the window is away: the Dock icon bounces (the taskbar button flashes) until they
+/// come, as a call does, where a notification alone is gone in seconds. The ring itself is the page's.
+fn ring(app: &AppHandle) {
+    let Some(window) = app.get_window(LABEL) else { return };
+    if !window.is_focused().unwrap_or(false) {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    }
 }
 
 /// A notification with the site's limits: `url` (a page of a server of the app's list, the one open or another,
@@ -2168,6 +2186,8 @@ mod tests {
             ok,
             Ok(json!({ "kind": "notify", "title": "Ana mentioned you", "body": "in #general", "path": "/org/o1/c/c1" }))
         );
+        let call = json!({ "kind": "notify", "title": "Ana is calling", "body": "Voice call", "path": "/org/o1/c/c1", "ring": true });
+        assert_eq!(checked(&call).map(|r| r["ring"].clone()), Ok(json!(true)));
         let in_use = json!({ "kind": "notify", "title": "Lia is using Pixel 8", "body": "", "orgId": "o1", "phoneId": "p-1" });
         assert_eq!(checked(&in_use).map(|r| r["stop"].clone()), Ok(json!({ "orgId": "o1", "phoneId": "p-1" })));
         for bad in [
@@ -2179,6 +2199,7 @@ mod tests {
             json!({ "kind": "notify", "title": "x\u{7}", "body": "" }),
             json!({ "kind": "notify", "title": "x", "body": "", "phoneId": "p-1" }),
             json!({ "kind": "notify", "title": "x", "body": "", "orgId": "o1", "phoneId": "../p" }),
+            json!({ "kind": "notify", "title": "x", "body": "", "ring": "yes" }),
         ] {
             assert!(checked(&bad).is_err(), "{bad}");
         }

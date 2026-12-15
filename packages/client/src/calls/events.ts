@@ -58,7 +58,8 @@ export function callRingingOf(event: { type: string }): CallRinging | null {
   const from = e.from;
   if (typeof e.callId !== "string" || typeof e.channelId !== "string") return null;
   if (!from || (from.kind !== "person" && from.kind !== "agent") || typeof from.id !== "string") return null;
-  return { callId: e.callId, channelId: e.channelId, from: { kind: from.kind, id: from.id } };
+  const kind = e.kind === "dm" || e.kind === "channel" ? e.kind : undefined;
+  return { callId: e.callId, channelId: e.channelId, ...(kind ? { kind } : {}), from: { kind: from.kind, id: from.id } };
 }
 
 /** `call.ring_ended`: the call that stopped ringing me (answered elsewhere, declined, or the caller gave up). */

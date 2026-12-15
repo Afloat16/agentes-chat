@@ -114,6 +114,20 @@ test("someone outside the workspace reads nothing of its calls", async () => {
   expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);
 });
 
+test("Invite rings only who may be in the conversation: someone outside the workspace is refused", async () => {
+  const { server, owner, orgId, channelId } = await start();
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  const stranger = browser(server);
+  const signed = (await (await signUp(stranger, "stranger@example.com")).json()) as { user: { id: string } };
+  const people = `/api/app/organizations/${orgId}/calls/${call.id}/people`;
+  const refused = await owner(people, { json: { userId: signed.user.id } });
+  expect(refused.status).toBe(403);
+  expect(await errorCode(refused)).toBe("call.person_not_member");
+  expect((await owner(people, { json: { userId: "x".repeat(65) } })).status).toBe(400);
+  // Nobody outside the workspace rings anyone in it.
+  expect([403, 404]).toContain((await stranger(people, { json: { userId: "anyone" } })).status);
+});
+
 test("a voice service that doesn't answer is a 503 with its own code, never our paths", async () => {
   const voice = createFakeVoiceService();
   voice.createCall = async () => {

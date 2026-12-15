@@ -1,6 +1,14 @@
-import { useAgents, useChannelCall, useInviteAgentToCall } from "@agenteschat/client";
+import {
+  useAgents,
+  useChannelCall,
+  useChannelMembers,
+  useChannels,
+  useInviteAgentToCall,
+  useInvitePersonToCall,
+} from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
+import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { dateFormat } from "@agenteschat/client/lib/format";
@@ -16,9 +24,10 @@ import {
 import { matchesWords } from "@agenteschat/ui/search";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
@@ -34,7 +43,7 @@ export function useVoiceBackOn(): string {
   );
 }
 
-/** Who shows on the stage: the room's people and agents, then agents still waiting for a voice. */
+/** Who shows on the stage: the room's people and agents, then agents still waiting for a voice and people it rings. */
 export function useStageMembers(channelId: string): { members: CallMember[]; joining: CallMember[] } {
   const { org } = useOrg();
   const members = useCallState((s) => s.members);
@@ -42,10 +51,14 @@ export function useStageMembers(channelId: string): { members: CallMember[]; joi
   return useMemo(() => {
     const inRoom = new Set(members.map((m) => m.identity));
     const joining = (call?.participants ?? [])
-      .filter((p) => p.kind === "agent" && p.state === "joining" && !inRoom.has(callIdentity("agent", p.id)))
+      .filter(
+        (p) =>
+          ((p.kind === "agent" && p.state === "joining") || (p.kind === "person" && p.state === "ringing")) &&
+          !inRoom.has(callIdentity(p.kind, p.id)),
+      )
       .map<CallMember>((p) => ({
-        identity: callIdentity("agent", p.id),
-        kind: "agent",
+        identity: callIdentity(p.kind, p.id),
+        kind: p.kind,
         id: p.id,
         speaking: false,
         micOn: false,
@@ -110,61 +123,89 @@ export function CallCaptions() {
 }
 
 /**
- * Invite an agent: the workspace's agents not in the call yet, with a search, each the kit's list row (its face, its
- * name and role) as in "Pick agents". A row invites; while it does, every row is off and the inviting one shows the
- * kit's loader after its words, where nothing moves. The server checks who may call which.
+ * Invite: the conversation's people and the workspace's agents not in the call yet, under one search, each the kit's
+ * list row (a face, a name, a role or "Not in this channel yet"). A person rings on every device of theirs; an agent
+ * joins. While one is asked, every row is off and the asked one shows the kit's loader after its words, where nothing
+ * moves. The server checks who may call whom.
  */
-function InviteAgentDialog({
+function InviteDialog({
   callId,
+  channelId,
   present,
   open,
   onOpenChange,
 }: {
   callId: string;
+  channelId: string;
   present: Set<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const toast = useToast();
   const agents = useAgents(org.id);
-  const invite = useInviteAgentToCall(org.id, callId);
+  const dir = useDirectory(org.id);
+  const members = useChannelMembers(org.id, channelId);
+  const channel = useChannels(org.id).data?.find((c) => c.id === channelId);
+  const call = useChannelCall(org.id, channelId);
+  const inviteAgent = useInviteAgentToCall(org.id, callId);
+  const invitePerson = useInvitePersonToCall(org.id, callId);
   const [query, setQuery] = useState("");
-  const choices = (agents.data ?? []).filter((a) => a.listed !== false && !present.has(a.id));
-  const shown = choices.filter((a) => matchesWords(`${a.name} ${a.role}`, query));
+  const pending = inviteAgent.isPending || invitePerson.isPending;
+  const choices = callInvitees({
+    me: me.user.id,
+    people: dir.members,
+    agents: (agents.data ?? []).filter((a) => a.listed !== false),
+    members: members.data,
+    mayAdd: channel?.can?.manage === true,
+    participants: call?.participants ?? [],
+    present,
+  });
+  const people = choices.people.filter((p) => matchesWords(p.name, query));
+  const shownAgents = choices.agents.filter((a) => matchesWords(`${a.name} ${a.role}`, query));
+  const none = choices.people.length + choices.agents.length === 0;
+  const done = { onSuccess: () => onOpenChange(false), onError: (error: unknown) => toast.show(errorText(t, error)) };
+  const both = people.length > 0 && shownAgents.length > 0;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={t("call.invite")} closeLabel={t("common.close")}>
-      {agents.isLoading ? (
+    <Dialog open={open} onOpenChange={onOpenChange} title={t("call.inviteTitle")} closeLabel={t("common.close")}>
+      {agents.isLoading || members.isLoading ? (
         <DialogBody>
           <LoadingList count={3} />
         </DialogBody>
       ) : (
-        <Locked when={invite.isPending}>
+        <Locked when={pending}>
           <DialogSearchList
-            search={choices.length > 0}
+            search={!none}
             query={query}
             onQueryChange={setQuery}
-            searchLabel={t("agentPicker.search")}
-            searchPlaceholder={t("agentPicker.search")}
-            listLabel={t("agentPicker.list")}
-            isEmpty={shown.length === 0}
-            emptyText={choices.length === 0 ? t("call.inviteNone") : t("agentPicker.empty", { q: query.trim() })}
+            searchLabel={t("call.inviteSearch")}
+            searchPlaceholder={t("call.inviteSearch")}
+            listLabel={t("call.inviteTitle")}
+            isEmpty={people.length + shownAgents.length === 0}
+            emptyText={none ? t("call.inviteNone") : t("call.inviteEmpty", { q: query.trim() })}
           >
             <div className="call-invite">
-              {shown.map((a) => (
+              {both && <h3 className="ac-eyebrow call-invite__group">{t("call.invitePeople")}</h3>}
+              {people.map((p) => (
+                <MediaRowButton
+                  key={p.userId}
+                  face={<PersonAvatar id={p.userId} name={p.name} size="sm" />}
+                  name={p.name}
+                  meta={p.joins ? t("call.inviteJoins") : undefined}
+                  busy={invitePerson.isPending && invitePerson.variables === p.userId}
+                  onClick={() => invitePerson.mutate(p.userId, done)}
+                />
+              ))}
+              {both && <h3 className="ac-eyebrow call-invite__group">{t("call.inviteAgents")}</h3>}
+              {shownAgents.map((a) => (
                 <MediaRowButton
                   key={a.id}
                   face={<AgentAvatar agentId={a.id} name={a.name} size="sm" />}
                   name={a.name}
                   meta={a.role || undefined}
-                  busy={invite.isPending && invite.variables === a.id}
-                  onClick={() =>
-                    invite.mutate(a.id, {
-                      onSuccess: () => onOpenChange(false),
-                      onError: (error) => toast.show(errorText(t, error)),
-                    })
-                  }
+                  busy={inviteAgent.isPending && inviteAgent.variables === a.id}
+                  onClick={() => inviteAgent.mutate(a.id, done)}
                 />
               ))}
             </div>
@@ -218,7 +259,15 @@ export function CallControls({
         onLeave={() => calls.leave()}
         leaving={s.status === "connecting"}
       />
-      {inviting && <InviteAgentDialog callId={s.callId} present={present} open={inviting} onOpenChange={setInviting} />}
+      {inviting && s.channelId && (
+        <InviteDialog
+          callId={s.callId}
+          channelId={s.channelId}
+          present={present}
+          open={inviting}
+          onOpenChange={setInviting}
+        />
+      )}
     </>
   );
 }

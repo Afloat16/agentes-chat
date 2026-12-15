@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
 import { callIdentity, callRecapOf, parseCallIdentity, recapCanMakeTasks, transcriptTurns } from "../src/lib/call-card";
+import { callInvitees } from "../src/lib/call-invite";
 import { applyFaceEvent, FACE_IDLE, gazeToward, parseCaption, parseFaceEvent, rmsOfBytes } from "../src/lib/call-faces";
 import {
   CALL_IDLE_LEAVE_MS,
@@ -237,4 +238,58 @@ test("a call event carries the whole call: the live list takes it, an ended one 
   expect(
     callRecapUpdateOf({ type: "call_recap.updated", channelId: "ch", messageId: "m", recap: {} } as never),
   ).toBeNull();
+});
+
+describe("call invite", () => {
+  const people = [{ userId: "me" }, { userId: "ana" }, { userId: "bo" }, { userId: "cy" }, { userId: "di" }];
+  const agents = [{ id: "lia" }, { id: "max" }, { id: "ora" }];
+  const members = [
+    { type: "person", id: "me" },
+    { type: "person", id: "ana" },
+    { type: "person", id: "bo" },
+    { type: "agent", id: "lia" },
+  ];
+  const participants = [
+    { kind: "person", id: "me", state: "in" },
+    { kind: "person", id: "bo", state: "ringing" },
+    { kind: "person", id: "di", state: "declined" },
+    { kind: "agent", id: "lia", state: "in" },
+    { kind: "agent", id: "max", state: "left" },
+  ];
+
+  test("people of the conversation, and agents, not in the call or ringing, never me", () => {
+    const out = callInvitees({ me: "me", people, agents, members, mayAdd: false, participants });
+    expect(out.people.map((p) => [p.userId, p.joins])).toEqual([["ana", false]]);
+    expect(out.agents.map((a) => a.id)).toEqual(["max", "ora"]);
+  });
+
+  test("whoever may add people sees everyone: who isn't a member joins, who declined is rung again", () => {
+    const out = callInvitees({ me: "me", people, agents, members, mayAdd: true, participants });
+    expect(out.people.map((p) => [p.userId, p.joins])).toEqual([
+      ["ana", false],
+      ["cy", true],
+      ["di", true],
+    ]);
+  });
+
+  test("an agent the room has already is not offered, before the call's row says so", () => {
+    const out = callInvitees({
+      me: "me",
+      people,
+      agents,
+      members: null,
+      mayAdd: false,
+      participants: [],
+      present: new Set(["ora"]),
+    });
+    expect(out.people).toEqual([]);
+    expect(out.agents.map((a) => a.id)).toEqual(["lia", "max"]);
+  });
+
+  test("a channel's ring says so; a DM's, or one from a server from before, has no kind or says dm", () => {
+    const base = { type: "call.ringing", callId: "c1", channelId: "ch1", from: { kind: "person", id: "ana" } };
+    expect(callRingingOf({ ...base, kind: "channel" } as { type: string })?.kind).toBe("channel");
+    expect(callRingingOf(base)?.kind).toBeUndefined();
+    expect(callRingingOf({ ...base, kind: "elsewhere" } as { type: string })?.kind).toBeUndefined();
+  });
 });

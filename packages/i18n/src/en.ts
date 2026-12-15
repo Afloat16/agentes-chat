@@ -2111,6 +2111,7 @@ export const en = {
     routine_paused: "A routine was paused",
     browser_handoff: "An agent needs you in the browser",
     secret_request: "An agent needs a secret from you",
+    call_incoming: "Incoming call",
     waiting: "Something is waiting for you",
     /** Someone's agent uses a phone of the person's: the agent and the phone, then what it does for whom. */
     deviceInUse: "{{agent}} is using {{deviceName}}",
@@ -18354,6 +18355,10 @@ export const en = {
         "Only this conversation's own agent joins its call. Call other agents from their own conversations.",
       agentNotMember:
         "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first.",
+      personNotHere: "Only the people in this conversation join its call. Call anyone else from a channel you share.",
+      personNotMember:
+        "{{personName}} isn't in this channel, and only its creator or an admin can add people. Ask one of them to add {{personName}} first.",
+      personSelf: "You're in this call already.",
     },
     /** Linking an outside chat app (ADR 0187). The server's refusals carry no app name, so none is said. */
     surface: {
@@ -28075,8 +28080,18 @@ export const en = {
     mute: "Mute",
     cameraOff: "Turn off camera",
     shareOn: "Share your screen",
-    invite: "Invite an agent",
-    inviteNone: "Every agent you can call is already here.",
+    /** The call bar's button: people and agents. */
+    invite: "Invite",
+    inviteTitle: "Invite to the call",
+    inviteNone: "Everyone you can call is already here.",
+    inviteSearch: "Search people and agents",
+    inviteEmpty: "No one matches “{{q}}”",
+    invitePeople: "People",
+    inviteAgents: "Agents",
+    /** Under a person who isn't in the channel: inviting them adds them to it. */
+    inviteJoins: "Not in this channel yet",
+    /** A person's tile while the call rings them. */
+    ringing: "Ringing",
     inProgress: "Call in progress",
     /** A voice channel's card with no call going on, above "Start a call". */
     nobody: "No one is in the call",

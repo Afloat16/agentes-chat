@@ -365,11 +365,18 @@
   gap: var(--space-2);
 }
 
-/* Invite an agent: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with
-   the search field over them. */
+/* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the
+   search field over them. People, then agents, each under its eyebrow on the rows' text edge. */
 .call-invite {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin-inline: calc(-1 * var(--space-3));
+}
+.call-invite__group {
+  margin: var(--space-3) 0 var(--space-1);
+  padding-inline: var(--space-3);
+}
+.call-invite__group:first-child {
+  margin-top: 0;
 }

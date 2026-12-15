@@ -132,6 +132,12 @@ export function createFakeCalls(
         participants: [...call.participants, { kind: "agent", id: agentId, state: "joining", voice: "on" }],
       });
     },
+    invitePerson: async (_orgId, callId, userId) => {
+      record("calls.invitePerson", callId, userId);
+      const call = find(callId);
+      const rest = call.participants.filter((p) => !(p.kind === "person" && p.id === userId));
+      return set(call, { participants: [...rest, { kind: "person", id: userId, state: "ringing", voice: null }] });
+    },
     removeAgent: async (_orgId, callId, agentId) => {
       record("calls.removeAgent", callId, agentId);
       const call = find(callId);
