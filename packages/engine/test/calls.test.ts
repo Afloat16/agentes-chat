@@ -144,6 +144,32 @@ test("a person handed a join who never reaches the room is gone after a minute, 
   expect((await participants(call.id)).find((p) => p.userId === bia.id)?.state).toBe("left");
 });
 
+test("the last person to leave ends the call at once when the media server has nobody else in its room", async () => {
+  const room = await channel("ghost-join");
+  const bia = await addMember(f.db, f.org.id, "member", "bia-dropped");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: bia.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  // Bia's app got a join 15 s ago and never reached the room.
+  await startOrJoinCall(calls, bia.id, f.org.id, room.id);
+  later(15_000);
+  // The service can't tell: the call waits for her.
+  await leaveCall(calls, f.owner.id, f.org.id, call.id);
+  expect((await callRow(call.id))?.state).toBe("live");
+  await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  // She is in the room, her arrival not yet told: the call stays.
+  voice.peopleInRoom.set(call.id, 1);
+  await leaveCall(calls, f.owner.id, f.org.id, call.id);
+  expect((await callRow(call.id))?.state).toBe("live");
+  await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  // Nobody in the room: the owner leaving ends it.
+  voice.peopleInRoom.set(call.id, 0);
+  await leaveCall(calls, f.owner.id, f.org.id, call.id);
+  expect([(await callRow(call.id))?.state, (await callRow(call.id))?.endReason]).toEqual(["ended", "empty"]);
+});
+
 test("a second device takes the person's seat: the first is let go from the room, and the new one arrives", async () => {
   const room = await channel("two-devices");
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);

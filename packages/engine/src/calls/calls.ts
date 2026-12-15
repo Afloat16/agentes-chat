@@ -36,6 +36,8 @@ const EMPTY_GRACE_MS = 30_000;
  * Past it they never arrived (a dropped network, a closed app): no leave will ever come for them, so the sweep says so.
  */
 export const JOIN_GRACE_MS = 60_000;
+/** A join handed this recently may still be connecting: the media server not seeing it yet proves nothing. */
+const CONNECTING_MS = 10_000;
 const CONFIG_TTL_MS = 60_000;
 
 export interface CallsDeps {
@@ -361,16 +363,16 @@ export async function callToken(deps: CallsDeps, userId: string, orgId: string, 
   return joinFor(deps, call, userId);
 }
 
-/** A person row that counts as in the call at `now`: connected, or handed a join within `JOIN_GRACE_MS`. */
-const present = (now: Date) =>
-  sql`(${callParticipants.state} = 'in' or (${callParticipants.state} = 'joining' and ${callParticipants.updatedAt} > ${new Date(now.getTime() - JOIN_GRACE_MS).toISOString()}::timestamptz))`;
+/** A person row that counts as in the call at `now`: connected, or handed a join within `graceMs`. */
+const present = (now: Date, graceMs: number) =>
+  sql`(${callParticipants.state} = 'in' or (${callParticipants.state} = 'joining' and ${callParticipants.updatedAt} > ${new Date(now.getTime() - graceMs).toISOString()}::timestamptz))`;
 
 /** People in the call now (their apps connected, or on their way). Agents never count: a call is its people's. */
-async function peopleIn(db: Executor, callId: string, now: Date) {
+async function peopleIn(db: Executor, callId: string, now: Date, graceMs = JOIN_GRACE_MS) {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(callParticipants)
-    .where(and(eq(callParticipants.callId, callId), eq(callParticipants.kind, "person"), present(now)));
+    .where(and(eq(callParticipants.callId, callId), eq(callParticipants.kind, "person"), present(now, graceMs)));
   return Number(row?.n ?? 0);
 }
 
@@ -393,8 +395,18 @@ export async function personLeft(deps: CallsDeps, call: CallRow, userId: string)
         inArray(callParticipants.state, ["in", "joining"]),
       ),
     );
-  if ((await peopleIn(deps.db, call.id, now)) === 0) await endCall(deps, call.id, "empty");
+  if ((await peopleIn(deps.db, call.id, now)) === 0 || (await nobodyArriving(deps, call, now)))
+    await endCall(deps, call.id, "empty");
   else await publishCall(deps, call, "call.updated");
+}
+
+/**
+ * Everyone left is a join handed past `CONNECTING_MS` that never arrived, and the media server has nobody in the
+ * room: they are not coming (a dropped network), so the call doesn't wait out `JOIN_GRACE_MS` for them.
+ */
+async function nobodyArriving(deps: CallsDeps, call: CallRow, now: Date) {
+  if ((await peopleIn(deps.db, call.id, now, CONNECTING_MS)) > 0) return false;
+  return (await deps.voice.people(call.orgId, call.id).catch(() => null)) === 0;
 }
 
 export async function declineCall(deps: CallsDeps, userId: string, orgId: string, callId: string) {

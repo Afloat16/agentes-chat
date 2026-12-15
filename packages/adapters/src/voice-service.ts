@@ -70,6 +70,11 @@ export interface VoiceService {
    * yes: a call is never ended on a doubt.
    */
   hasCall(orgId: string, callId: string): Promise<boolean>;
+  /**
+   * How many people the media server has in the call's room now (`GET /v1/calls/{callId}`): 0 when it has no room,
+   * null when the service can't tell (unreachable, or too old to count).
+   */
+  people(orgId: string, callId: string): Promise<number | null>;
   /** Ends the call for everyone. `gone`: the service had no such room. */
   endCall(orgId: string, callId: string): Promise<"ended" | "gone">;
   voices(): Promise<VoiceWord[]>;
@@ -150,6 +155,13 @@ export function createVoiceService(options: {
     async hasCall(orgId, callId) {
       return (await send("GET", call(callId), { orgId })).status !== 404;
     },
+    async people(orgId, callId) {
+      const res = await send("GET", call(callId), { orgId });
+      if (res.status === 404) return 0;
+      if (!res.ok) return null;
+      const body = (await res.json().catch(() => null)) as { people?: unknown } | null;
+      return typeof body?.people === "number" ? body.people : null;
+    },
     async endCall(orgId, callId) {
       const res = await send("DELETE", call(callId), { orgId });
       if (res.status === 404) return "gone";
@@ -184,6 +196,8 @@ export type FakeVoiceService = VoiceService & {
   tokens: { callId: string; identity: string }[];
   /** Sessions let go by `removePerson`, in order. */
   removed: { callId: string; identity: string }[];
+  /** What `people` answers for an open room; unset, the service can't tell (null). */
+  peopleInRoom: Map<string, number>;
 };
 
 /** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
@@ -201,6 +215,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     said: [],
     tokens: [],
     removed: [],
+    peopleInRoom: new Map(),
     setConfig: (next) => {
       config = next;
     },
@@ -238,6 +253,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
       fake.said.push({ callId, agentId, text });
     },
     hasCall: async (_orgId, callId) => fake.rooms.has(callId),
+    people: async (_orgId, callId) => (fake.rooms.has(callId) ? (fake.peopleInRoom.get(callId) ?? null) : 0),
     async endCall(_orgId, callId) {
       const had = fake.rooms.delete(callId);
       fake.agentsIn.delete(callId);
