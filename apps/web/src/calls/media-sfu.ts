@@ -258,7 +258,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       if (leaving) return;
       cleanup();
     }
-    on.status(status);
+    // Moved (my newer device has the call) ends it here without a leave, which would take it from that device.
+    on.status(status === "moved" ? "ended" : status);
     if (status === "connected") members();
   });
   members();
