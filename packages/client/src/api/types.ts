@@ -2727,6 +2727,13 @@ export type UserEvent =
 
 export type ApprovalStatus = "pending" | "approved" | "refused" | "expired" | "canceled";
 
+/**
+ * Why "Aprovar sempre" is off on a request for the person who decides it (engine `approval-rules.ts`): the agent always
+ * asks, a mailbox's action, a run a webhook or an integration app fed, a request the agent made on purpose, this time
+ * only, decided while covering someone, a request that names who decides, an agent that changed hands since it asked.
+ */
+export type ApproveAlwaysOff = "level" | "mail" | "outside" | "asked" | "once" | "cover" | "named" | "owner";
+
 /** A sensitive action waiting for a person (apps/server/src/routes/app/approvals.ts). */
 export interface Approval {
   id: string;
@@ -2807,6 +2814,11 @@ export interface Approval {
    * actions; none: the tool itself) without asking again, with any values. Null or absent: not offered.
    */
   approveAlways?: { tool: string; actions: string[]; routineId?: string } | null;
+  /**
+   * Waiting and yours to decide, why "Aprovar sempre" is off for you (ADR 0273, addendum of 2026-12-16): the card shows
+   * it faint with this reason, never hides it. Null or absent: offered where `approveAlways` is set.
+   */
+  approveAlwaysOff?: ApproveAlwaysOff | null;
   /** Approved ahead (`schedule_action`): when the routine's run does it by itself; null: it runs once approved. */
   runAt?: string | null;
   /** The routine whose run at `runAt` it is for. */

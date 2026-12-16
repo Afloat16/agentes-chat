@@ -5971,7 +5971,20 @@
       "thisRoutine": "Questa routine",
       "noteRoutine": "{{routine}} lo fa da sola d'ora in poi, con qualsiasi valore: {{actions}}. Fuori da questa routine continua a chiedere. Per annullare: le impostazioni della routine.",
       "doneRoutine": "Approvato. {{routine}} non lo chiederà più.",
-      "undoRoutine": "Per annullarlo, vai nelle impostazioni della routine."
+      "undoRoutine": "Per annullarlo, vai nelle impostazioni della routine.",
+      "several_one": "Approva questa e le prossime, con qualsiasi valore.",
+      "several_many": "Approva queste {{count}} e le prossime, con qualsiasi valore.",
+      "several_other": "Approva queste {{count}} e le prossime, con qualsiasi valore.",
+      "off": {
+        "level": "{{name}} ha l'impostazione Chiedere sempre.",
+        "mail": "Le azioni sulle email chiedono il tuo OK ogni volta.",
+        "outside": "Arriva da un webhook o da un'app integrata: vale solo questa volta.",
+        "asked": "{{name}} ha chiesto questo OK di proposito.",
+        "once": "Questa richiesta vale solo questa volta.",
+        "cover": "Sostituendo qualcuno, approvi solo questa volta.",
+        "named": "Approva sempre è solo per {{label}}.",
+        "owner": "{{name}} ha cambiato responsabile dopo la richiesta."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {

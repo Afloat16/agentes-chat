@@ -30,6 +30,7 @@ import {
   setupsOutcome,
 } from "../lib/agents-bulk";
 import { approvalCardItems } from "../lib/approval-card";
+import { alwaysOffAtLevel } from "../lib/approval-kind";
 import { type LevelsBefore, levelsBefore } from "../lib/approvals-level";
 import { artifactRefs } from "../lib/artifacts";
 import { callChannelOf } from "../lib/audience";
@@ -69,7 +70,7 @@ import {
   upsertInPages,
   withServerCounts,
 } from "../lib/notifications";
-import { type CacheEdit, edit, editAll, editWhere, optimistic, patchIn, without } from "../lib/optimistic";
+import { applyEdits, type CacheEdit, edit, editAll, editWhere, optimistic, patchIn, without } from "../lib/optimistic";
 import { workspaceUsesApi } from "../lib/plan-usage";
 import { learnPlanModels } from "../lib/plans";
 import { postedQuotes } from "../lib/quotes";
@@ -1746,6 +1747,11 @@ export function useUpdateAgent(orgId: string, agentId: string) {
         d ? { ...d, name, handle, role, instructions, model, ownerUserId } : d,
       );
       agentChanged(qc, orgId, agentId);
+    },
+    // What the agent waits on offers "Aprovar sempre" by its level and its owner now (`approveAlwaysOff`).
+    onSettled: (_saved, _error, input) => {
+      if (input.approvalsLevel !== undefined || input.ownerUserId !== undefined || input.ownerRoleId !== undefined)
+        void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
     },
   });
 }
@@ -3566,7 +3572,11 @@ export function cacheApproval(qc: ReturnType<typeof useQueryClient>, orgId: stri
  */
 function keepOwnRights(previous: Approval | undefined, approval: Approval): Approval {
   if (!previous) return approval;
-  if (approval.status === "pending") return { ...approval, canDecide: previous.canDecide };
+  if (approval.status === "pending") {
+    // Why "Aprovar sempre" is off is the reader's own too: only their own event or read says it.
+    const off = approval.canDecide ? approval.approveAlwaysOff : previous.approveAlwaysOff;
+    return { ...approval, canDecide: previous.canDecide, approveAlwaysOff: off };
+  }
   if (approval.status === "approved" && approval.runAt && !approval.executedAt) {
     return { ...approval, canCancel: approval.canCancel || previous.canCancel };
   }
@@ -3618,16 +3628,23 @@ export function useDecideApproval(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
   const via = useCardVia();
+  // The card takes its decision at once (its buttons go, so it can't be decided twice); a refusal brings it back.
+  const shown = optimistic(qc, ({ id, decision, reason }: ApprovalDecision) =>
+    approvalEdits(orgId, [id], decidedBy(qc, decision, reason)),
+  );
   return useMutation({
     mutationKey: decidingKey(orgId),
     mutationFn: ({ id, decision, reason, always }: ApprovalDecision) =>
       decision === "approve"
         ? api.approvals.approve(orgId, id, reason, always, via)
         : api.approvals.refuse(orgId, id, reason, via),
-    // The card takes its decision at once (its buttons go, so it can't be decided twice); a refusal brings it back.
-    ...optimistic(qc, ({ id, decision, reason }: ApprovalDecision) =>
-      approvalEdits(orgId, [id], decidedBy(qc, decision, reason)),
-    ),
+    onMutate: shown.onMutate,
+    onError: (error, vars, context) => {
+      shown.onError(error, vars, context);
+      // "Aprovar sempre" refused (409): what the request offers changed since the card read it (its agent's level or
+      // owner, a cover). Read again, its ⋯ shows the choice faint with why.
+      if (vars.always) void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
+    },
     onSuccess: (approval, { decision, always }) => {
       playSound(decision === "approve" ? "approved" : "error");
       cacheApproval(qc, orgId, approval);
@@ -4490,19 +4507,34 @@ function showLevels(
   level: (a: Agent) => Pick<Agent, "approvalsLevel" | "approvalsLevelOwn"> | undefined,
   workspace?: ApprovalsLevel,
 ) {
+  const moved = new Map<string, ApprovalsLevel>();
   qc.setQueryData<Agent[]>(keys.agents(orgId), (list) =>
     list?.map((a) => {
       const now = level(a);
+      if (now?.approvalsLevel) moved.set(a.id, now.approvalsLevel);
       return now ? { ...a, ...now } : a;
     }),
   );
   if (workspace)
     qc.setQueryData<OrgSettings>(keys.settings(orgId), (s) => (s ? { ...s, approvalsLevel: workspace } : s));
+  // What those agents wait on offers "Aprovar sempre" as their level now leaves it (ADR 0273 addendum of
+  // 2026-12-16): faint with why on a card already on screen, before `levelsChanged` reads the requests again.
+  const one = (a: Approval) => alwaysOffAtLevel(a, moved.get(a.agentId));
+  if (moved.size)
+    applyEdits(qc, [
+      editAll<Approval[] | Approval>(keys.approvals(orgId), (data) => {
+        if (!Array.isArray(data)) return one(data);
+        const next = data.map(one);
+        return next.some((a, i) => a !== data[i]) ? next : data;
+      }),
+    ]);
 }
 
 function levelsChanged(qc: QueryClient, orgId: string) {
   void qc.invalidateQueries({ queryKey: keys.settings(orgId) });
   void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+  // Whether a waiting request offers "Aprovar sempre" follows its agent's level (`approveAlwaysOff`).
+  void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
   void qc.invalidateQueries({
     predicate: (q) => q.queryKey[0] === "org" && q.queryKey[1] === orgId && q.queryKey[4] === "detail",
   });

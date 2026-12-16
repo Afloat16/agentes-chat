@@ -5553,7 +5553,18 @@
       "thisRoutine": "此例行工作",
       "noteRoutine": "从现在起，{{routine}}会自行执行{{actions}}，不限参数值。在此例行工作之外仍会询问。如需撤销：前往例行工作的设置。",
       "doneRoutine": "已批准。{{routine}}不会再询问此操作。",
-      "undoRoutine": "如需撤销，请前往例行工作的设置。"
+      "undoRoutine": "如需撤销，请前往例行工作的设置。",
+      "several_other": "批准这 {{count}} 项及以后的同类请求，任何值都适用。",
+      "off": {
+        "level": "{{name}} 设为“始终询问”。",
+        "mail": "邮件操作每次都需要你同意。",
+        "outside": "来自 Webhook 或集成应用：仅限这一次。",
+        "asked": "{{name}} 特意请求了这次同意。",
+        "once": "此请求仅限这一次。",
+        "cover": "你在代人审批，仅限这一次。",
+        "named": "只有 {{label}} 可以始终批准。",
+        "owner": "{{name}} 在提出请求后更换了负责人。"
+      }
     },
     "valueLine": "{{label}}：{{value}}",
     "email": {

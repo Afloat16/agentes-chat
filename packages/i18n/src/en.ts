@@ -6564,6 +6564,24 @@ export const en = {
         "{{routine}} does {{actions}} on its own from now on, with any values. Outside this routine it still asks. To undo: the routine's settings.",
       doneRoutine: "Approved. {{routine}} won't ask for this again.",
       undoRoutine: "To undo it, go to the routine's settings.",
+      /**
+       * Under "Always approve: <request>" on the ⋯ at the foot of a card of several: the requests of that kind on the
+       * card are approved now, and the agent's next ones run without asking.
+       */
+      several_one: "Approves this one and the next ones, with any values.",
+      several_other: "Approves these {{count}} and the next ones, with any values.",
+      /** Why "Always approve" is faint on a request, in one line beside it. `name`: the agent. */
+      off: {
+        level: "{{name}} is set to Always ask.",
+        mail: "Email actions ask every time.",
+        outside: "This came from a webhook or an integrated app: this time only.",
+        asked: "{{name}} asked for this on purpose.",
+        once: "This request is for this time only.",
+        cover: "Covering for someone, you approve this time only.",
+        /** `label`: who the request names, as its card says it ("Ana and Bruno", "Board"). */
+        named: "Only {{label}} can always approve this.",
+        owner: "{{name}} changed hands after asking.",
+      },
     },
     /** One value of a request where no card is drawn (a line on an outside chat): its label, then the value. */
     valueLine: "{{label}}: {{value}}",

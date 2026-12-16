@@ -203,6 +203,18 @@ export function approveAlwaysAlso(card: readonly Approval[], a: Approval): strin
 }
 
 /**
+ * "Aprovar sempre" on the ⋯ at the foot of a card of several (ADR 0273, addendum of 2026-12-16): each kind offered,
+ * on its first request with the others of that kind it approves too (`approveAlwaysOn`, `approveAlwaysAlso`). None
+ * offered: the first request this person may decide, whose reason the faint "Aprovar sempre" says (`faint`).
+ */
+export function approveAlwaysKinds(items: readonly Approval[], now = Date.now()) {
+  const on = approveAlwaysOn(items);
+  const kinds = items.filter((a) => on.has(a.id)).map((a) => ({ approval: a, also: approveAlwaysAlso(items, a) }));
+  const decides = (a: Approval) => asOfNow(a, now).status === "pending" && a.canDecide;
+  return { kinds, faint: kinds.length > 0 ? null : (items.find(decides) ?? null) };
+}
+
+/**
  * A digest card's approvals as it draws them (the right hand's summary of what waits on a person): `routine`, the
  * ones one tap approves together. Routine is the server's word (`Approval.routine`), never worked out here, and the
  * tap sends `only: "routine"` so the server has the last say. Fewer than two routine ones are no group: each keeps its

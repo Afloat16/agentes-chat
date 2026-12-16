@@ -5571,7 +5571,18 @@
       "thisRoutine": "Rutinitas ini",
       "noteRoutine": "{{routine}} melakukan {{actions}} sendiri mulai sekarang, dengan nilai apa pun. Di luar rutinitas ini tetap bertanya. Untuk membatalkan: pengaturan rutinitas.",
       "doneRoutine": "Disetujui. {{routine}} tidak akan meminta ini lagi.",
-      "undoRoutine": "Untuk membatalkannya, buka pengaturan rutinitas."
+      "undoRoutine": "Untuk membatalkannya, buka pengaturan rutinitas.",
+      "several_other": "Menyetujui {{count}} permintaan ini dan yang berikutnya, dengan nilai apa pun.",
+      "off": {
+        "level": "{{name}} diatur ke Selalu tanya.",
+        "mail": "Tindakan email selalu meminta persetujuanmu.",
+        "outside": "Datang dari webhook atau aplikasi terintegrasi: hanya kali ini.",
+        "asked": "{{name}} sengaja meminta persetujuan ini.",
+        "once": "Permintaan ini hanya berlaku kali ini.",
+        "cover": "Karena menggantikan seseorang, kamu hanya menyetujui kali ini.",
+        "named": "Selalu setujui hanya untuk {{label}}.",
+        "owner": "Penanggung jawab {{name}} berganti setelah permintaan ini."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {

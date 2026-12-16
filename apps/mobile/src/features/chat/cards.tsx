@@ -56,18 +56,20 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { ApprovalDecision } from "../approvals/ApprovalDecision";
-import { approvalAction, approvalRisk } from "../approvals/logic";
+import { ApprovalDecision, type DecisionEntry, useApprovalEntries } from "../approvals/ApprovalDecision";
+import { approvalAction, approvalRisk, approveAlwaysGroupEntries } from "../approvals/logic";
 import {
   ApprovalAheadLine,
   ApprovalMark,
   approvalHeadline,
   HeldLine,
   useApprovalWhere,
+  useApproveAlwaysWith,
   useApproveNow,
   useCancelAhead,
   useRefuseApproval,
 } from "../approvals/parts";
+import { useWhenAsks } from "../approvals/when-asks";
 import { chatHref } from "../links/logic";
 import { Face } from "../shared/Face";
 import { useColors, useNow, useOrgId, useWhen } from "../shared/hooks";
@@ -246,6 +248,10 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
         onError: failed,
       },
     );
+  const settle = (list: string[]) => {
+    for (const id of list) asks?.settle(id);
+  };
+  const head = t("approval.groupHead", { count: waiting.length, name: name || t("channel.unknownAgent") });
   const partial =
     blocked > 0 && ids.length > 0 ? (
       <Text variant="footnote" tone="muted">
@@ -261,7 +267,7 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
       waitsFor={ids.length > 0 ? "you" : owner ? t("ask.waitingFor", { name: owner }) : null}
       mine={ids.length > 0}
       lead=""
-      heading={{ title: t("approval.groupHead", { count: waiting.length, name: name || t("channel.unknownAgent") }) }}
+      heading={{ title: head }}
       body={
         <>
           <View style={styles.items}>
@@ -276,11 +282,18 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
       foot={
         ids.length > 1 ? (
           <AskFoot>
-            <GroupDecision list={items} busy={all.isPending} onDecide={decideMany} />
+            <GroupDecision
+              list={items}
+              name={name}
+              title={head}
+              busy={all.isPending}
+              onDecide={decideMany}
+              onSettled={settle}
+            />
           </AskFoot>
         ) : lone ? (
           <AskFoot>
-            <LoneDecision approval={lone} />
+            <LoneDecision approval={lone} name={name} />
           </AskFoot>
         ) : undefined
       }
@@ -357,18 +370,30 @@ function ApprovalRunCard({ first, items }: { first: Approval; items: Approval[] 
   );
 }
 
-/** A card's decision over what waits on me (two or more): "Approve all" in the agent's color, then "Refuse all". */
+/**
+ * A card's decision over what waits on me (two or more): "Approve all" in the agent's color, then "Refuse all" and the
+ * card's ⋯ (`useGroupEntries`).
+ */
 function GroupDecision({
   list,
+  name,
+  title,
   busy,
   onDecide,
+  onSettled,
 }: {
   list: Approval[];
+  /** The agent's name. */
+  name: string;
+  /** The card's heading, the ⋯ sheet's title. */
+  title: string;
   busy: boolean;
   onDecide: (ids: string[], decision: "approve" | "refuse") => void;
+  onSettled: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
   const scope = approveAllScope(list).ids;
+  const more = useGroupEntries(list, name, onSettled);
   return (
     <ApprovalDecision
       high={list.some((a) => scope.includes(a.id) && approvalRisk(a) === "high")}
@@ -376,18 +401,45 @@ function GroupDecision({
       refuseLabel={t("approval.all.refuse")}
       onApprove={() => onDecide(scope, "approve")}
       onRefuse={() => onDecide(scope, "refuse")}
-      disabled={busy}
+      disabled={busy || more.pending}
+      more={more.entries}
+      moreTitle={title}
       request
     />
   );
 }
 
-/** The one request left to decide on a card of several: its own Approve and Refuse at the card's foot. */
-function LoneDecision({ approval: a }: { approval: Approval }) {
-  const { t } = useTranslation();
+/**
+ * The ⋯ of a card of several, as the web's foot (ADR 0273, addendum of 2026-12-16): "Aprovar sempre: <request>" for
+ * each kind offered there, approving that kind's requests and the agent's next ones while the others keep waiting;
+ * faint with why when none is; and "Mudar quando perguntar".
+ */
+function useGroupEntries(list: Approval[], name: string, onApproved: (ids: string[]) => void) {
+  const { t, i18n } = useTranslation();
+  const kinds = approveAlwaysGroupEntries(t, list, name || t("channel.unknownAgent"), (a) =>
+    approvalHeadline(t, a, i18n.language),
+  );
+  const when = useWhenAsks(kinds[0]?.approval ?? list[0]);
+  const always = useApproveAlwaysWith(onApproved);
+  const entries: DecisionEntry[] = kinds.map((kind) => ({
+    label: kind.label,
+    sub: kind.sub,
+    icon: "check",
+    ...(kind.offered ? {} : { disabled: true }),
+    onPress: kind.offered ? () => always.run(kind.approval, kind.also) : () => {},
+  }));
+  if (when.shown)
+    entries.push({ label: t("approvalsLevel.change"), value: when.value, icon: "shield", onPress: when.open });
+  return { entries, pending: always.pending };
+}
+
+/** The one request left to decide on a card of several: its own Approve, Refuse and ⋯ at the card's foot. */
+function LoneDecision({ approval: a, name }: { approval: Approval; name: string }) {
+  const { t, i18n } = useTranslation();
   const asks = useAskStore();
   const { approve, pending, high } = useApproveNow(a, () => asks?.settle(a.id));
   const { refuse, pending: refusing } = useRefuseApproval(a, () => asks?.settle(a.id));
+  const more = useApprovalEntries(a, name, () => approve(true));
   return (
     <ApprovalDecision
       high={high}
@@ -396,6 +448,8 @@ function LoneDecision({ approval: a }: { approval: Approval }) {
       onApprove={() => approve()}
       onRefuse={refuse}
       disabled={pending || refusing}
+      more={more}
+      moreTitle={approvalHeadline(t, a, i18n.language)}
       request
     />
   );
@@ -463,9 +517,9 @@ function ApprovalGroupItem({ approval: a, place }: { approval: Approval; place: 
 /**
  * An approval in the conversation, in three rows (ADR 0273, ADR 0277): what it asks for (the action as the title and
  * where it acts, only for a connector and only what the title doesn't say, after its mark at the text's size); the
- * agent's why and any risk, then "Approve" (held for a second when the risk is high) beside "Refuse", and
- * "Details" opening the request's sheet with what it will write, "Always approve" and when its agent
- * asks. No deadline counts down on it. Who can't decide reads who it waits for. Decided, it stays its card (ADR 0273,
+ * agent's why and any risk, then "Approve" (held for a second when the risk is high) beside "Refuse" and its ⋯
+ * ("Always approve", faint with why where it is off for me, and when its agent asks: ADR 0273, addendum of
+ * 2026-12-16), and "Details" opening the request's sheet with what it will write. No deadline counts down on it. Who can't decide reads who it waits for. Decided, it stays its card (ADR 0273,
  * addendum of 2026-12-14, the second round's decided card): its title, the agent's why, "Details", and how it ended in
  * the buttons' place (`AskResult` through `answer`); in Bolhas it stays the agent's bubble.
  */
@@ -485,6 +539,8 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
   const { refuse, pending: refusing } = useRefuseApproval(a, () => asks?.settle(a.id));
   const title = approvalHeadline(t, a, i18n.language);
   const where = useApprovalWhere(a, title);
+  // Its ⋯: "Aprovar sempre", faint with why where it is off for me, and "Mudar quando perguntar".
+  const more = useApprovalEntries(a, dir.agentById.get(a.agentId)?.name ?? "", () => approve(true));
   // Decided: how it ended, in the buttons' place.
   const answer = useApprovalAnswer(a);
   // The waiting line already names who decides. Without a name, explain who can act here.
@@ -523,6 +579,8 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
                 onApprove={() => approve()}
                 onRefuse={refuse}
                 disabled={pending || refusing}
+                more={more}
+                moreTitle={title}
                 request
               />
             ) : (
