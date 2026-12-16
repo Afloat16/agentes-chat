@@ -3132,10 +3132,17 @@
       "breakpoints": true
     },
     {
-      "idx": 460,
+      "idx": 462,
       "version": "7",
-      "when": 1797437904994,
-      "tag": "0460_approvals_always_off",
+      "when": 1797437770135,
+      "tag": "0462_oauth_client_retired",
+      "breakpoints": true
+    },
+    {
+      "idx": 464,
+      "version": "7",
+      "when": 1797444504570,
+      "tag": "0464_approvals_always_off",
       "breakpoints": true
     }
   ]

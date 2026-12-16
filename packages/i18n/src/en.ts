@@ -21588,6 +21588,21 @@ export const en = {
     details: "See details",
     /** The view of one account: its windows now, under its chart. */
     limits: "Limits now",
+    /** The bars of the list by account: what is left of each window and when it renews, the time left marked. */
+    bar: {
+      /** Every bar of one account, for a screen reader. */
+      label: "Limits of {{name}}",
+      left: "{{percent}} left",
+      /** The API's month against the budgets of its agents. */
+      budget: "Budget",
+      renews: "renews in {{time}}",
+      /** How long until it renews, in the tag at the end of a bar. */
+      minutes: "{{m}} min",
+      hours: "{{h}} h",
+      hoursMinutes: "{{h}} h {{m}} min",
+      days: "{{d}} d",
+      daysHours: "{{d}} d {{h}} h",
+    },
     removedNote: "This account is no longer on any computer. Its usage still counts here.",
     oldNote: "Usage from before accounts were recorded, so which account it went through is not known.",
     apiNone: "No agent thinks through the API now.",
@@ -24244,6 +24259,15 @@ export const en = {
     opening: "Opening…",
     failed: "Couldn't open it now. Try again in a moment.",
     adminsOnly: "Only the workspace's owners and admins manage its agentes.chat plan.",
+    /**
+     * A notice to who manages billing or AI keys: past the platform AI for the month, their AI key refused the small
+     * model ({{name}}) that decides in its place. "Plan and billing" is the section in Settings.
+     */
+    platformAiRefused:
+      "Small AI decisions are failing: this workspace used its platform AI for the month and your AI key refused {{name}}. Raise the platform AI in Plan and billing, or allow {{name}} on your key.",
+    /** The same on the phone: no purchase and no way to one (App Store 3.1.1). */
+    platformAiRefusedPhone:
+      "Small AI decisions are failing: this workspace used its platform AI for the month and your AI key refused {{name}}. Allow {{name}} on your key.",
     seeOptions: "See options",
     /**
      * The plan card's first row, once this tab came back from buying it: `plan` its label, the others its value.

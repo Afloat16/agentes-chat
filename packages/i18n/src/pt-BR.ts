@@ -21059,6 +21059,21 @@ export const ptBR = {
     details: "Ver detalhes",
     /** The view of one account: its windows now, under its chart. */
     limits: "Limites agora",
+    /** The bars of the list by account: what is left of each window and when it renews, the time left marked. */
+    bar: {
+      /** Every bar of one account, for a screen reader. */
+      label: "Limites de {{name}}",
+      left: "{{percent}} livre",
+      /** The API's month against the budgets of its agents. */
+      budget: "Orçamento",
+      renews: "renova em {{time}}",
+      /** How long until it renews, in the tag at the end of a bar. */
+      minutes: "{{m}} min",
+      hours: "{{h}} h",
+      hoursMinutes: "{{h}} h {{m}} min",
+      days: "{{d}} d",
+      daysHours: "{{d}} d {{h}} h",
+    },
     removedNote: "Esta conta não está mais em nenhum computador. O uso dela continua contado aqui.",
     oldNote: "Uso de antes de registrarmos as contas, então não dá para saber por qual conta foi.",
     apiNone: "Nenhum agente pensa pela API agora.",
@@ -23692,6 +23707,10 @@ export const ptBR = {
     opening: "Abrindo…",
     failed: "Não deu para abrir agora. Tente de novo em instantes.",
     adminsOnly: "Só quem é dono ou admin do workspace cuida do plano do agentes.chat.",
+    platformAiRefused:
+      "As pequenas decisões da IA estão falhando: a IA da plataforma deste mês acabou e a sua chave de IA recusou {{name}}. Aumente a IA da plataforma em Plano e cobrança ou libere {{name}} na sua chave.",
+    platformAiRefusedPhone:
+      "As pequenas decisões da IA estão falhando: a IA da plataforma deste mês acabou e a sua chave de IA recusou {{name}}. Libere {{name}} na sua chave.",
     seeOptions: "Ver opções",
     plan: "Plano",
     planMonth: "{{plan}}, mensal",
