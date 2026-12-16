@@ -3,6 +3,8 @@ import {
   activityDue,
   CAPTION_LINES,
   callClock,
+  callDropOf,
+  callDropWords,
   callEndedIn,
   callerOf,
   callIsOver,
@@ -441,5 +443,20 @@ describe("calls over our own media signaling", () => {
 
   test("a tile asks for the camera layer its size needs", () => {
     expect([120, 199, 200, 390].map(videoLayerFor)).toEqual(["q", "q", "h", "h"]);
+  });
+});
+
+describe("a dropped call", () => {
+  test("its tiles: the loader while it reconnects, a mark once it gave up, nothing in a call going on", () => {
+    expect(callDropOf("reconnecting")).toBe("trying");
+    expect(callDropOf("lost")).toBe("lost");
+    expect(callDropOf("connected")).toBeUndefined();
+    expect(callDropOf("connecting")).toBeUndefined();
+  });
+
+  test("the line over the tabs says Reconnecting or Couldn't reconnect in place of the clock", () => {
+    expect(callDropWords("reconnecting")).toBe("call.drop.title");
+    expect(callDropWords("lost")).toBe("call.drop.lost");
+    expect(callDropWords("connected")).toBeNull();
   });
 });
