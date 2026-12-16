@@ -5,6 +5,8 @@ import type {
   CallRecapItem,
   CallRecapOwner,
   CallRecapState,
+  CallRecordingCard,
+  CallRecordingFailure,
   CallTranscriptItem,
 } from "../calls/types";
 
@@ -69,8 +71,63 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
     }),
     words: typeof c.words === "number" ? c.words : 0,
     state: RECAP_STATES.find((st) => st === c.state) ?? "posted",
+    recordings: list(c.recordings).flatMap((r) => {
+      if (!isObj(r)) return [];
+      const recordingId = str(r.recordingId);
+      const messageId = str(r.messageId);
+      if (!recordingId || !messageId) return [];
+      return [{ recordingId, messageId, artifactId: str(r.artifactId), durationMs: num(r.durationMs) }];
+    }),
   };
 }
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const RECORDING_CARD_STATES: readonly CallRecordingCard["state"][] = ["processing", "ready", "failed"];
+const RECORDING_FAILURES: readonly CallRecordingFailure[] = ["recorder", "upload", "disk", "storage"];
+
+/** A recording card from its message's `meta.callRecording`, checked like the recap (null when broken). */
+export function callRecordingOf(meta: unknown): CallRecordingCard | null {
+  if (!isObj(meta) || !isObj(meta.callRecording)) return null;
+  const c = meta.callRecording;
+  const recordingId = str(c.recordingId);
+  const callId = str(c.callId);
+  const startedAt = str(c.startedAt);
+  const endedAt = str(c.endedAt);
+  if (!recordingId || !callId || !startedAt || !endedAt) return null;
+  const by = isObj(c.by) && c.by.kind === "person" && str(c.by.id) ? c.by : null;
+  const artifactId = str(c.artifactId);
+  const stated = RECORDING_CARD_STATES.find((st) => st === c.state) ?? "processing";
+  return {
+    v: 1,
+    recordingId,
+    callId,
+    title: str(c.title) ?? "",
+    by: by ? { kind: "person", id: str(by.id) ?? "", name: str(by.name) ?? "" } : null,
+    startedAt,
+    endedAt,
+    durationMs: num(c.durationMs),
+    // Ready with no file to play is no card to play: it reads as failed rather than an empty player.
+    state: stated === "ready" && !artifactId ? "failed" : stated,
+    artifactId,
+    size: num(c.size),
+    width: num(c.width),
+    height: num(c.height),
+    reason: RECORDING_FAILURES.find((r) => r === c.reason) ?? null,
+  };
+}
+
+/** Past this after it stopped, a recording still saving lost its upload: it reads as failed, never a loader forever. */
+export const RECORDING_SAVING_MAX_MS = 2 * 3600_000;
+
+export function recordingStateOf(card: CallRecordingCard, now = Date.now()): CallRecordingCard["state"] {
+  return card.state === "processing" && now - Date.parse(card.endedAt) > RECORDING_SAVING_MAX_MS
+    ? "failed"
+    : card.state;
+}
+
+/** How long a recording ran (ms): what the recorder measured, else its start to its stop. */
+export const recordingDurationOf = (card: Pick<CallRecordingCard, "durationMs" | "startedAt" | "endedAt">) =>
+  card.durationMs ?? Math.max(0, Date.parse(card.endedAt) - Date.parse(card.startedAt) || 0);
 
 const RECAP_STATES: readonly CallRecapState[] = ["writing", "posted", "tasks_made", "failed"];
 

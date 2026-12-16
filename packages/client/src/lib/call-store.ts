@@ -9,6 +9,9 @@ import type { CallIdleStage } from "./call-idle";
  * `useCallSnapshot(store, select)`. Audio levels never go through it (they are refs read by the faces' loop).
  */
 
+/** This device asked "Record this call?" once and was answered Record: later presses record at once. */
+export const RECORD_CONFIRMED_KEY = "agentes.call.recordConfirmed";
+
 /** An agent's slow state, from its participant attributes. */
 export type CallAgentActivity = "listening" | "addressed" | "thinking" | "speaking";
 

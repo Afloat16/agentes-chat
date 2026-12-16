@@ -5,6 +5,7 @@ import type {
   CallPresence,
   CallPreviewLang,
   CallRecapCard,
+  CallRecordingView,
   CallStarted,
   CallTranscriptItem,
   CallView,
@@ -33,6 +34,14 @@ export interface CallsApi {
   transcript(orgId: string, callId: string): Promise<{ items: CallTranscriptItem[] }>;
   /** "Make tasks" on a recap: one task per action item, once. */
   makeTasks(orgId: string, callId: string): Promise<CallRecapCard>;
+  /** Starts recording the call for everyone in it; the server refuses with the cause (`recording.*`). */
+  startRecording(
+    orgId: string,
+    callId: string,
+    input: { captions: boolean; theme: "light" | "dark" },
+  ): Promise<CallRecordingView>;
+  /** Stops it; a recording already stopped answers as it is. */
+  stopRecording(orgId: string, callId: string, recordingId: string): Promise<CallRecordingView>;
   voices(orgId: string): Promise<CallVoiceOption[]>;
   /** The address of a voice's sample, for an `<audio>` (same origin on the web). */
   voicePreviewUrl(orgId: string, voiceId: string, lang: CallPreviewLang): string;
@@ -59,6 +68,10 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
       request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
     transcript: (orgId, callId) => request<{ items: CallTranscriptItem[] }>(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request<CallRecapCard>(`${call(orgId, callId)}/recap/tasks`, { json: {} }),
+    startRecording: (orgId, callId, input) =>
+      request<CallRecordingView>(`${call(orgId, callId)}/recordings`, { json: input }),
+    stopRecording: (orgId, callId, recordingId) =>
+      request<CallRecordingView>(`${call(orgId, callId)}/recordings/${enc(recordingId)}`, { method: "DELETE" }),
     voices: (orgId) => request<CallVoiceOption[]>(`${org(orgId)}/voices`),
     voicePreviewUrl: (orgId, voiceId, lang) => `${base}${org(orgId)}/voices/${enc(voiceId)}/preview?lang=${lang}`,
   };

@@ -132,10 +132,10 @@ export function joinLineOf(meta: Meta): JoinLine | null {
 }
 
 /** What the server posts in its own words, whoever is stored as its author: the workspace speaking, not a voice. */
-const SYSTEM_BODIES: ReadonlySet<unknown> = new Set(["call_recap", "call_voice_capped"]);
+const SYSTEM_BODIES: ReadonlySet<unknown> = new Set(["call_recap", "call_recording", "call_voice_capped"]);
 
 /**
- * A line the workspace posts itself (a call's recap, the month's voice time used up): drawn with no sender, no face,
+ * A line the workspace posts itself (a call's recap or recording, the month's voice time used up): drawn with no sender, no face,
  * name or time header, its time in the line or card. The author it is stored with stays for data and audit.
  */
 export const isSystemLine = (meta: Meta) => SYSTEM_BODIES.has(meta?.bodyCode);

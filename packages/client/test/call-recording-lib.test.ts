@@ -1,0 +1,107 @@
+import { describe, expect, test } from "bun:test";
+import { QueryClient } from "@tanstack/react-query";
+import { applyCallRecording, callRecordingEventOf, callRecordingUpdateOf } from "../src/calls/events";
+import { callKeys } from "../src/calls/queries";
+import type { CallView } from "../src/calls/types";
+import { callRecapOf, callRecordingOf, recordingDurationOf, recordingStateOf } from "../src/lib/call-card";
+
+const card = {
+  v: 1,
+  recordingId: "r1",
+  callId: "c1",
+  title: "Standup",
+  by: { kind: "person", id: "u1", name: "Ana Example" },
+  startedAt: "2026-12-15T10:00:00.000Z",
+  endedAt: "2026-12-15T10:32:00.000Z",
+  durationMs: 1_920_000,
+  state: "ready",
+  artifactId: "f1",
+  size: 300_000_000,
+  width: 1920,
+  height: 1080,
+  reason: null,
+};
+
+const call: CallView = {
+  id: "c1",
+  channelId: "ch1",
+  kind: "channel",
+  state: "live",
+  startedAt: "2026-12-15T10:00:00.000Z",
+  endedAt: null,
+  endReason: null,
+  participants: [],
+};
+
+const event = (change: string, state: string, id = "r1") => ({
+  type: "call.recording",
+  callId: "c1",
+  channelId: "ch1",
+  change,
+  by: { kind: "person", id: "u1" },
+  reason: "person",
+  recording: { id, callId: "c1", state, startedBy: "u1", startedAt: "2026-12-15T10:00:01.000Z", stoppedAt: null },
+});
+
+describe("call recordings on the client", () => {
+  test("a card reads field by field; ready with no file reads as failed", () => {
+    expect(callRecordingOf({ callRecording: card })?.state).toBe("ready");
+    expect(callRecordingOf({ callRecording: { ...card, artifactId: null } })?.state).toBe("failed");
+    expect(callRecordingOf({ callRecording: { ...card, state: "later" } })?.state).toBe("processing");
+    expect(callRecordingOf({ callRecording: { ...card, callId: 4 } })).toBeNull();
+    expect(callRecordingOf({})).toBeNull();
+  });
+
+  test("a card saving for hours reads as failed, and its length falls back to start to stop", () => {
+    const saving = callRecordingOf({ callRecording: { ...card, state: "processing", durationMs: null } });
+    if (!saving) throw new Error("no card");
+    expect(recordingStateOf(saving, Date.parse(card.endedAt) + 60_000)).toBe("processing");
+    expect(recordingStateOf(saving, Date.parse(card.endedAt) + 3 * 3600_000)).toBe("failed");
+    expect(recordingDurationOf(saving)).toBe(32 * 60_000);
+  });
+
+  test("the recap lists its recordings, and a recap from before has none", () => {
+    const recap = {
+      callId: "c1",
+      startedAt: card.startedAt,
+      endedAt: card.endedAt,
+      recordings: [{ recordingId: "r1", messageId: "m9", artifactId: "f1", durationMs: 1000 }, { bad: true }],
+    };
+    expect(callRecapOf({ callRecap: recap })?.recordings).toEqual([
+      { recordingId: "r1", messageId: "m9", artifactId: "f1", durationMs: 1000 },
+    ]);
+    expect(callRecapOf({ callRecap: { ...recap, recordings: undefined } })?.recordings).toEqual([]);
+  });
+
+  test("call.recording sets the mark on the call's rows, and a late stop never clears a newer recording", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(callKeys.live("o1"), [call]);
+    qc.setQueryData(callKeys.one("o1", "c1"), call);
+    const started = callRecordingEventOf(event("started", "recording"));
+    if (!started) throw new Error("no event");
+    applyCallRecording(qc, "o1", started);
+    expect(qc.getQueryData<CallView[]>(callKeys.live("o1"))?.[0]?.recording).toEqual({
+      id: "r1",
+      startedAt: "2026-12-15T10:00:01.000Z",
+      state: "recording",
+    });
+    const old = callRecordingEventOf(event("stopped", "processing", "r0"));
+    if (!old) throw new Error("no event");
+    applyCallRecording(qc, "o1", old);
+    expect(qc.getQueryData<CallView>(callKeys.one("o1", "c1"))?.recording?.id).toBe("r1");
+    const stopped = callRecordingEventOf(event("stopped", "processing"));
+    if (!stopped) throw new Error("no event");
+    applyCallRecording(qc, "o1", stopped);
+    expect(qc.getQueryData<CallView>(callKeys.one("o1", "c1"))?.recording).toBeNull();
+  });
+
+  test("broken events are none", () => {
+    expect(callRecordingEventOf({ ...event("started", "recording"), change: "paused" })).toBeNull();
+    expect(callRecordingEventOf({ ...event("started", "nope") })).toBeNull();
+    expect(callRecordingEventOf({ type: "call.updated" })).toBeNull();
+    expect(
+      callRecordingUpdateOf({ type: "call_recording.updated", channelId: "ch1", messageId: "m1", recording: card })
+        ?.recording.state,
+    ).toBe("ready");
+  });
+});
