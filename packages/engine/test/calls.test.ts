@@ -312,8 +312,12 @@ test("Invite rings a person into a channel's call on every device; answering put
   await invitePerson(calls, f.owner.id, f.org.id, call.id, hana.id);
   expect(rings.filter((e) => e.type === "call.ringing")).toHaveLength(1);
   const answered = await startOrJoinCall(calls, hana.id, f.org.id, room.id);
-  expect(answered.call.participants.find((p) => p.id === hana.id)?.state).toBe("in");
+  // Handed the join: on the way in until the voice service reports them there.
+  expect(answered.call.participants.find((p) => p.id === hana.id)?.state).toBe("joining");
   expect(rings.map((e) => e.type)).toContain("call.ring_ended");
+  // Invited again while on the way in: no second ring.
+  await invitePerson(calls, f.owner.id, f.org.id, call.id, hana.id);
+  expect(rings.filter((e) => e.type === "call.ringing")).toHaveLength(1);
   await expect(invitePerson(calls, f.owner.id, f.org.id, call.id, f.owner.id)).rejects.toMatchObject({
     code: "call.person_self",
   });
@@ -672,9 +676,13 @@ test("a call the voice service closed gets its recap; a cut-off answer is asked 
   const cut = JSON.stringify(RECAP).slice(0, 40);
   recapAsks.length = 0;
   recapReplies.push({ chunks: [cut], stopReason: "max_tokens" }, { chunks: [cut], stopReason: "max_tokens" });
-  // Both tries cut off: nothing posted, the job tries again later.
+  // Both tries cut off: the card stays writing, never empty, and the job tries again later.
   await expect(postCallRecap(recap, call.id)).rejects.toThrow();
-  expect((await callRow(call.id))?.recapMessageId).toBeNull();
+  const [waiting] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, (await callRow(call.id))?.recapMessageId ?? ""));
+  expect(callRecapOf(waiting?.meta as Record<string, unknown>)?.state).toBe("writing");
   expect(recapAsks).toEqual([8000, 16_000]);
   recapReplies.push({ chunks: [cut], stopReason: "max_tokens" });
   const messageId = await postCallRecap(recap, call.id);

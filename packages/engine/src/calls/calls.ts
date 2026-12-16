@@ -663,7 +663,8 @@ export async function invitePerson(deps: CallsDeps, userId: string, orgId: strin
     .select({ state: callParticipants.state })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, personId)));
-  if (row?.state !== "in" && row?.state !== "ringing") await ring(deps, call, channel, personId, userId);
+  if (row?.state !== "in" && row?.state !== "joining" && row?.state !== "ringing")
+    await ring(deps, call, channel, personId, userId);
   await publishCall(deps, call, "call.updated");
   return callView(deps.db, call, channel.kind);
 }
