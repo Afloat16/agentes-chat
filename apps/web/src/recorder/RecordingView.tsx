@@ -25,7 +25,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { CallsContext, type CallsValue } from "@/calls/CallProvider";
 import { CallStage } from "@/calls/CallStage";
 import { CallClock } from "@/calls/ConversationCall";
-import { type CallMedia, CallMediaContext } from "@/calls/media";
+import { type CallMedia, CallMediaContext, type CallMediaStatus } from "@/calls/media";
 import { OrgProvider } from "@/components/org-context";
 import "./recording-view.css";
 
@@ -153,8 +153,11 @@ function RecorderCalls({
           })),
         caption: (caption: Parameters<typeof withCaption>[1]) =>
           store.set((s) => ({ captions: withCaption(s.captions, caption) })),
-        status: (status: "reconnecting" | "connected" | "ended") =>
-          status === "ended" ? end() : store.set({ status }),
+        // The recorder's own drop never shows in the video: the stage stays as it was while the library brings the
+        // connection back. Lost for good, or the room gone, filming ends.
+        status: (status: CallMediaStatus) => {
+          if (status !== "reconnecting" && status !== "connected") end();
+        },
         speaking: () => {},
       },
     };
@@ -193,6 +196,7 @@ function RecorderCalls({
       level: (identity) => media.current?.level(identity) ?? { current: 0 },
       shown: [session.call.channelId],
       markShown: () => () => {},
+      reconnect: () => {},
     }),
     [session.call.channelId, store],
   );
