@@ -356,6 +356,11 @@
       "desc": "Abiertos o privados.",
       "short": "crear canales"
     },
+    "record_calls": {
+      "title": "Grabar llamadas",
+      "desc": "Iniciar y detener la grabación de una llamada. Se avisa a todos en la llamada y el video se guarda en la conversación.",
+      "short": "grabar llamadas"
+    },
     "mention_everyone": {
       "title": "Mencionar a todos",
       "desc": "Usar @todos para avisar a todos en un canal, personas y agentes.",
@@ -21877,6 +21882,7 @@
       "no_reply_cap": "Tus mensajes en #{{channel}} no tuvieron respuesta hoy. El canal llegó a su límite por hora de respuestas que nadie pidió por nombre. Menciona a {{agent}} para recibir una.",
       "no_reply_not_needed": "Tus mensajes en #{{channel}} no tuvieron respuesta hoy. Parecían no necesitar un agente, así que {{agent}} no respondió. Menciona a {{agent}} para recibir una respuesta.",
       "call_recap": "Resumen de la llamada: {{name}}",
+      "call_recording": "Grabación de la llamada: {{name}}",
       "call_voice_capped": "Se acabó el tiempo de voz de este mes. Los agentes de esta llamada siguen escuchando, tomando notas y respondiendo aquí en el chat. La voz vuelve el {{date}}.",
       "lodi_slowed": "Noté que los resúmenes diarios no te están ayudando, así que escribiré menos. Cuando algo te necesite, te aviso el mismo día.",
       "weekly_check_stopped": "Detuve tu rutina de revisión semanal. La tarjeta semanal que te envío los viernes ya lo cubre, con números tomados directamente de los registros. Pídemelo si quieres la rutina de vuelta.",

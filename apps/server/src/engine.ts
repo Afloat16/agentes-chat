@@ -998,6 +998,7 @@ export function buildEngine(o: EngineOptions) {
         whoModel: config.VOICE_WHO_MODEL ?? "reply",
         recapModel: (orgId) => resolveSummaryModel(context, orgId),
         files: artifacts,
+        recordings: { blobs: artifacts.blobs, appUrl: config.PUBLIC_URL },
         ...(config.VOICE_REPLY_URL &&
         config.VOICE_REPLY_API_KEY &&
         config.VOICE_REPLY_MODEL &&

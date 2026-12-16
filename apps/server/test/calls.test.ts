@@ -29,7 +29,7 @@ const callIn = (b: Browser, orgId: string, channelId: string) =>
 test("with no voice service nothing shows and every call route answers call.unavailable", async () => {
   const { owner, orgId, channelId } = await start(null);
   const available = await owner(`/api/app/organizations/${orgId}/calls/available`);
-  expect(await available.json()).toEqual({ available: false });
+  expect(await available.json()).toEqual({ available: false, recording: false });
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()).toEqual([]);
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json()).toEqual([]);
   const res = await callIn(owner, orgId, channelId);
@@ -49,7 +49,10 @@ test("with no voice service nothing shows and every call route answers call.unav
 test("a call in a voice channel: start, the live list, an agent in, the transcript, leave", async () => {
   const voice = createFakeVoiceService();
   const { owner, orgId, agentId } = await start(voice);
-  expect(await (await owner(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({ available: true });
+  expect(await (await owner(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
+    available: true,
+    recording: true,
+  });
   const made = await owner(`/api/app/organizations/${orgId}/channels`, { json: { name: "standup", voice: true } });
   expect(made.status).toBe(201);
   const room = (await made.json()) as { id: string; voice: boolean };
@@ -123,6 +126,7 @@ test("someone outside the workspace reads nothing of its calls", async () => {
   expect((await stranger(`/api/app/organizations/${orgId}/voices`)).status).toBe(403);
   expect(await (await stranger(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
     available: false,
+    recording: false,
   });
   expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
   expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);

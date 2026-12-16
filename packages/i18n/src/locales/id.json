@@ -330,6 +330,11 @@
       "desc": "Terbuka atau privat.",
       "short": "buat kanal"
     },
+    "record_calls": {
+      "title": "Rekam panggilan",
+      "desc": "Mulai dan hentikan rekaman panggilan. Semua orang di panggilan diberi tahu, dan videonya disimpan di percakapan.",
+      "short": "rekam panggilan"
+    },
     "mention_everyone": {
       "title": "Sebut semua",
       "desc": "Pakai @semua untuk memberi tahu semua orang di kanal, orang dan agen.",
@@ -20664,6 +20669,7 @@
       "no_reply_cap": "Pesanmu di #{{channel}} tidak mendapat jawaban hari ini. Kanal ini mencapai batas per jam untuk jawaban yang tidak diminta dengan nama. Sebut {{agent}} untuk mendapat jawaban.",
       "no_reply_not_needed": "Pesanmu di #{{channel}} tidak mendapat jawaban hari ini. Pesan itu tampak tidak memerlukan agen, jadi {{agent}} tidak menjawab. Sebut {{agent}} untuk mendapat jawaban.",
       "call_recap": "Ringkasan panggilan: {{name}}",
+      "call_recording": "Rekaman panggilan: {{name}}",
       "call_voice_capped": "Waktu suara bulan ini sudah habis. Agen dalam panggilan ini tetap mendengarkan, mencatat, dan menjawab di chat ini. Suara kembali pada {{date}}.",
       "lodi_slowed": "Saya perhatikan ringkasan harian tidak membantumu, jadi saya akan lebih jarang menulis. Jika ada yang butuh kamu, saya tetap memberi tahu di hari yang sama.",
       "weekly_check_stopped": "Saya menghentikan rutinitas cek mingguanmu. Kartu mingguan yang saya kirim setiap Jumat sudah mencakupnya, dengan angka langsung dari catatan. Minta saya jika ingin rutinitas itu kembali.",

@@ -37,6 +37,8 @@ export type CallView = {
   endReason: CallEndReason | null;
   participants: CallParticipantView[];
   work: CallWork | null;
+  /** The call's recording while one runs (`starting`: asked for, not filming yet); null: none. */
+  recording: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
 };
 
 /** Someone in a live call; `channelId` only for a channel the asker reads (a DM is never named). */
@@ -62,6 +64,61 @@ export type CallRecapCard = {
   words: number;
   /** writing: posted as the call ended, its job still summing up; failed: the job gave up, the transcript stays. */
   state: "writing" | "posted" | "tasks_made" | "failed";
+  /** The call's recordings, each a card of its own in the conversation. */
+  recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
+};
+
+export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
+
+export type CallRecordingView = {
+  id: string;
+  callId: string;
+  state: CallRecordingState;
+  startedBy: string | null;
+  /** When filming began (the mark's clock); null while starting. */
+  startedAt: string | null;
+  stoppedAt: string | null;
+};
+
+/** `meta.callRecording` on the card the right hand posts when a recording stops. */
+export type CallRecordingCard = {
+  v: 1;
+  recordingId: string;
+  callId: string;
+  title: string;
+  by: { kind: "person"; id: string; name: string } | null;
+  startedAt: string;
+  endedAt: string;
+  durationMs: number | null;
+  state: "processing" | "ready" | "failed";
+  artifactId: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  reason: "no_start" | "recorder" | "upload" | "disk" | "storage" | null;
+};
+
+/** Why a recording stopped or failed, as the apps' toasts say it. */
+export type CallRecordingReason =
+  | "person"
+  | "call_ended"
+  | "max_length"
+  | "no_start"
+  | "recorder"
+  | "upload"
+  | "disk"
+  | "storage";
+
+/** To each person in the call (`call.recording` on their own topic): the toast, the sound and the mark. */
+export type CallRecordingEvent = {
+  type: "call.recording";
+  callId: string;
+  channelId: string;
+  change: "started" | "stopped" | "failed";
+  /** Who started or stopped it; null when the call ended, the length limit came, or the recorder failed. */
+  by: { kind: "person"; id: string } | null;
+  reason: CallRecordingReason | null;
+  recording: CallRecordingView;
 };
 
 export type CallUtteranceView = {
@@ -106,4 +163,40 @@ export type VoiceEvent =
       model: string;
       characters: number;
       costNanoUsd: number;
+    }
+  | VoiceRecordingEvent;
+
+/** The voice service's word on a recording it runs: filming, the file uploaded, or failed. A state never goes back. */
+export type VoiceRecordingEvent =
+  | { id: string; type: "recording"; callId: string; recordingId: string; state: "recording"; at: string }
+  | {
+      /** Filming ended by itself: the view saw the call end, the length limit came, or the recorder broke. */
+      id: string;
+      type: "recording";
+      callId: string;
+      recordingId: string;
+      state: "stopped";
+      reason: "ended" | "max_length" | "recorder";
+      at?: string | null;
+    }
+  | {
+      id: string;
+      type: "recording";
+      callId: string;
+      recordingId: string;
+      state: "uploaded";
+      size: number;
+      sha256: string;
+      durationMs: number;
+      width: number;
+      height: number;
+      contentType: "video/mp4";
+    }
+  | {
+      id: string;
+      type: "recording";
+      callId: string;
+      recordingId: string;
+      state: "failed";
+      reason: "no_start" | "recorder" | "upload" | "disk";
     };

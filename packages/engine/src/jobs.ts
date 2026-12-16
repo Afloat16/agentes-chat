@@ -36,6 +36,12 @@ import {
   sweepCalls,
 } from "./calls/calls";
 import { failCallRecap, postCallRecap } from "./calls/recap";
+import {
+  CALL_RECORDING_LIMIT_JOB,
+  CALL_RECORDING_WATCH_JOB,
+  recordingLimitReached,
+  recordingStartTimedOut,
+} from "./calls/recordings";
 import { CHANNEL_DELETE_JOB, purgeChannel } from "./channel-deletion";
 import { announceJoins, CHANNEL_JOINED_JOB } from "./channel-joins";
 import { tellChannelLead } from "./channel-lead";
@@ -1123,6 +1129,12 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         const ringAt = typeof job.payload.ringAt === "string" ? new Date(job.payload.ringAt) : undefined;
         await ringTimedOut(deps.calls, String(job.payload.callId), String(job.payload.userId), ringAt);
       }
+    },
+    [CALL_RECORDING_WATCH_JOB]: async (job) => {
+      if (deps.calls) await recordingStartTimedOut(deps.calls, String(job.payload.recordingId));
+    },
+    [CALL_RECORDING_LIMIT_JOB]: async (job) => {
+      if (deps.calls) await recordingLimitReached(deps.calls, String(job.payload.recordingId));
     },
     [VOICE_JOB]: async (job, ctx) => {
       if (!deps.voice) throw new PermanentJobError("no voice engine configured");

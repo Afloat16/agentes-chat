@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -131,4 +132,52 @@ export const callUtterances = pgTable(
     lang: text(),
   },
   (t) => [unique().on(t.callId, t.speaker, t.startMs), index().on(t.callId, t.startMs)],
+);
+
+/**
+ * A recording of a call: a hidden viewer of the call's own screen, run by the voice service, films it and uploads the
+ * video straight to the workspace's bucket. At most one live (`starting`, `recording`) per call. `token_hash` is the
+ * sha256 of the viewer's secret, cleared once it stops; the reserved `blob_key` becomes the Drive file when it lands.
+ */
+export const callRecordings = pgTable(
+  "call_recordings",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    callId: uuid()
+      .notNull()
+      .references(() => calls.id, { onDelete: "cascade" }),
+    state: text().$type<"starting" | "recording" | "processing" | "ready" | "failed">().notNull(),
+    startedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    stoppedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    stopReason: text().$type<"person" | "call_ended" | "max_length">(),
+    failReason: text().$type<"no_start" | "recorder" | "upload" | "disk" | "storage">(),
+    tokenHash: text(),
+    captions: boolean().notNull().default(true),
+    theme: text().$type<"light" | "dark">().notNull().default("dark"),
+    locale: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp({ withTimezone: true }),
+    stoppedAt: timestamp({ withTimezone: true }),
+    readyAt: timestamp({ withTimezone: true }),
+    durationMs: integer(),
+    sizeBytes: bigint({ mode: "number" }),
+    storageConfigId: uuid(),
+    blobKey: text(),
+    artifactId: uuid().references(() => artifacts.id, { onDelete: "set null" }),
+    messageId: uuid(),
+  },
+  (t) => [
+    uniqueIndex("call_recordings_one_live").on(t.callId).where(sql`${t.state} in ('starting', 'recording')`),
+    index().on(t.orgId, t.callId),
+    foreignKey({ columns: [t.orgId, t.callId], foreignColumns: [calls.orgId, calls.id] }).onDelete("cascade"),
+    check("call_recordings_state", sql`${t.state} in ('starting', 'recording', 'processing', 'ready', 'failed')`),
+    check("call_recordings_stop_reason", sql`${t.stopReason} in ('person', 'call_ended', 'max_length')`),
+    check("call_recordings_fail_reason", sql`${t.failReason} in ('no_start', 'recorder', 'upload', 'disk', 'storage')`),
+    check("call_recordings_theme", sql`${t.theme} in ('light', 'dark')`),
+  ],
 );

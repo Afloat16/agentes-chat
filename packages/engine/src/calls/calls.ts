@@ -14,6 +14,7 @@ import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
 import { openCallRecap } from "./recap";
+import { liveRecordingOf, type RecordingDeps, stopCallRecording } from "./recordings";
 import type {
   CallEndReason,
   CallJoin,
@@ -63,6 +64,8 @@ export interface CallsDeps {
   /** Wakes the workers after a job was queued. */
   wake?: () => void;
   now?: () => Date;
+  /** Where recordings go; absent: calls aren't recorded on this server. */
+  recordings?: RecordingDeps;
 }
 
 type CallRow = typeof calls.$inferSelect;
@@ -89,6 +92,11 @@ export async function voiceConfig(deps: Pick<CallsDeps, "voice" | "now">): Promi
 /** Forgets the switch read last (tests). */
 export function forgetVoiceConfig() {
   configCache = null;
+}
+
+/** Whether calls here can be recorded: the voice service films them and this server keeps recordings. */
+export async function recordingAvailable(deps: Pick<CallsDeps, "voice" | "now" | "recordings">) {
+  return !!deps.recordings && (await voiceConfig(deps)).recording === "on";
 }
 
 /** Whether people of this workspace may start calls now: the service lists it, and the workspace may work. */
@@ -135,6 +143,7 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
       }),
     ),
     work: await stageWork(db, call, rows),
+    recording: call.state === "live" ? await liveRecordingOf(db, call.id) : null,
   };
 }
 
@@ -912,12 +921,14 @@ export async function agentLeft(db: Executor, callId: string, agentId: string, n
  * voice service closes its room, and the recap is queued when an agent was there.
  */
 export async function endCall(
-  deps: Pick<CallsDeps, "db" | "pubsub" | "voice" | "now" | "wake">,
+  deps: Pick<CallsDeps, "db" | "pubsub" | "voice" | "now" | "wake" | "recordings">,
   callId: string,
   reason: CallEndReason,
 ): Promise<boolean> {
   const { db } = deps;
   const now = nowOf(deps);
+  // While everyone is still in it, so they hear why it stopped; its card posts before the recap, which links it.
+  await stopCallRecording(deps as CallsDeps, callId, "call_ended").catch(() => {});
   const ended = await db.transaction(async (tx) => {
     const [call] = await tx
       .update(calls)

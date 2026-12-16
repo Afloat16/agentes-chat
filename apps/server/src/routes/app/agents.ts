@@ -154,6 +154,26 @@ export const endpointChecks = (deps: AppDeps, userId: string, orgId: string, cre
   return gateway ? checkEndpoint(deps.db, gateway, userId, orgId, credentialId) : Promise.resolve([]);
 };
 
+/** `GET …/agents` as this person reads it: the recording view draws the same tiles from it. */
+export async function agentList(db: AppDeps["db"], actor: string, orgId: string) {
+  const list = await listAgents(db, actor, orgId);
+  const [seesCost, budgets, brains, viewer, old] = await Promise.all([
+    canViewCost(db, actor, orgId),
+    agentBudgetsThisMonth(db, orgId),
+    agentBrainLines(db, actor, orgId, list),
+    getMembership(db, actor, orgId),
+    oldHandlesByAgent(db, orgId),
+  ]);
+  const percent = (id: string) => {
+    const b = budgets.get(id);
+    return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
+  };
+  return list.map((a) => ({
+    ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
+    previousHandles: old.get(a.id) ?? [],
+  }));
+}
+
 /** An agent as this person may see it: its budget is money, so admins only (`seesCost`). */
 const toAgent = (
   a: AgentRow,
@@ -750,28 +770,7 @@ export function agentRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      const actor = c.get("user").id;
-      const list = await listAgents(db, actor, orgId);
-      const [seesCost, budgets, brains, viewer, old] = await Promise.all([
-        canViewCost(db, actor, orgId),
-        agentBudgetsThisMonth(db, orgId),
-        agentBrainLines(db, actor, orgId, list),
-        getMembership(db, actor, orgId),
-        oldHandlesByAgent(db, orgId),
-      ]);
-      const percent = (id: string) => {
-        const b = budgets.get(id);
-        return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
-      };
-      return c.json(
-        {
-          agents: list.map((a) => ({
-            ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
-            previousHandles: old.get(a.id) ?? [],
-          })),
-        },
-        200,
-      );
+      return c.json({ agents: await agentList(db, c.get("user").id, orgId) }, 200);
     },
   );
 

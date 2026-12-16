@@ -12,6 +12,7 @@ import { can } from "../organizations";
 import { PermanentJobError } from "../outbox";
 import { personLocale } from "../requester";
 import { callRoomTitle } from "./calls";
+import { recapRecordings } from "./recordings";
 import type { CallOwner, CallRecapCard } from "./types";
 
 const { calls, callParticipants, callUtterances, channels, agents, users, messages } = schema;
@@ -109,8 +110,8 @@ async function rosterOf(db: Database, callId: string) {
 
 const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
-/** Who posts a call's recap: the workspace's right hand, else the first agent in the call; null: neither. */
-async function recapAuthor(db: Database, orgId: string, firstAgent: string | null) {
+/** Who posts a call's recap (and its recordings' cards): the right hand, else the first agent in the call; null: neither. */
+export async function recapAuthor(db: Database, orgId: string, firstAgent: string | null) {
   const [lodi] = await db
     .select({ id: agents.id })
     .from(agents)
@@ -125,6 +126,7 @@ function emptyCard(
   roster: Awaited<ReturnType<typeof rosterOf>>,
   words: number,
   state: CallRecapCard["state"],
+  recordings: CallRecapCard["recordings"],
 ): CallRecapCard {
   const endedAt = call.endedAt ?? new Date();
   return {
@@ -140,6 +142,7 @@ function emptyCard(
     sections: [],
     words,
     state,
+    ...(recordings?.length ? { recordings } : {}),
   };
 }
 
@@ -176,7 +179,7 @@ export async function openCallRecap(deps: Pick<RecapDeps, "db" | "pubsub">, call
   const authorId = await recapAuthor(db, call.orgId, roster.find((r) => r.kind === "agent")?.id ?? null);
   if (!authorId) return null;
   const title = await callRoomTitle(db, channel);
-  const card = emptyCard(call, title, roster, words, "writing");
+  const card = emptyCard(call, title, roster, words, "writing", await recapRecordings(db, callId));
   const locale = await personLocale(db, call.startedByUserId);
   const bodyParams = { name: title };
   const posted = await db.transaction(async (tx) => {
@@ -276,7 +279,7 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
   if (!channel) return null;
   const title = await callRoomTitle(db, channel);
   const card: CallRecapCard = {
-    ...emptyCard(call, title, roster, words, "posted"),
+    ...emptyCard(call, title, roster, words, "posted", await recapRecordings(db, callId)),
     actionItems: list(raw.actionItems)
       .slice(0, 15)
       .flatMap((i, n) => {

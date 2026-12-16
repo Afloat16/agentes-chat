@@ -29,6 +29,7 @@ import {
   publishCall,
   setCallMedia,
 } from "./calls";
+import { applyRecordingEvent, liveRecordingOf } from "./recordings";
 import type { VoiceEvent } from "./types";
 import {
   parseWho,
@@ -237,6 +238,9 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
     case "room_finished":
       await endCall(deps, call.id, "service");
       return false;
+    case "recording":
+      await applyRecordingEvent(deps, event);
+      return false;
     case "speech": {
       // What an agent's speech cost on a hosted voice, a row per agent, call and model every few seconds: kind
       // `voice`, as its spoken answers, characters as input tokens. An agent no longer in the workspace is left out.
@@ -367,6 +371,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       channelId: call.channelId,
       kind: channel?.kind === "dm" ? ("dm" as const) : ("channel" as const),
       title: channel ? (await callRoomTitle(db, channel)).slice(0, 200) : "",
+      /** Filmed now: the talker says so when asked (everyone in the call was told). */
+      recording: (await liveRecordingOf(db, call.id))?.state === "recording",
     },
     agent: {
       name: agent.name.slice(0, 200),

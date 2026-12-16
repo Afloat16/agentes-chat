@@ -43,8 +43,30 @@ export const CallView = z
       })
       .nullable()
       .openapi({ description: "The live file an agent in the call is working in, shown on the call's stage." }),
+    recording: z
+      .object({ id: z.uuid(), startedAt: Iso.nullable(), state: z.enum(["starting", "recording"]) })
+      .nullable()
+      .openapi({ description: "The recording running now (`startedAt`: when filming began); null: none." }),
   })
   .openapi("Call");
+
+export const CallRecording = z
+  .object({
+    id: z.uuid(),
+    callId: z.uuid(),
+    state: z.enum(["starting", "recording", "processing", "ready", "failed"]),
+    startedBy: z.string().max(64).nullable(),
+    startedAt: Iso.nullable(),
+    stoppedAt: Iso.nullable(),
+  })
+  .openapi("CallRecording");
+
+export const CallRecordingStart = z
+  .object({
+    captions: z.boolean().default(true).openapi({ description: "Show the call's captions in the video." }),
+    theme: z.enum(["light", "dark"]).default("dark").openapi({ description: "The look the video is drawn in." }),
+  })
+  .openapi("CallRecordingStart");
 
 export const CallJoin = z
   .object({
@@ -81,6 +103,7 @@ export const CallsAvailable = z
     available: z.boolean().openapi({
       description: "Calls can be started in this workspace now. False: hide every call button.",
     }),
+    recording: z.boolean().openapi({ description: "Calls here can be recorded. False: hide Record." }),
   })
   .openapi("CallsAvailable");
 
