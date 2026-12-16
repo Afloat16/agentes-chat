@@ -3689,7 +3689,7 @@ html:not([data-pointer]) .channel-ref:focus-visible {
 .id-ref,
 .file-ref {
   position: relative;
-  padding-left: calc(1em + 6px);
+  padding-left: calc(1em + 9px);
   overflow-wrap: break-word;
 }
 .id-ref > .ac-icon,
@@ -3711,7 +3711,8 @@ html:not([data-pointer]) .channel-ref:focus-visible {
    could end a line alone, its words on the next. */
 .link-pill {
   position: relative;
-  padding-left: calc(1em + 6px);
+  /* Its mark 3 in from the pill's edge and 6 before the words: closer, the mark read as part of the first word. */
+  padding-left: calc(1em + 9px);
   overflow-wrap: break-word;
 }
 .link-pill__mark {
@@ -3744,11 +3745,7 @@ html:not([data-pointer]) .channel-ref:focus-visible {
   justify-content: center;
   color: var(--ink-muted);
 }
-.link-pill__globe > .brw-site-icon {
-  width: 100%;
-  height: 100%;
-  border-radius: 4px;
-}
+.link-pill__globe > .brw-site-icon,
 .link-pill__globe > .brw-site-icon img {
   width: 100%;
   height: 100%;
