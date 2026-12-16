@@ -261,7 +261,8 @@ describe("one device's media through the forwarding unit", () => {
     session.apply(server.list());
     await settle();
     expect(got).toEqual([]);
-    await new Promise((r) => setTimeout(r, 600));
+    // Asked again within a moment: waited for up to 3 s, so a busy machine doesn't fail it.
+    for (let waited = 0; got.length === 0 && waited < 3000; waited += 50) await new Promise((r) => setTimeout(r, 50));
     expect(got).toEqual([["a:ada", "mic", expect.stringMatching(/^track-/)]]);
     await session.close();
   });

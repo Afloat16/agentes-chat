@@ -41,10 +41,13 @@ export default function CallWorkView({ work }: { work: CallWork }) {
   return (
     <section className="call-work" aria-label={t("call.work.label", { name, title })}>
       <header className="call-work__head">
-        <span className="call-work__title ac-iconline">
-          <Icon name={KIND_ICON[work.kind]} size={16} />
-          <b>{title}</b>
-        </span>
+        {/* No name yet (the file still loading): no icon alone on the line of the buttons' words. */}
+        {title && (
+          <span className="call-work__title ac-iconline">
+            <Icon name={KIND_ICON[work.kind]} size={16} />
+            <b>{title}</b>
+          </span>
+        )}
         <span className="call-work__acts">
           {stopped && agent && (
             <Button size="sm" onClick={() => setStopped(false)}>
