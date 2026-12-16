@@ -48,3 +48,15 @@ a picture taken at the hold, so a reaction arriving meanwhile shows once the men
 app taken at the hold, while iOS blurs the live screen. The `message-bubble` preview kept in the router's patch serves
 no message now and goes with that patch's next change. The decisions are values in `features/chat/hold/logic.ts`,
 held by `test/features/message-hold.test.ts`.
+
+## Addendum (2026-12-16): the album holds its files alone, More is a solid card
+
+- The album's screen lists its pictures and videos and nothing else: the message's words stay in the conversation and
+  under a picture in the viewer. Its bar is the system's, with words alone for its title, what it holds ("9 photos",
+  "9 photos, 2 videos"), known from the link as the screen opens; who sent them and when are on the viewer's bar. On
+  iOS a soft edge of the app's own, the conversation's, runs under the clear bar down to where the first item rests.
+- More's card is the frosted blur on iOS, not Liquid Glass: clear glass over the menu let the menu and the message read
+  through it. It takes its own width, a gap in from the side the menu lines up with and its foot a gap above the
+  menu's, and its rows scroll where the screen is too short. Under it the menu steps back: its rows fade and blur, its
+  own glass kept whole. On iOS the menus widen as far as the screen allows, so a row never wraps under a large text
+  size.
