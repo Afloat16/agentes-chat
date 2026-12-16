@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
+import type { ModelMessage } from "@agenteschat/providers";
 import { plainLine } from "@agenteschat/ui/markdown";
+import { type ArtifactDeps, createFileArtifact } from "../artifacts";
 import { isConfidential, stubOf } from "../confidential";
 import { deliverNotice, publishDelivery } from "../delivery";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -11,6 +13,7 @@ import { readableBody } from "../message-preview";
 import { insertMessage, messageView } from "../messages";
 import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
+import { toolMachineId } from "../right-hand-seats";
 import { accountInUse, assertCanWork } from "../standing";
 import {
   agentLeft,
@@ -44,7 +47,15 @@ export interface BridgeDeps extends CallsDeps {
   replyModel: (orgId: string) => Promise<string | null>;
   /** This server's own model for calls (`VOICE_REPLY_*`): the spoken answers and the recap, ahead of the workspace's. */
   serverModel?: ServerModel;
+  /** Where a person's shared screen handed over with work is kept, as a file in the call's conversation. */
+  files?: ArtifactDeps;
 }
+
+/**
+ * The latest picture of a screen a person shares in the call, sampled by the voice service. Never stored for a
+ * spoken answer; kept as a file only when its own sharer hands work over (`voiceHandoff`).
+ */
+export type VoiceScreen = { speaker: string; mediaType: "image/png" | "image/jpeg"; data: string };
 
 /** Everything calls need on the server: the routes, the bridge and the jobs. */
 export interface CallsEngine extends BridgeDeps {
@@ -313,6 +324,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       name: agent.name.slice(0, 200),
       role: agent.role.slice(0, 500),
       persona: agent.instructions.slice(0, CONTEXT_TEXT),
+      // It may show its computer's screen in the call when asked (the apps show its live view on its tile).
+      computer: (await toolMachineId(db, agent)) !== null,
     },
     org: { name: (org?.name ?? "").slice(0, 200), context: (org?.context ?? "").slice(0, CONTEXT_TEXT) },
     roster: present.map((p) => ({
@@ -346,11 +359,25 @@ export async function voiceReply(
     messages: { role: "user" | "assistant"; content: string }[];
     notes?: string;
     maxTokens: number;
+    screen?: VoiceScreen;
     signal?: AbortSignal;
   },
   onDelta: (text: string) => void,
 ) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  const screen = input.screen ? await screenSeen(deps, call, input.screen) : null;
+  // Next turn sends this same conversation with the reply and new words after it: a cache point on its end.
+  const spoken: ModelMessage[] = input.messages.map((m, i, all) =>
+    i < all.length - 1
+      ? m
+      : {
+          role: m.role,
+          content: [
+            { type: "text" as const, text: m.content, cache: true },
+            ...(input.notes ? [{ type: "text" as const, text: input.notes }] : []),
+          ],
+        },
+  );
   // The workspace's standing is checked by the gateway; an agent on hold is checked here.
   await assertCanWork(deps.db, call.orgId, input.agentId);
   const server = deps.serverModel;
@@ -365,18 +392,9 @@ export async function voiceReply(
     // A spoken answer starts speaking only once thinking ends: the least the model allows.
     effort: "none",
     system: input.system,
-    // Next turn sends this same conversation with the reply and new words after it: a cache point on its end.
-    messages: input.messages.map((m, i, all) =>
-      i < all.length - 1
-        ? m
-        : {
-            role: m.role,
-            content: [
-              { type: "text" as const, text: m.content, cache: true },
-              ...(input.notes ? [{ type: "text" as const, text: input.notes }] : []),
-            ],
-          },
-    ),
+    messages: screen ? withScreen(spoken, screen) : spoken,
+    // On every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps the cache.
+    tools: [SCREEN_TOOL],
     maxTokens: input.maxTokens,
     onDelta,
     ...(input.signal ? { signal: input.signal } : {}),
@@ -407,14 +425,61 @@ async function lastCallLines(db: CallsDeps["db"], callId: string) {
 }
 
 /**
+ * How a screen reaches the spoken answer: a picture goes to every model as a tool's result, so the call's latest frame
+ * comes as the result of this look, just after the last words said. The model is told not to call it itself.
+ */
+export const SCREEN_TOOL = {
+  name: "look_at_shared_screen",
+  description:
+    "The call shows you the screen a person shares, as this tool's result, after their last words. Never call it yourself: the newest picture is already there.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+};
+
+/** The sharer's name for the picture's caption; null when that person isn't in this call (the picture is dropped). */
+async function screenSeen(deps: Pick<CallsDeps, "db">, call: CallRow, screen: VoiceScreen) {
+  const who = identityOf(screen.speaker);
+  if (who?.kind !== "person") return null;
+  const [row] = await deps.db
+    .select({ name: users.name })
+    .from(callParticipants)
+    .innerJoin(users, eq(users.id, callParticipants.userId))
+    .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, who.id)));
+  return row ? { ...screen, name: row.name } : null;
+}
+
+/**
+ * The talk with the screen's picture as a look's result after the last thing a person said. Everything up to those
+ * words stays as the next turn sends it, so the cache point on them still matches next turn.
+ */
+export function withScreen(messages: ModelMessage[], screen: VoiceScreen & { name: string }): ModelMessage[] {
+  if (messages.at(-1)?.role !== "user") return messages;
+  const id = "call_screen";
+  return [
+    ...messages,
+    { role: "assistant", content: [{ type: "tool_use", id, name: SCREEN_TOOL.name, input: {} }] },
+    {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          toolUseId: id,
+          content: `What ${screen.name} shares on screen in the call, now. Talk about it only when it helps.`,
+          images: [{ mediaType: screen.mediaType, data: screen.data }],
+        },
+      ],
+    },
+  ];
+}
+
+/**
  * Real work asked for out loud: the agent's own normal run in the call's conversation (its budget, tools and
  * approvals), woken by a notice only it reads, on behalf of the person who said it. Nobody's words are posted as anyone
  * else's. When that run ends its answer is spoken (`spokenRunEnded`). `text`: what the person said; `task`: what the
- * voice took it to mean.
+ * voice took it to mean; `screen`: the screen shared in the call as they said it.
  */
 export async function voiceHandoff(
   deps: BridgeDeps,
-  input: { callId: string; agentId: string; speaker: string; text: string; task?: string | undefined },
+  input: { callId: string; agentId: string; speaker: string; text: string; task?: string | undefined; screen?: VoiceScreen | undefined },
 ) {
   const { call, agent } = await liveCallWith(deps, input.callId, input.agentId);
   const who = identityOf(input.speaker);
@@ -435,6 +500,18 @@ export async function voiceHandoff(
   ]
     .filter(Boolean)
     .join("\n\n");
+  // Only the speaker's own shared screen goes with their work: their file, which the run reads with the ask and its
+  // reply carries, so they see it and may delete it.
+  const screen =
+    input.screen?.speaker === input.speaker && deps.files
+      ? await createFileArtifact(deps.files, { type: "person", userId: who.id }, call.orgId, {
+          title: SCREEN_FILE,
+          name: input.screen.mediaType === "image/png" ? `${SCREEN_FILE}.png` : `${SCREEN_FILE}.jpg`,
+          bytes: Buffer.from(input.screen.data, "base64"),
+          contentType: input.screen.mediaType,
+          channelId: call.channelId,
+        })
+      : null;
   const delivered = await deps.db.transaction((tx) =>
     deliverNotice(tx, {
       orgId: call.orgId,
@@ -451,11 +528,15 @@ export async function voiceHandoff(
       },
       // Its answer goes in the conversation itself, never in a thread under a line people don't see.
       after: { threadRootId: call.id, replyInThread: false },
+      ...(screen ? { files: [{ id: screen.id, version: screen.shownVersion, title: screen.title }] } : {}),
     }),
   );
   await publishDelivery(deps.pubsub, delivered);
   return { messageId: delivered.message.id };
 }
+
+/** The name of a shared screen's picture handed over with work said out loud. */
+const SCREEN_FILE = "shared-screen";
 
 /** An agent's short written answer in the call's conversation (at the voice cap, or while it joins). */
 export async function voiceChat(deps: BridgeDeps, input: { callId: string; agentId: string; text: string }) {

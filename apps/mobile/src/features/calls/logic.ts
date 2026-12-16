@@ -69,7 +69,7 @@ export interface RoomMember {
   attributes: Readonly<Record<string, string>>;
 }
 
-export type TileChip = "thinking" | "working" | "joining" | "ringing";
+export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing";
 
 export interface Tile {
   identity: string;
@@ -90,6 +90,8 @@ export interface Tile {
   quiet: boolean;
   /** An agent thinking or on a longer job from the call: its face wears its aura. */
   atWork: boolean;
+  /** An agent showing its computer's screen in the call (a tap opens it). */
+  screen: boolean;
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
@@ -105,6 +107,7 @@ function agentChip(p: CallParticipant | undefined, member: RoomMember | undefine
   const state = activityOf(member.attributes.state);
   if (member.speaking || state === "speaking") return null;
   if (state === "thinking" || state === "working") return state;
+  if (member.attributes.screen === "on") return "sharing";
   return null;
 }
 
@@ -138,6 +141,7 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       hand: handOf(member?.attributes.hand),
       quiet: kind === "agent" && quietOf(member?.attributes.quiet),
       atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
+      screen: kind === "agent" && member?.attributes.screen === "on",
     });
   };
   for (const p of call?.participants ?? []) {

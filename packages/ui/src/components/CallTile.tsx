@@ -21,6 +21,8 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   backdrop?: ReactNode;
   /** A camera or a shared screen (a `video` element): it covers the face and the backdrop. */
   video?: ReactNode;
+  /** The video is still opening (or can't show to this viewer): kept mounted out of sight, the face shown instead. */
+  videoHidden?: boolean;
   /** An agent's state, for its chip's mark and the joining look (the face waits, dimmed). */
   state?: CallTileState;
   /** The chip's words ("Ada will join in a moment"). */
@@ -49,6 +51,7 @@ export function CallTile({
   face,
   backdrop,
   video,
+  videoHidden = false,
   state,
   chip,
   speaking,
@@ -71,12 +74,17 @@ export function CallTile({
       className={cx("ac-call-tile", className)}
       data-state={state}
       data-speaking={speaking ? "" : undefined}
-      data-video={video ? "" : undefined}
+      data-video={video && !videoHidden ? "" : undefined}
       style={{ ...ring, ...style }}
       {...rest}
     >
       {backdrop && <div className="ac-call-tile__backdrop">{backdrop}</div>}
-      {video ? <div className="ac-call-tile__video">{video}</div> : <div className="ac-call-tile__face">{face}</div>}
+      {video && (
+        <div className="ac-call-tile__video" data-hidden={videoHidden ? "" : undefined}>
+          {video}
+        </div>
+      )}
+      {(!video || videoHidden) && <div className="ac-call-tile__face">{face}</div>}
       {/* At work, the agent's aura runs round the whole tile in its own tones: seen from across the room, not only the
           chip's words by its name. With reduced motion only its line stays. */}
       {atWork && (

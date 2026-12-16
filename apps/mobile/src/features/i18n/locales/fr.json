@@ -3465,8 +3465,10 @@
       "thinking": "Réfléchit",
       "working": "Travaille",
       "ringing": "Sonne",
-      "joining": "{{name}} arrive dans un instant"
+      "joining": "{{name}} arrive dans un instant",
+      "sharing": "Partage son écran"
     },
+    "watchScreen": "Voir l'écran de {{name}}",
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
     "micBlocked": "Votre micro est bloqué, personne ne vous entend. Autorisez-le dans Réglages.",

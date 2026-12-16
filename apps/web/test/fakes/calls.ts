@@ -28,6 +28,8 @@ export interface FakeRoom {
   captions?: Caption[];
   /** People who show their camera (no picture in the fake). */
   camera?: string[];
+  /** Who shares a screen: a person's track, or an agent's computer. */
+  screens?: string[];
   /** The media connection fails this way (after the server started the call). */
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
@@ -223,7 +225,7 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
             speaking: speaking.includes(identity),
             micOn: true,
             cameraOn: room.camera?.includes(identity) ?? false,
-            screenOn: false,
+            screenOn: room.screens?.includes(identity) ?? false,
             activity: p.kind === "agent" ? (room.activity?.[identity] ?? "listening") : null,
             voice: p.kind === "agent" ? (room.capped ? "capped" : "on") : null,
             hand: hands[identity] ?? null,

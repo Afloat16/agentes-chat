@@ -3465,8 +3465,10 @@
       "thinking": "Sta pensando",
       "working": "Sta lavorando",
       "ringing": "Squilla",
-      "joining": "{{name}} si unisce tra un attimo"
+      "joining": "{{name}} si unisce tra un attimo",
+      "sharing": "Condivide lo schermo"
     },
+    "watchScreen": "Guarda lo schermo di {{name}}",
     "connecting": "Connessione",
     "reconnecting": "Riconnessione",
     "micBlocked": "Il tuo microfono è bloccato, quindi nessuno ti sente. Consentilo in Impostazioni.",

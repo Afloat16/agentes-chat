@@ -487,6 +487,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                   silenced={session.silenced.includes(tile.identity)}
                   onCapped={setTipFor}
                   onMenu={() => tileMenu(tile)}
+                  onWatch={(agentId) => router.push(`/computer/${agentId}`)}
                 />
               ))
             : null}

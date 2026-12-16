@@ -3719,7 +3719,10 @@ export const featureKeysEn = {
       working: "Working",
       ringing: "Ringing",
       joining: "{{name}} will join in a moment",
+      sharing: "Sharing its screen",
     },
+    /** A tap on an agent's tile while it shows its computer's screen. */
+    watchScreen: "Watch {{name}}'s screen",
     connecting: "Connecting",
     reconnecting: "Reconnecting",
     micBlocked: "Your microphone is blocked, so nobody hears you. Allow it in Settings.",

@@ -28161,6 +28161,8 @@ export const en = {
     mute: "Mute",
     cameraOff: "Turn off camera",
     shareOn: "Share your screen",
+    /** The same, with an agent in the call: agents see a shared screen too. */
+    shareWithAgents: "Share your screen, agents in the call see it too",
     /** The call bar's button: people and agents. */
     invite: "Invite",
     inviteTitle: "Invite to the call",

@@ -3341,8 +3341,10 @@
       "thinking": "Denkt na",
       "working": "Aan het werk",
       "ringing": "Gaat over",
-      "joining": "{{name}} doet zo mee"
+      "joining": "{{name}} doet zo mee",
+      "sharing": "Deelt het scherm"
     },
+    "watchScreen": "Scherm van {{name}} bekijken",
     "connecting": "Verbinden",
     "reconnecting": "Opnieuw verbinden",
     "micBlocked": "Je microfoon is geblokkeerd, dus niemand hoort je. Sta hem toe in Instellingen.",

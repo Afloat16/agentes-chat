@@ -81,6 +81,7 @@ export function CallTile({
   silenced = false,
   onCapped,
   onMenu,
+  onWatch,
 }: {
   t: TFunction;
   tile: Tile;
@@ -94,6 +95,8 @@ export function CallTile({
   onCapped: (agentId: string) => void;
   /** A long press: what can be done to them (the web's ⋯). */
   onMenu?: () => void;
+  /** An agent showing its screen: a tap opens its computer. */
+  onWatch: (agentId: string) => void;
 }) {
   const { colors } = useTheme();
   const dir = useDirectory();
@@ -111,7 +114,7 @@ export function CallTile({
   const hand = tile.hand !== null ? t("call.tile.handRaised", { name }) : null;
   return (
     <Pressable
-      accessible
+      accessible={!tile.screen}
       accessibilityLabel={[name, hand, chip].filter(Boolean).join(", ")}
       accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
@@ -144,6 +147,7 @@ export function CallTile({
         {chip ? (
           <View style={styles.chip}>
             {tile.atWork ? <InkOrbit size={12} /> : null}
+            {tile.chip === "sharing" ? <Icon name="laptop" size={16} color={colors.muted} /> : null}
             <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
               {chip}
             </Text>
@@ -175,6 +179,18 @@ export function CallTile({
         >
           <Icon name="micOff" size={16} color={colors.amberInk} />
         </PressScale>
+      ) : null}
+      {tile.screen ? (
+        // The whole tile opens the agent's computer, as its screen shares in a person's call do on the web.
+        <PressScale
+          onPress={() => onWatch(tile.id)}
+          accessibilityRole="button"
+          accessibilityLabel={[name, hand, chip, t("mobile.phoneCall.watchScreen", { name })].filter(Boolean).join(", ")}
+          accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
+          onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
+          onLongPress={onMenu}
+          style={StyleSheet.absoluteFill}
+        />
       ) : null}
     </Pressable>
   );

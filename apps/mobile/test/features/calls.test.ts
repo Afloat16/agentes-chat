@@ -149,6 +149,27 @@ describe("tiles", () => {
     expect(tiles.map((t) => t.capped)).toEqual([true, true]);
   });
 
+  test("an agent showing its computer's screen says so and opens it; a person's screen never counts", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "rex", state: "in", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [
+        member("a:ada", { attributes: { state: "listening", screen: "on" } }),
+        member("a:rex", { attributes: { state: "thinking", screen: "on" } }),
+        member("u:ana", { attributes: { screen: "on" } }),
+      ],
+      "me",
+    );
+    expect(tiles.map((t) => [t.identity, t.chip, t.screen])).toEqual([
+      ["a:ada", "sharing", true],
+      ["a:rex", "thinking", true],
+      ["u:ana", null, false],
+    ]);
+  });
+
   test("people who left, declined or missed it don't show; one still ringing does", () => {
     const view = call([
       { kind: "person", id: "me", state: "in", voice: null },

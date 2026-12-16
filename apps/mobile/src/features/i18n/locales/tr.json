@@ -3341,8 +3341,10 @@
       "thinking": "Düşünüyor",
       "working": "Çalışıyor",
       "ringing": "Çalıyor",
-      "joining": "{{name}} birazdan katılacak"
+      "joining": "{{name}} birazdan katılacak",
+      "sharing": "Ekranını paylaşıyor"
     },
+    "watchScreen": "{{name}} adlı ajanın ekranını izle",
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
     "micBlocked": "Mikrofonun engelli, bu yüzden kimse seni duymuyor. Ayarlar'dan izin ver.",

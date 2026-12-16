@@ -3341,8 +3341,10 @@
       "thinking": "Denkt nach",
       "working": "Arbeitet",
       "ringing": "Klingelt",
-      "joining": "{{name}} kommt gleich dazu"
+      "joining": "{{name}} kommt gleich dazu",
+      "sharing": "Teilt den Bildschirm"
     },
+    "watchScreen": "Bildschirm von {{name}} ansehen",
     "connecting": "Verbinden",
     "reconnecting": "Neu verbinden",
     "micBlocked": "Dein Mikrofon ist blockiert, deshalb hört dich niemand. Erlaube es in den Einstellungen.",

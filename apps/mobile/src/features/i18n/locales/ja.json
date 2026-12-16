@@ -3207,8 +3207,10 @@
       "thinking": "考えています",
       "working": "作業中",
       "ringing": "呼び出し中",
-      "joining": "{{name}}はまもなく参加します"
+      "joining": "{{name}}はまもなく参加します",
+      "sharing": "画面を共有中"
     },
+    "watchScreen": "{{name}}の画面を見る",
     "connecting": "接続中",
     "reconnecting": "再接続中",
     "micBlocked": "マイクがブロックされているため、誰にも聞こえていません。設定で許可してください。",

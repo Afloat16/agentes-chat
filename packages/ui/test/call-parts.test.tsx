@@ -133,6 +133,16 @@ describe("CallTile", () => {
     expect(joining.container.querySelector(".ac-pixspin")).toBeNull();
   });
 
+  test("a video still opening stays mounted out of sight, with the face shown until it can show", () => {
+    const opening = render(<CallTile name="Ada" face={face} video={<canvas id="screen" />} videoHidden />);
+    const tile = opening.container.querySelector(".ac-call-tile");
+    expect(tile?.querySelector(".ac-call-tile__video[data-hidden] #screen")).not.toBeNull();
+    expect(tile?.querySelector(".ac-call-tile__face")).not.toBeNull();
+    expect(tile?.hasAttribute("data-video")).toBe(false);
+    const shown = render(<CallTile name="Ada" face={face} video={<canvas id="screen" />} />);
+    expect(shown.container.querySelector(".ac-call-tile__face")).toBeNull();
+  });
+
   test("a camera covers the face; speaking and the agent's state show on the tile", () => {
     const { container } = render(
       <CallTile name="Ada" face={face} video={<canvas />} speaking state="joining" chip="Ada will join in a moment" />,

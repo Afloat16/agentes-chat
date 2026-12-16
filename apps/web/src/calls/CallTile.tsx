@@ -1,4 +1,5 @@
 import {
+  type DesktopViewState,
   useMutePersonInCall,
   useQuietAgentInCall,
   useRemoveAgentFromCall,
@@ -11,7 +12,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type AgentState, CallTile as KitCallTile, CallTileSky, MoreMenu, playAgentReaction } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -23,6 +24,9 @@ import { contextMenuHandler, type MenuEntry, tidy } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
+
+/** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
+const AgentScreen = lazy(() => import("./AgentScreen"));
 
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
@@ -197,6 +201,10 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
     if (!showVideo || !el || !calls) return;
     return calls.attachVideo(member.identity, source, el);
   }, [calls, member.identity, showVideo, source]);
+  // An agent's screen shows while it opens and once live; one this person may not watch leaves the face.
+  const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
+  const agentScreen = member.kind === "agent" && member.screenOn && !joining;
+  const showScreen = agentScreen && (screenView === "connecting" || screenView === "live");
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
   const amp = face?.nodAmp;
@@ -276,7 +284,17 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
           )
         }
         backdrop={member.kind === "agent" ? <CallTileSky color={color} state={state} level={level} /> : undefined}
-        video={showVideo ? <video ref={video} autoPlay playsInline muted /> : undefined}
+        video={
+          showVideo ? (
+            <video ref={video} autoPlay playsInline muted />
+          ) : agentScreen ? (
+            <Suspense fallback={null}>
+              <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
+            </Suspense>
+          ) : undefined
+        }
+        // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
+        videoHidden={agentScreen && !showScreen}
         face={
           member.kind === "agent" ? (
             <AgentAvatar

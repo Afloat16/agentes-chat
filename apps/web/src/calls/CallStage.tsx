@@ -275,7 +275,7 @@ export function CallControls({
         words={{
           mute: t("call.mute"),
           cameraOff: t("call.cameraOff"),
-          share: t("call.shareOn"),
+          share: hasAgent ? t("call.shareWithAgents") : t("call.shareOn"),
           captions: t("call.captions"),
           hand: t("call.raiseHand"),
           popOut: t("call.popOut"),

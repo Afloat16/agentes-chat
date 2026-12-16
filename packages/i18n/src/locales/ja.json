@@ -25370,6 +25370,7 @@
     "mute": "ミュート",
     "cameraOff": "カメラをオフ",
     "shareOn": "画面を共有",
+    "shareWithAgents": "画面を共有（通話中のエージェントにも表示されます）",
     "invite": "招待",
     "inviteTitle": "通話に招待",
     "inviteNone": "呼び出せる全員がすでに参加しています。",

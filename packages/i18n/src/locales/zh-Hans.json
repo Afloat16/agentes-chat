@@ -25554,6 +25554,7 @@
     "mute": "静音",
     "cameraOff": "关闭摄像头",
     "shareOn": "共享屏幕",
+    "shareWithAgents": "共享屏幕，通话中的智能体也能看到",
     "invite": "邀请",
     "inviteTitle": "邀请加入通话",
     "inviteNone": "你能呼叫的人都已经在这里了。",
