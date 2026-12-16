@@ -16805,8 +16805,17 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   text-align: start;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .ac-rec-mark {
+    animation: ac-rec-in var(--dur-base) ease-out both;
+  }
   .ac-rec-mark__dot {
     animation: ac-rec-breathe 2s ease-in-out infinite;
+  }
+}
+@keyframes ac-rec-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
   }
 }
 @keyframes ac-rec-breathe {

@@ -463,6 +463,11 @@ export const ptBR = {
       short: "chaves de IA",
     },
     edit_wiki: { title: "Editar a wiki", desc: "Criar e mudar páginas.", short: "editar a wiki" },
+    record_calls: {
+      title: "Gravar chamadas",
+      desc: "Começar e parar a gravação de uma chamada. Todos na chamada são avisados.",
+      short: "gravar chamadas",
+    },
     upload_files: {
       title: "Subir arquivos no Drive",
       desc: "E apagar os que subiu.",
@@ -18119,6 +18124,15 @@ export const ptBR = {
       agentNotHere: "Só o agente desta conversa entra na chamada dela. Chame outros agentes nas conversas deles.",
       agentNotMember:
         "{{agentName}} não está neste canal, e só quem é dono dele ou um admin pode adicioná-lo. Peça para um deles adicionar antes.",
+      notIn: "Entre na chamada antes para gravá-la.",
+      recording: {
+        forbidden: "Seu cargo não pode gravar chamadas. Um admin pode permitir em Cargos.",
+        busy: "Não dá para começar a gravar agora: muitas chamadas estão sendo gravadas. Tente de novo em alguns minutos.",
+        storageUnsupported:
+          "Gravar precisa de um armazenamento de arquivos que aceite envio direto. Um admin pode mudar em Configurações, Armazenamento.",
+        storageFull: "Não há mais espaço nos arquivos deste workspace para uma gravação. Libere espaço no Drive.",
+        off: "A gravação não está ligada neste servidor.",
+      },
     },
     surface: {
       off: "A vinculação de apps de chat foi desligada. Recarregue para ver suas configurações como estão agora.",
@@ -27558,6 +27572,40 @@ export const ptBR = {
       bold: "Marcante",
     },
     voiceNumbered: "{{word}} {{n}}",
+    record: "Gravar",
+    stopRecording: "Parar de gravar",
+    recording: "Gravando",
+    recordConfirm: {
+      title: "Gravar esta chamada?",
+      body: "Todos na chamada serão avisados e verão que está gravando. O vídeo fica salvo nesta conversa.",
+      record: "Gravar",
+    },
+    recordToast: {
+      youStarted: "Você começou a gravar",
+      started: "{{name}} começou a gravar",
+      youStopped: "Você parou de gravar",
+      stopped: "{{name}} parou de gravar",
+      callEnded: "A gravação parou: a chamada terminou",
+      maxLength: "A gravação parou no limite de 3 horas",
+      noStart: "A gravação não começou. Tente de novo em um minuto.",
+      recorder: "A gravação parou: o gravador teve um problema. Toque em Gravar para começar outra.",
+      disk: "A gravação parou: o servidor de gravação ficou sem espaço. Tente de novo em alguns minutos.",
+      ongoing: "Esta chamada está sendo gravada",
+    },
+  },
+  callRecording: {
+    title: "Gravação da chamada",
+    titleOf: "Gravação de {{title}}",
+    saving: "Salvando a gravação",
+    download: "Baixar",
+    open: "Abrir",
+    failed: {
+      recorder: "O gravador parou antes de o vídeo ser salvo.",
+      upload: "Não foi possível enviar o vídeo para os arquivos deste workspace.",
+      disk: "O servidor de gravação ficou sem espaço antes de o vídeo ser salvo.",
+      storage: "O armazenamento de arquivos deste workspace recusou o vídeo.",
+      other: "Não foi possível salvar o vídeo.",
+    },
   },
   callRecap: {
     title: "{{title}} terminou",
@@ -27579,5 +27627,7 @@ export const ptBR = {
     writing: "Escrevendo o resumo",
     failed: "Não foi possível escrever o resumo",
     readTranscript: "Ler a transcrição",
+    recorded: "Gravada",
+    watch: "Assistir",
   },
 } satisfies LocaleStrings;

@@ -23,6 +23,7 @@ import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
 import { screenShareSupported } from "./media";
+import { RecordingBadge, useRecordControl } from "./recording";
 
 /** "January 1": when voice comes back, in the reader's language. */
 export function useVoiceBackOn(): string {
@@ -189,6 +190,7 @@ export function CallControls({
   const calls = useCalls();
   const s = useCallState((x) => x);
   const [inviting, setInviting] = useState(false);
+  const record = useRecordControl();
   if (!calls || !s.callId) return null;
   const hasAgent = s.members.some((m) => m.kind === "agent");
   const present = new Set(s.members.filter((m) => m.kind === "agent").map((m) => m.id));
@@ -203,6 +205,8 @@ export function CallControls({
           cameraOff: t("call.cameraOff"),
           share: t("call.shareOn"),
           captions: t("call.captions"),
+          record: t("call.record"),
+          stopRecording: t("call.stopRecording"),
           invite: t("call.invite"),
           leave: t("call.leave"),
         }}
@@ -214,17 +218,23 @@ export function CallControls({
         onShare={compact || !screenShareSupported() ? undefined : calls.toggleScreen}
         captions={hasAgent ? s.captionsOn : undefined}
         onCaptions={hasAgent ? calls.toggleCaptions : undefined}
+        recording={compact ? undefined : record.state}
+        onRecord={compact ? undefined : record.onRecord}
         onInvite={compact ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
         leaving={s.status === "connecting"}
       />
+      {record.dialog}
       {inviting && <InviteAgentDialog callId={s.callId} present={present} open={inviting} onOpenChange={setInviting} />}
     </>
   );
 }
 
-/** The call open in its conversation: every tile, captions over them, the controls under them. */
-export function CallStage({ channelId }: { channelId: string }) {
+/**
+ * The call open in its conversation: every tile, captions over them, the controls under them. `controls={false}`: the
+ * stage alone, as the recording view films it.
+ */
+export function CallStage({ channelId, controls = true }: { channelId: string; controls?: boolean }) {
   const { t } = useTranslation();
   const { members, joining } = useStageMembers(channelId);
   const status = useCallState((s) => s.status);
@@ -238,16 +248,21 @@ export function CallStage({ channelId }: { channelId: string }) {
           {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
         </p>
       )}
-      <div className="call-stage__tiles" data-call-tiles>
-        {members.map((m) => (
-          <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />
-        ))}
-        {joining.map((m) => (
-          <CallTile key={m.identity} member={m} joining voiceBackOn={back} />
-        ))}
+      <div className="call-stage__room">
+        <div className="call-stage__tiles" data-call-tiles>
+          {members.map((m) => (
+            <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />
+          ))}
+          {joining.map((m) => (
+            <CallTile key={m.identity} member={m} joining voiceBackOn={back} />
+          ))}
+        </div>
+        <div className="call-stage__mark">
+          <RecordingBadge channelId={channelId} />
+        </div>
       </div>
       <CallCaptions />
-      <CallControls />
+      {controls && <CallControls />}
     </section>
   );
 }

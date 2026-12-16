@@ -43,6 +43,7 @@ import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
 import { useRealtimeConnection } from "@/realtime/context";
 import { type CallMedia, CallMediaContext, CallMediaError } from "./media";
+import { useRecordingSignals } from "./recording";
 import "./calls.css";
 
 export interface CallsValue {
@@ -219,6 +220,9 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     },
     [api, clientId, connect, finish, leave, orgId, postActivity, qc, store],
   );
+
+  // A recording of the call started or stopped: the toast, the sound and the mark (R6-1).
+  useRecordingSignals(orgId, store);
 
   // Holds the tab on its version while in a call: an update's reload would drop it.
   const callId = useCallSnapshot(store, (s) => s.callId);

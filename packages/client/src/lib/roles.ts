@@ -363,6 +363,7 @@ export const SUMMARY_ORDER: readonly RolePermission[] = [
   "create_channels",
   "edit_wiki",
   "upload_files",
+  "record_calls",
 ];
 const ALL_KEYS = SUMMARY_ORDER.filter((k) => k !== "administrator");
 

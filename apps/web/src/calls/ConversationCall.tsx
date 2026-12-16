@@ -10,6 +10,7 @@ import { useCallState, useCalls } from "./CallProvider";
 import { CallControls, CallStage, useStageMembers } from "./CallStage";
 import { useCallName } from "./CallTile";
 import { useConversationName, useIsDm } from "./conversation";
+import { RecordingBadge } from "./recording";
 
 const PROBLEM_KEY = {
   mic_blocked: "call.problem.micBlocked",
@@ -110,6 +111,7 @@ function CallStrip({ title, channelId }: { title: string; channelId: string }) {
             {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
           </span>
         )}
+        <RecordingBadge channelId={channelId} size="sm" />
         <StripFaces
           faces={[...members, ...joining].map((m) => ({
             key: m.identity,
@@ -183,6 +185,7 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
       <span className="call-strip__who">
         <b>{live ? t("call.inProgress") : t("call.nobody")}</b>
         {live && <CallClock since={live.startedAt} />}
+        {live && <RecordingBadge channelId={channelId} size="sm" />}
         <StripFaces faces={inLive.map((p) => ({ key: `${p.kind}:${p.id}`, kind: p.kind, id: p.id }))} />
       </span>
       <span className="call-strip__acts">

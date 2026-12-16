@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
+import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
@@ -63,6 +64,33 @@ function RecapFaces({ card }: { card: CallRecapCard }) {
       ))}
       {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
     </AvatarStack>
+  );
+}
+
+/** The call's recordings, one line each ("Recorded · 32 minutes"), Watch opening the video in the viewer. */
+function RecapRecordings({ card }: { card: CallRecapCard }) {
+  const { t } = useTranslation();
+  const viewer = useMaybeArtifactViewer();
+  const saved = (card.recordings ?? []).filter((r) => r.artifactId);
+  if (saved.length === 0) return null;
+  return (
+    <ul className="call-recap__recordings">
+      {saved.map((r) => (
+        <li key={r.recordingId} className="call-recap__recording ac-iconline">
+          <span>
+            {[
+              t("callRecap.recorded"),
+              t("callRecap.minutes", { count: Math.max(1, Math.round((r.durationMs ?? 0) / 60_000)) }),
+            ].join(" · ")}
+          </span>
+          {viewer && r.artifactId && (
+            <Button size="sm" variant="ghost" icon="play" onClick={() => r.artifactId && viewer.open(r.artifactId)}>
+              {t("callRecap.watch")}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -207,6 +235,7 @@ export function RecapCard({
       ) : (
         <RecapBody card={card} />
       )}
+      <RecapRecordings card={card} />
       <div className="ac-acts">
         {card.actionItems.length > 0 && (
           <Button

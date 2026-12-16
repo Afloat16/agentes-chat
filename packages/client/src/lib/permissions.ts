@@ -28,6 +28,7 @@ export type RolePermission =
   | "manage_credentials"
   | "edit_wiki"
   | "upload_files"
+  | "record_calls"
   | "review_memory"
   | "invite_people"
   | "view_usage"

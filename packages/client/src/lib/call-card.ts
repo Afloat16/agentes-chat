@@ -202,3 +202,11 @@ export function inCallWords(
   if (here && where.channelId === here) return t("presence.inThisCall");
   return where.channelId && channelName ? t("presence.inCallAt", { channel: channelName }) : t("presence.inCall");
 }
+
+/** A recording's file name, from when it began in UTC (`recording-2026-12-15-1004.mp4`), as the server names it. */
+export function recordingFileName(startedAt: string): string {
+  const d = new Date(startedAt);
+  if (Number.isNaN(d.getTime())) return "recording.mp4";
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `recording-${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}-${two(d.getUTCHours())}${two(d.getUTCMinutes())}.mp4`;
+}

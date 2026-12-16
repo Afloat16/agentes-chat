@@ -3,7 +3,13 @@ import { QueryClient } from "@tanstack/react-query";
 import { applyCallRecording, callRecordingEventOf, callRecordingUpdateOf } from "../src/calls/events";
 import { callKeys } from "../src/calls/queries";
 import type { CallView } from "../src/calls/types";
-import { callRecapOf, callRecordingOf, recordingDurationOf, recordingStateOf } from "../src/lib/call-card";
+import {
+  callRecapOf,
+  callRecordingOf,
+  recordingDurationOf,
+  recordingFileName,
+  recordingStateOf,
+} from "../src/lib/call-card";
 
 const card = {
   v: 1,
@@ -93,6 +99,11 @@ describe("call recordings on the client", () => {
     if (!stopped) throw new Error("no event");
     applyCallRecording(qc, "o1", stopped);
     expect(qc.getQueryData<CallView>(callKeys.one("o1", "c1"))?.recording).toBeNull();
+  });
+
+  test("the file is named by when it began, in UTC", () => {
+    expect(recordingFileName("2026-12-15T09:04:00.000Z")).toBe("recording-2026-12-15-0904.mp4");
+    expect(recordingFileName("nope")).toBe("recording.mp4");
   });
 
   test("broken events are none", () => {

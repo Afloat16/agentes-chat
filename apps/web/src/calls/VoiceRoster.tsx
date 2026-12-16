@@ -5,6 +5,7 @@ import { ActorAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
 import { useCallName } from "./CallTile";
+import { RecordingBadge } from "./recording";
 
 /** Under a voice channel in the sidebar: who is in its call now, the one speaking marked (when this tab is in it). */
 export function VoiceRoster({ channelId }: { channelId: string }) {
@@ -19,6 +20,11 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
   if (inCall.length === 0) return null;
   return (
     <ul className="voice-roster" aria-label={t("call.people", { count: inCall.length })}>
+      {call.recording?.state === "recording" && (
+        <li className="voice-roster__row voice-roster__rec ac-iconline">
+          <RecordingBadge channelId={channelId} size="sm" />
+        </li>
+      )}
       {inCall.map((p) => {
         const live = speaking?.find((m) => m.identity === callIdentity(p.kind, p.id));
         return (

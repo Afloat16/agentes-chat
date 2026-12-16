@@ -12,6 +12,7 @@ import { CallControls } from "./CallStage";
 import { CallTile, useCallName } from "./CallTile";
 import { CallClock } from "./ConversationCall";
 import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
+import { RecordingBadge } from "./recording";
 
 /** The call in a small window while the person reads elsewhere: the other side's face, mute, back, leave. */
 function MiniCall() {
@@ -35,7 +36,10 @@ function MiniCall() {
         start={
           <span className="call-mini__who">
             <b>{place}</b>
-            <CallClock since={s.startedAt} />
+            <span className="call-mini__time">
+              <CallClock since={s.startedAt} />
+              <RecordingBadge channelId={s.channelId} size="sm" />
+            </span>
           </span>
         }
         end={
