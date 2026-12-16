@@ -3389,7 +3389,10 @@
       "tabRecap": "Özet",
       "tabTranscript": "Döküm",
       "noTranscript": "Bu aramanın dökümü yok",
-      "missing": "Özeti sohbetteki mesajından aç"
+      "missing": "Özeti sohbetteki mesajından aç",
+      "writing": "Özet yazılıyor",
+      "failed": "Özet yazılamadı",
+      "readTranscript": "Dökümü oku"
     },
     "voice": {
       "title": "Ses ve aramalar",

@@ -27774,6 +27774,9 @@
     "recap": "Podsumowanie",
     "transcript": "Transkrypcja",
     "noTranscript": "Ta rozmowa nie ma transkrypcji.",
-    "due": "Termin: {{date}}"
+    "due": "Termin: {{date}}",
+    "writing": "Piszę podsumowanie",
+    "failed": "Nie udało się napisać podsumowania",
+    "readTranscript": "Przeczytaj transkrypcję"
   }
 }

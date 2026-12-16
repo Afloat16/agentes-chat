@@ -34,6 +34,7 @@ import {
   CARD_PAD,
   CodeWords,
   EmptyState,
+  FacePile,
   fieldText,
   GROUPED_ROW,
   GroupedField,
@@ -461,11 +462,11 @@ function Form({
             {guidance && <Text style={styles.center}>{guidance}</Text>}
           </View>
           <View style={styles.recipients}>
-            <View style={styles.faces}>
+            <FacePile size={28} ground={c.bg}>
               {initialAgentIds.slice(0, 3).map((id) => (
                 <AgentFace key={id} agentId={id} size={28} live={false} />
               ))}
-            </View>
+            </FacePile>
             <Text variant="subhead">
               {t("agentPackage.grant", {
                 agents: initialAgentIds.map((id) => `@${directory.agentById.get(id)?.handle}`).join(" · "),
@@ -653,7 +654,6 @@ const styles = StyleSheet.create({
   mark: { borderRadius: 22, marginBottom: 4, boxShadow: MARK_SHADOW },
   center: { textAlign: "center" },
   recipients: { gap: 8, paddingHorizontal: 4 },
-  faces: { flexDirection: "row", gap: 4 },
   input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   // A row of the list on its own: a grouped row's height and sides (`GROUPED_ROW`), "Colar" at its end.
   keyRow: {

@@ -25429,6 +25429,9 @@
     "recap": "요약",
     "transcript": "대화록",
     "noTranscript": "이 통화에는 대화록이 없어요.",
-    "due": "기한 {{date}}"
+    "due": "기한 {{date}}",
+    "writing": "요약을 쓰는 중",
+    "failed": "요약을 쓰지 못했습니다",
+    "readTranscript": "대화록 읽기"
   }
 }

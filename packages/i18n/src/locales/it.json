@@ -27069,6 +27069,9 @@
     "recap": "Riepilogo",
     "transcript": "Trascrizione",
     "noTranscript": "Questa chiamata non ha trascrizione.",
-    "due": "Scadenza {{date}}"
+    "due": "Scadenza {{date}}",
+    "writing": "Sto scrivendo il riepilogo",
+    "failed": "Non è stato possibile scrivere il riepilogo",
+    "readTranscript": "Leggi la trascrizione"
   }
 }

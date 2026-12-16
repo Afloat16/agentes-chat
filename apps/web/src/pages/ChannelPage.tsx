@@ -201,7 +201,7 @@ import { buildTimeline, lastPostedId, mergeTimeline, type TimelineItem } from "@
 import { usageWaitOf } from "@agenteschat/client/lib/usage-pause";
 import { appAuthor, appVia, askedBy, surfaceVia } from "@agenteschat/client/lib/via";
 import { listedText, micShown, voiceOf } from "@agenteschat/client/lib/voice";
-import { waitingAway, waitingNotification } from "@agenteschat/client/lib/waiting";
+import { waitingAway, waitingBarOf, waitingOpen } from "@agenteschat/client/lib/waiting";
 import { barApp, barStep, makingImage, splitCanceled, type ToolLine } from "@agenteschat/client/lib/work";
 import { CodeConversation, useShowsWork } from "@agenteschat/client/lib/work-context";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -2300,7 +2300,11 @@ function ChannelView({
   const seeWaiting = (item: WaitingItem) => {
     const { messageId, threadId } = item.source;
     if (messageId && (!threadId || threadId === thread?.id)) jumpTo(messageId);
-    else openNotification(waitingNotification(item), org.id);
+    // In one of this conversation's threads: that thread beside it, at the request, as a reply's "Ver" opens it.
+    else if (messageId && threadId && !thread && item.source.channelId === channel.id) {
+      setSearchOpen(false);
+      setPanel({ id: threadId, reply: false, focus: messageId });
+    } else openNotification(waitingOpen(item), org.id);
   };
   // A DM with an agent: its tasks (ADR 0128), a pill in the header while it has any, opening them in the side panel.
   const tasksAgentId = chrome?.dmAgentId && !thread ? chrome.dmAgentId : null;
@@ -5005,6 +5009,8 @@ function ActivityBar({
   const askName = ask ? (dir.anyAgent(ask.agentId)?.name ?? t("channel.unknownAgent")) : "";
   const away = ask ? undefined : waiting[0];
   const awayAgent = away?.asker?.type === "agent" ? dir.anyAgent(away.asker.id) : undefined;
+  // Who asks it and for what, as for a card out of view; counted only when nothing says it.
+  const awayBar = away && awayAgent ? waitingBarOf(away) : null;
   // People typing or recording: their words and marks, no faces (the agents' working row is the agents' own).
   const typing = !ask && !away && people.length > 0;
   // Nobody at work and nothing waiting on the reader: the soonest return rests in the same box (ADR 0037 addendum).
@@ -5053,8 +5059,29 @@ function ActivityBar({
           )}
           <WaitMark />
           <span className="ac-typing__text">
-            <b>{t("ask.bar.here", { count: waiting.length })}</b>
+            {awayBar && awayAgent ? (
+              <>
+                {/* What it asks is the agent's own text: shown as written, never read as markup. */}
+                <Trans
+                  i18nKey={`ask.bar.${awayBar.kind}` as const}
+                  values={{ name: awayAgent.name, what: awayBar.what }}
+                  components={{ b: <b /> }}
+                  {...TYPED_VALUES}
+                />
+                {awayBar.what && (
+                  <>
+                    <span className="ac-typing__about-dot"> · </span>
+                    {awayBar.what}
+                  </>
+                )}
+              </>
+            ) : (
+              <b>{t("ask.bar.here", { count: waiting.length })}</b>
+            )}
           </span>
+          {awayBar && waiting.length > 1 && (
+            <span className="ac-typing__more">{t("ask.bar.more", { count: waiting.length - 1 })}</span>
+          )}
           <span className="ac-typing__sep" aria-hidden="true" />
           <button type="button" className="ac-typing__see" onClick={() => onSeeWaiting(away)}>
             {t("ask.bar.see")}

@@ -63810,5 +63810,14 @@
   },
   "callRecap.due": {
     "value": "Due {{date}}"
+  },
+  "callRecap.writing": {
+    "value": "Writing the recap"
+  },
+  "callRecap.failed": {
+    "value": "The recap couldn't be written"
+  },
+  "callRecap.readTranscript": {
+    "value": "Read the transcript"
   }
 }

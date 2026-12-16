@@ -26135,6 +26135,9 @@
     "recap": "Özet",
     "transcript": "Döküm",
     "noTranscript": "Bu aramanın dökümü yok.",
-    "due": "Son tarih {{date}}"
+    "due": "Son tarih {{date}}",
+    "writing": "Özet yazılıyor",
+    "failed": "Özet yazılamadı",
+    "readTranscript": "Dökümü oku"
   }
 }

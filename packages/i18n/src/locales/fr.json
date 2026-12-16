@@ -27049,6 +27049,9 @@
     "recap": "Résumé",
     "transcript": "Transcription",
     "noTranscript": "Cet appel n'a pas de transcription.",
-    "due": "Échéance {{date}}"
+    "due": "Échéance {{date}}",
+    "writing": "Rédaction du résumé",
+    "failed": "Le résumé n'a pas pu être rédigé",
+    "readTranscript": "Lire la transcription"
   }
 }
