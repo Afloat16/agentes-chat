@@ -1,4 +1,4 @@
-import type { CallJoin } from "@agenteschat/client";
+import type { CallJoinRoom } from "@agenteschat/client";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
 import {
   CAPTIONS_TOPIC,
@@ -36,7 +36,7 @@ function memberOf(p: Participant): CallMember | null {
 }
 
 /** Joins the call's room on the media server: everyone's audio plays, my mic publishes, faces and captions arrive. */
-export async function connectRoom(join: CallJoin, options: { on: CallMediaHandlers }): Promise<CallMedia> {
+export async function connectRoom(join: CallJoinRoom, options: { on: CallMediaHandlers }): Promise<CallMedia> {
   const { on } = options;
   const room = new Room({ adaptiveStream: true, dynacast: true });
   const audio = new Map<string, HTMLMediaElement>();
