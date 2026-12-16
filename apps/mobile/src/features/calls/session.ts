@@ -2,7 +2,6 @@ import { type Rejoiner, rejoinIsOver, startReconnectSounds, startRejoin } from "
 import {
   HAND_SPEECH_MS,
   handComesDown,
-  handOf,
   MY_SPEECH_IDLE,
   type MySpeech,
   mySpeechAfter,
@@ -516,7 +515,7 @@ export function setCaptions(on: boolean) {
 }
 
 /** My hand is up: raised or lowered for everyone in the call. */
-export const myHand = (s: CallSession) => handOf(s.members.find((m) => m.identity === s.me)?.attributes.hand);
+export const myHand = (s: CallSession) => s.members.find((m) => m.identity === s.me)?.marks.hand ?? null;
 
 export async function setHand(up: boolean) {
   if (!room || !current) return;

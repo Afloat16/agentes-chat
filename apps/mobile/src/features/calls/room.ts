@@ -11,7 +11,7 @@ import {
   type VideoTrack,
 } from "livekit-client";
 import { routeToSpeaker, startCallAudioSession, stopCallAudioSession } from "./audio-route";
-import type { RoomMember } from "./logic";
+import { type RoomMember, roomMemberOf } from "./logic";
 
 /**
  * The call's room on the media server (ADR 0297), through its audio and video library. Loaded only when a call starts
@@ -53,13 +53,6 @@ export interface RoomControl {
   disconnect(): Promise<void>;
 }
 
-const memberOf = (p: Participant): RoomMember => ({
-  identity: p.identity,
-  speaking: p.isSpeaking,
-  mic: p.isMicrophoneEnabled,
-  camera: p.isCameraEnabled,
-  attributes: p.attributes,
-});
 
 const decoder = new TextDecoder();
 
@@ -68,7 +61,7 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
   await startCallAudioSession();
   const room = new Room({ adaptiveStream: true, dynacast: true });
   const all = (): Participant[] => [room.localParticipant, ...room.remoteParticipants.values()];
-  const members = () => h.onMembers(all().map(memberOf));
+  const members = () => h.onMembers(all().map(roomMemberOf));
   for (const event of [
     RoomEvent.ParticipantConnected,
     RoomEvent.ParticipantDisconnected,

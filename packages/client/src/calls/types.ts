@@ -3,6 +3,7 @@
  * `call.*` events. The media itself goes to the media server named in a join answer, never through core.
  */
 
+import type { CallMarks } from "../lib/call-room";
 import type { CallAgentActivity } from "../lib/call-store";
 
 export type CallKind = "dm" | "channel";
@@ -106,6 +107,8 @@ export interface CallMediaList {
   version: number;
   members: string[];
   tracks: CallTrack[];
+  /** Each one's marks (a raised hand, an agent quieted, on its screen or camera), read with `marksOf`. */
+  marks?: Record<string, Partial<CallMarks>>;
 }
 
 export type MediaRequest =
@@ -122,7 +125,15 @@ export type MediaRequest =
   | { op: "answer"; sessionId: string; answer: Sdp }
   | { op: "unsubscribe"; sessionId: string; mids: string[] }
   | { op: "layer"; sessionId: string; mid: string; layer: Layer }
-  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean }
+  | {
+      op: "state";
+      sessionId: string;
+      mic: boolean;
+      camera: boolean;
+      screen: boolean;
+      /** My raised hand (when it went up, ms), null while down. */
+      hand?: number | null;
+    }
   | { op: "close"; sessionId?: string };
 
 export type MediaResponse =

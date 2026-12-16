@@ -18,7 +18,7 @@ import {
   type VaultItemDetail,
   type VaultOverview,
 } from "@agenteschat/client";
-import { MY_SPEECH_IDLE } from "@agenteschat/client/lib/call-room";
+import { MY_SPEECH_IDLE, NO_MARKS } from "@agenteschat/client/lib/call-room";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import {
   agentClientId,
@@ -1506,6 +1506,7 @@ const callStageWorld = (): World => ({
       mic: true,
       camera: false,
       attributes: { state, voice: "on" },
+      marks: NO_MARKS,
     });
     const now = Date.now();
     // Required here, in the app: the catalog's scripts read these worlds outside React Native.
@@ -1521,11 +1522,11 @@ const callStageWorld = (): World => ({
       droppedAt: null,
       end: null,
       members: [
-        { identity: "u:u-walter", speaking: false, mic: true, camera: false, attributes: {} },
+        { identity: "u:u-walter", speaking: false, mic: true, camera: false, attributes: {}, marks: NO_MARKS },
         agent(ADA_ID, "speaking", true),
         agent(ATLAS_ID, "thinking"),
         agent(LODI_ID, "listening"),
-        { identity: "u:u-joao", speaking: false, mic: false, camera: false, attributes: {} },
+        { identity: "u:u-joao", speaking: false, mic: false, camera: false, attributes: {}, marks: NO_MARKS },
       ],
       mic: true,
       camera: false,

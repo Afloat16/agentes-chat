@@ -112,6 +112,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   let list: CallMediaList = { version: 0, members: [], tracks: [] };
   let mic = micTrack !== null;
   let camera: Track | null = null;
+  let hand: number | null = null;
   let speaking = new Set<string>();
   let activity: Record<string, string> = {};
   const loudAt = new Map<string, number>();
@@ -142,9 +143,9 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   };
 
   const members = () => {
-    if (!closed) h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, speaking, activity }));
+    if (!closed) h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, hand, speaking, activity }));
   };
-  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false });
+  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false, hand });
 
   const offs: (() => void)[] = [
     sfu.onList((next) => {
@@ -263,8 +264,11 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       const track = remote.get(`${identity}/mic`);
       if (track) playAt(track, volume);
     },
-    // ponytail: this signaling carries no raised hands yet; add them to the media list when an `sfu` call needs them.
-    setHand: async () => {},
+    setHand: async (up) => {
+      hand = up ? Math.round(Date.now()) : null;
+      state();
+      members();
+    },
     watch: (identity, width) => {
       if (identity === o.me) return () => undefined;
       // Several tiles may show one camera (the grid and full screen): it plays at the largest, until the last goes.

@@ -146,6 +146,14 @@ export const CallMediaRequest = z
       mic: z.boolean(),
       camera: z.boolean(),
       screen: z.boolean(),
+      hand: z
+        .number()
+        .int()
+        .positive()
+        .max(Number.MAX_SAFE_INTEGER)
+        .nullable()
+        .optional()
+        .openapi({ description: "My raised hand: when it went up (ms since the epoch), null while down." }),
     }),
     z.object({ op: z.literal("close"), sessionId: SessionId.optional() }),
   ])
@@ -158,10 +166,20 @@ const CallTrack = z.object({
   muted: z.boolean(),
   layers: z.array(Layer).max(3),
 });
+export const CallMarks = z
+  .object({
+    hand: z.number().nullable().optional().openapi({ description: "When the hand went up (ms), null while down." }),
+    quiet: z.boolean().optional().openapi({ description: "An agent stopped from speaking." }),
+    screen: z.boolean().optional().openapi({ description: "An agent showing its computer's screen." }),
+    camera: z.boolean().optional().openapi({ description: "An agent's camera: on unless turned off." }),
+    scene: z.string().max(64).nullable().optional().openapi({ description: "The room an agent's camera moved to." }),
+  })
+  .openapi("CallMarks");
 const MediaList = {
   version: z.number().int().openapi({ description: "Keep the list with the highest version." }),
   members: z.array(Identity).max(100),
   tracks: z.array(CallTrack).max(300),
+  marks: z.record(Identity, CallMarks).optional().openapi({ description: "Each one's marks, by identity." }),
 };
 
 export const CallMediaResponse = z

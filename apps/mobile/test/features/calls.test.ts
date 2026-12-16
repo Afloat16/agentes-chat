@@ -27,6 +27,7 @@ import {
   previewLang,
   type RoomMember,
   ringEventOf,
+  roomMemberOf,
   ringsHere,
   rippleModeOf,
   roomSignalsOf,
@@ -43,6 +44,7 @@ import {
   voiceLabels,
 } from "../../src/features/calls/logic";
 import { type CallMediaList, type CallView, isSfuJoin } from "../../src/features/calls/types";
+import { NO_MARKS } from "@agenteschat/client/lib/call-room";
 import { hrefForPush } from "../../src/features/links/logic";
 import { readPushData } from "../../src/lib/push-payload";
 
@@ -57,14 +59,15 @@ const call = (participants: CallView["participants"], state: CallView["state"] =
   participants,
 });
 
-const member = (identity: string, o: Partial<RoomMember> = {}): RoomMember => ({
-  identity,
-  speaking: false,
-  mic: true,
-  camera: false,
-  attributes: {},
-  ...o,
-});
+/** A member of a room: its marks from its attributes, as `room.ts` reads them. */
+const member = (identity: string, o: Partial<RoomMember> = {}): RoomMember =>
+  roomMemberOf({
+    identity,
+    isSpeaking: o.speaking ?? false,
+    isMicrophoneEnabled: o.mic ?? true,
+    isCameraEnabled: o.camera ?? false,
+    attributes: o.attributes ?? {},
+  });
 
 describe("how a call ends here", () => {
   test("leaving tells the server; an ended call, or a seat taken by the person's other device, never does", () => {
@@ -487,11 +490,19 @@ describe("calls over our own media signaling", () => {
       me: "u:me",
       mic: false,
       camera: true,
+      hand: null,
       speaking: new Set(["u:me", "a:ada"]),
       activity: { "a:ada": "thinking" },
     });
     expect(members.map((m) => m.identity)).toEqual(["u:me", "u:ana", "a:ada", "u:bo"]);
-    expect(members[0]).toEqual({ identity: "u:me", speaking: false, mic: false, camera: true, attributes: {} });
+    expect(members[0]).toEqual({
+      identity: "u:me",
+      speaking: false,
+      mic: false,
+      camera: true,
+      attributes: {},
+      marks: NO_MARKS,
+    });
     expect(members[1]).toMatchObject({ mic: true, camera: false, speaking: false });
     expect(members[2]).toMatchObject({ mic: true, speaking: true, attributes: { state: "thinking" } });
     expect(members[3]).toMatchObject({ mic: false });
