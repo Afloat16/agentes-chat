@@ -6,6 +6,7 @@ import {
   useLivePeers,
   useLiveSelector,
 } from "@agenteschat/client";
+import { stageAgentPeer } from "@agenteschat/client/lib/call-room";
 import type { Peer } from "@agenteschat/live/awareness";
 import { indexOf, sheetLocale } from "@agenteschat/live/spreadsheet";
 import { useEffect, useMemo, useState } from "react";
@@ -32,12 +33,6 @@ export function useStageWork(work: CallWork | null | undefined): CallWork | null
   return work;
 }
 
-/** The agent's own presence in the file: the one editing first, else the one looking. */
-export const agentPeer = (peers: readonly Peer[], agentId: string): Peer | null => {
-  const its = peers.filter((p) => p.user.kind === "agent" && p.user.id === agentId);
-  return its.find((p) => p.state.mode === "editing") ?? its[0] ?? null;
-};
-
 const sameTabs = (a: { id: string }[], b: { id: string }[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i]?.id);
 
@@ -54,7 +49,7 @@ export function CallWorkView({ work, onFile }: { work: CallWork; onFile?: () => 
   const title = useArtifact(orgId, work.fileId).data?.title ?? "";
   const live = useLiveDoc(work.fileId, { kind: work.kind });
   const peers = useLivePeers(live.room);
-  const agent = agentPeer(peers, work.agentId);
+  const agent = stageAgentPeer(peers, work.agentId);
   const name = dir.anyAgent(work.agentId)?.name ?? "";
   const open = () => {
     if (agent) setFollowing(work.fileId, agent.clientId);

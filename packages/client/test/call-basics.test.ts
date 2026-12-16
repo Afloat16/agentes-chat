@@ -23,6 +23,7 @@ import {
   mySpeechCaptioned,
   quietOf,
   speakerOrder,
+  stageAgentPeer,
   stampSpeakers,
   takenOut,
 } from "../src/lib/call-room";
@@ -146,4 +147,21 @@ test("let go by the media server: taken out when my seat is left, my other devic
   expect(takenOut(seat("joining"), "u:me")).toBe(false);
   // An agent with the same id is not me.
   expect(takenOut({ participants: [agent] }, "u:me")).toBe(true);
+});
+
+test("the stage follows the agent's own presence in its file: editing first, never someone else", () => {
+  const peer = (clientId: number, kind: string, id: string, mode: string) => ({
+    clientId,
+    user: { kind, id },
+    state: { mode },
+  });
+  const peers = [
+    peer(1, "person", "a-1", "editing"),
+    peer(2, "agent", "a-1", "viewing"),
+    peer(3, "agent", "a-1", "editing"),
+    peer(4, "agent", "a-2", "editing"),
+  ];
+  expect(stageAgentPeer(peers, "a-1")?.clientId).toBe(3);
+  expect(stageAgentPeer(peers.slice(0, 2), "a-1")?.clientId).toBe(2);
+  expect(stageAgentPeer(peers, "a-3")).toBeNull();
 });

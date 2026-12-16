@@ -105,6 +105,17 @@ decided once across devices. No audio is recorded.
 document is a committed contract (`apps/server/test/voice-bridge-openapi.json`). Each call is logged with its method,
 route and status, never its content.
 
+**Live work on the stage.** When an agent in a call comes into a live file (a spreadsheet, a presentation, a canvas
+or a document; its presence from `setAgentPresence` or an edit, ADR 0196 §5), the live files tell `callStageChanged`
+and every live call the agent is in puts that file on its stage (`calls.stage_agent_id`, `calls.stage_file_id`):
+the newest file wins, and the agent leaving that file or the call takes it off. The call's view carries it as
+`work: {agentId, fileId, kind}` (only while that agent is in the call and the file is not in the trash). The apps
+show the real file there, read-only and following the agent's cursor with the live files' island (Stop, then Follow
+again), "Open the file" to edit it beside the conversation, and everyone in a strip of small tiles under it, on the
+web as on the phone. A person who may not open the file keeps the tiles. The talker's notes say what is on the stage,
+so the agent working in it can ask "are you seeing it?" as someone sharing a screen would. No screen is shared and
+nothing is recorded.
+
 **Realtime.** A call's roster goes only on its conversation's topic (`call.started`, `call.updated`, `call.ended`),
 where every subscriber passed the access check; rings on the callee's own topic; and the sidebar's lists hear an
 id-free `calls.changed`.
