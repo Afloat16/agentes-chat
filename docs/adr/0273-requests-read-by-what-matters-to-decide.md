@@ -321,10 +321,11 @@ picked. Prototyped and approved:
    says nothing of its reader, so the apps keep their own reason until their own event or read replaces it.
 5. **A change of when the agent asks moves its waiting cards at once.** Set to "Always ask" (from the card's own ⋯,
    the agent's page or the workspace's level), its waiting cards show "Approve always" faint with `level` before they
-   are read again, and offer it again on Undo (`alwaysOffAtLevel`); a change of level or owner reads them again. A card
-   read before the change still sends it: `decideApproval` keeps no rule for an agent that always asks now, a 409
-   `approval.always_unavailable` like the others, the decision goes back, and the card reads why. A rule kept then
-   would cover nothing while the agent asks for everything, and the toast would say it no longer asks.
+   are read again, and offer it again on Undo (`alwaysOffAtLevel`); a change of level or owner reads them again, in
+   every other tab and for everyone else too (`agents.changed`). A card read before the change still sends it:
+   `decideApproval` keeps no rule for an agent that always asks now, a 409 `approval.always_unavailable` like the
+   others, the decision goes back, and the card reads why. A rule kept then would cover nothing while the agent asks
+   for everything, and the toast would say it no longer asks.
 
 Code: `packages/engine/src/tools/gateway.ts` (`alwaysOffAt`), `approval-rules.ts` (`APPROVE_ALWAYS_OFF`), `approvals.ts`
 (`alwaysOffOf`, `askedOf`), `local-mcp.ts`; client `lib/approval-kind.ts` (`approveAlwaysOffered`, `alwaysOffAtLevel`),
