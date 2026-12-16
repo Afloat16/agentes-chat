@@ -9123,6 +9123,19 @@ export function dropNotification(qc: QC, orgId: string, id: string, keepDone = f
 export function applyNotificationEvent(qc: QC, orgId: string, event: NotificationEvent) {
   if (event.type === "notification.upserted" && event.notification.kind === "join_request")
     void qc.invalidateQueries({ queryKey: keys.joinRequests(orgId) });
+  const threadsBadge = keys.unreadThreads(orgId);
+  if (
+    event.type === "notification.upserted" &&
+    event.notification.kind === "agent_question" &&
+    event.notification.source.threadId
+  )
+    void qc.invalidateQueries({ queryKey: threadsBadge });
+  // A removal carries only an id. If the badge has a waiting thread or is loading, read it after the burst.
+  if (
+    event.type === "notification.removed" &&
+    ((qc.getQueryData<UnreadThreads>(threadsBadge)?.waiting ?? 0) > 0 || qc.isFetching({ queryKey: threadsBadge }) > 0)
+  )
+    readOncePerBurst(`${orgId}:threads-badge`, () => void qc.invalidateQueries({ queryKey: threadsBadge }));
   // What waits on me changes with a waiting row coming or any row leaving (a count alone says nothing new).
   // `cancelRefetch: false`: "Concluir todas" sends one event per row, all after its single update, so the fetch already
   // under way serves the whole burst.
