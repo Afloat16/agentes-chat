@@ -5,6 +5,7 @@ import { type FakeState, seedDm } from "../../test/fake-api";
 import { type FakeRoom, fakeVoiceCalls } from "../../test/fakes/calls";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, goTo, NOW, ORG_ID, screen, serverSays } from "../app";
 import { dialogOpen, onPage, openMenu, press } from "../plays";
+import "./mini-arrangement-b.css";
 
 const meta = {
   title: "Web/Calls/Calls",
@@ -13,6 +14,8 @@ const meta = {
       route: "/org/$orgId/c/$channelId",
       files: [
         "calls/CallOverlays.tsx",
+        "calls/CallPage.tsx",
+        "calls/CallDock.tsx",
         "calls/CallStage.tsx",
         "calls/ConversationCall.tsx",
         "calls/RecapCard.tsx",
@@ -279,6 +282,58 @@ export const MiniWindowLarge: StoryObj = screen(ENG, {
     localStorage.setItem("agentes.call.mini", JSON.stringify({ x: 16, y: 16, w: 520, h: 360 }));
     await press("Join");
     await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
+  },
+});
+
+/**
+ * The small window's other arrangement, pictured to compare: a title row (where and how long, pop out and back) over the
+ * faces, the controls alone under them. The app ships the one above (MiniWindow): one bar, the ways out in the corner.
+ */
+export const MiniWindowArrangementB: StoryObj = screen(ENG, {
+  state: standup(speaking),
+  play: async (context) => {
+    await press("Join");
+    await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
+    const mini = await onPage(".call-mini");
+    mini.setAttribute("data-arrangement", "b");
+  },
+});
+
+/** Nine more people in the workspace, by made-up names, for a crowded call. */
+const GUESTS = [
+  "Priya Nair",
+  "Tomás Silva",
+  "Lena Park",
+  "Omar Haddad",
+  "Kenji Mori",
+  "Sofia Rossi",
+  "Amara Obi",
+  "Lukas Berg",
+  "Mei Lin",
+];
+const crowd = (s: FakeState) => {
+  const joao = s.members.find((m) => m.userId === "u-joao");
+  if (joao)
+    GUESTS.forEach((name, i) => {
+      s.members.push({ ...joao, userId: `u-guest-${i}`, name, handle: name.split(" ")[0]?.toLowerCase() ?? "" });
+    });
+  return standup(
+    { ...speaking, hands: { "u:u-guest-1": 1 } },
+    GUESTS.map((_, i) => ({ kind: "person" as const, id: `u-guest-${i}`, state: "in" as const, voice: null })),
+  )(s);
+};
+
+/** Twelve in the call on its page: more columns as the window grows; a phone-wide page shows six, the last "+N". */
+export const CallPageCrowded: StoryObj = screen(ENG, { state: crowd, play: async () => press("Join") });
+
+/** The call's people beside the tiles: raised hands first, in the order raised, then everyone with their marks. */
+export const CallPagePeople: StoryObj = screen(ENG, {
+  state: standup({ hands: { "u:u-joao": 2, [`a:${ATLAS_ID}`]: 1 }, activity: { [`a:${ATLAS_ID}`]: "thinking" } }, [
+    { kind: "person", id: "u-joao", state: "in", voice: null },
+  ]),
+  play: async () => {
+    await press("Join");
+    await press("People");
   },
 });
 
