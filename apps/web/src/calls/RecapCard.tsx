@@ -76,7 +76,7 @@ function RecapRecordings({ card }: { card: CallRecapCard }) {
   return (
     <ul className="call-recap__recordings">
       {saved.map((r) => (
-        <li key={r.recordingId} className="call-recap__recording ac-iconline">
+        <li key={r.recordingId} className="call-recap__recording">
           <span>
             {[
               t("callRecap.recorded"),

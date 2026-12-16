@@ -335,8 +335,10 @@
   display: block;
   background: none;
 }
-.call-recording__box > .ac-notice {
-  margin: var(--space-3);
+.call-recording__why {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3);
 }
 .call-recording__state {
   margin: 0;

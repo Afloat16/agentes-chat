@@ -61,9 +61,11 @@ export function RecordingCard({
             <span>{t("callRecording.saving")}</span>
           </p>
         ) : (
-          <Notice tone="warn" icon="alert">
-            {t(`callRecording.failed.${card.reason ?? "other"}`)}
-          </Notice>
+          <div className="call-recording__why">
+            <Notice tone="warn" icon="alert">
+              {t(`callRecording.failed.${card.reason ?? "other"}`)}
+            </Notice>
+          </div>
         )}
       </div>
       {artifactId && (

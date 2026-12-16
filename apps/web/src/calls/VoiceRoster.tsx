@@ -21,7 +21,7 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
   return (
     <ul className="voice-roster" aria-label={t("call.people", { count: inCall.length })}>
       {call.recording?.state === "recording" && (
-        <li className="voice-roster__row voice-roster__rec ac-iconline">
+        <li className="voice-roster__row voice-roster__rec">
           <RecordingBadge channelId={channelId} size="sm" />
         </li>
       )}
