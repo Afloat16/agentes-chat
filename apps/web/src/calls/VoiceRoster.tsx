@@ -64,14 +64,16 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
             <span className="voice-roster__face">
               <ActorAvatar actor={{ type: p.kind, id: p.id }} name={who} size="xs" speaking={speaking} />
             </span>
-            <span className="voice-roster__name">{who}</span>
-            {(live || p.micOn != null || voice) && (
-              <span className="voice-roster__marks">
-                {marks.map(mark)}
-                {/* Kept while empty: a microphone going on and off never moves the name. */}
-                <span className="voice-roster__voice">{voice && mark(voice)}</span>
-              </span>
-            )}
+            <span className="voice-roster__line">
+              <span className="voice-roster__name">{who}</span>
+              {(live || p.micOn != null || voice) && (
+                <span className="voice-roster__marks">
+                  {marks.map(mark)}
+                  {/* Kept while empty: a microphone going on and off never moves the name. */}
+                  <span className="voice-roster__voice">{voice && mark(voice)}</span>
+                </span>
+              )}
+            </span>
           </li>
         );
       })}
