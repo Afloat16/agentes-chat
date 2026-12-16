@@ -1,3 +1,4 @@
+import type { CallIceServer as IceServer } from "@agenteschat/client";
 /**
  * The calls contract as the server answers it (`/api/app/organizations/{orgId}/calls/*`, ADR 0297). Kept here until the
  * shared client carries it; the shapes are the server's, field for field.
@@ -53,11 +54,35 @@ export interface CallPresence {
 }
 
 /** Where and how this device joins the call's room: the media server's address and a short-lived token. */
-export interface CallJoin {
+export interface RoomJoin {
+  /** Absent from older servers; never "sfu". */
+  kind?: string;
   url: string;
   token: string;
   expiresAt: string;
 }
+
+/** A join through our own signaling (`…/calls/{callId}/media`): plain WebRTC, the ICE servers short-lived. */
+export interface SfuJoin {
+  kind: "sfu";
+  iceServers: IceServer[];
+  expiresAt: string;
+}
+
+export type CallJoin = RoomJoin | SfuJoin;
+
+export const isSfuJoin = (join: CallJoin): join is SfuJoin => join.kind === "sfu";
+
+export type {
+  CallIceServer as IceServer,
+  CallMediaList,
+  CallTrack,
+  Layer,
+  MediaRequest,
+  MediaResponse,
+  Sdp,
+  TrackName,
+} from "@agenteschat/client";
 
 export interface CallStart {
   call: CallView;

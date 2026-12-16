@@ -46,6 +46,7 @@ export function useInCallText(kind: "person" | "agent", id: string): string | nu
  */
 export function useStartCall() {
   const calls = useCalls();
+  const { connection } = useRealtime();
   const orgId = useOrgId();
   const meId = useMeId();
   const qc = useQueryClient();
@@ -74,6 +75,7 @@ export function useStartCall() {
           meId,
           join: answer.join,
           kind: answer.call.kind,
+          realtime: connection,
         });
       } catch (error) {
         toast({ title: errorText(t, error, i18n.language), icon: "x" });
@@ -81,7 +83,7 @@ export function useStartCall() {
         setPending(false);
       }
     },
-    [calls, orgId, meId, qc, toast, t, i18n.language, pending],
+    [calls, orgId, meId, qc, toast, t, i18n.language, pending, connection],
   );
   return { start, pending };
 }
@@ -89,6 +91,7 @@ export function useStartCall() {
 /** A call that rings or is live and not joined yet: its room's token asked, then joined. */
 export function useJoinCall() {
   const calls = useCalls();
+  const { connection } = useRealtime();
   const orgId = useOrgId();
   const meId = useMeId();
   const toast = useToast();
@@ -100,14 +103,14 @@ export function useJoinCall() {
       setPending(true);
       try {
         const answer = await calls.token(orgId, callId);
-        await joinCall({ calls, orgId, callId, channelId, meId, join: answer });
+        await joinCall({ calls, orgId, callId, channelId, meId, join: answer, realtime: connection });
       } catch (error) {
         toast({ title: errorText(t, error, i18n.language), icon: "x" });
       } finally {
         setPending(false);
       }
     },
-    [calls, orgId, meId, toast, t, i18n.language, pending],
+    [calls, orgId, meId, toast, t, i18n.language, pending, connection],
   );
   return { join, pending };
 }

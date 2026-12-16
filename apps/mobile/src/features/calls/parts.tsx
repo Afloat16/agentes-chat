@@ -1,5 +1,6 @@
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import type { TFunction } from "i18next";
+import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { RippleSky } from "@/sky/Sky";
 import { Icon, type IconName, InkOrbit, PressScale, Text, useTheme } from "@/ui";
@@ -8,7 +9,7 @@ import { AgentFace, Face } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { gazeOf, rippleModeOf, type Tile } from "./logic";
-import { type FaceState, videoOf } from "./session";
+import { type FaceState, videoOf, watchVideo } from "./session";
 
 /** A round call control: 56 across, its words under it; on while `on` (it keeps its plate), red for leaving. */
 export const CONTROL = 56;
@@ -51,12 +52,17 @@ export function RoundControl({
   );
 }
 
-/** A person's camera in a tile, drawn by the call's video library (loaded with the call). */
-function CallVideo({ identity, mirror }: { identity: string; mirror: boolean }) {
-  const track = videoOf(identity);
-  if (!track) return null;
+/** A person's camera in a tile, drawn by the call's video library (loaded with the call), sized for the tile. */
+function CallVideo({ identity, mirror, width }: { identity: string; mirror: boolean; width: number }) {
+  useEffect(() => watchVideo(identity, width), [identity, width]);
+  const source = videoOf(identity);
+  if (!source) return null;
+  if ("streamURL" in source) {
+    const { RTCView } = require("@livekit/react-native-webrtc") as typeof import("@livekit/react-native-webrtc");
+    return <RTCView streamURL={source.streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
+  }
   const { VideoView } = require("@livekit/react-native") as typeof import("@livekit/react-native");
-  return <VideoView videoTrack={track} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
+  return <VideoView videoTrack={source.track} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
 }
 
 /** What a tile says under the name: an agent's state, someone ringing or still joining. */
@@ -136,7 +142,7 @@ export function CallTile({
       ) : null}
       <View style={[styles.faceRoom, (tile.chip === "joining" || dropped) && styles.joining]}>
         {tile.camera ? (
-          <CallVideo identity={tile.identity} mirror={tile.me} />
+          <CallVideo identity={tile.identity} mirror={tile.me} width={width} />
         ) : tile.kind === "agent" ? (
           <AgentFace
             agentId={tile.id}

@@ -6,7 +6,10 @@ import {
   callClock,
   callDropOf,
   callDropWords,
+  callEndedIn,
   callerOf,
+  callIsOver,
+  callMediaListOf,
   callRecapOf,
   captionOf,
   captionsAfter,
@@ -26,15 +29,20 @@ import {
   ringEventOf,
   ringsHere,
   rippleModeOf,
+  roomSignalsOf,
+  SPEAKING_HOLD_MS,
+  sfuMembers,
+  speakingFrom,
   stageTiles,
   stripFaces,
   tileActions,
   tilesOf,
   transcriptParagraphs,
+  videoLayerFor,
   voiceBackOn,
   voiceLabels,
 } from "../../src/features/calls/logic";
-import type { CallView } from "../../src/features/calls/types";
+import { type CallMediaList, type CallView, isSfuJoin } from "../../src/features/calls/types";
 import { hrefForPush } from "../../src/features/links/logic";
 import { readPushData } from "../../src/lib/push-payload";
 
@@ -453,6 +461,108 @@ describe("words and places", () => {
       { kind: "agent", id: "a-1", marks: ["capped"] },
       { kind: "person", id: "u-lia", marks: [] },
     ]);
+  });
+});
+
+describe("calls over our own media signaling", () => {
+  const list: CallMediaList = {
+    version: 3,
+    members: ["u:me", "u:ana", "a:ada"],
+    tracks: [
+      { identity: "u:ana", name: "mic", gen: 1, muted: false, layers: [] },
+      { identity: "u:ana", name: "camera", gen: 1, muted: true, layers: ["h", "q"] },
+      { identity: "a:ada", name: "mic", gen: 2, muted: false, layers: [] },
+      { identity: "u:bo", name: "mic", gen: 1, muted: true, layers: [] },
+    ],
+  };
+
+  test("the join says which media it uses; an older server's join is the room's", () => {
+    expect(isSfuJoin({ kind: "sfu", iceServers: [], expiresAt: "x" })).toBe(true);
+    expect(isSfuJoin({ url: "wss://x", token: "t", expiresAt: "x" })).toBe(false);
+  });
+
+  test("members: me first with my own state, then the list's, an agent's activity as its state", () => {
+    const members = sfuMembers({
+      list,
+      me: "u:me",
+      mic: false,
+      camera: true,
+      speaking: new Set(["u:me", "a:ada"]),
+      activity: { "a:ada": "thinking" },
+    });
+    expect(members.map((m) => m.identity)).toEqual(["u:me", "u:ana", "a:ada", "u:bo"]);
+    expect(members[0]).toEqual({ identity: "u:me", speaking: false, mic: false, camera: true, attributes: {} });
+    expect(members[1]).toMatchObject({ mic: true, camera: false, speaking: false });
+    expect(members[2]).toMatchObject({ mic: true, speaking: true, attributes: { state: "thinking" } });
+    expect(members[3]).toMatchObject({ mic: false });
+  });
+
+  test("speaking: a remote mic by its track, my own by its source, held a moment after the last loud reading", () => {
+    const owners = new Map([["track-ana", "u:ana"]]);
+    const loudAt = new Map<string, number>();
+    const stats = (rows: Record<string, unknown>[]) => ({
+      forEach: (cb: (s: Record<string, unknown>) => void) => rows.forEach(cb),
+    });
+    const loud = stats([
+      { type: "inbound-rtp", kind: "audio", trackIdentifier: "track-ana", audioLevel: 0.2 },
+      { type: "inbound-rtp", kind: "audio", trackIdentifier: "track-other", audioLevel: 0.9 },
+      { type: "media-source", kind: "audio", audioLevel: 0.1 },
+      { type: "inbound-rtp", kind: "video", trackIdentifier: "track-ana", audioLevel: 1 },
+    ]);
+    expect([...speakingFrom(loud, owners, "u:me", loudAt, 1000)].sort()).toEqual(["u:ana", "u:me"]);
+    const quiet = stats([{ type: "inbound-rtp", kind: "audio", trackIdentifier: "track-ana", audioLevel: 0.001 }]);
+    expect(speakingFrom(quiet, owners, "u:me", loudAt, 1000 + SPEAKING_HOLD_MS).size).toBe(2);
+    expect(speakingFrom(quiet, owners, "u:me", loudAt, 1001 + SPEAKING_HOLD_MS).size).toBe(0);
+  });
+
+  test("the media list from the person's events: this call's only, bad tracks dropped", () => {
+    const event = {
+      type: "call.media",
+      callId: "call-1",
+      list: { ...list, tracks: [...list.tracks, { identity: "u:x", name: "tv", gen: 1 }] },
+    };
+    expect(callMediaListOf(event, "call-1")).toEqual(list);
+    expect(callMediaListOf(event, "call-2")).toBeNull();
+    expect(callMediaListOf({ type: "call.media", callId: "call-1", list: { version: "3" } }, "call-1")).toBeNull();
+  });
+
+  test("room events: faces and captions as their text, an agent's activity, anything else dropped", () => {
+    const face = { k: "nod", amp: 0.4 };
+    const caption = { id: "c1", speaker: "a:ada", text: "Hi", final: true, lang: "en" };
+    const event = {
+      type: "call.room",
+      callId: "call-1",
+      events: [
+        { from: "a:ada", kind: "face", face },
+        { from: "a:ada", kind: "caption", caption },
+        { from: "a:ada", kind: "activity", activity: "speaking" },
+        { from: "a:ada", kind: "activity", activity: "dancing" },
+        { kind: "face", face },
+        { from: "a:ada", kind: "address" },
+      ],
+    };
+    const signals = roomSignalsOf(event, "call-1");
+    expect(signals).toEqual([
+      { from: "a:ada", kind: "face", text: JSON.stringify(face) },
+      { from: "a:ada", kind: "captions", text: JSON.stringify(caption) },
+      { from: "a:ada", kind: "activity", activity: "speaking" },
+    ]);
+    expect(faceEventOf(signals[0]?.kind === "face" ? signals[0].text : "")).toEqual({ k: "nod", amp: 0.4 });
+    expect(roomSignalsOf(event, "call-2")).toEqual([]);
+  });
+
+  test("the call is over: its end on the conversation, or a refusal that says so", () => {
+    expect(callEndedIn({ type: "call.ended", call: { id: "call-1" } }, "call-1")).toBe(true);
+    expect(callEndedIn({ type: "call.updated", call: { id: "call-1" } }, "call-1")).toBe(false);
+    expect(callEndedIn({ type: "call.ended", call: { id: "call-2" } }, "call-1")).toBe(false);
+    expect(
+      ["call.ended", "call.not_in", "call.not_found", "call.media_gone", "busy"].map((code) => callIsOver({ code })),
+    ).toEqual([true, true, true, false, false]);
+    expect(callIsOver(new Error("offline"))).toBe(false);
+  });
+
+  test("a tile asks for the camera layer its size needs", () => {
+    expect([120, 199, 200, 390].map(videoLayerFor)).toEqual(["q", "q", "h", "h"]);
   });
 });
 

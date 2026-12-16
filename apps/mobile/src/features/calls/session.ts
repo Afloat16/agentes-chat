@@ -42,8 +42,9 @@ import {
   peopleIn,
   type RoomMember,
 } from "./logic";
-import type { RoomControl } from "./room";
-import type { CallJoin } from "./types";
+import type { RoomControl, RoomHandlers } from "./room";
+import type { CallRealtime } from "./room-sfu";
+import { type CallJoin, isSfuJoin } from "./types";
 
 /**
  * The one call this phone is in (ADR 0297): its room, its controls and what the screens draw from it, kept outside
@@ -107,6 +108,8 @@ let met = false;
 let ringBack: { first: ReturnType<typeof setTimeout>; every: ReturnType<typeof setInterval> } | null = null;
 /** Our own rejoin while it runs. */
 let rejoiner: Rejoiner | null = null;
+/** The workspace's realtime connection, for a call through our own media signaling. */
+let realtime: CallRealtime | null = null;
 /** Each room connected gets the next number: a room let go of can't move the call any more. */
 let generation = 0;
 let stopDropSounds: ((back: boolean) => void) | null = null;
@@ -231,9 +234,12 @@ export async function joinCall(input: {
   join: CallJoin;
   /** The call's kind, when this phone started it. */
   kind?: string;
+  /** The workspace's realtime connection: the call's media list and room events come over it. */
+  realtime?: CallRealtime | null;
 }) {
   if (current?.callId === input.callId && current.status !== "ended") return;
   if (current) await leaveCall("left");
+  realtime = input.realtime ?? null;
   api = input.calls;
   lastPosted = null;
   startedKind = input.kind ?? null;
@@ -287,8 +293,7 @@ export async function joinCall(input: {
 function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
   const gen = ++generation;
   const live = () => gen === generation && current !== null && current.status !== "ended";
-  const { connectRoom } = require("./room") as typeof import("./room");
-  return connectRoom(join.url, join.token, mic, {
+  const handlers: RoomHandlers = {
     onMembers: (members) => {
       if (!live() || !current) return;
       const mine = members.find((m) => m.identity === current?.me);
@@ -317,7 +322,28 @@ function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
     onMicOff: () => {
       if (live()) set({ mic: false });
     },
-  });
+  };
+  const call = current;
+  const calls = api;
+  if (isSfuJoin(join)) {
+    if (!call || !calls) return Promise.reject(new Error("no call to connect"));
+    const { connectSfuRoom } = require("./room-sfu") as typeof import("./room-sfu");
+    return connectSfuRoom(
+      {
+        join,
+        callId: call.callId,
+        channelId: call.channelId,
+        me: call.me,
+        mic,
+        media: (req) => calls.media(call.orgId, call.callId, req),
+        refresh: () => calls.token(call.orgId, call.callId),
+        realtime,
+      },
+      handlers,
+    );
+  }
+  const { connectRoom } = require("./room") as typeof import("./room");
+  return connectRoom(join.url, join.token, mic, handlers);
 }
 
 function onRoomStatus(status: "connected" | "reconnecting" | "lost" | "gone" | "ended") {
@@ -530,3 +556,6 @@ export function silence(identity: string, on: boolean) {
 
 /** A person's camera (or this phone's own) to draw in a tile. */
 export const videoOf = (identity: string) => room?.videoOf(identity) ?? null;
+
+/** A tile shows this person's camera at `width`; the returned function says it stopped. */
+export const watchVideo = (identity: string, width: number) => room?.watch(identity, width) ?? (() => undefined);

@@ -6,6 +6,8 @@ import type {
   CallPresence,
   CallStart,
   CallView,
+  MediaRequest,
+  MediaResponse,
   TranscriptItem,
   VoiceOption,
 } from "./types";
@@ -25,6 +27,8 @@ export interface CallsApi {
   activity(orgId: string, callId: string): Promise<void>;
   /** This phone's microphone, camera and screen now, for the sidebars of people outside the call. */
   marks(orgId: string, callId: string, media: CallMedia): Promise<void>;
+  /** This device's media signaling for a call it is in (offers, answers, subscriptions, its state). */
+  media(orgId: string, callId: string, req: MediaRequest): Promise<MediaResponse>;
   addAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   /** Rings a person into the call on every device of theirs. */
   invitePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
@@ -61,6 +65,7 @@ export function callsOver(request: Requester, base: string): CallsApi {
     decline: (orgId, callId) => request(`${call(orgId, callId)}/decline`, { method: "POST", json: {} }),
     activity: (orgId, callId) => request(`${call(orgId, callId)}/activity`, { method: "POST", json: {} }),
     marks: (orgId, callId, media) => request(`${call(orgId, callId)}/marks`, { method: "POST", json: media }),
+    media: (orgId, callId, req) => request(`${call(orgId, callId)}/media`, { method: "POST", json: req }),
     addAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents`, { method: "POST", json: { agentId } }),
     invitePerson: (orgId, callId, userId) =>
