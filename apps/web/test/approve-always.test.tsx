@@ -213,6 +213,29 @@ describe("Aprovar sempre on a request", () => {
     expect((await cardItems(card()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
   });
 
+  test("a card read before its agent was set to always ask elsewhere: the server refuses, and the card reads why", async () => {
+    const state = withComposio();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
+    // Set to always ask in another tab, and nothing told this one yet: it still offers it.
+    Object.assign(state.agents.find((a) => a.id === ADA_ID) ?? {}, { approvalsLevel: "always" });
+    await pickCard(card(), "Aprovar sempre");
+    expect(screen().getByRole("alert").textContent).toContain(
+      "Este pedido não pode ser aprovado para sempre. Aprove só este.",
+    );
+    // Nothing approved: the card still waits, read again, and its ⋯ says why.
+    expect(approveCalls(state)).toEqual([]);
+    expect(state.approvals.find((a) => a.id === "ap-merge")?.status).toBe("pending");
+    expect(within(card()).getByRole("button", { name: "Recusar" })).toBeTruthy();
+    expect((await cardItems(card()))[0]).toEqual({
+      name: "Aprovar sempre",
+      description: "Ada está em Sempre perguntar.",
+      hint: null,
+      faint: true,
+    });
+  });
+
   test("a request that names who decides it: faint for the rest, with who may", async () => {
     const state = withComposio();
     const [first] = state.approvals;
