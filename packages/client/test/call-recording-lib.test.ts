@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallRecording, callRecordingEventOf, callRecordingUpdateOf } from "../src/calls/events";
 import { callKeys } from "../src/calls/queries";
+import { createRecorderClient, RECORDER_STOP, RecorderRefused } from "../src/calls/recorder";
 import type { CallView } from "../src/calls/types";
 import {
   callRecapOf,
@@ -107,12 +108,40 @@ describe("call recordings on the client", () => {
   });
 
   test("broken events are none", () => {
-    expect(callRecordingEventOf({ ...event("started", "recording"), change: "paused" })).toBeNull();
+    const paused = { ...event("started", "recording"), change: "paused" };
+    expect(callRecordingEventOf(paused)).toBeNull();
     expect(callRecordingEventOf({ ...event("started", "nope") })).toBeNull();
     expect(callRecordingEventOf({ type: "call.updated" })).toBeNull();
-    expect(
-      callRecordingUpdateOf({ type: "call_recording.updated", channelId: "ch1", messageId: "m1", recording: card })
-        ?.recording.state,
-    ).toBe("ready");
+    const updated = { type: "call_recording.updated", channelId: "ch1", messageId: "m1", recording: card };
+    expect(callRecordingUpdateOf(updated)?.recording.state).toBe("ready");
+  });
+});
+
+describe("the recording view's client", () => {
+  test("only the recorder's routes, with its token and no cookie; anything else is refused before the network", async () => {
+    const sent: { url: string; init: RequestInit }[] = [];
+    const client = createRecorderClient("rec.secret", async (url, init) => {
+      sent.push({ url, init });
+      return new Response(JSON.stringify({ recordingId: "r1" }), { status: 200 });
+    });
+    expect((await client.session()).recordingId).toBe("r1");
+    expect(sent[0]?.url).toBe("/api/recorder/v1/session");
+    expect(new Headers(sent[0]?.init.headers).get("authorization")).toBe("Bearer rec.secret");
+    expect(sent[0]?.init.credentials).toBe("omit");
+    await expect(client.fetch("/api/app/me", {})).rejects.toBeInstanceOf(RecorderRefused);
+    await expect(client.fetch("/api/recorder/v1/../app/me", {})).rejects.toBeInstanceOf(RecorderRefused);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("the events: each data line's event, in order, and a stop", async () => {
+    const body = 'data: {"type":"call.updated","call":{"id":"c1"}}\n\n: ping\n\ndata: {"type":"recorder.stop"}\n\n';
+    const stop = new AbortController();
+    const seen: string[] = [];
+    const client = createRecorderClient("t", async () => new Response(body, { status: 200 }));
+    await client.events((e) => {
+      seen.push(e.type);
+      if (e.type === RECORDER_STOP) stop.abort();
+    }, stop.signal);
+    expect(seen).toEqual(["call.updated", "recorder.stop"]);
   });
 });
