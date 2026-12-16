@@ -81,7 +81,16 @@ const Speech = z
   });
 
 export const VoiceEventSchema = z
-  .discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished, Media, Speech])
+  .discriminatedUnion("type", [
+    Participant,
+    AgentState,
+    Activity,
+    Utterances,
+    TranscriptClosed,
+    RoomFinished,
+    Media,
+    Speech,
+  ])
   .openapi("VoiceEvent");
 
 const AgentIdentity = z.string().regex(/^a:[A-Za-z0-9_-]{1,64}$/);
