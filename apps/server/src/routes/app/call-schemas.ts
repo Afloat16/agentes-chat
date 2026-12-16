@@ -54,19 +54,28 @@ export const CallJoin = z
       "through `POST /calls/{callId}/media`.",
   });
 
+/** The voice service's own cap (48 KiB), so a description core lets through is never refused there. */
+const SDP_MAX = 48 * 1024;
 const sdp = <T extends "offer" | "answer">(type: T) =>
-  z.object({ type: z.literal(type), sdp: z.string().min(1).max(48_000) });
-const AnySdp = z.object({ type: z.enum(["offer", "answer"]), sdp: z.string().max(48_000) });
+  z.object({ type: z.literal(type), sdp: z.string().min(1).max(SDP_MAX) });
+const AnySdp = z.object({ type: z.enum(["offer", "answer"]), sdp: z.string().max(SDP_MAX) });
 const TrackName = z.enum(["mic", "camera", "screen"]);
 const Layer = z.enum(["f", "h", "q"]);
-const Mid = z.string().min(1).max(16);
+const Mid = z.string().min(1).max(32);
 const SessionId = z.string().min(1).max(128);
 const Identity = z.string().regex(/^[ua]:[A-Za-z0-9_-]{1,64}$/);
 const Published = z.object({ mid: Mid, name: TrackName, layers: z.array(Layer).max(3).optional() });
 
 export const CallMediaRequest = z
   .discriminatedUnion("op", [
-    z.object({ op: z.literal("open"), offer: sdp("offer").optional(), tracks: z.array(Published).max(3).optional() }),
+    z.object({
+      op: z.literal("open"),
+      sessionId: SessionId.optional().openapi({
+        description: "The session this device is rebuilding. Leave it out when the device joins.",
+      }),
+      offer: sdp("offer").optional(),
+      tracks: z.array(Published).max(3).optional(),
+    }),
     z.object({
       op: z.literal("publish"),
       sessionId: SessionId,

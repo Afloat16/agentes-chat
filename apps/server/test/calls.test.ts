@@ -108,7 +108,7 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   const huge = await media(owner, {
     op: "answer",
     sessionId: body.sessionId,
-    answer: { type: "answer", sdp: "x".repeat(48_001) },
+    answer: { type: "answer", sdp: "x".repeat(48 * 1024 + 1) },
   });
   expect(huge.status).toBe(400);
   const wrongType = await media(owner, { op: "answer", sessionId: body.sessionId, answer: offer });

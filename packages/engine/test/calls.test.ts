@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createFakeVoiceService, type FakeVoiceService, userTopic } from "@agenteschat/adapters";
+import { createFakeVoiceService, type FakeVoiceService, userTopic, VoiceServiceError } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
@@ -174,6 +174,53 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
   await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
     code: "call.ended",
   });
+});
+
+test("an sfu call: a person's newer device takes the seat, and the older one is told so instead of taking it back", async () => {
+  voice.joinKind = "sfu";
+  const room = await channel("standup-devices");
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const step = (request: Parameters<typeof callMedia>[4]) => callMedia(calls, f.owner.id, f.org.id, call.id, request);
+  const web = await step({ op: "open" });
+  const phone = await step({ op: "open" });
+  if (web.op !== "open" || phone.op !== "open") throw new Error("expected open");
+  const heartbeat = { mic: true, camera: false, screen: false };
+  await expect(step({ op: "state", sessionId: web.sessionId, ...heartbeat })).rejects.toMatchObject({
+    code: "call.media_replaced",
+  });
+  await expect(step({ op: "open", sessionId: web.sessionId })).rejects.toMatchObject({ code: "call.media_replaced" });
+  // The phone rebuilding its own session keeps it.
+  const rebuilt = await step({ op: "open", sessionId: phone.sessionId });
+  if (rebuilt.op !== "open") throw new Error("expected open");
+  expect((await step({ op: "state", sessionId: rebuilt.sessionId, ...heartbeat })).op).toBe("state");
+});
+
+test("an sfu call: a full call and a failing media server have their own codes; a leave never waits on the service", async () => {
+  voice.joinKind = "sfu";
+  const room = await channel("standup-codes");
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const real = voice.media;
+  try {
+    voice.media = async () => {
+      throw new VoiceServiceError("full", 409, "call_full");
+    };
+    await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
+      code: "call.media_full",
+    });
+    voice.media = async () => {
+      throw new VoiceServiceError("down", 502, "media_server");
+    };
+    // Not a refusal: the HTTP layer answers 503 `call.service_down` and the device rebuilds.
+    await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toBeInstanceOf(
+      VoiceServiceError,
+    );
+    voice.media = () => new Promise(() => {});
+    await leaveCall(calls, f.owner.id, f.org.id, call.id);
+  } finally {
+    voice.media = real;
+  }
+  const [row] = await f.db.select({ state: schema.calls.state }).from(schema.calls).where(eq(schema.calls.id, call.id));
+  expect(row?.state).toBe("ended");
 });
 
 test("media lists and the agents' live events reach only the people in the call", async () => {

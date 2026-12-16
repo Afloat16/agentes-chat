@@ -705,6 +705,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /channels/:channelId/voice": GAP_STEP,
   "POST /channels/:channelId/call": AT_THE_DEVICE,
   "POST /calls/:callId/token": AT_THE_DEVICE,
+  "POST /calls/:callId/media": AT_THE_DEVICE,
   "POST /calls/:callId/leave": AT_THE_DEVICE,
   "POST /calls/:callId/decline": AT_THE_DEVICE,
   "POST /calls/:callId/activity": AT_THE_DEVICE,

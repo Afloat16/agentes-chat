@@ -358,8 +358,9 @@ async function peopleIn(db: Executor, callId: string) {
 export async function leaveCall(deps: CallsDeps, userId: string, orgId: string, callId: string) {
   const { call } = await callFor(deps, userId, orgId, callId);
   if (call.state !== "live") return;
-  // Their devices leave the media server too (`sfu` calls); best effort, the call's end closes everything anyway.
-  await deps.voice
+  // Their devices leave the media server too (`sfu` calls). Not awaited: the leave never waits on the voice service,
+  // and the call's end or the service's 30 s presence window closes the session anyway.
+  void deps.voice
     .media(call.orgId, call.id, {
       identity: `u:${userId}`,
       name: "",

@@ -35,10 +35,17 @@ export async function callMedia(
   } catch (error) {
     if (!(error instanceof VoiceServiceError)) throw error;
     if (error.status === 404) throw new ConflictError("The call's media was reset, reconnecting", "call.media_gone");
+    if (error.code === "media_replaced") {
+      throw new ConflictError("You joined this call from another device", "call.media_replaced");
+    }
+    if (error.code === "call_full") {
+      throw new ConflictError("This call has as many people as it can take", "call.media_full");
+    }
     if (error.status === 409) throw new ConflictError("Another media step is still running", "call.media_busy");
     if (error.status >= 400 && error.status < 500) {
       throw new ValidationError("The media server refused this step", "call.media_refused");
     }
+    // The service or its media server failed (5xx) or is unreachable: `call.service_down`, the device rebuilds.
     throw error;
   }
 }

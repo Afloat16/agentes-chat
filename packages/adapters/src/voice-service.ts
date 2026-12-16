@@ -31,7 +31,13 @@ export type CallMediaList = { version: number; members: string[]; tracks: CallTr
 
 /** One step of a device's media session (`sfu` joins). Each device runs them one at a time. */
 export type MediaRequest =
-  | { op: "open"; offer?: Sdp; tracks?: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | {
+      op: "open";
+      /** The session this device is rebuilding: if another device of the person took the seat, `media_replaced`. */
+      sessionId?: string;
+      offer?: Sdp;
+      tracks?: { mid: string; name: TrackName; layers?: Layer[] }[];
+    }
   | { op: "publish"; sessionId: string; offer: Sdp; tracks: { mid: string; name: TrackName; layers?: Layer[] }[] }
   | { op: "unpublish"; sessionId: string; offer: Sdp; mids: string[] }
   | { op: "subscribe"; sessionId: string; tracks: { identity: string; name: TrackName; layer?: Layer }[] }
@@ -93,6 +99,8 @@ export class VoiceServiceError extends Error {
     message: string,
     /** The service's HTTP status; 0 when it couldn't be reached. */
     readonly status: number,
+    /** The service's own word for a refusal (`{"error": code}`), when it gave one. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "VoiceServiceError";
@@ -179,7 +187,11 @@ export function createVoiceService(options: {
     init: { orgId?: string; body?: unknown; retry?: boolean } = {},
   ): Promise<T> {
     const res = await send(method, path, init);
-    if (!res.ok) throw new VoiceServiceError(`voice service ${method} ${path}: ${res.status}`, res.status);
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      const code = typeof body?.error === "string" ? body.error : undefined;
+      throw new VoiceServiceError(`voice service ${method} ${path}: ${res.status}`, res.status, code);
+    }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
@@ -256,7 +268,13 @@ export type FakeVoiceService = VoiceService & {
   mediaLists: Map<string, CallMediaList>;
 };
 
-type FakeMediaRoom = { list: CallMediaList; sessions: Map<string, string>; mids: Map<string, TrackName> };
+type FakeMediaRoom = {
+  list: CallMediaList;
+  sessions: Map<string, string>;
+  mids: Map<string, TrackName>;
+  /** Sessions another device of the same person took over. */
+  replaced: Set<string>;
+};
 
 const FAKE_ANSWER: Sdp = { type: "answer", sdp: "v=0 fake answer" };
 const FAKE_OFFER: Sdp = { type: "offer", sdp: "v=0 fake offer" };
@@ -287,7 +305,10 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
       list.tracks = list.tracks.filter((t) => t.identity !== identity);
   };
   const mine = [...room.sessions].filter(([, who]) => who === identity).map(([sid]) => sid);
+  const replaced = () => new VoiceServiceError("taken over by another device", 409, "media_replaced");
   if (req.op === "open") {
+    if (req.sessionId && room.replaced.has(req.sessionId)) throw replaced();
+    for (const sid of mine) if (sid !== req.sessionId) room.replaced.add(sid);
     drop(mine);
     const sessionId = `fake-session-${crypto.randomUUID()}`;
     room.sessions.set(sessionId, identity);
@@ -300,7 +321,10 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
     changed();
     return { op: "close" };
   }
-  if (!mine.includes(req.sessionId)) throw new VoiceServiceError("no such media session", 404);
+  if (!mine.includes(req.sessionId)) {
+    if (room.replaced.has(req.sessionId)) throw replaced();
+    throw new VoiceServiceError("no such media session", 404, "media_gone");
+  }
   switch (req.op) {
     case "publish":
       publish(req.tracks);
@@ -384,7 +408,12 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
       fake.mediaSteps.push({ callId, identity: input.identity, op: input.request.op });
       let room = rooms.get(callId);
       if (!room) {
-        room = { list: { version: 0, members: [], tracks: [] }, sessions: new Map(), mids: new Map() };
+        room = {
+          list: { version: 0, members: [], tracks: [] },
+          sessions: new Map(),
+          mids: new Map(),
+          replaced: new Set(),
+        };
         rooms.set(callId, room);
         fake.mediaLists.set(callId, room.list);
       }
