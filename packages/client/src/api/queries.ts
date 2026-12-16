@@ -10276,11 +10276,13 @@ export function useGifSearch(
 
 /** How long a link's card is kept by the app: the server keeps it a day, and a page's words rarely change. */
 const LINK_PREVIEW_KEPT_MS = 60 * 60_000;
+/** A card refused for asking too fast (429) is asked once more, past the server's minute (`LINK_PREVIEWS_PER_PERSON`). */
+const LINK_PREVIEW_RETRY_MS = 60_000;
 
 /**
  * The card of an address in a message (ADR 0278), read through our server; null while it comes, when there is nothing
- * to show, and where this server has no previews. Asked once an hour at most per address and message, never again on a
- * refusal.
+ * to show, and where this server has no previews. Asked once an hour at most per address and message; a refusal for
+ * asking too fast once more a minute later, any other never again.
  */
 export function useLinkPreview(orgId: string | null | undefined, url: string, messageId: string): LinkPreview | null {
   const api = useApi();
@@ -10290,7 +10292,11 @@ export function useLinkPreview(orgId: string | null | undefined, url: string, me
     enabled: Boolean(orgId && api.links),
     staleTime: LINK_PREVIEW_KEPT_MS,
     gcTime: LINK_PREVIEW_KEPT_MS,
-    retry: false,
+    retry: (failures, error) => failures < 1 && error instanceof ApiError && error.status === 429,
+    retryDelay: LINK_PREVIEW_RETRY_MS,
+    // Not each time the card mounts again either: a conversation the pool shows again mounts its effects again, and a
+    // card refused for asking too fast was asked again with every other card in it, to be refused again.
+    retryOnMount: false,
     refetchOnWindowFocus: false,
     // A card that doesn't come is no error the person needs to see.
     meta: { quiet: true },

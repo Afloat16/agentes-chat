@@ -41,7 +41,17 @@ import {
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { stopVoicePlayback } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
 import { useRealtimeConnection } from "@/realtime/context";
@@ -73,10 +83,43 @@ export interface CallsValue {
   /** Shows a participant's camera or screen (from the room), or nothing yet. */
   attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
   level(identity: string): { current: number };
-  /** Conversations on screen now that show their call (the small window shows only away from them). */
-  shown: string[];
+  /** Conversations on screen now that show their call (the small window shows only away from them): `useCallShown`. */
+  shown: ShownCalls;
   /** A conversation's call is on screen until the returned cleanup. */
   markShown(channelId: string): () => void;
+}
+
+/**
+ * The conversations on screen that show their call, a store of its own and not state in the context's value: one comes
+ * into view or leaves with every switch between conversations, and a new value there would have every reader of the
+ * calls drawn again, the whole workspace's tree walked to find them.
+ */
+interface ShownCalls {
+  has(channelId: string): boolean;
+  subscribe(listener: () => void): () => void;
+}
+
+function createShownCalls(): ShownCalls & { mark(channelId: string): () => void } {
+  let list: string[] = [];
+  const listeners = new Set<() => void>();
+  const changed = (next: string[]) => {
+    list = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    has: (channelId) => list.includes(channelId),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    mark: (channelId) => {
+      changed([...list, channelId]);
+      return () => {
+        const i = list.indexOf(channelId);
+        if (i >= 0) changed([...list.slice(0, i), ...list.slice(i + 1)]);
+      };
+    },
+  };
 }
 
 const CallsContext = createContext<CallsValue | null>(null);
@@ -93,6 +136,14 @@ export function useCallState<T>(select: (s: CallSnapshot) => T): T {
 
 /** Whether this tab is in a call: the voice-note recorder steps aside meanwhile (one owner of the mic). */
 export const useInCall = () => useCallState((s) => s.callId !== null);
+
+const NONE_SHOWN: ShownCalls = { has: () => false, subscribe: () => () => {} };
+
+/** Whether a conversation on screen shows the call of `channelId` now (`markShown`). */
+export function useCallShown(channelId: string | null): boolean {
+  const shown = useCalls()?.shown ?? NONE_SHOWN;
+  return useSyncExternalStore(shown.subscribe, () => channelId !== null && shown.has(channelId));
+}
 
 const problemOf = (error: unknown): CallProblem =>
   error instanceof CallMediaError
@@ -130,15 +181,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const clientId = useMemo(tabId, []);
   const me = `u:${useOrg().me.user.id}`;
   const [ringing, setRinging] = useState<CallRinging | null>(null);
-  const [shown, setShown] = useState<string[]>([]);
-  const markShown = useCallback((channelId: string) => {
-    setShown((list) => [...list, channelId]);
-    return () =>
-      setShown((list) => {
-        const i = list.indexOf(channelId);
-        return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1)];
-      });
-  }, []);
+  const shown = useMemo(createShownCalls, []);
+  const markShown = shown.mark;
 
   const postActivity = useCallback(
     (force = false) => {
