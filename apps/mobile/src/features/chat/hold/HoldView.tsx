@@ -816,14 +816,20 @@ function MenuRow({
         ) : item.icon ? (
           <Icon name={item.icon} size={MENU.icon} color={ANDROID && !item.danger ? colors.muted : ink} />
         ) : null}
+        {/* Its own width, not the card's: the card is as wide as its widest row, as the system's menus are (a label
+            that grew would stretch every card to the widest it may be). */}
         <Text
           variant={ANDROID ? "label" : "body"}
           maxFontSizeMultiplier={CHROME_MAX_SCALE}
-          style={[styles.grow, { color: ink }, strong ? styles.strong : null]}
+          style={[styles.label, { color: ink }, strong ? styles.strong : null]}
         >
           {item.label}
         </Text>
-        {trailing ? <Icon name={trailing} size={ANDROID ? 24 : 16} color={colors.faint} /> : null}
+        {trailing ? (
+          <View style={styles.end}>
+            <Icon name={trailing} size={ANDROID ? 24 : 16} color={colors.faint} />
+          </View>
+        ) : null}
       </RowPressable>
     </View>
   );
@@ -899,7 +905,8 @@ const styles = StyleSheet.create({
   card: { overflow: "hidden", flexShrink: 1 },
   shrink: { flexShrink: 1 },
   row: { flexDirection: "row", alignItems: "center" },
-  grow: { flex: 1 },
+  label: { flexShrink: 1 },
+  end: { marginStart: "auto" },
   strong: { fontWeight: "600" },
   preview: {
     borderRadius: 18,
