@@ -2,6 +2,7 @@ import {
   ApiError,
   applyCallEvent,
   type CallRinging,
+  callEndedIn,
   callKeys,
   callRingEndedOf,
   callRingingOf,
@@ -187,6 +188,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
           callId: call.id,
           identity: me,
           media: (request) => api.calls.media(orgId, call.id, request),
+          refresh: () => api.calls.token(orgId, call.id),
           events: (listener) => {
             callEvents.add(listener);
             return () => void callEvents.delete(listener);
@@ -199,7 +201,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
               })),
             caption: (caption) => store.set((s) => ({ captions: withCaption(s.captions, caption) })),
             status: (status) => {
-              if (status === "ended") finish("ended");
+              // Moved: my newer device has the call, so no leave from here (it would take it from that device).
+              if (status === "ended" || status === "moved") finish("ended");
               else store.set({ status });
             },
             speaking: () => {
@@ -298,6 +301,15 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     store.set({ idle: "active" });
     postActivity(true);
   }, [postActivity, store]);
+
+  // The call ended for everyone: said on its conversation's topic, which this device follows while it is in the call.
+  const callChannel = useCallSnapshot(store, (s) => (s.callId ? s.channelId : null));
+  useEffect(() => {
+    if (!connection || !callId || !callChannel) return;
+    return connection.subscribe(callChannel, (event) => {
+      if (callEndedIn(event, callId) && store.get().callId === callId) finish("ended");
+    });
+  }, [callChannel, callId, connection, finish, store]);
 
   // Calls ringing me, and the workspace's id-free `calls.changed` for the sidebar's rosters.
   useEffect(() => {

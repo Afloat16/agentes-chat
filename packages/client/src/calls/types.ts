@@ -88,7 +88,13 @@ export interface CallMediaList {
 }
 
 export type MediaRequest =
-  | { op: "open"; offer?: Sdp; tracks?: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | {
+      op: "open";
+      /** The session this device is rebuilding: if the person's other device took the call, `call.media_replaced`. */
+      sessionId?: string;
+      offer?: Sdp;
+      tracks?: { mid: string; name: TrackName; layers?: Layer[] }[];
+    }
   | { op: "publish"; sessionId: string; offer: Sdp; tracks: { mid: string; name: TrackName; layers?: Layer[] }[] }
   | { op: "unpublish"; sessionId: string; offer: Sdp; mids: string[] }
   | { op: "subscribe"; sessionId: string; tracks: { identity: string; name: TrackName; layer?: Layer }[] }

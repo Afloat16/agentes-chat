@@ -48,7 +48,7 @@ type View = { el: HTMLVideoElement; layer: "f" | "h" | "q"; show(): void };
  * Same `CallMedia` as the room one, so the call's screens don't know which it is.
  */
 export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): Promise<CallMedia> {
-  const { on, identity, callId } = options;
+  const { on, identity, callId, refresh } = options;
   let list: CallMediaList = { version: -1, members: [], tracks: [] };
   let session: SfuSession<MediaStreamTrack> | null = null;
   let leaving = false;
@@ -225,6 +225,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         media: options.media,
         createPeer: (iceServers) => new RTCPeerConnection({ iceServers }) as unknown as SfuPeer<MediaStreamTrack>,
         iceServers: join.iceServers,
+        expiresAt: join.expiresAt,
+        ...(refresh ? { refresh: () => freshIce(refresh) } : {}),
         identity,
       },
       { mic: local.mic ?? null },
@@ -252,7 +254,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     else for (const v of views.get(key) ?? []) v.show();
   });
   s.onStatus((status) => {
-    if (status === "ended") {
+    if (status === "ended" || status === "moved") {
       if (leaving) return;
       cleanup();
     }
@@ -385,4 +387,11 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       void s.close();
     },
   };
+}
+
+/** A new join's ICE servers; the call can't change its media kind under a device, so any other kind is a failure. */
+async function freshIce(refresh: NonNullable<CallMediaOptions["refresh"]>) {
+  const join = await refresh();
+  if (join.kind !== "sfu") throw new Error("the call's join changed kind");
+  return { iceServers: join.iceServers, expiresAt: join.expiresAt };
 }

@@ -15,8 +15,11 @@ export interface CallMediaHandlers {
   members(list: CallMember[]): void;
   face(identity: string, event: FaceEvent): void;
   caption(caption: Caption): void;
-  /** The media connection dropped and is coming back, came back, or ended (the room closed, or I was removed). */
-  status(status: "reconnecting" | "connected" | "ended"): void;
+  /**
+   * The media connection dropped and is coming back, came back, or ended (the room closed, or I was removed). `moved`:
+   * my other device took my seat.
+   */
+  status(status: "reconnecting" | "connected" | "ended" | "moved"): void;
   /** I am speaking (for idle auto-end). */
   speaking(): void;
 }
@@ -39,6 +42,8 @@ export interface CallMediaOptions {
   identity: string;
   /** `POST …/calls/{callId}/media` (signaling for an `sfu` join). */
   media(request: MediaRequest): Promise<MediaResponse>;
+  /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
+  refresh?(): Promise<CallJoin>;
   /** My user events (`call.media`, `call.room` among them); returns the unsubscribe. */
   events(listener: (event: { type: string }) => void): () => void;
 }

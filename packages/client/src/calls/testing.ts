@@ -14,6 +14,8 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
   iceGatheringState = "complete";
   connectionState = "new";
   closed = false;
+  /** Every `setConfiguration`, newest last. */
+  configured: unknown[] = [];
   transceivers: (SfuTransceiver<T> & { mid: string | null; stopped: boolean; sent: T | null })[] = [];
   private nextMid = 0;
   private listeners = new Map<string, Set<() => void>>();
@@ -70,6 +72,9 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
   removeEventListener(type: string, cb: () => void) {
     this.listeners.get(type)?.delete(cb);
   }
+  setConfiguration(configuration: unknown) {
+    this.configured.push(configuration);
+  }
   setConnection(state: string) {
     this.connectionState = state;
     for (const cb of this.listeners.get("connectionstatechange") ?? []) cb();
@@ -96,6 +101,8 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
     overlapped: false,
     nextMid: 100,
     failNext: null as null | { op: string; code: string },
+    /** The next subscribe's tracks fail on the media server (a track it doesn't know yet). */
+    failTracks: false,
     list(): CallMediaList {
       return {
         version: s.version,
@@ -127,6 +134,14 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
         case "unpublish":
           return { op: req.op, answer: { type: "answer", sdp: "sfu-answer" } };
         case "subscribe": {
+          if (s.failTracks) {
+            s.failTracks = false;
+            return {
+              op: "subscribe",
+              offer: null,
+              tracks: req.tracks.map((t) => ({ ...t, mid: null, error: "media_server" })),
+            };
+          }
           const tracks = req.tracks.map((t) => ({ ...t, mid: String(s.nextMid++) }));
           return {
             op: "subscribe",

@@ -8,6 +8,7 @@ import { formatTime } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
+import { fakeSockets } from "./fake-socket";
 import { type FakeRoom, fakeVoiceCalls } from "./fakes/calls";
 import { renderApp, screen, settle } from "./render";
 
@@ -92,6 +93,27 @@ describe("calls in a conversation", () => {
     await click(within(room).getByRole("button", { name: "Sair" }));
     expect(screen().getByText("Você saiu da chamada.")).toBeTruthy();
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
+  });
+
+  test("the call ending for everyone ends it here too, from its conversation's events", async () => {
+    const state = withCall(seedState());
+    const sockets = fakeSockets();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state), createSocket: sockets.factory });
+    await settle(6);
+    await act(async () => sockets.last().open());
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(stage()).toBeTruthy();
+    const call = state.voiceCalls?.live[0];
+    if (!call) throw new Error("no call");
+    const ended = { ...call, state: "ended" as const, endedAt: NOW.toISOString(), endReason: "empty" as const };
+    await act(async () =>
+      sockets
+        .last()
+        .push({ type: "event", channelId: ENG_ID, event: { type: "call.ended", channelId: ENG_ID, call: ended } }),
+    );
+    await settle(6);
+    expect(screen().getByText("A chamada terminou.")).toBeTruthy();
+    expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);
   });
 
   test("captions turned off and back on open on the newest line", async () => {

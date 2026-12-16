@@ -22,6 +22,7 @@ export interface SfuTransceiver<T> {
   readonly mid: string | null;
   readonly receiver: { readonly track: T };
   stop(): void;
+  setCodecPreferences?(codecs: { mimeType: string }[]): void;
 }
 
 /** The part of `RTCPeerConnection` used here (the browser's and the phone's both fit). */
@@ -35,6 +36,7 @@ export interface SfuPeer<T> {
   createAnswer(): Promise<{ type: string; sdp?: string }>;
   setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
   setRemoteDescription(description: Sdp): Promise<void>;
+  setConfiguration?(configuration: { iceServers: IceServers }): void;
   addEventListener(type: "connectionstatechange" | "icegatheringstatechange", listener: () => void): void;
   removeEventListener(type: "connectionstatechange" | "icegatheringstatechange", listener: () => void): void;
   close(): void;
@@ -45,13 +47,18 @@ export interface SfuDeps<T extends SfuTrack> {
   media(request: MediaRequest): Promise<MediaResponse>;
   createPeer(iceServers: IceServers): SfuPeer<T>;
   iceServers: IceServers;
+  /** When `iceServers`' credentials expire (ISO time); they are asked again through `refresh` before then. */
+  expiresAt?: string;
+  /** A new join's ICE servers (`POST …/calls/{callId}/token`): before the old ones expire, and when the voice service lost the session. */
+  refresh?(): Promise<{ iceServers: IceServers; expiresAt: string }>;
   /** My identity (`u:<userId>`): my own tracks are never subscribed back. */
   identity: string;
   /** How long to gather ICE candidates before sending a description (the route takes no trickled ones). */
   gatherMs?: number;
 }
 
-export type SfuStatus = "connected" | "reconnecting" | "ended";
+/** `moved`: the same person's newer device took the call, so this one stopped. */
+export type SfuStatus = "connected" | "reconnecting" | "ended" | "moved";
 
 export interface SfuSession<T extends SfuTrack> {
   readonly sessionId: string;
@@ -74,8 +81,13 @@ export interface SfuSession<T extends SfuTrack> {
 const HEARTBEAT_MS = 10_000;
 /** A connection that dropped gets this long to come back by itself before the session is rebuilt. */
 const DROP_GRACE_MS = 5_000;
-const ENDED = new Set(["call.ended", "call.not_found", "call.not_in"]);
+const ENDED = new Set(["call.ended", "call.not_found", "call.not_in", "call.media_full"]);
 const GONE = "call.media_gone";
+const REPLACED = "call.media_replaced";
+/** New ICE credentials this long before the old ones expire. */
+const ICE_EARLY_MS = 10 * 60_000;
+/** A subscription the media server failed (a track it doesn't know yet) is asked again after this, doubling. */
+const SUB_RETRY_MS = 500;
 
 const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
 const keyOf = (identity: string, name: TrackName) => `${identity}\n${name}`;
@@ -124,6 +136,10 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
   let syncQueued = false;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let iceTimer: ReturnType<typeof setTimeout> | undefined;
+  let subTimer: ReturnType<typeof setTimeout> | undefined;
+  let subTries = 0;
+  let ice = { iceServers: deps.iceServers, expiresAt: deps.expiresAt ? Date.parse(deps.expiresAt) : Number.NaN };
   if (first.mic) published.set("mic", { track: first.mic, transceiver: null });
 
   let chain: Promise<unknown> = Promise.resolve();
@@ -173,6 +189,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
       direction: "sendonly",
       ...(p.layers ? { sendEncodings: p.layers } : {}),
     });
+    if (p.track.kind === "video") preferVp8(p.transceiver);
     return p.transceiver;
   };
 
@@ -209,16 +226,19 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
   };
 
   const openSession = async () => {
-    const next = deps.createPeer(deps.iceServers);
+    const next = deps.createPeer(ice.iceServers);
     next.addEventListener("connectionstatechange", onConnection);
     pc = next;
     const mine = [...published];
     for (const [, p] of mine) addTo(next, p);
-    let request: MediaRequest = { op: "open" };
+    // A rebuild names the session it replaces: if my other device took the call meanwhile, it says so.
+    const replaces = sessionId ? { sessionId } : {};
+    let request: MediaRequest = { op: "open", ...replaces };
     if (mine.length) {
       const offer = await offerOf(next);
       request = {
         op: "open",
+        ...replaces,
         offer,
         tracks: mine.map(([name, p]) => ({
           mid: p.transceiver?.mid ?? "",
@@ -274,6 +294,11 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
       tracks: add.map((w) => ({ identity: w.identity, name: w.name, ...(w.layer ? { layer: w.layer } : {}) })),
     })) as Extract<MediaResponse, { op: "subscribe" }>;
     const fresh: Sub[] = [];
+    // A track the media server doesn't know yet (an agent's, just announced) is asked again shortly, not at the next list.
+    if (res.tracks.some((t) => !t.mid && t.error !== "not_found")) {
+      clearTimeout(subTimer);
+      subTimer = setTimeout(scheduleSync, Math.min(SUB_RETRY_MS * 2 ** subTries++, 10_000));
+    } else subTries = 0;
     for (const t of res.tracks) {
       const w = want.get(keyOf(t.identity, t.name));
       if (!t.mid || !w) continue;
@@ -294,21 +319,53 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     }
   };
 
-  const end = () => {
+  const end = (why: "ended" | "moved" = "ended") => {
     if (closed) return;
     closed = true;
     stopTimers();
     pc?.close();
-    status = "ended";
-    statuses.emit("ended");
+    status = why;
+    statuses.emit(why);
+  };
+
+  /** Ends the session when `error` says the call is over for this device; false when it doesn't. */
+  const over = (error: unknown) => {
+    const code = String(codeOf(error));
+    if (code === REPLACED) end("moved");
+    else if (ENDED.has(code)) end();
+    else return false;
+    return true;
   };
 
   /** A step that failed left the session in an unknown state: the call ended, or the session is built again. */
   const failed = (error: unknown) => {
-    if (closed) return;
-    if (ENDED.has(String(codeOf(error)))) end();
-    else rebuild();
+    if (closed || over(error)) return;
+    rebuild(codeOf(error) === GONE);
   };
+
+  /** New ICE servers from a new join; the live connection takes them too, so a long call keeps its relay. */
+  const refreshIce = async () => {
+    if (!deps.refresh) return;
+    const next = await deps.refresh();
+    ice = { iceServers: next.iceServers, expiresAt: Date.parse(next.expiresAt) };
+    try {
+      pc?.setConfiguration?.({ iceServers: ice.iceServers });
+    } catch {
+      // A connection that refuses new servers keeps the old ones; the next rebuild uses the new.
+    }
+    planIce();
+  };
+  function planIce() {
+    clearTimeout(iceTimer);
+    if (!deps.refresh || !Number.isFinite(ice.expiresAt) || closed) return;
+    iceTimer = setTimeout(
+      () =>
+        void refreshIce().catch((error) => {
+          if (!over(error)) iceTimer = setTimeout(planIce, 60_000);
+        }),
+      Math.max(0, ice.expiresAt - ICE_EARLY_MS - Date.now()),
+    );
+  }
 
   const scheduleSync = () => {
     if (syncQueued || closed) return;
@@ -319,7 +376,8 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     }).catch(failed);
   };
 
-  function rebuild() {
+  /** `fresh`: the voice service lost my session (it restarted), so a new join comes first. */
+  function rebuild(fresh = false) {
     if (closed || rebuilding) return;
     rebuilding = true;
     clearTimeout(dropTimer);
@@ -331,6 +389,12 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
         pc?.close();
         pc = null;
         dropSubs();
+        if (fresh || ice.expiresAt - Date.now() < ICE_EARLY_MS) {
+          // A failed join keeps the servers we have, unless it says the call is over for me.
+          await refreshIce().catch((error) => {
+            if (ENDED.has(String(codeOf(error))) || codeOf(error) === REPLACED) throw error;
+          });
+        }
         await openSession();
       }).then(
         () => {
@@ -340,8 +404,8 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
           scheduleSync();
         },
         (error) => {
-          if (closed) return;
-          if (ENDED.has(String(codeOf(error)))) return end();
+          if (closed || over(error)) return;
+          fresh ||= codeOf(error) === GONE;
           retryTimer = setTimeout(() => attempt(n + 1), Math.min(1000 * 2 ** n, 10_000));
         },
       );
@@ -356,9 +420,9 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
       const res = (await deps.media({ op: "state", sessionId, ...state })) as Extract<MediaResponse, { op: "state" }>;
       takeList(res);
     }).catch((error) => {
-      // A heartbeat that didn't arrive is sent again in 10 s; only a lost session or an ended call matter.
+      // A heartbeat that didn't arrive is sent again in 10 s; only a lost or taken session, or an ended call, matter.
       const code = String(codeOf(error));
-      if (ENDED.has(code) || code === GONE) failed(error);
+      if (ENDED.has(code) || code === GONE || code === REPLACED) failed(error);
     });
   };
   const heartbeat = setInterval(sendState, HEARTBEAT_MS);
@@ -366,6 +430,8 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     clearInterval(heartbeat);
     clearTimeout(dropTimer);
     clearTimeout(retryTimer);
+    clearTimeout(iceTimer);
+    clearTimeout(subTimer);
   };
 
   try {
@@ -376,6 +442,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     pc?.close();
     throw error;
   }
+  planIce();
 
   /** Publish and unpublish change the offer: one that fails leaves the connection mid-negotiation, so rebuild. */
   const negotiate = (step: () => Promise<void>) =>
@@ -450,4 +517,21 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
       await deps.media({ op: "close", sessionId: sid }).catch(() => {});
     },
   };
+}
+
+type CodecLike = { mimeType: string };
+
+/** VP8 first in a camera's or screen's offer: every browser and the phones encode it, and simulcast works with it. */
+function preferVp8<T>(transceiver: SfuTransceiver<T>) {
+  const receiver = (
+    globalThis as { RTCRtpReceiver?: { getCapabilities?(kind: string): { codecs: CodecLike[] } | null } }
+  ).RTCRtpReceiver;
+  const codecs = receiver?.getCapabilities?.("video")?.codecs;
+  if (!codecs?.length || !transceiver.setCodecPreferences) return;
+  const vp8 = (c: CodecLike) => c.mimeType.toLowerCase() === "video/vp8";
+  try {
+    transceiver.setCodecPreferences([...codecs.filter(vp8), ...codecs.filter((c) => !vp8(c))]);
+  } catch {
+    // Kept as the browser offers it.
+  }
 }

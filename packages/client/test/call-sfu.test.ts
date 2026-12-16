@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { type CallTrack, openSfu } from "../src/calls";
+import { type CallTrack, openSfu, type SfuDeps } from "../src/calls";
 import { FakePeer, fakeSfuServer, type FakeTrack as Track } from "../src/calls/testing";
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const mic = (): Track => ({ kind: "audio", enabled: true, id: "my-mic" });
 const ME = "u:me";
 
-async function setup(initial: CallTrack[] = [], first: { mic: Track | null } = { mic: mic() }) {
+async function setup(
+  initial: CallTrack[] = [],
+  first: { mic: Track | null } = { mic: mic() },
+  extra: Partial<SfuDeps<Track>> = {},
+) {
   const server = fakeSfuServer(initial);
   const peers: FakePeer<Track>[] = [];
   const got: [string, string, string | null][] = [];
@@ -22,6 +26,7 @@ async function setup(initial: CallTrack[] = [], first: { mic: Track | null } = {
       iceServers: [{ urls: "stun:stun.example.com" }],
       identity: ME,
       gatherMs: 5,
+      ...extra,
     },
     first,
   );
@@ -196,5 +201,77 @@ describe("one device's media through the forwarding unit", () => {
     expect(server.requests.at(-1)).toMatchObject({ op: "publish", tracks: [{ mid: "0", name: "mic" }] });
     await session.close();
     expect(server.requests.at(-1)).toEqual({ op: "close", sessionId: "s1" });
+  });
+
+  test("my newer device took the call: this one stops as moved, and never opens again to take it back", async () => {
+    const { server, peers, statuses, session } = await setup();
+    server.failNext = { op: "state", code: "call.media_replaced" };
+    session.setState({ mic: true, camera: false, screen: false });
+    await settle();
+    expect(statuses).toEqual(["moved"]);
+    expect(server.ops().filter((op) => op === "open")).toHaveLength(1);
+    expect(peers[0]?.closed).toBe(true);
+  });
+
+  test("a rebuild names the session it replaces; a lost one asks for a new join first", async () => {
+    let joins = 0;
+    const refresh = async () => {
+      joins++;
+      return {
+        iceServers: [{ urls: "stun:fresh.example.com" }],
+        expiresAt: new Date(Date.now() + 4 * 3600_000).toISOString(),
+      };
+    };
+    const { server, peers, statuses, session } = await setup([], { mic: mic() }, { refresh });
+    peers[0]?.setConnection("failed");
+    await settle();
+    expect(server.requests.at(-1)).toMatchObject({ op: "open", sessionId: "s1" });
+    expect(joins).toBe(0);
+    server.failNext = { op: "state", code: "call.media_gone" };
+    session.setState({ mic: true, camera: false, screen: false });
+    await settle();
+    expect(joins).toBe(1);
+    expect(server.requests.at(-1)).toMatchObject({ op: "open", sessionId: "s2" });
+    expect(statuses.at(-1)).toBe("connected");
+    await session.close();
+  });
+
+  test("ICE credentials are renewed before they expire, on the live connection too", async () => {
+    let joins = 0;
+    const refresh = async () => {
+      joins++;
+      return {
+        iceServers: [{ urls: "turn:fresh.example.com" }],
+        expiresAt: new Date(Date.now() + 4 * 3600_000).toISOString(),
+      };
+    };
+    const expiresAt = new Date(Date.now() + 10 * 60_000 + 20).toISOString();
+    const { peers, session } = await setup([], { mic: mic() }, { refresh, expiresAt });
+    await settle();
+    expect(joins).toBe(1);
+    expect(peers[0]?.configured).toEqual([{ iceServers: [{ urls: "turn:fresh.example.com" }] }]);
+    await session.close();
+  });
+
+  test("a track the media server doesn't know yet is asked again soon", async () => {
+    const { server, got, session } = await setup();
+    server.failTracks = true;
+    server.tracks = [track("a:ada", "mic")];
+    server.version++;
+    session.apply(server.list());
+    await settle();
+    expect(got).toEqual([]);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(got).toEqual([["a:ada", "mic", expect.stringMatching(/^track-/)]]);
+    await session.close();
+  });
+
+  test("a full call ends the session instead of rebuilding it", async () => {
+    const { server, peers, statuses } = await setup();
+    server.failNext = { op: "open", code: "call.media_full" };
+    peers[0]?.setConnection("failed");
+    await settle();
+    expect(statuses.at(-1)).toBe("ended");
+    expect(server.ops().filter((op) => op === "open")).toHaveLength(2);
   });
 });

@@ -87,3 +87,10 @@ export function callRoomOf(event: { type: string }, callId: string): CallRoomEve
   if (e.type !== CALL_ROOM || e.callId !== callId || !Array.isArray(e.events)) return null;
   return e.events as CallRoomEvent[];
 }
+
+/** `call.ended` of this call on its conversation's topic: the media server may not say so to the device itself. */
+export function callEndedIn(event: unknown, callId: string): boolean {
+  if (!event || typeof event !== "object") return false;
+  const e = event as { type?: unknown; call?: { id?: unknown } };
+  return e.type === "call.ended" && e.call?.id === callId;
+}
