@@ -8,7 +8,6 @@ import {
   callRecapOf,
   captionOf,
   captionsAfter,
-  columnsFor,
   endTellsServer,
   faceEventOf,
   gazeOf,
@@ -25,6 +24,7 @@ import {
   ringEventOf,
   ringsHere,
   rippleModeOf,
+  stageTiles,
   tileActions,
   tilesOf,
   transcriptParagraphs,
@@ -228,8 +228,27 @@ describe("tiles", () => {
     expect(tileActions({ ...person, muted: true }, { ...may, manage: true })).toEqual(["silence", "remove"]);
   });
 
-  test("one column for two, two columns from three", () => {
-    expect([1, 2, 3, 6, 9].map(columnsFor)).toEqual([1, 1, 2, 2, 2]);
+  test("the stage shows six at most: past it raised hands first, then whoever speaks, the last place a +N", () => {
+    const ids = ["me", "a", "b", "c", "d", "e"];
+    expect(
+      stageTiles(
+        tilesOf(
+          undefined,
+          ids.map((id) => member(`u:${id}`)),
+          "me",
+        ),
+      ).more,
+    ).toEqual([]);
+    const crowd = tilesOf(
+      undefined,
+      [...ids, "f", "g"].map((id) =>
+        member(`u:${id}`, id === "g" ? { attributes: { hand: "5" } } : id === "f" ? { speaking: true } : {}),
+      ),
+      "me",
+    );
+    const { shown, more } = stageTiles(crowd);
+    expect(shown.map((t) => t.id)).toEqual(["g", "f", "me", "a", "b"]);
+    expect(more.map((t) => t.id)).toEqual(["c", "d", "e"]);
   });
 });
 

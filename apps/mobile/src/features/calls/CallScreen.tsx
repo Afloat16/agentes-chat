@@ -1,4 +1,5 @@
 import { useChannelMembers, useChannels } from "@agenteschat/client";
+import { fitTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { myCaptionPending } from "@agenteschat/client/lib/call-room";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
@@ -8,7 +9,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
+import { Linking, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -42,10 +43,10 @@ import { useCallPlace, useJoinCall } from "./entry";
 import {
   callClock,
   callerOf,
-  columnsFor,
   identityOf,
   inCall,
   ringsHere,
+  stageTiles,
   type Tile,
   type TileAction,
   tileActions,
@@ -72,6 +73,8 @@ import type { CallView } from "./types";
 
 /** A caption line's face: the height of its first line, so the words start level with it. */
 const CAPTION_FACE = 20;
+/** A face on the stage's "+N" tile. */
+const MORE_FACE = 28;
 
 /**
  * A call, over everything (ADR 0297): it rings here (Decline, Answer), it is on and this phone may join it, this
@@ -286,11 +289,13 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const place = useCallPlace(session.channelId);
   const members = useChannelMembers(orgId, session.channelId);
   const channel = useChannels(orgId).data?.find((c) => c.id === session.channelId);
-  const [width, setWidth] = useState(0);
+  const [box, setBox] = useState({ width: 0, height: 0 });
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
-  const columns = columnsFor(tiles.length);
-  const tileWidth = width > 0 ? Math.floor((width - SPACE[2] * (columns - 1)) / columns) : 0;
+  // The tiles as big as the stage allows, six at most: a "+N" tile stands for the rest.
+  const { shown, more } = useMemo(() => stageTiles(tiles), [tiles]);
+  const tileWidth =
+    box.width > 0 ? fitTiles(box, shown.length + (more.length ? 1 : 0), { ratio: 1, gap: SPACE[2] }).width : 0;
   const hasAgent = tiles.some((x) => x.kind === "agent");
   const { org } = useOrg();
   const captions = session.captions ? session.captionLines : [];
@@ -402,7 +407,39 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
     const actions = tileActions(tile, may).map((action) => offer[action]);
     showActionSheet(name || t("mobile.phoneCall.more"), actions);
   };
-  const more = async () => {
+  /** Who is in the call, raised hands first in the order raised; a pick opens what can be done to them. */
+  const people = async () => {
+    markActive();
+    const row = (tile: Tile, section: string, key: string) => {
+      const sub = [tile.kind === "agent" ? t("call.page.agent") : null, tile.muted ? t("call.micOff") : null]
+        .filter(Boolean)
+        .join(", ");
+      return {
+        key,
+        label: tile.me
+          ? t("mobile.phoneCall.you")
+          : tile.kind === "agent"
+            ? (dir.anyAgent(tile.id)?.name ?? "")
+            : dir.nameOf({ type: "person", id: tile.id }),
+        ...(sub ? { sub } : {}),
+        leading:
+          tile.kind === "agent"
+            ? { kind: "agent" as const, agentId: tile.id }
+            : { kind: "person" as const, userId: tile.id },
+        section,
+      };
+    };
+    const picked = await pickOne({
+      title: t("call.page.people"),
+      options: [
+        ...raisedHands(tiles).map((x) => row(x, t("call.page.hands"), `hand:${x.identity}`)),
+        ...tiles.map((x) => row(x, t("call.page.inCall"), x.identity)),
+      ],
+    });
+    const tile = tiles.find((x) => picked === x.identity || picked === `hand:${x.identity}`);
+    if (tile) tileMenu(tile);
+  };
+  const moreActions = async () => {
     markActive();
     const key = await pickOne({
       title: t("mobile.phoneCall.more"),
@@ -453,10 +490,10 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                 ? t("mobile.phoneCall.connecting")
                 : session.status === "reconnecting"
                   ? t("mobile.phoneCall.reconnecting")
-                  : callClock(Date.now() - session.startedAt)}
+                  : `${callClock(Date.now() - session.startedAt)} · ${t("call.people", { count: tiles.length })}`}
             </Text>
           </View>
-          <IconButton icon="message" label={t("mobile.phoneCall.openChat")} onPress={openChat} />
+          <IconButton icon="members" label={t("call.page.people")} onPress={() => void people()} />
         </View>
         {session.micBlocked ? (
           <Notice
@@ -470,11 +507,16 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
         <ScrollView
           style={styles.grid}
           contentContainerStyle={styles.gridInner}
-          onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
+          onLayout={(e) =>
+            setBox({
+              width: Math.round(e.nativeEvent.layout.width),
+              height: Math.round(e.nativeEvent.layout.height),
+            })
+          }
           showsVerticalScrollIndicator={false}
         >
           {tileWidth > 0
-            ? tiles.map((tile) => (
+            ? shown.map((tile) => (
                 <CallTile
                   key={tile.identity}
                   t={t}
@@ -490,6 +532,21 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                 />
               ))
             : null}
+          {tileWidth > 0 && more.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("call.page.more", { count: more.length })}
+              onPress={() => void people()}
+              style={[styles.moreTile, { width: tileWidth, height: tileWidth, backgroundColor: colors.raised }]}
+            >
+              <View style={styles.moreFaces}>
+                {more.slice(0, 3).map((x) => (
+                  <Face key={x.identity} who={{ type: x.kind, id: x.id }} size={MORE_FACE} live={false} />
+                ))}
+              </View>
+              <Text variant="title">+{more.length}</Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
         {captionsShown ? (
           // About four lines, the newest at the bottom; it follows the newest unless the person scrolled up to read.
@@ -582,7 +639,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
             on={session.speaker}
             onPress={() => void setSpeaker(!session.speaker)}
           />
-          <RoundControl icon="more" label={t("mobile.phoneCall.more")} onPress={() => void more()} />
+          <RoundControl icon="more" label={t("mobile.phoneCall.more")} onPress={() => void moreActions()} />
           <RoundControl
             icon="callEnd"
             label={t("mobile.phoneCall.leave")}
@@ -609,7 +666,16 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   title: { flex: 1, minWidth: 0 },
   grid: { flex: 1 },
-  gridInner: { flexDirection: "row", flexWrap: "wrap", gap: SPACE[2] },
+  gridInner: {
+    flexGrow: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignContent: "center",
+    gap: SPACE[2],
+  },
+  moreTile: { borderRadius: SPACE[4], alignItems: "center", justifyContent: "center", gap: SPACE[2] },
+  moreFaces: { flexDirection: "row", gap: SPACE[1] },
   captions: { flexGrow: 0, maxHeight: SPACE[8] * 4, borderRadius: SPACE[3] },
   captionsInner: { padding: SPACE[3], gap: SPACE[2] },
   captionLine: { flexDirection: "row", alignItems: "flex-start", gap: SPACE[2] },
