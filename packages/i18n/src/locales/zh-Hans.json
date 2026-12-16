@@ -19560,6 +19560,17 @@
     },
     "details": "查看详情",
     "limits": "当前限额",
+    "bar": {
+      "label": "{{name}} 的限额",
+      "left": "剩余 {{percent}}",
+      "budget": "预算",
+      "renews": "{{time}}后重置",
+      "minutes": "{{m}} 分钟",
+      "hours": "{{h}} 小时",
+      "hoursMinutes": "{{h}} 小时 {{m}} 分钟",
+      "days": "{{d}} 天",
+      "daysHours": "{{d}} 天 {{h}} 小时"
+    },
     "removedNote": "这个账号已不在任何电脑上。它的用量仍计入这里。",
     "oldNote": "这是开始记录账号之前的用量，所以不知道走的是哪个账号。",
     "apiNone": "目前没有智能体通过 API 思考。",

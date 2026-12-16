@@ -20096,6 +20096,17 @@
     },
     "details": "Ayrıntıları gör",
     "limits": "Şu anki sınırlar",
+    "bar": {
+      "label": "{{name}} sınırları",
+      "left": "{{percent}} kaldı",
+      "budget": "Bütçe",
+      "renews": "{{time}} sonra sıfırlanır",
+      "minutes": "{{m}} dk",
+      "hours": "{{h}} sa",
+      "hoursMinutes": "{{h}} sa {{m}} dk",
+      "days": "{{d}} g",
+      "daysHours": "{{d}} g {{h}} sa"
+    },
     "removedNote": "Bu hesap artık hiçbir bilgisayarda değil. Kullanımı burada sayılmaya devam ediyor.",
     "oldNote": "Hesaplar kaydedilmeden önceki kullanım, bu yüzden hangi hesaptan geçtiği bilinmiyor.",
     "apiNone": "Şu an hiçbir ajan API üzerinden düşünmüyor.",

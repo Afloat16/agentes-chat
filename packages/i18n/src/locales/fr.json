@@ -20792,6 +20792,17 @@
     },
     "details": "Voir le détail",
     "limits": "Limites en ce moment",
+    "bar": {
+      "label": "Limites de {{name}}",
+      "left": "{{percent}} restant",
+      "budget": "Budget",
+      "renews": "se réinitialise dans {{time}}",
+      "minutes": "{{m}} min",
+      "hours": "{{h}} h",
+      "hoursMinutes": "{{h}} h {{m}} min",
+      "days": "{{d}} j",
+      "daysHours": "{{d}} j {{h}} h"
+    },
     "removedNote": "Ce compte n'est plus sur aucun ordinateur. Son utilisation compte toujours ici.",
     "oldNote": "Utilisation d'avant l'enregistrement des comptes, donc on ne sait pas par quel compte elle est passée.",
     "apiNone": "Aucun agent ne réfléchit via l'API en ce moment.",

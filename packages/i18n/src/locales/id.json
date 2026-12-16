@@ -19548,6 +19548,17 @@
     },
     "details": "Lihat detail",
     "limits": "Batas saat ini",
+    "bar": {
+      "label": "Batas {{name}}",
+      "left": "sisa {{percent}}",
+      "budget": "Anggaran",
+      "renews": "direset dalam {{time}}",
+      "minutes": "{{m}} mnt",
+      "hours": "{{h}} j",
+      "hoursMinutes": "{{h}} j {{m}} mnt",
+      "days": "{{d}} hr",
+      "daysHours": "{{d}} hr {{h}} j"
+    },
     "removedNote": "Akun ini sudah tidak ada di komputer mana pun. Penggunaannya tetap dihitung di sini.",
     "oldNote": "Penggunaan dari sebelum akun dicatat, jadi tidak diketahui lewat akun mana.",
     "apiNone": "Tidak ada agen yang berpikir lewat API sekarang.",

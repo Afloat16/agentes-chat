@@ -19483,6 +19483,17 @@
     },
     "details": "자세히 보기",
     "limits": "지금 한도",
+    "bar": {
+      "label": "{{name}}의 한도",
+      "left": "{{percent}} 남음",
+      "budget": "예산",
+      "renews": "{{time}} 후 초기화",
+      "minutes": "{{m}}분",
+      "hours": "{{h}}시간",
+      "hoursMinutes": "{{h}}시간 {{m}}분",
+      "days": "{{d}}일",
+      "daysHours": "{{d}}일 {{h}}시간"
+    },
     "removedNote": "이 계정은 더 이상 어떤 컴퓨터에도 없어요. 사용량은 여기서 계속 집계돼요.",
     "oldNote": "계정을 기록하기 전의 사용량이라 어느 계정을 거쳤는지 알 수 없어요.",
     "apiNone": "지금 API로 생각하는 에이전트가 없어요.",

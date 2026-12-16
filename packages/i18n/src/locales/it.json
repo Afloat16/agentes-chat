@@ -20816,6 +20816,17 @@
     },
     "details": "Vedi dettagli",
     "limits": "Limiti adesso",
+    "bar": {
+      "label": "Limiti di {{name}}",
+      "left": "{{percent}} rimanente",
+      "budget": "Budget",
+      "renews": "si azzera tra {{time}}",
+      "minutes": "{{m}} min",
+      "hours": "{{h}} h",
+      "hoursMinutes": "{{h}} h {{m}} min",
+      "days": "{{d}} g",
+      "daysHours": "{{d}} g {{h}} h"
+    },
     "removedNote": "Questo account non è più su nessun computer. Il suo uso continua a contare qui.",
     "oldNote": "Uso di prima che registrassimo gli account, quindi non si sa da quale account sia passato.",
     "apiNone": "Nessun agente pensa tramite API adesso.",

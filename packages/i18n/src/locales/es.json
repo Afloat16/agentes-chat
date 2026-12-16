@@ -20717,6 +20717,17 @@
     },
     "details": "Ver detalles",
     "limits": "Límites ahora",
+    "bar": {
+      "label": "Límites de {{name}}",
+      "left": "{{percent}} libre",
+      "budget": "Presupuesto",
+      "renews": "se renueva en {{time}}",
+      "minutes": "{{m}} min",
+      "hours": "{{h}} h",
+      "hoursMinutes": "{{h}} h {{m}} min",
+      "days": "{{d}} d",
+      "daysHours": "{{d}} d {{h}} h"
+    },
     "removedNote": "Esta cuenta ya no está en ninguna computadora. Su uso sigue contando aquí.",
     "oldNote": "Uso de antes de que registráramos las cuentas, así que no se sabe por qué cuenta pasó.",
     "apiNone": "Ningún agente piensa por la API ahora.",

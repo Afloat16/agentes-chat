@@ -20236,6 +20236,17 @@
     },
     "details": "Details bekijken",
     "limits": "Limieten nu",
+    "bar": {
+      "label": "Limieten van {{name}}",
+      "left": "{{percent}} over",
+      "budget": "Budget",
+      "renews": "reset over {{time}}",
+      "minutes": "{{m}} min",
+      "hours": "{{h}} u",
+      "hoursMinutes": "{{h}} u {{m}} min",
+      "days": "{{d}} d",
+      "daysHours": "{{d}} d {{h}} u"
+    },
     "removedNote": "Dit account staat niet meer op een computer. Het gebruik ervan telt hier nog mee.",
     "oldNote": "Gebruik van voordat accounts werden vastgelegd, dus via welk account het ging is niet bekend.",
     "apiNone": "Geen agent denkt nu via de API.",

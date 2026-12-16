@@ -20172,6 +20172,17 @@
     },
     "details": "Details ansehen",
     "limits": "Limits jetzt",
+    "bar": {
+      "label": "Limits von {{name}}",
+      "left": "{{percent}} übrig",
+      "budget": "Budget",
+      "renews": "setzt sich in {{time}} zurück",
+      "minutes": "{{m}} Min.",
+      "hours": "{{h}} Std.",
+      "hoursMinutes": "{{h}} Std. {{m}} Min.",
+      "days": "{{d}} T.",
+      "daysHours": "{{d}} T. {{h}} Std."
+    },
     "removedNote": "Dieses Konto ist auf keinem Computer mehr. Seine Nutzung zählt hier weiter.",
     "oldNote": "Nutzung aus der Zeit, bevor Konten erfasst wurden, daher ist nicht bekannt, über welches Konto sie lief.",
     "apiNone": "Derzeit denkt kein Agent über die API.",

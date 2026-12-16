@@ -21446,6 +21446,17 @@
     },
     "details": "Zobacz szczegóły",
     "limits": "Limity teraz",
+    "bar": {
+      "label": "Limity konta {{name}}",
+      "left": "zostało {{percent}}",
+      "budget": "Budżet",
+      "renews": "odnawia się za {{time}}",
+      "minutes": "{{m}} min",
+      "hours": "{{h}} godz.",
+      "hoursMinutes": "{{h}} godz. {{m}} min",
+      "days": "{{d}} dn.",
+      "daysHours": "{{d}} dn. {{h}} godz."
+    },
     "removedNote": "Tego konta nie ma już na żadnym komputerze. Jego użycie nadal się tu liczy.",
     "oldNote": "Użycie sprzed zapisywania kont, więc nie wiadomo, przez które konto przeszło.",
     "apiNone": "Żaden agent nie myśli teraz przez API.",
