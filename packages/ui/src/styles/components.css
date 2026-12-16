@@ -4414,7 +4414,7 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--icon-gap-sm);
   height: calc(var(--control-h-sm) - 2 * var(--space-1));
   margin-left: auto;
   margin-right: calc(var(--space-1) - var(--space-3));
