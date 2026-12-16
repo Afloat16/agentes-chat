@@ -1,5 +1,5 @@
 {
-  "id": "2bbd7958-cb42-4c6c-a305-97f3b3ff9791",
+  "id": "fa76cd32-ee86-4f92-bb9d-135efb6ddb6a",
   "prevId": "d913f170-771e-440d-ac44-3abe6771cb4e",
   "version": "7",
   "dialect": "postgresql",
@@ -530,12 +530,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'calm'"
-        },
-        "camera_scene": {
-          "name": "camera_scene",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -7707,6 +7701,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7733,6 +7733,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"oauth_clients\".\"retired_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

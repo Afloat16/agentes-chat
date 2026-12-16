@@ -372,7 +372,12 @@
       "settings.sounds.volume",
       "settings.sounds.volumeNormal",
       "agentPage.camera.scenes.office",
-      "agentPage.camera.scenes.cafe"
+      "agentPage.camera.scenes.cafe",
+      "usageOverview.bar.minutes",
+      "usageOverview.bar.hours",
+      "usageOverview.bar.hoursMinutes",
+      "usageOverview.bar.days",
+      "usageOverview.bar.daysHours"
     ],
     "es": [
       "agentPage.voice.looks.natural",
@@ -690,7 +695,12 @@
       "plugins.settings.title",
       "settings.kinds.video",
       "settings.sounds.volumeNormal",
-      "agentPage.camera.scenes.cafe"
+      "agentPage.camera.scenes.cafe",
+      "usageOverview.bar.minutes",
+      "usageOverview.bar.hours",
+      "usageOverview.bar.hoursMinutes",
+      "usageOverview.bar.days",
+      "usageOverview.bar.daysHours"
     ],
     "fr": [
       "agentPage.archive.groups.routines",
@@ -1260,7 +1270,11 @@
       "settings.sounds.volumeNormal",
       "agentPage.camera.kinds.studios",
       "agentPage.camera.scenes.studio",
-      "agentPage.camera.scenes.cafe"
+      "agentPage.camera.scenes.cafe",
+      "usageOverview.bar.budget",
+      "usageOverview.bar.minutes",
+      "usageOverview.bar.hours",
+      "usageOverview.bar.hoursMinutes"
     ],
     "de": [
       "call.voiceWords.warm",
@@ -1821,7 +1835,8 @@
       "agentPage.camera.scenes.studio",
       "agentPage.camera.scenes.cafe",
       "wiki.scene.graph",
-      "wiki.scene.live"
+      "wiki.scene.live",
+      "usageOverview.bar.budget"
     ],
     "it": [
       "artifacts.versionShort",
@@ -2264,7 +2279,11 @@
       "usageOverview.chart.budgetMoney",
       "usageOverview.pick.label",
       "settings.sounds.volume",
-      "agentPage.camera.scenes.studio"
+      "agentPage.camera.scenes.studio",
+      "usageOverview.bar.budget",
+      "usageOverview.bar.minutes",
+      "usageOverview.bar.hours",
+      "usageOverview.bar.hoursMinutes"
     ],
     "nl": [
       "agentPage.archive.groups.routines",
@@ -2999,7 +3018,11 @@
       "agentPage.camera.scenes.studio",
       "agentPage.camera.scenes.lab",
       "agentPage.camera.scenes.cafe",
-      "wiki.scene.live"
+      "wiki.scene.live",
+      "wiki.scene.live",
+      "usageOverview.bar.budget",
+      "usageOverview.bar.minutes",
+      "usageOverview.bar.days"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -4532,7 +4555,8 @@
       "codeSessions.summary.offline",
       "live.conversation.what.element",
       "usageOverview.chart.limit",
-      "agentPage.camera.scenes.studio"
+      "agentPage.camera.scenes.studio",
+      "usageOverview.bar.minutes"
     ],
     "ru": [
       "artifacts.versionShort",
