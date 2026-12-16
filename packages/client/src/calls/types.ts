@@ -3,6 +3,8 @@
  * `call.*` events. The media itself goes to the media server named in a join answer, never through core.
  */
 
+import type { CallAgentActivity } from "../lib/call-store";
+
 export type CallKind = "dm" | "channel";
 export type CallState = "live" | "ended";
 export type CallParticipantKind = "person" | "agent";
@@ -39,12 +41,79 @@ export interface CallPresence {
   channelId: string | null;
 }
 
-/** Where and how this device joins the call's media: the address comes from the server, never from the web's env. */
-export interface CallJoin {
+/** An ICE server for this device's peer connection, as the server hands it out (never from the web's env). */
+export interface CallIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+/** Joining a room on the media server at the address the server named (a join without `kind` is one). */
+export interface CallJoinRoom {
+  kind?: "room";
   url: string;
   token: string;
   expiresAt: string;
 }
+
+/** Joining through the call's selective forwarding unit: SDP goes through core's `…/media` route, ICE servers come here. */
+export interface CallJoinSfu {
+  kind: "sfu";
+  iceServers: CallIceServer[];
+  expiresAt: string;
+}
+
+/** Where and how this device joins the call's media: the server picks the kind. */
+export type CallJoin = CallJoinRoom | CallJoinSfu;
+
+export type TrackName = "mic" | "camera" | "screen";
+/** A simulcast layer: full, half and quarter size. */
+export type Layer = "f" | "h" | "q";
+export type Sdp = { type: "offer" | "answer"; sdp: string };
+
+/** A published track as every device sees it; `gen` grows each time it is published again (resubscribe). */
+export interface CallTrack {
+  identity: string;
+  name: TrackName;
+  gen: number;
+  muted: boolean;
+  layers: Layer[];
+}
+
+/** Who is in the call's media and what they publish; `version` orders lists (older ones are ignored). */
+export interface CallMediaList {
+  version: number;
+  members: string[];
+  tracks: CallTrack[];
+}
+
+export type MediaRequest =
+  | { op: "open"; offer?: Sdp; tracks?: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | { op: "publish"; sessionId: string; offer: Sdp; tracks: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | { op: "unpublish"; sessionId: string; offer: Sdp; mids: string[] }
+  | { op: "subscribe"; sessionId: string; tracks: { identity: string; name: TrackName; layer?: Layer }[] }
+  | { op: "answer"; sessionId: string; answer: Sdp }
+  | { op: "unsubscribe"; sessionId: string; mids: string[] }
+  | { op: "layer"; sessionId: string; mid: string; layer: Layer }
+  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean }
+  | { op: "close"; sessionId?: string };
+
+export type MediaResponse =
+  | ({ op: "open"; sessionId: string; answer: Sdp | null } & CallMediaList)
+  | { op: "publish" | "unpublish"; answer: Sdp }
+  | {
+      op: "subscribe";
+      offer: Sdp | null;
+      tracks: { identity: string; name: TrackName; mid: string | null; error?: string }[];
+    }
+  | ({ op: "state" } & CallMediaList)
+  | { op: "answer" | "unsubscribe" | "layer" | "close" };
+
+/** An agent's face, caption or activity, relayed by core (`call.room`); `face` and `caption` as in `lib/call-faces`. */
+export type CallRoomEvent =
+  | { from: string; kind: "face"; face: unknown }
+  | { from: string; kind: "caption"; caption: unknown }
+  | { from: string; kind: "activity"; activity: CallAgentActivity };
 
 export interface CallStarted {
   call: CallView;
@@ -126,6 +195,10 @@ export const CALL_RING_ENDED = "call.ring_ended";
 export const CALL_RECAP_UPDATED = "call_recap.updated";
 /** Org broadcast, id-free: some call started, changed or ended (the sidebar's rosters ask again). */
 export const CALLS_CHANGED = "calls.changed";
+
+/** User events for a call I am in: its media list changed; agents' faces, captions and activity. */
+export const CALL_MEDIA = "call.media";
+export const CALL_ROOM = "call.room";
 
 /** `call.ringing`: who calls me, from which conversation. */
 export interface CallRinging {
