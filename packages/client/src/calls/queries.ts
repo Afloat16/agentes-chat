@@ -22,10 +22,10 @@ export const callKeys = {
   voices: (orgId: string) => ["org", orgId, "calls", "voices"] as const,
 };
 
-/** False until the server says yes: nothing about calls shows before. */
-export function useCallsAvailable(orgId: string | null | undefined): boolean {
+/** `GET …/calls/available`: whether calls are on here, and whether the server records them. */
+function useAvailableAnswer(orgId: string | null | undefined) {
   const api = useApi();
-  const { data } = useQuery({
+  return useQuery({
     queryKey: callKeys.available(orgId ?? ""),
     queryFn: () => api.calls.available(orgId ?? ""),
     enabled: !!orgId,
@@ -33,8 +33,17 @@ export function useCallsAvailable(orgId: string | null | undefined): boolean {
     refetchInterval: CALLS_AVAILABLE_REFRESH_MS,
     retry: false,
     meta: { quiet: true },
-  });
-  return data?.available === true;
+  }).data;
+}
+
+/** False until the server says yes: nothing about calls shows before. */
+export function useCallsAvailable(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.available === true;
+}
+
+/** Whether the server records calls: false (or a server from before) hides Record. */
+export function useCallsRecordable(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.recording === true;
 }
 
 /** Live calls in conversations I can read (the sidebar's voice rooms and call marks). */

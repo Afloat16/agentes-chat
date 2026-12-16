@@ -48,6 +48,8 @@ export interface FakeVoiceCalls {
    * server refuses with this code (`recording.busy`, `recording.forbidden`…).
    */
   recordAnswer?: "recording" | "starting" | `recording.${string}`;
+  /** Whether the server records calls (`GET …/calls/available`'s `recording`); true unless a test turns it off. */
+  recordable?: boolean;
 }
 
 export const FAKE_MEDIA_URL = "wss://media.example.com";
@@ -88,7 +90,10 @@ export function createFakeCalls(
     return next;
   };
   const client: CallsApi = {
-    available: async () => ({ available: calls().available }),
+    available: async () => ({
+      available: calls().available,
+      recording: calls().available && calls().recordable !== false,
+    }),
     live: async () => calls().live.filter((c) => c.state === "live"),
     presence: async () =>
       calls()

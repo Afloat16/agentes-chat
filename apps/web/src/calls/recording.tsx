@@ -6,6 +6,7 @@ import {
   callKeys,
   callRecordingEventOf,
   useApi,
+  useCallsRecordable,
   useChannelCall,
 } from "@agenteschat/client";
 import { type CallStore, RECORD_CONFIRMED_KEY, useCallSnapshot } from "@agenteschat/client/lib/call-store";
@@ -149,6 +150,7 @@ export function useRecordControl() {
   const s = useCallState((x) => x);
   const { org } = useOrg();
   const orgId = s.orgId ?? org.id;
+  const recordable = useCallsRecordable(orgId);
   const recording = useCallRecording(s.channelId);
   const [pending, setPending] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -223,5 +225,7 @@ export function useRecordControl() {
     </Dialog>
   ) : null;
 
-  return { state: calls && s.callId ? state : ("off" as const), onRecord, dialog };
+  // A server that doesn't record calls offers no Record; one already running can still be stopped.
+  const offered = recordable || state !== "off";
+  return { state: calls && s.callId ? state : ("off" as const), onRecord: offered ? onRecord : undefined, dialog };
 }

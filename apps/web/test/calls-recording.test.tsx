@@ -109,6 +109,14 @@ describe("recording a call", () => {
     expect(stage().querySelector(".ac-rec-mark")).toBeNull();
   });
 
+  test("a server that doesn't record calls offers no Record", async () => {
+    const state = withCall(seedState(), { recordable: false });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(within(stage()).queryByRole("button", { name: "Gravar" })).toBeNull();
+  });
+
   test("a refusal says its cause", async () => {
     localStorage.setItem(RECORD_CONFIRMED_KEY, "1");
     const state = withCall(seedState(), { recordAnswer: "recording.forbidden" });
