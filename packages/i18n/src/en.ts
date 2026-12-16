@@ -28253,6 +28253,14 @@ export const en = {
       "Voice time for this month is used up. {{name}} still listens, takes notes and answers in the chat. Voice comes back on {{date}}.",
     micOff: "Microphone off",
     sharing: "{{name}} is sharing the screen",
+    /** The small marks on someone in the sidebar's roster under a voice channel (their tooltips). */
+    roster: {
+      hand: "Hand raised",
+      screen: "Sharing their screen",
+      camera: "Camera on",
+      silenced: "Muted for you",
+      quiet: "Stopped from speaking",
+    },
     captions: "Captions",
     ring: {
       title: "{{name}} is calling",

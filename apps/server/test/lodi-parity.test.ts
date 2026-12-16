@@ -199,6 +199,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /calls/:callId/leave": AT_THE_SCREEN,
   "POST /calls/:callId/decline": AT_THE_SCREEN,
   "POST /calls/:callId/activity": AT_THE_SCREEN,
+  "POST /calls/:callId/media": AT_THE_SCREEN,
   "POST /calls/:callId/agents": AT_THE_SCREEN,
   "DELETE /calls/:callId/agents/:agentId": AT_THE_SCREEN,
   "POST /calls/:callId/recap/tasks": CARD_TAP,

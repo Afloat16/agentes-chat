@@ -27770,6 +27770,13 @@
     "capped": "Czas głosu na ten miesiąc się skończył. {{name}} dalej słucha, robi notatki i odpowiada na czacie. Głos wróci {{date}}.",
     "micOff": "Mikrofon wyłączony",
     "sharing": "{{name}} udostępnia ekran",
+    "roster": {
+      "hand": "Podniesiona ręka",
+      "screen": "Udostępnia ekran",
+      "camera": "Kamera włączona",
+      "silenced": "Wyciszony dla ciebie",
+      "quiet": "Zatrzymany od mówienia"
+    },
     "captions": "Napisy",
     "ring": {
       "title": "{{name}} dzwoni",

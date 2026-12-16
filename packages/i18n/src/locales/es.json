@@ -26890,6 +26890,13 @@
     "capped": "Se agotó el tiempo de voz de este mes. {{name}} sigue escuchando, toma notas y responde en el chat. La voz vuelve el {{date}}.",
     "micOff": "Micrófono apagado",
     "sharing": "{{name}} está compartiendo la pantalla",
+    "roster": {
+      "hand": "Mano levantada",
+      "screen": "Compartiendo pantalla",
+      "camera": "Cámara encendida",
+      "silenced": "Silenciado para ti",
+      "quiet": "Sin permiso para hablar"
+    },
     "captions": "Subtítulos",
     "ring": {
       "title": "{{name}} te está llamando",

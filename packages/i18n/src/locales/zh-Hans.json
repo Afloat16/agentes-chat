@@ -25610,6 +25610,13 @@
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
     "micOff": "麦克风已关闭",
     "sharing": "{{name}} 正在共享屏幕",
+    "roster": {
+      "hand": "已举手",
+      "screen": "正在共享屏幕",
+      "camera": "摄像头已开",
+      "silenced": "已为你静音",
+      "quiet": "已被停止发言"
+    },
     "captions": "字幕",
     "ring": {
       "title": "{{name}} 来电",

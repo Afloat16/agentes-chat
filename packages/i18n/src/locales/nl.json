@@ -26388,6 +26388,13 @@
     "capped": "De spreektijd voor deze maand is op. {{name}} blijft luisteren, maakt notities en antwoordt in de chat. De stem komt terug op {{date}}.",
     "micOff": "Microfoon uit",
     "sharing": "{{name}} deelt het scherm",
+    "roster": {
+      "hand": "Hand opgestoken",
+      "screen": "Deelt het scherm",
+      "camera": "Camera aan",
+      "silenced": "Gedempt voor jou",
+      "quiet": "Mag niet spreken"
+    },
     "captions": "Ondertiteling",
     "ring": {
       "title": "{{name}} belt",

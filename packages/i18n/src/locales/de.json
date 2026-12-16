@@ -26209,6 +26209,13 @@
     "capped": "Die Sprechzeit für diesen Monat ist aufgebraucht. {{name}} hört weiter zu, macht Notizen und antwortet im Chat. Die Stimme ist am {{date}} wieder da.",
     "micOff": "Mikrofon aus",
     "sharing": "{{name}} teilt den Bildschirm",
+    "roster": {
+      "hand": "Hand gehoben",
+      "screen": "Teilt den Bildschirm",
+      "camera": "Kamera an",
+      "silenced": "Für dich stummgeschaltet",
+      "quiet": "Darf nicht sprechen"
+    },
     "captions": "Untertitel",
     "ring": {
       "title": "{{name}} ruft an",

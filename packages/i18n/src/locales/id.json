@@ -25529,6 +25529,13 @@
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
     "micOff": "Mikrofon mati",
     "sharing": "{{name}} sedang membagikan layar",
+    "roster": {
+      "hand": "Angkat tangan",
+      "screen": "Membagikan layar",
+      "camera": "Kamera menyala",
+      "silenced": "Dibisukan untuk Anda",
+      "quiet": "Dihentikan bicara"
+    },
     "captions": "Teks",
     "ring": {
       "title": "{{name}} menelepon",

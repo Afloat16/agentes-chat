@@ -27061,6 +27061,13 @@
     "capped": "Il tempo di voce di questo mese è finito. {{name}} continua ad ascoltare, prende appunti e risponde in chat. La voce torna il {{date}}.",
     "micOff": "Microfono spento",
     "sharing": "{{name}} sta condividendo lo schermo",
+    "roster": {
+      "hand": "Mano alzata",
+      "screen": "Condivide lo schermo",
+      "camera": "Videocamera accesa",
+      "silenced": "Silenziato per te",
+      "quiet": "Fermato dal parlare"
+    },
     "captions": "Sottotitoli",
     "ring": {
       "title": "{{name}} ti sta chiamando",

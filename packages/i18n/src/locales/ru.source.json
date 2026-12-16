@@ -63795,6 +63795,21 @@
   "call.sharing": {
     "value": "{{name}} is sharing the screen"
   },
+  "call.roster.hand": {
+    "value": "Hand raised"
+  },
+  "call.roster.screen": {
+    "value": "Sharing their screen"
+  },
+  "call.roster.camera": {
+    "value": "Camera on"
+  },
+  "call.roster.silenced": {
+    "value": "Muted for you"
+  },
+  "call.roster.quiet": {
+    "value": "Stopped from speaking"
+  },
   "call.captions": {
     "value": "Captions"
   },

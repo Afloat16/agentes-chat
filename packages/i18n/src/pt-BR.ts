@@ -27575,6 +27575,13 @@ export const ptBR = {
       "O tempo de voz deste mês acabou. {{name}} continua ouvindo, anotando e respondendo no chat. A voz volta em {{date}}.",
     micOff: "Microfone desligado",
     sharing: "{{name}} está compartilhando a tela",
+    roster: {
+      hand: "Mão levantada",
+      screen: "Compartilhando a tela",
+      camera: "Câmera ligada",
+      silenced: "Silenciado para você",
+      quiet: "Impedido de falar",
+    },
     captions: "Legendas",
     ring: {
       title: "{{name}} está ligando",

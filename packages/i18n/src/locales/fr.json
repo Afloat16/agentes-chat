@@ -27041,6 +27041,13 @@
     "capped": "Le temps de voix de ce mois est épuisé. {{name}} continue d'écouter, prend des notes et répond dans le chat. La voix revient le {{date}}.",
     "micOff": "Micro coupé",
     "sharing": "{{name}} partage son écran",
+    "roster": {
+      "hand": "Main levée",
+      "screen": "Partage son écran",
+      "camera": "Caméra allumée",
+      "silenced": "Coupé pour vous",
+      "quiet": "Empêché de parler"
+    },
     "captions": "Sous-titres",
     "ring": {
       "title": "{{name}} vous appelle",

@@ -26125,6 +26125,13 @@
     "capped": "Bu ayın ses süresi doldu. {{name}} dinlemeye ve not almaya devam eder, sohbette yanıt verir. Ses {{date}} tarihinde geri gelir.",
     "micOff": "Mikrofon kapalı",
     "sharing": "{{name}} ekranı paylaşıyor",
+    "roster": {
+      "hand": "El kaldırdı",
+      "screen": "Ekranını paylaşıyor",
+      "camera": "Kamera açık",
+      "silenced": "Senin için sessizde",
+      "quiet": "Konuşması durduruldu"
+    },
     "captions": "Altyazı",
     "ring": {
       "title": "{{name}} arıyor",
