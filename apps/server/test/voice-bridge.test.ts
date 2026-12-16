@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createFakeVoiceService } from "@agenteschat/adapters";
+import { createFakeVoiceService, userTopic } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { forgetVoiceConfig, type JudgeRequest, SURFACE_PREFIX, WHO_KIND } from "@agenteschat/engine";
 import type { ModelRequest } from "@agenteschat/providers";
@@ -128,6 +128,29 @@ test("events are safe twice", async () => {
   expect(rows).toHaveLength(1);
   const bad = await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [{ id: "x", type: "nope", callId }] } });
   expect(bad.status).toBe(400);
+});
+
+test("the agents' live events and media lists go to the people in the call; a stranger's events are dropped", async () => {
+  const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
+  const userId = me.user?.id ?? me.id ?? "";
+  const got: Record<string, unknown>[] = [];
+  t.adapters.pubsub.subscribe(userTopic(org.orgId, userId), (e) => got.push(e as (typeof got)[number]));
+  const face = { from: `a:${org.agentId}`, kind: "face", face: { k: "speak", p: "start" } };
+  const stranger = { from: `a:${crypto.randomUUID()}`, kind: "activity", activity: "speaking" };
+  const res = await call(`${VOICE_PREFIX}/room`, VOICE, { json: { callId, events: [face, stranger] } });
+  expect(await res.json()).toEqual({ ok: true });
+  expect(got.find((e) => e.type === "call.room")?.events).toEqual([face]);
+  const person = await call(`${VOICE_PREFIX}/room`, VOICE, {
+    json: { callId, events: [{ from: `u:${userId}`, kind: "activity", activity: "speaking" }] },
+  });
+  expect(person.status).toBe(400);
+  const list = {
+    version: 1,
+    members: [`u:${userId}`],
+    tracks: [{ identity: `u:${userId}`, name: "mic", gen: 1, muted: false, layers: [] }],
+  };
+  await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [{ id: "m1", type: "media", callId, list }] } });
+  expect(got.find((e) => e.type === "call.media")).toEqual({ type: "call.media", callId, list });
 });
 
 test("a spoken answer streams as NDJSON and is recorded as voice usage with the workspace and the agent", async () => {

@@ -1,7 +1,9 @@
 import {
   applyVoiceEvents,
+  type CallRoomEvent,
   type CallsEngine,
   recordingUpload,
+  relayRoomEvents,
   safeEqual,
   type VoiceEvent,
   voiceChat,
@@ -24,6 +26,7 @@ import {
   VoiceRecordingUpload,
   VoiceRecordingUploadUrl,
   VoiceReply,
+  VoiceRoom,
   VoiceWho,
   VoiceWhoAnswer,
 } from "./schemas";
@@ -79,6 +82,25 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
     async (c) => {
       const { events } = c.req.valid("json");
       await applyVoiceEvents(calls, events as VoiceEvent[]);
+      return c.json({ ok: true as const }, 200);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: "/room",
+      tags,
+      summary: "What the agents in a call show live: faces, captions, what they are doing",
+      description:
+        "Passed on to each person in the call (`call.room` on their own topic), never stored. Events from anyone but " +
+        "an agent in the call are dropped; an ended call drops them all.",
+      request: { body: body(VoiceRoom) },
+      responses: { 200: json(VoiceOk), ...errors },
+    }),
+    async (c) => {
+      const { callId, events } = c.req.valid("json");
+      await relayRoomEvents(calls, callId, events as CallRoomEvent[]);
       return c.json({ ok: true as const }, 200);
     },
   );

@@ -8,7 +8,7 @@ import { type ArtifactDeps, createFileArtifact } from "../artifacts";
 import { isConfidential, stubOf } from "../confidential";
 import { deliverNotice, publishDelivery } from "../delivery";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
-import { publishMessageCreated } from "../events";
+import { type CallMediaEvent, type CallRoomPushEvent, publishMessageCreated, publishUserEvent } from "../events";
 import { clockOf } from "../format";
 import type { ModelGateway, ServerModel } from "../gateway";
 import type { Judge } from "../judge";
@@ -30,7 +30,7 @@ import {
   setCallMedia,
 } from "./calls";
 import { applyRecordingEvent, liveRecordingOf } from "./recordings";
-import type { VoiceEvent } from "./types";
+import type { CallRoomEvent, VoiceEvent } from "./types";
 import {
   parseWho,
   WHO_KIND,
@@ -186,8 +186,18 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
       return true;
     }
     case "media": {
+      if (call.state !== "live") return false;
+      // An `sfu` call's media list: passed on to the people in it, never stored.
+      if ("list" in event) {
+        const push: CallMediaEvent = { type: "call.media", callId: call.id, list: event.list };
+        for (const userId of await peopleInCall(deps, call.id)) {
+          await publishUserEvent(deps.pubsub, call.orgId, userId, push);
+        }
+        return false;
+      }
+      // What a seat's microphone, camera and screen do now.
       const who = identityOf(event.identity);
-      if (!who || call.state !== "live") return false;
+      if (!who) return false;
       const { micOn, cameraOn, screenOn } = event;
       return setCallMedia(db, call.id, who, { micOn, cameraOn, screenOn });
     }
@@ -262,6 +272,39 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
       });
       return false;
     }
+  }
+}
+
+/** The people in the call or on their way into it: the only ones its live pushes reach. */
+async function peopleInCall(deps: Pick<CallsDeps, "db">, callId: string) {
+  const rows = await deps.db
+    .select({ userId: callParticipants.userId })
+    .from(callParticipants)
+    .where(and(eq(callParticipants.callId, callId), inArray(callParticipants.state, ["in", "joining"])));
+  return rows.flatMap((r) => (r.userId ? [r.userId] : []));
+}
+
+/**
+ * What the agents in a call show live (`POST /api/voice/v1/room`): faces, captions and what they are doing, passed
+ * on to each person in the call and never stored. An event from anyone but an agent in the call is dropped.
+ */
+export async function relayRoomEvents(deps: BridgeDeps, callId: string, events: CallRoomEvent[]) {
+  // ponytail: one roster read per batch (the service batches every 30 ms); cache it per call if it shows in the load.
+  const [call] = await deps.db
+    .select({ orgId: calls.orgId, state: calls.state })
+    .from(calls)
+    .where(eq(calls.id, callId));
+  if (call?.state !== "live") return;
+  const rows = await deps.db
+    .select({ userId: callParticipants.userId, agentId: callParticipants.agentId })
+    .from(callParticipants)
+    .where(and(eq(callParticipants.callId, callId), inArray(callParticipants.state, ["in", "joining"])));
+  const agentsIn = new Set(rows.flatMap((r) => (r.agentId ? [`a:${r.agentId}`] : [])));
+  const kept = events.filter((e) => agentsIn.has(e.from));
+  if (!kept.length) return;
+  const push: CallRoomPushEvent = { type: "call.room", callId, events: kept };
+  for (const r of rows) {
+    if (r.userId) await publishUserEvent(deps.pubsub, call.orgId, r.userId, push);
   }
 }
 

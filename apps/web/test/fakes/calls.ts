@@ -162,7 +162,7 @@ export function createFakeCalls(
     },
     decline: async (_orgId, callId) => void record("calls.decline", callId),
     activity: async (_orgId, callId) => void record("calls.activity", callId),
-    media: async (_orgId, callId, media) => void record("calls.media", callId, media),
+    marks: async (_orgId, callId, media) => void record("calls.marks", callId, media),
     inviteAgent: async (_orgId, callId, agentId) => {
       record("calls.inviteAgent", callId, agentId);
       const call = find(callId);

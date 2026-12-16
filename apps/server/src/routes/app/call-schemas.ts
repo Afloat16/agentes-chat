@@ -68,13 +68,123 @@ export const CallRecordingStart = z
   })
   .openapi("CallRecordingStart");
 
+const Expires = Iso.openapi({ description: "Ask for a new one with `POST /calls/{callId}/token` before then." });
+const IceServer = z.object({
+  urls: z.union([z.string().max(500), z.array(z.string().max(500)).max(10)]),
+  username: z.string().max(500).optional(),
+  credential: z.string().max(500).optional(),
+});
+
 export const CallJoin = z
-  .object({
-    url: z.string().max(500).openapi({ description: "The media room's address." }),
-    token: z.string().max(4000),
-    expiresAt: Iso.openapi({ description: "Ask for a new one with `POST /calls/{callId}/token` before then." }),
-  })
-  .openapi("CallJoin");
+  .discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("room"),
+      url: z.string().max(500).openapi({ description: "The media room's address." }),
+      token: z.string().max(4000),
+      expiresAt: Expires,
+    }),
+    z.object({
+      kind: z.literal("sfu"),
+      iceServers: z.array(IceServer).max(20).openapi({ description: "For the device's `RTCPeerConnection`." }),
+      expiresAt: Expires,
+    }),
+  ])
+  .openapi("CallJoin", {
+    description:
+      "`room`: connect to the media room with `url` and `token`. `sfu`: standard WebRTC, each offer and answer " +
+      "through `POST /calls/{callId}/media`.",
+  });
+
+/** The voice service's own cap (48 KiB), so a description core lets through is never refused there. */
+const SDP_MAX = 48 * 1024;
+const sdp = <T extends "offer" | "answer">(type: T) =>
+  z.object({ type: z.literal(type), sdp: z.string().min(1).max(SDP_MAX) });
+const AnySdp = z.object({ type: z.enum(["offer", "answer"]), sdp: z.string().max(SDP_MAX) });
+const TrackName = z.enum(["mic", "camera", "screen"]);
+const Layer = z.enum(["f", "h", "q"]);
+const Mid = z.string().min(1).max(32);
+const SessionId = z.string().min(1).max(128);
+const Identity = z.string().regex(/^[ua]:[A-Za-z0-9_-]{1,64}$/);
+const Published = z.object({ mid: Mid, name: TrackName, layers: z.array(Layer).max(3).optional() });
+
+export const CallMediaRequest = z
+  .discriminatedUnion("op", [
+    z.object({
+      op: z.literal("open"),
+      sessionId: SessionId.optional().openapi({
+        description: "The session this device is rebuilding. Leave it out when the device joins.",
+      }),
+      offer: sdp("offer").optional(),
+      tracks: z.array(Published).max(3).optional(),
+    }),
+    z.object({
+      op: z.literal("publish"),
+      sessionId: SessionId,
+      offer: sdp("offer"),
+      tracks: z.array(Published).min(1).max(3),
+    }),
+    z.object({
+      op: z.literal("unpublish"),
+      sessionId: SessionId,
+      offer: sdp("offer"),
+      mids: z.array(Mid).min(1).max(3),
+    }),
+    z.object({
+      op: z.literal("subscribe"),
+      sessionId: SessionId,
+      tracks: z
+        .array(z.object({ identity: Identity, name: TrackName, layer: Layer.optional() }))
+        .min(1)
+        .max(64),
+    }),
+    z.object({ op: z.literal("answer"), sessionId: SessionId, answer: sdp("answer") }),
+    z.object({ op: z.literal("unsubscribe"), sessionId: SessionId, mids: z.array(Mid).min(1).max(64) }),
+    z.object({ op: z.literal("layer"), sessionId: SessionId, mid: Mid, layer: Layer }),
+    z.object({
+      op: z.literal("state"),
+      sessionId: SessionId,
+      mic: z.boolean(),
+      camera: z.boolean(),
+      screen: z.boolean(),
+    }),
+    z.object({ op: z.literal("close"), sessionId: SessionId.optional() }),
+  ])
+  .openapi("CallMediaRequest");
+
+const CallTrack = z.object({
+  identity: Identity,
+  name: TrackName,
+  gen: z.number().int(),
+  muted: z.boolean(),
+  layers: z.array(Layer).max(3),
+});
+const MediaList = {
+  version: z.number().int().openapi({ description: "Keep the list with the highest version." }),
+  members: z.array(Identity).max(100),
+  tracks: z.array(CallTrack).max(300),
+};
+
+export const CallMediaResponse = z
+  .discriminatedUnion("op", [
+    z.object({ op: z.literal("open"), sessionId: SessionId, answer: AnySdp.nullable(), ...MediaList }),
+    z.object({ op: z.literal("publish"), answer: AnySdp }),
+    z.object({ op: z.literal("unpublish"), answer: AnySdp }),
+    z.object({
+      op: z.literal("subscribe"),
+      offer: AnySdp.nullable(),
+      tracks: z
+        .array(
+          z.object({ identity: Identity, name: TrackName, mid: Mid.nullable(), error: z.string().max(64).optional() }),
+        )
+        .max(64),
+    }),
+    z.object({ op: z.literal("state"), ...MediaList }),
+    z.object({ op: z.literal("answer") }),
+    z.object({ op: z.literal("unsubscribe") }),
+    z.object({ op: z.literal("layer") }),
+    z.object({ op: z.literal("close") }),
+  ])
+  .openapi("CallMediaResponse");
 
 export const CallStart = z
   .object({

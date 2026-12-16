@@ -19,7 +19,7 @@ import type { ChoicesView, PollView } from "./blocks";
 import type { BrainPhase } from "./brains/types";
 import type { BrowserHandoffView } from "./browser/handoff";
 import type { CalendarEventView, CalendarProposalView } from "./calendar";
-import type { CallRecapCard, CallRecordingCard, CallView } from "./calls/types";
+import type { CallMediaList, CallRecapCard, CallRecordingCard, CallRoomEvent, CallView } from "./calls/types";
 import type { CliProgress, CliToolSummary } from "./cli-tools";
 import type { CodeSuggestion } from "./code-suggestions";
 import { isConfidential, wordsOf } from "./confidential";
@@ -1125,6 +1125,15 @@ export type CallRingingEvent = {
   kind: "dm" | "channel";
   from: { kind: "person" | "agent"; id: string };
 };
+
+/**
+ * The media list of a call I'm in changed (`sfu` calls): who has media open and the tracks they publish. On my own
+ * topic, only while my row is `in`; a device keeps the list with the highest `version`.
+ */
+export type CallMediaEvent = { type: "call.media"; callId: string; list: CallMediaList };
+
+/** What the agents in a call I'm in show live (faces, captions, what they are doing): on my own topic, never stored. */
+export type CallRoomPushEvent = { type: "call.room"; callId: string; events: CallRoomEvent[] };
 
 /** The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended. */
 export type CallRingEndedEvent = {

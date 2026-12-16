@@ -3,6 +3,7 @@ import {
   ConflictError,
   callActivity,
   callFor,
+  callMarks,
   callMedia,
   callPresence,
   callsAvailable,
@@ -35,6 +36,8 @@ import {
   CallJoin,
   CallJoined,
   CallMedia,
+  CallMediaRequest,
+  CallMediaResponse,
   CallPersonInvite,
   CallPresence,
   CallRecapCard,
@@ -70,9 +73,10 @@ const VoiceParams = OrgParams.extend({ voiceId: z.string().regex(/^[A-Za-z0-9_-]
 const STARTS = { limit: 30, windowMs: 60_000 };
 const ACTIVITY = { limit: 4, windowMs: 60_000 };
 const ACTIONS = { limit: 60, windowMs: 60_000 };
-const MEDIA = { limit: 120, windowMs: 60_000 };
+const MARKS = { limit: 120, windowMs: 60_000 };
 const READS = { limit: 120, windowMs: 60_000 };
 const RECORDS = { limit: 6, windowMs: 60_000 };
+const MEDIA = { limit: 20, windowMs: 1000 };
 const tooMany = { 429: errorResponse("Too many (`rate_limited`)") };
 
 /**
@@ -220,6 +224,31 @@ export function callRoutes(deps: AppDeps) {
     },
   );
 
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/media",
+      tags,
+      security,
+      summary: "One step of this device's media session in an `sfu` call",
+      description:
+        "Only for someone in the call. Each device runs its steps one at a time: `open` (a session, with the first " +
+        "tracks), `publish` / `unpublish`, `subscribe` (answers an offer the device answers with `answer`), " +
+        "`unsubscribe`, `layer`, `state` (what is on, every 10 s too: it keeps the device in the call), `close`. " +
+        "409 `call.media_gone`: open a new session (with `sessionId`, the one it replaces). 409 `call.media_busy`: a " +
+        "step of this session is still running. 409 `call.media_replaced`: this person's newer device took the call, " +
+        "so this one stops. 409 `call.media_full`: the call can't take more people.",
+      request: { params: CallParams, body: body(CallMediaRequest) },
+      responses: { 200: json(CallMediaResponse), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("media", user.id, MEDIA))) return slow(c);
+      return c.json(await callMedia(engine(), user.id, orgId, callId, c.req.valid("json")), 200);
+    },
+  );
+
   for (const [action, run, limit, summary] of [
     ["leave", leaveCall, ACTIONS, "Leave the call (it ends with its last person)"],
     ["decline", declineCall, ACTIONS, "Decline a call that rings you"],
@@ -249,7 +278,7 @@ export function callRoutes(deps: AppDeps) {
   app.openapi(
     createRoute({
       method: "post",
-      path: "/organizations/{orgId}/calls/{callId}/media",
+      path: "/organizations/{orgId}/calls/{callId}/marks",
       tags,
       security,
       summary: "Say what your microphone, camera and screen do now in the call",
@@ -260,8 +289,8 @@ export function callRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, callId } = c.req.valid("param");
       const user = c.get("user");
-      if (!(await allowed("media", user.id, MEDIA))) return slow(c);
-      await callMedia(engine(), user.id, orgId, callId, c.req.valid("json"));
+      if (!(await allowed("marks", user.id, MARKS))) return slow(c);
+      await callMarks(engine(), user.id, orgId, callId, c.req.valid("json"));
       return c.body(null, 204);
     },
   );

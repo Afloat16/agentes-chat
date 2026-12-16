@@ -99,6 +99,29 @@ const Recording = z
       "video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back.",
   });
 
+const Layer = z.enum(["f", "h", "q"]);
+// The same `type` as a seat's `Media`, told apart by its `list`: the media list of an `sfu` call.
+const MediaList = z.object({
+  id: Id,
+  type: z.literal("media"),
+  callId: z.uuid(),
+  list: z.object({
+    version: z.number().int().min(0),
+    members: z.array(Identity).max(100),
+    tracks: z
+      .array(
+        z.object({
+          identity: Identity,
+          name: z.enum(["mic", "camera", "screen"]),
+          gen: z.number().int().min(0),
+          muted: z.boolean(),
+          layers: z.array(Layer).max(3),
+        }),
+      )
+      .max(300),
+  }),
+});
+
 const Speech = z
   .object({
     id: z.uuid().openapi({ description: "The usage row's own id: the same event twice writes one row." }),
@@ -120,13 +143,14 @@ export const VoiceEventSchema = z
     z.discriminatedUnion("type", [
       Participant,
       AgentState,
-      Media,
       Activity,
       Utterances,
       TranscriptClosed,
       RoomFinished,
       Speech,
     ]),
+    Media,
+    MediaList,
     Recording,
   ])
   .openapi("VoiceEvent");
@@ -143,6 +167,32 @@ export const VoiceRecordingUploadUrl = z
     expiresAt: Iso,
   })
   .openapi("VoiceRecordingUploadUrl");
+
+const AgentIdentity = z.string().regex(/^a:[A-Za-z0-9_-]{1,64}$/);
+const Face = z.discriminatedUnion("k", [
+  z.object({ k: z.literal("gaze"), to: z.string().max(70).nullable() }),
+  z.object({ k: z.literal("nod"), amp: z.number().min(-1).max(1) }),
+  z.object({ k: z.literal("speak"), p: z.enum(["pre", "start", "end"]) }),
+  z.object({ k: z.literal("expr"), e: z.literal("happy"), ms: z.number().min(0).max(60_000) }),
+]);
+const Caption = z.object({
+  id: z.string().min(1).max(128),
+  speaker: Identity,
+  text: z.string().max(2000),
+  final: z.boolean(),
+  lang: z.string().max(16).nullable(),
+});
+const RoomEvent = z.discriminatedUnion("kind", [
+  z.object({ from: AgentIdentity, kind: z.literal("face"), face: Face }),
+  z.object({ from: AgentIdentity, kind: z.literal("caption"), caption: Caption }),
+  z.object({
+    from: AgentIdentity,
+    kind: z.literal("activity"),
+    activity: z.enum(["listening", "addressed", "thinking", "speaking"]),
+  }),
+]);
+
+export const VoiceRoom = z.object({ callId: z.uuid(), events: z.array(RoomEvent).min(1).max(50) }).openapi("VoiceRoom");
 
 export const VoiceEvents = z.object({ events: z.array(VoiceEventSchema).max(200) }).openapi("VoiceEvents");
 

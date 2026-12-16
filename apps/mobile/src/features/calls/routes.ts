@@ -24,7 +24,7 @@ export interface CallsApi {
   decline(orgId: string, callId: string): Promise<void>;
   activity(orgId: string, callId: string): Promise<void>;
   /** This phone's microphone, camera and screen now, for the sidebars of people outside the call. */
-  media(orgId: string, callId: string, media: CallMedia): Promise<void>;
+  marks(orgId: string, callId: string, media: CallMedia): Promise<void>;
   addAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   /** Rings a person into the call on every device of theirs. */
   invitePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
@@ -60,7 +60,7 @@ export function callsOver(request: Requester, base: string): CallsApi {
     leave: (orgId, callId) => request(`${call(orgId, callId)}/leave`, { method: "POST", json: {} }),
     decline: (orgId, callId) => request(`${call(orgId, callId)}/decline`, { method: "POST", json: {} }),
     activity: (orgId, callId) => request(`${call(orgId, callId)}/activity`, { method: "POST", json: {} }),
-    media: (orgId, callId, media) => request(`${call(orgId, callId)}/media`, { method: "POST", json: media }),
+    marks: (orgId, callId, media) => request(`${call(orgId, callId)}/marks`, { method: "POST", json: media }),
     addAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents`, { method: "POST", json: { agentId } }),
     invitePerson: (orgId, callId, userId) =>

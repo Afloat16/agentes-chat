@@ -129,7 +129,7 @@ function ringBackWhile(on: boolean) {
 }
 
 /** This phone's microphone and camera go to the server too: the sidebar shows them to people outside the call. */
-const media = callMediaReporter((callId, m) => api?.media(current?.orgId ?? "", callId, m) ?? Promise.resolve());
+const media = callMediaReporter((callId, m) => api?.marks(current?.orgId ?? "", callId, m) ?? Promise.resolve());
 
 const set = (patch: Partial<CallSession>) => {
   if (!current) return;

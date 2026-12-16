@@ -322,7 +322,7 @@ describe("calls in a conversation", () => {
     expect(row("Ada")?.querySelector(".voice-roster__marks")).toBeNull();
     await click(screen().getByRole("button", { name: "Entrar" }));
     // Joined, this tab tells the server its own microphone, camera and screen.
-    expect(state.calls.find((c) => c.method === "calls.media")?.args).toEqual([
+    expect(state.calls.find((c) => c.method === "calls.marks")?.args).toEqual([
       "call-eng",
       { micOn: true, cameraOn: false, screenOn: false },
     ]);

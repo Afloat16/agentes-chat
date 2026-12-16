@@ -425,7 +425,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
 
   // My microphone, camera and screen go to the server too: the sidebar shows them to people outside the call.
   useEffect(() => {
-    const reporter = callMediaReporter((id, m) => api.calls.media(store.get().orgId ?? orgId, id, m));
+    const reporter = callMediaReporter((id, m) => api.calls.marks(store.get().orgId ?? orgId, id, m));
     const sync = () => {
       const s = store.get();
       if (s.status === "connected" && s.callId)
