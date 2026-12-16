@@ -1325,10 +1325,20 @@ export async function decideApproval(
       // The agent changed hands since it asked: what its old owner approves for good is dropped with the handover
       // (`dropAgentRules`), so they make none now. Locked, so a handover running now waits for this rule and drops it.
       const [agent] = await tx
-        .select({ ownerUserId: agents.ownerUserId, ownerRoleId: agents.ownerRoleId })
+        .select({
+          ownerUserId: agents.ownerUserId,
+          ownerRoleId: agents.ownerRoleId,
+          approvalsLevel: agents.approvalsLevel,
+        })
         .from(agents)
         .where(eq(agents.id, row.agentId))
         .for("share");
+      // An agent that always asks now keeps no rule: it would cover nothing while it asks for everything, and the card
+      // shows the choice faint with why (`alwaysOffOf`, ADR 0273 addendum of 2026-12-16). A card read before the
+      // change still sends it: the decision goes back, and the card reads why.
+      if (agent?.approvalsLevel === "always") {
+        throw new ConflictError("This request can't be approved for good", "approval.always_unavailable");
+      }
       const changedHands =
         agent?.ownerUserId !== row.ownerUserId || (agent?.ownerRoleId ?? null) !== (row.ownerRoleId ?? null);
       if (
