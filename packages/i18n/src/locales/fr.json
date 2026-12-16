@@ -356,6 +356,11 @@
       "desc": "Ouverts ou privés.",
       "short": "créer des canaux"
     },
+    "record_calls": {
+      "title": "Enregistrer les appels",
+      "desc": "Lancer et arrêter l'enregistrement d'un appel. Tout le monde dans l'appel est prévenu, et la vidéo est enregistrée dans la conversation.",
+      "short": "enregistrer les appels"
+    },
     "mention_everyone": {
       "title": "Mentionner tout le monde",
       "desc": "Utiliser @tous pour prévenir tout le monde dans un canal, personnes et agents.",
@@ -445,11 +450,6 @@
       "title": "Modifier le wiki",
       "desc": "Créer et modifier des pages.",
       "short": "modifier le wiki"
-    },
-    "record_calls": {
-      "title": "Enregistrer les appels",
-      "desc": "Lancer et arrêter l'enregistrement d'un appel. Tous les participants sont prévenus.",
-      "short": "enregistrer les appels"
     },
     "upload_files": {
       "title": "Importer des fichiers dans le Drive",
@@ -3091,6 +3091,8 @@
     "emoji": "Emoji",
     "uploading": "envoi…",
     "uploadFailed": "n'a pas été envoyé",
+    "fileUploading": "Envoi…",
+    "fileNotSent": "Non envoyé",
     "removeFile": "Retirer {{name}}",
     "dropFileTitle": "Déposez pour joindre",
     "dropFileNote": "Les fichiers restent dans le brouillon de cette conversation jusqu’à ce que vous les envoyiez.",
@@ -4359,7 +4361,9 @@
     "never": {
       "title": "Ne jamais demander",
       "text": "Ne demande rien, même pour un merge, un deploy ou un paiement. Exception : dans une exécution lancée par le webhook d'une routine ou par une app intégrée, il ne lance pas de commandes sur l'ordinateur et ne modifie pas les apps connectées au-delà des actions de la routine, sauf si le webhook vient d'un de vos systèmes.",
-      "when": "Jamais"
+      "when": "Jamais",
+      "short": "Ne demande rien, même pour un merge, un deploy ou un paiement.",
+      "exception": "Exception : dans une exécution lancée par le webhook d'une routine ou par une app intégrée, il ne lance pas de commandes sur l'ordinateur et ne modifie pas les apps connectées au-delà des actions de la routine, sauf si le webhook vient d'un de vos systèmes."
     },
     "change": "Changer quand il demande",
     "whenAsks": "Demander avant d’agir",
@@ -6769,10 +6773,8 @@
       "offline": "{{computer}} est hors ligne. {{name}} répondra de nouveau à son retour.",
       "offline_female": "{{computer}} est hors ligne. {{name}} répondra de nouveau à son retour.",
       "open": {
-        "brain": "Changer qui réfléchit",
         "computer": "Changer où il travaille",
-        "computer_female": "Changer où elle travaille",
-        "browser": "Changer le navigateur"
+        "computer_female": "Changer où elle travaille"
       },
       "saved": {
         "brain": "{{name}} réfléchit maintenant avec {{brain}}.",
@@ -7249,16 +7251,9 @@
       "does": "Ce que fait {{name}}",
       "does_female": "Ce que fait {{name}}",
       "readAll": "Tout lire",
-      "recent": "Travail récent",
       "seeAll": "Tout voir",
-      "uses": "Peut utiliser",
       "changeAccess": "Modifier l'accès",
-      "levelRead": "{{name}} · consulte seulement",
-      "levelWrite": "{{name}} · consulte et modifie, demande avant les actions sensibles",
-      "levelCustom": "{{name}} · certaines actions",
       "seeAccess": "Voir l'accès",
-      "noConnectors": "Aucune app autorisée.",
-      "andMore": "et {{count}} de plus",
       "who": "Qui répond de lui",
       "who_female": "Qui répond d'elle",
       "ownerRole": "Propriétaire · reçoit les approbations et les alertes de budget",
@@ -7270,7 +7265,24 @@
       "paused": "en pause",
       "spentOf": "{{spent}} sur {{limit}} en {{month}}",
       "percent": "{{percent}} du budget de l'agent",
-      "percentDefault": "{{percent}} du budget par défaut de l'espace de travail"
+      "percentDefault": "{{percent}} du budget par défaut de l'espace de travail",
+      "appsNow": {
+        "read": "{{agent}} ne fait plus que lire dans {{name}}.",
+        "write": "{{agent}} lit et écrit désormais dans {{name}}.",
+        "none": "{{agent}} n’utilise plus {{name}}."
+      },
+      "addFromWorkspace": "Dans cet espace de travail",
+      "opensStore": "Ouvre la boutique d'apps",
+      "noAppsTitle": "{{name}} n'utilise encore aucune app",
+      "noAppsText": "Donnez-lui une app et il y travaille pour vous.",
+      "noAppsText_female": "Donnez-lui une app et elle y travaille pour vous.",
+      "builtinCount_zero": "Les {{total}} désactivés",
+      "builtinCount_one": "{{count}} sur {{total}} activé",
+      "builtinCount_many": "{{count}} sur {{total}} activés",
+      "builtinCount_other": "{{count}} sur {{total}} activés",
+      "builtinChange": "Modifier",
+      "builtinSaved": "Outils intégrés de {{name}} enregistrés.",
+      "openInInstructions": "Ouvrir dans l'onglet Instructions"
     },
     "instructions": {
       "showDiff": "Voir ce qui a changé",
@@ -15197,7 +15209,6 @@
     },
     "label": "Quels dépôts",
     "all": "Tous les dépôts",
-    "allLower": "tous les dépôts",
     "none": "Aucun dépôt",
     "noneChosen": "Aucun dépôt choisi.",
     "count_one": "{{count}} dépôt",
@@ -17060,10 +17071,6 @@
     "asks_one": "{{count}} action demande d'abord votre approbation",
     "asks_many": "{{count}} actions demandent d'abord votre approbation",
     "asks_other": "{{count}} actions demandent d'abord votre approbation",
-    "see": "Voir",
-    "seeAsks": "Voir ce qui demande une approbation",
-    "agentTitle": "Ce que {{name}} peut utiliser",
-    "agentSub": "Par app et par sujet. Par défaut, les actions sensibles demandent une approbation.",
     "instructions": {
       "title": "Instructions du serveur",
       "hint": "Les agents qui utilisent ces outils reçoivent ce texte après leurs propres instructions.",
@@ -18004,7 +18011,7 @@
         "busy": "L'enregistrement ne peut pas démarrer pour l'instant : trop d'appels sont en cours d'enregistrement. Réessaie dans quelques minutes.",
         "storageUnsupported": "L'enregistrement a besoin d'un stockage de fichiers qui accepte les envois directs. Un admin peut le changer dans Paramètres, Stockage.",
         "storageFull": "Il n'y a plus de place dans les fichiers de ce workspace pour un enregistrement. Libère de l'espace dans le Drive.",
-        "off": "L'enregistrement n'est pas activé sur ce serveur."
+        "off": "L'enregistrement des appels n'est pas activé ici."
       }
     },
     "surface": {
@@ -21901,6 +21908,7 @@
       "no_reply_cap": "Vos messages dans #{{channel}} sont restés sans réponse aujourd'hui. Le canal a atteint sa limite horaire de réponses que personne n'a demandées nommément. Mentionnez {{agent}} pour en avoir une.",
       "no_reply_not_needed": "Vos messages dans #{{channel}} sont restés sans réponse aujourd'hui. Ils ne semblaient pas demander d'agent, donc {{agent}} n'a pas répondu. Mentionnez {{agent}} pour avoir une réponse.",
       "call_recap": "Récapitulatif de l'appel : {{name}}",
+      "call_recording": "Enregistrement de l'appel : {{name}}",
       "call_voice_capped": "Le temps de voix de ce mois est épuisé. Les agents de cet appel continuent d'écouter, de prendre des notes et de répondre ici dans le chat. La voix revient le {{date}}.",
       "lodi_slowed": "J’ai remarqué que les résumés quotidiens ne vous aident pas, alors j’écrirai moins souvent. Quand quelque chose a besoin de vous, je vous le dis quand même le jour même.",
       "weekly_check_stopped": "J’ai arrêté votre routine de bilan hebdomadaire. La carte hebdomadaire que je vous envoie le vendredi la couvre déjà, avec des chiffres tirés directement des données. Demandez-moi si vous voulez récupérer la routine.",
@@ -24503,6 +24511,9 @@
     "showApps": "Voir les {{total}} applications",
     "fewer": "Afficher moins",
     "unavailable": "Indisponible",
+    "pluginAsk": "Un admin l’installe",
+    "installPlugin": "Installer",
+    "pluginsRunCode": "Installer un plugin active Exécuter du code pour son agent.",
     "title": "Pack d’agents",
     "install": "Installer le pack",
     "review": "Vérifier le contenu",
@@ -26992,6 +27003,12 @@
     "stage": "L'appel",
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
+    "drop": {
+      "title": "Reconnexion…",
+      "body": "Vous reprendrez là où vous en étiez.",
+      "lost": "Impossible de se reconnecter",
+      "lostBody": "La connexion n'est pas revenue en 2 minutes."
+    },
     "chip": {
       "thinking": "Réfléchit"
     },

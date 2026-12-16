@@ -23,6 +23,9 @@ export type SoundName =
   | "callEnd"
   | "recordingStart"
   | "recordingStop"
+  | "callDown"
+  | "reconnecting"
+  | "reconnected"
   | "mute"
   | "unmute"
   | "personJoin"
@@ -41,6 +44,9 @@ const GROUP_OF: Partial<Record<SoundName, SoundGroup>> = {
   callEnd: "calls",
   recordingStart: "calls",
   recordingStop: "calls",
+  callDown: "calls",
+  reconnecting: "calls",
+  reconnected: "calls",
   personJoin: "people",
   personLeave: "people",
   agentJoin: "people",

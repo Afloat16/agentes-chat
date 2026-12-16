@@ -514,6 +514,13 @@ const PLAIN_LINE = new Set([
   "call.agent_not_in",
   "call.no_model",
   "call.speaker",
+  // Recording a call: the recorder and the voice service meet the token, upload and size codes on their own routes;
+  // `recording.already` is adopted by the app as the live recording; a stopped one is gone from the bar.
+  "recording.already",
+  "recording.not_found",
+  "recording.not_uploading",
+  "recording.token",
+  "recording.too_large",
   // A proxy card saved twice (ADR 0262): once saved, the card shows it and has no Save left.
   "proxy.card_saved",
   // A person's open on a computer whose Google Chrome is too old: the address bar words it (`openRefusalKey`), with
@@ -614,6 +621,10 @@ const PLAIN_LINE = new Set([
   "action_card.not_requester",
   "action_card.unknown",
   "action_card.yours",
+  // A plugin an .agentes package asked for (ADR 0301, addendum of 2026-12-15): Lodi's card offers Install only once the
+  // package is in, and only on the rows the package asked for (`packagePluginRows`).
+  "agent_package.not_installed",
+  "agent_package.plugin",
   // Every "Responde a" picker and drag offers only what `mayReportTo` allows, the server's own rules.
   "agent.reports_to",
   "agent_proposal.yours",

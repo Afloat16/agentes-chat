@@ -356,6 +356,11 @@
       "desc": "Abiertos o privados.",
       "short": "crear canales"
     },
+    "record_calls": {
+      "title": "Grabar llamadas",
+      "desc": "Iniciar y detener la grabación de una llamada. Se avisa a todos en la llamada y el video se guarda en la conversación.",
+      "short": "grabar llamadas"
+    },
     "mention_everyone": {
       "title": "Mencionar a todos",
       "desc": "Usar @todos para avisar a todos en un canal, personas y agentes.",
@@ -445,11 +450,6 @@
       "title": "Editar la wiki",
       "desc": "Crear y cambiar páginas.",
       "short": "editar la wiki"
-    },
-    "record_calls": {
-      "title": "Grabar llamadas",
-      "desc": "Iniciar y detener la grabación de una llamada. Se avisa a todos los que están en ella.",
-      "short": "grabar llamadas"
     },
     "upload_files": {
       "title": "Subir archivos al Drive",
@@ -3089,6 +3089,8 @@
     "emoji": "Emoji",
     "uploading": "subiendo…",
     "uploadFailed": "no se subió",
+    "fileUploading": "Subiendo…",
+    "fileNotSent": "No enviado",
     "removeFile": "Quitar {{name}}",
     "dropFileTitle": "Suelta para adjuntar",
     "dropFileNote": "Los archivos quedan en el borrador de esta conversación hasta que los envíes.",
@@ -4354,7 +4356,9 @@
     "never": {
       "title": "No preguntar nunca",
       "text": "No pregunta nada, tampoco en merge, deploy y pagos. Excepción: en una ejecución iniciada por el webhook de una rutina o por una app integrada, no ejecuta comandos en la computadora ni cambia apps conectadas más allá de las acciones de la rutina, salvo que el webhook venga de un sistema nuestro.",
-      "when": "Nunca"
+      "when": "Nunca",
+      "short": "No pregunta nada, tampoco en merge, deploy y pagos.",
+      "exception": "Excepción: en una ejecución iniciada por el webhook de una rutina o por una app integrada, no ejecuta comandos en la computadora ni cambia apps conectadas más allá de las acciones de la rutina, salvo que el webhook venga de un sistema nuestro."
     },
     "change": "Cambiar cuándo pregunta",
     "whenAsks": "Preguntar antes de actuar",
@@ -6754,10 +6758,8 @@
       },
       "offline": "{{computer}} está desconectada. {{name}} vuelve a responder cuando regrese.",
       "open": {
-        "brain": "Cambiar quién piensa",
         "computer": "Cambiar dónde trabaja",
-        "computer_female": "Cambiar dónde trabaja",
-        "browser": "Cambiar el navegador"
+        "computer_female": "Cambiar dónde trabaja"
       },
       "saved": {
         "brain": "{{name}} ahora piensa con {{brain}}.",
@@ -7214,16 +7216,9 @@
       "seeApprovals": "Ver solicitudes",
       "does": "Qué hace {{name}}",
       "readAll": "Leer todo",
-      "recent": "Trabajo reciente",
       "seeAll": "Ver todo",
-      "uses": "Puede usar",
       "changeAccess": "Cambiar acceso",
-      "levelRead": "{{name}} · solo mira",
-      "levelWrite": "{{name}} · mira y cambia, pregunta antes de las acciones sensibles",
-      "levelCustom": "{{name}} · algunas acciones",
       "seeAccess": "Ver acceso",
-      "noConnectors": "Ninguna app permitida.",
-      "andMore": "y {{count}} más",
       "who": "Quién responde por él",
       "who_female": "Quién responde por ella",
       "ownerRole": "Responsable · recibe las aprobaciones y las alertas de presupuesto",
@@ -7235,7 +7230,23 @@
       "paused": "en pausa",
       "spentOf": "{{spent}} de {{limit}} en {{month}}",
       "percent": "{{percent}} del presupuesto del agente",
-      "percentDefault": "{{percent}} del presupuesto predeterminado del espacio de trabajo"
+      "percentDefault": "{{percent}} del presupuesto predeterminado del espacio de trabajo",
+      "appsNow": {
+        "read": "{{agent}} ahora solo lee en {{name}}.",
+        "write": "{{agent}} ahora lee y escribe en {{name}}.",
+        "none": "{{agent}} ya no usa {{name}}."
+      },
+      "addFromWorkspace": "En este espacio de trabajo",
+      "opensStore": "Abre la tienda de apps",
+      "noAppsTitle": "{{name}} todavía no usa ninguna app",
+      "noAppsText": "Dale una app y trabaja en ella por ti.",
+      "builtinCount_zero": "Los {{total}} desactivados",
+      "builtinCount_one": "{{count}} de {{total}} activado",
+      "builtinCount_many": "{{count}} de {{total}} activados",
+      "builtinCount_other": "{{count}} de {{total}} activados",
+      "builtinChange": "Cambiar",
+      "builtinSaved": "Herramientas integradas de {{name}} guardadas.",
+      "openInInstructions": "Abrir en Instrucciones"
     },
     "instructions": {
       "showDiff": "Ver qué cambió",
@@ -15123,7 +15134,6 @@
     },
     "label": "Qué repositorios",
     "all": "Todos los repositorios",
-    "allLower": "todos los repositorios",
     "none": "Ningún repositorio",
     "noneChosen": "No se eligió ningún repositorio.",
     "count_one": "{{count}} repositorio",
@@ -16986,10 +16996,6 @@
     "asks_one": "{{count}} acción pide tu aprobación antes",
     "asks_many": "{{count}} acciones piden tu aprobación antes",
     "asks_other": "{{count}} acciones piden tu aprobación antes",
-    "see": "Ver",
-    "seeAsks": "Ver lo que pide aprobación",
-    "agentTitle": "Lo que puede usar {{name}}",
-    "agentSub": "Por app y tema. Por defecto, las acciones sensibles piden aprobación.",
     "instructions": {
       "title": "Instrucciones del servidor",
       "hint": "Los agentes que usan estas herramientas reciben este texto después de sus propias instrucciones.",
@@ -17930,7 +17936,7 @@
         "busy": "No se puede empezar a grabar ahora: se están grabando demasiadas llamadas. Vuelve a intentarlo en unos minutos.",
         "storageUnsupported": "Grabar necesita un almacenamiento de archivos que acepte subidas directas. Un admin puede cambiarlo en Configuración, Almacenamiento.",
         "storageFull": "No queda espacio en los archivos de este workspace para una grabación. Libera espacio en el Drive.",
-        "off": "La grabación no está activada en este servidor."
+        "off": "La grabación de llamadas no está activada aquí."
       }
     },
     "surface": {
@@ -21812,6 +21818,7 @@
       "no_reply_cap": "Tus mensajes en #{{channel}} no tuvieron respuesta hoy. El canal llegó a su límite por hora de respuestas que nadie pidió por nombre. Menciona a {{agent}} para recibir una.",
       "no_reply_not_needed": "Tus mensajes en #{{channel}} no tuvieron respuesta hoy. Parecían no necesitar un agente, así que {{agent}} no respondió. Menciona a {{agent}} para recibir una respuesta.",
       "call_recap": "Resumen de la llamada: {{name}}",
+      "call_recording": "Grabación de la llamada: {{name}}",
       "call_voice_capped": "Se acabó el tiempo de voz de este mes. Los agentes de esta llamada siguen escuchando, tomando notas y respondiendo aquí en el chat. La voz vuelve el {{date}}.",
       "lodi_slowed": "Noté que los resúmenes diarios no te están ayudando, así que escribiré menos. Cuando algo te necesite, te aviso el mismo día.",
       "weekly_check_stopped": "Detuve tu rutina de revisión semanal. La tarjeta semanal que te envío los viernes ya lo cubre, con números tomados directamente de los registros. Pídemelo si quieres la rutina de vuelta.",
@@ -24354,6 +24361,9 @@
     "showApps": "Ver las {{total}} apps",
     "fewer": "Mostrar menos",
     "unavailable": "No disponible",
+    "pluginAsk": "Lo instala un admin",
+    "installPlugin": "Instalar",
+    "pluginsRunCode": "Instalar un plugin activa Ejecutar código para su agente.",
     "title": "Paquete de agentes",
     "install": "Instalar paquete",
     "review": "Revisar contenido",
@@ -26842,6 +26852,12 @@
     "stage": "La llamada",
     "connecting": "Conectando",
     "reconnecting": "Reconectando",
+    "drop": {
+      "title": "Reconectando…",
+      "body": "Volverás a donde estabas.",
+      "lost": "No se pudo reconectar",
+      "lostBody": "La conexión no volvió en 2 minutos."
+    },
     "chip": {
       "thinking": "Pensando"
     },

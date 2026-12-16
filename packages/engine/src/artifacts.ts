@@ -12,6 +12,7 @@ import {
   desc,
   type Executor,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -803,6 +804,47 @@ export async function withFileFacts<T extends { id: string; version: number }>(
   });
 }
 
+/**
+ * Message cards with one card per uploaded file's bytes, the first: the same file sent twice (sent again after its
+ * answer was lost on the way, a turn sent again, a picture the computer's AI saved and the agent uploaded too) is two
+ * Drive files, and people saw two identical cards side by side. An empty file, and a card of anything else, stay.
+ */
+export async function oncePerContent<T extends { id: string; version: number }>(
+  db: Executor,
+  orgId: string,
+  refs: readonly T[],
+): Promise<T[]> {
+  if (refs.length < 2) return [...refs];
+  const rows = await db
+    .select({
+      artifactId: artifactVersions.artifactId,
+      version: artifactVersions.version,
+      sha: artifactVersions.sha256,
+    })
+    .from(artifactVersions)
+    .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
+    .where(
+      and(
+        eq(artifactVersions.orgId, orgId),
+        eq(artifacts.kind, "file"),
+        gt(artifactVersions.size, 0),
+        inArray(
+          artifactVersions.artifactId,
+          refs.map((r) => r.id),
+        ),
+      ),
+    );
+  const shaOf = new Map(rows.map((r) => [`${r.artifactId}:${r.version}`, r.sha]));
+  const shown = new Set<string>();
+  return refs.filter((r) => {
+    const sha = shaOf.get(`${r.id}:${r.version}`);
+    if (!sha) return true;
+    if (shown.has(sha)) return false;
+    shown.add(sha);
+    return true;
+  });
+}
+
 /** Whether a `file` version's bytes are worth reading for `text`. */
 const wantsFileText = (v: Pick<VersionRow, "fileName" | "contentType" | "size">) =>
   v.size <= TEXT_READ_BYTES && isTextFile(v.fileName ?? "", v.contentType);
@@ -1519,6 +1561,8 @@ interface Stored {
   fileName?: string | null;
 }
 
+type WrittenBlob = Awaited<ReturnType<typeof writeBlob>>;
+
 async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, version: number, stored: Stored) {
   const location = await deps.blobs.forOrg(orgId);
   const { body, contentType } = stored;
@@ -1620,6 +1664,8 @@ async function insertArtifact(
     author?: ArtifactAuthor;
     /** Its id, chosen before (a live file's pictures are stored under it first). */
     id?: string;
+    /** Bytes already in the store (a call's recording, uploaded straight to the bucket): nothing is written. */
+    written?: WrittenBlob;
     /** More rows of the same file, in the same transaction (a live file's document and pictures, ADR 0196). */
     inTx?: (tx: Executor, row: ArtifactRow) => Promise<void>;
     /**
@@ -1632,7 +1678,7 @@ async function insertArtifact(
   const { db } = deps;
   const id = input.id ?? Bun.randomUUIDv7();
   const sharing = input.sharing ?? (input.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
-  const blob = await writeBlob(deps, orgId, id, 1, input.stored);
+  const blob = input.written ?? (await writeBlob(deps, orgId, id, 1, input.stored));
   const author = input.author ?? authorOf(actor);
   const row = await db.transaction(async (tx) => {
     const [a] = await tx
@@ -1978,6 +2024,31 @@ export async function createFileArtifact(
     author: input.author,
   });
   return detail(artifact, 1, storedFileContent(file.name, blob, input.bytes));
+}
+
+/**
+ * A `file` artifact (version 1) of bytes already in the workspace's store, in a conversation, with no check of who
+ * may add files there: a call's recording, uploaded by the recorder, lands in its call's conversation. Its size is
+ * counted like any file's, never refused after the fact.
+ */
+export async function createFileArtifactFromBlob(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  input: { id: string; orgId: string; title: string; name: string; channelId: string; blob: WrittenBlob },
+): Promise<ArtifactView> {
+  const name = cleanFileName(input.name);
+  const { artifact } = await insertArtifact(deps, actor, input.orgId, {
+    id: input.id,
+    kind: "file",
+    title: input.title.trim().slice(0, ARTIFACT_LIMITS.titleChars),
+    channelId: input.channelId,
+    threadId: null,
+    untrusted: true,
+    excerpt: name,
+    stored: { body: new Uint8Array(0), contentType: input.blob.contentType, fileName: name },
+    written: input.blob,
+  });
+  return artifact;
 }
 
 /** A new version of a `file` artifact from bytes (who may: like documents and tables). */

@@ -375,6 +375,11 @@ export const ptBR = {
       short: "mandar mensagens",
     },
     create_channels: { title: "Criar canais", desc: "Abertos ou fechados.", short: "criar canais" },
+    record_calls: {
+      title: "Gravar chamadas",
+      desc: "Iniciar e parar a gravação de uma chamada. Todos na chamada são avisados, e o vídeo fica salvo na conversa.",
+      short: "gravar chamadas",
+    },
     /** `@everyone` is this language's word for the mention of everyone (packages/i18n/src/everyone.ts). */
     mention_everyone: {
       title: "Mencionar todos",
@@ -463,11 +468,6 @@ export const ptBR = {
       short: "chaves de IA",
     },
     edit_wiki: { title: "Editar a wiki", desc: "Criar e mudar páginas.", short: "editar a wiki" },
-    record_calls: {
-      title: "Gravar chamadas",
-      desc: "Começar e parar a gravação de uma chamada. Todos na chamada são avisados.",
-      short: "gravar chamadas",
-    },
     upload_files: {
       title: "Subir arquivos no Drive",
       desc: "E apagar os que subiu.",
@@ -3151,6 +3151,8 @@ export const ptBR = {
     emoji: "Emoji",
     uploading: "enviando…",
     uploadFailed: "não foi enviado",
+    fileUploading: "Enviando…",
+    fileNotSent: "Não enviado",
     removeFile: "Remover {{name}}",
     dropFileTitle: "Solte para anexar",
     dropFileNote: "Os arquivos ficam no rascunho desta conversa até você enviar.",
@@ -4589,6 +4591,9 @@ export const ptBR = {
       title: "Nunca perguntar",
       text: "Não pergunta nada, nem em merge, deploy e pagamentos. Exceção: numa execução iniciada pelo webhook de uma rotina ou por um app integrado, não roda comandos no computador nem muda apps conectados além das ações da rotina, a menos que o webhook venha de um sistema nosso.",
       when: "Nunca",
+      short: "Não pergunta nada, nem em merge, deploy e pagamentos.",
+      exception:
+        "Exceção: numa execução iniciada pelo webhook de uma rotina ou por um app integrado, não roda comandos no computador nem muda apps conectados além das ações da rotina, a menos que o webhook venha de um sistema nosso.",
     },
     /** The quiet link on a waiting approval that opens its agent's three choices in place. */
     change: "Mudar quando perguntar",
@@ -7077,7 +7082,7 @@ export const ptBR = {
       },
       offline: "O {{computer}} está offline. O {{name}} volta a responder quando ele voltar.",
       offline_female: "O {{computer}} está offline. A {{name}} volta a responder quando ele voltar.",
-      open: { brain: "Mudar quem pensa", computer: "Mudar onde trabalha", browser: "Mudar o navegador" },
+      open: { computer: "Mudar onde trabalha" },
       saved: {
         brain: "O {{name}} agora pensa com {{brain}}.",
         brain_female: "A {{name}} agora pensa com {{brain}}.",
@@ -7633,16 +7638,9 @@ export const ptBR = {
       does: "O que o {{name}} faz",
       does_female: "O que a {{name}} faz",
       readAll: "Ler tudo",
-      recent: "Trabalho recente",
       seeAll: "Ver tudo",
-      uses: "Pode usar",
       changeAccess: "Mudar acessos",
-      levelRead: "{{name}} · só consulta",
-      levelWrite: "{{name}} · consulta e muda, pede aprovação no sensível",
-      levelCustom: "{{name}} · algumas ações",
       seeAccess: "Ver acessos",
-      noConnectors: "Nenhum app liberado.",
-      andMore: "e mais {{count}}",
       who: "Quem responde",
       ownerRole: "Responsável · recebe aprovações e avisos de orçamento",
       where: "Onde trabalha",
@@ -7653,6 +7651,24 @@ export const ptBR = {
       spentOf: "{{spent}} de {{limit}} em {{month}}",
       percent: "{{percent}} do orçamento do agente",
       percentDefault: "{{percent}} do orçamento padrão do workspace",
+      appsNow: {
+        read: "{{agent}} agora só lê em {{name}}.",
+        write: "{{agent}} agora lê e escreve em {{name}}.",
+        none: "{{agent}} não usa mais {{name}}.",
+      },
+      addFromWorkspace: "No workspace",
+      opensStore: "Abre a Loja de apps",
+      noAppsTitle: "O {{name}} ainda não usa nenhum app",
+      noAppsTitle_female: "A {{name}} ainda não usa nenhum app",
+      noAppsText: "Dê um app e ele já trabalha nele por você.",
+      noAppsText_female: "Dê um app e ela já trabalha nele por você.",
+      builtinCount_zero: "Todos os {{total}} desligados",
+      builtinCount_one: "{{count}} de {{total}} ligado",
+      builtinCount_other: "{{count}} de {{total}} ligados",
+      builtinChange: "Mudar",
+      builtinSaved: "Nativos do {{name}} salvos.",
+      builtinSaved_female: "Nativos da {{name}} salvos.",
+      openInInstructions: "Abrir em Instruções",
     },
     instructions: {
       showDiff: "Ver o que mudou",
@@ -15661,7 +15677,6 @@ export const ptBR = {
     },
     label: "Em quais repositórios",
     all: "Todos os repositórios",
-    allLower: "todos os repositórios",
     none: "Nenhum repositório",
     noneChosen: "Nenhum repositório escolhido.",
     count_one: "{{count}} repositório",
@@ -17245,10 +17260,6 @@ export const ptBR = {
     },
     asks_one: "{{count}} ação pede sua aprovação antes",
     asks_other: "{{count}} ações pedem sua aprovação antes",
-    see: "Ver",
-    seeAsks: "Ver o que pede aprovação",
-    agentTitle: "O que {{name}} pode usar",
-    agentSub: "Por app e assunto. Por padrão, ações sensíveis pedem aprovação.",
     /** A server by address's own instructions (MCP's `instructions`), under its tools in the review. */
     instructions: {
       title: "Instruções do servidor",
@@ -18131,7 +18142,7 @@ export const ptBR = {
         storageUnsupported:
           "Gravar precisa de um armazenamento de arquivos que aceite envio direto. Um admin pode mudar em Configurações, Armazenamento.",
         storageFull: "Não há mais espaço nos arquivos deste workspace para uma gravação. Libere espaço no Drive.",
-        off: "A gravação não está ligada neste servidor.",
+        off: "A gravação de chamadas não está ligada aqui.",
       },
     },
     surface: {
@@ -22256,6 +22267,7 @@ export const ptBR = {
       no_reply_not_needed:
         "Suas mensagens em #{{channel}} ficaram sem resposta hoje. Pareceram não precisar de um agente, então {{agent}} não respondeu. Mencione {{agent}} para ter uma resposta.",
       call_recap: "Resumo da chamada: {{name}}",
+      call_recording: "Gravação da chamada: {{name}}",
       call_voice_capped:
         "O tempo de voz deste mês acabou. Os agentes nesta chamada continuam ouvindo, anotando e respondendo aqui no chat. A voz volta em {{date}}.",
       lodi_slowed:
@@ -25023,6 +25035,9 @@ export const ptBR = {
     showApps: "Ver os {{total}} apps",
     fewer: "Mostrar menos",
     unavailable: "Indisponível",
+    pluginAsk: "Um admin instala",
+    installPlugin: "Instalar",
+    pluginsRunCode: "Instalar um plugin liga Rodar código no agente.",
     title: "Pacote de agentes",
     install: "Instalar pacote",
     review: "Conferir conteúdo",
@@ -27520,6 +27535,12 @@ export const ptBR = {
     stage: "A chamada",
     connecting: "Conectando",
     reconnecting: "Reconectando",
+    drop: {
+      title: "Reconectando…",
+      body: "Você volta para onde estava.",
+      lost: "Não foi possível reconectar",
+      lostBody: "A conexão não voltou em 2 minutos.",
+    },
     chip: {
       thinking: "Pensando",
     },

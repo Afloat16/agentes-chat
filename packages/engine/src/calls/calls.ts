@@ -13,6 +13,7 @@ import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
 import { openCallRecap } from "./recap";
+import { liveRecordingOf, type RecordingDeps, stopCallRecording } from "./recordings";
 import type { CallEndReason, CallJoin, CallKind, CallParticipantView, CallPresence, CallView } from "./types";
 
 const { calls, callParticipants, channels, agents, users } = schema;
@@ -32,6 +33,11 @@ export const IDLE_END_MS = 5 * 60_000;
 export const STALE_END_MS = 30 * 60_000;
 /** The sweep leaves a call with nobody in it this long: its starter is still being added (leaving ends it at once). */
 const EMPTY_GRACE_MS = 30_000;
+/**
+ * A call whose last person dropped (the voice service saw them go, they never pressed Leave) stays live this long, so
+ * their app can rejoin it. Mirrors `RECONNECT_LIMIT_MS` in `packages/client/src/lib/call-reconnect.ts`.
+ */
+export const REJOIN_GRACE_MS = 120_000;
 const CONFIG_TTL_MS = 60_000;
 
 export interface CallsDeps {
@@ -41,6 +47,8 @@ export interface CallsDeps {
   /** Wakes the workers after a job was queued. */
   wake?: () => void;
   now?: () => Date;
+  /** Where recordings go; absent: calls aren't recorded on this server. */
+  recordings?: RecordingDeps;
 }
 
 type CallRow = typeof calls.$inferSelect;
@@ -67,6 +75,11 @@ export async function voiceConfig(deps: Pick<CallsDeps, "voice" | "now">): Promi
 /** Forgets the switch read last (tests). */
 export function forgetVoiceConfig() {
   configCache = null;
+}
+
+/** Whether calls here can be recorded: the voice service films them and this server keeps recordings. */
+export async function recordingAvailable(deps: Pick<CallsDeps, "voice" | "now" | "recordings">) {
+  return !!deps.recordings && (await voiceConfig(deps)).recording === "on";
 }
 
 /** Whether people of this workspace may start calls now: the service lists it, and the workspace may work. */
@@ -109,6 +122,7 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
         voice: p.kind === "agent" ? (p.voice ?? "on") : null,
       }),
     ),
+    recording: call.state === "live" ? await liveRecordingOf(db, call.id) : null,
   };
 }
 
@@ -358,15 +372,18 @@ export async function leaveCall(deps: CallsDeps, userId: string, orgId: string, 
   await personLeft(deps, call, userId);
 }
 
-/** A person left (their app, or the voice service saw them go): the call ends with its last person. */
-export async function personLeft(deps: CallsDeps, call: CallRow, userId: string) {
+/**
+ * A person left (their app, or the voice service saw them go): the call ends with its last person, unless they only
+ * dropped; then the sweep ends it once `REJOIN_GRACE_MS` passes with nobody back.
+ */
+export async function personLeft(deps: CallsDeps, call: CallRow, userId: string, how: "left" | "dropped" = "left") {
   await deps.db
     .update(callParticipants)
     .set({ state: "left", leftAt: nowOf(deps), updatedAt: nowOf(deps) })
     .where(
       and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId), eq(callParticipants.state, "in")),
     );
-  if ((await peopleIn(deps.db, call.id)) === 0) await endCall(deps, call.id, "empty");
+  if (how === "left" && (await peopleIn(deps.db, call.id)) === 0) await endCall(deps, call.id, "empty");
   else await publishCall(deps, call, "call.updated");
 }
 
@@ -611,12 +628,14 @@ export async function agentLeft(db: Executor, callId: string, agentId: string, n
  * voice service closes its room, and the recap is queued when an agent was there.
  */
 export async function endCall(
-  deps: Pick<CallsDeps, "db" | "pubsub" | "voice" | "now" | "wake">,
+  deps: Pick<CallsDeps, "db" | "pubsub" | "voice" | "now" | "wake" | "recordings">,
   callId: string,
   reason: CallEndReason,
 ): Promise<boolean> {
   const { db } = deps;
   const now = nowOf(deps);
+  // While everyone is still in it, so they hear why it stopped; its card posts before the recap, which links it.
+  await stopCallRecording(deps as CallsDeps, callId, "call_ended").catch(() => {});
   const ended = await db.transaction(async (tx) => {
     const [call] = await tx
       .update(calls)
@@ -710,9 +729,9 @@ export async function callPresence(
 }
 
 /**
- * The idle end's backstop (`call.sweep`, every minute): one query over live calls. A call ends with nobody in it, with
- * one person silent past `IDLE_END_MS`, and when nothing was heard past `STALE_END_MS` and the voice service has no
- * room for it. Two or more people stay connected in silence.
+ * The idle end's backstop (`call.sweep`, every minute): one query over live calls. A call ends with nobody in it (and
+ * `REJOIN_GRACE_MS` past its last person's drop), with one person silent past `IDLE_END_MS`, and when nothing was heard
+ * past `STALE_END_MS` and the voice service has no room for it. Two or more people stay connected in silence.
  */
 export async function sweepCalls(deps: CallsDeps): Promise<number> {
   const now = nowOf(deps).getTime();
@@ -723,6 +742,8 @@ export async function sweepCalls(deps: CallsDeps): Promise<number> {
       lastActivityAt: calls.lastActivityAt,
       people: sql<number>`(select count(*)::int from call_participants p
         where p.call_id = calls.id and p.kind = 'person' and p.state = 'in')`,
+      lastLeftAt: sql<string | null>`(select max(p.left_at) from call_participants p
+        where p.call_id = calls.id and p.kind = 'person')`,
     })
     .from(calls)
     .where(eq(calls.state, "live"));
@@ -731,7 +752,8 @@ export async function sweepCalls(deps: CallsDeps): Promise<number> {
     const people = Number(row.people);
     const quietMs = now - row.lastActivityAt.getTime();
     let reason: CallEndReason | null = null;
-    if (people === 0 && quietMs > EMPTY_GRACE_MS) reason = "empty";
+    const goneMs = row.lastLeftAt ? now - new Date(row.lastLeftAt).getTime() : Number.POSITIVE_INFINITY;
+    if (people === 0 && quietMs > EMPTY_GRACE_MS && goneMs > REJOIN_GRACE_MS) reason = "empty";
     else if (people === 1 && quietMs > IDLE_END_MS) reason = "idle";
     else if (quietMs > STALE_END_MS && !(await deps.voice.hasCall(row.orgId, row.id).catch(() => true))) {
       reason = "stale";

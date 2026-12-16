@@ -8,7 +8,7 @@ import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallControls } from "./CallStage";
+import { CallControls, CallDrop } from "./CallStage";
 import { CallTile, useCallName } from "./CallTile";
 import { CallClock } from "./ConversationCall";
 import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
@@ -37,7 +37,11 @@ function MiniCall() {
           <span className="call-mini__who">
             <b>{place}</b>
             <span className="call-mini__time">
-              <CallClock since={s.startedAt} />
+              {s.status === "reconnecting" || s.status === "lost" ? (
+                <CallDrop inline />
+              ) : (
+                <CallClock since={s.startedAt} />
+              )}
               <RecordingBadge channelId={s.channelId} size="sm" />
             </span>
           </span>

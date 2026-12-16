@@ -20,12 +20,13 @@ import {
   personLeft,
   publishCall,
 } from "./calls";
+import { applyRecordingEvent, liveRecordingOf } from "./recordings";
 import type { VoiceEvent } from "./types";
 
 const { calls, callParticipants, callUtterances, channels, agents, users, organizations, messages, outbox } = schema;
 
 export interface BridgeDeps extends CallsDeps {
-  gateway: Pick<ModelGateway, "complete">;
+  gateway: Pick<ModelGateway, "complete" | "recordExternalUsage">;
   /** The workspace's small, fast model for spoken answers; null: none it can call. */
   replyModel: (orgId: string) => Promise<string | null>;
   /** This server's own model for calls (`VOICE_REPLY_*`): the spoken answers and the recap, ahead of the workspace's. */
@@ -87,7 +88,7 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
           .from(callParticipants)
           .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, who.id)));
         if (!row || row.updatedAt > stamp) return false;
-        await personLeft(deps, call, who.id);
+        await personLeft(deps, call, who.id, "dropped");
         return false;
       }
       const joined = await db
@@ -184,6 +185,30 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
     case "room_finished":
       await endCall(deps, call.id, "service");
       return false;
+    case "recording":
+      await applyRecordingEvent(deps, event);
+      return false;
+    case "speech": {
+      // What an agent's speech cost on a hosted voice, a row per agent, call and model every few seconds: kind
+      // `voice`, as its spoken answers, characters as input tokens. An agent no longer in the workspace is left out.
+      const [inCall] = await db
+        .select({ id: callParticipants.id })
+        .from(callParticipants)
+        .innerJoin(agents, and(eq(agents.id, callParticipants.agentId), eq(agents.orgId, call.orgId)))
+        .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.agentId, event.agentId)));
+      await deps.gateway.recordExternalUsage({
+        id: event.id,
+        orgId: call.orgId,
+        agentId: inCall ? event.agentId : null,
+        kind: "voice",
+        provider: event.provider,
+        model: event.model,
+        inputTokens: event.characters,
+        outputTokens: 0,
+        costNanoUsd: event.costNanoUsd,
+      });
+      return false;
+    }
   }
 }
 
@@ -269,6 +294,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       channelId: call.channelId,
       kind: channel?.kind === "dm" ? ("dm" as const) : ("channel" as const),
       title: channel ? (await callRoomTitle(db, channel)).slice(0, 200) : "",
+      /** Filmed now: the talker says so when asked (everyone in the call was told). */
+      recording: (await liveRecordingOf(db, call.id))?.state === "recording",
     },
     agent: {
       name: agent.name.slice(0, 200),
