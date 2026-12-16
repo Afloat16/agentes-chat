@@ -5591,6 +5591,7 @@
     "group": "审批请求",
     "groupDone": "审批完成",
     "groupRefused": "请求已拒绝",
+    "runSeeAll_other": "查看全部 {{count}} 项请求",
     "groupExpired": "请求已过期",
     "groupCanceled": "请求已取消",
     "approvedBy": "由 {{name}} 批准 · {{when}}",

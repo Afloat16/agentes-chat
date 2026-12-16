@@ -6326,6 +6326,9 @@ export const ptBR = {
     group: "Pedido de aprovação",
     groupDone: "Aprovação concluída",
     groupRefused: "Pedido recusado",
+    /** The chevron that lists the requests of a decided run ("6 × Dismiss alert"). */
+    runSeeAll_one: "Ver o pedido",
+    runSeeAll_other: "Ver os {{count}} pedidos",
     groupExpired: "Pedido expirado",
     groupCanceled: "Pedido cancelado",
     approvedBy: "Aprovado por {{name}} · {{when}}",

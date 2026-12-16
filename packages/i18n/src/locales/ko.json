@@ -5589,6 +5589,7 @@
     "group": "승인 요청",
     "groupDone": "승인 완료",
     "groupRefused": "요청 거절됨",
+    "runSeeAll_other": "요청 {{count}}건 보기",
     "groupExpired": "요청 만료됨",
     "groupCanceled": "요청 취소됨",
     "approvedBy": "{{name}}님이 승인함 · {{when}}",

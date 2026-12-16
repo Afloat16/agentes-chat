@@ -196,9 +196,16 @@ describe("the approval card in a conversation", () => {
   test("a card of several: each decided request says how it ended and when, the card itself no time", () => {
     const cards = src("chat/cards.tsx");
     const group = fn(cards, "ApprovalGroupAsk");
-    // Decided once none waits: each request stays its own card, how it ended and when in the buttons' place.
-    expect(group).toContain("if (waiting.length === 0)");
-    expect(group).toContain("<ApprovalAsk key={a.id} approval={a} />");
+    // Decided once none waits: each request stays its own card, how it ended and when in the buttons' place; ones
+    // decided together share one card ("6 × Dismiss alert") that lists them.
+    expect(group).toContain("if (waiting.length === 0) {");
+    expect(group).toContain("<ApprovalAsk key={one.id} approval={one} />");
+    expect(group).toContain("<ApprovalRunCard key={one.id} first={one} items={run} />");
+    const run = fn(cards, "ApprovalRunCard");
+    expect(run).toContain("approvalHeadline(t, first, i18n.language)");
+    expect(run).toContain("items.length} × ");
+    expect(run).toContain("answer={answer}");
+    expect(run).toContain("router.push(`/approval/");
     expect(group).not.toContain("answer=");
     for (const gone of ["dated", "timed="]) expect([gone, group.includes(gone)]).toEqual([gone, false]);
     // While others wait, a decided one's line says how it ended, with its time: its decision's, or its deadline.

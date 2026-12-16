@@ -5996,6 +5996,8 @@
     "group": "Solicitud de aprobación",
     "groupDone": "Aprobación lista",
     "groupRefused": "Solicitud rechazada",
+    "runSeeAll_one": "Ver la solicitud",
+    "runSeeAll_other": "Ver las {{count}} solicitudes",
     "groupExpired": "Solicitud vencida",
     "groupCanceled": "Solicitud cancelada",
     "approvedBy": "Aprobado por {{name}} · {{when}}",

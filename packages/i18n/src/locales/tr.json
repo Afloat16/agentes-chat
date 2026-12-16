@@ -5794,6 +5794,8 @@
     "group": "Onay isteği",
     "groupDone": "Onay verildi",
     "groupRefused": "İstek reddedildi",
+    "runSeeAll_one": "İsteği gör",
+    "runSeeAll_other": "{{count}} isteğin hepsini gör",
     "groupExpired": "İsteğin süresi doldu",
     "groupCanceled": "İstek iptal edildi",
     "approvedBy": "{{name}} onayladı · {{when}}",

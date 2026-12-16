@@ -5591,6 +5591,7 @@
     "group": "承認リクエスト",
     "groupDone": "承認済み",
     "groupRefused": "リクエストは却下されました",
+    "runSeeAll_other": "{{count}} 件のリクエストを見る",
     "groupExpired": "リクエストは期限切れです",
     "groupCanceled": "リクエストはキャンセルされました",
     "approvedBy": "{{name}}が承認 · {{when}}",

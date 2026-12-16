@@ -6009,6 +6009,8 @@
     "group": "Richiesta di approvazione",
     "groupDone": "Approvazione data",
     "groupRefused": "Richiesta rifiutata",
+    "runSeeAll_one": "Vedi la richiesta",
+    "runSeeAll_other": "Vedi le {{count}} richieste",
     "groupExpired": "Richiesta scaduta",
     "groupCanceled": "Richiesta annullata",
     "approvedBy": "Approvata da {{name}} · {{when}}",

@@ -14240,6 +14240,12 @@
   "approval.groupRefused": {
     "value": "Request refused"
   },
+  "approval.runSeeAll": {
+    "value": {
+      "one": "See the request",
+      "other": "See the {{count}} requests"
+    }
+  },
   "approval.groupExpired": {
     "value": "Request expired"
   },

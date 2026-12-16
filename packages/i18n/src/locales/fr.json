@@ -6002,6 +6002,8 @@
     "group": "Demande d'approbation",
     "groupDone": "Approbation donnée",
     "groupRefused": "Demande refusée",
+    "runSeeAll_one": "Voir la demande",
+    "runSeeAll_other": "Voir les {{count}} demandes",
     "groupExpired": "Demande expirée",
     "groupCanceled": "Demande annulée",
     "approvedBy": "Approuvée par {{name}} · {{when}}",

@@ -5822,6 +5822,8 @@
     "group": "Freigabeanfrage",
     "groupDone": "Freigabe erledigt",
     "groupRefused": "Anfrage abgelehnt",
+    "runSeeAll_one": "Anfrage ansehen",
+    "runSeeAll_other": "Alle {{count}} Anfragen ansehen",
     "groupExpired": "Anfrage abgelaufen",
     "groupCanceled": "Anfrage abgebrochen",
     "approvedBy": "Freigegeben von {{name}} · {{when}}",

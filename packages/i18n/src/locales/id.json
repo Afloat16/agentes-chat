@@ -5609,6 +5609,7 @@
     "group": "Permintaan persetujuan",
     "groupDone": "Persetujuan selesai",
     "groupRefused": "Permintaan ditolak",
+    "runSeeAll_other": "Lihat {{count}} permintaan",
     "groupExpired": "Permintaan kedaluwarsa",
     "groupCanceled": "Permintaan dibatalkan",
     "approvedBy": "Disetujui oleh {{name}} · {{when}}",
