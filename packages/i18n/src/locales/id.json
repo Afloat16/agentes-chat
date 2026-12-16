@@ -16878,6 +16878,14 @@
       "unavailable": "Panggilan belum diaktifkan di workspace ini sekarang. Muat ulang untuk melihat keadaannya sekarang.",
       "agentNotHere": "Hanya agen percakapan ini yang bergabung ke panggilannya. Panggil agen lain dari percakapan mereka sendiri.",
       "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu.",
+      "notIn": "Gabung ke panggilan dulu untuk merekamnya.",
+      "recording": {
+        "forbidden": "Peranmu tidak bisa merekam panggilan. Admin bisa mengizinkannya di Peran.",
+        "busy": "Rekaman belum bisa dimulai sekarang: terlalu banyak panggilan yang sedang direkam. Coba lagi beberapa menit lagi.",
+        "storageUnsupported": "Rekaman butuh penyimpanan file yang menerima unggahan langsung. Admin bisa mengubahnya di Pengaturan, Penyimpanan.",
+        "storageFull": "Tidak ada ruang lagi di file workspace ini untuk rekaman. Kosongkan ruang di Drive.",
+        "off": "Perekaman panggilan belum dinyalakan di sini."
+      },
       "removeForbidden": "Hanya pemilik dan admin yang bisa mengeluarkan orang dari panggilan.",
       "removeSelf": "Untuk keluar sendiri dari panggilan, ketuk Keluar.",
       "muteForbidden": "Hanya pemilik dan admin yang bisa mematikan mikrofon orang lain.",
@@ -25680,11 +25688,45 @@
       "bold": "Kuat"
     },
     "voiceNumbered": "{{word}} {{n}}",
+    "record": "Rekam",
+    "stopRecording": "Hentikan rekaman",
+    "recording": "Merekam",
+    "recordConfirm": {
+      "title": "Rekam panggilan ini?",
+      "body": "Semua orang di panggilan akan diberi tahu dan melihat bahwa panggilan direkam. Videonya disimpan di percakapan ini.",
+      "record": "Rekam"
+    },
+    "recordToast": {
+      "youStarted": "Kamu mulai merekam",
+      "started": "{{name}} mulai merekam",
+      "youStopped": "Kamu menghentikan rekaman",
+      "stopped": "{{name}} menghentikan rekaman",
+      "callEnded": "Rekaman berhenti: panggilan berakhir",
+      "maxLength": "Rekaman berhenti di batas 3 jam",
+      "noStart": "Rekaman tidak dimulai. Coba lagi dalam satu menit.",
+      "recorder": "Rekaman berhenti: perekam mengalami masalah. Tekan Rekam untuk memulai rekaman baru.",
+      "disk": "Rekaman berhenti: server rekaman kehabisan ruang. Coba lagi beberapa menit lagi.",
+      "ongoing": "Panggilan ini sedang direkam"
+    },
     "spoken": {
       "question": "{{question}} Kamu bisa menjawab di chat.",
       "approval": "Aku perlu persetujuanmu di chat sebelum lanjut.",
       "input": "Aku perlu sesuatu darimu di chat sebelum lanjut.",
       "failed": "Aku tidak bisa menyelesaikannya. Minta lagi sebentar lagi, ya."
+    }
+  },
+  "callRecording": {
+    "title": "Rekaman panggilan",
+    "titleOf": "Rekaman {{title}}",
+    "saving": "Menyimpan rekaman",
+    "download": "Unduh",
+    "open": "Buka",
+    "failed": {
+      "recorder": "Perekam berhenti sebelum videonya tersimpan.",
+      "upload": "Video tidak bisa diunggah ke file workspace ini.",
+      "disk": "Server rekaman kehabisan ruang sebelum videonya tersimpan.",
+      "storage": "Penyimpanan file workspace ini menolak video tersebut.",
+      "other": "Video tidak bisa disimpan."
     }
   },
   "callRecap": {
@@ -25705,6 +25747,8 @@
     "writing": "Menulis ringkasan",
     "failed": "Ringkasan tidak dapat ditulis",
     "readTranscript": "Baca transkrip",
+    "recorded": "Direkam",
+    "watch": "Tonton",
     "downloadText": "Unduh teks",
     "downloadCsv": "Unduh CSV",
     "csvTime": "Waktu",

@@ -6,6 +6,7 @@ import type {
   CallPresence,
   CallPreviewLang,
   CallRecapCard,
+  CallRecordingView,
   CallStarted,
   CallTranscriptItem,
   CallView,
@@ -15,7 +16,7 @@ import type {
 /** The calls routes (ADR 0297), `/api/app/organizations/{orgId}/…`. */
 export interface CallsApi {
   /** Whether calls show at all in this workspace (the voice service is set up and on for it, and it is paying). */
-  available(orgId: string): Promise<{ available: boolean }>;
+  available(orgId: string): Promise<{ available: boolean; recording?: boolean }>;
   /** Live calls in conversations I can read: the sidebar's rosters. */
   live(orgId: string): Promise<CallView[]>;
   /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
@@ -44,6 +45,14 @@ export interface CallsApi {
   transcript(orgId: string, callId: string): Promise<{ items: CallTranscriptItem[] }>;
   /** "Make tasks" on a recap: one task per action item, once. */
   makeTasks(orgId: string, callId: string): Promise<CallRecapCard>;
+  /** Starts recording the call for everyone in it; the server refuses with the cause (`recording.*`). */
+  startRecording(
+    orgId: string,
+    callId: string,
+    input: { captions: boolean; theme: "light" | "dark" },
+  ): Promise<CallRecordingView>;
+  /** Stops it; a recording already stopped answers as it is. */
+  stopRecording(orgId: string, callId: string, recordingId: string): Promise<CallRecordingView>;
   voices(orgId: string): Promise<CallVoiceOption[]>;
   /** The address of a voice's sample, for an `<audio>` (same origin on the web). */
   voicePreviewUrl(orgId: string, voiceId: string, lang: CallPreviewLang): string;
@@ -55,7 +64,7 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
   const base = withoutTrailingSlashes(options.base ?? "");
   const call = (orgId: string, callId: string) => `${org(orgId)}/calls/${enc(callId)}`;
   return {
-    available: (orgId) => request<{ available: boolean }>(`${org(orgId)}/calls/available`),
+    available: (orgId) => request<{ available: boolean; recording?: boolean }>(`${org(orgId)}/calls/available`),
     live: (orgId) => request<CallView[]>(`${org(orgId)}/calls/live`),
     presence: (orgId) => request<CallPresence[]>(`${org(orgId)}/calls/presence`),
     get: (orgId, callId) => request<CallView>(call(orgId, callId)),
@@ -78,6 +87,10 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
       request<CallView>(`${call(orgId, callId)}/people/${enc(userId)}/mute`, { json: {} }),
     transcript: (orgId, callId) => request<{ items: CallTranscriptItem[] }>(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request<CallRecapCard>(`${call(orgId, callId)}/recap/tasks`, { json: {} }),
+    startRecording: (orgId, callId, input) =>
+      request<CallRecordingView>(`${call(orgId, callId)}/recordings`, { json: input }),
+    stopRecording: (orgId, callId, recordingId) =>
+      request<CallRecordingView>(`${call(orgId, callId)}/recordings/${enc(recordingId)}`, { method: "DELETE" }),
     voices: (orgId) => request<CallVoiceOption[]>(`${org(orgId)}/voices`),
     voicePreviewUrl: (orgId, voiceId, lang) => `${base}${org(orgId)}/voices/${enc(voiceId)}/preview?lang=${lang}`,
   };

@@ -12,6 +12,9 @@ export type { CallAgentActivity } from "./call-room";
  * `useCallSnapshot(store, select)`. Audio levels never go through it (they are refs read by the faces' loop).
  */
 
+/** This device asked "Record this call?" once and was answered Record: later presses record at once. */
+export const RECORD_CONFIRMED_KEY = "agentes.call.recordConfirmed";
+
 export interface CallMember {
   /** `u:<userId>` / `a:<agentId>`. */
   identity: string;

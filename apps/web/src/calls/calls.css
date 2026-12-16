@@ -90,6 +90,26 @@
   font-size: var(--text-sm);
 }
 
+/* The tiles, and the recording mark over their top left corner, where no tile draws anything: it comes and goes
+   without moving a tile. */
+/* The tiles, or live work over its strip, with the recording's mark over their top corner. */
+.call-stage__room {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.call-stage__mark {
+  position: absolute;
+  inset: var(--space-2) auto auto var(--space-2);
+  z-index: 1;
+  pointer-events: none;
+}
+.call-stage__mark:empty {
+  display: none;
+}
 /* The connection dropped: one quiet line at the stage's top, the stage's own elevation around it. */
 .call-drop {
   display: flex;
@@ -488,6 +508,13 @@
   background: var(--surface-raised);
 }
 
+.call-mini__time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* A call ringing me: the caller's face, rings going out from it, then who and where, centred. */
 .call-ring {
   display: flex;
@@ -714,6 +741,10 @@
   color: var(--muted);
 }
 
+.voice-roster__rec {
+  display: flex;
+}
+
 .voice-roster__name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -762,10 +793,60 @@
   margin-top: var(--space-2);
 }
 
+/* A recording's card: the recap's width, a 16:9 box held in every state (saving, the video, why it failed). */
+.call-recording {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--msg-card-w);
+  margin-top: var(--space-2);
+}
+/* Saving and failed take the video tile's own box (a 16:9 chat tile, 320 wide), so the card keeps its height when
+   the video arrives; a long reason grows it rather than being cut. Once ready the tile is the box: nothing around it
+   clips its hairline or its focus ring. */
+.call-recording__box {
+  display: grid;
+  place-items: center;
+  width: min(320px, 100%);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+.call-recording__box[data-state="ready"] {
+  display: block;
+  width: auto;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: none;
+}
+.call-recording__why {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3);
+}
+.call-recording__state {
+  margin: 0;
+  color: var(--muted);
+}
+
 /* "Writing the recap" and "couldn't be written": one quiet line where the items will be. */
 .call-recap__state {
   margin: 0;
   color: var(--muted);
+}
+
+.call-recap__recordings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.call-recap__recording {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--ink2);
 }
 
 .call-recap__sec {

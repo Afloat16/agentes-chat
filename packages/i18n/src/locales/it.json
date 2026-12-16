@@ -18078,6 +18078,14 @@
       "unavailable": "Le chiamate non sono attive in questo workspace adesso. Ricarica per vederlo com'è ora.",
       "agentNotHere": "Solo l'agente di questa conversazione entra nella sua chiamata. Chiama gli altri agenti dalle loro conversazioni.",
       "agentNotMember": "{{agentName}} non è in questo canale, e solo il suo proprietario o un admin può aggiungerlo. Chiedi a uno di loro di aggiungerlo prima.",
+      "notIn": "Entra prima nella chiamata per registrarla.",
+      "recording": {
+        "forbidden": "Il tuo ruolo non può registrare le chiamate. Un admin può permetterlo in Ruoli.",
+        "busy": "La registrazione non può partire adesso: troppe chiamate sono in registrazione. Riprova tra qualche minuto.",
+        "storageUnsupported": "Per registrare serve un archivio di file che accetti caricamenti diretti. Un admin può cambiarlo in Impostazioni, Archiviazione.",
+        "storageFull": "Non c'è più spazio nei file di questo workspace per una registrazione. Libera un po' di spazio nel Drive.",
+        "off": "La registrazione delle chiamate non è attiva qui."
+      },
       "removeForbidden": "Solo i proprietari e gli admin possono togliere qualcuno da una chiamata.",
       "removeSelf": "Per uscire tu dalla chiamata, tocca Esci.",
       "muteForbidden": "Solo i proprietari e gli admin possono spegnere il microfono di un'altra persona.",
@@ -27216,11 +27224,45 @@
       "bold": "Decisa"
     },
     "voiceNumbered": "{{word}} {{n}}",
+    "record": "Registra",
+    "stopRecording": "Ferma la registrazione",
+    "recording": "Registrazione",
+    "recordConfirm": {
+      "title": "Registrare questa chiamata?",
+      "body": "Tutti nella chiamata verranno avvisati e vedranno che è in registrazione. Il video viene salvato in questa conversazione.",
+      "record": "Registra"
+    },
+    "recordToast": {
+      "youStarted": "Hai avviato la registrazione",
+      "started": "{{name}} ha avviato la registrazione",
+      "youStopped": "Hai fermato la registrazione",
+      "stopped": "{{name}} ha fermato la registrazione",
+      "callEnded": "Registrazione fermata: la chiamata è terminata",
+      "maxLength": "Registrazione fermata al limite di 3 ore",
+      "noStart": "La registrazione non è partita. Riprova tra un minuto.",
+      "recorder": "Registrazione fermata: il registratore ha avuto un problema. Premi Registra per avviarne un'altra.",
+      "disk": "Registrazione fermata: il server di registrazione ha finito lo spazio. Riprova tra qualche minuto.",
+      "ongoing": "Questa chiamata è in registrazione"
+    },
     "spoken": {
       "question": "{{question}} Puoi rispondere nella chat.",
       "approval": "Mi serve il tuo OK nella chat prima di andare avanti.",
       "input": "Mi serve qualcosa da te nella chat prima di andare avanti.",
       "failed": "Non sono riuscito a finire. Chiedimelo di nuovo tra un momento."
+    }
+  },
+  "callRecording": {
+    "title": "Registrazione della chiamata",
+    "titleOf": "Registrazione di {{title}}",
+    "saving": "Salvataggio della registrazione",
+    "download": "Scarica",
+    "open": "Apri",
+    "failed": {
+      "recorder": "Il registratore si è fermato prima che il video fosse salvato.",
+      "upload": "Non è stato possibile caricare il video nei file di questo workspace.",
+      "disk": "Il server di registrazione ha finito lo spazio prima che il video fosse salvato.",
+      "storage": "L'archivio di file di questo workspace ha rifiutato il video.",
+      "other": "Non è stato possibile salvare il video."
     }
   },
   "callRecap": {
@@ -27245,6 +27287,8 @@
     "writing": "Sto scrivendo il riepilogo",
     "failed": "Non è stato possibile scrivere il riepilogo",
     "readTranscript": "Leggi la trascrizione",
+    "recorded": "Registrata",
+    "watch": "Guarda",
     "downloadText": "Scarica il testo",
     "downloadCsv": "Scarica il CSV",
     "csvTime": "Ora",

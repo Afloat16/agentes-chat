@@ -49,6 +49,8 @@ export interface CallView {
   participants: CallParticipant[];
   /** Absent from a server older than live work on the stage. */
   work?: CallWork | null;
+  /** The call's recording going on now (absent from a server from before: none). */
+  recording?: CallViewRecording | null;
 }
 
 /** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */
@@ -134,9 +136,91 @@ export interface CallRecapCard {
   words: number;
   /** writing: posted as the call ended, still being summed up; failed: it couldn't be, the transcript stays. */
   state: CallRecapState;
+  /** The call's recordings, each its own card in the conversation (absent from a server from before). */
+  recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
 }
 
 export type CallRecapState = "writing" | "posted" | "tasks_made" | "failed";
+
+/** A recording's life: the recorder is starting, it records, the file is being saved, saved, or it failed. */
+export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
+
+/** The recording on a live call: `startedAt` is when the picture began (the mark's clock), null while starting. */
+export interface CallViewRecording {
+  id: string;
+  startedAt: string | null;
+  state: "starting" | "recording";
+}
+
+export interface CallRecordingView {
+  id: string;
+  callId: string;
+  state: CallRecordingState;
+  /** Who started it (a user id). */
+  startedBy: string | null;
+  startedAt: string | null;
+  stoppedAt: string | null;
+}
+
+/** Why a recording failed, as its card says it. */
+export type CallRecordingFailure = "recorder" | "upload" | "disk" | "storage";
+
+/** A recording card's `meta.callRecording`, posted in the call's conversation when the recording stops. */
+export interface CallRecordingCard {
+  v: 1;
+  recordingId: string;
+  callId: string;
+  title: string;
+  by: { kind: "person"; id: string; name: string } | null;
+  startedAt: string;
+  endedAt: string;
+  durationMs: number | null;
+  state: "processing" | "ready" | "failed";
+  /** The video in the Drive, once saved. */
+  artifactId: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  reason: CallRecordingFailure | null;
+}
+
+/** A recording that started or stopped, said to everyone in the call (`call.recording`). */
+export interface CallRecordingEvent {
+  type: "call.recording";
+  callId: string;
+  channelId: string;
+  change: "started" | "stopped" | "failed";
+  /** Who pressed Record or Stop; null when the call ended, the 3-hour limit came, or the recorder failed. */
+  by: { kind: "person"; id: string } | null;
+  reason: "person" | "call_ended" | "max_length" | "no_start" | "recorder" | "disk" | null;
+  recording: CallRecordingView;
+}
+
+/** An agent as the recording view's tiles draw it: the directory's own agent row, cut to what a tile reads. */
+export interface RecorderAgent {
+  id: string;
+  name: string;
+  handle: string;
+  role: string;
+  /** Its look (colour, eyes, accessory), as on `Agent`: what the face and the sky read. */
+  appearance?: unknown;
+}
+
+/** What the hidden recording view loads (`GET /api/recorder/v1/session`), with the recorder's token. */
+export interface RecorderSession {
+  recordingId: string;
+  orgId: string;
+  locale: string;
+  theme: "light" | "dark";
+  captions: boolean;
+  call: CallView;
+  channel: { id: string; kind: "channel" | "dm"; title: string };
+  /** `image`: a data: URL, so the page fetches no picture from elsewhere. */
+  people: { id: string; name: string; image: string | null }[];
+  agents: RecorderAgent[];
+  /** Its own join: hidden and receive-only, as `r:<recordingId>`. */
+  join: CallJoin;
+}
 
 /** Channel events about the channel's call. */
 export const CALL_CHANNEL_EVENTS = ["call.started", "call.updated", "call.ended"] as const;
@@ -145,6 +229,10 @@ export const CALL_RINGING = "call.ringing";
 export const CALL_RING_ENDED = "call.ring_ended";
 /** Channel event: a recap card's message changed (`{ messageId, recap }`). */
 export const CALL_RECAP_UPDATED = "call_recap.updated";
+/** User event to each person in the call: its recording started or stopped. */
+export const CALL_RECORDING = "call.recording";
+/** Channel event: a recording card's message changed (`{ messageId, recording }`). */
+export const CALL_RECORDING_UPDATED = "call_recording.updated";
 /** Org broadcast, id-free: some call started, changed or ended (the sidebar's rosters ask again). */
 export const CALLS_CHANGED = "calls.changed";
 

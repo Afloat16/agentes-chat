@@ -69,6 +69,7 @@ import { STORAGE_KEYS, sessionStore } from "./lib/storage";
 import { createToastStore } from "./lib/toast";
 import { startVitals } from "./lib/vitals";
 import { withWebPushSignOut } from "./lib/web-push";
+import { onRecordingView, showRecordingView } from "./recorder/boot";
 import { routeTree } from "./routeTree.gen";
 
 // A hostname the server doesn't answer for (ADR 0194): its one screen, and nothing else of the app starts there (no
@@ -80,6 +81,8 @@ if (onUnknownHost()) {
   });
   await showUnknownHost(words);
 }
+// The hidden page the call recorder films: the call's stage alone, reaching only the recorder's routes.
+if (onRecordingView()) await showRecordingView();
 // Errors from the very start wait for the server to say where reports go (ADR 0104), asked before anything that can
 // fail to load (the locale's chunk): a boot that breaks is reported too.
 catchEarlyErrors();

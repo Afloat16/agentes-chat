@@ -541,13 +541,6 @@ const PLAIN_LINE = new Set([
   "recording.not_uploading",
   "recording.token",
   "recording.too_large",
-  // Recording refusals a person meets: worded in the web app's lane.
-  "call.not_in",
-  "recording.busy",
-  "recording.forbidden",
-  "recording.off",
-  "recording.storage_full",
-  "recording.storage_unsupported",
   // A proxy card saved twice (ADR 0262): once saved, the card shows it and has no Save left.
   "proxy.card_saved",
   // A person's open on a computer whose Google Chrome is too old: the address bar words it (`openRefusalKey`), with

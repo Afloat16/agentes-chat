@@ -8,6 +8,7 @@ import type {
   ApiClient,
   CallJoin,
   CallRecapCard,
+  CallRecordingView,
   CallsApi,
   CallTranscriptItem,
   CallView,
@@ -66,6 +67,13 @@ export interface FakeVoiceCalls {
   transcripts: Record<string, CallTranscriptItem[]>;
   /** Recaps by call id: Make tasks numbers their items. */
   recaps: Record<string, CallRecapCard>;
+  /**
+   * How Record answers: the recorder starts at once (`recording`, the default), stays starting (`starting`), or the
+   * server refuses with this code (`recording.busy`, `recording.forbidden`…).
+   */
+  recordAnswer?: "recording" | "starting" | `recording.${string}`;
+  /** Whether the server records calls (`GET …/calls/available`'s `recording`); true unless a test turns it off. */
+  recordable?: boolean;
 }
 
 export const FAKE_MEDIA_URL = "wss://media.example.com";
@@ -106,7 +114,10 @@ export function createFakeCalls(
     return next;
   };
   const client: CallsApi = {
-    available: async () => ({ available: calls().available }),
+    available: async () => ({
+      available: calls().available,
+      recording: calls().available && calls().recordable !== false,
+    }),
     live: async () => calls().live.filter((c) => c.state === "live"),
     presence: async () =>
       calls()
@@ -196,6 +207,37 @@ export function createFakeCalls(
       };
       calls().recaps[callId] = made;
       return made;
+    },
+    startRecording: async (_orgId, callId, input) => {
+      record("calls.startRecording", callId, input);
+      const call = find(callId);
+      const answer = calls().recordAnswer ?? "recording";
+      if (answer !== "recording" && answer !== "starting") throw new ApiError(409, answer, "Recording refused");
+      if (call.recording) throw new ApiError(409, "recording.already", "This call is being recorded already");
+      const now = new Date().toISOString();
+      const view: CallRecordingView = {
+        id: `rec-${callId}`,
+        callId,
+        state: answer,
+        startedBy: me(),
+        startedAt: answer === "recording" ? now : null,
+        stoppedAt: null,
+      };
+      set(call, { recording: { id: view.id, startedAt: view.startedAt, state: answer } });
+      return view;
+    },
+    stopRecording: async (_orgId, callId, recordingId) => {
+      record("calls.stopRecording", callId, recordingId);
+      const call = find(callId);
+      set(call, { recording: null });
+      return {
+        id: recordingId,
+        callId,
+        state: "processing",
+        startedBy: me(),
+        startedAt: call.recording?.startedAt ?? null,
+        stoppedAt: new Date().toISOString(),
+      };
     },
     voices: async () => calls().voices,
     voicePreviewUrl: (orgId, voiceId, lang) => `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}`,

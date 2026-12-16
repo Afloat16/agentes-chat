@@ -23,6 +23,7 @@ import { CallClock, CallControls, CallDrop } from "./CallStage";
 import { CallTile, useCallName } from "./CallTile";
 import { useConversationName, useIsDm, useOpenCall } from "./conversation";
 import { usePopOut } from "./pop-out";
+import { RecordingBadge } from "./recording";
 
 /** The call's faces in a small window: whoever speaks first, then who spoke last, as many as its size holds. */
 function MiniTiles({ size, plain = false }: { size: { w: number; h: number }; plain?: boolean }) {
@@ -60,13 +61,16 @@ function MiniBar() {
       start={
         <span className="call-mini__who">
           <b>{place}</b>
-          {s.status === "connected" ? (
-            <CallClock since={s.startedAt} />
-          ) : s.status === "reconnecting" || s.status === "lost" ? (
-            <CallDrop inline />
-          ) : (
-            <span className="call-clock">{t("call.connecting")}</span>
-          )}
+          <span className="call-mini__time">
+            {s.status === "connected" ? (
+              <CallClock since={s.startedAt} />
+            ) : s.status === "reconnecting" || s.status === "lost" ? (
+              <CallDrop inline />
+            ) : (
+              <span className="call-clock">{t("call.connecting")}</span>
+            )}
+            <RecordingBadge channelId={s.channelId} size="sm" />
+          </span>
         </span>
       }
     />

@@ -339,6 +339,7 @@ export {
   type ProviderStackProps,
 } from "./components/ProviderLogo";
 export { QrCode } from "./components/QrCode";
+export { RecordingMark, type RecordingMarkProps } from "./components/RecordingMark";
 export {
   modeOf,
   monthlyKindOf,

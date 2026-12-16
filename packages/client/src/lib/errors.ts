@@ -44,6 +44,13 @@ const KNOWN = {
   "call.voice_not_found": "errors.said.gone",
   "call.no_recap": "errors.said.gone",
   "call.retry": "errors.said.changed",
+  "call.not_in": "errors.call.notIn",
+  // Recording a call: who may, and what the server or the workspace's storage can't take.
+  "recording.forbidden": "errors.call.recording.forbidden",
+  "recording.busy": "errors.call.recording.busy",
+  "recording.storage_unsupported": "errors.call.recording.storageUnsupported",
+  "recording.storage_full": "errors.call.recording.storageFull",
+  "recording.off": "errors.call.recording.off",
   // A plan's sign-in on a page opened from the outside chat, with no computer to sign in on.
   "view.no_computer": "aiAccounts.connect.noComputer",
   // Linking an outside chat surface (ADR 0187). The lines name no surface: the server's errors carry no name.

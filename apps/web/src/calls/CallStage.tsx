@@ -1,4 +1,5 @@
 import {
+  type CallWork,
   useAgents,
   useChannelCall,
   useChannelMembers,
@@ -44,6 +45,7 @@ import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
 import { useOpenConversation } from "./conversation";
 import { backgroundsSupported, screenShareSupported } from "./media";
+import { RecordingBadge, useRecordControl } from "./recording";
 import { useStageWork } from "./stage-work";
 
 /** An agent's live file on the stage: its editors load only when work comes on. */
@@ -331,6 +333,7 @@ export function CallControls({
   const s = useCallState((x) => x);
   const me = useOrg().me.user.id;
   const [inviting, setInviting] = useState(false);
+  const record = useRecordControl();
   if (!calls || !s.callId) return null;
   const hasAgent = s.members.some((m) => m.kind === "agent");
   const present = new Set(s.members.filter((m) => m.kind === "agent").map((m) => m.id));
@@ -348,6 +351,8 @@ export function CallControls({
           share: hasAgent ? t("call.shareWithAgents") : t("call.shareOn"),
           captions: t("call.captions"),
           hand: t("call.raiseHand"),
+          record: t("call.record"),
+          stopRecording: t("call.stopRecording"),
           invite: t("call.invite"),
           leave: t("call.leave"),
         }}
@@ -362,10 +367,13 @@ export function CallControls({
         onCaptions={hasAgent && !compact ? calls.toggleCaptions : undefined}
         hand={handUp}
         onHand={calls.toggleHand}
+        recording={compact ? undefined : record.state}
+        onRecord={compact ? undefined : record.onRecord}
         onInvite={compact ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
         leaving={s.status === "connecting"}
       />
+      {record.dialog}
       {inviting && s.channelId && (
         <InviteDialog
           callId={s.callId}
@@ -390,7 +398,7 @@ const TILE_MIN = 160;
  * The call's tiles as big as the stage allows: as many columns of 16:9 tiles as make them biggest, centred, growing with
  * the window. A phone-wide stage has square tiles, the most relevant first, and a "+N" tile that opens who is in it.
  */
-function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => void }) {
+function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: () => void; plain: boolean }) {
   const { t } = useTranslation();
   const name = useCallName();
   const { members, joining } = useStageMembers(channelId);
@@ -463,6 +471,7 @@ function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => voi
           me={m.kind === "person" && m.id === meId}
           joining={waits}
           voiceBackOn={back}
+          plain={plain}
         />
       ))}
       {more.length > 0 && (
@@ -481,8 +490,20 @@ function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => voi
   );
 }
 
+/** An agent's live file on the stage; Open the file goes back to the conversation, the file beside it. */
+function StageWork({ channelId, work }: { channelId: string; work: CallWork }) {
+  const openConversation = useOpenConversation();
+  return (
+    <FilePanelContext.Provider value={(fileId) => openConversation(channelId, fileId)}>
+      <Suspense fallback={<div className="call-work" />}>
+        <CallWorkView work={work} />
+      </Suspense>
+    </FilePanelContext.Provider>
+  );
+}
+
 /** Under an agent's live work, the people in a strip of small tiles: face, name, ring and hand, no chip. */
-function WorkStrip({ channelId }: { channelId: string }) {
+function WorkStrip({ channelId, plain }: { channelId: string; plain: boolean }) {
   const { t } = useTranslation();
   const { members, joining } = useStageMembers(channelId);
   const me = useOrg().me.user.id;
@@ -490,10 +511,17 @@ function WorkStrip({ channelId }: { channelId: string }) {
   return (
     <section className="call-stage__strip" data-call-tiles aria-label={t("call.work.people")}>
       {members.map((m) => (
-        <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} small />
+        <CallTile
+          key={m.identity}
+          member={m}
+          me={m.kind === "person" && m.id === me}
+          voiceBackOn={back}
+          small
+          plain={plain}
+        />
       ))}
       {joining.map((m) => (
-        <CallTile key={m.identity} member={m} joining voiceBackOn={back} small />
+        <CallTile key={m.identity} member={m} joining voiceBackOn={back} small plain={plain} />
       ))}
     </section>
   );
@@ -503,12 +531,20 @@ function WorkStrip({ channelId }: { channelId: string }) {
  * The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. An agent's
  * live file takes the stage while it works on it, the people a strip under it.
  */
-export function CallStage({ channelId, onMore }: { channelId: string; onMore?: () => void }) {
+export function CallStage({
+  channelId,
+  onMore,
+  controls = true,
+}: {
+  channelId: string;
+  onMore?: () => void;
+  /** False: the stage alone, as the recording view films it. */
+  controls?: boolean;
+}) {
   const { t } = useTranslation();
   const status = useCallState((s) => s.status);
   const { org } = useOrg();
   const work = useStageWork(useStageLinger(useChannelCall(org.id, channelId)));
-  const openConversation = useOpenConversation();
   return (
     <section className="call-stage" aria-label={t("call.stage")} data-work={work ? "" : undefined}>
       {status === "connecting" && (
@@ -517,21 +553,21 @@ export function CallStage({ channelId, onMore }: { channelId: string; onMore?: (
         </p>
       )}
       <CallDrop />
-      {work ? (
-        <>
-          {/* Open the file goes back to the conversation, the file beside it. */}
-          <FilePanelContext.Provider value={(fileId) => openConversation(channelId, fileId)}>
-            <Suspense fallback={<div className="call-work" />}>
-              <CallWorkView work={work} />
-            </Suspense>
-          </FilePanelContext.Provider>
-          <WorkStrip channelId={channelId} />
-        </>
-      ) : (
-        <CallGrid channelId={channelId} onMore={onMore} />
-      )}
+      <div className="call-stage__room">
+        {work ? (
+          <>
+            <StageWork channelId={channelId} work={work} />
+            <WorkStrip channelId={channelId} plain={!controls} />
+          </>
+        ) : (
+          <CallGrid channelId={channelId} onMore={onMore} plain={!controls} />
+        )}
+        <div className="call-stage__mark">
+          <RecordingBadge channelId={channelId} />
+        </div>
+      </div>
       <CallCaptions />
-      <CallControls />
+      {controls && <CallControls />}
     </section>
   );
 }

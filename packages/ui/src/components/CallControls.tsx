@@ -14,6 +14,10 @@ export interface CallControlsWords {
   captions: string;
   /** Pressed while my hand is raised ("Raise your hand"). */
   hand?: string;
+  /** Starts recording the call ("Record"). */
+  record?: string;
+  /** Stops it, shown while it records ("Stop recording"). */
+  stopRecording?: string;
   invite: string;
   leave: string;
 }
@@ -36,6 +40,9 @@ export interface CallControlsProps {
   /** Left out: no hand button. */
   hand?: boolean;
   onHand?: () => void;
+  /** The call's recording: `starting` waits for the recorder (the button spins). Left out: no record button. */
+  recording?: "off" | "starting" | "on";
+  onRecord?: () => void;
   /** Left out: no invite button (no agent may be invited). */
   onInvite?: () => void;
   onLeave: () => void;
@@ -51,7 +58,7 @@ export interface CallControlsProps {
 }
 
 /**
- * The call's bar: the microphone, the camera, share the screen, captions, invite an agent, and leave at the end. Each
+ * The call's bar: the microphone, the camera, share the screen, captions, record, invite an agent, and leave at the end. Each
  * toggle's icon says its state (a crossed microphone or camera while off) and its plate stays while it is on.
  */
 export function CallControls({
@@ -67,6 +74,8 @@ export function CallControls({
   onCaptions,
   hand,
   onHand,
+  recording,
+  onRecord,
   onInvite,
   onLeave,
   leaving,
@@ -132,6 +141,19 @@ export function CallControls({
               aria-label={words.hand}
               title={words.hand}
               onClick={onHand}
+            />
+          )}
+          {onRecord && recording && words.record && (
+            <Button
+              {...toggle}
+              icon="recordCall"
+              aria-pressed={recording === "on"}
+              aria-label={recording === "on" ? (words.stopRecording ?? words.record) : words.record}
+              title={recording === "on" ? (words.stopRecording ?? words.record) : words.record}
+              data-recording={recording === "on" ? "" : undefined}
+              loading={recording === "starting"}
+              disabled={leaving || recording === "starting"}
+              onClick={onRecord}
             />
           )}
           {onInvite && (

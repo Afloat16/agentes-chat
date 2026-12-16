@@ -61,6 +61,7 @@ import { holdReload } from "@/lib/app-version";
 import { useToast } from "@/lib/toast";
 import { useRealtimeConnection } from "@/realtime/context";
 import { type CallMedia, CallMediaContext, CallMediaError, type CallMediaStatus, saveBackground } from "./media";
+import { useRecordingSignals } from "./recording";
 import "./calls.css";
 
 export interface CallsValue {
@@ -132,7 +133,8 @@ function createShownCalls(): ShownCalls & { mark(channelId: string): () => void 
   };
 }
 
-const CallsContext = createContext<CallsValue | null>(null);
+/** The calls of this tab: `CallProvider`'s, or the recording view's own stand-in. */
+export const CallsContext = createContext<CallsValue | null>(null);
 
 /** The calls of this tab, or null outside a workspace (and in tests that mount a page alone). */
 export const useCalls = () => useContext(CallsContext);
@@ -314,6 +316,9 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     },
     [api, clientId, connectMedia, leave, orgId, qc, store],
   );
+
+  // A recording of the call started or stopped: the toast, the sound and the mark.
+  useRecordingSignals(orgId, store);
 
   /**
    * Back into the same call after the room was lost: a fresh join from core and a new room, with the mic and camera
