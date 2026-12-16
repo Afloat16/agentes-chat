@@ -82,6 +82,8 @@ const person = (id: string, on: Partial<CallMember>): CallMember => ({
   screenOn: false,
   activity: null,
   voice: null,
+  hand: null,
+  quiet: false,
   ...on,
 });
 
@@ -99,6 +101,8 @@ const members: CallMember[] = [
     screenOn: false,
     activity: i === 0 ? "speaking" : i === 1 ? "thinking" : "listening",
     voice: "on",
+    hand: null,
+    quiet: false,
   })),
 ];
 
@@ -123,8 +127,11 @@ const media: ConnectCallMedia = async (_join, { on }) => {
     setMic: async () => {},
     setCamera: async () => {},
     setScreen: async () => {},
+    setBackground: async () => {},
     attachVideo: () => () => {},
     level: () => ({ current: 0.35 }),
+    setVolume: () => {},
+    setHand: async () => {},
     disconnect: () => {},
   };
 };
