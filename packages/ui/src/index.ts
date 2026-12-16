@@ -291,6 +291,7 @@ export {
   type OptionListProps,
 } from "./components/OptionList";
 export { PageHeader, type PageHeaderProps } from "./components/PageHeader";
+export { PictureTile } from "./components/PictureTile";
 export {
   PixelDone,
   type PixelDoneProps,

@@ -33,9 +33,10 @@ import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { BackgroundPicker } from "./BackgroundPicker";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
-import { screenShareSupported } from "./media";
+import { backgroundsSupported, screenShareSupported } from "./media";
 
 /** "3:12" since the call started, ticking. */
 export function CallClock({ since }: { since: string | null }) {
@@ -286,6 +287,7 @@ export function CallControls({
         onMute={calls.toggleMic}
         cameraOff={compact ? undefined : !s.cameraOn}
         onCamera={compact ? undefined : calls.toggleCamera}
+        afterCamera={compact || !backgroundsSupported() ? undefined : <BackgroundPicker />}
         sharing={compact ? undefined : s.screenOn}
         onShare={compact || !screenShareSupported() ? undefined : calls.toggleScreen}
         captions={hasAgent ? s.captionsOn : undefined}

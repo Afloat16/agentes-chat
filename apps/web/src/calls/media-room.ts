@@ -20,7 +20,9 @@ import {
   RoomEvent,
   Track,
 } from "livekit-client";
-import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } from "./media";
+import type { CameraTrack } from "./backgrounds";
+import { turnCamera } from "./camera";
+import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked, savedBackground } from "./media";
 
 /** How often voices' levels are measured (ms). */
 const LEVEL_EVERY_MS = 20;
@@ -168,6 +170,15 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
   await room.startAudio().catch(() => {});
   publish();
 
+  let background = savedBackground();
+  // The cut-out lives on the camera's own track, across off and on; `turnCamera` attaches it on the first turn-on.
+  const applyBackground = async () => {
+    const track = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track as CameraTrack | undefined;
+    if (!track || (background.kind === "off" && !track.getProcessor())) return;
+    const { applyBackground: apply } = await import("./backgrounds");
+    await apply(track, background);
+  };
+
   const media: CallMedia = {
     async setMic(next) {
       try {
@@ -179,7 +190,18 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
       }
     },
     async setCamera(next) {
-      await room.localParticipant.setCameraEnabled(next).finally(publish);
+      await turnCamera(
+        room.localParticipant,
+        next,
+        room.localParticipant.getTrackPublication(Track.Source.Camera) !== undefined,
+        background,
+        async (b) => (await import("./backgrounds")).processorFor(b),
+        options.on.backgroundFailed,
+      ).finally(publish);
+    },
+    async setBackground(next) {
+      background = next;
+      await applyBackground();
     },
     async setScreen(next) {
       await room.localParticipant.setScreenShareEnabled(next, { audio: false }).finally(publish);

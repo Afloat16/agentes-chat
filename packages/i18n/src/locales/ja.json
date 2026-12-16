@@ -25361,6 +25361,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "背景",
+      "title": "背景",
+      "cameraOff": "カメラがオンのときに表示されます。",
+      "failed": "このブラウザでは背景を変更できないため、カメラはそのままです。最新のブラウザなら変更できます。",
+      "choice": {
+        "off": "なし",
+        "blur-light": "少しぼかす",
+        "blur-strong": "強くぼかす",
+        "sky": "昼の空",
+        "night": "夜空",
+        "dusk": "夕暮れ",
+        "meadow": "草原",
+        "agents": "エージェント",
+        "agents-night": "夜のエージェント"
+      }
+    },
     "callName": "{{name}}に電話",
     "start": "通話を開始",
     "join": "参加",

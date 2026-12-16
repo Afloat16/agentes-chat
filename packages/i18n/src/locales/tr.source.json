@@ -1,1 +1,41 @@
-{}
+{
+  "call.background.button": {
+    "value": "Background"
+  },
+  "call.background.title": {
+    "value": "Background"
+  },
+  "call.background.cameraOff": {
+    "value": "It shows when your camera is on."
+  },
+  "call.background.failed": {
+    "value": "This browser can't change your background, so your camera stays as it is. An up-to-date browser can."
+  },
+  "call.background.choice.off": {
+    "value": "None"
+  },
+  "call.background.choice.blur-light": {
+    "value": "Blur a little"
+  },
+  "call.background.choice.blur-strong": {
+    "value": "Blur a lot"
+  },
+  "call.background.choice.sky": {
+    "value": "Day sky"
+  },
+  "call.background.choice.night": {
+    "value": "Night sky"
+  },
+  "call.background.choice.dusk": {
+    "value": "Dusk"
+  },
+  "call.background.choice.meadow": {
+    "value": "Meadow"
+  },
+  "call.background.choice.agents": {
+    "value": "Agents"
+  },
+  "call.background.choice.agents-night": {
+    "value": "Agents at night"
+  }
+}

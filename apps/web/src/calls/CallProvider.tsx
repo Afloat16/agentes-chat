@@ -8,6 +8,7 @@ import {
   useApi,
   useCallsAvailable,
 } from "@agenteschat/client";
+import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import {
   CALL_ACTIVITY_EVERY_MS,
@@ -41,10 +42,12 @@ import { playSound } from "@agenteschat/client/lib/sounds";
 import { stopVoicePlayback } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
+import { useToast } from "@/lib/toast";
 import { useRealtimeConnection } from "@/realtime/context";
-import { type CallMedia, CallMediaContext, CallMediaError } from "./media";
+import { type CallMedia, CallMediaContext, CallMediaError, saveBackground } from "./media";
 import "./calls.css";
 
 export interface CallsValue {
@@ -62,6 +65,8 @@ export interface CallsValue {
   toggleHand(): void;
   /** Turns someone down on this device only ("Mute for me"), or back up. */
   silence(identity: string, on: boolean): void;
+  /** Kept on this device for the next calls; refused (thrown) where the browser can't cut a person out. */
+  setBackground(background: CallBackground): Promise<void>;
   setExpanded(expanded: boolean): void;
   /** "Stay" on Still here?, or any tap in the call: it isn't idle. */
   stay(): void;
@@ -116,6 +121,8 @@ const tabId = () =>
 export function CallProvider({ orgId, children }: { orgId: string; children: ReactNode }) {
   const connect = useContext(CallMediaContext);
   const api = useApi();
+  const { t } = useTranslation();
+  const toast = useToast();
   const qc = useQueryClient();
   const connection = useRealtimeConnection();
   const available = useCallsAvailable(orgId);
@@ -220,6 +227,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
               postActivity();
             },
             micOff: () => store.set({ micOn: false }),
+            backgroundFailed: () => toast.show(t("call.background.failed"), "error"),
           },
         });
         if (store.get().channelId !== channelId) {
@@ -239,7 +247,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connect, finish, leave, me, orgId, postActivity, qc, store],
+    [api, clientId, connect, finish, leave, me, orgId, postActivity, qc, store, t, toast],
   );
 
   // Holds the tab on its version while in a call: an update's reload would drop it.
@@ -384,6 +392,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set((s) => ({
           silenced: on ? [...new Set([...s.silenced, identity])] : s.silenced.filter((x) => x !== identity),
         }));
+      },
+      setBackground: async (background) => {
+        await media.current?.setBackground(background);
+        saveBackground(background);
       },
       setExpanded: (expanded) => store.set({ expanded }),
       stay,

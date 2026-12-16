@@ -26817,6 +26817,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Fondo",
+      "title": "Fondo",
+      "cameraOff": "Se ve cuando tu cámara está encendida.",
+      "failed": "Este navegador no puede cambiar tu fondo, así que tu cámara se queda como está. Un navegador actualizado sí puede.",
+      "choice": {
+        "off": "Ninguno",
+        "blur-light": "Desenfocar un poco",
+        "blur-strong": "Desenfocar mucho",
+        "sky": "Cielo de día",
+        "night": "Cielo de noche",
+        "dusk": "Atardecer",
+        "meadow": "Pradera",
+        "agents": "Agentes",
+        "agents-night": "Agentes de noche"
+      }
+    },
     "callName": "Llamar a {{name}}",
     "start": "Iniciar llamada",
     "join": "Unirse",

@@ -4,7 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { fireEvent, render, within } from "@testing-library/react";
-import { Avatar, CallControls, CallTile, CallTileSky } from "../src";
+import { Avatar, CallControls, CallTile, CallTileSky, PictureTile } from "../src";
 import { RIPPLE_FACE_V, ripplesField, ripplesMotes } from "../src/sky/ripples";
 
 const words = {
@@ -192,5 +192,20 @@ describe("CallTileSky", () => {
     const sky = container.querySelector(".ac-call-tile__backdrop > .ac-call-sky");
     expect(sky?.getAttribute("data-mode")).toBe("quiet");
     expect(sky?.querySelectorAll("canvas.ac-sky")).toHaveLength(1);
+  });
+});
+
+describe("PictureTile", () => {
+  test("its name is its label and tip, it says whether it is chosen, and a busy one shows the kit's loader", () => {
+    const { container } = render(
+      <PictureTile label="Night sky" pressed busy disabled onClick={noop}>
+        <canvas />
+      </PictureTile>,
+    );
+    const tile = within(container).getByRole("button", { name: "Night sky" });
+    expect(tile.getAttribute("title")).toBe("Night sky");
+    expect(tile.getAttribute("aria-pressed")).toBe("true");
+    expect(tile.hasAttribute("disabled")).toBe(true);
+    expect(tile.querySelector(".ac-picture-tile__busy .ac-pixspin")).not.toBeNull();
   });
 });

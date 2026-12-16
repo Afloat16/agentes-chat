@@ -27689,6 +27689,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Tło",
+      "title": "Tło",
+      "cameraOff": "Widać je, gdy kamera jest włączona.",
+      "failed": "Ta przeglądarka nie może zmienić tła, więc kamera zostaje bez zmian. Aktualna przeglądarka to potrafi.",
+      "choice": {
+        "off": "Brak",
+        "blur-light": "Lekko rozmyj",
+        "blur-strong": "Mocno rozmyj",
+        "sky": "Niebo za dnia",
+        "night": "Nocne niebo",
+        "dusk": "Zmierzch",
+        "meadow": "Łąka",
+        "agents": "Agenci",
+        "agents-night": "Agenci nocą"
+      }
+    },
     "callName": "Zadzwoń: {{name}}",
     "start": "Rozpocznij rozmowę",
     "join": "Dołącz",

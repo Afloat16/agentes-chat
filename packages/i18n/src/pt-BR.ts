@@ -27496,6 +27496,24 @@ export const ptBR = {
     },
   },
   call: {
+    background: {
+      button: "Fundo",
+      title: "Fundo",
+      cameraOff: "Aparece quando sua câmera está ligada.",
+      failed:
+        "Este navegador não consegue trocar seu fundo, então sua câmera fica como está. Um navegador atualizado consegue.",
+      choice: {
+        off: "Nenhum",
+        "blur-light": "Desfocar um pouco",
+        "blur-strong": "Desfocar muito",
+        sky: "Céu de dia",
+        night: "Céu à noite",
+        dusk: "Entardecer",
+        meadow: "Campo",
+        agents: "Agentes",
+        "agents-night": "Agentes à noite",
+      },
+    },
     callName: "Ligar para {{name}}",
     start: "Iniciar chamada",
     join: "Entrar",

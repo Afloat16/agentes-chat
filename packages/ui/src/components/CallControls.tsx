@@ -27,6 +27,8 @@ export interface CallControlsProps {
   /** Left out: no camera button (a call where cameras are off). */
   cameraOff?: boolean;
   onCamera?: () => void;
+  /** Right after the camera, a control of the app's own that belongs with it (the camera's background picker). */
+  afterCamera?: ReactNode;
   /** Left out: no share button (a device that cannot share its screen). */
   sharing?: boolean;
   onShare?: () => void;
@@ -62,6 +64,7 @@ export function CallControls({
   onMute,
   cameraOff,
   onCamera,
+  afterCamera,
   sharing,
   onShare,
   captions,
@@ -105,6 +108,7 @@ export function CallControls({
               onClick={onCamera}
             />
           )}
+          {afterCamera}
           {onShare && (
             <Button
               {...toggle}
