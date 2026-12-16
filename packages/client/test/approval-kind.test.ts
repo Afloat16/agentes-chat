@@ -7,6 +7,7 @@ import i18next from "i18next";
 import { ApiError, type Approval, type ApprovalEmail, type ApproveAlwaysOff, cacheApproval, keys } from "../src/index";
 import {
   aheadPhase,
+  alwaysOffAtLevel,
   approvalEndedAt,
   approvalRisk,
   approvalTraits,
@@ -722,17 +723,41 @@ describe("why Aprovar sempre is off for this person (ADR 0273, addendum of 2026-
     }
   });
 
+  test("its agent's new level: always asking turns it off with why, asking less turns it on again", () => {
+    // Always asking: off with `level`, a reason the server says first stays.
+    expect(alwaysOffAtLevel(card(null), "always").approveAlwaysOff).toBe("level");
+    expect(alwaysOffAtLevel(card("cover"), "always").approveAlwaysOff).toBe("cover");
+    // Asking less: on again, unless it is off for another reason.
+    expect(alwaysOffAtLevel(card("level"), "risky").approveAlwaysOff).toBeNull();
+    expect(alwaysOffAtLevel(card("owner"), "never").approveAlwaysOff).toBe("owner");
+    // One asked with no kind keeps the reason it was given; a decided one, another person's and an unmoved agent stay.
+    const asked = { ...card("level"), approveAlways: null };
+    expect(alwaysOffAtLevel(asked, "risky")).toBe(asked);
+    const decided = { ...card(null), status: "approved" as const };
+    const notMine = { ...card(null), canDecide: false };
+    const unmoved = card(null);
+    expect(alwaysOffAtLevel(decided, "always")).toBe(decided);
+    expect(alwaysOffAtLevel(notMine, "always")).toBe(notMine);
+    expect(alwaysOffAtLevel(unmoved, undefined)).toBe(unmoved);
+  });
+
   test("a channel's event keeps the reader's own reason; their own event or read replaces it", () => {
     const qc = new QueryClient();
-    const mine = { id: "a1", status: "pending", canDecide: true, approveAlways: kind, approveAlwaysOff: "cover" };
-    qc.setQueryData(keys.approvals("o1"), [mine as Approval]);
+    const mine = {
+      id: "a1",
+      status: "pending",
+      canDecide: true,
+      approveAlways: kind,
+      approveAlwaysOff: "cover",
+    } as unknown as Approval;
+    qc.setQueryData(keys.approvals("o1"), [mine]);
     // The channel's copy knows nobody: it says nothing of who decides.
-    cacheApproval(qc, "o1", { ...mine, canDecide: false, approveAlwaysOff: null } as Approval);
+    cacheApproval(qc, "o1", { ...mine, canDecide: false, approveAlwaysOff: null });
     expect(qc.getQueryData<Approval[]>(keys.approvals("o1"))?.[0]).toMatchObject({
       canDecide: true,
       approveAlwaysOff: "cover",
     });
-    cacheApproval(qc, "o1", { ...mine, approveAlwaysOff: null } as Approval);
+    cacheApproval(qc, "o1", { ...mine, approveAlwaysOff: null });
     expect(qc.getQueryData<Approval[]>(keys.approvals("o1"))?.[0]?.approveAlwaysOff).toBeNull();
   });
 });
