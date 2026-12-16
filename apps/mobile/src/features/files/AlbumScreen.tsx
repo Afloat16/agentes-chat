@@ -1,23 +1,14 @@
 import { type ArtifactDetail, type Message, useCachedMessages, useMessages } from "@agenteschat/client";
 import { pictureRatio } from "@agenteschat/client/lib/files";
 import { appAuthor } from "@agenteschat/client/lib/via";
-import { plainLines } from "@agenteschat/ui/markdown";
 import { Image } from "expo-image";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  FlatList,
-  type LayoutChangeEvent,
-  type ListRenderItemInfo,
-  Platform,
-  Text as RNText,
-  StyleSheet,
-  View,
-} from "react-native";
+import { FlatList, type ListRenderItemInfo, Platform, Text as RNText, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CHROME_MAX_SCALE, Glass, Icon, PictureEdge, PressScale, SCREEN_X, Text } from "@/ui";
+import { CHROME_MAX_SCALE, Glass, Icon, PictureEdge, PressScale, SCREEN_X } from "@/ui";
 import { NavBarScrim, router, useScrolledBar } from "@/ui/navigation";
 import { useContentWidth, usePane, useReadableSide } from "@/ui/pane";
 import { SPACE } from "@/ui/rhythm";
@@ -48,7 +39,7 @@ import { useStill } from "./VideoPlayer";
 
 /** The items' corners: the system's card radius on each platform. */
 const RADIUS = Platform.OS === "ios" ? 14 : 12;
-/** Between two items, and between the words and the first. */
+/** Between two items, and above the first. */
 const GAP = SPACE[2];
 /** Items drawn ahead of the one in sight, each way (screens of the list). */
 const WINDOW = 5;
@@ -63,8 +54,9 @@ interface Item {
 /**
  * A message's pictures and videos on a screen of their own, one under the other at their own shapes, as a chat app
  * lists an album (WhatsApp's): opened at the one tapped in the conversation's mosaic, each opening the lightbox among
- * them. Its bar says who sent them, how many and when; the message's words come first, as in the conversation; ⋯
- * saves them all to Photos and answers the message. Holding one offers the file's own choices (`FileHold`).
+ * them. Only them: the message's words stay in the conversation (the lightbox still shows them under a picture). Its
+ * bar says who sent them, how many and when; ⋯ saves them all to Photos and answers the message. Holding one offers
+ * the file's own choices (`FileHold`).
  */
 export function AlbumScreen({
   files,
@@ -123,35 +115,32 @@ export function AlbumScreen({
   );
   const saveAll = useSaveAll();
 
-  // The words above the first item: its height places every item, the one tapped first in sight once both are laid
-  // out (the list's own first scroll, `initialScrollIndex`, knows neither the words nor the bar over the list). Until a
-  // finger moves the list it is placed again whenever what is above it changes height: the message's words can come
-  // after the list, opened from a link.
-  const [head, setHead] = useState<number | null>(null);
+  // The one tapped first in sight, a gap under the bar, once the list is laid out (its own first scroll,
+  // `initialScrollIndex`, doesn't know the bar over it). Until a finger moves the list it is placed again whenever the
+  // items above it change height: their shapes can come after the list, opened from a link.
   const list = useRef<FlatList<Item>>(null);
   const at = Math.min(Math.max(Number(rawAt) || 0, 0), Math.max(items.length - 1, 0));
   const laidOut = useRef(false);
   const held = useRef(at > 0);
   const place = useCallback(() => {
-    if (!held.current || head === null || !laidOut.current) return;
+    if (!held.current || !laidOut.current) return;
     // Under the bar on iOS (the list runs under its glass), below it on Android: a gap past it either way.
     const under = Platform.OS === "ios" ? bar : 0;
-    const top = head + (offsets[at]?.offset ?? 0);
+    const top = GAP + (offsets[at]?.offset ?? 0);
     list.current?.scrollToOffset({ offset: Math.max(-under, top - under - GAP), animated: false });
-  }, [head, bar, offsets, at]);
+  }, [bar, offsets, at]);
   useEffect(place, [place]);
   const onContentSize = () => {
     laidOut.current = true;
     place();
   };
-  const onHead = (e: LayoutChangeEvent) => setHead(Math.round(e.nativeEvent.layout.height));
 
   const getItemLayout = useCallback(
     (_: ArrayLike<Item> | null | undefined, index: number) => {
       const frame = offsets[index] ?? { offset: 0, length: 0 };
-      return { index, length: frame.length + GAP, offset: (head ?? 0) + frame.offset };
+      return { index, length: frame.length + GAP, offset: GAP + frame.offset };
     },
-    [offsets, head],
+    [offsets],
   );
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<Item>) => (
@@ -227,18 +216,10 @@ export function AlbumScreen({
         contentInsetAdjustmentBehavior="automatic"
         style={[styles.screen, { backgroundColor: c.bg }]}
         contentContainerStyle={{
+          paddingTop: GAP,
           paddingHorizontal: side + SCREEN_X,
           paddingBottom: insets.bottom + SPACE[6],
         }}
-        ListHeaderComponent={
-          <View onLayout={onHead} style={styles.head}>
-            {heading.caption ? (
-              <Text variant="subhead" tone="muted" selectable>
-                {heading.caption}
-              </Text>
-            ) : null}
-          </View>
-        }
         {...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}
       />
       <NavBarScrim color={c.bg} />
@@ -261,7 +242,7 @@ function useAlbumMessage(orgId: string, from: AlbumFrom | null): Message | null 
   return cached ?? kept ?? latest.data?.find((m) => m.id === from.messageId) ?? null;
 }
 
-/** The bar's title and line, and the words above the pictures: the message's, else the first file's. */
+/** The bar's title and line: who sent them (the message's author, else the first file's), how many and when. */
 function useAlbumHeading(
   message: Message | null,
   first: ArtifactDetail | undefined,
@@ -286,8 +267,7 @@ function useAlbumHeading(
       : photos === 0
         ? videoWords
         : t("mobile.files.album.both", { photos: photoWords, videos: videoWords });
-  const caption = message ? plainLines(message.body).join("\n").trim() : "";
-  return { title: author, subtitle: when ? `${what} · ${savedWhen(when)}` : what, caption };
+  return { title: author, subtitle: when ? `${what} · ${savedWhen(when)}` : what };
 }
 
 /**
@@ -439,8 +419,6 @@ function Length({ seconds }: { seconds: number }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  // The message's words under the bar, a gap above the first picture.
-  head: { paddingTop: SPACE[2], paddingBottom: GAP, gap: SPACE[1] },
   gap: { paddingBottom: GAP },
   item: { borderRadius: RADIUS, overflow: "hidden" },
   center: {
