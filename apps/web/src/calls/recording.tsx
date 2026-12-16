@@ -25,7 +25,7 @@ import { useRealtimeConnection } from "@/realtime/context";
 import { useCallState, useCalls } from "./CallProvider";
 
 /**
- * A call's recording on this tab (R6-1): who started or stopped it is told to everyone in the call with a toast and a
+ * A call's recording on this tab: who started or stopped it is told to everyone in the call with a toast and a
  * sound, the red mark shows wherever the call does while it records, and the bar's Record asks once per device.
  */
 

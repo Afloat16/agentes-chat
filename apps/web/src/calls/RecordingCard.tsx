@@ -9,7 +9,7 @@ import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
 
 /**
- * A call's recording in its conversation (R6-1), posted the moment it stops: saving, then the video to watch here,
+ * A call's recording in its conversation, posted the moment it stops: saving, then the video to watch here,
  * Download and Open (the file viewer); a recording that couldn't be saved says why. Its 16:9 box is there from the
  * first paint in every state, so nothing under it moves when the video arrives.
  */

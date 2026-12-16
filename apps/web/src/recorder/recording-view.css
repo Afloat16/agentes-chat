@@ -1,4 +1,4 @@
-/* The recording view (R6-1): the call alone on a 1280 by 720 page, as the recorder films it at 1.5x. */
+/* The recording view: the call alone on a 1280 by 720 page, as the recorder films it at 1.5x. */
 html:has([data-recording-view]),
 html:has([data-recording-view]) body,
 #root:has([data-recording-view]) {

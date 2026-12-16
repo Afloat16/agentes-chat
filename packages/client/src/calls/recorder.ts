@@ -3,7 +3,7 @@ import type { FetchLike } from "../api/http";
 import type { RecorderSession } from "./types";
 
 /**
- * The hidden recording view's one way to the server (R6-1): `/api/recorder/v1/*` with the recorder's own token, never a
+ * The hidden recording view's one way to the server: `/api/recorder/v1/*` with the recorder's own token, never a
  * cookie, and nothing else. Every other request the app's code might make there is refused here, before the network.
  */
 export const RECORDER_API = "/api/recorder/v1/";

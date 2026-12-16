@@ -228,7 +228,7 @@ function ReadyWhenDrawn({ store }: { store: CallsValue["store"] }) {
 }
 
 /**
- * The call as the recording films it (R6-1): the conversation's name and the call's clock, then the app's own stage
+ * The call as the recording films it: the conversation's name and the call's clock, then the app's own stage
  * (every tile, face, sky, camera, screen, caption and the recording mark) with no controls, at 1280 by 720. Nothing
  * else of the app is on the page: no sidebar, toasts or sounds.
  */

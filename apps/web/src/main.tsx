@@ -81,7 +81,7 @@ if (onUnknownHost()) {
   });
   await showUnknownHost(words);
 }
-// The hidden page the call recorder films (R6-1): the call's stage alone, reaching only the recorder's routes.
+// The hidden page the call recorder films: the call's stage alone, reaching only the recorder's routes.
 if (onRecordingView()) await showRecordingView();
 // Errors from the very start wait for the server to say where reports go (ADR 0104), asked before anything that can
 // fail to load (the locale's chunk): a boot that breaks is reported too.
