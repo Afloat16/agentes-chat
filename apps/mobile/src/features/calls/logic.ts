@@ -1,11 +1,15 @@
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
 import type {
+  AgentRoomState,
+  CallMediaList,
   CallParticipant,
   CallRecapCard,
+  CallTrack,
   CallView,
   Caption,
   FaceEvent,
+  Layer,
   RecapOwner,
   TranscriptItem,
   VoiceOption,
@@ -358,3 +362,141 @@ export function transcriptParagraphs(items: readonly TranscriptItem[]): Transcri
 /** A conversation offers a call: calls are on for the workspace, and it is a DM or a voice channel (never a thread). */
 export const offersCall = (o: { available: boolean; thread: boolean; dm: boolean; voice: boolean }) =>
   o.available && !o.thread && (o.dm || o.voice);
+
+/** How often the media connection's levels are read for who is speaking. */
+export const LEVEL_EVERY_MS = 250;
+/** A level above this is someone speaking (0..1, as the connection reports it). */
+export const SPEAKING_LEVEL = 0.03;
+/** Speaking holds this long after the last loud reading, so a breath doesn't flicker the ring. */
+export const SPEAKING_HOLD_MS = 300;
+
+/** The camera layer a tile asks for: a quarter for a small tile, half for a large one. */
+export const videoLayerFor = (width: number): Layer => (width < 200 ? "q" : "h");
+
+const TRACK_NAMES = new Set(["mic", "camera", "screen"]);
+const LAYERS = new Set(["f", "h", "q"]);
+const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
+const NO_ATTRIBUTES: Readonly<Record<string, string>> = {};
+const OVER = new Set(["call.ended", "call.not_found", "call.not_in"]);
+
+/** A media request refused because the call is over for this person (ended, gone, or they are out of it). */
+export const callIsOver = (error: unknown) =>
+  typeof (error as { code?: unknown } | null)?.code === "string" && OVER.has((error as { code: string }).code);
+
+const trackOf = (v: unknown): CallTrack | null => {
+  if (!v || typeof v !== "object") return null;
+  const t = v as Record<string, unknown>;
+  if (typeof t.identity !== "string" || typeof t.name !== "string" || !TRACK_NAMES.has(t.name)) return null;
+  if (typeof t.gen !== "number") return null;
+  const layers = Array.isArray(t.layers)
+    ? t.layers.filter((l): l is Layer => typeof l === "string" && LAYERS.has(l))
+    : [];
+  return { identity: t.identity, name: t.name as CallTrack["name"], gen: t.gen, muted: t.muted === true, layers };
+};
+
+/** `call.media` for this call, from the person's own events (untrusted data): the call's media list, else null. */
+export function callMediaListOf(event: unknown, callId: string): CallMediaList | null {
+  if (!event || typeof event !== "object") return null;
+  const e = event as Record<string, unknown>;
+  if (e.type !== "call.media" || e.callId !== callId || !e.list || typeof e.list !== "object") return null;
+  const l = e.list as Record<string, unknown>;
+  if (typeof l.version !== "number" || !Array.isArray(l.members) || !Array.isArray(l.tracks)) return null;
+  return {
+    version: l.version,
+    members: l.members.filter((m): m is string => typeof m === "string"),
+    tracks: l.tracks.map(trackOf).filter((t): t is CallTrack => t !== null),
+  };
+}
+
+/** What the call's room says, as the screens take it: faces and captions as their text, an agent's slow state. */
+export type RoomSignal =
+  | { from: string; kind: "face" | "captions"; text: string }
+  | { from: string; kind: "activity"; activity: AgentRoomState };
+
+/** `call.room` for this call (untrusted data): its events, an unknown one dropped. */
+export function roomSignalsOf(event: unknown, callId: string): RoomSignal[] {
+  if (!event || typeof event !== "object") return [];
+  const e = event as Record<string, unknown>;
+  if (e.type !== "call.room" || e.callId !== callId || !Array.isArray(e.events)) return [];
+  const out: RoomSignal[] = [];
+  for (const v of e.events) {
+    if (!v || typeof v !== "object") continue;
+    const r = v as Record<string, unknown>;
+    if (typeof r.from !== "string") continue;
+    if (r.kind === "face" && r.face && typeof r.face === "object")
+      out.push({ from: r.from, kind: "face", text: JSON.stringify(r.face) });
+    else if (r.kind === "caption" && r.caption && typeof r.caption === "object")
+      out.push({ from: r.from, kind: "captions", text: JSON.stringify(r.caption) });
+    else if (r.kind === "activity" && typeof r.activity === "string" && ACTIVITIES.has(r.activity))
+      out.push({ from: r.from, kind: "activity", activity: r.activity as AgentRoomState });
+  }
+  return out;
+}
+
+/** `call.ended` for this call on its conversation's events. */
+export function callEndedIn(event: unknown, callId: string): boolean {
+  if (!event || typeof event !== "object") return false;
+  const e = event as { type?: unknown; call?: { id?: unknown } };
+  return e.type === "call.ended" && e.call?.id === callId;
+}
+
+/**
+ * Who is speaking, from the connection's stats: a remote microphone by the track it arrives on (`owners`: track id →
+ * identity), this phone's own by its source. `loudAt` keeps each one's last loud reading.
+ */
+export function speakingFrom(
+  stats: { forEach(cb: (s: Record<string, unknown>) => void): void },
+  owners: ReadonlyMap<string, string>,
+  me: string,
+  loudAt: Map<string, number>,
+  now: number,
+): Set<string> {
+  stats.forEach((s) => {
+    if (s.kind !== "audio" || typeof s.audioLevel !== "number" || s.audioLevel < SPEAKING_LEVEL) return;
+    const who =
+      s.type === "media-source"
+        ? me
+        : s.type === "inbound-rtp" && typeof s.trackIdentifier === "string"
+          ? owners.get(s.trackIdentifier)
+          : undefined;
+    if (who) loudAt.set(who, now);
+  });
+  const speaking = new Set<string>();
+  for (const [who, at] of loudAt) if (now - at <= SPEAKING_HOLD_MS) speaking.add(who);
+  return speaking;
+}
+
+/**
+ * The room's members from the call's media list: this phone first (with its own microphone and camera), then everyone
+ * in the list or publishing in it. An agent's slow state comes from the room's activity events.
+ */
+export function sfuMembers(o: {
+  list: CallMediaList;
+  me: string;
+  mic: boolean;
+  camera: boolean;
+  speaking: ReadonlySet<string>;
+  activity: Readonly<Record<string, string>>;
+}): RoomMember[] {
+  const ids = new Set([o.me, ...o.list.members, ...o.list.tracks.map((t) => t.identity)]);
+  const on = (identity: string, name: CallTrack["name"]) =>
+    o.list.tracks.some((t) => t.identity === identity && t.name === name && !t.muted);
+  return [...ids].map((identity): RoomMember => {
+    if (identity === o.me)
+      return {
+        identity,
+        speaking: o.mic && o.speaking.has(identity),
+        mic: o.mic,
+        camera: o.camera,
+        attributes: NO_ATTRIBUTES,
+      };
+    const state = o.activity[identity];
+    return {
+      identity,
+      speaking: o.speaking.has(identity),
+      mic: on(identity, "mic"),
+      camera: on(identity, "camera"),
+      attributes: state ? { state } : NO_ATTRIBUTES,
+    };
+  });
+}

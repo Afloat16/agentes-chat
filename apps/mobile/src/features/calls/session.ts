@@ -27,8 +27,9 @@ import {
   peopleIn,
   type RoomMember,
 } from "./logic";
-import type { RoomControl } from "./room";
-import type { CallJoin } from "./types";
+import type { RoomControl, RoomHandlers } from "./room";
+import type { CallRealtime } from "./room-sfu";
+import { type CallJoin, isSfuJoin } from "./types";
 
 /**
  * The one call this phone is in (ADR 0297): its room, its controls and what the screens draw from it, kept outside
@@ -184,6 +185,8 @@ export async function joinCall(input: {
   join: CallJoin;
   /** The call's kind, when this phone started it. */
   kind?: string;
+  /** The workspace's realtime connection: the call's media list and room events come over it. */
+  realtime?: CallRealtime | null;
 }) {
   if (current?.callId === input.callId && current.status !== "ended") return;
   if (current) await leaveCall("left");
@@ -220,8 +223,7 @@ export async function joinCall(input: {
   if (!mic.granted) set({ micBlocked: true, mic: false });
   callAudio(stopPlayback);
   try {
-    const { connectRoom } = require("./room") as typeof import("./room");
-    const joined = await connectRoom(input.join.url, input.join.token, mic.granted, {
+    const handlers: RoomHandlers = {
       onMembers: (members) => {
         if (!stale()) set({ members });
       },
@@ -232,7 +234,23 @@ export async function joinCall(input: {
         if (status === "ended") void leaveCall("ended");
         else set({ status });
       },
-    });
+    };
+    const join = input.join;
+    const calls = input.calls;
+    const joined = isSfuJoin(join)
+      ? await (require("./room-sfu") as typeof import("./room-sfu")).connectSfuRoom(
+          {
+            join,
+            callId,
+            channelId: input.channelId,
+            me: `u:${input.meId}`,
+            mic: mic.granted,
+            media: (req) => calls.media(input.orgId, callId, req),
+            realtime: input.realtime ?? null,
+          },
+          handlers,
+        )
+      : await (require("./room") as typeof import("./room")).connectRoom(join.url, join.token, mic.granted, handlers);
     if (stale()) {
       await joined.disconnect().catch(() => undefined);
       return;
@@ -310,3 +328,6 @@ export function setCaptions(on: boolean) {
 
 /** A person's camera (or this phone's own) to draw in a tile. */
 export const videoOf = (identity: string) => room?.videoOf(identity) ?? null;
+
+/** A tile shows this person's camera at `width`; the returned function says it stopped. */
+export const watchVideo = (identity: string, width: number) => room?.watch(identity, width) ?? (() => undefined);

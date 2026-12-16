@@ -1,0 +1,243 @@
+import { MediaStream, mediaDevices, RTCPeerConnection, registerGlobals } from "@livekit/react-native-webrtc";
+import { routeToSpeaker, startCallAudioSession, stopCallAudioSession } from "./audio-route";
+import {
+  callEndedIn,
+  callIsOver,
+  callMediaListOf,
+  LEVEL_EVERY_MS,
+  roomSignalsOf,
+  sfuMembers,
+  speakingFrom,
+  videoLayerFor,
+} from "./logic";
+import type { RoomControl, RoomHandlers } from "./room";
+import { type OpenSfu, openSfu } from "./sfu";
+import type { CallMediaList, Layer, MediaRequest, MediaResponse, SfuJoin } from "./types";
+
+/**
+ * The call's media over plain WebRTC and our own signaling (ADR 0297): one peer connection to the media server, the
+ * call's media list and room events from the person's own realtime events. Loaded only when such a call starts
+ * (`session.ts` requires it then). Hands the screens the same `RoomMember`s and controls as the room in `room.ts`.
+ */
+
+registerGlobals();
+
+/** The parts of the realtime connection a call reads. */
+export interface CallRealtime {
+  onUserEvent(listener: (event: { type: string }) => void): () => void;
+  subscribe(channelId: string, listener: (event: unknown) => void): () => void;
+}
+
+export interface SfuRoomInput {
+  join: SfuJoin;
+  callId: string;
+  channelId: string;
+  /** This person's identity (`u:<id>`). */
+  me: string;
+  /** Whether this person allowed the microphone. Refused, the call is listen-only. */
+  mic: boolean;
+  media(req: MediaRequest): Promise<MediaResponse>;
+  realtime: CallRealtime | null;
+  open?: OpenSfu;
+}
+
+/** A phone's camera goes out at half and a quarter of its size: tiles never need more. */
+const CAMERA_LAYERS: { rid: Layer; scaleResolutionDownBy: number }[] = [
+  { rid: "h", scaleResolutionDownBy: 2 },
+  { rid: "q", scaleResolutionDownBy: 4 },
+];
+const CAMERA = { facingMode: "user", width: 1280, height: 720, frameRate: 30 };
+
+type Track = MediaStreamTrack;
+
+export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<RoomControl> {
+  await startCallAudioSession();
+  let pc: RTCPeerConnection | null = null;
+  let closed = false;
+  const end = () => {
+    if (closed) return;
+    closed = true;
+    h.onStatus("ended");
+  };
+  const media = (req: MediaRequest) =>
+    o.media(req).catch((error: unknown) => {
+      if (callIsOver(error)) end();
+      throw error;
+    });
+  let micTrack: Track | null = null;
+  let sfu: Awaited<ReturnType<OpenSfu>>;
+  try {
+    if (o.mic)
+      micTrack = ((await mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0] as unknown as Track) ?? null;
+    sfu = await (o.open ?? openSfu)(
+      {
+        media,
+        createPeer: (iceServers) => {
+          pc = new RTCPeerConnection({ iceServers });
+          return pc as unknown as globalThis.RTCPeerConnection;
+        },
+        iceServers: o.join.iceServers,
+      },
+      { mic: micTrack },
+    );
+  } catch (error) {
+    micTrack?.stop();
+    await stopCallAudioSession();
+    throw error;
+  }
+
+  let list: CallMediaList = { version: 0, members: [], tracks: [] };
+  let mic = micTrack !== null;
+  let camera: Track | null = null;
+  let speaking = new Set<string>();
+  let activity: Record<string, string> = {};
+  const loudAt = new Map<string, number>();
+  /** `identity/name` → the track it arrives on. */
+  const remote = new Map<string, Track>();
+  /** A remote microphone's track id → whose it is, for the levels. */
+  const owners = new Map<string, string>();
+  /** Track id → the stream a video view draws it from (one per track: each new one is a native object). */
+  const streams = new Map<string, MediaStream>();
+  const streamURL = (track: Track) => {
+    let s = streams.get(track.id);
+    if (!s) {
+      s = new MediaStream([track as never]);
+      streams.set(track.id, s);
+    }
+    return s.toURL();
+  };
+  const dropStream = (track: Track) => {
+    streams.get(track.id)?.release();
+    streams.delete(track.id);
+  };
+
+  const members = () => {
+    if (!closed) h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, speaking, activity }));
+  };
+  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false });
+
+  const offs: (() => void)[] = [
+    sfu.onList((next) => {
+      list = next;
+      members();
+    }),
+    sfu.onTrack((identity, name, track) => {
+      const key = `${identity}/${name}`;
+      const was = remote.get(key);
+      if (was) {
+        owners.delete(was.id);
+        dropStream(was);
+      }
+      if (track) {
+        remote.set(key, track);
+        if (name === "mic") owners.set(track.id, identity);
+      } else remote.delete(key);
+      members();
+    }),
+    sfu.onStatus((status) => {
+      if (status === "ended") end();
+      else if (!closed) h.onStatus(status);
+    }),
+  ];
+  if (o.realtime) {
+    offs.push(
+      o.realtime.onUserEvent((event) => {
+        const next = callMediaListOf(event, o.callId);
+        if (next) sfu.apply(next);
+        for (const r of roomSignalsOf(event, o.callId)) {
+          if (r.kind === "activity") {
+            activity = { ...activity, [r.from]: r.activity };
+            members();
+          } else h.onData(r.kind, r.from, r.text);
+        }
+      }),
+      o.realtime.subscribe(o.channelId, (event) => {
+        if (callEndedIn(event, o.callId)) end();
+      }),
+    );
+  }
+
+  let reading = false;
+  const levels = setInterval(() => {
+    const peer = pc;
+    if (!peer || reading) return;
+    reading = true;
+    void peer
+      .getStats()
+      .then((report: Parameters<typeof speakingFrom>[0]) => {
+        const next = speakingFrom(report, owners, o.me, loudAt, Date.now());
+        if (next.has(o.me) && !speaking.has(o.me) && mic) h.onLocalSpeech();
+        const changed = next.size !== speaking.size || [...next].some((who) => !speaking.has(who));
+        speaking = next;
+        if (changed) members();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        reading = false;
+      });
+  }, LEVEL_EVERY_MS);
+
+  h.onStatus("connected");
+  state();
+  members();
+
+  return {
+    setMic: async (on) => {
+      if (!micTrack) return;
+      // Muted, the track still sends silence: a publication with no packets is dropped by the media server.
+      micTrack.enabled = on;
+      mic = on;
+      state();
+      members();
+    },
+    setCamera: async (on) => {
+      if (on && !camera) {
+        const stream = await mediaDevices.getUserMedia({ video: CAMERA });
+        const track = stream.getVideoTracks()[0] as unknown as Track | undefined;
+        if (!track) return;
+        camera = track;
+        members();
+        try {
+          await sfu.publish("camera", track, CAMERA_LAYERS);
+        } catch (error) {
+          camera = null;
+          track.stop();
+          dropStream(track);
+          members();
+          throw error;
+        }
+      } else if (!on && camera) {
+        // Unpublished and stopped rather than disabled: the system's camera-in-use light goes out with it.
+        const track = camera;
+        camera = null;
+        members();
+        await sfu.unpublish("camera").finally(() => {
+          track.stop();
+          dropStream(track);
+        });
+      }
+      state();
+    },
+    setSpeaker: routeToSpeaker,
+    videoOf: (identity) => {
+      const track = identity === o.me ? camera : (remote.get(`${identity}/camera`) ?? null);
+      return track ? { streamURL: streamURL(track) } : null;
+    },
+    watch: (identity, width) => {
+      if (identity === o.me) return () => undefined;
+      sfu.want(identity, "camera", videoLayerFor(width));
+      return () => sfu.want(identity, "camera", null);
+    },
+    disconnect: async () => {
+      closed = true;
+      clearInterval(levels);
+      for (const off of offs) off();
+      await sfu.close().catch(() => undefined);
+      micTrack?.stop();
+      camera?.stop();
+      for (const s of streams.values()) s.release();
+      streams.clear();
+      await stopCallAudioSession();
+    },
+  };
+}

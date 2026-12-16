@@ -1,4 +1,4 @@
-import { AndroidAudioTypePresets, AudioSession, registerGlobals } from "@livekit/react-native";
+import { registerGlobals } from "@livekit/react-native";
 import {
   type LocalParticipant,
   type Participant,
@@ -8,7 +8,7 @@ import {
   Track,
   type VideoTrack,
 } from "livekit-client";
-import { Platform } from "react-native";
+import { routeToSpeaker, startCallAudioSession, stopCallAudioSession } from "./audio-route";
 import type { RoomMember } from "./logic";
 
 /**
@@ -26,12 +26,17 @@ export interface RoomHandlers {
   onStatus: (status: "connected" | "reconnecting" | "ended") => void;
 }
 
+/** A camera to draw: a track for the room's own view, or a stream's address for a plain video view. */
+export type VideoSource = { track: VideoTrack } | { streamURL: string };
+
 export interface RoomControl {
   setMic(on: boolean): Promise<void>;
   setCamera(on: boolean): Promise<void>;
   setSpeaker(on: boolean): Promise<void>;
   /** A person's camera, or this phone's own. */
-  videoOf(identity: string): VideoTrack | null;
+  videoOf(identity: string): VideoSource | null;
+  /** A tile shows this person's camera at `width`; the returned function says it no longer does. */
+  watch(identity: string, width: number): () => void;
   disconnect(): Promise<void>;
 }
 
@@ -47,14 +52,7 @@ const decoder = new TextDecoder();
 
 /** `mic`: whether this person allowed the microphone. Refused, the call is listen-only and never asks for it. */
 export async function connectRoom(url: string, token: string, mic: boolean, h: RoomHandlers): Promise<RoomControl> {
-  await AudioSession.configureAudio({
-    android: {
-      preferredOutputList: ["bluetooth", "headset", "speaker", "earpiece"],
-      audioTypeOptions: AndroidAudioTypePresets.communication,
-    },
-    ios: { defaultOutput: "speaker" },
-  });
-  await AudioSession.startAudioSession();
+  await startCallAudioSession();
   const room = new Room({ adaptiveStream: true, dynacast: true });
   const all = (): Participant[] => [room.localParticipant, ...room.remoteParticipants.values()];
   const members = () => h.onMembers(all().map(memberOf));
@@ -87,7 +85,7 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     members();
   });
   room.on(RoomEvent.Disconnected, () => {
-    void AudioSession.stopAudioSession();
+    void stopCallAudioSession();
     h.onStatus("ended");
   });
   await room.connect(url, token);
@@ -105,24 +103,19 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
       await room.localParticipant.setCameraEnabled(on);
       members();
     },
-    setSpeaker: async (on) => {
-      if (Platform.OS === "ios") {
-        await AudioSession.setAppleAudioConfiguration({
-          audioCategory: "playAndRecord",
-          audioCategoryOptions: on ? ["allowBluetooth", "defaultToSpeaker"] : ["allowBluetooth"],
-          audioMode: "voiceChat",
-        });
-        return;
-      }
-      await AudioSession.selectAudioOutput(on ? "speaker" : "earpiece");
+    setSpeaker: routeToSpeaker,
+    videoOf: (identity) => {
+      const track =
+        identity === room.localParticipant.identity
+          ? cameraOf(room.localParticipant)
+          : cameraOf(room.remoteParticipants.get(identity));
+      return track ? { track } : null;
     },
-    videoOf: (identity) =>
-      identity === room.localParticipant.identity
-        ? cameraOf(room.localParticipant)
-        : cameraOf(room.remoteParticipants.get(identity)),
+    // The room subscribes to cameras by itself, sized by the views it sees.
+    watch: () => () => undefined,
     disconnect: async () => {
       await room.disconnect();
-      await AudioSession.stopAudioSession();
+      await stopCallAudioSession();
     },
   };
 }

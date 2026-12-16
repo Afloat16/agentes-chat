@@ -1,7 +1,17 @@
 import { type ApiClient, createRequester, enc } from "@agenteschat/client";
 import { authedFetch } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
-import type { CallJoin, CallLook, CallPresence, CallStart, CallView, TranscriptItem, VoiceOption } from "./types";
+import type {
+  CallJoin,
+  CallLook,
+  CallPresence,
+  CallStart,
+  CallView,
+  MediaRequest,
+  MediaResponse,
+  TranscriptItem,
+  VoiceOption,
+} from "./types";
 
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
 export interface CallsApi {
@@ -25,6 +35,8 @@ export interface CallsApi {
   previewUrl(orgId: string, voiceId: string, lang: string): string;
   /** An agent's voice and how it reacts on camera. */
   setAgentVoice(orgId: string, agentId: string, patch: { voiceId?: string; callLook?: CallLook }): Promise<unknown>;
+  /** This device's media signaling for a call it is in (offers, answers, subscriptions, its state). */
+  media(orgId: string, callId: string, req: MediaRequest): Promise<MediaResponse>;
 }
 
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
@@ -55,10 +67,14 @@ function httpCalls(): CallsApi {
       `${serverUrl()}${org(orgId)}/voices/${enc(voiceId)}/preview?lang=${enc(lang)}`,
     setAgentVoice: (orgId, agentId, patch) =>
       request(`${org(orgId)}/agents/${enc(agentId)}`, { method: "PATCH", json: patch }),
+    media: (orgId, callId, req) => request(`${call(orgId, callId)}/media`, { method: "POST", json: req }),
   };
 }
 
-/** The shared client's calls when it has them, else the app's own requests to the same routes. */
+/**
+ * The app's own requests to the calls routes, with the shared client's where it has the same one. Merged, not one or
+ * the other: the shared client names some differently (`inviteAgent`, `voicePreviewUrl`) and lacks others.
+ */
 export function callsApiOf(api: ApiClient): CallsApi {
-  return (api as ApiClient & { calls?: CallsApi }).calls ?? httpCalls();
+  return { ...httpCalls(), ...(api as ApiClient & { calls?: Partial<CallsApi> }).calls };
 }

@@ -33,11 +33,76 @@ export interface CallPresence {
 }
 
 /** Where and how this device joins the call's room: the media server's address and a short-lived token. */
-export interface CallJoin {
+export interface RoomJoin {
+  /** Absent from older servers; never "sfu". */
+  kind?: string;
   url: string;
   token: string;
   expiresAt: string;
 }
+
+export interface IceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+/** A join through our own signaling (`…/calls/{callId}/media`): plain WebRTC, the ICE servers short-lived. */
+export interface SfuJoin {
+  kind: "sfu";
+  iceServers: IceServer[];
+  expiresAt: string;
+}
+
+export type CallJoin = RoomJoin | SfuJoin;
+
+export const isSfuJoin = (join: CallJoin): join is SfuJoin => join.kind === "sfu";
+
+export type TrackName = "mic" | "camera" | "screen";
+/** Simulcast layers: full, half and quarter resolution. */
+export type Layer = "f" | "h" | "q";
+export interface Sdp {
+  type: "offer" | "answer";
+  sdp: string;
+}
+
+export interface CallTrack {
+  identity: string;
+  name: TrackName;
+  /** Bumped each time the publication is replaced (a reconnect, an agent's voice reopened): subscribe again. */
+  gen: number;
+  muted: boolean;
+  layers: Layer[];
+}
+
+/** Who is in the call's media and what they publish; a list older than the one held (`version`) is ignored. */
+export interface CallMediaList {
+  version: number;
+  members: string[];
+  tracks: CallTrack[];
+}
+
+export type MediaRequest =
+  | { op: "open"; offer?: Sdp; tracks?: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | { op: "publish"; sessionId: string; offer: Sdp; tracks: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | { op: "unpublish"; sessionId: string; offer: Sdp; mids: string[] }
+  | { op: "subscribe"; sessionId: string; tracks: { identity: string; name: TrackName; layer?: Layer }[] }
+  | { op: "answer"; sessionId: string; answer: Sdp }
+  | { op: "unsubscribe"; sessionId: string; mids: string[] }
+  | { op: "layer"; sessionId: string; mid: string; layer: Layer }
+  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean }
+  | { op: "close"; sessionId?: string };
+
+export type MediaResponse =
+  | ({ op: "open"; sessionId: string; answer: Sdp | null } & CallMediaList)
+  | { op: "publish" | "unpublish"; answer: Sdp }
+  | {
+      op: "subscribe";
+      offer: Sdp | null;
+      tracks: { identity: string; name: TrackName; mid: string | null; error?: string }[];
+    }
+  | ({ op: "state" } & CallMediaList)
+  | { op: "answer" | "unsubscribe" | "layer" | "close" };
 
 export interface CallStart {
   call: CallView;
