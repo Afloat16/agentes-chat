@@ -98,12 +98,15 @@ function vendor() {
   return { http, clients, authorize, closed: () => (open = false) };
 }
 
+/** The hosts that resolve to a public address: the MCP server and its authorization server. */
+const PUBLIC_HOSTS = new Set(["tickets.example.com", "auth.example.com"]);
+
 function depsOf(fx: Fixture, extra: Partial<CustomDeps>): CustomDeps {
   return {
     db: fx.db,
     keyWrappers: [fx.keyWrapper],
     publicUrl: OLD,
-    resolveHost: async (host: string) => (host.endsWith("example.com") ? ["93.184.216.34"] : ["10.0.0.9"]),
+    resolveHost: async (host: string) => (PUBLIC_HOSTS.has(host) ? ["93.184.216.34"] : ["10.0.0.9"]),
     connect,
     ...extra,
   };
