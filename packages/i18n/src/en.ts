@@ -12219,8 +12219,12 @@ export const en = {
     proposes: "<0>{{name}}</0> suggests a time",
     proposalDetail: "{{when}} · {{people}}",
     confirm: "Confirm and invite",
+    /** A proposal's main button when it invites nobody but the person who confirms it. */
+    confirmAlone: "Confirm",
     otherTime: "Another time",
     confirmed: "Event created and invitations sent.",
+    /** Said once a proposal that invites nobody is confirmed. */
+    confirmedAlone: "Event created.",
     proposalDismissed: "Proposal dismissed",
     proposalWaits: "{{name}} confirms this event.",
     organizer: "Organized by {{name}}",
