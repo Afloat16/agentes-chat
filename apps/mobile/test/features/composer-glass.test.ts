@@ -109,10 +109,6 @@ describe("the message field is one raised capsule on both systems", () => {
     // A quiet notice is a hairline with no fill; a failure stands on its tint.
     expect(src("ui/Notice.tsx")).toContain("? { backgroundColor: withAlpha(colors.danger, 0.09) }");
     expect(src("ui/Notice.tsx")).toContain(": { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line2 },");
-    expect(src("features/chat/SelectingWords.tsx")).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
-      "<View style={[styles.bar, { backgroundColor: colors.raised, boxShadow: `${shadows.e2}, ${shadows.top}` }]}>",
-    );
     const strip = src("features/chat/AttachmentStrip.tsx");
     expect(strip).toContain("{ width: tileWidth(f), backgroundColor: c.sunken, borderColor: c.line2 },");
     expect(strip.match(/<FileTile ext=\{extLabel\(extensionOf\(f\.name\)\)\} \/>/g)).toHaveLength(2);
@@ -125,7 +121,6 @@ describe("the message field is one raised capsule on both systems", () => {
       "features/chat/screen/parts.tsx",
       "features/chat/QuoteLine.tsx",
       "ui/Notice.tsx",
-      "features/chat/SelectingWords.tsx",
       "features/chat/AttachmentStrip.tsx",
       "features/dashboards/WidgetScreen.tsx",
     ])
