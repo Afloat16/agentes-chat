@@ -8,7 +8,7 @@ import { rippleOf } from "@/ui/ripple";
 import { AgentFace } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { useCallPlace } from "./entry";
-import { callClock, identityOf } from "./logic";
+import { callClock, callDropWords, identityOf } from "./logic";
 import { useCall } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
@@ -40,9 +40,14 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
   const speaker = session.members.find((m) => m.speaking && m.identity !== session.me);
   const who = speaker ? identityOf(speaker.identity) : null;
   const agentId = who?.kind === "agent" ? who.id : null;
-  const clock = callClock(Date.now() - session.startedAt);
+  // A dropped call says so in place of its clock: the line never looks like a call going on as usual.
+  const drop = callDropWords(session.status);
+  const clock = drop ? t(drop) : callClock(Date.now() - session.startedAt);
   const recording = isCapturing(liveRecordingOf(useCall(session.callId).data));
-  const line = who ? t("mobile.phoneCall.speaking", { name: dir.nameOf({ type: who.kind, id: who.id }) }) : clock;
+  const line =
+    who && session.status === "connected"
+      ? t("mobile.phoneCall.speaking", { name: dir.nameOf({ type: who.kind, id: who.id }) })
+      : clock;
   return (
     <Pressable
       onPress={() => router.push(`/call/${session.callId}`)}
