@@ -17553,6 +17553,7 @@ export const ptBR = {
         gitlab: "Só para um GitLab que a sua empresa mesma hospeda. Em branco, é o gitlab.com.",
         git: "Onde fica o servidor git, como https://git.empresa.com.",
       },
+      addressInvalid: "Use um endereço https:// ou um nome de host.",
       tokenHelp: {
         gitlab:
           "Um token de acesso do GitLab (pessoal, de grupo ou de projeto) com os escopos api e write_repository. Ele fica no servidor: os computadores dos agentes nunca o recebem.",
@@ -18203,7 +18204,9 @@ export const ptBR = {
       fillIn: "Preencha o que falta e tente de novo.",
       checkAddress: "Confira o endereço e tente de novo.",
       privateNetwork:
-        "Este endereço está numa rede privada. Use um endereço público ou, num servidor próprio, libere-o com `OUTBOUND_ALLOW_CIDRS`.",
+        "Este endereço está numa rede privada. Use um endereço público ou, num servidor próprio, libere o host com `OUTBOUND_ALLOW_HOSTS` ou a faixa com `OUTBOUND_ALLOW_CIDRS`.",
+      hostNotFound:
+        "O servidor do agentes.chat não conseguiu resolver este host. Confira o endereço. Se ele estiver numa rede privada, esse servidor precisa conseguir resolvê-lo, e o host ou a faixa precisam estar liberados com `OUTBOUND_ALLOW_HOSTS` ou `OUTBOUND_ALLOW_CIDRS`.",
       httpNotListed:
         "Use um endereço https://. Um servidor próprio só acessa http:// em hosts privados que quem o administra lista em `OUTBOUND_ALLOW_HOSTS` ou `OUTBOUND_ALLOW_CIDRS`.",
       tooLong: "Ficou longo demais. Encurte e tente de novo.",

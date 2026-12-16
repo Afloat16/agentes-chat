@@ -16218,6 +16218,7 @@
         "gitlab": "Hanya untuk GitLab yang dijalankan sendiri oleh perusahaan Anda. Jika kosong, berarti gitlab.com.",
         "git": "Lokasi server git, misalnya https://git.company.com."
       },
+      "addressInvalid": "Gunakan alamat https:// atau nama host.",
       "tokenHelp": {
         "gitlab": "Token akses GitLab (pribadi, grup, atau proyek) dengan cakupan api dan write_repository. Token tetap di server: komputer agen tidak pernah menerimanya.",
         "bitbucket": "Token akses workspace atau repositori dengan izin tulis repositori dan pull request. Dengan token API Anda sendiri, ketik email Atlassian Anda, titik dua, lalu tokennya: you@company.com:TOKEN.",
@@ -16890,7 +16891,8 @@
       "tooMany": "Itu lebih dari yang muat di sini. Hapus beberapa dan coba lagi.",
       "fillIn": "Isi yang kurang dan coba lagi.",
       "checkAddress": "Periksa alamatnya dan coba lagi.",
-      "privateNetwork": "Alamat ini ada di jaringan privat. Gunakan alamat publik, atau di server yang di-host sendiri, izinkan dengan `OUTBOUND_ALLOW_CIDRS`.",
+      "privateNetwork": "Alamat ini ada di jaringan privat. Gunakan alamat publik, atau di server yang di-host sendiri izinkan host dengan `OUTBOUND_ALLOW_HOSTS` atau rentangnya dengan `OUTBOUND_ALLOW_CIDRS`.",
+      "hostNotFound": "Server yang menjalankan agentes.chat tidak bisa me-resolve host ini. Periksa alamatnya. Kalau host ini ada di jaringan privat, server itu harus bisa me-resolve-nya, dan host atau rentangnya harus diizinkan dengan `OUTBOUND_ALLOW_HOSTS` atau `OUTBOUND_ALLOW_CIDRS`.",
       "httpNotListed": "Gunakan alamat https://. Server self-hosted hanya menjangkau http:// di host privat yang didaftarkan operatornya di `OUTBOUND_ALLOW_HOSTS` atau `OUTBOUND_ALLOW_CIDRS`.",
       "tooLong": "Itu terlalu panjang. Persingkat dan coba lagi.",
       "updateComputerApp": "Aplikasi di komputer terlalu lama untuk ini. Perbarui dan coba lagi.",

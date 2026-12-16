@@ -16230,6 +16230,7 @@
         "gitlab": "仅用于贵公司自行托管的 GitLab。留空则为 gitlab.com。",
         "git": "git 服务器的位置，例如 https://git.company.com。"
       },
+      "addressInvalid": "请使用 https:// 地址或主机名。",
       "tokenHelp": {
         "gitlab": "具有 api 和 write_repository 权限范围的 GitLab 访问令牌（个人、群组或项目）。它保存在服务器上：智能体的电脑永远拿不到它。",
         "bitbucket": "具有仓库写入和拉取请求写入权限的工作区或仓库访问令牌。使用你自己的 API 令牌时，请输入你的 Atlassian 邮箱、冒号和令牌：you@company.com:TOKEN。",
@@ -16902,7 +16903,8 @@
       "tooMany": "超出了这里的容量。请移除一些后重试。",
       "fillIn": "请补全缺少的内容后重试。",
       "checkAddress": "请检查地址后重试。",
-      "privateNetwork": "此地址位于私有网络。请使用公网地址，或在自托管服务器上通过 `OUTBOUND_ALLOW_CIDRS` 允许它。",
+      "privateNetwork": "此地址位于私有网络。请使用公网地址，或在自托管服务器上通过 `OUTBOUND_ALLOW_HOSTS` 允许该主机，或通过 `OUTBOUND_ALLOW_CIDRS` 允许其网段。",
+      "hostNotFound": "运行 agentes.chat 的服务器无法解析此主机。请检查地址。如果它在私有网络上，这台服务器必须能解析它，并且需要通过 `OUTBOUND_ALLOW_HOSTS` 允许该主机或通过 `OUTBOUND_ALLOW_CIDRS` 允许其网段。",
       "httpNotListed": "请使用 https:// 地址。自托管服务器只会通过 http:// 访问其管理员在 `OUTBOUND_ALLOW_HOSTS` 或 `OUTBOUND_ALLOW_CIDRS` 中列出的私有主机。",
       "tooLong": "内容太长。请缩短后重试。",
       "updateComputerApp": "电脑上的应用版本太旧。请更新后重试。",

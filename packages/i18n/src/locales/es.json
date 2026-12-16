@@ -17280,6 +17280,7 @@
         "gitlab": "Solo para un GitLab que tu empresa aloja por su cuenta. En blanco, es gitlab.com.",
         "git": "Dónde está el servidor git, como https://git.company.com."
       },
+      "addressInvalid": "Usa una dirección https:// o un nombre de host.",
       "tokenHelp": {
         "gitlab": "Un token de acceso de GitLab (personal, de grupo o de proyecto) con los alcances api y write_repository. Se queda en el servidor: los ordenadores de los agentes nunca lo reciben.",
         "bitbucket": "Un token de acceso del workspace o del repositorio, con escritura en repositorios y en pull requests. Con tu propio token de API, escribe tu correo de Atlassian, dos puntos y el token: you@company.com:TOKEN.",
@@ -17988,7 +17989,8 @@
       "tooMany": "Es más de lo que cabe aquí. Quita algunos e inténtalo de nuevo.",
       "fillIn": "Completa lo que falta e inténtalo de nuevo.",
       "checkAddress": "Revisa la dirección e inténtalo de nuevo.",
-      "privateNetwork": "Esta dirección está en una red privada. Usa una dirección pública o, en un servidor propio, permítela con `OUTBOUND_ALLOW_CIDRS`.",
+      "privateNetwork": "Esta dirección está en una red privada. Usa una dirección pública o, en un servidor propio, permite el host con `OUTBOUND_ALLOW_HOSTS` o su rango con `OUTBOUND_ALLOW_CIDRS`.",
+      "hostNotFound": "El servidor que ejecuta agentes.chat no pudo resolver este host. Revisa la dirección. Si está en una red privada, ese servidor debe poder resolverlo y el host o su rango deben estar permitidos con `OUTBOUND_ALLOW_HOSTS` o `OUTBOUND_ALLOW_CIDRS`.",
       "httpNotListed": "Usa una dirección https://. Un servidor propio solo llega a http:// en hosts privados que su administrador incluye en `OUTBOUND_ALLOW_HOSTS` o `OUTBOUND_ALLOW_CIDRS`.",
       "tooLong": "Es demasiado largo. Acórtalo e inténtalo de nuevo.",
       "updateComputerApp": "La app de la computadora es demasiado antigua para esto. Actualízala e inténtalo de nuevo.",

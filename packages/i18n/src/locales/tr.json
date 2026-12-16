@@ -16712,6 +16712,7 @@
         "gitlab": "Yalnızca şirketinizin kendi barındırdığı bir GitLab için. Boş bırakılırsa gitlab.com olur.",
         "git": "Git sunucusunun bulunduğu yer, örneğin https://git.company.com."
       },
+      "addressInvalid": "Bir https:// adresi ya da ana bilgisayar adı kullanın.",
       "tokenHelp": {
         "gitlab": "api ve write_repository kapsamlarına sahip bir GitLab erişim belirteci (kişisel, grup veya proje). Sunucuda kalır: ajanların bilgisayarlarına hiç gitmez.",
         "bitbucket": "Depolara ve pull request’lere yazma izni olan bir çalışma alanı veya depo erişim belirteci. Kendi API belirtecinizle, Atlassian e-postanızı, iki nokta üst üste ve belirteci yazın: you@company.com:TOKEN.",
@@ -17402,7 +17403,8 @@
       "tooMany": "Buraya sığandan fazla. Birkaçını kaldırıp tekrar deneyin.",
       "fillIn": "Eksikleri doldurup tekrar deneyin.",
       "checkAddress": "Adresi kontrol edip tekrar deneyin.",
-      "privateNetwork": "Bu adres özel bir ağda. Herkese açık bir adres kullanın ya da kendi barındırdığınız sunucuda `OUTBOUND_ALLOW_CIDRS` ile izin verin.",
+      "privateNetwork": "Bu adres özel bir ağda. Herkese açık bir adres kullanın ya da kendi barındırdığınız sunucuda `OUTBOUND_ALLOW_HOSTS` ile ana bilgisayara veya `OUTBOUND_ALLOW_CIDRS` ile aralığa izin verin.",
+      "hostNotFound": "agentes.chat'i çalıştıran sunucu bu ana bilgisayarı çözümleyemedi. Adresi kontrol edin. Özel bir ağdaysa bu sunucu onu çözümleyebilmeli ve ana bilgisayar ya da aralık `OUTBOUND_ALLOW_HOSTS` veya `OUTBOUND_ALLOW_CIDRS` ile izinli olmalı.",
       "httpNotListed": "https:// ile başlayan bir adres kullanın. Kendi sunucunuz http:// ile yalnızca yöneticisinin `OUTBOUND_ALLOW_HOSTS` veya `OUTBOUND_ALLOW_CIDRS` içinde listelediği özel ana makinelere bağlanır.",
       "tooLong": "Bu çok uzun. Kısaltıp tekrar deneyin.",
       "updateComputerApp": "Bilgisayardaki uygulama bunun için çok eski. Güncelleyip tekrar deneyin.",

@@ -16161,6 +16161,7 @@
         "gitlab": "会社が自前で運用している GitLab の場合のみ入力します。空欄なら gitlab.com です。",
         "git": "git サーバーの場所です。例: https://git.company.com"
       },
+      "addressInvalid": "https:// のアドレスかホスト名を使ってください。",
       "tokenHelp": {
         "gitlab": "api と write_repository のスコープを持つ GitLab のアクセストークン（個人、グループ、プロジェクトのいずれか）。サーバーに保管され、エージェントのコンピューターには渡りません。",
         "bitbucket": "リポジトリとプルリクエストへの書き込み権限を持つ、ワークスペースまたはリポジトリのアクセストークン。自分の API トークンを使う場合は、Atlassian のメールアドレス、コロン、トークンの順に入力します: you@company.com:TOKEN",
@@ -16833,7 +16834,8 @@
       "tooMany": "ここに入る数を超えています。いくつか減らして、もう一度お試しください。",
       "fillIn": "足りない項目を入力して、もう一度お試しください。",
       "checkAddress": "アドレスを確認して、もう一度お試しください。",
-      "privateNetwork": "このアドレスはプライベートネットワーク上にあります。公開アドレスを使うか、セルフホストのサーバーでは `OUTBOUND_ALLOW_CIDRS` で許可してください。",
+      "privateNetwork": "このアドレスはプライベートネットワーク上にあります。公開アドレスを使うか、セルフホストのサーバーでは `OUTBOUND_ALLOW_HOSTS` でホストを、`OUTBOUND_ALLOW_CIDRS` で範囲を許可してください。",
+      "hostNotFound": "agentes.chat を動かしているサーバーがこのホストを解決できませんでした。アドレスを確認してください。プライベートネットワーク上にある場合は、そのサーバーが解決できる必要があり、`OUTBOUND_ALLOW_HOSTS` でホストを、`OUTBOUND_ALLOW_CIDRS` で範囲を許可する必要があります。",
       "httpNotListed": "https:// のアドレスを使ってください。セルフホストのサーバーが http:// で接続できるのは、管理者が `OUTBOUND_ALLOW_HOSTS` か `OUTBOUND_ALLOW_CIDRS` に登録したプライベートなホストだけです。",
       "tooLong": "長すぎます。短くして、もう一度お試しください。",
       "updateComputerApp": "コンピューターのアプリが古すぎます。更新して、もう一度お試しください。",

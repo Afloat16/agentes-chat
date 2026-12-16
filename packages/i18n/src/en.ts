@@ -17868,6 +17868,7 @@ export const en = {
         gitlab: "Only for a GitLab your company runs itself. Left blank, it is gitlab.com.",
         git: "Where the git server is, like https://git.company.com.",
       },
+      addressInvalid: "Use an https:// address or a host name.",
       tokenHelp: {
         gitlab:
           "A GitLab access token (personal, group or project) with the api and write_repository scopes. It stays on the server: agents' computers never get it.",
@@ -18521,7 +18522,9 @@ export const en = {
       fillIn: "Fill in what's missing and try again.",
       checkAddress: "Check the address and try again.",
       privateNetwork:
-        "This address is on a private network. Use a public address, or on a self-hosted server allow it with `OUTBOUND_ALLOW_CIDRS`.",
+        "This address is on a private network. Use a public address, or on a self-hosted server allow the host with `OUTBOUND_ALLOW_HOSTS` or its range with `OUTBOUND_ALLOW_CIDRS`.",
+      hostNotFound:
+        "The server running agentes.chat couldn't resolve this host. Check the address. If it is on a private network, that server must be able to resolve it, and the host or its range must be allowed with `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`.",
       httpNotListed:
         "Use an https:// address. A self-hosted server reaches http:// only on private hosts its operator lists in `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`.",
       tooLong: "That's too long. Shorten it and try again.",
