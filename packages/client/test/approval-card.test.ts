@@ -5,6 +5,7 @@ import type { Approval } from "../src/index";
 import {
   approveAllByAgent,
   approveAlwaysKinds,
+  decidedRuns,
   digestCounts,
   digestGroups,
   digestRows,
@@ -173,4 +174,30 @@ test("none offered: the faint choice says why on the first request this person m
   expect(kinds).toEqual([]);
   expect(faint?.id).toBe("mine");
   expect(approveAlwaysKinds([ask("x", { canDecide: false })], NOW).faint).toBeNull();
+});
+
+test("decided requests of one kind, decision and decider in one minute read as one run; the rest stand alone", () => {
+  const at = "2026-11-06T12:48:10.000Z";
+  const done = (id: string, over: Partial<Approval> = {}) =>
+    ask(id, { title: "Dismiss alert", status: "approved", decidedByUserId: "u-ana", decidedAt: at, ...over });
+  const runs = decidedRuns(
+    [
+      done("a"),
+      done("b", { decidedViaApp: null }),
+      done("c", { decidedAt: "2026-11-06T12:48:59.000Z" }),
+      // Another minute, another decider, a refusal, a reason: each breaks the run.
+      done("d", { decidedAt: "2026-11-06T12:49:01.000Z" }),
+      done("e", { decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia" }),
+      done("f", { status: "refused", decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia" }),
+      done("g", { status: "refused", decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia", reason: "No" }),
+      done("h", { title: "Update branch" }),
+      done("i", { title: "Update branch" }),
+      done("j", { title: "Update branch", supersededById: "x" }),
+      done("k", { title: "Update branch" }),
+      ask("l"),
+    ],
+    (a) => a.title,
+    (a) => a.id === "k",
+  );
+  expect(runs.map(ids)).toEqual([["a", "b", "c"], ["d"], ["e"], ["f"], ["g"], ["h", "i"], ["j"], ["k"], ["l"]]);
 });

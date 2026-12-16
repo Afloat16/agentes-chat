@@ -7183,8 +7183,14 @@ export interface WikiGraph {
     tags: string[];
     agentId?: string | null;
     sourceType?: string | null;
+    /** Absent from a server older than the wiki's views. */
+    updatedAt?: string;
+    /** The agent that saved it last; null: a person. */
+    editorAgentId?: string | null;
   }[];
   edges: { from: string; to: string }[];
+  /** Pages agents opened lately, the newest first; absent from a server older than the wiki's views. */
+  reads?: { agentId: string; slug: string; at: string }[];
 }
 
 // ── Threads (ADR 0029; apps/server/src/routes/app/threads.ts) ──────────────────
@@ -7699,6 +7705,11 @@ export interface AgentBrain {
    * even when it isn't the default; null with none or on a plan (absent: an older server).
    */
   keyId?: string | null;
+  /**
+   * On the API: the agent's stored model (`auto`, a catalog id, or `custom:<credentialId>:<model>`), the one the picker
+   * shows chosen when reopened; null on a plan (absent: an older server).
+   */
+  apiModel?: string | null;
 }
 
 /** The team's right hand's AIs: the viewer's own, or the workspace's (admins). */

@@ -710,7 +710,7 @@ const KNOWN = {
   "url.https_required": "errors.said.checkAddress",
   "url.internal": "errors.said.privateNetwork",
   "url.invalid": "errors.said.checkAddress",
-  "url.not_found": "errors.said.checkAddress",
+  "url.not_found": "errors.said.hostNotFound",
   "database.too_long": "errors.said.tooLong",
   "right_hand_approvals.guidance": "errors.said.tooLong",
   "status.too_long": "errors.said.tooLong",
