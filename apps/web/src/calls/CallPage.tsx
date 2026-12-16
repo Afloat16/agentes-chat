@@ -2,6 +2,7 @@ import { useChannels } from "@agenteschat/client";
 import { raisedHands } from "@agenteschat/client/lib/call-grid";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Button,
   CloseButton,
@@ -161,7 +162,8 @@ export function CallPage({ channelId }: { channelId: string }) {
   const place = useConversationName()(channelId);
   const dm = useIsDm()(channelId);
   const title = dm ? t("call.withName", { name: place }) : place;
-  usePageTitle(title ? [title] : null);
+  // The tab reads as the conversation's own does: "#eng", or a DM's "Call with Ada".
+  usePageTitle(title ? [dm || isPersonal(org) ? title : `#${title}`] : null);
   const page = useRef<HTMLElement>(null);
   const full = useFullScreen(page);
   const [side, setSide] = useState<Side | null>(() =>
