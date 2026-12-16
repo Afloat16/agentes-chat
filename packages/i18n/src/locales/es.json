@@ -21603,6 +21603,7 @@
         "sendingDm": "Envió un mensaje directo",
         "settingStatus": "Actualizó su estado",
         "settingReplyStyle": "Ajustó cómo responde",
+        "settingVoice": "Cambió su voz",
         "settingCommitLine": "Ajustó la línea de los agentes en los commits",
         "sendingFeedback": "Pidió enviar comentarios",
         "offeringFeedback": "Ofreció informar de un problema",
@@ -21731,6 +21732,7 @@
       "sendingDm": "enviando un mensaje directo",
       "settingStatus": "actualizando su estado",
       "settingReplyStyle": "ajustando cómo responde",
+      "settingVoice": "cambiando su voz",
       "settingCommitLine": "ajustando la línea de los agentes en los commits",
       "sendingFeedback": "preparando comentarios",
       "offeringFeedback": "preparando un informe",
@@ -26880,7 +26882,13 @@
       "gentle": "Amable",
       "bold": "Firme y marcada"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Puedes responder en el chat.",
+      "approval": "Necesito tu OK en el chat antes de seguir.",
+      "input": "Necesito algo de ti en el chat antes de seguir.",
+      "failed": "No pude terminar eso. Pídemelo de nuevo en un momento."
+    }
   },
   "callRecap": {
     "title": "{{title}} terminó",

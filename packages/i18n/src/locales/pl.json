@@ -22357,6 +22357,7 @@
         "sendingDm": "Wysłano wiadomość bezpośrednią",
         "settingStatus": "Zaktualizowano własny status",
         "settingReplyStyle": "Dostosowano sposób odpowiadania",
+        "settingVoice": "Zmienił swój głos",
         "settingCommitLine": "Dostosowano linię agentów w commitach",
         "sendingFeedback": "Poproszono o wysłanie opinii",
         "offeringFeedback": "Zaproponowano zgłoszenie problemu",
@@ -22485,6 +22486,7 @@
       "sendingDm": "wysyłanie wiadomości bezpośredniej",
       "settingStatus": "aktualizowanie własnego statusu",
       "settingReplyStyle": "dostosowywanie sposobu odpowiadania",
+      "settingVoice": "zmienia swój głos",
       "settingCommitLine": "dostosowywanie linii agentów w commitach",
       "sendingFeedback": "przygotowywanie opinii",
       "offeringFeedback": "przygotowywanie zgłoszenia",
@@ -27753,7 +27755,13 @@
       "gentle": "Łagodny",
       "bold": "Wyrazisty"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Możesz odpowiedzieć na czacie.",
+      "approval": "Potrzebuję twojej zgody na czacie, zanim pójdę dalej.",
+      "input": "Potrzebuję czegoś od ciebie na czacie, zanim pójdę dalej.",
+      "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę."
+    }
   },
   "callRecap": {
     "title": "Koniec: {{title}}",

@@ -22036,6 +22036,7 @@ export const ptBR = {
         sendingDm: "Enviou uma mensagem direta",
         settingStatus: "Atualizou o próprio status",
         settingReplyStyle: "Ajustou como responde",
+        settingVoice: "Mudou a própria voz",
         settingCommitLine: "Ajustou a linha dos agentes nos commits",
         sendingFeedback: "Pediu para enviar um feedback",
         offeringFeedback: "Ofereceu relatar um problema",
@@ -22164,6 +22165,7 @@ export const ptBR = {
       sendingDm: "enviando uma mensagem direta",
       settingStatus: "atualizando o próprio status",
       settingReplyStyle: "ajustando como responde",
+      settingVoice: "mudando a própria voz",
       settingCommitLine: "ajustando a linha dos agentes nos commits",
       sendingFeedback: "preparando um feedback",
       offeringFeedback: "preparando um relato",
@@ -27560,6 +27562,12 @@ export const ptBR = {
       bold: "Marcante",
     },
     voiceNumbered: "{{word}} {{n}}",
+    spoken: {
+      question: "{{question}} Você pode responder no chat.",
+      approval: "Preciso do seu OK no chat para continuar.",
+      input: "Preciso de algo seu no chat para continuar.",
+      failed: "Não consegui terminar isso. Me peça de novo daqui a pouco.",
+    },
   },
   callRecap: {
     title: "{{title}} terminou",

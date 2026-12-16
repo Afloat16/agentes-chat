@@ -21041,6 +21041,7 @@
         "sendingDm": "Eine Direktnachricht gesendet",
         "settingStatus": "Den eigenen Status aktualisiert",
         "settingReplyStyle": "Die Art zu antworten angepasst",
+        "settingVoice": "Hat seine Stimme geändert",
         "settingCommitLine": "Die Zeile der Agenten in Commits angepasst",
         "sendingFeedback": "Um das Senden von Feedback gebeten",
         "offeringFeedback": "Angeboten, ein Problem zu melden",
@@ -21169,6 +21170,7 @@
       "sendingDm": "Senden einer Direktnachricht",
       "settingStatus": "Aktualisieren des eigenen Status",
       "settingReplyStyle": "Anpassen der Art zu antworten",
+      "settingVoice": "ändert seine Stimme",
       "settingCommitLine": "Anpassen der Zeile der Agenten in Commits",
       "sendingFeedback": "Feedback vorbereiten",
       "offeringFeedback": "Bericht vorbereiten",
@@ -26201,7 +26203,13 @@
       "gentle": "Behutsam",
       "bold": "Kräftig"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Du kannst im Chat antworten.",
+      "approval": "Ich brauche dein OK im Chat, bevor ich weitermache.",
+      "input": "Ich brauche etwas von dir im Chat, bevor ich weitermache.",
+      "failed": "Das konnte ich nicht fertigstellen. Frag mich gleich noch einmal."
+    }
   },
   "callRecap": {
     "title": "{{title}} ist beendet",

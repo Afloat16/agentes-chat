@@ -20344,6 +20344,7 @@
         "sendingDm": "ダイレクトメッセージを送りました",
         "settingStatus": "自分のステータスを更新しました",
         "settingReplyStyle": "返信のしかたを調整しました",
+        "settingVoice": "声を変えました",
         "settingCommitLine": "コミットのエージェントの行を調整しました",
         "sendingFeedback": "フィードバックの送信を依頼しました",
         "offeringFeedback": "問題の報告を提案しました",
@@ -20472,6 +20473,7 @@
       "sendingDm": "ダイレクトメッセージを送信中",
       "settingStatus": "自分のステータスを更新中",
       "settingReplyStyle": "返信のしかたを調整中",
+      "settingVoice": "声を変えています",
       "settingCommitLine": "コミットのエージェントの行を調整中",
       "sendingFeedback": "フィードバックを準備中",
       "offeringFeedback": "報告を準備中",
@@ -25422,7 +25424,13 @@
       "gentle": "優しい",
       "bold": "力強い"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} チャットで答えてください。",
+      "approval": "続ける前に、チャットで承認をお願いします。",
+      "input": "続ける前に、チャットで必要なものをお願いします。",
+      "failed": "最後までできませんでした。少ししてからもう一度頼んでください。"
+    }
   },
   "callRecap": {
     "title": "{{title}}が終了しました",

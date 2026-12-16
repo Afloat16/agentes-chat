@@ -31,7 +31,8 @@ export type VoiceAgentJoin = {
 /** `joining`: no slot free yet, the agent joins on its own when one frees. `capped`: no voice left this month. */
 export type VoiceAgentAnswer = { state: "joined" | "joining"; voice: "on" | "capped"; voiceId: string };
 
-export type VoiceWord = { id: string; word: string };
+/** `kind`: how the voice sounds, when the service knows (an older one doesn't say). */
+export type VoiceWord = { id: string; word: string; kind?: "feminine" | "masculine" | null };
 
 export class VoiceServiceError extends Error {
   constructor(
@@ -63,8 +64,11 @@ export interface VoiceService {
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
   /** Lets a person's session go from the call's room (`u:<id>`): a no-op when they aren't in it. */
   removePerson(orgId: string, callId: string, identity: string): Promise<void>;
-  /** Speaks a finished run's reply in the call when the room goes quiet. */
-  say(orgId: string, callId: string, agentId: string, text: string): Promise<void>;
+  /**
+   * Speaks a finished run's reply in the call when the room goes quiet, in `voiceId` when given (the agent's voice
+   * now). An empty `text`: the run ended with nothing to say, and the agent stops showing it works.
+   */
+  say(orgId: string, callId: string, agentId: string, text: string, voiceId?: string | null): Promise<void>;
   /**
    * Whether the service still holds the call's room (`GET /v1/calls/{callId}`). Anything but a clear 404 counts as
    * yes: a call is never ended on a doubt.
@@ -149,8 +153,11 @@ export function createVoiceService(options: {
       if (!res.ok && res.status !== 404)
         throw new VoiceServiceError(`voice service remove person: ${res.status}`, res.status);
     },
-    async say(orgId, callId, agentId, text) {
-      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/say`, { orgId, body: { text } });
+    async say(orgId, callId, agentId, text, voiceId) {
+      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/say`, {
+        orgId,
+        body: { text, ...(voiceId ? { voiceId } : {}) },
+      });
     },
     async hasCall(orgId, callId) {
       return (await send("GET", call(callId), { orgId })).status !== 404;
@@ -192,7 +199,7 @@ export type FakeVoiceService = VoiceService & {
   setAgentAnswer(answer: Partial<Omit<VoiceAgentAnswer, "voiceId">>): void;
   rooms: Set<string>;
   agentsIn: Map<string, Set<string>>;
-  said: { callId: string; agentId: string; text: string }[];
+  said: { callId: string; agentId: string; text: string; voiceId?: string | null }[];
   tokens: { callId: string; identity: string }[];
   /** Sessions let go by `removePerson`, in order. */
   removed: { callId: string; identity: string }[];
@@ -205,9 +212,9 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
   let config: VoiceServiceConfig = { calls: "on", orgs: "all", ...initial };
   let answer: Omit<VoiceAgentAnswer, "voiceId"> = { state: "joined", voice: "on" };
   const words: VoiceWord[] = [
-    { id: "v1", word: "clear" },
-    { id: "v2", word: "warm" },
-    { id: "v3", word: "bright" },
+    { id: "v1", word: "clear", kind: "feminine" },
+    { id: "v2", word: "warm", kind: "masculine" },
+    { id: "v3", word: "bright", kind: "feminine" },
   ];
   const fake: FakeVoiceService = {
     rooms: new Set(),
@@ -249,8 +256,8 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     async removePerson(_orgId, callId, identity) {
       fake.removed.push({ callId, identity });
     },
-    async say(_orgId, callId, agentId, text) {
-      fake.said.push({ callId, agentId, text });
+    async say(_orgId, callId, agentId, text, voiceId) {
+      fake.said.push({ callId, agentId, text, ...(voiceId ? { voiceId } : {}) });
     },
     hasCall: async (_orgId, callId) => fake.rooms.has(callId),
     people: async (_orgId, callId) => (fake.rooms.has(callId) ? (fake.peopleInRoom.get(callId) ?? null) : 0),

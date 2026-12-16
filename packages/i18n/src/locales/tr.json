@@ -20960,6 +20960,7 @@
         "sendingDm": "Doğrudan mesaj gönderdi",
         "settingStatus": "Kendi durumunu güncelledi",
         "settingReplyStyle": "Yanıtlama biçimini ayarladı",
+        "settingVoice": "Sesini değiştirdi",
         "settingCommitLine": "Commit'lerdeki ajan satırını ayarladı",
         "sendingFeedback": "Geri bildirim göndermeyi istedi",
         "offeringFeedback": "Bir sorunu bildirmeyi önerdi",
@@ -21088,6 +21089,7 @@
       "sendingDm": "doğrudan mesaj gönderiyor",
       "settingStatus": "kendi durumunu güncelliyor",
       "settingReplyStyle": "yanıtlama biçimini ayarlıyor",
+      "settingVoice": "sesini değiştiriyor",
       "settingCommitLine": "commit'lerdeki ajan satırını ayarlıyor",
       "sendingFeedback": "geri bildirim hazırlıyor",
       "offeringFeedback": "bildirim hazırlıyor",
@@ -26118,7 +26120,13 @@
       "gentle": "Nazik",
       "bold": "Güçlü"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Sohbetten yanıtlayabilirsin.",
+      "approval": "Devam etmeden önce sohbette onayına ihtiyacım var.",
+      "input": "Devam etmeden önce sohbette senden bir şeye ihtiyacım var.",
+      "failed": "Bunu bitiremedim. Birazdan bana tekrar sor."
+    }
   },
   "callRecap": {
     "title": "{{title}} sona erdi",

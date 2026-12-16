@@ -153,7 +153,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       method: "post",
       path: "/handoff",
       tags,
-      summary: "Real work asked for out loud: posted as the person who said it, naming the agent",
+      summary:
+        "Real work asked for out loud: the agent's own run in the call's conversation, for the person who said it, its answer spoken when it ends",
       request: { body: body(VoiceHandoff) },
       responses: { 200: json(VoicePosted), ...errors },
     }),

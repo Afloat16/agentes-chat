@@ -23,7 +23,7 @@ import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } 
 
 /** How often voices' levels are measured (ms). */
 const LEVEL_EVERY_MS = 20;
-const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
+const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking", "working"]);
 
 function memberOf(p: Participant): CallMember | null {
   const who = parseCallIdentity(p.identity);

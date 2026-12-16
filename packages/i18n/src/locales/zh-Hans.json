@@ -20420,6 +20420,7 @@
         "sendingDm": "发送了一条私信",
         "settingStatus": "更新了自己的状态",
         "settingReplyStyle": "调整了回复方式",
+        "settingVoice": "换了声音",
         "settingCommitLine": "调整了提交中的智能体署名行",
         "sendingFeedback": "请求发送反馈",
         "offeringFeedback": "提出报告一个问题",
@@ -20548,6 +20549,7 @@
       "sendingDm": "发送私信",
       "settingStatus": "更新自己的状态",
       "settingReplyStyle": "调整回复方式",
+      "settingVoice": "正在换声音",
       "settingCommitLine": "调整提交中的智能体署名行",
       "sendingFeedback": "准备反馈",
       "offeringFeedback": "准备报告",
@@ -25606,7 +25608,13 @@
       "gentle": "温和",
       "bold": "有力"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 你可以在聊天里回答。",
+      "approval": "继续之前，我需要你在聊天里批准。",
+      "input": "继续之前，我需要你在聊天里提供一些东西。",
+      "failed": "我没能完成这件事。请稍后再让我试一次。"
+    }
   },
   "callRecap": {
     "title": "{{title}} 已结束",

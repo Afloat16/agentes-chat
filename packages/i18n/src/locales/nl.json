@@ -21113,6 +21113,7 @@
         "sendingDm": "Een direct bericht verstuurd",
         "settingStatus": "De eigen status bijgewerkt",
         "settingReplyStyle": "Aangepast hoe er wordt geantwoord",
+        "settingVoice": "Heeft zijn stem veranderd",
         "settingCommitLine": "De regel van de agents in commits aangepast",
         "sendingFeedback": "Gevraagd om feedback te versturen",
         "offeringFeedback": "Aangeboden om een probleem te melden",
@@ -21241,6 +21242,7 @@
       "sendingDm": "een direct bericht aan het versturen",
       "settingStatus": "de eigen status aan het bijwerken",
       "settingReplyStyle": "aan het aanpassen hoe er wordt geantwoord",
+      "settingVoice": "verandert zijn stem",
       "settingCommitLine": "aan het aanpassen van de regel van de agents in commits",
       "sendingFeedback": "feedback aan het voorbereiden",
       "offeringFeedback": "een melding aan het voorbereiden",
@@ -26380,7 +26382,13 @@
       "gentle": "Vriendelijk",
       "bold": "Krachtig"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Je kunt in de chat antwoorden.",
+      "approval": "Ik heb je OK in de chat nodig voordat ik verder ga.",
+      "input": "Ik heb iets van je nodig in de chat voordat ik verder ga.",
+      "failed": "Dat lukte me niet. Vraag het me zo nog een keer."
+    }
   },
   "callRecap": {
     "title": "{{title}} is afgelopen",

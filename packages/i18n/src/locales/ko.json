@@ -20336,6 +20336,7 @@
         "sendingDm": "다이렉트 메시지를 보냈어요",
         "settingStatus": "자기 상태를 업데이트했어요",
         "settingReplyStyle": "답변 방식을 조정했어요",
+        "settingVoice": "목소리를 바꿨어요",
         "settingCommitLine": "커밋의 에이전트 줄을 조정했어요",
         "sendingFeedback": "피드백 전송을 요청했어요",
         "offeringFeedback": "문제 보고를 제안했어요",
@@ -20464,6 +20465,7 @@
       "sendingDm": "다이렉트 메시지를 보내는 중",
       "settingStatus": "자기 상태를 업데이트하는 중",
       "settingReplyStyle": "답변 방식을 조정하는 중",
+      "settingVoice": "목소리를 바꾸는 중",
       "settingCommitLine": "커밋의 에이전트 줄을 조정하는 중",
       "sendingFeedback": "피드백을 준비하는 중",
       "offeringFeedback": "보고를 준비하는 중",
@@ -25414,7 +25416,13 @@
       "gentle": "다정한",
       "bold": "힘찬"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 채팅에서 답해 주세요.",
+      "approval": "계속하기 전에 채팅에서 승인해 주세요.",
+      "input": "계속하기 전에 채팅에서 필요한 걸 주세요.",
+      "failed": "끝내지 못했어요. 잠시 후에 다시 부탁해 주세요."
+    }
   },
   "callRecap": {
     "title": "{{title}} 종료",
