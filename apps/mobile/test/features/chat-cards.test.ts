@@ -425,8 +425,9 @@ describe("an approval card's layout", () => {
       expect([name, /\n\s+request\n/.test(own.slice(0, own.indexOf("/>")))]).toEqual([name, true]);
       expect([name, fn(name).includes("<ApprovalDecision")]).toEqual([name, true]);
       expect([name, fn(name).includes("<HoldButton")]).toEqual([name, false]);
-      // No ⋯ on a card: "Always approve" and when it asks are behind Details, on the request's sheet.
-      expect([name, fn(name).includes("more={")]).toEqual([name, false]);
+      // Its ⋯ on every card (ADR 0273, addendum of 2026-12-16): "Always approve", faint with why where it's off for
+      // this person, and when it asks.
+      expect([name, fn(name).includes("more={")]).toEqual([name, true]);
     }
     expect(decision).toContain(
       'row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, alignSelf: "stretch" }',
