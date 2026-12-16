@@ -1,6 +1,7 @@
 import type { PubSub, VoiceService, VoiceServiceConfig } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { isFeminineName } from "@agenteschat/i18n/format";
+import { isLiveKind } from "@agenteschat/live";
 import { audienceError, canTalkTo, speakerOf } from "../audience";
 import { addChannelMember, postRefusal, readableChannelIds, readsOrMayJoin, requireChannelAccess } from "../channels";
 import { dmPeople, noDmRefusal } from "../dms";
@@ -13,9 +14,9 @@ import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
 import { openCallRecap } from "./recap";
-import type { CallEndReason, CallJoin, CallKind, CallParticipantView, CallPresence, CallView } from "./types";
+import type { CallEndReason, CallJoin, CallKind, CallParticipantView, CallPresence, CallView, CallWork } from "./types";
 
-const { calls, callParticipants, channels, agents, users } = schema;
+const { calls, callParticipants, channels, agents, users, artifacts } = schema;
 
 export const CALL_RECAP_JOB = "call.recap";
 export const CALL_SWEEP_JOB = "call.sweep";
@@ -116,7 +117,64 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
         voice: p.kind === "agent" ? (p.voice ?? "on") : null,
       }),
     ),
+    work: await stageWork(db, call, rows),
   };
+}
+
+/** The stage's file while its agent is still in the call. */
+async function stageWork(
+  db: Executor,
+  call: CallRow,
+  rows: { agentId: string | null; state: string }[],
+): Promise<CallWork | null> {
+  const agentId = call.stageAgentId;
+  const fileId = call.stageFileId;
+  if (call.state !== "live" || !agentId || !fileId) return null;
+  if (!rows.some((p) => p.agentId === agentId && p.state === "in")) return null;
+  const [file] = await db
+    .select({ kind: artifacts.kind })
+    .from(artifacts)
+    .where(and(eq(artifacts.id, fileId), eq(artifacts.orgId, call.orgId), isNull(artifacts.deletedAt)));
+  return file && isLiveKind(file.kind) ? { agentId, fileId, kind: file.kind } : null;
+}
+
+/**
+ * An agent came into a live file (`here`) or left it: every live call it is in shows the file on its stage, or stops
+ * showing it. The newest file wins the stage; leaving clears only the file it showed.
+ */
+export async function callStageChanged(
+  deps: Pick<CallsDeps, "db" | "pubsub">,
+  input: { orgId: string; agentId: string; fileId: string; here: boolean },
+) {
+  const { db } = deps;
+  const { orgId, agentId, fileId } = input;
+  const changed = input.here
+    ? await db
+        .update(calls)
+        .set({ stageAgentId: agentId, stageFileId: fileId })
+        .where(
+          and(
+            eq(calls.orgId, orgId),
+            eq(calls.state, "live"),
+            sql`(${calls.stageAgentId} is distinct from ${agentId} or ${calls.stageFileId} is distinct from ${fileId})`,
+            sql`exists (select 1 from ${callParticipants} where ${callParticipants.callId} = ${calls.id} and ${callParticipants.agentId} = ${agentId} and ${callParticipants.state} = 'in')`,
+          ),
+        )
+        .returning()
+    : await db
+        .update(calls)
+        .set({ stageAgentId: null, stageFileId: null })
+        .where(
+          and(
+            eq(calls.orgId, orgId),
+            eq(calls.state, "live"),
+            eq(calls.stageAgentId, agentId),
+            eq(calls.stageFileId, fileId),
+          ),
+        )
+        .returning();
+  for (const call of changed) await publishCall(deps, call, "call.updated");
+  return changed.length;
 }
 
 /** Tells the channel's subscribers and the sidebars that the call changed. */
@@ -792,6 +850,10 @@ export async function agentLeft(db: Executor, callId: string, agentId: string, n
         inArray(callParticipants.state, ["joining", "in"]),
       ),
     );
+  await db
+    .update(calls)
+    .set({ stageAgentId: null, stageFileId: null })
+    .where(and(eq(calls.id, callId), eq(calls.stageAgentId, agentId)));
 }
 
 /**

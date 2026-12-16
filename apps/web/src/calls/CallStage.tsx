@@ -36,6 +36,7 @@ import { useToast } from "@/lib/toast";
 import { BackgroundPicker } from "./BackgroundPicker";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
+import { CallWorkView, useStageWork } from "./CallWork";
 import { backgroundsSupported, screenShareSupported } from "./media";
 
 /** "3:12" since the call started, ticking. */
@@ -318,24 +319,46 @@ export function CallStage({ channelId }: { channelId: string }) {
   const { members, joining } = useStageMembers(channelId);
   const status = useCallState((s) => s.status);
   const startedAt = useCallState((s) => s.startedAt);
-  const me = useOrg().me.user.id;
+  const { org, me: account } = useOrg();
+  const me = account.user.id;
   const back = useVoiceBackOn();
   const count = members.length + joining.length;
+  const work = useStageWork(useChannelCall(org.id, channelId)?.work);
+  const tiles = (
+    <>
+      {members.map((m) => (
+        <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />
+      ))}
+      {joining.map((m) => (
+        <CallTile key={m.identity} member={m} joining voiceBackOn={back} />
+      ))}
+    </>
+  );
   return (
-    <section className="call-stage" aria-label={t("call.stage")} data-count={Math.min(count, 9)}>
+    <section
+      className="call-stage"
+      aria-label={t("call.stage")}
+      data-count={Math.min(count, 9)}
+      data-work={work ? "" : undefined}
+    >
       {status !== "connected" && (
         <p className="call-stage__status" role="status">
           {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
         </p>
       )}
-      <div className="call-stage__tiles" data-call-tiles>
-        {members.map((m) => (
-          <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />
-        ))}
-        {joining.map((m) => (
-          <CallTile key={m.identity} member={m} joining voiceBackOn={back} />
-        ))}
-      </div>
+      {/* Live work takes the stage's width, the people a strip under it, as on the phone. */}
+      {work ? (
+        <>
+          <CallWorkView work={work} />
+          <section className="call-stage__strip" data-call-tiles aria-label={t("call.work.people")}>
+            {tiles}
+          </section>
+        </>
+      ) : (
+        <div className="call-stage__tiles" data-call-tiles>
+          {tiles}
+        </div>
+      )}
       <CallCaptions />
       {/* How long the call has gone on, at the bar's start (the kit drops it under 400 wide). */}
       <CallControls start={status === "connected" ? <CallClock since={startedAt} /> : undefined} />

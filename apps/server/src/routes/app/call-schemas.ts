@@ -24,6 +24,14 @@ export const CallView = z
     endedAt: Iso.nullable(),
     endReason: z.enum(["empty", "idle", "service", "deleted", "stale"]).nullable(),
     participants: z.array(CallParticipant).max(200),
+    work: z
+      .object({
+        agentId: z.uuid(),
+        fileId: z.uuid(),
+        kind: z.enum(["spreadsheet", "slides", "canvas", "document"]),
+      })
+      .nullable()
+      .openapi({ description: "The live file an agent in the call is working in, shown on the call's stage." }),
   })
   .openapi("Call");
 

@@ -27514,6 +27514,12 @@ export const ptBR = {
         "agents-night": "Agentes à noite",
       },
     },
+    work: {
+      label: "{{name}} trabalhando em {{title}}",
+      open: "Abrir o arquivo",
+      follow: "Seguir {{name}}",
+      people: "Pessoas na chamada",
+    },
     callName: "Ligar para {{name}}",
     start: "Iniciar chamada",
     join: "Entrar",

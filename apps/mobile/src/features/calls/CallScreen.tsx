@@ -38,6 +38,7 @@ import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne, showActionSheet } from "../shared/PickerSheet";
+import { CallWorkView, useStageWork } from "./CallWork";
 import { useCallPlace, useJoinCall } from "./entry";
 import {
   callClock,
@@ -69,6 +70,9 @@ import {
   useCallSession,
 } from "./session";
 import type { CallView } from "./types";
+
+/** A tile in the people's strip under live work: room for the face, the name and the ring. */
+const STRIP_TILE = 88;
 
 /** A caption line's face: the height of its first line, so the words start level with it. */
 const CAPTION_FACE = 20;
@@ -289,6 +293,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const [width, setWidth] = useState(0);
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
+  const work = useStageWork(call?.work);
   const columns = columnsFor(tiles.length);
   const tileWidth = width > 0 ? Math.floor((width - SPACE[2] * (columns - 1)) / columns) : 0;
   const hasAgent = tiles.some((x) => x.kind === "agent");
@@ -434,6 +439,21 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
     const ok = await setCamera(!session.camera);
     if (ok === false) toast({ title: t("mobile.phoneCall.cameraBlocked"), icon: "x" });
   };
+  const tileOf = (tile: Tile, size: number) => (
+    <CallTile
+      key={tile.identity}
+      t={t}
+      tile={tile}
+      width={size}
+      face={session.faces[tile.identity]}
+      viewer={session.me}
+      still={reduced}
+      silenced={session.silenced.includes(tile.identity)}
+      onCapped={setTipFor}
+      onMenu={() => tileMenu(tile)}
+      onWatch={(agentId) => router.push(`/computer/${agentId}`)}
+    />
+  );
   const tipName = tipFor ? (dir.anyAgent(tipFor)?.name ?? "") : "";
   const backOn = new Intl.DateTimeFormat(i18n.language, { month: "long", day: "numeric", timeZone: "UTC" }).format(
     voiceBackOn(new Date()),
@@ -467,30 +487,30 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
             {t("mobile.phoneCall.micBlocked")}
           </Notice>
         ) : null}
-        <ScrollView
-          style={styles.grid}
-          contentContainerStyle={styles.gridInner}
-          onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
-          showsVerticalScrollIndicator={false}
-        >
-          {tileWidth > 0
-            ? tiles.map((tile) => (
-                <CallTile
-                  key={tile.identity}
-                  t={t}
-                  tile={tile}
-                  width={tileWidth}
-                  face={session.faces[tile.identity]}
-                  viewer={session.me}
-                  still={reduced}
-                  silenced={session.silenced.includes(tile.identity)}
-                  onCapped={setTipFor}
-                  onMenu={() => tileMenu(tile)}
-                  onWatch={(agentId) => router.push(`/computer/${agentId}`)}
-                />
-              ))
-            : null}
-        </ScrollView>
+        {work ? (
+          // Live work on top, the people in a strip under it.
+          <>
+            <CallWorkView work={work} />
+            <ScrollView
+              horizontal
+              style={styles.strip}
+              contentContainerStyle={styles.gridInner}
+              showsHorizontalScrollIndicator={false}
+              accessibilityLabel={t("call.work.people")}
+            >
+              {tiles.map((tile) => tileOf(tile, STRIP_TILE))}
+            </ScrollView>
+          </>
+        ) : (
+          <ScrollView
+            style={styles.grid}
+            contentContainerStyle={styles.gridInner}
+            onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
+            showsVerticalScrollIndicator={false}
+          >
+            {tileWidth > 0 ? tiles.map((tile) => tileOf(tile, tileWidth)) : null}
+          </ScrollView>
+        )}
         {captionsShown ? (
           // About four lines, the newest at the bottom; it follows the newest unless the person scrolled up to read.
           <ScrollView
@@ -609,6 +629,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   title: { flex: 1, minWidth: 0 },
   grid: { flex: 1 },
+  strip: { flexGrow: 0 },
   gridInner: { flexDirection: "row", flexWrap: "wrap", gap: SPACE[2] },
   captions: { flexGrow: 0, maxHeight: SPACE[8] * 4, borderRadius: SPACE[3] },
   captionsInner: { padding: SPACE[3], gap: SPACE[2] },

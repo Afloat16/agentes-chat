@@ -21,6 +21,13 @@ export interface CallParticipant {
   voice: CallVoice | null;
 }
 
+/** An agent's live file on the call's stage: everyone in the call sees it there, following the agent. */
+export interface CallWork {
+  agentId: string;
+  fileId: string;
+  kind: "spreadsheet" | "slides" | "canvas" | "document";
+}
+
 export interface CallView {
   id: string;
   channelId: string;
@@ -30,6 +37,8 @@ export interface CallView {
   endedAt: string | null;
   endReason: string | null;
   participants: CallParticipant[];
+  /** Absent from a server older than live work on the stage. */
+  work?: CallWork | null;
 }
 
 /** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */

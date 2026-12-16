@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
+import { isLiveKind } from "@agenteschat/live";
 import type { ModelMessage } from "@agenteschat/providers";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
@@ -32,6 +33,7 @@ const {
   callParticipants,
   callUtterances,
   channels,
+  artifacts,
   agents,
   agentQuestions,
   users,
@@ -366,6 +368,8 @@ export async function voiceReply(
 ) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
   const screen = input.screen ? await screenSeen(deps, call, input.screen) : null;
+  const stage = await stageNote(deps, call, input.agentId);
+  const notes = [input.notes, stage].filter(Boolean).join("\n\n");
   // Next turn sends this same conversation with the reply and new words after it: a cache point on its end.
   const spoken: ModelMessage[] = input.messages.map((m, i, all) =>
     i < all.length - 1
@@ -374,7 +378,7 @@ export async function voiceReply(
           role: m.role,
           content: [
             { type: "text" as const, text: m.content, cache: true },
-            ...(input.notes ? [{ type: "text" as const, text: input.notes }] : []),
+            ...(notes ? [{ type: "text" as const, text: notes }] : []),
           ],
         },
   );
@@ -400,6 +404,34 @@ export async function voiceReply(
     ...(input.signal ? { signal: input.signal } : {}),
   });
   return { costNanoUsd: result.costNanoUsd, usageRecordId: result.usageRecordId };
+}
+
+const STAGE_WORD = { spreadsheet: "spreadsheet", slides: "presentation", canvas: "canvas", document: "document" };
+
+/**
+ * What everyone in the call sees on its stage, for the talker's notes: the agent working in it may ask whether they
+ * see it, as someone sharing a screen would; another agent knows what the room is looking at.
+ */
+export async function stageNote(
+  deps: Pick<CallsDeps, "db">,
+  call: typeof calls.$inferSelect,
+  agentId: string,
+): Promise<string | null> {
+  if (!call.stageAgentId || !call.stageFileId) return null;
+  const [row] = await deps.db
+    .select({ title: artifacts.title, kind: artifacts.kind, agent: agents.name, state: callParticipants.state })
+    .from(artifacts)
+    .innerJoin(agents, eq(agents.id, call.stageAgentId))
+    .innerJoin(
+      callParticipants,
+      and(eq(callParticipants.callId, call.id), eq(callParticipants.agentId, call.stageAgentId)),
+    )
+    .where(and(eq(artifacts.id, call.stageFileId), eq(artifacts.orgId, call.orgId), isNull(artifacts.deletedAt)));
+  if (!row || row.state !== "in" || !isLiveKind(row.kind)) return null;
+  const what = `${STAGE_WORD[row.kind]} "${plainLine(row.title, 200)}"`;
+  return call.stageAgentId === agentId
+    ? `On the call's screen now: your ${what}, live. Everyone in the call watches it follow your cursor as you work, no screen shared. You may ask whether they see it, and talk them through what you change.`
+    : `On the call's screen now: ${plainLine(row.agent, 200)}'s ${what}, live, which everyone in the call is watching.`;
 }
 
 /** What the agent's run reads with work asked out loud: it is the same agent, in a conversation people hear. */

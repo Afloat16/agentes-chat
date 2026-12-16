@@ -1,4 +1,5 @@
 /** Shapes of calls (ADR 0298) shared by the engine, the routes, the voice bridge and the apps' mirrors. */
+import type { LiveKind } from "@agenteschat/live";
 
 export type CallKind = "dm" | "channel";
 export type CallParticipantState = "ringing" | "joining" | "in" | "left" | "declined" | "missed";
@@ -13,6 +14,13 @@ export type CallParticipantView = {
   voice: CallVoice | null;
 };
 
+/** An agent's live file on the call's stage: everyone in the call sees it there, following the agent. */
+export type CallWork = {
+  agentId: string;
+  fileId: string;
+  kind: LiveKind;
+};
+
 export type CallView = {
   id: string;
   channelId: string;
@@ -22,6 +30,7 @@ export type CallView = {
   endedAt: string | null;
   endReason: CallEndReason | null;
   participants: CallParticipantView[];
+  work: CallWork | null;
 };
 
 /** Someone in a live call; `channelId` only for a channel the asker reads (a DM is never named). */
