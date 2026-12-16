@@ -162,6 +162,8 @@ export const ICONS = {
   ],
   photos: [r(3.5, 5, 17, 14, 3), c(9, 10, 1.6), p("m4 17 5-4.5 4 3.5 3-2.5 4 3.5")],
   drive: [p("M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z")],
+  // Recording a call: a ring round a filled dot, bigger than an issue's.
+  record: [c(12, 12, 8.5), c(12, 12, 4.5, true)],
   // The receipts of what an agent did (Desfazer, issue, memory).
   undo: [p("M9 7 4.5 11.5 9 16"), p("M5 11.5h9.5a5 5 0 0 1 0 10H11")],
   issue: [c(12, 12, 8.5), c(12, 12, 2.2, true)],

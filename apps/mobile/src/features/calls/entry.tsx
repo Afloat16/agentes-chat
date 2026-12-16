@@ -13,6 +13,8 @@ import { Face } from "../shared/Face";
 import { useMeId, useOrgId } from "../shared/hooks";
 import { liveCallIn, offersCall, ringEventOf } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
+import { RecordingDotSaid } from "./RecordingMark";
+import { isCapturing, liveRecordingOf } from "./recording";
 import { callNow, joinCall, useCallSession } from "./session";
 
 /** Where a call happens, in words: a channel's name, or who a DM is with. */
@@ -161,6 +163,7 @@ export function useCallStrip(channelId: string, enabled: boolean) {
             <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={STRIP_FACE} live={false} />
           ))}
         </FacePile>
+        {isCapturing(liveRecordingOf(live)) ? <RecordingDotSaid /> : null}
         <Text variant="subhead" numberOfLines={2} style={styles.stripWords}>
           {t("mobile.phoneCall.liveHere", { count: inCall.length })}
         </Text>

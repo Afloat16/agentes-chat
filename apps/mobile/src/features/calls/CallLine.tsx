@@ -9,6 +9,9 @@ import { AgentFace } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { useCallPlace } from "./entry";
 import { callClock, identityOf } from "./logic";
+import { useCall } from "./queries";
+import { RecordingDotSaid } from "./RecordingMark";
+import { isCapturing, liveRecordingOf } from "./recording";
 import { type CallSession, leaveCall, setMic, useCallSession } from "./session";
 
 const ANDROID = Platform.OS === "android";
@@ -38,6 +41,7 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
   const who = speaker ? identityOf(speaker.identity) : null;
   const agentId = who?.kind === "agent" ? who.id : null;
   const clock = callClock(Date.now() - session.startedAt);
+  const recording = isCapturing(liveRecordingOf(useCall(session.callId).data));
   const line = who ? t("mobile.phoneCall.speaking", { name: dir.nameOf({ type: who.kind, id: who.id }) }) : clock;
   return (
     <Pressable
@@ -47,6 +51,7 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
       android_ripple={rippleOf(colors.ripple)}
       style={({ pressed }) => [styles.row, inline && styles.inline, pressed && !ANDROID && styles.pressed]}
     >
+      {recording ? <RecordingDotSaid /> : null}
       {agentId ? <AgentFace agentId={agentId} size={24} live={false} /> : null}
       <View style={styles.words}>
         {inline ? (

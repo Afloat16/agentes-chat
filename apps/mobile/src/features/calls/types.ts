@@ -23,6 +23,8 @@ export interface CallView {
   endedAt: string | null;
   endReason: string | null;
   participants: CallParticipant[];
+  /** The recording running on it (`recording.ts`); absent from a server that doesn't record calls. */
+  recording?: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
 }
 
 /** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */

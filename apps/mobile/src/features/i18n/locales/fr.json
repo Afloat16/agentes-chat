@@ -3519,6 +3519,37 @@
       "failed": "Le résumé n'a pas pu être rédigé",
       "readTranscript": "Lire la transcription"
     },
+    "recording": {
+      "record": "Enregistrer",
+      "stop": "Arrêter l’enregistrement",
+      "starting": "Démarrage de l’enregistrement",
+      "mark": "Enregistrement",
+      "markSaid": "Enregistrement, {{time}}",
+      "confirmTitle": "Enregistrer cet appel ?",
+      "confirmText": "Tous les participants seront prévenus et verront que l’appel est enregistré. La vidéo est enregistrée dans cette conversation.",
+      "toast": {
+        "youStarted": "Vous avez lancé l’enregistrement",
+        "started": "{{name}} a lancé l’enregistrement",
+        "youStopped": "Vous avez arrêté l’enregistrement",
+        "stopped": "{{name}} a arrêté l’enregistrement",
+        "stoppedOther": "L’enregistrement s’est arrêté",
+        "callEnded": "L’enregistrement s’est arrêté : l’appel est terminé",
+        "limit": "L’enregistrement s’est arrêté à la limite de 3 heures",
+        "noStart": "L’enregistrement n’a pas démarré. Réessayez dans une minute.",
+        "recorder": "L’enregistrement s’est arrêté : l’enregistreur a échoué. Relancez-le pour continuer.",
+        "disk": "L’enregistrement s’est arrêté : le serveur d’enregistrement n’a plus d’espace. Réessayez plus tard.",
+        "beingRecorded": "Cet appel est enregistré"
+      },
+      "cardTitle": "Enregistrement de l’appel",
+      "saving": "Sauvegarde de l’enregistrement",
+      "download": "Télécharger",
+      "failed": {
+        "recorder": "L’enregistreur s’est arrêté, cet appel n’a donc pas de vidéo.",
+        "upload": "La vidéo n’a pas pu être sauvegardée dans le Drive.",
+        "disk": "Le serveur d’enregistrement n’avait plus d’espace, cet appel n’a donc pas de vidéo.",
+        "storage": "Le stockage de fichiers du workspace a refusé la vidéo. Un admin peut le vérifier dans Réglages › Stockage."
+      }
+    },
     "voice": {
       "title": "Voix et appels",
       "voice": "Voix",
