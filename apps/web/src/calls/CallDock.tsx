@@ -1,3 +1,4 @@
+import { ListRow } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallClock, CallControls, useStageMembers } from "./CallStage";
@@ -25,19 +26,21 @@ function Dock({ channelId }: { channelId: string }) {
   const { members, joining } = useStageMembers(channelId);
   return (
     <section className="call-dock" aria-label={label}>
-      <button type="button" className="call-dock__where" title={t("call.back")} onClick={() => openCall(channelId)}>
-        <span className="call-dock__line">
-          <b>{label}</b>
-          {status === "connected" ? (
-            <CallClock since={startedAt} />
-          ) : (
-            <span className="call-clock">
-              {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
-            </span>
-          )}
-        </span>
-        <span className="call-dock__line">
-          <span className="call-dock__place">{place}</span>
+      <ListRow
+        title={label}
+        meta={
+          <>
+            {place}{" "}
+            {status === "connected" ? (
+              <CallClock since={startedAt} />
+            ) : (
+              <span className="call-clock">
+                {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
+              </span>
+            )}
+          </>
+        }
+        trailing={
           <StripFaces
             faces={[...members, ...joining].map((m) => ({
               key: m.identity,
@@ -46,8 +49,9 @@ function Dock({ channelId }: { channelId: string }) {
               speaking: m.speaking || m.activity === "speaking",
             }))}
           />
-        </span>
-      </button>
+        }
+        onClick={() => openCall(channelId)}
+      />
       <CallControls compact />
     </section>
   );

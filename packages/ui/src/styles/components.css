@@ -16737,13 +16737,17 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   }
 }
 /* The ⋯ on its dark glass, seen on a pointer's hover or focus, always on a touch screen and while its menu is open. */
-.ac-call-tile__actions {
+/* Controls laid over the call's faces (a tile's ⋯, a small window's own buttons): the tiles' dark label plate, so they
+   read on any sky or camera. */
+.ac-call-tile__actions,
+.ac-call-plate {
   border-radius: var(--control-r-sm);
   background: var(--call-label);
   color: var(--on-dark);
   backdrop-filter: blur(8px);
 }
-.ac-call-tile__actions .ac-btn {
+.ac-call-tile__actions .ac-btn,
+.ac-call-plate .ac-btn {
   color: inherit;
 }
 @media (hover: hover) and (pointer: fine) {

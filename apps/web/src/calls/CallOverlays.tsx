@@ -77,7 +77,7 @@ function MiniBar() {
 function MiniCorner({ onPopOut, back }: { onPopOut?: () => void; back: { label: string; run: () => void } }) {
   const { t } = useTranslation();
   return (
-    <div className="call-mini__corner">
+    <div className="call-mini__corner ac-call-plate">
       {onPopOut && (
         <Button
           size="sm"

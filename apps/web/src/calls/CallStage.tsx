@@ -17,6 +17,7 @@ import { dateFormat } from "@agenteschat/client/lib/format";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
   AvatarStack,
+  Button,
   Dialog,
   DialogBody,
   DialogSearchList,
@@ -392,19 +393,16 @@ function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => voi
         />
       ))}
       {more.length > 0 && (
-        <button
-          type="button"
-          className="call-tile-slot call-more-tile"
-          aria-label={t("call.page.more", { count: more.length })}
-          onClick={onMore}
-        >
-          <AvatarStack className="call-more-tile__faces">
+        <div className="call-tile-slot call-more-tile">
+          <AvatarStack>
             {more.slice(0, 3).map(({ m }) => (
               <ActorAvatar key={m.identity} actor={{ type: m.kind, id: m.id }} name={name(m.kind, m.id)} size="sm" />
             ))}
           </AvatarStack>
-          <b className="call-more-tile__count">+{more.length}</b>
-        </button>
+          <Button size="sm" aria-label={t("call.page.more", { count: more.length })} onClick={onMore}>
+            +{more.length}
+          </Button>
+        </div>
       )}
     </div>
   );

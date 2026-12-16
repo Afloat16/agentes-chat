@@ -97,29 +97,16 @@
   aspect-ratio: auto;
 }
 
-/* The phone-wide stage's last tile: the faces of who else is in the call and how many, opening who is in it. */
+/* The phone-wide stage's last tile: the faces of who else is in the call, and how many, which opens who is in it. */
 .call-more-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  border: 0;
   border-radius: var(--radius-section);
   background: var(--sunken);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
   --stack-ring: var(--sunken);
-}
-
-.call-more-tile:hover {
-  background-image: linear-gradient(var(--plate), var(--plate));
-}
-
-.call-more-tile__count {
-  font-size: var(--text-md);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Who is in the call, beside it. */
@@ -139,10 +126,6 @@
   padding-block: var(--space-2);
 }
 
-.call-person[data-joining] .ac-mediarow__head > b {
-  color: var(--ink-muted);
-}
-
 /* The sidebar's foot in a call: where and how long, who, then the call's controls. */
 .call-dock {
   flex: none;
@@ -155,41 +138,6 @@
   background: var(--surface-raised);
   box-shadow: var(--e1);
   --stack-ring: var(--surface-raised);
-}
-
-.call-dock__where {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--control-r-sm);
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-sm);
-  text-align: start;
-  cursor: pointer;
-}
-
-.call-dock__where:hover {
-  background: var(--plate);
-}
-
-.call-dock__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.call-dock__place {
-  min-width: 0;
-  color: var(--ink-muted);
-  overflow-wrap: anywhere;
 }
 
 .call-tile-slot {
@@ -380,14 +328,6 @@
   right: var(--space-4);
   z-index: var(--z-lifted);
   display: flex;
-  border-radius: var(--control-r-sm);
-  background: var(--call-label);
-  color: var(--on-dark);
-  backdrop-filter: blur(8px);
-}
-
-.call-mini__corner .ac-btn {
-  color: inherit;
 }
 
 /* The resize grip: the corner facing the page's middle, a short diagonal pair of lines on its edge. */
