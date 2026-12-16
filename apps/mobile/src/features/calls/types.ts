@@ -62,7 +62,7 @@ export interface RoomJoin {
   expiresAt: string;
 }
 
-/** A join through our own signaling (`…/calls/{callId}/media`): plain WebRTC, the ICE servers short-lived. */
+/** A join through our own signaling (`…/calls/{callId}/media/steps`): plain WebRTC, the ICE servers short-lived. */
 export interface SfuJoin {
   kind: "sfu";
   iceServers: IceServer[];

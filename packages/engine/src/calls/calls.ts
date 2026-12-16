@@ -609,7 +609,7 @@ export async function setCallMedia(
 }
 
 /** My microphone, camera and screen in a live call, as my device says them. */
-export async function callMarks(deps: CallsDeps, userId: string, orgId: string, callId: string, media: CallMediaView) {
+export async function callMedia(deps: CallsDeps, userId: string, orgId: string, callId: string, media: CallMediaView) {
   const { call } = await callFor(deps, userId, orgId, callId);
   if (call.state !== "live") return;
   if (await setCallMedia(deps.db, call.id, { kind: "person", id: userId }, media)) {

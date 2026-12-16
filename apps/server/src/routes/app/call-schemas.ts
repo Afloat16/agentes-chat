@@ -92,7 +92,7 @@ export const CallJoin = z
   .openapi("CallJoin", {
     description:
       "`room`: connect to the media room with `url` and `token`. `sfu`: standard WebRTC, each offer and answer " +
-      "through `POST /calls/{callId}/media`.",
+      "through `POST /calls/{callId}/media/steps`.",
   });
 
 /** The voice service's own cap (48 KiB), so a description core lets through is never refused there. */

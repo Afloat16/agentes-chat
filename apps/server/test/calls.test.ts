@@ -116,7 +116,7 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   };
   expect(started.join.kind).toBe("sfu");
   const media = (b: Browser, json: unknown) =>
-    b(`/api/app/organizations/${orgId}/calls/${started.call.id}/media`, { json });
+    b(`/api/app/organizations/${orgId}/calls/${started.call.id}/media/steps`, { json });
   const offer = { type: "offer", sdp: "v=0 device offer" };
   const opened = await media(owner, { op: "open", offer, tracks: [{ mid: "0", name: "mic" }] });
   expect(opened.status).toBe(200);
@@ -194,9 +194,14 @@ test("a voice service that doesn't answer is a 503 with its own code, never our 
 test("my microphone, camera and screen reach the live list the sidebar reads; a bad body is refused", async () => {
   const { owner, orgId, channelId } = await start();
   const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
-  const media = (body: unknown) => owner(`/api/app/organizations/${orgId}/calls/${call.id}/marks`, { json: body });
+  const media = (body: unknown) => owner(`/api/app/organizations/${orgId}/calls/${call.id}/media`, { json: body });
   expect((await media({ micOn: false, cameraOn: true, screenOn: false })).status).toBe(204);
   expect((await media({ micOn: "off", cameraOn: true, screenOn: false })).status).toBe(400);
+  // Released phone builds send this body to `/media`; the media steps live at `/media/steps` and refuse it.
+  const steps = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/media/steps`, {
+    json: { micOn: true, cameraOn: true, screenOn: false },
+  });
+  expect(steps.status).toBe(400);
   const live = (await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()) as {
     participants: { micOn: boolean | null; cameraOn: boolean | null; screenOn: boolean | null }[];
   }[];
