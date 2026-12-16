@@ -73,7 +73,10 @@ async function open(working = true) {
       },
     ],
   });
-  live.server.setPeer(file.id, agentClientId("run-1", ADA_ID), { user: { kind: "agent", id: ADA_ID }, mode: "editing" });
+  live.server.setPeer(file.id, agentClientId("run-1", ADA_ID), {
+    user: { kind: "agent", id: ADA_ID },
+    mode: "editing",
+  });
   const app = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(6);
   await click(screen().getByRole("button", { name: "Entrar" }));

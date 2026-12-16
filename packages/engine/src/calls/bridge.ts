@@ -427,7 +427,7 @@ export async function stageNote(
       and(eq(callParticipants.callId, call.id), eq(callParticipants.agentId, call.stageAgentId)),
     )
     .where(and(eq(artifacts.id, call.stageFileId), eq(artifacts.orgId, call.orgId), isNull(artifacts.deletedAt)));
-  if (!row || row.state !== "in" || !isLiveKind(row.kind)) return null;
+  if (row?.state !== "in" || !isLiveKind(row.kind)) return null;
   const what = `${STAGE_WORD[row.kind]} "${plainLine(row.title, 200)}"`;
   return call.stageAgentId === agentId
     ? `On the call's screen now: your ${what}, live. Everyone in the call watches it follow your cursor as you work, no screen shared. You may ask whether they see it, and talk them through what you change.`
