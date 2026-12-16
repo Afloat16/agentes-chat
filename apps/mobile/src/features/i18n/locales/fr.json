@@ -3463,6 +3463,7 @@
     "speaking": "{{name}} parle",
     "chip": {
       "thinking": "Réfléchit",
+      "working": "Travaille",
       "ringing": "Sonne",
       "joining": "{{name}} arrive dans un instant"
     },
@@ -3482,6 +3483,7 @@
     "decline": "Refuser",
     "answer": "Répondre",
     "endedTitle": "Appel terminé",
+    "endedRemoved": "Vous ne faites plus partie de l'appel.",
     "endedIdle": "L'appel s'est terminé après un moment de silence.",
     "endedLength": "Il a duré {{time}}.",
     "endedOther": "Tout le monde a quitté l'appel.",
@@ -3516,6 +3518,8 @@
       "open": "Ouvrir le compte rendu",
       "tabRecap": "Compte rendu",
       "tabTranscript": "Transcription",
+      "shareText": "Partager en texte",
+      "shareCsv": "Partager en CSV",
       "noTranscript": "Cet appel n'a pas de transcription",
       "missing": "Ouvrez le compte rendu depuis son message dans le chat",
       "writing": "Rédaction du résumé",

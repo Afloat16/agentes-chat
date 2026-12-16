@@ -17335,7 +17335,10 @@
       "ended": "Bu arama bitti. Yeniden konuşmak için yeni bir arama başlatın.",
       "unavailable": "Bu çalışma alanında aramalar şu anda açık değil. Şu anki hâlini görmek için yeniden yükleyin.",
       "agentNotHere": "Bu konuşmanın aramasına yalnızca kendi ajanı katılır. Diğer ajanları kendi konuşmalarından arayın.",
-      "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin."
+      "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin.",
+      "removeForbidden": "Birini aramadan yalnızca sahipler ve yöneticiler çıkarabilir.",
+      "removeSelf": "Aramadan kendiniz ayrılmak için Ayrıl'a dokunun.",
+      "muteForbidden": "Başkasının mikrofonunu yalnızca sahipler ve yöneticiler kapatabilir."
     },
     "surface": {
       "off": "Sohbet uygulamalarını bağlama kapatıldı. Ayarlarınızın şu anki halini görmek için sayfayı yenileyin.",
@@ -26070,7 +26073,25 @@
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
     "chip": {
-      "thinking": "Düşünüyor"
+      "thinking": "Düşünüyor",
+      "working": "Çalışıyor"
+    },
+    "raiseHand": "El kaldır",
+    "popOut": "Ayrı pencerede aç",
+    "backToApp": "Uygulamaya dön",
+    "captionPending": "Söyledikleriniz yazılıyor",
+    "quiet": "Konuşması durduruldu. {{name}} dinlemeye devam ediyor ve sohbette yanıtlıyor.",
+    "tile": {
+      "actions": "{{name}} için işlemler",
+      "handRaised": "{{name}} el kaldırdı",
+      "lowerHand": "Eli indir",
+      "stopSpeaking": "Konuşmasını durdur",
+      "letSpeak": "Yeniden konuşsun",
+      "muteForMe": "Benim için sesi kapat",
+      "unmuteForMe": "Benim için sesi aç",
+      "muteForAll": "Herkes için sesi kapat",
+      "mutedForYou": "Sizin için sesi kapalı",
+      "remove": "Aramadan çıkar"
     },
     "joiningSoon": "{{name}} birazdan katılacak",
     "capped": "Bu ayın ses süresi doldu. {{name}} dinlemeye ve not almaya devam eder, sohbette yanıt verir. Ses {{date}} tarihinde geri gelir.",
@@ -26093,6 +26114,7 @@
       "idle": "Arama 5 dakikalık sessizlikten sonra sona erdi.",
       "ended": "Arama sona erdi.",
       "left": "Aramadan ayrıldınız.",
+      "removed": "Aramadan çıkarıldınız.",
       "moved": "Bu aramaya başka bir cihazdan katıldınız.",
       "again": "Tekrar ara",
       "joinHere": "Buradan katıl"
@@ -26145,6 +26167,11 @@
     "transcript": "Döküm",
     "noTranscript": "Bu aramanın dökümü yok.",
     "due": "Son tarih {{date}}",
+    "downloadText": "Metni indir",
+    "downloadCsv": "CSV indir",
+    "csvTime": "Zaman",
+    "csvSpeaker": "Konuşan",
+    "csvText": "Söylenen",
     "writing": "Özet yazılıyor",
     "failed": "Özet yazılamadı",
     "readTranscript": "Dökümü oku"

@@ -17918,7 +17918,10 @@
       "ended": "Esta llamada terminó. Empieza otra para volver a hablar.",
       "unavailable": "Las llamadas no están activadas en este workspace ahora. Recarga para verlo como está ahora.",
       "agentNotHere": "Solo el agente de esta conversación entra en su llamada. Llama a otros agentes desde sus propias conversaciones.",
-      "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero."
+      "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero.",
+      "removeForbidden": "Solo los dueños y los admins pueden sacar a alguien de una llamada.",
+      "removeSelf": "Para salir de la llamada, toca Salir.",
+      "muteForbidden": "Solo los dueños y los admins pueden apagar el micrófono de otra persona."
     },
     "surface": {
       "off": "Se desactivó la vinculación de apps de chat. Recarga para ver tu configuración como está ahora.",
@@ -26832,7 +26835,25 @@
     "connecting": "Conectando",
     "reconnecting": "Reconectando",
     "chip": {
-      "thinking": "Pensando"
+      "thinking": "Pensando",
+      "working": "Trabajando"
+    },
+    "raiseHand": "Levantar la mano",
+    "popOut": "Abrir en ventana",
+    "backToApp": "Volver a la app",
+    "captionPending": "Anotando lo que dices",
+    "quiet": "Dejó de hablar. {{name}} sigue escuchando y responde en el chat.",
+    "tile": {
+      "actions": "Acciones para {{name}}",
+      "handRaised": "{{name}} levantó la mano",
+      "lowerHand": "Bajar la mano",
+      "stopSpeaking": "Hacer que deje de hablar",
+      "letSpeak": "Dejar que hable de nuevo",
+      "muteForMe": "Silenciar para mí",
+      "unmuteForMe": "Activar sonido para mí",
+      "muteForAll": "Silenciar para todos",
+      "mutedForYou": "Silenciado para ti",
+      "remove": "Sacar de la llamada"
     },
     "joiningSoon": "{{name}} se une en un momento",
     "capped": "Se agotó el tiempo de voz de este mes. {{name}} sigue escuchando, toma notas y responde en el chat. La voz vuelve el {{date}}.",
@@ -26855,6 +26876,7 @@
       "idle": "La llamada terminó tras 5 minutos de silencio.",
       "ended": "La llamada terminó.",
       "left": "Saliste de la llamada.",
+      "removed": "Te sacaron de la llamada.",
       "moved": "Te uniste a esta llamada en otro dispositivo.",
       "again": "Llamar de nuevo",
       "joinHere": "Unirse aquí"
@@ -26909,6 +26931,11 @@
     "transcript": "Transcripción",
     "noTranscript": "Esta llamada no tiene transcripción.",
     "due": "Vence {{date}}",
+    "downloadText": "Descargar texto",
+    "downloadCsv": "Descargar CSV",
+    "csvTime": "Hora",
+    "csvSpeaker": "Quién habló",
+    "csvText": "Lo que dijo",
     "writing": "Escribiendo el resumen",
     "failed": "No se pudo escribir el resumen",
     "readTranscript": "Leer la transcripción"

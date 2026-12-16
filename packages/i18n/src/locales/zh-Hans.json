@@ -16837,7 +16837,10 @@
       "ended": "此通话已结束。开始新的通话即可再次交谈。",
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
-      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。"
+      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
+      "removeForbidden": "只有所有者和管理员可以把人移出通话。",
+      "removeSelf": "要自己离开通话，请点按“离开”。",
+      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。"
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -25558,7 +25561,25 @@
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
     "chip": {
-      "thinking": "在思考"
+      "thinking": "在思考",
+      "working": "工作中"
+    },
+    "raiseHand": "举手",
+    "popOut": "在窗口中打开",
+    "backToApp": "返回应用",
+    "captionPending": "正在记录你说的话",
+    "quiet": "已停止发言。{{name}} 仍在听，并会在聊天中回答。",
+    "tile": {
+      "actions": "{{name}} 的操作",
+      "handRaised": "{{name}} 举手了",
+      "lowerHand": "放下手",
+      "stopSpeaking": "让其停止发言",
+      "letSpeak": "允许再次发言",
+      "muteForMe": "为我静音",
+      "unmuteForMe": "为我取消静音",
+      "muteForAll": "为所有人静音",
+      "mutedForYou": "已为你静音",
+      "remove": "移出通话"
     },
     "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
@@ -25581,6 +25602,7 @@
       "idle": "安静 5 分钟后，通话已结束。",
       "ended": "通话已结束。",
       "left": "你已离开通话。",
+      "removed": "你已被移出通话。",
       "moved": "你已在另一台设备上加入此通话。",
       "again": "再次呼叫",
       "joinHere": "在此加入"
@@ -25631,6 +25653,11 @@
     "transcript": "文字记录",
     "noTranscript": "此通话没有文字记录。",
     "due": "截止 {{date}}",
+    "downloadText": "下载文本",
+    "downloadCsv": "下载 CSV",
+    "csvTime": "时间",
+    "csvSpeaker": "发言人",
+    "csvText": "内容",
     "writing": "正在撰写总结",
     "failed": "无法撰写总结",
     "readTranscript": "阅读文字记录"

@@ -34,6 +34,19 @@ export interface FakeRoom {
   hang?: boolean;
   /** Once in, the same person joins from another device: the room lets this tab go. */
   moved?: boolean;
+  /** Raised hands: when each went up (ms). */
+  hands?: Record<string, number>;
+  /** Agents someone stopped from speaking. */
+  quiet?: string[];
+  /** Who speaks now, said once the room is up (my own identity too): for the small window and my caption line. */
+  speakingLater?: string[];
+  /**
+   * Once the room is up the media server lets me go: `out`, an owner or admin took me out (my seat is left first, as
+   * core does); `seat`, my newer device took the seat (it stays mine).
+   */
+  letGo?: "out" | "seat";
+  /** Once the room is up an owner or admin turns my microphone off. */
+  mutedByHost?: boolean;
 }
 
 export interface FakeVoiceCalls {
@@ -139,6 +152,19 @@ export function createFakeCalls(
       const call = find(callId);
       return set(call, { participants: call.participants.filter((p) => !(p.kind === "agent" && p.id === agentId)) });
     },
+    quietAgent: async (_orgId, callId, agentId, quiet) => {
+      record("calls.quietAgent", callId, agentId, quiet);
+      return find(callId);
+    },
+    removePerson: async (_orgId, callId, userId) => {
+      record("calls.removePerson", callId, userId);
+      const call = find(callId);
+      return set(call, { participants: call.participants.filter((p) => !(p.kind === "person" && p.id === userId)) });
+    },
+    mutePerson: async (_orgId, callId, userId) => {
+      record("calls.mutePerson", callId, userId);
+      return find(callId);
+    },
     transcript: async (_orgId, callId) => ({ items: calls().transcripts[callId] ?? [] }),
     makeTasks: async (_orgId, callId) => {
       record("calls.makeTasks", callId);
@@ -156,11 +182,14 @@ export function createFakeCalls(
     voices: async () => calls().voices,
     voicePreviewUrl: (orgId, voiceId, lang) => `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}`,
   };
-  fakeRooms.set(client, calls);
+  fakeRooms.set(client, { calls, me });
   return client;
 }
 
-const fakeRooms = new WeakMap<CallsApi, () => FakeVoiceCalls>();
+const fakeRooms = new WeakMap<CallsApi, { calls: () => FakeVoiceCalls; me: () => string }>();
+
+/** What each test's media did on this device: who it turned down ("Mute for me"). */
+export const fakeVolumes = new WeakMap<ApiClient, Record<string, number>>();
 
 /**
  * The media side of calls in tests and stories: the room is the fake server's call (its people and agents "in"),
@@ -168,11 +197,14 @@ const fakeRooms = new WeakMap<CallsApi, () => FakeVoiceCalls>();
  */
 export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
   return async (join, { on }) => {
-    const calls = fakeRooms.get(api.calls)?.();
+    const fake = fakeRooms.get(api.calls);
+    const calls = fake?.calls();
     const call = await api.calls.get("", join.token.replace(/^fake:/, ""));
     const room = calls?.room ?? {};
     if (room.fail) throw new CallMediaError(room.fail);
     if (room.hang) return new Promise<never>(() => {});
+    let speaking = room.speaking ?? [];
+    let hands = { ...room.hands };
     const members = (): CallMember[] =>
       call.participants
         .filter((p) => p.state === "in")
@@ -182,26 +214,59 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
             identity,
             kind: p.kind,
             id: p.id,
-            speaking: room.speaking?.includes(identity) ?? false,
+            speaking: speaking.includes(identity),
             micOn: true,
             cameraOn: room.camera?.includes(identity) ?? false,
             screenOn: false,
             activity: p.kind === "agent" ? (room.activity?.[identity] ?? "listening") : null,
             voice: p.kind === "agent" ? (room.capped ? "capped" : "on") : null,
+            hand: hands[identity] ?? null,
+            quiet: room.quiet?.includes(identity) ?? false,
           };
         });
     queueMicrotask(() => {
       on.members(members());
       for (const caption of room.captions ?? []) on.caption(caption);
+      if (room.speakingLater) {
+        speaking = room.speakingLater;
+        on.members(members());
+      }
     });
     if (room.moved) setTimeout(() => on.status("moved"), 0);
+    // After the app took the room as connected (its own mic on first), as a host's action or a drop comes.
+    setTimeout(() => {
+      if (room.mutedByHost) on.micOff();
+      if (room.letGo && fake && calls) {
+        if (room.letGo === "out") {
+          const mine = (p: CallView["participants"][number]) => p.kind === "person" && p.id === fake.me();
+          calls.live = calls.live.map((c) =>
+            c.id === call.id
+              ? { ...c, participants: c.participants.map((p) => (mine(p) ? { ...p, state: "left" as const } : p)) }
+              : c,
+          );
+        }
+        on.status("removed");
+      }
+    }, 0);
     const level = { current: 0 };
+    const volumes: Record<string, number> = {};
+    fakeVolumes.set(api, volumes);
     return {
       setMic: async () => {},
       setCamera: async () => {},
       setScreen: async () => {},
       attachVideo: () => () => {},
       level: () => level,
+      setVolume: (identity, volume) => {
+        volumes[identity] = volume;
+      },
+      setHand: async (up) => {
+        const mine = callIdentity("person", fake?.me() ?? "me");
+        hands = { ...hands };
+        if (up) hands[mine] = Date.now();
+        else delete hands[mine];
+        on.members(members());
+      },
       disconnect: () => {},
     };
   };

@@ -18,11 +18,13 @@ import {
   liveCallIn,
   mayMakeTasks,
   offersCall,
+  phoneCallsShape,
   previewLang,
   type RoomMember,
   ringEventOf,
   ringsHere,
   rippleModeOf,
+  tileActions,
   tilesOf,
   transcriptParagraphs,
   voiceBackOn,
@@ -167,6 +169,41 @@ describe("tiles", () => {
       ["me", false, false],
       ["ana", true, true],
     ]);
+  });
+
+  test("a raised hand, an agent stopped from speaking and an agent at work, from the room", () => {
+    const view = call([
+      { kind: "person", id: "me", state: "in", voice: null },
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "rex", state: "in", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [
+        member("u:me", { attributes: { hand: "1700" } }),
+        member("a:ada", { attributes: { state: "working", quiet: "1" } }),
+        member("a:rex", { attributes: { state: "thinking", hand: "1800" } }),
+      ],
+      "me",
+    );
+    expect(tiles.map((t) => [t.id, t.hand, t.quiet, t.atWork, t.chip])).toEqual([
+      ["me", 1700, false, false, null],
+      ["ada", null, true, true, "working"],
+      ["rex", 1800, false, true, "thinking"],
+    ]);
+  });
+
+  test("a tile's long press offers what the web's ⋯ does, by what the person may do", () => {
+    const may = { talk: true, manage: false };
+    const person = { kind: "person", me: false, muted: false } as const;
+    const agent = { kind: "agent", me: false, muted: false } as const;
+    expect(tileActions({ ...person, me: true }, may)).toEqual(["hand"]);
+    expect(tileActions(agent, may)).toEqual(["quiet", "silence", "profile", "remove"]);
+    expect(tileActions(agent, { ...may, talk: false })).toEqual(["silence", "profile"]);
+    expect(tileActions(person, may)).toEqual(["silence"]);
+    // Owners and admins turn a person's microphone off for everyone, while it is on.
+    expect(tileActions(person, { ...may, manage: true })).toEqual(["mute", "silence", "remove"]);
+    expect(tileActions({ ...person, muted: true }, { ...may, manage: true })).toEqual(["silence", "remove"]);
   });
 
   test("one column for two, two columns from three", () => {
@@ -350,4 +387,11 @@ describe("words and places", () => {
     expect(liveCallIn([{ ...view, state: "ended" }], "dm-1")).toBeNull();
     expect(liveCallIn(undefined, "dm-1")).toBeNull();
   });
+});
+
+test("the phone takes a client's calls only in its own shape, never the shared client's", () => {
+  // The shared client's calls say `inviteAgent`: taking them broke inviting an agent and the voice picker.
+  expect(phoneCallsShape({ inviteAgent: async () => ({}), voicePreviewUrl: () => "" })).toBe(false);
+  expect(phoneCallsShape({ addAgent: async () => ({}) })).toBe(true);
+  expect(phoneCallsShape(undefined)).toBe(false);
 });

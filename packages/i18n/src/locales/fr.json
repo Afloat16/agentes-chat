@@ -17992,7 +17992,10 @@
       "ended": "Cet appel est terminé. Lancez-en un nouveau pour reparler.",
       "unavailable": "Les appels ne sont pas activés dans cet espace de travail pour le moment. Rechargez pour le voir tel qu'il est maintenant.",
       "agentNotHere": "Seul l'agent de cette conversation rejoint son appel. Appelez les autres agents depuis leurs propres conversations.",
-      "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord."
+      "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord.",
+      "removeForbidden": "Seuls les propriétaires et les admins peuvent retirer quelqu'un d'un appel.",
+      "removeSelf": "Pour quitter l'appel vous-même, appuyez sur Quitter.",
+      "muteForbidden": "Seuls les propriétaires et les admins peuvent couper le micro de quelqu'un d'autre."
     },
     "surface": {
       "off": "La liaison des apps de chat a été désactivée. Rechargez pour voir vos paramètres tels qu'ils sont maintenant.",
@@ -26982,7 +26985,25 @@
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
     "chip": {
-      "thinking": "Réfléchit"
+      "thinking": "Réfléchit",
+      "working": "Travaille"
+    },
+    "raiseHand": "Lever la main",
+    "popOut": "Ouvrir dans une fenêtre",
+    "backToApp": "Revenir à l'app",
+    "captionPending": "Transcription de ce que vous dites",
+    "quiet": "Ne parle plus. {{name}} écoute toujours et répond dans le chat.",
+    "tile": {
+      "actions": "Actions pour {{name}}",
+      "handRaised": "{{name}} a levé la main",
+      "lowerHand": "Baisser la main",
+      "stopSpeaking": "Ne plus laisser parler",
+      "letSpeak": "Laisser parler à nouveau",
+      "muteForMe": "Couper le son pour moi",
+      "unmuteForMe": "Rétablir le son pour moi",
+      "muteForAll": "Couper le micro pour tous",
+      "mutedForYou": "Son coupé pour vous",
+      "remove": "Retirer de l'appel"
     },
     "joiningSoon": "{{name}} arrive dans un instant",
     "capped": "Le temps de voix de ce mois est épuisé. {{name}} continue d'écouter, prend des notes et répond dans le chat. La voix revient le {{date}}.",
@@ -27005,6 +27026,7 @@
       "idle": "L'appel s'est terminé après 5 minutes de silence.",
       "ended": "L'appel est terminé.",
       "left": "Vous avez quitté l'appel.",
+      "removed": "Vous ne faites plus partie de l'appel.",
       "moved": "Vous avez rejoint cet appel sur un autre appareil.",
       "again": "Rappeler",
       "joinHere": "Rejoindre ici"
@@ -27059,6 +27081,11 @@
     "transcript": "Transcription",
     "noTranscript": "Cet appel n'a pas de transcription.",
     "due": "Échéance {{date}}",
+    "downloadText": "Télécharger le texte",
+    "downloadCsv": "Télécharger le CSV",
+    "csvTime": "Heure",
+    "csvSpeaker": "Qui parle",
+    "csvText": "Propos",
     "writing": "Rédaction du résumé",
     "failed": "Le résumé n'a pas pu être rédigé",
     "readTranscript": "Lire la transcription"

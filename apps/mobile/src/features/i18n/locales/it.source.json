@@ -8060,6 +8060,9 @@
   "phoneCall.chip.thinking": {
     "value": "Thinking"
   },
+  "phoneCall.chip.working": {
+    "value": "Working"
+  },
   "phoneCall.chip.ringing": {
     "value": "Ringing"
   },
@@ -8113,6 +8116,9 @@
   },
   "phoneCall.endedTitle": {
     "value": "Call ended"
+  },
+  "phoneCall.endedRemoved": {
+    "value": "You were removed from the call."
   },
   "phoneCall.endedIdle": {
     "value": "The call ended after a quiet while."
@@ -8203,6 +8209,12 @@
   },
   "phoneCall.recap.tabTranscript": {
     "value": "Transcript"
+  },
+  "phoneCall.recap.shareText": {
+    "value": "Share as text"
+  },
+  "phoneCall.recap.shareCsv": {
+    "value": "Share as CSV"
   },
   "phoneCall.recap.noTranscript": {
     "value": "This call has no transcript"

@@ -3205,6 +3205,7 @@
     "speaking": "{{name}} 正在说话",
     "chip": {
       "thinking": "正在思考",
+      "working": "工作中",
       "ringing": "正在呼叫",
       "joining": "{{name}} 马上加入"
     },
@@ -3224,6 +3225,7 @@
     "decline": "拒绝",
     "answer": "接听",
     "endedTitle": "通话已结束",
+    "endedRemoved": "你已被移出通话。",
     "endedIdle": "安静了一段时间后，通话已结束。",
     "endedLength": "通话时长 {{time}}。",
     "endedOther": "所有人都已离开通话。",
@@ -3252,6 +3254,8 @@
       "open": "打开纪要",
       "tabRecap": "纪要",
       "tabTranscript": "文字记录",
+      "shareText": "以文本分享",
+      "shareCsv": "以 CSV 分享",
       "noTranscript": "此通话没有文字记录",
       "missing": "请从聊天中的消息打开纪要",
       "writing": "正在撰写总结",

@@ -67,6 +67,8 @@ export const CallsAvailable = z
 
 export const CallAgentInvite = z.object({ agentId: z.uuid() }).openapi("CallAgentInvite");
 
+export const CallAgentQuiet = z.object({ quiet: z.boolean() }).openapi("CallAgentQuiet");
+
 export const CallUtterance = z
   .object({
     speaker: z.string().max(64),

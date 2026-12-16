@@ -17410,7 +17410,10 @@
       "ended": "Dieser Anruf ist beendet. Starte einen neuen, um wieder zu sprechen.",
       "unavailable": "Anrufe sind in diesem Workspace gerade nicht eingeschaltet. Lade neu, um ihn so zu sehen, wie er jetzt ist.",
       "agentNotHere": "Nur der eigene Agent dieser Unterhaltung kommt in ihren Anruf. Rufe andere Agenten in ihren eigenen Unterhaltungen an.",
-      "agentNotMember": "{{agentName}} ist nicht in diesem Kanal, und nur der Besitzer oder ein Admin kann ihn hinzufügen. Bitte einen von ihnen, ihn zuerst hinzuzufügen."
+      "agentNotMember": "{{agentName}} ist nicht in diesem Kanal, und nur der Besitzer oder ein Admin kann ihn hinzufügen. Bitte einen von ihnen, ihn zuerst hinzuzufügen.",
+      "removeForbidden": "Nur Besitzer und Admins können jemanden aus einem Anruf nehmen.",
+      "removeSelf": "Um den Anruf selbst zu verlassen, tippe auf Verlassen.",
+      "muteForbidden": "Nur Besitzer und Admins können das Mikrofon einer anderen Person ausschalten."
     },
     "surface": {
       "off": "Das Verknüpfen von Chat-Apps wurde ausgeschaltet. Lade neu, um deine Einstellungen im aktuellen Stand zu sehen.",
@@ -26153,7 +26156,25 @@
     "connecting": "Verbinden",
     "reconnecting": "Neu verbinden",
     "chip": {
-      "thinking": "Denkt nach"
+      "thinking": "Denkt nach",
+      "working": "Arbeitet"
+    },
+    "raiseHand": "Hand heben",
+    "popOut": "In eigenem Fenster",
+    "backToApp": "Zurück zur App",
+    "captionPending": "Schreibt mit, was du sagst",
+    "quiet": "Spricht nicht mehr. {{name}} hört weiter zu und antwortet im Chat.",
+    "tile": {
+      "actions": "Aktionen für {{name}}",
+      "handRaised": "{{name}} hat die Hand gehoben",
+      "lowerHand": "Hand senken",
+      "stopSpeaking": "Nicht mehr sprechen lassen",
+      "letSpeak": "Wieder sprechen lassen",
+      "muteForMe": "Für mich stummschalten",
+      "unmuteForMe": "Für mich wieder einschalten",
+      "muteForAll": "Für alle stummschalten",
+      "mutedForYou": "Für dich stummgeschaltet",
+      "remove": "Aus dem Anruf nehmen"
     },
     "joiningSoon": "{{name}} kommt gleich dazu",
     "capped": "Die Sprechzeit für diesen Monat ist aufgebraucht. {{name}} hört weiter zu, macht Notizen und antwortet im Chat. Die Stimme ist am {{date}} wieder da.",
@@ -26176,6 +26197,7 @@
       "idle": "Der Anruf wurde nach 5 stillen Minuten beendet.",
       "ended": "Der Anruf ist beendet.",
       "left": "Du hast den Anruf verlassen.",
+      "removed": "Du wurdest aus dem Anruf genommen.",
       "moved": "Du bist diesem Anruf auf einem anderen Gerät beigetreten.",
       "again": "Erneut anrufen",
       "joinHere": "Hier beitreten"
@@ -26228,6 +26250,11 @@
     "transcript": "Transkript",
     "noTranscript": "Für diesen Anruf gibt es kein Transkript.",
     "due": "Fällig {{date}}",
+    "downloadText": "Text herunterladen",
+    "downloadCsv": "CSV herunterladen",
+    "csvTime": "Zeit",
+    "csvSpeaker": "Wer",
+    "csvText": "Gesagt",
     "writing": "Zusammenfassung wird geschrieben",
     "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
     "readTranscript": "Transkript lesen"

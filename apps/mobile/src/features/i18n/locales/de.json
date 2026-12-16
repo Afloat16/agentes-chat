@@ -3339,6 +3339,7 @@
     "speaking": "{{name}} spricht",
     "chip": {
       "thinking": "Denkt nach",
+      "working": "Arbeitet",
       "ringing": "Klingelt",
       "joining": "{{name}} kommt gleich dazu"
     },
@@ -3358,6 +3359,7 @@
     "decline": "Ablehnen",
     "answer": "Annehmen",
     "endedTitle": "Anruf beendet",
+    "endedRemoved": "Du wurdest aus dem Anruf genommen.",
     "endedIdle": "Der Anruf endete nach einer stillen Weile.",
     "endedLength": "Er dauerte {{time}}.",
     "endedOther": "Alle haben den Anruf verlassen.",
@@ -3389,6 +3391,8 @@
       "open": "Zusammenfassung öffnen",
       "tabRecap": "Zusammenfassung",
       "tabTranscript": "Transkript",
+      "shareText": "Als Text teilen",
+      "shareCsv": "Als CSV teilen",
       "noTranscript": "Dieser Anruf hat kein Transkript",
       "missing": "Öffne die Zusammenfassung über ihre Nachricht im Chat",
       "writing": "Zusammenfassung wird geschrieben",

@@ -18604,7 +18604,10 @@
       "ended": "To połączenie się zakończyło. Rozpocznij nowe, aby znów porozmawiać.",
       "unavailable": "Połączenia nie są teraz włączone w tym workspace. Odśwież, aby zobaczyć, jak wygląda teraz.",
       "agentNotHere": "Do połączenia tej rozmowy dołącza tylko jej własny agent. Dzwoń do innych agentów z ich własnych rozmów.",
-      "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało."
+      "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało.",
+      "removeForbidden": "Tylko właściciele i administratorzy mogą usunąć kogoś z rozmowy.",
+      "removeSelf": "Aby samemu opuścić rozmowę, naciśnij Wyjdź.",
+      "muteForbidden": "Tylko właściciele i administratorzy mogą wyłączyć komuś mikrofon."
     },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
@@ -27705,7 +27708,25 @@
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
     "chip": {
-      "thinking": "Myśli"
+      "thinking": "Myśli",
+      "working": "Pracuje"
+    },
+    "raiseHand": "Podnieś rękę",
+    "popOut": "Otwórz w oknie",
+    "backToApp": "Wróć do aplikacji",
+    "captionPending": "Zapisywanie tego, co mówisz",
+    "quiet": "Nie mówi. {{name}} nadal słucha i odpowiada na czacie.",
+    "tile": {
+      "actions": "Działania: {{name}}",
+      "handRaised": "{{name}}: ręka podniesiona",
+      "lowerHand": "Opuść rękę",
+      "stopSpeaking": "Zatrzymaj mówienie",
+      "letSpeak": "Pozwól znowu mówić",
+      "muteForMe": "Wycisz dla mnie",
+      "unmuteForMe": "Włącz dźwięk dla mnie",
+      "muteForAll": "Wycisz dla wszystkich",
+      "mutedForYou": "Wyciszone dla ciebie",
+      "remove": "Usuń z rozmowy"
     },
     "joiningSoon": "{{name}} zaraz dołączy",
     "capped": "Czas głosu na ten miesiąc się skończył. {{name}} dalej słucha, robi notatki i odpowiada na czacie. Głos wróci {{date}}.",
@@ -27728,6 +27749,7 @@
       "idle": "Rozmowa zakończyła się po 5 minutach ciszy.",
       "ended": "Rozmowa się zakończyła.",
       "left": "Opuszczono rozmowę.",
+      "removed": "Usunięto cię z rozmowy.",
       "moved": "Dołączono do tej rozmowy na innym urządzeniu.",
       "again": "Zadzwoń ponownie",
       "joinHere": "Dołącz tutaj"
@@ -27784,6 +27806,11 @@
     "transcript": "Transkrypcja",
     "noTranscript": "Ta rozmowa nie ma transkrypcji.",
     "due": "Termin: {{date}}",
+    "downloadText": "Pobierz tekst",
+    "downloadCsv": "Pobierz CSV",
+    "csvTime": "Czas",
+    "csvSpeaker": "Kto mówi",
+    "csvText": "Wypowiedź",
     "writing": "Piszę podsumowanie",
     "failed": "Nie udało się napisać podsumowania",
     "readTranscript": "Przeczytaj transkrypcję"

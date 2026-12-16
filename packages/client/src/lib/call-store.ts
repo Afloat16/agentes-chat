@@ -2,18 +2,15 @@ import { useSyncExternalStore } from "react";
 import type { CallKind, CallVoice } from "../calls/types";
 import type { Caption, FaceState } from "./call-faces";
 import type { CallIdleStage } from "./call-idle";
+import { type CallAgentActivity, MY_SPEECH_IDLE, type MySpeech, mySpeechAfter, stampSpeakers } from "./call-room";
+
+export type { CallAgentActivity } from "./call-room";
 
 /**
  * The call this device is in (ADR 0297), as one store: who is in the room and what each is doing, my mic, camera and
  * screen, faces and captions. Fast, frequent changes go here, not through React Query; screens read slices with
  * `useCallSnapshot(store, select)`. Audio levels never go through it (they are refs read by the faces' loop).
  */
-
-/**
- * An agent's slow state, from its participant attributes. `working`: its own run is doing what someone asked out loud,
- * and the answer will be spoken when it ends.
- */
-export type CallAgentActivity = "listening" | "addressed" | "thinking" | "speaking" | "working";
 
 export interface CallMember {
   /** `u:<userId>` / `a:<agentId>`. */
@@ -27,6 +24,10 @@ export interface CallMember {
   /** Agents only. */
   activity: CallAgentActivity | null;
   voice: CallVoice | null;
+  /** A raised hand: when it went up (ms), null while down. */
+  hand: number | null;
+  /** Agents only: someone stopped it from speaking (it still listens and answers in the chat). */
+  quiet: boolean;
 }
 
 export type CallStatus = "idle" | "connecting" | "connected" | "reconnecting" | "ended";
@@ -51,9 +52,15 @@ export interface CallSnapshot {
   /** The newest captions, oldest first. */
   captions: Caption[];
   idle: CallIdleStage;
+  /** Who I turned down on this device only ("Mute for me"): room identities. */
+  silenced: string[];
+  /** When each room identity last spoke (ms): the small window shows the latest. */
+  spokeAt: Record<string, number>;
+  /** My own speech, for my caption line that waits for its words. */
+  mySpeech: MySpeech;
   problem: CallProblem | null;
   /** Why the last call ended on this device: shown once, then cleared. */
-  ended: "left" | "idle" | "ended" | "moved" | null;
+  ended: "left" | "idle" | "ended" | "moved" | "removed" | null;
 }
 
 export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
@@ -72,6 +79,9 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   faces: {},
   captions: [],
   idle: "active",
+  silenced: [],
+  spokeAt: {},
+  mySpeech: MY_SPEECH_IDLE,
   problem: null,
   ended: null,
 };
@@ -107,6 +117,21 @@ export function withCaption(list: readonly Caption[], caption: Caption): Caption
   const i = list.findIndex((c) => c.id === caption.id);
   const next = i >= 0 ? list.map((c, j) => (j === i ? caption : c)) : [...list, caption];
   return next.slice(-CAPTIONS_KEPT);
+}
+
+/** The room's members now, with who last spoke and my own speech followed (`me`: my room identity). */
+export function withMembers(
+  s: Pick<CallSnapshot, "spokeAt" | "mySpeech">,
+  members: CallMember[],
+  me: string,
+  now: number,
+): Pick<CallSnapshot, "members" | "spokeAt" | "mySpeech"> {
+  const mine = members.find((m) => m.identity === me);
+  return {
+    members,
+    spokeAt: stampSpeakers(s.spokeAt, members, now),
+    mySpeech: mySpeechAfter(s.mySpeech, Boolean(mine?.speaking), now),
+  };
 }
 
 /** People in the room now, me included (agents never count for idle). */

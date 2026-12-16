@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { AgentColorName } from "../src/agent/engine.js";
 import { Avatar } from "../src/components/Avatar";
+import { Button } from "../src/components/Button";
 import { CallTile, type CallTileState } from "../src/components/CallTile";
 import { CallTileSky } from "../src/components/CallTileSky";
 
@@ -57,6 +58,37 @@ export const Thinking: Story = {
     chip: "Thinking",
     backdrop: sky("sky", "thinking"),
     face: <Avatar kind="agent" name="Ada" size="fill" framed={false} state="thinking" appearance={{ color: "sky" }} />,
+  },
+};
+/** A longer job it took on from the call: the same aura round the tile, its own words. */
+export const Working: Story = {
+  args: {
+    state: "working",
+    chip: "Working",
+    backdrop: sky("sky", "working"),
+    face: <Avatar kind="agent" name="Ada" size="fill" framed={false} state="thinking" appearance={{ color: "sky" }} />,
+  },
+};
+/** A raised hand at the top, the ⋯ at the other corner (shown here as on a touch screen). */
+export const HandRaised: Story = {
+  name: "Hand raised, with its menu",
+  args: {
+    name: "Maya",
+    face: <Avatar name="Maya Demo" size="fill" />,
+    backdrop: undefined,
+    color: undefined,
+    hand: "Hand raised",
+    actions: <Button size="sm" variant="ghost" iconOnly icon="more" aria-label="Actions for Maya" />,
+  },
+};
+/** Turned down on this device only, and stopped from speaking for everyone. */
+export const SilencedAndQuiet: Story = {
+  name: "Muted for me, and stopped",
+  args: {
+    state: "listening",
+    silenced: "Muted for you",
+    muted: "Stopped from speaking. Ada still listens and answers in the chat.",
+    hand: "Hand raised",
   },
 };
 export const Joining: Story = {

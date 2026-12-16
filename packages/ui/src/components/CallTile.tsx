@@ -3,10 +3,14 @@ import { workAuraColors } from "../agent/aura";
 import type { AgentColorName } from "../agent/engine.js";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
+import { AgentAura } from "./Aura";
 import { PixelSpinner } from "./PixelSpinner";
 
-/** What an agent in a call is doing, for its chip: people get none. */
-export type CallTileState = "listening" | "thinking" | "speaking" | "joining";
+/**
+ * What an agent in a call is doing, for its chip and its aura: people get none. `working`: a longer job it took on
+ * from the call is running.
+ */
+export type CallTileState = "listening" | "thinking" | "working" | "speaking" | "joining";
 
 export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   /** The name at the tile's foot (the app adds "(you)" to its own). */
@@ -27,6 +31,12 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   color?: AgentColorName | string;
   /** Muted: the mark beside the name, with these words as its tip (why, when the voice time is used up). */
   muted?: string;
+  /** Turned down on this device only ("Mute for me"): a speaker-off mark beside the name, these words its tip. */
+  silenced?: string;
+  /** A raised hand: the hand's mark at the tile's top, these words its name ("Hand raised"). */
+  hand?: string;
+  /** What sits in the tile's top corner: its ⋯ (shown on hover and focus, always on a touch screen). */
+  actions?: ReactNode;
 }
 
 /**
@@ -44,10 +54,14 @@ export function CallTile({
   speaking,
   color,
   muted,
+  silenced,
+  hand,
+  actions,
   className,
   style,
   ...rest
 }: CallTileProps) {
+  const atWork = state === "thinking" || state === "working";
   const ring = {
     "--call-ring-l": workAuraColors(color).glow,
     "--call-ring-d": workAuraColors(color, true).mid,
@@ -63,8 +77,32 @@ export function CallTile({
     >
       {backdrop && <div className="ac-call-tile__backdrop">{backdrop}</div>}
       {video ? <div className="ac-call-tile__video">{video}</div> : <div className="ac-call-tile__face">{face}</div>}
+      {/* At work, the agent's aura runs round the whole tile in its own tones: seen from across the room, not only the
+          chip's words by its name. With reduced motion only its line stays. */}
+      {atWork && (
+        <span className="ac-call-tile__aura">
+          <AgentAura color={color} />
+        </span>
+      )}
+      {(hand || actions) && (
+        <div className="ac-call-tile__top">
+          {hand ? (
+            <span className="ac-call-tile__hand" role="img" aria-label={hand} title={hand}>
+              <Icon name="hand" size={16} />
+            </span>
+          ) : (
+            <span />
+          )}
+          {actions && <span className="ac-call-tile__actions">{actions}</span>}
+        </div>
+      )}
       <div className="ac-call-tile__foot">
         <span className="ac-call-tile__name" title={name}>
+          {silenced && (
+            <span className="ac-call-tile__silenced" role="img" aria-label={silenced} title={silenced}>
+              <Icon name="mute" size={16} />
+            </span>
+          )}
           {muted && (
             // Focusable so its tip reaches the keyboard too: at the voice limit it carries the why.
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a mark whose tip says why it is there
@@ -76,7 +114,7 @@ export function CallTile({
         </span>
         {chip && (
           <span className="ac-call-tile__chip">
-            {state === "thinking" && <PixelSpinner size={14} />}
+            {atWork && <PixelSpinner size={14} />}
             {chip}
           </span>
         )}

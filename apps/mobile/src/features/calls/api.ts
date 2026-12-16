@@ -1,6 +1,7 @@
 import { type ApiClient, createRequester, enc } from "@agenteschat/client";
 import { authedFetch } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
+import { phoneCallsShape } from "./logic";
 import type { CallJoin, CallLook, CallPresence, CallStart, CallView, TranscriptItem, VoiceOption } from "./types";
 
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
@@ -18,6 +19,12 @@ export interface CallsApi {
   activity(orgId: string, callId: string): Promise<void>;
   addAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
+  /** Stops an agent speaking for everyone (it still listens and answers in the chat), or lets it speak again. */
+  quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<unknown>;
+  /** Takes a person out of the call (owners and admins). */
+  removePerson(orgId: string, callId: string, userId: string): Promise<unknown>;
+  /** Turns a person's microphone off for everyone (owners and admins); they turn it back on themselves. */
+  mutePerson(orgId: string, callId: string, userId: string): Promise<unknown>;
   transcript(orgId: string, callId: string): Promise<{ items: TranscriptItem[] }>;
   makeTasks(orgId: string, callId: string): Promise<unknown>;
   voices(orgId: string): Promise<VoiceOption[]>;
@@ -29,7 +36,7 @@ export interface CallsApi {
 
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
 
-/** The calls over the app's own session, for a server whose shared client doesn't carry them yet. */
+/** The calls over the app's own session. */
 function httpCalls(): CallsApi {
   const request = createRequester({ baseUrl: serverUrl(), fetch: (url, init) => authedFetch(url, init) });
   const call = (orgId: string, callId: string) => `${org(orgId)}/calls/${enc(callId)}`;
@@ -48,6 +55,12 @@ function httpCalls(): CallsApi {
       request(`${call(orgId, callId)}/agents`, { method: "POST", json: { agentId } }),
     removeAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
+    quietAgent: (orgId, callId, agentId, quiet) =>
+      request(`${call(orgId, callId)}/agents/${enc(agentId)}/quiet`, { method: "POST", json: { quiet } }),
+    removePerson: (orgId, callId, userId) =>
+      request(`${call(orgId, callId)}/people/${enc(userId)}`, { method: "DELETE" }),
+    mutePerson: (orgId, callId, userId) =>
+      request(`${call(orgId, callId)}/people/${enc(userId)}/mute`, { method: "POST", json: {} }),
     transcript: (orgId, callId) => request(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request(`${call(orgId, callId)}/recap/tasks`, { method: "POST", json: {} }),
     voices: (orgId) => request(`${org(orgId)}/voices`),
@@ -58,7 +71,12 @@ function httpCalls(): CallsApi {
   };
 }
 
-/** The shared client's calls when it has them, else the app's own requests to the same routes. */
+/**
+ * The phone's calls: its own requests to the routes. The shared client's `calls` names some of them differently
+ * (`inviteAgent`, `voicePreviewUrl`) and has no `setAgentVoice`, so taking it in place of these broke inviting an agent
+ * and the voice picker on the phone. A test's fake client with the phone's own names still stands in.
+ */
 export function callsApiOf(api: ApiClient): CallsApi {
-  return (api as ApiClient & { calls?: CallsApi }).calls ?? httpCalls();
+  const shared: unknown = (api as { calls?: unknown }).calls;
+  return phoneCallsShape(shared) ? (shared as CallsApi) : httpCalls();
 }

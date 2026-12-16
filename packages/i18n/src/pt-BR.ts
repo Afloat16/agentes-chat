@@ -18119,6 +18119,9 @@ export const ptBR = {
       agentNotHere: "Só o agente desta conversa entra na chamada dela. Chame outros agentes nas conversas deles.",
       agentNotMember:
         "{{agentName}} não está neste canal, e só quem é dono dele ou um admin pode adicioná-lo. Peça para um deles adicionar antes.",
+      removeForbidden: "Só donos e admins podem tirar alguém de uma chamada.",
+      removeSelf: "Para sair da chamada, toque em Sair.",
+      muteForbidden: "Só donos e admins podem desligar o microfone de outra pessoa.",
     },
     surface: {
       off: "A vinculação de apps de chat foi desligada. Recarregue para ver suas configurações como estão agora.",
@@ -27510,6 +27513,24 @@ export const ptBR = {
     reconnecting: "Reconectando",
     chip: {
       thinking: "Pensando",
+      working: "Trabalhando",
+    },
+    raiseHand: "Levantar a mão",
+    popOut: "Abrir em janela",
+    backToApp: "Voltar para o app",
+    captionPending: "Anotando o que você diz",
+    quiet: "Parou de falar. {{name}} continua ouvindo e responde no chat.",
+    tile: {
+      actions: "Ações para {{name}}",
+      handRaised: "{{name}} levantou a mão",
+      lowerHand: "Abaixar a mão",
+      stopSpeaking: "Parar de falar",
+      letSpeak: "Deixar falar de novo",
+      muteForMe: "Silenciar para mim",
+      unmuteForMe: "Ativar som para mim",
+      muteForAll: "Silenciar para todos",
+      mutedForYou: "Silenciado para você",
+      remove: "Tirar da chamada",
     },
     joiningSoon: "{{name}} entra em instantes",
     capped:
@@ -27534,6 +27555,7 @@ export const ptBR = {
       ended: "A chamada terminou.",
       left: "Você saiu da chamada.",
       moved: "Você entrou nesta chamada em outro dispositivo.",
+      removed: "Tiraram você da chamada.",
       again: "Ligar de novo",
       joinHere: "Entrar aqui",
     },
@@ -27589,5 +27611,10 @@ export const ptBR = {
     writing: "Escrevendo o resumo",
     failed: "Não foi possível escrever o resumo",
     readTranscript: "Ler a transcrição",
+    downloadText: "Baixar texto",
+    downloadCsv: "Baixar CSV",
+    csvTime: "Hora",
+    csvSpeaker: "Quem falou",
+    csvText: "Fala",
   },
 } satisfies LocaleStrings;

@@ -634,6 +634,91 @@ export async function removeAgent(deps: CallsDeps, userId: string, orgId: string
   return callView(deps.db, call, channel.kind);
 }
 
+/** The agent in a live call, for someone who may talk to it there (as `removeAgent` checks). */
+async function requireAgentInCall(deps: CallsDeps, userId: string, orgId: string, callId: string, agentId: string) {
+  const { call } = await callFor(deps, userId, orgId, callId);
+  if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
+  const { channel, membership } = await requireCaller(deps.db, userId, orgId, call.channelId);
+  const [agent] = await deps.db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  if (!agent) throw new NotFoundError("Agent not found", "agent.not_found");
+  if (!canTalkTo(agent, userId, speakerOf(membership))) throw await audienceError(deps.db, agent, userId);
+  const [inCall] = await deps.db
+    .select({ id: callParticipants.id })
+    .from(callParticipants)
+    .where(
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.agentId, agentId),
+        inArray(callParticipants.state, ["in", "joining"]),
+      ),
+    );
+  if (!inCall) throw new NotFoundError(`${agent.name} isn't in this call`, "call.agent_not_in_call");
+  return { call, channel };
+}
+
+/**
+ * Stops an agent speaking in the call, for everyone, and keeps it quiet until someone lets it speak again: it still
+ * listens and answers in the chat. Whoever may take it out of the call may quiet it.
+ */
+export async function quietAgent(
+  deps: CallsDeps,
+  userId: string,
+  orgId: string,
+  callId: string,
+  agentId: string,
+  quiet: boolean,
+) {
+  const { call, channel } = await requireAgentInCall(deps, userId, orgId, callId, agentId);
+  await deps.voice.quietAgent(orgId, call.id, agentId, quiet);
+  return callView(deps.db, call, channel.kind);
+}
+
+/** A live call, for who manages the workspace's people (owners and admins). */
+async function requireHost(deps: CallsDeps, userId: string, orgId: string, callId: string, refused: ForbiddenError) {
+  const { call, channel, membership } = await callFor(deps, userId, orgId, callId);
+  if (!can(membership, "manage_members")) throw refused;
+  if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
+  return { call, channel };
+}
+
+/**
+ * Takes a person out of the call: their app is disconnected. Only who manages the workspace's people (owners and
+ * admins) may, and never themselves (that is Leave).
+ *
+ * Their seat is marked left before the media server lets their session go: the media server tells the app only that
+ * it was let go, the same as when the person's newer device takes the seat, and the app reads which from the call.
+ */
+export async function removePerson(deps: CallsDeps, userId: string, orgId: string, callId: string, personId: string) {
+  const refused = new ForbiddenError("Only owners and admins can take someone out of a call", "call.remove_forbidden");
+  const { call, channel } = await requireHost(deps, userId, orgId, callId, refused);
+  if (personId === userId) throw new ValidationError("Leave the call instead", "call.remove_self");
+  const now = nowOf(deps);
+  await deps.db
+    .update(callParticipants)
+    .set({ state: "left", leftAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.userId, personId),
+        inArray(callParticipants.state, ["in", "joining"]),
+      ),
+    );
+  await deps.voice.removePerson(orgId, call.id, `u:${personId}`);
+  await personLeft(deps, call, personId);
+  return callView(deps.db, call, channel.kind);
+}
+
+/** Turns someone's microphone off for everyone in the call (owners and admins); they turn it back on themselves. */
+export async function mutePerson(deps: CallsDeps, userId: string, orgId: string, callId: string, personId: string) {
+  const refused = new ForbiddenError("Only owners and admins can turn off someone's microphone", "call.mute_forbidden");
+  const { call, channel } = await requireHost(deps, userId, orgId, callId, refused);
+  await deps.voice.mutePerson(orgId, call.id, `u:${personId}`);
+  return callView(deps.db, call, channel.kind);
+}
+
 export async function agentLeft(db: Executor, callId: string, agentId: string, now: Date) {
   await db
     .update(callParticipants)

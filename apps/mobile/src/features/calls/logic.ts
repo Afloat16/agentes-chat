@@ -1,4 +1,5 @@
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
+import { activityOf, handOf, isAtWork, quietOf } from "@agenteschat/client/lib/call-room";
 import { videoClock } from "../files/logic";
 import type {
   CallParticipant,
@@ -38,10 +39,10 @@ export function identityOf(identity: string): { kind: "person" | "agent"; id: st
 export type IdlePhase = "awake" | "prompt" | "leave";
 
 /** How this phone's call ended. `moved`: the person joined from another device, which took the seat. */
-export type CallEnd = "left" | "idle" | "ended" | "failed" | "moved";
+export type CallEnd = "left" | "idle" | "ended" | "failed" | "moved" | "removed";
 
 /** Whether ending tells the server: not when it ended the call, nor when the person's other device has the seat now. */
-export const endTellsServer = (end: CallEnd) => end !== "ended" && end !== "moved";
+export const endTellsServer = (end: CallEnd) => end !== "ended" && end !== "moved" && end !== "removed";
 
 /**
  * Where a quiet call stands for this device. Only a lone person (any number of agents) is asked: two or more people stay
@@ -68,7 +69,7 @@ export interface RoomMember {
   attributes: Readonly<Record<string, string>>;
 }
 
-export type TileChip = "thinking" | "joining" | "ringing";
+export type TileChip = "thinking" | "working" | "joining" | "ringing";
 
 export interface Tile {
   identity: string;
@@ -83,21 +84,27 @@ export interface Tile {
   camera: boolean;
   /** An agent whose voice time for the month is used up: it still listens and answers in the chat. */
   capped: boolean;
+  /** A raised hand: when it went up (ms), null while down. */
+  hand: number | null;
+  /** An agent someone stopped from speaking: it still listens and answers in the chat. */
+  quiet: boolean;
+  /** An agent thinking or on a longer job from the call: its face wears its aura. */
+  atWork: boolean;
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
 export function rippleModeOf(tile: Tile): RippleMode {
   if (tile.speaking) return "speaking";
-  if (tile.chip === "thinking") return "thinking";
+  if (tile.chip === "thinking" || tile.chip === "working") return "thinking";
   return tile.chip === "joining" ? "quiet" : "listening";
 }
 
 /** Speaking shows as the ring and listening is the rest state: only what the face can't say gets a chip. */
 function agentChip(p: CallParticipant | undefined, member: RoomMember | undefined): TileChip | null {
   if (!member || p?.state === "joining") return "joining";
-  const state = member.attributes.state;
+  const state = activityOf(member.attributes.state);
   if (member.speaking || state === "speaking") return null;
-  if (state === "thinking" || state === "working") return "thinking";
+  if (state === "thinking" || state === "working") return state;
   return null;
 }
 
@@ -128,6 +135,9 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
       capped: kind === "agent" && voice === "capped",
+      hand: handOf(member?.attributes.hand),
+      quiet: kind === "agent" && quietOf(member?.attributes.quiet),
+      atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
     });
   };
   for (const p of call?.participants ?? []) {
@@ -139,6 +149,31 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
     if (who) add(who.kind, who.id, undefined);
   }
   return tiles;
+}
+
+/**
+ * Whether a client's `calls` are the phone's own shape (the picture worlds' fakes): the shared client's name some
+ * routes differently (`inviteAgent`, `voicePreviewUrl`) and have no `setAgentVoice`, so they never stand in.
+ */
+export const phoneCallsShape = (calls: unknown): boolean =>
+  typeof (calls as { addAgent?: unknown } | null | undefined)?.addAgent === "function";
+
+export type TileAction = "hand" | "quiet" | "mute" | "silence" | "profile" | "remove";
+
+/**
+ * What a tile's long press offers, as the web's ⋯ (in its order): my own hand on mine; an agent I may talk to stopped
+ * from speaking (or let speak), muted for me, its profile and out of the call; a person muted for me, and for owners
+ * and admins their microphone off for everyone (while it is on) and out of the call (the phone has no person's
+ * profile to open).
+ */
+export function tileActions(
+  tile: Pick<Tile, "kind" | "me" | "muted">,
+  may: { talk: boolean; manage: boolean },
+): TileAction[] {
+  if (tile.me) return ["hand"];
+  if (tile.kind === "agent") return may.talk ? ["quiet", "silence", "profile", "remove"] : ["silence", "profile"];
+  if (!may.manage) return ["silence"];
+  return tile.muted ? ["silence", "remove"] : ["mute", "silence", "remove"];
 }
 
 /** People connected to the room (agents never count toward "alone"). */

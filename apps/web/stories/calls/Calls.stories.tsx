@@ -4,7 +4,7 @@ import { userEvent, within } from "storybook/test";
 import { type FakeState, seedDm } from "../../test/fake-api";
 import { type FakeRoom, fakeVoiceCalls } from "../../test/fakes/calls";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, goTo, NOW, ORG_ID, screen, serverSays } from "../app";
-import { dialogOpen, onPage, press } from "../plays";
+import { dialogOpen, onPage, openMenu, press } from "../plays";
 
 const meta = {
   title: "Web/Calls/Calls",
@@ -205,10 +205,51 @@ export const InviteAgentAllHere: StoryObj = screen(ENG, {
   play: async () => void (await openInvite()),
 });
 
+/**
+ * A busy call: João raised his hand, Ada was stopped from speaking (it answers in the chat), Atlas works on a longer
+ * job from the call and wears its aura round its tile.
+ */
+export const HandsAndWork: StoryObj = screen(ENG, {
+  state: standup(
+    {
+      hands: { "u:u-joao": 1 },
+      quiet: [`a:${ADA_ID}`],
+      activity: { [`a:${ATLAS_ID}`]: "working" },
+    },
+    [{ kind: "person", id: "u-joao", state: "in", voice: null }],
+  ),
+  play: async () => press("Join"),
+});
+
+/** A tile's ⋯ open on Ada: stop speaking, mute for me, view profile, remove from the call. */
+export const TileMenu: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await openMenu("Actions for Ada");
+  },
+});
+
+/** I speak: my caption line waits with my face and the loader until my words arrive. */
+export const MyCaptionWaiting: StoryObj = screen(ENG, {
+  state: standup({ speakingLater: ["u:u-walter"] }),
+  play: async () => press("Join"),
+});
+
 /** The call keeps going in a small window while I read another channel. */
 export const MiniWindow: StoryObj = screen(ENG, {
   state: standup(speaking),
   play: async (context) => {
+    await press("Join");
+    await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
+  },
+});
+
+/** The small window grown: more faces, whoever speaks first (Atlas), snapped to the left side. */
+export const MiniWindowLarge: StoryObj = screen(ENG, {
+  state: standup({ speakingLater: [`a:${ATLAS_ID}`] }),
+  play: async (context) => {
+    localStorage.setItem("agentes.call.mini", JSON.stringify({ x: 16, y: 16, w: 520, h: 360 }));
     await press("Join");
     await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
   },

@@ -7,8 +7,9 @@ import type { CallRecapCard, Message } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { openMenu } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
-import { type FakeRoom, fakeVoiceCalls } from "./fakes/calls";
+import { type FakeRoom, fakeVoiceCalls, fakeVolumes } from "./fakes/calls";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -34,8 +35,8 @@ const voiceChannel = (state: State) => {
   return state;
 };
 
-/** #eng with a call going on: Ada in it, dressed by `room`. */
-const withCall = (state: State, room: FakeRoom = {}, agents = [ADA_ID]) => {
+/** #eng with a call going on: Ada in it (and `people`), dressed by `room`. */
+const withCall = (state: State, room: FakeRoom = {}, agents = [ADA_ID], people: string[] = []) => {
   voiceChannel(state);
   state.voiceCalls = fakeVoiceCalls({
     room,
@@ -48,7 +49,10 @@ const withCall = (state: State, room: FakeRoom = {}, agents = [ADA_ID]) => {
         startedAt: NOW.toISOString(),
         endedAt: null,
         endReason: null,
-        participants: agents.map((id) => ({ kind: "agent" as const, id, state: "in" as const, voice: "on" as const })),
+        participants: [
+          ...agents.map((id) => ({ kind: "agent" as const, id, state: "in" as const, voice: "on" as const })),
+          ...people.map((id) => ({ kind: "person" as const, id, state: "in" as const, voice: null })),
+        ],
       },
     ],
   });
@@ -98,6 +102,118 @@ describe("calls in a conversation", () => {
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);
     await click(screen().getByRole("button", { name: "Entrar aqui" }));
     expect(state.calls.filter((c) => c.method === "calls.start")).toHaveLength(2);
+  });
+
+  test("the stage shows how long the call has gone on, at its bar's start", async () => {
+    await open(withCall(seedState()));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const clock = stage().querySelector(".ac-call-controls__start .call-clock");
+    expect(clock?.textContent).toMatch(/^\d+(:\d\d)+$/);
+  });
+
+  test("raise my hand: the bar's toggle, and the hand on my tile for everyone", async () => {
+    await open(withCall(seedState()));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const hand = within(stage()).getByRole("button", { name: "Levantar a mão" });
+    expect(hand.getAttribute("aria-pressed")).toBe("false");
+    await click(hand);
+    expect(hand.getAttribute("aria-pressed")).toBe("true");
+    expect(within(stage()).getByRole("img", { name: "Você levantou a mão" })).toBeTruthy();
+    await click(hand);
+    expect(within(stage()).queryByRole("img", { name: "Você levantou a mão" })).toBeNull();
+  });
+
+  test("someone's raised hand and an agent stopped from speaking show on their tiles", async () => {
+    await open(withCall(seedState(), { hands: { "u:u-joao": 5 }, quiet: [`a:${ADA_ID}`] }, [ADA_ID], ["u-joao"]));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(within(stage()).getByRole("img", { name: "João levantou a mão" })).toBeTruthy();
+    expect(within(stage()).getByRole("img", { name: /Parou de falar\. Ada continua ouvindo/ })).toBeTruthy();
+  });
+
+  test("a tile's ⋯: an agent stopped, muted for me, taken out; a person taken out by an owner", async () => {
+    const state = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    const api = createFakeApi(state);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    let menu = await openMenu("Ações para Ada");
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent);
+    expect(items).toEqual(["Parar de falar", "Silenciar para mim", "Ver perfil", "Tirar da chamada"]);
+    await click(within(menu).getByRole("menuitem", { name: "Silenciar para mim" }));
+    expect(fakeVolumes.get(api)?.[`a:${ADA_ID}`]).toBe(0);
+    expect(within(stage()).getByRole("img", { name: "Silenciado para você" })).toBeTruthy();
+    menu = await openMenu("Ações para Ada");
+    await click(within(menu).getByRole("menuitem", { name: "Parar de falar" }));
+    expect(state.calls.some((c) => c.method === "calls.quietAgent" && c.args[1] === ADA_ID && c.args[2] === true)).toBe(
+      true,
+    );
+    menu = await openMenu("Ações para João");
+    expect(within(menu).queryByRole("menuitem", { name: "Parar de falar" })).toBeNull();
+    await click(within(menu).getByRole("menuitem", { name: "Tirar da chamada" }));
+    expect(state.calls.some((c) => c.method === "calls.removePerson" && c.args[1] === "u-joao")).toBe(true);
+  });
+
+  test("an owner turns a person's microphone off for everyone; not an agent's, and not for a member", async () => {
+    const state = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    let menu = await openMenu("Ações para João");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Silenciar para todos", "Silenciar para mim", "Ver perfil", "Tirar da chamada"]);
+    await click(within(menu).getByRole("menuitem", { name: "Silenciar para todos" }));
+    expect(state.calls.some((c) => c.method === "calls.mutePerson" && c.args[1] === "u-joao")).toBe(true);
+    menu = await openMenu("Ações para Ada");
+    expect(within(menu).queryByRole("menuitem", { name: "Silenciar para todos" })).toBeNull();
+    cleanup();
+    const member = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    const org = member.me?.organizations[0];
+    if (org) org.role = "member";
+    await open(member);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    menu = await openMenu("Ações para João");
+    expect(within(menu).queryByRole("menuitem", { name: "Silenciar para todos" })).toBeNull();
+  });
+
+  test("my microphone turned off by an owner shows off on my own bar", async () => {
+    await open(withCall(seedState(), { mutedByHost: true }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(within(stage()).getByRole("button", { name: "Silenciar" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("let go by the media server: taken out says so; my other device taking the seat is no removal", async () => {
+    await open(withCall(seedState(), { letGo: "out" }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(screen().getByText("Tiraram você da chamada.")).toBeTruthy();
+    cleanup();
+    await open(withCall(seedState(), { letGo: "seat" }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(screen().queryByText("Tiraram você da chamada.")).toBeNull();
+    expect(screen().getByText("Você entrou nesta chamada em outro dispositivo.")).toBeTruthy();
+    expect(screen().getByRole("button", { name: "Entrar aqui" })).toBeTruthy();
+  });
+
+  test("an agent at work wears its aura round the whole tile, with its words", async () => {
+    await open(withCall(seedState(), { activity: { [`a:${ADA_ID}`]: "working" } }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const tile = stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`);
+    expect(tile?.querySelector(".ac-call-tile__aura .ac-aura")).not.toBeNull();
+    expect(tile?.textContent).toContain("Trabalhando");
+  });
+
+  test("while I speak, my caption line waits with my face and the loader", async () => {
+    await open(withCall(seedState(), { speakingLater: ["u:u-walter"] }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await settle(4);
+    const captions = within(stage()).getByRole("region", { name: "Legendas" });
+    const line = captions.querySelector<HTMLElement>(".call-captions__line[data-pending]");
+    expect(line?.textContent).toContain("Você");
+    expect(line?.querySelector(".ac-avatar")).not.toBeNull();
+    expect(line?.querySelector("canvas")).not.toBeNull();
   });
 
   test("captions turned off and back on open on the newest line", async () => {
@@ -263,6 +379,32 @@ describe("calls in a conversation", () => {
       expect(row?.contains(within(mini).getByRole("button", { name }))).toBe(true);
   });
 
+  test("the small window shows who speaks, is dragged anywhere and pulls to the nearer side when let go", async () => {
+    const state = withCall(seedState(), { speakingLater: [`a:${ATLAS_ID}`] }, [ADA_ID, ATLAS_ID]);
+    const eng = state.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.voice = false;
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
+    await click(within(nav).getByRole("link", { name: /general/ }));
+    const mini = document.querySelector<HTMLElement>(".call-mini");
+    if (!mini) throw new Error("no small window");
+    // At its default size one face shows: Atlas, who speaks, not Ada who joined first.
+    const tiles = [...mini.querySelectorAll<HTMLElement>("[data-call-identity]")];
+    expect(tiles.map((el) => el.dataset.callIdentity)).toEqual([`a:${ATLAS_ID}`]);
+    // Starts in the bottom right corner; dragged to the left half and let go, it pulls to the left edge.
+    expect(Number.parseFloat(mini.style.left)).toBeGreaterThan(window.innerWidth / 2);
+    await act(async () => {
+      fireEvent.pointerDown(mini, { button: 0, clientX: 900, clientY: 600, pointerId: 1 });
+      fireEvent.pointerMove(mini, { clientX: 300, clientY: 400, pointerId: 1 });
+      fireEvent.pointerUp(mini, { clientX: 300, clientY: 400, pointerId: 1 });
+    });
+    await settle(2);
+    expect(mini.style.left).toBe("16px");
+    expect(JSON.parse(localStorage.getItem("agentes.call.mini") ?? "{}").x).toBe(16);
+    localStorage.removeItem("agentes.call.mini");
+  });
+
   test("no WebRTC here: the way out is the browser, and the call started on the server is left at once", async () => {
     const state = voiceChannel(seedState());
     state.voiceCalls = fakeVoiceCalls({ room: { fail: "no_webrtc" } });
@@ -378,6 +520,45 @@ describe("the call's recap", () => {
     await click(within(card).getByRole("button", { name: "Ler a transcrição" }));
     await settle(8);
     expect(screen().getByRole("dialog", { name: "Standup" }).textContent).toContain("O login foi corrigido.");
+  });
+
+  test("the transcript downloads as text and as a CSV a spreadsheet opens", async () => {
+    const saved: { url: string; name: string }[] = [];
+    const { fileSaver } = await import("../src/components/artifacts/fileSaver");
+    const real = fileSaver.save;
+    fileSaver.save = (url, name) => void saved.push({ url, name });
+    try {
+      const state = seedState();
+      state.voiceCalls = fakeVoiceCalls({
+        transcripts: {
+          "call-eng": [
+            { speaker: "u:u-walter", startMs: 0, endMs: 2000, text: "=SUM(1) bom dia, pessoal", lang: "pt" },
+            { speaker: `a:${ADA_ID}`, startMs: 65_000, endMs: 66_000, text: 'O "login" foi corrigido.', lang: "pt" },
+          ],
+        },
+      });
+      state.messages.push(recapMessage(recap()));
+      await open(state);
+      const card = screen().getByRole("region", { name: "Abrir o resumo" });
+      await click(within(card).getByRole("button", { name: "Abrir o resumo" }));
+      const panel = screen().getByRole("dialog", { name: "Standup" });
+      await act(async () =>
+        fireEvent.mouseDown(within(panel).getByRole("tab", { name: "Transcrição" }), { button: 0 }),
+      );
+      await settle(8);
+      await click(within(panel).getByRole("button", { name: "Baixar texto" }));
+      await click(within(panel).getByRole("button", { name: "Baixar CSV" }));
+      const [text, csv] = saved.map((f) => ({ ...f, body: decodeURIComponent(f.url.split(",").slice(1).join(",")) }));
+      expect(text?.name).toBe(`standup-${NOW.toISOString().slice(0, 10)}.txt`);
+      expect(text?.body).toContain('[1:05] Ada: O "login" foi corrigido.');
+      expect(csv?.name.endsWith(".csv")).toBe(true);
+      expect(csv?.body.startsWith("\uFEFFHora,Quem falou,Fala\n")).toBe(true);
+      // A line a spreadsheet would run as a formula reads as words; quotes are doubled.
+      expect(csv?.body).toContain(`0:00,Walter,"'=SUM(1) bom dia, pessoal"`);
+      expect(csv?.body).toContain('1:05,Ada,"O ""login"" foi corrigido."');
+    } finally {
+      fileSaver.save = real;
+    }
   });
 
   test("tasks made: the button stays, done and disabled", async () => {

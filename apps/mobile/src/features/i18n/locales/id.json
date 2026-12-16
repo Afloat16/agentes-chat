@@ -3205,6 +3205,7 @@
     "speaking": "{{name}} sedang berbicara",
     "chip": {
       "thinking": "Berpikir",
+      "working": "Bekerja",
       "ringing": "Memanggil",
       "joining": "{{name}} akan bergabung sebentar lagi"
     },
@@ -3224,6 +3225,7 @@
     "decline": "Tolak",
     "answer": "Jawab",
     "endedTitle": "Panggilan berakhir",
+    "endedRemoved": "Kamu dikeluarkan dari panggilan.",
     "endedIdle": "Panggilan berakhir setelah lama hening.",
     "endedLength": "Berlangsung {{time}}.",
     "endedOther": "Semua orang keluar dari panggilan.",
@@ -3252,6 +3254,8 @@
       "open": "Buka ringkasan",
       "tabRecap": "Ringkasan",
       "tabTranscript": "Transkrip",
+      "shareText": "Bagikan sebagai teks",
+      "shareCsv": "Bagikan sebagai CSV",
       "noTranscript": "Panggilan ini tidak punya transkrip",
       "missing": "Buka ringkasan dari pesannya di chat",
       "writing": "Menulis ringkasan",

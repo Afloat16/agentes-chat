@@ -1,12 +1,16 @@
 import { useChannelCall } from "@agenteschat/client";
 import { callIdentity } from "@agenteschat/client/lib/call-card";
+import { Icon } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
 import { useCallName } from "./CallTile";
 
-/** Under a voice channel in the sidebar: who is in its call now, the one speaking marked (when this tab is in it). */
+/**
+ * Under a voice channel in the sidebar: who is in its call now, the one speaking and raised hands marked (when this
+ * tab is in it).
+ */
 export function VoiceRoster({ channelId }: { channelId: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -36,6 +40,16 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
               />
             </span>
             <span className="voice-roster__name">{name(p.kind, p.id)}</span>
+            {live?.hand != null && (
+              <span
+                className="voice-roster__hand"
+                role="img"
+                aria-label={t("call.tile.handRaised", { name: name(p.kind, p.id) })}
+                title={t("call.tile.handRaised", { name: name(p.kind, p.id) })}
+              >
+                <Icon name="hand" size={16} />
+              </span>
+            )}
           </li>
         );
       })}

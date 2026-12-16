@@ -3205,6 +3205,7 @@
     "speaking": "{{name}} 님이 말하는 중",
     "chip": {
       "thinking": "생각하는 중",
+      "working": "작업 중",
       "ringing": "연결 중",
       "joining": "{{name}} 님이 곧 참여합니다"
     },
@@ -3224,6 +3225,7 @@
     "decline": "거절",
     "answer": "받기",
     "endedTitle": "통화 종료",
+    "endedRemoved": "통화에서 내보내졌어요.",
     "endedIdle": "한동안 조용해서 통화가 끝났습니다.",
     "endedLength": "통화 시간은 {{time}}였습니다.",
     "endedOther": "모두 통화에서 나갔습니다.",
@@ -3252,6 +3254,8 @@
       "open": "요약 열기",
       "tabRecap": "요약",
       "tabTranscript": "대화 기록",
+      "shareText": "텍스트로 공유",
+      "shareCsv": "CSV로 공유",
       "noTranscript": "이 통화에는 대화 기록이 없습니다",
       "missing": "채팅의 메시지에서 요약을 여세요",
       "writing": "요약을 쓰는 중",

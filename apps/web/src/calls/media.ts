@@ -15,12 +15,14 @@ export interface CallMediaHandlers {
   face(identity: string, event: FaceEvent): void;
   caption(caption: Caption): void;
   /**
-   * The media connection dropped and is coming back, came back, or ended (the room closed). `moved`: I joined from
-   * another device, which took my seat.
+   * The media connection dropped and is coming back, came back, or ended (the room closed). `removed`: dropped by the
+   * media server, either taken out or let go for my newer device. `moved`: my other device took my seat.
    */
-  status(status: "reconnecting" | "connected" | "ended" | "moved"): void;
+  status(status: "reconnecting" | "connected" | "ended" | "removed" | "moved"): void;
   /** I am speaking (for idle auto-end). */
   speaking(): void;
+  /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
+  micOff(): void;
 }
 
 export interface CallMedia {
@@ -31,6 +33,10 @@ export interface CallMedia {
   attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
   /** The smoothed level (0..1) of a participant's voice, read by the faces' loop; never React state. */
   level(identity: string): { current: number };
+  /** How loud someone plays on this device only (0 silences them here, "Mute for me"; 1 as they are). */
+  setVolume(identity: string, volume: number): void;
+  /** Raises or lowers my hand for everyone in the call. */
+  setHand(up: boolean): Promise<void>;
   disconnect(): void;
 }
 

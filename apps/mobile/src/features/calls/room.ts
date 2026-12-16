@@ -1,3 +1,4 @@
+import { handValue } from "@agenteschat/client/lib/call-room";
 import { AndroidAudioTypePresets, AudioSession, registerGlobals } from "@livekit/react-native";
 import {
   DisconnectReason,
@@ -24,8 +25,10 @@ export interface RoomHandlers {
   onMembers: (members: RoomMember[]) => void;
   onLocalSpeech: () => void;
   onData: (topic: string, from: string, text: string) => void;
-  /** `moved`: this person joined from another device, which took the seat. */
-  onStatus: (status: "connected" | "reconnecting" | "ended" | "moved") => void;
+  /** `removed`: the media server let this device go (taken out, or for this person's newer device); `moved`: the newer device took the seat. */
+  onStatus: (status: "connected" | "reconnecting" | "ended" | "removed" | "moved") => void;
+  /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
+  onMicOff: () => void;
 }
 
 export interface RoomControl {
@@ -34,6 +37,10 @@ export interface RoomControl {
   setSpeaker(on: boolean): Promise<void>;
   /** A person's camera, or this phone's own. */
   videoOf(identity: string): VideoTrack | null;
+  /** How loud someone plays on this phone only (0: "Mute for me"). */
+  setVolume(identity: string, volume: number): void;
+  /** Raises or lowers my hand for everyone in the call. */
+  setHand(up: boolean): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -73,6 +80,9 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     RoomEvent.LocalTrackUnpublished,
   ])
     room.on(event, members);
+  room.on(RoomEvent.TrackMuted, (pub: { source?: Track.Source }, p: Participant) => {
+    if (p === room.localParticipant && pub.source === Track.Source.Microphone) h.onMicOff();
+  });
   room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
     if (speakers.some((s) => s.identity === room.localParticipant.identity)) h.onLocalSpeech();
   });
@@ -90,9 +100,10 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
   });
   room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
     void AudioSession.stopAudioSession();
-    // Let go for this person's newer device (core asks first; a media server left to itself swaps the two sessions).
-    const moved = reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.DUPLICATE_IDENTITY;
-    h.onStatus(moved ? "moved" : "ended");
+    // Taken out or let go for this person's newer device: the session reads the call to tell which. A media server left
+    // to itself swaps two sessions under one identity, which is always the other device.
+    if (reason === DisconnectReason.PARTICIPANT_REMOVED) h.onStatus("removed");
+    else h.onStatus(reason === DisconnectReason.DUPLICATE_IDENTITY ? "moved" : "ended");
   });
   await room.connect(url, token);
   if (mic) await room.localParticipant.setMicrophoneEnabled(true);
@@ -124,6 +135,11 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
       identity === room.localParticipant.identity
         ? cameraOf(room.localParticipant)
         : cameraOf(room.remoteParticipants.get(identity)),
+    setVolume: (identity, volume) => room.remoteParticipants.get(identity)?.setVolume(volume),
+    setHand: async (up) => {
+      await room.localParticipant.setAttributes({ hand: handValue(up, Date.now()) });
+      members();
+    },
     disconnect: async () => {
       await room.disconnect();
       await AudioSession.stopAudioSession();

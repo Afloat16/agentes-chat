@@ -3463,6 +3463,7 @@
     "speaking": "{{name}} sta parlando",
     "chip": {
       "thinking": "Sta pensando",
+      "working": "Sta lavorando",
       "ringing": "Squilla",
       "joining": "{{name}} si unisce tra un attimo"
     },
@@ -3482,6 +3483,7 @@
     "decline": "Rifiuta",
     "answer": "Rispondi",
     "endedTitle": "Chiamata terminata",
+    "endedRemoved": "Qualcuno ti ha tolto dalla chiamata.",
     "endedIdle": "La chiamata è terminata dopo un po' di silenzio.",
     "endedLength": "È durata {{time}}.",
     "endedOther": "Sono usciti tutti dalla chiamata.",
@@ -3516,6 +3518,8 @@
       "open": "Apri il riepilogo",
       "tabRecap": "Riepilogo",
       "tabTranscript": "Trascrizione",
+      "shareText": "Condividi come testo",
+      "shareCsv": "Condividi come CSV",
       "noTranscript": "Questa chiamata non ha una trascrizione",
       "missing": "Apri il riepilogo dal suo messaggio nella chat",
       "writing": "Sto scrivendo il riepilogo",
