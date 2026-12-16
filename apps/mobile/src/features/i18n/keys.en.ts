@@ -3813,6 +3813,40 @@ export const featureKeysEn = {
       failed: "The recap couldn't be written",
       readTranscript: "Read the transcript",
     },
+    recording: {
+      record: "Record",
+      stop: "Stop recording",
+      starting: "Starting the recording",
+      mark: "Recording",
+      /** Read by the screen reader for the mark: how long it has recorded. */
+      markSaid: "Recording, {{time}}",
+      confirmTitle: "Record this call?",
+      confirmText:
+        "Everyone in the call will be notified and see that it's recording. The video is saved in this conversation.",
+      toast: {
+        youStarted: "You started recording",
+        started: "{{name}} started recording",
+        youStopped: "You stopped recording",
+        stopped: "{{name}} stopped recording",
+        stoppedOther: "Recording stopped",
+        callEnded: "Recording stopped: the call ended",
+        limit: "Recording stopped at the 3-hour limit",
+        noStart: "Recording didn't start. Try again in a minute.",
+        recorder: "Recording stopped: the recorder failed. Start it again to keep recording.",
+        disk: "Recording stopped: the recording server ran out of space. Try again later.",
+        beingRecorded: "This call is being recorded",
+      },
+      cardTitle: "Call recording",
+      saving: "Saving the recording",
+      download: "Download",
+      failed: {
+        recorder: "The recorder stopped, so this call has no video.",
+        upload: "The video couldn't be saved to the Drive.",
+        disk: "The recording server ran out of space, so this call has no video.",
+        storage:
+          "The workspace's file storage refused the video. An admin can check it in Settings\u00a0›\u00a0Storage.",
+      },
+    },
     voice: {
       title: "Voice and calls",
       voice: "Voice",

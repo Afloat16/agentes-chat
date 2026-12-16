@@ -3281,6 +3281,37 @@
       "failed": "无法撰写总结",
       "readTranscript": "阅读文字记录"
     },
+    "recording": {
+      "record": "录制",
+      "stop": "停止录制",
+      "starting": "正在开始录制",
+      "mark": "正在录制",
+      "markSaid": "正在录制，{{time}}",
+      "confirmTitle": "要录制这个通话吗？",
+      "confirmText": "通话中的每个人都会收到通知，并看到正在录制。视频会保存在这个对话中。",
+      "toast": {
+        "youStarted": "你开始了录制",
+        "started": "{{name}} 开始了录制",
+        "youStopped": "你停止了录制",
+        "stopped": "{{name}} 停止了录制",
+        "stoppedOther": "录制已停止",
+        "callEnded": "录制已停止：通话已结束",
+        "limit": "录制在 3 小时上限时停止",
+        "noStart": "录制没有开始。请一分钟后再试。",
+        "recorder": "录制已停止：录制程序出错。请重新开始以继续录制。",
+        "disk": "录制已停止：录制服务器空间不足。请稍后再试。",
+        "beingRecorded": "这个通话正在录制"
+      },
+      "cardTitle": "通话录制",
+      "saving": "正在保存录制",
+      "download": "下载",
+      "failed": {
+        "recorder": "录制程序已停止，因此这个通话没有视频。",
+        "upload": "无法将视频保存到 Drive。",
+        "disk": "录制服务器空间不足，因此这个通话没有视频。",
+        "storage": "工作区的文件存储拒绝了这个视频。管理员可以在 设置 › 存储 中检查。"
+      }
+    },
     "voice": {
       "title": "语音与通话",
       "voice": "语音",

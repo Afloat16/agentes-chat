@@ -57,6 +57,8 @@ import {
 } from "./logic";
 import { CallTile, RoundControl } from "./parts";
 import { useCall, useCalls } from "./queries";
+import { RecordingMark, useRecordingControl, useRecordingJoinNotice } from "./RecordingMark";
+import { isCapturing, liveRecordingOf } from "./recording";
 import {
   type CallSession,
   forgetCall,
@@ -214,6 +216,7 @@ function Join({ call }: { call: CallView }) {
   const place = useCallPlace(call.channelId);
   const { join, pending } = useJoinCall();
   const count = call.participants.filter(inCall).length;
+  const recording = liveRecordingOf(call);
   return (
     <SheetSurface>
       <View style={styles.centre}>
@@ -223,6 +226,7 @@ function Join({ call }: { call: CallView }) {
         <Text variant="callout" tone="muted" style={styles.centred}>
           {t("mobile.phoneCall.liveHere", { count })}
         </Text>
+        {isCapturing(recording) ? <RecordingMark startedAt={recording.startedAt} /> : null}
         <Button
           variant="primary"
           wide
@@ -295,6 +299,9 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const place = useCallPlace(session.channelId);
   const members = useChannelMembers(orgId, session.channelId);
   const channel = useChannels(orgId).data?.find((c) => c.id === session.channelId);
+  const record = useRecordingControl(session, call);
+  useRecordingJoinNotice(session, call);
+  const recording = liveRecordingOf(call);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
@@ -466,10 +473,21 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
               },
             ]
           : []),
+        ...(record.shown
+          ? [
+              {
+                key: "record",
+                label: record.label,
+                leading: { kind: "icon" as const, name: "record" as const },
+                disabled: record.busy,
+              },
+            ]
+          : []),
         { key: "chat", label: t("mobile.phoneCall.openChat"), leading: { kind: "icon", name: "message" } },
       ],
     });
     if (key === "hand") void setHand(!handUp);
+    if (key === "record") record.toggle();
     if (key === "invite") void invite();
     if (key === "captions") setCaptions(!session.captions);
     if (key === "chat") openChat();
@@ -508,15 +526,18 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
             <Text variant="title" numberOfLines={1} style={styles.centred}>
               {place}
             </Text>
-            <Text variant="footnote" tone="muted" style={styles.centred}>
-              {session.status === "connecting"
-                ? t("mobile.phoneCall.connecting")
-                : session.status === "reconnecting"
-                  ? t("mobile.phoneCall.reconnecting")
-                  : session.status === "lost"
-                    ? t("call.drop.lost")
-                    : `${callClock(Date.now() - session.startedAt)} · ${t("call.people", { count: tiles.length })}`}
-            </Text>
+            <View style={styles.subline}>
+              <Text variant="footnote" tone="muted" style={styles.centred}>
+                {session.status === "connecting"
+                  ? t("mobile.phoneCall.connecting")
+                  : session.status === "reconnecting"
+                    ? t("mobile.phoneCall.reconnecting")
+                    : session.status === "lost"
+                      ? t("call.drop.lost")
+                      : `${callClock(Date.now() - session.startedAt)} · ${t("call.people", { count: tiles.length })}`}
+              </Text>
+              {isCapturing(recording) ? <RecordingMark startedAt={recording.startedAt} /> : null}
+            </View>
           </View>
           <IconButton icon="members" label={t("call.page.people")} onPress={() => void people()} />
         </View>
@@ -709,6 +730,7 @@ const styles = StyleSheet.create({
   stage: { flex: 1, paddingHorizontal: SPACE[4], gap: SPACE[3] },
   head: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   title: { flex: 1, minWidth: 0 },
+  subline: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: SPACE[3] },
   grid: { flex: 1 },
   gridInner: {
     flexGrow: 1,

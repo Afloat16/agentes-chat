@@ -84,6 +84,7 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   drive: "folder",
   undo: "undo",
   issue: "radio_button_checked",
+  record: "radio_button_checked",
   gitPull: "merge",
   brain: "psychology",
   bolt: "bolt",

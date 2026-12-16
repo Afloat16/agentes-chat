@@ -3425,6 +3425,37 @@
       "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
       "readTranscript": "Transkript lesen"
     },
+    "recording": {
+      "record": "Aufnehmen",
+      "stop": "Aufnahme beenden",
+      "starting": "Aufnahme wird gestartet",
+      "mark": "Aufnahme",
+      "markSaid": "Aufnahme, {{time}}",
+      "confirmTitle": "Diesen Anruf aufnehmen?",
+      "confirmText": "Alle im Anruf werden benachrichtigt und sehen, dass aufgenommen wird. Das Video wird in dieser Unterhaltung gespeichert.",
+      "toast": {
+        "youStarted": "Du hast die Aufnahme gestartet",
+        "started": "{{name}} hat die Aufnahme gestartet",
+        "youStopped": "Du hast die Aufnahme beendet",
+        "stopped": "{{name}} hat die Aufnahme beendet",
+        "stoppedOther": "Aufnahme beendet",
+        "callEnded": "Aufnahme beendet: Der Anruf ist zu Ende",
+        "limit": "Aufnahme beim 3-Stunden-Limit beendet",
+        "noStart": "Die Aufnahme ist nicht gestartet. Versuch es in einer Minute noch einmal.",
+        "recorder": "Aufnahme beendet: Der Rekorder ist ausgefallen. Starte sie erneut, um weiter aufzunehmen.",
+        "disk": "Aufnahme beendet: Auf dem Aufnahmeserver ist kein Platz mehr. Versuch es später noch einmal.",
+        "beingRecorded": "Dieser Anruf wird aufgenommen"
+      },
+      "cardTitle": "Anrufaufnahme",
+      "saving": "Aufnahme wird gespeichert",
+      "download": "Herunterladen",
+      "failed": {
+        "recorder": "Der Rekorder ist ausgefallen, daher gibt es von diesem Anruf kein Video.",
+        "upload": "Das Video konnte nicht im Drive gespeichert werden.",
+        "disk": "Auf dem Aufnahmeserver war kein Platz mehr, daher gibt es von diesem Anruf kein Video.",
+        "storage": "Der Dateispeicher des Workspace hat das Video abgelehnt. Ein Admin kann ihn unter Einstellungen › Speicher prüfen."
+      }
+    },
     "voice": {
       "title": "Stimme und Anrufe",
       "voice": "Stimme",

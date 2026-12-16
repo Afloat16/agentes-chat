@@ -87,6 +87,7 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   drive: { sf: "folder", fill: "folder.fill" },
   undo: { sf: "arrow.uturn.backward" },
   issue: { sf: "smallcircle.filled.circle", fill: "smallcircle.filled.circle.fill" },
+  record: { sf: "record.circle", fill: "record.circle.fill" },
   gitPull: { sf: "arrow.triangle.pull" },
   brain: { sf: "brain", fill: "brain.fill" },
   bolt: { sf: "bolt", fill: "bolt.fill" },

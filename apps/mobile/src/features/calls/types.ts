@@ -35,6 +35,8 @@ export interface CallView {
   participants: CallParticipant[];
   /** The live file an agent in the call works in, on the call's stage (absent from an older server). */
   work?: CallWork | null;
+  /** The recording running on it (`recording.ts`); absent from a server that doesn't record calls. */
+  recording?: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
 }
 
 export interface CallWork {

@@ -3713,6 +3713,37 @@
       "failed": "Nie udało się napisać podsumowania",
       "readTranscript": "Przeczytaj transkrypcję"
     },
+    "recording": {
+      "record": "Nagrywaj",
+      "stop": "Zatrzymaj nagrywanie",
+      "starting": "Uruchamianie nagrywania",
+      "mark": "Nagrywanie",
+      "markSaid": "Nagrywanie, {{time}}",
+      "confirmTitle": "Nagrać tę rozmowę?",
+      "confirmText": "Wszyscy w rozmowie dostaną powiadomienie i zobaczą, że trwa nagrywanie. Wideo zostanie zapisane w tej konwersacji.",
+      "toast": {
+        "youStarted": "Rozpoczęto nagrywanie",
+        "started": "{{name}} rozpoczyna nagrywanie",
+        "youStopped": "Zatrzymano nagrywanie",
+        "stopped": "{{name}} zatrzymuje nagrywanie",
+        "stoppedOther": "Nagrywanie zostało zatrzymane",
+        "callEnded": "Nagrywanie zostało zatrzymane: rozmowa się zakończyła",
+        "limit": "Nagrywanie zostało zatrzymane po osiągnięciu limitu 3 godzin",
+        "noStart": "Nagrywanie się nie rozpoczęło. Spróbuj ponownie za minutę.",
+        "recorder": "Nagrywanie zostało zatrzymane: rejestrator zawiódł. Uruchom je ponownie, aby dalej nagrywać.",
+        "disk": "Nagrywanie zostało zatrzymane: na serwerze nagrań zabrakło miejsca. Spróbuj później.",
+        "beingRecorded": "Ta rozmowa jest nagrywana"
+      },
+      "cardTitle": "Nagranie rozmowy",
+      "saving": "Zapisywanie nagrania",
+      "download": "Pobierz",
+      "failed": {
+        "recorder": "Rejestrator się zatrzymał, więc ta rozmowa nie ma wideo.",
+        "upload": "Nie udało się zapisać wideo w Drive.",
+        "disk": "Na serwerze nagrań zabrakło miejsca, więc ta rozmowa nie ma wideo.",
+        "storage": "Magazyn plików workspace’u odrzucił wideo. Administrator może to sprawdzić w Ustawienia › Magazyn."
+      }
+    },
     "voice": {
       "title": "Głos i rozmowy",
       "voice": "Głos",

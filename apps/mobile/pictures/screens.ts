@@ -966,6 +966,50 @@ const CALLS: Shot[] = [
     `/call/${CALL_STAGE_ID}`,
     "sheet",
   ),
+  inWorld("call-stage-recording")(
+    "Chat",
+    "Call",
+    "Recording: the mark beside the clock",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_STAGE_ID}`,
+    "sheet",
+  ),
+  inWorld("calls-recording-live")(
+    "Chat",
+    "Conversation",
+    "A call recording here, the dot over the composer",
+    main("chat/[channelId].tsx"),
+    `/chat/${DM_ADA_ID}`,
+  ),
+  inWorld("calls-recording-live")(
+    "Chat",
+    "Call",
+    "On and recording, not joined yet",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_LIVE_ID}`,
+    "sheet",
+  ),
+  inWorld("calls-recording-saving")(
+    "Chat",
+    "Conversation",
+    "A call's recording card, saving",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
+  inWorld("calls-recording-ready")(
+    "Chat",
+    "Conversation",
+    "A call's recording card, saved",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
+  inWorld("calls-recording-failed")(
+    "Chat",
+    "Conversation",
+    "A call's recording card, not saved",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
 ];
 
 export const SHOTS: Shot[] = [

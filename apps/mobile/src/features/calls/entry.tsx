@@ -13,6 +13,8 @@ import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { inCall, liveCallIn, offersCall, ringEventOf, type StripMark, stripFaces } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
+import { RecordingDotSaid } from "./RecordingMark";
+import { isCapturing, liveRecordingOf } from "./recording";
 import { callNow, joinCall, useCallSession } from "./session";
 import type { CallView } from "./types";
 
@@ -153,9 +155,12 @@ export function useCallStrip(channelId: string, enabled: boolean) {
     return (
       <View style={[styles.strip, { backgroundColor: colors.raised, borderColor: colors.line }]}>
         <View style={styles.stripWords}>
-          <Text variant="subhead" numberOfLines={2}>
-            {t("mobile.phoneCall.liveHere", { count })}
-          </Text>
+          <View style={styles.stripLine}>
+            {isCapturing(liveRecordingOf(live)) ? <RecordingDotSaid /> : null}
+            <Text variant="subhead" numberOfLines={2} style={styles.stripText}>
+              {t("mobile.phoneCall.liveHere", { count })}
+            </Text>
+          </View>
           <StripFaces call={live} />
         </View>
         <Button
@@ -260,6 +265,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   stripWords: { flex: 1, minWidth: 0, gap: SPACE[2] },
+  stripLine: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
+  stripText: { flex: 1, minWidth: 0 },
   faces: { flexDirection: "row", flexWrap: "wrap", gap: SPACE[3] },
   face: { alignItems: "center" },
   marks: {
