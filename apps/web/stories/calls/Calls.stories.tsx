@@ -1,7 +1,17 @@
 import type { CallRecapCard, CallView, Message } from "@agenteschat/client";
+import {
+  agentClientId,
+  colIds,
+  renameSheet,
+  rowIds,
+  SYSTEM,
+  setValues,
+  sheetIds,
+  sheetLocale,
+} from "@agenteschat/live";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, waitFor, within } from "storybook/test";
-import { type FakeState, seedDm } from "../../test/fake-api";
+import { type FakeState, fakeLiveOf, seedDm } from "../../test/fake-api";
 import { type FakeRoom, fakeMediaRooms, fakeVoiceCalls } from "../../test/fakes/calls";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, goTo, NOW, ORG_ID, screen, serverSays } from "../app";
 import { dialogOpen, onPage, openMenu, press } from "../plays";
@@ -18,6 +28,7 @@ const meta = {
         "calls/CallPage.tsx",
         "calls/CallDock.tsx",
         "calls/CallStage.tsx",
+        "calls/CallWork.tsx",
         "calls/ConversationCall.tsx",
         "calls/RecapCard.tsx",
         "calls/VoiceCallsCard.tsx",
@@ -103,6 +114,86 @@ export const VoiceChannelEmpty: StoryObj = screen(ENG, {
 /** In the call: every tile, Ada speaking with captions, Atlas thinking. */
 export const Stage: StoryObj = screen(ENG, {
   state: standup(speaking),
+  play: async () => press("Join"),
+});
+
+/** The call's view the live-work story gives its file to, once the fake server has the file. */
+let workCall: CallView | null = null;
+
+/**
+ * Live work (B10): Ada edits the forecast in the call, and it takes the stage, following her selection, everyone in a
+ * strip of small tiles under it; she asks the room whether they see it.
+ */
+export const LiveWork: StoryObj = screen(ENG, {
+  state: (s: FakeState) => {
+    const eng = s.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.voice = true;
+    workCall = call(ENG_ID, [ADA_ID, ATLAS_ID], [{ kind: "person", id: "u-joao", state: "in", voice: null }]);
+    s.voiceCalls = fakeVoiceCalls({
+      room: {
+        speaking: [`a:${ADA_ID}`],
+        activity: { [`a:${ADA_ID}`]: "working" },
+        captions: [
+          {
+            id: "w1",
+            speaker: "u:u-maya",
+            text: "Ada, can you add next month to the forecast?",
+            final: true,
+            lang: "en",
+          },
+          {
+            id: "w2",
+            speaker: `a:${ADA_ID}`,
+            text: "Are you seeing it? Next month comes to $22,101 at this quarter's growth.",
+            final: false,
+            lang: "en",
+          },
+        ],
+      },
+      live: [workCall],
+    });
+    return s;
+  },
+  prepare: async (api) => {
+    const live = fakeLiveOf.get(api);
+    if (!live || !workCall) throw new Error("no live fake");
+    const file = await live.addFile(ORG_ID, {
+      kind: "spreadsheet",
+      title: "Q4 forecast",
+      init: (doc) => {
+        const sheet = sheetIds(doc)[0] as string;
+        renameSheet(doc, sheet, "Forecast", SYSTEM);
+        setValues(
+          doc,
+          { sheet, row: 0, col: 0 },
+          [
+            ["Plan", "Seats", "Price", "MRR"],
+            ["Starter", "412", "12", "4944"],
+            ["Team", "238", "29", "6902"],
+            ["Business", "61", "79", "4819"],
+            ["Enterprise", "9", "420", "3780"],
+            ["Total", "720", "", "20445"],
+            ["", "", "", ""],
+            ["Next month", "", "", "22101"],
+          ],
+          sheetLocale("en-US"),
+          SYSTEM,
+        );
+      },
+    });
+    workCall.work = { agentId: ADA_ID, fileId: file.id, kind: "spreadsheet" };
+    const doc = live.server.file(file.id).doc;
+    const sheet = sheetIds(doc)[0] as string;
+    const rows = rowIds(doc, sheet);
+    const cols = colIds(doc, sheet);
+    live.server.setPeer(file.id, agentClientId("run-1", ADA_ID), {
+      user: { kind: "agent", id: ADA_ID },
+      mode: "editing",
+      sel: {
+        sheet: { sheet, r1: rows[7] as string, c1: cols[3] as string, r2: rows[7] as string, c2: cols[3] as string },
+      },
+    });
+  },
   play: async () => press("Join"),
 });
 

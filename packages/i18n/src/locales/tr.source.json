@@ -63837,6 +63837,18 @@
   "call.background.choice.agents-night": {
     "value": "Agents at night"
   },
+  "call.work.label": {
+    "value": "{{name}} working in {{title}}"
+  },
+  "call.work.open": {
+    "value": "Open the file"
+  },
+  "call.work.follow": {
+    "value": "Follow {{name}}"
+  },
+  "call.work.people": {
+    "value": "People in the call"
+  },
   "call.callName": {
     "value": "Call {{name}}"
   },

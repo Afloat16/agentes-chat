@@ -26908,6 +26908,12 @@
         "agents-night": "Agentes de noche"
       }
     },
+    "work": {
+      "label": "{{name}} trabajando en {{title}}",
+      "open": "Abrir el archivo",
+      "follow": "Seguir a {{name}}",
+      "people": "Personas en la llamada"
+    },
     "callName": "Llamar a {{name}}",
     "start": "Iniciar llamada",
     "join": "Unirse",

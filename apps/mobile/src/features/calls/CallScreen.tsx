@@ -1,4 +1,4 @@
-import { useChannelMembers, useChannels } from "@agenteschat/client";
+import { useChannelMembers, useChannels, useStageLinger } from "@agenteschat/client";
 import { fitTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { myCaptionPending } from "@agenteschat/client/lib/call-room";
@@ -39,6 +39,7 @@ import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne, showActionSheet } from "../shared/PickerSheet";
+import { CallWorkView, useStageWork } from "./CallWork";
 import { useCallPlace, useJoinCall } from "./entry";
 import {
   callClock,
@@ -72,6 +73,9 @@ import {
   useCallSession,
 } from "./session";
 import type { CallView } from "./types";
+
+/** A tile in the people's strip under live work: room for the face, the name and the ring. */
+const STRIP_TILE = 88;
 
 /** A caption line's face: the height of its first line, so the words start level with it. */
 const CAPTION_FACE = 20;
@@ -294,6 +298,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
+  const work = useStageWork(useStageLinger(call));
   // The tiles as big as the stage allows, six at most: a "+N" tile stands for the rest.
   const { shown, more } = useMemo(() => stageTiles(tiles), [tiles]);
   const tileWidth =
@@ -473,6 +478,22 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
     const ok = await setCamera(!session.camera);
     if (ok === false) toast({ title: t("mobile.phoneCall.cameraBlocked"), icon: "x" });
   };
+  const tileOf = (tile: Tile, size: number) => (
+    <CallTile
+      key={tile.identity}
+      t={t}
+      tile={tile}
+      width={size}
+      face={session.faces[tile.identity]}
+      viewer={session.me}
+      still={reduced}
+      dropped={callDropOf(session.status)}
+      silenced={session.silenced.includes(tile.identity)}
+      onCapped={setTipFor}
+      onMenu={() => tileMenu(tile)}
+      onWatch={(agentId) => router.push(`/computer/${agentId}`)}
+    />
+  );
   const tipName = tipFor ? (dir.anyAgent(tipFor)?.name ?? "") : "";
   const backOn = new Intl.DateTimeFormat(i18n.language, { month: "long", day: "numeric", timeZone: "UTC" }).format(
     voiceBackOn(new Date()),
@@ -527,51 +548,50 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
             {t("mobile.phoneCall.micBlocked")}
           </Notice>
         ) : null}
-        <ScrollView
-          style={styles.grid}
-          contentContainerStyle={styles.gridInner}
-          onLayout={(e) =>
-            setBox({
-              width: Math.round(e.nativeEvent.layout.width),
-              height: Math.round(e.nativeEvent.layout.height),
-            })
-          }
-          showsVerticalScrollIndicator={false}
-        >
-          {tileWidth > 0
-            ? shown.map((tile) => (
-                <CallTile
-                  key={tile.identity}
-                  t={t}
-                  tile={tile}
-                  width={tileWidth}
-                  face={session.faces[tile.identity]}
-                  viewer={session.me}
-                  still={reduced}
-                  dropped={callDropOf(session.status)}
-                  silenced={session.silenced.includes(tile.identity)}
-                  onCapped={setTipFor}
-                  onMenu={() => tileMenu(tile)}
-                  onWatch={(agentId) => router.push(`/computer/${agentId}`)}
-                />
-              ))
-            : null}
-          {tileWidth > 0 && more.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("call.page.more", { count: more.length })}
-              onPress={() => void people()}
-              style={[styles.moreTile, { width: tileWidth, height: tileWidth, backgroundColor: colors.raised }]}
+        {work ? (
+          // Live work on top, the people in a strip under it.
+          <>
+            <CallWorkView work={work} />
+            <ScrollView
+              horizontal
+              style={styles.strip}
+              contentContainerStyle={styles.stripInner}
+              showsHorizontalScrollIndicator={false}
+              accessibilityLabel={t("call.work.people")}
             >
-              <View style={styles.moreFaces}>
-                {more.slice(0, 3).map((x) => (
-                  <Face key={x.identity} who={{ type: x.kind, id: x.id }} size={MORE_FACE} live={false} />
-                ))}
-              </View>
-              <Text variant="title">+{more.length}</Text>
-            </Pressable>
-          ) : null}
-        </ScrollView>
+              {tiles.map((tile) => tileOf(tile, STRIP_TILE))}
+            </ScrollView>
+          </>
+        ) : (
+          <ScrollView
+            style={styles.grid}
+            contentContainerStyle={styles.gridInner}
+            onLayout={(e) =>
+              setBox({
+                width: Math.round(e.nativeEvent.layout.width),
+                height: Math.round(e.nativeEvent.layout.height),
+              })
+            }
+            showsVerticalScrollIndicator={false}
+          >
+            {tileWidth > 0 ? shown.map((tile) => tileOf(tile, tileWidth)) : null}
+            {tileWidth > 0 && more.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("call.page.more", { count: more.length })}
+                onPress={() => void people()}
+                style={[styles.moreTile, { width: tileWidth, height: tileWidth, backgroundColor: colors.raised }]}
+              >
+                <View style={styles.moreFaces}>
+                  {more.slice(0, 3).map((x) => (
+                    <Face key={x.identity} who={{ type: x.kind, id: x.id }} size={MORE_FACE} live={false} />
+                  ))}
+                </View>
+                <Text variant="title">+{more.length}</Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        )}
         {captionsShown ? (
           // About four lines, the newest at the bottom; it follows the newest unless the person scrolled up to read.
           <ScrollView
@@ -700,6 +720,8 @@ const styles = StyleSheet.create({
   },
   moreTile: { borderRadius: SPACE[4], alignItems: "center", justifyContent: "center", gap: SPACE[2] },
   moreFaces: { flexDirection: "row", gap: SPACE[1] },
+  strip: { flexGrow: 0 },
+  stripInner: { flexDirection: "row", gap: SPACE[2] },
   captions: { flexGrow: 0, maxHeight: SPACE[8] * 4, borderRadius: SPACE[3] },
   captionsInner: { padding: SPACE[3], gap: SPACE[2] },
   captionLine: { flexDirection: "row", alignItems: "flex-start", gap: SPACE[2] },

@@ -15,6 +15,7 @@ import {
 import { agents } from "./agents";
 import { users } from "./auth";
 import { channels } from "./chat";
+import { artifacts } from "./storage";
 import { organizations } from "./tenancy";
 
 /**
@@ -44,6 +45,12 @@ export const calls = pgTable(
     /** An agent was in it at some point: only then is there a transcript and a recap. */
     hadAgent: boolean().notNull().default(false),
     recapMessageId: uuid(),
+    /**
+     * The live file on the call's stage: the one an agent in the call came into last, everyone following it there.
+     * Cleared when that agent leaves the file or the call.
+     */
+    stageAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    stageFileId: uuid().references(() => artifacts.id, { onDelete: "set null" }),
   },
   (t) => [
     uniqueIndex("calls_one_live").on(t.channelId).where(sql`${t.state} = 'live'`),

@@ -25628,6 +25628,12 @@
         "agents-night": "夜晚的智能体"
       }
     },
+    "work": {
+      "label": "{{name}} 正在编辑 {{title}}",
+      "open": "打开文件",
+      "follow": "跟随 {{name}}",
+      "people": "通话中的人"
+    },
     "callName": "呼叫 {{name}}",
     "start": "发起通话",
     "join": "加入",

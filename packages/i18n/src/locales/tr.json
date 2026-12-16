@@ -26143,6 +26143,12 @@
         "agents-night": "Gece ajanları"
       }
     },
+    "work": {
+      "label": "{{name}}, {{title}} üzerinde çalışıyor",
+      "open": "Dosyayı aç",
+      "follow": "{{name}} takip et",
+      "people": "Aramadaki kişiler"
+    },
     "callName": "{{name}} adlı kişiyi ara",
     "start": "Arama başlat",
     "join": "Katıl",

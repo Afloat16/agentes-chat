@@ -26406,6 +26406,12 @@
         "agents-night": "Agents bij nacht"
       }
     },
+    "work": {
+      "label": "{{name}} werkt in {{title}}",
+      "open": "Bestand openen",
+      "follow": "{{name}} volgen",
+      "people": "Mensen in het gesprek"
+    },
     "callName": "{{name}} bellen",
     "start": "Gesprek starten",
     "join": "Deelnemen",

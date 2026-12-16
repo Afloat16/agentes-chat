@@ -27059,6 +27059,12 @@
         "agents-night": "Agents de nuit"
       }
     },
+    "work": {
+      "label": "{{name}} travaille dans {{title}}",
+      "open": "Ouvrir le fichier",
+      "follow": "Suivre {{name}}",
+      "people": "Personnes dans l'appel"
+    },
     "callName": "Appeler {{name}}",
     "start": "Démarrer un appel",
     "join": "Rejoindre",

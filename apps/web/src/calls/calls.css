@@ -194,6 +194,65 @@
   margin-inline-start: var(--space-2);
 }
 
+/*
+ * Live work on the stage (an agent's file, following its cursor): the file takes the stage's whole width and most of
+ * its height, the people a strip of small tiles under it, as on the phone.
+ */
+.call-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* Tall enough to read a sheet over the conversation: a call with a page of its own gives it the rest. */
+  flex: 1 1 auto;
+  height: 60dvh;
+  min-height: calc(var(--space-8) * 8);
+}
+
+.call-work__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.call-work__title {
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.call-work__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* The file's own page, framed as a tile is: its edge ring, its corners. */
+.call-work__file {
+  overflow: hidden;
+  border-radius: var(--radius-section);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.call-stage__strip {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.call-stage__strip::-webkit-scrollbar {
+  display: none;
+}
+
+.call-stage__strip > .call-tile-slot {
+  flex: none;
+  width: calc(var(--space-8) * 6);
+}
+
 .call-tile-slot {
   position: relative;
   display: grid;

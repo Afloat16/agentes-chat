@@ -25443,6 +25443,12 @@
         "agents-night": "夜のエージェント"
       }
     },
+    "work": {
+      "label": "{{name}}が{{title}}で作業中",
+      "open": "ファイルを開く",
+      "follow": "{{name}}をフォロー",
+      "people": "通話中の参加者"
+    },
     "callName": "{{name}}に電話",
     "start": "通話を開始",
     "join": "参加",

@@ -27788,6 +27788,12 @@
         "agents-night": "Agenci nocą"
       }
     },
+    "work": {
+      "label": "{{name}} pracuje w pliku {{title}}",
+      "open": "Otwórz plik",
+      "follow": "Śledź: {{name}}",
+      "people": "Osoby w rozmowie"
+    },
     "callName": "Zadzwoń: {{name}}",
     "start": "Rozpocznij rozmowę",
     "join": "Dołącz",

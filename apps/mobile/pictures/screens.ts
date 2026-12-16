@@ -958,6 +958,14 @@ const CALLS: Shot[] = [
     `/call/${CALL_STAGE_ID}`,
     "sheet",
   ),
+  inWorld("call-work")(
+    "Chat",
+    "Call",
+    "Live work: Ada's sheet on top, the people under it",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_STAGE_ID}`,
+    "sheet",
+  ),
 ];
 
 export const SHOTS: Shot[] = [

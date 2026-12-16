@@ -25547,6 +25547,12 @@
         "agents-night": "Agen di malam hari"
       }
     },
+    "work": {
+      "label": "{{name}} bekerja di {{title}}",
+      "open": "Buka file",
+      "follow": "Ikuti {{name}}",
+      "people": "Orang dalam panggilan"
+    },
     "callName": "Telepon {{name}}",
     "start": "Mulai panggilan",
     "join": "Gabung",

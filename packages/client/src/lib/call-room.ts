@@ -113,3 +113,12 @@ export const handComesDown = (hand: number | null, speakingSince: number | null,
  */
 export const takenOut = (call: Pick<CallView, "participants">, me: string) =>
   !call.participants.some((p) => callIdentity(p.kind, p.id) === me && (p.state === "in" || p.state === "joining"));
+
+/** An agent's own presence in the live file on the call's stage: the one editing first, else the one looking. */
+export function stageAgentPeer<P extends { user: { kind: string; id: string }; state: { mode?: string } }>(
+  peers: readonly P[],
+  agentId: string,
+): P | null {
+  const its = peers.filter((p) => p.user.kind === "agent" && p.user.id === agentId);
+  return its.find((p) => p.state.mode === "editing") ?? its[0] ?? null;
+}

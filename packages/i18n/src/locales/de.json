@@ -26227,6 +26227,12 @@
         "agents-night": "Agenten bei Nacht"
       }
     },
+    "work": {
+      "label": "{{name}} arbeitet in {{title}}",
+      "open": "Datei öffnen",
+      "follow": "{{name}} folgen",
+      "people": "Personen im Anruf"
+    },
     "callName": "{{name}} anrufen",
     "start": "Anruf starten",
     "join": "Beitreten",

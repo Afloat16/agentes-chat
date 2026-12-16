@@ -5,6 +5,7 @@ import {
   useChannels,
   useInviteAgentToCall,
   useInvitePersonToCall,
+  useStageLinger,
 } from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
 import { capTiles, fitTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
@@ -30,17 +31,23 @@ import {
   useNow,
 } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
-import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
+import { FilePanelContext } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import { BackgroundPicker } from "./BackgroundPicker";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
+import { useOpenConversation } from "./conversation";
 import { backgroundsSupported, screenShareSupported } from "./media";
+import { useStageWork } from "./stage-work";
+
+/** An agent's live file on the stage: its editors load only when work comes on. */
+const CallWorkView = lazy(() => import("./CallWork"));
 
 /** "3:12" since the call started, ticking. */
 export function CallClock({ since }: { since: string | null }) {
@@ -474,19 +481,55 @@ function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => voi
   );
 }
 
-/** The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. */
+/** Under an agent's live work, the people in a strip of small tiles: face, name, ring and hand, no chip. */
+function WorkStrip({ channelId }: { channelId: string }) {
+  const { t } = useTranslation();
+  const { members, joining } = useStageMembers(channelId);
+  const me = useOrg().me.user.id;
+  const back = useVoiceBackOn();
+  return (
+    <section className="call-stage__strip" data-call-tiles aria-label={t("call.work.people")}>
+      {members.map((m) => (
+        <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} small />
+      ))}
+      {joining.map((m) => (
+        <CallTile key={m.identity} member={m} joining voiceBackOn={back} small />
+      ))}
+    </section>
+  );
+}
+
+/**
+ * The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. An agent's
+ * live file takes the stage while it works on it, the people a strip under it.
+ */
 export function CallStage({ channelId, onMore }: { channelId: string; onMore?: () => void }) {
   const { t } = useTranslation();
   const status = useCallState((s) => s.status);
+  const { org } = useOrg();
+  const work = useStageWork(useStageLinger(useChannelCall(org.id, channelId)));
+  const openConversation = useOpenConversation();
   return (
-    <section className="call-stage" aria-label={t("call.stage")}>
+    <section className="call-stage" aria-label={t("call.stage")} data-work={work ? "" : undefined}>
       {status === "connecting" && (
         <p className="call-stage__status" role="status">
           {t("call.connecting")}
         </p>
       )}
       <CallDrop />
-      <CallGrid channelId={channelId} onMore={onMore} />
+      {work ? (
+        <>
+          {/* Open the file goes back to the conversation, the file beside it. */}
+          <FilePanelContext.Provider value={(fileId) => openConversation(channelId, fileId)}>
+            <Suspense fallback={<div className="call-work" />}>
+              <CallWorkView work={work} />
+            </Suspense>
+          </FilePanelContext.Provider>
+          <WorkStrip channelId={channelId} />
+        </>
+      ) : (
+        <CallGrid channelId={channelId} onMore={onMore} />
+      )}
       <CallCaptions />
       <CallControls />
     </section>

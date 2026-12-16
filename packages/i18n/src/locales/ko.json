@@ -25435,6 +25435,12 @@
         "agents-night": "밤의 에이전트"
       }
     },
+    "work": {
+      "label": "{{name}} 님이 {{title}}에서 작업 중",
+      "open": "파일 열기",
+      "follow": "{{name}} 따라가기",
+      "people": "통화 중인 사람"
+    },
     "callName": "{{name}}에게 전화하기",
     "start": "통화 시작",
     "join": "참여",

@@ -33,6 +33,14 @@ export interface CallView {
   endedAt: string | null;
   endReason: string | null;
   participants: CallParticipant[];
+  /** The live file an agent in the call works in, on the call's stage (absent from an older server). */
+  work?: CallWork | null;
+}
+
+export interface CallWork {
+  agentId: string;
+  fileId: string;
+  kind: "spreadsheet" | "slides" | "canvas" | "document";
 }
 
 /** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */
