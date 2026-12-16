@@ -75,7 +75,7 @@
         "required": ["events"]
       },
       "VoiceEvent": {
-        "oneOf": [
+        "anyOf": [
           {
             "type": "object",
             "properties": {
@@ -250,6 +250,71 @@
               }
             },
             "required": ["id", "type", "callId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["recording"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "recordingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["recording", "uploaded", "failed"]
+              },
+              "at": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "`recording`: when filming began."
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5000000000
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "contentType": {
+                "type": "string",
+                "enum": ["video/mp4"]
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["no_start", "recorder", "upload", "disk"]
+              }
+            },
+            "required": ["id", "type", "callId", "recordingId", "state"],
+            "description": "A recording the service films: `recording` once filming began, `uploaded` once the video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back."
           }
         ]
       },
@@ -274,9 +339,13 @@
               "title": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "recording": {
+                "type": "boolean",
+                "description": "The call is being filmed now; everyone in it was told."
               }
             },
-            "required": ["orgId", "channelId", "kind", "title"]
+            "required": ["orgId", "channelId", "kind", "title", "recording"]
           },
           "agent": {
             "type": "object",
@@ -457,6 +526,46 @@
           }
         },
         "required": ["callId", "agentId", "text"]
+      },
+      "VoiceRecordingUploadUrl": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "method": {
+            "type": "string",
+            "enum": ["PUT"]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Send these headers as they are."
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": ["url", "method", "headers", "expiresAt"]
+      },
+      "VoiceRecordingUpload": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000000000
+          },
+          "contentType": {
+            "type": "string",
+            "enum": ["video/mp4"]
+          }
+        },
+        "required": ["size", "contentType"]
       }
     },
     "parameters": {}
@@ -807,6 +916,96 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VoicePosted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bridge token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`call.agent_not_in`, `call.speaker`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such call (`call.not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call ended (`call.ended`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/recordings/{recordingId}/upload": {
+      "post": {
+        "tags": ["Voice"],
+        "summary": "Where to put a recording's video: one presigned PUT straight to the workspace's bucket",
+        "description": "Valid for an hour; asking again signs the same key. 409 `recording.not_uploading` once the recording is ready or failed, `storage.full` when the workspace has no room for it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "recordingId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceRecordingUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceRecordingUploadUrl"
                 }
               }
             }

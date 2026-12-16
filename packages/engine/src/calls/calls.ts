@@ -626,6 +626,8 @@ export async function endCall(
 ): Promise<boolean> {
   const { db } = deps;
   const now = nowOf(deps);
+  // While everyone is still in it, so they hear why it stopped; its card posts before the recap, which links it.
+  await stopCallRecording(deps as CallsDeps, callId, "call_ended").catch(() => {});
   const ended = await db.transaction(async (tx) => {
     const [call] = await tx
       .update(calls)
@@ -656,8 +658,6 @@ export async function endCall(
   });
   if (!ended) return false;
   deps.wake?.();
-  // Before the recap, so its card links the recording.
-  await stopCallRecording(deps as CallsDeps, callId, "call_ended").catch(() => {});
   // The recap's card shows at once, "writing", before the room closes and its last words come in.
   if (ended.call.hadAgent) await openCallRecap(deps, callId).catch(() => null);
   await deps.voice.endCall(ended.call.orgId, callId).catch(() => "gone");

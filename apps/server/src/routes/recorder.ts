@@ -1,5 +1,12 @@
 import { channelTopic, recorderTopic } from "@agenteschat/adapters";
-import { avatarFile, type CallsEngine, listMembers, NotFoundError, recorderAuth, recorderSession } from "@agenteschat/engine";
+import {
+  avatarFile,
+  type CallsEngine,
+  listMembers,
+  NotFoundError,
+  recorderAuth,
+  recorderSession,
+} from "@agenteschat/engine";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";

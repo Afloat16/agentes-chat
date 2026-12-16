@@ -5,12 +5,7 @@ import { serverText } from "@agenteschat/i18n";
 import { createFileArtifactFromBlob } from "../artifacts";
 import { safeEqual } from "../crypto";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
-import {
-  publishChannelEvent,
-  publishMessageCreated,
-  publishRecorderEvent,
-  publishUserEvent,
-} from "../events";
+import { publishChannelEvent, publishMessageCreated, publishRecorderEvent, publishUserEvent } from "../events";
 import { assertStorageRoom } from "../limits";
 import { insertMessage, messageView } from "../messages";
 import { can } from "../organizations";
@@ -193,7 +188,9 @@ export async function startRecording(
     .returning();
   if (!row) {
     const live = await liveRecordingOf(db, call.id);
-    throw new ConflictError("This call is already being recorded", "recording.already", { recordingId: live?.id ?? null });
+    throw new ConflictError("This call is already being recorded", "recording.already", {
+      recordingId: live?.id ?? null,
+    });
   }
   const answer = await deps.voice
     .startRecording(orgId, call.id, {
@@ -285,7 +282,14 @@ async function endRecording(
   await deps.voice.stopRecording(call.orgId, call.id, row.id).catch(() => "gone");
   if (filmed) {
     await postRecordingCard(deps, call, ended);
-    await tell(deps, call, ended, failed ? "failed" : "stopped", failed ? null : end.by, failed ? end.fail : end.reason);
+    await tell(
+      deps,
+      call,
+      ended,
+      failed ? "failed" : "stopped",
+      failed ? null : end.by,
+      failed ? end.fail : end.reason,
+    );
   } else if (failed && ended.startedByUserId) {
     // Nobody else heard it start: only who asked learns it didn't.
     await tell(deps, call, ended, "failed", null, end.fail, [ended.startedByUserId]);

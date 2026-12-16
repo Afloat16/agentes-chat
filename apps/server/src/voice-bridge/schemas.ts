@@ -51,7 +51,10 @@ const Recording = z
     state: z.enum(["recording", "uploaded", "failed"]),
     at: Iso.optional().openapi({ description: "`recording`: when filming began." }),
     size: z.number().int().min(1).max(5_000_000_000).optional(),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     durationMs: z.number().int().min(0).max(2_147_483_647).optional(),
     width: z.number().int().min(1).max(8192).optional(),
     height: z.number().int().min(1).max(8192).optional(),
