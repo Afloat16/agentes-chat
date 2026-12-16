@@ -179,6 +179,7 @@ function Join({ call }: { call: CallView }) {
   const place = useCallPlace(call.channelId);
   const { join, pending } = useJoinCall();
   const count = call.participants.filter((p) => p.state === "in").length;
+  const recording = liveRecordingOf(call);
   return (
     <SheetSurface>
       <View style={styles.centre}>
@@ -188,6 +189,7 @@ function Join({ call }: { call: CallView }) {
         <Text variant="callout" tone="muted" style={styles.centred}>
           {t("mobile.phoneCall.liveHere", { count })}
         </Text>
+        {isCapturing(recording) ? <RecordingMark startedAt={recording.startedAt} /> : null}
         <Button
           variant="primary"
           wide
@@ -304,7 +306,16 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
               },
             ]
           : []),
-        { key: "record", label: record.label, leading: { kind: "icon", name: "record" }, disabled: record.busy },
+        ...(record.shown
+          ? [
+              {
+                key: "record",
+                label: record.label,
+                leading: { kind: "icon" as const, name: "record" as const },
+                disabled: record.busy,
+              },
+            ]
+          : []),
         { key: "chat", label: t("mobile.phoneCall.openChat"), leading: { kind: "icon", name: "message" } },
       ],
     });

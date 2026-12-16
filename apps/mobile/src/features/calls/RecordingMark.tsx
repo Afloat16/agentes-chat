@@ -1,7 +1,7 @@
 import { ApiError, createRequester, enc } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { playSound, type SoundName } from "@agenteschat/client/lib/sounds";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -22,7 +22,7 @@ import { SPACE } from "@/ui/rhythm";
 import { confirmAction } from "../settings/parts";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { callClock } from "./logic";
-import { callKeys } from "./queries";
+import { callKeys, useCalls } from "./queries";
 import {
   type CallRecordingView,
   isCapturing,
@@ -73,10 +73,15 @@ export function RecordingDot({ size = DOT }: { size?: number }) {
 
 /**
  * "● Recording 2:03" while a call records: on the call's stage, on its clock's line, so the stage never moves as it
- * starts. Its clock is redrawn by the screen's own second tick; tabular figures keep its width as it counts.
+ * starts, and on the call's sheet before joining. Tabular figures keep its width as its clock counts.
  */
 export function RecordingMark({ startedAt }: { startedAt: string }) {
   const { t } = useTranslation();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const time = callClock(Math.max(0, Date.now() - Date.parse(startedAt)));
   return (
     <View accessible accessibilityLabel={t("mobile.phoneCall.recording.markSaid", { time })} style={styles.mark}>
@@ -163,8 +168,9 @@ export function useRecordingJoinNotice(session: CallSession, call: CallView | un
 }
 
 /**
- * Record and Stop recording for the call's "More": the first start on this phone asks first (everyone is told), and
- * while a start or stop is on its way, or the recorder is getting ready, the choice is shown but can't be pressed.
+ * Record and Stop recording for the call's "More", where the server records calls (`GET …/calls/available` says
+ * `recording: true`) or one already runs: the first start on this phone asks first (everyone is told), and while a
+ * start or stop is on its way, or the recorder is getting ready, the choice is shown but can't be pressed.
  */
 export function useRecordingControl(session: CallSession, call: CallView | undefined) {
   const { t, i18n } = useTranslation();
@@ -172,6 +178,16 @@ export function useRecordingControl(session: CallSession, call: CallView | undef
   const toast = useToast();
   const qc = useQueryClient();
   const orgId = useOrgId();
+  const calls = useCalls();
+  // The same read as `useCallsAvailable`, its answer's `recording` part.
+  const records = useQuery({
+    queryKey: callKeys.available(orgId),
+    queryFn: () => calls.available(orgId),
+    staleTime: 60_000,
+    retry: false,
+    meta: { quiet: true },
+    select: (a) => (a as { recording?: unknown }).recording === true,
+  }).data;
   const [pending, setPending] = useState(false);
   const live = liveRecordingOf(call);
   const key = callKeys.call(orgId, session.callId);
@@ -217,6 +233,7 @@ export function useRecordingControl(session: CallSession, call: CallView | undef
   };
   const starting = live?.state === "starting";
   return {
+    shown: records === true || live !== null,
     label: t(
       starting
         ? "mobile.phoneCall.recording.starting"

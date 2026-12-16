@@ -960,6 +960,14 @@ const CALLS: Shot[] = [
     main("chat/[channelId].tsx"),
     `/chat/${DM_ADA_ID}`,
   ),
+  inWorld("calls-recording-live")(
+    "Chat",
+    "Call",
+    "On and recording, not joined yet",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_LIVE_ID}`,
+    "sheet",
+  ),
   inWorld("calls-recording-saving")(
     "Chat",
     "Conversation",
