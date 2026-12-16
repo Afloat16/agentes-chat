@@ -21747,6 +21747,8 @@
     "opening": "여는 중…",
     "failed": "지금은 열 수 없어요. 잠시 후 다시 시도하세요.",
     "adminsOnly": "워크스페이스의 agentes.chat 요금제는 소유자와 관리자만 관리할 수 있어요.",
+    "platformAiRefused": "AI의 작은 판단이 실패하고 있어요. 이 워크스페이스는 이번 달 플랫폼 AI를 다 썼고, AI 키가 {{name}}을(를) 거부했어요. 요금제와 결제에서 플랫폼 AI를 늘리거나 키에서 {{name}}을(를) 허용하세요.",
+    "platformAiRefusedPhone": "AI의 작은 판단이 실패하고 있어요. 이 워크스페이스는 이번 달 플랫폼 AI를 다 썼고, AI 키가 {{name}}을(를) 거부했어요. 키에서 {{name}}을(를) 허용하세요.",
     "seeOptions": "옵션 보기",
     "plan": "요금제",
     "planMonth": "{{plan}}, 월간",

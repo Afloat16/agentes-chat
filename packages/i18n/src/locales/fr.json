@@ -23178,6 +23178,8 @@
     "opening": "Ouverture…",
     "failed": "Impossible de l'ouvrir pour le moment. Réessayez dans un instant.",
     "adminsOnly": "Seuls les propriétaires et admins de l'espace de travail gèrent son abonnement agentes.chat.",
+    "platformAiRefused": "Les petites décisions de l'IA échouent : cet espace de travail a utilisé son IA de la plateforme du mois et votre clé d'IA a refusé {{name}}. Augmentez l'IA de la plateforme dans Abonnement et facturation ou autorisez {{name}} sur votre clé.",
+    "platformAiRefusedPhone": "Les petites décisions de l'IA échouent : cet espace de travail a utilisé son IA de la plateforme du mois et votre clé d'IA a refusé {{name}}. Autorisez {{name}} sur votre clé.",
     "seeOptions": "Voir les options",
     "plan": "Abonnement",
     "planMonth": "{{plan}}, au mois",

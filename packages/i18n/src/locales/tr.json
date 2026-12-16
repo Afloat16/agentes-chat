@@ -22385,6 +22385,8 @@
     "opening": "Açılıyor…",
     "failed": "Şu anda açılamadı. Birazdan tekrar deneyin.",
     "adminsOnly": "Çalışma alanının agentes.chat planını yalnızca sahipleri ve yöneticileri yönetir.",
+    "platformAiRefused": "Küçük yapay zekâ kararları başarısız oluyor: bu çalışma alanı bu ayın platform yapay zekâsını kullandı ve yapay zekâ anahtarınız {{name}} modelini reddetti. Plan ve faturalandırma bölümünden platform yapay zekâsını artırın ya da anahtarınızda {{name}} modeline izin verin.",
+    "platformAiRefusedPhone": "Küçük yapay zekâ kararları başarısız oluyor: bu çalışma alanı bu ayın platform yapay zekâsını kullandı ve yapay zekâ anahtarınız {{name}} modelini reddetti. Anahtarınızda {{name}} modeline izin verin.",
     "seeOptions": "Seçenekleri gör",
     "plan": "Plan",
     "planMonth": "{{plan}}, aylık",

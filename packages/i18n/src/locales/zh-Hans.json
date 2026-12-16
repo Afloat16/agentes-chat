@@ -21879,6 +21879,8 @@
     "opening": "正在打开…",
     "failed": "暂时无法打开，请稍后再试。",
     "adminsOnly": "只有工作区的所有者和管理员可以管理 agentes.chat 套餐。",
+    "platformAiRefused": "AI 的小决策正在失败：此工作区已用完本月的平台 AI，你的 AI 密钥拒绝了 {{name}}。请在套餐和账单中提高平台 AI，或在密钥上允许 {{name}}。",
+    "platformAiRefusedPhone": "AI 的小决策正在失败：此工作区已用完本月的平台 AI，你的 AI 密钥拒绝了 {{name}}。请在密钥上允许 {{name}}。",
     "seeOptions": "查看选项",
     "plan": "套餐",
     "planMonth": "{{plan}}，按月付费",

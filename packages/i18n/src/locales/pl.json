@@ -23859,6 +23859,8 @@
     "opening": "Otwieranie…",
     "failed": "Nie udało się teraz otworzyć. Spróbuj ponownie za chwilę.",
     "adminsOnly": "Planem agentes.chat zarządzają tylko właściciele i administratorzy przestrzeni roboczej.",
+    "platformAiRefused": "Drobne decyzje AI się nie udają: ta przestrzeń robocza wykorzystała AI platformy na ten miesiąc, a twój klucz AI odrzucił {{name}}. Zwiększ AI platformy w sekcji Plan i płatności albo zezwól na {{name}} w swoim kluczu.",
+    "platformAiRefusedPhone": "Drobne decyzje AI się nie udają: ta przestrzeń robocza wykorzystała AI platformy na ten miesiąc, a twój klucz AI odrzucił {{name}}. Zezwól na {{name}} w swoim kluczu.",
     "seeOptions": "Zobacz opcje",
     "plan": "Plan",
     "planMonth": "{{plan}}, miesięczny",
