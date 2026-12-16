@@ -6,7 +6,11 @@
 
 import { withoutTrailingSlashes } from "./product-analytics";
 
-export type VoiceServiceConfig = { calls: "off" | "on"; orgs: "all" | string[] };
+/** `recording`: whether it can film calls (absent: no). */
+export type VoiceServiceConfig = { calls: "off" | "on"; orgs: "all" | string[]; recording?: "on" | "off" };
+
+/** What the service needs to film a call: the hidden viewer's page and its secret, and the longest it may run. */
+export type VoiceRecordingStart = { recordingId: string; viewUrl: string; token: string; maxMs: number };
 
 /** What an app needs to join a call's room. `expiresAt` is ISO time. */
 export type VoiceJoin = { url: string; token: string; expiresAt: string };
@@ -55,10 +59,15 @@ export interface VoiceService {
     input: {
       identity: string;
       name: string;
-      kind: "person";
+      /** `recorder`: a hidden viewer that only receives (identity `r:<recordingId>`). */
+      kind: "person" | "recorder";
       publish: { audio: boolean; video: boolean; screen: boolean };
     },
   ): Promise<VoiceJoin>;
+  /** Starts filming the call. `busy`: it films as many calls as it can now. */
+  startRecording(orgId: string, callId: string, input: VoiceRecordingStart): Promise<"starting" | "busy">;
+  /** Stops filming and uploads what it has; safe twice. `gone`: it had no such recording. */
+  stopRecording(orgId: string, callId: string, recordingId: string): Promise<"stopping" | "gone">;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
   /** Speaks a finished run's reply in the call when the room goes quiet. */
@@ -149,6 +158,18 @@ export function createVoiceService(options: {
       if (!res.ok) throw new VoiceServiceError(`voice service end call: ${res.status}`, res.status);
       return "ended";
     },
+    async startRecording(orgId, callId, input) {
+      const res = await send("POST", `${call(callId)}/recordings`, { orgId, body: input });
+      if (res.status === 409) return "busy";
+      if (!res.ok) throw new VoiceServiceError(`voice service start recording: ${res.status}`, res.status);
+      return "starting";
+    },
+    async stopRecording(orgId, callId, recordingId) {
+      const res = await send("DELETE", `${call(callId)}/recordings/${encodeURIComponent(recordingId)}`, { orgId });
+      if (res.status === 404) return "gone";
+      if (!res.ok) throw new VoiceServiceError(`voice service stop recording: ${res.status}`, res.status);
+      return "stopping";
+    },
     voices: () => json("GET", "/v1/voices"),
     async preview(voiceId, lang) {
       const res = await send(
@@ -174,12 +195,16 @@ export type FakeVoiceService = VoiceService & {
   rooms: Set<string>;
   agentsIn: Map<string, Set<string>>;
   said: { callId: string; agentId: string; text: string }[];
-  tokens: { callId: string; identity: string }[];
+  tokens: { callId: string; identity: string; kind: "person" | "recorder" }[];
+  /** What `startRecording` answers from now on. */
+  setRecordingAnswer(answer: "starting" | "busy"): void;
+  recordings: (VoiceRecordingStart & { callId: string; stopped: boolean })[];
 };
 
 /** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
 export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): FakeVoiceService {
-  let config: VoiceServiceConfig = { calls: "on", orgs: "all", ...initial };
+  let config: VoiceServiceConfig = { calls: "on", orgs: "all", recording: "on", ...initial };
+  let recordingAnswer: "starting" | "busy" = "starting";
   let answer: Omit<VoiceAgentAnswer, "voiceId"> = { state: "joined", voice: "on" };
   const words: VoiceWord[] = [
     { id: "v1", word: "clear" },
@@ -191,6 +216,10 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     agentsIn: new Map(),
     said: [],
     tokens: [],
+    recordings: [],
+    setRecordingAnswer: (next) => {
+      recordingAnswer = next;
+    },
     setConfig: (next) => {
       config = next;
     },
@@ -205,7 +234,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     },
     async token(_orgId, callId, input) {
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
-      fake.tokens.push({ callId, identity: input.identity });
+      fake.tokens.push({ callId, identity: input.identity, kind: input.kind });
       return {
         url: "wss://media.example.com",
         token: `fake-token-${callId}-${input.identity}`,
@@ -223,6 +252,17 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     },
     async say(_orgId, callId, agentId, text) {
       fake.said.push({ callId, agentId, text });
+    },
+    async startRecording(_orgId, callId, input) {
+      if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
+      if (recordingAnswer === "starting") fake.recordings.push({ ...input, callId, stopped: false });
+      return recordingAnswer;
+    },
+    async stopRecording(_orgId, _callId, recordingId) {
+      const r = fake.recordings.find((x) => x.recordingId === recordingId);
+      if (!r) return "gone";
+      r.stopped = true;
+      return "stopping";
     },
     hasCall: async (_orgId, callId) => fake.rooms.has(callId),
     async endCall(_orgId, callId) {

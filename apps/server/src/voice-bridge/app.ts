@@ -1,6 +1,7 @@
 import {
   applyVoiceEvents,
   type CallsEngine,
+  recordingUpload,
   safeEqual,
   type VoiceEvent,
   voiceChat,
@@ -12,7 +13,17 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, domainErrorResponse, errorResponse, routeOf, validationHook } from "../http/errors";
 import type { Logger } from "../logger";
 import { json } from "../routes/app/context";
-import { VoiceChat, VoiceContext, VoiceEvents, VoiceHandoff, VoiceOk, VoicePosted, VoiceReply } from "./schemas";
+import {
+  VoiceChat,
+  VoiceContext,
+  VoiceEvents,
+  VoiceHandoff,
+  VoiceOk,
+  VoicePosted,
+  VoiceRecordingUpload,
+  VoiceRecordingUploadUrl,
+  VoiceReply,
+} from "./schemas";
 
 export const VOICE_PREFIX = "/api/voice/v1";
 
@@ -170,6 +181,24 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       responses: { 200: json(VoicePosted), ...errors },
     }),
     async (c) => c.json(await voiceChat(calls, c.req.valid("json")), 200),
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: "/recordings/{recordingId}/upload",
+      tags,
+      summary: "Where to put a recording's video: one presigned PUT straight to the workspace's bucket",
+      description:
+        "Valid for an hour; asking again signs the same key. 409 `recording.not_uploading` once the recording is ready " +
+        "or failed, `storage.full` when the workspace has no room for it.",
+      request: { params: z.object({ recordingId: z.uuid() }), body: body(VoiceRecordingUpload) },
+      responses: { 200: json(VoiceRecordingUploadUrl), ...errors },
+    }),
+    async (c) => {
+      const { recordingId } = c.req.valid("param");
+      return c.json(await recordingUpload(calls, recordingId, c.req.valid("json")), 200);
+    },
   );
 
   api.doc31("/openapi.json", {

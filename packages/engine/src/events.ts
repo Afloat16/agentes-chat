@@ -4,6 +4,7 @@ import {
   orgTopic,
   type PubSub,
   personTopic,
+  recorderTopic,
   typingTopic,
   userTopic,
 } from "@agenteschat/adapters";
@@ -18,7 +19,7 @@ import type { ChoicesView, PollView } from "./blocks";
 import type { BrainPhase } from "./brains/types";
 import type { BrowserHandoffView } from "./browser/handoff";
 import type { CalendarEventView, CalendarProposalView } from "./calendar";
-import type { CallRecapCard, CallView } from "./calls/types";
+import type { CallRecapCard, CallRecordingCard, CallView } from "./calls/types";
 import type { CliProgress, CliToolSummary } from "./cli-tools";
 import type { CodeSuggestion } from "./code-suggestions";
 import { isConfidential, wordsOf } from "./confidential";
@@ -803,7 +804,15 @@ export type ChannelEvent =
    */
   | { type: "call.started" | "call.updated" | "call.ended"; channelId: string; call: CallView }
   /** The recap card on a message changed (its action items became tasks): the message's whole `meta.callRecap` now. */
-  | { type: "call_recap.updated"; channelId: string; threadId: string | null; messageId: string; recap: CallRecapCard };
+  | { type: "call_recap.updated"; channelId: string; threadId: string | null; messageId: string; recap: CallRecapCard }
+  /** A recording's card changed (its video saved, or it failed): the message's whole `meta.callRecording` now. */
+  | {
+      type: "call_recording.updated";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      recording: CallRecordingCard;
+    };
 
 const INLINE_LIMIT = 6000;
 
@@ -1045,6 +1054,16 @@ export async function publishUserEvent(pubsub: PubSub | undefined, orgId: string
   if (!pubsub) return;
   try {
     await pubsub.publish(userTopic(orgId, userId), event);
+  } catch {}
+}
+
+/** An event for a call's hidden recording viewer (its event stream forwards it by `type`). */
+export type RecorderEvent = { type: string; [key: string]: unknown };
+
+export async function publishRecorderEvent(pubsub: PubSub | undefined, callId: string, event: RecorderEvent) {
+  if (!pubsub) return;
+  try {
+    await pubsub.publish(recorderTopic(callId), event);
   } catch {}
 }
 

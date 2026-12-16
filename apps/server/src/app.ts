@@ -111,6 +111,7 @@ import {
 } from "./routes/desktop";
 import { deviceAppRoutes, registerConnectLinkInfo, registerConnectScripts } from "./routes/devices";
 import { driveLinkRoutes, registerDriveShortLinks } from "./routes/drive-links";
+import { registerRecorderRoutes } from "./routes/recorder";
 import { registerFonts } from "./routes/fonts";
 import { registerGitProxy } from "./routes/git";
 import { githubAppRoutes, registerGitHubAppWebhook } from "./routes/github-app";
@@ -335,6 +336,8 @@ export function createApp(options: AppOptions) {
     registerMachinePublicRoutes(api, deps);
     // A plugin's program asks for its short-lived token here, with its install's credential (ADR 0280).
     registerPluginTokens(api, deps);
+    // A call's hidden recording viewer: its own secret, its own routes.
+    registerRecorderRoutes(api, deps);
     registerConnectLinkInfo(api, deps);
     registerDesktopRoutes(
       api,

@@ -42,10 +42,59 @@ const Utterances = z.object({
 });
 const TranscriptClosed = z.object({ id: Id, type: z.literal("transcript_closed"), callId: z.uuid() });
 const RoomFinished = z.object({ id: Id, type: z.literal("room_finished"), callId: z.uuid() });
+const Recording = z
+  .object({
+    id: Id,
+    type: z.literal("recording"),
+    callId: z.uuid(),
+    recordingId: z.uuid(),
+    state: z.enum(["recording", "uploaded", "failed"]),
+    at: Iso.optional().openapi({ description: "`recording`: when filming began." }),
+    size: z.number().int().min(1).max(5_000_000_000).optional(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    durationMs: z.number().int().min(0).max(2_147_483_647).optional(),
+    width: z.number().int().min(1).max(8192).optional(),
+    height: z.number().int().min(1).max(8192).optional(),
+    contentType: z.literal("video/mp4").optional(),
+    reason: z.enum(["no_start", "recorder", "upload", "disk"]).optional(),
+  })
+  .refine((e) => e.state !== "recording" || e.at !== undefined, { message: "`recording` needs `at`" })
+  .refine(
+    (e) =>
+      e.state !== "uploaded" ||
+      (e.size !== undefined &&
+        e.sha256 !== undefined &&
+        e.durationMs !== undefined &&
+        e.width !== undefined &&
+        e.height !== undefined),
+    { message: "`uploaded` needs size, sha256, durationMs, width and height" },
+  )
+  .refine((e) => e.state !== "failed" || e.reason !== undefined, { message: "`failed` needs `reason`" })
+  .openapi({
+    description:
+      "A recording the service films: `recording` once filming began, `uploaded` once the video is in the bucket " +
+      "(`POST /recordings/{id}/upload`), `failed` with why. A state never goes back.",
+  });
 
 export const VoiceEventSchema = z
-  .discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished])
+  .union([
+    z.discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished]),
+    Recording,
+  ])
   .openapi("VoiceEvent");
+
+export const VoiceRecordingUpload = z
+  .object({ size: z.number().int().min(1).max(5_000_000_000), contentType: z.literal("video/mp4") })
+  .openapi("VoiceRecordingUpload");
+
+export const VoiceRecordingUploadUrl = z
+  .object({
+    url: z.string().max(8000),
+    method: z.literal("PUT"),
+    headers: z.record(z.string(), z.string()).openapi({ description: "Send these headers as they are." }),
+    expiresAt: Iso,
+  })
+  .openapi("VoiceRecordingUploadUrl");
 
 export const VoiceEvents = z.object({ events: z.array(VoiceEventSchema).max(200) }).openapi("VoiceEvents");
 
@@ -58,6 +107,7 @@ export const VoiceContext = z
       channelId: z.uuid(),
       kind: z.enum(["dm", "channel"]),
       title: z.string().max(200),
+      recording: z.boolean().openapi({ description: "The call is being filmed now; everyone in it was told." }),
     }),
     agent: z.object({ name: z.string().max(200), role: z.string().max(500), persona: z.string().max(20_000) }),
     org: z.object({ name: z.string().max(200), context: z.string().max(20_000) }),

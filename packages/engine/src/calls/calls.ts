@@ -13,6 +13,7 @@ import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
 import { openCallRecap } from "./recap";
+import { liveRecordingOf, type RecordingDeps, stopCallRecording } from "./recordings";
 import type { CallEndReason, CallJoin, CallKind, CallParticipantView, CallPresence, CallView } from "./types";
 
 const { calls, callParticipants, channels, agents, users } = schema;
@@ -41,6 +42,8 @@ export interface CallsDeps {
   /** Wakes the workers after a job was queued. */
   wake?: () => void;
   now?: () => Date;
+  /** Where recordings go; absent: calls aren't recorded on this server. */
+  recordings?: RecordingDeps;
 }
 
 type CallRow = typeof calls.$inferSelect;
@@ -67,6 +70,11 @@ export async function voiceConfig(deps: Pick<CallsDeps, "voice" | "now">): Promi
 /** Forgets the switch read last (tests). */
 export function forgetVoiceConfig() {
   configCache = null;
+}
+
+/** Whether calls here can be recorded: the voice service films them and this server keeps recordings. */
+export async function recordingAvailable(deps: Pick<CallsDeps, "voice" | "now" | "recordings">) {
+  return !!deps.recordings && (await voiceConfig(deps)).recording === "on";
 }
 
 /** Whether people of this workspace may start calls now: the service lists it, and the workspace may work. */
@@ -109,6 +117,7 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
         voice: p.kind === "agent" ? (p.voice ?? "on") : null,
       }),
     ),
+    recording: call.state === "live" ? await liveRecordingOf(db, call.id) : null,
   };
 }
 
@@ -611,7 +620,7 @@ export async function agentLeft(db: Executor, callId: string, agentId: string, n
  * voice service closes its room, and the recap is queued when an agent was there.
  */
 export async function endCall(
-  deps: Pick<CallsDeps, "db" | "pubsub" | "voice" | "now" | "wake">,
+  deps: Pick<CallsDeps, "db" | "pubsub" | "voice" | "now" | "wake" | "recordings">,
   callId: string,
   reason: CallEndReason,
 ): Promise<boolean> {
@@ -647,6 +656,8 @@ export async function endCall(
   });
   if (!ended) return false;
   deps.wake?.();
+  // Before the recap, so its card links the recording.
+  await stopCallRecording(deps as CallsDeps, callId, "call_ended").catch(() => {});
   // The recap's card shows at once, "writing", before the room closes and its last words come in.
   if (ended.call.hadAgent) await openCallRecap(deps, callId).catch(() => null);
   await deps.voice.endCall(ended.call.orgId, callId).catch(() => "gone");

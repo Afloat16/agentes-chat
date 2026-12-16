@@ -20,6 +20,7 @@ import {
   personLeft,
   publishCall,
 } from "./calls";
+import { applyRecordingEvent, liveRecordingOf } from "./recordings";
 import type { VoiceEvent } from "./types";
 
 const { calls, callParticipants, callUtterances, channels, agents, users, organizations, messages, outbox } = schema;
@@ -184,6 +185,9 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
     case "room_finished":
       await endCall(deps, call.id, "service");
       return false;
+    case "recording":
+      await applyRecordingEvent(deps, event);
+      return false;
   }
 }
 
@@ -269,6 +273,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       channelId: call.channelId,
       kind: channel?.kind === "dm" ? ("dm" as const) : ("channel" as const),
       title: channel ? (await callRoomTitle(db, channel)).slice(0, 200) : "",
+      /** Filmed now: the talker says so when asked (everyone in the call was told). */
+      recording: (await liveRecordingOf(db, call.id))?.state === "recording",
     },
     agent: {
       name: agent.name.slice(0, 200),

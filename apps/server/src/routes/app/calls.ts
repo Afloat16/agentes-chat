@@ -16,8 +16,11 @@ import {
   liveCalls,
   makeRecapTasks,
   NotFoundError,
+  recordingAvailable,
   removeAgent,
   startOrJoinCall,
+  startRecording,
+  stopRecording,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
@@ -27,6 +30,8 @@ import {
   CallJoined,
   CallPresence,
   CallRecapCard,
+  CallRecording,
+  CallRecordingStart,
   CallStart,
   CallsAvailable,
   CallTranscript,
@@ -49,12 +54,14 @@ const tags = ["Calls"];
 const ChannelParams = OrgParams.extend({ channelId: z.uuid() });
 const CallParams = OrgParams.extend({ callId: z.uuid() });
 const CallAgentParams = CallParams.extend({ agentId: z.uuid() });
+const RecordingParams = CallParams.extend({ recordingId: z.uuid() });
 const VoiceParams = OrgParams.extend({ voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
 const STARTS = { limit: 30, windowMs: 60_000 };
 const ACTIVITY = { limit: 4, windowMs: 60_000 };
 const ACTIONS = { limit: 60, windowMs: 60_000 };
 const READS = { limit: 120, windowMs: 60_000 };
+const RECORDS = { limit: 6, windowMs: 60_000 };
 const tooMany = { 429: errorResponse("Too many (`rate_limited`)") };
 
 /**
@@ -93,9 +100,11 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       const calls = deps.extras?.calls;
-      if (!calls) return c.json({ available: false }, 200);
-      if (!(await getMembership(deps.db, user.id, orgId))) return c.json({ available: false }, 200);
-      return c.json({ available: await callsAvailable(calls, orgId) }, 200);
+      const none = { available: false, recording: false };
+      if (!calls) return c.json(none, 200);
+      if (!(await getMembership(deps.db, user.id, orgId))) return c.json(none, 200);
+      const available = await callsAvailable(calls, orgId);
+      return c.json({ available, recording: available && (await recordingAvailable(calls)) }, 200);
     },
   );
 
@@ -263,6 +272,51 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("agents", user.id, ACTIONS))) return slow(c);
       return c.json(await removeAgent(engine(), user.id, orgId, callId, agentId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/recordings",
+      tags,
+      security,
+      summary: "Record the call: everyone in it is told, and the video is saved in its conversation",
+      description:
+        "Answers `starting`; `call.recording` (`started`) on each person's topic says filming began. Only someone in the " +
+        "call whose role holds `record_calls` (else 403 `call.not_in`, `recording.forbidden`). 409 `recording.already` " +
+        "(`params.recordingId`: the one running), `recording.busy`, `recording.off`, `recording.storage_unsupported`, " +
+        "`recording.storage_full`.",
+      request: { params: CallParams, body: body(CallRecordingStart) },
+      responses: { 202: json(CallRecording), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("record", user.id, RECORDS))) return slow(c);
+      const recording = await startRecording(engine(), user.id, orgId, callId, c.req.valid("json"));
+      deps.wakeWorkers?.();
+      return c.json(recording, 202);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/calls/{callId}/recordings/{recordingId}",
+      tags,
+      security,
+      summary: "Stop recording the call (safe twice); the video is saved in its conversation",
+      request: { params: RecordingParams },
+      responses: { 200: json(CallRecording), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId, recordingId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("record", user.id, RECORDS))) return slow(c);
+      const recording = await stopRecording(engine(), user.id, orgId, callId, recordingId);
+      deps.wakeWorkers?.();
+      return c.json(recording, 200);
     },
   );
 
