@@ -12,6 +12,7 @@ import type {
   ChannelEvent,
   IssueColumn,
   MachineTask,
+  Member,
   MemoryUpdate,
   Message,
   RelayEvent,
@@ -598,7 +599,9 @@ export function RealtimeProvider({
         inDesktopApp()
       ) {
         const agentName = (id: string) => qc.getQueryData<Agent[]>(keys.agents(orgId))?.find((a) => a.id === id)?.name;
-        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName);
+        const personName = (id: string) =>
+          qc.getQueryData<Member[]>(keys.members(orgId))?.find((m) => m.userId === id)?.name;
+        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName, personName);
         if (notice)
           void thisMac
             .notify(
@@ -606,6 +609,7 @@ export function RealtimeProvider({
               notice.body,
               notice.path,
               notice.phoneId ? { orgId, phoneId: notice.phoneId } : undefined,
+              notice.ring,
             )
             .catch(() => {});
       }

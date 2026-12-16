@@ -3333,8 +3333,8 @@
     "leave": "Verlassen",
     "captionsOn": "Untertitel zeigen",
     "captionsOff": "Untertitel ausblenden",
-    "inviteAgent": "Agent einladen",
-    "inviteTitle": "Einen Agenten zum Anruf einladen",
+    "inviteAgent": "Einladen",
+    "inviteTitle": "Zum Anruf einladen",
     "you": "Du",
     "speaking": "{{name}} spricht",
     "chip": {

@@ -3601,8 +3601,8 @@
     "leave": "Opuść",
     "captionsOn": "Pokaż napisy",
     "captionsOff": "Ukryj napisy",
-    "inviteAgent": "Zaproś agenta",
-    "inviteTitle": "Zaproś agenta do rozmowy",
+    "inviteAgent": "Zaproś",
+    "inviteTitle": "Zaproś do rozmowy",
     "you": "Ty",
     "speaking": "{{name}} mówi",
     "chip": {

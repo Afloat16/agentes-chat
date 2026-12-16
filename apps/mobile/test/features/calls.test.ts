@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   activityDue,
+  answerHref,
   CAPTION_LINES,
   callClock,
   callerOf,
@@ -253,6 +254,15 @@ describe("ring", () => {
       "/chat/dm-1?end=1",
     );
     expect(hrefForPush({ kind: "call_incoming", callId: "../x" })).not.toBe("/call/../x");
+  });
+
+  test("Answer on a ringing call's notification opens the call answering itself; a tap opens the ring", () => {
+    expect(answerHref("/call/call-1", "call_incoming", "answer")).toBe("/call/call-1?answer=1");
+    expect(answerHref("/call/call-1", "call_incoming", "expo.modules.notifications.actions.DEFAULT")).toBe(
+      "/call/call-1",
+    );
+    expect(answerHref("/chat/c1", "mention", "answer")).toBe("/chat/c1");
+    expect(answerHref(null, "call_incoming", "answer")).toBeNull();
   });
 });
 

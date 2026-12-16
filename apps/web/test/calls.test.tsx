@@ -263,7 +263,7 @@ describe("calls in a conversation", () => {
     expect(stage().textContent).toContain("Atlas entra em instantes");
   });
 
-  test("the header button starts the call; invite an agent asks the server", async () => {
+  test("the header button starts the call; Invite asks the server for an agent", async () => {
     const state = voiceChannel(seedState());
     state.voiceCalls = fakeVoiceCalls();
     await open(state);
@@ -273,10 +273,36 @@ describe("calls in a conversation", () => {
     expect(idle?.textContent).not.toContain("eng");
     await click(screen().getAllByRole("button", { name: "Iniciar chamada" })[0] as HTMLElement);
     expect(state.calls.some((c) => c.method === "calls.start" && c.args[0] === ENG_ID)).toBe(true);
-    await click(within(stage()).getByRole("button", { name: "Convidar um agente" }));
-    const dialog = screen().getByRole("dialog", { name: "Convidar um agente" });
+    await click(within(stage()).getByRole("button", { name: "Convidar" }));
+    const dialog = screen().getByRole("dialog", { name: "Convidar para a chamada" });
     await click(within(dialog).getByRole("button", { name: /Atlas/ }));
     expect(state.calls.some((c) => c.method === "calls.inviteAgent" && c.args[1] === ATLAS_ID)).toBe(true);
+  });
+
+  test("Invite has the channel's people too: one rings, shows ringing on the stage, and is no longer offered", async () => {
+    const state = voiceChannel(seedState());
+    state.voiceCalls = fakeVoiceCalls();
+    await open(state);
+    await click(screen().getAllByRole("button", { name: "Iniciar chamada" })[0] as HTMLElement);
+    await click(within(stage()).getByRole("button", { name: "Convidar" }));
+    let dialog = screen().getByRole("dialog", { name: "Convidar para a chamada" });
+    // People first, then agents, each under its heading; never me.
+    expect([...dialog.querySelectorAll(".call-invite__group")].map((h) => h.textContent)).toEqual([
+      "Pessoas",
+      "Agentes",
+    ]);
+    expect(within(dialog).queryByRole("button", { name: /Walter/ })).toBeNull();
+    await click(within(dialog).getByRole("button", { name: /João/ }));
+    expect(state.calls.some((c) => c.method === "calls.invitePerson" && c.args[1] === "u-joao")).toBe(true);
+    expect(screen().queryByRole("dialog", { name: "Convidar para a chamada" })).toBeNull();
+    const tile = stage().querySelector<HTMLElement>('[data-call-identity="u:u-joao"]');
+    expect(tile?.textContent).toContain("Chamando");
+    // Not in the call yet: no microphone to be off.
+    expect(tile?.querySelector('[aria-label="Microfone desligado"]')).toBeNull();
+    await click(within(stage()).getByRole("button", { name: "Convidar" }));
+    dialog = screen().getByRole("dialog", { name: "Convidar para a chamada" });
+    expect(within(dialog).queryByRole("button", { name: /João/ })).toBeNull();
+    expect(dialog.querySelector(".call-invite__group")).toBeNull();
   });
 
   test("invite an agent: a search over the rows, and the inviting row stays, off, with the loader after its words", async () => {
@@ -302,9 +328,9 @@ describe("calls in a conversation", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(6);
     await click(screen().getAllByRole("button", { name: "Iniciar chamada" })[0] as HTMLElement);
-    await click(within(stage()).getByRole("button", { name: "Convidar um agente" }));
-    const dialog = screen().getByRole("dialog", { name: "Convidar um agente" });
-    const search = within(dialog).getByRole("searchbox", { name: "Buscar agente" });
+    await click(within(stage()).getByRole("button", { name: "Convidar" }));
+    const dialog = screen().getByRole("dialog", { name: "Convidar para a chamada" });
+    const search = within(dialog).getByRole("searchbox", { name: "Buscar pessoas e agentes" });
     await act(async () => fireEvent.change(search, { target: { value: "atl" } }));
     expect(within(dialog).queryByRole("button", { name: /Ada/ })).toBeNull();
     await act(async () => fireEvent.change(search, { target: { value: "" } }));
@@ -326,7 +352,7 @@ describe("calls in a conversation", () => {
     expect(ada.getAttribute("aria-busy")).toBeNull();
     await act(async () => answer());
     await settle(6);
-    expect(screen().queryByRole("dialog", { name: "Convidar um agente" })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: "Convidar para a chamada" })).toBeNull();
   });
 
   test("outside a voice channel: a bar with who is in the call, and its controls and Open in one row", async () => {
@@ -678,6 +704,31 @@ describe("a call ringing me from a DM I don't have yet", () => {
     const dialog = screen().getByRole("dialog", { name: "Atlas está ligando" });
     expect(dialog.textContent).not.toContain("Chamada de voz em");
     expect(dialog.textContent).toContain("Chamada de voz");
+  });
+});
+
+describe("a call ringing me from a channel someone invited me to", () => {
+  test("it says a voice call, never a place with no name, and Answer opens the channel, not a DM", async () => {
+    const state = withCall(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    const ring = {
+      type: "call.ringing",
+      callId: "call-new",
+      channelId: "c-just-added",
+      kind: "channel",
+      from: { kind: "person", id: "u-joao" },
+    };
+    const socket = r.sockets.sockets.find((s) => s.url.includes("/api/ws")) ?? r.sockets.last();
+    await act(async () => socket.open());
+    await act(async () => socket.push({ type: "event", scope: "user", event: ring }));
+    await settle(6);
+    const dialog = screen().getByRole("dialog", { name: "João está ligando" });
+    expect(dialog.textContent).toContain("Chamada de voz");
+    expect(dialog.textContent).not.toContain("Chamada de voz em");
+    await click(within(dialog).getByRole("button", { name: "Atender" }));
+    expect(state.calls.some((c) => c.method === "calls.start" && c.args[0] === "c-just-added")).toBe(true);
+    expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/c-just-added`);
   });
 });
 

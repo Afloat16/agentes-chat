@@ -3483,8 +3483,8 @@ export const featureKeysPtBR = {
     leave: "Sair",
     captionsOn: "Mostrar legendas",
     captionsOff: "Esconder legendas",
-    inviteAgent: "Convidar um agente",
-    inviteTitle: "Convidar um agente para a chamada",
+    inviteAgent: "Convidar",
+    inviteTitle: "Convidar para a chamada",
     you: "Você",
     speaking: "{{name}} está falando",
     chip: {

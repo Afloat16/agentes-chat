@@ -171,7 +171,7 @@ export interface CallTileProps {
   member: CallMember;
   /** This device's own tile. */
   me?: boolean;
-  /** Waiting for a free voice: "{name} will join in a moment". */
+  /** An agent waiting for a free voice ("{name} will join in a moment"), or a person the call rings ("Ringing"). */
   joining?: boolean;
   /** "January 1": when a capped voice comes back, said in the muted mark's tip. */
   voiceBackOn?: string;
@@ -221,7 +221,9 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
           : undefined;
   // Speaking shows as the ring and listening is the rest state: only what the face can't say gets words.
   const chip = joining
-    ? t("call.joiningSoon", { name })
+    ? member.kind === "person"
+      ? t("call.ringing")
+      : t("call.joiningSoon", { name })
     : state === "thinking"
       ? t("call.chip.thinking")
       : state === "working"
@@ -234,7 +236,7 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
       ? t("call.capped", { name, date: voiceBackOn })
       : member.quiet
         ? t("call.quiet", { name })
-        : member.kind === "person" && !member.micOn
+        : member.kind === "person" && !member.micOn && !joining
           ? t("call.micOff")
           : undefined;
   const level = calls?.level(member.identity);

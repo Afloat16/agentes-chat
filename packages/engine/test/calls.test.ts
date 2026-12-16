@@ -19,6 +19,7 @@ import {
   IDLE_END_MS,
   insertMessage,
   inviteAgent,
+  invitePerson,
   JOIN_GRACE_MS,
   leaveCall,
   makeRecapTasks,
@@ -272,7 +273,7 @@ test("a ring nobody answers becomes a missed call", async () => {
   const [job] = await f.db
     .select()
     .from(schema.outbox)
-    .where(eq(schema.outbox.dedupeKey, `call.ring_timeout:${call.id}:${edu.id}`));
+    .where(eq(schema.outbox.dedupeKey, `call.ring_timeout:${call.id}:${edu.id}:${clock.getTime()}`));
   expect(job?.nextAttemptAt.getTime()).toBe(clock.getTime() + RING_MS);
   await ringTimedOut(calls, call.id, edu.id);
   expect((await participants(call.id)).find((p) => p.userId === edu.id)?.state).toBe("missed");
@@ -289,6 +290,92 @@ test("a ring nobody answers becomes a missed call", async () => {
       .from(schema.notifications)
       .where(and(eq(schema.notifications.userId, edu.id), eq(schema.notifications.kind, "call_missed"))),
   ).toHaveLength(1);
+});
+
+test("Invite rings a person into a channel's call on every device; answering puts them in", async () => {
+  const room = await channel("invite-ring");
+  const hana = await addMember(f.db, f.org.id, "member", "hana");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: hana.id });
+  const rings: { type: string; kind?: string }[] = [];
+  f.pubsub.subscribe(userTopic(f.org.id, hana.id), (e) => rings.push(e as { type: string; kind?: string }));
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  expect(call.participants.some((p) => p.id === hana.id)).toBe(false);
+  const view = await invitePerson(calls, f.owner.id, f.org.id, call.id, hana.id);
+  expect(view.participants.find((p) => p.id === hana.id)?.state).toBe("ringing");
+  expect(rings.find((e) => e.type === "call.ringing")).toMatchObject({ kind: "channel", channelId: room.id });
+  const incoming = await f.db
+    .select()
+    .from(schema.notifications)
+    .where(and(eq(schema.notifications.userId, hana.id), eq(schema.notifications.kind, "call_incoming")));
+  expect(incoming).toHaveLength(1);
+  // Invited twice while it rings: one ring.
+  await invitePerson(calls, f.owner.id, f.org.id, call.id, hana.id);
+  expect(rings.filter((e) => e.type === "call.ringing")).toHaveLength(1);
+  const answered = await startOrJoinCall(calls, hana.id, f.org.id, room.id);
+  expect(answered.call.participants.find((p) => p.id === hana.id)?.state).toBe("in");
+  expect(rings.map((e) => e.type)).toContain("call.ring_ended");
+  await expect(invitePerson(calls, f.owner.id, f.org.id, call.id, f.owner.id)).rejects.toMatchObject({
+    code: "call.person_self",
+  });
+});
+
+test("Invite asks the channel's rules: who isn't in it is added only by whoever may add them", async () => {
+  const room = await channel("invite-private", "private");
+  const ivo = await addMember(f.db, f.org.id, "member", "ivo");
+  const jade = await addMember(f.db, f.org.id, "member", "jade");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: ivo.id });
+  const { call } = await startOrJoinCall(calls, ivo.id, f.org.id, room.id);
+  // Ivo is in the channel but didn't make it: he can't add Jade, so she never rings.
+  await expect(invitePerson(calls, ivo.id, f.org.id, call.id, jade.id)).rejects.toMatchObject({
+    code: "call.person_not_member",
+  });
+  expect((await participants(call.id)).some((p) => p.userId === jade.id)).toBe(false);
+  // Its creator may: Jade joins the channel and rings.
+  await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await invitePerson(calls, f.owner.id, f.org.id, call.id, jade.id);
+  expect((await participants(call.id)).find((p) => p.userId === jade.id)?.state).toBe("ringing");
+  const [member] = await f.db
+    .select()
+    .from(schema.channelMembers)
+    .where(and(eq(schema.channelMembers.channelId, room.id), eq(schema.channelMembers.userId, jade.id)));
+  expect(member).toBeDefined();
+});
+
+test("a DM's call rings only its own people; one who declined rings again, on a timer of its own", async () => {
+  const kai = await addMember(f.db, f.org.id, "member", "kai");
+  const lu = await addMember(f.db, f.org.id, "member", "lu");
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: kai.id }, { pubsub: f.pubsub });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await expect(invitePerson(calls, f.owner.id, f.org.id, call.id, lu.id)).rejects.toMatchObject({
+    code: "call.person_not_here",
+  });
+  const room = await channel("invite-again");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: lu.id });
+  const live = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const firstRing = new Date(clock);
+  await invitePerson(calls, f.owner.id, f.org.id, live.call.id, lu.id);
+  await declineCall(calls, lu.id, f.org.id, live.call.id);
+  later(10_000);
+  await invitePerson(calls, f.owner.id, f.org.id, live.call.id, lu.id);
+  const state = async () => (await participants(live.call.id)).find((p) => p.userId === lu.id)?.state;
+  expect(await state()).toBe("ringing");
+  const rings = async () =>
+    (
+      await f.db
+        .select()
+        .from(schema.notifications)
+        .where(and(eq(schema.notifications.userId, lu.id), eq(schema.notifications.kind, "call_incoming")))
+    ).map((n) => n.doneAt === null);
+  // The second ring notifies (and so pushes) again; the declined one stays done.
+  expect((await rings()).sort()).toEqual([false, true]);
+  // The first ring's timer finds the newer ring and leaves it be; the second's makes it missed.
+  later(RING_MS - 10_000);
+  await ringTimedOut(calls, live.call.id, lu.id, firstRing);
+  expect(await state()).toBe("ringing");
+  later(10_000);
+  await ringTimedOut(calls, live.call.id, lu.id, new Date(clock.getTime() - RING_MS));
+  expect(await state()).toBe("missed");
+  expect(await rings()).toEqual([false, false]);
 });
 
 test("agents come in by the rules of talking to them, and get a voice of their own", async () => {

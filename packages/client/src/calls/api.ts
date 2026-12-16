@@ -29,6 +29,8 @@ export interface CallsApi {
   /** I spoke or pressed Stay: the call isn't idle. */
   activity(orgId: string, callId: string): Promise<void>;
   inviteAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
+  /** Rings a person into the call on every device of theirs (added to the channel first when I may add them). */
+  invitePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   /** Stops an agent speaking in the call for everyone (it still listens and answers in the chat), or lets it speak. */
   quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<CallView>;
@@ -61,6 +63,7 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
     decline: (orgId, callId) => request<void>(`${call(orgId, callId)}/decline`, { json: {} }),
     activity: (orgId, callId) => request<void>(`${call(orgId, callId)}/activity`, { json: {} }),
     inviteAgent: (orgId, callId, agentId) => request<CallView>(`${call(orgId, callId)}/agents`, { json: { agentId } }),
+    invitePerson: (orgId, callId, userId) => request<CallView>(`${call(orgId, callId)}/people`, { json: { userId } }),
     removeAgent: (orgId, callId, agentId) =>
       request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
     quietAgent: (orgId, callId, agentId, quiet) =>

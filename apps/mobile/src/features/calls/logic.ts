@@ -398,3 +398,8 @@ export function transcriptParagraphs(items: readonly TranscriptItem[]): Transcri
 /** A conversation offers a call: calls are on for the workspace, and it is a DM or a voice channel (never a thread). */
 export const offersCall = (o: { available: boolean; thread: boolean; dm: boolean; voice: boolean }) =>
   o.available && !o.thread && (o.dm || o.voice);
+
+/** A ringing call's notification answered from its Answer button: the call's screen answers it as it opens. */
+export function answerHref(href: string | null, kind: string | undefined, action: string): string | null {
+  return href && kind === "call_incoming" && action === "answer" ? `${href}?answer=1` : href;
+}

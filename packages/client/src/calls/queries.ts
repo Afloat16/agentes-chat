@@ -107,6 +107,11 @@ export function useInviteAgentToCall(orgId: string, callId: string) {
   return useCallWrite(orgId, (agentId: string) => api.calls.inviteAgent(orgId, callId, agentId));
 }
 
+export function useInvitePersonToCall(orgId: string, callId: string) {
+  const api = useApi();
+  return useCallWrite(orgId, (userId: string) => api.calls.invitePerson(orgId, callId, userId));
+}
+
 export function useRemoveAgentFromCall(orgId: string, callId: string) {
   const api = useApi();
   return useCallWrite(orgId, (agentId: string) => api.calls.removeAgent(orgId, callId, agentId));

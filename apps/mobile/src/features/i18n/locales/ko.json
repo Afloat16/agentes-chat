@@ -3199,8 +3199,8 @@
     "leave": "나가기",
     "captionsOn": "자막 표시",
     "captionsOff": "자막 숨기기",
-    "inviteAgent": "에이전트 초대",
-    "inviteTitle": "통화에 에이전트 초대",
+    "inviteAgent": "초대",
+    "inviteTitle": "통화에 초대",
     "you": "나",
     "speaking": "{{name}} 님이 말하는 중",
     "chip": {

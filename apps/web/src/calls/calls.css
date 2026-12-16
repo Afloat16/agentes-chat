@@ -470,10 +470,18 @@
   gap: var(--space-2);
 }
 
-/* Invite an agent: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with
-   the search field over them. Their padding alone keeps them apart: one plate shows at a time. */
+/* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the
+   search field over them. Their padding alone keeps them apart: one plate shows at a time. People, then agents, each
+   under its eyebrow on the rows' text edge. */
 .call-invite {
   display: flex;
   flex-direction: column;
   margin-inline: calc(-1 * var(--space-3));
+}
+.call-invite__group {
+  margin: var(--space-4) 0 var(--space-2);
+  padding-inline: var(--space-3);
+}
+.call-invite__group:first-child {
+  margin-top: 0;
 }

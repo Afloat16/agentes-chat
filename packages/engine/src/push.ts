@@ -673,8 +673,10 @@ export async function deliverPush(
       ...withFrom(pushFrom(pushLocale(d.locale), text, actor, image)),
       data,
       priority: row.waiting ? "high" : "default",
-      // A device's notice has buttons on the lock screen (Stop; Allow once, Always, No), by its kind.
-      ...(row.kind.startsWith("device.") ? { category: row.kind } : {}),
+      // A device's notice has buttons on the lock screen (Stop; Allow once, Always, No), by its kind; a call that
+      // rings, Decline and Answer, and Android's calls channel (ADR 0298).
+      ...(row.kind.startsWith("device.") || row.kind === "call_incoming" ? { category: row.kind } : {}),
+      ...(row.kind === "call_incoming" && d.platform !== "ios" ? { ring: true } : {}),
       ...(d.platform === "ios" ? { ...grouping, ...(quiet ? { quiet: true } : {}) } : {}),
     }));
     try {

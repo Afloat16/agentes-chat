@@ -12,6 +12,7 @@ import {
   getCall,
   getMembership,
   inviteAgent,
+  invitePerson,
   leaveCall,
   liveCalls,
   makeRecapTasks,
@@ -29,6 +30,7 @@ import {
   CallAgentQuiet,
   CallJoin,
   CallJoined,
+  CallPersonInvite,
   CallPresence,
   CallRecapCard,
   CallStart,
@@ -251,6 +253,31 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("agents", user.id, ACTIONS))) return slow(c);
       return c.json(await inviteAgent(engine(), user.id, orgId, callId, agentId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/people",
+      tags,
+      security,
+      summary: "Ring a person into the call",
+      description:
+        "It rings on every device of theirs, like a DM's call (`call.ringing` on their topic, a push to their phones). " +
+        "In a DM, only its own people. In a channel, who may post there; someone who isn't in it is added first, " +
+        "only by someone who may add members (else 403 `call.person_not_member`).",
+      request: { params: CallParams, body: body(CallPersonInvite) },
+      responses: { 200: json(CallView), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const { userId } = c.req.valid("json");
+      const user = c.get("user");
+      if (!(await allowed("people", user.id, ACTIONS))) return slow(c);
+      const out = await invitePerson(engine(), user.id, orgId, callId, userId);
+      deps.wakeWorkers?.();
+      return c.json(out, 200);
     },
   );
 
