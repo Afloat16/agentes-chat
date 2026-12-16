@@ -75,7 +75,8 @@ export interface CallsValue {
   markShown(channelId: string): () => void;
 }
 
-const CallsContext = createContext<CallsValue | null>(null);
+/** The calls of this tab: `CallProvider`'s, or the recording view's own stand-in. */
+export const CallsContext = createContext<CallsValue | null>(null);
 
 /** The calls of this tab, or null outside a workspace (and in tests that mount a page alone). */
 export const useCalls = () => useContext(CallsContext);
