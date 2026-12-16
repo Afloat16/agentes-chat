@@ -16,6 +16,8 @@ function EditorStub(props: LiveEditorProps) {
       data-kind={props.room.kind ?? ""}
       data-readonly={String(props.readOnly)}
       data-following={props.following ? props.following.user.id : ""}
+      // As far from the stage's rounded edge as a real editor's toolbar keeps its first control (`--page-x`).
+      style={{ padding: 24 }}
     >
       <button type="button" onClick={() => props.onStopFollowing()}>
         my own scroll
