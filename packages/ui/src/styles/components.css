@@ -16724,6 +16724,10 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, var(--raised));
 }
+.ac-call-controls .ac-btn[data-recording] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--raised));
+}
 .ac-call-controls .ac-call-controls__leave:is(:not(:disabled), .ac-btn--loading) {
   color: var(--on-dark);
   background: var(--call-end);
@@ -16757,6 +16761,59 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
 }
 .ac-call-controls .ac-call-controls__leave:not(:disabled):hover {
   background: var(--call-end-hover);
+}
+
+/* A call being recorded (RecordingMark): a red dot breathing every 2 s, the word, the time in a box that keeps its
+   width. On a call's stage it sits on a dark glass so it reads over any camera or sky. */
+.ac-rec-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-sm);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--danger) 12%, var(--raised));
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ac-rec-mark--sm {
+  min-height: 0;
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+.ac-rec-mark--dot {
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+.ac-rec-mark__dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--danger) 22%, transparent);
+}
+.ac-rec-mark__time {
+  min-width: 4ch;
+  color: var(--ink-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac-rec-mark__dot {
+    animation: ac-rec-breathe 2s ease-in-out infinite;
+  }
+}
+@keyframes ac-rec-breathe {
+  50% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 calc(var(--space-1) / 2) color-mix(in srgb, var(--danger) 10%, transparent);
+  }
 }
 
 /*

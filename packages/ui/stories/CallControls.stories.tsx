@@ -7,6 +7,8 @@ const words: CallControlsWords = {
   cameraOff: "Turn off camera",
   share: "Share your screen",
   captions: "Captions",
+  record: "Record",
+  stopRecording: "Stop recording",
   invite: "Invite an agent",
   leave: "Leave",
 };
@@ -25,6 +27,8 @@ const meta = {
     onShare: fn(),
     captions: true,
     onCaptions: fn(),
+    recording: "off",
+    onRecord: fn(),
     onInvite: fn(),
     onLeave: fn(),
     start: "12:14",
@@ -54,10 +58,19 @@ export const NoAgentInTheCall: Story = {
   name: "No agent in the call",
   args: { onCaptions: undefined, captions: undefined },
 };
+export const Recording: Story = { args: { recording: "on" } };
+export const RecordingStarting: Story = { name: "Recording, starting", args: { recording: "starting" } };
 export const Leaving: Story = { args: { leaving: true } };
 export const Mini: Story = {
   name: "Mini window",
-  args: { size: "sm", start: undefined, onShare: undefined, onCaptions: undefined, onInvite: undefined },
+  args: {
+    size: "sm",
+    start: undefined,
+    onShare: undefined,
+    onCaptions: undefined,
+    onRecord: undefined,
+    onInvite: undefined,
+  },
   decorators: [
     (Story) => (
       <div style={{ width: 320 }}>

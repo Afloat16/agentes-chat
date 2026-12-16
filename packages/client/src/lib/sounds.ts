@@ -21,6 +21,8 @@ export type SoundName =
   | "ringBack"
   | "callStart"
   | "callEnd"
+  | "recordingStart"
+  | "recordingStop"
   | "mute"
   | "unmute"
   | "personJoin"
@@ -37,6 +39,8 @@ const GROUP_OF: Partial<Record<SoundName, SoundGroup>> = {
   ringBack: "ringing",
   callStart: "calls",
   callEnd: "calls",
+  recordingStart: "calls",
+  recordingStop: "calls",
   personJoin: "people",
   personLeave: "people",
   agentJoin: "people",

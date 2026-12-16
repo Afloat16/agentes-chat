@@ -27,6 +27,8 @@ export const SOUNDS = [
   "ringBack",
   "callStart",
   "callEnd",
+  "recordingStart",
+  "recordingStop",
   "mute",
   "unmute",
   "personJoin",
@@ -458,6 +460,24 @@ const SCORE: Record<SoundName, [peak: number, score: Score]> = {
       v(o, 0, "E6", { d: 0.18, g: 0.8 });
       v(o, 0.08, "B5", { d: 0.2, g: 0.75 });
       v(o, 0.16, "E5", { d: 0.45, g: 0.8 });
+    },
+  ],
+  // A call's recording starts, for everyone in it: two held notes a sixth apart, rising, plain enough to tell from
+  // `callStart`'s run of three. `recordingStop` is the same two falling.
+  recordingStart: [
+    0.65,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.014, g: 0.35, type: "bp", fc: 2000, q: 2.5 });
+      v(o, 0, "G#5", { d: 0.24, g: 0.75 });
+      v(o, 0.13, "E6", { d: 0.55, g: 0.85 });
+    },
+  ],
+  recordingStop: [
+    0.6,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.014, g: 0.35, type: "bp", fc: 1400, q: 2.5 });
+      v(o, 0, "E6", { d: 0.22, g: 0.8 });
+      v(o, 0.13, "G#5", { d: 0.5, g: 0.8 });
     },
   ],
   // The person's own mic: the quietest of all, one short step down to mute and back up to unmute.
