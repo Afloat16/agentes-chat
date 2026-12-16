@@ -6450,23 +6450,24 @@ html:not([data-pointer]) .avatar-builder__swatch:focus-visible {
   text-decoration: underline dashed var(--line-strong);
   text-underline-offset: 3px;
 }
+/* No cap of its own: the page's first lines show whole where the window holds them, and past the window's room the card
+   itself scrolls (`.ac-popover`), so they run under its edges instead of stopping at a clip inside its padding. */
 .wiki-preview-pop {
   max-width: 340px;
 }
 .wiki-preview {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px;
+  gap: var(--space-1);
+  padding: var(--space-1);
 }
 .wiki-preview__title {
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .wiki-preview__body {
   font-size: 13px;
   color: var(--muted);
-  max-height: 120px;
-  overflow: hidden;
 }
 /* Markdown extras (wiki pages): tasks and callouts. */
 .md .md__task,
