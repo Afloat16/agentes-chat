@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
-import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
+import type { ModelMessage } from "@agenteschat/providers";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
 import { isConfidential, stubOf } from "../confidential";
@@ -353,7 +353,8 @@ export async function voiceReply(
     effort: "none",
     system: input.system,
     messages: screen ? withScreen(spoken, screen) : spoken,
-    ...(screen ? { tools: [SCREEN_TOOL] } : {}),
+    // On every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps the cache.
+    tools: [SCREEN_TOOL],
     maxTokens: input.maxTokens,
     onDelta,
     ...(input.signal ? { signal: input.signal } : {}),
@@ -363,12 +364,12 @@ export async function voiceReply(
 
 /**
  * How a screen reaches the spoken answer: a picture goes to every model as a tool's result, so the call's latest frame
- * comes as the result of this look, just before the last words said. The model is told not to call it itself.
+ * comes as the result of this look, just after the last words said. The model is told not to call it itself.
  */
 export const SCREEN_TOOL = {
   name: "look_at_shared_screen",
   description:
-    "The call shows you the screen a person shares, as this tool's result, before their last words. Never call it yourself: the newest picture is already there.",
+    "The call shows you the screen a person shares, as this tool's result, after their last words. Never call it yourself: the newest picture is already there.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
@@ -384,26 +385,16 @@ async function screenSeen(deps: Pick<CallsDeps, "db">, call: CallRow, screen: Vo
   return row ? { ...screen, name: row.name } : null;
 }
 
-/** The talk with the screen's picture as a look's result, put before the last thing a person said. */
+/**
+ * The talk with the screen's picture as a look's result after the last thing a person said. Everything up to those
+ * words stays as the next turn sends it, so the cache point on them still matches next turn.
+ */
 export function withScreen(messages: ModelMessage[], screen: VoiceScreen & { name: string }): ModelMessage[] {
-  const blocks = (content: ModelMessage["content"]): ContentBlock[] =>
-    typeof content === "string" ? [{ type: "text", text: content }] : content;
-  const last = messages.at(-1);
-  if (last?.role !== "user") return messages;
+  if (messages.at(-1)?.role !== "user") return messages;
   const id = "call_screen";
-  const look = { type: "tool_use" as const, id, name: SCREEN_TOOL.name, input: {} };
-  // The talk alternates (the service merges each side's lines): the look ends the agent's last answer, or follows a
-  // first line when the newest words are the call's first.
-  const prev = messages.at(-2);
-  if (prev && prev.role !== "assistant") return messages;
   return [
-    ...messages.slice(0, -2),
-    ...(prev
-      ? [{ role: "assistant" as const, content: [...blocks(prev.content), look] }]
-      : [
-          { role: "user" as const, content: "(The call started.)" },
-          { role: "assistant" as const, content: [look] },
-        ]),
+    ...messages,
+    { role: "assistant", content: [{ type: "tool_use", id, name: SCREEN_TOOL.name, input: {} }] },
     {
       role: "user",
       content: [
@@ -413,7 +404,6 @@ export function withScreen(messages: ModelMessage[], screen: VoiceScreen & { nam
           content: `What ${screen.name} shares on screen in the call, now. Talk about it only when it helps.`,
           images: [{ mediaType: screen.mediaType, data: screen.data }],
         },
-        ...blocks(last.content),
       ],
     },
   ];

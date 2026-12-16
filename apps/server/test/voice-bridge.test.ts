@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createFakeVoiceService } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { forgetVoiceConfig, SURFACE_PREFIX } from "@agenteschat/engine";
+import type { ModelRequest } from "@agenteschat/providers";
 import { createLogger } from "../src/logger";
 import { OPERATOR_API_PREFIX, operatorFetch } from "../src/operator/app";
 import { VOICE_PREFIX } from "../src/voice-bridge/app";
@@ -170,7 +171,7 @@ const myId = async () => {
   return me.user?.id ?? me.id ?? "";
 };
 
-test("a spoken answer sees the screen a person shares, as a look's result before their last words", async () => {
+test("a spoken answer sees the screen a person shares, as a look's result after their last words", async () => {
   const userId = await myId();
   const before = t.provider.calls.length;
   const res = await call(`${VOICE_PREFIX}/reply`, VOICE, {
@@ -192,14 +193,16 @@ test("a spoken answer sees the screen a person shares, as a look's result before
   const request = t.provider.calls.at(-1)?.request;
   expect(t.provider.calls.length).toBe(before + 1);
   expect(request?.tools?.map((x) => x.name)).toEqual(["look_at_shared_screen"]);
-  const [, answer, last] = request?.messages ?? [];
-  expect(answer?.content).toEqual([
-    { type: "text", text: "Hi!" },
-    { type: "tool_use", id: "call_screen", name: "look_at_shared_screen", input: {} },
-  ]);
-  expect(last?.content).toMatchObject([
+  const [first, answer, words, look, seen] = request?.messages ?? [];
+  expect(first?.content).toBe("Owner: hi Dev");
+  expect(answer?.content).toBe("Hi!");
+  expect(words?.content).toEqual([{ type: "text", text: "Owner: can you see my screen?", cache: true }]);
+  expect(look).toEqual({
+    role: "assistant",
+    content: [{ type: "tool_use", id: "call_screen", name: "look_at_shared_screen", input: {} }],
+  });
+  expect(seen?.content).toMatchObject([
     { type: "tool_result", toolUseId: "call_screen", images: [{ mediaType: "image/png", data: PNG }] },
-    { type: "text", text: "Owner: can you see my screen?" },
   ]);
   // A screen from someone not in the call is never shown.
   const stranger = await call(`${VOICE_PREFIX}/reply`, VOICE, {
@@ -213,7 +216,7 @@ test("a spoken answer sees the screen a person shares, as a look's result before
     },
   });
   await stranger.text();
-  expect(t.provider.calls.at(-1)?.request.tools).toBeUndefined();
+  expect(t.provider.calls.at(-1)?.request.messages).toHaveLength(1);
   const bad = await call(`${VOICE_PREFIX}/reply`, VOICE, {
     json: {
       callId,
@@ -225,6 +228,50 @@ test("a spoken answer sees the screen a person shares, as a look's result before
     },
   });
   expect(bad.status).toBe(400);
+});
+
+/** The request up to its cache point, one line a part: tools, system, then each message's blocks in order. */
+function cachedPrefix(request: ModelRequest): string[] {
+  const lines = [JSON.stringify(request.tools ?? []), JSON.stringify(request.system)];
+  for (const m of request.messages) {
+    const blocks = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content;
+    for (const b of blocks) {
+      const { cache, ...rest } = b as typeof b & { cache?: boolean };
+      lines.push(JSON.stringify([m.role, rest]));
+      if (cache) return lines;
+    }
+  }
+  return lines;
+}
+
+test("a screen shared, kept and stopped keeps each answer's cached request a prefix of the next one's", async () => {
+  const userId = await myId();
+  const screen = { speaker: `u:${userId}`, mediaType: "image/png", data: PNG };
+  const talk: { role: "user" | "assistant"; content: string }[] = [];
+  const prefixes: string[][] = [];
+  for (const [i, shared] of [false, true, true, false].entries()) {
+    talk.push({ role: "user", content: `Owner: line ${i}` });
+    const res = await call(`${VOICE_PREFIX}/reply`, VOICE, {
+      json: {
+        callId,
+        agentId: org.agentId,
+        system: "You are in a call.",
+        messages: talk,
+        notes: shared ? "Owner shares a screen: you see it." : "Nobody shares a screen.",
+        maxTokens: 50,
+        ...(shared ? { screen } : {}),
+      },
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+    const request = t.provider.calls.at(-1)?.request;
+    if (!request) throw new Error("no request");
+    prefixes.push(cachedPrefix(request));
+    talk.push({ role: "assistant", content: `Answer ${i}` });
+  }
+  for (let i = 1; i < prefixes.length; i++) {
+    expect(prefixes[i]?.slice(0, prefixes[i - 1]?.length)).toEqual(prefixes[i - 1] ?? []);
+  }
 });
 
 test("work handed over keeps the speaker's own shared screen as a file on their message, never another's", async () => {
