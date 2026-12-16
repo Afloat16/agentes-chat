@@ -84,6 +84,7 @@ import {
   orgAutoModels,
   withAuto,
 } from "./auto-model";
+import { routineOfRun } from "./background";
 import { mapInBatches } from "./batches";
 import type { BlockSpecReader } from "./block-state";
 import { ASK_CHOICES_TOOL, SHOW_BLOCK_TOOL, someoneAnswers } from "./blocks";
@@ -1054,6 +1055,11 @@ export interface Transcript {
     early?: number;
     cause?: "restart" | "plan_limit";
   };
+  /**
+   * A routine's run whose computer turn stopped with an error after tools ran was sent on once in its session, as a
+   * dropped computer's turn is: a second such end fails it silently, as every background run's failure (ADR 0053 §5).
+   */
+  routineResumed?: true;
   /** What the computer brain's turn under way was asked: a turn cut by a crash is sent again with it. */
   turnPrompt?: string;
   /**
@@ -6885,6 +6891,20 @@ async function executeRunInner(
                 ? { code: error.code, message: error.message }
                 : { code: "brain_failed", message: error instanceof Error ? error.message : String(error) };
             const names = [...new Set(executed.map((c) => c.name))];
+            // Nobody asks a routine's run again: cut once, it goes on in its session like a dropped computer's turn
+            // (a runner still holding the turn hands it over, its calls wait meanwhile on `bridge.reconnecting`).
+            if (machineId && run.background && !transcript.routineResumed && (await routineOfRun(db, run))) {
+              transcript.routineResumed = true;
+              await addRunStep(db, run, "error", {
+                reason: "brain_interrupted",
+                code: failure.code,
+                message: cliErrorWords(failure.message),
+                executed: names,
+                resumed: true,
+              });
+              const labels = executed.map((c) => c.label);
+              return waitForDroppedComputer(turnPlan.kind, machineId, prompt, labels, false, false);
+            }
             return interruptedAfterTools(turnPlan.kind, failure, names, deltas.lastText());
           }
         }
