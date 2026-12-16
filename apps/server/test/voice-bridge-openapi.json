@@ -315,12 +315,12 @@
               },
               "state": {
                 "type": "string",
-                "enum": ["recording", "uploaded", "failed"]
+                "enum": ["recording", "stopped", "uploaded", "failed"]
               },
               "at": {
-                "type": "string",
+                "type": ["string", "null"],
                 "maxLength": 40,
-                "description": "`recording`: when filming began."
+                "description": "`recording`: when filming began; `stopped`: when it ended."
               },
               "size": {
                 "type": "integer",
@@ -352,11 +352,11 @@
               },
               "reason": {
                 "type": "string",
-                "enum": ["no_start", "recorder", "upload", "disk"]
+                "enum": ["no_start", "recorder", "upload", "disk", "ended", "max_length"]
               }
             },
             "required": ["id", "type", "callId", "recordingId", "state"],
-            "description": "A recording the service films: `recording` once filming began, `uploaded` once the video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back."
+            "description": "A recording the service films: `recording` once filming began, `stopped` when filming ended by itself (the view saw the call end, the length limit, or the recorder broke; the file still uploads), `uploaded` once the video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back."
           }
         ]
       },

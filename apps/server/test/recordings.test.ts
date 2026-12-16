@@ -278,6 +278,19 @@ test("the call's end stops it and the recap links it; a start that never films f
   expect(s.heard.owner?.length).toBe(before.owner + 1);
 });
 
+test("filming that ends by itself goes on to its card, and everyone hears why", async () => {
+  const s = await start();
+  const rec = (await (await s.api(s.owner, "/recordings", { json: {} })).json()) as View;
+  await s.event(rec.id, { state: "recording", at: new Date().toISOString() });
+  expect((await s.event(rec.id, { state: "stopped", reason: "recorder", at: null })).status).toBe(200);
+  expect(await s.row(rec.id)).toMatchObject({ state: "processing", stopReason: null, tokenHash: null });
+  expect(s.heard.ana?.at(-1)).toMatchObject({ change: "stopped", by: null, reason: "recorder" });
+  // Said twice, or after core stopped it: nothing more.
+  await s.event(rec.id, { state: "stopped", reason: "ended" });
+  expect(s.heard.ana?.filter((e) => e.change === "stopped")).toHaveLength(1);
+  expect((await s.event(rec.id, { state: "stopped", reason: "no_start" })).status).toBe(400);
+});
+
 test("the length limit stops it; a busy voice service and storage without direct uploads refuse the start", async () => {
   const voice = createFakeVoiceService();
   const s = await start({ voice });
@@ -289,6 +302,9 @@ test("the length limit stops it; a busy voice service and storage without direct
   const busy = await s.api(s.owner, "/recordings", { json: {} });
   expect(busy.status).toBe(409);
   expect(await code(busy)).toBe("recording.busy");
+  voice.setRecordingAnswer("off");
+  expect(await code(await s.api(s.owner, "/recordings", { json: {} }))).toBe("recording.off");
+  voice.setRecordingAnswer("starting");
   const available = await s.owner(`/api/app/organizations/${s.orgId}/calls/available`);
   expect(await available.json()).toEqual({ available: true, recording: true });
   voice.setConfig({ calls: "on", orgs: "all" });

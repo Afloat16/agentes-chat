@@ -209,8 +209,9 @@ export async function startRecording(
       await db.update(callRecordings).set({ state: "failed", tokenHash: null }).where(eq(callRecordings.id, id));
       throw error;
     });
-  if (answer === "busy") {
+  if (answer !== "starting") {
     await db.update(callRecordings).set({ state: "failed", tokenHash: null }).where(eq(callRecordings.id, id));
+    if (answer === "off") throw new ConflictError("Call recording isn't turned on here.", "recording.off");
     throw new ConflictError(
       "Recording can't start right now: too many calls are recording. Try again in a few minutes.",
       "recording.busy",
@@ -266,7 +267,7 @@ async function endRecording(
   deps: Deps,
   call: CallRow,
   row: RecordingRow,
-  end: { by: string | null; reason: StopReason } | { fail: FailReason },
+  end: { by: string | null; reason: StopReason | "recorder" } | { fail: FailReason },
 ): Promise<RecordingRow | null> {
   const { db } = deps;
   const now = nowOf(deps);
@@ -278,7 +279,9 @@ async function endRecording(
       state: filmed && !failed ? "processing" : "failed",
       stoppedAt: now,
       tokenHash: null,
-      ...(failed ? { failReason: end.fail } : { stoppedByUserId: end.by, stopReason: end.reason }),
+      ...(failed
+        ? { failReason: end.fail }
+        : { stoppedByUserId: end.by, stopReason: end.reason === "recorder" ? null : end.reason }),
     })
     .where(and(eq(callRecordings.id, row.id), inArray(callRecordings.state, [...LIVE])))
     .returning();
@@ -358,6 +361,17 @@ export async function applyRecordingEvent(deps: Deps, event: VoiceRecordingEvent
       if (!failed) return;
       await dropReservedBlob(deps, failed);
       await updateRecordingCard(deps, call, failed);
+      return;
+    }
+    case "stopped": {
+      // Filming ended before core asked (the view saw the call end, the limit, or the recorder broke): the file
+      // still uploads, so the recording goes on to `processing` with its card.
+      if (row.state === "starting" || row.state === "recording") {
+        await endRecording(deps, call, row, {
+          by: null,
+          reason: event.reason === "ended" ? "call_ended" : event.reason,
+        });
+      }
       return;
     }
     case "uploaded": {

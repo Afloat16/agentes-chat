@@ -42,14 +42,17 @@ const Utterances = z.object({
 });
 const TranscriptClosed = z.object({ id: Id, type: z.literal("transcript_closed"), callId: z.uuid() });
 const RoomFinished = z.object({ id: Id, type: z.literal("room_finished"), callId: z.uuid() });
+const RECORDING_FAILURES = ["no_start", "recorder", "upload", "disk"] as const;
+const RECORDING_STOPS = ["ended", "max_length", "recorder"] as const;
+
 const Recording = z
   .object({
     id: Id,
     type: z.literal("recording"),
     callId: z.uuid(),
     recordingId: z.uuid(),
-    state: z.enum(["recording", "uploaded", "failed"]),
-    at: Iso.optional().openapi({ description: "`recording`: when filming began." }),
+    state: z.enum(["recording", "stopped", "uploaded", "failed"]),
+    at: Iso.nullish().openapi({ description: "`recording`: when filming began; `stopped`: when it ended." }),
     size: z.number().int().min(1).max(5_000_000_000).optional(),
     sha256: z
       .string()
@@ -59,9 +62,9 @@ const Recording = z
     width: z.number().int().min(1).max(8192).optional(),
     height: z.number().int().min(1).max(8192).optional(),
     contentType: z.literal("video/mp4").optional(),
-    reason: z.enum(["no_start", "recorder", "upload", "disk"]).optional(),
+    reason: z.enum([...RECORDING_FAILURES, "ended", "max_length"]).optional(),
   })
-  .refine((e) => e.state !== "recording" || e.at !== undefined, { message: "`recording` needs `at`" })
+  .refine((e) => e.state !== "recording" || typeof e.at === "string", { message: "`recording` needs `at`" })
   .refine(
     (e) =>
       e.state !== "uploaded" ||
@@ -72,11 +75,17 @@ const Recording = z
         e.height !== undefined),
     { message: "`uploaded` needs size, sha256, durationMs, width and height" },
   )
-  .refine((e) => e.state !== "failed" || e.reason !== undefined, { message: "`failed` needs `reason`" })
+  .refine((e) => e.state !== "failed" || RECORDING_FAILURES.some((r) => r === e.reason), {
+    message: "`failed` needs `reason`: no_start, recorder, upload or disk",
+  })
+  .refine((e) => e.state !== "stopped" || RECORDING_STOPS.some((r) => r === e.reason), {
+    message: "`stopped` needs `reason`: ended, max_length or recorder",
+  })
   .openapi({
     description:
-      "A recording the service films: `recording` once filming began, `uploaded` once the video is in the bucket " +
-      "(`POST /recordings/{id}/upload`), `failed` with why. A state never goes back.",
+      "A recording the service films: `recording` once filming began, `stopped` when filming ended by itself (the " +
+      "view saw the call end, the length limit, or the recorder broke; the file still uploads), `uploaded` once the " +
+      "video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back.",
   });
 
 const Speech = z

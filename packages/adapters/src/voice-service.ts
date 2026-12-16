@@ -66,7 +66,7 @@ export interface VoiceService {
     },
   ): Promise<VoiceJoin>;
   /** Starts filming the call. `busy`: it films as many calls as it can now. */
-  startRecording(orgId: string, callId: string, input: VoiceRecordingStart): Promise<"starting" | "busy">;
+  startRecording(orgId: string, callId: string, input: VoiceRecordingStart): Promise<"starting" | "busy" | "off">;
   /** Stops filming and uploads what it has; safe twice. `gone`: it had no such recording. */
   stopRecording(orgId: string, callId: string, recordingId: string): Promise<"stopping" | "gone">;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
@@ -162,7 +162,10 @@ export function createVoiceService(options: {
     },
     async startRecording(orgId, callId, input) {
       const res = await send("POST", `${call(callId)}/recordings`, { orgId, body: input });
-      if (res.status === 409) return "busy";
+      if (res.status === 409) {
+        const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+        return body?.code === "recording_off" ? "off" : "busy";
+      }
       if (!res.ok) throw new VoiceServiceError(`voice service start recording: ${res.status}`, res.status);
       return "starting";
     },
@@ -200,14 +203,14 @@ export type FakeVoiceService = VoiceService & {
   said: { callId: string; agentId: string; text: string }[];
   tokens: { callId: string; identity: string; kind: "person" | "recorder" }[];
   /** What `startRecording` answers from now on. */
-  setRecordingAnswer(answer: "starting" | "busy"): void;
+  setRecordingAnswer(answer: "starting" | "busy" | "off"): void;
   recordings: (VoiceRecordingStart & { callId: string; stopped: boolean })[];
 };
 
 /** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
 export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): FakeVoiceService {
   let config: VoiceServiceConfig = { calls: "on", orgs: "all", recording: "on", ...initial };
-  let recordingAnswer: "starting" | "busy" = "starting";
+  let recordingAnswer: "starting" | "busy" | "off" = "starting";
   let answer: Omit<VoiceAgentAnswer, "voiceId"> = { state: "joined", voice: "on" };
   const words: VoiceWord[] = [
     { id: "v1", word: "clear" },

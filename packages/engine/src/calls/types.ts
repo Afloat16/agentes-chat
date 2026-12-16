@@ -154,6 +154,16 @@ export type VoiceEvent =
 export type VoiceRecordingEvent =
   | { id: string; type: "recording"; callId: string; recordingId: string; state: "recording"; at: string }
   | {
+      /** Filming ended by itself: the view saw the call end, the length limit came, or the recorder broke. */
+      id: string;
+      type: "recording";
+      callId: string;
+      recordingId: string;
+      state: "stopped";
+      reason: "ended" | "max_length" | "recorder";
+      at?: string | null;
+    }
+  | {
       id: string;
       type: "recording";
       callId: string;
