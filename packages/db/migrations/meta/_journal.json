@@ -3120,7 +3120,14 @@
     {
       "idx": 455,
       "version": "7",
-      "when": 1797377562750,
+      "when": 1797374097904,
+      "tag": "0455_brain_model_not_image",
+      "breakpoints": true
+    },
+    {
+      "idx": 456,
+      "version": "7",
+      "when": 1797431888255,
       "tag": "0456_agent_camera_scene",
       "breakpoints": true
     }

@@ -14086,6 +14086,27 @@ export const ptBR = {
     graphLabel_one: "Grafo com {{count}} página",
     graphLabel_other: "Grafo com {{count}} páginas",
     graphFilter: "Filtrar o grafo",
+    scene: {
+      views: "Vista do mapa",
+      brain: "Cérebro",
+      town: "Cidade",
+      lines: "Linhas",
+      shelves: "Estantes",
+      graph: "Grafo",
+      other: "Outras",
+      label_one: "{{view}} com {{count}} página",
+      label_other: "{{view}} com {{count}} páginas",
+      live: "Ao vivo",
+      read: "{{agent}} leu {{page}}",
+      edited: "{{agent}} editou {{page}}",
+      pause: "Pausar o movimento",
+      play: "Retomar o movimento",
+      linked_one: "{{count}} página ligada",
+      linked_other: "{{count}} páginas ligadas",
+      open: "Abrir página",
+      capped: "Mostrando as {{shown}} páginas mais ligadas de {{total}}",
+      unavailable: "Esta vista precisa de um servidor mais novo. Mostrando o grafo.",
+    },
     allPages: "Todas",
     search: "Buscar páginas",
     noMatch: "Nenhuma página com esse nome.",
@@ -17604,6 +17625,7 @@ export const ptBR = {
         gitlab: "Só para um GitLab que a sua empresa mesma hospeda. Em branco, é o gitlab.com.",
         git: "Onde fica o servidor git, como https://git.empresa.com.",
       },
+      addressInvalid: "Use um endereço https:// ou um nome de host.",
       tokenHelp: {
         gitlab:
           "Um token de acesso do GitLab (pessoal, de grupo ou de projeto) com os escopos api e write_repository. Ele fica no servidor: os computadores dos agentes nunca o recebem.",
@@ -18254,7 +18276,9 @@ export const ptBR = {
       fillIn: "Preencha o que falta e tente de novo.",
       checkAddress: "Confira o endereço e tente de novo.",
       privateNetwork:
-        "Este endereço está numa rede privada. Use um endereço público ou, num servidor próprio, libere-o com `OUTBOUND_ALLOW_CIDRS`.",
+        "Este endereço está numa rede privada. Use um endereço público ou, num servidor próprio, libere o host com `OUTBOUND_ALLOW_HOSTS` ou a faixa com `OUTBOUND_ALLOW_CIDRS`.",
+      hostNotFound:
+        "O servidor do agentes.chat não conseguiu resolver este host. Confira o endereço. Se ele estiver numa rede privada, esse servidor precisa conseguir resolvê-lo, e o host ou a faixa precisam estar liberados com `OUTBOUND_ALLOW_HOSTS` ou `OUTBOUND_ALLOW_CIDRS`.",
       httpNotListed:
         "Use um endereço https://. Um servidor próprio só acessa http:// em hosts privados que quem o administra lista em `OUTBOUND_ALLOW_HOSTS` ou `OUTBOUND_ALLOW_CIDRS`.",
       tooLong: "Ficou longo demais. Encurte e tente de novo.",
@@ -21846,6 +21870,8 @@ export const ptBR = {
       talk: "Falar com o {{name}}",
       talk_female: "Falar com a {{name}}",
       missing: "Essa conversa não está mais aqui.",
+      /** Under it: why (the server answers the same for both, so neither is told apart). */
+      missingWhy: "Foi apagada, ou você não vê mais onde ela foi pedida.",
       /** On a card the consulted agent posted where the person asked. */
       helping: "ajudando o {{name}}",
       helping_female: "ajudando a {{name}}",
@@ -22459,8 +22485,9 @@ export const ptBR = {
       no_ai_cli_failed: "Agora não consigo responder: a IA do meu plano parou com um erro.",
       no_ai_cli_failedWhy: "Agora não consigo responder: a IA do meu plano parou com um erro ({{why}}).",
       no_ai_plan_limit: "Agora não consigo responder: o plano com que eu penso chegou ao limite.",
+      /** `owner`: quem o plano atende, o dono do agente ("Atende outras pessoas" desligado). */
       no_ai_plan_not_shared:
-        "Não consigo te responder pelo plano do workspace: ele só atende o próprio dono. Conecte o seu plano e eu respondo.",
+        "Eu penso com o plano de {{owner}}, que só atende {{owner}}. {{owner}} ou um admin pode ligar “Atende outras pessoas” na minha página, ou conecte o seu plano e eu respondo.",
       no_ai_plans_not_yours: "O {{plan}} daqui é só de {{owner}}. Conecte o seu e eu respondo.",
       no_ai_plan_unattended:
         "Não respondi: o pedido não veio de uma pessoa, e o plano do workspace só atende o próprio dono.",

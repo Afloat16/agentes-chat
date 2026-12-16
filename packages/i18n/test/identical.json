@@ -1819,7 +1819,9 @@
       "settings.sounds.volumeNormal",
       "agentPage.camera.kinds.studios",
       "agentPage.camera.scenes.studio",
-      "agentPage.camera.scenes.cafe"
+      "agentPage.camera.scenes.cafe",
+      "wiki.scene.graph",
+      "wiki.scene.live"
     ],
     "it": [
       "artifacts.versionShort",
@@ -2996,7 +2998,8 @@
       "agentPage.camera.title",
       "agentPage.camera.scenes.studio",
       "agentPage.camera.scenes.lab",
-      "agentPage.camera.scenes.cafe"
+      "agentPage.camera.scenes.cafe",
+      "wiki.scene.live"
     ],
     "ja": [
       "artifacts.versionShort",

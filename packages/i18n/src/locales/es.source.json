@@ -31951,6 +31951,63 @@
   "wiki.graphFilter": {
     "value": "Filter the graph"
   },
+  "wiki.scene.views": {
+    "value": "Map view"
+  },
+  "wiki.scene.brain": {
+    "value": "Brain"
+  },
+  "wiki.scene.town": {
+    "value": "Town"
+  },
+  "wiki.scene.lines": {
+    "value": "Lines"
+  },
+  "wiki.scene.shelves": {
+    "value": "Shelves"
+  },
+  "wiki.scene.graph": {
+    "value": "Graph"
+  },
+  "wiki.scene.other": {
+    "value": "Other"
+  },
+  "wiki.scene.label": {
+    "value": {
+      "one": "{{view}} with {{count}} page",
+      "other": "{{view}} with {{count}} pages"
+    }
+  },
+  "wiki.scene.live": {
+    "value": "Live"
+  },
+  "wiki.scene.read": {
+    "value": "{{agent}} read {{page}}"
+  },
+  "wiki.scene.edited": {
+    "value": "{{agent}} edited {{page}}"
+  },
+  "wiki.scene.pause": {
+    "value": "Pause motion"
+  },
+  "wiki.scene.play": {
+    "value": "Resume motion"
+  },
+  "wiki.scene.linked": {
+    "value": {
+      "one": "{{count}} linked page",
+      "other": "{{count}} linked pages"
+    }
+  },
+  "wiki.scene.open": {
+    "value": "Open page"
+  },
+  "wiki.scene.capped": {
+    "value": "Showing the {{shown}} most linked of {{total}} pages"
+  },
+  "wiki.scene.unavailable": {
+    "value": "This view needs a newer server. Showing the graph."
+  },
   "wiki.allPages": {
     "value": "All"
   },
@@ -41147,6 +41204,9 @@
   "connectFlow.git.addressHelp.git": {
     "value": "Where the git server is, like https://git.company.com."
   },
+  "connectFlow.git.addressInvalid": {
+    "value": "Use an https:// address or a host name."
+  },
   "connectFlow.git.tokenHelp.gitlab": {
     "value": "A GitLab access token (personal, group or project) with the api and write_repository scopes. It stays on the server: agents' computers never get it."
   },
@@ -42726,7 +42786,10 @@
     "value": "Check the address and try again."
   },
   "errors.said.privateNetwork": {
-    "value": "This address is on a private network. Use a public address, or on a self-hosted server allow it with `OUTBOUND_ALLOW_CIDRS`."
+    "value": "This address is on a private network. Use a public address, or on a self-hosted server allow the host with `OUTBOUND_ALLOW_HOSTS` or its range with `OUTBOUND_ALLOW_CIDRS`."
+  },
+  "errors.said.hostNotFound": {
+    "value": "The server running agentes.chat couldn't resolve this host. Check the address. If it is on a private network, that server must be able to resolve it, and the host or its range must be allowed with `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`."
   },
   "errors.said.httpNotListed": {
     "value": "Use an https:// address. A self-hosted server reaches http:// only on private hosts its operator lists in `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`."
@@ -51046,6 +51109,9 @@
   "chat.consultPanel.missing": {
     "value": "This conversation is no longer here."
   },
+  "chat.consultPanel.missingWhy": {
+    "value": "It was deleted, or you no longer see where it was asked."
+  },
   "chat.consultPanel.helping": {
     "value": "helping {{name}}"
   },
@@ -52546,7 +52612,7 @@
     "value": "I can't answer now: the plan I think with reached its limit."
   },
   "chat.body.no_ai_plan_not_shared": {
-    "value": "I can't answer you on the workspace's plan: it serves only its owner. Connect your own plan and I will."
+    "value": "I think with {{owner}}'s plan, which answers only {{owner}}. {{owner}} or an admin can turn on “Answers other people” on my page, or connect your own plan and I'll answer."
   },
   "chat.body.no_ai_plans_not_yours": {
     "value": "The {{plan}} here is only {{owner}}'s. Connect your own and I'll answer."
