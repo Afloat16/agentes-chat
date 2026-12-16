@@ -1,6 +1,5 @@
 import { type ArtifactDetail, type Message, useCachedMessages, useMessages } from "@agenteschat/client";
 import { pictureRatio } from "@agenteschat/client/lib/files";
-import { appAuthor } from "@agenteschat/client/lib/via";
 import { Image } from "expo-image";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +8,7 @@ import { FlatList, type ListRenderItemInfo, Platform, Text as RNText, StyleSheet
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CHROME_MAX_SCALE, Glass, Icon, PictureEdge, PressScale, SCREEN_X } from "@/ui";
+import { EdgeBlur } from "@/ui/EdgeBlur";
 import { NavBarScrim, router, useScrolledBar } from "@/ui/navigation";
 import { useContentWidth, usePane, useReadableSide } from "@/ui/pane";
 import { SPACE } from "@/ui/rhythm";
@@ -17,14 +17,15 @@ import { requestComposerReply } from "../chat/composer-request";
 import { lightboxKey, MediaFrom, openMedia, useMediaFrom } from "../lightbox/open";
 import { useLightboxTile } from "../lightbox/store";
 import { chatHref } from "../links/logic";
-import { useColors, useDirectory, useOrgId } from "../shared/hooks";
+import { useColors, useOrgId } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
-import { savedAt, useSaveAll, useSavedWhen } from "./actions";
+import { useSaveAll } from "./actions";
 import { keptAlbumMessage } from "./album-messages";
 import { FileHold } from "./FileHold";
 import {
   type AlbumFrom,
   albumCounts,
+  albumEdge,
   albumItemHeight,
   albumOffsets,
   decodeFileList,
@@ -55,8 +56,9 @@ interface Item {
  * A message's pictures and videos on a screen of their own, one under the other at their own shapes, as a chat app
  * lists an album (WhatsApp's): opened at the one tapped in the conversation's mosaic, each opening the lightbox among
  * them. Only them: the message's words stay in the conversation (the lightbox still shows them under a picture). Its
- * bar says who sent them, how many and when; ⋯ saves them all to Photos and answers the message. Holding one offers
- * the file's own choices (`FileHold`).
+ * bar is the system's, with words alone for its title (how many pictures and videos) and, on iOS, a soft edge under it
+ * (`albumEdge`); ⋯ saves them all to Photos and answers the message. Holding one offers the file's own choices
+ * (`FileHold`).
  */
 export function AlbumScreen({
   files,
@@ -107,7 +109,10 @@ export function AlbumScreen({
     [items],
   );
   const message = useAlbumMessage(orgId, from);
-  const heading = useAlbumHeading(message, details[0], linked);
+  const title = useAlbumTitle(linked);
+  // The list runs under the clear bar on iOS: a soft edge of our own under it, from the top down to the first item at
+  // rest. In a pane the bar stands above the list in its color, and Android's is opaque.
+  const edge = Platform.OS === "ios" && pane === null ? albumEdge(bar, insets.top, GAP) : null;
   // The lightbox its tiles open knows the message: its words, Reply, and the way back to its conversation.
   const mediaFrom = useMemo(
     () => (message && !message.local ? { message, back: () => router.back() } : null),
@@ -186,8 +191,7 @@ export function AlbumScreen({
   return (
     <MediaFrom.Provider value={mediaFrom}>
       <PushedHeader
-        title={heading.title}
-        subtitle={heading.subtitle}
+        title={title}
         solid={false}
         actions={[
           {
@@ -222,6 +226,7 @@ export function AlbumScreen({
         }}
         {...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}
       />
+      {edge ? <EdgeBlur edge="top" color={c.bg} hold={edge.hold} style={{ top: 0, height: edge.band }} /> : null}
       <NavBarScrim color={c.bg} />
     </MediaFrom.Provider>
   );
@@ -242,32 +247,18 @@ function useAlbumMessage(orgId: string, from: AlbumFrom | null): Message | null 
   return cached ?? kept ?? latest.data?.find((m) => m.id === from.messageId) ?? null;
 }
 
-/** The bar's title and line: who sent them (the message's author, else the first file's), how many and when. */
-function useAlbumHeading(
-  message: Message | null,
-  first: ArtifactDetail | undefined,
-  linked: readonly { view?: "image" | "video" }[],
-) {
+/**
+ * The bar's title: what the screen holds ("9 photos", "2 videos", "9 photos, 2 videos"), from the link alone, so it is
+ * there as the screen opens; who sent them and when are on the lightbox's bar, over each one.
+ */
+function useAlbumTitle(linked: readonly { view?: "image" | "video" }[]) {
   const { t } = useTranslation();
-  const dir = useDirectory();
-  const savedWhen = useSavedWhen();
-  const app = message?.author.type === "app" ? appAuthor(message.meta) : null;
-  const author = message
-    ? (app?.name ?? (dir.nameOf(message.author) || t("mobile.chat.someone")))
-    : first
-      ? dir.nameOf(first.createdBy)
-      : "";
-  const when = message ? message.createdAt : first ? savedAt(first) : null;
   const { photos, videos } = albumCounts(linked.map((f) => f.view));
   const photoWords = t("mobile.files.album.photos", { count: photos });
   const videoWords = t("mobile.files.album.videos", { count: videos });
-  const what =
-    videos === 0
-      ? photoWords
-      : photos === 0
-        ? videoWords
-        : t("mobile.files.album.both", { photos: photoWords, videos: videoWords });
-  return { title: author, subtitle: when ? `${what} · ${savedWhen(when)}` : what };
+  if (videos === 0) return photoWords;
+  if (photos === 0) return videoWords;
+  return t("mobile.files.album.both", { photos: photoWords, videos: videoWords });
 }
 
 /**
