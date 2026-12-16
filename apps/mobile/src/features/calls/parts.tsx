@@ -185,7 +185,9 @@ export function CallTile({
         <PressScale
           onPress={() => onWatch(tile.id)}
           accessibilityRole="button"
-          accessibilityLabel={[name, hand, chip, t("mobile.phoneCall.watchScreen", { name })].filter(Boolean).join(", ")}
+          accessibilityLabel={[name, hand, chip, t("mobile.phoneCall.watchScreen", { name })]
+            .filter(Boolean)
+            .join(", ")}
           accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
           onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
           onLongPress={onMenu}

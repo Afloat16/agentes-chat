@@ -10,7 +10,7 @@ import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
-import { type AgentState, CallTile as KitCallTile, CallTileSky, MoreMenu, playAgentReaction } from "@agenteschat/ui";
+import { type AgentState, CallTileSky, CallTile as KitCallTile, MoreMenu, playAgentReaction } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

@@ -1,5 +1,5 @@
-import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { activityOf, handOf, isAtWork, quietOf } from "@agenteschat/client/lib/call-room";
+import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
 import type {
   CallParticipant,
@@ -199,10 +199,6 @@ export const inCall = (p: Pick<CallParticipant, "state">) => p.state === "in" ||
 export function callerOf(call: CallView | undefined, meId: string): CallParticipant | null {
   return call?.participants.find((p) => inCall(p) && !(p.kind === "person" && p.id === meId)) ?? null;
 }
-
-/** Agents in the call or joining it, by id. */
-export const agentsIn = (call: CallView | undefined) =>
-  new Set((call?.participants ?? []).filter((p) => p.kind === "agent" && inCall(p)).map((p) => p.id));
 
 /** The live call in a conversation, if any. */
 export const liveCallIn = (calls: readonly CallView[] | undefined, channelId: string) =>

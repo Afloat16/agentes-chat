@@ -479,7 +479,14 @@ export function withScreen(messages: ModelMessage[], screen: VoiceScreen & { nam
  */
 export async function voiceHandoff(
   deps: BridgeDeps,
-  input: { callId: string; agentId: string; speaker: string; text: string; task?: string | undefined; screen?: VoiceScreen | undefined },
+  input: {
+    callId: string;
+    agentId: string;
+    speaker: string;
+    text: string;
+    task?: string | undefined;
+    screen?: VoiceScreen | undefined;
+  },
 ) {
   const { call, agent } = await liveCallWith(deps, input.callId, input.agentId);
   const who = identityOf(input.speaker);

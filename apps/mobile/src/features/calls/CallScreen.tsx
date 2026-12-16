@@ -40,7 +40,6 @@ import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne, showActionSheet } from "../shared/PickerSheet";
 import { useCallPlace, useJoinCall } from "./entry";
 import {
-  agentsIn,
   callClock,
   callerOf,
   columnsFor,
@@ -252,11 +251,11 @@ function Ended({ session }: { session: CallSession | null }) {
               ? t("mobile.phoneCall.movedText")
               : session?.end === "removed"
                 ? t("mobile.phoneCall.endedRemoved")
-              : session?.end === "idle"
-                ? t("mobile.phoneCall.endedIdle")
-                : length
-                  ? t("mobile.phoneCall.endedLength", { time: length })
-                  : t("mobile.phoneCall.endedOther")}
+                : session?.end === "idle"
+                  ? t("mobile.phoneCall.endedIdle")
+                  : length
+                    ? t("mobile.phoneCall.endedLength", { time: length })
+                    : t("mobile.phoneCall.endedOther")}
         </Text>
         {moved && session && (
           <Button
