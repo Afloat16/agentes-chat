@@ -9034,6 +9034,30 @@ article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
   + .ac-eventpill:not(:has(.ac-btn), .rq-open) {
   margin-top: calc(var(--msg-part-gap) + (var(--pill-line) - var(--control-h-sm)) / 2);
 }
+/* That line, with no bubble behind it, starts where the name does: in the face's lane on the bubbles' words' edge
+   (a grouped row, its name hidden, too), with the face on the name's line past the face. */
+.ac-msg[data-bubble-face]
+  > .ac-msg__body
+  > :is(.ac-msg__bubble-head, .ac-visually-hidden:first-child)
+  + .ac-eventpill:not(.rq-open),
+.ac-msg[data-bubble-face]
+  > .ac-msg__body
+  > :is(.ac-msg__bubble-head, .ac-visually-hidden:first-child)
+  + .ac-tools--away:not([data-open])
+  + .ac-eventpill:not(.rq-open) {
+  padding-inline-start: var(--bubble-x);
+}
+.ac-msg[data-look="bubbles"]:not([data-bubble-face])
+  > .ac-msg__body
+  > .ac-msg__bubble-head:has(> .ac-msg__avatar)
+  + .ac-eventpill:not(.rq-open),
+.ac-msg[data-look="bubbles"]:not([data-bubble-face])
+  > .ac-msg__body
+  > .ac-msg__bubble-head:has(> .ac-msg__avatar)
+  + .ac-tools--away:not([data-open])
+  + .ac-eventpill:not(.rq-open) {
+  padding-inline-start: calc(var(--space-1) + var(--name-face) + var(--space-2));
+}
 .ac-msg__bubble-head {
   --msg-byline-height: max(var(--name-face), var(--msg-line-tight));
   flex-wrap: nowrap;
