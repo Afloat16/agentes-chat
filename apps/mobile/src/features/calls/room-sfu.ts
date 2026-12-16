@@ -1,3 +1,4 @@
+import { bestLayer, type SfuPeer } from "@agenteschat/client";
 import { MediaStream, mediaDevices, RTCPeerConnection, registerGlobals } from "@livekit/react-native-webrtc";
 import { routeToSpeaker, startCallAudioSession, stopCallAudioSession } from "./audio-route";
 import {
@@ -12,7 +13,15 @@ import {
 } from "./logic";
 import type { RoomControl, RoomHandlers } from "./room";
 import { type OpenSfu, openSfu } from "./sfu";
-import type { CallMediaList, Layer, MediaRequest, MediaResponse, SfuJoin } from "./types";
+import {
+  type CallJoin,
+  type CallMediaList,
+  isSfuJoin,
+  type Layer,
+  type MediaRequest,
+  type MediaResponse,
+  type SfuJoin,
+} from "./types";
 
 /**
  * The call's media over plain WebRTC and our own signaling (ADR 0297): one peer connection to the media server, the
@@ -37,6 +46,8 @@ export interface SfuRoomInput {
   /** Whether this person allowed the microphone. Refused, the call is listen-only. */
   mic: boolean;
   media(req: MediaRequest): Promise<MediaResponse>;
+  /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
+  refresh?(): Promise<CallJoin>;
   realtime: CallRealtime | null;
   open?: OpenSfu;
 }
@@ -66,6 +77,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
     });
   let micTrack: Track | null = null;
   let sfu: Awaited<ReturnType<OpenSfu>>;
+  const refresh = o.refresh;
   try {
     if (o.mic)
       micTrack = ((await mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0] as unknown as Track) ?? null;
@@ -74,9 +86,20 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
         media,
         createPeer: (iceServers) => {
           pc = new RTCPeerConnection({ iceServers });
-          return pc as unknown as globalThis.RTCPeerConnection;
+          return pc as unknown as SfuPeer<Track>;
         },
         iceServers: o.join.iceServers,
+        expiresAt: o.join.expiresAt,
+        identity: o.me,
+        ...(refresh
+          ? {
+              refresh: async () => {
+                const next = await refresh();
+                if (!isSfuJoin(next)) throw new Error("the call's join changed kind");
+                return { iceServers: next.iceServers, expiresAt: next.expiresAt };
+              },
+            }
+          : {}),
       },
       { mic: micTrack },
     );
@@ -94,6 +117,8 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   const loudAt = new Map<string, number>();
   /** `identity/name` → the track it arrives on. */
   const remote = new Map<string, Track>();
+  /** Per person, the layer each tile showing their camera asks for. */
+  const watching = new Map<string, Map<symbol, Layer>>();
   /** A remote microphone's track id → whose it is, for the levels. */
   const owners = new Map<string, string>();
   /** Track id → the stream a video view draws it from (one per track: each new one is a native object). */
@@ -135,7 +160,8 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       members();
     }),
     sfu.onStatus((status) => {
-      if (status === "ended") end();
+      // Moved: the person's newer device has the call. Ended here without a leave, which would take it from that one.
+      if (status === "ended" || status === "moved") end();
       else if (!closed) h.onStatus(status);
     }),
   ];
@@ -225,8 +251,18 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
     },
     watch: (identity, width) => {
       if (identity === o.me) return () => undefined;
-      sfu.want(identity, "camera", videoLayerFor(width));
-      return () => sfu.want(identity, "camera", null);
+      // Several tiles may show one camera (the grid and full screen): it plays at the largest, until the last goes.
+      const tiles = watching.get(identity) ?? new Map<symbol, Layer>();
+      watching.set(identity, tiles);
+      const tile = Symbol(identity);
+      tiles.set(tile, videoLayerFor(width));
+      const want = () => sfu.want(identity, "camera", bestLayer(tiles.values()));
+      want();
+      return () => {
+        tiles.delete(tile);
+        if (!tiles.size) watching.delete(identity);
+        want();
+      };
     },
     disconnect: async () => {
       closed = true;

@@ -1,3 +1,4 @@
+import type { CallIceServer as IceServer } from "@agenteschat/client";
 /**
  * The calls contract as the server answers it (`/api/app/organizations/{orgId}/calls/*`, ADR 0297). Kept here until the
  * shared client carries it; the shapes are the server's, field for field.
@@ -41,12 +42,6 @@ export interface RoomJoin {
   expiresAt: string;
 }
 
-export interface IceServer {
-  urls: string | string[];
-  username?: string;
-  credential?: string;
-}
-
 /** A join through our own signaling (`…/calls/{callId}/media`): plain WebRTC, the ICE servers short-lived. */
 export interface SfuJoin {
   kind: "sfu";
@@ -58,51 +53,16 @@ export type CallJoin = RoomJoin | SfuJoin;
 
 export const isSfuJoin = (join: CallJoin): join is SfuJoin => join.kind === "sfu";
 
-export type TrackName = "mic" | "camera" | "screen";
-/** Simulcast layers: full, half and quarter resolution. */
-export type Layer = "f" | "h" | "q";
-export interface Sdp {
-  type: "offer" | "answer";
-  sdp: string;
-}
-
-export interface CallTrack {
-  identity: string;
-  name: TrackName;
-  /** Bumped each time the publication is replaced (a reconnect, an agent's voice reopened): subscribe again. */
-  gen: number;
-  muted: boolean;
-  layers: Layer[];
-}
-
-/** Who is in the call's media and what they publish; a list older than the one held (`version`) is ignored. */
-export interface CallMediaList {
-  version: number;
-  members: string[];
-  tracks: CallTrack[];
-}
-
-export type MediaRequest =
-  | { op: "open"; offer?: Sdp; tracks?: { mid: string; name: TrackName; layers?: Layer[] }[] }
-  | { op: "publish"; sessionId: string; offer: Sdp; tracks: { mid: string; name: TrackName; layers?: Layer[] }[] }
-  | { op: "unpublish"; sessionId: string; offer: Sdp; mids: string[] }
-  | { op: "subscribe"; sessionId: string; tracks: { identity: string; name: TrackName; layer?: Layer }[] }
-  | { op: "answer"; sessionId: string; answer: Sdp }
-  | { op: "unsubscribe"; sessionId: string; mids: string[] }
-  | { op: "layer"; sessionId: string; mid: string; layer: Layer }
-  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean }
-  | { op: "close"; sessionId?: string };
-
-export type MediaResponse =
-  | ({ op: "open"; sessionId: string; answer: Sdp | null } & CallMediaList)
-  | { op: "publish" | "unpublish"; answer: Sdp }
-  | {
-      op: "subscribe";
-      offer: Sdp | null;
-      tracks: { identity: string; name: TrackName; mid: string | null; error?: string }[];
-    }
-  | ({ op: "state" } & CallMediaList)
-  | { op: "answer" | "unsubscribe" | "layer" | "close" };
+export type {
+  CallIceServer as IceServer,
+  CallMediaList,
+  CallTrack,
+  Layer,
+  MediaRequest,
+  MediaResponse,
+  Sdp,
+  TrackName,
+} from "@agenteschat/client";
 
 export interface CallStart {
   call: CallView;

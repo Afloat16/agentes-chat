@@ -434,11 +434,7 @@ export function roomSignalsOf(event: unknown, callId: string): RoomSignal[] {
 }
 
 /** `call.ended` for this call on its conversation's events. */
-export function callEndedIn(event: unknown, callId: string): boolean {
-  if (!event || typeof event !== "object") return false;
-  const e = event as { type?: unknown; call?: { id?: unknown } };
-  return e.type === "call.ended" && e.call?.id === callId;
-}
+export { callEndedIn } from "@agenteschat/client";
 
 /**
  * Who is speaking, from the connection's stats: a remote microphone by the track it arrives on (`owners`: track id →

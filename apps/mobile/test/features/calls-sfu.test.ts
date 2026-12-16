@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { RoomMember } from "../../src/features/calls/logic";
 import type { SfuSession } from "../../src/features/calls/sfu";
-import type { CallMediaList, MediaRequest } from "../../src/features/calls/types";
+import type { CallJoin, CallMediaList, MediaRequest } from "../../src/features/calls/types";
 
 const audio: string[] = [];
 mock.module("../../src/features/calls/audio-route", () => ({
@@ -57,6 +57,7 @@ function fakeEngine() {
   let first: unknown;
   const session: SfuSession = {
     sessionId: "s1",
+    list: { version: 0, members: [], tracks: [] },
     publish: async (...a) => void calls.push(["publish", a[0], a[2]]),
     unpublish: async (name) => void calls.push(["unpublish", name]),
     setState: (s) => void calls.push(["state", s]),
@@ -94,11 +95,13 @@ function fakeEngine() {
       first = f;
       deps.createPeer(deps.iceServers);
       engineMedia = deps.media;
+      engineDeps = deps as unknown as Record<string, unknown>;
       return session;
     },
   };
 }
 let engineMedia: (r: MediaRequest) => Promise<unknown> = async () => undefined;
+let engineDeps: Record<string, unknown> = {};
 
 function fakeRealtime() {
   const user: Listener[] = [];
@@ -146,7 +149,9 @@ function handlers() {
 
 const join = { kind: "sfu" as const, iceServers: [{ urls: "stun:example.com" }], expiresAt: "2026-12-16T00:00:00Z" };
 
-async function connect(o: { mic?: boolean; media?: (r: MediaRequest) => Promise<never> } = {}) {
+async function connect(
+  o: { mic?: boolean; media?: (r: MediaRequest) => Promise<never>; refresh?: () => Promise<CallJoin> } = {},
+) {
   const engine = fakeEngine();
   const rt = fakeRealtime();
   const { out, h } = handlers();
@@ -159,6 +164,7 @@ async function connect(o: { mic?: boolean; media?: (r: MediaRequest) => Promise<
       mic: o.mic ?? true,
       media: o.media ?? (async () => ({ op: "close" })),
       realtime: rt.realtime,
+      ...(o.refresh ? { refresh: o.refresh } : {}),
       open: engine.open as never,
     },
     h,
@@ -254,6 +260,36 @@ describe("the phone's call over our own media signaling", () => {
     const first = room.videoOf("u:ana");
     expect(first).not.toBeNull();
     expect(room.videoOf("u:ana")).toEqual(first as never);
+  });
+
+  test("two tiles of one camera: it plays at the larger, and stops only when the last one goes", async () => {
+    const { engine, room } = await connect();
+    const grid = room.watch("u:ana", 150);
+    const full = room.watch("u:ana", 400);
+    expect(engine.calls.at(-1)).toEqual(["want", "u:ana", "camera", "h"]);
+    full();
+    expect(engine.calls.at(-1)).toEqual(["want", "u:ana", "camera", "q"]);
+    grid();
+    expect(engine.calls.at(-1)).toEqual(["want", "u:ana", "camera", null]);
+  });
+
+  test("the engine knows me, the join's expiry, and asks the call's token route for fresh ICE servers", async () => {
+    const fresh = {
+      kind: "sfu" as const,
+      iceServers: [{ urls: "turn:fresh.example.com" }],
+      expiresAt: "2026-12-16T04:00:00Z",
+    };
+    await connect({ refresh: async () => fresh });
+    expect(engineDeps.identity).toBe("u:me");
+    expect(engineDeps.expiresAt).toBe(join.expiresAt);
+    const refresh = engineDeps.refresh as () => Promise<unknown>;
+    expect(await refresh()).toEqual({ iceServers: fresh.iceServers, expiresAt: fresh.expiresAt });
+  });
+
+  test("my newer device took the call: this phone's call ends without a leave of its own", async () => {
+    const { engine, out } = await connect();
+    engine.status("moved");
+    expect(out.status).toEqual(["connected", "ended"]);
   });
 
   test("who is speaking comes from the connection's levels", async () => {

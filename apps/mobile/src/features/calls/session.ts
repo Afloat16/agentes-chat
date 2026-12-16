@@ -246,6 +246,7 @@ export async function joinCall(input: {
             me: `u:${input.meId}`,
             mic: mic.granted,
             media: (req) => calls.media(input.orgId, callId, req),
+            refresh: () => calls.token(input.orgId, callId),
             realtime: input.realtime ?? null,
           },
           handlers,
