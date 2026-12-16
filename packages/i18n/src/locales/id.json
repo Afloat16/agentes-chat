@@ -25499,7 +25499,9 @@
       "idle": "Panggilan berakhir setelah 5 menit hening.",
       "ended": "Panggilan berakhir.",
       "left": "Kamu keluar dari panggilan.",
-      "again": "Telepon lagi"
+      "moved": "Kamu bergabung ke panggilan ini di perangkat lain.",
+      "again": "Telepon lagi",
+      "joinHere": "Gabung di sini"
     },
     "problem": {
       "micBlocked": "Mikrofon kamu diblokir untuk situs ini. Izinkan di pengaturan situs browser, lalu coba lagi.",

@@ -27726,7 +27726,9 @@
       "idle": "Rozmowa zakończyła się po 5 minutach ciszy.",
       "ended": "Rozmowa się zakończyła.",
       "left": "Opuszczono rozmowę.",
-      "again": "Zadzwoń ponownie"
+      "moved": "Dołączono do tej rozmowy na innym urządzeniu.",
+      "again": "Zadzwoń ponownie",
+      "joinHere": "Dołącz tutaj"
     },
     "problem": {
       "micBlocked": "Mikrofon jest zablokowany dla tej strony. Zezwól na niego w ustawieniach witryny w przeglądarce i spróbuj ponownie.",

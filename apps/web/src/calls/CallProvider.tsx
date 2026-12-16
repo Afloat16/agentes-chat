@@ -190,7 +190,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
               })),
             caption: (caption) => store.set((s) => ({ captions: withCaption(s.captions, caption) })),
             status: (status) => {
-              if (status === "ended") finish("ended");
+              if (status === "ended" || status === "moved") finish(status);
               else store.set({ status });
             },
             speaking: () => {

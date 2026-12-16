@@ -26091,7 +26091,9 @@
       "idle": "Arama 5 dakikalık sessizlikten sonra sona erdi.",
       "ended": "Arama sona erdi.",
       "left": "Aramadan ayrıldınız.",
-      "again": "Tekrar ara"
+      "moved": "Bu aramaya başka bir cihazdan katıldınız.",
+      "again": "Tekrar ara",
+      "joinHere": "Buradan katıl"
     },
     "problem": {
       "micBlocked": "Mikrofonunuz bu site için engelli. Tarayıcının site ayarlarından izin verin ve tekrar deneyin.",

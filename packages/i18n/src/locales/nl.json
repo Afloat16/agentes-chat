@@ -26353,7 +26353,9 @@
       "idle": "Het gesprek is gestopt na 5 stille minuten.",
       "ended": "Het gesprek is afgelopen.",
       "left": "Je hebt het gesprek verlaten.",
-      "again": "Opnieuw bellen"
+      "moved": "Je neemt op een ander apparaat deel aan dit gesprek.",
+      "again": "Opnieuw bellen",
+      "joinHere": "Hier deelnemen"
     },
     "problem": {
       "micBlocked": "Je microfoon is geblokkeerd voor deze site. Sta hem toe in de site-instellingen van je browser en probeer het opnieuw.",

@@ -27531,7 +27531,9 @@ export const ptBR = {
       idle: "A chamada terminou depois de 5 minutos em silêncio.",
       ended: "A chamada terminou.",
       left: "Você saiu da chamada.",
+      moved: "Você entrou nesta chamada em outro dispositivo.",
       again: "Ligar de novo",
+      joinHere: "Entrar aqui",
     },
     problem: {
       micBlocked:

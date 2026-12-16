@@ -10,7 +10,15 @@ import {
 } from "@agenteschat/client/lib/call-faces";
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
-import { type Participant, type RemoteParticipant, type RemoteTrack, Room, RoomEvent, Track } from "livekit-client";
+import {
+  DisconnectReason,
+  type Participant,
+  type RemoteParticipant,
+  type RemoteTrack,
+  Room,
+  RoomEvent,
+  Track,
+} from "livekit-client";
 import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } from "./media";
 
 /** How often voices' levels are measured (ms). */
@@ -130,8 +138,11 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
       on.status("connected");
       publish();
     })
-    .on(RoomEvent.Disconnected, () => {
-      if (!leaving) on.status("ended");
+    .on(RoomEvent.Disconnected, (reason) => {
+      if (leaving) return;
+      // Let go for my newer device (core asks first; a media server left to itself swaps the two sessions).
+      const moved = reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.DUPLICATE_IDENTITY;
+      on.status(moved ? "moved" : "ended");
     });
 
   const cleanup = () => {

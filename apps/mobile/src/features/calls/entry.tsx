@@ -11,7 +11,7 @@ import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { useMeId, useOrgId } from "../shared/hooks";
-import { liveCallIn, offersCall, ringEventOf } from "./logic";
+import { inCall, liveCallIn, offersCall, ringEventOf } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { callNow, joinCall, useCallSession } from "./session";
 
@@ -152,17 +152,17 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   return useMemo(() => {
     if (!enabled || !available || !live) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
-    const inCall = live.participants.filter((p) => p.state === "in");
-    const faces = inCall.slice(0, STRIP_FACES);
+    const here = live.participants.filter(inCall);
+    const faces = here.slice(0, STRIP_FACES);
     return (
       <View style={[styles.strip, { backgroundColor: colors.raised, borderColor: colors.line }]}>
-        <FacePile size={STRIP_FACE} ground={colors.raised} more={inCall.length - faces.length}>
+        <FacePile size={STRIP_FACE} ground={colors.raised} more={here.length - faces.length}>
           {faces.map((p) => (
             <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={STRIP_FACE} live={false} />
           ))}
         </FacePile>
         <Text variant="subhead" numberOfLines={2} style={styles.stripWords}>
-          {t("mobile.phoneCall.liveHere", { count: inCall.length })}
+          {t("mobile.phoneCall.liveHere", { count: here.length })}
         </Text>
         <Button
           variant="primary"

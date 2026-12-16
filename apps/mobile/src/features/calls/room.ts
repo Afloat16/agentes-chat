@@ -1,5 +1,6 @@
 import { AndroidAudioTypePresets, AudioSession, registerGlobals } from "@livekit/react-native";
 import {
+  DisconnectReason,
   type LocalParticipant,
   type Participant,
   type RemoteParticipant,
@@ -23,7 +24,8 @@ export interface RoomHandlers {
   onMembers: (members: RoomMember[]) => void;
   onLocalSpeech: () => void;
   onData: (topic: string, from: string, text: string) => void;
-  onStatus: (status: "connected" | "reconnecting" | "ended") => void;
+  /** `moved`: this person joined from another device, which took the seat. */
+  onStatus: (status: "connected" | "reconnecting" | "ended" | "moved") => void;
 }
 
 export interface RoomControl {
@@ -86,9 +88,11 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     h.onStatus("connected");
     members();
   });
-  room.on(RoomEvent.Disconnected, () => {
+  room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
     void AudioSession.stopAudioSession();
-    h.onStatus("ended");
+    // Let go for this person's newer device (core asks first; a media server left to itself swaps the two sessions).
+    const moved = reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.DUPLICATE_IDENTITY;
+    h.onStatus(moved ? "moved" : "ended");
   });
   await room.connect(url, token);
   if (mic) await room.localParticipant.setMicrophoneEnabled(true);

@@ -50,7 +50,7 @@ export interface CallSnapshot {
   idle: CallIdleStage;
   problem: CallProblem | null;
   /** Why the last call ended on this device: shown once, then cleared. */
-  ended: "left" | "idle" | "ended" | null;
+  ended: "left" | "idle" | "ended" | "moved" | null;
 }
 
 export const CALL_IDLE_SNAPSHOT: CallSnapshot = {

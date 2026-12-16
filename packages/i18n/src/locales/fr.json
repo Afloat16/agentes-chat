@@ -27003,7 +27003,9 @@
       "idle": "L'appel s'est terminé après 5 minutes de silence.",
       "ended": "L'appel est terminé.",
       "left": "Vous avez quitté l'appel.",
-      "again": "Rappeler"
+      "moved": "Vous avez rejoint cet appel sur un autre appareil.",
+      "again": "Rappeler",
+      "joinHere": "Rejoindre ici"
     },
     "problem": {
       "micBlocked": "Votre micro est bloqué pour ce site. Autorisez-le dans les paramètres du site de votre navigateur, puis réessayez.",

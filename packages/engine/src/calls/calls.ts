@@ -32,6 +32,13 @@ export const IDLE_END_MS = 5 * 60_000;
 export const STALE_END_MS = 30 * 60_000;
 /** The sweep leaves a call with nobody in it this long: its starter is still being added (leaving ends it at once). */
 const EMPTY_GRACE_MS = 30_000;
+/**
+ * A person handed a join counts as on their way this long; the media server's word that they arrived makes them in.
+ * Past it they never arrived (a dropped network, a closed app): no leave will ever come for them, so the sweep says so.
+ */
+export const JOIN_GRACE_MS = 60_000;
+/** A join handed this recently may still be connecting: the media server not seeing it yet proves nothing. */
+const CONNECTING_MS = 10_000;
 const CONFIG_TTL_MS = 60_000;
 
 export interface CallsDeps {
@@ -191,11 +198,11 @@ async function setPerson(
   db: Executor,
   call: CallRow,
   userId: string,
-  state: "ringing" | "in" | "left" | "declined" | "missed",
+  state: "ringing" | "joining" | "left" | "declined" | "missed",
   now: Date,
   invitedBy?: string,
 ) {
-  const stamps = state === "in" ? { joinedAt: now, leftAt: null } : state === "left" ? { leftAt: now } : ({} as object);
+  const stamps = state === "joining" ? { leftAt: null } : state === "left" ? { leftAt: now } : ({} as object);
   await db
     .insert(callParticipants)
     .values({
@@ -213,6 +220,22 @@ async function setPerson(
       targetWhere: sql`${callParticipants.kind} = 'person'`,
       set: { state, updatedAt: now, ...stamps },
     });
+}
+
+/**
+ * This device is joining: the person is on their way until the media server says they arrived. One device per person
+ * in a call, the newest: a session they still have in the room is let go first, so everyone else sees a plain leave
+ * and a join rather than the media server swapping two sessions under one name, and the old device says why it left.
+ */
+async function takeSeat(deps: CallsDeps, call: CallRow, userId: string, now: Date) {
+  const [row] = await deps.db
+    .select({ state: callParticipants.state })
+    .from(callParticipants)
+    .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
+  if (row?.state === "in" || row?.state === "joining") {
+    await deps.voice.removePerson(call.orgId, call.id, `u:${userId}`).catch(() => {});
+  }
+  await setPerson(deps.db, call, userId, "joining", now);
 }
 
 /**
@@ -265,7 +288,7 @@ export async function startOrJoinCall(
       if (!call) throw new ConflictError("The call ended while it started, try again", "call.retry");
     }
   }
-  await setPerson(db, call, userId, "in", now);
+  await takeSeat(deps, call, userId, now);
   await db.update(calls).set({ lastActivityAt: now }).where(eq(calls.id, call.id));
   await stopRinging(deps, call, userId, "answered");
   const join = await joinFor(deps, call, userId);
@@ -335,20 +358,22 @@ export async function callToken(deps: CallsDeps, userId: string, orgId: string, 
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   await requireCaller(deps.db, userId, orgId, call.channelId);
   await requireAvailable(deps, orgId);
-  await setPerson(deps.db, call, userId, "in", nowOf(deps));
+  await takeSeat(deps, call, userId, nowOf(deps));
   await stopRinging(deps, call, userId, "answered");
   await publishCall(deps, call, "call.updated");
   return joinFor(deps, call, userId);
 }
 
-/** People in the call now (their apps connected, or joining). */
-async function peopleIn(db: Executor, callId: string) {
+/** A person row that counts as in the call at `now`: connected, or handed a join within `graceMs`. */
+const present = (now: Date, graceMs: number) =>
+  sql`(${callParticipants.state} = 'in' or (${callParticipants.state} = 'joining' and ${callParticipants.updatedAt} > ${new Date(now.getTime() - graceMs).toISOString()}::timestamptz))`;
+
+/** People in the call now (their apps connected, or on their way). Agents never count: a call is its people's. */
+async function peopleIn(db: Executor, callId: string, now: Date, graceMs = JOIN_GRACE_MS) {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(callParticipants)
-    .where(
-      and(eq(callParticipants.callId, callId), eq(callParticipants.kind, "person"), eq(callParticipants.state, "in")),
-    );
+    .where(and(eq(callParticipants.callId, callId), eq(callParticipants.kind, "person"), present(now, graceMs)));
   return Number(row?.n ?? 0);
 }
 
@@ -360,14 +385,29 @@ export async function leaveCall(deps: CallsDeps, userId: string, orgId: string, 
 
 /** A person left (their app, or the voice service saw them go): the call ends with its last person. */
 export async function personLeft(deps: CallsDeps, call: CallRow, userId: string) {
+  const now = nowOf(deps);
   await deps.db
     .update(callParticipants)
-    .set({ state: "left", leftAt: nowOf(deps), updatedAt: nowOf(deps) })
+    .set({ state: "left", leftAt: now, updatedAt: now })
     .where(
-      and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId), eq(callParticipants.state, "in")),
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.userId, userId),
+        inArray(callParticipants.state, ["in", "joining"]),
+      ),
     );
-  if ((await peopleIn(deps.db, call.id)) === 0) await endCall(deps, call.id, "empty");
+  if ((await peopleIn(deps.db, call.id, now)) === 0 || (await nobodyArriving(deps, call, now)))
+    await endCall(deps, call.id, "empty");
   else await publishCall(deps, call, "call.updated");
+}
+
+/**
+ * Everyone left is a join handed past `CONNECTING_MS` that never arrived, and the media server has nobody in the
+ * room: they are not coming (a dropped network), so the call doesn't wait out `JOIN_GRACE_MS` for them.
+ */
+async function nobodyArriving(deps: CallsDeps, call: CallRow, now: Date) {
+  if ((await peopleIn(deps.db, call.id, now, CONNECTING_MS)) > 0) return false;
+  return (await deps.voice.people(call.orgId, call.id).catch(() => null)) === 0;
 }
 
 export async function declineCall(deps: CallsDeps, userId: string, orgId: string, callId: string) {
@@ -395,7 +435,8 @@ async function endIfNobodyLeftToAnswer(deps: CallsDeps, call: CallRow, channel: 
     .select({ id: callParticipants.id })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.state, "ringing")));
-  if (waiting.length === 0 && (await peopleIn(deps.db, call.id)) <= 1) await endCall(deps, call.id, "empty");
+  if (waiting.length === 0 && (await peopleIn(deps.db, call.id, nowOf(deps))) <= 1)
+    await endCall(deps, call.id, "empty");
   else await publishCall(deps, call, "call.updated");
 }
 
@@ -710,33 +751,48 @@ export async function callPresence(
 }
 
 /**
- * The idle end's backstop (`call.sweep`, every minute): one query over live calls. A call ends with nobody in it, with
- * one person silent past `IDLE_END_MS`, and when nothing was heard past `STALE_END_MS` and the voice service has no
- * room for it. Two or more people stay connected in silence.
+ * The idle end's backstop (`call.sweep`, every minute): one query over live calls. People handed a join who never
+ * arrived within `JOIN_GRACE_MS` left. A call ends with nobody in it, with one person silent past `IDLE_END_MS`, and
+ * when nothing was heard past `STALE_END_MS` and the voice service has no room for it. Two or more people stay
+ * connected in silence.
  */
 export async function sweepCalls(deps: CallsDeps): Promise<number> {
-  const now = nowOf(deps).getTime();
+  const at = nowOf(deps);
+  const now = at.getTime();
+  const gone = await deps.db
+    .update(callParticipants)
+    .set({ state: "left", leftAt: at, updatedAt: at })
+    .where(
+      and(
+        eq(callParticipants.kind, "person"),
+        eq(callParticipants.state, "joining"),
+        sql`${callParticipants.updatedAt} <= ${new Date(now - JOIN_GRACE_MS).toISOString()}::timestamptz`,
+        sql`${callParticipants.callId} in (select id from calls where state = 'live')`,
+      ),
+    )
+    .returning({ callId: callParticipants.callId });
   const rows = await deps.db
     .select({
-      id: calls.id,
-      orgId: calls.orgId,
-      lastActivityAt: calls.lastActivityAt,
+      call: calls,
       people: sql<number>`(select count(*)::int from call_participants p
-        where p.call_id = calls.id and p.kind = 'person' and p.state = 'in')`,
+        where p.call_id = calls.id and p.kind = 'person' and p.state in ('in', 'joining'))`,
     })
     .from(calls)
     .where(eq(calls.state, "live"));
+  const changed = new Set(gone.map((g) => g.callId));
   let ended = 0;
   for (const row of rows) {
+    const { call } = row;
     const people = Number(row.people);
-    const quietMs = now - row.lastActivityAt.getTime();
+    const quietMs = now - call.lastActivityAt.getTime();
     let reason: CallEndReason | null = null;
     if (people === 0 && quietMs > EMPTY_GRACE_MS) reason = "empty";
     else if (people === 1 && quietMs > IDLE_END_MS) reason = "idle";
-    else if (quietMs > STALE_END_MS && !(await deps.voice.hasCall(row.orgId, row.id).catch(() => true))) {
+    else if (quietMs > STALE_END_MS && !(await deps.voice.hasCall(call.orgId, call.id).catch(() => true))) {
       reason = "stale";
     }
-    if (reason && (await endCall(deps, row.id, reason))) ended++;
+    if (reason && (await endCall(deps, call.id, reason))) ended++;
+    else if (changed.has(call.id)) await publishCall(deps, call, "call.updated");
   }
   return ended;
 }

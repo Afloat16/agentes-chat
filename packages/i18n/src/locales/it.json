@@ -27023,7 +27023,9 @@
       "idle": "La chiamata è terminata dopo 5 minuti di silenzio.",
       "ended": "La chiamata è terminata.",
       "left": "Sei uscito dalla chiamata.",
-      "again": "Richiama"
+      "moved": "Sei entrato in questa chiamata da un altro dispositivo.",
+      "again": "Richiama",
+      "joinHere": "Partecipa da qui"
     },
     "problem": {
       "micBlocked": "Il microfono è bloccato per questo sito. Consentilo nelle impostazioni del sito del browser, poi riprova.",
