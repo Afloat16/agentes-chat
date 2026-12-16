@@ -1,4 +1,4 @@
-import { useChannelMembers, useChannels } from "@agenteschat/client";
+import { useChannelMembers, useChannels, useStageLinger } from "@agenteschat/client";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { myCaptionPending } from "@agenteschat/client/lib/call-room";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
@@ -293,7 +293,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const [width, setWidth] = useState(0);
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
-  const work = useStageWork(call?.work);
+  const work = useStageWork(useStageLinger(call));
   const columns = columnsFor(tiles.length);
   const tileWidth = width > 0 ? Math.floor((width - SPACE[2] * (columns - 1)) / columns) : 0;
   const hasAgent = tiles.some((x) => x.kind === "agent");

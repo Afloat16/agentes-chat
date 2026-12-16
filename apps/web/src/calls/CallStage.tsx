@@ -5,6 +5,7 @@ import {
   useChannels,
   useInviteAgentToCall,
   useInvitePersonToCall,
+  useStageLinger,
 } from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
@@ -323,7 +324,7 @@ export function CallStage({ channelId }: { channelId: string }) {
   const me = account.user.id;
   const back = useVoiceBackOn();
   const count = members.length + joining.length;
-  const work = useStageWork(useChannelCall(org.id, channelId)?.work);
+  const work = useStageWork(useStageLinger(useChannelCall(org.id, channelId)));
   const tiles = (
     <>
       {members.map((m) => (

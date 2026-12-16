@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
-import type { CallParticipantKind, CallPresence, CallView } from "./types";
+import type { CallParticipantKind, CallPresence, CallView, CallWork } from "./types";
 
 /**
  * React Query hooks around calls (ADR 0297). Joining, leaving and the media are the call session's (one per device);
@@ -142,4 +143,34 @@ export function useMakeRecapTasks(orgId: string, channelId: string) {
     mutationFn: (callId: string) => api.calls.makeTasks(orgId, callId),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) }),
   });
+}
+
+/**
+ * How long the stage keeps an agent's file after its presence left it, while the agent is still in the call: between
+ * two edits, asking "are you seeing it?" and hearing the answer, the file stays up instead of blinking away.
+ */
+export const STAGE_LINGER_MS = 60_000;
+
+type StageCall = {
+  participants: readonly { kind: string; id: string; state: string }[];
+  work?: CallWork | null;
+};
+
+/** The work the call's stage shows: the server's, or the last one for `STAGE_LINGER_MS` with its agent still in. */
+export function useStageLinger(call: StageCall | null | undefined): CallWork | null {
+  const work = call?.work ?? null;
+  const [kept, setKept] = useState<CallWork | null>(work);
+  const key = work ? `${work.agentId}:${work.fileId}` : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per file put on the stage or taken off (`key`)
+  useEffect(() => {
+    if (work) {
+      setKept(work);
+      return;
+    }
+    const timer = setTimeout(() => setKept(null), STAGE_LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [key]);
+  if (work) return work;
+  const agentIn = call?.participants.some((p) => p.kind === "agent" && p.id === kept?.agentId && p.state === "in");
+  return kept && agentIn ? kept : null;
 }
