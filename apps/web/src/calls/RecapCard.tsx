@@ -1,5 +1,13 @@
 import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks } from "@agenteschat/client";
-import { parseCallIdentity, recapCanMakeTasks, recapStateOf, transcriptTurns } from "@agenteschat/client/lib/call-card";
+import {
+  parseCallIdentity,
+  recapCanMakeTasks,
+  recapStateOf,
+  transcriptCsv,
+  transcriptFileName,
+  transcriptText,
+  transcriptTurns,
+} from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
@@ -16,6 +24,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
+import { fileSaver } from "@/components/artifacts/fileSaver";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
@@ -112,8 +121,22 @@ function RecapDialog({
     return (who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name) ?? "";
   };
   const turns = transcriptTurns(transcript.data?.items ?? []);
+  const title = card.title || t("callRecap.titleDm");
+  // The transcript to keep, made here from what the tab shows: plain text, or a CSV a spreadsheet opens.
+  const download = (ext: "txt" | "csv") => {
+    const body =
+      ext === "txt"
+        ? transcriptText(title, turns, nameOf)
+        : // The byte-order mark tells a spreadsheet the file is UTF-8 (accents and names stay whole).
+          `\uFEFF${transcriptCsv([t("callRecap.csvTime"), t("callRecap.csvSpeaker"), t("callRecap.csvText")], turns, nameOf)}`;
+    const type = ext === "txt" ? "text/plain" : "text/csv";
+    fileSaver.save(
+      `data:${type};charset=utf-8,${encodeURIComponent(body)}`,
+      transcriptFileName(title, card.startedAt, ext),
+    );
+  };
   return (
-    <DetailsDialog open={open} onOpenChange={onOpenChange} title={card.title || t("callRecap.titleDm")} size="lg">
+    <DetailsDialog open={open} onOpenChange={onOpenChange} title={title} size="lg">
       <Tabs
         value={tab}
         onValueChange={setTab}
@@ -146,6 +169,14 @@ function RecapDialog({
             <Notice>{t("callRecap.noTranscript")}</Notice>
           ) : (
             <div className="call-recap__lines">
+              <div className="ac-acts">
+                <Button size="sm" icon="download" onClick={() => download("txt")}>
+                  {t("callRecap.downloadText")}
+                </Button>
+                <Button size="sm" icon="download" onClick={() => download("csv")}>
+                  {t("callRecap.downloadCsv")}
+                </Button>
+              </div>
               {turns.map((line) => (
                 <p key={`${line.speaker}:${line.startMs}`} className="call-recap__line">
                   <time>{taskClock(line.startMs)}</time>

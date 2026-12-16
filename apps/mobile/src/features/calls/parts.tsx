@@ -1,6 +1,6 @@
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import type { TFunction } from "i18next";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { RippleSky } from "@/sky/Sky";
 import { Icon, type IconName, InkOrbit, PressScale, Text, useTheme } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
@@ -79,7 +79,10 @@ export function CallTile({
   viewer,
   still,
   dropped,
+  silenced = false,
   onCapped,
+  onMenu,
+  onWatch,
 }: {
   t: TFunction;
   tile: Tile;
@@ -90,7 +93,13 @@ export function CallTile({
   still: boolean;
   /** This phone lost the call's connection: the tile dims under the loader while it reconnects, a mark once it gave up. */
   dropped?: "trying" | "lost";
+  /** Turned down on this phone only ("Mute for me"). */
+  silenced?: boolean;
   onCapped: (agentId: string) => void;
+  /** A long press: what can be done to them (the web's ⋯). */
+  onMenu?: () => void;
+  /** An agent showing its screen: a tap opens its computer. */
+  onWatch: (agentId: string) => void;
 }) {
   const { colors } = useTheme();
   const dir = useDirectory();
@@ -105,12 +114,21 @@ export function CallTile({
   const size = Math.round(width * 0.4);
   const now = Date.now();
   const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
+  const hand = tile.hand !== null ? t("call.tile.handRaised", { name }) : null;
   return (
-    <View
-      accessible
-      accessibilityLabel={[name, chip, dropped && t(dropped === "trying" ? "call.reconnecting" : "call.drop.lost")]
+    <Pressable
+      accessible={!tile.screen}
+      accessibilityLabel={[
+        name,
+        hand,
+        chip,
+        dropped && t(dropped === "trying" ? "call.reconnecting" : "call.drop.lost"),
+      ]
         .filter(Boolean)
         .join(", ")}
+      accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
+      onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
+      onLongPress={onMenu}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
     >
       {look && !tile.camera ? (
@@ -123,8 +141,8 @@ export function CallTile({
           <AgentFace
             agentId={tile.id}
             size={size}
-            mode={tile.chip === "thinking" ? "think" : "idle"}
-            aura={false}
+            mode={tile.atWork ? "think" : "idle"}
+            aura={tile.atWork}
             gaze={gaze}
             expression={!still && face && face.happyUntil > now ? "happy" : undefined}
           />
@@ -143,14 +161,25 @@ export function CallTile({
         </Text>
         {chip ? (
           <View style={styles.chip}>
-            {tile.chip === "thinking" ? <InkOrbit size={12} /> : null}
+            {tile.atWork ? <InkOrbit size={12} /> : null}
+            {tile.chip === "sharing" ? <Icon name="laptop" size={16} color={colors.muted} /> : null}
             <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
               {chip}
             </Text>
           </View>
         ) : null}
       </View>
-      {tile.muted ? (
+      {hand ? (
+        <View style={[styles.hand, styles.center, { backgroundColor: colors.amber }]}>
+          <Icon name="hand" size={16} color={colors.bg} />
+        </View>
+      ) : null}
+      {silenced ? (
+        <View style={[styles.mark, styles.markSecond, styles.center, { backgroundColor: colors.bg }]}>
+          <Icon name="mute" size={16} color={colors.muted} />
+        </View>
+      ) : null}
+      {tile.muted || tile.quiet ? (
         <View style={[styles.mark, styles.center, { backgroundColor: colors.bg }]}>
           <Icon name="micOff" size={16} color={colors.muted} />
         </View>
@@ -166,7 +195,21 @@ export function CallTile({
           <Icon name="micOff" size={16} color={colors.amberInk} />
         </PressScale>
       ) : null}
-    </View>
+      {tile.screen ? (
+        // The whole tile opens the agent's computer, as its screen shares in a person's call do on the web.
+        <PressScale
+          onPress={() => onWatch(tile.id)}
+          accessibilityRole="button"
+          accessibilityLabel={[name, hand, chip, t("mobile.phoneCall.watchScreen", { name })]
+            .filter(Boolean)
+            .join(", ")}
+          accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
+          onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
+          onLongPress={onMenu}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -192,6 +235,16 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: SPACE[2],
     right: SPACE[2],
+    width: SPACE[8],
+    height: SPACE[8],
+    borderRadius: SPACE[4],
+  },
+  // Beside the first mark, toward the middle.
+  markSecond: { right: SPACE[2] + SPACE[8] + SPACE[1] },
+  hand: {
+    position: "absolute",
+    top: SPACE[2],
+    left: SPACE[2],
     width: SPACE[8],
     height: SPACE[8],
     borderRadius: SPACE[4],

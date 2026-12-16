@@ -1100,6 +1100,8 @@ export type CallRingingEvent = {
   type: "call.ringing";
   callId: string;
   channelId: string;
+  /** A DM's call, or a channel's someone was invited to (`invitePerson`). */
+  kind: "dm" | "channel";
   from: { kind: "person" | "agent"; id: string };
 };
 

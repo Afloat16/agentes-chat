@@ -18,6 +18,7 @@ import {
   type VaultItemDetail,
   type VaultOverview,
 } from "@agenteschat/client";
+import { MY_SPEECH_IDLE } from "@agenteschat/client/lib/call-room";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { renameSheet, SYSTEM, setValues, sheetIds, sheetLocale, writeDocument } from "@agenteschat/live";
 import { type ExampleWords, exampleWidgetSpec } from "@agenteschat/ui/widgets/spec";
@@ -1786,6 +1787,8 @@ export const WORLDS: Record<string, World> = {
         lastActiveAt: now,
         idle: "awake",
         micBlocked: false,
+        silenced: [],
+        mySpeech: MY_SPEECH_IDLE,
       });
     },
   },

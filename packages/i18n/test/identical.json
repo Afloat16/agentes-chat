@@ -1036,6 +1036,7 @@
       "peopleUsage.limits.people",
       "peopleUsage.now.routine",
       "agentPicker.list",
+      "call.inviteAgents",
       "dashboards.about",
       "dashboards.meta.widgets",
       "dashboards.newWidget.suggestions",
@@ -1268,7 +1269,8 @@
       "usageOverview.bar.budget",
       "usageOverview.bar.minutes",
       "usageOverview.bar.hours",
-      "usageOverview.bar.hoursMinutes"
+      "usageOverview.bar.hoursMinutes",
+      "call.background.choice.agents"
     ],
     "de": [
       "call.voiceWords.warm",
@@ -2763,6 +2765,7 @@
       "peopleUsage.drawer.routine",
       "peopleUsage.now.routine",
       "agentPicker.list",
+      "call.inviteAgents",
       "dashboards.back",
       "dashboards.meta.widgets",
       "dashboards.newWidget.place.channel",
@@ -3007,7 +3010,8 @@
       "wiki.scene.live",
       "usageOverview.bar.budget",
       "usageOverview.bar.minutes",
-      "usageOverview.bar.days"
+      "usageOverview.bar.days",
+      "call.background.choice.agents"
     ],
     "ja": [
       "artifacts.versionShort",

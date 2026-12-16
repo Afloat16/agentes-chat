@@ -13,20 +13,26 @@ import {
   getCall,
   getMembership,
   inviteAgent,
+  invitePerson,
   leaveCall,
   liveCalls,
   makeRecapTasks,
+  mutePerson,
   NotFoundError,
+  quietAgent,
   removeAgent,
+  removePerson,
   startOrJoinCall,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
 import {
   CallAgentInvite,
+  CallAgentQuiet,
   CallJoin,
   CallJoined,
   CallMedia,
+  CallPersonInvite,
   CallPresence,
   CallRecapCard,
   CallStart,
@@ -51,6 +57,8 @@ const tags = ["Calls"];
 const ChannelParams = OrgParams.extend({ channelId: z.uuid() });
 const CallParams = OrgParams.extend({ callId: z.uuid() });
 const CallAgentParams = CallParams.extend({ agentId: z.uuid() });
+// The voice service takes only these in a person's identity (`u:<userId>`).
+const CallPersonParams = CallParams.extend({ userId: z.string().regex(/^[A-Za-z0-9_-]{1,62}$/) });
 const VoiceParams = OrgParams.extend({ voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
 const STARTS = { limit: 30, windowMs: 60_000 };
@@ -273,6 +281,31 @@ export function callRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/people",
+      tags,
+      security,
+      summary: "Ring a person into the call",
+      description:
+        "It rings on every device of theirs, like a DM's call (`call.ringing` on their topic, a push to their phones). " +
+        "In a DM, only its own people. In a channel, who may post there; someone who isn't in it is added first, " +
+        "only by someone who may add members (else 403 `call.person_not_member`).",
+      request: { params: CallParams, body: body(CallPersonInvite) },
+      responses: { 200: json(CallView), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const { userId } = c.req.valid("json");
+      const user = c.get("user");
+      if (!(await allowed("people", user.id, ACTIONS))) return slow(c);
+      const out = await invitePerson(engine(), user.id, orgId, callId, userId);
+      deps.wakeWorkers?.();
+      return c.json(out, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "delete",
       path: "/organizations/{orgId}/calls/{callId}/agents/{agentId}",
       tags,
@@ -286,6 +319,63 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("agents", user.id, ACTIONS))) return slow(c);
       return c.json(await removeAgent(engine(), user.id, orgId, callId, agentId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/agents/{agentId}/quiet",
+      tags,
+      security,
+      summary: "Stop an agent speaking in the call, or let it speak again",
+      description: "Quiet, it still listens and answers in the chat. The same people who may take it out may quiet it.",
+      request: { params: CallAgentParams, body: body(CallAgentQuiet) },
+      responses: { 200: json(CallView), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId, agentId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("agents", user.id, ACTIONS))) return slow(c);
+      const { quiet } = c.req.valid("json");
+      return c.json(await quietAgent(engine(), user.id, orgId, callId, agentId, quiet), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/calls/{callId}/people/{userId}",
+      tags,
+      security,
+      summary: "Take a person out of the call (owners and admins)",
+      request: { params: CallPersonParams },
+      responses: { 200: json(CallView), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId, userId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("people", user.id, ACTIONS))) return slow(c);
+      return c.json(await removePerson(engine(), user.id, orgId, callId, userId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/people/{userId}/mute",
+      tags,
+      security,
+      summary: "Turn off a person's microphone for everyone (owners and admins)",
+      description: "They turn it back on themselves.",
+      request: { params: CallPersonParams },
+      responses: { 200: json(CallView), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId, userId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("people", user.id, ACTIONS))) return slow(c);
+      return c.json(await mutePerson(engine(), user.id, orgId, callId, userId), 200);
     },
   );
 

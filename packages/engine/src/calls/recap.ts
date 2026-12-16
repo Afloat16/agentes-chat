@@ -19,6 +19,11 @@ const { calls, callParticipants, callUtterances, channels, agents, users, messag
 /** Fewer words than this and there is nothing to sum up. */
 export const RECAP_MIN_WORDS = 40;
 const TRANSCRIPT_CHARS = 120_000;
+/**
+ * Room for the card's JSON, then twice that once: an hour's call filled 3,000 tokens, and a card cut off there is no
+ * card at all.
+ */
+const RECAP_TOKENS = [8000, 16_000];
 
 export interface RecapDeps {
   db: Database;
@@ -242,21 +247,26 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
   const server = deps.serverModel;
   const model = server?.model ?? (await deps.resolveModel(call.orgId));
   if (!model) throw new PermanentJobError("no summary model for this workspace");
-  const result = await deps.gateway.complete({
-    orgId: call.orgId,
-    agentId: firstAgent,
-    kind: "summary",
-    model,
-    ...(server ? { server } : {}),
-    system: RECAP_SYSTEM,
-    messages: [{ role: "user", content: transcript }],
-    maxTokens: 3000,
-    outputSchema: RECAP_SCHEMA,
-  });
-  let raw: Record<string, unknown> = {};
-  try {
-    raw = JSON.parse(result.text) as Record<string, unknown>;
-  } catch {}
+  let raw: Record<string, unknown> | null = null;
+  for (const maxTokens of RECAP_TOKENS) {
+    const result = await deps.gateway.complete({
+      orgId: call.orgId,
+      agentId: firstAgent,
+      kind: "summary",
+      model,
+      ...(server ? { server } : {}),
+      system: RECAP_SYSTEM,
+      messages: [{ role: "user", content: transcript }],
+      maxTokens,
+      outputSchema: RECAP_SCHEMA,
+    });
+    try {
+      raw = JSON.parse(result.text) as Record<string, unknown>;
+      break;
+    } catch {}
+  }
+  // Never an empty card: the job tries again later.
+  if (!raw) throw new Error("the recap's answer was not a whole card");
   const ownerOf = (v: unknown): CallOwner | null => {
     const who = roster.find((r) => r.speaker === v);
     return who ? { kind: who.kind, id: who.id } : null;

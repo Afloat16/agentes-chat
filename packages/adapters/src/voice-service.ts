@@ -31,8 +31,11 @@ export type VoiceAgentJoin = {
 /** `joining`: no slot free yet, the agent joins on its own when one frees. `capped`: no voice left this month. */
 export type VoiceAgentAnswer = { state: "joined" | "joining"; voice: "on" | "capped"; voiceId: string };
 
-/** `also`: other voice ids that sound as this one does for the workspace, listed under it. */
-export type VoiceWord = { id: string; word: string; also?: string[] };
+/**
+ * `also`: other voice ids that sound as this one does for the workspace, listed under it.
+ * `kind`: how the voice sounds, when the service knows (an older one doesn't say).
+ */
+export type VoiceWord = { id: string; word: string; also?: string[]; kind?: "feminine" | "masculine" | null };
 
 export class VoiceServiceError extends Error {
   constructor(
@@ -62,13 +65,27 @@ export interface VoiceService {
   ): Promise<VoiceJoin>;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
-  /** Speaks a finished run's reply in the call when the room goes quiet. */
-  say(orgId: string, callId: string, agentId: string, text: string): Promise<void>;
+  /** Lets a person's session go from the call's room (`u:<id>`): a no-op when they aren't in it. */
+  removePerson(orgId: string, callId: string, identity: string): Promise<void>;
+  /** Stops an agent speaking and keeps it quiet (it still listens and answers in the chat), or lets it speak again. */
+  quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<void>;
+  /** Turns a person's (`u:<id>`) microphone off for everyone; they turn it back on themselves. A no-op when they aren't in the call. */
+  mutePerson(orgId: string, callId: string, identity: string): Promise<void>;
+  /**
+   * Speaks a finished run's reply in the call when the room goes quiet, in `voiceId` when given (the agent's voice
+   * now). An empty `text`: the run ended with nothing to say, and the agent stops showing it works.
+   */
+  say(orgId: string, callId: string, agentId: string, text: string, voiceId?: string | null): Promise<void>;
   /**
    * Whether the service still holds the call's room (`GET /v1/calls/{callId}`). Anything but a clear 404 counts as
    * yes: a call is never ended on a doubt.
    */
   hasCall(orgId: string, callId: string): Promise<boolean>;
+  /**
+   * How many people the media server has in the call's room now (`GET /v1/calls/{callId}`): 0 when it has no room,
+   * null when the service can't tell (unreachable, or too old to count).
+   */
+  people(orgId: string, callId: string): Promise<number | null>;
   /** Ends the call for everyone. `gone`: the service had no such room. */
   endCall(orgId: string, callId: string): Promise<"ended" | "gone">;
   /** The voices a workspace's agents can have: the service may give each workspace its own engine and list. */
@@ -139,11 +156,34 @@ export function createVoiceService(options: {
       if (!res.ok && res.status !== 404)
         throw new VoiceServiceError(`voice service remove agent: ${res.status}`, res.status);
     },
-    async say(orgId, callId, agentId, text) {
-      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/say`, { orgId, body: { text } });
+    async removePerson(orgId, callId, identity) {
+      const res = await send("DELETE", `${call(callId)}/people/${encodeURIComponent(identity)}`, { orgId });
+      if (!res.ok && res.status !== 404)
+        throw new VoiceServiceError(`voice service remove person: ${res.status}`, res.status);
+    },
+    async quietAgent(orgId, callId, agentId, quiet) {
+      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/quiet`, { orgId, body: { quiet } });
+    },
+    async mutePerson(orgId, callId, identity) {
+      const res = await send("POST", `${call(callId)}/people/${encodeURIComponent(identity)}/mute`, { orgId });
+      if (!res.ok && res.status !== 404)
+        throw new VoiceServiceError(`voice service mute person: ${res.status}`, res.status);
+    },
+    async say(orgId, callId, agentId, text, voiceId) {
+      await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/say`, {
+        orgId,
+        body: { text, ...(voiceId ? { voiceId } : {}) },
+      });
     },
     async hasCall(orgId, callId) {
       return (await send("GET", call(callId), { orgId })).status !== 404;
+    },
+    async people(orgId, callId) {
+      const res = await send("GET", call(callId), { orgId });
+      if (res.status === 404) return 0;
+      if (!res.ok) return null;
+      const body = (await res.json().catch(() => null)) as { people?: unknown } | null;
+      return typeof body?.people === "number" ? body.people : null;
     },
     async endCall(orgId, callId) {
       const res = await send("DELETE", call(callId), { orgId });
@@ -176,8 +216,16 @@ export type FakeVoiceService = VoiceService & {
   setAgentAnswer(answer: Partial<Omit<VoiceAgentAnswer, "voiceId">>): void;
   rooms: Set<string>;
   agentsIn: Map<string, Set<string>>;
-  said: { callId: string; agentId: string; text: string }[];
+  said: { callId: string; agentId: string; text: string; voiceId?: string | null }[];
+  /** Agents kept quiet, as `callId:agentId`. */
+  quiet: Set<string>;
+  /** Microphones turned off by `mutePerson`, in order. */
+  muted: { callId: string; identity: string }[];
   tokens: { callId: string; identity: string }[];
+  /** Sessions let go by `removePerson`, in order. */
+  removed: { callId: string; identity: string }[];
+  /** What `people` answers for an open room; unset, the service can't tell (null). */
+  peopleInRoom: Map<string, number>;
 };
 
 /** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
@@ -185,15 +233,19 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
   let config: VoiceServiceConfig = { calls: "on", orgs: "all", ...initial };
   let answer: Omit<VoiceAgentAnswer, "voiceId"> = { state: "joined", voice: "on" };
   const words: VoiceWord[] = [
-    { id: "v1", word: "clear" },
-    { id: "v2", word: "warm" },
-    { id: "v3", word: "bright" },
+    { id: "v1", word: "clear", kind: "feminine" },
+    { id: "v2", word: "warm", kind: "masculine" },
+    { id: "v3", word: "bright", kind: "feminine" },
   ];
   const fake: FakeVoiceService = {
     rooms: new Set(),
     agentsIn: new Map(),
     said: [],
+    quiet: new Set(),
+    muted: [],
     tokens: [],
+    removed: [],
+    peopleInRoom: new Map(),
     setConfig: (next) => {
       config = next;
     },
@@ -224,10 +276,22 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     async removeAgent(_orgId, callId, agentId) {
       fake.agentsIn.get(callId)?.delete(agentId);
     },
-    async say(_orgId, callId, agentId, text) {
-      fake.said.push({ callId, agentId, text });
+    async removePerson(_orgId, callId, identity) {
+      fake.removed.push({ callId, identity });
+    },
+    async quietAgent(_orgId, callId, agentId, quiet) {
+      if (!fake.agentsIn.get(callId)?.has(agentId)) throw new VoiceServiceError("no such agent in the call", 404);
+      if (quiet) fake.quiet.add(`${callId}:${agentId}`);
+      else fake.quiet.delete(`${callId}:${agentId}`);
+    },
+    async mutePerson(_orgId, callId, identity) {
+      fake.muted.push({ callId, identity });
+    },
+    async say(_orgId, callId, agentId, text, voiceId) {
+      fake.said.push({ callId, agentId, text, ...(voiceId ? { voiceId } : {}) });
     },
     hasCall: async (_orgId, callId) => fake.rooms.has(callId),
+    people: async (_orgId, callId) => (fake.rooms.has(callId) ? (fake.peopleInRoom.get(callId) ?? null) : 0),
     async endCall(_orgId, callId) {
       const had = fake.rooms.delete(callId);
       fake.agentsIn.delete(callId);

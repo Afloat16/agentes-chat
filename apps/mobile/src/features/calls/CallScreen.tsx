@@ -1,6 +1,10 @@
+import { useChannelMembers, useChannels } from "@agenteschat/client";
+import { callInvitees } from "@agenteschat/client/lib/call-invite";
+import { myCaptionPending } from "@agenteschat/client/lib/call-room";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,10 +18,12 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useOrg } from "@/providers/org";
 import {
   Button,
   haptics,
   IconButton,
+  InkOrbit,
   Notice,
   SheetSurface,
   Text,
@@ -31,16 +37,19 @@ import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
+import { pickOne, showActionSheet } from "../shared/PickerSheet";
 import { useCallPlace, useJoinCall } from "./entry";
 import {
-  agentsIn,
   callClock,
   callDropOf,
   callerOf,
   columnsFor,
   identityOf,
+  inCall,
   ringsHere,
+  type Tile,
+  type TileAction,
+  tileActions,
   tilesOf,
   voiceBackOn,
 } from "./logic";
@@ -51,11 +60,14 @@ import {
   forgetCall,
   leaveCall,
   markActive,
+  myHand,
   reconnectCall,
   setCamera,
   setCaptions,
+  setHand,
   setMic,
   setSpeaker,
+  silence,
   useCallSession,
 } from "./session";
 import type { CallView } from "./types";
@@ -67,7 +79,7 @@ const CAPTION_FACE = 20;
  * A call, over everything (ADR 0297): it rings here (Decline, Answer), it is on and this phone may join it, this
  * phone is in it (the stage), or it ended. Pulled down, the call goes on and the line over the tabs brings it back.
  */
-export function CallScreen({ callId }: { callId: string }) {
+export function CallScreen({ callId, answer = false }: { callId: string; answer?: boolean }) {
   const session = useCallSession();
   const mine = session?.callId === callId ? session : null;
   const call = useCall(callId);
@@ -77,12 +89,12 @@ export function CallScreen({ callId }: { callId: string }) {
   if (mine) return <Ended session={mine} />;
   if (call.isPending) return <SheetSurface>{null}</SheetSurface>;
   if (!call.data) return <SheetSurface>{<LoadFailed onRetry={() => void call.refetch()} />}</SheetSurface>;
-  if (ringsHere(call.data, meId)) return <Ring call={call.data} meId={meId} />;
+  if (ringsHere(call.data, meId)) return <Ring call={call.data} meId={meId} answer={answer} />;
   if (call.data.state === "live") return <Join call={call.data} />;
   return <Ended session={null} />;
 }
 
-function Ring({ call, meId }: { call: CallView; meId: string }) {
+function Ring({ call, meId, answer }: { call: CallView; meId: string; answer: boolean }) {
   const { t, i18n } = useTranslation();
   const calls = useCalls();
   const orgId = useOrgId();
@@ -93,6 +105,13 @@ function Ring({ call, meId }: { call: CallView; meId: string }) {
   const caller = callerOf(call, meId);
   const name = caller ? dir.nameOf({ type: caller.kind, id: caller.id }) : "";
   const place = useCallPlace(call.channelId);
+  // Answer pressed on the notification: answered once, as the screen opens.
+  const answered = useRef(false);
+  useEffect(() => {
+    if (!answer || answered.current) return;
+    answered.current = true;
+    void join(call.id, call.channelId);
+  }, [answer, join, call.id, call.channelId]);
   useEffect(() => {
     playSound("ring");
     haptics.warning();
@@ -187,7 +206,7 @@ function Join({ call }: { call: CallView }) {
   const { t } = useTranslation();
   const place = useCallPlace(call.channelId);
   const { join, pending } = useJoinCall();
-  const count = call.participants.filter((p) => p.state === "in").length;
+  const count = call.participants.filter(inCall).length;
   return (
     <SheetSurface>
       <View style={styles.centre}>
@@ -211,23 +230,44 @@ function Join({ call }: { call: CallView }) {
 
 function Ended({ session }: { session: CallSession | null }) {
   const { t } = useTranslation();
+  const { join, pending } = useJoinCall();
   const failed = session?.end === "failed";
+  const moved = session?.end === "moved";
   const length = session ? callClock(Date.now() - session.startedAt) : null;
   return (
     <SheetSurface>
       <View style={styles.centre}>
         <Text variant="display2" style={styles.centred}>
-          {t(failed ? "mobile.phoneCall.failedTitle" : "mobile.phoneCall.endedTitle")}
+          {t(
+            failed
+              ? "mobile.phoneCall.failedTitle"
+              : moved
+                ? "mobile.phoneCall.movedTitle"
+                : "mobile.phoneCall.endedTitle",
+          )}
         </Text>
         <Text variant="callout" tone="muted" style={styles.centred}>
           {failed
             ? t("mobile.phoneCall.failedText")
-            : session?.end === "idle"
-              ? t("mobile.phoneCall.endedIdle")
-              : length
-                ? t("mobile.phoneCall.endedLength", { time: length })
-                : t("mobile.phoneCall.endedOther")}
+            : moved
+              ? t("mobile.phoneCall.movedText")
+              : session?.end === "removed"
+                ? t("mobile.phoneCall.endedRemoved")
+                : session?.end === "idle"
+                  ? t("mobile.phoneCall.endedIdle")
+                  : length
+                    ? t("mobile.phoneCall.endedLength", { time: length })
+                    : t("mobile.phoneCall.endedOther")}
         </Text>
+        {moved && session && (
+          <Button
+            variant="primary"
+            wide
+            label={t("mobile.phoneCall.joinHere")}
+            loading={pending}
+            onPress={() => void join(session.callId, session.channelId)}
+          />
+        )}
         <Button variant="secondary" wide label={t("mobile.phoneCall.close")} onPress={() => goBack()} />
       </View>
     </SheetSurface>
@@ -246,16 +286,21 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const toast = useToast();
   const meId = useMeId() ?? "";
   const place = useCallPlace(session.channelId);
+  const members = useChannelMembers(orgId, session.channelId);
+  const channel = useChannels(orgId).data?.find((c) => c.id === session.channelId);
   const [width, setWidth] = useState(0);
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
   const columns = columnsFor(tiles.length);
   const tileWidth = width > 0 ? Math.floor((width - SPACE[2] * (columns - 1)) / columns) : 0;
   const hasAgent = tiles.some((x) => x.kind === "agent");
+  const { org } = useOrg();
   const captions = session.captions ? session.captionLines : [];
+  // My own words on their way: my face and the loader while I speak, until the hearing writes them (agents hear).
+  const pending = session.captions && hasAgent && myCaptionPending(session.mySpeech, Date.now());
   const captionBox = useRef<ScrollViewInstance>(null);
   const captionsPinned = useRef(true);
-  const captionsShown = captions.length > 0;
+  const captionsShown = captions.length > 0 || pending;
   // A caption box that just appeared (captions turned back on) opens on the newest line, whatever was scrolled before.
   useLayoutEffect(() => {
     if (captionsShown) captionsPinned.current = true;
@@ -272,35 +317,104 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   }, [session.idle]);
 
   const openChat = () => router.push(`/chat/${session.channelId}?end=1`);
+  // As the web's dialog: the conversation's people, then the agents, under one search; a person rings on every device
+  // of theirs, an agent joins. No empty sheet when everyone is here.
   const invite = async () => {
-    const inCall = agentsIn(call);
-    const options = dir.agents
-      .filter((a) => !a.former && !inCall.has(a.id))
-      .map((a) => ({
-        key: a.id,
+    const choices = callInvitees({
+      me: meId,
+      people: [...dir.memberById.values()],
+      agents: dir.agents.filter((a) => !a.former),
+      members: members.data,
+      mayAdd: channel?.can?.manage === true,
+      participants: call?.participants ?? [],
+    });
+    const options = [
+      ...choices.people.map((p) => ({
+        key: `person:${p.userId}`,
+        label: p.name,
+        ...(p.joins ? { sub: t("call.inviteJoins") } : {}),
+        leading: { kind: "person" as const, userId: p.userId },
+        section: t("call.invitePeople"),
+      })),
+      ...choices.agents.map((a) => ({
+        key: `agent:${a.id}`,
         label: a.name,
         ...(a.role.trim() ? { sub: a.role.trim() } : {}),
         leading: { kind: "agent" as const, agentId: a.id },
-      }));
-    // As the web's dialog: a search over every list of agents, and no empty sheet when they are all here.
+        section: t("call.inviteAgents"),
+      })),
+    ];
     if (options.length === 0) {
       toast({ title: t("call.inviteNone") });
       return;
     }
-    const agentId = await pickOne({ title: t("mobile.phoneCall.inviteTitle"), options, search: true });
-    if (!agentId) return;
+    const picked = await pickOne({ title: t("mobile.phoneCall.inviteTitle"), options, search: true });
+    if (!picked) return;
+    const [kind, id = ""] = picked.split(":");
     try {
-      await calls.addAgent(orgId, session.callId, agentId);
+      if (kind === "person") await calls.invitePerson(orgId, session.callId, id);
+      else await calls.addAgent(orgId, session.callId, id);
     } catch (error) {
       toast({ title: errorText(t, error, i18n.language), icon: "x" });
     }
+  };
+  const handUp = myHand(session) !== null;
+  /** A tile's long press: what can be done to them, as the web's ⋯. */
+  const tileMenu = (tile: Tile) => {
+    markActive();
+    const name =
+      tile.kind === "agent" ? (dir.anyAgent(tile.id)?.name ?? "") : dir.nameOf({ type: "person", id: tile.id });
+    const silenced = session.silenced.includes(tile.identity);
+    const failed = (error: unknown) => toast({ title: errorText(t, error, i18n.language), icon: "x" });
+    const may = { talk: dir.anyAgent(tile.id)?.canTalk !== false, manage: can(org, "manage_members") };
+    const offer: Record<TileAction, Parameters<typeof showActionSheet>[1][number]> = {
+      hand: {
+        label: handUp ? t("call.tile.lowerHand") : t("call.raiseHand"),
+        icon: "hand",
+        onPress: () => void setHand(!handUp),
+      },
+      quiet: {
+        label: tile.quiet ? t("call.tile.letSpeak") : t("call.tile.stopSpeaking"),
+        icon: tile.quiet ? "sound" : "stop",
+        onPress: () => void calls.quietAgent(orgId, session.callId, tile.id, !tile.quiet).catch(failed),
+      },
+      mute: {
+        label: t("call.tile.muteForAll"),
+        icon: "micOff",
+        onPress: () => void calls.mutePerson(orgId, session.callId, tile.id).catch(failed),
+      },
+      silence: {
+        label: silenced ? t("call.tile.unmuteForMe") : t("call.tile.muteForMe"),
+        icon: silenced ? "sound" : "mute",
+        onPress: () => silence(tile.identity, !silenced),
+      },
+      profile: { label: t("profile.viewProfile"), icon: "agent", onPress: () => router.push(`/agent/${tile.id}`) },
+      remove: {
+        label: t("call.tile.remove"),
+        icon: "out",
+        destructive: true,
+        onPress: () =>
+          void (
+            tile.kind === "agent"
+              ? calls.removeAgent(orgId, session.callId, tile.id)
+              : calls.removePerson(orgId, session.callId, tile.id)
+          ).catch(failed),
+      },
+    };
+    const actions = tileActions(tile, may).map((action) => offer[action]);
+    showActionSheet(name || t("mobile.phoneCall.more"), actions);
   };
   const more = async () => {
     markActive();
     const key = await pickOne({
       title: t("mobile.phoneCall.more"),
       options: [
-        { key: "invite", label: t("mobile.phoneCall.inviteAgent"), leading: { kind: "icon", name: "agent" } },
+        {
+          key: "hand",
+          label: handUp ? t("call.tile.lowerHand") : t("call.raiseHand"),
+          leading: { kind: "icon", name: "hand" },
+        },
+        { key: "invite", label: t("mobile.phoneCall.inviteAgent"), leading: { kind: "icon", name: "plus" } },
         ...(hasAgent
           ? [
               {
@@ -313,6 +427,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
         { key: "chat", label: t("mobile.phoneCall.openChat"), leading: { kind: "icon", name: "message" } },
       ],
     });
+    if (key === "hand") void setHand(!handUp);
     if (key === "invite") void invite();
     if (key === "captions") setCaptions(!session.captions);
     if (key === "chat") openChat();
@@ -392,12 +507,15 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                   viewer={session.me}
                   still={reduced}
                   dropped={callDropOf(session.status)}
+                  silenced={session.silenced.includes(tile.identity)}
                   onCapped={setTipFor}
+                  onMenu={() => tileMenu(tile)}
+                  onWatch={(agentId) => router.push(`/computer/${agentId}`)}
                 />
               ))
             : null}
         </ScrollView>
-        {captions.length > 0 ? (
+        {captionsShown ? (
           // About four lines, the newest at the bottom; it follows the newest unless the person scrolled up to read.
           <ScrollView
             ref={captionBox}
@@ -435,6 +553,17 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                 </View>
               );
             })}
+            {pending ? (
+              <View style={styles.captionLine} accessibilityLabel={t("call.captionPending")}>
+                <Face who={{ type: "person", id: meId }} size={CAPTION_FACE} live={false} />
+                <View style={styles.captionPending}>
+                  <Text variant="subhead" style={styles.captionName}>
+                    {t("mobile.phoneCall.you")}
+                  </Text>
+                  <InkOrbit size={12} />
+                </View>
+              </View>
+            ) : null}
           </ScrollView>
         ) : null}
         {tipFor ? (
@@ -511,6 +640,7 @@ const styles = StyleSheet.create({
   captionWords: { flex: 1, minWidth: 0 },
   captionName: { fontWeight: weights.semibold },
   dropTitle: { fontWeight: weights.semibold },
+  captionPending: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   // Over the stage: the floating elevation, whose ring is its edge.
   card: { borderRadius: SPACE[4], padding: SPACE[4], gap: SPACE[2] },
   cardActions: { flexDirection: "row", justifyContent: "flex-end", gap: SPACE[2] },

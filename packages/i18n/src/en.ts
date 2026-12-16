@@ -2111,6 +2111,7 @@ export const en = {
     routine_paused: "A routine was paused",
     browser_handoff: "An agent needs you in the browser",
     secret_request: "An agent needs a secret from you",
+    call_incoming: "Incoming call",
     waiting: "Something is waiting for you",
     /** Someone's agent uses a phone of the person's: the agent and the phone, then what it does for whom. */
     deviceInUse: "{{agent}} is using {{deviceName}}",
@@ -18505,6 +18506,13 @@ export const en = {
         "Only this conversation's own agent joins its call. Call other agents from their own conversations.",
       agentNotMember:
         "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first.",
+      removeForbidden: "Only owners and admins can take someone out of a call.",
+      removeSelf: "To leave the call yourself, press Leave.",
+      muteForbidden: "Only owners and admins can turn off someone else's microphone.",
+      personNotHere: "Only the people in this conversation join its call. Call anyone else from a channel you share.",
+      personNotMember:
+        "{{personName}} isn't in this channel, and only its creator or an admin can add people. Ask one of them to add {{personName}} first.",
+      personSelf: "You're in this call already.",
     },
     /** Linking an outside chat app (ADR 0187). The server's refusals carry no app name, so none is said. */
     surface: {
@@ -22647,6 +22655,7 @@ export const en = {
         sendingDm: "Sent a direct message",
         settingStatus: "Updated its status",
         settingReplyStyle: "Adjusted how it replies",
+        settingVoice: "Changed its voice",
         settingCommitLine: "Adjusted the agents' line on commits",
         sendingFeedback: "Asked to send feedback",
         offeringFeedback: "Offered to report a problem",
@@ -22776,6 +22785,7 @@ export const en = {
       sendingDm: "sending a direct message",
       settingStatus: "updating its status",
       settingReplyStyle: "adjusting how it replies",
+      settingVoice: "changing its voice",
       settingCommitLine: "adjusting the agents' line on commits",
       sendingFeedback: "preparing feedback",
       offeringFeedback: "preparing a report",
@@ -28255,6 +28265,24 @@ export const en = {
   },
   /** Calls with agents (ADR 0297): voice channels, DM calls, the call stage and its controls. */
   call: {
+    /** The camera's background picker in a call (the person is cut out on their own device). */
+    background: {
+      button: "Background",
+      title: "Background",
+      cameraOff: "It shows when your camera is on.",
+      failed: "This browser can't change your background, so your camera stays as it is. An up-to-date browser can.",
+      choice: {
+        off: "None",
+        "blur-light": "Blur a little",
+        "blur-strong": "Blur a lot",
+        sky: "Day sky",
+        night: "Night sky",
+        dusk: "Dusk",
+        meadow: "Meadow",
+        agents: "Agents",
+        "agents-night": "Agents at night",
+      },
+    },
     /** The header button in a DM. */
     callName: "Call {{name}}",
     start: "Start a call",
@@ -28265,8 +28293,20 @@ export const en = {
     mute: "Mute",
     cameraOff: "Turn off camera",
     shareOn: "Share your screen",
-    invite: "Invite an agent",
-    inviteNone: "Every agent you can call is already here.",
+    /** The same, with an agent in the call: agents see a shared screen too. */
+    shareWithAgents: "Share your screen, agents in the call see it too",
+    /** The call bar's button: people and agents. */
+    invite: "Invite",
+    inviteTitle: "Invite to the call",
+    inviteNone: "Everyone you can call is already here.",
+    inviteSearch: "Search people and agents",
+    inviteEmpty: "No one matches “{{q}}”",
+    invitePeople: "People",
+    inviteAgents: "Agents",
+    /** Under a person who isn't in the channel: inviting them adds them to it. */
+    inviteJoins: "Not in this channel yet",
+    /** A person's tile while the call rings them. */
+    ringing: "Ringing",
     inProgress: "Call in progress",
     /** A voice channel's card with no call going on, above "Start a call". */
     nobody: "No one is in the call",
@@ -28287,6 +28327,32 @@ export const en = {
     /** An agent's state on its tile. */
     chip: {
       thinking: "Thinking",
+      /** A longer job the agent took on from the call is running. */
+      working: "Working",
+    },
+    /** The call bar's hand toggle (pressed while raised). */
+    raiseHand: "Raise your hand",
+    /** The small window's button: the call in a window of its own, over other tabs and apps. */
+    popOut: "Pop out",
+    /** The desktop app's floating call window: the app's window back as it was. */
+    backToApp: "Back to the app",
+    /** The loader on my own caption line while my words are being written down. */
+    captionPending: "Writing down what you say",
+    /** The mark on an agent someone stopped from speaking. */
+    quiet: "Stopped from speaking. {{name}} still listens and answers in the chat.",
+    /** A tile's ⋯ and right click. */
+    tile: {
+      actions: "Actions for {{name}}",
+      handRaised: "{{name}} raised a hand",
+      lowerHand: "Lower your hand",
+      stopSpeaking: "Stop speaking",
+      letSpeak: "Let speak again",
+      muteForMe: "Mute for me",
+      unmuteForMe: "Unmute for me",
+      /** An owner's or admin's: turns that person's microphone off for everyone; they turn it back on themselves. */
+      muteForAll: "Mute for everyone",
+      mutedForYou: "Muted for you",
+      remove: "Remove from the call",
     },
     /** An agent waiting for its voice to start: never "full" or "unavailable". */
     joiningSoon: "{{name}} will join in a moment",
@@ -28321,7 +28387,12 @@ export const en = {
       idle: "The call ended after 5 quiet minutes.",
       ended: "The call ended.",
       left: "You left the call.",
+      /** This device's seat went to the same person's newer device (one device per person in a call). */
+      moved: "You joined this call on another device.",
+      removed: "You were removed from the call.",
       again: "Call again",
+      /** After `moved`: takes the call back to this device. */
+      joinHere: "Join here",
     },
     problem: {
       micBlocked: "Your microphone is blocked for this site. Allow it in the browser's site settings, then try again.",
@@ -28350,6 +28421,15 @@ export const en = {
     },
     /** Two voices with the same word: "Warm 2". */
     voiceNumbered: "{{word}} {{n}}",
+    /** Said out loud in the call by an agent whose work, asked in the call, stopped on a person or failed. */
+    spoken: {
+      /** Its question to the person, as it wrote it, then where to answer. */
+      question: "{{question}} You can answer in the chat.",
+      approval: "I need your OK in the chat before I go on.",
+      /** A key, a location or a decision it waits on. */
+      input: "I need something from you in the chat before I go on.",
+      failed: "I couldn't finish that. Ask me again in a moment.",
+    },
   },
   /** The recap card posted when a call with an agent ends, and its panel. */
   callRecap: {
@@ -28372,6 +28452,13 @@ export const en = {
     writing: "Writing the recap",
     failed: "The recap couldn't be written",
     readTranscript: "Read the transcript",
+    /** The transcript tab's downloads: plain text, and a spreadsheet's CSV (time, speaker, words). */
+    downloadText: "Download text",
+    downloadCsv: "Download CSV",
+    /** The CSV's header row. */
+    csvTime: "Time",
+    csvSpeaker: "Speaker",
+    csvText: "Words",
   },
 };
 

@@ -35,6 +35,14 @@ its other people (`call.ringing` on their own topic, a `call_incoming` notificat
 `missed` (`call_missed`); a person-to-person DM call whose other person declines or misses it ends. A DM with an agent
 brings that agent in.
 
+**Inviting people.** Invite in a call (`POST …/calls/{id}/people`) rings a person the same way, on every device of
+theirs: the ring dialog and its sound on the web; in the desktop app a notification whose icon keeps calling until
+they come; a push on Android's calls channel, and on an iPhone one whose buttons are Decline and Answer. Only someone
+who may be in the conversation rings: a DM's own people, a channel's members, or someone the caller may add to the
+channel (its creator or an admin), who is added first (else 403 `call.person_not_member`). Someone who declined or
+missed it can be rung again, each ring with its own 45 s. The phone's native call screens (the system's incoming
+call UI and call list) are not used yet: they need a VoIP push token per device.
+
 **Agents.** Bringing an agent into a call follows the rules of talking to it there: its audience, `talk_to_agents`,
 and `dm_agents` in a DM. An agent that isn't in the channel joins it only for someone who may place it there (else
 403 `call.agent_not_member`). The service answers whether the agent is in or will join in a moment (its machines'
@@ -52,11 +60,21 @@ pickers (web and phone) show an agent with one of those under the listed voice.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
-kind `voice` with the workspace and the agent; it never counts against the agent's budget. Real work asked out loud
-is posted in the conversation as the person who said it, naming the agent (`/handoff`, `meta.spoken`), so the
-agent's normal run takes it with its budget, tools and approvals. When that run ends, one read of its trigger message
-queues `call.say`, and the service speaks its answer when the room is quiet. Short written answers go in as the
-agent's own line (`/chat`).
+kind `voice` with the workspace and the agent; it never counts against the agent's budget. In a call the agent is
+the whole agent, as a thread of its conversation: what it can't answer from what it sees, it hands to its own run.
+Real work asked out loud (`/handoff`: the person's words and what the voice took them to mean) wakes the agent's
+normal run in the call's conversation through a `call_ask` notice only the agent reads, on behalf of the person who
+said it (`refs.personId`), with their words, the call's last lines and how to answer. Nothing is posted in anyone's
+name, and the run has its budget, tools and approvals. Its reply's spoken part (its prose before any list, table or
+code, without bare links) is said in the call, details staying in the chat; it is told not to post in other
+conversations unless asked, and otherwise works as it would anywhere. When that run ends, fails, is stopped or stops on
+a person (a question, an approval, a key or a decision; not a park on its computer, its plan or an outage, where it is
+still at its work), one read of its trigger message queues `call.say` (once per pause) with the agent's voice now: an
+answer is spoken when the room is quiet, a question is said as asked with "you can answer in the chat", an approval, any
+other wait or a failure is a short line in the language of who asked, and a stopped run says nothing. Each ends the
+`working` state the agent shows from the handoff on. An agent in a live call changes its
+own voice when asked (`set_call_voice`, saved as chosen), and its answer comes in the new voice. Short written
+answers go in as the agent's own line (`/chat`).
 
 **The calls' own model.** A workspace signed in with a plan instead of an API key has no small model to answer
 with. `VOICE_REPLY_URL`, `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES` (all four or none)

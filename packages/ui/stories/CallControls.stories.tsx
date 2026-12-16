@@ -7,6 +7,8 @@ const words: CallControlsWords = {
   cameraOff: "Turn off camera",
   share: "Share your screen",
   captions: "Captions",
+  hand: "Raise your hand",
+  popOut: "Pop out",
   invite: "Invite an agent",
   leave: "Leave",
 };
@@ -54,6 +56,7 @@ export const NoAgentInTheCall: Story = {
   name: "No agent in the call",
   args: { onCaptions: undefined, captions: undefined },
 };
+export const HandRaised: Story = { name: "Hand raised", args: { hand: true, onHand: fn() } };
 export const Leaving: Story = { args: { leaving: true } };
 export const Mini: Story = {
   name: "Mini window",

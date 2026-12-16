@@ -3,6 +3,7 @@
 .call-stage {
   /* Over a conversation's messages, which take the room left: the call never shrinks to make them room. */
   flex: none;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -65,10 +66,43 @@
 }
 
 .call-tile-slot {
+  position: relative;
   display: grid;
   min-width: 0;
   /* A tile's own shape: the face inside is a share of the tile's height, which nothing else gives it. */
   aspect-ratio: 16 / 9;
+}
+
+/* The anchor a person's profile card opens from (the tile's ⋯ and right click, "View profile"): the foot's start. */
+.call-tile-slot__profile {
+  position: absolute;
+  inset: auto auto var(--space-2) var(--space-2);
+  display: flex;
+  width: 1px;
+  height: 1px;
+}
+
+/* An agent's computer on its tile: the whole screen, as tall as the tile and centred, never cut at an edge. Laid
+   over the tile, so nothing else the live view holds can push it. */
+.call-agent-screen {
+  position: relative;
+  overflow: hidden;
+}
+.call-agent-screen .dsk--card > .dsk-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.call-agent-screen .dsk-stage > .dsk-screen {
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  border-radius: 0;
+  /* Flush with the tile, whose own edge frames it: a shadow there would be cut. */
+  box-shadow: none;
 }
 
 .call-captions {
@@ -96,8 +130,19 @@
   color: var(--ink);
 }
 
+/*
+ * The call's cards float over the conversation: the list under them is a masked scroller, its own stacking layer, so a
+ * message scrolled up under a card painted over the card's shadow and edge ring. Raised, the ring stays whole.
+ */
+.call-stage,
 .call-strip,
 .call-notice {
+  z-index: var(--z-raised);
+}
+
+.call-strip,
+.call-notice {
+  position: relative;
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -139,22 +184,55 @@
   color: var(--muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .call-mini {
   position: fixed;
-  right: var(--space-4);
-  bottom: var(--space-4);
   z-index: var(--z-floating);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: 280px;
-  max-width: calc(100vw - 2 * var(--space-4));
   padding: var(--space-2);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: var(--e2);
+  /* Dragged by its body: the page's text never gets selected along the way, and touch drags it, not the page. */
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+/* Let go, it glides to the side it pulls to; while dragged or resized, it follows the pointer at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .call-mini:not([data-moving]) {
+    transition:
+      left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+      top 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+.call-mini[data-moving] {
+  cursor: grabbing;
+}
+
+.call-mini :is(button, a) {
+  cursor: pointer;
+}
+
+/* The faces fill what the bar leaves, in as many columns as the window's width holds. */
+.call-mini__tiles {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--mini-cols, 1), minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.call-mini__tiles .call-tile-slot {
+  aspect-ratio: auto;
+  min-height: 0;
 }
 
 .call-mini__who {
@@ -163,6 +241,51 @@
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The resize grip: the corner facing the page's middle, a short diagonal pair of lines on its edge. */
+.call-mini__grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--space-6);
+  height: var(--space-6);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.call-mini__grip[data-left] {
+  right: auto;
+  left: 0;
+}
+
+.call-mini__grip[data-top] {
+  bottom: auto;
+  top: 0;
+}
+
+.call-mini__grip[data-left]:not([data-top]),
+.call-mini__grip[data-top]:not([data-left]) {
+  cursor: nesw-resize;
+}
+
+/* The call alone in a window of its own (the browser's call window, the desktop app floating): it fills it. */
+.call-mini--window {
+  inset: 0;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* The desktop app's window floats with the call alone: under its own window buttons, over everything of the page. */
+.call-mini--float {
+  inset: var(--window-top) 0 0;
+  z-index: var(--z-toast);
+}
+
+.call-pop-out {
+  margin: 0;
+  background: var(--surface-raised);
 }
 
 /* A call ringing me: the caller's face, rings going out from it, then who and where, centred. */
@@ -512,10 +635,59 @@
   gap: var(--space-2);
 }
 
-/* Invite an agent: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with
-   the search field over them. Their padding alone keeps them apart: one plate shows at a time. */
+/* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the
+   search field over them. Their padding alone keeps them apart: one plate shows at a time. People, then agents, each
+   under its eyebrow on the rows' text edge. */
 .call-invite {
   display: flex;
   flex-direction: column;
   margin-inline: calc(-1 * var(--space-3));
+}
+.call-invite__group {
+  margin: var(--space-4) 0 var(--space-2);
+  padding-inline: var(--space-3);
+}
+.call-invite__group:first-child {
+  margin-top: 0;
+}
+
+/* The camera's background picker: a title, a line while the camera is off, three tiles a row at the camera's shape. */
+.call-bg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  width: calc(var(--space-8) * 9);
+  max-width: calc(100vw - var(--space-6));
+}
+.call-bg__title {
+  margin: 0;
+  font-weight: 600;
+}
+.call-bg__hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+.call-bg__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.call-bg__none {
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.call-bg__art {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+/* The blur tiles: the meadow, softened as the room behind the person will be. */
+.call-bg__tile--blur-light .call-bg__art {
+  filter: blur(1.5px);
+}
+.call-bg__tile--blur-strong .call-bg__art {
+  filter: blur(4px);
 }

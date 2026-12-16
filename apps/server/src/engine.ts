@@ -41,6 +41,7 @@ import {
   createBrowserLive,
   createBrowserToolSource,
   createCalendarToolSource,
+  createCallVoiceToolSource,
   createChatToolSource,
   createClaudeCodeBrain,
   createCoAuthorToolSource,
@@ -537,6 +538,8 @@ export function buildEngine(o: EngineOptions) {
       createSetStatusToolSource({ pubsub: adapters.pubsub }),
       // How the person asked agents to talk to them (ADR 0147).
       createAgentStyleToolSource(),
+      // Its own voice in calls, changed when someone in the call asks (ADR 0298): only with a voice service.
+      ...(adapters.voice ? [createCallVoiceToolSource(adapters.voice)] : []),
       // The agents' own line on their commits, off or on again when a person asks any agent (ADR 0156).
       createCoAuthorToolSource(),
       // A person's feedback, sent by the agent they asked or offered by it when the app fails, where the server takes
@@ -989,6 +992,7 @@ export function buildEngine(o: EngineOptions) {
         gateway,
         replyModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
         recapModel: (orgId) => resolveSummaryModel(context, orgId),
+        files: artifacts,
         ...(config.VOICE_REPLY_URL &&
         config.VOICE_REPLY_API_KEY &&
         config.VOICE_REPLY_MODEL &&

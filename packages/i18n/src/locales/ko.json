@@ -1812,6 +1812,7 @@
     "routine_paused": "루틴이 일시 중지됐어요",
     "browser_handoff": "에이전트가 브라우저에서 도움을 요청해요",
     "secret_request": "에이전트가 비밀 정보를 요청해요",
+    "call_incoming": "수신 전화",
     "waiting": "기다리는 항목이 있어요",
     "deviceInUse": "{{agent}}이(가) {{deviceName}}을(를) 사용 중이에요",
     "deviceInUseAny": "에이전트가 {{deviceName}}을(를) 사용 중이에요",
@@ -16808,7 +16809,13 @@
       "ended": "이 통화는 종료되었습니다. 다시 이야기하려면 새 통화를 시작하세요.",
       "unavailable": "지금 이 워크스페이스에서는 통화가 켜져 있지 않습니다. 새로고침해서 지금 상태를 확인하세요.",
       "agentNotHere": "이 대화의 통화에는 이 대화의 에이전트만 참여합니다. 다른 에이전트는 각자의 대화에서 통화하세요.",
-      "agentNotMember": "{{agentName}}은(는) 이 채널에 없고, 소유자나 관리자만 추가할 수 있습니다. 그중 한 명에게 먼저 추가해 달라고 요청하세요."
+      "agentNotMember": "{{agentName}}은(는) 이 채널에 없고, 소유자나 관리자만 추가할 수 있습니다. 그중 한 명에게 먼저 추가해 달라고 요청하세요.",
+      "personNotHere": "이 대화에 있는 사람만 통화에 참여할 수 있어요. 다른 사람은 함께 있는 채널에서 전화하세요.",
+      "personNotMember": "{{personName}}님은 이 채널에 없고, 사람을 추가할 수 있는 건 채널을 만든 사람이나 관리자뿐이에요. 그중 한 명에게 {{personName}}님을 먼저 추가해 달라고 요청하세요.",
+      "personSelf": "이미 이 통화에 참여 중이에요.",
+      "removeForbidden": "통화에서 다른 사람을 내보낼 수 있는 건 소유자와 관리자뿐이에요.",
+      "removeSelf": "직접 통화에서 나가려면 나가기를 누르세요.",
+      "muteForbidden": "다른 사람의 마이크를 끌 수 있는 건 소유자와 관리자뿐이에요."
     },
     "surface": {
       "off": "채팅 앱 연결이 꺼졌어요. 새로고침해서 지금 설정을 확인하세요.",
@@ -20396,6 +20403,7 @@
         "sendingDm": "다이렉트 메시지를 보냈어요",
         "settingStatus": "자기 상태를 업데이트했어요",
         "settingReplyStyle": "답변 방식을 조정했어요",
+        "settingVoice": "목소리를 바꿨어요",
         "settingCommitLine": "커밋의 에이전트 줄을 조정했어요",
         "sendingFeedback": "피드백 전송을 요청했어요",
         "offeringFeedback": "문제 보고를 제안했어요",
@@ -20524,6 +20532,7 @@
       "sendingDm": "다이렉트 메시지를 보내는 중",
       "settingStatus": "자기 상태를 업데이트하는 중",
       "settingReplyStyle": "답변 방식을 조정하는 중",
+      "settingVoice": "목소리를 바꾸는 중",
       "settingCommitLine": "커밋의 에이전트 줄을 조정하는 중",
       "sendingFeedback": "피드백을 준비하는 중",
       "offeringFeedback": "보고를 준비하는 중",
@@ -25409,6 +25418,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "배경",
+      "title": "배경",
+      "cameraOff": "카메라가 켜져 있을 때 보여요.",
+      "failed": "이 브라우저에서는 배경을 바꿀 수 없어 카메라가 그대로 유지돼요. 최신 브라우저에서는 바꿀 수 있어요.",
+      "choice": {
+        "off": "없음",
+        "blur-light": "조금 흐리게",
+        "blur-strong": "많이 흐리게",
+        "sky": "낮 하늘",
+        "night": "밤하늘",
+        "dusk": "해질녘",
+        "meadow": "초원",
+        "agents": "에이전트",
+        "agents-night": "밤의 에이전트"
+      }
+    },
     "callName": "{{name}}에게 전화하기",
     "start": "통화 시작",
     "join": "참여",
@@ -25418,8 +25444,16 @@
     "mute": "음소거",
     "cameraOff": "카메라 끄기",
     "shareOn": "화면 공유",
-    "invite": "에이전트 초대",
-    "inviteNone": "부를 수 있는 에이전트가 모두 여기 있어요.",
+    "shareWithAgents": "화면 공유, 통화 중인 에이전트도 볼 수 있어요",
+    "invite": "초대",
+    "inviteTitle": "통화에 초대",
+    "inviteNone": "전화할 수 있는 모두가 이미 여기 있어요.",
+    "inviteSearch": "사람과 에이전트 검색",
+    "inviteEmpty": "“{{q}}”에 맞는 사람이 없어요",
+    "invitePeople": "사람",
+    "inviteAgents": "에이전트",
+    "inviteJoins": "아직 이 채널에 없음",
+    "ringing": "전화 거는 중",
     "inProgress": "통화 중",
     "nobody": "통화에 아무도 없습니다",
     "withName": "{{name}}님과 통화",
@@ -25435,7 +25469,25 @@
       "lostBody": "2분 안에 연결이 돌아오지 않았습니다."
     },
     "chip": {
-      "thinking": "생각 중"
+      "thinking": "생각 중",
+      "working": "작업 중"
+    },
+    "raiseHand": "손 들기",
+    "popOut": "별도 창으로 열기",
+    "backToApp": "앱으로 돌아가기",
+    "captionPending": "말하는 내용을 받아 적는 중",
+    "quiet": "말하기가 멈췄어요. {{name}}은(는) 계속 듣고 채팅으로 답해요.",
+    "tile": {
+      "actions": "{{name}} 작업",
+      "handRaised": "{{name}}이(가) 손을 들었어요",
+      "lowerHand": "손 내리기",
+      "stopSpeaking": "말하기 멈추기",
+      "letSpeak": "다시 말하게 하기",
+      "muteForMe": "나에게만 음소거",
+      "unmuteForMe": "나에게만 음소거 해제",
+      "muteForAll": "모두에게 음소거",
+      "mutedForYou": "나에게 음소거됨",
+      "remove": "통화에서 내보내기"
     },
     "joiningSoon": "{{name}}이(가) 곧 참여해요",
     "capped": "이번 달 음성 시간을 다 썼어요. {{name}}은(는) 계속 듣고 메모하며 채팅으로 답해요. 음성은 {{date}}에 돌아와요.",
@@ -25465,7 +25517,10 @@
       "idle": "5분 동안 조용해서 통화가 끝났어요.",
       "ended": "통화가 끝났어요.",
       "left": "통화에서 나왔어요.",
-      "again": "다시 걸기"
+      "removed": "통화에서 내보내졌어요.",
+      "moved": "다른 기기에서 이 통화에 참여했어요.",
+      "again": "다시 걸기",
+      "joinHere": "여기서 참여"
     },
     "problem": {
       "micBlocked": "이 사이트에서 마이크가 차단되어 있어요. 브라우저의 사이트 설정에서 허용한 뒤 다시 시도해 주세요.",
@@ -25490,7 +25545,13 @@
       "gentle": "다정한",
       "bold": "힘찬"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 채팅에서 답해 주세요.",
+      "approval": "계속하기 전에 채팅에서 승인해 주세요.",
+      "input": "계속하기 전에 채팅에서 필요한 걸 주세요.",
+      "failed": "끝내지 못했어요. 잠시 후에 다시 부탁해 주세요."
+    }
   },
   "callRecap": {
     "title": "{{title}} 종료",
@@ -25507,6 +25568,11 @@
     "transcript": "대화록",
     "noTranscript": "이 통화에는 대화록이 없어요.",
     "due": "기한 {{date}}",
+    "downloadText": "텍스트 다운로드",
+    "downloadCsv": "CSV 다운로드",
+    "csvTime": "시간",
+    "csvSpeaker": "말한 사람",
+    "csvText": "내용",
     "writing": "요약을 쓰는 중",
     "failed": "요약을 쓰지 못했습니다",
     "readTranscript": "대화록 읽기"

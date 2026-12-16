@@ -1,13 +1,32 @@
+import {
+  type DesktopViewState,
+  useMutePersonInCall,
+  useQuietAgentInCall,
+  useRemoveAgentFromCall,
+  useRemovePersonFromCall,
+} from "@agenteschat/client";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
+import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
-import { type AgentState, CallTileSky, CallTile as KitCallTile, playAgentReaction } from "@agenteschat/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { can } from "@agenteschat/client/lib/permissions";
+import { type AgentState, CallTileSky, CallTile as KitCallTile, MoreMenu, playAgentReaction } from "@agenteschat/ui";
+import { useNavigate } from "@tanstack/react-router";
+import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
+import { useOpenAgentPanel } from "@/components/agent-panel-context";
+import { MenuEntries } from "@/components/DesktopMenus";
 import { useOrg } from "@/components/org-context";
+import { ProfileTrigger } from "@/components/ProfileCard";
 import { useDirectory } from "@/hooks/useDirectory";
+import { contextMenuHandler, type MenuEntry, tidy } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
+import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
+
+/** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
+const AgentScreen = lazy(() => import("./AgentScreen"));
 
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
@@ -22,8 +41,121 @@ const FACE_STATE: Record<NonNullable<CallMember["activity"]>, AgentState> = {
   listening: "idle",
   addressed: "idle",
   thinking: "thinking",
+  working: "thinking",
   speaking: "writing",
 };
+
+/**
+ * What can be done to someone in the call from their tile, by its right click and its ⋯: an agent stopped from
+ * speaking (or let speak), muted for me, its profile, taken out of the call; a person muted for me, their profile, taken
+ * out by owners and admins; my own hand. Only what the server would allow shows.
+ */
+function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSpanElement | null>) {
+  const { t } = useTranslation();
+  const calls = useCalls();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
+  const toast = useToast();
+  const navigate = useNavigate();
+  const openPanel = useOpenAgentPanel();
+  const callId = useCallState((s) => s.callId) ?? "";
+  const callOrg = useCallState((s) => s.orgId) ?? org.id;
+  const silenced = useCallState((s) => s.silenced.includes(member.identity));
+  const quiet = useQuietAgentInCall(callOrg, callId);
+  const removeAgent = useRemoveAgentFromCall(callOrg, callId);
+  const removePerson = useRemovePersonFromCall(callOrg, callId);
+  const mutePerson = useMutePersonInCall(callOrg, callId);
+  const host = member.kind === "person" && can(org, "manage_members");
+  const failed = (error: unknown) => toast.show(errorText(t, error));
+  const mine = member.kind === "person" && member.id === me.user.id;
+  return (): MenuEntry[] => {
+    if (!calls) return [];
+    const agent = member.kind === "agent" ? dir.anyAgent(member.id) : undefined;
+    const talks = member.kind === "agent" && agent?.canTalk !== false;
+    const viewProfile: MenuEntry = {
+      kind: "item",
+      id: "profile",
+      label: t("profile.viewProfile"),
+      icon: member.kind === "agent" ? "agent" : "person",
+      run: () =>
+        member.kind === "agent"
+          ? openPanel
+            ? openPanel(member.id)
+            : void navigate({ to: "/org/$orgId/agents/$agentId", params: { orgId: org.id, agentId: member.id } })
+          : profile.current?.querySelector("button")?.click(),
+    };
+    if (mine) {
+      return [
+        { kind: "header", label: name },
+        {
+          kind: "item",
+          id: "hand",
+          label: member.hand !== null ? t("call.tile.lowerHand") : t("call.raiseHand"),
+          icon: "hand",
+          run: calls.toggleHand,
+        },
+        viewProfile,
+      ];
+    }
+    return tidy([
+      { kind: "header", label: name },
+      ...(talks
+        ? ([
+            {
+              kind: "item",
+              id: "quiet",
+              label: member.quiet ? t("call.tile.letSpeak") : t("call.tile.stopSpeaking"),
+              icon: member.quiet ? "sound" : "stop",
+              run: () => quiet.mutate({ agentId: member.id, quiet: !member.quiet }, { onError: failed }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(host && member.micOn
+        ? ([
+            {
+              kind: "item",
+              id: "mute",
+              label: t("call.tile.muteForAll"),
+              icon: "micOff",
+              run: () => mutePerson.mutate(member.id, { onError: failed }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      {
+        kind: "item",
+        id: "silence",
+        label: silenced ? t("call.tile.unmuteForMe") : t("call.tile.muteForMe"),
+        icon: silenced ? "sound" : "mute",
+        run: () => calls.silence(member.identity, !silenced),
+      },
+      viewProfile,
+      { kind: "separator" },
+      ...(talks
+        ? ([
+            {
+              kind: "item",
+              id: "remove",
+              label: t("call.tile.remove"),
+              icon: "leave",
+              danger: true,
+              run: () => removeAgent.mutate(member.id, { onError: failed }),
+            },
+          ] satisfies MenuEntry[])
+        : host
+          ? ([
+              {
+                kind: "item",
+                id: "remove",
+                label: t("call.tile.remove"),
+                icon: "leave",
+                danger: true,
+                run: () => removePerson.mutate(member.id, { onError: failed }),
+              },
+            ] satisfies MenuEntry[])
+          : []),
+    ]);
+  };
+}
 
 /** Where this face looks: toward the tile of whom it looks at, straight out at me, or nowhere. */
 function useGaze(self: HTMLElement | null, target: string | null | undefined, myIdentity: string) {
@@ -43,14 +175,16 @@ export interface CallTileProps {
   member: CallMember;
   /** This device's own tile. */
   me?: boolean;
-  /** Waiting for a free voice: "{name} will join in a moment". */
+  /** An agent waiting for a free voice ("{name} will join in a moment"), or a person the call rings ("Ringing"). */
   joining?: boolean;
   /** "January 1": when a capped voice comes back, said in the muted mark's tip. */
   voiceBackOn?: string;
+  /** No menu: a window of its own, where the page's menus don't reach. */
+  plain?: boolean;
 }
 
 /** One person or agent in the call, on the kit's tile: camera or live face, name, an agent's state, muted marks. */
-export function CallTile({ member, me = false, joining = false, voiceBackOn = "" }: CallTileProps) {
+export function CallTile({ member, me = false, joining = false, voiceBackOn = "", plain = false }: CallTileProps) {
   const { t } = useTranslation();
   const calls = useCalls();
   const { org, me: account } = useOrg();
@@ -68,6 +202,10 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
     if (!showVideo || !el || !calls) return;
     return calls.attachVideo(member.identity, source, el);
   }, [calls, member.identity, showVideo, source]);
+  // An agent's screen shows while it opens and once live; one this person may not watch leaves the face.
+  const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
+  const agentScreen = member.kind === "agent" && member.screenOn && !joining;
+  const showScreen = agentScreen && (screenView === "connecting" || screenView === "live");
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
   const amp = face?.nodAmp;
@@ -83,8 +221,8 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
   const speaking = member.speaking || member.activity === "speaking";
   const state = joining
     ? "joining"
-    : member.activity === "thinking"
-      ? "thinking"
+    : isAtWork(member.activity)
+      ? (member.activity as "thinking" | "working")
       : member.activity === "speaking"
         ? "speaking"
         : member.kind === "agent"
@@ -92,21 +230,44 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
           : undefined;
   // Speaking shows as the ring and listening is the rest state: only what the face can't say gets words.
   const chip = joining
-    ? t("call.joiningSoon", { name })
+    ? member.kind === "person"
+      ? t("call.ringing")
+      : t("call.joiningSoon", { name })
     : state === "thinking"
       ? t("call.chip.thinking")
-      : member.screenOn
-        ? t("call.sharing", { name: me ? t("call.you") : name })
-        : undefined;
+      : state === "working"
+        ? t("call.chip.working")
+        : member.screenOn
+          ? t("call.sharing", { name: me ? t("call.you") : name })
+          : undefined;
   const muted =
     member.voice === "capped"
       ? t("call.capped", { name, date: voiceBackOn })
-      : member.kind === "person" && !member.micOn
-        ? t("call.micOff")
-        : undefined;
+      : member.quiet
+        ? t("call.quiet", { name })
+        : member.kind === "person" && !member.micOn && !joining
+          ? t("call.micOff")
+          : undefined;
   const level = calls?.level(member.identity);
+  const profile = useRef<HTMLSpanElement>(null);
+  const menu = useTileMenu(member, name, profile);
+  const silenced = useCallState((s) => s.silenced.includes(member.identity));
   return (
-    <div ref={setBox} className="call-tile-slot" data-call-identity={member.identity}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the right click's menu; the tile's ⋯ is the keyboard way
+    <div
+      ref={setBox}
+      className="call-tile-slot"
+      data-call-identity={member.identity}
+      onContextMenu={joining || plain ? undefined : contextMenuHandler(menu)}
+    >
+      {member.kind === "person" && !plain && (
+        // Where a person's profile card opens from the menu's "View profile": the tile's foot.
+        <span ref={profile} className="call-tile-slot__profile">
+          <ProfileTrigger actor={{ type: "person", id: member.id }} label={t("profile.of", { name })} decorative>
+            <span />
+          </ProfileTrigger>
+        </span>
+      )}
       <KitCallTile
         name={me ? t("call.you") : name}
         state={state}
@@ -121,8 +282,27 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
               ? { words: t("call.drop.lost"), trying: false }
               : undefined
         }
+        silenced={silenced ? t("call.tile.mutedForYou") : undefined}
+        hand={member.hand !== null ? t("call.tile.handRaised", { name: me ? t("call.you") : name }) : undefined}
+        actions={
+          joining || plain ? undefined : (
+            <MoreMenu label={t("call.tile.actions", { name })} align="end">
+              <MenuEntries entries={menu().filter((e) => e.kind !== "header")} />
+            </MoreMenu>
+          )
+        }
         backdrop={member.kind === "agent" ? <CallTileSky color={color} state={state} level={level} /> : undefined}
-        video={showVideo ? <video ref={video} autoPlay playsInline muted /> : undefined}
+        video={
+          showVideo ? (
+            <video ref={video} autoPlay playsInline muted />
+          ) : agentScreen ? (
+            <Suspense fallback={null}>
+              <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
+            </Suspense>
+          ) : undefined
+        }
+        // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
+        videoHidden={agentScreen && !showScreen}
         face={
           member.kind === "agent" ? (
             <AgentAvatar

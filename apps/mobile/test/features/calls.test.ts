@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   activityDue,
+  answerHref,
   CAPTION_LINES,
   callClock,
   callDropOf,
@@ -10,6 +11,7 @@ import {
   captionOf,
   captionsAfter,
   columnsFor,
+  endTellsServer,
   faceEventOf,
   gazeOf,
   IDLE_LEAVE_MS,
@@ -19,12 +21,14 @@ import {
   liveCallIn,
   mayMakeTasks,
   offersCall,
+  phoneCallsShape,
   previewLang,
   type RoomMember,
   ringEventOf,
   ringsHere,
   rippleModeOf,
   stripFaces,
+  tileActions,
   tilesOf,
   transcriptParagraphs,
   voiceBackOn,
@@ -52,6 +56,17 @@ const member = (identity: string, o: Partial<RoomMember> = {}): RoomMember => ({
   camera: false,
   attributes: {},
   ...o,
+});
+
+describe("how a call ends here", () => {
+  test("leaving tells the server; an ended call, or a seat taken by the person's other device, never does", () => {
+    expect(endTellsServer("left")).toBe(true);
+    expect(endTellsServer("idle")).toBe(true);
+    expect(endTellsServer("failed")).toBe(true);
+    expect(endTellsServer("ended")).toBe(false);
+    // A leave now would take the newer device's seat away.
+    expect(endTellsServer("moved")).toBe(false);
+  });
 });
 
 describe("idle", () => {
@@ -137,6 +152,27 @@ describe("tiles", () => {
     expect(tiles.map((t) => t.capped)).toEqual([true, true]);
   });
 
+  test("an agent showing its computer's screen says so and opens it; a person's screen never counts", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "rex", state: "in", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [
+        member("a:ada", { attributes: { state: "listening", screen: "on" } }),
+        member("a:rex", { attributes: { state: "thinking", screen: "on" } }),
+        member("u:ana", { attributes: { screen: "on" } }),
+      ],
+      "me",
+    );
+    expect(tiles.map((t) => [t.identity, t.chip, t.screen])).toEqual([
+      ["a:ada", "sharing", true],
+      ["a:rex", "thinking", true],
+      ["u:ana", null, false],
+    ]);
+  });
+
   test("people who left, declined or missed it don't show; one still ringing does", () => {
     const view = call([
       { kind: "person", id: "me", state: "in", voice: null },
@@ -160,6 +196,41 @@ describe("tiles", () => {
     ]);
   });
 
+  test("a raised hand, an agent stopped from speaking and an agent at work, from the room", () => {
+    const view = call([
+      { kind: "person", id: "me", state: "in", voice: null },
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "rex", state: "in", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [
+        member("u:me", { attributes: { hand: "1700" } }),
+        member("a:ada", { attributes: { state: "working", quiet: "1" } }),
+        member("a:rex", { attributes: { state: "thinking", hand: "1800" } }),
+      ],
+      "me",
+    );
+    expect(tiles.map((t) => [t.id, t.hand, t.quiet, t.atWork, t.chip])).toEqual([
+      ["me", 1700, false, false, null],
+      ["ada", null, true, true, "working"],
+      ["rex", 1800, false, true, "thinking"],
+    ]);
+  });
+
+  test("a tile's long press offers what the web's ⋯ does, by what the person may do", () => {
+    const may = { talk: true, manage: false };
+    const person = { kind: "person", me: false, muted: false } as const;
+    const agent = { kind: "agent", me: false, muted: false } as const;
+    expect(tileActions({ ...person, me: true }, may)).toEqual(["hand"]);
+    expect(tileActions(agent, may)).toEqual(["quiet", "silence", "profile", "remove"]);
+    expect(tileActions(agent, { ...may, talk: false })).toEqual(["silence", "profile"]);
+    expect(tileActions(person, may)).toEqual(["silence"]);
+    // Owners and admins turn a person's microphone off for everyone, while it is on.
+    expect(tileActions(person, { ...may, manage: true })).toEqual(["mute", "silence", "remove"]);
+    expect(tileActions({ ...person, muted: true }, { ...may, manage: true })).toEqual(["silence", "remove"]);
+  });
+
   test("one column for two, two columns from three", () => {
     expect([1, 2, 3, 6, 9].map(columnsFor)).toEqual([1, 1, 2, 2, 2]);
   });
@@ -175,6 +246,12 @@ describe("ring", () => {
     expect(ringsHere({ ...view, state: "ended" }, "me")).toBe(false);
     expect(ringsHere(view, "ana")).toBe(false);
     expect(callerOf(view, "me")?.id).toBe("atlas");
+    // The caller's own media still on its way: they are still who calls.
+    const fresh = call([
+      { kind: "person", id: "ana", state: "joining", voice: null },
+      { kind: "person", id: "me", state: "ringing", voice: null },
+    ]);
+    expect(callerOf(fresh, "me")?.id).toBe("ana");
   });
 
   test("ring events read from untrusted data", () => {
@@ -201,6 +278,15 @@ describe("ring", () => {
       "/chat/dm-1?end=1",
     );
     expect(hrefForPush({ kind: "call_incoming", callId: "../x" })).not.toBe("/call/../x");
+  });
+
+  test("Answer on a ringing call's notification opens the call answering itself; a tap opens the ring", () => {
+    expect(answerHref("/call/call-1", "call_incoming", "answer")).toBe("/call/call-1?answer=1");
+    expect(answerHref("/call/call-1", "call_incoming", "expo.modules.notifications.actions.DEFAULT")).toBe(
+      "/call/call-1",
+    );
+    expect(answerHref("/chat/c1", "mention", "answer")).toBe("/chat/c1");
+    expect(answerHref(null, "call_incoming", "answer")).toBeNull();
   });
 });
 
@@ -364,4 +450,11 @@ describe("a dropped call", () => {
     expect(callDropWords("lost")).toBe("call.drop.lost");
     expect(callDropWords("connected")).toBeNull();
   });
+});
+
+test("the phone takes a client's calls only in its own shape, never the shared client's", () => {
+  // The shared client's calls say `inviteAgent`: taking them broke inviting an agent and the voice picker.
+  expect(phoneCallsShape({ inviteAgent: async () => ({}), voicePreviewUrl: () => "" })).toBe(false);
+  expect(phoneCallsShape({ addAgent: async () => ({}) })).toBe(true);
+  expect(phoneCallsShape(undefined)).toBe(false);
 });

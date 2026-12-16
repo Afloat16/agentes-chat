@@ -11,7 +11,7 @@ import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
-import { liveCallIn, offersCall, ringEventOf, type StripMark, stripFaces } from "./logic";
+import { inCall, liveCallIn, offersCall, ringEventOf, type StripMark, stripFaces } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { callNow, joinCall, useCallSession } from "./session";
 import type { CallView } from "./types";
@@ -149,7 +149,7 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   return useMemo(() => {
     if (!enabled || !available || !live) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
-    const count = live.participants.filter((p) => p.state === "in").length;
+    const count = live.participants.filter(inCall).length;
     return (
       <View style={[styles.strip, { backgroundColor: colors.raised, borderColor: colors.line }]}>
         <View style={styles.stripWords}>

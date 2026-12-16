@@ -1956,6 +1956,7 @@
     "routine_paused": "Se pausó una rutina",
     "browser_handoff": "Un agente te necesita en el navegador",
     "secret_request": "Un agente necesita un secreto tuyo",
+    "call_incoming": "Llamada entrante",
     "waiting": "Hay algo esperándote",
     "deviceInUse": "{{agent}} está usando {{deviceName}}",
     "deviceInUseAny": "Un agente está usando {{deviceName}}",
@@ -17972,7 +17973,13 @@
       "ended": "Esta llamada terminó. Empieza otra para volver a hablar.",
       "unavailable": "Las llamadas no están activadas en este workspace ahora. Recarga para verlo como está ahora.",
       "agentNotHere": "Solo el agente de esta conversación entra en su llamada. Llama a otros agentes desde sus propias conversaciones.",
-      "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero."
+      "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero.",
+      "personNotHere": "Solo las personas de esta conversación entran en su llamada. Llama a cualquier otra persona desde un canal que compartan.",
+      "personNotMember": "{{personName}} no está en este canal, y solo quien lo creó o un admin puede añadir personas. Pide a una de ellas que añada a {{personName}} primero.",
+      "personSelf": "Ya estás en esta llamada.",
+      "removeForbidden": "Solo los dueños y los admins pueden sacar a alguien de una llamada.",
+      "removeSelf": "Para salir de la llamada, toca Salir.",
+      "muteForbidden": "Solo los dueños y los admins pueden apagar el micrófono de otra persona."
     },
     "surface": {
       "off": "Se desactivó la vinculación de apps de chat. Recarga para ver tu configuración como está ahora.",
@@ -21672,6 +21679,7 @@
         "sendingDm": "Envió un mensaje directo",
         "settingStatus": "Actualizó su estado",
         "settingReplyStyle": "Ajustó cómo responde",
+        "settingVoice": "Cambió su voz",
         "settingCommitLine": "Ajustó la línea de los agentes en los commits",
         "sendingFeedback": "Pidió enviar comentarios",
         "offeringFeedback": "Ofreció informar de un problema",
@@ -21800,6 +21808,7 @@
       "sendingDm": "enviando un mensaje directo",
       "settingStatus": "actualizando su estado",
       "settingReplyStyle": "ajustando cómo responde",
+      "settingVoice": "cambiando su voz",
       "settingCommitLine": "ajustando la línea de los agentes en los commits",
       "sendingFeedback": "preparando comentarios",
       "offeringFeedback": "preparando un informe",
@@ -26882,6 +26891,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Fondo",
+      "title": "Fondo",
+      "cameraOff": "Se ve cuando tu cámara está encendida.",
+      "failed": "Este navegador no puede cambiar tu fondo, así que tu cámara se queda como está. Un navegador actualizado sí puede.",
+      "choice": {
+        "off": "Ninguno",
+        "blur-light": "Desenfocar un poco",
+        "blur-strong": "Desenfocar mucho",
+        "sky": "Cielo de día",
+        "night": "Cielo de noche",
+        "dusk": "Atardecer",
+        "meadow": "Pradera",
+        "agents": "Agentes",
+        "agents-night": "Agentes de noche"
+      }
+    },
     "callName": "Llamar a {{name}}",
     "start": "Iniciar llamada",
     "join": "Unirse",
@@ -26891,8 +26917,16 @@
     "mute": "Silenciar",
     "cameraOff": "Apagar cámara",
     "shareOn": "Compartir tu pantalla",
-    "invite": "Invitar a un agente",
-    "inviteNone": "Todos los agentes que puedes llamar ya están aquí.",
+    "shareWithAgents": "Compartir tu pantalla, los agentes de la llamada también la ven",
+    "invite": "Invitar",
+    "inviteTitle": "Invitar a la llamada",
+    "inviteNone": "Todas las personas y agentes a los que puedes llamar ya están aquí.",
+    "inviteSearch": "Buscar personas y agentes",
+    "inviteEmpty": "Nadie coincide con «{{q}}»",
+    "invitePeople": "Personas",
+    "inviteAgents": "Agentes",
+    "inviteJoins": "Aún no está en este canal",
+    "ringing": "Sonando",
     "inProgress": "Llamada en curso",
     "nobody": "No hay nadie en la llamada",
     "withName": "Llamada con {{name}}",
@@ -26910,7 +26944,25 @@
       "lostBody": "La conexión no volvió en 2 minutos."
     },
     "chip": {
-      "thinking": "Pensando"
+      "thinking": "Pensando",
+      "working": "Trabajando"
+    },
+    "raiseHand": "Levantar la mano",
+    "popOut": "Abrir en ventana",
+    "backToApp": "Volver a la app",
+    "captionPending": "Anotando lo que dices",
+    "quiet": "Dejó de hablar. {{name}} sigue escuchando y responde en el chat.",
+    "tile": {
+      "actions": "Acciones para {{name}}",
+      "handRaised": "{{name}} levantó la mano",
+      "lowerHand": "Bajar la mano",
+      "stopSpeaking": "Hacer que deje de hablar",
+      "letSpeak": "Dejar que hable de nuevo",
+      "muteForMe": "Silenciar para mí",
+      "unmuteForMe": "Activar sonido para mí",
+      "muteForAll": "Silenciar para todos",
+      "mutedForYou": "Silenciado para ti",
+      "remove": "Sacar de la llamada"
     },
     "joiningSoon": "{{name}} se une en un momento",
     "capped": "Se agotó el tiempo de voz de este mes. {{name}} sigue escuchando, toma notas y responde en el chat. La voz vuelve el {{date}}.",
@@ -26940,7 +26992,10 @@
       "idle": "La llamada terminó tras 5 minutos de silencio.",
       "ended": "La llamada terminó.",
       "left": "Saliste de la llamada.",
-      "again": "Llamar de nuevo"
+      "removed": "Te sacaron de la llamada.",
+      "moved": "Te uniste a esta llamada en otro dispositivo.",
+      "again": "Llamar de nuevo",
+      "joinHere": "Unirse aquí"
     },
     "problem": {
       "micBlocked": "Tu micrófono está bloqueado para este sitio. Permítelo en la configuración del sitio del navegador y vuelve a intentarlo.",
@@ -26965,7 +27020,13 @@
       "gentle": "Amable",
       "bold": "Firme y marcada"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Puedes responder en el chat.",
+      "approval": "Necesito tu OK en el chat antes de seguir.",
+      "input": "Necesito algo de ti en el chat antes de seguir.",
+      "failed": "No pude terminar eso. Pídemelo de nuevo en un momento."
+    }
   },
   "callRecap": {
     "title": "{{title}} terminó",
@@ -26986,6 +27047,11 @@
     "transcript": "Transcripción",
     "noTranscript": "Esta llamada no tiene transcripción.",
     "due": "Vence {{date}}",
+    "downloadText": "Descargar texto",
+    "downloadCsv": "Descargar CSV",
+    "csvTime": "Hora",
+    "csvSpeaker": "Quién habló",
+    "csvText": "Lo que dijo",
     "writing": "Escribiendo el resumen",
     "failed": "No se pudo escribir el resumen",
     "readTranscript": "Leer la transcripción"

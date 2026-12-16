@@ -1812,6 +1812,7 @@
     "routine_paused": "ルーティンが一時停止されました",
     "browser_handoff": "エージェントがブラウザであなたを必要としています",
     "secret_request": "エージェントがあなたにシークレットを求めています",
+    "call_incoming": "着信",
     "waiting": "あなたの対応を待っているものがあります",
     "deviceInUse": "{{agent}}が{{deviceName}}を使っています",
     "deviceInUseAny": "エージェントが{{deviceName}}を使っています",
@@ -16814,7 +16815,13 @@
       "ended": "この通話は終了しました。もう一度話すには新しい通話を始めてください。",
       "unavailable": "このワークスペースでは今、通話がオンになっていません。再読み込みして今の状態を確認してください。",
       "agentNotHere": "この会話の通話に参加できるのは、この会話のエージェントだけです。ほかのエージェントにはそれぞれの会話から通話してください。",
-      "agentNotMember": "{{agentName}} はこのチャンネルにいません。追加できるのはその所有者か管理者だけです。どちらかに先に追加してもらってください。"
+      "agentNotMember": "{{agentName}} はこのチャンネルにいません。追加できるのはその所有者か管理者だけです。どちらかに先に追加してもらってください。",
+      "personNotHere": "この会話のメンバーだけが通話に参加できます。ほかの人は共通のチャンネルから呼び出してください。",
+      "personNotMember": "{{personName}}はこのチャンネルにいません。メンバーを追加できるのは作成者か管理者だけです。どちらかに{{personName}}を先に追加してもらってください。",
+      "personSelf": "すでにこの通話に参加しています。",
+      "removeForbidden": "通話から誰かを外せるのはオーナーと管理者だけです。",
+      "removeSelf": "自分が通話から抜けるときは「退出」を押してください。",
+      "muteForbidden": "他の人のマイクをオフにできるのはオーナーと管理者だけです。"
     },
     "surface": {
       "off": "チャットアプリの連携はオフになりました。再読み込みして現在の設定を確認してください。",
@@ -20404,6 +20411,7 @@
         "sendingDm": "ダイレクトメッセージを送りました",
         "settingStatus": "自分のステータスを更新しました",
         "settingReplyStyle": "返信のしかたを調整しました",
+        "settingVoice": "声を変えました",
         "settingCommitLine": "コミットのエージェントの行を調整しました",
         "sendingFeedback": "フィードバックの送信を依頼しました",
         "offeringFeedback": "問題の報告を提案しました",
@@ -20532,6 +20540,7 @@
       "sendingDm": "ダイレクトメッセージを送信中",
       "settingStatus": "自分のステータスを更新中",
       "settingReplyStyle": "返信のしかたを調整中",
+      "settingVoice": "声を変えています",
       "settingCommitLine": "コミットのエージェントの行を調整中",
       "sendingFeedback": "フィードバックを準備中",
       "offeringFeedback": "報告を準備中",
@@ -25417,6 +25426,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "背景",
+      "title": "背景",
+      "cameraOff": "カメラがオンのときに表示されます。",
+      "failed": "このブラウザでは背景を変更できないため、カメラはそのままです。最新のブラウザなら変更できます。",
+      "choice": {
+        "off": "なし",
+        "blur-light": "少しぼかす",
+        "blur-strong": "強くぼかす",
+        "sky": "昼の空",
+        "night": "夜空",
+        "dusk": "夕暮れ",
+        "meadow": "草原",
+        "agents": "エージェント",
+        "agents-night": "夜のエージェント"
+      }
+    },
     "callName": "{{name}}に電話",
     "start": "通話を開始",
     "join": "参加",
@@ -25426,8 +25452,16 @@
     "mute": "ミュート",
     "cameraOff": "カメラをオフ",
     "shareOn": "画面を共有",
-    "invite": "エージェントを招待",
-    "inviteNone": "呼べるエージェントは全員参加しています。",
+    "shareWithAgents": "画面を共有（通話中のエージェントにも表示されます）",
+    "invite": "招待",
+    "inviteTitle": "通話に招待",
+    "inviteNone": "呼び出せる全員がすでに参加しています。",
+    "inviteSearch": "メンバーとエージェントを検索",
+    "inviteEmpty": "「{{q}}」に一致する人はいません",
+    "invitePeople": "メンバー",
+    "inviteAgents": "エージェント",
+    "inviteJoins": "まだこのチャンネルにいません",
+    "ringing": "呼び出し中",
     "inProgress": "通話中",
     "nobody": "通話には誰もいません",
     "withName": "{{name}}との通話",
@@ -25443,7 +25477,25 @@
       "lostBody": "2分以内に接続が戻りませんでした。"
     },
     "chip": {
-      "thinking": "考えています"
+      "thinking": "考えています",
+      "working": "作業中"
+    },
+    "raiseHand": "手を挙げる",
+    "popOut": "別ウィンドウで開く",
+    "backToApp": "アプリに戻る",
+    "captionPending": "発言を書き起こしています",
+    "quiet": "話すのを止められています。{{name}} は引き続き聞いていて、チャットで返答します。",
+    "tile": {
+      "actions": "{{name}} の操作",
+      "handRaised": "{{name}} が手を挙げました",
+      "lowerHand": "手を下ろす",
+      "stopSpeaking": "話すのを止める",
+      "letSpeak": "また話せるようにする",
+      "muteForMe": "自分だけミュート",
+      "unmuteForMe": "自分だけミュート解除",
+      "muteForAll": "全員に対してミュート",
+      "mutedForYou": "あなたにはミュート中",
+      "remove": "通話から外す"
     },
     "joiningSoon": "{{name}}はまもなく参加します",
     "capped": "今月の音声時間を使い切りました。{{name}}は引き続き聞いてメモを取り、チャットで返答します。音声は{{date}}に戻ります。",
@@ -25473,7 +25525,10 @@
       "idle": "5分間無音だったため通話を終了しました。",
       "ended": "通話は終了しました。",
       "left": "通話から退出しました。",
-      "again": "もう一度かける"
+      "removed": "通話から外されました。",
+      "moved": "別のデバイスからこの通話に参加しました。",
+      "again": "もう一度かける",
+      "joinHere": "ここで参加"
     },
     "problem": {
       "micBlocked": "このサイトではマイクがブロックされています。ブラウザのサイト設定で許可してから、もう一度お試しください。",
@@ -25498,7 +25553,13 @@
       "gentle": "優しい",
       "bold": "力強い"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} チャットで答えてください。",
+      "approval": "続ける前に、チャットで承認をお願いします。",
+      "input": "続ける前に、チャットで必要なものをお願いします。",
+      "failed": "最後までできませんでした。少ししてからもう一度頼んでください。"
+    }
   },
   "callRecap": {
     "title": "{{title}}が終了しました",
@@ -25515,6 +25576,11 @@
     "transcript": "文字起こし",
     "noTranscript": "この通話には文字起こしがありません。",
     "due": "期限 {{date}}",
+    "downloadText": "テキストをダウンロード",
+    "downloadCsv": "CSV をダウンロード",
+    "csvTime": "時間",
+    "csvSpeaker": "話した人",
+    "csvText": "発言",
     "writing": "まとめを書いています",
     "failed": "まとめを書けませんでした",
     "readTranscript": "文字起こしを読む"

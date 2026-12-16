@@ -32,7 +32,15 @@ export interface CallsApi {
   /** My microphone, camera and screen now, for the sidebars of people outside the call. */
   media(orgId: string, callId: string, media: CallMediaState): Promise<void>;
   inviteAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
+  /** Rings a person into the call on every device of theirs (added to the channel first when I may add them). */
+  invitePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
+  /** Stops an agent speaking in the call for everyone (it still listens and answers in the chat), or lets it speak. */
+  quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<CallView>;
+  /** Takes a person out of the call (owners and admins). */
+  removePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
+  /** Turns a person's microphone off for everyone (owners and admins); they turn it back on themselves. */
+  mutePerson(orgId: string, callId: string, userId: string): Promise<CallView>;
   transcript(orgId: string, callId: string): Promise<{ items: CallTranscriptItem[] }>;
   /** "Make tasks" on a recap: one task per action item, once. */
   makeTasks(orgId: string, callId: string): Promise<CallRecapCard>;
@@ -59,8 +67,15 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
     activity: (orgId, callId) => request<void>(`${call(orgId, callId)}/activity`, { json: {} }),
     media: (orgId, callId, media) => request<void>(`${call(orgId, callId)}/media`, { json: media }),
     inviteAgent: (orgId, callId, agentId) => request<CallView>(`${call(orgId, callId)}/agents`, { json: { agentId } }),
+    invitePerson: (orgId, callId, userId) => request<CallView>(`${call(orgId, callId)}/people`, { json: { userId } }),
     removeAgent: (orgId, callId, agentId) =>
       request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
+    quietAgent: (orgId, callId, agentId, quiet) =>
+      request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}/quiet`, { json: { quiet } }),
+    removePerson: (orgId, callId, userId) =>
+      request<CallView>(`${call(orgId, callId)}/people/${enc(userId)}`, { method: "DELETE" }),
+    mutePerson: (orgId, callId, userId) =>
+      request<CallView>(`${call(orgId, callId)}/people/${enc(userId)}/mute`, { json: {} }),
     transcript: (orgId, callId) => request<{ items: CallTranscriptItem[] }>(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request<CallRecapCard>(`${call(orgId, callId)}/recap/tasks`, { json: {} }),
     voices: (orgId) => request<CallVoiceOption[]>(`${org(orgId)}/voices`),

@@ -1,13 +1,12 @@
 import { useChannelCall } from "@agenteschat/client";
 import type { CallProblem } from "@agenteschat/client/lib/call-store";
-import { taskClock } from "@agenteschat/client/lib/task-manager";
-import { AvatarStack, Button, CloseButton, useNow } from "@agenteschat/ui";
+import { AvatarStack, Button, CloseButton } from "@agenteschat/ui";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallControls, CallDrop, CallStage, useStageMembers } from "./CallStage";
+import { CallClock, CallControls, CallDrop, CallStage, useStageMembers } from "./CallStage";
 import { useCallName } from "./CallTile";
 import { useConversationName, useIsDm } from "./conversation";
 
@@ -24,13 +23,6 @@ function useCallTitle(channelId: string) {
   const { t } = useTranslation();
   const name = useConversationName()(channelId);
   return useIsDm()(channelId) ? t("call.withName", { name }) : name;
-}
-
-/** "3:12" since the call started, ticking. */
-export function CallClock({ since }: { since: string | null }) {
-  const now = useNow(since ? 1000 : false);
-  if (!since) return null;
-  return <span className="call-clock">{taskClock(now - Date.parse(since))}</span>;
 }
 
 /** Why the call didn't start or the mic is off, with its one way out. */
@@ -169,7 +161,7 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
         <p>{t(`call.ended.${s.ended}`)}</p>
         <div className="call-notice__acts">
           <Button size="sm" icon={"call"} onClick={() => void calls.start(channelId)}>
-            {t("call.ended.again")}
+            {t(s.ended === "moved" ? "call.ended.joinHere" : "call.ended.again")}
           </Button>
           <CloseButton onClick={calls.clearEnded} />
         </div>

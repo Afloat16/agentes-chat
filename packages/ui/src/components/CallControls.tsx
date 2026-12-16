@@ -12,6 +12,10 @@ export interface CallControlsWords {
   share: string;
   /** Pressed while captions show ("Captions"). */
   captions: string;
+  /** Pressed while my hand is raised ("Raise your hand"). */
+  hand?: string;
+  /** Opens the call in its own small window, over other tabs or apps ("Pop out"). */
+  popOut?: string;
   invite: string;
   leave: string;
 }
@@ -23,12 +27,19 @@ export interface CallControlsProps {
   /** Left out: no camera button (a call where cameras are off). */
   cameraOff?: boolean;
   onCamera?: () => void;
+  /** Right after the camera, a control of the app's own that belongs with it (the camera's background picker). */
+  afterCamera?: ReactNode;
   /** Left out: no share button (a device that cannot share its screen). */
   sharing?: boolean;
   onShare?: () => void;
   /** Left out: no captions button (only shown while an agent is in the call). */
   captions?: boolean;
   onCaptions?: () => void;
+  /** Left out: no hand button. */
+  hand?: boolean;
+  onHand?: () => void;
+  /** Left out: no pop-out button (this device has no window to float the call in). */
+  onPopOut?: () => void;
   /** Left out: no invite button (no agent may be invited). */
   onInvite?: () => void;
   onLeave: () => void;
@@ -53,10 +64,14 @@ export function CallControls({
   onMute,
   cameraOff,
   onCamera,
+  afterCamera,
   sharing,
   onShare,
   captions,
   onCaptions,
+  hand,
+  onHand,
+  onPopOut,
   onInvite,
   onLeave,
   leaving,
@@ -93,6 +108,7 @@ export function CallControls({
               onClick={onCamera}
             />
           )}
+          {afterCamera}
           {onShare && (
             <Button
               {...toggle}
@@ -112,6 +128,19 @@ export function CallControls({
               title={words.captions}
               onClick={onCaptions}
             />
+          )}
+          {onHand && words.hand && (
+            <Button
+              {...toggle}
+              icon="hand"
+              aria-pressed={!!hand}
+              aria-label={words.hand}
+              title={words.hand}
+              onClick={onHand}
+            />
+          )}
+          {onPopOut && words.popOut && (
+            <Button {...toggle} icon="external" aria-label={words.popOut} title={words.popOut} onClick={onPopOut} />
           )}
           {onInvite && (
             <Button

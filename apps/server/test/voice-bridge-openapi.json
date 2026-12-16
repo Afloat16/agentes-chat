@@ -368,9 +368,13 @@
               "persona": {
                 "type": "string",
                 "maxLength": 20000
+              },
+              "computer": {
+                "type": "boolean",
+                "description": "It has a computer whose screen it may show in the call."
               }
             },
-            "required": ["name", "role", "persona"]
+            "required": ["name", "role", "persona", "computer"]
           },
           "org": {
             "type": "object",
@@ -409,6 +413,14 @@
             },
             "maxItems": 200
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 200
+          },
           "recentChat": {
             "type": "array",
             "items": {
@@ -433,7 +445,7 @@
             "maxItems": 20
           }
         },
-        "required": ["call", "agent", "org", "roster", "recentChat"]
+        "required": ["call", "agent", "org", "roster", "names", "recentChat"]
       },
       "VoiceReply": {
         "type": "object",
@@ -478,9 +490,31 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 300
+          },
+          "screen": {
+            "$ref": "#/components/schemas/VoiceScreen"
           }
         },
         "required": ["callId", "agentId", "system", "messages", "maxTokens"]
+      },
+      "VoiceScreen": {
+        "type": "object",
+        "properties": {
+          "speaker": {
+            "type": "string",
+            "pattern": "^u:[A-Za-z0-9_-]{1,64}$"
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": ["image/png", "image/jpeg"]
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 2800000
+          }
+        },
+        "required": ["speaker", "mediaType", "data"],
+        "description": "The latest picture of the screen a person (`speaker`) shares in the call, base64. A spoken answer sees it and keeps nothing; handed-over work keeps it as a file only when it is the speaker's own."
       },
       "VoicePosted": {
         "type": "object",
@@ -510,7 +544,16 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 4000
+            "maxLength": 4000,
+            "description": "What the person said."
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "What the voice took it to mean, in one sentence."
+          },
+          "screen": {
+            "$ref": "#/components/schemas/VoiceScreen"
           }
         },
         "required": ["callId", "agentId", "speaker", "text"]
@@ -787,7 +830,7 @@
     "/handoff": {
       "post": {
         "tags": ["Voice"],
-        "summary": "Real work asked for out loud: posted as the person who said it, naming the agent",
+        "summary": "Real work asked for out loud: the agent's own run in the call's conversation, for the person who said it, its answer spoken when it ends",
         "requestBody": {
           "required": true,
           "content": {

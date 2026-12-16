@@ -8106,10 +8106,10 @@
     "value": "Hide captions"
   },
   "phoneCall.inviteAgent": {
-    "value": "Invite an agent"
+    "value": "Invite"
   },
   "phoneCall.inviteTitle": {
-    "value": "Invite an agent to the call"
+    "value": "Invite to the call"
   },
   "phoneCall.you": {
     "value": "You"
@@ -8120,11 +8120,20 @@
   "phoneCall.chip.thinking": {
     "value": "Thinking"
   },
+  "phoneCall.chip.working": {
+    "value": "Working"
+  },
   "phoneCall.chip.ringing": {
     "value": "Ringing"
   },
   "phoneCall.chip.joining": {
     "value": "{{name}} will join in a moment"
+  },
+  "phoneCall.chip.sharing": {
+    "value": "Sharing its screen"
+  },
+  "phoneCall.watchScreen": {
+    "value": "Watch {{name}}'s screen"
   },
   "phoneCall.connecting": {
     "value": "Connecting"
@@ -8174,6 +8183,9 @@
   "phoneCall.endedTitle": {
     "value": "Call ended"
   },
+  "phoneCall.endedRemoved": {
+    "value": "You were removed from the call."
+  },
   "phoneCall.endedIdle": {
     "value": "The call ended after a quiet while."
   },
@@ -8182,6 +8194,15 @@
   },
   "phoneCall.endedOther": {
     "value": "Everyone left the call."
+  },
+  "phoneCall.movedTitle": {
+    "value": "On another device"
+  },
+  "phoneCall.movedText": {
+    "value": "You joined this call on another device."
+  },
+  "phoneCall.joinHere": {
+    "value": "Join here"
   },
   "phoneCall.failedTitle": {
     "value": "The call didn't connect"
@@ -8254,6 +8275,12 @@
   },
   "phoneCall.recap.tabTranscript": {
     "value": "Transcript"
+  },
+  "phoneCall.recap.shareText": {
+    "value": "Share as text"
+  },
+  "phoneCall.recap.shareCsv": {
+    "value": "Share as CSV"
   },
   "phoneCall.recap.noTranscript": {
     "value": "This call has no transcript"

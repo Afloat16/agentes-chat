@@ -1812,6 +1812,7 @@
     "routine_paused": "Sebuah rutinitas dijeda",
     "browser_handoff": "Agen membutuhkanmu di browser",
     "secret_request": "Agen membutuhkan rahasia darimu",
+    "call_incoming": "Panggilan masuk",
     "waiting": "Ada yang menunggumu",
     "deviceInUse": "{{agent}} sedang memakai {{deviceName}}",
     "deviceInUseAny": "Seorang agen sedang memakai {{deviceName}}",
@@ -16871,7 +16872,13 @@
       "ended": "Panggilan ini sudah berakhir. Mulai yang baru untuk bicara lagi.",
       "unavailable": "Panggilan belum diaktifkan di workspace ini sekarang. Muat ulang untuk melihat keadaannya sekarang.",
       "agentNotHere": "Hanya agen percakapan ini yang bergabung ke panggilannya. Panggil agen lain dari percakapan mereka sendiri.",
-      "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu."
+      "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu.",
+      "personNotHere": "Hanya orang di percakapan ini yang bergabung ke panggilannya. Panggil orang lain dari kanal yang sama-sama kalian ikuti.",
+      "personNotMember": "{{personName}} tidak ada di kanal ini, dan hanya pembuatnya atau admin yang bisa menambahkan orang. Minta salah satu dari mereka menambahkan {{personName}} dulu.",
+      "personSelf": "Kamu sudah ada di panggilan ini.",
+      "removeForbidden": "Hanya pemilik dan admin yang bisa mengeluarkan orang dari panggilan.",
+      "removeSelf": "Untuk keluar sendiri dari panggilan, ketuk Keluar.",
+      "muteForbidden": "Hanya pemilik dan admin yang bisa mematikan mikrofon orang lain."
     },
     "surface": {
       "off": "Penautan aplikasi chat sudah dimatikan. Muat ulang untuk melihat pengaturanmu yang sekarang.",
@@ -20461,6 +20468,7 @@
         "sendingDm": "Mengirim pesan langsung",
         "settingStatus": "Memperbarui statusnya",
         "settingReplyStyle": "Menyesuaikan cara menjawab",
+        "settingVoice": "Mengganti suaranya",
         "settingCommitLine": "Menyesuaikan baris agen di commit",
         "sendingFeedback": "Meminta mengirim masukan",
         "offeringFeedback": "Menawarkan untuk melaporkan masalah",
@@ -20589,6 +20597,7 @@
       "sendingDm": "mengirim pesan langsung",
       "settingStatus": "memperbarui statusnya",
       "settingReplyStyle": "menyesuaikan cara menjawab",
+      "settingVoice": "mengganti suaranya",
       "settingCommitLine": "menyesuaikan baris agen di commit",
       "sendingFeedback": "menyiapkan masukan",
       "offeringFeedback": "menyiapkan laporan",
@@ -25521,6 +25530,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "Latar",
+      "title": "Latar",
+      "cameraOff": "Muncul saat kamera kamu menyala.",
+      "failed": "Browser ini tidak bisa mengganti latar kamu, jadi kamera tetap seperti apa adanya. Browser terbaru bisa.",
+      "choice": {
+        "off": "Tidak ada",
+        "blur-light": "Buramkan sedikit",
+        "blur-strong": "Buramkan banyak",
+        "sky": "Langit siang",
+        "night": "Langit malam",
+        "dusk": "Senja",
+        "meadow": "Padang rumput",
+        "agents": "Agen",
+        "agents-night": "Agen di malam hari"
+      }
+    },
     "callName": "Telepon {{name}}",
     "start": "Mulai panggilan",
     "join": "Gabung",
@@ -25530,8 +25556,16 @@
     "mute": "Bisukan",
     "cameraOff": "Matikan kamera",
     "shareOn": "Bagikan layar",
-    "invite": "Undang agen",
-    "inviteNone": "Semua agen yang bisa kamu panggil sudah di sini.",
+    "shareWithAgents": "Bagikan layar, agen dalam panggilan juga melihatnya",
+    "invite": "Undang",
+    "inviteTitle": "Undang ke panggilan",
+    "inviteNone": "Semua yang bisa kamu panggil sudah ada di sini.",
+    "inviteSearch": "Cari orang dan agen",
+    "inviteEmpty": "Tidak ada yang cocok dengan “{{q}}”",
+    "invitePeople": "Orang",
+    "inviteAgents": "Agen",
+    "inviteJoins": "Belum ada di kanal ini",
+    "ringing": "Berdering",
     "inProgress": "Panggilan berlangsung",
     "nobody": "Tidak ada orang di panggilan",
     "withName": "Panggilan dengan {{name}}",
@@ -25547,7 +25581,25 @@
       "lostBody": "Koneksi tidak kembali dalam 2 menit."
     },
     "chip": {
-      "thinking": "Berpikir"
+      "thinking": "Berpikir",
+      "working": "Bekerja"
+    },
+    "raiseHand": "Angkat tangan",
+    "popOut": "Buka di jendela",
+    "backToApp": "Kembali ke aplikasi",
+    "captionPending": "Mencatat yang kamu katakan",
+    "quiet": "Berhenti berbicara. {{name}} tetap mendengarkan dan menjawab di chat.",
+    "tile": {
+      "actions": "Tindakan untuk {{name}}",
+      "handRaised": "{{name}} mengangkat tangan",
+      "lowerHand": "Turunkan tangan",
+      "stopSpeaking": "Hentikan bicaranya",
+      "letSpeak": "Izinkan bicara lagi",
+      "muteForMe": "Bisukan untuk saya",
+      "unmuteForMe": "Bunyikan lagi untuk saya",
+      "muteForAll": "Bisukan untuk semua",
+      "mutedForYou": "Dibisukan untukmu",
+      "remove": "Keluarkan dari panggilan"
     },
     "joiningSoon": "{{name}} akan bergabung sebentar lagi",
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
@@ -25577,7 +25629,10 @@
       "idle": "Panggilan berakhir setelah 5 menit hening.",
       "ended": "Panggilan berakhir.",
       "left": "Kamu keluar dari panggilan.",
-      "again": "Telepon lagi"
+      "removed": "Kamu dikeluarkan dari panggilan.",
+      "moved": "Kamu bergabung ke panggilan ini di perangkat lain.",
+      "again": "Telepon lagi",
+      "joinHere": "Gabung di sini"
     },
     "problem": {
       "micBlocked": "Mikrofon kamu diblokir untuk situs ini. Izinkan di pengaturan situs browser, lalu coba lagi.",
@@ -25602,7 +25657,13 @@
       "gentle": "Ramah",
       "bold": "Kuat"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Kamu bisa menjawab di chat.",
+      "approval": "Aku perlu persetujuanmu di chat sebelum lanjut.",
+      "input": "Aku perlu sesuatu darimu di chat sebelum lanjut.",
+      "failed": "Aku tidak bisa menyelesaikannya. Minta lagi sebentar lagi, ya."
+    }
   },
   "callRecap": {
     "title": "{{title}} selesai",
@@ -25619,6 +25680,11 @@
     "transcript": "Transkrip",
     "noTranscript": "Panggilan ini tidak punya transkrip.",
     "due": "Tenggat {{date}}",
+    "downloadText": "Unduh teks",
+    "downloadCsv": "Unduh CSV",
+    "csvTime": "Waktu",
+    "csvSpeaker": "Pembicara",
+    "csvText": "Ucapan",
     "writing": "Menulis ringkasan",
     "failed": "Ringkasan tidak dapat ditulis",
     "readTranscript": "Baca transkrip"

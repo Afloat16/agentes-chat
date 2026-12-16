@@ -4,7 +4,7 @@ import { userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, seedDm } from "../../test/fake-api";
 import { type FakeRoom, fakeMediaRooms, fakeVoiceCalls } from "../../test/fakes/calls";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, goTo, NOW, ORG_ID, screen, serverSays } from "../app";
-import { dialogOpen, onPage, press } from "../plays";
+import { dialogOpen, onPage, openMenu, press } from "../plays";
 import { openNav } from "../shell/shell";
 
 const meta = {
@@ -140,9 +140,20 @@ export const AgentJoining: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
-/** More agents for "Invite an agent": a long name and role among them, as Ada's but their own. */
+/**
+ * More agents and people for Invite: a long name and role among the agents, as Ada's but their own; a long-named
+ * person outside #eng, whom inviting adds to it.
+ */
 const moreAgents = (s: FakeState) => {
   const ada = s.agents.find((a) => a.id === ADA_ID);
+  const joao = s.members.find((m) => m.userId === "u-joao");
+  if (joao)
+    s.members.push({
+      ...joao,
+      userId: "u-anastasia",
+      name: "Anastasia Konstantinopoulou-Vasquez",
+      handle: "anastasia",
+    });
   if (!ada) return;
   const more = [
     ["Bea", "Support"],
@@ -161,17 +172,20 @@ const moreAgents = (s: FakeState) => {
   });
 };
 
-/** #eng's call with only Atlas in it, and more agents in the workspace to invite. */
+/** #eng's call with only Atlas in it, more agents in the workspace to invite, and me managing #eng (I may add people). */
 const toInvite = (s: FakeState) => {
   moreAgents(s);
+  const eng = s.channels.find((c) => c.id === ENG_ID);
+  if (eng) eng.can = { post: true, callAgents: true, manage: true };
   return standup({}, [], [ATLAS_ID])(s);
 };
 
 const openInvite = async () => {
   await onPage(".ac-msg");
   await press("Join");
-  await press("Invite an agent");
-  return dialogOpen("Invite an agent");
+  const stage = await within(document.body).findByRole("region", { name: "The call" }, { timeout: 5000 });
+  await userEvent.click(within(stage).getByRole("button", { name: "Invite" }));
+  return dialogOpen("Invite to the call");
 };
 
 const joao: CallView["participants"] = [{ kind: "person", id: "u-joao", state: "in", voice: null }];
@@ -187,7 +201,7 @@ const joinWithDrawer = async () => {
  * microphone off while I share my screen, João's camera on. On a phone, with the drawer open.
  */
 export const VoiceRosterMarks: StoryObj = screen(ENG, {
-  state: standup({ ...speaking, micOff: ["u:u-walter"], screen: ["u:u-walter"], camera: ["u:u-joao"] }, joao),
+  state: standup({ ...speaking, micOff: ["u:u-walter"], screens: ["u:u-walter"], camera: ["u:u-joao"] }, joao),
   play: joinWithDrawer,
 });
 
@@ -223,7 +237,10 @@ export const VoiceRosterCrowded: StoryObj = screen(ENG, {
   play: joinWithDrawer,
 });
 
-/** Invite an agent: the agents not in the call yet, each the kit's list row, a search over them. */
+/**
+ * Invite: the channel's people (and, for who may add them, everyone else, "Not in this channel yet"), then the agents
+ * not in the call yet, each the kit's list row, a search over them.
+ */
 export const InviteAgent: StoryObj = screen(ENG, { state: toInvite, play: async () => void (await openInvite()) });
 
 /** The search narrows the rows by name and role. */
@@ -231,7 +248,7 @@ export const InviteAgentSearch: StoryObj = screen(ENG, {
   state: toInvite,
   play: async () => {
     const dialog = await openInvite();
-    await userEvent.type(within(dialog).getByRole("searchbox", { name: "Search agents" }), "sup");
+    await userEvent.type(within(dialog).getByRole("searchbox", { name: "Search people and agents" }), "sup");
   },
 });
 
@@ -249,10 +266,51 @@ export const InviteAgentInviting: StoryObj = screen(ENG, {
   },
 });
 
-/** Every agent is in the call already: the dialog says so, with no search. */
+/** João invited: his tile rings on the stage until he answers, and he is no longer offered. */
+export const InvitePersonRinging: StoryObj = screen(ENG, {
+  state: toInvite,
+  play: async () => {
+    const dialog = await openInvite();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^João/ }));
+    await onPage('[data-call-identity="u:u-joao"]');
+  },
+});
+
+/** Everyone is in the call already: the dialog says so, with no search. */
 export const InviteAgentAllHere: StoryObj = screen(ENG, {
-  state: standup(),
+  state: standup({}, [{ kind: "person", id: "u-joao", state: "in", voice: null }]),
   play: async () => void (await openInvite()),
+});
+
+/**
+ * A busy call: João raised his hand, Ada was stopped from speaking (it answers in the chat), Atlas works on a longer
+ * job from the call and wears its aura round its tile.
+ */
+export const HandsAndWork: StoryObj = screen(ENG, {
+  state: standup(
+    {
+      hands: { "u:u-joao": 1 },
+      quiet: [`a:${ADA_ID}`],
+      activity: { [`a:${ATLAS_ID}`]: "working" },
+    },
+    [{ kind: "person", id: "u-joao", state: "in", voice: null }],
+  ),
+  play: async () => press("Join"),
+});
+
+/** A tile's ⋯ open on Ada: stop speaking, mute for me, view profile, remove from the call. */
+export const TileMenu: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await openMenu("Actions for Ada");
+  },
+});
+
+/** I speak: my caption line waits with my face and the loader until my words arrive. */
+export const MyCaptionWaiting: StoryObj = screen(ENG, {
+  state: standup({ speakingLater: ["u:u-walter"] }),
+  play: async () => press("Join"),
 });
 
 /** The call keeps going in a small window while I read another channel. */
@@ -320,6 +378,16 @@ export const MiniWindowCouldntReconnect: StoryObj = screen(ENG, {
   },
 });
 
+/** The small window grown: more faces, whoever speaks first (Atlas), snapped to the left side. */
+export const MiniWindowLarge: StoryObj = screen(ENG, {
+  state: standup({ speakingLater: [`a:${ATLAS_ID}`] }),
+  play: async (context) => {
+    localStorage.setItem("agentes.call.mini", JSON.stringify({ x: 16, y: 16, w: 520, h: 360 }));
+    await press("Join");
+    await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
+  },
+});
+
 /** A DM with Ada: the header's call button starts the call as a bar over the chat. */
 export const DmCall: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
   state: (s) => {
@@ -362,6 +430,25 @@ export const RingingPerson: StoryObj = screen(ENG, {
       type: "call.ringing",
       callId: "call-ring-dm",
       channelId: "dm-u-joao",
+      from: { kind: "person", id: "u-joao" },
+    });
+    await dialogOpen(/is calling/);
+  },
+});
+
+/** Someone invited me to a channel's call I'm not in yet: who calls, "Voice call", never a place with no name. */
+export const RingingInvited: StoryObj = screen(ENG, {
+  state: (s) => {
+    s.voiceCalls = fakeVoiceCalls();
+    return s;
+  },
+  play: async (context) => {
+    await onPage(".ac-msg");
+    serverSays(context as never, "user", {
+      type: "call.ringing",
+      callId: "call-invited",
+      channelId: "c-not-mine-yet",
+      kind: "channel",
       from: { kind: "person", id: "u-joao" },
     });
     await dialogOpen(/is calling/);

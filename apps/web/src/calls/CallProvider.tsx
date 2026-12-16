@@ -9,6 +9,7 @@ import {
   useApi,
   useCallsAvailable,
 } from "@agenteschat/client";
+import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import {
   CALL_ACTIVITY_EVERY_MS,
@@ -20,6 +21,7 @@ import {
   callIdleStart,
 } from "@agenteschat/client/lib/call-idle";
 import { type Rejoiner, rejoinIsOver, startReconnectSounds, startRejoin } from "@agenteschat/client/lib/call-reconnect";
+import { HAND_SPEECH_MS, handComesDown, mySpeechCaptioned, takenOut } from "@agenteschat/client/lib/call-room";
 import { callMediaReporter } from "@agenteschat/client/lib/call-roster";
 import {
   callSoundsBetween,
@@ -37,6 +39,7 @@ import {
   peopleIn,
   useCallSnapshot,
   withCaption,
+  withMembers,
 } from "@agenteschat/client/lib/call-store";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { stopVoicePlayback } from "@agenteschat/ui";
@@ -52,10 +55,12 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
+import { useToast } from "@/lib/toast";
 import { useRealtimeConnection } from "@/realtime/context";
-import { type CallMedia, CallMediaContext, CallMediaError, type CallMediaStatus } from "./media";
+import { type CallMedia, CallMediaContext, CallMediaError, type CallMediaStatus, saveBackground } from "./media";
 import "./calls.css";
 
 export interface CallsValue {
@@ -69,6 +74,12 @@ export interface CallsValue {
   toggleCamera(): void;
   toggleScreen(): void;
   toggleCaptions(): void;
+  /** Raises or lowers my hand for everyone in the call. */
+  toggleHand(): void;
+  /** Turns someone down on this device only ("Mute for me"), or back up. */
+  silence(identity: string, on: boolean): void;
+  /** Kept on this device for the next calls; refused (thrown) where the browser can't cut a person out. */
+  setBackground(background: CallBackground): Promise<void>;
   setExpanded(expanded: boolean): void;
   /** "Stay" on Still here?, or any tap in the call: it isn't idle. */
   stay(): void;
@@ -166,6 +177,8 @@ const tabId = () =>
 export function CallProvider({ orgId, children }: { orgId: string; children: ReactNode }) {
   const connect = useContext(CallMediaContext);
   const api = useApi();
+  const { t } = useTranslation();
+  const toast = useToast();
   const qc = useQueryClient();
   const connection = useRealtimeConnection();
   const available = useCallsAvailable(orgId);
@@ -203,7 +216,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       return connect(join, {
         on: {
           members: (members) => {
-            if (current()) store.set({ members });
+            if (!current()) return;
+            store.set((s) => withMembers(s, members, me, Date.now()));
+            // Someone who left and came back is a new participant in the room, at full volume again.
+            for (const identity of store.get().silenced) media.current?.setVolume(identity, 0);
           },
           face: (identity, event) => {
             if (!current()) return;
@@ -212,21 +228,31 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
             }));
           },
           caption: (caption) => {
-            if (current()) store.set((s) => ({ captions: withCaption(s.captions, caption) }));
+            if (!current()) return;
+            store.set((s) => ({
+              captions: withCaption(s.captions, caption),
+              mySpeech: caption.speaker === me ? mySpeechCaptioned(s.mySpeech, Date.now()) : s.mySpeech,
+            }));
           },
-          // While a rejoin runs, a room that failed to connect is that try's failure, not a new drop.
+          // While a rejoin runs, a room that failed to connect is that try's failure, not a new drop. Being let go
+          // (taken out, or for my newer device) is never one.
           status: (status) => {
-            if (current() && !rejoiner.current) onMediaStatus.current(status);
+            if (current() && (!rejoiner.current || status === "removed" || status === "moved"))
+              onMediaStatus.current(status);
           },
           speaking: () => {
             idle.current = callIdleActivity(idle.current, Date.now());
             if (store.get().idle !== "active") store.set({ idle: "active" });
             postActivity();
           },
+          micOff: () => {
+            if (current()) store.set({ micOn: false });
+          },
+          backgroundFailed: () => toast.show(t("call.background.failed"), "error"),
         },
       });
     },
-    [connect, postActivity, store],
+    [connect, me, postActivity, store, t, toast],
   );
 
   const finish = useCallback(
@@ -340,8 +366,17 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       if (now.status === "connected") store.set({ status: "reconnecting", droppedAt: Date.now() });
     } else if (status === "connected") {
       store.set({ status: "connected", droppedAt: null });
-    } else if (status === "ended") {
-      finish("ended");
+    } else if (status === "ended" || status === "moved") {
+      finish(status);
+    } else if (status === "removed") {
+      // The same drop when someone takes me out and when my newer device takes the seat: the call tells which.
+      const callId = now.callId;
+      if (!callId) return;
+      const settle = (why: "removed" | "moved" | "ended") => store.get().callId === callId && finish(why);
+      void api.calls.get(now.orgId ?? orgId, callId).then(
+        (call) => settle(takenOut(call, me) ? "removed" : "moved"),
+        () => settle("ended"),
+      );
     } else if (status === "lost") {
       rejoin(now.droppedAt ?? Date.now());
     } else if (now.callId) {
@@ -461,6 +496,20 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     };
   }, [ringingBack]);
 
+  // My raised hand comes down once I have the floor: speaking for a moment after raising it.
+  const myHand = useCallSnapshot(store, (s) => s.members.find((m) => m.identity === me)?.hand ?? null);
+  const mySpeechSince = useCallSnapshot(store, (s) => (s.mySpeech.speaking ? s.mySpeech.since : null));
+  useEffect(() => {
+    if (myHand === null || mySpeechSince === null || mySpeechSince < myHand) return;
+    const timer = setTimeout(
+      () => {
+        if (handComesDown(myHand, mySpeechSince, Date.now())) void media.current?.setHand(false).catch(() => {});
+      },
+      Math.max(0, mySpeechSince + HAND_SPEECH_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [myHand, mySpeechSince]);
+
   const stay = useCallback(() => {
     idle.current = callIdleActivity(idle.current, Date.now());
     store.set({ idle: "active" });
@@ -521,6 +570,20 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       toggleCamera: () => toggle("cameraOn", (m, on) => m.setCamera(on)),
       toggleScreen: () => toggle("screenOn", (m, on) => m.setScreen(on)),
       toggleCaptions: () => store.set((s) => ({ captionsOn: !s.captionsOn })),
+      toggleHand: () => {
+        const up = store.get().members.find((m) => m.identity === me)?.hand != null;
+        void media.current?.setHand(!up).catch(() => {});
+      },
+      silence: (identity, on) => {
+        media.current?.setVolume(identity, on ? 0 : 1);
+        store.set((s) => ({
+          silenced: on ? [...new Set([...s.silenced, identity])] : s.silenced.filter((x) => x !== identity),
+        }));
+      },
+      setBackground: async (background) => {
+        await media.current?.setBackground(background);
+        saveBackground(background);
+      },
       setExpanded: (expanded) => store.set({ expanded }),
       stay,
       retryMic: () => {
@@ -549,7 +612,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       shown,
       markShown,
     }),
-    [api, available, leave, markShown, orgId, rejoin, ringing, shown, start, stay, store, toggle],
+    [api, available, leave, markShown, me, orgId, rejoin, ringing, shown, start, stay, store, toggle],
   );
 
   return <CallsContext.Provider value={value}>{children}</CallsContext.Provider>;

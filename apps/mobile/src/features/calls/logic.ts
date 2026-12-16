@@ -1,3 +1,4 @@
+import { activityOf, handOf, isAtWork, quietOf } from "@agenteschat/client/lib/call-room";
 import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
@@ -38,6 +39,12 @@ export function identityOf(identity: string): { kind: "person" | "agent"; id: st
 
 export type IdlePhase = "awake" | "prompt" | "leave";
 
+/** How this phone's call ended. `moved`: the person joined from another device, which took the seat. */
+export type CallEnd = "left" | "idle" | "ended" | "failed" | "moved" | "removed";
+
+/** Whether ending tells the server: not when it ended the call, nor when the person's other device has the seat now. */
+export const endTellsServer = (end: CallEnd) => end !== "ended" && end !== "moved" && end !== "removed";
+
 /**
  * Where a quiet call stands for this device. Only a lone person (any number of agents) is asked: two or more people stay
  * connected in silence.
@@ -63,7 +70,7 @@ export interface RoomMember {
   attributes: Readonly<Record<string, string>>;
 }
 
-export type TileChip = "thinking" | "joining" | "ringing";
+export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing";
 
 export interface Tile {
   identity: string;
@@ -78,21 +85,30 @@ export interface Tile {
   camera: boolean;
   /** An agent whose voice time for the month is used up: it still listens and answers in the chat. */
   capped: boolean;
+  /** A raised hand: when it went up (ms), null while down. */
+  hand: number | null;
+  /** An agent someone stopped from speaking: it still listens and answers in the chat. */
+  quiet: boolean;
+  /** An agent thinking or on a longer job from the call: its face wears its aura. */
+  atWork: boolean;
+  /** An agent showing its computer's screen in the call (a tap opens it). */
+  screen: boolean;
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
 export function rippleModeOf(tile: Tile): RippleMode {
   if (tile.speaking) return "speaking";
-  if (tile.chip === "thinking") return "thinking";
+  if (tile.chip === "thinking" || tile.chip === "working") return "thinking";
   return tile.chip === "joining" ? "quiet" : "listening";
 }
 
 /** Speaking shows as the ring and listening is the rest state: only what the face can't say gets a chip. */
 function agentChip(p: CallParticipant | undefined, member: RoomMember | undefined): TileChip | null {
   if (!member || p?.state === "joining") return "joining";
-  const state = member.attributes.state;
+  const state = activityOf(member.attributes.state);
   if (member.speaking || state === "speaking") return null;
-  if (state === "thinking") return "thinking";
+  if (state === "thinking" || state === "working") return state;
+  if (member.attributes.screen === "on") return "sharing";
   return null;
 }
 
@@ -123,6 +139,10 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
       capped: kind === "agent" && voice === "capped",
+      hand: handOf(member?.attributes.hand),
+      quiet: kind === "agent" && quietOf(member?.attributes.quiet),
+      atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
+      screen: kind === "agent" && member?.attributes.screen === "on",
     });
   };
   for (const p of call?.participants ?? []) {
@@ -134,6 +154,31 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
     if (who) add(who.kind, who.id, undefined);
   }
   return tiles;
+}
+
+/**
+ * Whether a client's `calls` are the phone's own shape (the picture worlds' fakes): the shared client's name some
+ * routes differently (`inviteAgent`, `voicePreviewUrl`) and have no `setAgentVoice`, so they never stand in.
+ */
+export const phoneCallsShape = (calls: unknown): boolean =>
+  typeof (calls as { addAgent?: unknown } | null | undefined)?.addAgent === "function";
+
+export type TileAction = "hand" | "quiet" | "mute" | "silence" | "profile" | "remove";
+
+/**
+ * What a tile's long press offers, as the web's ⋯ (in its order): my own hand on mine; an agent I may talk to stopped
+ * from speaking (or let speak), muted for me, its profile and out of the call; a person muted for me, and for owners
+ * and admins their microphone off for everyone (while it is on) and out of the call (the phone has no person's
+ * profile to open).
+ */
+export function tileActions(
+  tile: Pick<Tile, "kind" | "me" | "muted">,
+  may: { talk: boolean; manage: boolean },
+): TileAction[] {
+  if (tile.me) return ["hand"];
+  if (tile.kind === "agent") return may.talk ? ["quiet", "silence", "profile", "remove"] : ["silence", "profile"];
+  if (!may.manage) return ["silence"];
+  return tile.muted ? ["silence", "remove"] : ["mute", "silence", "remove"];
 }
 
 /** People connected to the room (agents never count toward "alone"). */
@@ -148,30 +193,23 @@ export function ringsHere(call: CallView | undefined, meId: string): boolean {
   return call.participants.some((p) => p.kind === "person" && p.id === meId && p.state === "ringing");
 }
 
-/** Who calls: the first one already in the call who isn't this person (a person or an agent). */
-export function callerOf(call: CallView | undefined, meId: string): CallParticipant | null {
-  return call?.participants.find((p) => p.state === "in" && !(p.kind === "person" && p.id === meId)) ?? null;
-}
+/** In the call, or handed a join and on the way in (a caller is joining until their media arrives). */
+export const inCall = (p: Pick<CallParticipant, "state">) => p.state === "in" || p.state === "joining";
 
-/** Agents in the call or joining it, by id. */
-export const agentsIn = (call: CallView | undefined) =>
-  new Set(
-    (call?.participants ?? [])
-      .filter((p) => p.kind === "agent" && (p.state === "in" || p.state === "joining"))
-      .map((p) => p.id),
-  );
+/** Who calls: the first one in the call who isn't this person (a person or an agent). */
+export function callerOf(call: CallView | undefined, meId: string): CallParticipant | null {
+  return call?.participants.find((p) => inCall(p) && !(p.kind === "person" && p.id === meId)) ?? null;
+}
 
 /** A mark on a face in the call strip: what that device told the server, so people not in the call see it too. */
 export type StripMark = RosterMark | RosterVoiceMark;
 
 /** Who is in a live call, each with their marks: the phone's twin of the web sidebar's roster under a voice channel. */
 export const stripFaces = (call: CallView) =>
-  call.participants
-    .filter((p) => p.state === "in" || p.state === "joining")
-    .map((p) => {
-      const { marks, voice } = rosterMarks(p);
-      return { kind: p.kind, id: p.id, marks: voice ? [...marks, voice] : marks };
-    });
+  call.participants.filter(inCall).map((p) => {
+    const { marks, voice } = rosterMarks(p);
+    return { kind: p.kind, id: p.id, marks: voice ? [...marks, voice] : marks };
+  });
 
 /** The live call in a conversation, if any. */
 export const liveCallIn = (calls: readonly CallView[] | undefined, channelId: string) =>
@@ -382,3 +420,8 @@ export function transcriptParagraphs(items: readonly TranscriptItem[]): Transcri
 /** A conversation offers a call: calls are on for the workspace, and it is a DM or a voice channel (never a thread). */
 export const offersCall = (o: { available: boolean; thread: boolean; dm: boolean; voice: boolean }) =>
   o.available && !o.thread && (o.dm || o.voice);
+
+/** A ringing call's notification answered from its Answer button: the call's screen answers it as it opens. */
+export function answerHref(href: string | null, kind: string | undefined, action: string): string | null {
+  return href && kind === "call_incoming" && action === "answer" ? `${href}?answer=1` : href;
+}

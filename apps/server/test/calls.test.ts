@@ -83,6 +83,20 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     json: { voiceId: "v2", callLook: "expressive" },
   });
   expect(((await changed.json()) as { callLook: string }).callLook).toBe("expressive");
+  const quieted = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents/${agentId}/quiet`, {
+    json: { quiet: true },
+  });
+  expect(quieted.status).toBe(200);
+  expect(voice.quiet.has(`${call.id}:${agentId}`)).toBe(true);
+  const out = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/someone-else`, { method: "DELETE" });
+  expect(out.status).toBe(200);
+  expect(voice.removed).toEqual([{ callId: call.id, identity: "u:someone-else" }]);
+  const muted = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/someone-else/mute`, { json: {} });
+  expect(muted.status).toBe(200);
+  expect(voice.muted).toEqual([{ callId: call.id, identity: "u:someone-else" }]);
+  // Only what the voice service takes as a person's identity: anything else is the app's mistake, not the service's.
+  const odd = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/a%3Asneaky`, { method: "DELETE" });
+  expect(odd.status).toBe(400);
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };
@@ -112,6 +126,20 @@ test("someone outside the workspace reads nothing of its calls", async () => {
   });
   expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
   expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);
+});
+
+test("Invite rings only who may be in the conversation: someone outside the workspace is refused", async () => {
+  const { server, owner, orgId, channelId } = await start();
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  const stranger = browser(server);
+  const signed = (await (await signUp(stranger, "stranger@example.com")).json()) as { user: { id: string } };
+  const people = `/api/app/organizations/${orgId}/calls/${call.id}/people`;
+  const refused = await owner(people, { json: { userId: signed.user.id } });
+  expect(refused.status).toBe(403);
+  expect(await errorCode(refused)).toBe("call.person_not_member");
+  expect((await owner(people, { json: { userId: "x".repeat(65) } })).status).toBe(400);
+  // Nobody outside the workspace rings anyone in it.
+  expect([403, 404]).toContain((await stranger(people, { json: { userId: "anyone" } })).status);
 });
 
 test("a voice service that doesn't answer is a 503 with its own code, never our paths", async () => {

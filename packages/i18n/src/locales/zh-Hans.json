@@ -1812,6 +1812,7 @@
     "routine_paused": "一项例行工作已暂停",
     "browser_handoff": "有智能体需要你在浏览器中协助",
     "secret_request": "有智能体需要你提供一项机密信息",
+    "call_incoming": "来电",
     "waiting": "有事项在等你处理",
     "deviceInUse": "{{agent}} 正在使用 {{deviceName}}",
     "deviceInUseAny": "有智能体正在使用 {{deviceName}}",
@@ -16883,7 +16884,13 @@
       "ended": "此通话已结束。开始新的通话即可再次交谈。",
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
-      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。"
+      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
+      "personNotHere": "只有这个对话里的人能加入它的通话。其他人请从你们共同所在的频道呼叫。",
+      "personNotMember": "{{personName}} 不在这个频道里，只有频道创建者或管理员能添加成员。请让他们先添加 {{personName}}。",
+      "personSelf": "你已经在这个通话中了。",
+      "removeForbidden": "只有所有者和管理员可以把人移出通话。",
+      "removeSelf": "要自己离开通话，请点按“离开”。",
+      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。"
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -20481,6 +20488,7 @@
         "sendingDm": "发送了一条私信",
         "settingStatus": "更新了自己的状态",
         "settingReplyStyle": "调整了回复方式",
+        "settingVoice": "换了声音",
         "settingCommitLine": "调整了提交中的智能体署名行",
         "sendingFeedback": "请求发送反馈",
         "offeringFeedback": "提出报告一个问题",
@@ -20609,6 +20617,7 @@
       "sendingDm": "发送私信",
       "settingStatus": "更新自己的状态",
       "settingReplyStyle": "调整回复方式",
+      "settingVoice": "正在换声音",
       "settingCommitLine": "调整提交中的智能体署名行",
       "sendingFeedback": "准备反馈",
       "offeringFeedback": "准备报告",
@@ -25602,6 +25611,23 @@
     }
   },
   "call": {
+    "background": {
+      "button": "背景",
+      "title": "背景",
+      "cameraOff": "摄像头开启时显示。",
+      "failed": "此浏览器无法更换背景，摄像头将保持原样。最新版浏览器可以。",
+      "choice": {
+        "off": "无",
+        "blur-light": "轻度模糊",
+        "blur-strong": "重度模糊",
+        "sky": "白天的天空",
+        "night": "夜空",
+        "dusk": "黄昏",
+        "meadow": "草地",
+        "agents": "智能体",
+        "agents-night": "夜晚的智能体"
+      }
+    },
     "callName": "呼叫 {{name}}",
     "start": "发起通话",
     "join": "加入",
@@ -25611,8 +25637,16 @@
     "mute": "静音",
     "cameraOff": "关闭摄像头",
     "shareOn": "共享屏幕",
-    "invite": "邀请智能体",
-    "inviteNone": "你能呼叫的智能体都已在这里。",
+    "shareWithAgents": "共享屏幕，通话中的智能体也能看到",
+    "invite": "邀请",
+    "inviteTitle": "邀请加入通话",
+    "inviteNone": "你能呼叫的人都已经在这里了。",
+    "inviteSearch": "搜索成员和智能体",
+    "inviteEmpty": "没有与“{{q}}”匹配的人",
+    "invitePeople": "成员",
+    "inviteAgents": "智能体",
+    "inviteJoins": "还不在这个频道",
+    "ringing": "正在呼叫",
     "inProgress": "通话进行中",
     "nobody": "通话中没有人",
     "withName": "与 {{name}} 通话",
@@ -25628,7 +25662,25 @@
       "lostBody": "连接在 2 分钟内没有恢复。"
     },
     "chip": {
-      "thinking": "在思考"
+      "thinking": "在思考",
+      "working": "工作中"
+    },
+    "raiseHand": "举手",
+    "popOut": "在窗口中打开",
+    "backToApp": "返回应用",
+    "captionPending": "正在记录你说的话",
+    "quiet": "已停止发言。{{name}} 仍在听，并会在聊天中回答。",
+    "tile": {
+      "actions": "{{name}} 的操作",
+      "handRaised": "{{name}} 举手了",
+      "lowerHand": "放下手",
+      "stopSpeaking": "让其停止发言",
+      "letSpeak": "允许再次发言",
+      "muteForMe": "为我静音",
+      "unmuteForMe": "为我取消静音",
+      "muteForAll": "为所有人静音",
+      "mutedForYou": "已为你静音",
+      "remove": "移出通话"
     },
     "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
@@ -25658,7 +25710,10 @@
       "idle": "安静 5 分钟后，通话已结束。",
       "ended": "通话已结束。",
       "left": "你已离开通话。",
-      "again": "再次呼叫"
+      "removed": "你已被移出通话。",
+      "moved": "你已在另一台设备上加入此通话。",
+      "again": "再次呼叫",
+      "joinHere": "在此加入"
     },
     "problem": {
       "micBlocked": "此网站的麦克风已被阻止。请在浏览器的网站设置中允许，然后重试。",
@@ -25683,7 +25738,13 @@
       "gentle": "温和",
       "bold": "有力"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 你可以在聊天里回答。",
+      "approval": "继续之前，我需要你在聊天里批准。",
+      "input": "继续之前，我需要你在聊天里提供一些东西。",
+      "failed": "我没能完成这件事。请稍后再让我试一次。"
+    }
   },
   "callRecap": {
     "title": "{{title}} 已结束",
@@ -25700,6 +25761,11 @@
     "transcript": "文字记录",
     "noTranscript": "此通话没有文字记录。",
     "due": "截止 {{date}}",
+    "downloadText": "下载文本",
+    "downloadCsv": "下载 CSV",
+    "csvTime": "时间",
+    "csvSpeaker": "发言人",
+    "csvText": "内容",
     "writing": "正在撰写总结",
     "failed": "无法撰写总结",
     "readTranscript": "阅读文字记录"
