@@ -55,6 +55,8 @@ export type SfuStatus = "connected" | "reconnecting" | "ended";
 
 export interface SfuSession<T extends SfuTrack> {
   readonly sessionId: string;
+  /** The newest media list. */
+  readonly list: CallMediaList;
   publish(name: TrackName, track: T, layers?: LayerSpec[]): Promise<void>;
   unpublish(name: TrackName): Promise<void>;
   /** What others see of me; also sent every 10 s as my heartbeat. */
@@ -90,15 +92,21 @@ function listeners<A extends unknown[]>() {
       return () => void set.delete(cb);
     },
     emit: (...args: A) => {
-      for (const cb of set) cb(...args);
+      for (const cb of set) {
+        try {
+          cb(...args);
+        } catch (error) {
+          // A screen's bug is not the session's: report it without rebuilding the connection.
+          queueMicrotask(() => {
+            throw error;
+          });
+        }
+      }
     },
   };
 }
 
-export async function openSfu<T extends SfuTrack>(
-  deps: SfuDeps<T>,
-  first: { mic: T | null },
-): Promise<SfuSession<T>> {
+export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic: T | null }): Promise<SfuSession<T>> {
   const gatherMs = deps.gatherMs ?? 1500;
   const tracks = listeners<[string, TrackName, T | null]>();
   const lists = listeners<[CallMediaList]>();
@@ -106,7 +114,7 @@ export async function openSfu<T extends SfuTrack>(
   const published = new Map<TrackName, Published<T>>();
   const subs = new Map<string, Sub>();
   const wanted = new Map<string, Layer>();
-  let pc: SfuPeer<T> | null = null;
+  let pc = null as SfuPeer<T> | null;
   let sessionId = "";
   let list: CallMediaList = { version: -1, members: [], tracks: [] };
   let state = { mic: first.mic !== null, camera: false, screen: false };
@@ -382,6 +390,9 @@ export async function openSfu<T extends SfuTrack>(
   return {
     get sessionId() {
       return sessionId;
+    },
+    get list() {
+      return list;
     },
     publish: (name, track, layers) =>
       negotiate(async () => {

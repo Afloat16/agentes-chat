@@ -48,7 +48,12 @@ const withCall = (state: State, room: FakeRoom = {}, agents = [ADA_ID]) => {
         startedAt: NOW.toISOString(),
         endedAt: null,
         endReason: null,
-        participants: agents.map((id) => ({ kind: "agent" as const, id, state: "in" as const, voice: "on" as const })),
+        participants: agents.map((id) => ({
+          kind: "agent" as const,
+          id,
+          state: "in" as const,
+          voice: room.capped ? ("capped" as const) : ("on" as const),
+        })),
       },
     ],
   });

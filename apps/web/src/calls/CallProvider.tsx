@@ -115,6 +115,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const available = useCallsAvailable(orgId);
   const store = useMemo(() => createCallStore(), []);
   const media = useRef<CallMedia | null>(null);
+  /** The call's media listens to my user events through here, whatever socket carries them now. */
+  const callEvents = useMemo(() => new Set<(event: { type: string }) => void>(), []);
   const idle = useRef<CallIdleState>(callIdleStart(Date.now()));
   const lastPosted = useRef(0);
   const clientId = useMemo(tabId, []);
@@ -182,6 +184,13 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set({ callId: call.id, kind: call.kind, startedAt: call.startedAt });
         idle.current = callIdleStart(Date.now());
         const handle = await connect(join, {
+          callId: call.id,
+          identity: me,
+          media: (request) => api.calls.media(orgId, call.id, request),
+          events: (listener) => {
+            callEvents.add(listener);
+            return () => void callEvents.delete(listener);
+          },
           on: {
             members: (members) => store.set({ members }),
             face: (identity, event) =>
@@ -217,7 +226,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connect, finish, leave, orgId, postActivity, qc, store],
+    [api, callEvents, clientId, connect, finish, leave, me, orgId, postActivity, qc, store],
   );
 
   // Holds the tab on its version while in a call: an update's reload would drop it.
@@ -294,13 +303,14 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   useEffect(() => {
     if (!connection) return;
     return connection.onUserEvent((event) => {
+      for (const listener of callEvents) listener(event);
       applyCallEvent(qc, orgId, event);
       const ring = callRingingOf(event);
       if (ring && ring.callId !== store.get().callId) setRinging(ring);
       const ended = callRingEndedOf(event);
       if (ended) setRinging((r) => (r?.callId === ended ? null : r));
     });
-  }, [connection, orgId, qc, store]);
+  }, [callEvents, connection, orgId, qc, store]);
   useEffect(() => {
     if (!ringing) return;
     playSound("ring");

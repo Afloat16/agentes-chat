@@ -1,146 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type CallMediaList,
-  type CallTrack,
-  type MediaRequest,
-  type MediaResponse,
-  openSfu,
-  type SfuPeer,
-  type SfuTransceiver,
-} from "../src/calls";
-
-type Track = { kind: string; enabled: boolean; id: string };
-
-/** A peer connection that keeps transceivers and descriptions, and makes up receive tracks from the server's offers. */
-class FakePeer implements SfuPeer<Track> {
-  localDescription: { type: string; sdp: string } | null = null;
-  iceGatheringState = "complete";
-  connectionState = "new";
-  closed = false;
-  transceivers: (SfuTransceiver<Track> & { mid: string | null; stopped: boolean; sent: Track | null })[] = [];
-  private nextMid = 0;
-  private listeners = new Map<string, Set<() => void>>();
-  addTransceiver(track: Track) {
-    const t = { mid: null, stopped: false, sent: track, receiver: { track: { kind: "", enabled: true, id: "" } } };
-    const tr = { ...t, stop: () => void (tr.stopped = true) };
-    this.transceivers.push(tr);
-    return tr;
-  }
-  getTransceivers() {
-    return this.transceivers;
-  }
-  async createOffer() {
-    return { type: "offer", sdp: "client-offer" };
-  }
-  async createAnswer() {
-    return { type: "answer", sdp: "client-answer" };
-  }
-  async setLocalDescription(d: { type: string; sdp?: string }) {
-    for (const t of this.transceivers) t.mid ??= String(this.nextMid++);
-    this.localDescription = { type: d.type, sdp: d.sdp ?? "" };
-  }
-  async setRemoteDescription(d: { type: string; sdp: string }) {
-    if (d.type !== "offer") return;
-    // The fake server's offers list the receiving mids: "sfu-offer:5,6".
-    for (const mid of d.sdp.split(":")[1]?.split(",") ?? []) {
-      const track = { kind: "remote", enabled: true, id: `track-${mid}` };
-      const tr = { mid, stopped: false, sent: null, receiver: { track }, stop: () => void (tr.stopped = true) };
-      this.transceivers.push(tr);
-    }
-  }
-  addEventListener(type: string, cb: () => void) {
-    const set = this.listeners.get(type) ?? new Set();
-    set.add(cb);
-    this.listeners.set(type, set);
-  }
-  removeEventListener(type: string, cb: () => void) {
-    this.listeners.get(type)?.delete(cb);
-  }
-  setConnection(state: string) {
-    this.connectionState = state;
-    for (const cb of this.listeners.get("connectionstatechange") ?? []) cb();
-  }
-  close() {
-    this.closed = true;
-  }
-}
-
-class ApiLikeError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-  }
-}
-
-/** The signaling side: one call's media list, canned SDP, and a refusal of overlapping requests like the real one. */
-function fakeServer(initial: CallTrack[] = []) {
-  const s = {
-    requests: [] as MediaRequest[],
-    tracks: [...initial],
-    version: 1,
-    sessions: 0,
-    inFlight: 0,
-    overlapped: false,
-    nextMid: 100,
-    failNext: null as null | { op: string; code: string },
-    list(): CallMediaList {
-      return {
-        version: s.version,
-        members: [...new Set(s.tracks.map((t) => t.identity))],
-        tracks: s.tracks.map((t) => ({ ...t })),
-      };
-    },
-    async media(req: MediaRequest): Promise<MediaResponse> {
-      s.requests.push(req);
-      if (s.inFlight > 0) s.overlapped = true;
-      s.inFlight++;
-      await new Promise((r) => setTimeout(r, 1));
-      s.inFlight--;
-      if (s.failNext && s.failNext.op === req.op) {
-        const code = s.failNext.code;
-        s.failNext = null;
-        throw new ApiLikeError(code);
-      }
-      switch (req.op) {
-        case "open":
-          s.sessions++;
-          return {
-            op: "open",
-            sessionId: `s${s.sessions}`,
-            answer: req.offer ? { type: "answer", sdp: "sfu-answer" } : null,
-            ...s.list(),
-          };
-        case "publish":
-        case "unpublish":
-          return { op: req.op, answer: { type: "answer", sdp: "sfu-answer" } };
-        case "subscribe": {
-          const tracks = req.tracks.map((t) => ({ ...t, mid: String(s.nextMid++) }));
-          return { op: "subscribe", offer: { type: "offer", sdp: `sfu-offer:${tracks.map((t) => t.mid).join(",")}` }, tracks };
-        }
-        case "state":
-          return { op: "state", ...s.list() };
-        default:
-          return { op: req.op };
-      }
-    },
-    ops: () => s.requests.map((r) => r.op),
-  };
-  return s;
-}
+import { type CallTrack, openSfu } from "../src/calls";
+import { FakePeer, fakeSfuServer, type FakeTrack as Track } from "../src/calls/testing";
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const mic = (): Track => ({ kind: "audio", enabled: true, id: "my-mic" });
 const ME = "u:me";
 
 async function setup(initial: CallTrack[] = [], first: { mic: Track | null } = { mic: mic() }) {
-  const server = fakeServer(initial);
-  const peers: FakePeer[] = [];
+  const server = fakeSfuServer(initial);
+  const peers: FakePeer<Track>[] = [];
   const got: [string, string, string | null][] = [];
   const statuses: string[] = [];
   const session = await openSfu<Track>(
     {
       media: server.media,
       createPeer: () => {
-        const p = new FakePeer();
+        const p = new FakePeer<Track>();
         peers.push(p);
         return p;
       },
