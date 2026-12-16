@@ -11,7 +11,7 @@ import { readableBody } from "../message-preview";
 import { insertMessage, messageView } from "../messages";
 import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
-import { assertCanWork } from "../standing";
+import { accountInUse, assertCanWork } from "../standing";
 import {
   agentLeft,
   CALL_RECAP_JOB,
@@ -33,6 +33,7 @@ const {
   agentQuestions,
   users,
   organizations,
+  organizationMembers,
   messages,
   outbox,
 } = schema;
@@ -243,6 +244,8 @@ async function liveCallWith(deps: Pick<CallsDeps, "db">, callId: string, agentId
 }
 
 const CONTEXT_TEXT = 20_000;
+/** The workspace's names the call's hearing leans toward, so a name said aloud is written as the name. */
+const HEARING_NAMES = 200;
 
 /** What an agent needs to speak in the call: who it is, the workspace, who is there and what was just written. */
 export async function voiceContext(deps: BridgeDeps, callId: string, agentId: string) {
@@ -277,6 +280,28 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
     .where(and(eq(messages.channelId, call.channelId), isNull(messages.threadId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.createdAt))
     .limit(20);
+  const [people, team] = await Promise.all([
+    db
+      .select({ name: users.name })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .where(and(eq(organizationMembers.orgId, call.orgId), accountInUse))
+      .orderBy(sql`${organizationMembers.lastSeenAt} desc nulls last`)
+      .limit(HEARING_NAMES),
+    db
+      .select({ name: agents.name })
+      .from(agents)
+      .where(and(eq(agents.orgId, call.orgId), isNull(agents.archivedAt), isNull(agents.deletedAt)))
+      .orderBy(desc(agents.updatedAt))
+      .limit(HEARING_NAMES),
+  ]);
+  const names = [
+    ...present.map((p) => p.person ?? p.agent ?? ""),
+    ...team.map((a) => a.name),
+    ...people.map((p) => p.name),
+  ]
+    .map((n) => n.trim().slice(0, 200))
+    .filter(Boolean);
   return {
     call: {
       orgId: call.orgId,
@@ -295,6 +320,7 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       name: (p.person ?? p.agent ?? "").slice(0, 200),
       kind: p.kind,
     })),
+    names: [...new Set(names)].slice(0, HEARING_NAMES),
     recentChat: recent.reverse().flatMap((row) => {
       // A confidential message is read whole only in its own thread (ADR 0190): a call hears its stub.
       const m = stubOf({ ...row, meta: (row.meta ?? {}) as Record<string, unknown> });

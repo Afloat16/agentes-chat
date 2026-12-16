@@ -64,6 +64,8 @@ export const VoiceContext = z
     roster: z
       .array(z.object({ identity: Identity, name: z.string().max(200), kind: z.enum(["person", "agent"]) }))
       .max(200),
+    /** The workspace's people and agents, those in the call first: what the hearing leans toward. */
+    names: z.array(z.string().max(200)).max(200),
     recentChat: z.array(z.object({ identity: Identity, text: z.string().max(4000), at: Iso })).max(20),
   })
   .openapi("VoiceContext");

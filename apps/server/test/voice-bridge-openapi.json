@@ -333,6 +333,14 @@
             },
             "maxItems": 200
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 200
+          },
           "recentChat": {
             "type": "array",
             "items": {
@@ -357,7 +365,7 @@
             "maxItems": 20
           }
         },
-        "required": ["call", "agent", "org", "roster", "recentChat"]
+        "required": ["call", "agent", "org", "roster", "names", "recentChat"]
       },
       "VoiceReply": {
         "type": "object",
