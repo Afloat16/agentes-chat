@@ -107,4 +107,16 @@ export type VoiceEvent =
   | { id: string; type: "transcript_closed"; callId: string }
   /** The call's media list changed (`sfu` calls): passed on to the people in it, never stored. */
   | { id: string; type: "media"; callId: string; list: CallMediaList }
-  | { id: string; type: "room_finished"; callId: string };
+  | { id: string; type: "room_finished"; callId: string }
+  | {
+      /** A UUID: the usage row's own id, so a batch sent again writes it once. */
+      id: string;
+      type: "speech";
+      callId: string;
+      agentId: string;
+      /** A hosted voice's provider and model: the service's own names. */
+      provider: string;
+      model: string;
+      characters: number;
+      costNanoUsd: number;
+    };
