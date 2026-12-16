@@ -1,3 +1,4 @@
+import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { activityOf, handOf, isAtWork, quietOf } from "@agenteschat/client/lib/call-room";
 import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
@@ -184,8 +185,18 @@ export function tileActions(
 /** People connected to the room (agents never count toward "alone"). */
 export const peopleIn = (room: readonly RoomMember[]) => room.filter((m) => m.identity.startsWith("u:")).length;
 
-/** The tiles' grid on a phone: one column for two, two columns from three on (the screen scrolls past six). */
-export const columnsFor = (count: number) => (count <= 2 ? 1 : 2);
+/** A phone's stage shows this many tiles at most: past it, the last place is a "+N" tile that opens who is in it. */
+export const STAGE_CAP = 6;
+
+/** The tiles a phone's stage shows: every one up to the cap; past it raised hands first, then whoever speaks. */
+export function stageTiles(tiles: readonly Tile[]): { shown: Tile[]; more: Tile[] } {
+  if (tiles.length <= STAGE_CAP) return { shown: [...tiles], more: [] };
+  const rest = tiles.filter((x) => x.hand === null);
+  return capTiles(
+    [...raisedHands(tiles), ...rest.filter((x) => x.speaking), ...rest.filter((x) => !x.speaking)],
+    STAGE_CAP,
+  );
+}
 
 /** This call rings on this device: it is live and the server still has this person ringing. */
 export function ringsHere(call: CallView | undefined, meId: string): boolean {

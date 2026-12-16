@@ -51,8 +51,6 @@ export interface CallSnapshot {
   cameraOn: boolean;
   screenOn: boolean;
   captionsOn: boolean;
-  /** The stage is open (else the strip or the small window shows). */
-  expanded: boolean;
   members: CallMember[];
   faces: Record<string, FaceState>;
   /** The newest captions, oldest first. */
@@ -81,7 +79,6 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   cameraOn: false,
   screenOn: false,
   captionsOn: true,
-  expanded: false,
   members: [],
   faces: {},
   captions: [],

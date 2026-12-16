@@ -14,8 +14,6 @@ export interface CallControlsWords {
   captions: string;
   /** Pressed while my hand is raised ("Raise your hand"). */
   hand?: string;
-  /** Opens the call in its own small window, over other tabs or apps ("Pop out"). */
-  popOut?: string;
   invite: string;
   leave: string;
 }
@@ -38,8 +36,6 @@ export interface CallControlsProps {
   /** Left out: no hand button. */
   hand?: boolean;
   onHand?: () => void;
-  /** Left out: no pop-out button (this device has no window to float the call in). */
-  onPopOut?: () => void;
   /** Left out: no invite button (no agent may be invited). */
   onInvite?: () => void;
   onLeave: () => void;
@@ -71,7 +67,6 @@ export function CallControls({
   onCaptions,
   hand,
   onHand,
-  onPopOut,
   onInvite,
   onLeave,
   leaving,
@@ -138,9 +133,6 @@ export function CallControls({
               title={words.hand}
               onClick={onHand}
             />
-          )}
-          {onPopOut && words.popOut && (
-            <Button {...toggle} icon="external" aria-label={words.popOut} title={words.popOut} onClick={onPopOut} />
           )}
           {onInvite && (
             <Button

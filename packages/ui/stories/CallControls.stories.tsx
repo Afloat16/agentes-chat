@@ -8,7 +8,6 @@ const words: CallControlsWords = {
   share: "Share your screen",
   captions: "Captions",
   hand: "Raise your hand",
-  popOut: "Pop out",
   invite: "Invite an agent",
   leave: "Leave",
 };

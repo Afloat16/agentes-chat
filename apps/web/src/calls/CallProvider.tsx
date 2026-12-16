@@ -80,7 +80,6 @@ export interface CallsValue {
   silence(identity: string, on: boolean): void;
   /** Kept on this device for the next calls; refused (thrown) where the browser can't cut a person out. */
   setBackground(background: CallBackground): Promise<void>;
-  setExpanded(expanded: boolean): void;
   /** "Stay" on Still here?, or any tap in the call: it isn't idle. */
   stay(): void;
   retryMic(): void;
@@ -282,10 +281,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const start = useCallback(
     async (channelId: string) => {
       const now = store.get();
-      if (now.callId && now.channelId === channelId) {
-        store.set({ expanded: true });
-        return;
-      }
+      if (now.callId && now.channelId === channelId) return;
       if (now.callId) leave();
       stopVoicePlayback();
       store.set({ ...CALL_IDLE_SNAPSHOT, orgId, channelId, status: "connecting" });
@@ -584,7 +580,6 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         await media.current?.setBackground(background);
         saveBackground(background);
       },
-      setExpanded: (expanded) => store.set({ expanded }),
       stay,
       retryMic: () => {
         store.set({ problem: null });

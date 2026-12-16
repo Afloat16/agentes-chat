@@ -42557,15 +42557,6 @@
   "errors.call.agentNotMember": {
     "value": "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first."
   },
-  "errors.call.personNotHere": {
-    "value": "Only the people in this conversation join its call. Call anyone else from a channel you share."
-  },
-  "errors.call.personNotMember": {
-    "value": "{{personName}} isn't in this channel, and only its creator or an admin can add people. Ask one of them to add {{personName}} first."
-  },
-  "errors.call.personSelf": {
-    "value": "You're in this call already."
-  },
   "errors.call.removeForbidden": {
     "value": "Only owners and admins can take someone out of a call."
   },
@@ -42574,6 +42565,15 @@
   },
   "errors.call.muteForbidden": {
     "value": "Only owners and admins can turn off someone else's microphone."
+  },
+  "errors.call.personNotHere": {
+    "value": "Only the people in this conversation join its call. Call anyone else from a channel you share."
+  },
+  "errors.call.personNotMember": {
+    "value": "{{personName}} isn't in this channel, and only its creator or an admin can add people. Ask one of them to add {{personName}} first."
+  },
+  "errors.call.personSelf": {
+    "value": "You're in this call already."
   },
   "errors.surface.off": {
     "value": "Linking chat apps was turned off. Reload to see your settings as they are now."
@@ -63939,6 +63939,33 @@
   "call.chip.working": {
     "value": "Working"
   },
+  "call.page.people": {
+    "value": "People"
+  },
+  "call.page.chat": {
+    "value": "Chat"
+  },
+  "call.page.beside": {
+    "value": "Beside the call"
+  },
+  "call.page.fullScreen": {
+    "value": "Full screen"
+  },
+  "call.page.inCall": {
+    "value": "In the call"
+  },
+  "call.page.hands": {
+    "value": "Raised hands"
+  },
+  "call.page.agent": {
+    "value": "Agent"
+  },
+  "call.page.more": {
+    "value": {
+      "one": "{{count}} more in the call",
+      "other": "{{count}} more in the call"
+    }
+  },
   "call.raiseHand": {
     "value": "Raise your hand"
   },
@@ -64047,11 +64074,11 @@
   "call.ended.left": {
     "value": "You left the call."
   },
-  "call.ended.removed": {
-    "value": "You were removed from the call."
-  },
   "call.ended.moved": {
     "value": "You joined this call on another device."
+  },
+  "call.ended.removed": {
+    "value": "You were removed from the call."
   },
   "call.ended.again": {
     "value": "Call again"
@@ -64179,6 +64206,15 @@
   "callRecap.due": {
     "value": "Due {{date}}"
   },
+  "callRecap.writing": {
+    "value": "Writing the recap"
+  },
+  "callRecap.failed": {
+    "value": "The recap couldn't be written"
+  },
+  "callRecap.readTranscript": {
+    "value": "Read the transcript"
+  },
   "callRecap.downloadText": {
     "value": "Download text"
   },
@@ -64193,14 +64229,5 @@
   },
   "callRecap.csvText": {
     "value": "Words"
-  },
-  "callRecap.writing": {
-    "value": "Writing the recap"
-  },
-  "callRecap.failed": {
-    "value": "The recap couldn't be written"
-  },
-  "callRecap.readTranscript": {
-    "value": "Read the transcript"
   }
 }

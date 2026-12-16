@@ -17387,12 +17387,12 @@
       "unavailable": "Bu çalışma alanında aramalar şu anda açık değil. Şu anki hâlini görmek için yeniden yükleyin.",
       "agentNotHere": "Bu konuşmanın aramasına yalnızca kendi ajanı katılır. Diğer ajanları kendi konuşmalarından arayın.",
       "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin.",
-      "personNotHere": "Bu sohbetin aramasına yalnızca sohbetteki kişiler katılır. Diğer kişileri ortak bir kanaldan arayın.",
-      "personNotMember": "{{personName}} bu kanalda değil ve kişi eklemeyi yalnızca kanalı oluşturan kişi ya da bir yönetici yapabilir. Önce {{personName}} kişisini eklemesi için birinden rica edin.",
-      "personSelf": "Zaten bu aramadasınız.",
       "removeForbidden": "Birini aramadan yalnızca sahipler ve yöneticiler çıkarabilir.",
       "removeSelf": "Aramadan kendiniz ayrılmak için Ayrıl'a dokunun.",
-      "muteForbidden": "Başkasının mikrofonunu yalnızca sahipler ve yöneticiler kapatabilir."
+      "muteForbidden": "Başkasının mikrofonunu yalnızca sahipler ve yöneticiler kapatabilir.",
+      "personNotHere": "Bu sohbetin aramasına yalnızca sohbetteki kişiler katılır. Diğer kişileri ortak bir kanaldan arayın.",
+      "personNotMember": "{{personName}} bu kanalda değil ve kişi eklemeyi yalnızca kanalı oluşturan kişi ya da bir yönetici yapabilir. Önce {{personName}} kişisini eklemesi için birinden rica edin.",
+      "personSelf": "Zaten bu aramadasınız."
     },
     "surface": {
       "off": "Sohbet uygulamalarını bağlama kapatıldı. Ayarlarınızın şu anki halini görmek için sayfayı yenileyin.",
@@ -26181,6 +26181,17 @@
       "thinking": "Düşünüyor",
       "working": "Çalışıyor"
     },
+    "page": {
+      "people": "Kişiler",
+      "chat": "Sohbet",
+      "beside": "Aramanın yanında",
+      "fullScreen": "Tam ekran",
+      "inCall": "Aramada",
+      "hands": "Kaldırılan eller",
+      "agent": "Ajan",
+      "more_one": "Aramada {{count}} kişi daha",
+      "more_other": "Aramada {{count}} kişi daha"
+    },
     "raiseHand": "El kaldır",
     "popOut": "Ayrı pencerede aç",
     "backToApp": "Uygulamaya dön",
@@ -26226,8 +26237,8 @@
       "idle": "Arama 5 dakikalık sessizlikten sonra sona erdi.",
       "ended": "Arama sona erdi.",
       "left": "Aramadan ayrıldınız.",
-      "removed": "Aramadan çıkarıldınız.",
       "moved": "Bu aramaya başka bir cihazdan katıldınız.",
+      "removed": "Aramadan çıkarıldınız.",
       "again": "Tekrar ara",
       "joinHere": "Buradan katıl"
     },
@@ -26279,13 +26290,13 @@
     "transcript": "Döküm",
     "noTranscript": "Bu aramanın dökümü yok.",
     "due": "Son tarih {{date}}",
+    "writing": "Özet yazılıyor",
+    "failed": "Özet yazılamadı",
+    "readTranscript": "Dökümü oku",
     "downloadText": "Metni indir",
     "downloadCsv": "CSV indir",
     "csvTime": "Zaman",
     "csvSpeaker": "Konuşan",
-    "csvText": "Söylenen",
-    "writing": "Özet yazılıyor",
-    "failed": "Özet yazılamadı",
-    "readTranscript": "Dökümü oku"
+    "csvText": "Söylenen"
   }
 }

@@ -1,6 +1,7 @@
 {
   "app": {
     "pt-BR": [
+      "call.page.chat",
       "agentPage.voice.looks.natural",
       "artifacts.versionShort",
       "surface.approval.branch",
@@ -378,6 +379,7 @@
       "usageOverview.bar.daysHours"
     ],
     "es": [
+      "call.page.chat",
       "agentPage.voice.looks.natural",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
@@ -700,6 +702,8 @@
       "usageOverview.bar.daysHours"
     ],
     "fr": [
+      "call.page.chat",
+      "call.page.agent",
       "agentPage.archive.groups.routines",
       "callRecap.minutes",
       "chat.consultPair.exchangeQuestion",
@@ -1273,6 +1277,8 @@
       "call.background.choice.agents"
     ],
     "de": [
+      "call.page.chat",
+      "call.page.agent",
       "call.voiceWords.warm",
       "artifacts.versionShort",
       "artifacts.sentIn",
@@ -1832,6 +1838,7 @@
       "usageOverview.bar.budget"
     ],
     "it": [
+      "call.page.chat",
       "artifacts.versionShort",
       "artifacts.sentIn",
       "surface.approval.branch",
@@ -2278,6 +2285,8 @@
       "usageOverview.bar.hoursMinutes"
     ],
     "nl": [
+      "call.page.chat",
+      "call.page.agent",
       "agentPage.archive.groups.routines",
       "call.voiceWords.warm",
       "callRecap.transcript",
@@ -3583,6 +3592,7 @@
       "format.tokensBillions"
     ],
     "id": [
+      "call.page.chat",
       "artifacts.versionShort",
       "surface.approval.branch",
       "surface.approval.pullRequest",
@@ -4185,6 +4195,7 @@
       "settings.sounds.volumeNormal"
     ],
     "pl": [
+      "call.page.agent",
       "artifacts.versionShort",
       "surface.approval.pullRequest",
       "rightHand.place.online",

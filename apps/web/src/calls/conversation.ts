@@ -21,6 +21,16 @@ export function useOpenConversation() {
   );
 }
 
+/** Opens a call's own page: its tiles, with its chat or its people beside them. */
+export function useOpenCall() {
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  return useCallback(
+    (channelId: string) => void navigate({ to: "/org/$orgId/call/$channelId", params: { orgId: org.id, channelId } }),
+    [navigate, org.id],
+  );
+}
+
 /** The conversation's name in a line: the DM's other side, or the channel's name. */
 export function useConversationName() {
   const { org } = useOrg();
