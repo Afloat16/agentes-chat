@@ -213,9 +213,7 @@ import { useCachedReactions, useRowReactionToggle } from "./row-reactions";
 import { rowMentionsMe, rowTalkOf, rowWideOf, rowWordsOf } from "./row-text";
 import { SecretCard } from "./SecretCard";
 import { SecretItemsCard } from "./SecretItemsCard";
-import { SelectingWords } from "./SelectingWords";
 import { ModelStandInLine, SpeedFallbackLine, SpilledLine, StopPill } from "./StoppedLine";
-import { useSelectingThis } from "./selecting";
 import { useStopMovedOn, useStoppedRun } from "./stopped-runs";
 import { RowLanes, SwipeSlide, SwipeTime } from "./swipe-time";
 import { TalkAskLines } from "./TalkAsks";
@@ -412,8 +410,6 @@ function RowBody({
   const names = useRowNamesComputers();
   const look = useRowLook();
   const { body: rowBody } = rowWordsOf(m, t, language, names);
-  // "Select text": its words open to select, in place (`SelectingWords`).
-  const selecting = useSelectingThis(m.id);
   // A reminder says whom it is for on its name's line, in every look (ADR 0273, addendum of 2026-12-14, the second
   // round): its words lose the mentions they open with.
   const reminding = reminder ? reminderOf(meta) : null;
@@ -823,18 +819,14 @@ function RowBody({
         {quote ? <QuotePlate reply={quote} onJump={onQuote} {...(solidInk ? { ink: solidInk } : {})} /> : null}
         {body ? (
           <ClippedMessage id={m.id} behind={[myFill]} ink={solidInk}>
-            {selecting ? (
-              <SelectingWords id={m.id} body={body} ink={solidInk} />
-            ) : (
-              <MessageText
-                body={body}
-                selectable={false}
-                accent={accent}
-                channelRefs={channelRefsOf(m.meta)}
-                everyone={m.meta?.mentionsEveryone === true}
-                {...(solidInk ? { ink: solidInk } : {})}
-              />
-            )}
+            <MessageText
+              body={body}
+              selectable={false}
+              accent={accent}
+              channelRefs={channelRefsOf(m.meta)}
+              everyone={m.meta?.mentionsEveryone === true}
+              {...(solidInk ? { ink: solidInk } : {})}
+            />
           </ClippedMessage>
         ) : null}
         {player}
@@ -1070,11 +1062,11 @@ function RowBody({
     <ClippedMessage
       id={m.id}
       behind={behindWords}
-      lead={talk && !selecting ? saying(talk.lead) : undefined}
+      lead={talk ? saying(talk.lead) : undefined}
       // In a bubble, where its words end keeps the bubble no taller than them (`useBubbleCap`).
       onEnd={bubbled && !voiceOf(meta) ? bubbleCap.onEnd : undefined}
     >
-      {selecting ? <SelectingWords id={m.id} body={body} /> : saying(body)}
+      {saying(body)}
     </ClippedMessage>
   ) : null;
   const words = said ? <WordsSurfaceContext.Provider value={wordsSurface}>{said}</WordsSurfaceContext.Provider> : null;
