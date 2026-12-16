@@ -3563,7 +3563,11 @@ export function cacheApproval(qc: ReturnType<typeof useQueryClient>, orgId: stri
  */
 function keepOwnRights(previous: Approval | undefined, approval: Approval): Approval {
   if (!previous) return approval;
-  if (approval.status === "pending") return { ...approval, canDecide: previous.canDecide };
+  if (approval.status === "pending") {
+    // Why "Aprovar sempre" is off is the reader's own too: only their own event or read says it.
+    const off = approval.canDecide ? approval.approveAlwaysOff : previous.approveAlwaysOff;
+    return { ...approval, canDecide: previous.canDecide, approveAlwaysOff: off };
+  }
   if (approval.status === "approved" && approval.runAt && !approval.executedAt) {
     return { ...approval, canCancel: approval.canCancel || previous.canCancel };
   }

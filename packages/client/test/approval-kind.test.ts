@@ -4,7 +4,7 @@ import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import i18next from "i18next";
-import { ApiError, type Approval, type ApprovalEmail, cacheApproval, keys } from "../src/index";
+import { ApiError, type Approval, type ApprovalEmail, type ApproveAlwaysOff, cacheApproval, keys } from "../src/index";
 import {
   aheadPhase,
   approvalEndedAt,
@@ -31,6 +31,8 @@ import {
   approvalWaitsFor,
   approveAlwaysHint,
   approveAlwaysLabel,
+  approveAlwaysOffWhy,
+  approveAlwaysSeveralHint,
   approveAlwaysWords,
   askKindWords,
   decisionOutcome,
@@ -653,6 +655,85 @@ describe('"Sempre nesta rotina" on a routine\'s card', () => {
     // Plain "Aprovar sempre" shows wherever the server offers it, on a send too.
     expect(approveAlwaysOffered({ ...card, approveAlways: { tool: "t", actions: [] } })).toBe(true);
     expect(approveAlwaysOffered({ ...card, approveAlways: null })).toBe(false);
+  });
+});
+
+describe("why Aprovar sempre is off for this person (ADR 0273, addendum of 2026-12-16)", () => {
+  const words = async (code: "pt-BR" | "en") => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: code, resources, interpolation: { escapeValue: false } });
+    return i18n.t.bind(i18n) as unknown as TFunction;
+  };
+  const kind = { tool: "notes_create_page", actions: [] };
+  const card = (approveAlwaysOff: ApproveAlwaysOff | null) =>
+    ({ status: "pending", canDecide: true, approveAlways: kind, approveAlwaysOff }) as const;
+
+  test("offered: no reason, and the choice shows", async () => {
+    const pt = await words("pt-BR");
+    expect(approveAlwaysOffered(card(null))).toBe(true);
+    expect(approveAlwaysOffWhy(pt, card(null), "Theo")).toBeNull();
+  });
+
+  test("off for this person: faint, with the server's reason in their words", async () => {
+    const [pt, en] = await Promise.all([words("pt-BR"), words("en")]);
+    // The server offered a kind, yet it would refuse this person: the choice must not show as offered.
+    expect(approveAlwaysOffered(card("cover"))).toBe(false);
+    expect(approveAlwaysOffWhy(pt, card("level"), "Theo")).toBe("Theo está em Sempre perguntar.");
+    expect(approveAlwaysOffWhy(en, card("level"), "Theo")).toBe("Theo is set to Always ask.");
+    expect(approveAlwaysOffWhy(pt, card("cover"), "Theo")).toBe("Cobrindo alguém, você aprova só desta vez.");
+    expect(approveAlwaysOffWhy(pt, card("owner"), "Theo")).toBe("Theo mudou de dono depois de pedir.");
+    const reasons: ApproveAlwaysOff[] = ["level", "mail", "outside", "asked", "once", "cover", "owner"];
+    for (const t of [pt, en]) {
+      for (const off of reasons) expect(approveAlwaysOffWhy(t, card(off), "Theo")).not.toMatch(/approval\.|\{\{/);
+    }
+  });
+
+  test("a card that names who decides says who; without their names, this time only", async () => {
+    const pt = await words("pt-BR");
+    const approvers = { label: "Diretoria", requestedByUserId: "bia", requesterDecides: false };
+    expect(approveAlwaysOffWhy(pt, { ...card("named"), approvers }, "Theo")).toBe(
+      "Aprovar sempre é só para Diretoria.",
+    );
+    expect(approveAlwaysOffWhy(pt, card("named"), "Theo")).toBe("Este pedido vale só desta vez.");
+  });
+
+  test("a server from before the reason: not offered reads as this time only, offered reads as offered", async () => {
+    const pt = await words("pt-BR");
+    expect(approveAlwaysOffWhy(pt, { approveAlways: null }, "Theo")).toBe("Este pedido vale só desta vez.");
+    expect(approveAlwaysOffWhy(pt, { approveAlways: kind }, "Theo")).toBeNull();
+    expect(approveAlwaysOffered({ status: "pending", canDecide: true, approveAlways: kind })).toBe(true);
+  });
+
+  test("on a card of several, a kind says how many it approves now; a narrower one says exactly what", async () => {
+    const pt = await words("pt-BR");
+    expect(approveAlwaysSeveralHint(pt, { approveAlways: kind }, 0, "Theo")).toBe(
+      "Aprova este e os próximos, com qualquer valor.",
+    );
+    expect(approveAlwaysSeveralHint(pt, { approveAlways: kind }, 1, "Theo")).toBe(
+      "Aprova os 2 e os próximos, com qualquer valor.",
+    );
+    const narrower = [
+      { approveAlways: { tool: "command", actions: ["gh issue create"] } },
+      { approveAlways: { tool: "request_branch_push", actions: ["acme/app:ana/fix"] } },
+      { approveAlways: { ...kind, routineId: "r1" } },
+    ];
+    for (const one of narrower) {
+      expect(approveAlwaysSeveralHint(pt, one, 1, "Theo")).toBe(approveAlwaysHint(pt, one, "Theo"));
+    }
+  });
+
+  test("a channel's event keeps the reader's own reason; their own event or read replaces it", () => {
+    const qc = new QueryClient();
+    const mine = { id: "a1", status: "pending", canDecide: true, approveAlways: kind, approveAlwaysOff: "cover" };
+    qc.setQueryData(keys.approvals("o1"), [mine as Approval]);
+    // The channel's copy knows nobody: it says nothing of who decides.
+    cacheApproval(qc, "o1", { ...mine, canDecide: false, approveAlwaysOff: null } as Approval);
+    expect(qc.getQueryData<Approval[]>(keys.approvals("o1"))?.[0]).toMatchObject({
+      canDecide: true,
+      approveAlwaysOff: "cover",
+    });
+    cacheApproval(qc, "o1", { ...mine, approveAlwaysOff: null } as Approval);
+    expect(qc.getQueryData<Approval[]>(keys.approvals("o1"))?.[0]?.approveAlwaysOff).toBeNull();
   });
 });
 
