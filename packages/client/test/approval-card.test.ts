@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Approval } from "../src/index";
-import { approveAllByAgent, digestCounts, digestGroups, digestRows } from "../src/lib/approval-card";
+import { approveAllByAgent, decidedRuns, digestCounts, digestGroups, digestRows } from "../src/lib/approval-card";
 import { digestLine } from "../src/lib/approval-words";
 
 const HOUR = 3_600_000;
@@ -134,4 +134,30 @@ test("'Aprovar todos' per agent: each agent with two or more requests this perso
   expect(approveAllByAgent(list, NOW).map((g) => [g.agentId, g.ids])).toEqual([["agent-ada", ["a1", "a2"]]]);
   // Past its deadline it is no longer waiting.
   expect(approveAllByAgent([ask("a1"), ask("a2", { expiresAt: new Date(NOW - 1).toISOString() })], NOW)).toEqual([]);
+});
+
+test("decided requests of one kind, decision and decider in one minute read as one run; the rest stand alone", () => {
+  const at = "2026-11-06T12:48:10.000Z";
+  const done = (id: string, over: Partial<Approval> = {}) =>
+    ask(id, { title: "Dismiss alert", status: "approved", decidedByUserId: "u-ana", decidedAt: at, ...over });
+  const runs = decidedRuns(
+    [
+      done("a"),
+      done("b", { decidedViaApp: null }),
+      done("c", { decidedAt: "2026-11-06T12:48:59.000Z" }),
+      // Another minute, another decider, a refusal, a reason: each breaks the run.
+      done("d", { decidedAt: "2026-11-06T12:49:01.000Z" }),
+      done("e", { decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia" }),
+      done("f", { status: "refused", decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia" }),
+      done("g", { status: "refused", decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia", reason: "No" }),
+      done("h", { title: "Update branch" }),
+      done("i", { title: "Update branch" }),
+      done("j", { title: "Update branch", supersededById: "x" }),
+      done("k", { title: "Update branch" }),
+      ask("l"),
+    ],
+    (a) => a.title,
+    (a) => a.id === "k",
+  );
+  expect(runs.map(ids)).toEqual([["a", "b", "c"], ["d"], ["e"], ["f"], ["g"], ["h", "i"], ["j"], ["k"], ["l"]]);
 });

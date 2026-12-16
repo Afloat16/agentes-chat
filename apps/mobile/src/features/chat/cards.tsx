@@ -23,6 +23,7 @@ import {
   approveAllScope,
   asOfNow,
   cardDeadline,
+  decidedRuns,
   type LinePlace,
 } from "@agenteschat/client/lib/approval-card";
 import { aheadPhase, approvalEndedAt } from "@agenteschat/client/lib/approval-kind";
@@ -182,7 +183,7 @@ export function useApprovalAnswer(a: Approval): AskAnswer | null {
  * how it ended (`ApprovalAsk`). Someone who may decide only some reads that "Approve all" covers only those.
  */
 function ApprovalGroupAsk({ items }: { items: Approval[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const dir = useRowDirectory();
   const roles = useRowRoles();
@@ -196,15 +197,29 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
   const lone = solo.length === 1 ? items.find((a) => a.id === solo[0]) : undefined;
   if (!first) return null;
   const waiting = items.filter((a) => a.status === "pending");
-  // Every request decided: each stays its own card with how it ended (`ApprovalAsk`), a message's parts apart.
-  if (waiting.length === 0)
+  // Every request decided: each stays its own card with how it ended (`ApprovalAsk`), a message's parts apart; ones
+  // decided together read as one ("6 × Dismiss alert", `ApprovalRunCard`).
+  if (waiting.length === 0) {
+    const line = approvalLine(items, known);
+    const runs = decidedRuns(
+      items,
+      (a) => approvalHeadline(t, a, i18n.language),
+      (a) => Boolean(line.get(a.id)?.waitsOn),
+    );
     return (
       <View style={{ gap: rhythm.part }}>
-        {items.map((a) => (
-          <ApprovalAsk key={a.id} approval={a} />
-        ))}
+        {runs.map((run) => {
+          const [one, ...more] = run;
+          if (!one) return null;
+          return more.length > 0 ? (
+            <ApprovalRunCard key={one.id} first={one} items={run} />
+          ) : (
+            <ApprovalAsk key={one.id} approval={one} />
+          );
+        })}
       </View>
     );
+  }
   const name = dir.agentById.get(first.agentId)?.name ?? "";
   const g = genderOf(name);
   const { ids, waiting: count, blocked } = approveAllScope(items);
@@ -269,6 +284,75 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
           </AskFoot>
         ) : undefined
       }
+    />
+  );
+}
+
+/**
+ * Requests decided together (`decidedRuns`: one title, one outcome, one decider, one minute) on one decided card: "6 ×
+ * Dismiss alert", the agent's why when they share it, how they ended, and "See the 6 requests" listing each by its why,
+ * a tap opening its own sheet.
+ */
+function ApprovalRunCard({ first, items }: { first: Approval; items: Approval[] }) {
+  const { t, i18n } = useTranslation();
+  const c = useColors();
+  const [open, setOpen] = useState(false);
+  const answer = useApprovalAnswer(first);
+  const whys = new Set(items.map((a) => approvalWords(a)));
+  return (
+    <AskCard
+      id={first.id}
+      kind="approval"
+      agentId={first.agentId}
+      waitsFor={null}
+      mine={first.canDecide}
+      heading={{ title: `${items.length} × ${approvalHeadline(t, first, i18n.language)}` }}
+      lead={whys.size === 1 ? (approvalWords(first) ?? "") : ""}
+      body={
+        <>
+          <Pressable
+            onPress={() => setOpen((o) => !o)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            hitSlop={12}
+            style={({ pressed }) => [styles.runMore, pressed && styles.pressed]}
+          >
+            <Text variant="footnote" tone="muted" style={styles.bold}>
+              {open ? t("approval.hideDetails") : t("approval.runSeeAll", { count: items.length })}
+            </Text>
+            <View style={open ? styles.flip : undefined}>
+              <Icon name="chev" size={13} color={c.faint} />
+            </View>
+          </Pressable>
+          {open ? (
+            <View style={styles.items}>
+              {items.map((a) => (
+                <Pressable
+                  key={a.id}
+                  onPress={() => router.push(`/approval/${a.id}`)}
+                  accessibilityRole="button"
+                  accessibilityHint={t("common.details")}
+                  style={({ pressed }) => [
+                    styles.item,
+                    styles.divided,
+                    { borderTopColor: c.line2 },
+                    styles.itemWords,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.itemTitle}>
+                    <Text variant="subhead" tone="ink" numberOfLines={2} style={styles.shrink}>
+                      {approvalWords(a) ?? approvalHeadline(t, a, i18n.language)}
+                    </Text>
+                    <LineIcon variant="subhead" name="right" size={13} color={c.faint} />
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </>
+      }
+      answer={answer}
     />
   );
 }

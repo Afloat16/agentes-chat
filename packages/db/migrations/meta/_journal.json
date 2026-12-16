@@ -3127,8 +3127,15 @@
     {
       "idx": 456,
       "version": "7",
-      "when": 1797431888255,
-      "tag": "0456_agent_camera_scene",
+      "when": 1797430847821,
+      "tag": "0456_call_participant_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 457,
+      "version": "7",
+      "when": 1797441702334,
+      "tag": "0457_agent_camera_scene",
       "breakpoints": true
     }
   ]

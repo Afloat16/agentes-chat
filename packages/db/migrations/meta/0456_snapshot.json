@@ -1,5 +1,5 @@
 {
-  "id": "f9c89180-1326-43d1-9b5d-f4b08cd28761",
+  "id": "d913f170-771e-440d-ac44-3abe6771cb4e",
   "prevId": "a412900a-edc3-410c-9ce6-a96bbf9df7f6",
   "version": "7",
   "dialect": "postgresql",
@@ -530,12 +530,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'calm'"
-        },
-        "camera_scene": {
-          "name": "camera_scene",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -3751,6 +3745,24 @@
         "voice": {
           "name": "voice",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mic_on": {
+          "name": "mic_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "camera_on": {
+          "name": "camera_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "screen_on": {
+          "name": "screen_on",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },

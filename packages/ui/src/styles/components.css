@@ -5203,6 +5203,10 @@ html:not([data-pointer]) .ac-details__name:focus-visible {
   padding: var(--space-3) var(--details-pad);
   border-top: 1px solid var(--line);
 }
+/* A footer whose content renders nothing (a decided request has no decision to offer): no empty band under a line. */
+.ac-details__foot:empty {
+  display: none;
+}
 
 /* Selectable list item in a side list. What people and agents wrote in it (a version's note, a proposal's title) breaks
    a word longer than its line instead of running past the card ("alerta15:15:57,link/ts"). */
@@ -9884,8 +9888,9 @@ button.ac-voice__play:active {
   color: var(--ink);
 }
 /*
- * What it says, whole under the wave, 4 under it, as the message's words (ADR 0100, addendum of 2026-12-14): their
- * size, line and ink, on the card's words' edge (12 in, as far as its other side).
+ * What it says, under the wave, 4 under it, as the message's words (ADR 0100, addendum of 2026-12-14): their size,
+ * line and ink, on the card's words' edge (12 in, as far as its other side). Three lines until "Ver mais" opens the
+ * rest (`.ac-voice__more`, there only when the fold hides some at this width).
  */
 .ac-voice__words {
   margin: 0;
@@ -9895,6 +9900,24 @@ button.ac-voice__play:active {
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.ac-voice__words:not([data-open]) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+/* The chat's "Ver mais" (`.msg-clip__more`): the words' own color, its line only on hover, on the words' edge. */
+.ac-voice__more {
+  align-self: flex-start;
+  margin-inline-start: var(--space-1);
+  font-size: var(--text-sm);
+  color: inherit;
+  text-decoration-color: transparent;
+}
+.ac-voice__more > .ac-icon {
+  margin-inline-start: var(--space-1);
 }
 /*
  * In its message's bubble (`bubble`): the bubble is its card, so the player and its words are the bubble's own lines,
@@ -9924,6 +9947,10 @@ button.ac-voice__play:active {
 .ac-voice--bubble :is(.ac-voice__words, .ac-voice__note, .ac-msg__unsent) {
   margin: var(--space-1) 0 0;
   padding: 0;
+}
+.ac-voice--bubble .ac-voice__more {
+  display: block;
+  margin: var(--space-1) 0 0;
 }
 .ac-voice--bubble .ac-voice__words {
   font-size: inherit;

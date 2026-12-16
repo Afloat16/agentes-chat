@@ -59,6 +59,7 @@ import { recordOutcome } from "../context/outcomes";
 import { sha256 } from "../crypto";
 import { provenReadOnly } from "../databases/guard";
 import { errorNumber, isForeignKeyViolation, isUnexpectedError, ToolOffError } from "../errors";
+import { CANCEL_FOLLOW_UP_TOOL, FOLLOW_UP_TOOL } from "../follow-through";
 import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } from "../format";
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
@@ -454,6 +455,13 @@ export const CREDENTIAL_REFUSAL =
 const ASK_USER = "ask_user";
 
 const isBuiltIn = (tool: Pick<ToolDefinition, "scope" | "connectionId">) => tool.scope === "" && !tool.connectionId;
+
+/** Our own tools with no effect outside the agent: a run waiting on a card still keeps its plan with them. */
+const KEEPS_PLAN = new Set(["notebook_read", "notebook_write", "remember", "update_memory", "forget"]);
+// The follow-up names are read at call time: `follow-through` imports this module, so at load they may not exist yet.
+const keepsPlan = (tool: Pick<ToolDefinition, "name" | "connectionId">) =>
+  !tool.connectionId &&
+  (KEEPS_PLAN.has(tool.name) || tool.name === FOLLOW_UP_TOOL || tool.name === CANCEL_FOLLOW_UP_TOOL);
 
 /** `input` with the text under `from` moved to `to`; blank text stays, for the refusal to say `to` is missing. */
 function renamed(input: Record<string, unknown>, from: string, to: string) {
@@ -2053,7 +2061,7 @@ export function createToolGateway(deps: {
           ...input,
         });
 
-      if (ctx.askOnly && (!approves || ahead)) {
+      if (ctx.askOnly && (ahead || (!approves && !keepsPlan(tool)))) {
         return finish(
           {
             content:

@@ -2559,6 +2559,12 @@ export const ptBR = {
     moveUp: "Mover para cima",
     moveDown: "Mover para baixo",
     delete: "Excluir setor",
+    manage: "Gerenciar setores",
+    merge: "Juntar com outro",
+    mergeTitle: "Juntar o setor {{name}}",
+    mergeInto: "Juntar com",
+    mergeText: "Os agentes e canais dele passam para o setor escolhido, e {{name}} é excluído.",
+    mergeAction: "Juntar",
     deleteTitle: "Excluir o setor {{name}}?",
     deleteText: "Os agentes dele vão para Sem setor.",
     /** After deleteText when the setor holds channels (ADR 0240). */
@@ -3006,6 +3012,7 @@ export const ptBR = {
       supervisorCleared_one: "{{count}} agente de {{sector}} não responde mais a um supervisor",
       supervisorCleared_other: "{{count}} agentes de {{sector}} não respondem mais a um supervisor",
       nobody: "Ninguém",
+      sameName: "Outro setor tem este nome.",
       none: "Nenhum",
       channels: "Canais",
       routines: "Rotinas",
@@ -3808,6 +3815,7 @@ export const ptBR = {
       department: "Mudar o setor <b>{{name}}</b>",
       department_create: "Criar o setor <b>{{name}}</b>",
       department_delete: "Apagar o setor <b>{{name}}</b> de vez",
+      department_merge: "Juntar o setor <b>{{name}}</b> ao setor <b>{{into}}</b>",
       duplicate_channel: "Duplicar <b>#{{channel}}</b>, sem as mensagens",
       my_channel_join: "Entrar em <b>#{{channel}}</b>",
       my_channel_leave: "Sair de <b>#{{channel}}</b>",
@@ -4999,6 +5007,7 @@ export const ptBR = {
       changed_department: "Mudei o setor <b>{{name}}</b>",
       changed_department_create: "Criei o setor <b>{{name}}</b>",
       changed_department_delete: "Apaguei o setor <b>{{name}}</b>",
+      changed_department_merge: "Juntei o setor <b>{{name}}</b> ao setor <b>{{into}}</b>",
       changed_duplicate_channel: "Dupliquei <b>#{{channel}}</b>",
       changed_my_channel_join: "Coloquei você em <b>#{{channel}}</b>",
       changed_my_channel_leave: "Tirei você de <b>#{{channel}}</b>",
@@ -6326,6 +6335,9 @@ export const ptBR = {
     group: "Pedido de aprovação",
     groupDone: "Aprovação concluída",
     groupRefused: "Pedido recusado",
+    /** The chevron that lists the requests of a decided run ("6 × Dismiss alert"). */
+    runSeeAll_one: "Ver o pedido",
+    runSeeAll_other: "Ver os {{count}} pedidos",
     groupExpired: "Pedido expirado",
     groupCanceled: "Pedido cancelado",
     approvedBy: "Aprovado por {{name}} · {{when}}",
@@ -18761,6 +18773,8 @@ export const ptBR = {
     agentGroup: {
       notFound: "Este setor não existe mais.",
       tooMany: "Este workspace já tem {{max}} setores. Exclua um antes.",
+      nameTaken: "Já existe um setor chamado {{name}}.",
+      mergeSelf: "Escolha outro setor para juntar.",
       /** `agent_group.ambiguous`: a card names a department two of them are called; renaming one decides. */
       ambiguous: "Dois setores se chamam {{name}}. Renomeie um deles e tente de novo.",
     },
@@ -23738,6 +23752,10 @@ export const ptBR = {
     opening: "Abrindo…",
     failed: "Não deu para abrir agora. Tente de novo em instantes.",
     adminsOnly: "Só quem é dono ou admin do workspace cuida do plano do agentes.chat.",
+    platformAiRefused:
+      "As pequenas decisões da IA estão falhando: a IA da plataforma deste mês acabou e a sua chave de IA recusou {{name}}. Aumente a IA da plataforma em Plano e cobrança ou libere {{name}} na sua chave.",
+    platformAiRefusedPhone:
+      "As pequenas decisões da IA estão falhando: a IA da plataforma deste mês acabou e a sua chave de IA recusou {{name}}. Libere {{name}} na sua chave.",
     seeOptions: "Ver opções",
     plan: "Plano",
     planMonth: "{{plan}}, mensal",
@@ -27636,6 +27654,13 @@ export const ptBR = {
     cameraOffFor: "Desligar a câmera de {{name}}",
     cameraOnFor: "Ligar a câmera de {{name}}",
     cameraOf: "Câmera de {{name}}: {{scene}}",
+    roster: {
+      hand: "Mão levantada",
+      screen: "Compartilhando a tela",
+      camera: "Câmera ligada",
+      silenced: "Silenciado para você",
+      quiet: "Impedido de falar",
+    },
     captions: "Legendas",
     ring: {
       title: "{{name}} está ligando",

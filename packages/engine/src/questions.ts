@@ -243,7 +243,7 @@ function locationResult(q: AgentQuestionRow): { content: string; isError?: boole
   if (q.status === "answered" && q.answer !== null) {
     return q.sharedLocation
       ? {
-          content: `The person shared their location, once, for this request: ${q.answer} Use it for what you asked it for; don't save it to memory, and say no more of it than the answer needs. To find places near it, search the web or use your browser.`,
+          content: `The person shared their location, once, for this request: ${q.answer} Use it for what you asked it for; don't save it to memory, and say no more of it than the answer needs. To find places near it, search the web; a maps site in your browser only when its results aren't enough.`,
         }
       : { content: `The person answered in words instead of sharing their location: ${q.answer}` };
   }
