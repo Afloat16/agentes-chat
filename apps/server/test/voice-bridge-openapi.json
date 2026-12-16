@@ -250,8 +250,238 @@
               }
             },
             "required": ["id", "type", "callId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["media"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[ua]:[A-Za-z0-9_-]{1,64}$",
+                      "description": "`u:<userId>` for a person, `a:<agentId>` for an agent."
+                    },
+                    "maxItems": 100
+                  },
+                  "tracks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "identity": {
+                          "type": "string",
+                          "pattern": "^[ua]:[A-Za-z0-9_-]{1,64}$",
+                          "description": "`u:<userId>` for a person, `a:<agentId>` for an agent."
+                        },
+                        "name": {
+                          "type": "string",
+                          "enum": ["mic", "camera", "screen"]
+                        },
+                        "gen": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "muted": {
+                          "type": "boolean"
+                        },
+                        "layers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": ["f", "h", "q"]
+                          },
+                          "maxItems": 3
+                        }
+                      },
+                      "required": ["identity", "name", "gen", "muted", "layers"]
+                    },
+                    "maxItems": 300
+                  }
+                },
+                "required": ["version", "members", "tracks"]
+              }
+            },
+            "required": ["id", "type", "callId", "list"]
           }
         ]
+      },
+      "VoiceRoom": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^a:[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["face"]
+                    },
+                    "face": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["gaze"]
+                            },
+                            "to": {
+                              "type": ["string", "null"],
+                              "maxLength": 70
+                            }
+                          },
+                          "required": ["k", "to"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["nod"]
+                            },
+                            "amp": {
+                              "type": "number",
+                              "minimum": -1,
+                              "maximum": 1
+                            }
+                          },
+                          "required": ["k", "amp"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["speak"]
+                            },
+                            "p": {
+                              "type": "string",
+                              "enum": ["pre", "start", "end"]
+                            }
+                          },
+                          "required": ["k", "p"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["expr"]
+                            },
+                            "e": {
+                              "type": "string",
+                              "enum": ["happy"]
+                            },
+                            "ms": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 60000
+                            }
+                          },
+                          "required": ["k", "e", "ms"]
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["from", "kind", "face"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^a:[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["caption"]
+                    },
+                    "caption": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "speaker": {
+                          "type": "string",
+                          "pattern": "^[ua]:[A-Za-z0-9_-]{1,64}$",
+                          "description": "`u:<userId>` for a person, `a:<agentId>` for an agent."
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "final": {
+                          "type": "boolean"
+                        },
+                        "lang": {
+                          "type": ["string", "null"],
+                          "maxLength": 16
+                        }
+                      },
+                      "required": ["id", "speaker", "text", "final", "lang"]
+                    }
+                  },
+                  "required": ["from", "kind", "caption"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^a:[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["activity"]
+                    },
+                    "activity": {
+                      "type": "string",
+                      "enum": ["listening", "addressed", "thinking", "speaking"]
+                    }
+                  },
+                  "required": ["from", "kind", "activity"]
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": ["callId", "events"]
       },
       "VoiceContext": {
         "type": "object",
@@ -473,6 +703,85 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/VoiceEvents"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bridge token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`call.agent_not_in`, `call.speaker`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such call (`call.not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call ended (`call.ended`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/room": {
+      "post": {
+        "tags": ["Voice"],
+        "summary": "What the agents in a call show live: faces, captions, what they are doing",
+        "description": "Passed on to each person in the call (`call.room` on their own topic), never stored. Events from anyone but an agent in the call are dropped; an ended call drops them all.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceRoom"
               }
             }
           }

@@ -1,5 +1,7 @@
 /** Shapes of calls (ADR 0298) shared by the engine, the routes, the voice bridge and the apps' mirrors. */
 
+import type { CallMediaList } from "@agenteschat/adapters";
+
 export type CallKind = "dm" | "channel";
 export type CallParticipantState = "ringing" | "joining" | "in" | "left" | "declined" | "missed";
 export type CallEndReason = "empty" | "idle" | "service" | "deleted" | "stale";
@@ -27,8 +29,33 @@ export type CallView = {
 /** Someone in a live call; `channelId` only for a channel the asker reads (a DM is never named). */
 export type CallPresence = { kind: "person" | "agent"; id: string; channelId: string | null };
 
-/** What an app needs to join the call's media room. */
-export type CallJoin = { url: string; token: string; expiresAt: string };
+export type {
+  CallJoin,
+  CallMediaList,
+  CallTrack,
+  IceServer,
+  Layer,
+  MediaRequest,
+  MediaResponse,
+  Sdp,
+  TrackName,
+} from "@agenteschat/adapters";
+
+/** An agent's face moving, as each device draws it. Mirrors `FaceEvent` in packages/client/src/lib/call-faces.ts. */
+export type CallFace =
+  | { k: "gaze"; to: string | null }
+  | { k: "nod"; amp: number }
+  | { k: "speak"; p: "pre" | "start" | "end" }
+  | { k: "expr"; e: "happy"; ms: number };
+
+/** A line of live captions. Mirrors `Caption` in packages/client/src/lib/call-faces.ts. */
+export type CallCaption = { id: string; speaker: string; text: string; final: boolean; lang: string | null };
+
+/** What an agent in the call shows the people in it, live and never stored (`call.room`). `from`: `a:<agentId>`. */
+export type CallRoomEvent =
+  | { from: string; kind: "face"; face: CallFace }
+  | { from: string; kind: "caption"; caption: CallCaption }
+  | { from: string; kind: "activity"; activity: "listening" | "addressed" | "thinking" | "speaking" };
 
 export type CallOwner = { kind: "person" | "agent"; id: string };
 
@@ -78,4 +105,6 @@ export type VoiceEvent =
       items: { speaker: string; startMs: number; endMs: number; text: string; lang: string | null }[];
     }
   | { id: string; type: "transcript_closed"; callId: string }
+  /** The call's media list changed (`sfu` calls): passed on to the people in it, never stored. */
+  | { id: string; type: "media"; callId: string; list: CallMediaList }
   | { id: string; type: "room_finished"; callId: string };

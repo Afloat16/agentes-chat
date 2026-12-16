@@ -1,0 +1,44 @@
+import { VoiceServiceError } from "@agenteschat/adapters";
+import { and, eq, schema } from "@agenteschat/db";
+import { ConflictError, ForbiddenError, ValidationError } from "../errors";
+import { type CallsDeps, callFor, PERSON_PUBLISH, personName } from "./calls";
+import type { MediaRequest, MediaResponse } from "./types";
+
+const { callParticipants } = schema;
+
+/**
+ * One step of a person's media session in an `sfu` call (ADR 0298): checked here (the call is live and the person is
+ * in it), then handed to the voice service, which owns the media server and refuses any track outside this call.
+ * `call.media_gone`: the service no longer knows the session, so the device opens a new one.
+ */
+export async function callMedia(
+  deps: CallsDeps,
+  userId: string,
+  orgId: string,
+  callId: string,
+  request: MediaRequest,
+): Promise<MediaResponse> {
+  const { call } = await callFor(deps, userId, orgId, callId);
+  if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
+  const [me] = await deps.db
+    .select({ state: callParticipants.state })
+    .from(callParticipants)
+    .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
+  if (me?.state !== "in") throw new ForbiddenError("You aren't in this call", "call.not_in");
+  try {
+    return await deps.voice.media(call.orgId, call.id, {
+      identity: `u:${userId}`,
+      name: await personName(deps.db, userId),
+      publish: PERSON_PUBLISH,
+      request,
+    });
+  } catch (error) {
+    if (!(error instanceof VoiceServiceError)) throw error;
+    if (error.status === 404) throw new ConflictError("The call's media was reset, reconnecting", "call.media_gone");
+    if (error.status === 409) throw new ConflictError("Another media step is still running", "call.media_busy");
+    if (error.status >= 400 && error.status < 500) {
+      throw new ValidationError("The media server refused this step", "call.media_refused");
+    }
+    throw error;
+  }
+}

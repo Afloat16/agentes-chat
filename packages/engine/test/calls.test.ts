@@ -5,6 +5,7 @@ import {
   applyVoiceEvents,
   type CallRecapCard,
   type CallsEngine,
+  callMedia,
   callPresence,
   callRecapOf,
   callsAvailable,
@@ -23,6 +24,7 @@ import {
   openDm,
   postCallRecap,
   RING_MS,
+  relayRoomEvents,
   ringTimedOut,
   STALE_END_MS,
   spokenRunEnded,
@@ -90,7 +92,7 @@ test("a call starts once per conversation: the next person joins it, and it ends
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: bia.id });
   const first = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
   expect(first.call.state).toBe("live");
-  expect(first.join.token).toContain(first.call.id);
+  expect(first.join).toMatchObject({ kind: "room", token: expect.stringContaining(first.call.id) });
   expect(voice.rooms.has(first.call.id)).toBe(true);
   const second = await startOrJoinCall(calls, bia.id, f.org.id, room.id);
   expect(second.call.id).toBe(first.call.id);
@@ -120,6 +122,83 @@ test("no calls where the voice service doesn't serve the workspace, or the works
     await f.db.update(schema.organizations).set({ standing: "active" }).where(eq(schema.organizations.id, f.org.id));
   }
   expect(await callsAvailable(calls, f.org.id)).toBe(true);
+});
+
+test("an sfu call: only a person in it takes media steps, and a session the service lost reads as media_gone", async () => {
+  voice.joinKind = "sfu";
+  const room = await channel("standup-media");
+  const gil = await addMember(f.db, f.org.id, "member", "gil");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: gil.id });
+  const { call, join } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  expect(join).toMatchObject({ kind: "sfu", iceServers: [{ urls: "stun:stun.example.com:3478" }] });
+  const offer = { type: "offer" as const, sdp: "v=0 device offer" };
+  const opened = await callMedia(calls, f.owner.id, f.org.id, call.id, {
+    op: "open",
+    offer,
+    tracks: [{ mid: "0", name: "mic" }],
+  });
+  if (opened.op !== "open") throw new Error("expected open");
+  expect(opened.answer?.type).toBe("answer");
+  expect(opened.members).toEqual([`u:${f.owner.id}`]);
+  expect(opened.tracks).toMatchObject([{ identity: `u:${f.owner.id}`, name: "mic", muted: false }]);
+  // Gil reads the channel but never joined: no media for him.
+  await expect(callMedia(calls, gil.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
+    code: "call.not_in",
+  });
+  await expect(
+    callMedia(calls, f.owner.id, f.org.id, call.id, {
+      op: "state",
+      sessionId: "lost",
+      mic: true,
+      camera: false,
+      screen: false,
+    }),
+  ).rejects.toMatchObject({ code: "call.media_gone" });
+  const muted = await callMedia(calls, f.owner.id, f.org.id, call.id, {
+    op: "state",
+    sessionId: opened.sessionId,
+    mic: false,
+    camera: false,
+    screen: false,
+  });
+  if (muted.op !== "state") throw new Error("expected state");
+  expect(muted.version).toBeGreaterThan(opened.version);
+  expect(muted.tracks[0]?.muted).toBe(true);
+  await leaveCall(calls, f.owner.id, f.org.id, call.id);
+  expect(voice.mediaSteps.filter((s) => s.callId === call.id).map((s) => s.op)).toEqual([
+    "open",
+    "state",
+    "state",
+    "close",
+  ]);
+  await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
+    code: "call.ended",
+  });
+});
+
+test("media lists and the agents' live events reach only the people in the call", async () => {
+  const room = await channel("standup-room");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const hal = await addMember(f.db, f.org.id, "member", "hal");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: hal.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const mine: { type: string; events?: unknown[]; list?: unknown }[] = [];
+  const hals: { type: string }[] = [];
+  f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => mine.push(e as (typeof mine)[number]));
+  f.pubsub.subscribe(userTopic(f.org.id, hal.id), (e) => hals.push(e as { type: string }));
+  const list = { version: 3, members: [`u:${f.owner.id}`], tracks: [] };
+  await applyVoiceEvents(calls, [{ id: "m1", type: "media", callId: call.id, list }]);
+  const face = { from: `a:${f.agent.id}`, kind: "face" as const, face: { k: "nod" as const, amp: 0.2 } };
+  const stranger = { from: `a:${crypto.randomUUID()}`, kind: "activity" as const, activity: "speaking" as const };
+  await relayRoomEvents(calls, call.id, [face, stranger]);
+  expect(mine.find((e) => e.type === "call.media")?.list).toEqual(list);
+  expect(mine.find((e) => e.type === "call.room")?.events).toEqual([face]);
+  expect(hals.filter((e) => e.type === "call.media" || e.type === "call.room")).toEqual([]);
+  await endCall(calls, call.id, "empty");
+  const before = mine.length;
+  await relayRoomEvents(calls, call.id, [face]);
+  expect(mine.length).toBe(before);
 });
 
 test("a private channel's call is for its members only", async () => {

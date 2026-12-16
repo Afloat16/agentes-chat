@@ -89,6 +89,38 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
   expect(after.state).toBe("ended");
 });
 
+test("an sfu call's media steps: open with the device's offer, bounded SDP, and nothing for an outsider", async () => {
+  const voice = createFakeVoiceService();
+  voice.joinKind = "sfu";
+  const { server, owner, orgId, channelId } = await start(voice);
+  const started = (await (await callIn(owner, orgId, channelId)).json()) as {
+    call: { id: string };
+    join: { kind: string; iceServers: unknown[] };
+  };
+  expect(started.join.kind).toBe("sfu");
+  const media = (b: Browser, json: unknown) =>
+    b(`/api/app/organizations/${orgId}/calls/${started.call.id}/media`, { json });
+  const offer = { type: "offer", sdp: "v=0 device offer" };
+  const opened = await media(owner, { op: "open", offer, tracks: [{ mid: "0", name: "mic" }] });
+  expect(opened.status).toBe(200);
+  const body = (await opened.json()) as { op: string; sessionId: string; answer: { type: string }; tracks: unknown[] };
+  expect(body).toMatchObject({ op: "open", answer: { type: "answer" }, tracks: [{ name: "mic", muted: false }] });
+  const huge = await media(owner, {
+    op: "answer",
+    sessionId: body.sessionId,
+    answer: { type: "answer", sdp: "x".repeat(48_001) },
+  });
+  expect(huge.status).toBe(400);
+  const wrongType = await media(owner, { op: "answer", sessionId: body.sessionId, answer: offer });
+  expect(wrongType.status).toBe(400);
+  const gone = await media(owner, { op: "state", sessionId: "lost", mic: true, camera: false, screen: false });
+  expect(gone.status).toBe(409);
+  expect(await errorCode(gone)).toBe("call.media_gone");
+  const stranger = browser(server);
+  await signUp(stranger, "media-stranger@example.com");
+  expect([403, 404]).toContain((await media(stranger, { op: "open" })).status);
+});
+
 test("CSRF: a write from another site is refused", async () => {
   const { owner, orgId, channelId } = await start();
   const res = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {

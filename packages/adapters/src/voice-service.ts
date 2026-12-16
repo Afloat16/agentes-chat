@@ -8,8 +8,63 @@ import { withoutTrailingSlashes } from "./product-analytics";
 
 export type VoiceServiceConfig = { calls: "off" | "on"; orgs: "all" | string[] };
 
-/** What an app needs to join a call's room. `expiresAt` is ISO time. */
-export type VoiceJoin = { url: string; token: string; expiresAt: string };
+export type IceServer = { urls: string | string[]; username?: string; credential?: string };
+
+/**
+ * What an app needs to join a call, by the media the voice service hosts it on. `room`: a media room it connects to
+ * with `url` and `token`. `sfu`: a forwarding media server reached with standard WebRTC, offers and answers going
+ * through `POST /calls/{callId}/media`. `expiresAt` is ISO time.
+ */
+export type CallJoin =
+  | { kind: "room"; url: string; token: string; expiresAt: string }
+  | { kind: "sfu"; iceServers: IceServer[]; expiresAt: string };
+
+export type TrackName = "mic" | "camera" | "screen";
+/** A camera's simulcast layer: full, half and quarter size. */
+export type Layer = "f" | "h" | "q";
+export type Sdp = { type: "offer" | "answer"; sdp: string };
+
+/** A published track as every device in the call sees it; `gen` changes each time it is published again. */
+export type CallTrack = { identity: string; name: TrackName; gen: number; muted: boolean; layers: Layer[] };
+/** Who has media open in the call and what they publish; a device keeps the list with the highest `version`. */
+export type CallMediaList = { version: number; members: string[]; tracks: CallTrack[] };
+
+/** One step of a device's media session (`sfu` joins). Each device runs them one at a time. */
+export type MediaRequest =
+  | { op: "open"; offer?: Sdp; tracks?: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | { op: "publish"; sessionId: string; offer: Sdp; tracks: { mid: string; name: TrackName; layers?: Layer[] }[] }
+  | { op: "unpublish"; sessionId: string; offer: Sdp; mids: string[] }
+  | { op: "subscribe"; sessionId: string; tracks: { identity: string; name: TrackName; layer?: Layer }[] }
+  | { op: "answer"; sessionId: string; answer: Sdp }
+  | { op: "unsubscribe"; sessionId: string; mids: string[] }
+  | { op: "layer"; sessionId: string; mid: string; layer: Layer }
+  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean }
+  | { op: "close"; sessionId?: string };
+
+export type MediaResponse =
+  | ({ op: "open"; sessionId: string; answer: Sdp | null } & CallMediaList)
+  | { op: "publish"; answer: Sdp }
+  | { op: "unpublish"; answer: Sdp }
+  | {
+      op: "subscribe";
+      offer: Sdp | null;
+      tracks: { identity: string; name: TrackName; mid: string | null; error?: string }[];
+    }
+  | ({ op: "state" } & CallMediaList)
+  | { op: "answer" }
+  | { op: "unsubscribe" }
+  | { op: "layer" }
+  | { op: "close" };
+
+export type MediaInput = {
+  identity: string;
+  name: string;
+  publish: { audio: boolean; video: boolean; screen: boolean };
+  request: MediaRequest;
+};
+
+/** Steps whose lost answer can't be asked again: the media server may have taken the first one. */
+const NO_RETRY: ReadonlySet<MediaRequest["op"]> = new Set(["open", "publish", "unpublish", "subscribe", "answer"]);
 
 export type CallLook = "calm" | "natural" | "expressive";
 
@@ -58,7 +113,9 @@ export interface VoiceService {
       kind: "person";
       publish: { audio: boolean; video: boolean; screen: boolean };
     },
-  ): Promise<VoiceJoin>;
+  ): Promise<CallJoin>;
+  /** A step of a person's media session in an `sfu` call, already checked by core (they are in the call). */
+  media(orgId: string, callId: string, input: MediaInput): Promise<MediaResponse>;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
   /** Speaks a finished run's reply in the call when the room goes quiet. */
@@ -87,7 +144,8 @@ export function createVoiceService(options: {
   const token = options.token;
   const http = options.fetch ?? fetch;
 
-  async function send(method: string, path: string, init: { orgId?: string; body?: unknown } = {}) {
+  async function send(method: string, path: string, init: { orgId?: string; body?: unknown; retry?: boolean } = {}) {
+    const retry = init.retry ?? true;
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     if (init.orgId) headers["x-agentes-org"] = init.orgId;
     if (init.body !== undefined) headers["content-type"] = "application/json";
@@ -101,13 +159,13 @@ export function createVoiceService(options: {
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
       } catch (err) {
-        if (attempt === 0) {
+        if (attempt === 0 && retry) {
           await jitter();
           continue;
         }
         throw new VoiceServiceError(`voice service unreachable: ${(err as Error).message}`, 0);
       }
-      if (res.status >= 500 && attempt === 0) {
+      if (res.status >= 500 && attempt === 0 && retry) {
         await jitter();
         continue;
       }
@@ -115,7 +173,11 @@ export function createVoiceService(options: {
     }
   }
 
-  async function json<T>(method: string, path: string, init: { orgId?: string; body?: unknown } = {}): Promise<T> {
+  async function json<T>(
+    method: string,
+    path: string,
+    init: { orgId?: string; body?: unknown; retry?: boolean } = {},
+  ): Promise<T> {
     const res = await send(method, path, init);
     if (!res.ok) throw new VoiceServiceError(`voice service ${method} ${path}: ${res.status}`, res.status);
     if (res.status === 204) return undefined as T;
@@ -130,7 +192,11 @@ export function createVoiceService(options: {
     async createCall(input) {
       await json("POST", "/v1/calls", { orgId: input.orgId, body: input });
     },
-    token: (orgId, callId, input) => json("POST", `${call(callId)}/tokens`, { orgId, body: input }),
+    async token(orgId, callId, input) {
+      return asJoin(await json<Record<string, unknown>>("POST", `${call(callId)}/tokens`, { orgId, body: input }));
+    },
+    media: (orgId, callId, input) =>
+      json("POST", `${call(callId)}/media`, { orgId, body: input, retry: !NO_RETRY.has(input.request.op) }),
     addAgent: (orgId, callId, input) => json("POST", `${call(callId)}/agents`, { orgId, body: input }),
     async removeAgent(orgId, callId, agentId) {
       const res = await send("DELETE", `${call(callId)}/agents/${encodeURIComponent(agentId)}`, { orgId });
@@ -162,6 +228,13 @@ export function createVoiceService(options: {
   };
 }
 
+/** The service's join as core hands it on: anything but an `sfu` join is a media room's (older services send no `kind`). */
+function asJoin(raw: Record<string, unknown>): CallJoin {
+  const expiresAt = String(raw.expiresAt ?? "");
+  if (raw.kind === "sfu") return { kind: "sfu", iceServers: (raw.iceServers ?? []) as IceServer[], expiresAt };
+  return { kind: "room", url: String(raw.url ?? ""), token: String(raw.token ?? ""), expiresAt };
+}
+
 function jitter() {
   return new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 300));
 }
@@ -175,7 +248,92 @@ export type FakeVoiceService = VoiceService & {
   agentsIn: Map<string, Set<string>>;
   said: { callId: string; agentId: string; text: string }[];
   tokens: { callId: string; identity: string }[];
+  /** What `token` answers: a media room's join (the default) or an `sfu` one. */
+  joinKind: CallJoin["kind"];
+  /** Every media step asked for, in order. */
+  mediaSteps: { callId: string; identity: string; op: MediaRequest["op"] }[];
+  /** Each call's media list as the fake keeps it. */
+  mediaLists: Map<string, CallMediaList>;
 };
+
+type FakeMediaRoom = { list: CallMediaList; sessions: Map<string, string>; mids: Map<string, TrackName> };
+
+const FAKE_ANSWER: Sdp = { type: "answer", sdp: "v=0 fake answer" };
+const FAKE_OFFER: Sdp = { type: "offer", sdp: "v=0 fake offer" };
+
+/** The fake's media server: sessions per identity, the track list, canned SDP; an unknown session is a 404. */
+function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
+  const { identity, request: req } = input;
+  const { list } = room;
+  const snapshot = () => ({
+    version: list.version,
+    members: [...list.members],
+    tracks: list.tracks.map((t) => ({ ...t })),
+  });
+  const changed = () => {
+    list.version++;
+    list.members = [...new Set(room.sessions.values())];
+  };
+  const publish = (tracks: { mid: string; name: TrackName; layers?: Layer[] }[]) => {
+    for (const t of tracks) {
+      room.mids.set(t.mid, t.name);
+      list.tracks = list.tracks.filter((x) => !(x.identity === identity && x.name === t.name));
+      list.tracks.push({ identity, name: t.name, gen: list.version + 1, muted: false, layers: t.layers ?? [] });
+    }
+  };
+  const drop = (sessionIds: string[]) => {
+    for (const sid of sessionIds) room.sessions.delete(sid);
+    if (![...room.sessions.values()].includes(identity))
+      list.tracks = list.tracks.filter((t) => t.identity !== identity);
+  };
+  const mine = [...room.sessions].filter(([, who]) => who === identity).map(([sid]) => sid);
+  if (req.op === "open") {
+    drop(mine);
+    const sessionId = `fake-session-${crypto.randomUUID()}`;
+    room.sessions.set(sessionId, identity);
+    publish(req.tracks ?? []);
+    changed();
+    return { op: "open", sessionId, answer: req.offer ? FAKE_ANSWER : null, ...snapshot() };
+  }
+  if (req.op === "close") {
+    drop(req.sessionId ? mine.filter((sid) => sid === req.sessionId) : mine);
+    changed();
+    return { op: "close" };
+  }
+  if (!mine.includes(req.sessionId)) throw new VoiceServiceError("no such media session", 404);
+  switch (req.op) {
+    case "publish":
+      publish(req.tracks);
+      changed();
+      return { op: "publish", answer: FAKE_ANSWER };
+    case "unpublish": {
+      const names = req.mids.flatMap((mid) => room.mids.get(mid) ?? []);
+      list.tracks = list.tracks.filter((t) => !(t.identity === identity && names.includes(t.name)));
+      changed();
+      return { op: "unpublish", answer: FAKE_ANSWER };
+    }
+    case "subscribe": {
+      const tracks = req.tracks.map((want, i) =>
+        list.tracks.some((t) => t.identity === want.identity && t.name === want.name)
+          ? { identity: want.identity, name: want.name, mid: String(100 + i) }
+          : { identity: want.identity, name: want.name, mid: null, error: "not_found" },
+      );
+      return { op: "subscribe", offer: tracks.some((t) => t.mid) ? FAKE_OFFER : null, tracks };
+    }
+    case "state": {
+      const on = { mic: req.mic, camera: req.camera, screen: req.screen };
+      for (const t of list.tracks) if (t.identity === identity) t.muted = !on[t.name];
+      changed();
+      return { op: "state", ...snapshot() };
+    }
+    case "answer":
+      return { op: "answer" };
+    case "unsubscribe":
+      return { op: "unsubscribe" };
+    case "layer":
+      return { op: "layer" };
+  }
+}
 
 /** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
 export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): FakeVoiceService {
@@ -186,11 +344,15 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     { id: "v2", word: "warm" },
     { id: "v3", word: "bright" },
   ];
+  const rooms = new Map<string, FakeMediaRoom>();
   const fake: FakeVoiceService = {
     rooms: new Set(),
     agentsIn: new Map(),
     said: [],
     tokens: [],
+    joinKind: "room",
+    mediaSteps: [],
+    mediaLists: new Map(),
     setConfig: (next) => {
       config = next;
     },
@@ -206,11 +368,27 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     async token(_orgId, callId, input) {
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
       fake.tokens.push({ callId, identity: input.identity });
+      const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      if (fake.joinKind === "sfu") {
+        return { kind: "sfu", iceServers: [{ urls: "stun:stun.example.com:3478" }], expiresAt };
+      }
       return {
+        kind: "room",
         url: "wss://media.example.com",
         token: `fake-token-${callId}-${input.identity}`,
-        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        expiresAt,
       };
+    },
+    async media(_orgId, callId, input) {
+      if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
+      fake.mediaSteps.push({ callId, identity: input.identity, op: input.request.op });
+      let room = rooms.get(callId);
+      if (!room) {
+        room = { list: { version: 0, members: [], tracks: [] }, sessions: new Map(), mids: new Map() };
+        rooms.set(callId, room);
+        fake.mediaLists.set(callId, room.list);
+      }
+      return fakeMedia(room, input);
     },
     async addAgent(_orgId, callId, input) {
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
@@ -228,6 +406,8 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     async endCall(_orgId, callId) {
       const had = fake.rooms.delete(callId);
       fake.agentsIn.delete(callId);
+      rooms.delete(callId);
+      fake.mediaLists.delete(callId);
       return had ? "ended" : "gone";
     },
     voices: async () => words,

@@ -3,6 +3,7 @@ import {
   ConflictError,
   callActivity,
   callFor,
+  callMedia,
   callPresence,
   callsAvailable,
   callToken,
@@ -25,6 +26,8 @@ import {
   CallAgentInvite,
   CallJoin,
   CallJoined,
+  CallMediaRequest,
+  CallMediaResponse,
   CallPresence,
   CallRecapCard,
   CallStart,
@@ -55,6 +58,7 @@ const STARTS = { limit: 30, windowMs: 60_000 };
 const ACTIVITY = { limit: 4, windowMs: 60_000 };
 const ACTIONS = { limit: 60, windowMs: 60_000 };
 const READS = { limit: 120, windowMs: 60_000 };
+const MEDIA = { limit: 20, windowMs: 1000 };
 const tooMany = { 429: errorResponse("Too many (`rate_limited`)") };
 
 /**
@@ -197,6 +201,29 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("start", user.id, STARTS))) return slow(c);
       return c.json(await callToken(engine(), user.id, orgId, callId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/media",
+      tags,
+      security,
+      summary: "One step of this device's media session in an `sfu` call",
+      description:
+        "Only for someone in the call. Each device runs its steps one at a time: `open` (a session, with the first " +
+        "tracks), `publish` / `unpublish`, `subscribe` (answers an offer the device answers with `answer`), " +
+        "`unsubscribe`, `layer`, `state` (what is on, every 10 s too: it keeps the device in the call), `close`. " +
+        "409 `call.media_gone`: open a new session. 409 `call.media_busy`: a step of this session is still running.",
+      request: { params: CallParams, body: body(CallMediaRequest) },
+      responses: { 200: json(CallMediaResponse), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("media", user.id, MEDIA))) return slow(c);
+      return c.json(await callMedia(engine(), user.id, orgId, callId, c.req.valid("json")), 200);
     },
   );
 

@@ -160,7 +160,7 @@ export async function getCall(deps: Pick<CallsDeps, "db">, userId: string, orgId
   return callView(deps.db, call, channel.kind);
 }
 
-async function personName(db: Executor, userId: string) {
+export async function personName(db: Executor, userId: string) {
   const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
   return row?.name ?? "";
 }
@@ -178,12 +178,15 @@ export async function callRoomTitle(db: Executor, channel: Pick<ChannelRow, "kin
   return names.join(", ").slice(0, 200);
 }
 
+/** What a person in a call may publish: every person may send their mic, camera and screen. */
+export const PERSON_PUBLISH = { audio: true, video: true, screen: true } as const;
+
 async function joinFor(deps: CallsDeps, call: CallRow, userId: string): Promise<CallJoin> {
   return deps.voice.token(call.orgId, call.id, {
     identity: `u:${userId}`,
     name: await personName(deps.db, userId),
     kind: "person",
-    publish: { audio: true, video: true, screen: true },
+    publish: PERSON_PUBLISH,
   });
 }
 
@@ -355,6 +358,15 @@ async function peopleIn(db: Executor, callId: string) {
 export async function leaveCall(deps: CallsDeps, userId: string, orgId: string, callId: string) {
   const { call } = await callFor(deps, userId, orgId, callId);
   if (call.state !== "live") return;
+  // Their devices leave the media server too (`sfu` calls); best effort, the call's end closes everything anyway.
+  await deps.voice
+    .media(call.orgId, call.id, {
+      identity: `u:${userId}`,
+      name: "",
+      publish: PERSON_PUBLISH,
+      request: { op: "close" },
+    })
+    .catch(() => null);
   await personLeft(deps, call, userId);
 }
 

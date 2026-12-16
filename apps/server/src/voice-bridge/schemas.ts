@@ -42,10 +42,57 @@ const Utterances = z.object({
 });
 const TranscriptClosed = z.object({ id: Id, type: z.literal("transcript_closed"), callId: z.uuid() });
 const RoomFinished = z.object({ id: Id, type: z.literal("room_finished"), callId: z.uuid() });
+const Layer = z.enum(["f", "h", "q"]);
+const Media = z.object({
+  id: Id,
+  type: z.literal("media"),
+  callId: z.uuid(),
+  list: z.object({
+    version: z.number().int().min(0),
+    members: z.array(Identity).max(100),
+    tracks: z
+      .array(
+        z.object({
+          identity: Identity,
+          name: z.enum(["mic", "camera", "screen"]),
+          gen: z.number().int().min(0),
+          muted: z.boolean(),
+          layers: z.array(Layer).max(3),
+        }),
+      )
+      .max(300),
+  }),
+});
 
 export const VoiceEventSchema = z
-  .discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished])
+  .discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished, Media])
   .openapi("VoiceEvent");
+
+const AgentIdentity = z.string().regex(/^a:[A-Za-z0-9_-]{1,64}$/);
+const Face = z.discriminatedUnion("k", [
+  z.object({ k: z.literal("gaze"), to: z.string().max(70).nullable() }),
+  z.object({ k: z.literal("nod"), amp: z.number().min(-1).max(1) }),
+  z.object({ k: z.literal("speak"), p: z.enum(["pre", "start", "end"]) }),
+  z.object({ k: z.literal("expr"), e: z.literal("happy"), ms: z.number().min(0).max(60_000) }),
+]);
+const Caption = z.object({
+  id: z.string().min(1).max(128),
+  speaker: Identity,
+  text: z.string().max(2000),
+  final: z.boolean(),
+  lang: z.string().max(16).nullable(),
+});
+const RoomEvent = z.discriminatedUnion("kind", [
+  z.object({ from: AgentIdentity, kind: z.literal("face"), face: Face }),
+  z.object({ from: AgentIdentity, kind: z.literal("caption"), caption: Caption }),
+  z.object({
+    from: AgentIdentity,
+    kind: z.literal("activity"),
+    activity: z.enum(["listening", "addressed", "thinking", "speaking"]),
+  }),
+]);
+
+export const VoiceRoom = z.object({ callId: z.uuid(), events: z.array(RoomEvent).min(1).max(50) }).openapi("VoiceRoom");
 
 export const VoiceEvents = z.object({ events: z.array(VoiceEventSchema).max(200) }).openapi("VoiceEvents");
 
