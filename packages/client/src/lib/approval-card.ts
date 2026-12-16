@@ -1,5 +1,5 @@
 import type { Approval } from "../api/types";
-import { aheadPhase, approveAlwaysOffered } from "./approval-kind";
+import { aheadPhase, approvalEndedAt, approveAlwaysOffered } from "./approval-kind";
 
 /** The longest reason a person gives with a decision. Mirror: `APPROVAL_REASON_MAX` in packages/engine approvals.ts. */
 export const APPROVAL_REASON_MAX = 1000;
@@ -137,6 +137,40 @@ export function approvalLine(
     out.set(a.id, { position: i + 1, count: items.length, waitsOn, waitsOnAt: at < 0 ? null : at + 1, freeSince });
   });
   return out;
+}
+
+/**
+ * A card's decided requests in runs that read as one line ("6 × Dismiss alert"): next to each other, with the same title
+ * (`titleOf`, as the card says it), outcome, decider, who they covered and the app they decided through, ended in the
+ * same minute. One that says more than how it ended (a refusal's reason, approved ahead, replaced, not run, waiting in
+ * line: `alone`) stands on its own.
+ */
+export function decidedRuns(
+  items: readonly Approval[],
+  titleOf: (a: Approval) => string,
+  alone: (a: Approval) => boolean = () => false,
+): Approval[][] {
+  const runs: Approval[][] = [];
+  let last: string | null = null;
+  for (const a of items) {
+    const ended = approvalEndedAt(a);
+    const single = !ended || a.reason || a.runAt || a.supersededById || a.result?.notRunAfter || alone(a);
+    const key = single
+      ? null
+      : JSON.stringify([
+          titleOf(a),
+          a.status,
+          a.decidedByUserId,
+          a.decidedForUserId,
+          a.decidedViaApp,
+          ended?.slice(0, 16),
+        ]);
+    const run = runs.at(-1);
+    if (key && key === last && run) run.push(a);
+    else runs.push([a]);
+    last = key;
+  }
+  return runs;
 }
 
 /** `approvalLine` of every card in a list, by request id. */

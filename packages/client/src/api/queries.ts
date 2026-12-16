@@ -1916,6 +1916,7 @@ export type AgentGroupAction =
   | { type: "create"; name: string; agentIds?: string[]; channelIds?: string[]; color?: string; icon?: string }
   | ({ type: "update"; groupId: string } & AgentGroupPatch)
   | { type: "remove"; groupId: string }
+  | { type: "merge"; groupId: string; into: string }
   | {
       type: "move";
       agentId: string;
@@ -1971,6 +1972,8 @@ export function useAgentGroupAction(orgId: string) {
         }
         case "remove":
           return api.agentGroups.remove(orgId, action.groupId);
+        case "merge":
+          return api.agentGroups.merge(orgId, action.groupId, action.into);
         case "move":
           return api.agentGroups.move(orgId, action.agentId, { groupId: action.groupId, index: action.index });
       }
@@ -2001,8 +2004,8 @@ export function useAgentGroupAction(orgId: string) {
     onSuccess: (groups, action) => {
       qc.setQueryData(key, groups);
       if (action.type === "create") unpin(action.agentIds ?? []);
-      // The channels a new sector took, or the ones a deleted sector let go, show in their place (ADR 0240).
-      if (action.type === "create" ? action.channelIds?.length : action.type === "remove")
+      // The channels a new sector took, or the ones a deleted or merged sector let go, show in their place (ADR 0240).
+      if (action.type === "create" ? action.channelIds?.length : action.type === "remove" || action.type === "merge")
         void qc.invalidateQueries({ queryKey: keys.channels(orgId) });
     },
   });
@@ -8952,21 +8955,22 @@ export function useSetSidebarOrder(orgId: string, personal = false) {
 }
 
 /**
- * How my sidebar shows the agents, and what I pinned, in this workspace (the default until it loads). `enabled` false:
+ * How my sidebar shows the agents, and what I pinned, in this workspace. `enabled` false:
  * only what is already read, nothing asked (a list of options that has no row for it).
  */
-export const useSidebarView = (orgId: string, enabled = true): SidebarView => {
+export const useSidebarViewQuery = (orgId: string, enabled = true) => {
   const api = useApi();
-  return (
-    useQuery({
-      queryKey: keys.sidebarView(orgId),
-      queryFn: () => api.orgs.sidebarView(orgId),
-      staleTime: 60_000,
-      refetchOnMount: unlessBooting,
-      enabled,
-    }).data ?? SIDEBAR_VIEW_DEFAULT
-  );
+  return useQuery({
+    queryKey: keys.sidebarView(orgId),
+    queryFn: () => api.orgs.sidebarView(orgId),
+    staleTime: 60_000,
+    refetchOnMount: unlessBooting,
+    enabled,
+  });
 };
+
+export const useSidebarView = (orgId: string, enabled = true): SidebarView =>
+  useSidebarViewQuery(orgId, enabled).data ?? SIDEBAR_VIEW_DEFAULT;
 
 /**
  * Changes my sidebar view: the sidebar changes at once and the whole view goes to the server, one request at a time,

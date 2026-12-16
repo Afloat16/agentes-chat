@@ -2674,6 +2674,14 @@ export const en = {
     moveUp: "Move up",
     moveDown: "Move down",
     delete: "Delete department",
+    /** The last row of a department select, for who manages agents: opens Team › Departments. */
+    manage: "Manage departments",
+    /** A department's menu: opens the merge dialog. */
+    merge: "Merge into another",
+    mergeTitle: "Merge the department {{name}}",
+    mergeInto: "Merge into",
+    mergeText: "Its agents and channels move to the department you pick, and {{name}} is deleted.",
+    mergeAction: "Merge",
     deleteTitle: "Delete the department {{name}}?",
     deleteText: "Its agents move to No department.",
     /** After deleteText when the department holds channels (ADR 0240). */
@@ -3218,6 +3226,8 @@ export const en = {
       supervisorCleared_one: "{{count}} agent of {{sector}} no longer reports to a supervisor",
       supervisorCleared_other: "{{count}} agents of {{sector}} no longer report to a supervisor",
       nobody: "Nobody",
+      /** On a department's card when another one has the same name, with the merge button after it. */
+      sameName: "Another department has this name.",
       none: "None",
       channels: "Channels",
       routines: "Routines",
@@ -4036,6 +4046,7 @@ export const en = {
       department: "Change the department <b>{{name}}</b>",
       department_create: "Create the department <b>{{name}}</b>",
       department_delete: "Delete the department <b>{{name}}</b> for good",
+      department_merge: "Merge the department <b>{{name}}</b> into <b>{{into}}</b>",
       duplicate_channel: "Duplicate <b>#{{channel}}</b>, without its messages",
       my_channel_join: "Join <b>#{{channel}}</b>",
       my_channel_leave: "Leave <b>#{{channel}}</b>",
@@ -5248,6 +5259,7 @@ export const en = {
       changed_department: "Changed the department <b>{{name}}</b>",
       changed_department_create: "Created the department <b>{{name}}</b>",
       changed_department_delete: "Deleted the department <b>{{name}}</b>",
+      changed_department_merge: "Merged the department <b>{{name}}</b> into <b>{{into}}</b>",
       changed_duplicate_channel: "Duplicated <b>#{{channel}}</b>",
       changed_my_channel_join: "Added you to <b>#{{channel}}</b>",
       changed_my_channel_leave: "Took you out of <b>#{{channel}}</b>",
@@ -6600,6 +6612,9 @@ export const en = {
     group: "Approval request",
     groupDone: "Approval done",
     groupRefused: "Request refused",
+    /** The chevron that lists the requests of a decided run ("6 × Dismiss alert"). */
+    runSeeAll_one: "See the request",
+    runSeeAll_other: "See the {{count}} requests",
     groupExpired: "Request expired",
     groupCanceled: "Request canceled",
     approvedBy: "Approved by {{name}} · {{when}}",
@@ -17868,6 +17883,7 @@ export const en = {
         gitlab: "Only for a GitLab your company runs itself. Left blank, it is gitlab.com.",
         git: "Where the git server is, like https://git.company.com.",
       },
+      addressInvalid: "Use an https:// address or a host name.",
       tokenHelp: {
         gitlab:
           "A GitLab access token (personal, group or project) with the api and write_repository scopes. It stays on the server: agents' computers never get it.",
@@ -18521,7 +18537,9 @@ export const en = {
       fillIn: "Fill in what's missing and try again.",
       checkAddress: "Check the address and try again.",
       privateNetwork:
-        "This address is on a private network. Use a public address, or on a self-hosted server allow it with `OUTBOUND_ALLOW_CIDRS`.",
+        "This address is on a private network. Use a public address, or on a self-hosted server allow the host with `OUTBOUND_ALLOW_HOSTS` or its range with `OUTBOUND_ALLOW_CIDRS`.",
+      hostNotFound:
+        "The server running agentes.chat couldn't resolve this host. Check the address. If it is on a private network, that server must be able to resolve it, and the host or its range must be allowed with `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`.",
       httpNotListed:
         "Use an https:// address. A self-hosted server reaches http:// only on private hosts its operator lists in `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`.",
       tooLong: "That's too long. Shorten it and try again.",
@@ -19029,6 +19047,9 @@ export const en = {
     agentGroup: {
       notFound: "This department no longer exists.",
       tooMany: "This workspace already has {{max}} departments. Delete one first.",
+      /** `agent_group.name_taken`: another department already has the name (any case). */
+      nameTaken: "There is already a department called {{name}}.",
+      mergeSelf: "Pick another department to merge into.",
       /** `agent_group.ambiguous`: a card names a department two of them are called; renaming one decides. */
       ambiguous: "Two departments are called {{name}}. Rename one of them, then try again.",
     },
@@ -28232,6 +28253,14 @@ export const en = {
       "Voice time for this month is used up. {{name}} still listens, takes notes and answers in the chat. Voice comes back on {{date}}.",
     micOff: "Microphone off",
     sharing: "{{name}} is sharing the screen",
+    /** The small marks on someone in the sidebar's roster under a voice channel (their tooltips). */
+    roster: {
+      hand: "Hand raised",
+      screen: "Sharing their screen",
+      camera: "Camera on",
+      silenced: "Muted for you",
+      quiet: "Stopped from speaking",
+    },
     captions: "Captions",
     ring: {
       title: "{{name}} is calling",
