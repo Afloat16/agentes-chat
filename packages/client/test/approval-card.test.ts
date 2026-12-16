@@ -2,7 +2,14 @@ import { expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Approval } from "../src/index";
-import { approveAllByAgent, decidedRuns, digestCounts, digestGroups, digestRows } from "../src/lib/approval-card";
+import {
+  approveAllByAgent,
+  approveAlwaysKinds,
+  decidedRuns,
+  digestCounts,
+  digestGroups,
+  digestRows,
+} from "../src/lib/approval-card";
 import { digestLine } from "../src/lib/approval-words";
 
 const HOUR = 3_600_000;
@@ -134,6 +141,39 @@ test("'Aprovar todos' per agent: each agent with two or more requests this perso
   expect(approveAllByAgent(list, NOW).map((g) => [g.agentId, g.ids])).toEqual([["agent-ada", ["a1", "a2"]]]);
   // Past its deadline it is no longer waiting.
   expect(approveAllByAgent([ask("a1"), ask("a2", { expiresAt: new Date(NOW - 1).toISOString() })], NOW)).toEqual([]);
+});
+
+test("the foot's ⋯ on a card of several: each kind offered once, with the others it approves too", () => {
+  const notes = { tool: "notes_create_page", actions: [] };
+  const issue = { tool: "COMPOSIO_MULTI_EXECUTE_TOOL", actions: ["GITHUB_CREATE_AN_ISSUE_COMMENT"] };
+  const items = [
+    ask("a", { approveAlways: notes, title: "Create page" }),
+    ask("b", { approveAlways: notes, title: "Create page" }),
+    ask("c", { approveAlways: issue, tool: "composio_exec", title: "Comment" }),
+    // Not offered to this person: it stays out of the entries, and so does what they can't decide.
+    ask("d", { approveAlways: notes, approveAlwaysOff: "cover", title: "Other" }),
+    ask("e", { approveAlways: notes, canDecide: false, title: "Other" }),
+  ];
+  const { kinds, faint } = approveAlwaysKinds(items, NOW);
+  expect(kinds.map((k) => [k.approval.id, k.also])).toEqual([
+    ["a", ["b"]],
+    ["c", []],
+  ]);
+  expect(faint).toBeNull();
+});
+
+test("none offered: the faint choice says why on the first request this person may still decide", () => {
+  const notes = { tool: "notes_create_page", actions: [] };
+  const items = [
+    ask("old", { approveAlways: null, expiresAt: new Date(NOW - HOUR).toISOString() }),
+    ask("theirs", { approveAlways: null, canDecide: false }),
+    ask("mine", { approveAlways: notes, approveAlwaysOff: "named" }),
+    ask("later", { approveAlways: null, approveAlwaysOff: "mail" }),
+  ];
+  const { kinds, faint } = approveAlwaysKinds(items, NOW);
+  expect(kinds).toEqual([]);
+  expect(faint?.id).toBe("mine");
+  expect(approveAlwaysKinds([ask("x", { canDecide: false })], NOW).faint).toBeNull();
 });
 
 test("decided requests of one kind, decision and decider in one minute read as one run; the rest stand alone", () => {

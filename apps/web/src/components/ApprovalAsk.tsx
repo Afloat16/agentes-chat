@@ -50,7 +50,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppLink } from "@/chat/AppLink";
-import { AheadLine, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
+import { AheadLine, ApprovalGroupMore, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { hasOwnMark } from "@/components/ConnectorIcon";
 import { useOrg } from "@/components/org-context";
 import { inlineWords, Markdown } from "@/lib/markdown";
@@ -526,8 +526,9 @@ const endedWords = (t: TFunction, locale: string, approval: Approval, ended: str
 /**
  * Several requests of one agent in one conversation, on one card (the server joins them: `openApprovalCard`): who asks
  * and how many, one line per request (its action and service) opening its own details with its own decision, then
- * "Aprovar tudo" / "Recusar tudo" over the ones listed now. A decided request stays a quiet line with how it ended. With
- * every request decided, each stays its own card with how it ended (`ApprovalDecided`).
+ * "Aprovar tudo" / "Recusar tudo" over the ones listed now and the ⋯ with "Aprovar sempre" per kind
+ * (`ApprovalGroupMore`); one left, its own buttons and ⋯ as on a card of one. A decided request stays a quiet line with
+ * how it ended. With every request decided, each stays its own card with how it ended (`ApprovalDecided`).
  */
 export function ApprovalGroupAsk({
   items,
@@ -616,7 +617,10 @@ export function ApprovalGroupAsk({
       }
       actions={
         ids.length > 1 ? (
-          <ApproveAll items={items} />
+          <>
+            <ApproveAll items={items} />
+            <ApprovalGroupMore items={items} agent={agent} />
+          </>
         ) : solo && refusing ? (
           <RefuseBox approval={solo} agent={agent} onCancel={() => setRefusing(false)} />
         ) : solo ? (
@@ -625,6 +629,7 @@ export function ApprovalGroupAsk({
             <Button size="sm" onClick={() => setRefusing(true)}>
               {t("approval.refuse")}
             </Button>
+            <ApprovalMore approval={solo} agent={agent} />
           </>
         ) : undefined
       }

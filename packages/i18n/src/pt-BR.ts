@@ -6288,6 +6288,18 @@ export const ptBR = {
         "{{routine}} faz {{actions}} sozinha de agora em diante, com qualquer valor. Fora desta rotina continua pedindo. Para desfazer: configurações da rotina.",
       doneRoutine: "Aprovado. {{routine}} não pede mais para isso.",
       undoRoutine: "Para desfazer, vá nas configurações da rotina.",
+      several_one: "Aprova este e os próximos, com qualquer valor.",
+      several_other: "Aprova os {{count}} e os próximos, com qualquer valor.",
+      off: {
+        level: "{{name}} está em Sempre perguntar.",
+        mail: "Ações de e-mail pedem o ok toda vez.",
+        outside: "Veio de um webhook ou de um app integrado: vale só desta vez.",
+        asked: "{{name}} pediu este ok de propósito.",
+        once: "Este pedido vale só desta vez.",
+        cover: "Cobrindo alguém, você aprova só desta vez.",
+        named: "Aprovar sempre é só para {{label}}.",
+        owner: "{{name}} mudou de dono depois de pedir.",
+      },
     },
     valueLine: "{{label}}: {{value}}",
     email: {

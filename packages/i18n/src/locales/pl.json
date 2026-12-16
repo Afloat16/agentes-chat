@@ -6188,7 +6188,21 @@
       "thisRoutine": "Ta rutyna",
       "noteRoutine": "{{routine}}: od teraz {{actions}} bez pytania, z dowolnymi wartościami. Poza tą rutyną nadal pyta. Aby cofnąć: ustawienia rutyny.",
       "doneRoutine": "Zatwierdzono. {{routine}}: już nie zapyta o to.",
-      "undoRoutine": "Aby to cofnąć, przejdź do ustawień rutyny."
+      "undoRoutine": "Aby to cofnąć, przejdź do ustawień rutyny.",
+      "several_one": "Zatwierdza tę prośbę i kolejne, z dowolnymi wartościami.",
+      "several_few": "Zatwierdza te {{count}} prośby i kolejne, z dowolnymi wartościami.",
+      "several_many": "Zatwierdza tych {{count}} próśb i kolejne, z dowolnymi wartościami.",
+      "several_other": "Zatwierdza te {{count}} prośby i kolejne, z dowolnymi wartościami.",
+      "off": {
+        "level": "Agent {{name}} ma ustawione Zawsze pytaj.",
+        "mail": "Działania e-mail za każdym razem wymagają twojej zgody.",
+        "outside": "Przyszło z webhooka lub zintegrowanej aplikacji: tylko tym razem.",
+        "asked": "Agent {{name}} celowo poprosił o tę zgodę.",
+        "once": "Ta prośba dotyczy tylko tego razu.",
+        "cover": "Zastępując kogoś, zatwierdzasz tylko tym razem.",
+        "named": "Zawsze zatwierdzaj jest tylko dla: {{label}}.",
+        "owner": "Agent {{name}} zmienił osobę odpowiedzialną po tej prośbie."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {

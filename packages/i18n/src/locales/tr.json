@@ -5756,7 +5756,19 @@
       "thisRoutine": "Bu rutin",
       "noteRoutine": "{{routine}} bundan sonra {{actions}} işlemini her değerle kendi başına yapar. Bu rutinin dışında sormaya devam eder. Geri almak için: rutinin ayarları.",
       "doneRoutine": "Onaylandı. {{routine}} bunu bir daha sormaz.",
-      "undoRoutine": "Geri almak için rutinin ayarlarına gidin."
+      "undoRoutine": "Geri almak için rutinin ayarlarına gidin.",
+      "several_one": "Bunu ve sonrakileri, her değerle onaylar.",
+      "several_other": "Bu {{count}} isteği ve sonrakileri, her değerle onaylar.",
+      "off": {
+        "level": "{{name}} için Her zaman sor seçili.",
+        "mail": "E-posta işlemleri her seferinde onayınızı ister.",
+        "outside": "Bir webhook ya da entegre bir uygulamadan geldi: yalnızca bu seferlik.",
+        "asked": "{{name}} bu onayı bilerek istedi.",
+        "once": "Bu istek yalnızca bu seferlik geçerli.",
+        "cover": "Birinin yerine baktığınız için yalnızca bu seferlik onaylarsınız.",
+        "named": "Her zaman onaylama yalnızca {{label}} için.",
+        "owner": "{{name}} için sorumlu kişi istekten sonra değişti."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {

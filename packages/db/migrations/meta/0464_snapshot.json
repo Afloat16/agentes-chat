@@ -1,5 +1,5 @@
 {
-  "id": "93638ad7-b16c-4fc9-8a9c-baa26e286dfb",
+  "id": "66a8115f-b048-474e-82eb-4145d005e4b1",
   "prevId": "fa76cd32-ee86-4f92-bb9d-135efb6ddb6a",
   "version": "7",
   "dialect": "postgresql",
@@ -530,12 +530,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'calm'"
-        },
-        "camera_scene": {
-          "name": "camera_scene",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -21857,6 +21851,12 @@
         "approve_always": {
           "name": "approve_always",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approve_always_off": {
+          "name": "approve_always_off",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

@@ -5958,7 +5958,20 @@
       "thisRoutine": "Esta rutina",
       "noteRoutine": "{{routine}} hace {{actions}} por su cuenta a partir de ahora, con cualquier valor. Fuera de esta rutina sigue preguntando. Para deshacerlo: la configuración de la rutina.",
       "doneRoutine": "Aprobado. {{routine}} no volverá a pedir esto.",
-      "undoRoutine": "Para deshacerlo, ve a la configuración de la rutina."
+      "undoRoutine": "Para deshacerlo, ve a la configuración de la rutina.",
+      "several_one": "Aprueba esta y las próximas, con cualquier valor.",
+      "several_many": "Aprueba estas {{count}} y las próximas, con cualquier valor.",
+      "several_other": "Aprueba estas {{count}} y las próximas, con cualquier valor.",
+      "off": {
+        "level": "{{name}} está en Preguntar siempre.",
+        "mail": "Las acciones de correo piden tu OK cada vez.",
+        "outside": "Llegó de un webhook o de una app integrada: vale solo esta vez.",
+        "asked": "{{name}} pidió este OK a propósito.",
+        "once": "Esta solicitud vale solo esta vez.",
+        "cover": "Como cubres a otra persona, apruebas solo esta vez.",
+        "named": "Aprobar siempre es solo para {{label}}.",
+        "owner": "{{name}} cambió de responsable después de pedirlo."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {

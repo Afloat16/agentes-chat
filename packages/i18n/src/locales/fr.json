@@ -5964,7 +5964,20 @@
       "thisRoutine": "Cette routine",
       "noteRoutine": "{{routine}} fait {{actions}} toute seule à partir de maintenant, avec n'importe quelle valeur. En dehors de cette routine, l'approbation reste demandée. Pour annuler : les paramètres de la routine.",
       "doneRoutine": "Approuvé. {{routine}} ne demandera plus cela.",
-      "undoRoutine": "Pour l'annuler, allez dans les paramètres de la routine."
+      "undoRoutine": "Pour l'annuler, allez dans les paramètres de la routine.",
+      "several_one": "Approuve celle-ci et les suivantes, avec n'importe quelles valeurs.",
+      "several_many": "Approuve ces {{count}} demandes et les suivantes, avec n'importe quelles valeurs.",
+      "several_other": "Approuve ces {{count}} demandes et les suivantes, avec n'importe quelles valeurs.",
+      "off": {
+        "level": "{{name}} est en mode Toujours demander.",
+        "mail": "Les actions d'e-mail demandent votre accord à chaque fois.",
+        "outside": "Vient d'un webhook ou d'une app intégrée : cette fois seulement.",
+        "asked": "{{name}} a demandé cet accord exprès.",
+        "once": "Cette demande vaut pour cette fois seulement.",
+        "cover": "En remplaçant quelqu'un, vous approuvez cette fois seulement.",
+        "named": "Toujours approuver est réservé à {{label}}.",
+        "owner": "{{name}} a changé de responsable après la demande."
+      }
     },
     "valueLine": "{{label}} : {{value}}",
     "email": {

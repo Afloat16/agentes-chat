@@ -1428,6 +1428,7 @@ function RowBody({
                             key={`${question.id}:${question.status}`}
                             question={question}
                             asker={helping ? (agent?.name ?? name) : undefined}
+                            why={typeof meta?.why === "string" ? meta.why : undefined}
                           />
                         ),
                         requestIndex + (approvalId ? 1 : 0),

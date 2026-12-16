@@ -3139,10 +3139,17 @@
       "breakpoints": true
     },
     {
-      "idx": 463,
+      "idx": 464,
       "version": "7",
-      "when": 1797446352112,
-      "tag": "0463_agent_camera_scene",
+      "when": 1797444504570,
+      "tag": "0464_approvals_always_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 465,
+      "version": "7",
+      "when": 1797450379572,
+      "tag": "0465_agent_camera_scene",
       "breakpoints": true
     }
   ]

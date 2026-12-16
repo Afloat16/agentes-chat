@@ -18,6 +18,7 @@ import {
 } from "../agent-audit";
 import { getAgentCached } from "../agents";
 import {
+  type AlwaysOffAtAsk,
   COMMAND_RULE_TOOL,
   coveringRules,
   decidesAgentApprovals,
@@ -236,6 +237,8 @@ export const ownToolName = (tool: Pick<ToolDefinition, "name" | "connector">) =>
  * - A tool that runs SQL (`sqlReads`) is kept by the reads of its project when the Postgres guard proves the call
  *   read-only, then by the tool itself.
  * - Any other is kept by its name and, when it runs other actions, by each action (none: the tool itself).
+ *
+ * Nothing kept: `alwaysOffAt` says why.
  */
 export async function rememberKinds(
   tool: ToolDefinition,
@@ -243,12 +246,11 @@ export async function rememberKinds(
   authority: RunAuthority | null,
   level: ApprovalsLevel,
 ): Promise<RememberedKind[]> {
-  if (!authority || level !== "risky" || tool.scope.startsWith("mail:") || outsideWrite(authority, tool)) return [];
+  if (alwaysOffAt(tool, input, authority, level)) return [];
   if (tool.rememberTarget && tool.connectionId) {
     const target = tool.rememberTarget(input);
     return target ? [{ tool: tool.name, actions: [target] }] : [];
   }
-  if (asksByChoice(tool)) return [];
   const kinds: RememberedKind[] = [];
   if (tool.rememberCommand && !tool.connectionId) {
     const command = tool.rememberCommand(input);
@@ -265,6 +267,28 @@ export async function rememberKinds(
   }
   kinds.push({ tool: tool.rememberAs ?? tool.name, actions: tool.actions?.(input) ?? [] });
   return kinds;
+}
+
+/**
+ * Why `rememberKinds` keeps nothing for this call, which its card says beside the faint "Aprovar sempre" (ADR 0273,
+ * addendum of 2026-12-16); null when it keeps a kind. What a person can change or should know comes first: the agent
+ * always asks (`level`), a mailbox's tool (`mail`), a run a webhook or an integration app fed (`outside`), a tool whose
+ * job is asking (`asked`, unless it is kept by its target); `once` for the rest (no run behind it, an agent that never
+ * asks, a push with no one branch to keep).
+ */
+export function alwaysOffAt(
+  tool: ToolDefinition,
+  input: Record<string, unknown>,
+  authority: RunAuthority | null,
+  level: ApprovalsLevel,
+): AlwaysOffAtAsk | null {
+  if (level === "always") return "level";
+  if (tool.scope.startsWith("mail:")) return "mail";
+  if (authority && outsideWrite(authority, tool)) return "outside";
+  const keeps = authority !== null && level === "risky";
+  if (keeps && tool.rememberTarget && tool.connectionId) return tool.rememberTarget(input) ? null : "once";
+  if (asksByChoice(tool)) return "asked";
+  return keeps ? null : "once";
 }
 
 /**
@@ -1041,6 +1065,8 @@ export function createToolGateway(deps: {
         highRisk: highRisk(tool.name, tool.scope, ownToolName(tool)),
         // Decided by its time at the latest (else its run asks then), and within a day like any request.
         expiresAt: new Date(Math.min(slot.runAt.getTime(), now().getTime() + APPROVAL_TTL_MS)),
+        // One exact action for one run's time: approving it ahead is for that time only.
+        approveAlwaysOff: "once",
         routineId: slot.routineId,
         runAt: slot.runAt,
         ...(unasked ? { status: "approved" as const, decidedAt: now() } : {}),
@@ -2133,6 +2159,8 @@ export function createToolGateway(deps: {
             ownerRoleId: owner.ownerRoleId,
             expiresAt: new Date(now().getTime() + APPROVAL_TTL_MS),
             approveAlways: remember,
+            // Not offered: why, for the card. A path that asks without a kind for a reason of its own says `once`.
+            approveAlwaysOff: remember ? null : (alwaysOffAt(tool, call.input, authority, level) ?? "once"),
             approvers: asked?.approvers ?? null,
             requestedByUserId: authority ? (authority.personId ?? routineCreatorOf(authority)) : null,
             highRisk: highRisk(tool.name, tool.scope, ownToolName(tool)),

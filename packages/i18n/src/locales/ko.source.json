@@ -14150,6 +14150,36 @@
   "approval.always.undoRoutine": {
     "value": "To undo it, go to the routine's settings."
   },
+  "approval.always.several": {
+    "value": {
+      "one": "Approves this one and the next ones, with any values.",
+      "other": "Approves these {{count}} and the next ones, with any values."
+    }
+  },
+  "approval.always.off.level": {
+    "value": "{{name}} is set to Always ask."
+  },
+  "approval.always.off.mail": {
+    "value": "Email actions ask every time."
+  },
+  "approval.always.off.outside": {
+    "value": "This came from a webhook or an integrated app: this time only."
+  },
+  "approval.always.off.asked": {
+    "value": "{{name}} asked for this on purpose."
+  },
+  "approval.always.off.once": {
+    "value": "This request is for this time only."
+  },
+  "approval.always.off.cover": {
+    "value": "Covering for someone, you approve this time only."
+  },
+  "approval.always.off.named": {
+    "value": "Only {{label}} can always approve this."
+  },
+  "approval.always.off.owner": {
+    "value": "{{name}} changed hands after asking."
+  },
   "approval.valueLine": {
     "value": "{{label}}: {{value}}"
   },

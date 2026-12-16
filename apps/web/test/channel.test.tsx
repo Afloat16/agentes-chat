@@ -343,9 +343,11 @@ describe("Canal", () => {
     if (cardMessage) cardMessage.meta = { ...cardMessage.meta, approvalId: "ap-g1" };
     await open(state);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    // Only the decision for all on the card's foot: no ⋯ there.
+    // The decision for all on the card's foot, then its ⋯ with Aprovar sempre for the kind (ADR 0273, addendum of
+    // 2026-12-16).
     const foot = card.querySelector(".rq__foot") as HTMLElement;
-    expect(foot.querySelector(".ap-more")).toBeNull();
+    expect(foot.lastElementChild?.matches(".ap-more")).toBe(true);
+    expect((await moreItems(foot))[0]?.name).toBe("Aprovar sempre: Painel: Goal upsert");
     const [first] = [...card.querySelectorAll(".rq__items > .rq__item")] as HTMLElement[];
     if (!first) throw new Error("no request");
     await act(async () => fireEvent.click(within(first).getByRole("button", { name: "Ver detalhes" })));

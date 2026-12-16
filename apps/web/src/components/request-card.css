@@ -530,6 +530,11 @@ html:not([data-pointer]) .rq__more:focus-visible {
   max-width: none;
   margin: var(--space-2h) calc(var(--space-2) - var(--rq-x)) 0;
 }
+/* A question's why has no details to open: the whole of it, its lines kept. */
+.rq__why--whole {
+  display: block;
+  white-space: pre-line;
+}
 /*
  * What will happen, drawn as an attachment's cover: edge to edge between hairlines, its start fading at the foot (an
  * email as it will go out).
