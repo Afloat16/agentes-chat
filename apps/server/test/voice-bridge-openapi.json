@@ -516,6 +516,98 @@
         "required": ["speaker", "mediaType", "data"],
         "description": "The latest picture of the screen a person (`speaker`) shares in the call, base64. A spoken answer sees it and keeps nothing; handed-over work keeps it as a file only when it is the speaker's own."
       },
+      "VoiceWhoAnswer": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agents that answer, in order; empty: nobody."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": ["answer", "reason"]
+      },
+      "VoiceWho": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The agent the service expects to answer: the usage row's agent."
+          },
+          "speaker": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "turn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": ["from", "text"]
+            },
+            "maxItems": 8,
+            "description": "What was said before the turn, oldest first."
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["agentId", "name", "role"]
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "description": "The agents in the call, in the order they joined."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          }
+        },
+        "required": ["callId", "agentId", "speaker", "turn", "recent", "agents", "people"]
+      },
       "VoicePosted": {
         "type": "object",
         "properties": {
@@ -648,7 +740,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -736,7 +828,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -815,7 +907,86 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/who": {
+      "post": {
+        "tags": ["Voice"],
+        "summary": "Which agents answer a person's turn, in order",
+        "description": "The model `VOICE_WHO_MODEL` names reads the turn, what was said before it and who is in the call. Recorded as router usage. Answers 409 (`call.who_failed`) when it can't answer in time: nobody answers that turn.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceWho"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceWhoAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bridge token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`call.agent_not_in`, `call.speaker`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such call (`call.not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -893,7 +1064,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -971,7 +1142,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
             "content": {
               "application/json": {
                 "schema": {

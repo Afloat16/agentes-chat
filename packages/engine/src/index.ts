@@ -70,6 +70,7 @@ export * from "./calls/calls";
 export * from "./calls/recap";
 export * from "./calls/tools";
 export * from "./calls/types";
+export * from "./calls/who";
 export * from "./cancel";
 export * from "./capabilities";
 export * from "./card-via";

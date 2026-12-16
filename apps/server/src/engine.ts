@@ -991,6 +991,8 @@ export function buildEngine(o: EngineOptions) {
         voice: adapters.voice,
         gateway,
         replyModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
+        judge: context.judge,
+        whoModel: config.VOICE_WHO_MODEL ?? "reply",
         recapModel: (orgId) => resolveSummaryModel(context, orgId),
         files: artifacts,
         ...(config.VOICE_REPLY_URL &&

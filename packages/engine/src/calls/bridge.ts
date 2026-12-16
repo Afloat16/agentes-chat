@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { ModelMessage } from "@agenteschat/providers";
+import { modelInfo } from "@agenteschat/providers";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
 import { isConfidential, stubOf } from "../confidential";
@@ -9,6 +10,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { publishMessageCreated } from "../events";
 import { clockOf } from "../format";
 import type { ModelGateway, ServerModel } from "../gateway";
+import type { Judge } from "../judge";
 import { readableBody } from "../message-preview";
 import { insertMessage, messageView } from "../messages";
 import { enqueue } from "../outbox";
@@ -27,6 +29,18 @@ import {
   setCallMedia,
 } from "./calls";
 import type { VoiceEvent } from "./types";
+import {
+  parseWho,
+  WHO_KIND,
+  WHO_MAX_TOKENS,
+  WHO_SYSTEM,
+  WHO_TIMEOUT_MS,
+  type WhoInput,
+  type WhoModel,
+  whoAnswer,
+  whoPrompt,
+  whoQuestion,
+} from "./who";
 
 const {
   calls,
@@ -50,6 +64,10 @@ export interface BridgeDeps extends CallsDeps {
   serverModel?: ServerModel;
   /** Where a person's shared screen handed over with work is kept, as a file in the call's conversation. */
   files?: ArtifactDeps;
+  /** The router's judge: who answers each person's turn when `whoModel` is `router`. */
+  judge?: Pick<Judge, "ask">;
+  /** Which model decides who answers each person's turn (`voiceWho`, `VOICE_WHO_MODEL`); absent: `reply`. */
+  whoModel?: WhoModel;
 }
 
 /**
@@ -497,6 +515,75 @@ export function withScreen(messages: ModelMessage[], screen: VoiceScreen & { nam
       ],
     },
   ];
+}
+
+/**
+ * Who answers a person's turn (`who.ts`), by the model `whoModel` names: the calls' reply model (the server's
+ * `VOICE_REPLY_*` one, else the workspace's small model) through the Model Gateway, or the router's calibrated judge.
+ * Either is recorded as `router` usage with the workspace and `agentId` (the agent the service expects to answer),
+ * within the workspace's standing. No answer within `WHO_TIMEOUT_MS` is a conflict, and nobody answers the turn.
+ * `signal`: the service gave up on the answer (it hung up), so the model call stops and bills no more.
+ */
+export async function voiceWho(
+  deps: BridgeDeps,
+  input: WhoInput & { callId: string; agentId: string; signal?: AbortSignal },
+) {
+  const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  // No key, a timeout, the platform cap: expected, and answered as a conflict, not logged as a server error.
+  const failed = (error: unknown): never => {
+    throw new ConflictError(`No answer on who answers: ${(error as Error)?.message ?? error}`, "call.who_failed");
+  };
+  if ((deps.whoModel ?? "reply") === "reply") {
+    const server = deps.serverModel;
+    const model = server?.model ?? (await deps.replyModel(call.orgId));
+    if (!model) throw new ConflictError("This workspace has no model to decide with", "call.who_off");
+    const { call: roster, turn, keys } = whoPrompt(input);
+    const result = await deps.gateway
+      .complete({
+        orgId: call.orgId,
+        agentId: input.agentId,
+        kind: "router",
+        model,
+        ...(server ? { server } : {}),
+        effort: "none",
+        system: WHO_SYSTEM,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: roster, cache: true },
+              { type: "text", text: turn },
+            ],
+          },
+        ],
+        // A workspace model that can't turn thinking off thinks before the JSON: room for that, as the judge has.
+        maxTokens: server || modelInfo(model)?.leastThinking === "off" ? WHO_MAX_TOKENS : 2048,
+        signal: input.signal
+          ? AbortSignal.any([AbortSignal.timeout(WHO_TIMEOUT_MS), input.signal])
+          : AbortSignal.timeout(WHO_TIMEOUT_MS),
+      })
+      .catch(failed);
+    const answer = parseWho(result.text, keys);
+    return { answer, reason: `reply ${answer.length}` };
+  }
+  if (!deps.judge) throw new ConflictError("No judge for calls on this server", "call.who_off");
+  const { state, questions, keys } = whoQuestion(input);
+  const answers = await deps.judge
+    .ask({
+      orgId: call.orgId,
+      agentId: input.agentId,
+      kind: WHO_KIND,
+      state,
+      questions,
+      calibrated: true,
+      timeoutMs: WHO_TIMEOUT_MS,
+    })
+    .catch(failed);
+  return whoAnswer(
+    answers.to,
+    keys,
+    input.agents.map((a) => a.agentId),
+  );
 }
 
 /**

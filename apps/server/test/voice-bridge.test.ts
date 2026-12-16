@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createFakeVoiceService } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
-import { forgetVoiceConfig, SURFACE_PREFIX } from "@agenteschat/engine";
+import { forgetVoiceConfig, type JudgeRequest, SURFACE_PREFIX, WHO_KIND } from "@agenteschat/engine";
 import type { ModelRequest } from "@agenteschat/providers";
 import { createLogger } from "../src/logger";
 import { OPERATOR_API_PREFIX, operatorFetch } from "../src/operator/app";
@@ -22,16 +22,35 @@ const ENV = {
   VOICE_SERVICE_URL: "http://voice.example.com:7890",
   VOICE_SERVICE_TOKEN: "voice-service-test-token-".padEnd(48, "v"),
   VOICE_BRIDGE_TOKEN: VOICE,
+  // The router's calibrated judge decides here; the default, the calls' reply model, is covered in the engine's tests.
+  VOICE_WHO_MODEL: "router",
 };
 
 let t: TestServer;
 let owner: Browser;
 let org: Awaited<ReturnType<typeof seedOrg>>;
 let callId = "";
+const whoAsked: JudgeRequest[] = [];
+/** The fake router judge for calls: its pick by the turn's text. */
+const WHO_PICKS: Record<string, string> = {
+  "Tá, Dev, você consegue compartilhar a tela aí?": "Dev",
+  "o Dev me mandou mensagem no privado": "nobody",
+  "Bom dia, pessoal!": "everyone",
+};
 
 beforeAll(async () => {
   forgetVoiceConfig();
-  t = await createTestServer({ env: ENV, voice: createFakeVoiceService() });
+  t = await createTestServer({
+    env: ENV,
+    voice: createFakeVoiceService(),
+    judge: (kind, _id, state, _q, request) => {
+      if (kind !== WHO_KIND) return undefined;
+      whoAsked.push(request);
+      const turn = String(state.turn);
+      if (turn === "slow") throw new Error("no answer in time");
+      return WHO_PICKS[turn];
+    },
+  });
   owner = browser(t);
   await signUp(owner, "owner@example.com");
   org = await seedOrg(owner);
@@ -355,6 +374,45 @@ test("work handed over keeps the speaker's own shared screen as their file on th
     .from(schema.messages)
     .where(eq(schema.messages.id, ((await other.json()) as { messageId: string }).messageId));
   expect((n?.meta as { handOffFiles?: unknown } | undefined)?.handOffFiles).toBeUndefined();
+});
+
+test("who answers a turn: the router's judge, when chosen, picks among the agents in the call, everyone or nobody", async () => {
+  const other = crypto.randomUUID();
+  const who = (turn: string, agentId = org.agentId) =>
+    call(`${VOICE_PREFIX}/who`, VOICE, {
+      json: {
+        callId,
+        agentId,
+        speaker: "Walter Demo",
+        turn,
+        recent: [{ from: "Dev", text: "Pronto." }],
+        // An older service still sends when each agent last spoke: ignored.
+        agents: [
+          { agentId: org.agentId, name: "Dev", role: "Engineer", lastSpokeS: 3, lastSpokeTo: "Walter Demo" },
+          { agentId: other, name: "Ops", role: "", lastSpokeS: null, lastSpokeTo: null },
+        ],
+        people: ["Walter Demo"],
+      },
+    });
+  const answer = async (turn: string) => ((await (await who(turn)).json()) as { answer: string[] }).answer;
+  expect(await answer("Tá, Dev, você consegue compartilhar a tela aí?")).toEqual([org.agentId]);
+  expect(await answer("o Dev me mandou mensagem no privado")).toEqual([]);
+  expect(await answer("Bom dia, pessoal!")).toEqual([org.agentId, other]);
+  expect(t.engine.calls?.whoModel).toBe("router");
+  // The router's calibrated judge decides, for the workspace and the agent expected to answer, and waits up to 1.4 s.
+  expect(whoAsked[0]).toMatchObject({
+    kind: WHO_KIND,
+    orgId: org.orgId,
+    agentId: org.agentId,
+    calibrated: true,
+    timeoutMs: 1400,
+  });
+  expect(whoAsked[0]?.state).toMatchObject({ turn: "Tá, Dev, você consegue compartilhar a tela aí?" });
+  // No answer in time: a conflict, and nobody answers the turn.
+  const slow = await who("slow");
+  expect(slow.status).toBe(409);
+  expect(((await slow.json()) as { error: { code: string } }).error.code).toBe("call.who_failed");
+  expect((await who("Bom dia, pessoal!", other)).status).toBe(403);
 });
 
 test("the OpenAPI document is the committed contract", async () => {
