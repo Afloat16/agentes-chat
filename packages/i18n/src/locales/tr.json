@@ -343,6 +343,11 @@
       "desc": "Açık veya özel.",
       "short": "kanal oluşturma"
     },
+    "record_calls": {
+      "title": "Aramaları kaydet",
+      "desc": "Bir aramanın kaydını başlatıp durdurun. Aramadaki herkese haber verilir ve video sohbette kaydedilir.",
+      "short": "aramaları kaydetme"
+    },
     "mention_everyone": {
       "title": "Herkesi anma",
       "desc": "Bir kanaldaki herkese, kişilere ve ajanlara @herkes ile haber verme.",
@@ -21155,6 +21160,7 @@
       "no_reply_cap": "#{{channel}} kanalındaki mesajların bugün yanıt almadı. Kanal, kimsenin adıyla istemediği yanıtlar için saatlik sınırına ulaştı. Yanıt almak için {{agent}} adını an.",
       "no_reply_not_needed": "#{{channel}} kanalındaki mesajların bugün yanıt almadı. Bir ajana ihtiyaç duymuyor gibi göründüler, bu yüzden {{agent}} yanıt vermedi. Yanıt almak için {{agent}} adını an.",
       "call_recap": "Arama özeti: {{name}}",
+      "call_recording": "Arama kaydı: {{name}}",
       "call_voice_capped": "Bu ayın ses süresi doldu. Bu aramadaki ajanlar dinlemeye, not almaya ve burada sohbette yanıt vermeye devam ediyor. Ses {{date}} tarihinde geri gelir.",
       "lodi_slowed": "Günlük özetlerin sana yardımcı olmadığını fark ettim, bu yüzden daha seyrek yazacağım. Sana ihtiyaç duyan bir şey olursa yine aynı gün söylerim.",
       "weekly_check_stopped": "Haftalık kontrol rutinini durdurdum. Cuma günleri gönderdiğim haftalık kart bunu zaten karşılıyor, rakamlar doğrudan kayıtlardan geliyor. Rutini geri istersen bana söyle.",

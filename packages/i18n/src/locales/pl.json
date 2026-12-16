@@ -369,6 +369,11 @@
       "desc": "Otwartych lub prywatnych.",
       "short": "tworzenie kanałów"
     },
+    "record_calls": {
+      "title": "Nagrywanie rozmów",
+      "desc": "Rozpoczynanie i zatrzymywanie nagrania rozmowy. Wszyscy w rozmowie dostają powiadomienie, a wideo zostaje zapisane w konwersacji.",
+      "short": "nagrywać rozmowy"
+    },
     "mention_everyone": {
       "title": "Wzmianka o wszystkich",
       "desc": "Pisanie @wszyscy, żeby powiadomić wszystkich na kanale, osoby i agentów.",
@@ -22555,6 +22560,7 @@
       "no_reply_cap": "Twoje wiadomości na #{{channel}} nie dostały dziś odpowiedzi. Kanał osiągnął godzinny limit odpowiedzi, o które nikt nie poprosił z imienia. Wspomnij {{agent}}, aby dostać odpowiedź.",
       "no_reply_not_needed": "Twoje wiadomości na #{{channel}} nie dostały dziś odpowiedzi. Wyglądały na niewymagające agenta, więc {{agent}} nie odpowiedział. Wspomnij {{agent}}, aby dostać odpowiedź.",
       "call_recap": "Podsumowanie rozmowy: {{name}}",
+      "call_recording": "Nagranie rozmowy: {{name}}",
       "call_voice_capped": "Czas głosu na ten miesiąc się skończył. Agenci w tej rozmowie nadal słuchają, robią notatki i odpowiadają tutaj na czacie. Głos wróci {{date}}.",
       "lodi_slowed": "Zauważyłem, że codzienne podsumowania ci nie pomagają, więc będę pisać rzadziej. Gdy coś będzie wymagać twojej uwagi, dam ci znać tego samego dnia.",
       "weekly_check_stopped": "Zatrzymałem twoją rutynę cotygodniowego przeglądu. Karta tygodniowa, którą wysyłam w piątki, już to obejmuje, z liczbami wziętymi prosto z danych. Poproś mnie, jeśli chcesz ją przywrócić.",

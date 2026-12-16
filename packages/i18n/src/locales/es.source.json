@@ -866,6 +866,15 @@
   "permissions.create_channels.short": {
     "value": "create channels"
   },
+  "permissions.record_calls.title": {
+    "value": "Record calls"
+  },
+  "permissions.record_calls.desc": {
+    "value": "Start and stop a call's recording. Everyone in the call is told, and the video is saved in its conversation."
+  },
+  "permissions.record_calls.short": {
+    "value": "record calls"
+  },
   "permissions.mention_everyone.title": {
     "value": "Mention everyone"
   },
@@ -52047,6 +52056,9 @@
   },
   "chat.body.call_recap": {
     "value": "Call recap: {{name}}"
+  },
+  "chat.body.call_recording": {
+    "value": "Call recording: {{name}}"
   },
   "chat.body.call_voice_capped": {
     "value": "Voice time for this month is used up. Agents in this call still listen, take notes and answer here in the chat. Voice comes back on {{date}}."
