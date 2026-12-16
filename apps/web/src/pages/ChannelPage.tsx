@@ -5952,7 +5952,13 @@ export const TimelineMessage = memo(function TimelineMessage({
               ) : (
                 usageWait && !usageWait.canceled && !usageWait.ended && <UsageWaitCancel message={m} wait={usageWait} />
               )}
-              {question && <QuestionCard question={question} asker={helping ? name : undefined} />}
+              {question && (
+                <QuestionCard
+                  question={question}
+                  asker={helping ? name : undefined}
+                  why={typeof meta.why === "string" ? meta.why : undefined}
+                />
+              )}
               {secretRequest &&
                 (secretRequest.items ? (
                   <SecretItemsCard request={secretRequest} runId={m.agentRunId} />

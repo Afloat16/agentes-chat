@@ -579,3 +579,17 @@ describe("no colored bar at a left edge: quotes and plates on the scale's corner
     }
   });
 });
+
+describe("a question's why", () => {
+  test("its row and the dock hand the card the agent's why, which stands under the question while it waits", () => {
+    const why = 'why={typeof meta?.why === "string" ? meta.why : undefined}';
+    expect(source("MessageRow.tsx")).toContain(why);
+    expect(source("AskDock.tsx")).toContain(why);
+    const cards = source("cards.tsx");
+    const question = cards.slice(
+      cards.indexOf("export function QuestionCard("),
+      cards.indexOf("export interface AskOption"),
+    );
+    expect(question.match(/notice=\{reason\}/g)?.length).toBe(2);
+  });
+});

@@ -89,8 +89,9 @@ import {
   WHERE_MARK,
   WhereLine,
 } from "./asks";
-import { markName, threadFaces } from "./logic";
+import { markName, parseInline, threadFaces } from "./logic";
 import { useCardWell, useMessageCardCorners, useRhythm } from "./look";
+import { Spans } from "./MessageSpans";
 import { useRowDirectory, useRowMeId, useRowRoles } from "./row-data";
 import { WaitMark } from "./WaitMark";
 
@@ -604,9 +605,10 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
  * answer" under them, a line of words, for a free answer; with no choices, just Answer. Once answered, the same card,
  * the question still its words, and the answer where the choices were. Anyone in the conversation may answer, unless
  * it is for one person: then everyone else reads who it waits for, and nothing to press. A location request is a
- * question of its own kind (`LocationCard`).
+ * question of its own kind (`LocationCard`). While it waits, the agent's `why` (`meta.why`) stands whole under the
+ * question, as the web's: what it found, or what it asks about, may be there alone.
  */
-export function QuestionCard({ question, asker }: { question: AgentQuestion; asker?: string }) {
+export function QuestionCard({ question, asker, why }: { question: AgentQuestion; asker?: string; why?: string }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const orgId = useOrgId();
@@ -652,6 +654,11 @@ export function QuestionCard({ question, asker }: { question: AgentQuestion; ask
       .finally(() => setSkipping(false));
   };
   const busy = picking !== null || skipping;
+  const reason = why?.trim() ? (
+    <Text variant="footnote" tone="muted">
+      <Spans inline={parseInline(why)} />
+    </Text>
+  ) : null;
 
   // Answered, or closed with no answer: the same card, the question still its words, and who answered what where
   // the choices were.
@@ -703,6 +710,7 @@ export function QuestionCard({ question, asker }: { question: AgentQuestion; ask
         agentId={q.agentId}
         waitsFor={t("ask.waitingFor", { name: person })}
         lead={q.text}
+        notice={reason}
       />
     );
   }
@@ -714,6 +722,7 @@ export function QuestionCard({ question, asker }: { question: AgentQuestion; ask
       asker={asker}
       waitsFor="you"
       lead={q.text}
+      notice={reason}
       // Its answers, then "Another answer" their last line (a free answer in a sheet), as the web's.
       body={
         choices.length > 0 ? (
