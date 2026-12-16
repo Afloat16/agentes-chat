@@ -236,4 +236,8 @@
     opacity: 1;
     color: var(--muted);
   }
+  /* No plate here, so nothing to pad on its far side: the words keep that room (two lines at 320, not three). */
+  .rq-stub--bubbles {
+    padding-inline-end: 0;
+  }
 }
