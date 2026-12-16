@@ -76,3 +76,6 @@ held by `test/features/message-hold.test.ts`.
   module shows the words as plain text to select, without Quote.
 - What the view draws is worked out in `features/chat/select-words.ts`, held by `test/features/select-text.test.ts`.
   The web selects a message's words in place, as a browser does, so it has no twin of this.
+- The sheet takes the height the words measure as it opens. On Android `@lodev09/react-native-true-sheet` 4.1.0 lost
+  a content height that arrived while the sheet slid in, and opened short; a patch reads it again once presented, as
+  4.2 does (`patches/@lodev09%2Freact-native-true-sheet@4.1.0.patch`). Drop it when the app moves to 4.2.

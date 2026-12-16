@@ -20,6 +20,7 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import expo.modules.kotlin.AppContext
@@ -113,6 +114,20 @@ private class ParagraphLineSpan(private val height: Int, private val gap: Int) :
   }
 }
 
+/**
+ * The words' text view. The system arms its selection (the hold on a word, the handles) when it makes the text's
+ * layout in a window, and this one's is made before: the words are measured as they arrive, so the sheet knows their
+ * height before it opens. Once in a window, the layout is made again; kept from before, the words never selected
+ * ("TextView does not support text selection").
+ */
+private class WordsText(context: Context) : TextView(context) {
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    // Of a fixed width and laid out, a text takes its new layout at once (`checkForRelayout`), and the selection with it.
+    setText(text, BufferType.SPANNABLE)
+  }
+}
+
 class SelectableWordsView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onQuote by EventDispatcher()
   private val onHeight by EventDispatcher()
@@ -123,7 +138,7 @@ class SelectableWordsView(context: Context, appContext: AppContext) : ExpoView(c
   private var saidWidth = -1
   private var saidHeight = -1
 
-  private val words = TextView(context).apply {
+  private val words = WordsText(context).apply {
     setTextIsSelectable(true)
     includeFontPadding = false
     setPadding(0, 0, 0, 0)
@@ -157,7 +172,8 @@ class SelectableWordsView(context: Context, appContext: AppContext) : ExpoView(c
 
       override fun onDestroyActionMode(mode: ActionMode) {}
     }
-    addView(words)
+    // As wide as the view: a fixed width is what lets the words take a new layout at once (`WordsText`).
+    addView(words, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
   }
 
   fun setContent(json: String) {
