@@ -254,6 +254,7 @@ jobs:
             echo "::error::The CWS_SERVICE_ACCOUNT_JSON secret is missing from the chrome-web-store environment"
             exit 1
           fi
+          echo "::add-mask::$PUBLISHER"
           ITEM_URL="https://chromewebstore.googleapis.com/v2/publishers/$PUBLISHER/items/$ITEM"
           UPLOAD_URL="https://chromewebstore.googleapis.com/upload/v2/publishers/$PUBLISHER/items/$ITEM:upload"
 
@@ -276,7 +277,8 @@ jobs:
 
           # The store refuses a version that isn't higher than the last one uploaded: the version job's bump is that.
           UPLOAD=$(curl -sS --fail-with-body -X POST -H "$AUTH" -T "out/agentes-chat-chromium-$VERSION.zip" "$UPLOAD_URL")
-          echo "$UPLOAD"
+          # Only the fields that say how it went: the full answers name the publisher, and this repository's logs are public.
+          jq '{uploadState, crxVersion}' <<< "$UPLOAD"
           STATE=$(jq -r .uploadState <<< "$UPLOAD")
           for _ in $(seq 1 30); do
             [ "$STATE" = IN_PROGRESS ] || break
@@ -290,6 +292,6 @@ jobs:
 
           # Submitted for review, published as soon as it is approved.
           curl -sS --fail-with-body -X POST -H "$AUTH" -H "content-type: application/json" \
-            -d '{"publishType": "DEFAULT_PUBLISH"}' "$ITEM_URL:publish" | tee publish.json
-          echo
+            -d '{"publishType": "DEFAULT_PUBLISH"}' "$ITEM_URL:publish" > publish.json
+          jq '{state, warningInfo}' publish.json
           echo "Chrome Web Store: $VERSION submitted, $(jq -r '.state // "state unknown"' publish.json)" >> "$GITHUB_STEP_SUMMARY"
