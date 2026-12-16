@@ -257,9 +257,14 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* It scrolls sideways, so it runs out over the stage's padding to its edges, its own padding keeping the first tile on
+   the stage's line. */
 .call-stage__strip {
   display: flex;
   gap: var(--space-2);
+  margin-inline: calc(-1 * var(--space-4));
+  padding-inline: var(--space-4);
+  scroll-padding-inline: var(--space-4);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;

@@ -14,7 +14,6 @@ import {
   type OrgSummary,
   RECORDER_STOP,
   type RecorderClient,
-  type RecorderHandle,
   type RecorderSession,
   rolesQuery,
 } from "@agenteschat/client";
@@ -26,16 +25,8 @@ import { CallsContext, type CallsValue } from "@/calls/CallProvider";
 import { CallClock, CallStage } from "@/calls/CallStage";
 import { type CallMedia, CallMediaContext, type CallMediaStatus } from "@/calls/media";
 import { OrgProvider } from "@/components/org-context";
+import { recorderHandle } from "./handle";
 import "./recording-view.css";
-
-declare global {
-  interface Window {
-    __agentesRecorder?: RecorderHandle;
-  }
-}
-
-/** The recorder's own handle on this page, if the page is the recording view. */
-export const recorderHandle = () => (typeof window === "undefined" ? undefined : window.__agentesRecorder);
 
 /** Reads that never go stale and never retry: the view lives on what the session seeded and its events bring. */
 export function recorderQueryClient() {

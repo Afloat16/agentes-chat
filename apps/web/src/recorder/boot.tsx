@@ -6,11 +6,8 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { CallMediaContext, connectRoomMedia } from "@/calls/media";
 import { DEFAULT_LOCALE, loadI18n } from "@/i18n";
-import { RecordingViewRoot, recorderHandle, recorderQueryClient } from "./RecordingView";
-
-/** The page the recorder opens (`/record/<callId>`), with its token put on the window before the app loaded. */
-export const onRecordingView = () =>
-  window.location.pathname.startsWith("/record/") && typeof recorderHandle()?.token === "string";
+import { recorderHandle } from "./handle";
+import { RecordingViewRoot, recorderQueryClient } from "./RecordingView";
 
 /**
  * Draws the recording view in #root and starts nothing else of the app: no session cookie, router, socket, version
