@@ -397,6 +397,7 @@
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   column-gap: var(--space-2);
 }
 
