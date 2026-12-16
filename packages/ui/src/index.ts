@@ -161,7 +161,6 @@ export {
   Composer,
   type ComposerCommand,
   type ComposerCommands,
-  ComposerFile,
   type ComposerFormatLabels,
   type ComposerMentions,
   type ComposerProps,
@@ -172,6 +171,7 @@ export {
   linkQuery,
   mentionQuery,
 } from "./components/Composer";
+export { ComposerFile, type ComposerFileProps, ComposerFiles } from "./components/ComposerFile";
 export {
   ComputerIcon,
   type ComputerKind,

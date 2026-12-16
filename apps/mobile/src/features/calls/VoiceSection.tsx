@@ -1,5 +1,6 @@
 import type { Agent } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
+import { listedVoiceId } from "@agenteschat/client/lib/call-card";
 import { cameraSceneName } from "@agenteschat/client/lib/camera";
 import { CAMERA_KINDS, CAMERA_SCENES, cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
@@ -54,7 +55,8 @@ export function VoiceSection({ agent }: { agent: Agent }) {
   const editable = managesAgent(agent);
   const now = voiceOf(agent);
   const look = set.isPending ? (set.variables?.callLook ?? now.look) : now.look;
-  const label = voiceLabels(voices.data ?? []).find((v) => v.id === (set.variables?.voiceId ?? now.voiceId));
+  const current = listedVoiceId(voices.data ?? [], set.variables?.voiceId ?? now.voiceId);
+  const label = voiceLabels(voices.data ?? []).find((v) => v.id === current);
   const pickLook = () =>
     void pickOne({
       title: t("mobile.phoneCall.voice.reacts"),
@@ -113,7 +115,10 @@ export function VoicePickScreen({ agentId }: { agentId: string }) {
     [],
   );
   const title = t("mobile.phoneCall.voice.pickTitle", { name: agent?.name ?? "" });
-  const chosen = set.isPending ? (set.variables?.voiceId ?? null) : agent ? voiceOf(agent).voiceId : null;
+  const chosen = listedVoiceId(
+    voices.data ?? [],
+    set.isPending ? (set.variables?.voiceId ?? null) : agent ? voiceOf(agent).voiceId : null,
+  );
   const play = async (v: VoiceOption) => {
     if (inCall()) {
       toast({ title: t("mobile.phoneCall.voiceNoteWaits"), icon: "x" });
