@@ -3130,6 +3130,13 @@
       "when": 1797430847821,
       "tag": "0456_call_participant_media",
       "breakpoints": true
+    },
+    {
+      "idx": 462,
+      "version": "7",
+      "when": 1797437770135,
+      "tag": "0462_oauth_client_retired",
+      "breakpoints": true
     }
   ]
 }
