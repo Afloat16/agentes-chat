@@ -420,6 +420,11 @@
       "desc": "创建和修改页面。",
       "short": "编辑 wiki"
     },
+    "record_calls": {
+      "title": "录制通话",
+      "desc": "开始和停止通话录制。通话中的每个人都会收到通知。",
+      "short": "录制通话"
+    },
     "upload_files": {
       "title": "上传文件到 Drive",
       "desc": "也可以删除自己上传的文件。",
@@ -16837,7 +16842,15 @@
       "ended": "此通话已结束。开始新的通话即可再次交谈。",
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
-      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。"
+      "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
+      "notIn": "请先加入通话再录制。",
+      "recording": {
+        "forbidden": "你的角色不能录制通话。管理员可以在角色中允许。",
+        "busy": "现在无法开始录制：正在录制的通话太多。请几分钟后再试。",
+        "storageUnsupported": "录制需要支持直接上传的文件存储。管理员可以在设置的存储中更改。",
+        "storageFull": "这个工作区的文件已没有空间保存录制。请在 Drive 中腾出空间。",
+        "off": "这台服务器没有开启录制。"
+      }
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -25604,7 +25617,41 @@
       "gentle": "温和",
       "bold": "有力"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "录制",
+    "stopRecording": "停止录制",
+    "recording": "正在录制",
+    "recordConfirm": {
+      "title": "录制这次通话？",
+      "body": "通话中的每个人都会收到通知，并看到正在录制。视频会保存在这个对话中。",
+      "record": "录制"
+    },
+    "recordToast": {
+      "youStarted": "你开始了录制",
+      "started": "{{name}} 开始了录制",
+      "youStopped": "你停止了录制",
+      "stopped": "{{name}} 停止了录制",
+      "callEnded": "录制已停止：通话已结束",
+      "maxLength": "录制在 3 小时上限时停止",
+      "noStart": "录制没有开始。请一分钟后再试。",
+      "recorder": "录制已停止：录制时出了问题。按录制可以重新开始。",
+      "disk": "录制已停止：录制服务器空间不足。请几分钟后再试。",
+      "ongoing": "这次通话正在录制"
+    }
+  },
+  "callRecording": {
+    "title": "通话录制",
+    "titleOf": "{{title}} 的录制",
+    "saving": "正在保存录制",
+    "download": "下载",
+    "open": "打开",
+    "failed": {
+      "recorder": "视频保存之前录制就停止了。",
+      "upload": "视频无法上传到这个工作区的文件。",
+      "disk": "视频保存之前录制服务器空间不足。",
+      "storage": "这个工作区的文件存储拒绝了这个视频。",
+      "other": "视频无法保存。"
+    }
   },
   "callRecap": {
     "title": "{{title}} 已结束",
@@ -25623,6 +25670,8 @@
     "due": "截止 {{date}}",
     "writing": "正在撰写总结",
     "failed": "无法撰写总结",
-    "readTranscript": "阅读文字记录"
+    "readTranscript": "阅读文字记录",
+    "recorded": "已录制",
+    "watch": "观看"
   }
 }

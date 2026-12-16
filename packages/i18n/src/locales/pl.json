@@ -459,6 +459,11 @@
       "desc": "Tworzenie i zmiana stron.",
       "short": "edycja wiki"
     },
+    "record_calls": {
+      "title": "Nagrywanie rozmów",
+      "desc": "Rozpoczynanie i zatrzymywanie nagrywania rozmowy. Wszyscy w rozmowie dostają informację.",
+      "short": "nagrywać rozmowy"
+    },
     "upload_files": {
       "title": "Przesyłanie plików na Drive",
       "desc": "I usuwanie tych, które przesłał.",
@@ -18604,7 +18609,15 @@
       "ended": "To połączenie się zakończyło. Rozpocznij nowe, aby znów porozmawiać.",
       "unavailable": "Połączenia nie są teraz włączone w tym workspace. Odśwież, aby zobaczyć, jak wygląda teraz.",
       "agentNotHere": "Do połączenia tej rozmowy dołącza tylko jej własny agent. Dzwoń do innych agentów z ich własnych rozmów.",
-      "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało."
+      "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało.",
+      "notIn": "Najpierw dołącz do rozmowy, żeby ją nagrać.",
+      "recording": {
+        "forbidden": "Twoja rola nie może nagrywać rozmów. Admin może na to pozwolić w sekcji Role.",
+        "busy": "Nie można teraz zacząć nagrywania: nagrywanych jest zbyt wiele rozmów. Spróbuj ponownie za kilka minut.",
+        "storageUnsupported": "Nagrywanie wymaga miejsca na pliki, które przyjmuje bezpośrednie przesyłanie. Admin może to zmienić w Ustawienia, Miejsce na dane.",
+        "storageFull": "W plikach tego workspace nie ma już miejsca na nagranie. Zwolnij trochę miejsca w Drive.",
+        "off": "Nagrywanie nie jest włączone na tym serwerze."
+      }
     },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
@@ -27751,7 +27764,41 @@
       "gentle": "Łagodny",
       "bold": "Wyrazisty"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "Nagraj",
+    "stopRecording": "Zatrzymaj nagrywanie",
+    "recording": "Nagrywanie",
+    "recordConfirm": {
+      "title": "Nagrać tę rozmowę?",
+      "body": "Wszyscy w rozmowie dostaną informację i zobaczą, że trwa nagrywanie. Wideo zostanie zapisane w tej rozmowie.",
+      "record": "Nagraj"
+    },
+    "recordToast": {
+      "youStarted": "Zaczynasz nagrywanie",
+      "started": "{{name}} zaczyna nagrywanie",
+      "youStopped": "Nagrywanie zatrzymane przez ciebie",
+      "stopped": "{{name}} zatrzymuje nagrywanie",
+      "callEnded": "Nagrywanie zatrzymane: rozmowa się zakończyła",
+      "maxLength": "Nagrywanie zatrzymane po osiągnięciu limitu 3 godzin",
+      "noStart": "Nagrywanie się nie zaczęło. Spróbuj ponownie za minutę.",
+      "recorder": "Nagrywanie zatrzymane: wystąpił problem z nagrywaniem. Naciśnij Nagraj, żeby zacząć nowe.",
+      "disk": "Nagrywanie zatrzymane: na serwerze nagrań zabrakło miejsca. Spróbuj ponownie za kilka minut.",
+      "ongoing": "Ta rozmowa jest nagrywana"
+    }
+  },
+  "callRecording": {
+    "title": "Nagranie rozmowy",
+    "titleOf": "Nagranie: {{title}}",
+    "saving": "Zapisywanie nagrania",
+    "download": "Pobierz",
+    "open": "Otwórz",
+    "failed": {
+      "recorder": "Nagrywanie zatrzymało się, zanim wideo zostało zapisane.",
+      "upload": "Nie udało się przesłać wideo do plików tego workspace.",
+      "disk": "Na serwerze nagrań zabrakło miejsca, zanim wideo zostało zapisane.",
+      "storage": "Miejsce na pliki tego workspace odrzuciło wideo.",
+      "other": "Nie udało się zapisać wideo."
+    }
   },
   "callRecap": {
     "title": "Koniec: {{title}}",
@@ -27776,6 +27823,8 @@
     "due": "Termin: {{date}}",
     "writing": "Piszę podsumowanie",
     "failed": "Nie udało się napisać podsumowania",
-    "readTranscript": "Przeczytaj transkrypcję"
+    "readTranscript": "Przeczytaj transkrypcję",
+    "recorded": "Nagrano",
+    "watch": "Obejrzyj"
   }
 }

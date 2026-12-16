@@ -433,6 +433,11 @@
       "desc": "Seiten erstellen und ändern.",
       "short": "Wiki bearbeiten"
     },
+    "record_calls": {
+      "title": "Anrufe aufzeichnen",
+      "desc": "Die Aufzeichnung eines Anrufs starten und stoppen. Alle im Anruf werden informiert.",
+      "short": "Anrufe aufzeichnen"
+    },
     "upload_files": {
       "title": "Dateien in den Drive hochladen",
       "desc": "Und die selbst hochgeladenen löschen.",
@@ -17410,7 +17415,15 @@
       "ended": "Dieser Anruf ist beendet. Starte einen neuen, um wieder zu sprechen.",
       "unavailable": "Anrufe sind in diesem Workspace gerade nicht eingeschaltet. Lade neu, um ihn so zu sehen, wie er jetzt ist.",
       "agentNotHere": "Nur der eigene Agent dieser Unterhaltung kommt in ihren Anruf. Rufe andere Agenten in ihren eigenen Unterhaltungen an.",
-      "agentNotMember": "{{agentName}} ist nicht in diesem Kanal, und nur der Besitzer oder ein Admin kann ihn hinzufügen. Bitte einen von ihnen, ihn zuerst hinzuzufügen."
+      "agentNotMember": "{{agentName}} ist nicht in diesem Kanal, und nur der Besitzer oder ein Admin kann ihn hinzufügen. Bitte einen von ihnen, ihn zuerst hinzuzufügen.",
+      "notIn": "Tritt zuerst dem Anruf bei, um ihn aufzuzeichnen.",
+      "recording": {
+        "forbidden": "Deine Rolle darf keine Anrufe aufzeichnen. Ein Admin kann es unter Rollen erlauben.",
+        "busy": "Die Aufzeichnung kann gerade nicht starten: Zu viele Anrufe werden aufgezeichnet. Versuch es in ein paar Minuten noch einmal.",
+        "storageUnsupported": "Zum Aufzeichnen braucht es einen Dateispeicher, der direkte Uploads annimmt. Ein Admin kann das unter Einstellungen, Speicher ändern.",
+        "storageFull": "In den Dateien dieses Workspace ist kein Platz mehr für eine Aufzeichnung. Mach im Drive etwas Platz frei.",
+        "off": "Die Aufzeichnung ist auf diesem Server nicht eingeschaltet."
+      }
     },
     "surface": {
       "off": "Das Verknüpfen von Chat-Apps wurde ausgeschaltet. Lade neu, um deine Einstellungen im aktuellen Stand zu sehen.",
@@ -26199,7 +26212,41 @@
       "gentle": "Behutsam",
       "bold": "Kräftig"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "Aufzeichnen",
+    "stopRecording": "Aufzeichnung stoppen",
+    "recording": "Aufzeichnung läuft",
+    "recordConfirm": {
+      "title": "Diesen Anruf aufzeichnen?",
+      "body": "Alle im Anruf werden informiert und sehen, dass aufgezeichnet wird. Das Video wird in dieser Unterhaltung gespeichert.",
+      "record": "Aufzeichnen"
+    },
+    "recordToast": {
+      "youStarted": "Du hast die Aufzeichnung gestartet",
+      "started": "{{name}} hat die Aufzeichnung gestartet",
+      "youStopped": "Du hast die Aufzeichnung gestoppt",
+      "stopped": "{{name}} hat die Aufzeichnung gestoppt",
+      "callEnded": "Aufzeichnung gestoppt: Der Anruf ist beendet",
+      "maxLength": "Aufzeichnung beim Limit von 3 Stunden gestoppt",
+      "noStart": "Die Aufzeichnung hat nicht begonnen. Versuch es in einer Minute noch einmal.",
+      "recorder": "Aufzeichnung gestoppt: Beim Aufzeichnen ist ein Problem aufgetreten. Drück auf Aufzeichnen, um eine neue zu starten.",
+      "disk": "Aufzeichnung gestoppt: Der Aufzeichnungsserver hat keinen Platz mehr. Versuch es in ein paar Minuten noch einmal.",
+      "ongoing": "Dieser Anruf wird aufgezeichnet"
+    }
+  },
+  "callRecording": {
+    "title": "Anrufaufzeichnung",
+    "titleOf": "Aufzeichnung von {{title}}",
+    "saving": "Aufzeichnung wird gespeichert",
+    "download": "Herunterladen",
+    "open": "Öffnen",
+    "failed": {
+      "recorder": "Die Aufzeichnung hat gestoppt, bevor das Video gespeichert war.",
+      "upload": "Das Video konnte nicht in die Dateien dieses Workspace hochgeladen werden.",
+      "disk": "Der Aufzeichnungsserver hatte keinen Platz mehr, bevor das Video gespeichert war.",
+      "storage": "Der Dateispeicher dieses Workspace hat das Video abgelehnt.",
+      "other": "Das Video konnte nicht gespeichert werden."
+    }
   },
   "callRecap": {
     "title": "{{title}} ist beendet",
@@ -26220,6 +26267,8 @@
     "due": "Fällig {{date}}",
     "writing": "Zusammenfassung wird geschrieben",
     "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
-    "readTranscript": "Transkript lesen"
+    "readTranscript": "Transkript lesen",
+    "recorded": "Aufgezeichnet",
+    "watch": "Ansehen"
   }
 }

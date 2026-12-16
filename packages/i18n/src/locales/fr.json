@@ -446,6 +446,11 @@
       "desc": "Créer et modifier des pages.",
       "short": "modifier le wiki"
     },
+    "record_calls": {
+      "title": "Enregistrer les appels",
+      "desc": "Lancer et arrêter l'enregistrement d'un appel. Tous les participants sont prévenus.",
+      "short": "enregistrer les appels"
+    },
     "upload_files": {
       "title": "Importer des fichiers dans le Drive",
       "desc": "Et supprimer ceux qu'ils ont importés.",
@@ -17992,7 +17997,15 @@
       "ended": "Cet appel est terminé. Lancez-en un nouveau pour reparler.",
       "unavailable": "Les appels ne sont pas activés dans cet espace de travail pour le moment. Rechargez pour le voir tel qu'il est maintenant.",
       "agentNotHere": "Seul l'agent de cette conversation rejoint son appel. Appelez les autres agents depuis leurs propres conversations.",
-      "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord."
+      "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord.",
+      "notIn": "Rejoins d'abord l'appel pour l'enregistrer.",
+      "recording": {
+        "forbidden": "Ton rôle ne peut pas enregistrer les appels. Un admin peut l'autoriser dans Rôles.",
+        "busy": "L'enregistrement ne peut pas démarrer pour l'instant : trop d'appels sont en cours d'enregistrement. Réessaie dans quelques minutes.",
+        "storageUnsupported": "L'enregistrement a besoin d'un stockage de fichiers qui accepte les envois directs. Un admin peut le changer dans Paramètres, Stockage.",
+        "storageFull": "Il n'y a plus de place dans les fichiers de ce workspace pour un enregistrement. Libère de l'espace dans le Drive.",
+        "off": "L'enregistrement n'est pas activé sur ce serveur."
+      }
     },
     "surface": {
       "off": "La liaison des apps de chat a été désactivée. Rechargez pour voir vos paramètres tels qu'ils sont maintenant.",
@@ -27028,7 +27041,41 @@
       "gentle": "Tendre",
       "bold": "Affirmée"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "Enregistrer",
+    "stopRecording": "Arrêter l'enregistrement",
+    "recording": "Enregistrement",
+    "recordConfirm": {
+      "title": "Enregistrer cet appel ?",
+      "body": "Tous les participants seront prévenus et verront que l'appel est enregistré. La vidéo est gardée dans cette conversation.",
+      "record": "Enregistrer"
+    },
+    "recordToast": {
+      "youStarted": "Tu as lancé l'enregistrement",
+      "started": "{{name}} a lancé l'enregistrement",
+      "youStopped": "Tu as arrêté l'enregistrement",
+      "stopped": "{{name}} a arrêté l'enregistrement",
+      "callEnded": "Enregistrement arrêté : l'appel est terminé",
+      "maxLength": "Enregistrement arrêté à la limite de 3 heures",
+      "noStart": "L'enregistrement n'a pas démarré. Réessaie dans une minute.",
+      "recorder": "Enregistrement arrêté : l'enregistreur a eu un problème. Appuie sur Enregistrer pour en lancer un autre.",
+      "disk": "Enregistrement arrêté : le serveur d'enregistrement n'a plus de place. Réessaie dans quelques minutes.",
+      "ongoing": "Cet appel est enregistré"
+    }
+  },
+  "callRecording": {
+    "title": "Enregistrement de l'appel",
+    "titleOf": "Enregistrement de {{title}}",
+    "saving": "Enregistrement de la vidéo en cours",
+    "download": "Télécharger",
+    "open": "Ouvrir",
+    "failed": {
+      "recorder": "L'enregistreur s'est arrêté avant que la vidéo soit gardée.",
+      "upload": "La vidéo n'a pas pu être envoyée dans les fichiers de ce workspace.",
+      "disk": "Le serveur d'enregistrement n'avait plus de place avant que la vidéo soit gardée.",
+      "storage": "Le stockage de fichiers de ce workspace a refusé la vidéo.",
+      "other": "La vidéo n'a pas pu être gardée."
+    }
   },
   "callRecap": {
     "title": "{{title}} est terminé",
@@ -27051,6 +27098,8 @@
     "due": "Échéance {{date}}",
     "writing": "Rédaction du résumé",
     "failed": "Le résumé n'a pas pu être rédigé",
-    "readTranscript": "Lire la transcription"
+    "readTranscript": "Lire la transcription",
+    "recorded": "Enregistré",
+    "watch": "Regarder"
   }
 }

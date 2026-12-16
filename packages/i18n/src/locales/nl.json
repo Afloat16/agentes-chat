@@ -433,6 +433,11 @@
       "desc": "Pagina's maken en wijzigen.",
       "short": "de wiki bewerken"
     },
+    "record_calls": {
+      "title": "Gesprekken opnemen",
+      "desc": "Een opname van een gesprek starten en stoppen. Iedereen in het gesprek krijgt het te horen.",
+      "short": "gesprekken opnemen"
+    },
     "upload_files": {
       "title": "Bestanden uploaden naar de Drive",
       "desc": "En de bestanden verwijderen die ze zelf uploadden.",
@@ -17474,7 +17479,15 @@
       "ended": "Dit gesprek is beëindigd. Start een nieuw gesprek om weer te praten.",
       "unavailable": "Bellen staat nu niet aan in deze workspace. Laad opnieuw om te zien hoe het er nu voor staat.",
       "agentNotHere": "Alleen de eigen agent van dit gesprek komt in de call. Bel andere agents vanuit hun eigen gesprekken.",
-      "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen."
+      "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen.",
+      "notIn": "Doe eerst mee aan het gesprek om het op te nemen.",
+      "recording": {
+        "forbidden": "Jouw rol kan geen gesprekken opnemen. Een admin kan het toestaan bij Rollen.",
+        "busy": "Opnemen kan nu niet starten: er worden te veel gesprekken opgenomen. Probeer het over een paar minuten opnieuw.",
+        "storageUnsupported": "Opnemen heeft bestandsopslag nodig die directe uploads aanneemt. Een admin kan dat wijzigen bij Instellingen, Opslag.",
+        "storageFull": "Er is geen ruimte meer in de bestanden van deze workspace voor een opname. Maak wat ruimte vrij in de Drive.",
+        "off": "Opnemen staat niet aan op deze server."
+      }
     },
     "surface": {
       "off": "Het koppelen van chat-apps is uitgezet. Laad opnieuw om je instellingen te zien zoals ze nu zijn.",
@@ -26378,7 +26391,41 @@
       "gentle": "Vriendelijk",
       "bold": "Krachtig"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "Opnemen",
+    "stopRecording": "Opname stoppen",
+    "recording": "Opname loopt",
+    "recordConfirm": {
+      "title": "Dit gesprek opnemen?",
+      "body": "Iedereen in het gesprek krijgt het te horen en ziet dat er wordt opgenomen. De video wordt bewaard in dit gesprek.",
+      "record": "Opnemen"
+    },
+    "recordToast": {
+      "youStarted": "Je bent begonnen met opnemen",
+      "started": "{{name}} is begonnen met opnemen",
+      "youStopped": "Je hebt de opname gestopt",
+      "stopped": "{{name}} heeft de opname gestopt",
+      "callEnded": "Opname gestopt: het gesprek is afgelopen",
+      "maxLength": "Opname gestopt bij de limiet van 3 uur",
+      "noStart": "De opname is niet begonnen. Probeer het over een minuut opnieuw.",
+      "recorder": "Opname gestopt: er ging iets mis bij het opnemen. Druk op Opnemen om een nieuwe te starten.",
+      "disk": "Opname gestopt: de opnameserver heeft geen ruimte meer. Probeer het over een paar minuten opnieuw.",
+      "ongoing": "Dit gesprek wordt opgenomen"
+    }
+  },
+  "callRecording": {
+    "title": "Gespreksopname",
+    "titleOf": "Opname van {{title}}",
+    "saving": "Opname wordt bewaard",
+    "download": "Downloaden",
+    "open": "Openen",
+    "failed": {
+      "recorder": "De opname stopte voordat de video was bewaard.",
+      "upload": "De video kon niet worden geüpload naar de bestanden van deze workspace.",
+      "disk": "De opnameserver had geen ruimte meer voordat de video was bewaard.",
+      "storage": "De bestandsopslag van deze workspace heeft de video geweigerd.",
+      "other": "De video kon niet worden bewaard."
+    }
   },
   "callRecap": {
     "title": "{{title}} is afgelopen",
@@ -26399,6 +26446,8 @@
     "due": "Deadline {{date}}",
     "writing": "Samenvatting wordt geschreven",
     "failed": "De samenvatting kon niet worden geschreven",
-    "readTranscript": "Transcript lezen"
+    "readTranscript": "Transcript lezen",
+    "recorded": "Opgenomen",
+    "watch": "Bekijken"
   }
 }

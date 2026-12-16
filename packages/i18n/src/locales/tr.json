@@ -433,6 +433,11 @@
       "desc": "Sayfa oluşturma ve değiştirme.",
       "short": "wiki'yi düzenleme"
     },
+    "record_calls": {
+      "title": "Aramaları kaydet",
+      "desc": "Bir aramanın kaydını başlatıp durdurur. Aramadaki herkese haber verilir.",
+      "short": "aramaları kaydetme"
+    },
     "upload_files": {
       "title": "Drive'a dosya yükleme",
       "desc": "Ve kendi yüklediklerini silme.",
@@ -17335,7 +17340,15 @@
       "ended": "Bu arama bitti. Yeniden konuşmak için yeni bir arama başlatın.",
       "unavailable": "Bu çalışma alanında aramalar şu anda açık değil. Şu anki hâlini görmek için yeniden yükleyin.",
       "agentNotHere": "Bu konuşmanın aramasına yalnızca kendi ajanı katılır. Diğer ajanları kendi konuşmalarından arayın.",
-      "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin."
+      "agentNotMember": "{{agentName}} bu kanalda değil ve onu yalnızca sahibi veya bir yönetici ekleyebilir. Önce eklemesi için birinden rica edin.",
+      "notIn": "Kaydetmek için önce aramaya katıl.",
+      "recording": {
+        "forbidden": "Rolün aramaları kaydedemiyor. Bir yönetici bunu Roller bölümünde açabilir.",
+        "busy": "Kayıt şu anda başlayamıyor: çok fazla arama kaydediliyor. Birkaç dakika sonra tekrar dene.",
+        "storageUnsupported": "Kayıt, doğrudan yüklemeyi kabul eden bir dosya depolaması gerektirir. Bir yönetici bunu Ayarlar, Depolama bölümünden değiştirebilir.",
+        "storageFull": "Bu workspace'in dosyalarında kayıt için yer kalmadı. Drive'da biraz yer aç.",
+        "off": "Bu sunucuda kayıt açık değil."
+      }
     },
     "surface": {
       "off": "Sohbet uygulamalarını bağlama kapatıldı. Ayarlarınızın şu anki halini görmek için sayfayı yenileyin.",
@@ -26116,7 +26129,41 @@
       "gentle": "Nazik",
       "bold": "Güçlü"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "Kaydet",
+    "stopRecording": "Kaydı durdur",
+    "recording": "Kaydediliyor",
+    "recordConfirm": {
+      "title": "Bu arama kaydedilsin mi?",
+      "body": "Aramadaki herkese haber verilir ve kayıt yapıldığını görürler. Video bu konuşmaya kaydedilir.",
+      "record": "Kaydet"
+    },
+    "recordToast": {
+      "youStarted": "Kaydı başlattın",
+      "started": "{{name}} kaydı başlattı",
+      "youStopped": "Kaydı durdurdun",
+      "stopped": "{{name}} kaydı durdurdu",
+      "callEnded": "Kayıt durdu: arama sona erdi",
+      "maxLength": "Kayıt 3 saatlik sınırda durdu",
+      "noStart": "Kayıt başlamadı. Bir dakika sonra tekrar dene.",
+      "recorder": "Kayıt durdu: kayıtta bir sorun oldu. Yenisini başlatmak için Kaydet'e bas.",
+      "disk": "Kayıt durdu: kayıt sunucusunda yer kalmadı. Birkaç dakika sonra tekrar dene.",
+      "ongoing": "Bu arama kaydediliyor"
+    }
+  },
+  "callRecording": {
+    "title": "Arama kaydı",
+    "titleOf": "{{title}} kaydı",
+    "saving": "Kayıt kaydediliyor",
+    "download": "İndir",
+    "open": "Aç",
+    "failed": {
+      "recorder": "Video kaydedilmeden önce kayıt durdu.",
+      "upload": "Video bu workspace'in dosyalarına yüklenemedi.",
+      "disk": "Video kaydedilmeden önce kayıt sunucusunda yer kalmadı.",
+      "storage": "Bu workspace'in dosya depolaması videoyu reddetti.",
+      "other": "Video kaydedilemedi."
+    }
   },
   "callRecap": {
     "title": "{{title}} sona erdi",
@@ -26137,6 +26184,8 @@
     "due": "Son tarih {{date}}",
     "writing": "Özet yazılıyor",
     "failed": "Özet yazılamadı",
-    "readTranscript": "Dökümü oku"
+    "readTranscript": "Dökümü oku",
+    "recorded": "Kaydedildi",
+    "watch": "İzle"
   }
 }

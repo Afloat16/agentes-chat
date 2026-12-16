@@ -1028,6 +1028,15 @@
   "permissions.edit_wiki.short": {
     "value": "edit the wiki"
   },
+  "permissions.record_calls.title": {
+    "value": "Record calls"
+  },
+  "permissions.record_calls.desc": {
+    "value": "Start and stop a call's recording. Everyone in the call is told."
+  },
+  "permissions.record_calls.short": {
+    "value": "record calls"
+  },
   "permissions.upload_files.title": {
     "value": "Upload files to the Drive"
   },
@@ -42423,6 +42432,24 @@
   "errors.call.agentNotMember": {
     "value": "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first."
   },
+  "errors.call.notIn": {
+    "value": "Join the call first to record it."
+  },
+  "errors.call.recording.forbidden": {
+    "value": "Your role can't record calls. An admin can allow it in Roles."
+  },
+  "errors.call.recording.busy": {
+    "value": "Recording can't start right now: too many calls are recording. Try again in a few minutes."
+  },
+  "errors.call.recording.storageUnsupported": {
+    "value": "Recording needs file storage that takes direct uploads. An admin can change it in Settings, Storage."
+  },
+  "errors.call.recording.storageFull": {
+    "value": "There's no room left in this workspace's files for a recording. Free some space in the Drive."
+  },
+  "errors.call.recording.off": {
+    "value": "Recording isn't on for this server."
+  },
   "errors.surface.off": {
     "value": "Linking chat apps was turned off. Reload to see your settings as they are now."
   },
@@ -63760,6 +63787,84 @@
   "call.voiceNumbered": {
     "value": "{{word}} {{n}}"
   },
+  "call.record": {
+    "value": "Record"
+  },
+  "call.stopRecording": {
+    "value": "Stop recording"
+  },
+  "call.recording": {
+    "value": "Recording"
+  },
+  "call.recordConfirm.title": {
+    "value": "Record this call?"
+  },
+  "call.recordConfirm.body": {
+    "value": "Everyone in the call will be notified and see that it's recording. The video is saved in this conversation."
+  },
+  "call.recordConfirm.record": {
+    "value": "Record"
+  },
+  "call.recordToast.youStarted": {
+    "value": "You started recording"
+  },
+  "call.recordToast.started": {
+    "value": "{{name}} started recording"
+  },
+  "call.recordToast.youStopped": {
+    "value": "You stopped recording"
+  },
+  "call.recordToast.stopped": {
+    "value": "{{name}} stopped recording"
+  },
+  "call.recordToast.callEnded": {
+    "value": "Recording stopped: the call ended"
+  },
+  "call.recordToast.maxLength": {
+    "value": "Recording stopped at the 3-hour limit"
+  },
+  "call.recordToast.noStart": {
+    "value": "Recording didn't start. Try again in a minute."
+  },
+  "call.recordToast.recorder": {
+    "value": "Recording stopped: the recorder ran into a problem. Press Record to start a new one."
+  },
+  "call.recordToast.disk": {
+    "value": "Recording stopped: the recording server ran out of room. Try again in a few minutes."
+  },
+  "call.recordToast.ongoing": {
+    "value": "This call is being recorded"
+  },
+  "callRecording.title": {
+    "value": "Call recording"
+  },
+  "callRecording.titleOf": {
+    "value": "Recording of {{title}}"
+  },
+  "callRecording.saving": {
+    "value": "Saving the recording"
+  },
+  "callRecording.download": {
+    "value": "Download"
+  },
+  "callRecording.open": {
+    "value": "Open"
+  },
+  "callRecording.failed.recorder": {
+    "value": "The recorder stopped before the video was saved."
+  },
+  "callRecording.failed.upload": {
+    "value": "The video couldn't be uploaded to this workspace's files."
+  },
+  "callRecording.failed.disk": {
+    "value": "The recording server ran out of room before the video was saved."
+  },
+  "callRecording.failed.storage": {
+    "value": "This workspace's file storage refused the video."
+  },
+  "callRecording.failed.other": {
+    "value": "The video couldn't be saved."
+  },
   "callRecap.title": {
     "value": "{{title}} ended"
   },
@@ -63816,5 +63921,11 @@
   },
   "callRecap.readTranscript": {
     "value": "Read the transcript"
+  },
+  "callRecap.recorded": {
+    "value": "Recorded"
+  },
+  "callRecap.watch": {
+    "value": "Watch"
   }
 }

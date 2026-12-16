@@ -446,6 +446,11 @@
       "desc": "Crear y cambiar páginas.",
       "short": "editar la wiki"
     },
+    "record_calls": {
+      "title": "Grabar llamadas",
+      "desc": "Iniciar y detener la grabación de una llamada. Se avisa a todos los que están en ella.",
+      "short": "grabar llamadas"
+    },
     "upload_files": {
       "title": "Subir archivos al Drive",
       "desc": "Y borrar los que subió.",
@@ -17918,7 +17923,15 @@
       "ended": "Esta llamada terminó. Empieza otra para volver a hablar.",
       "unavailable": "Las llamadas no están activadas en este workspace ahora. Recarga para verlo como está ahora.",
       "agentNotHere": "Solo el agente de esta conversación entra en su llamada. Llama a otros agentes desde sus propias conversaciones.",
-      "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero."
+      "agentNotMember": "{{agentName}} no está en este canal, y solo su dueño o un admin puede añadirlo. Pide a uno de ellos que lo añada primero.",
+      "notIn": "Únete a la llamada antes de grabarla.",
+      "recording": {
+        "forbidden": "Tu rol no puede grabar llamadas. Un admin puede permitirlo en Roles.",
+        "busy": "No se puede empezar a grabar ahora: se están grabando demasiadas llamadas. Vuelve a intentarlo en unos minutos.",
+        "storageUnsupported": "Grabar necesita un almacenamiento de archivos que acepte subidas directas. Un admin puede cambiarlo en Configuración, Almacenamiento.",
+        "storageFull": "No queda espacio en los archivos de este workspace para una grabación. Libera espacio en el Drive.",
+        "off": "La grabación no está activada en este servidor."
+      }
     },
     "surface": {
       "off": "Se desactivó la vinculación de apps de chat. Recarga para ver tu configuración como está ahora.",
@@ -26878,7 +26891,41 @@
       "gentle": "Amable",
       "bold": "Firme y marcada"
     },
-    "voiceNumbered": "{{word}} {{n}}"
+    "voiceNumbered": "{{word}} {{n}}",
+    "record": "Grabar",
+    "stopRecording": "Dejar de grabar",
+    "recording": "Grabando",
+    "recordConfirm": {
+      "title": "¿Grabar esta llamada?",
+      "body": "Se avisará a todos los que están en la llamada y verán que se está grabando. El video se guarda en esta conversación.",
+      "record": "Grabar"
+    },
+    "recordToast": {
+      "youStarted": "Empezaste a grabar",
+      "started": "{{name}} empezó a grabar",
+      "youStopped": "Dejaste de grabar",
+      "stopped": "{{name}} dejó de grabar",
+      "callEnded": "La grabación se detuvo: la llamada terminó",
+      "maxLength": "La grabación se detuvo al llegar al límite de 3 horas",
+      "noStart": "La grabación no empezó. Vuelve a intentarlo en un minuto.",
+      "recorder": "La grabación se detuvo: la grabadora tuvo un problema. Pulsa Grabar para empezar otra.",
+      "disk": "La grabación se detuvo: el servidor de grabación se quedó sin espacio. Vuelve a intentarlo en unos minutos.",
+      "ongoing": "Esta llamada se está grabando"
+    }
+  },
+  "callRecording": {
+    "title": "Grabación de la llamada",
+    "titleOf": "Grabación de {{title}}",
+    "saving": "Guardando la grabación",
+    "download": "Descargar",
+    "open": "Abrir",
+    "failed": {
+      "recorder": "La grabadora se detuvo antes de guardar el video.",
+      "upload": "No se pudo subir el video a los archivos de este workspace.",
+      "disk": "El servidor de grabación se quedó sin espacio antes de guardar el video.",
+      "storage": "El almacenamiento de archivos de este workspace rechazó el video.",
+      "other": "No se pudo guardar el video."
+    }
   },
   "callRecap": {
     "title": "{{title}} terminó",
@@ -26901,6 +26948,8 @@
     "due": "Vence {{date}}",
     "writing": "Escribiendo el resumen",
     "failed": "No se pudo escribir el resumen",
-    "readTranscript": "Leer la transcripción"
+    "readTranscript": "Leer la transcripción",
+    "recorded": "Grabada",
+    "watch": "Ver"
   }
 }
