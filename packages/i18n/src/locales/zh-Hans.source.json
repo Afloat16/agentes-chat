@@ -5940,6 +5940,24 @@
   "agentGroups.delete": {
     "value": "Delete department"
   },
+  "agentGroups.manage": {
+    "value": "Manage departments"
+  },
+  "agentGroups.merge": {
+    "value": "Merge into another"
+  },
+  "agentGroups.mergeTitle": {
+    "value": "Merge the department {{name}}"
+  },
+  "agentGroups.mergeInto": {
+    "value": "Merge into"
+  },
+  "agentGroups.mergeText": {
+    "value": "Its agents and channels move to the department you pick, and {{name}} is deleted."
+  },
+  "agentGroups.mergeAction": {
+    "value": "Merge"
+  },
   "agentGroups.deleteTitle": {
     "value": "Delete the department {{name}}?"
   },
@@ -6944,6 +6962,9 @@
   },
   "team.sectors.nobody": {
     "value": "Nobody"
+  },
+  "team.sectors.sameName": {
+    "value": "Another department has this name."
   },
   "team.sectors.none": {
     "value": "None"
@@ -8708,6 +8729,9 @@
   },
   "rightHand.action.department_delete": {
     "value": "Delete the department <b>{{name}}</b> for good"
+  },
+  "rightHand.action.department_merge": {
+    "value": "Merge the department <b>{{name}}</b> into <b>{{into}}</b>"
   },
   "rightHand.action.duplicate_channel": {
     "value": "Duplicate <b>#{{channel}}</b>, without its messages"
@@ -11168,6 +11192,9 @@
   },
   "agentActions.workspace.changed_department_delete": {
     "value": "Deleted the department <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_department_merge": {
+    "value": "Merged the department <b>{{name}}</b> into <b>{{into}}</b>"
   },
   "agentActions.workspace.changed_duplicate_channel": {
     "value": "Duplicated <b>#{{channel}}</b>"
@@ -43660,6 +43687,12 @@
   },
   "errors.agentGroup.tooMany": {
     "value": "This workspace already has {{max}} departments. Delete one first."
+  },
+  "errors.agentGroup.nameTaken": {
+    "value": "There is already a department called {{name}}."
+  },
+  "errors.agentGroup.mergeSelf": {
+    "value": "Pick another department to merge into."
   },
   "errors.agentGroup.ambiguous": {
     "value": "Two departments are called {{name}}. Rename one of them, then try again."

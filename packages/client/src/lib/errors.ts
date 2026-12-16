@@ -213,6 +213,8 @@ const KNOWN = {
   "agent_group.not_found": "errors.agentGroup.notFound",
   "agent_group.ambiguous": "errors.agentGroup.ambiguous",
   "agent_group.too_many": "errors.agentGroup.tooMany",
+  "agent_group.name_taken": "errors.agentGroup.nameTaken",
+  "agent_group.merge_self": "errors.agentGroup.mergeSelf",
   "thread.context_not_visible": "errors.thread.contextNotVisible",
   "thread.archived": "errors.thread.archived",
   "thread.has_replies": "errors.thread.hasReplies",

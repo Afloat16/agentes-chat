@@ -580,6 +580,7 @@ const LODI: Record<string, string> = {
   "POST /agent-groups": `${ACTION}department`,
   "PATCH /agent-groups/:groupId": `${ACTION}department`,
   "DELETE /agent-groups/:groupId": `${ACTION}department`,
+  "POST /agent-groups/:groupId/merge": `${ACTION}department`,
   // Channels and threads
   "POST /channels": "create_channel",
   "PATCH /channels/:channelId": `${ACTION}update_channel`,

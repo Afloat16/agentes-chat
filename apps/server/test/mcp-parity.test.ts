@@ -45,6 +45,7 @@ const COVERED: Record<string, string> = {
   "POST /agent-groups": "agent_lifecycle.department_create",
   "DELETE /agent-groups/:groupId": "agent_lifecycle.department_delete",
   "PATCH /agent-groups/:groupId": "agent_lifecycle.department_rename",
+  "POST /agent-groups/:groupId/merge": "agent_lifecycle.department_merge",
   "DELETE /context-items/:itemId": "agent_lifecycle.memory_delete",
   "PATCH /context-items/:itemId": "agent_lifecycle.memory_edit",
   "PATCH /memories/:memoryId": "agent_lifecycle.memory_edit",
