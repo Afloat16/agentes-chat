@@ -283,7 +283,7 @@ test("a screen shared, kept and stopped keeps each answer's cached request a pre
   }
 });
 
-test("work handed over keeps the speaker's own shared screen as a file on their message, never another's", async () => {
+test("work handed over keeps the speaker's own shared screen as their file on the ask, never another's", async () => {
   const userId = await myId();
   const own = await call(`${VOICE_PREFIX}/handoff`, VOICE, {
     json: {
@@ -299,7 +299,7 @@ test("work handed over keeps the speaker's own shared screen as a file on their 
     .select()
     .from(schema.messages)
     .where(eq(schema.messages.id, ((await own.json()) as { messageId: string }).messageId));
-  const files = (m?.meta as { artifacts?: { id: string }[] } | undefined)?.artifacts ?? [];
+  const files = (m?.meta as { handOffFiles?: { id: string }[] } | undefined)?.handOffFiles ?? [];
   expect(files).toHaveLength(1);
   const [file] = await t.db
     .select()
@@ -319,7 +319,7 @@ test("work handed over keeps the speaker's own shared screen as a file on their 
     .select()
     .from(schema.messages)
     .where(eq(schema.messages.id, ((await other.json()) as { messageId: string }).messageId));
-  expect((n?.meta as { artifacts?: unknown } | undefined)?.artifacts).toBeUndefined();
+  expect((n?.meta as { handOffFiles?: unknown } | undefined)?.handOffFiles).toBeUndefined();
 });
 
 test("the OpenAPI document is the committed contract", async () => {

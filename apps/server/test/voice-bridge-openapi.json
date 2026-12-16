@@ -337,6 +337,14 @@
             },
             "maxItems": 200
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 200
+          },
           "recentChat": {
             "type": "array",
             "items": {
@@ -361,7 +369,7 @@
             "maxItems": 20
           }
         },
-        "required": ["call", "agent", "org", "roster", "recentChat"]
+        "required": ["call", "agent", "org", "roster", "names", "recentChat"]
       },
       "VoiceReply": {
         "type": "object",
@@ -460,7 +468,13 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 4000
+            "maxLength": 4000,
+            "description": "What the person said."
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "What the voice took it to mean, in one sentence."
           },
           "screen": {
             "$ref": "#/components/schemas/VoiceScreen"
@@ -740,7 +754,7 @@
     "/handoff": {
       "post": {
         "tags": ["Voice"],
-        "summary": "Real work asked for out loud: posted as the person who said it, naming the agent",
+        "summary": "Real work asked for out loud: the agent's own run in the call's conversation, for the person who said it, its answer spoken when it ends",
         "requestBody": {
           "required": true,
           "content": {
