@@ -174,7 +174,9 @@ describe("Aprovar sempre on a request", () => {
       const state = withComposio();
       const [first] = state.approvals;
       if (!first) throw new Error("no approval");
-      first.approveAlwaysOff = off;
+      // Always asking is Ada's level now: the server reads it there, not on the request.
+      if (off === "level") Object.assign(state.agents.find((a) => a.id === ADA_ID) ?? {}, { approvalsLevel: "always" });
+      else first.approveAlwaysOff = off;
       await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
       await settle(4);
       const card = screen().getByRole("group", { name: "Pedido de aprovação" });
@@ -184,6 +186,31 @@ describe("Aprovar sempre on a request", () => {
       expect(screen().getByRole("group", { name: "Pedido de aprovação" })).toBeTruthy();
       cleanup();
     }
+  });
+
+  test("set to Sempre perguntar from its own ⋯: faint with why on the card at once, and Desfazer offers it again", async () => {
+    const state = withComposio();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
+    expect((await cardItems(card()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
+    await pickCard(card(), "Mudar quando perguntar");
+    const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
+    await click(within(dialog).getByRole("radio", { name: /Sempre perguntar/ }));
+    // A rule would cover nothing while Ada asks for everything: the same card says so, and picking it approves nothing.
+    expect((await cardItems(card()))[0]).toEqual({
+      name: "Aprovar sempre",
+      description: "Ada está em Sempre perguntar.",
+      hint: null,
+      faint: true,
+    });
+    await pickCard(card(), "Aprovar sempre");
+    expect(approveCalls(state)).toEqual([]);
+    // A faint entry leaves its menu open.
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+    await click(within(screen().getByRole("status")).getByRole("button", { name: "Desfazer" }));
+    expect((await cardItems(card()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
   });
 
   test("a request that names who decides it: faint for the rest, with who may", async () => {
