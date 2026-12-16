@@ -40,8 +40,10 @@ import { playSound } from "@agenteschat/client/lib/sounds";
 import { stopVoicePlayback } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
+import { useToast } from "@/lib/toast";
 import { useRealtimeConnection } from "@/realtime/context";
 import { type CallMedia, CallMediaContext, CallMediaError, saveBackground } from "./media";
 import "./calls.css";
@@ -113,6 +115,8 @@ const tabId = () =>
 export function CallProvider({ orgId, children }: { orgId: string; children: ReactNode }) {
   const connect = useContext(CallMediaContext);
   const api = useApi();
+  const { t } = useTranslation();
+  const toast = useToast();
   const qc = useQueryClient();
   const connection = useRealtimeConnection();
   const available = useCallsAvailable(orgId);
@@ -201,6 +205,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
               if (store.get().idle !== "active") store.set({ idle: "active" });
               postActivity();
             },
+            backgroundFailed: () => toast.show(t("call.background.failed"), "error"),
           },
         });
         if (store.get().channelId !== channelId) {
@@ -220,7 +225,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connect, finish, leave, orgId, postActivity, qc, store],
+    [api, clientId, connect, finish, leave, orgId, postActivity, qc, store, t, toast],
   );
 
   // Holds the tab on its version while in a call: an update's reload would drop it.

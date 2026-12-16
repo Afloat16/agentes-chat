@@ -12,6 +12,7 @@ import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call
 import { followLevel } from "@agenteschat/ui/agent/engine";
 import { type Participant, type RemoteParticipant, type RemoteTrack, Room, RoomEvent, Track } from "livekit-client";
 import type { CameraTrack } from "./backgrounds";
+import { turnCamera } from "./camera";
 import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked, savedBackground } from "./media";
 
 /** How often voices' levels are measured (ms). */
@@ -153,11 +154,9 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
   publish();
 
   let background = savedBackground();
-  // The cut-out runs on the camera's own track: picked again each time the camera turns on.
+  // The cut-out lives on the camera's own track, across off and on; `turnCamera` attaches it on the first turn-on.
   const applyBackground = async () => {
-    const track = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track as
-      | (CameraTrack & { getProcessor(): unknown })
-      | undefined;
+    const track = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track as CameraTrack | undefined;
     if (!track || (background.kind === "off" && !track.getProcessor())) return;
     const { applyBackground: apply } = await import("./backgrounds");
     await apply(track, background);
@@ -174,9 +173,14 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
       }
     },
     async setCamera(next) {
-      await room.localParticipant.setCameraEnabled(next).finally(publish);
-      // A background that can't run here leaves the plain camera on: the picker says so when it's picked.
-      if (next) await applyBackground().catch(() => {});
+      await turnCamera(
+        room.localParticipant,
+        next,
+        room.localParticipant.getTrackPublication(Track.Source.Camera) !== undefined,
+        background,
+        async (b) => (await import("./backgrounds")).processorFor(b),
+        options.on.backgroundFailed,
+      ).finally(publish);
     },
     async setBackground(next) {
       background = next;

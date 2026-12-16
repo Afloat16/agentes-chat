@@ -168,6 +168,17 @@ describe("calls in a conversation", () => {
     Reflect.deleteProperty(window, "WebGL2RenderingContext");
   });
 
+  test("a background kept from before that can't start here turns the camera on plain and says so", async () => {
+    Object.defineProperty(window, "WebGL2RenderingContext", { configurable: true, value: function WebGL2() {} });
+    localStorage.setItem("agentes.call.background", "blur-strong");
+    await open(withCall(seedState(), { backgroundFails: true }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await click(within(stage()).getByRole("button", { name: "Desligar câmera" }));
+    expect(screen().getByText(/Este navegador não consegue trocar seu fundo/)).toBeTruthy();
+    localStorage.removeItem("agentes.call.background");
+    Reflect.deleteProperty(window, "WebGL2RenderingContext");
+  });
+
   test("no background button where the browser can't draw one", async () => {
     await open(withCall(seedState()));
     await click(screen().getByRole("button", { name: "Entrar" }));

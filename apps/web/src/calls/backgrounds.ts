@@ -2,6 +2,7 @@ import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import { CALL_ART_PIXEL } from "@agenteschat/ui/sky/call-art";
 import { BackgroundProcessor, type BackgroundProcessorWrapper } from "#segmenter";
 import { CALL_ART_H, CALL_ART_W, paintCallArtOn } from "../lib/call-art-paint";
+import { BackgroundError } from "./camera";
 
 /**
  * The camera's background, cut out on this device (loaded only when someone picks one): the segmentation runtime
@@ -39,31 +40,39 @@ export function artUrl(background: Extract<CallBackground, { kind: "art" }>): Pr
 
 /** The camera's own track, as the media room gives it. */
 export interface CameraTrack {
+  getProcessor(): unknown;
   setProcessor(processor: BackgroundProcessorWrapper): Promise<void>;
   stopProcessor(): Promise<void>;
 }
 
-const processors = new WeakMap<CameraTrack, BackgroundProcessorWrapper>();
+const modeOf = async (background: Exclude<CallBackground, { kind: "off" }>) =>
+  background.kind === "blur"
+    ? ({ mode: "background-blur", blurRadius: background.radius } as const)
+    : ({ mode: "virtual-background", imagePath: await artUrl(background) } as const);
+
+/** A cut-out putting `background` behind the person; its start failing (runtime, model, WebGL) is a `BackgroundError`. */
+export async function processorFor(
+  background: Exclude<CallBackground, { kind: "off" }>,
+): Promise<BackgroundProcessorWrapper> {
+  const processor = BackgroundProcessor({
+    ...(await modeOf(background)),
+    assetPaths: { tasksVisionFileSet: SEGMENTER_FILES, modelAssetPath: MODEL_URL },
+  });
+  const init = processor.init.bind(processor);
+  processor.init = (options) =>
+    init(options).catch((error) => {
+      throw new BackgroundError(error);
+    });
+  return processor;
+}
 
 /** Puts `background` behind the person on this camera track, switching in place when one is on already. */
 export async function applyBackground(track: CameraTrack, background: CallBackground): Promise<void> {
-  const current = processors.get(track);
+  const current = track.getProcessor() as BackgroundProcessorWrapper | undefined;
   if (background.kind === "off") {
-    if (current) {
-      processors.delete(track);
-      await track.stopProcessor();
-    }
+    if (current) await track.stopProcessor();
     return;
   }
-  const mode =
-    background.kind === "blur"
-      ? ({ mode: "background-blur", blurRadius: background.radius } as const)
-      : ({ mode: "virtual-background", imagePath: await artUrl(background) } as const);
-  if (current) return current.switchTo(mode);
-  const processor = BackgroundProcessor({
-    ...mode,
-    assetPaths: { tasksVisionFileSet: SEGMENTER_FILES, modelAssetPath: MODEL_URL },
-  });
-  processors.set(track, processor);
-  await track.setProcessor(processor);
+  if (current) return current.switchTo(await modeOf(background));
+  await track.setProcessor(await processorFor(background));
 }

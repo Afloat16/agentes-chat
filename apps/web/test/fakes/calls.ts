@@ -17,7 +17,7 @@ import { ApiError } from "@agenteschat/client";
 import { callIdentity } from "@agenteschat/client/lib/call-card";
 import type { Caption } from "@agenteschat/client/lib/call-faces";
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
-import { CallMediaError, type ConnectCallMedia } from "../../src/calls/media";
+import { CallMediaError, type ConnectCallMedia, savedBackground } from "../../src/calls/media";
 
 /** How the fake media room looks: who speaks, what each agent does, its captions. */
 export interface FakeRoom {
@@ -198,7 +198,10 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
     const level = { current: 0 };
     return {
       setMic: async () => {},
-      setCamera: async () => {},
+      // Mirrors the room: a camera turning on with a background this browser can't run comes on plain, said once.
+      setCamera: async (next) => {
+        if (next && room.backgroundFails && savedBackground().kind !== "off") on.backgroundFailed();
+      },
       setScreen: async () => {},
       setBackground: async (b) => {
         if (room.backgroundFails && b.kind !== "off") throw new Error("not supported");

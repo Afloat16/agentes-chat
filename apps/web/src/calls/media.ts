@@ -19,6 +19,8 @@ export interface CallMediaHandlers {
   status(status: "reconnecting" | "connected" | "ended"): void;
   /** I am speaking (for idle auto-end). */
   speaking(): void;
+  /** My camera turned on plain: the background picked for it couldn't start on this device. */
+  backgroundFailed(): void;
 }
 
 export interface CallMedia {
