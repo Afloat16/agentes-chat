@@ -68,10 +68,10 @@ export function CallWorkView({ work, onFile }: { work: CallWork; onFile?: () => 
     >
       <View style={styles.head}>
         <Icon name={LIVE_ICON[work.kind]} size={16} color={colors.ink} />
-        <Text variant="headline" numberOfLines={2} style={styles.title}>
+        <Text variant="title3" numberOfLines={2} style={styles.title}>
           {title}
         </Text>
-        <Button size="sm" variant="secondary" icon="external" label={t("call.work.open")} onPress={open} />
+        <Button size="sm" variant="secondary" label={t("call.work.open")} onPress={open} />
       </View>
       {work.kind === "spreadsheet" && live.room && live.loaded ? (
         <CallSheet room={live.room} agent={agent} name={name} />
