@@ -3125,9 +3125,16 @@
       "breakpoints": true
     },
     {
+      "idx": 456,
+      "version": "7",
+      "when": 1797430847821,
+      "tag": "0456_call_participant_media",
+      "breakpoints": true
+    },
+    {
       "idx": 460,
       "version": "7",
-      "when": 1797427727887,
+      "when": 1797437904994,
       "tag": "0460_approvals_always_off",
       "breakpoints": true
     }

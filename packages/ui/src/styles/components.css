@@ -5176,6 +5176,10 @@ html:not([data-pointer]) .ac-details__name:focus-visible {
   padding: var(--space-3) var(--details-pad);
   border-top: 1px solid var(--line);
 }
+/* A footer whose content renders nothing (a decided request has no decision to offer): no empty band under a line. */
+.ac-details__foot:empty {
+  display: none;
+}
 
 /* Selectable list item in a side list. What people and agents wrote in it (a version's note, a proposal's title) breaks
    a word longer than its line instead of running past the card ("alerta15:15:57,link/ts"). */

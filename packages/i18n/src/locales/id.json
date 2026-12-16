@@ -2330,6 +2330,12 @@
     "moveUp": "Pindah ke atas",
     "moveDown": "Pindah ke bawah",
     "delete": "Hapus departemen",
+    "manage": "Kelola departemen",
+    "merge": "Gabungkan dengan yang lain",
+    "mergeTitle": "Gabungkan departemen {{name}}",
+    "mergeInto": "Gabungkan ke",
+    "mergeText": "Agen dan kanalnya pindah ke departemen yang kamu pilih, lalu {{name}} dihapus.",
+    "mergeAction": "Gabungkan",
     "deleteTitle": "Hapus departemen {{name}}?",
     "deleteText": "Agen di dalamnya pindah ke Tanpa departemen.",
     "deleteChannels": "Kanal di dalamnya kembali ke Kanal.",
@@ -2724,6 +2730,7 @@
       "supervisorDone_other": "{{count}} agen {{sector}} sekarang melapor ke {{name}}",
       "supervisorCleared_other": "{{count}} agen {{sector}} tidak lagi melapor ke supervisor",
       "nobody": "Tidak ada",
+      "sameName": "Departemen lain punya nama ini.",
       "none": "Tidak ada",
       "channels": "Kanal",
       "routines": "Rutinitas",
@@ -3383,6 +3390,7 @@
       "department": "Ubah departemen <b>{{name}}</b>",
       "department_create": "Buat departemen <b>{{name}}</b>",
       "department_delete": "Hapus departemen <b>{{name}}</b> selamanya",
+      "department_merge": "Gabungkan departemen <b>{{name}}</b> ke <b>{{into}}</b>",
       "duplicate_channel": "Duplikat <b>#{{channel}}</b>, tanpa pesannya",
       "my_channel_join": "Gabung ke <b>#{{channel}}</b>",
       "my_channel_leave": "Keluar dari <b>#{{channel}}</b>",
@@ -4413,6 +4421,7 @@
       "changed_department": "Mengubah departemen <b>{{name}}</b>",
       "changed_department_create": "Membuat departemen <b>{{name}}</b>",
       "changed_department_delete": "Menghapus departemen <b>{{name}}</b>",
+      "changed_department_merge": "Menggabungkan departemen <b>{{name}}</b> ke <b>{{into}}</b>",
       "changed_duplicate_channel": "Menduplikat <b>#{{channel}}</b>",
       "changed_my_channel_join": "Menambahkanmu ke <b>#{{channel}}</b>",
       "changed_my_channel_leave": "Mengeluarkanmu dari <b>#{{channel}}</b>",
@@ -17328,6 +17337,8 @@
     "agentGroup": {
       "notFound": "Departemen ini sudah tidak ada.",
       "tooMany": "Ruang kerja ini sudah punya {{max}} departemen. Hapus satu dulu.",
+      "nameTaken": "Sudah ada departemen bernama {{name}}.",
+      "mergeSelf": "Pilih departemen lain untuk digabungkan.",
       "ambiguous": "Dua departemen bernama {{name}}. Ganti nama salah satunya, lalu coba lagi."
     },
     "rightHand": {
@@ -25529,6 +25540,13 @@
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
     "micOff": "Mikrofon mati",
     "sharing": "{{name}} sedang membagikan layar",
+    "roster": {
+      "hand": "Angkat tangan",
+      "screen": "Membagikan layar",
+      "camera": "Kamera menyala",
+      "silenced": "Dibisukan untuk Anda",
+      "quiet": "Dihentikan bicara"
+    },
     "captions": "Teks",
     "ring": {
       "title": "{{name}} menelepon",

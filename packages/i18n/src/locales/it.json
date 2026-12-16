@@ -2492,6 +2492,12 @@
     "moveUp": "Sposta su",
     "moveDown": "Sposta giù",
     "delete": "Elimina reparto",
+    "manage": "Gestisci reparti",
+    "merge": "Unisci a un altro",
+    "mergeTitle": "Unisci il reparto {{name}}",
+    "mergeInto": "Unisci a",
+    "mergeText": "I suoi agenti e canali passano al reparto scelto, e {{name}} viene eliminato.",
+    "mergeAction": "Unisci",
     "deleteTitle": "Eliminare il reparto {{name}}?",
     "deleteText": "I suoi agenti passano in Nessun reparto.",
     "deleteChannels": "I suoi canali tornano in Canali.",
@@ -2942,6 +2948,7 @@
       "supervisorCleared_many": "{{count}} agenti di {{sector}} non rispondono più a un supervisore",
       "supervisorCleared_other": "{{count}} agenti di {{sector}} non rispondono più a un supervisore",
       "nobody": "Nessuno",
+      "sameName": "Un altro reparto ha questo nome.",
       "none": "Nessuna",
       "channels": "Canali",
       "routines": "Routine",
@@ -3667,6 +3674,7 @@
       "department": "Modifica il reparto <b>{{name}}</b>",
       "department_create": "Crea il reparto <b>{{name}}</b>",
       "department_delete": "Elimina per sempre il reparto <b>{{name}}</b>",
+      "department_merge": "Unire il reparto <b>{{name}}</b> a <b>{{into}}</b>",
       "duplicate_channel": "Duplica <b>#{{channel}}</b>, senza i suoi messaggi",
       "my_channel_join": "Entra in <b>#{{channel}}</b>",
       "my_channel_leave": "Esci da <b>#{{channel}}</b>",
@@ -4752,6 +4760,7 @@
       "changed_department": "Ho modificato il reparto <b>{{name}}</b>",
       "changed_department_create": "Ho creato il reparto <b>{{name}}</b>",
       "changed_department_delete": "Ho eliminato il reparto <b>{{name}}</b>",
+      "changed_department_merge": "Ho unito il reparto <b>{{name}}</b> a <b>{{into}}</b>",
       "changed_duplicate_channel": "Ho duplicato <b>#{{channel}}</b>",
       "changed_my_channel_join": "Ti ho aggiunto a <b>#{{channel}}</b>",
       "changed_my_channel_leave": "Ti ho tolto da <b>#{{channel}}</b>",
@@ -18530,6 +18539,8 @@
     "agentGroup": {
       "notFound": "Questo reparto non esiste più.",
       "tooMany": "Questo spazio di lavoro ha già {{max}} reparti. Eliminane prima uno.",
+      "nameTaken": "Esiste già un reparto chiamato {{name}}.",
+      "mergeSelf": "Scegli un altro reparto a cui unirlo.",
       "ambiguous": "Due reparti si chiamano {{name}}. Rinominane uno e riprova."
     },
     "rightHand": {
@@ -27063,6 +27074,13 @@
     "capped": "Il tempo di voce di questo mese è finito. {{name}} continua ad ascoltare, prende appunti e risponde in chat. La voce torna il {{date}}.",
     "micOff": "Microfono spento",
     "sharing": "{{name}} sta condividendo lo schermo",
+    "roster": {
+      "hand": "Mano alzata",
+      "screen": "Condivide lo schermo",
+      "camera": "Videocamera accesa",
+      "silenced": "Silenziato per te",
+      "quiet": "Fermato dal parlare"
+    },
     "captions": "Sottotitoli",
     "ring": {
       "title": "{{name}} ti sta chiamando",

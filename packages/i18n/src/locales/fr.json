@@ -2493,6 +2493,12 @@
     "moveUp": "Monter",
     "moveDown": "Descendre",
     "delete": "Supprimer le service",
+    "manage": "Gérer les services",
+    "merge": "Fusionner avec un autre",
+    "mergeTitle": "Fusionner le service {{name}}",
+    "mergeInto": "Fusionner avec",
+    "mergeText": "Ses agents et canaux passent dans le service choisi, et {{name}} est supprimé.",
+    "mergeAction": "Fusionner",
     "deleteTitle": "Supprimer le service {{name}} ?",
     "deleteText": "Ses agents passent dans Sans service.",
     "deleteChannels": "Ses canaux retournent dans Canaux.",
@@ -2944,6 +2950,7 @@
       "supervisorCleared_many": "{{count}} agents de {{sector}} ne rendent plus compte à un superviseur",
       "supervisorCleared_other": "{{count}} agents de {{sector}} ne rendent plus compte à un superviseur",
       "nobody": "Personne",
+      "sameName": "Un autre service porte ce nom.",
       "none": "Aucun",
       "channels": "Canaux",
       "routines": "Routines",
@@ -3673,6 +3680,7 @@
       "department": "Modifier le service <b>{{name}}</b>",
       "department_create": "Créer le service <b>{{name}}</b>",
       "department_delete": "Supprimer définitivement le service <b>{{name}}</b>",
+      "department_merge": "Fusionner le service <b>{{name}}</b> dans <b>{{into}}</b>",
       "duplicate_channel": "Dupliquer <b>#{{channel}}</b>, sans ses messages",
       "my_channel_join": "Rejoindre <b>#{{channel}}</b>",
       "my_channel_leave": "Quitter <b>#{{channel}}</b>",
@@ -4744,6 +4752,7 @@
       "changed_department": "J'ai modifié le service <b>{{name}}</b>",
       "changed_department_create": "J'ai créé le service <b>{{name}}</b>",
       "changed_department_delete": "J'ai supprimé le service <b>{{name}}</b>",
+      "changed_department_merge": "J'ai fusionné le service <b>{{name}}</b> dans <b>{{into}}</b>",
       "changed_duplicate_channel": "J'ai dupliqué <b>#{{channel}}</b>",
       "changed_my_channel_join": "Je vous ai ajouté à <b>#{{channel}}</b>",
       "changed_my_channel_leave": "Je vous ai retiré de <b>#{{channel}}</b>",
@@ -18506,6 +18515,8 @@
     "agentGroup": {
       "notFound": "Ce service n'existe plus.",
       "tooMany": "Cet espace de travail a déjà {{max}} services. Supprimez-en un d'abord.",
+      "nameTaken": "Il existe déjà un service nommé {{name}}.",
+      "mergeSelf": "Choisissez un autre service pour la fusion.",
       "ambiguous": "Deux services s'appellent {{name}}. Renommez-en un, puis réessayez."
     },
     "rightHand": {
@@ -27043,6 +27054,13 @@
     "capped": "Le temps de voix de ce mois est épuisé. {{name}} continue d'écouter, prend des notes et répond dans le chat. La voix revient le {{date}}.",
     "micOff": "Micro coupé",
     "sharing": "{{name}} partage son écran",
+    "roster": {
+      "hand": "Main levée",
+      "screen": "Partage son écran",
+      "camera": "Caméra allumée",
+      "silenced": "Coupé pour vous",
+      "quiet": "Empêché de parler"
+    },
     "captions": "Sous-titres",
     "ring": {
       "title": "{{name}} vous appelle",

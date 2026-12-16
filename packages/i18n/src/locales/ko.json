@@ -2330,6 +2330,12 @@
     "moveUp": "위로 이동",
     "moveDown": "아래로 이동",
     "delete": "부서 삭제",
+    "manage": "부서 관리",
+    "merge": "다른 부서와 합치기",
+    "mergeTitle": "{{name}} 부서 합치기",
+    "mergeInto": "합칠 부서",
+    "mergeText": "에이전트와 채널은 고른 부서로 옮겨지고 {{name}} 부서는 삭제돼요.",
+    "mergeAction": "합치기",
     "deleteTitle": "{{name}} 부서를 삭제할까요?",
     "deleteText": "그룹의 에이전트는 부서 없음으로 옮겨져요.",
     "deleteChannels": "그룹의 채널은 채널 목록으로 돌아가요.",
@@ -2724,6 +2730,7 @@
       "supervisorDone_other": "{{sector}}의 에이전트 {{count}}명이 이제 {{name}}에게 보고해요",
       "supervisorCleared_other": "{{sector}}의 에이전트 {{count}}명이 더 이상 감독에게 보고하지 않아요",
       "nobody": "없음",
+      "sameName": "같은 이름의 부서가 있어요.",
       "none": "없음",
       "channels": "채널",
       "routines": "루틴",
@@ -3383,6 +3390,7 @@
       "department": "부서 <b>{{name}}</b> 변경",
       "department_create": "부서 <b>{{name}}</b> 만들기",
       "department_delete": "부서 <b>{{name}}</b> 영구 삭제",
+      "department_merge": "부서 <b>{{name}}</b>을(를) <b>{{into}}</b>에 합치기",
       "duplicate_channel": "메시지 없이 <b>#{{channel}}</b> 복제",
       "my_channel_join": "<b>#{{channel}}</b> 참여",
       "my_channel_leave": "<b>#{{channel}}</b> 나가기",
@@ -4393,6 +4401,7 @@
       "changed_department": "부서 <b>{{name}}</b>을(를) 변경했어요",
       "changed_department_create": "부서 <b>{{name}}</b>을(를) 만들었어요",
       "changed_department_delete": "부서 <b>{{name}}</b>을(를) 삭제했어요",
+      "changed_department_merge": "부서 <b>{{name}}</b>을(를) <b>{{into}}</b>에 합쳤어요",
       "changed_duplicate_channel": "<b>#{{channel}}</b>을(를) 복제했어요",
       "changed_my_channel_join": "<b>#{{channel}}</b>에 참여했어요",
       "changed_my_channel_leave": "<b>#{{channel}}</b>에서 나왔어요",
@@ -17265,6 +17274,8 @@
     "agentGroup": {
       "notFound": "이 부서는 더 이상 없어요.",
       "tooMany": "이 워크스페이스에는 이미 부서가 {{max}}개 있어요. 먼저 하나를 삭제하세요.",
+      "nameTaken": "{{name}} 부서가 이미 있어요.",
+      "mergeSelf": "합칠 다른 부서를 고르세요.",
       "ambiguous": "{{name}}(이)라는 부서가 두 개 있어요. 하나의 이름을 바꾼 뒤 다시 시도하세요."
     },
     "rightHand": {
@@ -25417,6 +25428,13 @@
     "capped": "이번 달 음성 시간을 다 썼어요. {{name}}은(는) 계속 듣고 메모하며 채팅으로 답해요. 음성은 {{date}}에 돌아와요.",
     "micOff": "마이크 꺼짐",
     "sharing": "{{name}}이(가) 화면을 공유하고 있어요",
+    "roster": {
+      "hand": "손 들기",
+      "screen": "화면 공유 중",
+      "camera": "카메라 켜짐",
+      "silenced": "나에게 음소거됨",
+      "quiet": "말하기 중지됨"
+    },
     "captions": "자막",
     "ring": {
       "title": "{{name}}의 전화",
