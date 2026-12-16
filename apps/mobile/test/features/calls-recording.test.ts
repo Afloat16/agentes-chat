@@ -86,6 +86,10 @@ describe("recordingNotice", () => {
     expect(recordingNotice(of({ change: "stopped", reason: "person" }), "u-bo").key).toBe("stopped");
     expect(recordingNotice(of({ change: "stopped", by: null, reason: "call_ended" }), "u-bo").key).toBe("callEnded");
     expect(recordingNotice(of({ change: "stopped", by: null, reason: "max_length" }), "u-bo").key).toBe("limit");
+    expect(recordingNotice(of({ change: "stopped", by: null, reason: "recorder" }), "u-bo")).toMatchObject({
+      key: "recorder",
+      failed: false,
+    });
     expect(recordingNotice(of({ change: "stopped", by: null, reason: null }), "u-bo")).toMatchObject({
       key: "stoppedOther",
       sound: "recordingStop",

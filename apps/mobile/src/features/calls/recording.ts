@@ -164,6 +164,8 @@ export function recordingNotice(
   if (e.change === "stopped") {
     if (e.reason === "call_ended") return { key: "callEnded", named: false, sound: "recordingStop", failed: false };
     if (e.reason === "max_length") return { key: "limit", named: false, sound: "recordingStop", failed: false };
+    // The recorder broke while filming: what it filmed still saves, so it reads as a stop with its cause.
+    if (e.reason === "recorder") return { key: "recorder", named: false, sound: "recordingStop", failed: false };
     if (e.by) return { key: mine ? "youStopped" : "stopped", named: !mine, sound: "recordingStop", failed: false };
     return { key: "stoppedOther", named: false, sound: "recordingStop", failed: false };
   }
