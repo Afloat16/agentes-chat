@@ -26413,6 +26413,9 @@
     "recap": "Samenvatting",
     "transcript": "Transcript",
     "noTranscript": "Dit gesprek heeft geen transcript.",
-    "due": "Deadline {{date}}"
+    "due": "Deadline {{date}}",
+    "writing": "Samenvatting wordt geschreven",
+    "failed": "De samenvatting kon niet worden geschreven",
+    "readTranscript": "Transcript lezen"
   }
 }

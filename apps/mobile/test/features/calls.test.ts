@@ -271,6 +271,14 @@ describe("recap", () => {
     expect(card && mayMakeTasks(card)).toBe(false);
   });
 
+  test("a card writing as its call ends, or one that couldn't be written, keeps its state and offers no tasks", () => {
+    for (const state of ["writing", "failed"] as const) {
+      const card = callRecapOf({ callRecap: { ...meta.callRecap, state } });
+      expect(card?.state).toBe(state);
+      expect(card && mayMakeTasks(card)).toBe(false);
+    }
+  });
+
   test("the transcript reads as paragraphs, one speaker's pieces together", () => {
     const merged = transcriptParagraphs([
       { speaker: "u:me", startMs: 0, endMs: 1000, text: "Hi" },

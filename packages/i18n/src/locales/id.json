@@ -25557,6 +25557,9 @@
     "recap": "Ringkasan",
     "transcript": "Transkrip",
     "noTranscript": "Panggilan ini tidak punya transkrip.",
-    "due": "Tenggat {{date}}"
+    "due": "Tenggat {{date}}",
+    "writing": "Menulis ringkasan",
+    "failed": "Ringkasan tidak dapat ditulis",
+    "readTranscript": "Baca transkrip"
   }
 }

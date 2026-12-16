@@ -336,7 +336,7 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
       return text ? [{ title: str(o.title, 200) ?? "", text, atMs: typeof o.atMs === "number" ? o.atMs : null }] : [];
     }),
     words: typeof c.words === "number" ? c.words : 0,
-    state: c.state === "tasks_made" ? "tasks_made" : "posted",
+    state: c.state === "writing" || c.state === "tasks_made" || c.state === "failed" ? c.state : "posted",
   };
 }
 

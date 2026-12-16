@@ -26234,6 +26234,9 @@
     "recap": "Zusammenfassung",
     "transcript": "Transkript",
     "noTranscript": "Für diesen Anruf gibt es kein Transkript.",
-    "due": "Fällig {{date}}"
+    "due": "Fällig {{date}}",
+    "writing": "Zusammenfassung wird geschrieben",
+    "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
+    "readTranscript": "Transkript lesen"
   }
 }

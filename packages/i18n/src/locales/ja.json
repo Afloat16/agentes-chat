@@ -25453,6 +25453,9 @@
     "recap": "まとめ",
     "transcript": "文字起こし",
     "noTranscript": "この通話には文字起こしがありません。",
-    "due": "期限 {{date}}"
+    "due": "期限 {{date}}",
+    "writing": "まとめを書いています",
+    "failed": "まとめを書けませんでした",
+    "readTranscript": "文字起こしを読む"
   }
 }

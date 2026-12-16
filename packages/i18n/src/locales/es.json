@@ -26915,6 +26915,9 @@
     "recap": "Resumen",
     "transcript": "Transcripción",
     "noTranscript": "Esta llamada no tiene transcripción.",
-    "due": "Vence {{date}}"
+    "due": "Vence {{date}}",
+    "writing": "Escribiendo el resumen",
+    "failed": "No se pudo escribir el resumen",
+    "readTranscript": "Leer la transcripción"
   }
 }

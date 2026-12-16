@@ -1595,6 +1595,21 @@ const callsWorld: World = {
   },
 };
 
+/**
+ * The calls' world with its recap card in another state, the items not written yet. A card writing ends now (the
+ * clock's): one writing long after its call reads as failed.
+ */
+const recapAs = (state: "writing" | "failed"): World => ({
+  ...callsWorld,
+  state: (st) => {
+    const s = callsWorld.state?.(st) ?? st;
+    const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as Record<string, unknown> | undefined;
+    const endedAt = state === "writing" ? new Date().toISOString() : ago(3);
+    if (card) Object.assign(card, { state, endedAt, actionItems: [], decisions: [], sections: [] });
+    return s;
+  },
+});
+
 const publishedFile = (expiresAt: string | null): World => ({
   signedIn: true,
   state: team,
@@ -1772,6 +1787,9 @@ export const WORLDS: Record<string, World> = {
       return s;
     },
   },
+  // The recap's card the moment its call ended (writing), and one its job gave up on: the transcript a tap away.
+  "calls-recap-writing": recapAs("writing"),
+  "calls-recap-failed": recapAs("failed"),
   "agent-status": statusWorld,
   "group-faces": { signedIn: true, state: (state) => groupFaces(state) },
   grouped: { signedIn: true, state: groupedMessages },
