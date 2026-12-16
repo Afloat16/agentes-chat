@@ -17994,12 +17994,12 @@
       "unavailable": "Les appels ne sont pas activés dans cet espace de travail pour le moment. Rechargez pour le voir tel qu'il est maintenant.",
       "agentNotHere": "Seul l'agent de cette conversation rejoint son appel. Appelez les autres agents depuis leurs propres conversations.",
       "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord.",
-      "personNotHere": "Seules les personnes de cette conversation rejoignent son appel. Appelez les autres depuis un canal que vous partagez.",
-      "personNotMember": "{{personName}} n'est pas dans ce canal, et seuls son créateur ou un admin peuvent y ajouter des personnes. Demandez à l'un d'eux d'ajouter {{personName}} d'abord.",
-      "personSelf": "Vous êtes déjà dans cet appel.",
       "removeForbidden": "Seuls les propriétaires et les admins peuvent retirer quelqu'un d'un appel.",
       "removeSelf": "Pour quitter l'appel vous-même, appuyez sur Quitter.",
-      "muteForbidden": "Seuls les propriétaires et les admins peuvent couper le micro de quelqu'un d'autre."
+      "muteForbidden": "Seuls les propriétaires et les admins peuvent couper le micro de quelqu'un d'autre.",
+      "personNotHere": "Seules les personnes de cette conversation rejoignent son appel. Appelez les autres depuis un canal que vous partagez.",
+      "personNotMember": "{{personName}} n'est pas dans ce canal, et seuls son créateur ou un admin peuvent y ajouter des personnes. Demandez à l'un d'eux d'ajouter {{personName}} d'abord.",
+      "personSelf": "Vous êtes déjà dans cet appel."
     },
     "surface": {
       "off": "La liaison des apps de chat a été désactivée. Rechargez pour voir vos paramètres tels qu'ils sont maintenant.",
@@ -26984,6 +26984,12 @@
         "agents-night": "Agents de nuit"
       }
     },
+    "work": {
+      "label": "{{name}} travaille dans {{title}}",
+      "open": "Ouvrir le fichier",
+      "follow": "Suivre {{name}}",
+      "people": "Personnes dans l'appel"
+    },
     "callName": "Appeler {{name}}",
     "start": "Démarrer un appel",
     "join": "Rejoindre",
@@ -27055,8 +27061,8 @@
       "idle": "L'appel s'est terminé après 5 minutes de silence.",
       "ended": "L'appel est terminé.",
       "left": "Vous avez quitté l'appel.",
-      "removed": "Vous ne faites plus partie de l'appel.",
       "moved": "Vous avez rejoint cet appel sur un autre appareil.",
+      "removed": "Vous ne faites plus partie de l'appel.",
       "again": "Rappeler",
       "joinHere": "Rejoindre ici"
     },
@@ -27110,13 +27116,13 @@
     "transcript": "Transcription",
     "noTranscript": "Cet appel n'a pas de transcription.",
     "due": "Échéance {{date}}",
+    "writing": "Rédaction du résumé",
+    "failed": "Le résumé n'a pas pu être rédigé",
+    "readTranscript": "Lire la transcription",
     "downloadText": "Télécharger le texte",
     "downloadCsv": "Télécharger le CSV",
     "csvTime": "Heure",
     "csvSpeaker": "Qui parle",
-    "csvText": "Propos",
-    "writing": "Rédaction du résumé",
-    "failed": "Le résumé n'a pas pu être rédigé",
-    "readTranscript": "Lire la transcription"
+    "csvText": "Propos"
   }
 }

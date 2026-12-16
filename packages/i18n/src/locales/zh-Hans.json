@@ -16839,12 +16839,12 @@
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
       "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
-      "personNotHere": "只有这个对话里的人能加入它的通话。其他人请从你们共同所在的频道呼叫。",
-      "personNotMember": "{{personName}} 不在这个频道里，只有频道创建者或管理员能添加成员。请让他们先添加 {{personName}}。",
-      "personSelf": "你已经在这个通话中了。",
       "removeForbidden": "只有所有者和管理员可以把人移出通话。",
       "removeSelf": "要自己离开通话，请点按“离开”。",
-      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。"
+      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。",
+      "personNotHere": "只有这个对话里的人能加入它的通话。其他人请从你们共同所在的频道呼叫。",
+      "personNotMember": "{{personName}} 不在这个频道里，只有频道创建者或管理员能添加成员。请让他们先添加 {{personName}}。",
+      "personSelf": "你已经在这个通话中了。"
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -25562,6 +25562,12 @@
         "agents-night": "夜晚的智能体"
       }
     },
+    "work": {
+      "label": "{{name}} 正在编辑 {{title}}",
+      "open": "打开文件",
+      "follow": "跟随 {{name}}",
+      "people": "通话中的人"
+    },
     "callName": "呼叫 {{name}}",
     "start": "发起通话",
     "join": "加入",
@@ -25631,8 +25637,8 @@
       "idle": "安静 5 分钟后，通话已结束。",
       "ended": "通话已结束。",
       "left": "你已离开通话。",
-      "removed": "你已被移出通话。",
       "moved": "你已在另一台设备上加入此通话。",
+      "removed": "你已被移出通话。",
       "again": "再次呼叫",
       "joinHere": "在此加入"
     },
@@ -25682,13 +25688,13 @@
     "transcript": "文字记录",
     "noTranscript": "此通话没有文字记录。",
     "due": "截止 {{date}}",
+    "writing": "正在撰写总结",
+    "failed": "无法撰写总结",
+    "readTranscript": "阅读文字记录",
     "downloadText": "下载文本",
     "downloadCsv": "下载 CSV",
     "csvTime": "时间",
     "csvSpeaker": "发言人",
-    "csvText": "内容",
-    "writing": "正在撰写总结",
-    "failed": "无法撰写总结",
-    "readTranscript": "阅读文字记录"
+    "csvText": "内容"
   }
 }

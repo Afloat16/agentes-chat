@@ -17476,12 +17476,12 @@
       "unavailable": "Bellen staat nu niet aan in deze workspace. Laad opnieuw om te zien hoe het er nu voor staat.",
       "agentNotHere": "Alleen de eigen agent van dit gesprek komt in de call. Bel andere agents vanuit hun eigen gesprekken.",
       "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen.",
-      "personNotHere": "Alleen de mensen in dit gesprek doen mee aan het gesprek. Bel anderen vanuit een kanaal dat jullie delen.",
-      "personNotMember": "{{personName}} zit niet in dit kanaal, en alleen de maker of een admin kan mensen toevoegen. Vraag een van hen om {{personName}} eerst toe te voegen.",
-      "personSelf": "Je zit al in dit gesprek.",
       "removeForbidden": "Alleen eigenaren en admins kunnen iemand uit een gesprek halen.",
       "removeSelf": "Wil je zelf het gesprek verlaten, tik dan op Verlaten.",
-      "muteForbidden": "Alleen eigenaren en admins kunnen de microfoon van iemand anders uitzetten."
+      "muteForbidden": "Alleen eigenaren en admins kunnen de microfoon van iemand anders uitzetten.",
+      "personNotHere": "Alleen de mensen in dit gesprek doen mee aan het gesprek. Bel anderen vanuit een kanaal dat jullie delen.",
+      "personNotMember": "{{personName}} zit niet in dit kanaal, en alleen de maker of een admin kan mensen toevoegen. Vraag een van hen om {{personName}} eerst toe te voegen.",
+      "personSelf": "Je zit al in dit gesprek."
     },
     "surface": {
       "off": "Het koppelen van chat-apps is uitgezet. Laad opnieuw om je instellingen te zien zoals ze nu zijn.",
@@ -26335,6 +26335,12 @@
         "agents-night": "Agents bij nacht"
       }
     },
+    "work": {
+      "label": "{{name}} werkt in {{title}}",
+      "open": "Bestand openen",
+      "follow": "{{name}} volgen",
+      "people": "Mensen in het gesprek"
+    },
     "callName": "{{name}} bellen",
     "start": "Gesprek starten",
     "join": "Deelnemen",
@@ -26405,8 +26411,8 @@
       "idle": "Het gesprek is gestopt na 5 stille minuten.",
       "ended": "Het gesprek is afgelopen.",
       "left": "Je hebt het gesprek verlaten.",
-      "removed": "Je bent uit het gesprek gehaald.",
       "moved": "Je neemt op een ander apparaat deel aan dit gesprek.",
+      "removed": "Je bent uit het gesprek gehaald.",
       "again": "Opnieuw bellen",
       "joinHere": "Hier deelnemen"
     },
@@ -26458,13 +26464,13 @@
     "transcript": "Transcript",
     "noTranscript": "Dit gesprek heeft geen transcript.",
     "due": "Deadline {{date}}",
+    "writing": "Samenvatting wordt geschreven",
+    "failed": "De samenvatting kon niet worden geschreven",
+    "readTranscript": "Transcript lezen",
     "downloadText": "Tekst downloaden",
     "downloadCsv": "CSV downloaden",
     "csvTime": "Tijd",
     "csvSpeaker": "Spreker",
-    "csvText": "Gezegd",
-    "writing": "Samenvatting wordt geschreven",
-    "failed": "De samenvatting kon niet worden geschreven",
-    "readTranscript": "Transcript lezen"
+    "csvText": "Gezegd"
   }
 }

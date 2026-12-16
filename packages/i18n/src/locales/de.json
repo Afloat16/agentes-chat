@@ -17412,12 +17412,12 @@
       "unavailable": "Anrufe sind in diesem Workspace gerade nicht eingeschaltet. Lade neu, um ihn so zu sehen, wie er jetzt ist.",
       "agentNotHere": "Nur der eigene Agent dieser Unterhaltung kommt in ihren Anruf. Rufe andere Agenten in ihren eigenen Unterhaltungen an.",
       "agentNotMember": "{{agentName}} ist nicht in diesem Kanal, und nur der Besitzer oder ein Admin kann ihn hinzufügen. Bitte einen von ihnen, ihn zuerst hinzuzufügen.",
-      "personNotHere": "Nur die Personen dieser Unterhaltung nehmen an ihrem Anruf teil. Ruf alle anderen aus einem gemeinsamen Kanal an.",
-      "personNotMember": "{{personName}} ist nicht in diesem Kanal, und nur seine Ersteller oder ein Admin können Personen hinzufügen. Bitte eine dieser Personen, {{personName}} zuerst hinzuzufügen.",
-      "personSelf": "Du bist schon in diesem Anruf.",
       "removeForbidden": "Nur Besitzer und Admins können jemanden aus einem Anruf nehmen.",
       "removeSelf": "Um den Anruf selbst zu verlassen, tippe auf Verlassen.",
-      "muteForbidden": "Nur Besitzer und Admins können das Mikrofon einer anderen Person ausschalten."
+      "muteForbidden": "Nur Besitzer und Admins können das Mikrofon einer anderen Person ausschalten.",
+      "personNotHere": "Nur die Personen dieser Unterhaltung nehmen an ihrem Anruf teil. Ruf alle anderen aus einem gemeinsamen Kanal an.",
+      "personNotMember": "{{personName}} ist nicht in diesem Kanal, und nur seine Ersteller oder ein Admin können Personen hinzufügen. Bitte eine dieser Personen, {{personName}} zuerst hinzuzufügen.",
+      "personSelf": "Du bist schon in diesem Anruf."
     },
     "surface": {
       "off": "Das Verknüpfen von Chat-Apps wurde ausgeschaltet. Lade neu, um deine Einstellungen im aktuellen Stand zu sehen.",
@@ -26156,6 +26156,12 @@
         "agents-night": "Agenten bei Nacht"
       }
     },
+    "work": {
+      "label": "{{name}} arbeitet in {{title}}",
+      "open": "Datei öffnen",
+      "follow": "{{name}} folgen",
+      "people": "Personen im Anruf"
+    },
     "callName": "{{name}} anrufen",
     "start": "Anruf starten",
     "join": "Beitreten",
@@ -26226,8 +26232,8 @@
       "idle": "Der Anruf wurde nach 5 stillen Minuten beendet.",
       "ended": "Der Anruf ist beendet.",
       "left": "Du hast den Anruf verlassen.",
-      "removed": "Du wurdest aus dem Anruf genommen.",
       "moved": "Du bist diesem Anruf auf einem anderen Gerät beigetreten.",
+      "removed": "Du wurdest aus dem Anruf genommen.",
       "again": "Erneut anrufen",
       "joinHere": "Hier beitreten"
     },
@@ -26279,13 +26285,13 @@
     "transcript": "Transkript",
     "noTranscript": "Für diesen Anruf gibt es kein Transkript.",
     "due": "Fällig {{date}}",
+    "writing": "Zusammenfassung wird geschrieben",
+    "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
+    "readTranscript": "Transkript lesen",
     "downloadText": "Text herunterladen",
     "downloadCsv": "CSV herunterladen",
     "csvTime": "Zeit",
     "csvSpeaker": "Wer",
-    "csvText": "Gesagt",
-    "writing": "Zusammenfassung wird geschrieben",
-    "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
-    "readTranscript": "Transkript lesen"
+    "csvText": "Gesagt"
   }
 }

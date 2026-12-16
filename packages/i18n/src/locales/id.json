@@ -16828,12 +16828,12 @@
       "unavailable": "Panggilan belum diaktifkan di workspace ini sekarang. Muat ulang untuk melihat keadaannya sekarang.",
       "agentNotHere": "Hanya agen percakapan ini yang bergabung ke panggilannya. Panggil agen lain dari percakapan mereka sendiri.",
       "agentNotMember": "{{agentName}} tidak ada di channel ini, dan hanya pemiliknya atau admin yang bisa menambahkannya. Minta salah satu dari mereka menambahkannya dulu.",
-      "personNotHere": "Hanya orang di percakapan ini yang bergabung ke panggilannya. Panggil orang lain dari kanal yang sama-sama kalian ikuti.",
-      "personNotMember": "{{personName}} tidak ada di kanal ini, dan hanya pembuatnya atau admin yang bisa menambahkan orang. Minta salah satu dari mereka menambahkan {{personName}} dulu.",
-      "personSelf": "Kamu sudah ada di panggilan ini.",
       "removeForbidden": "Hanya pemilik dan admin yang bisa mengeluarkan orang dari panggilan.",
       "removeSelf": "Untuk keluar sendiri dari panggilan, ketuk Keluar.",
-      "muteForbidden": "Hanya pemilik dan admin yang bisa mematikan mikrofon orang lain."
+      "muteForbidden": "Hanya pemilik dan admin yang bisa mematikan mikrofon orang lain.",
+      "personNotHere": "Hanya orang di percakapan ini yang bergabung ke panggilannya. Panggil orang lain dari kanal yang sama-sama kalian ikuti.",
+      "personNotMember": "{{personName}} tidak ada di kanal ini, dan hanya pembuatnya atau admin yang bisa menambahkan orang. Minta salah satu dari mereka menambahkan {{personName}} dulu.",
+      "personSelf": "Kamu sudah ada di panggilan ini."
     },
     "surface": {
       "off": "Penautan aplikasi chat sudah dimatikan. Muat ulang untuk melihat pengaturanmu yang sekarang.",
@@ -25482,6 +25482,12 @@
         "agents-night": "Agen di malam hari"
       }
     },
+    "work": {
+      "label": "{{name}} bekerja di {{title}}",
+      "open": "Buka file",
+      "follow": "Ikuti {{name}}",
+      "people": "Orang dalam panggilan"
+    },
     "callName": "Telepon {{name}}",
     "start": "Mulai panggilan",
     "join": "Gabung",
@@ -25551,8 +25557,8 @@
       "idle": "Panggilan berakhir setelah 5 menit hening.",
       "ended": "Panggilan berakhir.",
       "left": "Kamu keluar dari panggilan.",
-      "removed": "Kamu dikeluarkan dari panggilan.",
       "moved": "Kamu bergabung ke panggilan ini di perangkat lain.",
+      "removed": "Kamu dikeluarkan dari panggilan.",
       "again": "Telepon lagi",
       "joinHere": "Gabung di sini"
     },
@@ -25602,13 +25608,13 @@
     "transcript": "Transkrip",
     "noTranscript": "Panggilan ini tidak punya transkrip.",
     "due": "Tenggat {{date}}",
+    "writing": "Menulis ringkasan",
+    "failed": "Ringkasan tidak dapat ditulis",
+    "readTranscript": "Baca transkrip",
     "downloadText": "Unduh teks",
     "downloadCsv": "Unduh CSV",
     "csvTime": "Waktu",
     "csvSpeaker": "Pembicara",
-    "csvText": "Ucapan",
-    "writing": "Menulis ringkasan",
-    "failed": "Ringkasan tidak dapat ditulis",
-    "readTranscript": "Baca transkrip"
+    "csvText": "Ucapan"
   }
 }
