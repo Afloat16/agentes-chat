@@ -153,7 +153,6 @@ export const endpointChecks = (deps: AppDeps, userId: string, orgId: string, cre
   return gateway ? checkEndpoint(deps.db, gateway, userId, orgId, credentialId) : Promise.resolve([]);
 };
 
-/** An agent as this person may see it: its budget is money, so admins only (`seesCost`). */
 /** `GET …/agents` as this person reads it: the recording view draws the same tiles from it. */
 export async function agentList(db: AppDeps["db"], actor: string, orgId: string) {
   const list = await listAgents(db, actor, orgId);
@@ -174,6 +173,7 @@ export async function agentList(db: AppDeps["db"], actor: string, orgId: string)
   }));
 }
 
+/** An agent as this person may see it: its budget is money, so admins only (`seesCost`). */
 const toAgent = (
   a: AgentRow,
   viewerId: string,

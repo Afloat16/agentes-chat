@@ -1078,6 +1078,8 @@ export async function publishUserEvent(pubsub: PubSub | undefined, orgId: string
 }
 
 /** An event for a call's hidden recording viewer (its event stream forwards it by `type`). */
+/** What the recording view's events say when it should stop filming: the recording stopped. */
+export const RECORDER_STOP = "recorder.stop";
 export type RecorderEvent = { type: string; [key: string]: unknown };
 
 export async function publishRecorderEvent(pubsub: PubSub | undefined, callId: string, event: RecorderEvent) {

@@ -132,11 +132,11 @@ test("a recording from start to the saved video: everyone told, the viewer's sec
     captions: boolean;
     call: { id: string };
     join: { token: string };
-    members: { userId: string; email?: string }[];
+    people: { id: string; name: string; image: string | null }[];
     agents: { id: string }[];
   };
   expect(session).toMatchObject({ recordingId: rec.id, theme: "light", captions: true, call: { id: s.callId } });
-  expect(session.members.map((m) => m.userId).sort()).toEqual([s.ids.owner, s.ids.ana].sort());
+  expect(session.people.map((m) => m.id).sort()).toEqual([s.ids.owner, s.ids.ana].sort());
   expect(s.voice.tokens.at(-1)).toEqual({ callId: s.callId, identity: `r:${rec.id}`, kind: "recorder" });
 
   // Filming began: everyone in the call hears it, with the mark's clock.
@@ -324,8 +324,11 @@ test("the viewer's event stream carries this call's changes and closes at the st
   await s.event(rec.id, { state: "recording", at: new Date().toISOString() });
   await until("event: call");
   await s.api(s.owner, `/recordings/${rec.id}`, { method: "DELETE" });
-  await until("event: stop");
+  await until("event: recorder.stop");
+  // Each event's data is what a person in the call gets, its type included, so the view applies it the same way.
+  expect(text).toContain(`"type":"call.updated"`);
   expect(text).toContain(`"id":"${s.callId}"`);
+  expect(text).toContain(`data: {"type":"recorder.stop"}`);
   const { done } = (await reader?.read()) ?? { done: true };
   expect(done).toBe(true);
 });

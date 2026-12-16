@@ -4,6 +4,7 @@ import {
   type CallsEngine,
   listMembers,
   NotFoundError,
+  RECORDER_STOP,
   recorderAuth,
   recorderSession,
 } from "@agenteschat/engine";
@@ -45,19 +46,15 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
     const team = new Set(agentIds);
     const members = (await listMembers(deps.db, session.orgId)).filter((m) => people.has(m.userId));
     const agents = viewer ? (await agentList(deps.db, viewer, session.orgId)).filter((a) => team.has(a.id)) : [];
-    return c.json(
-      {
-        ...session,
-        agents,
-        members: await Promise.all(
-          members.map(async ({ availability, statusText, statusEmoji, statusUntil, ...m }) => {
-            const image = await inlineAvatar(deps, viewer, m.userId, m.image);
-            return { ...m, image, avatarUrl: m.avatarUrl ? image : null, joinedAt: m.joinedAt.toISOString() };
-          }),
-        ),
-      },
-      200,
+    // People as the tiles draw them, each photo inlined: the view reaches no other route.
+    const shown = await Promise.all(
+      members.map(async (m) => ({
+        id: m.userId,
+        name: m.name,
+        image: await inlineAvatar(deps, viewer, m.userId, m.image),
+      })),
     );
+    return c.json({ ...session, agents, people: shown }, 200);
   });
 
   api.get("/recorder/v1/events", async (c) => {
@@ -75,21 +72,24 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
         done = true;
         wake();
       };
-      const send = (event: string, data: unknown) => {
-        if (!done) void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(close);
+      // Writes in order; the last one (the end) is written before the stream closes.
+      let written = Promise.resolve();
+      const send = (event: string, data: unknown, last = false) => {
+        if (done) return;
+        written = written.then(() => stream.writeSSE({ event, data: JSON.stringify(data) })).then(() => {}, close);
+        if (last) void written.finally(close);
       };
+      // Each event's data is the same JSON a person in the call gets, `type` included.
       const offCall = pubsub.subscribe(channelTopic(call.channelId), (e) => {
         const view = e.call as { id?: string } | undefined;
         if (!e.type.startsWith("call.") || view?.id !== call.id) return;
-        send("call", view);
-        if (e.type === "call.ended") close();
+        send("call", e, e.type === "call.ended");
       });
       const offRecorder = pubsub.subscribe(recorderTopic(call.id), (e) => {
-        send(e.type, e);
-        if (e.type === "stop") close();
+        send(e.type, e, e.type === RECORDER_STOP);
       });
       const ping = setInterval(() => {
-        if (!done) void stream.write(": ping\n\n").catch(close);
+        if (!done) written = written.then(() => stream.write(": ping\n\n")).then(() => {}, close);
       }, PING_MS);
       stream.onAbort(close);
       send("ready", { recordingId: recording.id });

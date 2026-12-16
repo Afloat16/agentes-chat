@@ -5,7 +5,13 @@ import { serverText } from "@agenteschat/i18n";
 import { createFileArtifactFromBlob } from "../artifacts";
 import { safeEqual } from "../crypto";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
-import { publishChannelEvent, publishMessageCreated, publishRecorderEvent, publishUserEvent } from "../events";
+import {
+  publishChannelEvent,
+  publishMessageCreated,
+  publishRecorderEvent,
+  publishUserEvent,
+  RECORDER_STOP,
+} from "../events";
 import { assertStorageRoom } from "../limits";
 import { insertMessage, messageView } from "../messages";
 import { can } from "../organizations";
@@ -144,7 +150,7 @@ export async function startRecording(
   const call = await requireRecorder(deps, userId, orgId, callId);
   const config = await voiceConfig(deps);
   if (!deps.recordings || config.recording !== "on") {
-    throw new ConflictError("Recording isn't on for this server.", "recording.off");
+    throw new ConflictError("Call recording isn't turned on here.", "recording.off");
   }
   const location = await deps.recordings.blobs.forOrg(orgId);
   const probe = await location.store.signedPutUrl?.(`${location.prefix}probe`, {
@@ -153,7 +159,7 @@ export async function startRecording(
   });
   if (!probe) {
     throw new ConflictError(
-      "Recording needs file storage that takes direct uploads. An admin can change it in Settings, Storage.",
+      "Recording needs file storage that takes direct uploads. An admin can change the workspace's storage in its settings.",
       "recording.storage_unsupported",
     );
   }
@@ -195,7 +201,7 @@ export async function startRecording(
   const answer = await deps.voice
     .startRecording(orgId, call.id, {
       recordingId: id,
-      viewUrl: `${deps.recordings.appUrl.replace(/\/+$/, "")}/record/${call.id}`,
+      viewUrl: `${deps.recordings.appUrl.replace(/\/$/, "")}/record/${call.id}`,
       token,
       maxMs: RECORDING_MAX_MS,
     })
@@ -277,7 +283,7 @@ async function endRecording(
     .where(and(eq(callRecordings.id, row.id), inArray(callRecordings.state, [...LIVE])))
     .returning();
   if (!ended) return null;
-  await publishRecorderEvent(deps.pubsub, call.id, { type: "stop" });
+  await publishRecorderEvent(deps.pubsub, call.id, { type: RECORDER_STOP });
   if (failed) await dropReservedBlob(deps, ended);
   await deps.voice.stopRecording(call.orgId, call.id, row.id).catch(() => "gone");
   if (filmed) {
@@ -561,7 +567,7 @@ export async function recordingUpload(
   input: { size: number; contentType: "video/mp4" },
 ): Promise<{ url: string; method: "PUT"; headers: Record<string, string>; expiresAt: string }> {
   const { db } = deps;
-  if (!deps.recordings) throw new ConflictError("Recording isn't on for this server.", "recording.off");
+  if (!deps.recordings) throw new ConflictError("Call recording isn't turned on here.", "recording.off");
   if (input.size > RECORDING_MAX_BYTES) throw new ValidationError("The video is too large", "recording.too_large");
   const [row] = await db.select().from(callRecordings).where(eq(callRecordings.id, recordingId));
   if (!row) throw new NotFoundError("Recording not found", "recording.not_found");
