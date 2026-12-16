@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type CallTrack, openSfu, type SfuDeps } from "../src/calls";
+import { bestLayer, type CallTrack, openSfu, type SfuDeps } from "../src/calls";
 import { FakePeer, fakeSfuServer, type FakeTrack as Track } from "../src/calls/testing";
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -274,4 +274,10 @@ describe("one device's media through the forwarding unit", () => {
     expect(statuses.at(-1)).toBe("ended");
     expect(server.ops().filter((op) => op === "open")).toHaveLength(2);
   });
+});
+
+test("the largest layer any view asks for wins; no view, no camera", () => {
+  expect(bestLayer(["q", "h", "q"])).toBe("h");
+  expect(bestLayer(["f", "q"])).toBe("f");
+  expect(bestLayer([])).toBeNull();
 });
