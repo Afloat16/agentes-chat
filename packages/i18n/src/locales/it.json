@@ -23210,6 +23210,8 @@
     "opening": "Apertura…",
     "failed": "Impossibile aprirlo ora. Riprova tra un attimo.",
     "adminsOnly": "Solo i proprietari e gli admin dello spazio di lavoro gestiscono il suo piano agentes.chat.",
+    "platformAiRefused": "Le piccole decisioni dell'IA non riescono: questo spazio di lavoro ha usato l'IA della piattaforma del mese e la tua chiave IA ha rifiutato {{name}}. Aumenta l'IA della piattaforma in Piano e fatturazione o consenti {{name}} sulla tua chiave.",
+    "platformAiRefusedPhone": "Le piccole decisioni dell'IA non riescono: questo spazio di lavoro ha usato l'IA della piattaforma del mese e la tua chiave IA ha rifiutato {{name}}. Consenti {{name}} sulla tua chiave.",
     "seeOptions": "Vedi le opzioni",
     "plan": "Piano",
     "planMonth": "{{plan}}, mensile",

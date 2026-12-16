@@ -8517,6 +8517,12 @@ export type NotificationKind =
   /** ADR 0107 §7: the workspace used its Composio calls for the month (connector admins). `latest.title`: the month. */
   | "composio_limit"
   /**
+   * ADR 0079 amendment of 2026-12-16: past its platform AI for the month, the workspace's own AI key refused the small
+   * model that decides in its place (who manages billing or AI keys, once a month). `source.label`: the model;
+   * `latest.title`: the month; `latest.text`: the provider's reason.
+   */
+  | "platform_ai_refused"
+  /**
    * ADR 0110: an agent's owner asks for one more browser profile for it (the people who grant profiles). Waiting;
    * `source.agentId` and its name in `source.label`. Opens the agent's page.
    */

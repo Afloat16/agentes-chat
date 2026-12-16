@@ -23680,6 +23680,10 @@ export const ptBR = {
     opening: "Abrindo…",
     failed: "Não deu para abrir agora. Tente de novo em instantes.",
     adminsOnly: "Só quem é dono ou admin do workspace cuida do plano do agentes.chat.",
+    platformAiRefused:
+      "As pequenas decisões da IA estão falhando: a IA da plataforma deste mês acabou e a sua chave de IA recusou {{name}}. Aumente a IA da plataforma em Plano e cobrança ou libere {{name}} na sua chave.",
+    platformAiRefusedPhone:
+      "As pequenas decisões da IA estão falhando: a IA da plataforma deste mês acabou e a sua chave de IA recusou {{name}}. Libere {{name}} na sua chave.",
     seeOptions: "Ver opções",
     plan: "Plano",
     planMonth: "{{plan}}, mensal",

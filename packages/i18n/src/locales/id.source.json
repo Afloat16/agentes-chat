@@ -54805,6 +54805,12 @@
   "billing.adminsOnly": {
     "value": "Only the workspace's owners and admins manage its agentes.chat plan."
   },
+  "billing.platformAiRefused": {
+    "value": "Small AI decisions are failing: this workspace used its platform AI for the month and your AI key refused {{name}}. Raise the platform AI in Plan and billing, or allow {{name}} on your key."
+  },
+  "billing.platformAiRefusedPhone": {
+    "value": "Small AI decisions are failing: this workspace used its platform AI for the month and your AI key refused {{name}}. Allow {{name}} on your key."
+  },
   "billing.seeOptions": {
     "value": "See options"
   },

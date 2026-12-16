@@ -24226,6 +24226,15 @@ export const en = {
     opening: "Opening…",
     failed: "Couldn't open it now. Try again in a moment.",
     adminsOnly: "Only the workspace's owners and admins manage its agentes.chat plan.",
+    /**
+     * A notice to who manages billing or AI keys: past the platform AI for the month, their AI key refused the small
+     * model ({{name}}) that decides in its place. "Plan and billing" is the section in Settings.
+     */
+    platformAiRefused:
+      "Small AI decisions are failing: this workspace used its platform AI for the month and your AI key refused {{name}}. Raise the platform AI in Plan and billing, or allow {{name}} on your key.",
+    /** The same on the phone: no purchase and no way to one (App Store 3.1.1). */
+    platformAiRefusedPhone:
+      "Small AI decisions are failing: this workspace used its platform AI for the month and your AI key refused {{name}}. Allow {{name}} on your key.",
     seeOptions: "See options",
     /**
      * The plan card's first row, once this tab came back from buying it: `plan` its label, the others its value.

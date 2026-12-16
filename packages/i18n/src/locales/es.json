@@ -23055,6 +23055,8 @@
     "opening": "Abriendo…",
     "failed": "No se pudo abrir ahora. Inténtalo de nuevo en un momento.",
     "adminsOnly": "Solo los propietarios y admins del espacio de trabajo administran su plan de agentes.chat.",
+    "platformAiRefused": "Las pequeñas decisiones de la IA están fallando: este espacio de trabajo usó su IA de la plataforma del mes y tu clave de IA rechazó {{name}}. Aumenta la IA de la plataforma en Plan y facturación o permite {{name}} en tu clave.",
+    "platformAiRefusedPhone": "Las pequeñas decisiones de la IA están fallando: este espacio de trabajo usó su IA de la plataforma del mes y tu clave de IA rechazó {{name}}. Permite {{name}} en tu clave.",
     "seeOptions": "Ver opciones",
     "plan": "Plan",
     "planMonth": "{{plan}}, mensual",
