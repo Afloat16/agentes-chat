@@ -7512,8 +7512,9 @@ html:not([data-pointer]) .run-continue:focus-visible {
 }
 .sky-welcome {
   position: relative;
-  /* As wide as the composer, up to a card's measure: wider, it starts where the composer does. */
+  /* As wide as the composer, up to a card's measure: wider, it stands centered over it. */
   max-width: 600px;
+  margin-inline: auto;
   border-radius: var(--radius-section);
   overflow: hidden;
   isolation: isolate;
