@@ -232,8 +232,8 @@ final class SelectableWordsView: ExpoView, UITextViewDelegate {
       let line = paragraph.line == "heading" ? look.headingLine : paragraph.line == "code" ? look.codeLine : look.line
       var indent = paragraph.indent
       if let marker = paragraph.marker {
-        let width = (marker as NSString).size(withAttributes: [.font: body]).width
-        indent = max(indent, ceil(width + look.markerGap))
+        let width = Double((marker as NSString).size(withAttributes: [.font: body]).width)
+        indent = max(indent, (width + look.markerGap).rounded(.up))
       }
       let style = NSMutableParagraphStyle()
       style.minimumLineHeight = line
@@ -250,9 +250,9 @@ final class SelectableWordsView: ExpoView, UITextViewDelegate {
       out.addAttribute(.paragraphStyle, value: style, range: styled)
       // The words in the middle of their line, as React Native sets a line height: the line's extra room split above
       // and under them.
-      var tallest: CGFloat = 0
+      var tallest = 0.0
       out.enumerateAttribute(.font, in: styled) { value, _, _ in
-        if let font = value as? UIFont { tallest = max(tallest, font.lineHeight) }
+        if let font = value as? UIFont { tallest = max(tallest, Double(font.lineHeight)) }
       }
       if line > tallest, styled.length > 0 {
         out.addAttribute(.baselineOffset, value: (line - tallest) / 2, range: styled)
