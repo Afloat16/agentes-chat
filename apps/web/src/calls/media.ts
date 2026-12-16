@@ -1,13 +1,14 @@
-import type { CallJoin } from "@agenteschat/client";
+import type { CallJoin, MediaRequest, MediaResponse } from "@agenteschat/client";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { createContext } from "react";
 
 /**
- * The media side of a call on this device (ADR 0297): one room on the media server, joined with the address and
- * token core handed out. The real one (`media-room.ts`) is loaded only when a call starts, so the first page load
- * carries none of it; tests and stories pass their own through `CallProvider`'s `connect`.
+ * The media side of a call on this device (ADR 0297), of the kind core's join names: a room on the media server
+ * (`media-room.ts`), or a forwarding unit signaled through core (`media-sfu.ts`). Either is loaded only when a call
+ * starts, so the first page load carries none of it; tests and stories pass their own through `CallProvider`'s
+ * `connect`.
  */
 
 export type CallMediaStatus = "reconnecting" | "connected" | "lost" | "gone" | "ended" | "removed" | "moved";
@@ -49,7 +50,20 @@ export interface CallMedia {
   disconnect(): void;
 }
 
-export type ConnectCallMedia = (join: CallJoin, options: { on: CallMediaHandlers }) => Promise<CallMedia>;
+export interface CallMediaOptions {
+  on: CallMediaHandlers;
+  callId: string;
+  /** Me, `u:<userId>`. */
+  identity: string;
+  /** `POST …/calls/{callId}/media` (signaling for an `sfu` join). */
+  media(request: MediaRequest): Promise<MediaResponse>;
+  /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
+  refresh?(): Promise<CallJoin>;
+  /** My user events (`call.media`, `call.room` among them); returns the unsubscribe. */
+  events(listener: (event: { type: string }) => void): () => void;
+}
+
+export type ConnectCallMedia = (join: CallJoin, options: CallMediaOptions) => Promise<CallMedia>;
 
 /** Why media can't start: each has its own way out on screen. */
 export class CallMediaError extends Error {
@@ -70,6 +84,10 @@ export const isMicBlocked = (error: unknown) =>
 
 export const connectRoomMedia: ConnectCallMedia = async (join, options) => {
   if (webrtcMissing()) throw new CallMediaError("no_webrtc");
+  if (join.kind === "sfu") {
+    const { connectSfu } = await import("./media-sfu");
+    return connectSfu(join, options);
+  }
   const { connectRoom } = await import("./media-room");
   return connectRoom(join, options);
 };

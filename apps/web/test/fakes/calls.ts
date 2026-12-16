@@ -6,7 +6,7 @@
  */
 import type {
   ApiClient,
-  CallJoin,
+  CallJoinRoom,
   CallRecapCard,
   CallRecordingView,
   CallsApi,
@@ -97,7 +97,7 @@ export function createFakeCalls(
   record: (method: string, ...args: unknown[]) => void,
 ): CallsApi {
   const calls = () => (state.voiceCalls ??= fakeVoiceCalls({ available: false }));
-  const join = (callId: string): CallJoin => ({
+  const join = (callId: string): CallJoinRoom => ({
     url: FAKE_MEDIA_URL,
     token: `fake:${callId}`,
     expiresAt: new Date(Date.now() + 600_000).toISOString(),
@@ -154,6 +154,10 @@ export function createFakeCalls(
       find(callId);
       if (calls().room?.down) throw new ApiError(503, "call.service_down", "Calls aren't answering");
       return join(callId);
+    },
+    media: async (_orgId, callId, request) => {
+      record("calls.media", callId, request.op);
+      throw new ApiError(409, "call.media_gone", "This call's media is elsewhere");
     },
     leave: async (_orgId, callId) => {
       record("calls.leave", callId);
@@ -262,7 +266,7 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
   return async (join, { on }) => {
     const fake = fakeRooms.get(api.calls);
     const calls = fake?.calls();
-    const call = await api.calls.get("", join.token.replace(/^fake:/, ""));
+    const call = await api.calls.get("", join.kind === "sfu" ? "" : join.token.replace(/^fake:/, ""));
     const room = calls?.room ?? {};
     if (room.fail) throw new CallMediaError(room.fail);
     if (room.hang) return new Promise<never>(() => {});

@@ -94,7 +94,10 @@ export function useStageMembers(channelId: string): { members: CallMember[]; joi
         hand: null,
         quiet: false,
       }));
-    return { members, joining };
+    // An agent's voice time is the call's to say (the media's own word for it may lag or be missing).
+    const voices = new Map((call?.participants ?? []).map((p) => [callIdentity(p.kind, p.id), p.voice]));
+    const inCall = members.map((m) => (m.kind === "agent" ? { ...m, voice: voices.get(m.identity) ?? m.voice } : m));
+    return { members: inCall, joining };
   }, [members, call]);
 }
 

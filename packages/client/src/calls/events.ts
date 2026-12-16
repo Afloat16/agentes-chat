@@ -3,17 +3,21 @@ import { callRecapOf, callRecordingOf } from "../lib/call-card";
 import { callKeys } from "./queries";
 import {
   CALL_CHANNEL_EVENTS,
+  CALL_MEDIA,
   CALL_RECAP_UPDATED,
   CALL_RECORDING,
   CALL_RECORDING_UPDATED,
   CALL_RING_ENDED,
   CALL_RINGING,
+  CALL_ROOM,
   CALLS_CHANGED,
+  type CallMediaList,
   type CallRecapCard,
   type CallRecordingCard,
   type CallRecordingEvent,
   type CallRecordingView,
   type CallRinging,
+  type CallRoomEvent,
   type CallView,
 } from "./types";
 
@@ -148,4 +152,27 @@ export function callRecordingUpdateOf(event: {
   if (typeof e.channelId !== "string" || typeof e.messageId !== "string") return null;
   const recording = callRecordingOf({ callRecording: e.recording });
   return recording ? { channelId: e.channelId, messageId: e.messageId, recording } : null;
+}
+
+/** `call.media` for this call: its media list (null for any other event or call). */
+export function callMediaOf(event: { type: string }, callId: string): CallMediaList | null {
+  const e = event as { type: string; callId?: unknown; list?: Partial<CallMediaList> };
+  if (e.type !== CALL_MEDIA || e.callId !== callId || !e.list) return null;
+  const { version, members, tracks } = e.list;
+  if (typeof version !== "number" || !Array.isArray(members) || !Array.isArray(tracks)) return null;
+  return { version, members, tracks };
+}
+
+/** `call.room` for this call: agents' faces, captions and activity, still to be read one by one. */
+export function callRoomOf(event: { type: string }, callId: string): CallRoomEvent[] | null {
+  const e = event as { type: string; callId?: unknown; events?: unknown };
+  if (e.type !== CALL_ROOM || e.callId !== callId || !Array.isArray(e.events)) return null;
+  return e.events as CallRoomEvent[];
+}
+
+/** `call.ended` of this call on its conversation's topic: the media server may not say so to the device itself. */
+export function callEndedIn(event: unknown, callId: string): boolean {
+  if (!event || typeof event !== "object") return false;
+  const e = event as { type?: unknown; call?: { id?: unknown } };
+  return e.type === "call.ended" && e.call?.id === callId;
 }

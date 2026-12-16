@@ -3,6 +3,7 @@ import {
   applyCallEvent,
   type CallJoin,
   type CallRinging,
+  callEndedIn,
   callKeys,
   callRingEndedOf,
   callRingingOf,
@@ -190,6 +191,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   /** Each room this tab connects gets the next number: a room let go of can't move the call any more. */
   const generation = useRef(0);
   const onMediaStatus = useRef<(status: CallMediaStatus) => void>(() => {});
+  /** The call's media listens to my user events through here, whatever socket carries them now. */
+  const callEvents = useMemo(() => new Set<(event: { type: string }) => void>(), []);
   const idle = useRef<CallIdleState>(callIdleStart(Date.now()));
   const lastPosted = useRef(0);
   const clientId = useMemo(tabId, []);
@@ -211,10 +214,19 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
 
   /** The room for this call's join, its events feeding the store until another room takes over. */
   const connectMedia = useCallback(
-    (join: CallJoin) => {
+    (join: CallJoin, callId: string) => {
       const gen = ++generation.current;
       const current = () => gen === generation.current;
+      const callOrg = store.get().orgId ?? orgId;
       return connect(join, {
+        callId,
+        identity: me,
+        media: (request) => api.calls.media(callOrg, callId, request),
+        refresh: () => api.calls.token(callOrg, callId),
+        events: (listener) => {
+          callEvents.add(listener);
+          return () => void callEvents.delete(listener);
+        },
         on: {
           members: (members) => {
             if (!current()) return;
@@ -253,7 +265,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         },
       });
     },
-    [connect, me, postActivity, store, t, toast],
+    [api, callEvents, connect, me, orgId, postActivity, store, t, toast],
   );
 
   const finish = useCallback(
@@ -296,7 +308,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         }
         store.set({ callId: call.id, kind: call.kind, startedAt: call.startedAt });
         idle.current = callIdleStart(Date.now());
-        const handle = await connectMedia(join);
+        const handle = await connectMedia(join, call.id);
         if (store.get().channelId !== channelId) {
           handle.disconnect();
           return;
@@ -337,7 +349,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         since,
         attempt: async () => {
           const join = await api.calls.token(callOrg ?? orgId, callId);
-          const handle = await connectMedia(join);
+          const handle = await connectMedia(join, callId);
           if (store.get().callId !== callId) return handle.disconnect();
           media.current = handle;
           const was = store.get();
@@ -517,17 +529,27 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     postActivity(true);
   }, [postActivity, store]);
 
+  // The call ended for everyone: said on its conversation's topic, which this device follows while it is in the call.
+  const callChannel = useCallSnapshot(store, (s) => (s.callId ? s.channelId : null));
+  useEffect(() => {
+    if (!connection || !callId || !callChannel) return;
+    return connection.subscribe(callChannel, (event) => {
+      if (callEndedIn(event, callId) && store.get().callId === callId) finish("ended");
+    });
+  }, [callChannel, callId, connection, finish, store]);
+
   // Calls ringing me, and the workspace's id-free `calls.changed` for the sidebar's rosters.
   useEffect(() => {
     if (!connection) return;
     return connection.onUserEvent((event) => {
+      for (const listener of callEvents) listener(event);
       applyCallEvent(qc, orgId, event);
       const ring = callRingingOf(event);
       if (ring && ring.callId !== store.get().callId) setRinging(ring);
       const ended = callRingEndedOf(event);
       if (ended) setRinging((r) => (r?.callId === ended ? null : r));
     });
-  }, [connection, orgId, qc, store]);
+  }, [callEvents, connection, orgId, qc, store]);
   useEffect(() => {
     if (!ringing) return;
     playSound("ring");

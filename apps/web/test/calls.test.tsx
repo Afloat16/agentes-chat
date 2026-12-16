@@ -51,7 +51,12 @@ const withCall = (state: State, room: FakeRoom = {}, agents = [ADA_ID], people: 
         endedAt: null,
         endReason: null,
         participants: [
-          ...agents.map((id) => ({ kind: "agent" as const, id, state: "in" as const, voice: "on" as const })),
+          ...agents.map((id) => ({
+            kind: "agent" as const,
+            id,
+            state: "in" as const,
+            voice: room.capped ? ("capped" as const) : ("on" as const),
+          })),
           ...people.map((id) => ({ kind: "person" as const, id, state: "in" as const, voice: null })),
         ],
       },
@@ -264,6 +269,27 @@ describe("calls in a conversation", () => {
     expect(line?.textContent).toContain("Você");
     expect(line?.querySelector(".ac-avatar")).not.toBeNull();
     expect(line?.querySelector("canvas")).not.toBeNull();
+  });
+
+  test("the call ending for everyone ends it here too, from its conversation's events", async () => {
+    const state = withCall(seedState());
+    const sockets = fakeSockets();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state), createSocket: sockets.factory });
+    await settle(6);
+    await act(async () => sockets.last().open());
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(stage()).toBeTruthy();
+    const call = state.voiceCalls?.live[0];
+    if (!call) throw new Error("no call");
+    const ended = { ...call, state: "ended" as const, endedAt: NOW.toISOString(), endReason: "empty" as const };
+    await act(async () =>
+      sockets
+        .last()
+        .push({ type: "event", channelId: ENG_ID, event: { type: "call.ended", channelId: ENG_ID, call: ended } }),
+    );
+    await settle(6);
+    expect(screen().getByText("A chamada terminou.")).toBeTruthy();
+    expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);
   });
 
   test("captions turned off and back on open on the newest line", async () => {

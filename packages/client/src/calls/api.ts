@@ -11,6 +11,8 @@ import type {
   CallTranscriptItem,
   CallView,
   CallVoiceOption,
+  MediaRequest,
+  MediaResponse,
 } from "./types";
 
 /** The calls routes (ADR 0297), `/api/app/organizations/{orgId}/…`. */
@@ -26,6 +28,8 @@ export interface CallsApi {
   start(orgId: string, channelId: string, clientId: string): Promise<CallStarted>;
   /** A fresh join for a call I am in (the old one expired, or the media connection dropped). */
   token(orgId: string, callId: string): Promise<CallJoin>;
+  /** Signaling for the call's media on this device (SDP, subscriptions, mic/camera/screen state), for an `sfu` join. */
+  media(orgId: string, callId: string, request: MediaRequest): Promise<MediaResponse>;
   leave(orgId: string, callId: string): Promise<void>;
   decline(orgId: string, callId: string): Promise<void>;
   /** I spoke or pressed Stay: the call isn't idle. */
@@ -71,6 +75,7 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
     start: (orgId, channelId, clientId) =>
       request<CallStarted>(`${org(orgId)}/channels/${enc(channelId)}/call`, { json: { clientId } }),
     token: (orgId, callId) => request<CallJoin>(`${call(orgId, callId)}/token`, { json: {} }),
+    media: (orgId, callId, body) => request<MediaResponse>(`${call(orgId, callId)}/media`, { json: body }),
     leave: (orgId, callId) => request<void>(`${call(orgId, callId)}/leave`, { json: {} }),
     decline: (orgId, callId) => request<void>(`${call(orgId, callId)}/decline`, { json: {} }),
     activity: (orgId, callId) => request<void>(`${call(orgId, callId)}/activity`, { json: {} }),
