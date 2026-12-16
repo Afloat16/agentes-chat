@@ -361,8 +361,11 @@ function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => voi
   const tiles = [...all.map((m) => ({ m, joining: false })), ...joining.map((m) => ({ m, joining: true }))];
   const { shown, more } = narrow ? capTiles(tiles, NARROW_CAP) : { shown: tiles, more: [] };
   const count = shown.length + (more.length ? 1 : 0);
+  // Unmeasured (not laid out yet, or nowhere to lay out), the stylesheet's own columns hold.
   const fit =
     room &&
+    room.width > 0 &&
+    room.height > 0 &&
     fitTiles(
       room,
       count,
@@ -374,6 +377,7 @@ function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => voi
       className="call-grid"
       data-call-tiles
       data-shape={narrow ? "square" : undefined}
+      data-fit={fit ? "" : undefined}
       style={
         fit
           ? ({

@@ -187,11 +187,13 @@ export function CallPage({ channelId }: { channelId: string }) {
         <div className="ac-actline channel__line">
           <div className="channel__head-text">
             <h1 className="channel__title">
-              <Icon name={icon} className="channel__title-hash" />
-              <span>{title}</span>
+              <span className="call-page__title">
+                <Icon name={icon} className="channel__title-hash" />
+                <span>{title}</span>
+              </span>
             </h1>
             {inCall && (
-              <span className="channel__topic call-page__facts">
+              <span className="call-page__facts">
                 {status === "connected" ? (
                   <CallClock since={startedAt} />
                 ) : (

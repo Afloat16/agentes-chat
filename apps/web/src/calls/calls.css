@@ -6,10 +6,23 @@
   container: call-page / inline-size;
 }
 
+/* The # and the name, the # on the capitals of the name's first line, as the conversation's header has them. */
+.call-page__title {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* How long and how many, under the name at every width (a conversation's topic folds away on a phone). */
 .call-page__facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -93,7 +106,8 @@
   gap: var(--space-2);
 }
 
-.call-grid .call-tile-slot {
+/* Sized by the room they get: the rows give the height. */
+.call-grid[data-fit] .call-tile-slot {
   aspect-ratio: auto;
 }
 
@@ -126,7 +140,7 @@
   padding-block: var(--space-2);
 }
 
-/* The sidebar's foot in a call: where and how long, who, then the call's controls. */
+/* The sidebar's foot in a call: where and how long, who is in it, then the call's controls. */
 .call-dock {
   flex: none;
   display: flex;
@@ -138,6 +152,12 @@
   background: var(--surface-raised);
   box-shadow: var(--e1);
   --stack-ring: var(--surface-raised);
+}
+
+/* Who is in it, under the row's words and level with them. */
+.call-dock > .call-strip__faces {
+  align-self: flex-start;
+  margin-inline-start: var(--space-2);
 }
 
 .call-tile-slot {
@@ -520,13 +540,19 @@
   overflow-wrap: anywhere;
 }
 
-/* A raised hand at the row's end, in the hand's attention colour. */
+/* A raised hand at the row's end, in the hand's attention colour, on the name's capitals as the face is. */
 .voice-roster__hand {
   display: inline-flex;
   flex-shrink: 0;
-  align-self: center;
   margin-inline-start: auto;
   color: var(--attention);
+  translate: 0 calc(11px - var(--cap-mid) - 50%);
+}
+
+@supports (top: 1lh) {
+  .voice-roster__hand {
+    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
+  }
 }
 
 .sidebar[data-rail="true"] .voice-roster {

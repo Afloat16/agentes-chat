@@ -40,17 +40,15 @@ function Dock({ channelId }: { channelId: string }) {
             )}
           </>
         }
-        trailing={
-          <StripFaces
-            faces={[...members, ...joining].map((m) => ({
-              key: m.identity,
-              kind: m.kind,
-              id: m.id,
-              speaking: m.speaking || m.activity === "speaking",
-            }))}
-          />
-        }
         onClick={() => openCall(channelId)}
+      />
+      <StripFaces
+        faces={[...members, ...joining].map((m) => ({
+          key: m.identity,
+          kind: m.kind,
+          id: m.id,
+          speaking: m.speaking || m.activity === "speaking",
+        }))}
       />
       <CallControls compact />
     </section>
