@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createMemoryRateLimiter } from "@agenteschat/adapters";
+import { createMemoryRateLimiter, envPlatformCredentials } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import { ProviderError } from "@agenteschat/providers";
 import {
@@ -475,6 +475,46 @@ describe("the platform's AI", () => {
     const raw = await ask().catch((e: unknown) => e);
     expect(raw).toBeInstanceOf(ProviderError);
     expect(isPlatformCapError(raw)).toBe(false);
+  });
+
+  test("past the cap, a refusal on the server's own key stays the failure it was: nobody in the workspace is told", async () => {
+    const said = "Model blocked by guardrail";
+    f = await setup({
+      reply: () => new ProviderError(`provider rejected the request (404): ${said}`, false, 404, undefined, said),
+      platform: envPlatformCredentials({ anthropic: { apiKey: "sk-ant-platform-test" } }),
+    });
+    // No key of its own: the small model runs on the platform's, which is ours to fix.
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const told: string[] = [];
+    const judge = platformCapFallback(
+      f.db,
+      withJudgeFallback(
+        platformCapJudge(
+          f.db,
+          createFakeJudge(() => 0.9),
+        ),
+        createLlmJudge({ gateway: f.gateway, resolveModel: async () => "claude-haiku-5-5" }),
+      ),
+      async (_orgId, model) => {
+        told.push(model);
+      },
+    );
+    const ask = (calibrated?: boolean) =>
+      judge.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question, calibrated });
+    await limit({ platformUsdPerMonth: 3 });
+    await spend(3);
+    const failed = await ask().catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProviderError);
+    expect(failed).toMatchObject({ platformKey: true, status: 404 });
+    expect(isPlatformCapError(failed)).toBe(false);
+    // A calibrated question carries no refusal of the workspace's: the cap as it was.
+    expect(await ask(true).catch((e: unknown) => e)).toMatchObject({ message: PLATFORM_CAP });
+    expect(told).toEqual([]);
+    const rows = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "platform_ai_refused")));
+    expect(rows).toEqual([]);
   });
 
   test("past the cap no step reads a message: nobody is picked and it says so, but @mentions and the conversation with an agent go on", async () => {

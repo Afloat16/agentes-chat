@@ -254,7 +254,9 @@ stopped mid-work, and `browser_do` checks handed the agent the provider's words.
   workspace's key throws `PlatformCapRefusedError` (`platform-cap.ts`), which `isPlatformCapError` reads as the cap. A
   turn end takes the cap's path (one self-check per run, `untried`), tool groups load as for the cap (`platform_cap`),
   and a calibrated or image request that never reaches the key carries that month's refusal too. A timeout, overload
-  or rate limit stays the failure it was, and under the cap nothing changes.
+  or rate limit stays the failure it was, and under the cap nothing changes. So does a refusal on the server's own key
+  (`platformKey`: the small model on the platform's key, when the workspace has none that serves): that one is ours to
+  fix, so nobody in the workspace is told and no words blame its key (`refusedByOwnKey`).
 - **Said to the agent.** A screen check, a match by words and a find on a screen fail with plain words: the platform AI
   for the month is used up, the workspace's key refused the model (with the provider's reason), and the person should
   be told (`platformCapWords`). A wait stops at once instead of polling a refused judge.

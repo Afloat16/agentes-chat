@@ -363,12 +363,20 @@ const providerReason = (error: unknown) => {
 };
 
 /**
- * A refusal, not a slip: the provider answered with an error it won't take back on a retry (a 4xx: a model blocked by
- * a guardrail, not found, no access). A timeout, overload or rate limit stays the failure it was.
+ * A refusal by the workspace's own key, not a slip: the provider answered with an error it won't take back on a retry
+ * (a 4xx: a model blocked by a guardrail, not found, no access). A timeout, overload or rate limit stays the failure
+ * it was, and so does a refusal on the server's own key (`platformKey`: the small model on the platform's key, when
+ * the workspace has none that serves): that one is ours to fix, and nobody in the workspace can.
  */
-const refusedByProvider = (error: unknown) => {
-  const e = error as { retryable?: unknown; status?: unknown } | null;
-  return e?.retryable === false && typeof e.status === "number" && e.status >= 400 && e.status < 500;
+const refusedByOwnKey = (error: unknown) => {
+  const e = error as { retryable?: unknown; status?: unknown; platformKey?: unknown } | null;
+  return (
+    e?.retryable === false &&
+    e.platformKey === false &&
+    typeof e.status === "number" &&
+    e.status >= 400 &&
+    e.status < 500
+  );
 };
 
 /** Each workspace's last refusal of its small model past the cap, in this process: its month, model and reason. */
@@ -378,7 +386,8 @@ const lastRefusal = new Map<string, { month: string; model: string; reason: stri
  * `judge` (Jev with the workspace's small model as its fallback, `withJudgeFallback`) for a workspace past its platform
  * AI for the month: when the small model's call is refused by the workspace's own key, the error is the cap
  * (`PlatformCapRefusedError`), so a turn end takes the cap's path once per run and a screen check says why, and
- * `refused` is told (the admins' notice, once a month).
+ * `refused` is told (the admins' notice, once a month). Refused on the server's own key, nothing changes and nobody
+ * in the workspace is told (`refusedByOwnKey`).
  */
 export function platformCapFallback(
   db: Database,
@@ -401,7 +410,7 @@ export function platformCapFallback(
           throw last?.month === month ? new PlatformCapRefusedError(last.model, last.reason) : error;
         }
         const model = judgeCallOf(error).judge_model;
-        if (!model || !refusedByProvider(error) || !(await platformCapReached(db, request.orgId).catch(() => false)))
+        if (!model || !refusedByOwnKey(error) || !(await platformCapReached(db, request.orgId).catch(() => false)))
           throw error;
         const reason = providerReason(error);
         lastRefusal.set(request.orgId, { month, model, reason });
