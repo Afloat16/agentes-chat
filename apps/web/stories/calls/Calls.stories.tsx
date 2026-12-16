@@ -1,4 +1,5 @@
-import type { CallRecapCard, CallView, Message } from "@agenteschat/client";
+import type { CallRecapCard, CallRecordingCard, CallView, Message } from "@agenteschat/client";
+import { RECORD_CONFIRMED_KEY } from "@agenteschat/client/lib/call-store";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { type FakeState, seedDm } from "../../test/fake-api";
@@ -16,6 +17,8 @@ const meta = {
         "calls/CallStage.tsx",
         "calls/ConversationCall.tsx",
         "calls/RecapCard.tsx",
+        "calls/RecordingCard.tsx",
+        "calls/recording.tsx",
         "calls/VoiceCallsCard.tsx",
         "calls/VoiceRoster.tsx",
         "calls/CallTile.tsx",
@@ -479,4 +482,138 @@ export const AgentVoice: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=
     if (ada) ada.voiceId = "v-warm";
     return s;
   },
+});
+
+/** The call is being recorded: its row says so, as the server's `call.updated` does for everyone. */
+const recorded =
+  (room: FakeRoom = {}, channelId = ENG_ID) =>
+  (s: FakeState) => {
+    if (channelId === ENG_ID) standup(room)(s);
+    else s.voiceCalls = fakeVoiceCalls({ room, live: [call(channelId, [ADA_ID, ATLAS_ID])] });
+    const live = s.voiceCalls?.live[0];
+    if (live) live.recording = { id: "rec-standup", startedAt: at(-1), state: "recording" };
+    return s;
+  };
+
+/** Recording: the red mark over the tiles' top left, with its clock, and the bar's Record pressed (Stop recording). */
+export const Recording: StoryObj = screen(ENG, {
+  state: recorded(speaking),
+  play: async () => {
+    await press("Join");
+    await onPage(".call-stage .ac-rec-mark");
+  },
+});
+
+/** The first Record on a device asks: everyone in the call is told, and the video is saved in the conversation. */
+export const RecordConfirm: StoryObj = screen(ENG, {
+  state: standup(speaking),
+  play: async () => {
+    await press("Join");
+    await press("Record");
+    await dialogOpen("Record this call?");
+  },
+});
+
+/** Record pressed, the recorder starting: the button waits, off, with the kit's loader; nobody is told yet. */
+export const RecordStarting: StoryObj = screen(ENG, {
+  state: (s) => {
+    standup(speaking)(s);
+    if (s.voiceCalls) s.voiceCalls.recordAnswer = "starting";
+    localStorage.setItem(RECORD_CONFIRMED_KEY, "1");
+    return s;
+  },
+  play: async () => {
+    await press("Join");
+    await press("Record");
+  },
+});
+
+/** A voice channel being recorded, before I join: the sidebar's voice list and the card over the chat say so. */
+export const VoiceChannelRecording: StoryObj = screen(ENG, { state: recorded() });
+
+/** In a call in a text channel, the bar over the chat: the mark beside the call's time. */
+export const RecordingBar: StoryObj = screen(`/org/${ORG_ID}/c/${GENERAL_ID}`, {
+  state: recorded(speaking, GENERAL_ID),
+  play: async () => {
+    await press("Start a call");
+    await onPage(".call-strip .ac-rec-mark");
+  },
+});
+
+/** The small window while I read elsewhere: the mark under the call's name, beside its time. */
+export const MiniWindowRecording: StoryObj = screen(ENG, {
+  state: recorded(speaking),
+  play: async (context) => {
+    await press("Join");
+    await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
+    await onPage(".call-mini .ac-rec-mark");
+  },
+});
+
+const recordingCard = (patch: Partial<CallRecordingCard> = {}): CallRecordingCard => ({
+  v: 1,
+  recordingId: "rec-standup",
+  callId: "call-standup",
+  title: "Standup",
+  by: { kind: "person", id: "u-walter", name: "Walter" },
+  startedAt: at(-47),
+  endedAt: at(-15),
+  durationMs: 32 * 60_000 + 10_000,
+  state: "ready",
+  artifactId: "f-recording",
+  size: 280_000_000,
+  width: 1920,
+  height: 1080,
+  reason: null,
+  ...patch,
+});
+
+const withRecording = (card: CallRecordingCard) => (s: FakeState) => {
+  s.voiceCalls = fakeVoiceCalls();
+  s.messages.push({
+    id: "m-recording",
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "agent", id: ATLAS_ID },
+    body: "Call recording: Standup",
+    mentionedAgentIds: [],
+    agentRunId: null,
+    meta: { bodyCode: "call_recording", bodyParams: { name: "Standup" }, callRecording: card },
+    createdAt: at(-14),
+  } as Message);
+  return s;
+};
+
+const recordingShown = async () => void (await onPage(".call-recording"));
+
+/** The recording's card, saved: the video in its 16:9 box, who recorded it and for how long, Download and Open. */
+export const RecordingReady: StoryObj = {
+  ...screen(ENG, { state: withRecording(recordingCard()), play: recordingShown }),
+  tags: ["phone-widths"],
+};
+
+/** The moment it stops: the card is there at once, saving, its box already the video's size. */
+export const RecordingSaving: StoryObj = screen(ENG, {
+  state: withRecording(recordingCard({ state: "processing", artifactId: null, endedAt: new Date().toISOString() })),
+  play: recordingShown,
+});
+
+/** It couldn't be saved: the card says why, in the same box. */
+export const RecordingFailed: StoryObj = screen(ENG, {
+  state: withRecording(recordingCard({ state: "failed", artifactId: null, reason: "upload" })),
+  play: recordingShown,
+});
+
+/** The recap of a recorded call: one line per recording, with Watch. */
+export const RecapRecorded: StoryObj = screen(ENG, {
+  state: (s) => {
+    withRecap("posted")(s);
+    const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as CallRecapCard | undefined;
+    if (card)
+      card.recordings = [
+        { recordingId: "rec-standup", messageId: "m-recording", artifactId: "f-recording", durationMs: 1_930_000 },
+      ];
+    return s;
+  },
+  play: recapShown,
 });
