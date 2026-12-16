@@ -474,6 +474,7 @@ function Chat({
     rowsRef,
     searchPlace,
     seeConsult,
+    seekQuietly,
     setAround,
     setSeek,
   } = useConversationActions({
@@ -786,8 +787,7 @@ function Chat({
     lift,
     showList: listShows,
     rowsRef,
-    setAround,
-    setSeek,
+    seekQuietly,
     rowData,
     follow,
     data,
