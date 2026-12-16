@@ -319,13 +319,20 @@ picked. Prototyped and approved:
    reader's view adds what `decideApproval` would refuse them (`cover`, `named`, `owner`) and `level` when the agent
    now always asks (`alwaysOffOf`), in `GET /approvals` and in the reader's own `approval.*` event. A channel's event
    says nothing of its reader, so the apps keep their own reason until their own event or read replaces it.
+5. **A change of when the agent asks moves its waiting cards at once.** Set to "Always ask" (from the card's own ⋯,
+   the agent's page or the workspace's level), its waiting cards show "Approve always" faint with `level` before they
+   are read again, and offer it again on Undo (`alwaysOffAtLevel`); a change of level or owner reads them again. A card
+   read before the change still sends it: `decideApproval` keeps no rule for an agent that always asks now, a 409
+   `approval.always_unavailable` like the others, the decision goes back, and the card reads why. A rule kept then
+   would cover nothing while the agent asks for everything, and the toast would say it no longer asks.
 
-Code: `packages/engine/src/tools/gateway.ts` (`alwaysOffAt`), `approval-rules.ts` (`APPROVE_ALWAYS_OFF`),
-`approvals.ts` (`alwaysOffOf`, `askedOf`), `local-mcp.ts`; client `lib/approval-kind.ts` (`approveAlwaysOffered`),
+Code: `packages/engine/src/tools/gateway.ts` (`alwaysOffAt`), `approval-rules.ts` (`APPROVE_ALWAYS_OFF`), `approvals.ts`
+(`alwaysOffOf`, `askedOf`), `local-mcp.ts`; client `lib/approval-kind.ts` (`approveAlwaysOffered`, `alwaysOffAtLevel`),
 `lib/approval-words.ts` (`approveAlwaysOffWhy`, `approveAlwaysSeveralHint`), `lib/approval-card.ts`
-(`approveAlwaysKinds`), `api/queries.ts` (`keepOwnRights`); web `ApprovalItem.tsx` (`ApprovalMore`,
+(`approveAlwaysKinds`), `api/queries.ts` (`keepOwnRights`, `showLevels`); web `ApprovalItem.tsx` (`ApprovalMore`,
 `ApprovalGroupMore`), `ApprovalAsk.tsx`; phone `ui/DecisionMore.tsx`, `ui/Decision.tsx`,
 `features/approvals/ApprovalDecision.tsx`, `logic.ts` (`approveAlwaysEntry`, `approveAlwaysGroupEntries`),
 `ApprovalSheet.tsx`, `chat/cards.tsx`, `shared/parts.tsx` (an off action row's reason stays readable); tests
-`packages/engine/test/approve-always.test.ts`, `approval-covers.test.ts`, `apps/web/test/approve-always.test.tsx`,
+`packages/engine/test/approve-always.test.ts`, `approval-covers.test.ts`, `apps/server/test/approve-always.test.ts`,
+`packages/client/test/when-asks-save.test.ts`, `apps/web/test/approve-always.test.tsx`,
 `apps/mobile/test/features/approvals-missions.test.ts`.
