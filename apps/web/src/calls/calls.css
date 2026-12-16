@@ -79,16 +79,15 @@
   gap: var(--space-2);
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.call-stage__strip::-webkit-scrollbar {
+  display: none;
 }
 
 .call-stage__strip > .call-tile-slot {
   flex: none;
   width: calc(var(--space-8) * 6);
-}
-
-/* Small tiles keep the face, the name, the ring and the hand: the file's island says who is working. */
-.call-stage__strip .ac-call-tile__chip {
-  display: none;
 }
 
 .call-tile-slot {

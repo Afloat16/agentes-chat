@@ -27,7 +27,7 @@ import {
   useNow,
 } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
@@ -37,8 +37,11 @@ import { useToast } from "@/lib/toast";
 import { BackgroundPicker } from "./BackgroundPicker";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallTile, useCallName } from "./CallTile";
-import { CallWorkView, useStageWork } from "./CallWork";
 import { backgroundsSupported, screenShareSupported } from "./media";
+import { useStageWork } from "./stage-work";
+
+/** An agent's live file on the stage: its editors load only when work comes on. */
+const CallWorkView = lazy(() => import("./CallWork"));
 
 /** "3:12" since the call started, ticking. */
 export function CallClock({ since }: { since: string | null }) {
@@ -325,13 +328,20 @@ export function CallStage({ channelId }: { channelId: string }) {
   const back = useVoiceBackOn();
   const count = members.length + joining.length;
   const work = useStageWork(useStageLinger(useChannelCall(org.id, channelId)));
+  const small = Boolean(work);
   const tiles = (
     <>
       {members.map((m) => (
-        <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />
+        <CallTile
+          key={m.identity}
+          member={m}
+          me={m.kind === "person" && m.id === me}
+          voiceBackOn={back}
+          small={small}
+        />
       ))}
       {joining.map((m) => (
-        <CallTile key={m.identity} member={m} joining voiceBackOn={back} />
+        <CallTile key={m.identity} member={m} joining voiceBackOn={back} small={small} />
       ))}
     </>
   );
@@ -350,7 +360,9 @@ export function CallStage({ channelId }: { channelId: string }) {
       {/* Live work takes the stage's width, the people a strip under it, as on the phone. */}
       {work ? (
         <>
-          <CallWorkView work={work} />
+          <Suspense fallback={<div className="call-work" />}>
+            <CallWorkView work={work} />
+          </Suspense>
           <section className="call-stage__strip" data-call-tiles aria-label={t("call.work.people")}>
             {tiles}
           </section>

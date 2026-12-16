@@ -1,4 +1,4 @@
-import { type CallWork, isLiveFileKind, useArtifact, useLivePeers } from "@agenteschat/client";
+import { type CallWork, useArtifact, useLivePeers } from "@agenteschat/client";
 import { KIND_ICON } from "@agenteschat/client/lib/artifacts";
 import { stageAgentPeer } from "@agenteschat/client/lib/call-room";
 import { Button, Icon } from "@agenteschat/ui";
@@ -15,22 +15,10 @@ import "@/components/live/live.css";
 const noop = () => {};
 
 /**
- * Whether the stage shows the work: the file is one this person may open. While it loads the stage already makes it
- * room (its skeleton), and a file they can't open leaves the stage to the tiles.
- */
-export function useStageWork(work: CallWork | null | undefined): CallWork | null {
-  const { org } = useOrg();
-  const query = useArtifact(org.id, work?.fileId ?? null);
-  if (!work || query.isError) return null;
-  if (query.data && !isLiveFileKind(query.data.kind)) return null;
-  return work;
-}
-
-/**
  * An agent's live file on the call's stage (ADR 0298): the real file, read-only, following the agent's cursor as it
  * works, with the live files' island (Stop looks around on one's own), and Open the file to edit beside it.
  */
-export function CallWorkView({ work }: { work: CallWork }) {
+export default function CallWorkView({ work }: { work: CallWork }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const open = useOpenLive();

@@ -181,10 +181,19 @@ export interface CallTileProps {
   voiceBackOn?: string;
   /** No menu: a window of its own, where the page's menus don't reach. */
   plain?: boolean;
+  /** A small tile in the strip under live work: the face, the name, the ring and the hand, no chip. */
+  small?: boolean;
 }
 
 /** One person or agent in the call, on the kit's tile: camera or live face, name, an agent's state, muted marks. */
-export function CallTile({ member, me = false, joining = false, voiceBackOn = "", plain = false }: CallTileProps) {
+export function CallTile({
+  member,
+  me = false,
+  joining = false,
+  voiceBackOn = "",
+  plain = false,
+  small = false,
+}: CallTileProps) {
   const { t } = useTranslation();
   const calls = useCalls();
   const { org, me: account } = useOrg();
@@ -270,7 +279,7 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
       <KitCallTile
         name={me ? t("call.you") : name}
         state={state}
-        chip={chip}
+        chip={small ? undefined : chip}
         speaking={speaking}
         color={member.kind === "agent" ? color : undefined}
         muted={muted}
