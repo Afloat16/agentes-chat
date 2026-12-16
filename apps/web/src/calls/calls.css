@@ -1,18 +1,74 @@
 /* Calls (ADR 0297): the stage, the bar over a conversation, the small window, the recap card, the voice list. */
 
-.call-stage {
-  /* Over a conversation's messages, which take the room left: the call never shrinks to make them room. */
-  flex: none;
+/* The call's page (B1.1): the call's header, the stage, and its chat or its people in a column beside it (over the
+   stage on a narrow page). */
+.call-page {
+  container: call-page / inline-size;
+}
+
+.call-page__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.call-page__body {
   position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.call-page__join {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  padding: var(--space-6);
+}
+
+.call-page__side {
+  flex: 0 0 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: var(--surface);
+}
+
+.call-page__side-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.call-page__chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* A narrow page: the column comes over the stage, the whole page wide. */
+@container call-page (max-width: 799px) {
+  .call-page__side {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-raised);
+    border-left: 0;
+  }
+}
+
+.call-stage {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  margin: var(--space-3) var(--space-4) 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  /* Over the conversation: the floating elevation, whose ring is its edge. */
-  box-shadow: var(--e2);
+  padding: var(--space-4);
 }
 
 .call-stage__status {
@@ -21,14 +77,119 @@
   font-size: var(--text-sm);
 }
 
-.call-stage__tiles {
+/* The tiles as big as the stage allows: their columns and size come from the room they get (`fitTiles`), centred. */
+.call-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  /* Many tiles scroll in their own box: the messages under the call keep room on a short window. */
-  max-height: 55dvh;
-  overflow-y: auto;
-  /* Room for a long name to wrap at its spaces and hyphens, not inside its words. */
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  justify-content: center;
+  align-content: center;
   gap: var(--space-3);
+  overflow-y: auto;
+}
+
+.call-grid[data-shape="square"] {
+  gap: var(--space-2);
+}
+
+.call-grid .call-tile-slot {
+  aspect-ratio: auto;
+}
+
+/* The phone-wide stage's last tile: the faces of who else is in the call and how many, opening who is in it. */
+.call-more-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-section);
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  --stack-ring: var(--sunken);
+}
+
+.call-more-tile:hover {
+  background-image: linear-gradient(var(--plate), var(--plate));
+}
+
+.call-more-tile__count {
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Who is in the call, beside it. */
+.call-people {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4);
+}
+
+.call-people__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.call-person {
+  padding-block: var(--space-2);
+}
+
+.call-person[data-joining] .ac-mediarow__head > b {
+  color: var(--ink-muted);
+}
+
+/* The sidebar's foot in a call: where and how long, who, then the call's controls. */
+.call-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--e1);
+  --stack-ring: var(--surface-raised);
+}
+
+.call-dock__where {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--control-r-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.call-dock__where:hover {
+  background: var(--plate);
+}
+
+.call-dock__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.call-dock__place {
+  min-width: 0;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 
 .call-tile-slot {
@@ -100,7 +261,6 @@
  * The call's cards float over the conversation: the list under them is a masked scroller, its own stacking layer, so a
  * message scrolled up under a card painted over the card's shadow and edge ring. Raised, the ring stays whole.
  */
-.call-stage,
 .call-strip,
 .call-notice {
   z-index: var(--z-raised);
@@ -201,12 +361,33 @@
   min-height: 0;
 }
 
+/* Where the call is over how long, two short lines at the bar's start. */
 .call-mini__who {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  font-size: var(--text-sm);
+  line-height: var(--space-4);
+  color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+/* Pop out and back to the call, quiet in the window's top corner over the faces, on the tiles' own label plate. */
+.call-mini__corner {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: var(--z-lifted);
+  display: flex;
+  border-radius: var(--control-r-sm);
+  background: var(--call-label);
+  color: var(--on-dark);
+  backdrop-filter: blur(8px);
+}
+
+.call-mini__corner .ac-btn {
+  color: inherit;
 }
 
 /* The resize grip: the corner facing the page's middle, a short diagonal pair of lines on its edge. */

@@ -28209,6 +28209,22 @@ export const en = {
       /** A longer job the agent took on from the call is running. */
       working: "Working",
     },
+    /** The call's own page: its header's toggles, the column beside the tiles and who is in the call. */
+    page: {
+      people: "People",
+      chat: "Chat",
+      /** The column beside the call's tiles (its Chat or People). */
+      beside: "Beside the call",
+      fullScreen: "Full screen",
+      /** The sidebar's call panel, and the group of everyone in the call. */
+      inCall: "In the call",
+      hands: "Raised hands",
+      /** After an agent's name in the call's people. */
+      agent: "Agent",
+      /** The last tile on a phone-wide stage, standing for the rest. */
+      more_one: "{{count}} more in the call",
+      more_other: "{{count}} more in the call",
+    },
     /** The call bar's hand toggle (pressed while raised). */
     raiseHand: "Raise your hand",
     /** The small window's button: the call in a window of its own, over other tabs and apps. */

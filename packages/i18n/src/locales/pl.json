@@ -18606,12 +18606,12 @@
       "unavailable": "Połączenia nie są teraz włączone w tym workspace. Odśwież, aby zobaczyć, jak wygląda teraz.",
       "agentNotHere": "Do połączenia tej rozmowy dołącza tylko jej własny agent. Dzwoń do innych agentów z ich własnych rozmów.",
       "agentNotMember": "{{agentName}} nie ma na tym kanale, a dodać go może tylko jego właściciel lub admin. Poproś jedno z nich, aby najpierw go dodało.",
-      "personNotHere": "Do rozmowy dołączają tylko osoby z tej konwersacji. Do innych dzwoń z kanału, który z nimi dzielisz.",
-      "personNotMember": "{{personName}} nie należy do tego kanału, a osoby może dodawać tylko jego twórca lub admin. Poproś jedno z nich, aby najpierw dodało {{personName}}.",
-      "personSelf": "Już uczestniczysz w tej rozmowie.",
       "removeForbidden": "Tylko właściciele i administratorzy mogą usunąć kogoś z rozmowy.",
       "removeSelf": "Aby samemu opuścić rozmowę, naciśnij Wyjdź.",
-      "muteForbidden": "Tylko właściciele i administratorzy mogą wyłączyć komuś mikrofon."
+      "muteForbidden": "Tylko właściciele i administratorzy mogą wyłączyć komuś mikrofon.",
+      "personNotHere": "Do rozmowy dołączają tylko osoby z tej konwersacji. Do innych dzwoń z kanału, który z nimi dzielisz.",
+      "personNotMember": "{{personName}} nie należy do tego kanału, a osoby może dodawać tylko jego twórca lub admin. Poproś jedno z nich, aby najpierw dodało {{personName}}.",
+      "personSelf": "Już uczestniczysz w tej rozmowie."
     },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
@@ -27740,6 +27740,19 @@
       "thinking": "Myśli",
       "working": "Pracuje"
     },
+    "page": {
+      "people": "Osoby",
+      "chat": "Czat",
+      "beside": "Obok rozmowy",
+      "fullScreen": "Pełny ekran",
+      "inCall": "W rozmowie",
+      "hands": "Podniesione ręce",
+      "agent": "Agent",
+      "more_one": "Jeszcze {{count}} osoba w rozmowie",
+      "more_few": "Jeszcze {{count}} osoby w rozmowie",
+      "more_many": "Jeszcze {{count}} osób w rozmowie",
+      "more_other": "Jeszcze {{count}} osoby w rozmowie"
+    },
     "raiseHand": "Podnieś rękę",
     "popOut": "Otwórz w oknie",
     "backToApp": "Wróć do aplikacji",
@@ -27778,8 +27791,8 @@
       "idle": "Rozmowa zakończyła się po 5 minutach ciszy.",
       "ended": "Rozmowa się zakończyła.",
       "left": "Opuszczono rozmowę.",
-      "removed": "Usunięto cię z rozmowy.",
       "moved": "Dołączono do tej rozmowy na innym urządzeniu.",
+      "removed": "Usunięto cię z rozmowy.",
       "again": "Zadzwoń ponownie",
       "joinHere": "Dołącz tutaj"
     },
@@ -27835,13 +27848,13 @@
     "transcript": "Transkrypcja",
     "noTranscript": "Ta rozmowa nie ma transkrypcji.",
     "due": "Termin: {{date}}",
+    "writing": "Piszę podsumowanie",
+    "failed": "Nie udało się napisać podsumowania",
+    "readTranscript": "Przeczytaj transkrypcję",
     "downloadText": "Pobierz tekst",
     "downloadCsv": "Pobierz CSV",
     "csvTime": "Czas",
     "csvSpeaker": "Kto mówi",
-    "csvText": "Wypowiedź",
-    "writing": "Piszę podsumowanie",
-    "failed": "Nie udało się napisać podsumowania",
-    "readTranscript": "Przeczytaj transkrypcję"
+    "csvText": "Wypowiedź"
   }
 }

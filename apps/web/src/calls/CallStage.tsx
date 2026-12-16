@@ -7,14 +7,16 @@ import {
   useInvitePersonToCall,
 } from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
+import { capTiles, fitTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
-import { myCaptionPending } from "@agenteschat/client/lib/call-room";
+import { myCaptionPending, speakerOrder } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { dateFormat } from "@agenteschat/client/lib/format";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
+  AvatarStack,
   Dialog,
   DialogBody,
   DialogSearchList,
@@ -26,7 +28,7 @@ import {
   useNow,
 } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
@@ -249,13 +251,10 @@ export function CallControls({
   compact = false,
   start,
   end,
-  onPopOut,
 }: {
   compact?: boolean;
   start?: ReactNode;
   end?: ReactNode;
-  /** The small window's own: float the call in a window of its own. */
-  onPopOut?: () => void;
 }) {
   const { t } = useTranslation();
   const calls = useCalls();
@@ -279,22 +278,20 @@ export function CallControls({
           share: hasAgent ? t("call.shareWithAgents") : t("call.shareOn"),
           captions: t("call.captions"),
           hand: t("call.raiseHand"),
-          popOut: t("call.popOut"),
           invite: t("call.invite"),
           leave: t("call.leave"),
         }}
         muted={!s.micOn}
         onMute={calls.toggleMic}
-        cameraOff={compact ? undefined : !s.cameraOn}
-        onCamera={compact ? undefined : calls.toggleCamera}
+        cameraOff={!s.cameraOn}
+        onCamera={calls.toggleCamera}
         afterCamera={compact || !backgroundsSupported() ? undefined : <BackgroundPicker />}
         sharing={compact ? undefined : s.screenOn}
         onShare={compact || !screenShareSupported() ? undefined : calls.toggleScreen}
-        captions={hasAgent ? s.captionsOn : undefined}
-        onCaptions={hasAgent ? calls.toggleCaptions : undefined}
-        hand={compact ? undefined : handUp}
-        onHand={compact ? undefined : calls.toggleHand}
-        onPopOut={onPopOut}
+        captions={hasAgent && !compact ? s.captionsOn : undefined}
+        onCaptions={hasAgent && !compact ? calls.toggleCaptions : undefined}
+        hand={handUp}
+        onHand={calls.toggleHand}
         onInvite={compact ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
         leaving={s.status === "connecting"}
@@ -312,33 +309,121 @@ export function CallControls({
   );
 }
 
-/** The call open in its conversation: every tile, captions over them, the controls under them. */
-export function CallStage({ channelId }: { channelId: string }) {
+/** A phone-wide stage shows this many tiles at most: the one speaking and raised hands first, a "+N" tile for the rest. */
+const NARROW_CAP = 6;
+/** Under this width the stage is a phone's: square tiles, two columns at least, at most `NARROW_CAP`. */
+const NARROW_STAGE = 520;
+/** A tile never gets narrower than this on a wide stage: past it, the tiles scroll. */
+const TILE_MIN = 160;
+
+/**
+ * The call's tiles as big as the stage allows: as many columns of 16:9 tiles as make them biggest, centred, growing with
+ * the window. A phone-wide stage has square tiles, the most relevant first, and a "+N" tile that opens who is in it.
+ */
+function CallGrid({ channelId, onMore }: { channelId: string; onMore?: () => void }) {
   const { t } = useTranslation();
+  const name = useCallName();
   const { members, joining } = useStageMembers(channelId);
-  const status = useCallState((s) => s.status);
-  const startedAt = useCallState((s) => s.startedAt);
-  const me = useOrg().me.user.id;
+  const spokeAt = useCallState((s) => s.spokeAt);
+  const meId = useOrg().me.user.id;
+  const me = `u:${meId}`;
   const back = useVoiceBackOn();
-  const count = members.length + joining.length;
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<{ width: number; height: number; gap: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const px = (v: string) => Number.parseFloat(v) || 0;
+      setRoom({
+        width: el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight),
+        height: el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom),
+        gap: px(cs.columnGap),
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const narrow = room !== null && room.width > 0 && room.width < NARROW_STAGE;
+  const all = narrow
+    ? raisedHands(members).concat(
+        speakerOrder(
+          members.filter((m) => m.hand === null),
+          spokeAt,
+          me,
+        ),
+      )
+    : members;
+  const tiles = [...all.map((m) => ({ m, joining: false })), ...joining.map((m) => ({ m, joining: true }))];
+  const { shown, more } = narrow ? capTiles(tiles, NARROW_CAP) : { shown: tiles, more: [] };
+  const count = shown.length + (more.length ? 1 : 0);
+  const fit =
+    room &&
+    fitTiles(
+      room,
+      count,
+      narrow ? { ratio: 1, gap: room.gap, minColumns: 2 } : { ratio: 16 / 9, gap: room.gap, minWidth: TILE_MIN },
+    );
   return (
-    <section className="call-stage" aria-label={t("call.stage")} data-count={Math.min(count, 9)}>
+    <div
+      ref={box}
+      className="call-grid"
+      data-call-tiles
+      data-shape={narrow ? "square" : undefined}
+      style={
+        fit
+          ? ({
+              gridTemplateColumns: `repeat(${fit.columns}, ${fit.width}px)`,
+              gridAutoRows: `${fit.height}px`,
+            } as CSSProperties)
+          : undefined
+      }
+    >
+      {shown.map(({ m, joining: waits }) => (
+        <CallTile
+          key={m.identity}
+          member={m}
+          me={m.kind === "person" && m.id === meId}
+          joining={waits}
+          voiceBackOn={back}
+        />
+      ))}
+      {more.length > 0 && (
+        <button
+          type="button"
+          className="call-tile-slot call-more-tile"
+          aria-label={t("call.page.more", { count: more.length })}
+          onClick={onMore}
+        >
+          <AvatarStack className="call-more-tile__faces">
+            {more.slice(0, 3).map(({ m }) => (
+              <ActorAvatar key={m.identity} actor={{ type: m.kind, id: m.id }} name={name(m.kind, m.id)} size="sm" />
+            ))}
+          </AvatarStack>
+          <b className="call-more-tile__count">+{more.length}</b>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. */
+export function CallStage({ channelId, onMore }: { channelId: string; onMore?: () => void }) {
+  const { t } = useTranslation();
+  const status = useCallState((s) => s.status);
+  return (
+    <section className="call-stage" aria-label={t("call.stage")}>
       {status !== "connected" && (
         <p className="call-stage__status" role="status">
           {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
         </p>
       )}
-      <div className="call-stage__tiles" data-call-tiles>
-        {members.map((m) => (
-          <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />
-        ))}
-        {joining.map((m) => (
-          <CallTile key={m.identity} member={m} joining voiceBackOn={back} />
-        ))}
-      </div>
+      <CallGrid channelId={channelId} onMore={onMore} />
       <CallCaptions />
-      {/* How long the call has gone on, at the bar's start (the kit drops it under 400 wide). */}
-      <CallControls start={status === "connected" ? <CallClock since={startedAt} /> : undefined} />
+      <CallControls />
     </section>
   );
 }

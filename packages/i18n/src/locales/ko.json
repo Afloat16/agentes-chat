@@ -16765,12 +16765,12 @@
       "unavailable": "지금 이 워크스페이스에서는 통화가 켜져 있지 않습니다. 새로고침해서 지금 상태를 확인하세요.",
       "agentNotHere": "이 대화의 통화에는 이 대화의 에이전트만 참여합니다. 다른 에이전트는 각자의 대화에서 통화하세요.",
       "agentNotMember": "{{agentName}}은(는) 이 채널에 없고, 소유자나 관리자만 추가할 수 있습니다. 그중 한 명에게 먼저 추가해 달라고 요청하세요.",
-      "personNotHere": "이 대화에 있는 사람만 통화에 참여할 수 있어요. 다른 사람은 함께 있는 채널에서 전화하세요.",
-      "personNotMember": "{{personName}}님은 이 채널에 없고, 사람을 추가할 수 있는 건 채널을 만든 사람이나 관리자뿐이에요. 그중 한 명에게 {{personName}}님을 먼저 추가해 달라고 요청하세요.",
-      "personSelf": "이미 이 통화에 참여 중이에요.",
       "removeForbidden": "통화에서 다른 사람을 내보낼 수 있는 건 소유자와 관리자뿐이에요.",
       "removeSelf": "직접 통화에서 나가려면 나가기를 누르세요.",
-      "muteForbidden": "다른 사람의 마이크를 끌 수 있는 건 소유자와 관리자뿐이에요."
+      "muteForbidden": "다른 사람의 마이크를 끌 수 있는 건 소유자와 관리자뿐이에요.",
+      "personNotHere": "이 대화에 있는 사람만 통화에 참여할 수 있어요. 다른 사람은 함께 있는 채널에서 전화하세요.",
+      "personNotMember": "{{personName}}님은 이 채널에 없고, 사람을 추가할 수 있는 건 채널을 만든 사람이나 관리자뿐이에요. 그중 한 명에게 {{personName}}님을 먼저 추가해 달라고 요청하세요.",
+      "personSelf": "이미 이 통화에 참여 중이에요."
     },
     "surface": {
       "off": "채팅 앱 연결이 꺼졌어요. 새로고침해서 지금 설정을 확인하세요.",
@@ -25401,6 +25401,16 @@
       "thinking": "생각 중",
       "working": "작업 중"
     },
+    "page": {
+      "people": "사람",
+      "chat": "채팅",
+      "beside": "통화 옆",
+      "fullScreen": "전체 화면",
+      "inCall": "통화 중",
+      "hands": "손 든 사람",
+      "agent": "에이전트",
+      "more_other": "통화 중 {{count}}명 더"
+    },
     "raiseHand": "손 들기",
     "popOut": "별도 창으로 열기",
     "backToApp": "앱으로 돌아가기",
@@ -25439,8 +25449,8 @@
       "idle": "5분 동안 조용해서 통화가 끝났어요.",
       "ended": "통화가 끝났어요.",
       "left": "통화에서 나왔어요.",
-      "removed": "통화에서 내보내졌어요.",
       "moved": "다른 기기에서 이 통화에 참여했어요.",
+      "removed": "통화에서 내보내졌어요.",
       "again": "다시 걸기",
       "joinHere": "여기서 참여"
     },
@@ -25490,13 +25500,13 @@
     "transcript": "대화록",
     "noTranscript": "이 통화에는 대화록이 없어요.",
     "due": "기한 {{date}}",
+    "writing": "요약을 쓰는 중",
+    "failed": "요약을 쓰지 못했습니다",
+    "readTranscript": "대화록 읽기",
     "downloadText": "텍스트 다운로드",
     "downloadCsv": "CSV 다운로드",
     "csvTime": "시간",
     "csvSpeaker": "말한 사람",
-    "csvText": "내용",
-    "writing": "요약을 쓰는 중",
-    "failed": "요약을 쓰지 못했습니다",
-    "readTranscript": "대화록 읽기"
+    "csvText": "내용"
   }
 }

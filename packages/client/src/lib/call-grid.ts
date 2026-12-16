@@ -37,7 +37,9 @@ export function fitTiles(
 
 /** At most `cap` tiles: past it, the last place goes to a "+N" tile standing for the rest. */
 export function capTiles<T>(list: readonly T[], cap: number): { shown: T[]; more: T[] } {
-  return list.length > cap ? { shown: list.slice(0, cap - 1), more: list.slice(cap - 1) } : { shown: [...list], more: [] };
+  return list.length > cap
+    ? { shown: list.slice(0, cap - 1), more: list.slice(cap - 1) }
+    : { shown: [...list], more: [] };
 }
 
 /** Raised hands, in the order they went up. */

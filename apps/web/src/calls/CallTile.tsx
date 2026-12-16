@@ -50,7 +50,7 @@ const FACE_STATE: Record<NonNullable<CallMember["activity"]>, AgentState> = {
  * speaking (or let speak), muted for me, its profile, taken out of the call; a person muted for me, their profile, taken
  * out by owners and admins; my own hand. Only what the server would allow shows.
  */
-function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSpanElement | null>) {
+export function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSpanElement | null>) {
   const { t } = useTranslation();
   const calls = useCalls();
   const { org, me } = useOrg();
