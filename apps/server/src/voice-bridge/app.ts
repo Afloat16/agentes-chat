@@ -171,7 +171,7 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       request: { body: body(VoiceWho) },
       responses: { 200: json(VoiceWhoAnswer), ...errors },
     }),
-    async (c) => c.json(await voiceWho(calls, c.req.valid("json")), 200),
+    async (c) => c.json(await voiceWho(calls, { ...c.req.valid("json"), signal: c.req.raw.signal }), 200),
   );
 
   api.openapi(

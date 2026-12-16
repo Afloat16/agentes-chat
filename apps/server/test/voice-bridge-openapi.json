@@ -479,18 +479,9 @@
                 "role": {
                   "type": "string",
                   "maxLength": 300
-                },
-                "lastSpokeS": {
-                  "type": ["number", "null"],
-                  "minimum": 0,
-                  "maximum": 10000000
-                },
-                "lastSpokeTo": {
-                  "type": ["string", "null"],
-                  "maxLength": 200
                 }
               },
-              "required": ["agentId", "name", "role", "lastSpokeS", "lastSpokeTo"]
+              "required": ["agentId", "name", "role"]
             },
             "minItems": 1,
             "maxItems": 12,

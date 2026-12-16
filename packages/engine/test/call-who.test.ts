@@ -12,8 +12,8 @@ import {
 /** Who answers a person's turn in a call: both deciders' questions and how their answers become the agents. */
 
 const agents: WhoInput["agents"] = [
-  { agentId: "id-ada", name: "Ada", role: "Ops", lastSpokeS: 4, lastSpokeTo: "Walter Demo" },
-  { agentId: "id-bruno", name: "Bruno", role: "", lastSpokeS: null, lastSpokeTo: null },
+  { agentId: "id-ada", name: "Ada", role: "Ops" },
+  { agentId: "id-bruno", name: "Bruno", role: "" },
 ];
 const [ada, bruno] = agents as [WhoInput["agents"][0], WhoInput["agents"][0]];
 const ids = agents.map((a) => a.agentId);

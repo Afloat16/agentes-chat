@@ -115,8 +115,6 @@ export const VoiceWho = z
           agentId: z.uuid(),
           name: Name,
           role: z.string().max(300),
-          lastSpokeS: z.number().min(0).max(1e7).nullable(),
-          lastSpokeTo: Name.nullable(),
         }),
       )
       .min(1)

@@ -21,6 +21,8 @@ const ENV = {
   VOICE_SERVICE_URL: "http://voice.example.com:7890",
   VOICE_SERVICE_TOKEN: "voice-service-test-token-".padEnd(48, "v"),
   VOICE_BRIDGE_TOKEN: VOICE,
+  // The router's calibrated judge decides here; the default, the calls' reply model, is covered in the engine's tests.
+  VOICE_WHO_MODEL: "router",
 };
 
 let t: TestServer;
@@ -180,7 +182,7 @@ test("work asked out loud is posted as the person, naming the agent, and starts 
   expect(chat.status).toBe(200);
 });
 
-test("who answers a turn: by default the router's judge picks among the agents in the call, everyone or nobody", async () => {
+test("who answers a turn: the router's judge, when chosen, picks among the agents in the call, everyone or nobody", async () => {
   const other = crypto.randomUUID();
   const who = (turn: string, agentId = org.agentId) =>
     call(`${VOICE_PREFIX}/who`, VOICE, {
@@ -190,6 +192,7 @@ test("who answers a turn: by default the router's judge picks among the agents i
         speaker: "Walter Demo",
         turn,
         recent: [{ from: "Dev", text: "Pronto." }],
+        // An older service still sends when each agent last spoke: ignored.
         agents: [
           { agentId: org.agentId, name: "Dev", role: "Engineer", lastSpokeS: 3, lastSpokeTo: "Walter Demo" },
           { agentId: other, name: "Ops", role: "", lastSpokeS: null, lastSpokeTo: null },
@@ -202,8 +205,7 @@ test("who answers a turn: by default the router's judge picks among the agents i
   expect(await answer("o Dev me mandou mensagem no privado")).toEqual([]);
   expect(await answer("Bom dia, pessoal!")).toEqual([org.agentId, other]);
   expect(t.engine.calls?.whoModel).toBe("router");
-  // With no reply model of the server's own, the router's calibrated judge decides, for the workspace and the agent
-  // expected to answer, and waits up to 1.4 s.
+  // The router's calibrated judge decides, for the workspace and the agent expected to answer, and waits up to 1.4 s.
   expect(whoAsked[0]).toMatchObject({
     kind: WHO_KIND,
     orgId: org.orgId,

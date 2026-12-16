@@ -1442,7 +1442,7 @@ export const envVars = {
   VOICE_WHO_MODEL: {
     schema: z.enum(["reply", "router"]).optional(),
     description:
-      "Which model decides who answers each person's turn in a call (ADR 0298): `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply` when `VOICE_REPLY_URL` is set, else `router`.",
+      "Which model decides who answers each person's turn in a call (ADR 0298): `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply`. `router` needs a calibrated router judge.",
     section: "Chat",
     example: "reply",
   },

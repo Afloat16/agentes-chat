@@ -48,17 +48,22 @@ service ignores both fields and answers the voice the agent has.
 
 **Who answers.** For each person's turn while agents are in the call, the service asks the server who answers it
 (`POST /api/voice/v1/who`): the turn, the last lines said, the agents (name, role) and the people. `VOICE_WHO_MODEL`
-picks the model: `reply` (the default when `VOICE_REPLY_URL` is set), the calls' reply model asked for a short JSON
-list of agents, with no structured output and no thinking, the instructions and the call's agents and people first as
-a cached prefix and the turn after it; or `router`, the router's calibrated judge as one choice. Both read the same
+picks the model: `reply` (the default), the calls' reply model (the server's own, else the workspace's small model)
+asked for a short JSON list of agents, with no structured output and the least thinking the model allows (a model that
+can't turn thinking off gets room to think before the JSON), the instructions and the call's agents and people first
+as a cached prefix and the turn after it; or `router`, opt-in, the router's calibrated judge as one choice, which needs
+a calibrated router on the server. Both read the same
 rules and examples (`calls/who.ts`): a follow-up goes to the agent that just spoke when it doubts, corrects, decides,
 approves or answers it; misheard names, nicknames and roles count as names; a line naming a person is for that person;
 pronouns refer back; opening a standup is said to the people; "A, ask B" has both answer aloud, A first. Recorded as
 usage kind `router` with the workspace and the agent the service expected, within the workspace's standing. The server
-waits 1.4 s, the service 1.5 s; no answer in time, or an error, means nobody answers that turn (logged). The service
-decides alone only for the app's "talk to" pick and one person alone with one agent. It asks early, at the first
-pause inside a turn, and uses that answer when the turn ends with the same words; it starts the likely agent's answer
-while it waits only when an agent's name is heard, holding its voice until the answer agrees.
+waits 1.4 s, the service 1.5 s; no answer in time, or an error, means nobody answers that turn (logged). When the
+service hangs up on the request, the model call stops with it. The service decides alone only for the app's "talk to"
+pick and one person alone with one agent. It asks early, at the first pause inside a turn, and once more at a later
+pause only after about six more words of speech; it uses that answer when the turn ends with the same words and
+nothing was said in the call meanwhile. It starts the likely agent's answer while it waits only when an agent's name
+is heard in a longer line (a name said alone waits for the rest of the sentence), holding its voice until the answer
+agrees.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage

@@ -113,7 +113,7 @@ export interface WhoInput {
   /** What was said before, oldest first. */
   recent: { from: string; text: string }[];
   /** The agents in the call, in the order they joined. */
-  agents: { agentId: string; name: string; role: string; lastSpokeS: number | null; lastSpokeTo: string | null }[];
+  agents: { agentId: string; name: string; role: string }[];
   /** The people in the call, by name. */
   people: string[];
 }

@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
+import { modelInfo } from "@agenteschat/providers";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { isConfidential, stubOf } from "../confidential";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -45,7 +46,7 @@ export interface BridgeDeps extends CallsDeps {
   serverModel?: ServerModel;
   /** The router's judge: who answers each person's turn when `whoModel` is `router`. */
   judge?: Pick<Judge, "ask">;
-  /** Which model decides who answers each person's turn (`voiceWho`, `VOICE_WHO_MODEL`); absent: `router`. */
+  /** Which model decides who answers each person's turn (`voiceWho`, `VOICE_WHO_MODEL`); absent: `reply`. */
   whoModel?: WhoModel;
 }
 
@@ -366,14 +367,18 @@ export async function voiceReply(
  * `VOICE_REPLY_*` one, else the workspace's small model) through the Model Gateway, or the router's calibrated judge.
  * Either is recorded as `router` usage with the workspace and `agentId` (the agent the service expects to answer),
  * within the workspace's standing. No answer within `WHO_TIMEOUT_MS` is a conflict, and nobody answers the turn.
+ * `signal`: the service gave up on the answer (it hung up), so the model call stops and bills no more.
  */
-export async function voiceWho(deps: BridgeDeps, input: WhoInput & { callId: string; agentId: string }) {
+export async function voiceWho(
+  deps: BridgeDeps,
+  input: WhoInput & { callId: string; agentId: string; signal?: AbortSignal },
+) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
   // No key, a timeout, the platform cap: expected, and answered as a conflict, not logged as a server error.
   const failed = (error: unknown): never => {
     throw new ConflictError(`No answer on who answers: ${(error as Error)?.message ?? error}`, "call.who_failed");
   };
-  if ((deps.whoModel ?? "router") === "reply") {
+  if ((deps.whoModel ?? "reply") === "reply") {
     const server = deps.serverModel;
     const model = server?.model ?? (await deps.replyModel(call.orgId));
     if (!model) throw new ConflictError("This workspace has no model to decide with", "call.who_off");
@@ -396,8 +401,11 @@ export async function voiceWho(deps: BridgeDeps, input: WhoInput & { callId: str
             ],
           },
         ],
-        maxTokens: WHO_MAX_TOKENS,
-        signal: AbortSignal.timeout(WHO_TIMEOUT_MS),
+        // A workspace model that can't turn thinking off thinks before the JSON: room for that, as the judge has.
+        maxTokens: server || modelInfo(model)?.leastThinking === "off" ? WHO_MAX_TOKENS : 2048,
+        signal: input.signal
+          ? AbortSignal.any([AbortSignal.timeout(WHO_TIMEOUT_MS), input.signal])
+          : AbortSignal.timeout(WHO_TIMEOUT_MS),
       })
       .catch(failed);
     const answer = parseWho(result.text, keys);
