@@ -60,3 +60,19 @@ held by `test/features/message-hold.test.ts`.
   menu's, and its rows scroll where the screen is too short. Under it the menu steps back: its rows fade and blur, its
   own glass kept whole. On iOS the menus widen as far as the screen allows, so a row never wraps under a large text
   size.
+
+## Addendum (2026-12-16): Select text opens the message in a sheet of its own
+
+- More › Select text opens the message alone in a sheet: who wrote it and when, over its words as a conversation draws
+  them (bold, headings, lists, code, a quote in from the edge). Nothing is selected when it opens.
+- The words are in the system's own text view (`UITextView`, Android's selectable `TextView`), through a module of the
+  app's own (`modules/selectable-words`), so the system selects them as anywhere else: a hold on a word, the handles,
+  the loupe. Its menu over the passage keeps Copy, Look Up, Translate and Share, with Quote right after Copy. React
+  Native's text can't add to that menu, and its field showed the words as plain text, with a bar of our own over the
+  composer covering what lay under it.
+- Quote closes the sheet and puts the passage in the field as a quote once the sheet is gone. Where I can't write the
+  sheet opens too, to copy, and its menu has no Quote.
+- The words opening in place as a field of plain text, and the bar over the composer, go. A build made before the
+  module shows the words as plain text to select, without Quote.
+- What the view draws is worked out in `features/chat/select-words.ts`, held by `test/features/select-text.test.ts`.
+  The web selects a message's words in place, as a browser does, so it has no twin of this.
