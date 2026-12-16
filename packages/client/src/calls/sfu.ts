@@ -535,3 +535,9 @@ function preferVp8<T>(transceiver: SfuTransceiver<T>) {
     // Kept as the browser offers it.
   }
 }
+
+const LAYER_ORDER: Record<Layer, number> = { q: 0, h: 1, f: 2 };
+
+/** The largest of the layers the views of one camera ask for (null: no view left, so stop it). */
+export const bestLayer = (layers: Iterable<Layer>): Layer | null =>
+  [...layers].reduce<Layer | null>((top, l) => (top && LAYER_ORDER[top] >= LAYER_ORDER[l] ? top : l), null);

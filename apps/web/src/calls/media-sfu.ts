@@ -1,4 +1,5 @@
 import {
+  bestLayer,
   type CallJoinSfu,
   type CallMediaList,
   callMediaOf,
@@ -37,7 +38,6 @@ const layerFor = (el: HTMLVideoElement) => {
   const width = el.clientWidth || el.getBoundingClientRect().width;
   return width >= 640 ? "f" : width >= 200 || width === 0 ? "h" : "q";
 };
-const LAYER_ORDER = { q: 0, h: 1, f: 2 } as const;
 
 type Meter = { analyser: AnalyserNode; bytes: Uint8Array<ArrayBuffer>; loudAt: number };
 type View = { el: HTMLVideoElement; layer: "f" | "h" | "q"; show(): void };
@@ -337,12 +337,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       const mine = who === identity;
       const want = () => {
         if (mine) return;
-        const set = views.get(key);
-        const best = [...(set ?? [])].reduce<View["layer"] | null>(
-          (top, v) => (top && LAYER_ORDER[top] >= LAYER_ORDER[v.layer] ? top : v.layer),
-          null,
-        );
-        s.want(who, source, best);
+        s.want(who, source, bestLayer([...(views.get(key) ?? [])].map((v) => v.layer)));
       };
       // The tile shows as soon as the camera is on, often before its track arrives here: show it when it does.
       const view: View = {
