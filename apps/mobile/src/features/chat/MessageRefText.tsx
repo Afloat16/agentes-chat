@@ -10,36 +10,40 @@ import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
 import { messageRefHref } from "../links/app-links";
 import { useColors } from "../shared/hooks";
-import { messageRefWords } from "./logic";
+import { messageRefWords, refLook } from "./logic";
 import { useRowEnv } from "./row-env";
 import { UnreachableRef } from "./UnreachableRef";
 
 /**
  * A message's link in a message (the web's `MessageRef`): "#general › 💬", "@Ana › 💬" in a DM, "#general › Thread ›
  * 💬" for a reply; a tap opens the conversation at that message. One the viewer can't see is a plain "Mensagem sem
- * acesso" that names nothing of its place (`UnreachableRef`).
+ * acesso" that names nothing of its place (`UnreachableRef`). `ink`: over a solid bubble of mine (`refLook`).
  */
-export function MessageRefText({ link }: { link: MessageLink }) {
+export function MessageRefText({ link, ink }: { link: MessageLink; ink?: string | undefined }) {
   const { t } = useRowEnv();
   const c = useColors();
   const { orgId } = useOrg();
   const card = useMessageCard(link.orgId, link.messageId);
-  const icon = <Icon name="chat" size={14} color={c.ink} />;
+  const look = refLook(c, ink);
+  const icon = <Icon name="chat" size={14} color={look.color} />;
   if (card.isPending) {
     return (
-      <RNText accessibilityLabel={t("messageRefs.message")} style={[styles.ref, { backgroundColor: c.sunken }]}>
+      <RNText
+        accessibilityLabel={t("messageRefs.message")}
+        style={[styles.ref, { backgroundColor: look.backgroundColor }]}
+      >
         {icon}
       </RNText>
     );
   }
   const m = card.data;
-  if (!m) return <UnreachableRef label={messageRefLabel(t, null)} />;
+  if (!m) return <UnreachableRef label={messageRefLabel(t, null)} ink={ink} />;
   return (
     <RNText
       accessibilityRole="link"
       accessibilityLabel={messageRefLabel(t, m)}
       onPress={() => router.push(messageRefHref(link.orgId, m, orgId, serverUrl()) as Href)}
-      style={[styles.ref, { backgroundColor: c.sunken, color: c.ink }]}
+      style={[styles.ref, look]}
     >
       {messageRefWords(t, m)}
       {icon}

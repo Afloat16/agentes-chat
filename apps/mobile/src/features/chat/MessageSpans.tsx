@@ -70,7 +70,7 @@ export function Spans({
   channelRefs?: Record<string, string>;
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
   everyone?: boolean;
-  /** Over a solid bubble: a mention's color and plate in place of its own. */
+  /** Over a solid bubble: a mention's and every pill's color and plate in place of their own. */
   ink?: string | undefined;
 }) {
   const c = useColors();
@@ -106,19 +106,19 @@ export function Spans({
           case "link": {
             // A message or a file here: its pill, opening it in the app.
             const message = parseMessageLink(s.href, [serverUrl()]);
-            if (message) return <MessageRefText key={key} link={message} />;
+            if (message) return <MessageRefText key={key} link={message} ink={ink} />;
             const file = parseFileLink(s.href, [serverUrl()]);
-            if (file) return <FileRefText key={key} link={file} />;
+            if (file) return <FileRefText key={key} link={file} ink={ink} />;
             // An address as written, whatever way: the words of a link written with its own stay.
             const bare = s.text === s.href;
             const pill = bare ? linkPill(s.href) : null;
-            if (pill) return <LinkPillText key={key} href={s.href} pill={pill} />;
+            if (pill) return <LinkPillText key={key} href={s.href} pill={pill} ink={ink} />;
             // A page of this server opens its screen here; any other site the in-app browser's sheet. A press on a
             // link wins over the row's long press.
             const own = ownLinkHref(s.href, serverUrl());
             // Any other site written bare: its icon and a few words, as a known service's pill.
             const site = bare && !own ? sitePill(s.href) : null;
-            if (site) return <SitePillText key={key} href={s.href} pill={site} />;
+            if (site) return <SitePillText key={key} href={s.href} pill={site} ink={ink} />;
             // A link with its own words to another site (a source an answer cites): the site's icon before them, so
             // where it leads shows without reading the address.
             const cited = own ? null : linkSite(s.href);
@@ -151,14 +151,14 @@ export function Spans({
               </RNText>
             );
           case "channel":
-            return <ChannelRefText key={key} name={s.name} text={s.text} refs={channelRefs} />;
+            return <ChannelRefText key={key} name={s.name} text={s.text} refs={channelRefs} ink={ink} />;
           case "id": {
             const shown = (
               <RNText key={key} style={s.code ? [styles.inlineCode, code] : undefined}>
                 {s.text}
               </RNText>
             );
-            return <IdRefText key={key} id={s.id} shown={shown} />;
+            return <IdRefText key={key} id={s.id} shown={shown} ink={ink} />;
           }
           case "mention":
             return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} />;
