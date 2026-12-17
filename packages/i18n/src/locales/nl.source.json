@@ -27298,11 +27298,17 @@
   "calendar.confirm": {
     "value": "Confirm and invite"
   },
+  "calendar.confirmAlone": {
+    "value": "Confirm"
+  },
   "calendar.otherTime": {
     "value": "Another time"
   },
   "calendar.confirmed": {
     "value": "Event created and invitations sent."
+  },
+  "calendar.confirmedAlone": {
+    "value": "Event created."
   },
   "calendar.proposalDismissed": {
     "value": "Proposal dismissed"

@@ -11965,8 +11965,12 @@ export const ptBR = {
     proposes: "<0>{{name}}</0> propõe um horário",
     proposalDetail: "{{when}} · {{people}}",
     confirm: "Confirmar e convidar",
+    /** A proposal's main button when it invites nobody but the person who confirms it. */
+    confirmAlone: "Confirmar",
     otherTime: "Outro horário",
     confirmed: "Evento criado e convites enviados.",
+    /** Said once a proposal that invites nobody is confirmed. */
+    confirmedAlone: "Evento criado.",
     proposalDismissed: "Proposta dispensada",
     proposalWaits: "{{name}} confirma este evento.",
     organizer: "Organizado por {{name}}",
