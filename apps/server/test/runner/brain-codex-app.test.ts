@@ -247,6 +247,47 @@ test.skipIf(!posix)(
   20_000,
 );
 
+test.skipIf(!posix)(
+  "what Codex refuses on its own (its automatic review, an MCP call it declined) is on the trail, once each",
+  async () => {
+    const t = await setup();
+    const turn = start(t.ctx, request(1, "REFUSED please"));
+    await turn.done;
+    const refused = turn.events.filter((e) => e.type === "refused");
+    expect(refused).toEqual([
+      {
+        type: "refused",
+        by: "auto_review",
+        tool: "shell",
+        label: "rm -rf build",
+        why: `Deletes files outside the task. ${"x".repeat(500 - 32)}`,
+      },
+      {
+        type: "refused",
+        by: "auto_review",
+        tool: "send_message",
+        label: "agenteschat_agentes",
+        why: "Automatic approval review timedOut",
+      },
+      {
+        type: "refused",
+        by: "codex",
+        tool: "post_file",
+        label: "agenteschat_agentes",
+        why: "user rejected MCP tool call",
+      },
+    ]);
+    // The refused command still ends as its call, and the turn ends as it would.
+    expect(turn.events.find((e) => e.type === "tool_call" && e.id === "c-r")).toMatchObject({
+      executed: { isError: true },
+    });
+    expect(turn.events.at(-1)).toMatchObject({ type: "done", text: "The automatic review refused that." });
+    // On the wire as the server reads it.
+    for (const e of refused) expect(parseBrainEvent(e)).toEqual(e);
+  },
+  20_000,
+);
+
 test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
   const t = await setup();
   const warm: boolean[] = [];
