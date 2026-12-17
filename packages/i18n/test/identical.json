@@ -1,6 +1,7 @@
 {
   "app": {
     "pt-BR": [
+      "connectors.store.apps",
       "call.page.chat",
       "agentPage.voice.looks.natural",
       "artifacts.versionShort",
@@ -703,6 +704,7 @@
       "usageOverview.bar.daysHours"
     ],
     "fr": [
+      "connectors.store.suggestions",
       "call.page.chat",
       "call.page.agent",
       "agentPage.archive.groups.routines",
@@ -1280,6 +1282,7 @@
       "call.background.choice.agents"
     ],
     "de": [
+      "connectors.store.apps",
       "call.page.chat",
       "call.page.agent",
       "call.voiceWords.warm",
@@ -2290,6 +2293,7 @@
       "usageOverview.bar.hoursMinutes"
     ],
     "nl": [
+      "connectors.store.apps",
       "call.page.chat",
       "call.page.agent",
       "agentPage.archive.groups.routines",
