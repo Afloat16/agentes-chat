@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { MARK_SCENARIOS } from "@agenteschat/client/calls/testing";
+import { NO_MARKS } from "@agenteschat/client/lib/call-room";
 import {
   activityDue,
   answerHref,
@@ -27,9 +29,9 @@ import {
   previewLang,
   type RoomMember,
   ringEventOf,
-  roomMemberOf,
   ringsHere,
   rippleModeOf,
+  roomMemberOf,
   roomSignalsOf,
   SPEAKING_HOLD_MS,
   sfuMembers,
@@ -44,7 +46,6 @@ import {
   voiceLabels,
 } from "../../src/features/calls/logic";
 import { type CallMediaList, type CallView, isSfuJoin } from "../../src/features/calls/types";
-import { NO_MARKS } from "@agenteschat/client/lib/call-room";
 import { hrefForPush } from "../../src/features/links/logic";
 import { readPushData } from "../../src/lib/push-payload";
 
@@ -597,4 +598,50 @@ test("the phone takes a client's calls only in its own shape, never the shared c
   expect(phoneCallsShape({ inviteAgent: async () => ({}), voicePreviewUrl: () => "" })).toBe(false);
   expect(phoneCallsShape({ addAgent: async () => ({}) })).toBe(true);
   expect(phoneCallsShape(undefined)).toBe(false);
+});
+
+/** Someone's room member as each media path builds it, from that path's own form of the same marks. */
+const MEMBER_PATHS: { path: "room" | "sfu"; member(s: (typeof MARK_SCENARIOS)[number]): RoomMember | undefined }[] = [
+  { path: "room", member: (s) => member(s.identity, { attributes: s.room }) },
+  {
+    path: "sfu",
+    member: (s) =>
+      sfuMembers({
+        list: {
+          version: 1,
+          members: ["u:me", s.identity],
+          tracks: [{ identity: s.identity, name: "mic", gen: 1, muted: false, layers: [] }],
+          marks: { [s.identity]: s.sfu },
+        },
+        me: "u:me",
+        mic: true,
+        camera: false,
+        hand: null,
+        speaking: new Set(),
+        activity: {},
+      }).find((m) => m.identity === s.identity),
+  },
+];
+
+describe.each(MEMBER_PATHS)("a call's marks on the $path media (phone)", ({ member: memberOn }) => {
+  test.each(MARK_SCENARIOS)("$name", (s) => {
+    const m = memberOn(s);
+    expect(m?.marks).toEqual(s.shows);
+    const tile = tilesOf(call([]), m ? [m] : [], "me").find((t) => t.identity === s.identity);
+    const agent = s.identity.startsWith("a:");
+    expect(tile).toMatchObject({ hand: s.shows.hand, quiet: agent && s.shows.quiet, screen: agent && s.shows.screen });
+  });
+});
+
+test("my own hand on the sfu media shows on my tile from this phone", () => {
+  const [me] = sfuMembers({
+    list: { version: 1, members: ["u:me"], tracks: [], marks: { "u:me": { hand: 5 } } },
+    me: "u:me",
+    mic: true,
+    camera: false,
+    hand: 1_765_000_000_000,
+    speaking: new Set(),
+    activity: {},
+  });
+  expect(me?.marks.hand).toBe(1_765_000_000_000);
 });

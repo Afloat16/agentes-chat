@@ -130,6 +130,14 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   expect(huge.status).toBe(400);
   const wrongType = await media(owner, { op: "answer", sessionId: body.sessionId, answer: offer });
   expect(wrongType.status).toBe(400);
+  // My raised hand rides my state, and the list everyone follows carries it.
+  const state = { op: "state", sessionId: body.sessionId, mic: true, camera: false, screen: false };
+  const up = await media(owner, { ...state, hand: 1_765_000_000_000 });
+  const upList = (await up.json()) as { marks: Record<string, { hand: number | null }> };
+  expect(Object.values(upList.marks)).toEqual([{ hand: 1_765_000_000_000 }]);
+  const down = (await (await media(owner, { ...state, hand: null })).json()) as typeof upList;
+  expect(Object.values(down.marks)).toEqual([{ hand: null }]);
+  expect((await media(owner, { ...state, hand: -1 })).status).toBe(400);
   const gone = await media(owner, { op: "state", sessionId: "lost", mic: true, camera: false, screen: false });
   expect(gone.status).toBe(409);
   expect(await errorCode(gone)).toBe("call.media_gone");

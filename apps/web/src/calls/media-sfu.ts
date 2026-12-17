@@ -13,7 +13,7 @@ import {
 } from "@agenteschat/client";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
 import { parseCaption, parseFaceEvent, rmsOfBytes } from "@agenteschat/client/lib/call-faces";
-import { type CallAgentActivity, activityOf, marksOf } from "@agenteschat/client/lib/call-room";
+import { activityOf, type CallAgentActivity, marksOf } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
 import { type CallMedia, CallMediaError, type CallMediaOptions, isMicBlocked } from "./media";

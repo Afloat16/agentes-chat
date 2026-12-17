@@ -176,7 +176,7 @@ const Face = z.discriminatedUnion("k", [
   z.object({ k: z.literal("nod"), amp: z.number().min(-1).max(1) }),
   z.object({ k: z.literal("speak"), p: z.enum(["pre", "start", "end"]) }),
   z.object({ k: z.literal("expr"), e: z.literal("happy"), ms: z.number().min(0).max(60_000) }),
-  z.object({ k: z.literal("react"), r: z.string().regex(/^[a-z_]{1,32}$/) }),
+  z.object({ k: z.literal("react"), r: z.string().regex(/^[a-z0-9_-]{1,32}$/) }),
 ]);
 const Caption = z.object({
   id: z.string().min(1).max(128),

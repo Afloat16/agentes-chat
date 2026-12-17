@@ -53,7 +53,6 @@ export interface RoomControl {
   disconnect(): Promise<void>;
 }
 
-
 const decoder = new TextDecoder();
 
 /** `mic`: whether this person allowed the microphone. Refused, the call is listen-only and never asks for it. */

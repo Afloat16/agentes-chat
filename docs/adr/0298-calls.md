@@ -129,6 +129,13 @@ change (`POST /calls/{id}/media`, one request at a time, the newest state next),
 agent's from its seat (a `media` event). Both land in `call_participants.mic_on`, `camera_on` and `screen_on` (null:
 not said yet), cleared when the person or agent leaves, and travel in the call's view with `call.updated`.
 
+**Marks.** What a tile shows beyond its tracks (a raised hand; an agent quieted, showing its computer's screen, its
+camera off or moved to another room) is one shape on every device, `CallMarks` in
+`packages/client/src/lib/call-room.ts`. In a media room they are participant attributes. Through a forwarding unit
+(`sfu`) the voice service keeps them in the call's media list (`marks`, by identity): a person's hand from their own
+`state` step (also the heartbeat), an agent's from its worker. A device that joins late or rebuilds its connection
+reads them with the list. Faces, reactions, captions and an agent's activity are moments, passed on as `call.room`.
+
 **Transcript and recap.** Only calls with an agent are heard. What was said is kept in `call_utterances` (a phrase
 is keyed by its speaker and start, so a resend is a no-op), read by people through `GET /calls/{id}/transcript` and
 by agents through `read_call_transcript`, both with the reader's access to the conversation. When such a call ends
