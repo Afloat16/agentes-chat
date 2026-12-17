@@ -126,6 +126,7 @@ describe("the recording view", () => {
         level: () => ({ current: 0.4 }),
         setVolume: () => {},
         setHand: async () => {},
+        setAgentCamera: async () => {},
         disconnect: () => {},
       };
     };

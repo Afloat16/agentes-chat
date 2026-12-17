@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createFakeVoiceService, type FakeVoiceService, VoiceServiceError } from "@agenteschat/adapters";
 import { forgetVoiceConfig } from "@agenteschat/engine";
+import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { type Browser, browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 /** Calls over HTTP (ADR 0298): the gates, CSRF, rate limits, and nothing at all without a voice service. */
@@ -100,6 +101,31 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
   // Only what the voice service takes as a person's identity: anything else is the app's mistake, not the service's.
   const odd = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/a%3Asneaky`, { method: "DELETE" });
   expect(odd.status).toBe(400);
+  // Its camera's room: a default one until someone picks, then the pick; a room that doesn't exist is refused.
+  const listed = (await (await owner(`/api/app/organizations/${orgId}/agents`)).json()) as {
+    agents: { id: string; cameraScene: string | null }[];
+  };
+  const fallback = listed.agents.find((a) => a.id === agentId)?.cameraScene;
+  expect(CAMERA_SCENES.some((s) => s.id === fallback)).toBe(true);
+  const picked = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: "lighthouse" },
+  });
+  expect(((await picked.json()) as { cameraScene: string }).cameraScene).toBe("lighthouse");
+  const detail = (await (await owner(`/api/app/organizations/${orgId}/agents/${agentId}`)).json()) as {
+    cameraScene: string;
+  };
+  expect(detail.cameraScene).toBe("lighthouse");
+  const wrong = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: "nowhere" },
+  });
+  expect(wrong.status).toBe(400);
+  const reset = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: null },
+  });
+  expect(((await reset.json()) as { cameraScene: string }).cameraScene).toBe(fallback as string);
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };

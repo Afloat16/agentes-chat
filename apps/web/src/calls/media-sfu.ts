@@ -97,7 +97,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         id: parsed.id,
         speaking: speaking.has(who),
         micOn: mine ? state.mic : live(who, "mic"),
-        cameraOn: mine ? state.camera : live(who, "camera"),
+        // An agent's camera is drawn here, on unless turned off (which only the room media carries yet).
+        cameraOn: mine ? state.camera : agent || live(who, "camera"),
         screenOn: mine ? state.screen : live(who, "screen"),
         activity: agent ? ((doing && ACTIVITIES.has(doing) ? doing : "listening") as CallMember["activity"]) : null,
         // The agents' voice time comes from the call itself (`useStageMembers`).
@@ -392,6 +393,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     },
     // ponytail: no raised hand over this signaling yet (see `hand` above).
     async setHand() {},
+    // ponytail: no data packets over this signaling, so an agent's camera stays on; carry it in the media list when needed.
+    async setAgentCamera() {},
     disconnect() {
       if (leaving) return;
       leaving = true;

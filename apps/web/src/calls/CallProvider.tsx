@@ -92,6 +92,8 @@ export interface CallsValue {
   ringing: CallRinging | null;
   decline(): void;
   answer(): Promise<void>;
+  /** Turns an agent's camera on or off for everyone in the call. */
+  setAgentCamera(agentId: string, on: boolean): void;
   /** Shows a participant's camera or screen (from the room), or nothing yet. */
   attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
   level(identity: string): { current: number };
@@ -629,6 +631,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         setRinging(null);
         await start(ringing.channelId);
       },
+      setAgentCamera: (agentId, on) => void media.current?.setAgentCamera(agentId, on).catch(() => {}),
       attachVideo: (identity, source, el) => media.current?.attachVideo(identity, source, el) ?? (() => {}),
       level: (identity) => media.current?.level(identity) ?? ZERO,
       shown,

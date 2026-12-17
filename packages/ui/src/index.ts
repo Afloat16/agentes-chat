@@ -70,6 +70,18 @@ export {
   type BrainAgentLook,
   drawBrain,
 } from "./brain/portrait.js";
+export {
+  CAMERA_KINDS,
+  CAMERA_REACTIONS,
+  CAMERA_SCENES,
+  type CameraKind,
+  type CameraReaction,
+  type CameraSceneMeta,
+  cameraSceneMeta,
+  defaultCameraScenes,
+  isCameraReaction,
+  isCameraScene,
+} from "./camera/catalog";
 export { channelQuery, insertChannelRef } from "./channel-refs";
 export {
   type AccessBase,
@@ -79,6 +91,7 @@ export {
   type AccessLevel,
   type AccessSubject,
 } from "./components/AccessDialog";
+export { AgentCamera, type AgentCameraProps } from "./components/AgentCamera";
 export {
   AGENT_ACCESSORIES,
   AGENT_COLORS,
@@ -133,6 +146,7 @@ export {
   Radio,
   RadioCard,
   RadioGroup,
+  RadioPicture,
   Switch,
 } from "./components/Checkbox";
 export { Chip, ChipButton, type ChipProps, type ChipTone, CountBadge, CountChip } from "./components/Chip";

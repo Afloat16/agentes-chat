@@ -77,6 +77,18 @@ nothing was said in the call meanwhile. It starts the likely agent's answer whil
 is heard in a longer line (a name said alone waits for the rest of the sentence), holding its voice until the answer
 agrees.
 
+**Cameras.** An agent's camera is on in every call: one of 56 pixel rooms (`CAMERA_SCENES`, packages/ui
+`camera/catalog.ts`) with its own face in it, drawn by each device (one canvas per tile, about 15 frames a second,
+paused off screen, hidden or with reduced motion; the phone draws the room still and the face live). The room is
+`agents.camera_scene`, set from Settings › Camera by whoever edits the agent; null is its default, picked by
+`defaultCameraScenes` over every agent the workspace ever made, in order: a place nobody before it has, one that suits
+its role where one does, by a hash of its id, so it never changes on its own. The service gets the room's name and line
+and the room list in the agent's context. Anyone in the call turns an agent's camera off or on (a `camera` data
+packet), and the agent does it itself, or moves rooms for the call, when asked; the service holds both as the
+agent's participant attributes (`camera`, `scene`). Reactions are face events (`{k: "react", r}`, `CAMERA_REACTIONS`)
+the service sends from what is said, within its budgets. In an `sfu` call an agent's camera stays on: that
+signaling carries no data packets yet.
+
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
 kind `voice` with the workspace and the agent; it never counts against the agent's budget. In a call the agent is

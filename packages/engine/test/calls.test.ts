@@ -330,7 +330,8 @@ test("an sfu call: a person's newer device takes the seat, and the older one is 
   voice.joinKind = "sfu";
   const room = await channel("standup-devices");
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
-  const step = (request: Parameters<typeof callMediaStep>[4]) => callMediaStep(calls, f.owner.id, f.org.id, call.id, request);
+  const step = (request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, f.owner.id, f.org.id, call.id, request);
   const web = await step({ op: "open" });
   const phone = await step({ op: "open" });
   if (web.op !== "open" || phone.op !== "open") throw new Error("expected open");

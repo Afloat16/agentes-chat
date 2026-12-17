@@ -45,7 +45,11 @@ export interface CallsApi {
   /** The address of a voice's short sample (audio), fetched with the session. */
   previewUrl(orgId: string, voiceId: string, lang: string): string;
   /** An agent's voice and how it reacts on camera. */
-  setAgentVoice(orgId: string, agentId: string, patch: { voiceId?: string; callLook?: CallLook }): Promise<unknown>;
+  setAgentVoice(
+    orgId: string,
+    agentId: string,
+    patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string },
+  ): Promise<unknown>;
 }
 
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;

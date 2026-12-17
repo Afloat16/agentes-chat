@@ -143,7 +143,9 @@ export type FaceEvent =
   | { k: "gaze"; to: string | null }
   | { k: "nod"; amp: number }
   | { k: "speak"; p: "pre" | "start" | "end" }
-  | { k: "expr"; e: "happy"; ms: number };
+  | { k: "expr"; e: "happy"; ms: number }
+  /** A reaction to what was said (`CAMERA_REACTIONS`). */
+  | { k: "react"; r: string };
 
 /** A line of what someone says, on the room's `captions` topic. */
 export interface Caption {

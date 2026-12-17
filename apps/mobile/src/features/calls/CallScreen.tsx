@@ -66,6 +66,7 @@ import {
   markActive,
   myHand,
   reconnectCall,
+  setAgentCamera,
   setCamera,
   setCaptions,
   setHand,
@@ -394,6 +395,11 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
         label: tile.quiet ? t("call.tile.letSpeak") : t("call.tile.stopSpeaking"),
         icon: tile.quiet ? "sound" : "stop",
         onPress: () => void calls.quietAgent(orgId, session.callId, tile.id, !tile.quiet).catch(failed),
+      },
+      camera: {
+        label: t(tile.agentCamera ? "call.cameraOffFor" : "call.cameraOnFor", { name }),
+        icon: tile.agentCamera ? "videoOff" : "video",
+        onPress: () => void setAgentCamera(tile.id, !tile.agentCamera),
       },
       mute: {
         label: t("call.tile.muteForAll"),

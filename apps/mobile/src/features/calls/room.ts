@@ -50,6 +50,8 @@ export interface RoomControl {
   setVolume(identity: string, volume: number): void;
   /** Raises or lowers my hand for everyone in the call. */
   setHand(up: boolean): Promise<void>;
+  /** Sends a small JSON packet to the room on `topic` (an agent's camera on or off, for the voice service). */
+  send(topic: string, data: object): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -138,6 +140,12 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     setHand: async (up) => {
       await room.localParticipant.setAttributes({ hand: handValue(up, Date.now()) });
       members();
+    },
+    send: async (topic, data) => {
+      await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(data)), {
+        reliable: true,
+        topic,
+      });
     },
     disconnect: async () => {
       await room.disconnect();

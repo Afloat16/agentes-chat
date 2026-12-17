@@ -265,6 +265,8 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
     },
     // ponytail: this signaling carries no raised hands yet; add them to the media list when an `sfu` call needs them.
     setHand: async () => {},
+    // ponytail: no data packets here either, so an agent's camera stays as it is; carry it in the media list when needed.
+    send: async () => {},
     watch: (identity, width) => {
       if (identity === o.me) return () => undefined;
       // Several tiles may show one camera (the grid and full screen): it plays at the largest, until the last goes.

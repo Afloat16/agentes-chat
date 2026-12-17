@@ -181,6 +181,24 @@ describe("tiles", () => {
     ]);
   });
 
+  test("an agent is on its camera unless someone turned it off, in the room it changed to here", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "atlas", state: "in", voice: "on" },
+      { kind: "agent", id: "lia", state: "joining", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [member("a:ada", { attributes: { scene: "cafe" } }), member("a:atlas", { attributes: { camera: "off" } })],
+      "me",
+    );
+    expect(tiles.map((t) => [t.agentCamera, t.scene])).toEqual([
+      [true, "cafe"],
+      [false, null],
+      [false, null],
+    ]);
+  });
+
   test("people who left, declined or missed it don't show; one still ringing does", () => {
     const view = call([
       { kind: "person", id: "me", state: "in", voice: null },
@@ -228,11 +246,13 @@ describe("tiles", () => {
 
   test("a tile's long press offers what the web's ⋯ does, by what the person may do", () => {
     const may = { talk: true, manage: false };
-    const person = { kind: "person", me: false, muted: false } as const;
-    const agent = { kind: "agent", me: false, muted: false } as const;
+    const person = { kind: "person", me: false, muted: false, chip: null } as const;
+    const agent = { kind: "agent", me: false, muted: false, chip: null } as const;
     expect(tileActions({ ...person, me: true }, may)).toEqual(["hand"]);
-    expect(tileActions(agent, may)).toEqual(["quiet", "silence", "profile", "remove"]);
-    expect(tileActions(agent, { ...may, talk: false })).toEqual(["silence", "profile"]);
+    expect(tileActions(agent, may)).toEqual(["quiet", "camera", "silence", "profile", "remove"]);
+    expect(tileActions(agent, { ...may, talk: false })).toEqual(["camera", "silence", "profile"]);
+    // Its camera only once it is in the call.
+    expect(tileActions({ ...agent, chip: "joining" }, may)).toEqual(["quiet", "silence", "profile", "remove"]);
     expect(tileActions(person, may)).toEqual(["silence"]);
     // Owners and admins turn a person's microphone off for everyone, while it is on.
     expect(tileActions(person, { ...may, manage: true })).toEqual(["mute", "silence", "remove"]);
@@ -328,6 +348,8 @@ describe("faces and captions", () => {
   test("face events and captions are read whole or not at all", () => {
     expect(faceEventOf('{"k":"nod","amp":0.15}')).toEqual({ k: "nod", amp: 0.15 });
     expect(faceEventOf('{"k":"gaze","to":null}')).toEqual({ k: "gaze", to: null });
+    expect(faceEventOf('{"k":"react","r":"laugh"}')).toEqual({ k: "react", r: "laugh" });
+    expect(faceEventOf('{"k":"react","r":"dance"}')).toBeNull();
     expect(faceEventOf('{"k":"expr","e":"angry","ms":1}')).toBeNull();
     expect(faceEventOf("not json")).toBeNull();
     expect(captionOf('{"id":"1","speaker":"a:ada","text":"Hi","final":true,"lang":"en"}')?.final).toBe(true);

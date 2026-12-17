@@ -3,6 +3,7 @@ import { createFakeVoiceService, userTopic } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { forgetVoiceConfig, type JudgeRequest, SURFACE_PREFIX, WHO_KIND } from "@agenteschat/engine";
 import type { ModelRequest } from "@agenteschat/providers";
+import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { createLogger } from "../src/logger";
 import { OPERATOR_API_PREFIX, operatorFetch } from "../src/operator/app";
 import { VOICE_PREFIX } from "../src/voice-bridge/app";
@@ -99,13 +100,18 @@ test("the call's context names the agent, the workspace and who is in it", async
   const res = await call(`${VOICE_PREFIX}/calls/${callId}/context?agentId=${org.agentId}`, VOICE);
   const body = (await res.json()) as {
     call: { orgId: string; kind: string };
-    agent: { name: string; computer: boolean };
+    agent: { name: string; computer: boolean; camera: { scene: string; name: string; line: string } };
+    cameraRooms: { id: string; name: string; line: string }[];
     org: { context: string };
     roster: { identity: string; kind: string }[];
   };
   expect(body.call).toMatchObject({ orgId: org.orgId, kind: "channel" });
   expect(body.agent.name).toBe("Dev");
   expect(body.agent.computer).toBe(false);
+  // Where its camera shows it, so it can talk about its room.
+  expect(cameraSceneMeta(body.agent.camera.scene)?.line).toBe(body.agent.camera.line);
+  expect(body.agent.camera.name.length).toBeGreaterThan(0);
+  expect(body.cameraRooms.map((r) => r.id)).toContain(body.agent.camera.scene);
   expect(body.org.context).toBe("Acme builds rockets.");
   expect(body.roster.map((r) => r.kind).sort()).toEqual(["agent", "person"]);
 });

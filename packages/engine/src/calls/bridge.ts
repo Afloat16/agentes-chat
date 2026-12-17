@@ -3,6 +3,7 @@ import { serverText } from "@agenteschat/i18n";
 import { isLiveKind } from "@agenteschat/live";
 import type { ModelMessage } from "@agenteschat/providers";
 import { modelInfo } from "@agenteschat/providers";
+import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
 import { isConfidential, stubOf } from "../confidential";
@@ -29,6 +30,7 @@ import {
   publishCall,
   setCallMedia,
 } from "./calls";
+import { agentCamera } from "./camera";
 import { applyRecordingEvent, liveRecordingOf } from "./recordings";
 import type { CallRoomEvent, VoiceEvent } from "./types";
 import {
@@ -408,6 +410,7 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
   ]
     .map((n) => n.trim().slice(0, 200))
     .filter(Boolean);
+  const camera = await agentCamera(db, call.orgId, agentId);
   return {
     call: {
       orgId: call.orgId,
@@ -423,8 +426,12 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       persona: agent.instructions.slice(0, CONTEXT_TEXT),
       // It may show its computer's screen in the call when asked (the apps show its live view on its tile).
       computer: (await toolMachineId(db, agent)) !== null,
+      // The room its camera shows, so it knows where people see it.
+      ...(camera ? { camera } : {}),
     },
     org: { name: (org?.name ?? "").slice(0, 200), context: (org?.context ?? "").slice(0, CONTEXT_TEXT) },
+    // Every room it may move to in the call when someone asks.
+    cameraRooms: CAMERA_SCENES.map(({ id, name, line }) => ({ id, name, line })),
     roster: present.map((p) => ({
       identity: p.kind === "person" ? `u:${p.userId}` : `a:${p.agentId}`,
       name: (p.person ?? p.agent ?? "").slice(0, 200),
