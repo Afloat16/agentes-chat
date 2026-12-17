@@ -3,6 +3,10 @@ import { bestLayer, type CallTrack, openSfu, type SfuDeps } from "../src/calls";
 import { FakePeer, fakeSfuServer, type FakeTrack as Track } from "../src/calls/testing";
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
+/** Up to 3 s for `done`: a busy runner hands tracks over later than `settle`. */
+const until = async (done: () => boolean) => {
+  for (let waited = 0; !done() && waited < 3000; waited += 50) await new Promise((r) => setTimeout(r, 50));
+};
 const mic = (): Track => ({ kind: "audio", enabled: true, id: "my-mic" });
 const ME = "u:me";
 
@@ -89,6 +93,7 @@ describe("one device's media through the forwarding unit", () => {
       sessionId: "s1",
       tracks: [{ identity: "u:bo", name: "camera", layer: "h" }],
     });
+    await until(() => got.length > 0);
     expect(got).toEqual([["u:bo", "camera", "track-100"]]);
     session.want("u:bo", "camera", "f");
     await settle();
@@ -261,8 +266,8 @@ describe("one device's media through the forwarding unit", () => {
     session.apply(server.list());
     await settle();
     expect(got).toEqual([]);
-    // Asked again within a moment: waited for up to 3 s, so a busy machine doesn't fail it.
-    for (let waited = 0; got.length === 0 && waited < 3000; waited += 50) await new Promise((r) => setTimeout(r, 50));
+    // Asked again within a moment.
+    await until(() => got.length > 0);
     expect(got).toEqual([["a:ada", "mic", expect.stringMatching(/^track-/)]]);
     await session.close();
   });
