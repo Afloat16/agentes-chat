@@ -1,4 +1,4 @@
-import { RECENT_PREFETCH, useBoot, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
+import { RECENT_PREFETCH, type ReadyToSend, useBoot, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { Sheet } from "@lodev09/react-native-true-sheet/navigation/expo-router";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -10,6 +10,8 @@ import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
 import { useCallRings } from "@/features/calls/entry";
 import { useCallRecordingSignals } from "@/features/calls/RecordingMark";
 import { HoldMenu } from "@/features/chat/hold/HoldMenu";
+import { readyLocalFiles } from "@/features/chat/send-files";
+import { localFilesOf } from "@/features/files/local-files";
 import { NoticeIsland } from "@/features/island/NoticeIsland";
 import { AfterLaunch } from "@/features/launch/after-launch";
 import { Lightbox } from "@/features/lightbox/Lightbox";
@@ -118,12 +120,26 @@ function AppWork() {
   // Someone who just arrived here, or a plan that just turned on: the welcome's sheets, one after the other (ADR 0264's
   // addendum).
   useArrival();
-  // What I sent while the connection was down goes out once it's back, whatever screen is open.
+  // What I sent while the connection was down goes out once it's back, whatever screen is open: a message's photos and
+  // files still on the phone go up first.
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  useSendWaiting(orgId, useConnection(), (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }));
+  useSendWaiting(
+    orgId,
+    useConnection(),
+    (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
+    readyWaiting,
+  );
   return null;
 }
+
+/**
+ * A waiting message's files go up before it (`readyLocalFiles`). The chat's sending module, with the photo library and
+ * the image tools it leans on, loads only when one has files, never at launch (imports load where they are first used:
+ * metro.config.js).
+ */
+const readyWaiting: ReadyToSend = (local, how) =>
+  localFilesOf(local.meta).length > 0 ? readyLocalFiles(local, how) : Promise.resolve(local);
 
 /**
  * The conversation's screen, a large part of the app (the chat, its cards, its composer): the launch doesn't load it,

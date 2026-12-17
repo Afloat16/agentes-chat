@@ -42,6 +42,38 @@ describe("a request that got no answer", () => {
     expect(await files.blob("/x").catch((e: unknown) => e)).toBeInstanceOf(NetworkError);
   });
 
+  test("the phone's fetch (Expo's) says it as a plain Error: a NetworkError too, so a message waits instead of failing", async () => {
+    const offline = new Error("fetch failed: The Internet connection appears to be offline.");
+    const unanswered = async () => {
+      throw offline;
+    };
+    const error = await createRequester({ fetch: unanswered })("/x", { json: { body: "oi" } }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).cause).toBe(offline);
+    expect(sendWaits(error)).toBe(true);
+    expect(noAnswer(error)).toBe(true);
+    const files = createFileRequester({ fetch: unanswered });
+    expect(await files.upload("/x", new FormData()).catch((e: unknown) => e)).toBeInstanceOf(NetworkError);
+    // Its stop of a request the app stopped reads the same: it stays a stop.
+    const stopped = new Error("fetch failed: The operation was aborted.");
+    const stop = new AbortController();
+    stop.abort();
+    const request = createRequester({
+      fetch: async () => {
+        throw stopped;
+      },
+    });
+    expect(await request("/x", { json: {}, signal: stop.signal }).catch((e: unknown) => e)).toBe(stopped);
+    // Any other throw of the phone's is no network failure.
+    const broken = new Error("Unsupported FormDataPart implementation");
+    const failing = createRequester({
+      fetch: async () => {
+        throw broken;
+      },
+    });
+    expect(await failing("/x", { json: {} }).catch((e: unknown) => e)).toBe(broken);
+  });
+
   test("a request the app stopped stays what it was", async () => {
     const stopped = new DOMException("The operation was aborted.", "AbortError");
     const request = createRequester({
