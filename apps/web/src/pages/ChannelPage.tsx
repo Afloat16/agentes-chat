@@ -5106,6 +5106,7 @@ function ActivityBar({
  */
 function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) => void }) {
   const { t, i18n } = useTranslation();
+  const look = useContext(MessageLookContext);
   const { runs, entries, now } = useWorkHere(here);
   const agents = entries.filter((e) => e.type === "agent");
   const lead = agents[0];
@@ -5143,6 +5144,8 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
+  // Compacta's rows have small faces (18): its faces take that size, on the rows' columns (`chat/looks.css`).
+  const small = look?.style === "compact";
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the globe button inside is the keyboard way; the row is a bigger target
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
@@ -5165,6 +5168,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
             <AgentAvatar
               agentId={worker.id}
               name={worker.name}
+              size={small ? "xs" : undefined}
               state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
             />
             {app && <WorkingApp key={app.service ?? app.app} app={app} />}
@@ -5181,7 +5185,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
           {/* What it says, wrapping whole pieces when short of room; its globe and "Ver" end the line, never wrapped
               away alone. */}
           <span className="working-tail__words">
-            <WorkingStack entries={entries} faces={faces} />
+            <WorkingStack entries={entries} faces={faces} small={small} />
             {/* The phrase turns: the old one leaves upward, the new one comes from below. Names in ink. */}
             <span className="ac-typing__text" title={consultTip}>
               {step !== null && lead ? <BarStep name={lead.name} step={step} /> : <BarPhrase entries={entries} />}

@@ -15,6 +15,7 @@ import { groupedMessages } from "../stories/chat/grouped";
 import { requestConversation } from "../stories/chat/request-sequence";
 import {
   ADA_ID,
+  ATLAS_ID,
   createFakeApi,
   ENG_ID,
   type FakeState,
@@ -400,6 +401,35 @@ describe("a reply being written in Bolhas", () => {
     // Started a minute before the seed's clock: well past a minute by the real one.
     expect(bar.querySelector(".run-tail__clock")?.textContent).not.toBe("");
     expect(bar.closest(".working-tail")).not.toBeNull();
+  });
+});
+
+describe("the agents at work in each look", () => {
+  test("the conversation's last row, its faces the size of the rows' own: Compacta's small ones there", async () => {
+    for (const style of ["compact", "bubbles"] as const) {
+      const messages = [said(ENG_ID, "j1", "u-joao", "Bom dia!", 30), said(ENG_ID, "a1", ADA_ID, "Olhando.", 10)];
+      const state = withChatPrefs(seedState({ messages }), { channelStyle: style });
+      const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+      await settle(10);
+      const socket = r.sockets.last();
+      await act(async () => socket.open());
+      await settle(2);
+      const push = (event: Record<string, unknown>) =>
+        act(async () =>
+          socket.push({ type: "event", channelId: ENG_ID, event: { channelId: ENG_ID, threadId: null, ...event } }),
+        );
+      await push({ type: "agent.run", runId: "r-ada", agentId: ADA_ID, status: "running", startedAt: ago(1) });
+      await push({ type: "agent.run", runId: "r-atlas", agentId: ATLAS_ID, status: "running", startedAt: ago(1) });
+      await settle(4);
+      const tail = document.querySelector<HTMLElement>(".working-tail");
+      expect(tail?.parentElement?.dataset.look).toBe(style);
+      expect(tail?.parentElement?.lastElementChild).toBe(tail);
+      // The one at work in the face's column and the other at it in the line.
+      const faces = [...(tail?.querySelectorAll(".ac-avatar") ?? [])];
+      const small = style === "compact";
+      expect(faces.map((f) => f.classList.contains("ac-avatar--xs"))).toEqual([small, small]);
+      cleanup();
+    }
   });
 });
 

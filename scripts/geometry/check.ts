@@ -382,6 +382,7 @@ export const SELF_TESTED = [
   "bleed",
   "stampout",
   "msgcard",
+  "tailface",
   "stampover",
   "msgaside",
   "plateover",
