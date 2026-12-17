@@ -7053,9 +7053,11 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
 }
 /*
  * A toggle that is on (`aria-pressed`) stays pushed in, hovered or not; a ghost one keeps its hover plate. Keyboard
- * focus still rings it.
+ * focus still rings it. A face of its own (a main action, a tinted one) keeps its face and its words while on, at rest,
+ * hovered and held: under the pointer its face came back beneath the well's ink, one tone on the other (Organize's
+ * "Done" on a board).
  */
-.ac-btn[aria-pressed="true"] {
+.ac-btn[aria-pressed="true"]:where(:not(.ac-btn--primary, .ac-btn--tint)) {
   background: var(--sunken);
   color: var(--ink);
   box-shadow:
