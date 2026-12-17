@@ -8,6 +8,7 @@ import { StyleSheet, View } from "react-native";
 import { useArrival } from "@/features/arrival/useArrival";
 import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
 import { useCallRings } from "@/features/calls/entry";
+import { useCallRecordingSignals } from "@/features/calls/RecordingMark";
 import { HoldMenu } from "@/features/chat/hold/HoldMenu";
 import { readyLocalFiles } from "@/features/chat/send-files";
 import { localFilesOf } from "@/features/files/local-files";
@@ -97,6 +98,8 @@ function AppWork() {
   useVoiceOutbox();
   // A call ringing for me while the app is open comes up over whatever is on screen (ADR 0297).
   useCallRings();
+  // A call this phone is in starts or stops recording: a toast and its sound for everyone in it.
+  useCallRecordingSignals();
   useAppIconBadge();
   // The app's sounds (ADR 0070): the player and its audio session.
   useSounds();

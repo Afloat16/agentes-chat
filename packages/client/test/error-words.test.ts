@@ -564,6 +564,22 @@ const PLAIN_LINE = new Set([
   "call.agent_not_in",
   "call.no_model",
   "call.speaker",
+  "call.who_failed",
+  "call.who_off",
+  // Recording a call: the recorder and the voice service meet the token, upload and size codes on their own routes;
+  // `recording.already` is adopted by the app as the live recording; a stopped one is gone from the bar.
+  "recording.already",
+  "recording.not_found",
+  "recording.not_uploading",
+  "recording.token",
+  "recording.too_large",
+  // Calls' media signaling (`sfu` joins): the device's media engine acts on these (rebuilds, stops, or says the call
+  // moved to the person's other device), and a failed join is worded by the apps' own media errors.
+  "call.media_busy",
+  "call.media_gone",
+  "call.media_refused",
+  "call.media_replaced",
+  "call.media_full",
   // A proxy card saved twice (ADR 0262): once saved, the card shows it and has no Save left.
   "proxy.card_saved",
   // A person's open on a computer whose Google Chrome is too old: the address bar words it (`openRefusalKey`), with
