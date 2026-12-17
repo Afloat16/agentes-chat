@@ -1,3 +1,4 @@
+import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import {
   activityOf,
@@ -8,8 +9,11 @@ import {
   NO_MARKS,
 } from "@agenteschat/client/lib/call-room";
 import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
+import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
+import { callOffices, type OfficeView, officeWalks, type Walk } from "@agenteschat/ui/camera/office";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
+import type { Gaze } from "@/agent/AgentAvatar";
 import { videoClock } from "../files/logic";
 import type {
   AgentRoomState,
@@ -127,6 +131,8 @@ export interface Tile {
   atWork: boolean;
   /** An agent showing its computer's screen in the call (a tap opens it). */
   screen: boolean;
+  /** An agent's office group from the server: with others of it on office rooms, they share an office on camera. */
+  office: string | null;
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
@@ -179,6 +185,7 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       quiet: kind === "agent" && Boolean(member?.marks.quiet),
       atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
       screen: kind === "agent" && Boolean(member?.marks.screen),
+      office: kind === "agent" ? (p?.office ?? null) : null,
     });
   };
   for (const p of call?.participants ?? []) {
@@ -331,6 +338,11 @@ export function gazeOf(to: string | null, viewer: string, self: string): "you" |
   return to === viewer ? "you" : "aside";
 }
 
+/** Where a face looks: at its raised hand, up and to its right as on the web, while it waits to speak. */
+export function faceGaze(handUp: boolean, speaking: boolean, gaze: Gaze | undefined): Gaze | undefined {
+  return handUp && !speaking ? "hand" : gaze;
+}
+
 /** A face event read from a data packet's bytes as text; null for anything else. */
 export function faceEventOf(text: string): FaceEvent | null {
   let v: unknown;
@@ -346,6 +358,10 @@ export function faceEventOf(text: string): FaceEvent | null {
   if (e.k === "speak" && (e.p === "pre" || e.p === "start" || e.p === "end")) return { k: "speak", p: e.p };
   if (e.k === "expr" && e.e === "happy" && typeof e.ms === "number") return { k: "expr", e: "happy", ms: e.ms };
   if (e.k === "react" && isCameraReaction(e.r)) return { k: "react", r: e.r };
+  if (e.k === "walk") {
+    const w = parseFaceEvent(e);
+    return w?.k === "walk" ? w : null;
+  }
   return null;
 }
 
@@ -615,3 +631,28 @@ export function sfuMembers(o: {
     };
   });
 }
+
+/**
+ * Who sits in a shared office on camera, by identity, with what the office is doing: the agents of one office group
+ * (`Tile.office`) whose rooms are offices (`room`: the room each shows now), their walks, who speaks, on the call's
+ * clock (`clock0`, when it started).
+ */
+export function officeViewsOf(
+  tiles: readonly Tile[],
+  room: (tile: Tile) => { scene: string | null | undefined; color: AgentColorName },
+  walks: readonly Walk[],
+  clock0: number,
+): Map<string, OfficeView> {
+  const agents = tiles.filter((x) => x.kind === "agent");
+  const seats = callOffices(agents.map((x) => ({ identity: x.identity, office: x.office, ...room(x) })));
+  const speaking = new Set(agents.filter((x) => x.speaking).map((x) => x.identity));
+  return new Map([...seats].map(([who, seat]) => [who, { ...seat, walks, clock0, speaking }]));
+}
+
+/** The walks the agents' faces say are on, as one string that changes only when a walk does. */
+export const walksKey = (
+  faces: Readonly<Record<string, { walk?: { to: string; at: number; back: number | null } | null } | undefined>>,
+) =>
+  JSON.stringify(
+    officeWalks(Object.fromEntries(Object.entries(faces).map(([k, f]) => [k, { walk: f?.walk ?? null }]))),
+  );

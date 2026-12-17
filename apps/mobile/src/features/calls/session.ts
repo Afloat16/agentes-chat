@@ -1,3 +1,4 @@
+import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import { type Rejoiner, rejoinIsOver, startReconnectSounds, startRejoin } from "@agenteschat/client/lib/call-reconnect";
 import {
   HAND_SPEECH_MS,
@@ -66,6 +67,8 @@ export interface FaceState {
   happyUntil: number;
   /** Its last reaction and when it came (ms since the epoch). */
   reaction?: { id: string; at: number };
+  /** Its walk to another agent's desk in their shared office: when it set off and started back (ms). */
+  walk?: { to: string; at: number; back: number | null } | null;
 }
 
 export interface CallSession {
@@ -203,7 +206,9 @@ function onData(topic: string, from: string, text: string) {
           ? { ...was, happyUntil: now + Math.min(e.ms, 4000) }
           : e.k === "react"
             ? { ...was, reaction: { id: e.r, at: now } }
-            : was;
+            : e.k === "walk"
+              ? { ...was, walk: applyFaceEvent({ ...FACE_IDLE, walk: was.walk ?? null }, e, now).walk }
+              : was;
   if (next !== was) set({ faces: { ...current.faces, [from]: next } });
 }
 

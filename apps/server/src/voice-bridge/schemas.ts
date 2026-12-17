@@ -177,6 +177,10 @@ const Face = z.discriminatedUnion("k", [
   z.object({ k: z.literal("speak"), p: z.enum(["pre", "start", "end"]) }),
   z.object({ k: z.literal("expr"), e: z.literal("happy"), ms: z.number().min(0).max(60_000) }),
   z.object({ k: z.literal("react"), r: z.string().regex(/^[a-z0-9_-]{1,32}$/) }),
+  z.object({ k: z.literal("walk"), to: AgentIdentity.nullable(), at: z.number().int().positive() }).openapi({
+    description:
+      "It walks over to another agent's desk in their shared office from `at` (ms since the epoch), or, `to` null, starts back to its own.",
+  }),
 ]);
 const Caption = z.object({
   id: z.string().min(1).max(128),

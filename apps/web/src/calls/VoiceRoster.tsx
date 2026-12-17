@@ -1,10 +1,13 @@
 import { useChannelCall } from "@agenteschat/client";
 import { callIdentity } from "@agenteschat/client/lib/call-card";
+import { raisedHands } from "@agenteschat/client/lib/call-grid";
 import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
-import { Icon, type IconName, Tip } from "@agenteschat/ui";
+import { HandChip, Icon, type IconName, Tip } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
+import { lookOf } from "@/lib/look";
 import { useCallState, useCalls } from "./CallProvider";
 import { useVoiceBackOn } from "./CallStage";
 import { useCallName } from "./CallTile";
@@ -34,9 +37,11 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
   const room = useCallState((s) => (s.channelId === channelId ? s.members : null));
   const name = useCallName();
   const back = useVoiceBackOn();
+  const dir = useDirectory(org.id);
   if (!calls?.available || !call) return null;
   const inCall = call.participants.filter((p) => p.state === "in" || p.state === "joining");
   if (inCall.length === 0) return null;
+  const hands = raisedHands(room ?? []).map((m) => m.identity);
   const said = (mark: RosterMark | RosterVoiceMark, who: string) =>
     mark === "micOff"
       ? t("call.micOff")
@@ -55,11 +60,23 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
         const who = name(p.kind, p.id);
         const speaking = Boolean(live?.speaking || live?.activity === "speaking");
         const { marks, voice } = rosterMarks(live ?? p);
-        const mark = (m: RosterMark | RosterVoiceMark) => (
-          <Tip key={m} look="ac-msg__tip" align="end" tip={said(m, who)} className="voice-roster__mark" data-mark={m}>
-            <Icon name={MARK_ICON[m]} size={16} label={said(m, who)} />
-          </Tip>
-        );
+        const place = hands.indexOf(callIdentity(p.kind, p.id)) + 1;
+        const mark = (m: RosterMark | RosterVoiceMark) =>
+          m === "hand" ? (
+            // The pixel hand in its owner's tones and its place in line, as on the call's tiles.
+            <HandChip
+              key={m}
+              className="voice-roster__mark voice-roster__hand"
+              size="sm"
+              place={place || undefined}
+              color={p.kind === "agent" ? lookOf(dir.anyAgent(p.id))?.color : undefined}
+              label={place ? t("call.roster.handPlace", { place }) : said(m, who)}
+            />
+          ) : (
+            <Tip key={m} look="ac-msg__tip" align="end" tip={said(m, who)} className="voice-roster__mark" data-mark={m}>
+              <Icon name={MARK_ICON[m]} size={16} label={said(m, who)} />
+            </Tip>
+          );
         return (
           <li
             key={`${p.kind}:${p.id}`}

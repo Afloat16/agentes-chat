@@ -139,9 +139,9 @@ describe("calls in a conversation", () => {
     expect(hand.getAttribute("aria-pressed")).toBe("false");
     await click(hand);
     expect(hand.getAttribute("aria-pressed")).toBe("true");
-    expect(within(stage()).getByRole("img", { name: "Você levantou a mão" })).toBeTruthy();
+    expect(within(stage()).getByRole("img", { name: "Você levantou a mão, número 1 da fila" })).toBeTruthy();
     await click(hand);
-    expect(within(stage()).queryByRole("img", { name: "Você levantou a mão" })).toBeNull();
+    expect(within(stage()).queryByRole("img", { name: /Você levantou a mão/ })).toBeNull();
   });
 
   test("the call's page: its people beside the tiles, raised hands first in the order raised, each with the tile's menu", async () => {
@@ -180,10 +180,18 @@ describe("calls in a conversation", () => {
     expect(stage().textContent).toContain("Ada");
   });
 
-  test("someone's raised hand and an agent stopped from speaking show on their tiles", async () => {
-    await open(withCall(seedState(), { hands: { "u:u-joao": 5 }, quiet: [`a:${ADA_ID}`] }, [ADA_ID], ["u-joao"]));
+  test("raised hands show on their tiles with their place in line, and an agent stopped from speaking", async () => {
+    await open(
+      withCall(
+        seedState(),
+        { hands: { "u:u-joao": 5, [`a:${ADA_ID}`]: 3 }, quiet: [`a:${ADA_ID}`] },
+        [ADA_ID],
+        ["u-joao"],
+      ),
+    );
     await click(screen().getByRole("button", { name: "Entrar" }));
-    expect(within(stage()).getByRole("img", { name: "João levantou a mão" })).toBeTruthy();
+    expect(within(stage()).getByRole("img", { name: "Ada levantou a mão, número 1 da fila" })).toBeTruthy();
+    expect(within(stage()).getByRole("img", { name: "João levantou a mão, número 2 da fila" })).toBeTruthy();
     expect(within(stage()).getByRole("img", { name: /Parou de falar\. Ada continua ouvindo/ })).toBeTruthy();
   });
 
@@ -330,7 +338,7 @@ describe("calls in a conversation", () => {
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { api: createFakeApi(state) });
     await settle(8);
     const card = screen().getByRole("radiogroup", { name: "Câmera" });
-    expect(within(card).getAllByRole("radio")).toHaveLength(56);
+    expect(within(card).getAllByRole("radio")).toHaveLength(91);
     expect(within(card).getByRole("radio", { name: /Farol/ }).getAttribute("aria-checked")).toBe("true");
     await click(within(card).getByRole("radio", { name: /Biblioteca à noite/ }));
     expect(

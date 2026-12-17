@@ -159,7 +159,7 @@ test("the agents' live events and media lists go to the people in the call; a st
   expect(got.find((e) => e.type === "call.media")).toEqual({ type: "call.media", callId, list });
 });
 
-test("an sfu call carries the same marks and moments as a room: hands, quieted agents, reactions, longer work", async () => {
+test("an sfu call carries the same marks and moments as a room: hands, quieted agents, reactions, walks, longer work", async () => {
   const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
   const userId = me.user?.id ?? me.id ?? "";
   const got: Record<string, unknown>[] = [];
@@ -167,6 +167,8 @@ test("an sfu call carries the same marks and moments as a room: hands, quieted a
   const agent = `a:${org.agentId}`;
   const moments = [
     { from: agent, kind: "face", face: { k: "react", r: "other-screen" } },
+    { from: agent, kind: "face", face: { k: "walk", to: "a:another-agent", at: 1_765_000_000_000 } },
+    { from: agent, kind: "face", face: { k: "walk", to: null, at: 1_765_000_008_000 } },
     { from: agent, kind: "activity", activity: "working" },
   ];
   const res = await call(`${VOICE_PREFIX}/room`, VOICE, { json: { callId, events: moments } });

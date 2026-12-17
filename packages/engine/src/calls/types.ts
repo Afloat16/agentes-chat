@@ -14,6 +14,8 @@ export type CallParticipantView = {
   state: CallParticipantState;
   /** Agents only: `capped` once the workspace's voice time for the month is used up. */
   voice: CallVoice | null;
+  /** Agents only: its office group (`officeGroups`); null keeps its own room. */
+  office?: string | null;
 } & CallMediaView;
 
 /**
@@ -65,7 +67,9 @@ export type CallFace =
   | { k: "speak"; p: "pre" | "start" | "end" }
   | { k: "expr"; e: "happy"; ms: number }
   /** A reaction its camera plays (a smile, a nod yes, a wave hello). */
-  | { k: "react"; r: string };
+  | { k: "react"; r: string }
+  /** It walks to another agent's desk in their shared office from `at` (ms), or back (`to` null). */
+  | { k: "walk"; to: string | null; at: number };
 
 /** A line of live captions. Mirrors `Caption` in packages/client/src/lib/call-faces.ts. */
 export type CallCaption = { id: string; speaker: string; text: string; final: boolean; lang: string | null };

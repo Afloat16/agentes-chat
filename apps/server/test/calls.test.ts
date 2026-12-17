@@ -125,7 +125,15 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     method: "PATCH",
     json: { cameraScene: null },
   });
-  expect(((await reset.json()) as { cameraScene: string }).cameraScene).toBe(fallback as string);
+  const back = (await reset.json()) as { cameraScene: string; shareOffice: boolean };
+  expect(back.cameraScene).toBe(fallback as string);
+  // Sharing an office with teammates: on until someone turns it off.
+  expect(back.shareOffice).toBe(true);
+  const alone = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { shareOffice: false },
+  });
+  expect(((await alone.json()) as { shareOffice: boolean }).shareOffice).toBe(false);
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };

@@ -21,6 +21,10 @@ export const CallParticipant = z
     voice: z.enum(["on", "capped"]).nullable().openapi({
       description: "Agents only: `capped` once the workspace's voice time for the month is used up; it still listens.",
     }),
+    office: z.string().max(64).nullable().optional().openapi({
+      description:
+        "Agents only: its office group. Agents of one group whose rooms are offices sit in one office on camera; null keeps its own room.",
+    }),
   })
   .extend(CallMedia.shape)
   .openapi("CallParticipant");

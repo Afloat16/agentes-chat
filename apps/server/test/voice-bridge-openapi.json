@@ -597,6 +597,25 @@
                             }
                           },
                           "required": ["k", "r"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["walk"]
+                            },
+                            "to": {
+                              "type": ["string", "null"],
+                              "pattern": "^a:[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "at": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": ["k", "to", "at"],
+                          "description": "It walks over to another agent's desk in their shared office from `at` (ms since the epoch), or, `to` null, starts back to its own."
                         }
                       ]
                     }

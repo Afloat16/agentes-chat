@@ -32,6 +32,11 @@ export interface CallParticipant extends CallMediaState {
   id: string;
   state: CallParticipantState;
   voice: CallVoice | null;
+  /**
+   * Agents only: its office group. Agents of one group whose rooms are offices sit in one office on camera
+   * (`callOffices`); null keeps its own room. Absent from an older server: none.
+   */
+  office?: string | null;
 }
 
 /** An agent's live file on the call's stage: everyone in the call sees it there, following the agent. */
