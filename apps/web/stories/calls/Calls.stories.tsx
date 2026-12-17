@@ -260,12 +260,14 @@ export const AgentCameraOff: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
-/** An agent tile's right click: turn its camera off for everyone. */
+/** An agent tile's right click: its menu, with its camera off for everyone among what can be done to it. */
 export const AgentCameraMenu: StoryObj = screen(ENG, {
   state: (s) => rooms(standup()(s)),
   play: async () => {
     await press("Join");
-    const tile = await within(document.body).findByRole("img", { name: /Atlas/ }, { timeout: 5000 });
+    await within(document.body).findAllByRole("img", { name: /Atlas/ }, { timeout: 5000 });
+    const tile = document.querySelector<HTMLElement>(`[data-call-identity="a:${ATLAS_ID}"] .ac-call-tile`);
+    if (!tile) throw new Error("no tile for Atlas");
     const box = tile.getBoundingClientRect();
     tile.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: box.left + 40, clientY: box.top + 40 }));
   },

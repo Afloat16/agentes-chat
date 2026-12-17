@@ -143,10 +143,10 @@ export async function enqueuePush(
 
 // ── Devices ───────────────────────────────────────────────────────────────────
 
-/** A subscription's keys without the base64 padding some browsers add. */
+/** A subscription's keys without the base64 padding some browsers add (2 at most: a bound keeps the match linear). */
 const unpadded = (keys: WebPushKeys): WebPushKeys => ({
-  p256dh: keys.p256dh.replace(/=+$/, ""),
-  auth: keys.auth.replace(/=+$/, ""),
+  p256dh: keys.p256dh.replace(/={1,2}$/, ""),
+  auth: keys.auth.replace(/={1,2}$/, ""),
 });
 
 /** Accounts that may share one device's token (a browser keeps five signed in, a phone a few per server). */
