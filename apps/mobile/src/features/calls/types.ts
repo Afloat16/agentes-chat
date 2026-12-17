@@ -62,7 +62,7 @@ export interface RoomJoin {
   expiresAt: string;
 }
 
-/** A join through our own signaling (`…/calls/{callId}/media`): plain WebRTC, the ICE servers short-lived. */
+/** A join through our own signaling (`…/calls/{callId}/media/steps`): plain WebRTC, the ICE servers short-lived. */
 export interface SfuJoin {
   kind: "sfu";
   iceServers: IceServer[];
@@ -143,7 +143,9 @@ export type FaceEvent =
   | { k: "gaze"; to: string | null }
   | { k: "nod"; amp: number }
   | { k: "speak"; p: "pre" | "start" | "end" }
-  | { k: "expr"; e: "happy"; ms: number };
+  | { k: "expr"; e: "happy"; ms: number }
+  /** A reaction to what was said (`CAMERA_REACTIONS`). */
+  | { k: "react"; r: string };
 
 /** A line of what someone says, on the room's `captions` topic. */
 export interface Caption {

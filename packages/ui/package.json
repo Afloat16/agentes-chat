@@ -20,6 +20,8 @@
     "./agent/aura": "./src/agent/aura.ts",
     "./agent/group": "./src/agent/group.ts",
     "./agent/stickers": "./src/agent/stickers.ts",
+    "./camera/catalog": "./src/camera/catalog.ts",
+    "./camera/scenes": "./src/camera/scenes.ts",
     "./computer/portrait": {
       "types": "./src/computer/portrait.d.ts",
       "default": "./src/computer/portrait.js"

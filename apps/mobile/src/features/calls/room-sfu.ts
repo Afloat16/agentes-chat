@@ -269,6 +269,9 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       state();
       members();
     },
+    setAgentCamera: async (agentId, on) => {
+      await media({ op: "agent_camera", sessionId: sfu.sessionId, agentId, on });
+    },
     watch: (identity, width) => {
       if (identity === o.me) return () => undefined;
       // Several tiles may show one camera (the grid and full screen): it plays at the largest, until the last goes.

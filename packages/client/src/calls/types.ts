@@ -134,6 +134,8 @@ export type MediaRequest =
       /** My raised hand (when it went up, ms), null while down. */
       hand?: number | null;
     }
+  /** Turns an agent's camera on or off for everyone in the call. */
+  | { op: "agent_camera"; sessionId: string; agentId: string; on: boolean }
   | { op: "close"; sessionId?: string };
 
 export type MediaResponse =
@@ -145,7 +147,7 @@ export type MediaResponse =
       tracks: { identity: string; name: TrackName; mid: string | null; error?: string }[];
     }
   | ({ op: "state" } & CallMediaList)
-  | { op: "answer" | "unsubscribe" | "layer" | "close" };
+  | { op: "answer" | "unsubscribe" | "layer" | "agent_camera" | "close" };
 
 /** An agent's face, caption or activity, relayed by core (`call.room`); `face` and `caption` as in `lib/call-faces`. */
 export type CallRoomEvent =

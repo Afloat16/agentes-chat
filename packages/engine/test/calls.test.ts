@@ -5,8 +5,8 @@ import {
   applyVoiceEvents,
   type CallRecapCard,
   type CallsEngine,
-  callMarks,
   callMedia,
+  callMediaStep,
   callPresence,
   callRecapOf,
   callsAvailable,
@@ -155,7 +155,7 @@ test("each one's microphone, camera and screen reach the call's view for the sid
     (await getCall(calls, bia.id, f.org.id, call.id)).participants.find((p) => p.id === id);
   expect(await seen(f.owner.id)).toMatchObject({ micOn: null, cameraOn: null, screenOn: null });
 
-  await callMarks(calls, f.owner.id, f.org.id, call.id, { micOn: false, cameraOn: true, screenOn: true });
+  await callMedia(calls, f.owner.id, f.org.id, call.id, { micOn: false, cameraOn: true, screenOn: true });
   expect(await seen(f.owner.id)).toMatchObject({ micOn: false, cameraOn: true, screenOn: true });
   // The voice service says an agent's, from its seat.
   await applyVoiceEvents(calls, [
@@ -183,7 +183,7 @@ test("each one's microphone, camera and screen reach the call's view for the sid
   await leaveCall(calls, f.owner.id, f.org.id, call.id);
   expect(await seen(f.owner.id)).toMatchObject({ state: "left", micOn: null, cameraOn: null, screenOn: null });
   // Out of the call, nothing a device says sticks.
-  await callMarks(calls, f.owner.id, f.org.id, call.id, { micOn: true, cameraOn: true, screenOn: true });
+  await callMedia(calls, f.owner.id, f.org.id, call.id, { micOn: true, cameraOn: true, screenOn: true });
   expect(await seen(f.owner.id)).toMatchObject({ micOn: null });
   await endCall(calls, call.id, "empty");
 });
@@ -282,7 +282,7 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
   const { call, join } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
   expect(join).toMatchObject({ kind: "sfu", iceServers: [{ urls: "stun:stun.example.com:3478" }] });
   const offer = { type: "offer" as const, sdp: "v=0 device offer" };
-  const opened = await callMedia(calls, f.owner.id, f.org.id, call.id, {
+  const opened = await callMediaStep(calls, f.owner.id, f.org.id, call.id, {
     op: "open",
     offer,
     tracks: [{ mid: "0", name: "mic" }],
@@ -292,11 +292,11 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
   expect(opened.members).toEqual([`u:${f.owner.id}`]);
   expect(opened.tracks).toMatchObject([{ identity: `u:${f.owner.id}`, name: "mic", muted: false }]);
   // Gil reads the channel but never joined: no media for him.
-  await expect(callMedia(calls, gil.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
+  await expect(callMediaStep(calls, gil.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
     code: "call.not_in",
   });
   await expect(
-    callMedia(calls, f.owner.id, f.org.id, call.id, {
+    callMediaStep(calls, f.owner.id, f.org.id, call.id, {
       op: "state",
       sessionId: "lost",
       mic: true,
@@ -304,7 +304,7 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
       screen: false,
     }),
   ).rejects.toMatchObject({ code: "call.media_gone" });
-  const muted = await callMedia(calls, f.owner.id, f.org.id, call.id, {
+  const muted = await callMediaStep(calls, f.owner.id, f.org.id, call.id, {
     op: "state",
     sessionId: opened.sessionId,
     mic: false,
@@ -321,7 +321,7 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
     "state",
     "close",
   ]);
-  await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
+  await expect(callMediaStep(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
     code: "call.ended",
   });
 });
@@ -330,7 +330,8 @@ test("an sfu call: a person's newer device takes the seat, and the older one is 
   voice.joinKind = "sfu";
   const room = await channel("standup-devices");
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
-  const step = (request: Parameters<typeof callMedia>[4]) => callMedia(calls, f.owner.id, f.org.id, call.id, request);
+  const step = (request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, f.owner.id, f.org.id, call.id, request);
   const web = await step({ op: "open" });
   const phone = await step({ op: "open" });
   if (web.op !== "open" || phone.op !== "open") throw new Error("expected open");
@@ -354,14 +355,14 @@ test("an sfu call: a full call and a failing media server have their own codes; 
     voice.media = async () => {
       throw new VoiceServiceError("full", 409, "call_full");
     };
-    await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
+    await expect(callMediaStep(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
       code: "call.media_full",
     });
     voice.media = async () => {
       throw new VoiceServiceError("down", 502, "media_server");
     };
     // Not a refusal: the HTTP layer answers 503 `call.service_down` and the device rebuilds.
-    await expect(callMedia(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toBeInstanceOf(
+    await expect(callMediaStep(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toBeInstanceOf(
       VoiceServiceError,
     );
     voice.media = () => new Promise(() => {});

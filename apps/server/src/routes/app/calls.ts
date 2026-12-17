@@ -3,8 +3,8 @@ import {
   ConflictError,
   callActivity,
   callFor,
-  callMarks,
   callMedia,
+  callMediaStep,
   callPresence,
   callsAvailable,
   callToken,
@@ -73,10 +73,10 @@ const VoiceParams = OrgParams.extend({ voiceId: z.string().regex(/^[A-Za-z0-9_-]
 const STARTS = { limit: 30, windowMs: 60_000 };
 const ACTIVITY = { limit: 4, windowMs: 60_000 };
 const ACTIONS = { limit: 60, windowMs: 60_000 };
-const MARKS = { limit: 120, windowMs: 60_000 };
+const MEDIA = { limit: 120, windowMs: 60_000 };
 const READS = { limit: 120, windowMs: 60_000 };
 const RECORDS = { limit: 6, windowMs: 60_000 };
-const MEDIA = { limit: 20, windowMs: 1000 };
+const MEDIA_STEPS = { limit: 20, windowMs: 1000 };
 const tooMany = { 429: errorResponse("Too many (`rate_limited`)") };
 
 /**
@@ -227,7 +227,7 @@ export function callRoutes(deps: AppDeps) {
   app.openapi(
     createRoute({
       method: "post",
-      path: "/organizations/{orgId}/calls/{callId}/media",
+      path: "/organizations/{orgId}/calls/{callId}/media/steps",
       tags,
       security,
       summary: "One step of this device's media session in an `sfu` call",
@@ -244,8 +244,8 @@ export function callRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, callId } = c.req.valid("param");
       const user = c.get("user");
-      if (!(await allowed("media", user.id, MEDIA))) return slow(c);
-      return c.json(await callMedia(engine(), user.id, orgId, callId, c.req.valid("json")), 200);
+      if (!(await allowed("media-steps", user.id, MEDIA_STEPS))) return slow(c);
+      return c.json(await callMediaStep(engine(), user.id, orgId, callId, c.req.valid("json")), 200);
     },
   );
 
@@ -278,7 +278,7 @@ export function callRoutes(deps: AppDeps) {
   app.openapi(
     createRoute({
       method: "post",
-      path: "/organizations/{orgId}/calls/{callId}/marks",
+      path: "/organizations/{orgId}/calls/{callId}/media",
       tags,
       security,
       summary: "Say what your microphone, camera and screen do now in the call",
@@ -289,8 +289,8 @@ export function callRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, callId } = c.req.valid("param");
       const user = c.get("user");
-      if (!(await allowed("marks", user.id, MARKS))) return slow(c);
-      await callMarks(engine(), user.id, orgId, callId, c.req.valid("json"));
+      if (!(await allowed("media", user.id, MEDIA))) return slow(c);
+      await callMedia(engine(), user.id, orgId, callId, c.req.valid("json"));
       return c.body(null, 204);
     },
   );

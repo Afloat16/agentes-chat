@@ -66,6 +66,8 @@ export type MediaRequest =
   | { op: "unsubscribe"; sessionId: string; mids: string[] }
   | { op: "layer"; sessionId: string; mid: string; layer: Layer }
   | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean; hand?: number | null }
+  /** Turns an agent's camera on or off for everyone in the call. */
+  | { op: "agent_camera"; sessionId: string; agentId: string; on: boolean }
   | { op: "close"; sessionId?: string };
 
 export type MediaResponse =
@@ -81,6 +83,7 @@ export type MediaResponse =
   | { op: "answer" }
   | { op: "unsubscribe" }
   | { op: "layer" }
+  | { op: "agent_camera" }
   | { op: "close" };
 
 export type MediaInput = {
@@ -455,6 +458,8 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
       return { op: "unsubscribe" };
     case "layer":
       return { op: "layer" };
+    case "agent_camera":
+      return { op: "agent_camera" };
   }
 }
 

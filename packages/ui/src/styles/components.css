@@ -3430,6 +3430,33 @@ html:not([data-pointer]) .ac-radio:focus-visible {
     top: calc(var(--space-3) + 0.5lh - 9px - var(--cap-mid));
   }
 }
+/* A picture to choose (`RadioPicture`): the picture on top in a 16:9 frame, its name under it; chosen, the check sits
+   on the picture's corner. */
+.ac-option--picture {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+.ac-option__picture {
+  display: grid;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: calc(var(--radius-lg) - var(--space-2));
+}
+.ac-option--picture[data-state="checked"]::after {
+  content: "";
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background:
+    var(--ink)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4L18 8.5'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
 /* Nothing runs under the check: the title, and whatever sits on the right (a chip like "Em uso"). */
 .ac-option[aria-pressed="true"] .ac-option__title {
   padding-right: 22px;
@@ -16890,6 +16917,13 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* An agent's camera (`AgentCamera`): pixel art scaled up crisp. */
+.ac-agent-camera {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
 }
 /* An agent's sky (`CallTileSky`): the box its canvas fills and measures. */
 .ac-call-sky {

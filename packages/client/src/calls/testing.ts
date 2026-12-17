@@ -161,7 +161,7 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
           }
           return { op: "state", ...s.list() };
         default:
-          return { op: req.op };
+          return { op: req.op } as MediaResponse;
       }
     },
     ops: () => s.requests.map((r) => r.op),

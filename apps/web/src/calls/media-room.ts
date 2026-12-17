@@ -1,6 +1,7 @@
 import type { CallJoinRoom } from "@agenteschat/client";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
 import {
+  CAMERA_TOPIC,
   CAPTIONS_TOPIC,
   FACE_TOPIC,
   packetJson,
@@ -45,9 +46,10 @@ export function memberOf(p: Participant): CallMember | null {
     id: who.id,
     speaking: p.isSpeaking,
     micOn: p.isMicrophoneEnabled,
-    cameraOn: p.isCameraEnabled,
+    cameraOn: agent ? marks.camera : p.isCameraEnabled,
     // An agent shows its computer's live view instead of a track (the voice service sets `screen` when asked).
     screenOn: agent ? marks.screen : p.isScreenShareEnabled,
+    scene: agent ? marks.scene : null,
     activity: agent ? activityOf(p.attributes.state) : null,
     voice: agent ? (p.attributes.voice === "capped" ? "capped" : "on") : null,
     hand: marks.hand,
@@ -236,6 +238,10 @@ export async function connectRoom(join: CallJoinRoom, options: { on: CallMediaHa
         room.off(RoomEvent.TrackSubscribed, tryAttach).off(RoomEvent.LocalTrackPublished, tryAttach);
         track?.detach(el);
       };
+    },
+    async setAgentCamera(agentId, on) {
+      const data = new TextEncoder().encode(JSON.stringify({ agentId, on }));
+      await room.localParticipant.publishData(data, { reliable: true, topic: CAMERA_TOPIC });
     },
     level: levelRef,
     setVolume(identity, volume) {

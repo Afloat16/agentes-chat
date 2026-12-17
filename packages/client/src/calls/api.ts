@@ -75,11 +75,11 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
     start: (orgId, channelId, clientId) =>
       request<CallStarted>(`${org(orgId)}/channels/${enc(channelId)}/call`, { json: { clientId } }),
     token: (orgId, callId) => request<CallJoin>(`${call(orgId, callId)}/token`, { json: {} }),
-    media: (orgId, callId, body) => request<MediaResponse>(`${call(orgId, callId)}/media`, { json: body }),
+    media: (orgId, callId, body) => request<MediaResponse>(`${call(orgId, callId)}/media/steps`, { json: body }),
     leave: (orgId, callId) => request<void>(`${call(orgId, callId)}/leave`, { json: {} }),
     decline: (orgId, callId) => request<void>(`${call(orgId, callId)}/decline`, { json: {} }),
     activity: (orgId, callId) => request<void>(`${call(orgId, callId)}/activity`, { json: {} }),
-    marks: (orgId, callId, media) => request<void>(`${call(orgId, callId)}/marks`, { json: media }),
+    marks: (orgId, callId, media) => request<void>(`${call(orgId, callId)}/media`, { json: media }),
     inviteAgent: (orgId, callId, agentId) => request<CallView>(`${call(orgId, callId)}/agents`, { json: { agentId } }),
     invitePerson: (orgId, callId, userId) => request<CallView>(`${call(orgId, callId)}/people`, { json: { userId } }),
     removeAgent: (orgId, callId, agentId) =>

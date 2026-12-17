@@ -8,6 +8,7 @@ import {
   NO_MARKS,
 } from "@agenteschat/client/lib/call-room";
 import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
+import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
 import type {
@@ -113,6 +114,9 @@ export interface Tile {
   /** A person with their microphone off. */
   muted: boolean;
   camera: boolean;
+  /** An agent on its camera (on unless someone turned it off), and the room it changed to in this call, if any. */
+  agentCamera: boolean;
+  scene: string | null;
   /** An agent whose voice time for the month is used up: it still listens and answers in the chat. */
   capped: boolean;
   /** A raised hand: when it went up (ms), null while down. */
@@ -168,6 +172,8 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       speaking: Boolean(member?.speaking),
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
+      agentCamera: kind === "agent" && Boolean(member?.marks.camera),
+      scene: kind === "agent" ? (member?.marks.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
       hand: member?.marks.hand ?? null,
       quiet: kind === "agent" && Boolean(member?.marks.quiet),
@@ -193,20 +199,24 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
 export const phoneCallsShape = (calls: unknown): boolean =>
   typeof (calls as { addAgent?: unknown } | null | undefined)?.addAgent === "function";
 
-export type TileAction = "hand" | "quiet" | "mute" | "silence" | "profile" | "remove";
+export type TileAction = "hand" | "quiet" | "camera" | "mute" | "silence" | "profile" | "remove";
 
 /**
  * What a tile's long press offers, as the web's ⋯ (in its order): my own hand on mine; an agent I may talk to stopped
- * from speaking (or let speak), muted for me, its profile and out of the call; a person muted for me, and for owners
+ * from speaking (or let speak), its camera off or on for everyone (once it is in), muted for me, its profile and out of
+ * the call; a person muted for me, and for owners
  * and admins their microphone off for everyone (while it is on) and out of the call (the phone has no person's
  * profile to open).
  */
 export function tileActions(
-  tile: Pick<Tile, "kind" | "me" | "muted">,
+  tile: Pick<Tile, "kind" | "me" | "muted" | "chip">,
   may: { talk: boolean; manage: boolean },
 ): TileAction[] {
   if (tile.me) return ["hand"];
-  if (tile.kind === "agent") return may.talk ? ["quiet", "silence", "profile", "remove"] : ["silence", "profile"];
+  if (tile.kind === "agent") {
+    const camera: TileAction[] = tile.chip === "joining" ? [] : ["camera"];
+    return may.talk ? ["quiet", ...camera, "silence", "profile", "remove"] : [...camera, "silence", "profile"];
+  }
   if (!may.manage) return ["silence"];
   return tile.muted ? ["silence", "remove"] : ["mute", "silence", "remove"];
 }
@@ -335,6 +345,7 @@ export function faceEventOf(text: string): FaceEvent | null {
   if (e.k === "nod" && typeof e.amp === "number") return { k: "nod", amp: e.amp };
   if (e.k === "speak" && (e.p === "pre" || e.p === "start" || e.p === "end")) return { k: "speak", p: e.p };
   if (e.k === "expr" && e.e === "happy" && typeof e.ms === "number") return { k: "expr", e: "happy", ms: e.ms };
+  if (e.k === "react" && isCameraReaction(e.r)) return { k: "react", r: e.r };
   return null;
 }
 

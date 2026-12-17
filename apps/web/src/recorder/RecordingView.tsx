@@ -178,6 +178,7 @@ function RecorderCalls({
       toggleCaptions: () => {},
       toggleHand: () => {},
       silence: () => {},
+      setAgentCamera: () => {},
       setBackground: async () => {},
       stay: () => {},
       retryMic: () => {},

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createFakeVoiceService, type FakeVoiceService, VoiceServiceError } from "@agenteschat/adapters";
 import { forgetVoiceConfig } from "@agenteschat/engine";
+import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { type Browser, browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 /** Calls over HTTP (ADR 0298): the gates, CSRF, rate limits, and nothing at all without a voice service. */
@@ -100,6 +101,31 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
   // Only what the voice service takes as a person's identity: anything else is the app's mistake, not the service's.
   const odd = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/a%3Asneaky`, { method: "DELETE" });
   expect(odd.status).toBe(400);
+  // Its camera's room: a default one until someone picks, then the pick; a room that doesn't exist is refused.
+  const listed = (await (await owner(`/api/app/organizations/${orgId}/agents`)).json()) as {
+    agents: { id: string; cameraScene: string | null }[];
+  };
+  const fallback = listed.agents.find((a) => a.id === agentId)?.cameraScene;
+  expect(CAMERA_SCENES.some((s) => s.id === fallback)).toBe(true);
+  const picked = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: "lighthouse" },
+  });
+  expect(((await picked.json()) as { cameraScene: string }).cameraScene).toBe("lighthouse");
+  const detail = (await (await owner(`/api/app/organizations/${orgId}/agents/${agentId}`)).json()) as {
+    cameraScene: string;
+  };
+  expect(detail.cameraScene).toBe("lighthouse");
+  const wrong = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: "nowhere" },
+  });
+  expect(wrong.status).toBe(400);
+  const reset = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: null },
+  });
+  expect(((await reset.json()) as { cameraScene: string }).cameraScene).toBe(fallback as string);
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };
@@ -116,7 +142,7 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   };
   expect(started.join.kind).toBe("sfu");
   const media = (b: Browser, json: unknown) =>
-    b(`/api/app/organizations/${orgId}/calls/${started.call.id}/media`, { json });
+    b(`/api/app/organizations/${orgId}/calls/${started.call.id}/media/steps`, { json });
   const offer = { type: "offer", sdp: "v=0 device offer" };
   const opened = await media(owner, { op: "open", offer, tracks: [{ mid: "0", name: "mic" }] });
   expect(opened.status).toBe(200);
@@ -138,6 +164,11 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   const down = (await (await media(owner, { ...state, hand: null })).json()) as typeof upList;
   expect(Object.values(down.marks)).toEqual([{ hand: null }]);
   expect((await media(owner, { ...state, hand: -1 })).status).toBe(400);
+  // Anyone in the call may turn an agent's camera off or on.
+  const camera = { op: "agent_camera", sessionId: body.sessionId, agentId: crypto.randomUUID(), on: false };
+  expect(await (await media(owner, camera)).json()).toEqual({ op: "agent_camera" });
+  expect(voice.mediaSteps.at(-1)).toMatchObject({ op: "agent_camera" });
+  expect((await media(owner, { ...camera, agentId: "not-an-id" })).status).toBe(400);
   const gone = await media(owner, { op: "state", sessionId: "lost", mic: true, camera: false, screen: false });
   expect(gone.status).toBe(409);
   expect(await errorCode(gone)).toBe("call.media_gone");
@@ -202,9 +233,14 @@ test("a voice service that doesn't answer is a 503 with its own code, never our 
 test("my microphone, camera and screen reach the live list the sidebar reads; a bad body is refused", async () => {
   const { owner, orgId, channelId } = await start();
   const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
-  const media = (body: unknown) => owner(`/api/app/organizations/${orgId}/calls/${call.id}/marks`, { json: body });
+  const media = (body: unknown) => owner(`/api/app/organizations/${orgId}/calls/${call.id}/media`, { json: body });
   expect((await media({ micOn: false, cameraOn: true, screenOn: false })).status).toBe(204);
   expect((await media({ micOn: "off", cameraOn: true, screenOn: false })).status).toBe(400);
+  // Released phone builds send this body to `/media`; the media steps live at `/media/steps` and refuse it.
+  const steps = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/media/steps`, {
+    json: { micOn: true, cameraOn: true, screenOn: false },
+  });
+  expect(steps.status).toBe(400);
   const live = (await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()) as {
     participants: { micOn: boolean | null; cameraOn: boolean | null; screenOn: boolean | null }[];
   }[];

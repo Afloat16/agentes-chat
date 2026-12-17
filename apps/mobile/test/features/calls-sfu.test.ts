@@ -241,6 +241,18 @@ describe("the phone's call over our own media signaling", () => {
     expect(out.members[0]?.marks.hand).toBeNull();
   });
 
+  test("turning an agent's camera off or on is a media step of its own", async () => {
+    const asked: MediaRequest[] = [];
+    const { room } = await connect({
+      media: (async (r: MediaRequest) => {
+        asked.push(r);
+        return { op: r.op };
+      }) as never,
+    });
+    await room.setAgentCamera("ada-id", false);
+    expect(asked.at(-1)).toEqual({ op: "agent_camera", sessionId: "s1", agentId: "ada-id", on: false });
+  });
+
   test("everyone's marks come with the call's media list", async () => {
     const { rt, out } = await connect();
     rt.user({

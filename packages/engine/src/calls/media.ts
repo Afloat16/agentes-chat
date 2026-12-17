@@ -11,7 +11,7 @@ const { callParticipants } = schema;
  * in it or on the way), then handed to the voice service, which owns the media server and refuses any track outside this call.
  * `call.media_gone`: the service no longer knows the session, so the device opens a new one.
  */
-export async function callMedia(
+export async function callMediaStep(
   deps: CallsDeps,
   userId: string,
   orgId: string,

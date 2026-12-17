@@ -92,7 +92,7 @@ export const CallJoin = z
   .openapi("CallJoin", {
     description:
       "`room`: connect to the media room with `url` and `token`. `sfu`: standard WebRTC, each offer and answer " +
-      "through `POST /calls/{callId}/media`.",
+      "through `POST /calls/{callId}/media/steps`.",
   });
 
 /** The voice service's own cap (48 KiB), so a description core lets through is never refused there. */
@@ -155,6 +155,9 @@ export const CallMediaRequest = z
         .optional()
         .openapi({ description: "My raised hand: when it went up (ms since the epoch), null while down." }),
     }),
+    z.object({ op: z.literal("agent_camera"), sessionId: SessionId, agentId: z.uuid(), on: z.boolean() }).openapi({
+      description: "Turns an agent's camera on or off for everyone in the call.",
+    }),
     z.object({ op: z.literal("close"), sessionId: SessionId.optional() }),
   ])
   .openapi("CallMediaRequest");
@@ -200,6 +203,7 @@ export const CallMediaResponse = z
     z.object({ op: z.literal("answer") }),
     z.object({ op: z.literal("unsubscribe") }),
     z.object({ op: z.literal("layer") }),
+    z.object({ op: z.literal("agent_camera") }),
     z.object({ op: z.literal("close") }),
   ])
   .openapi("CallMediaResponse");

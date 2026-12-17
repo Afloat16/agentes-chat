@@ -1,3 +1,4 @@
+import { CAMERA_TOPIC } from "@agenteschat/client/lib/call-faces";
 import { handValue } from "@agenteschat/client/lib/call-room";
 import { registerGlobals } from "@livekit/react-native";
 import {
@@ -50,6 +51,8 @@ export interface RoomControl {
   setVolume(identity: string, volume: number): void;
   /** Raises or lowers my hand for everyone in the call. */
   setHand(up: boolean): Promise<void>;
+  /** Turns an agent's camera on or off for everyone in the call (the voice service turns it). */
+  setAgentCamera(agentId: string, on: boolean): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -130,6 +133,12 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     setHand: async (up) => {
       await room.localParticipant.setAttributes({ hand: handValue(up, Date.now()) });
       members();
+    },
+    setAgentCamera: async (agentId, on) => {
+      await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ agentId, on })), {
+        reliable: true,
+        topic: CAMERA_TOPIC,
+      });
     },
     disconnect: async () => {
       await room.disconnect();

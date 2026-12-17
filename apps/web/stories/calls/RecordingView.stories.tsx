@@ -132,6 +132,7 @@ const media: ConnectCallMedia = async (_join, { on }) => {
     level: () => ({ current: 0.35 }),
     setVolume: () => {},
     setHand: async () => {},
+    setAgentCamera: async () => {},
     disconnect: () => {},
   };
 };

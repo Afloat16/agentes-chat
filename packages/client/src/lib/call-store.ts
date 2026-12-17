@@ -22,8 +22,11 @@ export interface CallMember {
   id: string;
   speaking: boolean;
   micOn: boolean;
+  /** An agent's camera (its room, drawn by each device) is on unless someone turned it off. */
   cameraOn: boolean;
   screenOn: boolean;
+  /** Agents only: the room its camera shows in this call, when it changed it here (else its own, `Agent.cameraScene`). */
+  scene?: string | null;
   /** Agents only. */
   activity: CallAgentActivity | null;
   voice: CallVoice | null;

@@ -3165,6 +3165,13 @@
       "when": 1797455259622,
       "tag": "0467_call_recordings",
       "breakpoints": true
+    },
+    {
+      "idx": 468,
+      "version": "7",
+      "when": 1797465831340,
+      "tag": "0468_agent_camera_scene",
+      "breakpoints": true
     }
   ]
 }

@@ -98,9 +98,11 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         id: parsed.id,
         speaking: speaking.has(who),
         micOn: mine ? state.mic : live(who, "mic"),
-        cameraOn: mine ? state.camera : live(who, "camera"),
+        // An agent's camera is drawn here, on unless turned off.
+        cameraOn: mine ? state.camera : agent ? marks.camera : live(who, "camera"),
         // An agent shows its computer's live view instead of a track.
         screenOn: mine ? state.screen : agent ? marks.screen : live(who, "screen"),
+        scene: agent ? marks.scene : null,
         activity: agent ? (activity.get(who) ?? "listening") : null,
         // The agents' voice time comes from the call itself (`useStageMembers`).
         voice: agent ? "on" : null,
@@ -392,6 +394,9 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     },
     async setHand(up) {
       sendState({ hand: up ? Math.round(Date.now()) : null });
+    },
+    async setAgentCamera(agentId, on) {
+      await options.media({ op: "agent_camera", sessionId: s.sessionId, agentId, on });
     },
     disconnect() {
       if (leaving) return;

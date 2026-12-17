@@ -45,7 +45,11 @@ export interface CallsApi {
   /** The address of a voice's short sample (audio), fetched with the session. */
   previewUrl(orgId: string, voiceId: string, lang: string): string;
   /** An agent's voice and how it reacts on camera. */
-  setAgentVoice(orgId: string, agentId: string, patch: { voiceId?: string; callLook?: CallLook }): Promise<unknown>;
+  setAgentVoice(
+    orgId: string,
+    agentId: string,
+    patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string },
+  ): Promise<unknown>;
 }
 
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
@@ -64,8 +68,8 @@ export function callsOver(request: Requester, base: string): CallsApi {
     leave: (orgId, callId) => request(`${call(orgId, callId)}/leave`, { method: "POST", json: {} }),
     decline: (orgId, callId) => request(`${call(orgId, callId)}/decline`, { method: "POST", json: {} }),
     activity: (orgId, callId) => request(`${call(orgId, callId)}/activity`, { method: "POST", json: {} }),
-    marks: (orgId, callId, media) => request(`${call(orgId, callId)}/marks`, { method: "POST", json: media }),
-    media: (orgId, callId, req) => request(`${call(orgId, callId)}/media`, { method: "POST", json: req }),
+    marks: (orgId, callId, media) => request(`${call(orgId, callId)}/media`, { method: "POST", json: media }),
+    media: (orgId, callId, req) => request(`${call(orgId, callId)}/media/steps`, { method: "POST", json: req }),
     addAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents`, { method: "POST", json: { agentId } }),
     invitePerson: (orgId, callId, userId) =>

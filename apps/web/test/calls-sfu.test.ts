@@ -300,6 +300,8 @@ describe.each(MEMBER_PATHS)("a call's marks on the $path media (web)", ({ member
       hand: s.shows.hand,
       quiet: agent && s.shows.quiet,
       screenOn: agent && s.shows.screen,
+      cameraOn: agent && s.shows.camera,
+      scene: agent ? s.shows.scene : null,
     });
   });
 });
@@ -318,5 +320,12 @@ test("my raised hand goes out with my state, for every other device to show, and
   expect(server.requests.filter((r) => r.op === "state").at(-1)).toMatchObject({ hand: null });
   expect(byId(seen.members)[ME]?.hand).toBeNull();
   expect(server.list().marks?.[ME]).toEqual({ hand: null });
+  media.disconnect();
+});
+
+test("turning an agent's camera off or on is a media step of its own", async () => {
+  const { server, media } = await join([mic("a:ada")]);
+  await media.setAgentCamera("ada-id", false);
+  expect(server.requests.at(-1)).toEqual({ op: "agent_camera", sessionId: "s1", agentId: "ada-id", on: false });
   media.disconnect();
 });

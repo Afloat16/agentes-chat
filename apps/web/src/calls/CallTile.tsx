@@ -8,9 +8,18 @@ import {
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
+import { cameraSceneName } from "@agenteschat/client/lib/camera";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
-import { type AgentState, CallTileSky, CallTile as KitCallTile, MoreMenu, playAgentReaction } from "@agenteschat/ui";
+import {
+  AgentCamera,
+  type AgentState,
+  CallTileSky,
+  cameraSceneMeta,
+  CallTile as KitCallTile,
+  MoreMenu,
+  playAgentReaction,
+} from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +36,15 @@ import { useCallState, useCalls } from "./CallProvider";
 
 /** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
 const AgentScreen = lazy(() => import("./AgentScreen"));
+/** A reaction older than this doesn't play on a camera that shows only now (turned on, scrolled to). */
+const REACTION_FRESH_MS = 3000;
+
+/** A small number per agent, so two cameras never move in step. */
+const seedOf = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
+  return h / 97;
+};
 
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
@@ -47,7 +65,7 @@ const FACE_STATE: Record<NonNullable<CallMember["activity"]>, AgentState> = {
 
 /**
  * What can be done to someone in the call from their tile, by its right click and its ⋯: an agent stopped from
- * speaking (or let speak), muted for me, its profile, taken out of the call; a person muted for me, their profile, taken
+ * speaking (or let speak), its camera off or on for everyone, muted for me, its profile, taken out of the call; a person muted for me, their profile, taken
  * out by owners and admins; my own hand. Only what the server would allow shows.
  */
 export function useTileMenu(member: CallMember, name: string, profile: RefObject<HTMLSpanElement | null>) {
@@ -107,6 +125,17 @@ export function useTileMenu(member: CallMember, name: string, profile: RefObject
               label: member.quiet ? t("call.tile.letSpeak") : t("call.tile.stopSpeaking"),
               icon: member.quiet ? "sound" : "stop",
               run: () => quiet.mutate({ agentId: member.id, quiet: !member.quiet }, { onError: failed }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(member.kind === "agent"
+        ? ([
+            {
+              kind: "item",
+              id: "camera",
+              label: member.cameraOn ? t("call.cameraOffFor", { name }) : t("call.cameraOnFor", { name }),
+              icon: member.cameraOn ? "cameraOff" : "camera",
+              run: () => calls.setAgentCamera(member.id, !member.cameraOn),
             },
           ] satisfies MenuEntry[])
         : []),
@@ -261,6 +290,10 @@ export function CallTile({
   const profile = useRef<HTMLSpanElement>(null);
   const menu = useTileMenu(member, name, profile);
   const silenced = useCallState((s) => s.silenced.includes(member.identity));
+  // An agent's camera is on unless someone turned it off: its room (this call's, else its own) with its face in it.
+  // Its shared screen takes the tile over it.
+  const camera = member.kind === "agent" && member.cameraOn && !joining && !agentScreen;
+  const scene = cameraSceneMeta(member.scene) ?? cameraSceneMeta(agent?.cameraScene);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the right click's menu; the tile's ⋯ is the keyboard way
     <div
@@ -300,7 +333,10 @@ export function CallTile({
             </MoreMenu>
           )
         }
-        backdrop={member.kind === "agent" ? <CallTileSky color={color} state={state} level={level} /> : undefined}
+        backdrop={
+          // Under its camera the sky would draw for nobody.
+          member.kind === "agent" && !camera ? <CallTileSky color={color} state={state} level={level} /> : undefined
+        }
         video={
           showVideo ? (
             <video ref={video} autoPlay playsInline muted />
@@ -308,6 +344,22 @@ export function CallTile({
             <Suspense fallback={null}>
               <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
             </Suspense>
+          ) : camera ? (
+            <AgentCamera
+              scene={scene?.id ?? "office"}
+              color={color}
+              eyes={lookOf(agent)?.eyes}
+              seed={seedOf(member.id)}
+              mode={
+                member.activity === "thinking" ? "thinking" : member.activity === "speaking" ? "speaking" : "listening"
+              }
+              level={level}
+              gaze={gaze}
+              nodKey={face?.nodKey}
+              nodAmp={face?.nodAmp}
+              reaction={face?.reaction && Date.now() - face.reaction.at < REACTION_FRESH_MS ? face.reaction : null}
+              label={t("call.cameraOf", { name, scene: cameraSceneName(t, scene?.id) })}
+            />
           ) : undefined
         }
         // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
