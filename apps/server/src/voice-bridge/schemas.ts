@@ -309,6 +309,9 @@ export const VoiceWho = z
       .max(12)
       .openapi({ description: "The agents in the call, in the order they joined." }),
     people: z.array(Name).max(50),
+    possiblySaid: Name.optional().openapi({
+      description: "The agent whose name was heard in the turn, misheard or not: a hint for the judge.",
+    }),
   })
   .openapi("VoiceWho");
 

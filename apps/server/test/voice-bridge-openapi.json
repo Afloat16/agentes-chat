@@ -1010,6 +1010,11 @@
               "maxLength": 200
             },
             "maxItems": 50
+          },
+          "possiblySaid": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The agent whose name was heard in the turn, misheard or not: a hint for the judge."
           }
         },
         "required": ["callId", "agentId", "speaker", "turn", "recent", "agents", "people"]
