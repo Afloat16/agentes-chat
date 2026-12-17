@@ -3515,6 +3515,37 @@
       }
     },
     /**
+     * The agent at work, a conversation's last row (`.working-tail`), stands on its look's face column: its face's
+     * middle is the middle of the other rows' faces within 1px, in every look (a face beside a name, beside a last
+     * bubble, a compact line's small one). Only where the conversation shows a face: a DM whose sides say who spoke has
+     * none to meet.
+     */
+    tailface(out) {
+      const mid = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.left + r.width / 2;
+      };
+      for (const tail of document.querySelectorAll(".working-tail")) {
+        const col = tail.querySelector(":scope > .working-tail__face");
+        const face = col?.querySelector(".ac-avatar");
+        if (!face || !seen(face) || !tail.parentElement) continue;
+        // Each row's own face that shows (a quoted message's is the quote's).
+        const mids = [...tail.parentElement.querySelectorAll(":scope > .ac-msg:not(.ac-msg--own)")]
+          .flatMap((row) =>
+            [...row.querySelectorAll(".ac-msg__avatar .ac-avatar")]
+              .filter((a) => seen(a) && !a.closest(".ac-msg__reply"))
+              .slice(0, 1),
+          )
+          .map(mid)
+          .sort((a, b) => a - b);
+        if (!mids.length) continue;
+        // The faces' column: their median, so one row drawn apart (a card's own face) moves nothing.
+        const px = mid(face) - mids[Math.floor(mids.length / 2)];
+        if (Math.abs(px) > 1)
+          out.push({ rule: "tailface", node: col, el: sig(col), box: sig(tail), px: +px.toFixed(1) });
+      }
+    },
+    /**
      * A size container (`container-type: inline-size`) takes no width from what it holds: in a box that sizes to its
      * content (a flex item that doesn't grow, an inline-block) it shrinks to nothing, and its content spills out of it,
      * a row of buttons one per line. What it holds stays within twice its width. Its own width can be 0, so `seen`
