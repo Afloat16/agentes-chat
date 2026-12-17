@@ -6,19 +6,21 @@
   container: call-page / inline-size;
 }
 
-/* The # and the name on one line: beside the call's glyphs a long name ends in "…" rather than breaking inside its
-   words (the page's title and the tab carry it whole). */
+/* The # and the name, the # on the capitals of the name's first line, as the conversation's header has them. */
 .call-page__title {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-.call-page__title > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+/* On a phone the call's glyphs go under a name too long to share their row, as a DM's do: beside them it would break
+   inside its words, a few letters a line. */
+@media (max-width: 760px) {
+  .call-page .channel__line:has(> .channel__head-text) {
+    flex-wrap: wrap;
+  }
 }
 
 /* How long and how many, under the name at every width (a conversation's topic folds away on a phone). */
