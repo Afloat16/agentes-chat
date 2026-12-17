@@ -6,19 +6,23 @@ import {
   NotFoundError,
   RECORDER_STOP,
   recorderAuth,
+  recorderMediaStep,
   recorderSession,
 } from "@agenteschat/engine";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { apiError } from "../http/errors";
+import { apiError, issueParams } from "../http/errors";
 import { agentList } from "./app/agents";
+import { CallMediaRequest } from "./app/call-schemas";
 import type { AppDeps } from "./app/context";
 
 /** A photo inlined in the session (the view reaches no other route); a bigger one leaves initials. */
 const AVATAR_INLINE_BYTES = 64 * 1024;
 const PING_MS = 15_000;
 const SESSIONS = { limit: 30, windowMs: 60_000 };
+/** The same as a person's `…/calls/{callId}/media/steps`. */
+const MEDIA_STEPS = { limit: 20, windowMs: 1000 };
 
 const bearer = (c: Context) => /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
 
@@ -55,6 +59,21 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
       })),
     );
     return c.json({ ...session, agents, people: shown }, 200);
+  });
+
+  // An `sfu` join's signaling: the same body and answer as a person's `…/calls/{callId}/media/steps`, receive-only.
+  api.post("/recorder/v1/media", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const token = bearer(c);
+    if (!(await deps.adapters.rateLimiter.consume(`recorder-media:${token.slice(0, 36)}`, MEDIA_STEPS)).allowed) {
+      return apiError(c, 429, "rate_limited", "Slow down");
+    }
+    const parsed = CallMediaRequest.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return apiError(c, 400, "invalid_request", issue?.message ?? "Invalid request", issueParams(issue));
+    }
+    return c.json(await recorderMediaStep(engine(), token, parsed.data), 200);
   });
 
   api.get("/recorder/v1/events", async (c) => {

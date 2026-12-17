@@ -314,6 +314,34 @@ test("filming that ends by itself goes on to its card, and everyone hears why", 
   expect((await s.event(rec.id, { state: "stopped", reason: "no_start" })).status).toBe(400);
 });
 
+test("the viewer's media steps in an sfu call: its secret alone, receive-only, and none once it stops", async () => {
+  const voice = createFakeVoiceService();
+  voice.joinKind = "sfu";
+  const s = await start({ voice });
+  const rec = (await (await s.api(s.owner, "/recordings", { json: {} })).json()) as View;
+  const token = voice.recordings[0]?.token ?? "";
+  const media = (json: unknown, secret: string) =>
+    s.server.app.request("/api/recorder/v1/media", {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify(json),
+    });
+  const opened = await media({ op: "open", offer: { type: "offer", sdp: "v=0 viewer offer" } }, token);
+  expect(opened.status).toBe(200);
+  expect(await opened.json()).toMatchObject({ op: "open", answer: { type: "answer" } });
+  expect(voice.mediaSteps.at(-1)).toEqual({ callId: s.callId, identity: `r:${rec.id}`, op: "open" });
+  expect((await media({ op: "open", offer: { type: "answer", sdp: "x" } }, token)).status).toBe(400);
+  expect((await media({ op: "open" }, `${rec.id}.wrong`)).status).toBe(401);
+  expect((await s.owner("/api/recorder/v1/media", { json: { op: "open" } })).status).toBe(401);
+
+  await s.api(s.owner, `/recordings/${rec.id}`, { method: "DELETE" });
+  const steps = voice.mediaSteps.length;
+  const stopped = await media({ op: "open" }, token);
+  expect(stopped.status).toBe(401);
+  expect(await code(stopped)).toBe("recording.token");
+  expect(voice.mediaSteps).toHaveLength(steps);
+});
+
 test("the length limit stops it; a busy voice service and storage without direct uploads refuse the start", async () => {
   const voice = createFakeVoiceService();
   const s = await start({ voice });

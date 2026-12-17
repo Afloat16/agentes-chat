@@ -1,7 +1,8 @@
-import { VoiceServiceError } from "@agenteschat/adapters";
+import { type MediaInput, VoiceServiceError } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import { type CallsDeps, callFor, PERSON_PUBLISH, personName } from "./calls";
+import { recorderAuth } from "./recordings";
 import type { MediaRequest, MediaResponse } from "./types";
 
 const { callParticipants } = schema;
@@ -26,13 +27,32 @@ export async function callMediaStep(
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
   // A join on its way (`joining`) takes its steps too: its first `open` is how it reaches the call.
   if (me?.state !== "in" && me?.state !== "joining") throw new ForbiddenError("You aren't in this call", "call.not_in");
+  return await mediaStep(deps, call, {
+    identity: `u:${userId}`,
+    name: await personName(deps.db, userId),
+    publish: PERSON_PUBLISH,
+    request,
+  });
+}
+
+/** The hidden recording view's media steps: receive-only, opened by the recording's secret while it is live. */
+export async function recorderMediaStep(deps: CallsDeps, token: string, request: MediaRequest): Promise<MediaResponse> {
+  const { recording, call } = await recorderAuth(deps, token);
+  return await mediaStep(deps, call, {
+    identity: `r:${recording.id}`,
+    name: "",
+    publish: { audio: false, video: false, screen: false },
+    request,
+  });
+}
+
+async function mediaStep(
+  deps: CallsDeps,
+  call: { orgId: string; id: string },
+  input: MediaInput,
+): Promise<MediaResponse> {
   try {
-    return await deps.voice.media(call.orgId, call.id, {
-      identity: `u:${userId}`,
-      name: await personName(deps.db, userId),
-      publish: PERSON_PUBLISH,
-      request,
-    });
+    return await deps.voice.media(call.orgId, call.id, input);
   } catch (error) {
     if (!(error instanceof VoiceServiceError)) throw error;
     if (error.status === 404) throw new ConflictError("The call's media was reset, reconnecting", "call.media_gone");
