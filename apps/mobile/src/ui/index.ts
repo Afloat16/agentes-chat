@@ -83,6 +83,7 @@ export { IconTile, ROW_TILE, rowFace } from "./IconTile";
 export { InfoHint, type InfoHintOptions, useInfoHint } from "./InfoHint";
 export { type ChipLine, InlineChip } from "./InlineChip";
 export { InlineIcon } from "./InlineIcon";
+export { ItemRows } from "./ItemRows";
 export { ICON_NAMES } from "./icons.data";
 export { SF_SYMBOLS, sfSymbolOf, TILE_TINTS, type TileTint } from "./icons.sf";
 export { LargeTitleHead, useLargeTitleScroll } from "./LargeTitleHead";
