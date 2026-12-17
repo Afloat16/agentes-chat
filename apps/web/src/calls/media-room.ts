@@ -9,7 +9,7 @@ import {
   parseFaceEvent,
   rmsOfBytes,
 } from "@agenteschat/client/lib/call-faces";
-import { activityOf, handOf, handValue, quietOf } from "@agenteschat/client/lib/call-room";
+import { activityOf, handValue, marksOfAttributes } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
 import {
@@ -39,20 +39,21 @@ export function memberOf(p: Participant): CallMember | null {
   const who = parseCallIdentity(p.identity);
   if (!who) return null;
   const agent = who.kind === "agent";
+  const marks = marksOfAttributes(p.attributes);
   return {
     identity: p.identity,
     kind: who.kind,
     id: who.id,
     speaking: p.isSpeaking,
     micOn: p.isMicrophoneEnabled,
-    cameraOn: agent ? p.attributes.camera !== "off" : p.isCameraEnabled,
+    cameraOn: agent ? marks.camera : p.isCameraEnabled,
     // An agent shows its computer's live view instead of a track (the voice service sets `screen` when asked).
-    screenOn: agent ? p.attributes.screen === "on" : p.isScreenShareEnabled,
-    scene: agent ? (p.attributes.scene ?? null) : null,
+    screenOn: agent ? marks.screen : p.isScreenShareEnabled,
+    scene: agent ? marks.scene : null,
     activity: agent ? activityOf(p.attributes.state) : null,
     voice: agent ? (p.attributes.voice === "capped" ? "capped" : "on") : null,
-    hand: handOf(p.attributes.hand),
-    quiet: agent && quietOf(p.attributes.quiet),
+    hand: marks.hand,
+    quiet: agent && marks.quiet,
   };
 }
 

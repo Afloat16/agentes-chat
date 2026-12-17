@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { MARK_SCENARIOS } from "@agenteschat/client/calls/testing";
+import { NO_MARKS } from "@agenteschat/client/lib/call-room";
 import {
   activityDue,
   answerHref,
@@ -29,6 +31,7 @@ import {
   ringEventOf,
   ringsHere,
   rippleModeOf,
+  roomMemberOf,
   roomSignalsOf,
   SPEAKING_HOLD_MS,
   sfuMembers,
@@ -57,14 +60,15 @@ const call = (participants: CallView["participants"], state: CallView["state"] =
   participants,
 });
 
-const member = (identity: string, o: Partial<RoomMember> = {}): RoomMember => ({
-  identity,
-  speaking: false,
-  mic: true,
-  camera: false,
-  attributes: {},
-  ...o,
-});
+/** A member of a room: its marks from its attributes, as `room.ts` reads them. */
+const member = (identity: string, o: Partial<RoomMember> = {}): RoomMember =>
+  roomMemberOf({
+    identity,
+    isSpeaking: o.speaking ?? false,
+    isMicrophoneEnabled: o.mic ?? true,
+    isCameraEnabled: o.camera ?? false,
+    attributes: o.attributes ?? {},
+  });
 
 describe("how a call ends here", () => {
   test("leaving tells the server; an ended call, or a seat taken by the person's other device, never does", () => {
@@ -509,11 +513,19 @@ describe("calls over our own media signaling", () => {
       me: "u:me",
       mic: false,
       camera: true,
+      hand: null,
       speaking: new Set(["u:me", "a:ada"]),
       activity: { "a:ada": "thinking" },
     });
     expect(members.map((m) => m.identity)).toEqual(["u:me", "u:ana", "a:ada", "u:bo"]);
-    expect(members[0]).toEqual({ identity: "u:me", speaking: false, mic: false, camera: true, attributes: {} });
+    expect(members[0]).toEqual({
+      identity: "u:me",
+      speaking: false,
+      mic: false,
+      camera: true,
+      attributes: {},
+      marks: NO_MARKS,
+    });
     expect(members[1]).toMatchObject({ mic: true, camera: false, speaking: false });
     expect(members[2]).toMatchObject({ mic: true, speaking: true, attributes: { state: "thinking" } });
     expect(members[3]).toMatchObject({ mic: false });
@@ -608,4 +620,56 @@ test("the phone takes a client's calls only in its own shape, never the shared c
   expect(phoneCallsShape({ inviteAgent: async () => ({}), voicePreviewUrl: () => "" })).toBe(false);
   expect(phoneCallsShape({ addAgent: async () => ({}) })).toBe(true);
   expect(phoneCallsShape(undefined)).toBe(false);
+});
+
+/** Someone's room member as each media path builds it, from that path's own form of the same marks. */
+const MEMBER_PATHS: { path: "room" | "sfu"; member(s: (typeof MARK_SCENARIOS)[number]): RoomMember | undefined }[] = [
+  { path: "room", member: (s) => member(s.identity, { attributes: s.room }) },
+  {
+    path: "sfu",
+    member: (s) =>
+      sfuMembers({
+        list: {
+          version: 1,
+          members: ["u:me", s.identity],
+          tracks: [{ identity: s.identity, name: "mic", gen: 1, muted: false, layers: [] }],
+          marks: { [s.identity]: s.sfu },
+        },
+        me: "u:me",
+        mic: true,
+        camera: false,
+        hand: null,
+        speaking: new Set(),
+        activity: {},
+      }).find((m) => m.identity === s.identity),
+  },
+];
+
+describe.each(MEMBER_PATHS)("a call's marks on the $path media (phone)", ({ member: memberOn }) => {
+  test.each(MARK_SCENARIOS)("$name", (s) => {
+    const m = memberOn(s);
+    expect(m?.marks).toEqual(s.shows);
+    const tile = tilesOf(call([]), m ? [m] : [], "me").find((t) => t.identity === s.identity);
+    const agent = s.identity.startsWith("a:");
+    expect(tile).toMatchObject({
+      hand: s.shows.hand,
+      quiet: agent && s.shows.quiet,
+      screen: agent && s.shows.screen,
+      agentCamera: agent && s.shows.camera,
+      scene: agent ? s.shows.scene : null,
+    });
+  });
+});
+
+test("my own hand on the sfu media shows on my tile from this phone", () => {
+  const [me] = sfuMembers({
+    list: { version: 1, members: ["u:me"], tracks: [], marks: { "u:me": { hand: 5 } } },
+    me: "u:me",
+    mic: true,
+    camera: false,
+    hand: 1_765_000_000_000,
+    speaking: new Set(),
+    activity: {},
+  });
+  expect(me?.marks.hand).toBe(1_765_000_000_000);
 });

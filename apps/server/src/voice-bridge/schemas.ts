@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { CallMarks } from "../routes/app/call-schemas";
 
 const Id = z.string().min(1).max(64);
 const Iso = z.string().max(40);
@@ -119,6 +120,7 @@ const MediaList = z.object({
         }),
       )
       .max(300),
+    marks: z.record(Identity, CallMarks).optional(),
   }),
 });
 
@@ -174,6 +176,7 @@ const Face = z.discriminatedUnion("k", [
   z.object({ k: z.literal("nod"), amp: z.number().min(-1).max(1) }),
   z.object({ k: z.literal("speak"), p: z.enum(["pre", "start", "end"]) }),
   z.object({ k: z.literal("expr"), e: z.literal("happy"), ms: z.number().min(0).max(60_000) }),
+  z.object({ k: z.literal("react"), r: z.string().regex(/^[a-z0-9_-]{1,32}$/) }),
 ]);
 const Caption = z.object({
   id: z.string().min(1).max(128),
@@ -188,7 +191,7 @@ const RoomEvent = z.discriminatedUnion("kind", [
   z.object({
     from: AgentIdentity,
     kind: z.literal("activity"),
-    activity: z.enum(["listening", "addressed", "thinking", "speaking"]),
+    activity: z.enum(["listening", "addressed", "thinking", "working", "speaking"]),
   }),
 ]);
 

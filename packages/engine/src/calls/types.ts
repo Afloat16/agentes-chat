@@ -63,7 +63,9 @@ export type CallFace =
   | { k: "gaze"; to: string | null }
   | { k: "nod"; amp: number }
   | { k: "speak"; p: "pre" | "start" | "end" }
-  | { k: "expr"; e: "happy"; ms: number };
+  | { k: "expr"; e: "happy"; ms: number }
+  /** A reaction its camera plays (a smile, a nod yes, a wave hello). */
+  | { k: "react"; r: string };
 
 /** A line of live captions. Mirrors `Caption` in packages/client/src/lib/call-faces.ts. */
 export type CallCaption = { id: string; speaker: string; text: string; final: boolean; lang: string | null };
@@ -72,7 +74,7 @@ export type CallCaption = { id: string; speaker: string; text: string; final: bo
 export type CallRoomEvent =
   | { from: string; kind: "face"; face: CallFace }
   | { from: string; kind: "caption"; caption: CallCaption }
-  | { from: string; kind: "activity"; activity: "listening" | "addressed" | "thinking" | "speaking" };
+  | { from: string; kind: "activity"; activity: "listening" | "addressed" | "thinking" | "working" | "speaking" };
 
 export type CallOwner = { kind: "person" | "agent"; id: string };
 

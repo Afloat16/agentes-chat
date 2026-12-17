@@ -1,9 +1,7 @@
-import { CAMERA_TOPIC } from "@agenteschat/client/lib/call-faces";
 import { type Rejoiner, rejoinIsOver, startReconnectSounds, startRejoin } from "@agenteschat/client/lib/call-reconnect";
 import {
   HAND_SPEECH_MS,
   handComesDown,
-  handOf,
   MY_SPEECH_IDLE,
   type MySpeech,
   mySpeechAfter,
@@ -519,7 +517,7 @@ export async function setSpeaker(on: boolean) {
 export async function setAgentCamera(agentId: string, on: boolean) {
   if (!room || !current) return;
   markActive();
-  await room.send(CAMERA_TOPIC, { agentId, on }).catch(() => undefined);
+  await room.setAgentCamera(agentId, on).catch(() => undefined);
 }
 
 export function setCaptions(on: boolean) {
@@ -528,7 +526,7 @@ export function setCaptions(on: boolean) {
 }
 
 /** My hand is up: raised or lowered for everyone in the call. */
-export const myHand = (s: CallSession) => handOf(s.members.find((m) => m.identity === s.me)?.attributes.hand);
+export const myHand = (s: CallSession) => s.members.find((m) => m.identity === s.me)?.marks.hand ?? null;
 
 export async function setHand(up: boolean) {
   if (!room || !current) return;

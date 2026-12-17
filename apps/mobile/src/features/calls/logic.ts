@@ -1,5 +1,12 @@
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
-import { activityOf, handOf, isAtWork, quietOf } from "@agenteschat/client/lib/call-room";
+import {
+  activityOf,
+  type CallMarks,
+  isAtWork,
+  marksOf,
+  marksOfAttributes,
+  NO_MARKS,
+} from "@agenteschat/client/lib/call-room";
 import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
 import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
@@ -74,7 +81,25 @@ export interface RoomMember {
   camera: boolean;
   /** An agent's slow state (`state`, `voice`), set by the voice service. */
   attributes: Readonly<Record<string, string>>;
+  /** A raised hand, an agent quieted or showing its screen, whichever media carries the call. */
+  marks: CallMarks;
 }
+
+/** A room participant as the screens take it. */
+export const roomMemberOf = (p: {
+  identity: string;
+  isSpeaking: boolean;
+  isMicrophoneEnabled: boolean;
+  isCameraEnabled: boolean;
+  attributes: Readonly<Record<string, string>>;
+}): RoomMember => ({
+  identity: p.identity,
+  speaking: p.isSpeaking,
+  mic: p.isMicrophoneEnabled,
+  camera: p.isCameraEnabled,
+  attributes: p.attributes,
+  marks: marksOfAttributes(p.attributes),
+});
 
 export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing";
 
@@ -117,7 +142,7 @@ function agentChip(p: CallParticipant | undefined, member: RoomMember | undefine
   const state = activityOf(member.attributes.state);
   if (member.speaking || state === "speaking") return null;
   if (state === "thinking" || state === "working") return state;
-  if (member.attributes.screen === "on") return "sharing";
+  if (member.marks.screen) return "sharing";
   return null;
 }
 
@@ -147,13 +172,13 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       speaking: Boolean(member?.speaking),
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
-      agentCamera: kind === "agent" && Boolean(member) && member?.attributes.camera !== "off",
-      scene: kind === "agent" ? (member?.attributes.scene ?? null) : null,
+      agentCamera: kind === "agent" && Boolean(member?.marks.camera),
+      scene: kind === "agent" ? (member?.marks.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
-      hand: handOf(member?.attributes.hand),
-      quiet: kind === "agent" && quietOf(member?.attributes.quiet),
+      hand: member?.marks.hand ?? null,
+      quiet: kind === "agent" && Boolean(member?.marks.quiet),
       atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
-      screen: kind === "agent" && member?.attributes.screen === "on",
+      screen: kind === "agent" && Boolean(member?.marks.screen),
     });
   };
   for (const p of call?.participants ?? []) {
@@ -464,7 +489,7 @@ export const videoLayerFor = (width: number): Layer => (width < 200 ? "q" : "h")
 
 const TRACK_NAMES = new Set(["mic", "camera", "screen"]);
 const LAYERS = new Set(["f", "h", "q"]);
-const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
+const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "working", "speaking"]);
 const NO_ATTRIBUTES: Readonly<Record<string, string>> = {};
 const OVER = new Set(["call.ended", "call.not_found", "call.not_in"]);
 
@@ -494,6 +519,7 @@ export function callMediaListOf(event: unknown, callId: string): CallMediaList |
     version: l.version,
     members: l.members.filter((m): m is string => typeof m === "string"),
     tracks: l.tracks.map(trackOf).filter((t): t is CallTrack => t !== null),
+    ...(l.marks && typeof l.marks === "object" ? { marks: l.marks as CallMediaList["marks"] } : {}),
   };
 }
 
@@ -553,13 +579,15 @@ export function speakingFrom(
 
 /**
  * The room's members from the call's media list: this phone first (with its own microphone and camera), then everyone
- * in the list or publishing in it. An agent's slow state comes from the room's activity events.
+ * in the list or publishing in it. An agent's slow state comes from the room's activity events, everyone's marks from the
+ * list (mine from this phone: `hand`).
  */
 export function sfuMembers(o: {
   list: CallMediaList;
   me: string;
   mic: boolean;
   camera: boolean;
+  hand: number | null;
   speaking: ReadonlySet<string>;
   activity: Readonly<Record<string, string>>;
 }): RoomMember[] {
@@ -574,6 +602,7 @@ export function sfuMembers(o: {
         mic: o.mic,
         camera: o.camera,
         attributes: NO_ATTRIBUTES,
+        marks: o.hand === null ? NO_MARKS : { ...NO_MARKS, hand: o.hand },
       };
     const state = o.activity[identity];
     return {
@@ -582,6 +611,7 @@ export function sfuMembers(o: {
       mic: on(identity, "mic"),
       camera: on(identity, "camera"),
       attributes: state ? { state } : NO_ATTRIBUTES,
+      marks: marksOf(o.list.marks?.[identity]),
     };
   });
 }

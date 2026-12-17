@@ -159,6 +159,32 @@ test("the agents' live events and media lists go to the people in the call; a st
   expect(got.find((e) => e.type === "call.media")).toEqual({ type: "call.media", callId, list });
 });
 
+test("an sfu call carries the same marks and moments as a room: hands, quieted agents, reactions, longer work", async () => {
+  const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
+  const userId = me.user?.id ?? me.id ?? "";
+  const got: Record<string, unknown>[] = [];
+  t.adapters.pubsub.subscribe(userTopic(org.orgId, userId), (e) => got.push(e as (typeof got)[number]));
+  const agent = `a:${org.agentId}`;
+  const moments = [
+    { from: agent, kind: "face", face: { k: "react", r: "other-screen" } },
+    { from: agent, kind: "activity", activity: "working" },
+  ];
+  const res = await call(`${VOICE_PREFIX}/room`, VOICE, { json: { callId, events: moments } });
+  expect(await res.json()).toEqual({ ok: true });
+  expect(got.find((e) => e.type === "call.room")?.events).toEqual(moments);
+  const list = {
+    version: 2,
+    members: [`u:${userId}`, agent],
+    tracks: [],
+    marks: {
+      [`u:${userId}`]: { hand: 1_765_000_000_000 },
+      [agent]: { hand: null, quiet: true, screen: true, camera: false, scene: "cabin" },
+    },
+  };
+  await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [{ id: "m2", type: "media", callId, list }] } });
+  expect(got.find((e) => e.type === "call.media")).toEqual({ type: "call.media", callId, list });
+});
+
 test("a spoken answer streams as NDJSON and is recorded as voice usage with the workspace and the agent", async () => {
   const res = await call(`${VOICE_PREFIX}/reply`, VOICE, {
     json: {
