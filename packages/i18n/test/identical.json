@@ -378,7 +378,8 @@
       "usageOverview.bar.hours",
       "usageOverview.bar.hoursMinutes",
       "usageOverview.bar.days",
-      "usageOverview.bar.daysHours"
+      "usageOverview.bar.daysHours",
+      "agentPackage.skillsOf"
     ],
     "es": [
       "call.page.chat",
@@ -1279,7 +1280,9 @@
       "usageOverview.bar.minutes",
       "usageOverview.bar.hours",
       "usageOverview.bar.hoursMinutes",
-      "call.background.choice.agents"
+      "call.background.choice.agents",
+      "agentPackage.agents",
+      "agentPackage.instructions"
     ],
     "de": [
       "connectors.store.apps",
@@ -1843,7 +1846,9 @@
       "agentPage.camera.scenes.cafe",
       "wiki.scene.graph",
       "wiki.scene.live",
-      "usageOverview.bar.budget"
+      "usageOverview.bar.budget",
+      "agentPackage.name",
+      "agentPackage.skillsOf"
     ],
     "it": [
       "call.page.chat",
@@ -3033,7 +3038,9 @@
       "usageOverview.bar.budget",
       "usageOverview.bar.minutes",
       "usageOverview.bar.days",
-      "call.background.choice.agents"
+      "call.background.choice.agents",
+      "agentPackage.agents",
+      "agentPackage.skillsOf"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3966,7 +3973,8 @@
       "codeSessions.summary.offline",
       "settings.sounds.volume",
       "settings.sounds.volumeNormal",
-      "agentPage.camera.scenes.studio"
+      "agentPage.camera.scenes.studio",
+      "agentPackage.edit"
     ],
     "tr": [
       "artifacts.versionShort",

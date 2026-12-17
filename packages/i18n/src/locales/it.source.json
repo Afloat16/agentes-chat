@@ -58271,6 +58271,9 @@
   "agentPackage.review": {
     "value": "Review contents"
   },
+  "agentPackage.reviewHint": {
+    "value": "Uncheck what you don't want and edit the agents before installing."
+  },
   "agentPackage.decline": {
     "value": "Dismiss"
   },
@@ -58321,6 +58324,42 @@
   },
   "agentPackage.closed": {
     "value": "This package was already confirmed or dismissed."
+  },
+  "agentPackage.agents": {
+    "value": "Agents"
+  },
+  "agentPackage.bring": {
+    "value": "Include {{name}}"
+  },
+  "agentPackage.showText": {
+    "value": "Show the text of {{name}}"
+  },
+  "agentPackage.edit": {
+    "value": "Edit"
+  },
+  "agentPackage.done": {
+    "value": "Done"
+  },
+  "agentPackage.name": {
+    "value": "Name"
+  },
+  "agentPackage.role": {
+    "value": "Role"
+  },
+  "agentPackage.instructions": {
+    "value": "Instructions"
+  },
+  "agentPackage.skillsOf": {
+    "value": "Skills: {{names}}"
+  },
+  "agentPackage.withBoard": {
+    "value": "Comes with the board"
+  },
+  "agentPackage.nobody": {
+    "value": "No one assigned"
+  },
+  "agentPackage.onlyWith": {
+    "value": "Only with {{name}}"
   },
   "publicLink.title": {
     "value": "Public link"
