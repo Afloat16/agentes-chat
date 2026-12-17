@@ -2,13 +2,14 @@ import { useIdRef } from "@agenteschat/client";
 import type { ReactElement } from "react";
 import { Text as RNText, StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Icon } from "@/ui";
+import { type ChipLine, Icon, InlineChip } from "@/ui";
 import { router } from "@/ui/navigation";
 import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
 import { useColors } from "../shared/hooks";
 import { FilePillText } from "./FileRefText";
 import { refLook } from "./logic";
+import { useChipLine } from "./look";
 import { MessageRefText } from "./MessageRefText";
 
 /**
@@ -17,17 +18,28 @@ import { MessageRefText } from "./MessageRefText";
  * loads, a quiet pill, so the id never shows on its way to its name; one that names nothing the reader sees stays as
  * written (`shown`, a code span's when it was one). `ink`: over a solid bubble of mine (`refLook`).
  */
-export function IdRefText({ id, shown, ink }: { id: string; shown: ReactElement; ink?: string | undefined }) {
+export function IdRefText({
+  id,
+  shown,
+  line,
+  ink,
+}: {
+  id: string;
+  shown: ReactElement;
+  line?: ChipLine | undefined;
+  ink?: string | undefined;
+}) {
   const c = useColors();
+  const chip = useChipLine(line);
   const { orgId } = useOrg();
   const query = useIdRef(orgId, id);
   const ref = query.data;
   const look = refLook(c, ink);
   if (query.isPending) {
     return (
-      <RNText style={[styles.ref, { backgroundColor: look.backgroundColor }]}>
+      <InlineChip line={chip} color={look.color} plate={look.backgroundColor}>
         <Icon name="more" size={14} color={ink ?? c.muted} />
-      </RNText>
+      </InlineChip>
     );
   }
   if (!ref) return shown;
@@ -36,6 +48,7 @@ export function IdRefText({ id, shown, ink }: { id: string; shown: ReactElement;
     return (
       <MessageRefText
         link={{ orgId, messageId: m.id, channelId: m.threadId ? null : m.channelId, threadId: m.threadId }}
+        line={line}
         ink={ink}
       />
     );

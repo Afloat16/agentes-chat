@@ -1,16 +1,14 @@
 import { useMessageCard } from "@agenteschat/client";
 import { type MessageLink, messageRefLabel } from "@agenteschat/client/lib/message-links";
 import type { Href } from "expo-router";
-import { Text as RNText, StyleSheet } from "react-native";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
-import { Icon } from "@/ui";
+import { type ChipLine, Icon, InlineChip } from "@/ui";
 import { router } from "@/ui/navigation";
-import { os } from "@/ui/Text";
-import { weightOn, weights } from "@/ui/type-scale";
 import { messageRefHref } from "../links/app-links";
 import { useColors } from "../shared/hooks";
 import { messageRefWords, refLook } from "./logic";
+import { useChipLine } from "./look";
 import { useRowEnv } from "./row-env";
 import { UnreachableRef } from "./UnreachableRef";
 
@@ -19,40 +17,46 @@ import { UnreachableRef } from "./UnreachableRef";
  * 💬" for a reply; a tap opens the conversation at that message. One the viewer can't see is a plain "Mensagem sem
  * acesso" that names nothing of its place (`UnreachableRef`). `ink`: over a solid bubble of mine (`refLook`).
  */
-export function MessageRefText({ link, ink }: { link: MessageLink; ink?: string | undefined }) {
+export function MessageRefText({
+  link,
+  line,
+  ink,
+}: {
+  link: MessageLink;
+  line?: ChipLine | undefined;
+  ink?: string | undefined;
+}) {
   const { t } = useRowEnv();
   const c = useColors();
   const { orgId } = useOrg();
   const card = useMessageCard(link.orgId, link.messageId);
+  const chipLine = useChipLine(line);
   const look = refLook(c, ink);
   const icon = <Icon name="chat" size={14} color={look.color} />;
   if (card.isPending) {
     return (
-      <RNText
+      <InlineChip
+        line={chipLine}
+        color={look.color}
+        plate={look.backgroundColor}
         accessibilityLabel={t("messageRefs.message")}
-        style={[styles.ref, { backgroundColor: look.backgroundColor }]}
       >
         {icon}
-      </RNText>
+      </InlineChip>
     );
   }
   const m = card.data;
   if (!m) return <UnreachableRef label={messageRefLabel(t, null)} ink={ink} />;
   return (
-    <RNText
-      accessibilityRole="link"
+    <InlineChip
+      line={chipLine}
+      color={look.color}
+      plate={look.backgroundColor}
+      words={messageRefWords(t, m).trimEnd()}
       accessibilityLabel={messageRefLabel(t, m)}
       onPress={() => router.push(messageRefHref(link.orgId, m, orgId, serverUrl()) as Href)}
-      style={[styles.ref, look]}
     >
-      {messageRefWords(t, m)}
       {icon}
-    </RNText>
+    </InlineChip>
   );
 }
-
-const styles = StyleSheet.create({
-  // Raw text in the message's paragraph, which the kit's `Text` doesn't reach: semibold on iOS, Material's medium on
-  // Android.
-  ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },
-});

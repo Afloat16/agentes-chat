@@ -19,7 +19,7 @@ import {
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { serverUrl } from "@/lib/server";
-import { Text, useTheme } from "@/ui";
+import { type ChipLine, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import { os, variantStyle } from "@/ui/Text";
@@ -65,6 +65,7 @@ export function Spans({
   channelRefs,
   everyone = false,
   ink,
+  line,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
@@ -72,6 +73,8 @@ export function Spans({
   everyone?: boolean;
   /** Over a solid bubble: a mention's and every pill's color and plate in place of their own. */
   ink?: string | undefined;
+  /** The line these words stand in, for a chip in them (`InlineChip`); a conversation's words when not given. */
+  line?: ChipLine | undefined;
 }) {
   const c = useColors();
   // In a conversation, the size of code in its card (`chatCodeOf`), so inline and fenced code agree at every step.
@@ -106,7 +109,7 @@ export function Spans({
           case "link": {
             // A message or a file here: its pill, opening it in the app.
             const message = parseMessageLink(s.href, [serverUrl()]);
-            if (message) return <MessageRefText key={key} link={message} ink={ink} />;
+            if (message) return <MessageRefText key={key} link={message} line={line} ink={ink} />;
             const file = parseFileLink(s.href, [serverUrl()]);
             if (file) return <FileRefText key={key} link={file} ink={ink} />;
             // An address as written, whatever way: the words of a link written with its own stay.
@@ -158,7 +161,7 @@ export function Spans({
                 {s.text}
               </RNText>
             );
-            return <IdRefText key={key} id={s.id} shown={shown} ink={ink} />;
+            return <IdRefText key={key} id={s.id} shown={shown} line={line} ink={ink} />;
           }
           case "mention":
             return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} />;
