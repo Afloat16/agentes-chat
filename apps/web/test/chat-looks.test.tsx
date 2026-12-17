@@ -113,7 +113,7 @@ describe("the defaults", () => {
       expect(words === turn.querySelector(".ac-msg__text")).toBe(true);
     }
     const mine = row("w1");
-    expect(mine.dataset.tone).toBe("ink");
+    expect(mine.dataset.tone).toBe("light");
     expect(mine.classList.contains("ac-msg--own")).toBe(true);
     expect(mine.querySelector(".ac-msg__bubble-head, .ac-msg__avatar")).toBeNull();
     expect(mine.querySelector(".ac-visually-hidden .ac-msg__author")?.textContent).toContain("Walter");
@@ -132,16 +132,16 @@ describe("the defaults", () => {
   test("in a personal workspace a channel opens in bubbles too, mine on the right; a choice still wins", async () => {
     await openChannel(undefined, true);
     expect(row("w1").dataset.look).toBe("bubbles");
-    expect(row("w1").dataset.tone).toBe("ink");
+    expect(row("w1").dataset.tone).toBe("light");
     expect(row("w1").classList.contains("ac-msg--own")).toBe(true);
     cleanup();
     await openChannel({ channelStyle: "left" }, true);
     expect(row("w1").dataset.look).toBe("left");
   });
 
-  test("a DM opens in neutral bubbles, with the clock outside the words and reachable by keyboard", async () => {
+  test("a DM opens in light bubbles, with the clock outside the words and reachable by keyboard", async () => {
     await openDm();
-    expect(row("w1").dataset.tone).toBe("ink");
+    expect(row("w1").dataset.tone).toBe("light");
     expect(row("w1").classList.contains("ac-msg--own")).toBe(true);
     for (const id of ["a1", "w1"]) {
       const turn = row(id);
@@ -449,7 +449,7 @@ describe("Aparência › Conversa", () => {
     expect(combo("Estilo nos canais").textContent).toContain("Bolhas");
     expect(combo("Estilo nas DMs").textContent).toContain("Bolhas");
     const channelTones = screen().getByRole("radiogroup", { name: "Minhas mensagens nos canais" });
-    expect(within(channelTones).getByRole("radio", { name: "Neutra" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(channelTones).getByRole("radio", { name: "Clara" }).getAttribute("aria-checked")).toBe("true");
     await pick(combo("Estilo nos canais"), "Compacta");
     expect(screen().queryByRole("radiogroup", { name: "Minhas mensagens nos canais" })).toBeNull();
     expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { channelStyle: "compact" }] });
