@@ -12,7 +12,7 @@ import { type CSSProperties, useState } from "react";
  * icon a server connected by address gave (`image`); else a plug on a neutral tile, never initials (two letters read as
  * a word beside the name, "AC Acme Cloud").
  * `line`: the bare mark at a line of words' icon size, no tile (`hasOwnMark` first: the plug never goes in a line).
- * `sm`: a face's tile (24), in a row of a list (a search's suggestions).
+ * `sm`: a tile as tall as a menu's line (20), in a row of a list (a search's suggestions).
  */
 export function ConnectorIcon({
   def,

@@ -4764,10 +4764,10 @@ html:not([data-pointer]) .settings__link:focus-visible {
   height: 44px;
   font-size: 16px;
 }
-/* A face's tile in a row of a list (a search's suggestions): the option rows' face, its corner a quarter of it. */
+/* A tile in a menu's line (a search's suggestions): the line's 20, its corner 30% of it as the kit's controls. */
 .connector-icon--sm {
-  width: var(--option-face);
-  height: var(--option-face);
+  width: 20px;
+  height: 20px;
   border-radius: var(--radius-sm);
 }
 .connector-icon--mono {
