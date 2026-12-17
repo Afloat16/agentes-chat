@@ -1004,6 +1004,47 @@ describe("a dropped call", () => {
     }
   });
 
+  test("the browser offline shows Reconnecting at once, media still up; back online, the same call with no rejoin", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const rooms = fakeMediaRooms.length;
+    const onLine = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => false });
+    try {
+      await act(async () => void window.dispatchEvent(new Event("offline")));
+      await settle(6);
+      expect(within(stage()).getByRole("status").textContent).toContain("Reconectando…");
+      // The media's own word while still offline doesn't end it.
+      await drop("reconnecting");
+      const room = fakeMediaRooms.at(-1);
+      await act(async () => room?.status("connected"));
+      await settle(6);
+      expect(stage().textContent).toContain("Reconectando…");
+    } finally {
+      if (onLine) Object.defineProperty(window.navigator, "onLine", onLine);
+      else delete (window.navigator as { onLine?: boolean }).onLine;
+    }
+    await online();
+    expect(stage().textContent).not.toContain("Reconectando");
+    expect(fakeMediaRooms.length).toBe(rooms);
+    expect(state.calls.some((c) => c.method === "calls.token")).toBe(false);
+  });
+
+  test("back online while the media still says Reconnecting: Reconnecting until it's back", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await act(async () => void window.dispatchEvent(new Event("offline")));
+    await drop("reconnecting");
+    await online();
+    expect(stage().textContent).toContain("Reconectando…");
+    const room = fakeMediaRooms.at(-1);
+    await act(async () => room?.status("connected"));
+    await settle(6);
+    expect(stage().textContent).not.toContain("Reconectando");
+  });
+
   test("past the limit: Couldn't reconnect, with Leave and Try again; Try again rejoins", async () => {
     const state = withCall(seedState(), { down: true });
     await open(state);

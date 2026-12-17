@@ -1,4 +1,5 @@
 import { CAMERA_TOPIC } from "@agenteschat/client/lib/call-faces";
+import { SIGNAL_GRACE_MS } from "@agenteschat/client/lib/call-reconnect";
 import { handValue } from "@agenteschat/client/lib/call-room";
 import { registerGlobals } from "@livekit/react-native";
 import {
@@ -90,12 +91,26 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
       h.onData(topic, participant.identity, decoder.decode(payload));
     },
   );
-  room.on(RoomEvent.Reconnecting, () => h.onStatus("reconnecting"));
+  // The signal gone a while, the media still flowing: who joins, speaks or raises a hand no longer arrives.
+  let signalLost: ReturnType<typeof setTimeout> | undefined;
+  const signalBack = () => {
+    clearTimeout(signalLost);
+    signalLost = undefined;
+  };
+  room.on(RoomEvent.SignalReconnecting, () => {
+    signalLost ??= setTimeout(() => h.onStatus("reconnecting"), SIGNAL_GRACE_MS);
+  });
+  room.on(RoomEvent.Reconnecting, () => {
+    signalBack();
+    h.onStatus("reconnecting");
+  });
   room.on(RoomEvent.Reconnected, () => {
+    signalBack();
     h.onStatus("connected");
     members();
   });
   room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
+    signalBack();
     void stopCallAudioSession();
     // Taken out or let go for this person's newer device: the session reads the call to tell which. A media server left
     // to itself swaps two sessions under one identity, which is always the other device.
@@ -141,6 +156,7 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
       });
     },
     disconnect: async () => {
+      signalBack();
       await room.disconnect();
       await stopCallAudioSession();
     },

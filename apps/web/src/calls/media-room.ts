@@ -9,6 +9,7 @@ import {
   parseFaceEvent,
   rmsOfBytes,
 } from "@agenteschat/client/lib/call-faces";
+import { SIGNAL_GRACE_MS } from "@agenteschat/client/lib/call-reconnect";
 import { activityOf, handValue, marksOfAttributes } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
@@ -70,7 +71,9 @@ function closedBy(reason: DisconnectReason | undefined): CallMediaStatus {
 /** Joins the call's room on the media server: everyone's audio plays, my mic publishes, faces and captions arrive. */
 export async function connectRoom(join: CallJoinRoom, options: { on: CallMediaHandlers }): Promise<CallMedia> {
   const { on } = options;
-  const room = new Room({ adaptiveStream: true, dynacast: true });
+  // The room's own page-leave also listens to `beforeunload`, which a download's click fires while the page stays:
+  // only the page really going (`pagehide`, below) lets go of the room.
+  const room = new Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: false });
   const audio = new Map<string, HTMLMediaElement>();
   const meters = new Map<
     string,
@@ -108,6 +111,11 @@ export async function connectRoom(join: CallJoinRoom, options: { on: CallMediaHa
     } catch {
       // No level meter in this browser: the face still shows Speaking from the agent's state.
     }
+  };
+  let signalLost: ReturnType<typeof setTimeout> | undefined;
+  const signalBack = () => {
+    clearTimeout(signalLost);
+    signalLost = undefined;
   };
   const ticker = setInterval(() => {
     for (const m of meters.values()) {
@@ -160,16 +168,27 @@ export async function connectRoom(join: CallJoinRoom, options: { on: CallMediaHa
         if (caption) on.caption(caption);
       }
     })
-    .on(RoomEvent.Reconnecting, () => on.status("reconnecting"))
+    .on(RoomEvent.SignalReconnecting, () => {
+      signalLost ??= setTimeout(() => on.status("reconnecting"), SIGNAL_GRACE_MS);
+    })
+    .on(RoomEvent.Reconnecting, () => {
+      signalBack();
+      on.status("reconnecting");
+    })
     .on(RoomEvent.Reconnected, () => {
+      signalBack();
       on.status("connected");
       publish();
     })
     .on(RoomEvent.Disconnected, (reason) => {
+      signalBack();
       if (!leaving) on.status(closedBy(reason));
     });
 
+  const pageLeave = () => media.disconnect();
   const cleanup = () => {
+    window.removeEventListener("pagehide", pageLeave);
+    signalBack();
     clearInterval(ticker);
     for (const el of audio.values()) el.remove();
     audio.clear();
@@ -256,5 +275,6 @@ export async function connectRoom(join: CallJoinRoom, options: { on: CallMediaHa
       void room.disconnect();
     },
   };
+  window.addEventListener("pagehide", pageLeave);
   return media;
 }

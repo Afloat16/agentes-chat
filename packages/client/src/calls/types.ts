@@ -297,6 +297,8 @@ export interface RecorderAgent {
   role: string;
   /** Its look (colour, eyes, accessory), as on `Agent`: what the face and the sky read. */
   appearance?: unknown;
+  /** Its own camera room, as on `Agent`: the call's room for it, when there is one, wins. */
+  cameraScene?: string | null;
 }
 
 /** What the hidden recording view loads (`GET /api/recorder/v1/session`), with the recorder's token. */

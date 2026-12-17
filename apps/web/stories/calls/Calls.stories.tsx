@@ -398,6 +398,29 @@ export const VoiceRosterMarks: StoryObj = screen(ENG, {
 });
 
 /**
+ * In the call with a long list of channels above #eng, at a laptop's 800 px tall window: the list scrolls so the
+ * call's tree shows whole above the call's panel at the sidebar's foot.
+ */
+export const VoiceRosterInSight: StoryObj = screen(ENG, {
+  state: (s) => {
+    for (let i = 1; i <= 14; i++) {
+      const id = `00000000-0000-4000-8000-00000000f${String(i).padStart(3, "0")}`;
+      s.channels.push({
+        id,
+        name: `design-${String(i).padStart(2, "0")}`,
+        topic: "",
+        visibility: "public",
+        isMember: true,
+        createdAt: "2026-09-01T10:00:00Z",
+      });
+      s.channelMembers[id] = [{ type: "person", id: "u-walter" }];
+    }
+    return standup(speaking, joao)(s);
+  },
+  play: async () => press("Join"),
+});
+
+/**
  * Not in the call: the tree still shows what João's device told the server (microphone off, screen shared, camera on).
  * On a phone, with the drawer open.
  */
