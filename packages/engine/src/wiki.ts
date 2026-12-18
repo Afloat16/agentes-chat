@@ -2944,30 +2944,31 @@ export async function retrieveWikiForRun(
         .where(and(inArray(wikiPages.id, named), isNull(wikiPages.deletedAt), visibleTo(wide)))
     : [];
   const [hits, index] = await Promise.all([
-    searchPages(deps, wide, input.orgId, input.text, 5, MIN_TEXT_RANK, input.queryEmbedding).catch(
+    searchPages(deps, actor, input.orgId, input.text, 5, MIN_TEXT_RANK, input.queryEmbedding).catch(
       () => [] as PageRow[],
     ),
     input.withIndex ? wikiIndex(db, actor, input.orgId, { prompt: true }) : "",
   ]);
-  const seen = await visibleIds(db, actor, [...new Set([...namedRows, ...hits].map((p) => p.id))]);
-  // What the message names, or the best match, kept from this conversation only: it goes to the person's DM. A page
-  // named only by the topic or always in context that this conversation may not read just stays out.
-  const held = [...namedRows.filter((p) => namedLinks.includes(p.id)), ...hits.slice(0, 1)].some(
-    (p) => !seen.has(p.id),
+  const seen = await visibleIds(
+    db,
+    actor,
+    namedRows.map((p) => p.id),
   );
+  // Only a page the message names, kept from this conversation only, sends the question to the person's DM. One the
+  // topic names, one always in context or a search match this conversation may not read just stays out (ADR 0023).
+  const held = namedRows.some((p) => namedLinks.includes(p.id) && !seen.has(p.id));
   const order = new Map(named.map((id, i) => [id, i]));
   const namedSeen = namedRows
     .filter((p) => seen.has(p.id))
     .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  const found = hits.filter((p) => seen.has(p.id));
   const budget = input.budgetChars ?? 24_000;
   const lines: string[] = [];
   const ids: string[] = [];
   let used = 0;
   // Context on demand (ADR 0043): pages the message names and the best match go in (cut at `WIKI_PAGE_CHARS`);
   // the other matches only as an index line, read with read_wiki_page when the run needs them.
-  const full = new Set([...namedSeen.map((p) => p.id), ...found.slice(0, 1).map((p) => p.id)]);
-  for (const p of [...namedSeen, ...found]) {
+  const full = new Set([...namedSeen.map((p) => p.id), ...hits.slice(0, 1).map((p) => p.id)]);
+  for (const p of [...namedSeen, ...hits]) {
     if (ids.includes(p.id)) continue;
     const room = Math.min(full.has(p.id) ? WIKI_PAGE_CHARS : WIKI_INDEX_CHARS, budget - used);
     if (room < 120) break;
@@ -3026,18 +3027,6 @@ export async function wikiHiddenHere(
     )
     .limit(1);
   return Boolean(hit);
-}
-
-/** `searchWiki` for a run: what it may read, and whether the best match is kept from this conversation only. */
-export async function searchWikiForRun(deps: WikiDeps, actor: WikiActor, orgId: string, text: string, limit = 8) {
-  const hits = await searchWiki(deps, withoutConversation(actor), orgId, text, limit);
-  const seen = await visibleIds(
-    deps.db,
-    actor,
-    hits.map((p) => p.id),
-  );
-  const best = hits[0];
-  return { pages: hits.filter((p) => seen.has(p.id)), held: Boolean(best && !seen.has(best.id)) };
 }
 
 /** What a search over everything hands an agent: wiki hits only for pages this run may read. */
