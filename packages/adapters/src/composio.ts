@@ -605,11 +605,14 @@ export function gmailMessage(raw: Obj): MailMessage {
   const snippetSource = str(raw.snippet) ?? str(preview.body) ?? text;
   const attachments = gmailAttachments(raw, payload);
   const folder = labels.find((label) => label in GMAIL_ROLES);
+  // A user label (`Label_12`) is a folder too, and everything outside Spam and Trash is in All Mail.
+  const folders = labels.includes("SPAM") || labels.includes("TRASH") ? labels : [...labels, GMAIL_ALL];
   const deliveredTo = gmailDeliveredTo(payload);
   return {
     id: str(raw.messageId ?? raw.id ?? raw.message_id) ?? "",
     threadId: str(raw.threadId ?? raw.thread_id),
     ...(folder ? { folder } : {}),
+    folders,
     from: parseAddressList(headers.from ?? raw.sender ?? raw.from)[0] ?? null,
     to: parseAddressList(headers.to ?? raw.to),
     cc: parseAddressList(headers.cc ?? raw.cc),

@@ -143,6 +143,14 @@ test("a Gmail message says where it was delivered (every Delivered-To and X-Orig
   expect(gmailMessage(gmailFull).deliveredTo).toBeUndefined();
 });
 
+test("a Gmail message is in each of its labels, user labels included, and in All Mail unless spam or trash", () => {
+  const labelled = gmailMessage({ ...gmailFull, labelIds: ["Label_7", "UNREAD"] });
+  expect(labelled.folder).toBeUndefined();
+  expect(labelled.folders).toEqual(["Label_7", "UNREAD", "ALL"]);
+  expect(gmailMessage({ ...gmailFull, labelIds: ["INBOX", "Label_7"] }).folders).toEqual(["INBOX", "Label_7", "ALL"]);
+  expect(gmailMessage({ ...gmailFull, labelIds: ["SPAM"] }).folders).toEqual(["SPAM"]);
+});
+
 describe("gmail queries", () => {
   test("gmailQueryFromFilter: senders, subject and text; quotes dropped; null when empty", () => {
     expect(gmailQueryFromFilter({ from: ["A@x.com", "@b.com"], subject: 'Fatura "maio"', text: "pagar" })).toBe(
@@ -592,6 +600,7 @@ describe("Composio webhooks", () => {
       id: "18f1a2b3c4d5e6f7",
       threadId: "18f1a2b3c4d5e6f0",
       folder: "INBOX",
+      folders: ["INBOX", "UNREAD", "ALL"],
       from: { name: "Bia", address: "bia@cliente.com.br" },
       to: [{ address: "ana@acme.com" }, { address: "ops@acme.com" }],
       cc: [],
