@@ -379,6 +379,7 @@
       "usageOverview.bar.hoursMinutes",
       "usageOverview.bar.days",
       "usageOverview.bar.daysHours",
+      "routines.script.title",
       "agentPackage.skillsOf"
     ],
     "es": [
@@ -702,7 +703,8 @@
       "usageOverview.bar.hours",
       "usageOverview.bar.hoursMinutes",
       "usageOverview.bar.days",
-      "usageOverview.bar.daysHours"
+      "usageOverview.bar.daysHours",
+      "routines.script.title"
     ],
     "fr": [
       "connectors.store.suggestions",
@@ -1280,6 +1282,7 @@
       "usageOverview.bar.minutes",
       "usageOverview.bar.hours",
       "usageOverview.bar.hoursMinutes",
+      "routines.script.title",
       "call.background.choice.agents",
       "agentPackage.agents",
       "agentPackage.instructions"
@@ -2295,7 +2298,8 @@
       "usageOverview.bar.budget",
       "usageOverview.bar.minutes",
       "usageOverview.bar.hours",
-      "usageOverview.bar.hoursMinutes"
+      "usageOverview.bar.hoursMinutes",
+      "routines.script.title"
     ],
     "nl": [
       "call.voice.camera",
@@ -3041,6 +3045,7 @@
       "usageOverview.bar.budget",
       "usageOverview.bar.minutes",
       "usageOverview.bar.days",
+      "routines.script.title",
       "call.background.choice.agents",
       "agentPackage.agents",
       "agentPackage.skillsOf"

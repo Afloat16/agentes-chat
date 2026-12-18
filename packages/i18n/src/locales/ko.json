@@ -5911,6 +5911,7 @@
       "runFailedMany_other": "<b>에이전트 {{count}}명</b>이 계속하지 못했어요: {{cause}}",
       "runFailedManyAny_other": "<b>에이전트 {{count}}명</b>이 계속하지 못했어요",
       "routinePaused": "<b>{{name}}</b>의 루틴이 일시 중지됐어요",
+      "routineScript": "<b>{{name}}</b>의 루틴이 습관이 됐어요",
       "routineStalled": "<b>{{name}}</b>이(가) 루틴을 실행하려고 컴퓨터를 기다리고 있어요",
       "agentUnreached": "루틴이 <b>{{name}}</b>을(를) 부르지 못했어요",
       "browserProfileRequest": "<b>{{name}}</b> 님이 <b>{{agent}}</b>의 브라우저 프로필을 하나 더 요청해요",
@@ -9895,7 +9896,52 @@
     },
     "pausedRunningToast": "루틴을 일시 중지했어요. 진행 중이던 실행도 중지됐어요.",
     "deleteBodyRunning": "더 이상 실행되지 않고 목록에서 사라지며, 진행 중인 실행도 중지돼요. 지난 실행 기록은 그대로 남아요.",
-    "detailsHidden": "만든 사람, 에이전트 소유자, 에이전트를 편집할 수 있는 사람, 관리자, 대화에 참여한 사람만 볼 수 있어요."
+    "detailsHidden": "만든 사람, 에이전트 소유자, 에이전트를 편집할 수 있는 사람, 관리자, 대화에 참여한 사람만 볼 수 있어요.",
+    "script": {
+      "title": "습관",
+      "hint": "습관은 에이전트가 작성한 코드를 실행해요. 결과가 {{needed}}번 일치하면 루틴을 맡고, 필요하면 AI에 물어보거나 에이전트에게 작업을 돌려줄 수 있어요.",
+      "shadowTitle": "습관 테스트 중",
+      "shadowLine": "습관의 실행 결과가 {{needed}}번 중 {{agreed}}번 {{name}}의 결과와 일치했어요",
+      "activeTitle": "습관이 됨",
+      "activeLine": "{{date}}부터 {{finished}}번 완료하고 {{escalated}}번은 {{name}}에게 넘겼어요",
+      "activeLineAlone": "{{date}}부터 {{finished}}번 완료했어요",
+      "activeLineHanded": "{{date}}부터 {{escalated}}번은 {{name}}에게 넘겼어요",
+      "activeLineSince": "{{date}}부터 실행 중",
+      "retiredTitle": "다시 {{name}}이(가) 맡아요",
+      "retired": {
+        "failing": "습관이 실패해서 멈췄어요",
+        "disagreed": "습관이 {{name}}와(과) 다르게 실행해서 멈췄어요",
+        "edited": "루틴이 바뀌어서 습관이 멈췄어요",
+        "agent_changed": "루틴의 에이전트가 바뀌어서 습관이 멈췄어요",
+        "replaced": "더 새로운 습관으로 바뀌었어요",
+        "undone": "누군가 에이전트에게 돌려줬어요",
+        "off": "이 루틴에서 습관을 껐어요",
+        "other": "습관이 멈췄어요"
+      },
+      "run": {
+        "alone": "습관이 AI 없이 처리",
+        "mixed": "습관이 AI의 도움을 받아 처리",
+        "failed": "습관이 실패해서 에이전트가 처리",
+        "handed": "습관이 에이전트에게 넘김",
+        "agreed": "습관이 에이전트와 함께 실행, 일치",
+        "disagreed": "습관이 에이전트와 함께 실행, 불일치",
+        "tested": "습관이 에이전트와 함께 실행",
+        "testFailed": "습관이 에이전트와 함께 실행 중 실패"
+      },
+      "see": "코드 보기",
+      "codeTitle": "“{{name}}”의 습관",
+      "reads": "읽기: {{tools}}",
+      "undo": "에이전트에게 돌려주기",
+      "undoTitle": "“{{name}}”을(를) 에이전트에게 돌려줄까요?",
+      "undoBody": "{{agent}}이(가) 다시 AI로 모든 실행을 맡고, 30일 동안 습관으로 만들지 않아요.",
+      "undone": "루틴을 에이전트에게 돌려줬어요.",
+      "stopTest": "테스트 중지",
+      "stopTestTitle": "“{{name}}”의 습관 테스트를 중지할까요?",
+      "stopTestBody": "{{agent}}이(가) 계속 AI로 모든 실행을 맡고, 30일 동안 습관으로 만들지 않아요.",
+      "testStopped": "습관 테스트를 중지했어요.",
+      "allow": "습관이 될 수 있음",
+      "allowLine": "작업이 같은 방식으로 반복되면 {{name}}이(가) 루틴을 자동화하는 코드를 작성할 수 있어요."
+    }
   },
   "missions": {
     "chip": "미션 · {{count}}개 중 {{done}}개",
@@ -19029,6 +19075,7 @@
     "change": {
       "mergedWithoutAsking": "{{repo}}에서 묻지 않고 병합했어요",
       "accentChanged": "워크스페이스의 강조 색상을 변경했어요",
+      "routineScriptUndone": "루틴을 에이전트에게 돌려줬어요",
       "pattern": "{{area}} {{verb}}",
       "approval": {
         "approved": "요청을 승인했어요",

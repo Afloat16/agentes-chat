@@ -6979,6 +6979,8 @@ export const en = {
       runFailedManyAny_one: "<b>{{count}} agent</b> couldn't go on",
       runFailedManyAny_other: "<b>{{count}} agents</b> couldn't go on",
       routinePaused: "A routine of <b>{{name}}</b> was paused",
+      /** A routine became a habit (its script, ADR 0317) and took over its runs. `name`: its agent. */
+      routineScript: "A routine of <b>{{name}}</b> became a habit",
       routineStalled: "<b>{{name}}</b> is waiting for the computer to run a routine",
       agentUnreached: "A routine couldn't call <b>{{name}}</b>",
       browserProfileRequest: "<b>{{name}}</b> asks for one more browser profile for <b>{{agent}}</b>",
@@ -11302,6 +11304,72 @@ export const en = {
       "It stops running and leaves the list, and the run in progress stops too. Past runs stay in the history.",
     detailsHidden:
       "Only its creator, the agent's owner, whoever can edit the agent, admins and the people in the conversation see this.",
+    /**
+     * A routine's habit (ADR 0317, a routine script in the code): code its agent wrote that does the routine's runs
+     * after proving itself beside the agent. People know it as a habit, the glossary's word, never "script". On
+     * the routine's panel, on its runs, and in the dialog that shows its code. `name`: the agent, unless said otherwise.
+     */
+    script: {
+      title: "Habit",
+      /** Behind the ⓘ beside `title`. `needed`: the matches in a row it takes to take over (3). */
+      hint: "The habit runs code written by the agent. It takes over after {{needed}} matches and can consult AI or hand a run back to the agent.",
+      shadowTitle: "Testing a habit",
+      /** `agreed` of `needed` runs where the habit did as the agent did. */
+      shadowLine: "The habit matched {{name}} on {{agreed}} of {{needed}} runs",
+      activeTitle: "Became a habit",
+      /** `date`: when it took over. `finished`: runs it did alone. `escalated`: the ones it handed to the agent. */
+      activeLine: "Since {{date}}, it completed {{finished}} and handed {{escalated}} to {{name}}",
+      /** `activeLine` before it handed any run to the agent. */
+      activeLineAlone: "Since {{date}}, it completed {{finished}}",
+      /** `activeLine` before it did any run alone. */
+      activeLineHanded: "Since {{date}}, it handed {{escalated}} to {{name}}",
+      /** `activeLine` before its first run. */
+      activeLineSince: "Active since {{date}}",
+      /** A habit that stopped in the last 7 days. */
+      retiredTitle: "Back with {{name}}",
+      /** Why it stopped, under `retiredTitle`. */
+      retired: {
+        failing: "The habit failed, so it stopped",
+        disagreed: "The habit didn't do a run as {{name}} did, so it stopped",
+        edited: "The routine changed, so the habit stopped",
+        agent_changed: "The routine changed agent, so the habit stopped",
+        replaced: "A newer habit took its place",
+        undone: "Someone sent it back to its agent",
+        off: "Habits were turned off for this routine",
+        other: "The habit stopped",
+      },
+      /** What a run's habit did, on the run in the routine's history. */
+      run: {
+        alone: "Done by habit, without AI",
+        mixed: "Done by habit with AI assistance",
+        failed: "The habit failed, and the agent did it",
+        handed: "The habit handed it to the agent",
+        agreed: "The habit ran beside the agent and matched",
+        disagreed: "The habit ran beside the agent and didn't match",
+        tested: "The habit ran beside the agent",
+        testFailed: "The habit failed beside the agent",
+      },
+      see: "See its code",
+      /** The dialog with its code. `name`: the routine. */
+      codeTitle: "Habit of “{{name}}”",
+      /** The reads its code names, by their tool names. */
+      reads: "Reads: {{tools}}",
+      undo: "Back to the agent",
+      /** `name`: the routine. `agent`: its agent. */
+      undoTitle: "Send “{{name}}” back to its agent?",
+      undoBody: "{{agent}} does every run again, with AI, and won't make a habit of it for 30 days.",
+      undone: "The routine is back with its agent.",
+      /** While it is tested beside the agent, who manages the routine may stop the test instead. */
+      stopTest: "Stop the test",
+      /** `name`: the routine. */
+      stopTestTitle: "Stop testing the habit of “{{name}}”?",
+      stopTestBody: "{{agent}} keeps doing every run, with AI, and won't make a habit of it for 30 days.",
+      testStopped: "Habit test stopped.",
+      /** The switch on a routine a habit fits, off by default. On, its agent may be asked for one. Off, it does every run. */
+      allow: "Can become a habit",
+      /** Under `allow`, on or off: what turning it on lets the agent do. `name`: the routine's agent. */
+      allowLine: "When the work repeats the same way, {{name}} can write code to automate the routine.",
+    },
   },
   missions: {
     chip: "Mission · {{done}} of {{count}}",
@@ -21093,6 +21161,8 @@ export const en = {
     change: {
       mergedWithoutAsking: "Merged in {{repo}} without asking",
       accentChanged: "Changed the workspace's accent color",
+      /** A person retired a routine's script, giving the routine back to its agent (ADR 0317). */
+      routineScriptUndone: "Sent a routine back to its agent",
       pattern: "{{verb}} {{area}}",
       approval: {
         approved: "Approved a request",

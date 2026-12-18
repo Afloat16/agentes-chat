@@ -6173,6 +6173,7 @@
       "runFailedManyAny_one": "<b>{{count}} agent</b> kon niet verder",
       "runFailedManyAny_other": "<b>{{count}} agents</b> konden niet verder",
       "routinePaused": "Een routine van <b>{{name}}</b> is gepauzeerd",
+      "routineScript": "Een routine van <b>{{name}}</b> werd een gewoonte",
       "routineStalled": "<b>{{name}}</b> wacht op de computer om een routine uit te voeren",
       "agentUnreached": "Een routine kon <b>{{name}}</b> niet bereiken",
       "browserProfileRequest": "<b>{{name}}</b> vraagt om nog een browserprofiel voor <b>{{agent}}</b>",
@@ -10312,7 +10313,52 @@
     },
     "pausedRunningToast": "Routine gepauzeerd. De lopende run is ook gestopt.",
     "deleteBodyRunning": "Hij stopt met draaien en verdwijnt uit de lijst, en de lopende run stopt ook. Eerdere runs blijven in de geschiedenis.",
-    "detailsHidden": "Alleen de maker, de eigenaar van de agent, wie de agent mag bewerken, beheerders en de mensen in het gesprek zien dit."
+    "detailsHidden": "Alleen de maker, de eigenaar van de agent, wie de agent mag bewerken, beheerders en de mensen in het gesprek zien dit.",
+    "script": {
+      "title": "Gewoonte",
+      "hint": "De gewoonte voert code van de agent uit. Na {{needed}} gelijke resultaten neemt de gewoonte het over en kan ze AI raadplegen of de taak teruggeven aan de agent.",
+      "shadowTitle": "Gewoonte in test",
+      "shadowLine": "De gewoonte gaf in {{agreed}} van de {{needed}} uitvoeringen hetzelfde resultaat als {{name}}",
+      "activeTitle": "Een gewoonte geworden",
+      "activeLine": "Sinds {{date}} heeft ze er {{finished}} afgerond en {{escalated}} aan {{name}} doorgegeven",
+      "activeLineAlone": "Sinds {{date}} heeft ze er {{finished}} afgerond",
+      "activeLineHanded": "Sinds {{date}} heeft ze er {{escalated}} aan {{name}} doorgegeven",
+      "activeLineSince": "Actief sinds {{date}}",
+      "retiredTitle": "Terug bij {{name}}",
+      "retired": {
+        "failing": "De gewoonte faalde, dus ze is gestopt",
+        "disagreed": "De gewoonte deed een run niet zoals {{name}}, dus ze is gestopt",
+        "edited": "De routine is gewijzigd, dus de gewoonte is gestopt",
+        "agent_changed": "De routine kreeg een andere agent, dus de gewoonte is gestopt",
+        "replaced": "Een nieuwere gewoonte nam haar plaats in",
+        "undone": "Iemand gaf hem terug aan de agent",
+        "off": "Gewoontes zijn uitgezet voor deze routine",
+        "other": "De gewoonte is gestopt"
+      },
+      "run": {
+        "alone": "Uit gewoonte gedaan, zonder AI",
+        "mixed": "Uitgevoerd door de gewoonte met hulp van AI",
+        "failed": "De gewoonte faalde en de agent deed hem",
+        "handed": "De gewoonte gaf hem door aan de agent",
+        "agreed": "De gewoonte draaide naast de agent en kwam overeen",
+        "disagreed": "De gewoonte draaide naast de agent en kwam niet overeen",
+        "tested": "De gewoonte draaide naast de agent",
+        "testFailed": "De gewoonte faalde naast de agent"
+      },
+      "see": "Code bekijken",
+      "codeTitle": "Gewoonte van “{{name}}”",
+      "reads": "Leest: {{tools}}",
+      "undo": "Terug naar de agent",
+      "undoTitle": "“{{name}}” teruggeven aan de agent?",
+      "undoBody": "{{agent}} doet elke run weer zelf, met AI, en maakt er 30 dagen geen gewoonte van.",
+      "undone": "De routine is terug bij de agent.",
+      "stopTest": "Test stoppen",
+      "stopTestTitle": "De test van de gewoonte van “{{name}}” stoppen?",
+      "stopTestBody": "{{agent}} blijft elke run zelf doen, met AI, en maakt er 30 dagen geen gewoonte van.",
+      "testStopped": "Test van de gewoonte gestopt.",
+      "allow": "Kan een gewoonte worden",
+      "allowLine": "Als het werk steeds op dezelfde manier terugkomt, kan {{name}} code schrijven om de routine te automatiseren."
+    }
   },
   "missions": {
     "chip": "Missie · {{done}} van {{count}}",
@@ -19774,6 +19820,7 @@
     "change": {
       "mergedWithoutAsking": "Gemerged in {{repo}} zonder te vragen",
       "accentChanged": "Heeft de accentkleur van de werkruimte gewijzigd",
+      "routineScriptUndone": "Heeft een routine teruggegeven aan de agent",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "Een verzoek goedgekeurd",

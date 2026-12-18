@@ -9,6 +9,8 @@ import { etagMatches } from "../http/byte-range";
  * The app's string sections a support reader is most often asked about, in the guide's "Where things are in the app".
  * `devices` (about 41k characters) is left out to keep the guide near 90k tokens: the computers help pages cover it.
  * So are the camera rooms' names (`agentPage.camera.scenes`, about 3k): Settings › Camera shows each with its picture.
+ * And the routine templates' prompts (`routines.presets.*.prompt`, about 4k): picking a template fills the form with its
+ * prompt whole, and the guide keeps each template's name and text.
  */
 export const GUIDE_SECTIONS = [
   "shell",
@@ -45,7 +47,7 @@ export function helpGuide() {
   const where = GUIDE_SECTIONS.map(
     (section) =>
       `### ${section}\n\n${leaves(en[section], section)
-        .filter(([key]) => !key.startsWith("agentPage.camera.scenes."))
+        .filter(([key]) => !key.startsWith("agentPage.camera.scenes.") && !/^routines\.presets\.\w+\.prompt$/.test(key))
         .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
         .join("\n")}`,
   );

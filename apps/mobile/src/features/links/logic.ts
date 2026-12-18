@@ -299,7 +299,12 @@ export function notificationHref(
 ): AppHref | null {
   const s = n.source;
   if (n.kind === "computer_ready") return computerReadyHref(ai);
-  if (ROUTINE_TROUBLE.has(n.kind) || (n.kind === "routine_finished" && !s.messageId && !s.threadId))
+  // A routine that now runs as a script (ADR 0317) opens too, where its screen says it with "Voltar ao agente".
+  if (
+    ROUTINE_TROUBLE.has(n.kind) ||
+    n.kind === "routine_script" ||
+    (n.kind === "routine_finished" && !s.messageId && !s.threadId)
+  )
     return routineHref(s.routineId);
   // Asking for one more browser profile: the agent's page, where its browsers are.
   if (n.kind === "agent_unreached" || n.kind === "browser_profile_request" || n.kind === "desktop_taken")

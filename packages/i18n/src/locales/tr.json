@@ -6145,6 +6145,7 @@
       "runFailedManyAny_one": "<b>{{count}} ajan</b> devam edemedi",
       "runFailedManyAny_other": "<b>{{count}} ajan</b> devam edemedi",
       "routinePaused": "<b>{{name}}</b> ajanının bir rutini duraklatıldı",
+      "routineScript": "<b>{{name}}</b> ajanının bir rutini alışkanlığa dönüştü",
       "routineStalled": "<b>{{name}}</b> bir rutini çalıştırmak için bilgisayarı bekliyor",
       "agentUnreached": "Bir rutin <b>{{name}}</b> ajanını çağıramadı",
       "browserProfileRequest": "<b>{{name}}</b>, <b>{{agent}}</b> için bir tarayıcı profili daha istiyor",
@@ -10217,7 +10218,52 @@
     },
     "pausedRunningToast": "Rutin duraklatıldı. Süren çalıştırma da durdu.",
     "deleteBodyRunning": "Çalışmayı bırakır ve listeden çıkar, süren çalıştırma da durur. Geçmiş çalıştırmalar geçmişte kalır.",
-    "detailsHidden": "Bunu yalnızca oluşturan kişi, ajanın sahibi, ajanı düzenleyebilenler, yöneticiler ve konuşmadaki kişiler görür."
+    "detailsHidden": "Bunu yalnızca oluşturan kişi, ajanın sahibi, ajanı düzenleyebilenler, yöneticiler ve konuşmadaki kişiler görür.",
+    "script": {
+      "title": "Alışkanlık",
+      "hint": "Alışkanlık, ajanın yazdığı kodu çalıştırır. Sonuçlar {{needed}} kez eşleşince rutini devralır. Gerektiğinde yapay zekaya danışabilir veya işi ajana geri verebilir.",
+      "shadowTitle": "Alışkanlık deneniyor",
+      "shadowLine": "Alışkanlık, {{needed}} çalıştırmanın {{agreed}} tanesinde {{name}} ile aynı sonucu aldı",
+      "activeTitle": "Alışkanlığa dönüştü",
+      "activeLine": "{{date}} tarihinden beri {{finished}} tanesini tamamladı, {{escalated}} tanesini {{name}} ajanına devretti",
+      "activeLineAlone": "{{date}} tarihinden beri {{finished}} tanesini tamamladı",
+      "activeLineHanded": "{{date}} tarihinden beri {{escalated}} tanesini {{name}} ajanına devretti",
+      "activeLineSince": "{{date}} tarihinden beri etkin",
+      "retiredTitle": "Yeniden {{name}} ajanında",
+      "retired": {
+        "failing": "Alışkanlık başarısız oldu, bu yüzden durdu",
+        "disagreed": "Alışkanlık bir çalıştırmayı {{name}} ajanı gibi yapmadı, bu yüzden durdu",
+        "edited": "Rutin değişti, bu yüzden alışkanlık durdu",
+        "agent_changed": "Rutinin ajanı değişti, bu yüzden alışkanlık durdu",
+        "replaced": "Yerini daha yeni bir alışkanlık aldı",
+        "undone": "Biri onu ajanına geri verdi",
+        "off": "Bu rutin için alışkanlıklar kapatıldı",
+        "other": "Alışkanlık durdu"
+      },
+      "run": {
+        "alone": "Alışkanlık yaptı, yapay zeka olmadan",
+        "mixed": "Alışkanlık yapay zeka yardımıyla tamamladı",
+        "failed": "Alışkanlık başarısız oldu, ajan yaptı",
+        "handed": "Alışkanlık işi ajana devretti",
+        "agreed": "Alışkanlık ajanla birlikte çalıştı ve eşleşti",
+        "disagreed": "Alışkanlık ajanla birlikte çalıştı ve eşleşmedi",
+        "tested": "Alışkanlık ajanla birlikte çalıştı",
+        "testFailed": "Alışkanlık ajanla birlikte çalışırken başarısız oldu"
+      },
+      "see": "Kodunu gör",
+      "codeTitle": "“{{name}}” alışkanlığı",
+      "reads": "Okur: {{tools}}",
+      "undo": "Ajana geri ver",
+      "undoTitle": "“{{name}}” ajanına geri verilsin mi?",
+      "undoBody": "{{agent}} her çalıştırmayı yeniden yapay zekayla yapar ve 30 gün boyunca bunu alışkanlık hâline getirmez.",
+      "undone": "Rutin ajanına geri döndü.",
+      "stopTest": "Denemeyi durdur",
+      "stopTestTitle": "“{{name}}” alışkanlığının denemesi durdurulsun mu?",
+      "stopTestBody": "{{agent}} her çalıştırmayı yapay zekayla yapmaya devam eder ve 30 gün boyunca bunu alışkanlık hâline getirmez.",
+      "testStopped": "Alışkanlık denemesi durduruldu.",
+      "allow": "Alışkanlığa dönüşebilir",
+      "allowLine": "İş aynı şekilde tekrarlandığında {{name}}, rutini otomatikleştiren bir kod yazabilir."
+    }
   },
   "missions": {
     "chip": "Misyon · {{done}}/{{count}}",
@@ -19634,6 +19680,7 @@
     "change": {
       "mergedWithoutAsking": "{{repo}} içinde sormadan birleştirdi",
       "accentChanged": "Çalışma alanının vurgu rengini değiştirdi",
+      "routineScriptUndone": "Bir rutini ajanına geri verdi",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "Bir isteği onayladı",

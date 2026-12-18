@@ -15086,6 +15086,9 @@
   "notifications.what.routinePaused": {
     "value": "A routine of <b>{{name}}</b> was paused"
   },
+  "notifications.what.routineScript": {
+    "value": "A routine of <b>{{name}}</b> became a habit"
+  },
   "notifications.what.routineStalled": {
     "value": "<b>{{name}}</b> is waiting for the computer to run a routine"
   },
@@ -24876,6 +24879,123 @@
   },
   "routines.detailsHidden": {
     "value": "Only its creator, the agent's owner, whoever can edit the agent, admins and the people in the conversation see this."
+  },
+  "routines.script.title": {
+    "value": "Habit"
+  },
+  "routines.script.hint": {
+    "value": "The habit runs code written by the agent. It takes over after {{needed}} matches and can consult AI or hand a run back to the agent."
+  },
+  "routines.script.shadowTitle": {
+    "value": "Testing a habit"
+  },
+  "routines.script.shadowLine": {
+    "value": "The habit matched {{name}} on {{agreed}} of {{needed}} runs"
+  },
+  "routines.script.activeTitle": {
+    "value": "Became a habit"
+  },
+  "routines.script.activeLine": {
+    "value": "Since {{date}}, it completed {{finished}} and handed {{escalated}} to {{name}}"
+  },
+  "routines.script.activeLineAlone": {
+    "value": "Since {{date}}, it completed {{finished}}"
+  },
+  "routines.script.activeLineHanded": {
+    "value": "Since {{date}}, it handed {{escalated}} to {{name}}"
+  },
+  "routines.script.activeLineSince": {
+    "value": "Active since {{date}}"
+  },
+  "routines.script.retiredTitle": {
+    "value": "Back with {{name}}"
+  },
+  "routines.script.retired.failing": {
+    "value": "The habit failed, so it stopped"
+  },
+  "routines.script.retired.disagreed": {
+    "value": "The habit didn't do a run as {{name}} did, so it stopped"
+  },
+  "routines.script.retired.edited": {
+    "value": "The routine changed, so the habit stopped"
+  },
+  "routines.script.retired.agent_changed": {
+    "value": "The routine changed agent, so the habit stopped"
+  },
+  "routines.script.retired.replaced": {
+    "value": "A newer habit took its place"
+  },
+  "routines.script.retired.undone": {
+    "value": "Someone sent it back to its agent"
+  },
+  "routines.script.retired.off": {
+    "value": "Habits were turned off for this routine"
+  },
+  "routines.script.retired.other": {
+    "value": "The habit stopped"
+  },
+  "routines.script.run.alone": {
+    "value": "Done by habit, without AI"
+  },
+  "routines.script.run.mixed": {
+    "value": "Done by habit with AI assistance"
+  },
+  "routines.script.run.failed": {
+    "value": "The habit failed, and the agent did it"
+  },
+  "routines.script.run.handed": {
+    "value": "The habit handed it to the agent"
+  },
+  "routines.script.run.agreed": {
+    "value": "The habit ran beside the agent and matched"
+  },
+  "routines.script.run.disagreed": {
+    "value": "The habit ran beside the agent and didn't match"
+  },
+  "routines.script.run.tested": {
+    "value": "The habit ran beside the agent"
+  },
+  "routines.script.run.testFailed": {
+    "value": "The habit failed beside the agent"
+  },
+  "routines.script.see": {
+    "value": "See its code"
+  },
+  "routines.script.codeTitle": {
+    "value": "Habit of “{{name}}”"
+  },
+  "routines.script.reads": {
+    "value": "Reads: {{tools}}"
+  },
+  "routines.script.undo": {
+    "value": "Back to the agent"
+  },
+  "routines.script.undoTitle": {
+    "value": "Send “{{name}}” back to its agent?"
+  },
+  "routines.script.undoBody": {
+    "value": "{{agent}} does every run again, with AI, and won't make a habit of it for 30 days."
+  },
+  "routines.script.undone": {
+    "value": "The routine is back with its agent."
+  },
+  "routines.script.stopTest": {
+    "value": "Stop the test"
+  },
+  "routines.script.stopTestTitle": {
+    "value": "Stop testing the habit of “{{name}}”?"
+  },
+  "routines.script.stopTestBody": {
+    "value": "{{agent}} keeps doing every run, with AI, and won't make a habit of it for 30 days."
+  },
+  "routines.script.testStopped": {
+    "value": "Habit test stopped."
+  },
+  "routines.script.allow": {
+    "value": "Can become a habit"
+  },
+  "routines.script.allowLine": {
+    "value": "When the work repeats the same way, {{name}} can write code to automate the routine."
   },
   "missions.chip": {
     "value": "Mission · {{done}} of {{count}}"
@@ -48225,6 +48345,9 @@
   },
   "audit.change.accentChanged": {
     "value": "Changed the workspace's accent color"
+  },
+  "audit.change.routineScriptUndone": {
+    "value": "Sent a routine back to its agent"
   },
   "audit.change.pattern": {
     "value": "{{verb}} {{area}}"

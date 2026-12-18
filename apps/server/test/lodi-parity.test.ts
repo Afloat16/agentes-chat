@@ -509,6 +509,7 @@ const LODI_GAPS: Record<string, string> = {
   "POST /plugins": OTHERS,
   "DELETE /plugins/:pluginId": OTHERS,
   "POST /plugins/:pluginId/restart": OTHERS,
+  "DELETE /routines/:routineId/script": OTHERS,
   "POST /webhooks": OTHERS,
   "PUT /webhooks/:provider": OTHERS,
   "POST /webhooks/github/repository": OTHERS,

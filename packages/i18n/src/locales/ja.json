@@ -5913,6 +5913,7 @@
       "runFailedMany_other": "<b>{{count}}人のエージェント</b>が続けられませんでした：{{cause}}",
       "runFailedManyAny_other": "<b>{{count}}人のエージェント</b>が続けられませんでした",
       "routinePaused": "<b>{{name}}</b>のルーティンが一時停止されました",
+      "routineScript": "<b>{{name}}</b>のルーティンが習慣になりました",
       "routineStalled": "<b>{{name}}</b>はルーティンを実行するため、コンピューターを待っています",
       "agentUnreached": "ルーティンが<b>{{name}}</b>を呼び出せませんでした",
       "browserProfileRequest": "<b>{{name}}</b>が<b>{{agent}}</b>用のブラウザプロファイルの追加を求めています",
@@ -9898,7 +9899,52 @@
     },
     "pausedRunningToast": "ルーティンを一時停止しました。実行中の処理も停止しました。",
     "deleteBodyRunning": "実行が止まり、リストから消えます。実行中の処理も停止します。過去の実行は履歴に残ります。",
-    "detailsHidden": "これを見られるのは、作成者、エージェントのオーナー、エージェントを編集できる人、管理者、会話の参加者だけです。"
+    "detailsHidden": "これを見られるのは、作成者、エージェントのオーナー、エージェントを編集できる人、管理者、会話の参加者だけです。",
+    "script": {
+      "title": "習慣",
+      "hint": "習慣はエージェントが書いたコードを実行します。結果が{{needed}}回一致すると処理を引き継ぎます。必要に応じてAIに相談したり、エージェントに処理を戻したりできます。",
+      "shadowTitle": "習慣をテスト中",
+      "shadowLine": "習慣と{{name}}の結果が{{needed}}回中{{agreed}}回一致しました",
+      "activeTitle": "習慣になりました",
+      "activeLine": "{{date}}以降、{{finished}}回完了し、{{escalated}}回を{{name}}に引き継ぎました",
+      "activeLineAlone": "{{date}}以降、{{finished}}回完了しました",
+      "activeLineHanded": "{{date}}以降、{{escalated}}回を{{name}}に引き継ぎました",
+      "activeLineSince": "{{date}}から稼働中",
+      "retiredTitle": "{{name}}の担当に戻りました",
+      "retired": {
+        "failing": "習慣が失敗したため停止しました",
+        "disagreed": "習慣が{{name}}と同じように実行しなかったため停止しました",
+        "edited": "ルーティンが変更されたため、習慣は停止しました",
+        "agent_changed": "ルーティンのエージェントが変わったため、習慣は停止しました",
+        "replaced": "新しい習慣に置き換わりました",
+        "undone": "誰かがエージェントに戻しました",
+        "off": "このルーティンでは習慣がオフになりました",
+        "other": "習慣は停止しました"
+      },
+      "run": {
+        "alone": "習慣がAIなしで実行",
+        "mixed": "習慣がAIの支援を受けて実行",
+        "failed": "習慣が失敗し、エージェントが実行",
+        "handed": "習慣がエージェントに引き継ぎ",
+        "agreed": "習慣がエージェントと並行して実行し、一致",
+        "disagreed": "習慣がエージェントと並行して実行し、不一致",
+        "tested": "習慣がエージェントと並行して実行",
+        "testFailed": "習慣がエージェントと並行して実行し、失敗"
+      },
+      "see": "コードを見る",
+      "codeTitle": "「{{name}}」の習慣",
+      "reads": "読み取り：{{tools}}",
+      "undo": "エージェントに戻す",
+      "undoTitle": "「{{name}}」をエージェントに戻しますか？",
+      "undoBody": "{{agent}}がまたAIで毎回実行し、30日間は習慣にしません。",
+      "undone": "ルーティンをエージェントに戻しました。",
+      "stopTest": "テストをやめる",
+      "stopTestTitle": "「{{name}}」の習慣のテストをやめますか？",
+      "stopTestBody": "{{agent}}は引き続きAIで毎回実行し、30日間は習慣にしません。",
+      "testStopped": "習慣のテストをやめました。",
+      "allow": "習慣化を許可",
+      "allowLine": "同じ手順を繰り返す作業なら、{{name}}がルーティンを自動化するコードを書けます。"
+    }
   },
   "missions": {
     "chip": "ミッション · {{count}}件中{{done}}件",
@@ -19037,6 +19083,7 @@
     "change": {
       "mergedWithoutAsking": "{{repo}}で確認なしでマージしました",
       "accentChanged": "ワークスペースのアクセントカラーを変更",
+      "routineScriptUndone": "ルーティンをエージェントに戻しました",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "リクエストを承認",

@@ -6174,6 +6174,7 @@
       "runFailedManyAny_one": "<b>{{count}} Agent</b> konnte nicht weitermachen",
       "runFailedManyAny_other": "<b>{{count}} Agenten</b> konnten nicht weitermachen",
       "routinePaused": "Eine Routine von <b>{{name}}</b> wurde pausiert",
+      "routineScript": "Eine Routine von <b>{{name}}</b> wurde zur Gewohnheit",
       "routineStalled": "<b>{{name}}</b> wartet auf den Computer, um eine Routine auszuführen",
       "agentUnreached": "Eine Routine konnte <b>{{name}}</b> nicht rufen",
       "browserProfileRequest": "<b>{{name}}</b> bittet um ein weiteres Browserprofil für <b>{{agent}}</b>",
@@ -10272,7 +10273,52 @@
     },
     "pausedRunningToast": "Routine pausiert. Die laufende Ausführung wurde auch gestoppt.",
     "deleteBodyRunning": "Sie läuft nicht mehr, verschwindet aus der Liste, und die laufende Ausführung stoppt auch. Frühere Ausführungen bleiben im Verlauf.",
-    "detailsHidden": "Nur wer sie erstellt hat, der Inhaber des Agenten, wer den Agenten bearbeiten darf, Admins und die Personen in der Unterhaltung sehen das."
+    "detailsHidden": "Nur wer sie erstellt hat, der Inhaber des Agenten, wer den Agenten bearbeiten darf, Admins und die Personen in der Unterhaltung sehen das.",
+    "script": {
+      "title": "Gewohnheit",
+      "hint": "Die Gewohnheit führt den Code des Agenten aus. Nach {{needed}} übereinstimmenden Ergebnissen übernimmt sie die Routine. Bei Bedarf fragt sie die KI oder gibt den Lauf an den Agenten zurück.",
+      "shadowTitle": "Gewohnheit im Test",
+      "shadowLine": "Die Gewohnheit und {{name}} kamen in {{agreed}} von {{needed}} Läufen zum gleichen Ergebnis",
+      "activeTitle": "Zur Gewohnheit geworden",
+      "activeLine": "Seit dem {{date}} hat sie {{finished}} Läufe abgeschlossen und {{escalated}} an {{name}} übergeben",
+      "activeLineAlone": "Seit dem {{date}} hat sie {{finished}} Läufe abgeschlossen",
+      "activeLineHanded": "Seit dem {{date}} hat sie {{escalated}} Läufe an {{name}} übergeben",
+      "activeLineSince": "Aktiv seit dem {{date}}",
+      "retiredTitle": "Wieder bei {{name}}",
+      "retired": {
+        "failing": "Die Gewohnheit ist fehlgeschlagen und wurde daher gestoppt",
+        "disagreed": "Die Gewohnheit hat eine Ausführung nicht wie {{name}} erledigt und wurde daher gestoppt",
+        "edited": "Die Routine hat sich geändert, daher wurde die Gewohnheit gestoppt",
+        "agent_changed": "Die Routine hat den Agenten gewechselt, daher wurde die Gewohnheit gestoppt",
+        "replaced": "Eine neuere Gewohnheit hat ihren Platz eingenommen",
+        "undone": "Jemand hat sie an ihren Agenten zurückgegeben",
+        "off": "Gewohnheiten wurden für diese Routine ausgeschaltet",
+        "other": "Die Gewohnheit wurde gestoppt"
+      },
+      "run": {
+        "alone": "Aus Gewohnheit erledigt, ohne KI",
+        "mixed": "Von der Gewohnheit mit KI-Unterstützung erledigt",
+        "failed": "Die Gewohnheit ist fehlgeschlagen und der Agent hat sie erledigt",
+        "handed": "Die Gewohnheit hat sie an den Agenten übergeben",
+        "agreed": "Die Gewohnheit lief neben dem Agenten und stimmte überein",
+        "disagreed": "Die Gewohnheit lief neben dem Agenten und stimmte nicht überein",
+        "tested": "Die Gewohnheit lief neben dem Agenten",
+        "testFailed": "Die Gewohnheit ist neben dem Agenten fehlgeschlagen"
+      },
+      "see": "Code ansehen",
+      "codeTitle": "Gewohnheit von „{{name}}“",
+      "reads": "Liest: {{tools}}",
+      "undo": "Zurück an den Agenten",
+      "undoTitle": "„{{name}}“ an ihren Agenten zurückgeben?",
+      "undoBody": "{{agent}} erledigt wieder jede Ausführung, mit KI, und macht 30 Tage lang keine Gewohnheit daraus.",
+      "undone": "Die Routine ist wieder bei ihrem Agenten.",
+      "stopTest": "Test beenden",
+      "stopTestTitle": "Den Test der Gewohnheit von „{{name}}“ beenden?",
+      "stopTestBody": "{{agent}} erledigt weiter jede Ausführung, mit KI, und macht 30 Tage lang keine Gewohnheit daraus.",
+      "testStopped": "Test der Gewohnheit beendet.",
+      "allow": "Kann zur Gewohnheit werden",
+      "allowLine": "Wenn sich die Arbeit immer gleich wiederholt, kann {{name}} die Routine mit Code automatisieren."
+    }
   },
   "missions": {
     "chip": "Mission · {{done}} von {{count}}",
@@ -19710,6 +19756,7 @@
     "change": {
       "mergedWithoutAsking": "In {{repo}} ohne Nachfrage gemergt",
       "accentChanged": "Hat die Akzentfarbe des Workspace geändert",
+      "routineScriptUndone": "Hat eine Routine an ihren Agenten zurückgegeben",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "Hat eine Anfrage freigegeben",

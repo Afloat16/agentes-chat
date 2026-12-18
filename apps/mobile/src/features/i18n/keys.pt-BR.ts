@@ -996,6 +996,8 @@ export const featureKeysPtBR = {
       admin_ask_connector: "{{names}} pede para você conectar {{service}}",
       routine_paused_one: "Rotina pausada",
       routine_paused_other: "Rotina pausada",
+      routine_script_one: "Rotina virou hábito",
+      routine_script_other: "Rotinas viraram hábito",
       routine_stalled_one: "Rotina esperando o computador",
       routine_stalled_other: "Rotina esperando o computador",
       agent_unreached_one: "Rotina não conseguiu chamar um agente",

@@ -6391,6 +6391,7 @@
       "runFailedManyAny_many": "<b>{{count}} di agenti</b> non sono riusciti a continuare",
       "runFailedManyAny_other": "<b>{{count}} agenti</b> non sono riusciti a continuare",
       "routinePaused": "Una routine di <b>{{name}}</b> è stata messa in pausa",
+      "routineScript": "Una routine di <b>{{name}}</b> è diventata un'abitudine",
       "routineStalled": "<b>{{name}}</b> aspetta il computer per eseguire una routine",
       "agentUnreached": "Una routine non è riuscita a chiamare <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> chiede un profilo browser in più per <b>{{agent}}</b>",
@@ -10631,7 +10632,52 @@
     },
     "pausedRunningToast": "Routine in pausa. Anche l'esecuzione in corso si è fermata.",
     "deleteBodyRunning": "Smette di essere eseguita ed esce dall'elenco, e si ferma anche l'esecuzione in corso. Le esecuzioni passate restano nella cronologia.",
-    "detailsHidden": "Lo vedono solo chi l'ha creata, il proprietario dell'agente, chi può modificare l'agente, gli admin e le persone nella conversazione."
+    "detailsHidden": "Lo vedono solo chi l'ha creata, il proprietario dell'agente, chi può modificare l'agente, gli admin e le persone nella conversazione.",
+    "script": {
+      "title": "Abitudine",
+      "hint": "L'abitudine esegue il codice scritto dall'agente. Dopo {{needed}} risultati uguali prende in carico la routine e può consultare l'IA o restituire il compito all'agente.",
+      "shadowTitle": "Abitudine in prova",
+      "shadowLine": "L'abitudine ha ottenuto lo stesso risultato di {{name}} in {{agreed}} esecuzioni su {{needed}}",
+      "activeTitle": "Diventata un'abitudine",
+      "activeLine": "Dal {{date}} ne ha completate {{finished}} e ne ha affidate {{escalated}} a {{name}}",
+      "activeLineAlone": "Dal {{date}} ne ha completate {{finished}}",
+      "activeLineHanded": "Dal {{date}} ne ha affidate {{escalated}} a {{name}}",
+      "activeLineSince": "Attiva dal {{date}}",
+      "retiredTitle": "Di nuovo con {{name}}",
+      "retired": {
+        "failing": "L'abitudine ha fallito, quindi si è fermata",
+        "disagreed": "L'abitudine non ha fatto un'esecuzione come {{name}}, quindi si è fermata",
+        "edited": "La routine è cambiata, quindi l'abitudine si è fermata",
+        "agent_changed": "La routine ha cambiato agente, quindi l'abitudine si è fermata",
+        "replaced": "Un'abitudine più recente ha preso il suo posto",
+        "undone": "Qualcuno l'ha restituita al suo agente",
+        "off": "Le abitudini sono state disattivate per questa routine",
+        "other": "L'abitudine si è fermata"
+      },
+      "run": {
+        "alone": "Fatta per abitudine, senza IA",
+        "mixed": "Eseguita dall'abitudine con l'aiuto dell'IA",
+        "failed": "L'abitudine ha fallito e l'ha fatta l'agente",
+        "handed": "L'abitudine l'ha passata all'agente",
+        "agreed": "L'abitudine è girata accanto all'agente e ha coinciso",
+        "disagreed": "L'abitudine è girata accanto all'agente e non ha coinciso",
+        "tested": "L'abitudine è girata accanto all'agente",
+        "testFailed": "L'abitudine ha fallito accanto all'agente"
+      },
+      "see": "Vedi il suo codice",
+      "codeTitle": "Abitudine di “{{name}}”",
+      "reads": "Legge: {{tools}}",
+      "undo": "Torna all'agente",
+      "undoTitle": "Restituire “{{name}}” al suo agente?",
+      "undoBody": "{{agent}} torna a fare ogni esecuzione, con l'IA, e non ne fa un'abitudine per 30 giorni.",
+      "undone": "La routine è tornata al suo agente.",
+      "stopTest": "Ferma la prova",
+      "stopTestTitle": "Fermare la prova dell'abitudine di “{{name}}”?",
+      "stopTestBody": "{{agent}} continua a fare ogni esecuzione, con l'IA, e non ne fa un'abitudine per 30 giorni.",
+      "testStopped": "Prova dell'abitudine fermata.",
+      "allow": "Può diventare un'abitudine",
+      "allowLine": "Quando il lavoro si ripete allo stesso modo, {{name}} può scrivere codice per automatizzare la routine."
+    }
   },
   "missions": {
     "chip": "Missione · {{done}} di {{count}}",
@@ -20346,6 +20392,7 @@
     "change": {
       "mergedWithoutAsking": "Ha fatto il merge in {{repo}} senza chiedere",
       "accentChanged": "Ha cambiato il colore di accento dello spazio di lavoro",
+      "routineScriptUndone": "Ha restituito una routine al suo agente",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Ha approvato una richiesta",

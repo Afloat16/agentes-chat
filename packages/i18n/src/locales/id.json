@@ -5934,6 +5934,7 @@
       "runFailedMany_other": "<b>{{count}} agen</b> tidak bisa melanjutkan: {{cause}}",
       "runFailedManyAny_other": "<b>{{count}} agen</b> tidak bisa melanjutkan",
       "routinePaused": "Rutinitas milik <b>{{name}}</b> dijeda",
+      "routineScript": "Rutinitas milik <b>{{name}}</b> menjadi kebiasaan",
       "routineStalled": "<b>{{name}}</b> menunggu komputer untuk menjalankan rutinitas",
       "agentUnreached": "Rutinitas tidak bisa memanggil <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> meminta satu profil browser lagi untuk <b>{{agent}}</b>",
@@ -9939,7 +9940,52 @@
     },
     "pausedRunningToast": "Rutinitas dijeda. Proses yang sedang berjalan juga dihentikan.",
     "deleteBodyRunning": "Rutinitas ini berhenti berjalan dan hilang dari daftar, dan proses yang sedang berjalan juga dihentikan. Proses sebelumnya tetap ada di riwayat.",
-    "detailsHidden": "Hanya pembuatnya, pemilik agen, yang bisa mengedit agen, admin, dan orang di percakapan itu yang melihat ini."
+    "detailsHidden": "Hanya pembuatnya, pemilik agen, yang bisa mengedit agen, admin, dan orang di percakapan itu yang melihat ini.",
+    "script": {
+      "title": "Kebiasaan",
+      "hint": "Kebiasaan menjalankan kode buatan agen. Setelah hasilnya cocok {{needed}} kali, kebiasaan mengambil alih rutinitas dan bisa meminta bantuan AI atau mengembalikan tugas ke agen.",
+      "shadowTitle": "Menguji kebiasaan",
+      "shadowLine": "Hasil kebiasaan sama dengan hasil {{name}} dalam {{agreed}} dari {{needed}} proses",
+      "activeTitle": "Menjadi kebiasaan",
+      "activeLine": "Sejak {{date}}, kebiasaan menyelesaikan {{finished}} proses dan menyerahkan {{escalated}} ke {{name}}",
+      "activeLineAlone": "Sejak {{date}}, kebiasaan menyelesaikan {{finished}} proses",
+      "activeLineHanded": "Sejak {{date}}, kebiasaan menyerahkan {{escalated}} proses ke {{name}}",
+      "activeLineSince": "Aktif sejak {{date}}",
+      "retiredTitle": "Kembali ke {{name}}",
+      "retired": {
+        "failing": "Kebiasaannya gagal, jadi dihentikan",
+        "disagreed": "Kebiasaannya tidak mengerjakan satu jalannya seperti {{name}}, jadi dihentikan",
+        "edited": "Rutinitasnya berubah, jadi kebiasaannya dihentikan",
+        "agent_changed": "Rutinitasnya ganti agen, jadi kebiasaannya dihentikan",
+        "replaced": "Kebiasaan yang lebih baru menggantikannya",
+        "undone": "Seseorang mengembalikannya ke agennya",
+        "off": "Kebiasaan dimatikan untuk rutinitas ini",
+        "other": "Kebiasaannya dihentikan"
+      },
+      "run": {
+        "alone": "Dikerjakan oleh kebiasaan, tanpa AI",
+        "mixed": "Dikerjakan oleh kebiasaan dengan bantuan AI",
+        "failed": "Kebiasaannya gagal, lalu agen yang mengerjakannya",
+        "handed": "Kebiasaannya menyerahkannya ke agen",
+        "agreed": "Kebiasaannya berjalan di samping agen dan cocok",
+        "disagreed": "Kebiasaannya berjalan di samping agen dan tidak cocok",
+        "tested": "Kebiasaannya berjalan di samping agen",
+        "testFailed": "Kebiasaannya gagal saat berjalan di samping agen"
+      },
+      "see": "Lihat kodenya",
+      "codeTitle": "Kebiasaan “{{name}}”",
+      "reads": "Membaca: {{tools}}",
+      "undo": "Kembalikan ke agen",
+      "undoTitle": "Kembalikan “{{name}}” ke agennya?",
+      "undoBody": "{{agent}} kembali mengerjakan setiap jalannya, dengan AI, dan tidak membuat kebiasaan selama 30 hari.",
+      "undone": "Rutinitas sudah kembali ke agennya.",
+      "stopTest": "Hentikan pengujian",
+      "stopTestTitle": "Hentikan pengujian kebiasaan “{{name}}”?",
+      "stopTestBody": "{{agent}} tetap mengerjakan setiap jalannya, dengan AI, dan tidak membuat kebiasaan selama 30 hari.",
+      "testStopped": "Pengujian kebiasaan dihentikan.",
+      "allow": "Bisa menjadi kebiasaan",
+      "allowLine": "Saat pekerjaan berulang dengan cara yang sama, {{name}} bisa menulis kode untuk mengotomatiskan rutinitas."
+    }
   },
   "missions": {
     "chip": "Misi · {{done}} dari {{count}}",
@@ -19094,6 +19140,7 @@
     "change": {
       "mergedWithoutAsking": "Merge di {{repo}} tanpa bertanya",
       "accentChanged": "Mengubah warna aksen ruang kerja",
+      "routineScriptUndone": "Mengembalikan rutinitas ke agennya",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Menyetujui permintaan",

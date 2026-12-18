@@ -6383,6 +6383,7 @@
       "runFailedManyAny_many": "<b>{{count}} d'agents</b> n'ont pas pu continuer",
       "runFailedManyAny_other": "<b>{{count}} agents</b> n'ont pas pu continuer",
       "routinePaused": "Une routine de <b>{{name}}</b> a été mise en pause",
+      "routineScript": "Une routine de <b>{{name}}</b> est devenue une habitude",
       "routineStalled": "<b>{{name}}</b> attend l'ordinateur pour exécuter une routine",
       "agentUnreached": "Une routine n'a pas pu appeler <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> demande un profil de navigateur de plus pour <b>{{agent}}</b>",
@@ -10615,7 +10616,52 @@
     },
     "pausedRunningToast": "Routine en pause. L'exécution en cours s'est aussi arrêtée.",
     "deleteBodyRunning": "Elle ne s'exécute plus et quitte la liste, et l'exécution en cours s'arrête aussi. Les exécutions passées restent dans l'historique.",
-    "detailsHidden": "Seuls la personne qui l'a créée, le propriétaire de l'agent, les personnes qui peuvent modifier l'agent, les admins et les personnes de la conversation voient ceci."
+    "detailsHidden": "Seuls la personne qui l'a créée, le propriétaire de l'agent, les personnes qui peuvent modifier l'agent, les admins et les personnes de la conversation voient ceci.",
+    "script": {
+      "title": "Habitude",
+      "hint": "L’habitude exécute le code écrit par l’agent. Elle prend le relais après {{needed}} résultats identiques et peut consulter l’IA ou rendre la main à l’agent.",
+      "shadowTitle": "Habitude à l'essai",
+      "shadowLine": "L’habitude a obtenu le même résultat que {{name}} dans {{agreed}} exécutions sur {{needed}}",
+      "activeTitle": "Devenue une habitude",
+      "activeLine": "Depuis le {{date}}, elle en a terminé {{finished}} et en a confié {{escalated}} à {{name}}",
+      "activeLineAlone": "Depuis le {{date}}, elle en a terminé {{finished}}",
+      "activeLineHanded": "Depuis le {{date}}, elle en a confié {{escalated}} à {{name}}",
+      "activeLineSince": "Active depuis le {{date}}",
+      "retiredTitle": "De retour chez {{name}}",
+      "retired": {
+        "failing": "L'habitude a échoué, elle s'est donc arrêtée",
+        "disagreed": "L'habitude n'a pas fait une exécution comme {{name}}, elle s'est donc arrêtée",
+        "edited": "La routine a changé, l'habitude s'est donc arrêtée",
+        "agent_changed": "La routine a changé d'agent, l'habitude s'est donc arrêtée",
+        "replaced": "Une habitude plus récente a pris sa place",
+        "undone": "Quelqu'un l'a rendue à son agent",
+        "off": "Les habitudes ont été désactivées pour cette routine",
+        "other": "L'habitude s'est arrêtée"
+      },
+      "run": {
+        "alone": "Faite par habitude, sans IA",
+        "mixed": "Exécutée par l’habitude avec l’aide de l’IA",
+        "failed": "L'habitude a échoué et l'agent l'a faite",
+        "handed": "L'habitude l'a passée à l'agent",
+        "agreed": "L'habitude a tourné à côté de l'agent et a concordé",
+        "disagreed": "L'habitude a tourné à côté de l'agent et n'a pas concordé",
+        "tested": "L'habitude a tourné à côté de l'agent",
+        "testFailed": "L'habitude a échoué à côté de l'agent"
+      },
+      "see": "Voir son code",
+      "codeTitle": "Habitude de « {{name}} »",
+      "reads": "Lit : {{tools}}",
+      "undo": "Rendre à l'agent",
+      "undoTitle": "Rendre « {{name}} » à son agent ?",
+      "undoBody": "{{agent}} refait chaque exécution, avec l'IA, et n'en fait pas une habitude pendant 30 jours.",
+      "undone": "La routine est revenue à son agent.",
+      "stopTest": "Arrêter l'essai",
+      "stopTestTitle": "Arrêter l'essai de l'habitude de « {{name}} » ?",
+      "stopTestBody": "{{agent}} continue de faire chaque exécution, avec l'IA, et n'en fait pas une habitude pendant 30 jours.",
+      "testStopped": "Essai de l'habitude arrêté.",
+      "allow": "Peut devenir une habitude",
+      "allowLine": "Quand le travail se répète de la même façon, {{name}} peut écrire du code pour automatiser la routine."
+    }
   },
   "missions": {
     "chip": "Mission · {{done}} sur {{count}}",
@@ -20322,6 +20368,7 @@
     "change": {
       "mergedWithoutAsking": "A mergé dans {{repo}} sans demander",
       "accentChanged": "A changé la couleur d’accent de l’espace de travail",
+      "routineScriptUndone": "A rendu une routine à son agent",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "A approuvé une demande",

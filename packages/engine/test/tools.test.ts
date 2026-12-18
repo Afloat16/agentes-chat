@@ -137,6 +137,63 @@ describe("Tool Gateway", () => {
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(5);
   });
 
+  test("a script cannot invoke a read that has become a write since the tool listing", async () => {
+    f = await setup();
+    const ctx = { ...(await ctxOf(f)), byScript: true as const };
+    let called = 0;
+    let scope = "test:read";
+    const tool = (): ToolDefinition => ({
+      name: "current_orders",
+      description: "List orders",
+      scope,
+      inputSchema: { type: "object", properties: {} },
+      execute: async () => {
+        called++;
+        return { content: "orders" };
+      },
+    });
+    const gateway = createToolGateway({ sources: [{ name: "orders", tools: async () => [tool()] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope },
+      { connectionId: null, scope: "issues:write" },
+    ]);
+    expect((await gateway.granted(ctx)).map((t) => t.name)).toContain("current_orders");
+    const call = { name: "current_orders", toolUseId: "first", input: {} };
+    expect(await gateway.invoke(ctx, call)).toMatchObject({ output: { content: "orders" } });
+    scope = "issues:write";
+    expect(await gateway.invoke(ctx, { ...call, toolUseId: "second" })).toMatchObject({
+      output: { isError: true, content: "This tool is no longer a script read." },
+    });
+    expect(called).toBe(1);
+  });
+
+  test("a script cannot open an approval card for a read that now needs a person", async () => {
+    f = await setup();
+    const ctx = { ...(await ctxOf(f)), byScript: true as const };
+    const tool: ToolDefinition = {
+      name: "review_orders",
+      description: "Read orders",
+      scope: "test:read",
+      sensitive: true,
+      inputSchema: { type: "object", properties: {} },
+      execute: async () => {
+        throw new Error("The read must not run");
+      },
+    };
+    const gateway = createToolGateway({ sources: [{ name: "orders", tools: async () => [tool] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: tool.scope }]);
+    const result = await gateway.invoke(ctx, {
+      name: tool.name,
+      toolUseId: "needs-approval",
+      input: { why: "Read the current number of orders for the daily sales report." },
+    });
+    expect(result).toMatchObject({
+      type: "result",
+      output: { isError: true, content: "The read now needs approval." },
+    });
+    expect(await f.db.select().from(schema.approvals)).toHaveLength(0);
+  });
+
   test("a tool result arriving after a reset erased the run is discarded", async () => {
     f = await setup();
     const ctx = await ctxOf(f);

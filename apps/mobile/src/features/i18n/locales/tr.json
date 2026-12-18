@@ -938,6 +938,8 @@
       "admin_ask_connector": "{{names}}, {{service}} bağlamanı istiyor",
       "routine_paused_one": "Rutin duraklatıldı",
       "routine_paused_other": "Rutin duraklatıldı",
+      "routine_script_one": "Rutin alışkanlığa dönüştü",
+      "routine_script_other": "Rutinler alışkanlığa dönüştü",
       "routine_stalled_one": "Rutin bilgisayarı bekliyor",
       "routine_stalled_other": "Rutin bilgisayarı bekliyor",
       "agent_unreached_one": "Bir rutin bir ajana ulaşamadı",

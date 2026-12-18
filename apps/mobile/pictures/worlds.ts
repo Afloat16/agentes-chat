@@ -51,6 +51,7 @@ import { lineOf, lodiOffers, OPEN_PAGE_WHY, openPageOffer } from "../../web/stor
 import { OVERNIGHT, VISITED_YESTERDAY } from "../../web/stories/chat/overnight";
 import { stoppedReplies } from "../../web/stories/chat/stopped";
 import { lodiViews, VIEW_TASK_TITLE, viewTask } from "../../web/stories/chat/view-chips";
+import { SCRIPT_RUNS, SCRIPTED, scripted } from "../../web/stories/work/routine-script";
 import { codeSession, codeTerminals } from "../../web/test/code-session-fixture";
 import {
   ADA_ID,
@@ -380,6 +381,7 @@ export const FIXED = {
   skill: "skill-review",
   skillChange: "skill-review-change",
   routine: "routine-weekly",
+  scriptRoutine: "routine-script",
   event: "event-standup",
   mission: "mission-app",
   wikiPage: "wiki-onboarding",
@@ -1233,6 +1235,7 @@ async function workMade(api: ApiClient): Promise<Record<string, string | undefin
     [FIXED.skill]: review?.id,
     [FIXED.skillChange]: review?.changes?.[0]?.id,
     [FIXED.routine]: routines.find((r) => r.trigger.type === "schedule" && r.active)?.id,
+    [FIXED.scriptRoutine]: routines.find((r) => r.name === SCRIPTED)?.id,
     [FIXED.event]: range.events.find((e) => e.recurrence === "none" && e.participants.length > 2)?.id,
     [FIXED.mission]: mission.id,
     [FIXED.wikiPage]: pages.find((p) => p.slug === WIKI_SLUG)?.id,
@@ -1242,7 +1245,16 @@ async function workMade(api: ApiClient): Promise<Record<string, string | undefin
   };
 }
 
-const workWorld: World = { signedIn: true, state: work, prepare: workApi, made: workMade };
+const workWorld: World = {
+  signedIn: true,
+  state: work,
+  prepare: (api) => {
+    workApi(api);
+    // Today's Sentry errors runs as a script (ADR 0317): its screen says so, and its runs what the script did on each.
+    scripted({}, SCRIPT_RUNS)(api);
+  },
+  made: workMade,
+};
 
 /** A live file of each kind in the team's Drive (the fake's live server answers their sockets), as Ada wrote them. */
 async function liveMade(api: ApiClient): Promise<Record<string, string | undefined>> {

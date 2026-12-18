@@ -6377,6 +6377,7 @@
       "runFailedManyAny_many": "<b>{{count}} de agentes</b> no pudieron seguir",
       "runFailedManyAny_other": "<b>{{count}} agentes</b> no pudieron seguir",
       "routinePaused": "Se pausó una rutina de <b>{{name}}</b>",
+      "routineScript": "Una rutina de <b>{{name}}</b> se volvió un hábito",
       "routineStalled": "<b>{{name}}</b> espera la computadora para ejecutar una rutina",
       "agentUnreached": "Una rutina no pudo llamar a <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> pide un perfil de navegador más para <b>{{agent}}</b>",
@@ -10566,7 +10567,52 @@
     },
     "pausedRunningToast": "Rutina en pausa. La ejecución en curso también se detuvo.",
     "deleteBodyRunning": "Deja de ejecutarse y sale de la lista, y la ejecución en curso también se detiene. Las ejecuciones anteriores quedan en el historial.",
-    "detailsHidden": "Solo lo ven quien la creó, el responsable del agente, quien puede editar el agente, los admins y las personas de la conversación."
+    "detailsHidden": "Solo lo ven quien la creó, el responsable del agente, quien puede editar el agente, los admins y las personas de la conversación.",
+    "script": {
+      "title": "Hábito",
+      "hint": "El hábito ejecuta el código que escribió el agente. Se encarga de la rutina tras {{needed}} coincidencias y puede consultar a la IA o devolver la ejecución al agente.",
+      "shadowTitle": "Probando un hábito",
+      "shadowLine": "El hábito dio el mismo resultado que {{name}} en {{agreed}} de {{needed}} ejecuciones",
+      "activeTitle": "Se volvió un hábito",
+      "activeLine": "Desde el {{date}}, completó {{finished}} y pasó {{escalated}} a {{name}}",
+      "activeLineAlone": "Desde el {{date}}, completó {{finished}}",
+      "activeLineHanded": "Desde el {{date}}, pasó {{escalated}} a {{name}}",
+      "activeLineSince": "Activo desde el {{date}}",
+      "retiredTitle": "De vuelta con {{name}}",
+      "retired": {
+        "failing": "El hábito falló, así que se detuvo",
+        "disagreed": "El hábito no hizo una ejecución como {{name}}, así que se detuvo",
+        "edited": "La rutina cambió, así que el hábito se detuvo",
+        "agent_changed": "La rutina cambió de agente, así que el hábito se detuvo",
+        "replaced": "Un hábito más nuevo ocupó su lugar",
+        "undone": "Alguien la devolvió a su agente",
+        "off": "Se desactivaron los hábitos en esta rutina",
+        "other": "El hábito se detuvo"
+      },
+      "run": {
+        "alone": "Hecha por hábito, sin IA",
+        "mixed": "Hecha por el hábito con ayuda de la IA",
+        "failed": "El hábito falló y el agente la hizo",
+        "handed": "El hábito se la pasó al agente",
+        "agreed": "El hábito se ejecutó junto al agente y coincidió",
+        "disagreed": "El hábito se ejecutó junto al agente y no coincidió",
+        "tested": "El hábito se ejecutó junto al agente",
+        "testFailed": "El hábito falló junto al agente"
+      },
+      "see": "Ver su código",
+      "codeTitle": "Hábito de “{{name}}”",
+      "reads": "Lee: {{tools}}",
+      "undo": "Volver al agente",
+      "undoTitle": "¿Devolver “{{name}}” a su agente?",
+      "undoBody": "{{agent}} vuelve a hacer cada ejecución, con IA, y no crea ningún hábito durante 30 días.",
+      "undone": "La rutina volvió a su agente.",
+      "stopTest": "Detener la prueba",
+      "stopTestTitle": "¿Detener la prueba del hábito de “{{name}}”?",
+      "stopTestBody": "{{agent}} sigue haciendo cada ejecución, con IA, y no crea ningún hábito durante 30 días.",
+      "testStopped": "Prueba del hábito detenida.",
+      "allow": "Puede volverse un hábito",
+      "allowLine": "Cuando el trabajo se repite de la misma manera, {{name}} puede escribir código para automatizar la rutina."
+    }
   },
   "missions": {
     "chip": "Misión · {{done}} de {{count}}",
@@ -20247,6 +20293,7 @@
     "change": {
       "mergedWithoutAsking": "Hizo merge en {{repo}} sin preguntar",
       "accentChanged": "Cambió el color de acento del espacio de trabajo",
+      "routineScriptUndone": "Devolvió una rutina a su agente",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Aprobó una solicitud",

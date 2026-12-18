@@ -2229,6 +2229,12 @@
       "other": "Routine paused"
     }
   },
+  "activity.kind.routine_script": {
+    "value": {
+      "one": "Routine became a habit",
+      "other": "Routines became habits"
+    }
+  },
   "activity.kind.routine_stalled": {
     "value": {
       "one": "Routine waiting for the computer",

@@ -6635,6 +6635,7 @@
       "runFailedManyAny_many": "<b>{{count}} agentów</b>: nie udało się kontynuować",
       "runFailedManyAny_other": "<b>{{count}} agenta</b>: nie udało się kontynuować",
       "routinePaused": "Wstrzymano rutynę należącą do <b>{{name}}</b>",
+      "routineScript": "Rutyna należąca do <b>{{name}}</b> stała się nawykiem",
       "routineStalled": "<b>{{name}}</b> czeka na komputer, by uruchomić rutynę",
       "agentUnreached": "Rutyna nie mogła zawołać <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> prosi o kolejny profil przeglądarki dla <b>{{agent}}</b>",
@@ -10953,7 +10954,52 @@
     },
     "pausedRunningToast": "Rutyna wstrzymana. Trwające uruchomienie też zostało zatrzymane.",
     "deleteBodyRunning": "Przestanie działać i zniknie z listy, a trwające uruchomienie też się zatrzyma. Wcześniejsze uruchomienia zostaną w historii.",
-    "detailsHidden": "Widzą to tylko twórca, właściciel agenta, osoby, które mogą edytować agenta, administratorzy i osoby w rozmowie."
+    "detailsHidden": "Widzą to tylko twórca, właściciel agenta, osoby, które mogą edytować agenta, administratorzy i osoby w rozmowie.",
+    "script": {
+      "title": "Nawyk",
+      "hint": "Nawyk uruchamia kod napisany przez agenta. Po uzyskaniu {{needed}} zgodnych wyników przejmuje rutynę. Może skorzystać z pomocy AI lub oddać zadanie agentowi.",
+      "shadowTitle": "Testowanie nawyku",
+      "shadowLine": "Nawyk uzyskał ten sam wynik co {{name}} w {{agreed}} z {{needed}} uruchomień",
+      "activeTitle": "Stała się nawykiem",
+      "activeLine": "Od {{date}} nawyk zakończył {{finished}} i przekazał {{escalated}} agentowi {{name}}",
+      "activeLineAlone": "Od {{date}} nawyk zakończył {{finished}}",
+      "activeLineHanded": "Od {{date}} nawyk przekazał {{escalated}} agentowi {{name}}",
+      "activeLineSince": "Aktywny od {{date}}",
+      "retiredTitle": "Znów u agenta {{name}}",
+      "retired": {
+        "failing": "Nawyk zawiódł, więc został zatrzymany",
+        "disagreed": "Nawyk nie wykonał uruchomienia tak jak agent {{name}}, więc został zatrzymany",
+        "edited": "Rutyna się zmieniła, więc nawyk został zatrzymany",
+        "agent_changed": "Rutyna zmieniła agenta, więc nawyk został zatrzymany",
+        "replaced": "Jego miejsce zajął nowszy nawyk",
+        "undone": "Ktoś oddał ją agentowi",
+        "off": "Nawyki zostały wyłączone dla tej rutyny",
+        "other": "Nawyk został zatrzymany"
+      },
+      "run": {
+        "alone": "Wykonane z nawyku, bez AI",
+        "mixed": "Wykonane przez nawyk z pomocą AI",
+        "failed": "Nawyk zawiódł, więc wykonał je agent",
+        "handed": "Nawyk przekazał je agentowi",
+        "agreed": "Nawyk działał obok agenta i był zgodny",
+        "disagreed": "Nawyk działał obok agenta i nie był zgodny",
+        "tested": "Nawyk działał obok agenta",
+        "testFailed": "Nawyk zawiódł, działając obok agenta"
+      },
+      "see": "Zobacz jego kod",
+      "codeTitle": "Nawyk rutyny „{{name}}”",
+      "reads": "Odczytuje: {{tools}}",
+      "undo": "Oddaj agentowi",
+      "undoTitle": "Oddać „{{name}}” jej agentowi?",
+      "undoBody": "Agent {{agent}} znów wykonuje każde uruchomienie, z AI, i przez 30 dni nie tworzy nawyku.",
+      "undone": "Rutyna wróciła do agenta.",
+      "stopTest": "Zatrzymaj test",
+      "stopTestTitle": "Zatrzymać test nawyku rutyny „{{name}}”?",
+      "stopTestBody": "Agent {{agent}} dalej wykonuje każde uruchomienie, z AI, i przez 30 dni nie tworzy nawyku.",
+      "testStopped": "Test nawyku zatrzymany.",
+      "allow": "Może stać się nawykiem",
+      "allowLine": "Gdy praca powtarza się w ten sam sposób, {{name}} może napisać kod automatyzujący rutynę."
+    }
   },
   "missions": {
     "chip": "Misja · {{done}} z {{count}}",
@@ -20968,6 +21014,7 @@
     "change": {
       "mergedWithoutAsking": "Scalono w {{repo}} bez pytania",
       "accentChanged": "Zmieniono kolor akcentu przestrzeni roboczej",
+      "routineScriptUndone": "Oddano rutynę jej agentowi",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Zatwierdzono prośbę",

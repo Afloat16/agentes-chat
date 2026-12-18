@@ -630,8 +630,13 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // One in a code session's conversation (ADR 0215) opens the session on the Code page.
   if (s.codeSessionId) return { to: "/org/$orgId/code/$sessionId", params: { sessionId: s.codeSessionId } };
   // A routine that failed, paused or waits for its computer: the routine in Rotinas (its state and fix).
-  // What a routine found opens the agent's message in its conversation (below); without one, the routine.
-  if (ROUTINE_TROUBLE.has(n.kind) || (n.kind === "routine_finished" && !s.messageId && !s.threadId))
+  // What a routine found opens the agent's message in its conversation (below); without one, the routine. A routine
+  // that now runs as a script (ADR 0317) opens too, where its page says it with "Voltar ao agente".
+  if (
+    ROUTINE_TROUBLE.has(n.kind) ||
+    n.kind === "routine_script" ||
+    (n.kind === "routine_finished" && !s.messageId && !s.threadId)
+  )
     return s.routineId ? { to: "/org/$orgId/routines", search: { open: s.routineId } } : { to: "/org/$orgId/routines" };
   // An agent's answer or request in a DM opens the DM it was posted in, by its channel (that page opens the DM's own):
   // the agent that wrote it may not be the DM's, as with a delegated agent's report in the right hand's DM. One in a

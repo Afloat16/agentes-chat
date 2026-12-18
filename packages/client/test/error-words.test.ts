@@ -788,6 +788,9 @@ const PLAIN_LINE = new Set([
   "routine.action_always_asks",
   "routine.action_invalid",
   "routine.connector_hook",
+  // A routine's script (ADR 0317): the apps offer its code only where the routine's view carries its summary, which
+  // the server leaves out for whoever may not read the routine's instructions.
+  "routine.script_hidden",
   "routine.unknown_event",
   "routine.webhook_rate_limited",
   "schedule.invalid_count",

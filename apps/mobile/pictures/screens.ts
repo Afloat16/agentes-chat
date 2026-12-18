@@ -214,6 +214,7 @@ const WORK: Shot[] = [
   W("Work", "Who sees", "Wiki page", main("who-sees.tsx"), `/who-sees?slug=${WIKI_SLUG}`),
   W("Work", "Routines", "Loaded", main("routines/index.tsx"), "/routines"),
   W("Work", "Routine", "Weekly", main("routines/[id].tsx"), `/routines/${FIXED.routine}`),
+  W("Work", "Routine", "Runs as a script", main("routines/[id].tsx"), `/routines/${FIXED.scriptRoutine}`),
   W("Work", "New routine", "Blank", main("routines/new.tsx"), "/routines/new"),
   W("Work", "New routine", "Editing", main("routines/new.tsx"), `/routines/new?edit=${FIXED.routine}`),
   W("Work", "Routine time zone", "Loaded", main("routines/zone.tsx"), "/routines/zone"),

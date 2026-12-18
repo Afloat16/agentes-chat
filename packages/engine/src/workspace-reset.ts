@@ -248,6 +248,7 @@ export const RESET_ERASES = [
   "routine_hook_calls",
   "routine_hooks",
   "routine_runs",
+  "routine_scripts",
   "routines",
   "routing_decisions",
   "run_tool_tokens",
