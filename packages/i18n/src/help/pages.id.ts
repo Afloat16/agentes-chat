@@ -669,7 +669,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
               "Halaman atau layar yang sedang dipakai agen, termasuk tangkapan layar",
             ],
           },
-          "TypeSafe menjalankan Jev di Amerika Serikat dan tidak melatih modelnya dengan apa yang kamu kirim. TypeSafe menyimpan data selama dibutuhkan untuk menjalankan layanannya. Retensi nol tersedia di paket enterprise-nya.",
+          "TypeSafe menjalankan Jev di Amerika Serikat dan di wilayah lain tempatnya beroperasi, dan tidak melatih modelnya dengan apa yang kamu kirim. TypeSafe menyimpan data selama dibutuhkan untuk menjalankan layanannya. Retensi nol tersedia di paket enterprise-nya.",
           "Kebijakan privasi TypeSafe: https://typesafe.ai/legal/privacy-policy. Perjanjian pemrosesan datanya: https://typesafe.ai/legal/data-processing.",
           "Dengan kunci OpenRouter, permintaan yang sama lewat OpenRouter sebelum sampai ke TypeSafe, di bawah ketentuan OpenRouter dan pengaturan privasimu di sana: https://openrouter.ai/privacy.",
         ],

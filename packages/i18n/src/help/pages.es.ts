@@ -673,7 +673,7 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
               "La página o pantalla que usa un agente, capturas de pantalla incluidas",
             ],
           },
-          "TypeSafe ejecuta Jev en Estados Unidos y no entrena sus modelos con lo que envías. Guarda los datos mientras los necesite para prestar el servicio. Sus planes empresariales ofrecen retención cero.",
+          "TypeSafe ejecuta Jev en Estados Unidos y en otras regiones donde opera, y no entrena sus modelos con lo que envías. Guarda los datos mientras los necesite para prestar el servicio. Sus planes empresariales ofrecen retención cero.",
           "La política de privacidad de TypeSafe: https://typesafe.ai/legal/privacy-policy. Su acuerdo de tratamiento de datos: https://typesafe.ai/legal/data-processing.",
           "Con una clave de OpenRouter, las mismas solicitudes pasan por OpenRouter camino de TypeSafe, bajo los términos de OpenRouter y tu configuración de privacidad allí: https://openrouter.ai/privacy.",
         ],

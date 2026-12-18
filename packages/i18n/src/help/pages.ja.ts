@@ -669,7 +669,7 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
               "エージェントが使っているページや画面 (スクリーンショットを含む)",
             ],
           },
-          "TypeSafe は Jev を米国で運用しており、送信された内容をモデルの学習に使いません。データはサービスの運用に必要な期間だけ保持します。データを保持しないオプションは、エンタープライズプランで利用できます。",
+          "TypeSafe は Jev を米国および同社が事業を行うその他の地域で運用しており、送信された内容をモデルの学習に使いません。データはサービスの運用に必要な期間だけ保持します。データを保持しないオプションは、エンタープライズプランで利用できます。",
           "TypeSafe のプライバシーポリシー: https://typesafe.ai/legal/privacy-policy 。データ処理契約: https://typesafe.ai/legal/data-processing 。",
           "OpenRouter のキーを使う場合、同じリクエストが OpenRouter を経由して TypeSafe に届き、OpenRouter の規約とそこでのプライバシー設定が適用されます: https://openrouter.ai/privacy",
         ],

@@ -665,7 +665,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
               "에이전트가 쓰고 있는 페이지나 화면(스크린샷 포함)",
             ],
           },
-          "TypeSafe는 Jev를 미국에서 운영하고, 보낸 내용으로 모델을 학습시키지 않아요. 데이터는 서비스 운영에 필요한 기간만 보관해요. 엔터프라이즈 요금제에서는 데이터를 전혀 보관하지 않는 옵션도 있어요.",
+          "TypeSafe는 Jev를 미국 및 자사가 운영되는 기타 지역에서 운영하고, 보낸 내용으로 모델을 학습시키지 않아요. 데이터는 서비스 운영에 필요한 기간만 보관해요. 엔터프라이즈 요금제에서는 데이터를 전혀 보관하지 않는 옵션도 있어요.",
           "TypeSafe 개인정보처리방침: https://typesafe.ai/legal/privacy-policy. 데이터 처리 계약: https://typesafe.ai/legal/data-processing.",
           "OpenRouter 키를 쓰면 같은 요청이 OpenRouter를 거쳐 TypeSafe로 가고, OpenRouter의 약관과 그곳의 개인정보 설정을 따라요: https://openrouter.ai/privacy.",
         ],
