@@ -176,13 +176,15 @@ describe("calls in a conversation", () => {
     expect(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Parar de falar" })).toBeTruthy();
   });
 
-  test("away from the call the sidebar has no call panel of its own: the small window carries the call", async () => {
+  test("away from the call: the sidebar's foot keeps the call's card (its state and Leave) and the small window shows it", async () => {
     await open(withCall(seedState()));
     await click(screen().getByRole("button", { name: "Entrar" }));
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
     await click(within(nav).getByRole("link", { name: /general/ }));
-    expect(within(nav).queryByRole("region", { name: "Na chamada" })).toBeNull();
-    expect(within(nav).queryByRole("button", { name: "Sair" })).toBeNull();
+    const card = within(nav).getByRole("region", { name: "Na chamada" });
+    expect(card.closest(".sidebar__foot")).not.toBeNull();
+    expect(within(card).getByRole("status").textContent).toBe("Conectado");
+    expect(within(card).getByRole("button", { name: "Sair" })).toBeTruthy();
     expect(document.querySelector(".call-mini")).toBeTruthy();
   });
 
@@ -1093,9 +1095,10 @@ describe("a dropped call", () => {
     const played: SoundName[] = [];
     setSoundPlayer((name) => played.push(name));
     try {
-      const state = withCall(seedState(), {
+      const media: FakeRoom = {
         captions: [{ id: "k1", speaker: `a:${ADA_ID}`, text: "O deploy falhou.", final: true, lang: "pt" }],
-      });
+      };
+      const state = withCall(seedState(), media);
       await open(state);
       await click(screen().getByRole("button", { name: "Entrar" }));
       await click(within(stage()).getByRole("button", { name: "Silenciar" }));
@@ -1120,6 +1123,8 @@ describe("a dropped call", () => {
       expect(stage().textContent).not.toContain("Reconectando");
       for (const tile of tiles()) expect(tile.hasAttribute("data-dropped")).toBe(false);
       expect(within(stage()).getByRole("button", { name: "Silenciar" }).getAttribute("aria-pressed")).toBe("true");
+      // The new room is told the microphone is off too: a fresh connection may open it.
+      expect(media.mics).toEqual([true, false, false]);
       expect(within(stage()).getByRole("region", { name: "Legendas" }).textContent).toContain("O deploy falhou.");
       expect(played.at(-1)).toBe("reconnected");
       expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);

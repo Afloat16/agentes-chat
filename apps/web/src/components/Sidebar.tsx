@@ -128,7 +128,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { useCallState } from "@/calls/CallProvider";
 import { InCallLine, useInCallLine } from "@/calls/presence";
+import { VoiceConnectionPanel, VoiceToggles } from "@/calls/VoicePanel";
 import { VoiceRoster } from "@/calls/VoiceRoster";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { useArrived } from "@/hooks/useArrived";
@@ -980,6 +982,25 @@ export const Sidebar = memo(function Sidebar() {
     tiles.at(to === -1 ? tiles.length - 1 : Math.min(to, tiles.length - 1))?.focus();
   };
 
+  // No foot in a personal workspace (ADR 0159): the person, the bell and the collapse are on top. A team's is the voice
+  // panel: the call while in one, then the person with their microphone, their sound and Settings (the column's gear
+  // only on the rail).
+  const foot = (
+    <div className="sidebar__foot">
+      <SidebarHorizon working={working} total={dir.agents.length} />
+      {!rail && <VoiceConnectionPanel />}
+      <div className="sidebar__me">
+        <AccountMenu rail={rail} />
+        {!rail && (
+          <div className="sidebar__voice-row">
+            <VoiceToggles />
+            <SettingsEntry inline />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   const main = (
     <>
       <div className="sidebar__top">
@@ -1031,22 +1052,20 @@ export const Sidebar = memo(function Sidebar() {
       <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />
       <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
 
-      {/* A personal workspace's Settings, a gear on a line of its own at the bottom; on the rail, the person's menu has
-          them. Chat with us and Send feedback are in the person's menu. */}
+      {/* A personal workspace's Settings, a gear on a line of its own at the bottom, after the microphone and the sound
+          (and over them, the call while in one); on the rail, the person's menu has them. Chat with us and Send
+          feedback are in the person's menu. */}
       {!rail && personal && (
         <div className="sidebar__gearline">
-          <SettingsEntry inline />
-        </div>
-      )}
-      {/* No foot in a personal workspace (ADR 0159): the person, the bell and the collapse are on top. */}
-      {!personal && (
-        <div className="sidebar__foot">
-          <SidebarHorizon working={working} total={dir.agents.length} />
-          <div className="sidebar__me">
-            <AccountMenu rail={rail} />
+          <VoiceConnectionPanel />
+          <div className="sidebar__voice-row">
+            <VoiceToggles />
+            <SettingsEntry inline />
           </div>
         </div>
       )}
+      {/* The rail's foot stays in the list's column; the full sidebar's spans the tool column too (below). */}
+      {!personal && rail && foot}
     </>
   );
 
@@ -1094,10 +1113,11 @@ export const Sidebar = memo(function Sidebar() {
             {railList}
             <span className="sidebar__col-gap" />
             <AgoraButton className="sidebar__agora" align="end" />
-            <SettingsEntry />
+            {rail && <SettingsEntry />}
             <Button {...collapseProps} className="sidebar__collapse" />
           </div>
           <div className="sidebar__main">{main}</div>
+          {!rail && foot}
         </>
       )}
       {!rail && !compact && !float && <SidebarGrip personal={personal} />}
@@ -2476,10 +2496,12 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
   const presence = shown?.presence ?? null;
   const presenceWord = presence ? t(`presence.${presence}`) : undefined;
   const availability = picked ?? availabilityOf(shown?.presence);
-  const line = shown?.status ? personLine(shown.status) : null;
+  // In a call, the foot says so under your name instead of your line, as long as it lasts.
+  const inCall = useCallState((s) => s.status === "connected" || s.status === "reconnecting") && !personal;
+  const line = shown?.status && !inCall ? personLine(shown.status) : null;
   // Under your name: your line, or how you appear (Disponível, Ocupado, Ausente, Oculto) when you wrote none, as the
   // members column says it (`presenceLine`, ADR 0084).
-  const lineWord = presence ? presenceLine(t, presence) : undefined;
+  const lineWord = inCall ? t("call.voice.status") : presence ? presenceLine(t, presence) : undefined;
   const who = [me.user.name, line?.text ?? lineWord].filter(Boolean).join(" · ");
   const under = Boolean(line || lineWord);
 

@@ -26596,6 +26596,28 @@
     "stage": "Het gesprek",
     "connecting": "Verbinden",
     "reconnecting": "Opnieuw verbinden",
+    "voice": {
+      "connected": "Verbonden",
+      "connecting": "Verbinden…",
+      "status": "In een gesprek",
+      "deafen": "Dempen wat je hoort",
+      "undeafen": "Het gesprek weer horen",
+      "micOptions": "Microfoonopties",
+      "soundOptions": "Geluidsopties",
+      "input": "Invoerapparaat",
+      "output": "Uitvoerapparaat",
+      "systemDefault": "Systeemstandaard",
+      "micN": "Microfoon {{n}}",
+      "speakerN": "Luidspreker {{n}}",
+      "outputSystemOnly": "Deze browser speelt gesprekken af via de eigen luidspreker van de computer.",
+      "deviceFailed": "Dat apparaat is niet gestart. Het gesprek blijft op het vorige.",
+      "camera": "Camera",
+      "quality": {
+        "good": "Goede verbinding, {{ms}} ms heen en terug",
+        "fair": "Trage verbinding, {{ms}} ms heen en terug",
+        "poor": "Slechte verbinding, {{ms}} ms heen en terug"
+      }
+    },
     "drop": {
       "title": "Opnieuw verbinden…",
       "body": "Je komt terug waar je was.",

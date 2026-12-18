@@ -26333,6 +26333,28 @@
     "stage": "Arama",
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
+    "voice": {
+      "connected": "Bağlandı",
+      "connecting": "Bağlanıyor…",
+      "status": "Aramada",
+      "deafen": "Duyduklarını sessize al",
+      "undeafen": "Aramayı yeniden duy",
+      "micOptions": "Mikrofon seçenekleri",
+      "soundOptions": "Ses seçenekleri",
+      "input": "Giriş aygıtı",
+      "output": "Çıkış aygıtı",
+      "systemDefault": "Sistem varsayılanı",
+      "micN": "Mikrofon {{n}}",
+      "speakerN": "Hoparlör {{n}}",
+      "outputSystemOnly": "Bu tarayıcı aramaları bilgisayarın kendi hoparlöründen çalar.",
+      "deviceFailed": "O aygıt başlamadı. Arama öncekinde devam ediyor.",
+      "camera": "Kamera",
+      "quality": {
+        "good": "İyi bağlantı, {{ms}} ms gidiş dönüş",
+        "fair": "Yavaş bağlantı, {{ms}} ms gidiş dönüş",
+        "poor": "Zayıf bağlantı, {{ms}} ms gidiş dönüş"
+      }
+    },
     "drop": {
       "title": "Yeniden bağlanılıyor…",
       "body": "Kaldığınız yerden devam edeceksiniz.",

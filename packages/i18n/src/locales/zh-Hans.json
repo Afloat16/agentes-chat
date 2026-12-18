@@ -25815,6 +25815,28 @@
     "stage": "通话",
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
+    "voice": {
+      "connected": "已连接",
+      "connecting": "正在连接…",
+      "status": "通话中",
+      "deafen": "静音你听到的声音",
+      "undeafen": "重新听到通话",
+      "micOptions": "麦克风选项",
+      "soundOptions": "声音选项",
+      "input": "输入设备",
+      "output": "输出设备",
+      "systemDefault": "系统默认",
+      "micN": "麦克风 {{n}}",
+      "speakerN": "扬声器 {{n}}",
+      "outputSystemOnly": "此浏览器通过电脑自带的扬声器播放通话。",
+      "deviceFailed": "该设备未能启动。通话仍使用之前的设备。",
+      "camera": "摄像头",
+      "quality": {
+        "good": "连接良好，往返 {{ms}} 毫秒",
+        "fair": "连接较慢，往返 {{ms}} 毫秒",
+        "poor": "连接较差，往返 {{ms}} 毫秒"
+      }
+    },
     "drop": {
       "title": "正在重新连接…",
       "body": "你会回到刚才的位置。",

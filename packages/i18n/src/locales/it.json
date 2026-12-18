@@ -27272,6 +27272,28 @@
     "stage": "La chiamata",
     "connecting": "Connessione",
     "reconnecting": "Riconnessione",
+    "voice": {
+      "connected": "Connesso",
+      "connecting": "Connessione…",
+      "status": "In chiamata",
+      "deafen": "Silenzia ciò che senti",
+      "undeafen": "Senti di nuovo la chiamata",
+      "micOptions": "Opzioni del microfono",
+      "soundOptions": "Opzioni audio",
+      "input": "Dispositivo di ingresso",
+      "output": "Dispositivo di uscita",
+      "systemDefault": "Predefinito di sistema",
+      "micN": "Microfono {{n}}",
+      "speakerN": "Altoparlante {{n}}",
+      "outputSystemOnly": "Questo browser riproduce le chiamate dall'altoparlante del computer.",
+      "deviceFailed": "Quel dispositivo non si è avviato. La chiamata resta su quello di prima.",
+      "camera": "Fotocamera",
+      "quality": {
+        "good": "Connessione buona, {{ms}} ms di andata e ritorno",
+        "fair": "Connessione lenta, {{ms}} ms di andata e ritorno",
+        "poor": "Connessione scarsa, {{ms}} ms di andata e ritorno"
+      }
+    },
     "drop": {
       "title": "Riconnessione…",
       "body": "Tornerai dove eri rimasto.",

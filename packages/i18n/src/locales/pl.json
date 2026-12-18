@@ -27984,6 +27984,28 @@
     "stage": "Rozmowa",
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
+    "voice": {
+      "connected": "Połączono",
+      "connecting": "Łączenie…",
+      "status": "W rozmowie",
+      "deafen": "Wycisz to, co słyszysz",
+      "undeafen": "Słuchaj rozmowy znowu",
+      "micOptions": "Opcje mikrofonu",
+      "soundOptions": "Opcje dźwięku",
+      "input": "Urządzenie wejściowe",
+      "output": "Urządzenie wyjściowe",
+      "systemDefault": "Domyślne systemu",
+      "micN": "Mikrofon {{n}}",
+      "speakerN": "Głośnik {{n}}",
+      "outputSystemOnly": "Ta przeglądarka odtwarza rozmowy przez głośnik komputera.",
+      "deviceFailed": "To urządzenie się nie uruchomiło. Rozmowa zostaje na poprzednim.",
+      "camera": "Kamera",
+      "quality": {
+        "good": "Dobre połączenie, {{ms}} ms w obie strony",
+        "fair": "Wolne połączenie, {{ms}} ms w obie strony",
+        "poor": "Słabe połączenie, {{ms}} ms w obie strony"
+      }
+    },
     "drop": {
       "title": "Ponowne łączenie…",
       "body": "Wrócisz tam, gdzie skończyłeś.",

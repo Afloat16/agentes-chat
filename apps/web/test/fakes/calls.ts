@@ -52,6 +52,12 @@ export interface FakeRoom {
   walks?: Record<string, { to: string; ago: number }>;
   /** Agents someone stopped from speaking. */
   quiet?: string[];
+  /** Each turn of my microphone the app asked for, in order (filled in by the fake). */
+  mics?: boolean[];
+  /** Each device the app moved to, in order (filled in by the fake). */
+  devices?: string[];
+  /** The connection's round trip (ms); 42 when left out. */
+  rtt?: number;
   /** Who speaks now, said once the room is up (my own identity too): for the small window and my caption line. */
   speakingLater?: string[];
   /**
@@ -336,7 +342,13 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
     const volumes: Record<string, number> = {};
     fakeVolumes.set(api, volumes);
     return {
-      setMic: async () => {},
+      setMic: async (on) => {
+        room.mics = [...(room.mics ?? []), on];
+      },
+      setDevice: async (kind, id) => {
+        room.devices = [...(room.devices ?? []), `${kind}:${id ?? "system"}`];
+      },
+      rtt: async () => room.rtt ?? 42,
       // Mirrors the room: a camera turning on with a background this browser can't run comes on plain, said once.
       setCamera: async (next) => {
         if (next && room.backgroundFails && savedBackground().kind !== "off") on.backgroundFailed();

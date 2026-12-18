@@ -64365,6 +64365,60 @@
   "call.reconnecting": {
     "value": "Reconnecting"
   },
+  "call.voice.connected": {
+    "value": "Connected"
+  },
+  "call.voice.connecting": {
+    "value": "Connecting…"
+  },
+  "call.voice.status": {
+    "value": "In a call"
+  },
+  "call.voice.deafen": {
+    "value": "Mute what you hear"
+  },
+  "call.voice.undeafen": {
+    "value": "Hear the call again"
+  },
+  "call.voice.micOptions": {
+    "value": "Microphone options"
+  },
+  "call.voice.soundOptions": {
+    "value": "Sound options"
+  },
+  "call.voice.input": {
+    "value": "Input device"
+  },
+  "call.voice.output": {
+    "value": "Output device"
+  },
+  "call.voice.systemDefault": {
+    "value": "System default"
+  },
+  "call.voice.micN": {
+    "value": "Microphone {{n}}"
+  },
+  "call.voice.speakerN": {
+    "value": "Speaker {{n}}"
+  },
+  "call.voice.outputSystemOnly": {
+    "value": "This browser plays calls through the computer's own speaker."
+  },
+  "call.voice.deviceFailed": {
+    "value": "That device didn't start. The call stays on the one before."
+  },
+  "call.voice.camera": {
+    "value": "Camera"
+  },
+  "call.voice.quality.good": {
+    "value": "Good connection, {{ms}} ms round trip"
+  },
+  "call.voice.quality.fair": {
+    "value": "Slow connection, {{ms}} ms round trip"
+  },
+  "call.voice.quality.poor": {
+    "value": "Poor connection, {{ms}} ms round trip"
+  },
   "call.drop.title": {
     "value": "Reconnecting…"
   },

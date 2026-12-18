@@ -25622,6 +25622,28 @@
     "stage": "통화",
     "connecting": "연결 중",
     "reconnecting": "다시 연결 중",
+    "voice": {
+      "connected": "연결됨",
+      "connecting": "연결 중…",
+      "status": "통화 중",
+      "deafen": "들리는 소리 음소거",
+      "undeafen": "통화 다시 듣기",
+      "micOptions": "마이크 옵션",
+      "soundOptions": "소리 옵션",
+      "input": "입력 장치",
+      "output": "출력 장치",
+      "systemDefault": "시스템 기본값",
+      "micN": "마이크 {{n}}",
+      "speakerN": "스피커 {{n}}",
+      "outputSystemOnly": "이 브라우저는 컴퓨터 자체 스피커로 통화를 재생합니다.",
+      "deviceFailed": "그 장치가 시작되지 않았어요. 통화는 이전 장치로 계속됩니다.",
+      "camera": "카메라",
+      "quality": {
+        "good": "연결 좋음, 왕복 {{ms}}ms",
+        "fair": "연결 느림, 왕복 {{ms}}ms",
+        "poor": "연결 나쁨, 왕복 {{ms}}ms"
+      }
+    },
     "drop": {
       "title": "다시 연결하는 중…",
       "body": "있던 곳으로 다시 돌아갑니다.",

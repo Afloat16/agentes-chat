@@ -17377,6 +17377,149 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   }
 }
 
+/* The voice panel's toggles (VoiceToggle): the toggle and its chevron, one plate in two halves, the chevron narrow.
+   Off (muted, deafened), both halves keep the danger tint, a state and not a hover. */
+.ac-voice-toggle {
+  flex: none;
+  display: flex;
+  border-radius: var(--control-r-sm);
+}
+.ac-voice-toggle > .ac-btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.ac-voice-toggle > .ac-voice-toggle__more.ac-btn {
+  width: calc(var(--control-h-sm) - var(--space-4));
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--ink-muted);
+}
+.ac-voice-toggle > .ac-voice-toggle__more .ac-icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+.ac-voice-toggle[data-off] {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.ac-voice-toggle[data-off] > .ac-btn {
+  color: var(--danger);
+}
+.ac-voice-toggle[data-off] > .ac-btn[aria-pressed="true"] {
+  background: none;
+}
+.ac-voice-toggle[data-off] > .ac-btn:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+/* The call over the voice panel (VoiceConnection): the bars and the state, where (pressed, it opens the call) and
+   Leave on one line; the person's own buttons in a row under it, sharing its width. */
+.ac-voice-conn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ac-voice-conn--card {
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--e1);
+}
+/* The bars' tile beside two lines (`.ac-faceline`): the state's capitals start at its top; Leave centres on both. */
+.ac-voice-conn__head {
+  gap: var(--space-2);
+}
+.ac-voice-conn__signal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border-radius: var(--control-r-sm);
+  background: var(--plate);
+  color: var(--ink-muted);
+}
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal {
+  color: var(--ok);
+}
+.ac-voice-conn__signal[data-quality="fair"] {
+  color: var(--warn);
+}
+.ac-voice-conn__signal[data-quality="poor"] {
+  color: var(--danger);
+}
+/* The bars the connection doesn't reach, faint; none lit before it is measured or while it isn't up. */
+.ac-voice-conn__signal :is(.ac-signal__1, .ac-signal__2, .ac-signal__3) {
+  opacity: 0.3;
+}
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="good"] path,
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="fair"] :is(.ac-signal__1, .ac-signal__2),
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="poor"] .ac-signal__1 {
+  opacity: 1;
+}
+.ac-voice-conn__words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ac-voice-conn__state {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--warn);
+}
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__state {
+  color: var(--ok);
+}
+.ac-voice-conn[data-state="lost"] .ac-voice-conn__state {
+  color: var(--danger);
+}
+/* The call's place, wrapped whole when long (a channel's name can be one long word): it opens the call, underlined on
+   hover as a link is. */
+.ac-voice-conn__place {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ac-voice-conn__place:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+.ac-voice-conn__leave.ac-btn {
+  flex: none;
+  align-self: center;
+  color: var(--danger);
+}
+.ac-voice-conn__acts {
+  display: flex;
+  gap: var(--space-2);
+}
+/* Each on its plate, as wide as the row shares: a lone icon floating in the card reads as no button. */
+.ac-voice-conn__acts > .ac-btn {
+  flex: 1;
+  width: auto;
+  background: var(--plate);
+}
+.ac-voice-conn__acts > .ac-btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ink) 8%, var(--plate));
+}
+.ac-voice-conn__acts > .ac-btn[aria-pressed="true"] {
+  color: var(--ok);
+}
+
 /* The call's bar (CallControls): its start (the time), the toggles in the middle, leave at the end. Narrow, invite and
    leave keep only their icons, and under 400 the time goes. */
 .ac-call-controls {

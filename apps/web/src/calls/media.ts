@@ -1,4 +1,5 @@
 import type { CallJoin, MediaRequest, MediaResponse } from "@agenteschat/client";
+import { CALL_AUDIO_KEY, type CallAudio, callAudioOf } from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
@@ -56,6 +57,10 @@ export interface CallMedia {
   setVolume(identity: string, volume: number): void;
   /** Raises or lowers my hand for everyone in the call. */
   setHand(up: boolean): Promise<void>;
+  /** Moves my voice to another microphone, or everyone's to another speaker (null: the system's). */
+  setDevice?(kind: "audioinput" | "audiooutput", deviceId: string | null): Promise<void>;
+  /** The connection's round trip now (ms), or null before one is measured. */
+  rtt?(): Promise<number | null>;
   disconnect(): void;
 }
 
@@ -154,3 +159,24 @@ export const cameraSupported = () =>
 /** A browser that can cut a person out of their camera (WebGL 2 for the segmentation). */
 export const backgroundsSupported = () =>
   typeof window !== "undefined" && typeof window.WebGL2RenderingContext === "function";
+
+/** What this device joins calls with and hears them through (`call-audio.ts`). */
+export function savedAudio(): CallAudio {
+  try {
+    return callAudioOf(localStorage.getItem(CALL_AUDIO_KEY));
+  } catch {
+    return callAudioOf(null);
+  }
+}
+
+export function saveAudio(audio: CallAudio) {
+  try {
+    localStorage.setItem(CALL_AUDIO_KEY, JSON.stringify(audio));
+  } catch {
+    // A browser that keeps nothing: this tab still has it.
+  }
+}
+
+/** A browser that can play a call on a speaker other than the system's. */
+export const outputPickSupported = () =>
+  typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;

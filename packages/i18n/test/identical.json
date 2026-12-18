@@ -2298,6 +2298,7 @@
       "usageOverview.bar.hoursMinutes"
     ],
     "nl": [
+      "call.voice.camera",
       "call.camera.device",
       "call.camera.numbered",
       "connectors.store.apps",

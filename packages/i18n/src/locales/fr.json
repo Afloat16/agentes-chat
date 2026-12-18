@@ -27252,6 +27252,28 @@
     "stage": "L'appel",
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
+    "voice": {
+      "connected": "Connecté",
+      "connecting": "Connexion…",
+      "status": "En appel",
+      "deafen": "Couper ce que vous entendez",
+      "undeafen": "Réentendre l'appel",
+      "micOptions": "Options du micro",
+      "soundOptions": "Options du son",
+      "input": "Périphérique d'entrée",
+      "output": "Périphérique de sortie",
+      "systemDefault": "Par défaut du système",
+      "micN": "Micro {{n}}",
+      "speakerN": "Haut-parleur {{n}}",
+      "outputSystemOnly": "Ce navigateur joue les appels sur le haut-parleur de l'ordinateur.",
+      "deviceFailed": "Cet appareil n'a pas démarré. L'appel reste sur le précédent.",
+      "camera": "Caméra",
+      "quality": {
+        "good": "Bonne connexion, {{ms}} ms aller-retour",
+        "fair": "Connexion lente, {{ms}} ms aller-retour",
+        "poor": "Mauvaise connexion, {{ms}} ms aller-retour"
+      }
+    },
     "drop": {
       "title": "Reconnexion…",
       "body": "Vous reprendrez là où vous en étiez.",

@@ -28505,6 +28505,44 @@ export const en = {
     stage: "The call",
     connecting: "Connecting",
     reconnecting: "Reconnecting",
+    /** The voice panel at the sidebar's foot (VoicePanel.tsx): the person's microphone and sound, and the call over them. */
+    voice: {
+      /** The call's state over the panel, green once it is up. */
+      connected: "Connected",
+      connecting: "Connecting…",
+      /** Under the person's name while they are in a call, in place of their status. */
+      status: "In a call",
+      /** The headphones toggle: silences every voice in the call on this device, and the microphone with them. */
+      deafen: "Mute what you hear",
+      /** The phone's More list while deafened: the call's voices back on. */
+      undeafen: "Hear the call again",
+      /** The chevron beside the microphone, which opens its devices. */
+      micOptions: "Microphone options",
+      /** The chevron beside the headphones, which opens the speakers. */
+      soundOptions: "Sound options",
+      /** The heading over the microphones. */
+      input: "Input device",
+      /** The heading over the speakers. */
+      output: "Output device",
+      /** The first choice in both lists: whatever the computer itself uses. */
+      systemDefault: "System default",
+      /** A microphone the browser doesn't name yet. */
+      micN: "Microphone {{n}}",
+      /** A speaker the browser doesn't name yet. */
+      speakerN: "Speaker {{n}}",
+      /** Under the speakers, in a browser that can't pick one. */
+      outputSystemOnly: "This browser plays calls through the computer's own speaker.",
+      /** A device picked that couldn't start. */
+      deviceFailed: "That device didn't start. The call stays on the one before.",
+      /** The camera toggle in the panel (pressed while it is on). */
+      camera: "Camera",
+      /** The connection bars' tip: how the connection is and its round trip, in milliseconds. */
+      quality: {
+        good: "Good connection, {{ms}} ms round trip",
+        fair: "Slow connection, {{ms}} ms round trip",
+        poor: "Poor connection, {{ms}} ms round trip",
+      },
+    },
     /** This device's connection to the call dropped: it comes back by itself, then asks after 2 minutes. */
     drop: {
       title: "Reconnecting…",

@@ -27101,6 +27101,28 @@
     "stage": "La llamada",
     "connecting": "Conectando",
     "reconnecting": "Reconectando",
+    "voice": {
+      "connected": "Conectado",
+      "connecting": "Conectando…",
+      "status": "En una llamada",
+      "deafen": "Silenciar lo que oyes",
+      "undeafen": "Volver a oír la llamada",
+      "micOptions": "Opciones del micrófono",
+      "soundOptions": "Opciones de sonido",
+      "input": "Dispositivo de entrada",
+      "output": "Dispositivo de salida",
+      "systemDefault": "Predeterminado del sistema",
+      "micN": "Micrófono {{n}}",
+      "speakerN": "Altavoz {{n}}",
+      "outputSystemOnly": "Este navegador reproduce las llamadas por el altavoz del propio equipo.",
+      "deviceFailed": "Ese dispositivo no se inició. La llamada sigue en el anterior.",
+      "camera": "Cámara",
+      "quality": {
+        "good": "Buena conexión, {{ms}} ms de ida y vuelta",
+        "fair": "Conexión lenta, {{ms}} ms de ida y vuelta",
+        "poor": "Mala conexión, {{ms}} ms de ida y vuelta"
+      }
+    },
     "drop": {
       "title": "Reconectando…",
       "body": "Volverás a donde estabas.",

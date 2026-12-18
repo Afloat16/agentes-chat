@@ -25734,6 +25734,28 @@
     "stage": "Panggilan",
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
+    "voice": {
+      "connected": "Terhubung",
+      "connecting": "Menghubungkan…",
+      "status": "Dalam panggilan",
+      "deafen": "Bisukan yang kamu dengar",
+      "undeafen": "Dengar panggilan lagi",
+      "micOptions": "Opsi mikrofon",
+      "soundOptions": "Opsi suara",
+      "input": "Perangkat input",
+      "output": "Perangkat output",
+      "systemDefault": "Bawaan sistem",
+      "micN": "Mikrofon {{n}}",
+      "speakerN": "Pengeras suara {{n}}",
+      "outputSystemOnly": "Browser ini memutar panggilan lewat speaker komputer sendiri.",
+      "deviceFailed": "Perangkat itu tidak menyala. Panggilan tetap di perangkat sebelumnya.",
+      "camera": "Kamera",
+      "quality": {
+        "good": "Koneksi bagus, pulang-pergi {{ms}} md",
+        "fair": "Koneksi lambat, pulang-pergi {{ms}} md",
+        "poor": "Koneksi buruk, pulang-pergi {{ms}} md"
+      }
+    },
     "drop": {
       "title": "Menyambungkan ulang…",
       "body": "Anda akan kembali ke posisi semula.",

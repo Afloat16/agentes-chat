@@ -407,11 +407,17 @@ export const callDropOf = (status: string): "trying" | "lost" | undefined =>
   status === "reconnecting" ? "trying" : status === "lost" ? "lost" : undefined;
 
 /**
- * What the line over the tabs and the stage's title say instead of the clock: a dropped call never reads as one going
- * on as usual. The words' key, or null for the clock.
+ * What the line over the tabs says instead of the clock: a call still joining or dropped never reads as one going on as
+ * usual. The words' key, or null for the clock.
  */
-export const callDropWords = (status: string): "call.drop.title" | "call.drop.lost" | null =>
-  status === "reconnecting" ? "call.drop.title" : status === "lost" ? "call.drop.lost" : null;
+export const callDropWords = (status: string): "call.voice.connecting" | "call.drop.title" | "call.drop.lost" | null =>
+  status === "connecting"
+    ? "call.voice.connecting"
+    : status === "reconnecting"
+      ? "call.drop.title"
+      : status === "lost"
+        ? "call.drop.lost"
+        : null;
 
 /** Minutes a call lasted, at least one. */
 export const callMinutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));

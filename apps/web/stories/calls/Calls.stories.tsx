@@ -1,4 +1,5 @@
 import type { CallRecapCard, CallRecordingCard, CallView, Message } from "@agenteschat/client";
+import { CALL_AUDIO_KEY } from "@agenteschat/client/lib/call-audio";
 import { RECORD_CONFIRMED_KEY } from "@agenteschat/client/lib/call-store";
 import {
   agentClientId,
@@ -40,6 +41,7 @@ const meta = {
         "calls/CameraPanel.tsx",
         "calls/CallButton.tsx",
         "calls/presence.tsx",
+        "calls/VoicePanel.tsx",
       ],
     },
   },
@@ -1122,4 +1124,58 @@ export const RecapRecorded: StoryObj = screen(ENG, {
     return s;
   },
   play: recapShown,
+});
+
+/**
+ * The voice panel at the sidebar's foot, out of a call: the person, then the microphone (muted here, in red) and the
+ * sound, each with its chevron, then Settings. On a phone, with the drawer open.
+ */
+export const VoicePanel: StoryObj = screen(ENG, {
+  state: (s) => {
+    localStorage.setItem(CALL_AUDIO_KEY, JSON.stringify({ mic: false }));
+    return standup()(s);
+  },
+  play: openNav,
+});
+
+/** In the call, the microphone's chevron: its devices, the system's first. */
+export const VoicePanelDevices: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await joinWithDrawer();
+    await openMenu("Microphone options");
+  },
+});
+
+/** Joining: Connecting… over the person, its bars unlit, the camera and the screen waiting. */
+export const VoicePanelConnecting: StoryObj = screen(ENG, {
+  state: standup({ hang: true }),
+  play: joinWithDrawer,
+});
+
+/** In the call: Connected with three bars (42 ms round trip), the channel's name that opens it, Leave, the camera and the
+ * screen; "In a call" under the person's name. */
+export const VoicePanelConnected: StoryObj = screen(ENG, {
+  state: standup(speaking),
+  play: joinWithDrawer,
+});
+
+/** Deafened in the call: the headphones and the microphone struck through in red; a slow connection's two bars. */
+export const VoicePanelDeafened: StoryObj = screen(ENG, {
+  state: standup({ ...speaking, rtt: 220 }),
+  play: async () => {
+    await joinWithDrawer();
+    await press("Mute what you hear");
+  },
+});
+
+/** Worst case: a long name beside the controls (cut, said whole in its tip) and a long channel name, wrapped in the call's card. */
+export const VoicePanelLongNames: StoryObj = screen(ENG, {
+  state: (s) => {
+    if (s.me) s.me.user = { ...s.me.user, name: "Maximiliana Bartholomew-Featherstonehaugh dos Santos" };
+    const eng = s.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.name = "engineering-platform-reliability-and-incident-review";
+    return standup(speaking)(s);
+  },
+  play: joinWithDrawer,
 });

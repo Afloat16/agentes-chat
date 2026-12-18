@@ -25630,6 +25630,28 @@
     "stage": "通話",
     "connecting": "接続中",
     "reconnecting": "再接続中",
+    "voice": {
+      "connected": "接続済み",
+      "connecting": "接続中…",
+      "status": "通話中",
+      "deafen": "聞こえる音をミュート",
+      "undeafen": "通話の音を戻す",
+      "micOptions": "マイクのオプション",
+      "soundOptions": "サウンドのオプション",
+      "input": "入力デバイス",
+      "output": "出力デバイス",
+      "systemDefault": "システムの既定",
+      "micN": "マイク {{n}}",
+      "speakerN": "スピーカー {{n}}",
+      "outputSystemOnly": "このブラウザでは通話はコンピューター本体のスピーカーから流れます。",
+      "deviceFailed": "そのデバイスを起動できませんでした。通話は前のデバイスのままです。",
+      "camera": "カメラ",
+      "quality": {
+        "good": "接続良好、往復 {{ms}} ms",
+        "fair": "接続が遅い、往復 {{ms}} ms",
+        "poor": "接続不良、往復 {{ms}} ms"
+      }
+    },
     "drop": {
       "title": "再接続しています…",
       "body": "中断したところから再開します。",

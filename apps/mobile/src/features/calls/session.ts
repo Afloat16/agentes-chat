@@ -1,3 +1,4 @@
+import { heardVolume } from "@agenteschat/client/lib/call-audio";
 import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import {
   dropShown,
@@ -103,6 +104,8 @@ export interface CallSession {
   micBlocked: boolean;
   /** Who this phone turned down ("Mute for me"): room identities. */
   silenced: string[];
+  /** Every voice in the call silenced on this phone, the microphone off with them. */
+  deafened: boolean;
   /** My own speech, for my caption line that waits for its words. */
   mySpeech: MySpeech;
 }
@@ -131,6 +134,8 @@ let offlineWatch: { remove(): void } | null = null;
 let offline = false;
 /** The media's own last word was Reconnecting: the phone back online doesn't end the drop by itself. */
 let mediaDown = false;
+/** The microphone as it was when the person deafened: it comes back so. */
+let micBeforeDeafen = true;
 
 /** The caller's ring, while I wait alone in a DM I called (stops by itself when the server would have given up). */
 function ringBackWhile(on: boolean) {
@@ -158,8 +163,8 @@ const set = (patch: Partial<CallSession>) => {
   if (current.status === "connected") {
     media.report(current.callId, { micOn: current.mic, cameraOn: current.camera, screenOn: false });
   } else if (current.status === "ended") media.reset();
-  // The call's sounds: in, out, who came or went, and the caller's ring.
-  for (const sound of callSoundsBetween(prev, current, current.me)) playSound(sound);
+  // The call's sounds: in, out, who came or went, and the caller's ring; deafened, none.
+  if (!current.deafened) for (const sound of callSoundsBetween(prev, current, current.me)) playSound(sound);
   if (current.status === "reconnecting" && prev.status !== "reconnecting")
     stopDropSounds = startReconnectSounds(playSound, { heard: prev.status === "lost" });
   else if (prev.status === "reconnecting" && current.status !== "reconnecting") {
@@ -287,6 +292,7 @@ export async function joinCall(input: {
     idle: "awake",
     micBlocked: false,
     silenced: [],
+    deafened: false,
     mySpeech: MY_SPEECH_IDLE,
   };
   for (const l of listeners) l();
@@ -322,8 +328,9 @@ function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
       if (!live() || !current) return;
       const mine = members.find((m) => m.identity === current?.me);
       set({ members, mySpeech: mySpeechAfter(current.mySpeech, Boolean(mine?.speaking), Date.now()) });
-      // Someone who left and came back is a new participant in the room, at full volume again.
-      for (const identity of current.silenced) room?.setVolume(identity, 0);
+      // Someone who left and came back (or just came, while deafened) is a new participant, at full volume.
+      for (const m of members)
+        if (m.identity !== current.me && heardVolume(m.identity, current) === 0) room?.setVolume(m.identity, 0);
       lowerHandAfterSpeech();
     },
     onLocalSpeech: () => {
@@ -528,6 +535,11 @@ const dropped = () => current?.status === "reconnecting" || current?.status === 
 export async function setMic(on: boolean) {
   if (!current || current.micBlocked || (!room && !dropped())) return;
   playSound(on ? "unmute" : "mute");
+  // Talking again while deafened: the call's voices come back too.
+  if (on && current.deafened) {
+    set({ deafened: false });
+    hearAll();
+  }
   if (!room) return set({ mic: on });
   set({ mic: on });
   markActive();
@@ -609,10 +621,31 @@ function lowerHandAfterSpeech() {
   );
 }
 
+/** Each voice at its volume: none while deafened, those turned down here silent. */
+function hearAll() {
+  const s = current;
+  if (!s) return;
+  for (const m of s.members) if (m.identity !== s.me) room?.setVolume(m.identity, heardVolume(m.identity, s));
+}
+
+/** Silences every voice in the call on this phone and the microphone with them; back on, the microphone is as it was. */
+export async function setDeafened(on: boolean) {
+  if (!current || current.deafened === on) return;
+  playSound(on ? "mute" : "unmute");
+  if (on) micBeforeDeafen = current.mic;
+  set({ deafened: on });
+  hearAll();
+  markActive();
+  const mic = !on && micBeforeDeafen && !current.micBlocked;
+  if (mic === current.mic) return;
+  set({ mic });
+  await room?.setMic(mic).catch(() => set({ mic: !mic }));
+}
+
 /** Turns someone down on this phone only ("Mute for me"), or back up. */
 export function silence(identity: string, on: boolean) {
   if (!current) return;
-  room?.setVolume(identity, on ? 0 : 1);
+  room?.setVolume(identity, on || current.deafened ? 0 : 1);
   set({
     silenced: on ? [...new Set([...current.silenced, identity])] : current.silenced.filter((x) => x !== identity),
   });

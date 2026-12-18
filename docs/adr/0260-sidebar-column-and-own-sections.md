@@ -202,3 +202,25 @@ sector. Whoever listed them apart on the web still found every agent in Mensagen
 
 Code: phone `features/chats/logic.ts` (`sectorSections`, its `sectors`), `ChatsScreen.tsx`,
 `features/me/HomeLayoutPage.tsx`.
+
+## Addendum (2026-12-17): the foot is a voice panel across the whole sidebar
+
+1. **One foot across the column and the list.** On the full sidebar (not the rail) the foot spans the tool column and
+   the list: the column's tiles end over it. It holds the person's card and, while this tab is in a call or joining
+   one, the call's card over it. The rail keeps its foot in the list's place as before.
+2. **The person's card has the person's call audio and Settings.** After the name: the microphone and "Mute what you
+   hear" (every voice in a call silenced on this device, the microphone with them), each with a chevron that lists the
+   input or output devices, then the Settings gear. The column's gear shows only on the rail, so the sidebar has one.
+   The microphone and the sound only show where calls do. Out of a call they are what the next call starts with, kept
+   on the device (`call-audio.ts`). In a call, the line under the name says so.
+3. **The call's card.** Its state as it moves (Connecting…, Connected, Reconnecting…, Couldn't reconnect), three bars
+   from the connection's round trip (the milliseconds in their tip), the call's place (which opens the call), Leave,
+   then the camera and sharing the screen.
+4. **A personal workspace.** Its gear's line at the bottom gets the microphone and the sound before the gear, and the
+   call's card over them.
+5. **The phone.** No sidebar: the call screen's More has "Mute what you hear", and the line over the tabs says
+   Connecting… while the call joins.
+
+Code: `apps/web/src/calls/VoicePanel.tsx`, kit `VoicePanel.tsx` (`VoiceToggle`, `VoiceConnection`), `CallProvider.tsx`
+(`toggleDeafen`, `setDevice`, `rtt`), `media-room.ts` and `media-sfu.ts` (`setDevice`, `rtt`), phone `session.ts`
+(`setDeafened`).
