@@ -658,6 +658,35 @@ test("waiting: no timer while it waits, the line says on what, and it starts ove
   expect(Date.parse(view?.nextUpdateAt ?? "")).toBe(now.getTime() + 10 * 60_000);
 });
 
+test("waiting on an approval, the view says whom it was asked of: the agent's owner, not every admin", async () => {
+  f = await setup();
+  const run = await working("@dev roda a migração");
+  const { work } = await moved(run);
+  const ana = await addMember(f.db, f.org.id, "admin", "ana");
+  await f.db.update(schema.agentRuns).set({ status: "waiting_approval" }).where(eq(schema.agentRuns.id, run.id));
+  expect((await workView(f.db, f.org.id, work.id))?.approval).toEqual({ askedOf: [] });
+  await f.db.insert(schema.approvals).values({
+    orgId: f.org.id,
+    runId: run.id,
+    agentId: run.agentId,
+    channelId: f.general.id,
+    threadRootId: work.anchorMessageId,
+    toolUseId: "tu-1",
+    tool: "deploy",
+    scope: "deploy",
+    params: {},
+    actionHash: "h-1",
+    title: "Deploy",
+    ownerUserId: f.owner.id,
+    expiresAt: new Date(Date.now() + 3600_000),
+  });
+  const view = await workView(f.db, f.org.id, work.id);
+  expect(view?.approval).toEqual({ askedOf: [f.owner.id] });
+  expect(view?.approval?.askedOf).not.toContain(ana.id);
+  await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+  expect((await workView(f.db, f.org.id, work.id))?.approval).toBeNull();
+});
+
 test("waiting on an answer, the view says what it asked, in one line and only while the question is open", async () => {
   f = await setup();
   const run = await working("@dev roda a migração");

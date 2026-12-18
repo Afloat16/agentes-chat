@@ -301,6 +301,9 @@ describe("agents with a restricted page", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.body).toContain("qual é a margem mínima?");
     expect(notes[0]?.body).not.toContain("40%");
+    // The answer there says why it came there, and that the rest goes on where they asked (addendum of 2026-12-18).
+    expect(notes[0]?.body).toContain("why you answer here");
+    expect(notes[0]?.body).toContain("your run in #general does");
     const [woken] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.channelId, dm.id));
     expect(woken).toBeTruthy();
     // That run acts for Ana, and there the page is there.

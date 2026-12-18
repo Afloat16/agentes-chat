@@ -898,12 +898,12 @@ type Askable = Pick<Approval, "orgId" | "ownerUserId"> &
  * left: the admins. One that `required` its people: only them. `notified`: who is told (inbox, push, email),
  * `notifiedIds`.
  */
-export async function approverIds(db: Database, approval: Askable, notified = false) {
+export async function approverIds(db: Executor, approval: Askable, notified = false) {
   return (await askedOf(db, approval, notified)).ids;
 }
 
 /** `approverIds`, with who among them is asked only as someone's cover (ADR 0139): they decide it for that person. */
-async function askedOf(db: Database, approval: Askable, notified: boolean) {
+async function askedOf(db: Executor, approval: Askable, notified: boolean) {
   const keys = decidingKeys({ tool: approval.tool ?? "", params: approval.params ?? {} });
   // An access request's `manage_agents` counts on its own agent only (`managesAgentSql`, ADR 0085 addendum of
   // 2026-11-17): a private agent's request never goes to who merely holds the key.
@@ -958,7 +958,7 @@ async function askedOf(db: Database, approval: Askable, notified: boolean) {
  * neither. Access for good the same, when the responsável may give it on the agent's page; else whoever may. Admins
  * still find it in Aprovações and may decide it, silently.
  */
-export const notifiedIds = (db: Database, approval: Askable) => approverIds(db, approval, true);
+export const notifiedIds = (db: Executor, approval: Askable) => approverIds(db, approval, true);
 
 /** People's names as a card says who decides: "Ana, Bruno e Caio" is the app's; here "Ana, Bruno, Caio +2". */
 export const namesLabel = (names: string[]) =>
