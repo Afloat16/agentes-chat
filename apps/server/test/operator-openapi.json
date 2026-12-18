@@ -322,6 +322,22 @@
         },
         "required": ["n", "p50", "p95", "max"]
       },
+      "OperatorJevCheck": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["off", "ok", "invalid", "no_credit"],
+            "description": "`off`: no key. `invalid`: TypeSafe or OpenRouter refused the key. `no_credit`: its account is out of credit. A limit, an outage or no answer within 5 s leaves the state as it was, `ok` until a call said otherwise."
+          },
+          "via": {
+            "type": ["string", "null"],
+            "enum": ["typesafe", "openrouter", null],
+            "description": "Where Jev is called and paid."
+          }
+        },
+        "required": ["state", "via"]
+      },
       "OperatorOrgPage": {
         "type": "object",
         "properties": {
@@ -10140,6 +10156,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperatorVitals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jev/check": {
+      "post": {
+        "tags": ["Operator"],
+        "summary": "Asks Jev with the installation's key now, and says whether the key works",
+        "description": "One tiny real call (about 50 tokens), so out of credit shows whichever process met it: Jev's state is each process's own, in memory. A key found working again is used again at once by this process.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorJevCheck"
                 }
               }
             }
