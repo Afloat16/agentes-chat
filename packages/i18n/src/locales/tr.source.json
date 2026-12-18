@@ -5616,9 +5616,6 @@
   "shell.yourWorkspaces": {
     "value": "Your workspaces"
   },
-  "shell.youAreHere": {
-    "value": "You are here"
-  },
   "shell.createdOn": {
     "value": "Created on {{date}}"
   },
@@ -5627,6 +5624,18 @@
   },
   "shell.addWorkspace": {
     "value": "Add workspace"
+  },
+  "shell.createWorkspace": {
+    "value": "Create a workspace"
+  },
+  "shell.otherServer": {
+    "value": "Sign in to another server"
+  },
+  "shell.otherServerAny": {
+    "value": "agentes.chat or your team's"
+  },
+  "shell.otherServerTeam": {
+    "value": "Your team's, by its address"
   },
   "shell.addAccount": {
     "value": "Add another account"
@@ -5642,9 +5651,6 @@
   },
   "shell.serverOffline": {
     "value": "offline since {{time}}"
-  },
-  "shell.serverSignedOut": {
-    "value": "not signed in"
   },
   "shell.serverSignIn": {
     "value": "Sign in"

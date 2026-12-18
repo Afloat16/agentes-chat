@@ -2543,12 +2543,20 @@ export const en = {
     newPasswordSaved: "New password saved.",
     newPasswordReauth: "Sign in again to create a new password.",
     yourWorkspaces: "Your workspaces",
-    youAreHere: "You are here",
     /** Beside a workspace's name, only when another of the person's has the same name. */
     createdOn: "Created on {{date}}",
+    /** The phone's Add workspace: a new one on the server of one's own it is on, its address under it. */
     newWorkspace: "New workspace",
-    /** The desktop app's window to add one (ADR 0154): in place of New workspace on agentes.chat, after it elsewhere. */
+    /** The workspace menus' last line (ADR 0154, addendum of 2026-12-17): the ways to a workspace open beside it. */
     addWorkspace: "Add workspace",
+    /** A way under Add workspace: a new one on the server open now (in the desktop app that server's name is under it). */
+    createWorkspace: "Create a workspace",
+    /** A way under Add workspace in the desktop app: its own window, which signs in to agentes.chat or another server. */
+    otherServer: "Sign in to another server",
+    /** Under "Sign in to another server" on a server of one's own: what that window signs in to. */
+    otherServerAny: "agentes.chat or your team's",
+    /** Under "Sign in to another server" on agentes.chat. */
+    otherServerTeam: "Your team's, by its address",
     /**
      * Another account on this server, signed in beside the one open (ADR 0183): another person's sign-in to the same
      * place, never another workspace.
@@ -2560,7 +2568,7 @@ export const en = {
     serverHere: "The agentes.chat on this {{device}}",
     serverStopped: "stopped",
     serverOffline: "offline since {{time}}",
-    serverSignedOut: "not signed in",
+    /** At the end of a server's line when the app isn't signed in there: the line signs in. */
     serverSignIn: "Sign in",
     wiki: "Wiki",
     settings: "Settings",

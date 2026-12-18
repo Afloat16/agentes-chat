@@ -273,6 +273,7 @@ export {
   MenuAt,
   MenuCheckboxItem,
   MenuFace,
+  MenuGroup,
   MenuHeading,
   MenuItem,
   MenuNote,
@@ -282,12 +283,6 @@ export {
   MenuSub,
   MoreMenu,
 } from "./components/Menu";
-export {
-  MenuOverlay,
-  MenuOverlayGroup,
-  MenuOverlayItem,
-  MenuOverlaySeparator,
-} from "./components/MenuOverlay";
 export {
   DayDivider,
   Message,
@@ -615,6 +610,7 @@ export {
   startSky,
 } from "./sky/engine";
 export { FORMING_LOOP_S, formingField } from "./sky/forming";
+export { bayerAt } from "./sky/math";
 export { agentNight, type NightMode, type NightState, nightTones } from "./sky/night";
 export { teamGround, teamSky } from "./sky/team";
 export {

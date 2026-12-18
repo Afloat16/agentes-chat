@@ -80,8 +80,8 @@ export interface DialogProps {
   /** A class for the scrim behind it, for a dialog whose backdrop is its own (the welcome tour's sky). */
   scrimClassName?: string;
   /**
-   * Low behind the dialog, on the page's own ground in place of the dark scrim (a `CalmHorizon`, as under the
-   * workspace's menu): for a dialog that is a place of its own, a computer's settings.
+   * Low behind the dialog, on the page's own ground in place of the dark scrim (a `CalmHorizon`): for a dialog that is a
+   * place of its own, a computer's settings.
    */
   backdrop?: ReactNode;
   /** Esc pressed: call `preventDefault()` to keep the dialog open (e.g. close an inner pane first). */

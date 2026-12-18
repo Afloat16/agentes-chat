@@ -377,25 +377,6 @@ describe("the sky's loop", () => {
     }
   });
 
-  test("behind a full-screen menu: no motion, but asked again (a theme, redrawSkies), it draws that once", async () => {
-    const page = await skyPage(false);
-    const root = document.documentElement;
-    try {
-      page.frames(100);
-      root.dataset.menuOverlay = "";
-      page.frames(100);
-      const held = page.draws();
-      page.frames(1000);
-      expect(page.draws()).toBe(held);
-      redrawSkies();
-      page.frames(1000);
-      expect(page.draws()).toBe(held + 1);
-    } finally {
-      delete root.dataset.menuOverlay;
-      page.close();
-    }
-  });
-
   test("reduced motion switched while the page is open: a still sky starts moving, a moving one stops", async () => {
     const page = await skyPage(true);
     try {

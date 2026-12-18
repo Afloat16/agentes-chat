@@ -2102,8 +2102,6 @@
         const faces =
           menu.matches(".ac-palette__list") ||
           items.some((el) => el.querySelector(":scope > .ac-menu__leading > .ac-avatar, :scope > .ac-avatar"));
-        // The workspace menu (MenuOverlay) fills the screen in 15px type: its rows are the touch ones everywhere.
-        const roomy = touch || menu.matches(".ac-mo__group");
         const own = [...menu.querySelectorAll(OWN)].filter((x) => style(x).display !== "none");
         // A name or a description that wraps (a long one, a narrow window) adds its lines: words wrap, never cut.
         const grown = (box) => {
@@ -2113,20 +2111,19 @@
         };
         for (const [i, el] of items.entries()) {
           const desc = [...el.querySelectorAll(".ac-menu__desc")].some(seen);
-          // A value at the end of a one-line row wraps beside the name (`.ac-menu__hint`): the taller sets the row. The
-          // workspace menu's name and value share a line that puts the value under the name: it counts both.
+          // A value at the end of a one-line row wraps beside the name (`.ac-menu__hint`): the taller sets the row.
           const extra = desc
             ? grown(el.querySelector(".ac-menu__label > :first-child:not(.ac-menu__desc)")) +
               grown(el.querySelector(".ac-menu__desc"))
             : Math.max(
-                grown(el.querySelector(".ac-mo__line") ?? el.querySelector(".ac-menu__label, .ac-filter__label")),
+                grown(el.querySelector(".ac-menu__label, .ac-filter__label")),
                 grown(el.querySelector(":scope > .ac-menu__hint")),
               );
           // A glyph-led action among faces lays its description under its name, as a menu without faces does.
           const label = desc && el.querySelector(".ac-menu__label");
           const option = faces && !(label && style(label).flexDirection === "column");
-          const described = roomy ? 58 : 50;
-          const natural = (option ? (roomy ? 44 : 36) : desc ? described : roomy ? 40 : 32) + extra;
+          const described = touch ? 58 : 50;
+          const natural = (option ? (touch ? 44 : 36) : desc ? described : touch ? 40 : 32) + extra;
           // A select's list where some options say more under their name: one with nothing under it takes their room
           // (the kit's min-height, so its own wrapped lines still count).
           const want = !option && !desc && el.matches(EVEN) ? Math.max(described, natural) : natural;

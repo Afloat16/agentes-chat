@@ -48,10 +48,9 @@ describe("buttons and kbd", () => {
       ".ac-composer__send-text .ac-kbd",
       ".ac-searchfield__hint",
       ".ac-palette .ac-kbd",
-      ".ac-mo__kbd",
     ])
       expect(hidden).toContain(hint);
-    expect(narrow).toMatch(/\.ac-mo__kbd \{\s*display: none;/);
+    expect(narrow).toMatch(/\.ac-palette \.ac-kbd \{\s*display: none;/);
   });
 
   test("a Button that toggles stays pushed in while on (aria-pressed), hovered or not; a ghost one keeps its plate, a main or tinted one its own face", async () => {

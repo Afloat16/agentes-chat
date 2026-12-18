@@ -56,8 +56,8 @@ export function SkyGlow({
 }
 
 /**
- * A calm horizon in soft tones, no sprites, rising from the surface: under the workspace's full-screen menu
- * (`MenuOverlay`'s `backdrop`) and a dialog that is a place of its own (`Dialog`'s `backdrop`). Fills its parent.
+ * A calm horizon in soft tones, no sprites, rising from the surface: under a dialog that is a place of its own
+ * (`Dialog`'s `backdrop`, a computer's settings). Fills its parent.
  */
 export function CalmHorizon({ surface = "--bg" }: { surface?: string }) {
   const options = useMemo(() => calmHorizonOptions(surface), [surface]);
