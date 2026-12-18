@@ -30,6 +30,7 @@ import {
 import { saysDiskFull } from "@agenteschat/adapters/redact";
 import type { AccountGrant } from "./accounts";
 import { type AgentUser, keepContainers, readAgentUsers, rootlessContainers, systemLauncher } from "./agent-users";
+import type { IdleCli } from "./brain-route";
 import { type BindPolicyOptions, ensureBrowserBindPolicy } from "./browser-bind-policy";
 import type { BrowserViews } from "./browser-views";
 import { backoffDelay } from "./connection";
@@ -210,11 +211,14 @@ function desktopUseOf(req: MachineRequest): WorkerDesktopUse | null {
   return BROWSER_SETUP_OPS.has(req.op) && "desktop" in req && req.desktop === true ? "browser" : null;
 }
 
+/** Which worker's idle CLI closes first: a Claude Code, then a Codex app-server, the waiting session's own last. */
+const reclaimRank = (idle: IdleCli) => (idle.spare ? 2 : idle.codex ? 1 : 0);
+
 /** The link's own frames, besides the machine protocol's. */
 /** A worker's answer to `brain.reclaim`. */
 export interface BrainReclaimed {
   closed: boolean;
-  idle?: { since: number; spare: boolean };
+  idle?: IdleCli;
   /** A peek: `spare` has an open CLI. */
   warm?: boolean;
   /** A browser peek: when the agent's browser `BrowserManager.reclaimIdle` would close was last used. */
@@ -839,7 +843,8 @@ export class Supervisor {
 
   /**
    * A brain turn found no room on the computer: one idle CLI closes, the least recently used across the workers
-   * (never one mid-turn or holding its agent's work; `spare`, the waiting turn's own session, last). Every worker
+   * (never one mid-turn or holding its agent's work; Claude Code's before Codex app-servers, `spare`, the waiting
+   * turn's own session, last: `reclaimRank`). Every worker
    * says which it would close, then they are asked in that order until one did. A worker that doesn't answer in
    * time counts as none.
    */
@@ -850,7 +855,7 @@ export class Supervisor {
     );
     const order = peeks
       .flatMap(({ w, idle }) => (idle ? [{ w, idle }] : []))
-      .sort((a, b) => Number(a.idle.spare) - Number(b.idle.spare) || a.idle.since - b.idle.since);
+      .sort((a, b) => reclaimRank(a.idle) - reclaimRank(b.idle) || a.idle.since - b.idle.since);
     for (const { w } of order) if ((await this.askBrains(w, { spare }))?.closed) return true;
     return false;
   }
@@ -1541,7 +1546,15 @@ export class Supervisor {
       const valid = typeof idle?.since === "number" && Number.isFinite(idle.since) && typeof idle.spare === "boolean";
       w.reclaims.get(typeof f.reclaimId === "string" ? f.reclaimId : "")?.({
         closed: f.closed === true,
-        ...(valid ? { idle: { since: idle.since as number, spare: idle.spare as boolean } } : {}),
+        ...(valid
+          ? {
+              idle: {
+                since: idle.since as number,
+                spare: idle.spare as boolean,
+                ...(idle.codex === true ? { codex: true } : {}),
+              },
+            }
+          : {}),
         ...(f.warm === true ? { warm: true } : {}),
         ...(typeof f.browserIdle === "number" && Number.isFinite(f.browserIdle) ? { browserIdle: f.browserIdle } : {}),
       });

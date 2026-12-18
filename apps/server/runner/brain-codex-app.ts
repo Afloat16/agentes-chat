@@ -17,6 +17,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { accountEnv, withoutContainers, yieldRoute } from "./accounts";
 import { awakeClock } from "./awake";
+import { RECLAIM_EXIT_MS } from "./brain";
 import {
   CODEX_DIRECT_MCP_CONFIG,
   CODEX_LIVE_SEARCH,
@@ -39,7 +40,7 @@ import {
   shellScript,
   unwrapShell,
 } from "./brain-codex";
-import { exitWithin, YIELD_EXIT_MS } from "./brain-route";
+import { exitWithin, type IdleCli, YIELD_EXIT_MS } from "./brain-route";
 import { type CodexWindowsSandbox, codexLaunch, codexWindowsConfig } from "./codex-windows";
 import { ConsoleDecoder } from "./console-text";
 import { killTree } from "./exec";
@@ -1724,21 +1725,22 @@ export class CodexAppServers implements CodexAppRunner {
   }
 
   /** When the app-server `reclaimIdle` would close was last used (system mode's root picks across workers). */
-  idleCandidate(): { since: number; spare: false } | null {
+  idleCandidate(): IdleCli | null {
     const l = this.lruIdle();
-    return l ? { since: l.lastUsed, spare: false } : null;
+    return l ? { since: l.lastUsed, spare: false, codex: true } : null;
   }
 
   /**
    * The computer is short of memory: closes the least recently used idle app-server of any agent (its thread resumes
-   * on its next turn) and resolves once it exited (at most `YIELD_EXIT_MS`); false when every one has a turn.
+   * on its next turn) and resolves once it exited (at most `RECLAIM_EXIT_MS`, inside system mode's worker reply time);
+   * false when every one has a turn.
    */
   async reclaimIdle(): Promise<boolean> {
     const l = this.lruIdle();
     if (!l) return false;
     this.log(`codex app-server for ${l.sessionId.slice(0, 8)} idle; closing to make room for a turn`);
     this.drop(l);
-    await exitWithin(l.client, YIELD_EXIT_MS);
+    await exitWithin(l.client, RECLAIM_EXIT_MS);
     return true;
   }
 
