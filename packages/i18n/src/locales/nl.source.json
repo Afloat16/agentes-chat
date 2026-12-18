@@ -45190,26 +45190,14 @@
   "devices.browser.connect": {
     "value": "Connect a browser"
   },
-  "devices.browser.download": {
-    "value": "Download extension"
+  "devices.browser.store": {
+    "value": "Add to Chrome"
   },
   "devices.browser.copyLink": {
     "value": "Copy extension link"
   },
   "devices.browser.installed": {
     "value": "I’ve installed it"
-  },
-  "devices.browser.extract": {
-    "value": "Extract the ZIP and keep the folder."
-  },
-  "devices.browser.address": {
-    "value": "Paste this address into a new tab."
-  },
-  "devices.browser.developerMode": {
-    "value": "Turn on Developer mode."
-  },
-  "devices.browser.load": {
-    "value": "Click Load unpacked and select the folder you extracted."
   },
   "devices.browser.confirm": {
     "value": "Open agentes.chat"

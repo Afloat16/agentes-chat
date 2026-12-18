@@ -522,7 +522,8 @@ export function createApp(options: AppOptions) {
     // Client-side routing: unknown non-API paths render the web app.
     const spa = serveStatic({ root: options.webDir, path: "index.html" });
     const isApi = (path: string) => path.startsWith("/api/");
-    // The link copied on a phone must download this build's ZIP or fail, even when opened outside the app.
+    // This build's ZIP, for a browser that loads it unpacked (Devices links to the Chrome Web Store): the ZIP or a
+    // 404, never the web app.
     app.get(BROWSER_EXTENSION_PATH, async (c) => {
       const res = await assets(c, async () => {});
       if (!res) return c.text("Not found", 404, { "cache-control": "no-store" });
