@@ -9271,6 +9271,12 @@
             "type": "string",
             "description": "The previous page's `next`."
           },
+          "readableBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "An account the read is held to: the conversation must be one it reads in the app and is in (a channel it joined, a public channel, its own direct conversation, a task or file it reads), never a private channel it reads only as an administrator (403 `reveal.not_readable`). Kept in the `content.viewed` event and the audit entry."
+          },
           "reason": {
             "type": "string",
             "minLength": 20,
