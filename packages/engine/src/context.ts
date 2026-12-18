@@ -82,12 +82,14 @@ import {
   answersForEveryone,
   byAnotherAgent,
   byEveryone,
+  passedOnAsks,
   routedToLead,
   WHY_AN_AGENT_CALLED,
   WHY_ANSWER_FOR_EVERYONE,
   WHY_EVERYONE_CALLED,
   WHY_GOING_ON,
   WHY_LEAD_CALLED,
+  WHY_PASSED_ON,
   WHY_YOU_WERE_CALLED,
   wokenToGoOn,
 } from "./reply-policy";
@@ -1743,15 +1745,18 @@ export async function buildRunContext(
       ? [
           {
             turn: true,
-            text: wokenToGoOn(run, trigger)
-              ? WHY_GOING_ON
-              : led
-                ? WHY_LEAD_CALLED
-                : byAnotherAgent(run, trigger)
-                  ? WHY_AN_AGENT_CALLED
-                  : byEveryone(run, trigger)
-                    ? WHY_EVERYONE_CALLED
-                    : WHY_YOU_WERE_CALLED,
+            text:
+              passedOnAsks(trigger).length > 0
+                ? WHY_PASSED_ON
+                : wokenToGoOn(run, trigger)
+                  ? WHY_GOING_ON
+                  : led
+                    ? WHY_LEAD_CALLED
+                    : byAnotherAgent(run, trigger)
+                      ? WHY_AN_AGENT_CALLED
+                      : byEveryone(run, trigger)
+                        ? WHY_EVERYONE_CALLED
+                        : WHY_YOU_WERE_CALLED,
           },
         ]
       : []),

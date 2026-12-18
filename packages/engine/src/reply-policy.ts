@@ -117,6 +117,19 @@ export interface ReplyPolicy {
   mayPass: boolean;
   /** Background work (`agent_runs.background`): its final answer is never posted (`closeRoutineRun`). */
   background: boolean;
+  /** Messages passed on to a background work that ended (`passedOnAsks`): it may pass only once each has an answer. */
+  asks?: string[];
+}
+
+/** The prompt block of a run woken to answer what was passed on to its ended background work (`passedOnAsks`). */
+export const WHY_PASSED_ON =
+  "# Why you were called\nYour background work ended, and people's messages were passed on to it while it ran: the current message quotes each one with its id. None of them is answered yet. Answer each one in this conversation: do what it asks and say what came of it, start the work it needs, or say you won't and why. pass is refused until each has your answer.";
+
+/** The ids of the messages a `work_follow_up` notice quotes (`followUpWork`); none for any other trigger. */
+export function passedOnAsks(trigger: Pick<Message, "meta"> | null | undefined): string[] {
+  const notice = trigger?.meta?.notice as { kind?: unknown; refs?: { asks?: unknown } } | undefined;
+  if (notice?.kind !== "work_follow_up" || typeof notice.refs?.asks !== "string") return [];
+  return notice.refs.asks.split(",").filter(Boolean);
 }
 
 /**
@@ -155,6 +168,18 @@ export function replyPolicyFor(
   run: Pick<AgentRun, "agentId" | "trigger" | "background" | "hop">,
   trigger: (Pick<Message, "authorType" | "meta"> & { authorAgentId?: string | null }) | null | undefined,
   options: { followUp?: boolean; answerOwed?: boolean; catchUp?: boolean; moot?: boolean } = {},
+): ReplyPolicy {
+  const policy = whoAnswers(run, trigger, options);
+  // A moot request (`withMootRequest`): its own newer run took the conversation over and answers the person, so owing
+  // the asks here too would answer them twice.
+  const asks = policy.mayPass && !options.moot ? passedOnAsks(trigger) : [];
+  return asks.length > 0 ? { ...policy, asks } : policy;
+}
+
+function whoAnswers(
+  run: Pick<AgentRun, "agentId" | "trigger" | "background" | "hop">,
+  trigger: (Pick<Message, "authorType" | "meta"> & { authorAgentId?: string | null }) | null | undefined,
+  options: { followUp?: boolean; answerOwed?: boolean; catchUp?: boolean; moot?: boolean },
 ): ReplyPolicy {
   if (run.background) return { mayPass: false, background: true };
   if (options.answerOwed) return { mayPass: false, background: false };
@@ -340,7 +365,15 @@ export function createPassToolSource(): ToolSource {
     scope: "",
     inputSchema: {
       type: "object",
-      properties: { reason: { type: "string", maxLength: 300 } },
+      properties: {
+        reason: { type: "string", maxLength: 300 },
+        answered: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Only after a background work's end brought you messages passed on to it: the id of each one you answered in this conversation.",
+        },
+      },
       additionalProperties: false,
     },
     describe: () => ({ title: "Stay quiet" }),
@@ -348,6 +381,16 @@ export function createPassToolSource(): ToolSource {
       const policy = await loadReplyPolicy(ctx.db, ctx.orgId, ctx.runId);
       if (!policy?.mayPass) {
         return { content: "You were addressed directly: answer the person instead.", isError: true };
+      }
+      const owed = policy.asks ?? [];
+      if (owed.length > 0) {
+        const named = new Set(Array.isArray(input.answered) ? input.answered : []);
+        const open = owed.filter((id) => !named.has(id));
+        if (open.length > 0 || !(await postedInRun(ctx.db, ctx.orgId, ctx.runId)))
+          return {
+            content: `Not passed: ${open.length > 0 ? `these messages passed on to your background work have no answer from you yet: ${open.join(", ")}` : "you haven't posted an answer in this conversation yet"}. Answer each one here (do it and say what came of it, start the work it needs, or say you won't and why), then call pass naming every one of them in answered, or end with your reply.`,
+            isError: true,
+          };
       }
       const reason = typeof input.reason === "string" ? cutText(input.reason.trim(), 300) : "";
       return {
@@ -361,6 +404,16 @@ export function createPassToolSource(): ToolSource {
     tools: async (ctx) =>
       (await loadReplyPolicy(ctx.db, ctx.orgId, ctx.runId).catch(() => null))?.listsPass ? [tool] : [],
   };
+}
+
+/** Whether the run posted a message of its own (`post_message`, a card, a task it started). */
+async function postedInRun(db: Executor, orgId: string, runId: string) {
+  const [row] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.orgId, orgId), eq(messages.agentRunId, runId), isNull(messages.deletedAt)))
+    .limit(1);
+  return Boolean(row);
 }
 
 // ── Others already answered ──────────────────────────────────────────────────

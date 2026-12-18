@@ -7607,6 +7607,8 @@ async function executeRunInner(
       // a sticker it sent is an answer: below.)
       if (
         policy.mayPass &&
+        // Asks passed on to a background work that ended: only `pass`, which checks each has an answer, ends it quiet.
+        (!policy.asks?.length || Boolean(transcript.passed)) &&
         // Background work owes its report.
         !run.workId &&
         !transcript.answerOwed &&

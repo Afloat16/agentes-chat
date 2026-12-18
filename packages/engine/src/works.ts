@@ -1527,9 +1527,11 @@ export async function followUpWork(
           body: "Asks passed on to a background work that ended.",
           notice: {
             kind: "work_follow_up",
-            text: quoted.map((q) => cutMarked(q.text, ASK_QUOTE_MAX)).join("\n\n"),
+            // Each with its id: the run it wakes answers each one before it may pass (`passedOnAsks`).
+            text: quoted.map((q) => `(message ${q.id}) ${cutMarked(q.text, ASK_QUOTE_MAX)}`).join("\n\n"),
             refs: {
               workId: work.id,
+              asks: quoted.map((q) => q.id).join(","),
               endRunId: run.id,
               personId,
               ...(work.title ? { title: work.title } : {}),
