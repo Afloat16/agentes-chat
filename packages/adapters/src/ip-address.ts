@@ -27,12 +27,13 @@ const dottedQuad = (hi: number, lo: number) => `${hi >> 8}.${hi & 0xff}.${lo >> 
 
 /**
  * The IPv4 address an IPv6 address carries where the packet ends up there: IPv4-mapped (`::ffff:0:0/96`),
- * IPv4-compatible (`::/96`, also `::1` and `::`), NAT64's well-known prefix (`64:ff9b::/96`, RFC 6052) and 6to4
+ * IPv4-compatible (`::/96`, also `::1` and `::`), IPv4-translated (`::ffff:0:0:0/96`, RFC 2765), NAT64's well-known prefix (`64:ff9b::/96`, RFC 6052) and 6to4
  * (`2002::/16`, RFC 3056). Such an address is judged as that IPv4 address.
  */
 export function embeddedIpv4(g: Ipv6Groups): string | null {
   const zero = (from: number, to: number) => g.slice(from, to).every((n) => n === 0);
   if (zero(0, 5) && (g[5] === 0 || g[5] === 0xffff)) return dottedQuad(g[6], g[7]);
+  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return dottedQuad(g[6], g[7]);
   if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return dottedQuad(g[6], g[7]);
   if (g[0] === 0x2002) return dottedQuad(g[1], g[2]);
   return null;

@@ -273,6 +273,10 @@ test("an IPv4 address carried by a NAT64 or 6to4 address is judged as that IPv4 
     "2002:c0a8:101:1::1",
     "2001:0:4136:e378:8000:63bf:3fff:fdd2",
     "192.88.99.1",
+    "::ffff:0:7f00:1",
+    "::ffff:0:a9fe:a9fe",
+    "fec0::1",
+    "100::1",
   ])
     expect([blocked, isBlockedAddress(blocked)]).toEqual([blocked, true]);
   for (const open of ["64:ff9b::5db8:d822", "2002:5db8:d822::1", "2001:4860:4860::8888"])
@@ -282,7 +286,13 @@ test("an IPv4 address carried by a NAT64 or 6to4 address is judged as that IPv4 
 test("a NAT64 or 6to4 address carrying loopback or metadata stays refused whatever is allowed", async () => {
   try {
     allowOutbound({ cidrs: ["0.0.0.0/0", "::/0"] });
-    for (const address of ["64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::", "64:ff9b:1::a9fe:a9fe"])
+    for (const address of [
+      "64:ff9b::7f00:1",
+      "64:ff9b::a9fe:a9fe",
+      "2002:a9fe:a9fe::",
+      "64:ff9b:1::a9fe:a9fe",
+      "::ffff:0:a9fe:a9fe",
+    ])
       await expect(assertPublicHttpsUrl("https://files.acme.example/", async () => [address])).rejects.toThrow();
     await assertPublicHttpsUrl("https://files.acme.example/", async () => ["64:ff9b::a00:5"]);
   } finally {

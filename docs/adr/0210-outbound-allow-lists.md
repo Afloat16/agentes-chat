@@ -102,8 +102,10 @@ here: the server never runs programs there.
    server that reached the internet only through a proxy set in its environment now reaches typed addresses
    directly, as it already did with a list set.
 2. **Translated IPv6 addresses are judged by the IPv4 they carry.** NAT64's well-known prefix (`64:ff9b::/96`,
-   RFC 6052) and 6to4 (`2002::/16`, RFC 3056) are judged as their IPv4 address, like an IPv4-mapped one (§4).
+   RFC 6052), 6to4 (`2002::/16`, RFC 3056) and IPv4-translated (`::ffff:0:0:0/96`, RFC 2765) are judged as their
+   IPv4 address, like an IPv4-mapped one (§4).
    Prefixes whose IPv4 address can't be read from the address alone, the rest of `64:ff9b::/32` (local-use NAT64,
-   RFC 8215) and Teredo (`2001::/32`), never pass. The 6to4 relay range `192.88.99.0/24` counts as reserved. The
+   RFC 8215) and Teredo (`2001::/32`), never pass. The 6to4 relay range `192.88.99.0/24` counts as reserved, and an IPv6 address
+   outside global unicast (`2000::/3`) is never public, as the runner already judged it. The
    runner's check of a lent connection's addresses (`publicAddress`) reads them the same way; both use
    `@agenteschat/adapters/ip-address`.
