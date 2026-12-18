@@ -14190,6 +14190,10 @@ export const ptBR = {
       edited: "{{agent}} editou {{page}}",
       pause: "Pausar o movimento",
       play: "Retomar o movimento",
+      reset: "Voltar à vista inicial",
+      keys: "Arraste ou use as setas para mover, a roda ou + e − para aproximar, 0 para voltar ao início",
+      keysBrain:
+        "Arraste ou use as setas para girar, Shift ou a roda pressionada para mover, a roda ou + e − para aproximar, 0 para voltar ao início",
       linked_one: "{{count}} página ligada",
       linked_other: "{{count}} páginas ligadas",
       open: "Abrir página",

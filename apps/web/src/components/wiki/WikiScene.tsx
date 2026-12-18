@@ -125,6 +125,8 @@ export function WikiSceneView({
         className="wiki-scene__canvas"
         role="img"
         aria-label={t("wiki.scene.label", { view: viewName, count: pages.length })}
+        aria-description={t(kind === "brain" ? "wiki.scene.keysBrain" : "wiki.scene.keys")}
+        tabIndex={0}
       />
       {scene.folders.length > 1 && (
         <Segmented
@@ -164,6 +166,15 @@ export function WikiSceneView({
           }}
         />
       )}
+      <Button
+        size="sm"
+        variant="ghost"
+        iconOnly
+        icon="home"
+        className="wiki-scene__reset"
+        aria-label={t("wiki.scene.reset")}
+        onClick={() => handle.current?.reset()}
+      />
       {scene.hidden > 0 && (
         <p className="wiki-scene__note">
           {t("wiki.scene.capped", { shown: pages.length, total: pages.length + scene.hidden })}
