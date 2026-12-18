@@ -34,6 +34,12 @@ const LEVEL_EVERY_MS = 20;
 /** A level (0..1, see `rmsOfBytes`) above this is someone talking; they stay "speaking" this long after. */
 const SPEAKING_LEVEL = 0.08;
 const SPEAKING_HOLD_MS = 300;
+/**
+ * The microphone keeps the browser's defaults (echo cancellation, noise suppression, gain) and asks for voice
+ * isolation: where the browser has it, other people talking in the room are filtered out before an agent hears them.
+ * Browsers without it ignore the constraint.
+ */
+const MIC: MediaTrackConstraints & { voiceIsolation?: boolean } = { voiceIsolation: true };
 /** Quarter, half and full size: each viewer gets the layer its tile needs. */
 const CAMERA_LAYERS: LayerSpec[] = [
   { rid: "q", scaleResolutionDownBy: 4, maxBitrate: 150_000 },
@@ -219,7 +225,9 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
   const getMic = async () => {
     try {
       // The kept microphone if it is still there, else the system's.
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: input ? { deviceId: input } : true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { ...MIC, ...(input ? { deviceId: input } : {}) },
+      });
       const track = stream.getAudioTracks()[0];
       if (!track) throw new CallMediaError("mic_blocked");
       return track;
