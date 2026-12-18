@@ -1052,7 +1052,7 @@ export async function createWikiPage(
   actor: WikiActor,
   orgId: string,
   input: WikiPageInput,
-  options: { allowDuplicate?: boolean } = {},
+  options: { allowDuplicate?: boolean; requireOpen?: boolean } = {},
 ): Promise<WikiPageView> {
   const { db } = deps;
   await requireWriter(db, actor, orgId);
@@ -1100,6 +1100,10 @@ export async function createWikiPage(
       })
       .returning();
     if (!page) throw new Error("wiki insert returned nothing");
+    // A repository import must respect the folder's inherited audience, even for an administrator.
+    if (options.requireOpen && isLimited(page)) {
+      throw new ForbiddenError("This folder is limited to part of the workspace", "wiki.git_folder_limited");
+    }
     await requireStaysVisible(tx, actor, page);
     await addVersion(tx, page, actor, input.note ?? (await defaultNote(tx, actor, "created the page")));
     await syncWikiLinks(tx, orgId, { type: "page", id: page.id }, body);
@@ -1851,6 +1855,30 @@ export async function restoreWikiPages(deps: WikiDeps, userId: string, orgId: st
   return { restored, kept, failed };
 }
 
+/** The page FK becomes null on permanent deletion. Keep the Git path reserved to prevent a later reimport,
+ * but purge its common text and any outstanding comparison in the same transaction as the page's history. */
+async function clearPurgedGitBodies(tx: Executor, orgIds: string[]) {
+  if (!orgIds.length) return;
+  const files = schema.wikiGitSyncFiles;
+  await tx
+    .update(files)
+    .set({
+      commonBody: "",
+      blobSha: null,
+      conflictAt: null,
+      conflictKind: null,
+      conflictBase: null,
+      conflictRemote: null,
+    })
+    .where(
+      and(
+        inArray(files.orgId, orgIds),
+        isNull(files.pageId),
+        sql`(${files.commonBody} <> '' or ${files.blobSha} is not null or ${files.conflictKind} is not null)`,
+      ),
+    );
+}
+
 /**
  * "Apagar para sempre" (`ids`) or "Esvaziar lixeira" (none): pages in the trash are removed with their history now,
  * as the purge would after `WIKI_TRASH_DAYS`. Only the pages this person could restore.
@@ -1862,6 +1890,7 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
   await db.transaction(async (tx) => {
     await tx.delete(wikiPages).where(
       and(
+        eq(wikiPages.orgId, orgId),
         inArray(
           wikiPages.id,
           mine.map((p) => p.id),
@@ -1869,6 +1898,7 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
         sql`${wikiPages.deletedAt} is not null`,
       ),
     );
+    await clearPurgedGitBodies(tx, [orgId]);
     await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: userId },
@@ -1883,20 +1913,17 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
 /** Job: pages in the trash longer than `WIKI_TRASH_DAYS` are removed with their history. */
 export async function purgeDeletedWikiPages(db: Database, now = new Date()) {
   const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000).toISOString();
-  const gone = await db
-    .delete(wikiPages)
-    .where(
-      inArray(
-        wikiPages.id,
-        db
-          .select({ id: wikiPages.id })
-          .from(wikiPages)
-          .where(sql`${wikiPages.deletedAt} is not null and ${wikiPages.deletedAt} < ${cutoff}::timestamptz`)
-          .limit(500),
-      ),
-    )
-    .returning({ id: wikiPages.id });
-  return gone.length;
+  return db.transaction(async (tx) => {
+    const expired = sql`${wikiPages.deletedAt} is not null and ${wikiPages.deletedAt} < ${cutoff}::timestamptz`;
+    const gone = await tx
+      .delete(wikiPages)
+      .where(
+        and(expired, inArray(wikiPages.id, tx.select({ id: wikiPages.id }).from(wikiPages).where(expired).limit(500))),
+      )
+      .returning({ orgId: wikiPages.orgId });
+    await clearPurgedGitBodies(tx, [...new Set(gone.map((page) => page.orgId))]);
+    return gone.length;
+  });
 }
 
 /**

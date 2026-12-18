@@ -19,6 +19,7 @@ import {
   sendWaits,
   signInRefusalText,
   vaultConnectRefusal,
+  wikiGitError,
 } from "../src/lib/errors";
 import { clippedHeight, LONG_MESSAGE, MAX_MESSAGE_LENGTH, tooLongToSend } from "../src/lib/message-length";
 
@@ -852,6 +853,29 @@ function serverCodes() {
     }
   return [...codes].sort();
 }
+
+test("manual and scheduled wiki sync failures use the same local words, even for an unfamiliar Git code", () => {
+  for (const [lng, words] of [
+    ["pt-BR", ptBR],
+    ["en", enStrings],
+  ] as const) {
+    const t = i18next.createInstance();
+    void t.init({ lng, resources, initAsync: false, interpolation: { escapeValue: false } });
+    for (const [code, expected] of [
+      ["wiki.git_push_failed", words.wiki.gitSync.pushError],
+      ["wiki.git_conflict_changed", words.wiki.gitSync.changed],
+      ["wiki.git_auth_required", words.wiki.gitSync.noConnection],
+      ["wiki.git_unknown", words.wiki.gitSync.syncFailed],
+    ] as const) {
+      expect(errorText(t.t, new ApiError(400, code, "Server message"), lng)).toBe(expected);
+      expect(wikiGitError(t.t, code)).toBe(expected);
+    }
+    expect(wikiGitError(t.t, "toString")).toBe(words.wiki.gitSync.syncFailed);
+    expect(wikiGitError(t.t, "org.resetting")).toBe(words.wiki.gitSync.syncFailed);
+    const reset = new ApiError(409, "org.resetting", "Reset in progress", { name: "Acme" });
+    expect(errorText(t.t, reset, lng)).toBe(words.resetOrg.resetting.replace("{{name}}", "Acme"));
+  }
+});
 
 describe("a message past the length limit", () => {
   const tooLong = new ApiError(400, "message.too_long", "Message is longer than 100000 characters", {

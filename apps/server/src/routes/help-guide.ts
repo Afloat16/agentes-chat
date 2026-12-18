@@ -44,19 +44,31 @@ let built: { body: string; etag: string } | undefined;
 
 export function helpGuide() {
   if (built) return built;
-  const where = GUIDE_SECTIONS.map(
-    (section) =>
-      `### ${section}\n\n${leaves(en[section], section)
-        .filter(([key]) => !key.startsWith("agentPage.camera.scenes.") && !/^routines\.presets\.\w+\.prompt$/.test(key))
-        .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
-        .join("\n")}`,
-  );
+  // Large groups such as wiki.import and wiki.gitSync share the screen path once instead of paying for it
+  // on every line. Keep each label and its relative key so a support reader can still identify the control.
+  const where = GUIDE_SECTIONS.map((section) => {
+    const labels: string[] = [];
+    const groups: string[] = [];
+    for (const [name, group] of Object.entries(en[section])) {
+      const path = `${section}.${name}`;
+      const entries = leaves(group, path).filter(
+        ([key]) => !key.startsWith("agentPage.camera.scenes.") && !/^routines\.presets\.\w+\.prompt$/.test(key),
+      );
+      if (entries.length < 20) {
+        for (const [key, value] of entries) labels.push(`${key}: ${JSON.stringify(value)}`);
+      } else {
+        const rows = entries.map(([key, value]) => `${key.slice(path.length + 1)}: ${JSON.stringify(value)}`);
+        groups.push(`#### ${path}\n\n${rows.join("\n")}`);
+      }
+    }
+    return [`### ${section}`, labels.join("\n"), ...groups].join("\n\n");
+  });
   const body = [
     "# agentes.chat guide",
     "Where people and AI agents work together. First the help pages, then where things are in the app.",
     helpPagesMarkdown(),
     "## Where things are in the app",
-    "Every label on the app's main screens, as `section.key: \"Label\"`: the key's path says which screen and part of it holds the label. `{{name}}` stands for a value filled in on screen.",
+    'Every label on the app\'s main screens, as `section.key: "Label"`: group headings give the shared prefix of the keys below them. `{{name}}` stands for a value filled in on screen.',
     ...where,
   ].join("\n\n");
   built = { body: `${body}\n`, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };

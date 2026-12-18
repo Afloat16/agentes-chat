@@ -2076,6 +2076,60 @@ export const WORLDS: Record<string, World> = {
     prepare: teamApi,
   },
   work: workWorld,
+  "wiki-git-setup": {
+    ...workWorld,
+    locale: "pt-BR",
+    state: (state) => {
+      const s = work(state);
+      s.githubRepos = {
+        connected: true,
+        truncated: false,
+        accounts: [
+          {
+            host: "github",
+            hostLabel: "GitHub",
+            login: "acme",
+            prefix: "acme",
+            type: "Organization",
+            repositories: ["handbook", "engineering", "design-system", "product-notes"].map((name) => ({
+              name,
+              owner: "acme",
+              fullName: `acme/${name}`,
+              private: true,
+              updatedAt: ago(25),
+            })),
+          },
+        ],
+        elsewhere: [],
+      };
+      return s;
+    },
+  },
+  "wiki-git": {
+    ...workWorld,
+    locale: "pt-BR",
+    state: (state) => {
+      const s = work(state);
+      s.gitSync = {
+        id: "f1320e55-d166-4d1e-ae01-7e0ea0bf0862",
+        connectionId: "conn-gh",
+        host: "github",
+        repoPath: "acme/handbook",
+        branch: "main",
+        directory: "docs/wiki",
+        enabled: true,
+        intervalMinutes: 5,
+        lastSyncedAt: ago(2),
+        lastCommit: "c20df235a01f34645",
+        lastError: null,
+        running: false,
+        pendingCount: 0,
+        pending: [],
+        conflicts: [],
+      };
+      return s;
+    },
+  },
   /**
    * #eng with three requests waiting for Walter (Ada's merge, Atlas's deploy, Ada's email): the dock above the composer
    * stacks them, each message keeping a stub that brings its request forward.

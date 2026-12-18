@@ -321,6 +321,10 @@ import type {
   WebhookSetup,
   WifiIphones,
   WifiPairing,
+  WikiGitConflictDetail,
+  WikiGitSync,
+  WikiGitSyncInput,
+  WikiGitSyncResult,
   WikiGraph,
   WikiImportResult,
   WikiPage,
@@ -2292,6 +2296,28 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       reads: (orgId) => request<WikiTopRead[]>(`${org(orgId)}/wiki/reads`),
       import: (orgId, input) => request<WikiImportResult>(`${org(orgId)}/wiki/import`, { json: input }),
       githubNotes: (orgId, url) => files.blob(`${org(orgId)}/wiki/import/github?url=${enc(url)}`),
+      gitSync: async (orgId) => (await request<{ sync: WikiGitSync | null }>(`${org(orgId)}/wiki/git-sync`)).sync,
+      configureGitSync: async (orgId, input: WikiGitSyncInput) =>
+        (await request<{ sync: WikiGitSync }>(`${org(orgId)}/wiki/git-sync`, { method: "PUT", json: input })).sync,
+      runGitSync: (orgId) => request<WikiGitSyncResult>(`${org(orgId)}/wiki/git-sync/run`, { json: {} }),
+      setGitSyncEnabled: async (orgId, enabled) =>
+        (
+          await request<{ sync: WikiGitSync | null }>(`${org(orgId)}/wiki/git-sync`, {
+            method: "PATCH",
+            json: { enabled },
+          })
+        ).sync,
+      removeGitSync: async (orgId) => {
+        await request<void>(`${org(orgId)}/wiki/git-sync`, { method: "DELETE" });
+      },
+      gitConflict: (orgId, conflictId) =>
+        request<WikiGitConflictDetail>(`${org(orgId)}/wiki/git-sync/conflicts/${enc(conflictId)}`),
+      resolveGitConflict: async (orgId, conflictId, resolution) =>
+        (
+          await request<{ sync: WikiGitSync | null }>(`${org(orgId)}/wiki/git-sync/conflicts/${enc(conflictId)}`, {
+            json: resolution,
+          })
+        ).sync,
       append: (orgId, slug, input) =>
         request<WikiPage>(`${org(orgId)}/wiki/pages/${enc(slug)}/append`, { json: input }),
     },

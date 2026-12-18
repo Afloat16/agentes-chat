@@ -65,6 +65,7 @@ export {
   GroupedList,
   GroupedRow,
   type GroupedRowProps,
+  GroupedTextField,
 } from "./Grouped";
 export { HoldButton, type HoldButtonProps } from "./HoldButton";
 export { haptics } from "./haptics";
