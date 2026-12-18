@@ -204,6 +204,7 @@
     "view": {
       "title": "대화 보기",
       "sections": "섹션",
+      "sectors": "부서",
       "dms": "다이렉트 메시지",
       "channels": "채널"
     },

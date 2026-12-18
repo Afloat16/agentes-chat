@@ -234,11 +234,13 @@ export const featureKeysEn = {
     recent: "Recent",
     /**
      * A team's Conversas lists its chats by latest activity or by the person's own sections (as the web's sidebar): the
-     * bar button's menu title, the second choice, and the parts Seções ends with.
+     * bar button's menu title, the second choice, the third (`sectors`: Sections with the agents apart, one part per
+     * sector of the workspace's, the word the Team page uses for them), and the parts Seções ends with.
      */
     view: {
       title: "Show chats",
       sections: "Sections",
+      sectors: "Sectors",
       dms: "Direct messages",
       channels: "Channels",
     },

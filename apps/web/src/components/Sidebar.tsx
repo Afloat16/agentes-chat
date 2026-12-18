@@ -28,6 +28,7 @@ import {
   useNotificationCount,
   useOverview,
   usePrefetchRecent,
+  useSetChatPrefs,
   useSetSidebarView,
   useSidebarItems,
   useSidebarView,
@@ -46,7 +47,13 @@ import {
   managesAgent,
   startsDm,
 } from "@agenteschat/client/lib/audience";
-import { agentListOf, type ChatListStyle, listStyleOf } from "@agenteschat/client/lib/chat-look";
+import {
+  agentListOf,
+  CHAT_AGENT_LISTS,
+  type ChatAgentList,
+  type ChatListStyle,
+  listStyleOf,
+} from "@agenteschat/client/lib/chat-look";
 import { workspaceNotes } from "@agenteschat/client/lib/deletion";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import { formatTime, listTime, upperFirst } from "@agenteschat/client/lib/format";
@@ -657,8 +664,11 @@ export const Sidebar = memo(function Sidebar() {
   );
 
   // The person may list the agents apart (the chat settings' `agentList`), in either mode: a part per sector after the
-  // agents in none.
-  const agentsApart = agentListOf(org.chatPrefs) === "sections";
+  // agents in none. A team's list changes it from its own ⋯ too (`listMenu`), as Aparência does.
+  const agentList = agentListOf(org.chatPrefs);
+  const agentsApart = agentList === "sections";
+  const setChatPrefs = useSetChatPrefs(orgId);
+  const toast = useToast();
   const sectors = useAgentGroups(orgId).data;
   const sectorOf = new Map((sectors ?? []).flatMap((g) => g.agentIds.map((id) => [id, g.id] as const)));
   const bySector = <T extends { id: string }>(rows: T[]) =>
@@ -841,7 +851,9 @@ export const Sidebar = memo(function Sidebar() {
   const newAgentRow = createAgentItem.length > 0 && (
     <AddRow icon="plus" label={t("sidebarAgents.newAgent")} onClick={newAgent} />
   );
-  // Its one choice, "Mostrar", filters agents and people alike (apart, the Agentes part has it too).
+  // Mensagens diretas' ⋯ (apart, Agentes' too): "Mostrar" filters agents and people alike; "Agentes na lista" lists the
+  // agents with the people or apart, by sector, here where it shows rather than only in Aparência (ADR 0260, addendum of
+  // 2026-12-17).
   const listMenu = (label: string) => (
     <MoreMenu label={label} className="sidebar__section-add">
       <MenuRadioGroup
@@ -852,6 +864,19 @@ export const Sidebar = memo(function Sidebar() {
           value,
           label: t(`sidebarDms.shows.${value}`),
         }))}
+      />
+      <MenuSeparator />
+      <MenuRadioGroup
+        label={t("settings.account.chat.agents")}
+        value={agentList}
+        onValueChange={(v) => {
+          if (v === agentList) return;
+          setChatPrefs.mutate(
+            { agentList: v as ChatAgentList },
+            { onError: () => toast.show(t("settings.account.activityFailed"), "error") },
+          );
+        }}
+        options={CHAT_AGENT_LISTS.map((value) => ({ value, label: t(`settings.account.chat.agents_${value}`) }))}
       />
     </MoreMenu>
   );

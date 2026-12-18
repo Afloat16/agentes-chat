@@ -204,6 +204,7 @@
     "view": {
       "title": "显示对话",
       "sections": "分区",
+      "sectors": "部门",
       "dms": "私信",
       "channels": "频道"
     },

@@ -231,6 +231,7 @@ export const featureKeysPtBR = {
     view: {
       title: "Ver as conversas",
       sections: "Seções",
+      sectors: "Setores",
       dms: "Mensagens diretas",
       channels: "Canais",
     },

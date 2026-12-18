@@ -494,6 +494,9 @@
   "chats.view.sections": {
     "value": "Sections"
   },
+  "chats.view.sectors": {
+    "value": "Sectors"
+  },
   "chats.view.dms": {
     "value": "Direct messages"
   },

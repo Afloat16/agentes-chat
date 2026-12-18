@@ -222,6 +222,7 @@
     "view": {
       "title": "Pokaż rozmowy",
       "sections": "Sekcje",
+      "sectors": "Działy",
       "dms": "Wiadomości bezpośrednie",
       "channels": "Kanały"
     },

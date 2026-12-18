@@ -204,6 +204,7 @@
     "view": {
       "title": "Tampilkan percakapan",
       "sections": "Bagian",
+      "sectors": "Departemen",
       "dms": "Pesan langsung",
       "channels": "Kanal"
     },

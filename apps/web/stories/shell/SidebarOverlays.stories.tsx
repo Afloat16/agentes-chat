@@ -10,7 +10,12 @@ const meta = {
   parameters: {
     covers: {
       route: "/org/$orgId/home",
-      files: ["components/Agora.tsx", "components/ArchivedChannelsDialog.tsx", "components/AvatarBuilder.tsx"],
+      files: [
+        "components/Agora.tsx",
+        "components/ArchivedChannelsDialog.tsx",
+        "components/AvatarBuilder.tsx",
+        "components/Sidebar.tsx",
+      ],
     },
   },
 } satisfies Meta;
@@ -156,5 +161,14 @@ export const ChangePhoto: StoryObj = screen(HOME, {
     await userEvent.click(await visible(/^Account: /));
     await userEvent.click(await page().findByRole("menuitem", { name: "Change photo" }, { timeout: 5000 }));
     await dialogOpen();
+  },
+});
+
+/** Direct messages' ⋯: who the part shows, and where the agents are listed, with the people or apart by department. */
+export const DirectMessagesOptions: StoryObj = screen(HOME, {
+  play: async () => {
+    await openNav();
+    await userEvent.click(await visible("Direct messages options"));
+    await page().findByRole("menuitemradio", { name: "Apart" }, { timeout: 5000 });
   },
 });

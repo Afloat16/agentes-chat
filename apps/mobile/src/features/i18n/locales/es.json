@@ -216,6 +216,7 @@
     "view": {
       "title": "Ver las conversaciones",
       "sections": "Secciones",
+      "sectors": "Departamentos",
       "dms": "Mensajes directos",
       "channels": "Canales"
     },
