@@ -6282,6 +6282,12 @@
     "camera": {
       "title": "カメラ",
       "sub": "通話中に{{name}}がカメラに映る部屋です。",
+      "use": "この部屋を使う",
+      "inUse": "使用中",
+      "position": "{{n}} / {{total}}",
+      "kind": "部屋の種類",
+      "previous": "前の部屋",
+      "next": "次の部屋",
       "shareOffice": "チームとオフィスを共有",
       "shareOfficeSub": "部屋がオフィスのとき、{{name}}はオフィスにいるほかのチームメイトと同じ部屋に座り、カメラでお互いが見えます。",
       "kinds": {
@@ -12680,6 +12686,10 @@
     "change": "見た目を変更",
     "parts": "見た目のパーツ",
     "use": "この見た目を使う",
+    "inUse": "使用中",
+    "position": "{{n}} / {{total}}",
+    "previousOne": "前へ",
+    "nextOne": "次へ",
     "color": "色",
     "eyes": "目",
     "accessory": "アクセサリー",

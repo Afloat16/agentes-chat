@@ -6292,6 +6292,12 @@
     "camera": {
       "title": "摄像头",
       "sub": "{{name}}在通话中出现在摄像头里的房间。",
+      "use": "使用此房间",
+      "inUse": "使用中",
+      "position": "{{n}} / {{total}}",
+      "kind": "房间类型",
+      "previous": "上一个房间",
+      "next": "下一个房间",
       "shareOffice": "与团队共用办公室",
       "shareOfficeSub": "房间是办公室时，{{name}} 会和同样在办公室的队友坐在一起，在镜头里互相看得见。",
       "kinds": {
@@ -12752,6 +12758,10 @@
     "change": "更换形象",
     "parts": "形象部件",
     "use": "使用这个形象",
+    "inUse": "使用中",
+    "position": "{{n}} / {{total}}",
+    "previousOne": "上一个",
+    "nextOne": "下一个",
     "color": "颜色",
     "eyes": "眼睛",
     "accessory": "配饰",

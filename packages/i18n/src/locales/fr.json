@@ -6782,6 +6782,12 @@
     "camera": {
       "title": "Caméra",
       "sub": "Le décor où {{name}} apparaît à la caméra pendant les appels.",
+      "use": "Utiliser ce décor",
+      "inUse": "Utilisé",
+      "position": "{{n}} sur {{total}}",
+      "kind": "Type de décor",
+      "previous": "Décor précédent",
+      "next": "Décor suivant",
       "shareOffice": "Partager un bureau avec l'équipe",
       "shareOfficeSub": "Quand la pièce est un bureau, {{name}} s'installe avec les coéquipiers qui sont aussi dans des bureaux, et ils se voient à la caméra.",
       "kinds": {
@@ -13672,6 +13678,10 @@
     "change": "Changer de look",
     "parts": "Éléments du look",
     "use": "Choisir ce look",
+    "inUse": "Utilisée",
+    "position": "{{n}} sur {{total}}",
+    "previousOne": "Précédent",
+    "nextOne": "Suivant",
     "color": "Couleur",
     "eyes": "Yeux",
     "accessory": "Accessoire",

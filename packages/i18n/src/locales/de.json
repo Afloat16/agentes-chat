@@ -6555,6 +6555,12 @@
     "camera": {
       "title": "Kamera",
       "sub": "Der Raum, in dem {{name}} in Anrufen vor der Kamera sitzt.",
+      "use": "Diesen Raum verwenden",
+      "inUse": "In Verwendung",
+      "position": "{{n}} von {{total}}",
+      "kind": "Art des Raums",
+      "previous": "Vorheriger Raum",
+      "next": "Nächster Raum",
       "shareOffice": "Ein Büro mit dem Team teilen",
       "shareOfficeSub": "Ist der Raum ein Büro, sitzt {{name}} mit Teammitgliedern zusammen, die ebenfalls in Büros sind, und sie sehen sich gegenseitig vor der Kamera.",
       "kinds": {
@@ -13193,6 +13199,10 @@
     "change": "Aussehen ändern",
     "parts": "Teile des Aussehens",
     "use": "Dieses Aussehen verwenden",
+    "inUse": "In Verwendung",
+    "position": "{{n}} von {{total}}",
+    "previousOne": "Zurück",
+    "nextOne": "Weiter",
     "color": "Farbe",
     "eyes": "Augen",
     "accessory": "Accessoire",

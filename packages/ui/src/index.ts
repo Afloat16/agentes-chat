@@ -77,6 +77,8 @@ export {
   type CameraKind,
   type CameraReaction,
   type CameraSceneMeta,
+  cameraRoomIndex,
+  cameraRooms,
   cameraSceneMeta,
   defaultCameraScenes,
   isCameraReaction,
@@ -137,7 +139,7 @@ export { CallTile, type CallTileProps, type CallTileState } from "./components/C
 export { CallTileSky } from "./components/CallTileSky";
 export { CardHorizon, horizonCrest, horizonHeight, horizonTones } from "./components/CardHorizon";
 export { type CardCut, CardMore, useCardCut } from "./components/CardMore";
-export { Carousel, type CarouselProps } from "./components/Carousel";
+export { Carousel, type CarouselProps, PictureCarousel, type PictureCarouselProps } from "./components/Carousel";
 export { CHAT_GIF_MAX, ChatGif, type ChatGifProps } from "./components/ChatGif";
 export {
   Checkbox,

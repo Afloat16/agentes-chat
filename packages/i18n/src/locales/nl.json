@@ -6562,6 +6562,12 @@
     "camera": {
       "title": "Camera",
       "sub": "De ruimte waarin {{name}} in gesprekken in beeld is.",
+      "use": "Deze ruimte gebruiken",
+      "inUse": "In gebruik",
+      "position": "{{n}} van {{total}}",
+      "kind": "Soort ruimte",
+      "previous": "Vorige ruimte",
+      "next": "Volgende ruimte",
       "shareOffice": "Een kantoor delen met het team",
       "shareOfficeSub": "Is de ruimte een kantoor, dan zit {{name}} bij teamgenoten die ook in een kantoor zitten, en ze zien elkaar op camera.",
       "kinds": {
@@ -13260,6 +13266,10 @@
     "change": "Uiterlijk wijzigen",
     "parts": "Onderdelen van het uiterlijk",
     "use": "Dit uiterlijk gebruiken",
+    "inUse": "In gebruik",
+    "position": "{{n}} van {{total}}",
+    "previousOne": "Vorige",
+    "nextOne": "Volgende",
     "color": "Kleur",
     "eyes": "Ogen",
     "accessory": "Accessoire",

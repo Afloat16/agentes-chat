@@ -7092,6 +7092,12 @@ export const ptBR = {
     camera: {
       title: "Câmera",
       sub: "O cenário em que {{name}} aparece na câmera nas chamadas.",
+      use: "Usar este cenário",
+      inUse: "Em uso",
+      position: "{{n}} de {{total}}",
+      kind: "Tipo de cenário",
+      previous: "Cenário anterior",
+      next: "Próximo cenário",
       shareOffice: "Dividir um escritório com a equipe",
       shareOfficeSub:
         "Quando o cenário é um escritório, {{name}} senta junto com quem da equipe também está num escritório, e todos se veem na câmera.",
@@ -14119,6 +14125,10 @@ export const ptBR = {
     change: "Mudar aparência",
     parts: "Partes da aparência",
     use: "Usar esta aparência",
+    inUse: "Em uso",
+    position: "{{n}} de {{total}}",
+    previousOne: "Anterior",
+    nextOne: "Próximo",
     color: "Cor",
     eyes: "Olhos",
     accessory: "Acessório",

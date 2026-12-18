@@ -16092,6 +16092,24 @@
   "agentPage.camera.sub": {
     "value": "The room {{name}} shows on camera in calls."
   },
+  "agentPage.camera.use": {
+    "value": "Use this room"
+  },
+  "agentPage.camera.inUse": {
+    "value": "In use"
+  },
+  "agentPage.camera.position": {
+    "value": "{{n}} of {{total}}"
+  },
+  "agentPage.camera.kind": {
+    "value": "Kind of room"
+  },
+  "agentPage.camera.previous": {
+    "value": "Previous room"
+  },
+  "agentPage.camera.next": {
+    "value": "Next room"
+  },
   "agentPage.camera.shareOffice": {
     "value": "Share an office with teammates"
   },
@@ -32031,6 +32049,18 @@
   },
   "look.use": {
     "value": "Use this look"
+  },
+  "look.inUse": {
+    "value": "In use"
+  },
+  "look.position": {
+    "value": "{{n}} of {{total}}"
+  },
+  "look.previousOne": {
+    "value": "Previous"
+  },
+  "look.nextOne": {
+    "value": "Next"
   },
   "look.color": {
     "value": "Color"

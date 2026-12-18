@@ -909,17 +909,48 @@
   gap: var(--space-2);
 }
 
-/* Settings › Camera: the rooms by kind, each kind the kit's group heading over a grid of previews as wide as the card
-   allows. */
-.camera-rooms {
+/* Settings › Camera: one room's live preview at a time, held to a third of a laptop's screen so the card stays short,
+   with what it is beside it (its kind, its name, where it is among them, the button that uses it). On a phone the two
+   stack, the preview as wide as the card and the button too. */
+.camera-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.camera-pick__pics {
+  flex: 1 1 calc(var(--space-8) * 9);
+  max-width: calc(var(--space-8) * 12);
+}
+.camera-pick__about {
+  display: flex;
+  flex: 1 1 calc(var(--space-8) * 6);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+/* The button's own box: at the column's foot beside the preview, the card's width (and the button with it) on a phone. */
+.camera-pick__use {
+  display: grid;
+  margin-top: auto;
+}
+.camera-pick__name {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
 }
-.camera-rooms__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));
-  gap: var(--space-3);
+.camera-pick__name > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .camera-pick__pics {
+    max-width: none;
+  }
+  .camera-pick__use {
+    align-self: stretch;
+  }
 }
 
 /* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the

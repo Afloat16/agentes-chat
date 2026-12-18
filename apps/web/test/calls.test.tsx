@@ -342,20 +342,38 @@ describe("calls in a conversation", () => {
     expect(within(tile()).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
   });
 
-  test("Settings › Câmera: every room by kind, the one in use checked; a pick saves at once", async () => {
+  test("Settings › Câmera: one room at a time from the one in use; chevrons, arrow keys and a kind move it; Usar saves", async () => {
     const state = seedState();
     state.voiceCalls = fakeVoiceCalls();
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.cameraScene = "lighthouse";
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { api: createFakeApi(state) });
     await settle(8);
-    const card = screen().getByRole("radiogroup", { name: "Câmera" });
-    expect(within(card).getAllByRole("radio")).toHaveLength(91);
-    expect(within(card).getByRole("radio", { name: /Farol/ }).getAttribute("aria-checked")).toBe("true");
-    await click(within(card).getByRole("radio", { name: /Biblioteca à noite/ }));
-    expect(
-      state.calls.some((c) => c.method === "agents.update" && JSON.stringify(c.args).includes("library-night")),
-    ).toBe(true);
+    const card = screen().getByRole("group", { name: "Câmera" }).closest(".camera-pick") as HTMLElement;
+    // Never every room at once: the one shown and its neighbours draw, the rest hold their place empty.
+    expect(card.querySelectorAll(".ac-pics__slide")).toHaveLength(91);
+    expect(within(card).getAllByRole("img")).toHaveLength(1);
+    expect(card.querySelectorAll(".ac-pics__slide canvas, .ac-pics__slide [role=img]").length).toBeLessThanOrEqual(3);
+    expect(within(card).getByRole("img", { name: "Câmera de Ada: Farol" })).toBeTruthy();
+    expect(card.textContent).toContain("81 de 91");
+    const inUse = within(card).getByRole("button", { name: "Em uso" }) as HTMLButtonElement;
+    expect(inUse.disabled).toBe(true);
+    await click(within(card).getByRole("button", { name: "Próximo cenário" }));
+    expect(within(card).getByRole("img", { name: "Câmera de Ada: Observatório" })).toBeTruthy();
+    expect(card.textContent).toContain("82 de 91");
+    const track = card.querySelector(".ac-pics__track") as HTMLElement;
+    await act(async () => fireEvent.keyDown(track, { key: "ArrowRight" }));
+    await settle(2);
+    expect(within(card).getByRole("img", { name: "Câmera de Ada: Cabine de nave espacial" })).toBeTruthy();
+    await act(async () => fireEvent.keyDown(track, { key: "Home" }));
+    await settle(2);
+    expect(card.textContent).toContain("1 de 91");
+    expect((within(card).getByRole("button", { name: "Cenário anterior" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => fireEvent.keyDown(track, { key: "End" }));
+    await click(within(card).getByRole("button", { name: "Usar este cenário" }));
+    const last = state.calls.filter((c) => c.method === "agents.update").at(-1);
+    expect(JSON.stringify(last?.args)).not.toContain("lighthouse");
+    expect(JSON.stringify(last?.args)).toContain("cameraScene");
   });
 
   test("captions turned off and back on open on the newest line", async () => {

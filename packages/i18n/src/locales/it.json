@@ -6791,6 +6791,12 @@
     "camera": {
       "title": "Videocamera",
       "sub": "La stanza in cui {{name}} appare in video durante le chiamate.",
+      "use": "Usa questa stanza",
+      "inUse": "In uso",
+      "position": "{{n}} di {{total}}",
+      "kind": "Tipo di stanza",
+      "previous": "Stanza precedente",
+      "next": "Stanza successiva",
       "shareOffice": "Condividi un ufficio con il team",
       "shareOfficeSub": "Quando la stanza è un ufficio, {{name}} si siede con i compagni di team che sono anche loro in ufficio, e si vedono in camera.",
       "kinds": {
@@ -13702,6 +13708,10 @@
     "change": "Cambia aspetto",
     "parts": "Parti dell'aspetto",
     "use": "Usa questo aspetto",
+    "inUse": "In uso",
+    "position": "{{n}} di {{total}}",
+    "previousOne": "Precedente",
+    "nextOne": "Successivo",
     "color": "Colore",
     "eyes": "Occhi",
     "accessory": "Accessorio",

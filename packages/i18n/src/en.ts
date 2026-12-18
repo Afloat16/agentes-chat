@@ -7382,6 +7382,16 @@ export const en = {
     camera: {
       title: "Camera",
       sub: "The room {{name}} shows on camera in calls.",
+      /** The picker's button for the room shown; the same button when the room shown is the one in use. */
+      use: "Use this room",
+      inUse: "In use",
+      /** Where the room shown is among them all. */
+      position: "{{n}} of {{total}}",
+      /** The select of the rooms' groups beside the picker, for screen readers. */
+      kind: "Kind of room",
+      /** The chevrons over the picker's sides. */
+      previous: "Previous room",
+      next: "Next room",
       /** A switch: agents of one channel or team whose rooms are offices sit in one office on camera in calls. */
       shareOffice: "Share an office with teammates",
       shareOfficeSub:
@@ -14347,6 +14357,13 @@ export const en = {
     change: "Change look",
     parts: "Look parts",
     use: "Use this look",
+    /** The same button when what is shown is what the agent wears. */
+    inUse: "In use",
+    /** Where the choice shown is among them all. */
+    position: "{{n}} of {{total}}",
+    /** The chevrons over a picker that shows one choice at a time (the eyes, the accessory). */
+    previousOne: "Previous",
+    nextOne: "Next",
     color: "Color",
     eyes: "Eyes",
     accessory: "Accessory",

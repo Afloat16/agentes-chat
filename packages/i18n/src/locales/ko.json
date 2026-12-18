@@ -6280,6 +6280,12 @@
     "camera": {
       "title": "카메라",
       "sub": "통화 중 카메라에 보이는 {{name}}의 공간이에요.",
+      "use": "이 공간 사용",
+      "inUse": "사용 중",
+      "position": "{{n}} / {{total}}",
+      "kind": "공간 종류",
+      "previous": "이전 공간",
+      "next": "다음 공간",
       "shareOffice": "팀과 사무실 함께 쓰기",
       "shareOfficeSub": "방이 사무실이면 {{name}}은(는) 사무실에 있는 다른 팀원들과 함께 앉고, 카메라로 서로를 볼 수 있어요.",
       "kinds": {
@@ -12674,6 +12680,10 @@
     "change": "모습 바꾸기",
     "parts": "모습 구성 요소",
     "use": "이 모습 사용",
+    "inUse": "사용 중",
+    "position": "{{n}} / {{total}}",
+    "previousOne": "이전",
+    "nextOne": "다음",
     "color": "색상",
     "eyes": "눈",
     "accessory": "액세서리",

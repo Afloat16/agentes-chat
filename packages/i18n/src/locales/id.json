@@ -6304,6 +6304,12 @@
     "camera": {
       "title": "Kamera",
       "sub": "Ruangan tempat {{name}} tampil di kamera saat panggilan.",
+      "use": "Gunakan ruangan ini",
+      "inUse": "Sedang dipakai",
+      "position": "{{n}} dari {{total}}",
+      "kind": "Jenis ruangan",
+      "previous": "Ruangan sebelumnya",
+      "next": "Ruangan berikutnya",
       "shareOffice": "Berbagi kantor dengan tim",
       "shareOfficeSub": "Saat ruangannya kantor, {{name}} duduk bersama rekan tim yang juga di kantor, dan mereka saling terlihat di kamera.",
       "kinds": {
@@ -12736,6 +12742,10 @@
     "change": "Ubah tampilan",
     "parts": "Bagian tampilan",
     "use": "Pakai tampilan ini",
+    "inUse": "Sedang dipakai",
+    "position": "{{n}} dari {{total}}",
+    "previousOne": "Sebelumnya",
+    "nextOne": "Berikutnya",
     "color": "Warna",
     "eyes": "Mata",
     "accessory": "Aksesori",

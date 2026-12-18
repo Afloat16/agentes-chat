@@ -15831,6 +15831,47 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
   box-shadow: var(--e1), var(--field-ring);
 }
 
+/* One large picture at a time (`PictureCarousel`): the slides side by side in a track that snaps to one, each the
+   track's whole width at the picture's 16:9, a chevron over each side 8 in from it. A mouse drags it: snapping waits
+   until the slide settles, or it would jump instead of gliding. */
+.ac-pics__track {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  cursor: grab;
+}
+.ac-pics__track::-webkit-scrollbar {
+  display: none;
+}
+.ac-pics__track[data-drag] {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+.ac-pics__slide {
+  display: grid;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.ac-pics > .ac-carousel__arrow {
+  width: var(--space-8);
+  height: var(--space-8);
+}
+.ac-pics > .ac-carousel__arrow:first-child {
+  left: var(--space-2);
+}
+.ac-pics > .ac-carousel__arrow:last-child {
+  right: var(--space-2);
+}
+
 /* Who has access to something (AccessDialog): a search that adds, then one row per person, role or agent. */
 .ac-access {
   display: flex;

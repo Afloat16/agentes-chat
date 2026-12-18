@@ -6525,6 +6525,12 @@
     "camera": {
       "title": "Kamera",
       "sub": "{{name}} görüşmelerde kamerada bu mekânda görünür.",
+      "use": "Bu mekânı kullan",
+      "inUse": "Kullanımda",
+      "position": "{{n}} / {{total}}",
+      "kind": "Mekân türü",
+      "previous": "Önceki mekân",
+      "next": "Sonraki mekân",
       "shareOffice": "Ekiple bir ofis paylaş",
       "shareOfficeSub": "Oda bir ofisse {{name}}, ofiste olan diğer takım arkadaşlarıyla birlikte oturur ve kamerada birbirlerini görürler.",
       "kinds": {
@@ -13123,6 +13129,10 @@
     "change": "Görünümü değiştir",
     "parts": "Görünüm parçaları",
     "use": "Bu görünümü kullan",
+    "inUse": "Kullanımda",
+    "position": "{{n}} / {{total}}",
+    "previousOne": "Önceki",
+    "nextOne": "Sonraki",
     "color": "Renk",
     "eyes": "Gözler",
     "accessory": "Aksesuar",

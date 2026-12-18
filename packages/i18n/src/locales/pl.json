@@ -7045,6 +7045,12 @@
     "camera": {
       "title": "Kamera",
       "sub": "Wnętrze, w którym {{name}} widać na kamerze podczas rozmów.",
+      "use": "Użyj tego wnętrza",
+      "inUse": "W użyciu",
+      "position": "{{n}} z {{total}}",
+      "kind": "Rodzaj wnętrza",
+      "previous": "Poprzednie wnętrze",
+      "next": "Następne wnętrze",
       "shareOffice": "Dziel biuro z zespołem",
       "shareOfficeSub": "Gdy pokój to biuro, {{name}} siedzi z osobami z zespołu, które też są w biurach, i widzą się na kamerze.",
       "kinds": {
@@ -14134,6 +14140,10 @@
     "change": "Zmień wygląd",
     "parts": "Elementy wyglądu",
     "use": "Użyj tego wyglądu",
+    "inUse": "W użyciu",
+    "position": "{{n}} z {{total}}",
+    "previousOne": "Poprzedni",
+    "nextOne": "Następny",
     "color": "Kolor",
     "eyes": "Oczy",
     "accessory": "Dodatek",
