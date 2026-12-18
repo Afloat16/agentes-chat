@@ -350,6 +350,7 @@ export const SELF_TESTED = [
   "squarecol",
   "rim",
   "inlinebase",
+  "actbase",
   "iconmid",
   "fieldwidth",
   "corner",
