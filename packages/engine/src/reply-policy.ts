@@ -1,5 +1,5 @@
 import { and, asc, type Executor, eq, gt, isNull, ne, schema, sql } from "@agenteschat/db";
-import { cutText } from "./format";
+import { cutText, trimEdges } from "./format";
 import type { Message } from "./messages";
 import { runState } from "./run-state";
 import type { AgentRun } from "./runs";
@@ -269,8 +269,8 @@ export async function routedAsFollowUp(db: Executor, run: Pick<AgentRun, "id" | 
 // ── The sentinel ─────────────────────────────────────────────────────────────
 
 /** Marks and punctuation a model wraps the word in: `NO_REPLY`, **NO_REPLY**, "NO_REPLY.", [NO_REPLY]. */
-const EDGE = /^[\s`*_~"'“”‘’()[\]{}<>.,!?:;#|-]+|[\s`*_~"'“”‘’()[\]{}<>.,!?:;#|-]+$/g;
-const core = (s: string) => s.replace(EDGE, "");
+const EDGE = /[\s`*_~"'“”‘’()[\]{}<>.,!?:;#|-]/;
+const core = (s: string) => trimEdges(s, (c) => EDGE.test(c));
 /** The word alone, in any case and spelling the models use (not "No reply.", which is a real answer). */
 const WORD = /^no[_-]?reply$/i;
 const MARKS = "`*_~\"'“”‘’()\\[\\]<>";

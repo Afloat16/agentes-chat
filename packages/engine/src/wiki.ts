@@ -15,7 +15,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { headingOf, plainLine } from "@agenteschat/ui/markdown";
 import { getAgent } from "./agents";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { recordAudit } from "./audit";
@@ -1451,11 +1451,11 @@ function findSection(body: string, section: string) {
   let level = 0;
   let contentStart = 0;
   for (const line of lines) {
-    const h = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    const h = headingOf(line);
     if (h) {
-      const hl = (h[1] as string).length;
+      const hl = h.level;
       if (start >= 0 && hl <= level) return { start, contentStart, end: offset };
-      if (start < 0 && (h[2] as string).trim().toLowerCase() === want) {
+      if (start < 0 && h.title.toLowerCase() === want) {
         start = offset;
         level = hl;
         contentStart = offset + line.length;

@@ -13,7 +13,7 @@ import {
   MailAuthError,
   MailError,
 } from "../src";
-import { htmlToText, parseAddressList } from "../src/composio-mail";
+import { htmlToText, looksLikeHtml, parseAddressList } from "../src/composio-mail";
 
 const BASE = "https://backend.composio.dev/api/v3.1";
 
@@ -1162,5 +1162,15 @@ describe("mail helpers", () => {
     expect(parseAddressList([{ emailAddress: { name: "Ana", address: "ANA@x.com" } }])).toEqual([
       { name: "Ana", address: "ana@x.com" },
     ]);
+  });
+
+  test("long bodies and headers are read in linear time", () => {
+    const started = performance.now();
+    expect(looksLikeHtml("<a\t".repeat(100_000))).toBe(false);
+    expect(looksLikeHtml("<b ".repeat(100_000))).toBe(false);
+    expect(looksLikeHtml('<p>Hi</p><a href="https://example.com">x</a>')).toBe(true);
+    parseAddressList(`<!@${"!@".repeat(100_000)}`);
+    expect(parseAddressList("!".repeat(200_000))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
