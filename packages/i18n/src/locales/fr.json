@@ -27195,9 +27195,7 @@
   },
   "call": {
     "background": {
-      "button": "Arrière-plan",
       "title": "Arrière-plan",
-      "cameraOff": "Il s'affiche quand votre caméra est allumée.",
       "failed": "Ce navigateur ne peut pas changer votre arrière-plan, votre caméra reste donc telle quelle. Un navigateur à jour le peut.",
       "choice": {
         "off": "Aucun",
@@ -27210,6 +27208,14 @@
         "agents": "Agents",
         "agents-night": "Agents de nuit"
       }
+    },
+    "camera": {
+      "settings": "Réglages de la caméra",
+      "preview": "Aperçu de ta caméra",
+      "onlyYou": "Toi seul vois ceci",
+      "failed": "Ta caméra n'a pas pu démarrer",
+      "device": "Caméra",
+      "numbered": "Caméra {{n}}"
     },
     "work": {
       "label": "{{name}} travaille dans {{title}}",

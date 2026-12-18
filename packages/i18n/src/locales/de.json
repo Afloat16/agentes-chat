@@ -26361,9 +26361,7 @@
   },
   "call": {
     "background": {
-      "button": "Hintergrund",
       "title": "Hintergrund",
-      "cameraOff": "Er erscheint, wenn deine Kamera an ist.",
       "failed": "Dieser Browser kann deinen Hintergrund nicht ändern, deine Kamera bleibt also, wie sie ist. Ein aktueller Browser kann es.",
       "choice": {
         "off": "Keiner",
@@ -26376,6 +26374,14 @@
         "agents": "Agenten",
         "agents-night": "Agenten bei Nacht"
       }
+    },
+    "camera": {
+      "settings": "Kameraeinstellungen",
+      "preview": "Vorschau deiner Kamera",
+      "onlyYou": "Nur du siehst das",
+      "failed": "Deine Kamera konnte nicht starten",
+      "device": "Kamera",
+      "numbered": "Kamera {{n}}"
     },
     "work": {
       "label": "{{name}} arbeitet in {{title}}",

@@ -37,6 +37,7 @@ const meta = {
         "calls/CameraCard.tsx",
         "calls/VoiceRoster.tsx",
         "calls/CallTile.tsx",
+        "calls/CameraPanel.tsx",
         "calls/CallButton.tsx",
         "calls/presence.tsx",
       ],
@@ -118,6 +119,47 @@ export const VoiceChannelEmpty: StoryObj = screen(ENG, {
 export const Stage: StoryObj = screen(ENG, {
   state: standup(speaking),
   play: async () => press("Join"),
+});
+
+/**
+ * The camera's chevron open over the controls: my preview for me alone while the camera is off, which camera, then
+ * the backgrounds (none, blurred, the product's pictures).
+ */
+export const CameraPanel: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await press("Camera settings");
+    await dialogOpen("Camera settings");
+  },
+});
+
+/**
+ * A DM call on its page, Ada in it, beside the chat on a wide screen: the stage is taller than wide there and on a
+ * phone-wide page, so the two tiles stack one under the other.
+ */
+export const DmCallBesideChat: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state: (s) => {
+    const dm = seedDm(
+      s,
+      { type: "agent", id: ADA_ID },
+      { ago: 3, body: "The 10:15 deploy failed at the migration step." },
+    );
+    s.voiceCalls = fakeVoiceCalls({
+      live: [{ ...call(dm, []), participants: [{ kind: "agent", id: ADA_ID, state: "in", voice: "on" }] }],
+    });
+    return s;
+  },
+  play: async () => {
+    await press("Call Ada");
+    await waitFor(
+      () => {
+        if (document.querySelectorAll("main.call-page .ac-call-tile").length !== 2)
+          throw new Error("not two tiles yet");
+      },
+      { timeout: 5000 },
+    );
+  },
 });
 
 /** A person's uploaded photo, wider than tall like most: its tile still shows it whole in the middle. */

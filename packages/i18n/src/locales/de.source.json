@@ -64218,14 +64218,8 @@
   "plugins.error.failed": {
     "value": "Something went wrong with the install."
   },
-  "call.background.button": {
-    "value": "Background"
-  },
   "call.background.title": {
     "value": "Background"
-  },
-  "call.background.cameraOff": {
-    "value": "It shows when your camera is on."
   },
   "call.background.failed": {
     "value": "This browser can't change your background, so your camera stays as it is. An up-to-date browser can."
@@ -64256,6 +64250,24 @@
   },
   "call.background.choice.agents-night": {
     "value": "Agents at night"
+  },
+  "call.camera.settings": {
+    "value": "Camera settings"
+  },
+  "call.camera.preview": {
+    "value": "Your camera's preview"
+  },
+  "call.camera.onlyYou": {
+    "value": "Only you see this"
+  },
+  "call.camera.failed": {
+    "value": "Your camera couldn't start"
+  },
+  "call.camera.device": {
+    "value": "Camera"
+  },
+  "call.camera.numbered": {
+    "value": "Camera {{n}}"
   },
   "call.work.label": {
     "value": "{{name}} working in {{title}}"

@@ -26540,9 +26540,7 @@
   },
   "call": {
     "background": {
-      "button": "Achtergrond",
       "title": "Achtergrond",
-      "cameraOff": "Je ziet hem als je camera aan staat.",
       "failed": "Deze browser kan je achtergrond niet veranderen, dus je camera blijft zoals hij is. Een bijgewerkte browser kan het wel.",
       "choice": {
         "off": "Geen",
@@ -26555,6 +26553,14 @@
         "agents": "Agents",
         "agents-night": "Agents bij nacht"
       }
+    },
+    "camera": {
+      "settings": "Camera-instellingen",
+      "preview": "Voorbeeld van je camera",
+      "onlyYou": "Alleen jij ziet dit",
+      "failed": "Je camera kon niet starten",
+      "device": "Camera",
+      "numbered": "Camera {{n}}"
     },
     "work": {
       "label": "{{name}} werkt in {{title}}",

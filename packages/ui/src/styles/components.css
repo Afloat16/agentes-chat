@@ -4486,9 +4486,11 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* It grows into the room past the words, its number at the end: on a line of its own it still starts at the line's
+   start, as a wrapped row's every line does (`strayend`). */
 .ac-fillbar__end {
-  flex: none;
-  margin-left: auto;
+  flex: 1 0 auto;
+  text-align: end;
 }
 /* A label at the end, inset by a space from the top, the bottom and the end: its corners the bar's less that space. */
 .ac-fillbar__tag {
@@ -17418,6 +17420,20 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-2);
+}
+/* The camera and its chevron, one split control: the two buttons share a border, the chevron narrower. */
+.ac-call-controls__split {
+  display: flex;
+}
+.ac-call-controls__split > .ac-btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.ac-call-controls__split > .ac-btn:last-child {
+  width: var(--space-6);
+  border-inline-start-width: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 .ac-call-controls .ac-btn[data-off] {
   color: var(--danger);

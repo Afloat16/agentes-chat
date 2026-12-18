@@ -27215,9 +27215,7 @@
   },
   "call": {
     "background": {
-      "button": "Sfondo",
       "title": "Sfondo",
-      "cameraOff": "Si vede quando la videocamera è accesa.",
       "failed": "Questo browser non può cambiare lo sfondo, quindi la videocamera resta com'è. Un browser aggiornato può farlo.",
       "choice": {
         "off": "Nessuno",
@@ -27230,6 +27228,14 @@
         "agents": "Agenti",
         "agents-night": "Agenti di notte"
       }
+    },
+    "camera": {
+      "settings": "Impostazioni della fotocamera",
+      "preview": "Anteprima della tua fotocamera",
+      "onlyYou": "Lo vedi solo tu",
+      "failed": "La tua fotocamera non è partita",
+      "device": "Fotocamera",
+      "numbered": "Fotocamera {{n}}"
     },
     "work": {
       "label": "{{name}} sta lavorando in {{title}}",

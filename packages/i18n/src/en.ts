@@ -28435,9 +28435,7 @@ export const en = {
   call: {
     /** The camera's background picker in a call (the person is cut out on their own device). */
     background: {
-      button: "Background",
       title: "Background",
-      cameraOff: "It shows when your camera is on.",
       failed: "This browser can't change your background, so your camera stays as it is. An up-to-date browser can.",
       choice: {
         off: "None",
@@ -28450,6 +28448,19 @@ export const en = {
         agents: "Agents",
         "agents-night": "Agents at night",
       },
+    },
+    /** The camera's chevron in a call and its panel: my camera's preview, which camera, its backgrounds. */
+    camera: {
+      settings: "Camera settings",
+      /** The preview's name for a screen reader. */
+      preview: "Your camera's preview",
+      /** Over the preview while the camera is off in the call: nothing of it is sent. */
+      onlyYou: "Only you see this",
+      failed: "Your camera couldn't start",
+      /** The label of the select of this device's cameras. */
+      device: "Camera",
+      /** A camera the browser gives no name: the n-th of the list. */
+      numbered: "Camera {{n}}",
     },
     /** An agent's live file on the call's stage, everyone following its cursor, the people in a strip under it. */
     work: {

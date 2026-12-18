@@ -27738,9 +27738,7 @@ export const ptBR = {
   },
   call: {
     background: {
-      button: "Fundo",
       title: "Fundo",
-      cameraOff: "Aparece quando sua câmera está ligada.",
       failed:
         "Este navegador não consegue trocar seu fundo, então sua câmera fica como está. Um navegador atualizado consegue.",
       choice: {
@@ -27754,6 +27752,19 @@ export const ptBR = {
         agents: "Agentes",
         "agents-night": "Agentes à noite",
       },
+    },
+    /** The camera's chevron in a call and its panel: my camera's preview, which camera, its backgrounds. */
+    camera: {
+      settings: "Configurações da câmera",
+      /** The preview's name for a screen reader. */
+      preview: "Prévia da sua câmera",
+      /** Over the preview while the camera is off in the call: nothing of it is sent. */
+      onlyYou: "Só você vê isto",
+      failed: "Sua câmera não conseguiu ligar",
+      /** The label of the select of this device's cameras. */
+      device: "Câmera",
+      /** A camera the browser gives no name: the n-th of the list. */
+      numbered: "Câmera {{n}}",
     },
     work: {
       label: "{{name}} trabalhando em {{title}}",

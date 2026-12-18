@@ -25567,9 +25567,7 @@
   },
   "call": {
     "background": {
-      "button": "배경",
       "title": "배경",
-      "cameraOff": "카메라가 켜져 있을 때 보여요.",
       "failed": "이 브라우저에서는 배경을 바꿀 수 없어 카메라가 그대로 유지돼요. 최신 브라우저에서는 바꿀 수 있어요.",
       "choice": {
         "off": "없음",
@@ -25582,6 +25580,14 @@
         "agents": "에이전트",
         "agents-night": "밤의 에이전트"
       }
+    },
+    "camera": {
+      "settings": "카메라 설정",
+      "preview": "내 카메라 미리보기",
+      "onlyYou": "나만 볼 수 있어요",
+      "failed": "카메라를 켜지 못했어요",
+      "device": "카메라",
+      "numbered": "카메라 {{n}}"
     },
     "work": {
       "label": "{{name}} 님이 {{title}}에서 작업 중",

@@ -48,7 +48,7 @@ import {
   peopleIn,
   type RoomMember,
 } from "./logic";
-import type { RoomControl, RoomHandlers } from "./room";
+import type { CameraFacing, RoomControl, RoomHandlers } from "./room";
 import type { CallRealtime } from "./room-sfu";
 import { type CallJoin, isSfuJoin } from "./types";
 
@@ -91,6 +91,8 @@ export interface CallSession {
   members: RoomMember[];
   mic: boolean;
   camera: boolean;
+  /** Which camera: the front one unless the person switched. */
+  facing: CameraFacing;
   speaker: boolean;
   captions: boolean;
   captionLines: CaptionLine[];
@@ -276,6 +278,7 @@ export async function joinCall(input: {
     members: [],
     mic: true,
     camera: false,
+    facing: "user",
     speaker: true,
     captions: false,
     captionLines: [],
@@ -449,6 +452,7 @@ function rejoin(since: number) {
         return;
       }
       room = joined;
+      await joined.setFacing(current.facing).catch(() => undefined);
       if (current.camera) await joined.setCamera(true).catch(() => set({ camera: false }));
       if (!current.speaker) await joined.setSpeaker(false).catch(() => undefined);
     },
@@ -543,6 +547,17 @@ export async function setCamera(on: boolean) {
   // The ongoing notification's types follow what the call uses: Android lets a camera run in the background only so.
   startCallService(i18n.t("mobile.phoneCall.ongoing"), !current.micBlocked, current.camera);
   return true;
+}
+
+/** The front camera to the back one and back, while the camera is on; it turns on with that one next. */
+export async function flipCamera() {
+  if (!room || !current?.camera) return;
+  const facing = current.facing === "user" ? "environment" : "user";
+  markActive();
+  await room
+    .setFacing(facing)
+    .then(() => set({ facing }))
+    .catch(() => undefined);
 }
 
 export async function setSpeaker(on: boolean) {

@@ -25679,9 +25679,7 @@
   },
   "call": {
     "background": {
-      "button": "Latar",
       "title": "Latar",
-      "cameraOff": "Muncul saat kamera kamu menyala.",
       "failed": "Browser ini tidak bisa mengganti latar kamu, jadi kamera tetap seperti apa adanya. Browser terbaru bisa.",
       "choice": {
         "off": "Tidak ada",
@@ -25694,6 +25692,14 @@
         "agents": "Agen",
         "agents-night": "Agen di malam hari"
       }
+    },
+    "camera": {
+      "settings": "Pengaturan kamera",
+      "preview": "Pratinjau kameramu",
+      "onlyYou": "Hanya kamu yang melihat ini",
+      "failed": "Kameramu tidak bisa menyala",
+      "device": "Kamera",
+      "numbered": "Kamera {{n}}"
     },
     "work": {
       "label": "{{name}} bekerja di {{title}}",

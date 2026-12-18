@@ -25760,9 +25760,7 @@
   },
   "call": {
     "background": {
-      "button": "背景",
       "title": "背景",
-      "cameraOff": "摄像头开启时显示。",
       "failed": "此浏览器无法更换背景，摄像头将保持原样。最新版浏览器可以。",
       "choice": {
         "off": "无",
@@ -25775,6 +25773,14 @@
         "agents": "智能体",
         "agents-night": "夜晚的智能体"
       }
+    },
+    "camera": {
+      "settings": "摄像头设置",
+      "preview": "你的摄像头预览",
+      "onlyYou": "只有你能看到",
+      "failed": "摄像头无法启动",
+      "device": "摄像头",
+      "numbered": "摄像头 {{n}}"
     },
     "work": {
       "label": "{{name}} 正在编辑 {{title}}",

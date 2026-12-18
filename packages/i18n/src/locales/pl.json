@@ -27926,9 +27926,7 @@
   },
   "call": {
     "background": {
-      "button": "Tło",
       "title": "Tło",
-      "cameraOff": "Widać je, gdy kamera jest włączona.",
       "failed": "Ta przeglądarka nie może zmienić tła, więc kamera zostaje bez zmian. Aktualna przeglądarka to potrafi.",
       "choice": {
         "off": "Brak",
@@ -27941,6 +27939,14 @@
         "agents": "Agenci",
         "agents-night": "Agenci nocą"
       }
+    },
+    "camera": {
+      "settings": "Ustawienia kamery",
+      "preview": "Podgląd twojej kamery",
+      "onlyYou": "Tylko ty to widzisz",
+      "failed": "Nie udało się włączyć kamery",
+      "device": "Kamera",
+      "numbered": "Kamera {{n}}"
     },
     "work": {
       "label": "{{name}} pracuje w pliku {{title}}",

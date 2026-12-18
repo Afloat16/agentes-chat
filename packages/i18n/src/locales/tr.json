@@ -26277,9 +26277,7 @@
   },
   "call": {
     "background": {
-      "button": "Arka plan",
       "title": "Arka plan",
-      "cameraOff": "Kameran açıkken görünür.",
       "failed": "Bu tarayıcı arka planını değiştiremiyor, bu yüzden kameran olduğu gibi kalıyor. Güncel bir tarayıcı değiştirebilir.",
       "choice": {
         "off": "Yok",
@@ -26292,6 +26290,14 @@
         "agents": "Ajanlar",
         "agents-night": "Gece ajanları"
       }
+    },
+    "camera": {
+      "settings": "Kamera ayarları",
+      "preview": "Kameranın önizlemesi",
+      "onlyYou": "Bunu yalnızca sen görüyorsun",
+      "failed": "Kameran açılamadı",
+      "device": "Kamera",
+      "numbered": "Kamera {{n}}"
     },
     "work": {
       "label": "{{name}}, {{title}} üzerinde çalışıyor",

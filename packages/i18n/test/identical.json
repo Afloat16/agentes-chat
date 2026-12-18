@@ -2298,6 +2298,8 @@
       "usageOverview.bar.hoursMinutes"
     ],
     "nl": [
+      "call.camera.device",
+      "call.camera.numbered",
       "connectors.store.apps",
       "call.page.chat",
       "call.page.agent",

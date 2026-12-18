@@ -63,6 +63,11 @@ export interface FakeRoom {
   mutedByHost?: boolean;
   /** Camera backgrounds picked on this device, in order; `backgroundFails`: this browser can't run one. */
   backgrounds?: string[];
+  /** Previews of my camera open now (each a `<video>` shown it), and the cameras picked on this device, in order. */
+  previews?: HTMLVideoElement[];
+  /** How many times a preview was opened, closed ones included. */
+  previewsOpened?: number;
+  cameras?: string[];
   backgroundFails?: boolean;
 }
 
@@ -340,6 +345,16 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
       setBackground: async (b) => {
         if (room.backgroundFails && b.kind !== "off") throw new Error("not supported");
         room.backgrounds = [...(room.backgrounds ?? []), b.id];
+      },
+      previewCamera: async (el) => {
+        room.previews = [...(room.previews ?? []), el];
+        room.previewsOpened = (room.previewsOpened ?? 0) + 1;
+        return () => {
+          room.previews = (room.previews ?? []).filter((x) => x !== el);
+        };
+      },
+      setCameraDevice: async (deviceId) => {
+        room.cameras = [...(room.cameras ?? []), deviceId];
       },
       attachVideo: () => () => {},
       // The voice service turns it and every device hears the new attribute: here, at once.
