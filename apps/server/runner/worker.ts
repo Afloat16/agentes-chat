@@ -756,8 +756,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
       const since = browser.reclaimCandidate();
       return { closed: false, ...(since !== null ? { browserIdle: since } : {}) };
     }
-    if (!peek) return { closed: await brains.reclaimIdle(spare) };
-    const idle = brains.idleCandidate(spare);
+    if (!peek) return { closed: (await brains.reclaimIdle(spare)) || (await codexApp.reclaimIdle()) };
+    const idle = brains.idleCandidate(spare) ?? codexApp.idleCandidate();
     return { closed: false, ...(idle ? { idle } : {}), ...(spare && brains.warm(spare) ? { warm: true } : {}) };
   };
   link.onBrowserRoom = (agentId, view) => {

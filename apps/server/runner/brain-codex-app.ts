@@ -65,7 +65,8 @@ import type { Spawn } from "./scope-gate";
  * - One app-server per (agent, session) stays alive between turns (closed
  *   after `idleMs` idle, at most `maxProcesses` kept per agent; the least
  *   recently used idle one goes for a new one; all busy: the turn still gets
- *   its own, and the extra ones close as turns end).
+ *   its own, and the extra ones close as turns end). Short of memory, the
+ *   least recently used idle one of any agent closes (`reclaimIdle`).
  *   Started with the same `-c` overrides as exec (the agent's writable roots,
  *   our MCP bridge; no network) and the same env (the agent's secrets,
  *   `CODEX_HOME` = the turn's account). A change of folder, roots, account,
@@ -1703,10 +1704,11 @@ export class CodexAppServers implements CodexAppRunner {
     return [...this.live.values()].filter((l) => l.agentId === agentId && !l.client.exited).length;
   }
 
-  private lruIdle(agentId: string): AppLive | undefined {
+  /** No agent: any agent's. A queued turn's process (its chain) is skipped too: it is about to be used. */
+  private lruIdle(agentId?: string): AppLive | undefined {
     let lru: AppLive | undefined;
     for (const l of this.live.values()) {
-      if (l.busy || l.agentId !== agentId) continue;
+      if (l.busy || (agentId !== undefined ? l.agentId !== agentId : this.chains.has(l.key))) continue;
       if (!lru || l.lastUsed < lru.lastUsed) lru = l;
     }
     return lru;
@@ -1719,6 +1721,25 @@ export class CodexAppServers implements CodexAppRunner {
       if (!l) return;
       this.drop(l);
     }
+  }
+
+  /** When the app-server `reclaimIdle` would close was last used (system mode's root picks across workers). */
+  idleCandidate(): { since: number; spare: false } | null {
+    const l = this.lruIdle();
+    return l ? { since: l.lastUsed, spare: false } : null;
+  }
+
+  /**
+   * The computer is short of memory: closes the least recently used idle app-server of any agent (its thread resumes
+   * on its next turn) and resolves once it exited (at most `YIELD_EXIT_MS`); false when every one has a turn.
+   */
+  async reclaimIdle(): Promise<boolean> {
+    const l = this.lruIdle();
+    if (!l) return false;
+    this.log(`codex app-server for ${l.sessionId.slice(0, 8)} idle; closing to make room for a turn`);
+    this.drop(l);
+    await exitWithin(l.client, YIELD_EXIT_MS);
+    return true;
   }
 
   private drop(live: AppLive) {

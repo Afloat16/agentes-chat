@@ -271,7 +271,10 @@ export const DEFAULT_LIMITS = {
   ...brainLimitsFor(process.platform),
 } as const;
 
-/** Codex app-servers aren't closed for memory (`reclaimIdle` is Claude Code's): they keep the shorter limits. */
+/**
+ * Codex app-servers close for memory only after every idle Claude Code (`CodexAppServers.reclaimIdle` is the fallback),
+ * so they keep the shorter limits.
+ */
 const CODEX_DEFAULT_LIMITS = {
   brainIdleMinutes: MEMORY_READ ? 20 : 3,
   brainMaxProcesses: MEMORY_READ ? 2 : 1,
@@ -1193,12 +1196,15 @@ export class RunnerDaemon implements RequestObserver {
     this.expireRequests();
   }
 
-  /** One idle Claude Code closes, the least recently used on this computer (any agent's in system mode). */
-  private reclaimIdleBrains(): Promise<boolean> {
+  /**
+   * One idle Claude Code closes, the least recently used on this computer (any agent's in system mode); with none, an
+   * idle Codex app-server.
+   */
+  private async reclaimIdleBrains(): Promise<boolean> {
     const s = this.session;
-    if (!s) return Promise.resolve(false);
+    if (!s) return false;
     if (s.supervisor) return s.accountBrains?.reclaim("") ?? s.supervisor.reclaimBrains();
-    return s.brains.reclaimIdle();
+    return (await s.brains.reclaimIdle()) || s.codexApp.reclaimIdle();
   }
 
   /**
@@ -1606,11 +1612,12 @@ export class RunnerDaemon implements RequestObserver {
       commitHost: () => this.workerState().commitHost,
       ...(this.opts.taskRoom ? { room: this.opts.taskRoom } : {}),
       pushHarder: config.pushHarder === true,
-      // A task without room closes idle CLIs, then idle browsers, as a turn does (system mode: the workers').
+      // A task without room closes idle CLIs, then idle Codex app-servers, then idle browsers, as a turn does (system
+      // mode: the workers').
       reclaim: async () => {
         const s = this.session?.supervisor;
         if (s) return (await s.reclaimBrains("")) || s.reclaimBrowsers();
-        return (await brains.reclaimIdle("")) || browser.reclaimIdle();
+        return (await brains.reclaimIdle("")) || (await codexApp.reclaimIdle()) || browser.reclaimIdle();
       },
       ...(this.opts.caffeinate !== undefined ? { caffeinate: this.opts.caffeinate } : {}),
     });
@@ -1935,11 +1942,12 @@ export class RunnerDaemon implements RequestObserver {
       brains,
       ...(accountBrains ? { accountBrains } : {}),
       // System mode: root runs only the CLIs of sign-ins several agents share; the others are their workers'.
-      // Idle CLIs first (they restart in seconds), then idle agents' browsers (their logins stay on disk).
+      // Idle CLIs first (they restart in seconds), then idle Codex app-servers (their threads resume), then idle
+      // agents' browsers (their logins stay on disk).
       reclaimBrains: supervisor
         ? async (spare) =>
             (await (accountBrains?.reclaim(spare) ?? supervisor.reclaimBrains(spare))) || supervisor.reclaimBrowsers()
-        : async (spare) => (await brains.reclaimIdle(spare)) || browser.reclaimIdle(),
+        : async (spare) => (await brains.reclaimIdle(spare)) || (await codexApp.reclaimIdle()) || browser.reclaimIdle(),
       warmBrain: supervisor
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
         : async (spare) => brains.warm(spare),
