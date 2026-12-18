@@ -403,6 +403,10 @@ export const Sidebar = memo(function Sidebar() {
   const toolTile = (id: SidebarItem) => {
     const mark = markOf(id);
     const name = t(`shell.${id}`);
+    const label = mark
+      ? t(`sidebarColumn.${mark.kind === "dot" ? "unread" : mark.kind}Count`, { name, count: mark.count })
+      : name;
+    // A count's digits make the tile more than an icon, so the kit's tip no longer reads its `aria-label`: `title` says it.
     return (
       <Link
         key={id}
@@ -411,11 +415,8 @@ export const Sidebar = memo(function Sidebar() {
         className="sidebar__tile"
         data-status={id === "calendar" && calendarActive ? "active" : undefined}
         aria-current={id === "calendar" && calendarActive ? "page" : undefined}
-        aria-label={
-          mark
-            ? t(`sidebarColumn.${mark.kind === "dot" ? "unread" : mark.kind}Count`, { name, count: mark.count })
-            : name
-        }
+        aria-label={label}
+        title={label}
         data-mark={mark?.kind}
       >
         <Icon name={SIDEBAR_TOOLS[id].icon} className="sidebar__tile-icon" />
