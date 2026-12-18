@@ -38,6 +38,7 @@
     "copied": "Copiado",
     "code": "Código",
     "fullScreen": "Pantalla completa",
+    "exitFullScreen": "Salir de pantalla completa",
     "wrapLines": "Ajustar líneas",
     "resizeHint": "Arrastra para cambiar el tamaño · doble clic para restablecerlo",
     "raw": "Original",

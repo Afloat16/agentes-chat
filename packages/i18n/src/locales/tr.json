@@ -38,6 +38,7 @@
     "copied": "Kopyalandı",
     "code": "Kod",
     "fullScreen": "Tam ekran",
+    "exitFullScreen": "Tam ekrandan çık",
     "wrapLines": "Satırları kaydır",
     "resizeHint": "Boyutu değiştirmek için sürükleyin · sıfırlamak için çift tıklayın",
     "raw": "Ham",

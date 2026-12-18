@@ -1791,6 +1791,27 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
   }
 }
 
+/* Full screen: the map takes every pixel the window has under its header. */
+.window-focus[data-on] > .wiki-graph {
+  flex: 1;
+  min-height: 0;
+}
+.window-focus[data-on] .wiki-graph__box,
+.window-focus[data-on] .wiki-scene {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.window-focus[data-on] .wiki-graph__box {
+  display: flex;
+  flex-direction: column;
+}
+.window-focus[data-on] .wiki-graph__svg {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
 /* ── Map views (brain, town, lines, shelves): a canvas on the night, dark in both themes ─────────────────────── */
 .wiki-scene {
   position: relative;

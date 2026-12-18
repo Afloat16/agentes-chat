@@ -177,6 +177,22 @@ p {
   --surface: var(--pane);
   background: var(--pane);
 }
+/* `WindowFocus`: its wrappers lay nothing out in place; on, it covers the window as a page of its own. */
+.window-focus__spot,
+.window-focus:not([data-on]) {
+  display: contents;
+}
+.window-focus[data-on] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-docked);
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--page-top) + var(--window-top)) var(--page-x) var(--page-x);
+  --bg: var(--pane);
+  --surface: var(--pane);
+  background: var(--pane);
+}
 .shell__main--chat {
   display: flex;
   flex-direction: column;

@@ -51,6 +51,7 @@ export const ptBR = {
     copied: "Copiado",
     code: "Código",
     fullScreen: "Tela cheia",
+    exitFullScreen: "Sair da tela cheia",
     wrapLines: "Quebrar linhas",
     /** The tip of a handle that resizes a pane (the Code page's list, conversation and terminal). */
     resizeHint: "Arraste para mudar o tamanho · clique duas vezes para voltar ao padrão",

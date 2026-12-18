@@ -107,6 +107,9 @@
   "common.fullScreen": {
     "value": "Full screen"
   },
+  "common.exitFullScreen": {
+    "value": "Exit full screen"
+  },
   "common.wrapLines": {
     "value": "Wrap lines"
   },

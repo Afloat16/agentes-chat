@@ -291,3 +291,52 @@ describe("the map's view toggle", () => {
     expect(screen().getByRole("img", { name: /^Estantes com/ })).toBeTruthy();
   });
 });
+
+describe("the map in full screen", () => {
+  test("the button shows the map alone over the window; views, filters and Esc work there; leaving keeps the filter", async () => {
+    const view = await renderApp(`/org/${ORG_ID}/wiki`, { api: createFakeApi(seedState()) });
+    // The app's root, as index.html names it: what goes inert under the full screen.
+    view.container.id = "root";
+    await settle(8);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Grafo/ })));
+    await settle(6);
+    const region = () => screen().getByRole("region", { name: "Grafo" });
+    const inApp = () => view.container.contains(region());
+    expect(inApp()).toBe(true);
+
+    // From the keys: the button keeps the focus as the map moves over the window.
+    const enter = within(region()).getByRole("button", { name: "Tela cheia" });
+    enter.focus();
+    await act(async () => fireEvent.click(enter));
+    // Over everything, the rest of the app out of reach: no sidebar, no wiki navigation in sight of the keys.
+    expect(inApp()).toBe(false);
+    expect(region().closest(".window-focus")?.hasAttribute("data-on")).toBe(true);
+    expect(view.container.inert).toBe(true);
+    expect(within(region()).queryByText(/Cada ponto é uma página/)).toBeNull();
+    const exit = within(region()).getByRole("button", { name: "Sair da tela cheia" });
+    expect(exit.getAttribute("aria-pressed")).toBe("true");
+    expect(exit).toBe(enter);
+    expect(document.activeElement).toBe(exit);
+
+    // Another view stays in full screen; the plain graph's filter works there.
+    await act(async () => fireEvent.click(within(region()).getByRole("radio", { name: "Grafo" })));
+    await settle(6);
+    expect(inApp()).toBe(false);
+    const filter = () => within(region()).getByRole("radiogroup", { name: "Filtrar o grafo" });
+    await act(async () => fireEvent.click(within(filter()).getByRole("radio", { name: "Processos" })));
+
+    // The button leaves: the page as it was, the filter still picked.
+    await act(async () => fireEvent.click(within(region()).getByRole("button", { name: "Sair da tela cheia" })));
+    expect(inApp()).toBe(true);
+    expect(view.container.inert).toBe(false);
+    expect(within(filter()).getByRole("radio", { name: "Processos" }).getAttribute("aria-checked")).toBe("true");
+    expect(region().textContent).toContain("Cada ponto é uma página");
+
+    // Esc leaves too.
+    await act(async () => fireEvent.click(within(region()).getByRole("button", { name: "Tela cheia" })));
+    expect(inApp()).toBe(false);
+    await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
+    expect(inApp()).toBe(true);
+    expect(view.container.inert).toBe(false);
+  });
+});

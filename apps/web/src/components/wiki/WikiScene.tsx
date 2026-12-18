@@ -8,6 +8,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { COMPACT_QUERY, useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { nearerEsc } from "@/hooks/useEscClose";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { lookOf } from "@/lib/look";
 import type { SceneHandle, SceneKind } from "@/wiki-scene";
@@ -95,13 +96,16 @@ export function WikiSceneView({
   }, [scene]);
   useEffect(() => {
     if (!focus) return;
+    // Before the window's own listeners (capture), and taken: Esc closes the page's panel first, the full screen next.
+    // A menu or dialog open over the map keeps its Esc: taken here, it would stay open.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented || nearerEsc(e)) return;
+      e.preventDefault();
       setFocus(null);
       handle.current?.setFocus(null);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [focus]);
 
   const pages = scene.pages;

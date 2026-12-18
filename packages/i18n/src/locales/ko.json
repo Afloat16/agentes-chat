@@ -38,6 +38,7 @@
     "copied": "복사했어요",
     "code": "코드",
     "fullScreen": "전체 화면",
+    "exitFullScreen": "전체 화면 종료",
     "wrapLines": "줄 바꿈",
     "resizeHint": "드래그해서 크기 조절 · 더블클릭해서 초기화",
     "raw": "원본",

@@ -38,6 +38,7 @@
     "copied": "コピーしました",
     "code": "コード",
     "fullScreen": "全画面",
+    "exitFullScreen": "全画面表示を終了",
     "wrapLines": "行を折り返す",
     "resizeHint": "ドラッグでサイズを変更 · ダブルクリックで元に戻す",
     "raw": "生データ",
