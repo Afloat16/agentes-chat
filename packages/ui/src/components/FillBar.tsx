@@ -47,7 +47,10 @@ export function FillBar({
   mark?: number | null;
   level?: PlanLevel;
   tag?: ReactNode;
-  /** A number at the end (tokens), past the words. */
+  /**
+   * A number at the end (tokens), past the words on their line. Words too long to share a line with it take the whole
+   * bar, and it goes under them at the end.
+   */
   end?: ReactNode;
   className?: string;
   /** The words at the start: a name, a logo or a face before it. */
@@ -72,14 +75,11 @@ export function FillBar({
       {mark !== undefined && mark !== null && (
         <span className="ac-fillbar__mark" style={{ left: `${Math.max(0, Math.min(100, mark))}%` }} />
       )}
+      {/* The end is one of the words: beside them while they leave it room, else on a line of its own under them. */}
       <span className="ac-fillbar__words" aria-hidden="true">
         {children}
+        {end !== undefined && end !== null && <span className="ac-fillbar__end">{end}</span>}
       </span>
-      {end !== undefined && end !== null && (
-        <span className="ac-fillbar__end" aria-hidden="true">
-          {end}
-        </span>
-      )}
       {tag !== undefined && tag !== null && (
         <span className="ac-fillbar__tag" aria-hidden="true">
           {tag}
