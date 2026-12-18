@@ -8,6 +8,7 @@ import {
   createJobHandlers,
   createToolGateway,
   decideApproval,
+  decidedByLine,
   drainOutbox,
   expireApprovals,
   ForbiddenError,
@@ -17,6 +18,7 @@ import {
   listApprovals,
   listMessages,
   localizePlaces,
+  openDm,
   postPersonMessage,
   setAgentScopes,
   type ToolContext,
@@ -814,6 +816,51 @@ describe("approval flow (end to end)", () => {
     await expect(
       decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", { decision: "approve" }),
     ).rejects.toThrow("already decided");
+  });
+
+  test("refused by someone who can't read the DM it waits in: named, never addressed; the reply stays for who asked", async () => {
+    const gh = fakeGithub();
+    f = await setup({ toolSources: [gh.source], reply: script });
+    await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+    // Bia asks in her own DM with the agent. Ana, its owner, decides from her AI app: she can't read that DM.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, dm.id, { body: "merge PR 42" });
+    await drainOutbox(f.db, f.handlers);
+    const [approval] = await listApprovals(f.db, f.owner.id, f.org.id, { status: "pending" });
+    expect(approval).toMatchObject({ channelId: dm.id, canDecide: true });
+    await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", {
+      decision: "refuse",
+      reason: "a duplicate of the card I already approved",
+      app: "Claude Code",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const last = f.provider.calls.at(-1)?.request.messages.at(-1);
+    expect(textOf(last?.content ?? "")).toBe(
+      "Decided by ana, who can't read this conversation: don't address them. Your reply is still for whoever asked you here: say who decided, in the third person.",
+    );
+    expect(JSON.stringify(last?.content)).toContain("ana refused this action");
+    expect((await listMessages(f.db, bia.id, f.org.id, dm.id)).at(-1)?.body).toBe("Understood, I won't merge it.");
+  });
+
+  test("who decided, as a resumed run reads it: those who read where it answers are addressed, the others only named", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const caio = await addMember(f.db, f.org.id, "admin", "caio");
+    const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id });
+    const line = (...ids: string[]) =>
+      decidedByLine(f.db, f.org.id, dm.id, new Map(ids.map((id) => [id, id === bia.id ? "bia" : "caio"])));
+    expect(await line()).toBeNull();
+    expect(await line(bia.id)).toBe(
+      "Decided by bia. Your reply is for bia: address them, not whoever asked you before.",
+    );
+    // An admin reads every channel, never someone else's DM.
+    expect(await line(bia.id, caio.id)).toBe(
+      "Decided by bia. Your reply is for bia: address them, not whoever asked you before. caio also decided but can't read this conversation: name them in the third person, never address them.",
+    );
+    expect(await decidedByLine(f.db, f.org.id, f.general.id, new Map([[caio.id, "caio"]]))).toBe(
+      "Decided by caio. Your reply is for caio: address them, not whoever asked you before.",
+    );
   });
 
   test("an approval left alone expires after 24 h and the run moves on", async () => {
