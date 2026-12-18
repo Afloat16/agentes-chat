@@ -609,12 +609,6 @@
     height: 1lh;
   }
 }
-/* A line tall, its logo on the line's middle: a name too long to share that line goes under it, clear of the logo. */
-@supports (top: 1lh) {
-  .uso-parts__lead {
-    min-height: 1lh;
-  }
-}
 .uso-parts__lead i {
   width: 10px;
   height: 10px;
