@@ -1,5 +1,6 @@
 import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
+import { agentKeepsCallAwake } from "@agenteschat/client/lib/call-idle";
 import { activityOf, type CallMarks, isAtWork, marksOf, NO_MARKS } from "@agenteschat/client/lib/call-room";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
@@ -211,6 +212,14 @@ export function tileActions(
 
 /** People connected to the room (agents never count toward "alone"). */
 export const peopleIn = (room: readonly RoomMember[]) => room.filter((m) => m.identity.startsWith("u:")).length;
+
+/** An agent in the room speaking, thinking or at work for the call: as good as this person's own activity for idle. */
+export const agentsBusy = (room: readonly RoomMember[]) =>
+  room.some(
+    (m) =>
+      identityOf(m.identity)?.kind === "agent" &&
+      agentKeepsCallAwake({ activity: activityOf(m.attributes.state), speaking: m.speaking }),
+  );
 
 /** A phone's stage shows this many tiles at most: past it, the last place is a "+N" tile that opens who is in it. */
 export const STAGE_CAP = 6;

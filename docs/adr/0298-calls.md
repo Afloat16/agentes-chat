@@ -134,7 +134,9 @@ a call the right hand says so once in that conversation (`chat.body.call_voice_c
 back). Nothing shows usage before that.
 
 **Idle end.** A call ends at once when its last person presses Leave, and with one person who said nothing for five
-minutes (their app asks "Still here?" a minute before). When the last person only dropped (the service reports them
+minutes (their app asks "Still here?" a minute before). An agent in the call speaking, thinking or at work on a job
+handed over in the call counts as that person's activity: their app pings for it, so neither the prompt nor the end
+comes while they wait on it. When the last person only dropped (the service reports them
 gone, they never pressed Leave), the call stays live for two minutes (`REJOIN_GRACE_MS`, the apps' own reconnect
 limit) so their app can rejoin it with a fresh token; the sweep ends it after that. Two or more people stay connected in silence. The apps' activity pings
 (`POST /calls/{id}/activity`, 4 a minute), the service's `activity` events and joins move `last_activity_at`. One

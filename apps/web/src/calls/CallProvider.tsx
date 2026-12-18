@@ -20,6 +20,7 @@ import {
 import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import {
+  agentKeepsCallAwake,
   CALL_ACTIVITY_EVERY_MS,
   type CallIdleState,
   callIdleActivity,
@@ -527,6 +528,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
       const now = Date.now();
+      if (people === 1 && store.get().members.some((m) => m.kind === "agent" && agentKeepsCallAwake(m))) {
+        idle.current = callIdleActivity(idle.current, now);
+        postActivity();
+      }
       const next = callIdleStage(idle.current, now);
       if (next !== store.get().idle) store.set({ idle: next });
       if (next === "leave") return leave("idle");
@@ -535,7 +540,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     };
     check();
     return () => clearTimeout(timer);
-  }, [callId, leave, store, people]);
+  }, [callId, leave, store, people, postActivity]);
   useEffect(() => {
     if (stage === "prompt") playSound("attention");
   }, [stage]);

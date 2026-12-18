@@ -38,6 +38,7 @@ import type { CallsApi } from "./api";
 import { startCallService, stopCallService } from "./call-service";
 import {
   activityDue,
+  agentsBusy,
   type CallEnd,
   type CaptionLine,
   captionOf,
@@ -240,6 +241,7 @@ async function endNotice(reason: CallEnd) {
 
 function tick() {
   if (!current || current.status === "ended") return;
+  if (peopleIn(current.members) === 1 && agentsBusy(current.members)) markActive();
   const phase = idlePhase(peopleIn(current.members), current.lastActiveAt, Date.now());
   if (phase === "leave") void leaveCall("idle");
   else if (phase !== current.idle) set({ idle: phase });
