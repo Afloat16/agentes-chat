@@ -5,13 +5,21 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
-import { ARTIFACT_LIMITS, type ArtifactDeps, createFileArtifact, fileBytesOf, fileReach } from "../artifacts";
+import {
+  ARTIFACT_LIMITS,
+  type ArtifactDeps,
+  createFileArtifact,
+  fileBytesOf,
+  fileReach,
+  hearForModel,
+} from "../artifacts";
 import { recordAudit } from "../audit";
 import { appConversationOfRun, fedByInbound, fedByWebhook, fromApp, runAuthorityById, UUID } from "../authority";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "../avatars";
 import { CONFIDENTIAL_META_KEY } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
 import { signJwtHs256 } from "../crypto";
+import { openForModel } from "../file-reader";
 import { cutText, formatBytes } from "../format";
 import { type GitHubAppAccess, githubCallAuth, githubListingHeaders } from "../git/github-call";
 import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
@@ -69,6 +77,8 @@ export interface McpCallResult {
   isError: boolean;
   /** The result's `image` blocks the model is shown (`mcpPictures`). */
   images?: ToolImage[];
+  /** The result's `audio` blocks and embedded files, which `openMcpFiles` reads for the model. */
+  files?: McpFile[];
   /** A Composio action's answer as Composio gave it (files and all), for `keepComposioFiles`. */
   data?: unknown;
   /** The result's own `_meta`, as the server sent it: what it says of its answer beside the content. */
@@ -112,7 +122,87 @@ const NO_OUTPUT_VALIDATION: jsonSchemaValidator = {
   getValidator: () => (input) => ({ valid: true, data: input as never, errorMessage: undefined }),
 };
 
-type McpContent = { type: string; text?: string; data?: unknown; mimeType?: unknown; resource?: { text?: unknown } };
+type McpContent = {
+  type: string;
+  text?: string;
+  data?: unknown;
+  mimeType?: unknown;
+  resource?: { text?: unknown; blob?: unknown; uri?: unknown; mimeType?: unknown };
+};
+
+/** A file in a tool's result: an `audio` block, or an embedded resource with a `blob`. */
+export interface McpFile {
+  name: string;
+  contentType: string;
+  bytes: Uint8Array;
+}
+
+/** A result's `audio` blocks and embedded files, and the words standing in each one's place, by its index. */
+function mcpFiles(content: McpContent[]): { files: McpFile[]; notes: Map<number, string> } {
+  const files: McpFile[] = [];
+  const notes = new Map<number, string>();
+  content.forEach((c, i) => {
+    const audio = c.type === "audio";
+    const blob = audio ? c.data : c.type === "resource" ? c.resource?.blob : undefined;
+    if (typeof blob !== "string") return;
+    const type = audio ? c.mimeType : c.resource?.mimeType;
+    const name = fileNameOf(c.resource?.uri) || (audio ? "audio" : "file");
+    const declared = typeof type === "string" ? type : "application/octet-stream";
+    files.push({
+      name,
+      // An `audio` block is sound whatever its type says: a recording is often typed `video/webm`.
+      contentType: audio ? declared.replace(/^[^/]+\//, "audio/") : declared,
+      // A plain Uint8Array: pdf.js refuses a Buffer.
+      bytes: new Uint8Array(Buffer.from(blob, "base64")),
+    });
+    notes.set(i, `[file ${name}: read below]`);
+  });
+  return { files, notes };
+}
+
+/** The last segment of a resource's URI, as a file name. */
+function fileNameOf(uri: unknown): string {
+  if (typeof uri !== "string") return "";
+  const last = uri.split(/[?#]/)[0]?.split("/").filter(Boolean).at(-1) ?? "";
+  try {
+    return decodeURIComponent(last).slice(0, 200);
+  } catch {
+    return last.slice(0, 200);
+  }
+}
+
+/**
+ * A result's files as the model reads them, as `read_artifact` reads an uploaded file (`openForModel`): pictures and
+ * PDFs shown as themselves, documents as their text, audio as its words from the speech service.
+ */
+export async function openMcpFiles(
+  result: McpCallResult,
+  speech: ArtifactDeps["speech"],
+  orgId: string,
+): Promise<McpCallResult> {
+  if (!result.files?.length) return result;
+  const images = [...(result.images ?? [])];
+  const read: string[] = [];
+  for (const file of result.files) {
+    let opened = await openForModel(file);
+    if (opened.audio) opened = await hearForModel(speech, file.bytes, file.contentType, orgId);
+    images.push(...(opened.images ?? []));
+    read.push(
+      [
+        `[file ${file.name}${opened.note ? `: ${opened.note}` : ""}]`,
+        opened.text === undefined ? "" : untrustedBlock(`file ${file.name}`, opened.text, MAX_RESULT_CHARS / 2),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+  const { files: _, ...rest } = result;
+  return {
+    ...rest,
+    content: [result.content, ...read].join("\n"),
+    ...(images.length > 0 ? { images } : {}),
+  };
+}
 
 /**
  * A result's `image` blocks as pictures for the model, up to `MODEL_IMAGE_BYTES` in all, each typed by its own bytes
@@ -180,19 +270,21 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
         _meta?: Record<string, unknown>;
       };
       const pictures = mcpPictures(res.content ?? []);
+      const files = mcpFiles(res.content ?? []);
       // GitHub's `get_file_contents` sends the file itself as an embedded resource next to a one-line text block.
       const parts = (res.content ?? []).map((c, i) =>
         c.type === "text"
           ? (c.text ?? "")
           : c.type === "resource" && typeof c.resource?.text === "string"
             ? c.resource.text
-            : (pictures.notes.get(i) ?? `[${c.type}]`),
+            : (pictures.notes.get(i) ?? files.notes.get(i) ?? `[${c.type}]`),
       );
       if (parts.length === 0 && res.structuredContent !== undefined) parts.push(JSON.stringify(res.structuredContent));
       return {
         content: parts.join("\n"),
         isError: res.isError === true,
         ...(pictures.images.length > 0 ? { images: pictures.images } : {}),
+        ...(files.files.length > 0 ? { files: files.files } : {}),
         ...(res._meta ? { meta: res._meta } : {}),
       };
     },
@@ -748,7 +840,11 @@ export function createConnectorToolSource(
           }
           let result: McpCallResult;
           try {
-            result = await withSession(connection, (s) => s.callTool(tool.name, args, meta));
+            result = await openMcpFiles(
+              await withSession(connection, (s) => s.callTool(tool.name, args, meta)),
+              deps.artifacts?.speech,
+              ctx.orgId,
+            );
           } catch (error) {
             if (!composio) throw error;
             return composioFailure(deps, connection, error);
@@ -859,7 +955,11 @@ export function createConnectorToolSource(
             auth = how.headers;
             args = await signed(input, mapped.sign, { ...ctx, token: how.token });
           }
-          const result = await withSession(connection, (s) => s.callTool(tool.name, args), auth);
+          const result = await openMcpFiles(
+            await withSession(connection, (s) => s.callTool(tool.name, args), auth),
+            deps.artifacts?.speech,
+            ctx.orgId,
+          );
           // Where the agent's words went on GitHub: what people answer there comes back to it here.
           const item =
             def.id === "github" && mapped.sign?.field === "body" && !result.isError
