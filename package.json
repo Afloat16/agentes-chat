@@ -60,6 +60,9 @@
     "@types/bun": "^1.4.2",
     "typescript": "^7.0.2"
   },
+  "overrides": {
+    "dompurify": "^3.5.1"
+  },
   "patchedDependencies": {
     "react-native-screens@4.30.0": "patches/react-native-screens@4.30.0.patch",
     "@legendapp/list@3.9.2": "patches/@legendapp%2Flist@3.9.2.patch",
