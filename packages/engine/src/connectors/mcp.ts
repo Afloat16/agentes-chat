@@ -306,7 +306,15 @@ const MASKED_FROM = 8;
  * error thrown is the server's own (its class and code are read), with its words changed. A tool's answer flagged as
  * an error is a refusal in the server's words too; any other answer is left as it came.
  */
-export const connectOverHttp: McpConnect = async (connection, headers) => {
+export const connectOverHttp: McpConnect = (connection, headers) =>
+  connectOverHttpWith(connection, headers, outboundFetch({ ownRedirects: true, localMcp: true }));
+
+/** `connectOverHttp` over a given `fetch` (tests). */
+export const connectOverHttpWith = async (
+  connection: Parameters<McpConnect>[0],
+  headers: Record<string, string>,
+  http: FetchLike,
+): ReturnType<McpConnect> => {
   const secrets = Object.entries(headers)
     // `Authorization` is a scheme and a credential: a server names the credential alone.
     .flatMap(([name, value]) =>
@@ -335,7 +343,7 @@ export const connectOverHttp: McpConnect = async (connection, headers) => {
     mcpSessionOver(
       new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
         requestInit: { headers },
-        fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true })),
+        fetch: tolerantMcpFetch(http),
       }),
     ),
   );
