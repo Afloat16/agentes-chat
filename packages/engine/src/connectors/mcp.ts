@@ -23,6 +23,7 @@ import { openForModel } from "../file-reader";
 import { cutText, formatBytes } from "../format";
 import { type GitHubAppAccess, githubCallAuth, githubListingHeaders } from "../git/github-call";
 import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
+import { enqueueMerge, needsMergeQueue } from "../git/merge-queue";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
@@ -949,6 +950,7 @@ export function createConnectorToolSource(
         }),
         execute: async (input, ctx) => {
           let auth: Record<string, string> | undefined;
+          let token: string | null = null;
           let args = input;
           if (def.id === "github") {
             const call = { tool: tool.name, scope: mapped.scope, input };
@@ -961,13 +963,31 @@ export function createConnectorToolSource(
               };
             }
             auth = how.headers;
-            args = await signed(input, mapped.sign, { ...ctx, token: how.token });
+            token = how.token;
+            args = await signed(input, mapped.sign, { ...ctx, token });
           }
-          const result = await openMcpFiles(
+          let result = await openMcpFiles(
             await withSession(connection, (s) => s.callTool(tool.name, args), auth),
             deps.artifacts?.speech,
             ctx.orgId,
           );
+          // Same approval and scope as the merge it stands for: GitHub refused a direct merge on a branch that
+          // requires a merge queue, so the pull request goes in the queue instead. Not merged yet: no outcome.
+          let queued = false;
+          if (
+            tool.name === "merge_pull_request" &&
+            result.isError &&
+            token &&
+            needsMergeQueue(result.content) &&
+            typeof input.owner === "string" &&
+            typeof input.repo === "string" &&
+            Number.isInteger(Number(input.pullNumber))
+          ) {
+            const pr = { owner: input.owner, repo: input.repo, pullNumber: Number(input.pullNumber) };
+            const got = await enqueueMerge(github, token, pr);
+            result = { content: got.text, isError: got.isError };
+            queued = true;
+          }
           // Where the agent's words went on GitHub: what people answer there comes back to it here.
           const item =
             def.id === "github" && mapped.sign?.field === "body" && !result.isError
@@ -979,7 +999,7 @@ export function createConnectorToolSource(
             isError: result.isError,
             ...(result.images ? { images: result.images } : {}),
             data: { connector: def.id, tool: tool.name, isError: result.isError },
-            ...(mapped.onSuccess && !result.isError
+            ...(mapped.onSuccess && !result.isError && !queued
               ? {
                   outcome: {
                     kind: mapped.onSuccess.kind,
