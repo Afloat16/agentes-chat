@@ -306,7 +306,7 @@ describe("Composio client", () => {
     expect(profile?.body).toEqual({ connected_account_id: "ca_gmail", user_id: "org_1", arguments: { user_id: "me" } });
   });
 
-  test("triggers: Gmail query pushed to the source (inbox by default), Outlook unfiltered; deletes tolerate 404", async () => {
+  test("triggers: Gmail watches the routine's folder (query for inbox and All Mail, label id for a label), Outlook unfiltered; deletes tolerate 404", async () => {
     const { fetch, calls } = fakeFetch(
       (c) =>
         c.url.includes("/trigger_instances/") && c.url.endsWith("/upsert")
@@ -315,27 +315,37 @@ describe("Composio client", () => {
       (c) => (c.method === "DELETE" ? Response.json({ error: { message: "not found" } }, { status: 404 }) : undefined),
     );
     const client = createComposioClient({ apiKey: "k", fetch });
-    const gmail = { toolkit: "gmail" as const, connectedAccountId: "ca_g", userId: "org_1" };
+    const gmail = { toolkit: "gmail" as const, connectedAccountId: "ca_g", userId: "org_1", folder: "INBOX" };
     await client.createMailTrigger({ ...gmail, query: "from:(a@x.com OR @b.com)" });
     await client.createMailTrigger({ ...gmail, query: null });
-    await client.createMailTrigger({ ...gmail, query: "label:clientes" });
-    const outlook = { toolkit: "outlook" as const, connectedAccountId: "ca_o", userId: "org_1" };
+    // A quoted phrase that reads like an operator still keeps the inbox.
+    await client.createMailTrigger({ ...gmail, query: 'subject:"sign in: code"' });
+    await client.createMailTrigger({ ...gmail, folder: "Label_42", query: null });
+    await client.createMailTrigger({ ...gmail, folder: "Label_42", query: "from:a@x.com" });
+    await client.createMailTrigger({ ...gmail, folder: "ALL", query: null });
+    await client.createMailTrigger({ ...gmail, folder: "ALL", query: "from:a@x.com" });
+    const outlook = { toolkit: "outlook" as const, connectedAccountId: "ca_o", userId: "org_1", folder: "INBOX" };
     expect(await client.createMailTrigger({ ...outlook, query: "x" })).toEqual({
       triggerId: "ti_1",
     });
     const upserts = calls.filter((c) => c.url.endsWith("/upsert"));
     expect(upserts[0]?.url).toBe(`${BASE}/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert`);
+    const g = (trigger_config: Record<string, string>) => ({
+      connected_account_id: "ca_g",
+      user_id: "org_1",
+      trigger_config,
+    });
     expect(upserts.map((c) => c.body)).toEqual([
-      {
-        connected_account_id: "ca_g",
-        user_id: "org_1",
-        trigger_config: { query: "in:inbox from:(a@x.com OR @b.com)" },
-      },
-      { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { labelIds: "INBOX" } },
-      { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { query: "label:clientes" } },
+      g({ query: "in:inbox from:(a@x.com OR @b.com)" }),
+      g({ labelIds: "INBOX" }),
+      g({ query: 'in:inbox subject:"sign in: code"' }),
+      g({ labelIds: "Label_42" }),
+      g({ labelIds: "Label_42" }),
+      g({ query: "-in:spam -in:trash" }),
+      g({ query: "from:a@x.com" }),
       { connected_account_id: "ca_o", user_id: "org_1", trigger_config: {} },
     ]);
-    expect(upserts[3]?.url).toBe(`${BASE}/trigger_instances/OUTLOOK_MESSAGE_TRIGGER/upsert`);
+    expect(upserts.at(-1)?.url).toBe(`${BASE}/trigger_instances/OUTLOOK_MESSAGE_TRIGGER/upsert`);
     await client.deleteTrigger("ti_1");
     await client.deleteConnectedAccount("ca_g");
     await client.deleteConnectedAccount("ca_o", { revoke: false });
