@@ -595,7 +595,7 @@ export const en = {
     code: {
       ask: "Have a code?",
       title: "Type the code",
-      lead: "On a device where you're signed in, open Your account › Open on another device › Computer.",
+      lead: "On a device where you're signed in, click your name and choose Open on another device\u00a0›\u00a0Computer.",
       label: "Sign-in code",
       invalid: "This code expired or was already used. Make a new one on your other device.",
       tries_one: "Too many tries of a sign-in code. Try again in {{count}} minute.",
@@ -689,7 +689,7 @@ export const en = {
       noPassword: "This account signs in from the agentes.chat app.",
       /** Under "What's your email?" on a server the app runs, in a window on another computer: its owner's way in. */
       ownerElsewhere:
-        "Set up this server on your computer? Open agentes.chat there, go to Your account\u00a0›\u00a0Open on another device\u00a0›\u00a0Computer, and type the code here.",
+        "Set up this server on your computer? There, click your name and choose Open on another device\u00a0›\u00a0Computer, then type the code here.",
       /** An account with no password (made from an outside chat or by a provider), on a server that sends email. */
       noPasswordEmail: "This account has no password yet.",
       noPasswordEmailLead: "I'll email you a code to sign in.",

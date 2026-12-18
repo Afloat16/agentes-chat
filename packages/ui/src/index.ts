@@ -316,7 +316,7 @@ export {
   type PixelStopProps,
   pixelCell,
 } from "./components/PixelMarks";
-export { glowOptions, PixelSky, SkyGlow } from "./components/PixelSky";
+export { CalmHorizon, calmHorizonOptions, glowOptions, PixelSky, SkyGlow } from "./components/PixelSky";
 export {
   ORBIT_RING,
   ORBIT_STEP_MS,

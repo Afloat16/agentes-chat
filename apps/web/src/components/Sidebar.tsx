@@ -82,6 +82,7 @@ import {
   Avatar,
   AvatarStack,
   Button,
+  CalmHorizon,
   CountBadge,
   CountChip,
   cx,
@@ -187,7 +188,7 @@ import { SidebarGrip } from "./SidebarGrip";
 import { ListLines, RowLabel, RowName } from "./SidebarLines";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
 import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList } from "./SidebarSetup";
-import { MenuHorizon, SidebarHorizon, WorkspaceSky } from "./Sky";
+import { SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
 import { useSupportChat } from "./SupportChat";
 import { closeTabletSidebar, NEW_CHANNEL_EVENT, TABLET_QUERY, useSidebarCollapsed } from "./sidebar-state";
@@ -2622,6 +2623,10 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
             {t("referrals.open")}
           </MenuItem>
         )}
+        {/* What a sign-in page's code points to: one click from the name, not three pages deep (ADR 0265). */}
+        <MenuItem icon="phone" onSelect={openAfter(() => setPhone(true), OpenOnPhoneDialog.load)}>
+          {t("openOnPhone.title")}
+        </MenuItem>
         {(supportChat.chat || feedback) && <MenuSeparator />}
         {supportChat.chat && (
           <MenuItem icon="comment" onSelect={openAfter(() => supportChat.show(true))}>
@@ -2873,7 +2878,7 @@ function WorkspaceMenu({ summary }: { summary: string | null }) {
         onOpenChange={setOpen}
         anchor={trigger}
         closeLabel={t("common.close")}
-        backdrop={<MenuHorizon />}
+        backdrop={<CalmHorizon />}
         mark={<OrgMark logo={org.logo} size={82} />}
         title={org.name}
         meta={

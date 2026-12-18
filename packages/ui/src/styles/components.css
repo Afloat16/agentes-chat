@@ -3650,6 +3650,26 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   z-index: var(--z-scrim);
   background: var(--scrim);
 }
+/*
+ * A dialog that is a place of its own (`backdrop`, a computer's settings): the page's own ground over the blurred page
+ * in place of the dark scrim, as under the workspace's menu (`.ac-mo__scrim`), its horizon low behind the dialog.
+ * Where nothing behind it can blur (the desktop app's layer, a web view over the site's), the app sets how much the
+ * ground covers (`--dialog-ground`) and no blur (`--dialog-ground-blur: none`).
+ */
+.ac-dialog__scrim--ground {
+  background: color-mix(in srgb, var(--bg) var(--dialog-ground, 58%), transparent);
+  -webkit-backdrop-filter: var(--dialog-ground-blur, blur(22px) saturate(1.15));
+  backdrop-filter: var(--dialog-ground-blur, blur(22px) saturate(1.15));
+}
+.ac-dialog__backdrop {
+  position: absolute;
+  inset: auto 0 0;
+  height: 34%;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 80%);
+  mask-image: linear-gradient(transparent, #000 80%);
+}
 .ac-dialog {
   position: fixed;
   z-index: var(--z-dialog);
@@ -6676,6 +6696,10 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
   /* Exits: Radix keeps the element until its exit ends. */
   .ac-dialog__scrim[data-state="closed"] {
     animation: ac-fade-out var(--dur-fast) ease-out forwards;
+  }
+  /* The horizon comes up after the ground, slower, as under the workspace's menu. */
+  .ac-dialog__scrim[data-state="open"] > .ac-dialog__backdrop {
+    animation: ac-mo-fade 0.9s var(--out) 0.15s both;
   }
   .ac-dialog[data-state="closed"],
   .ac-details[data-state="closed"] {
@@ -16371,6 +16395,11 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 /* A slot with nothing to offer (an action its viewer may not take) takes no room, not even a gap or a row. */
 .ac-actline > :is(span, div):empty {
   display: none;
+}
+/* One line of words beside buttons taller than it (a page head's line and its buttons): while the buttons sit beside
+   the words they centre on them, as a notice's and a section head's do. */
+.ac-actline--middle {
+  align-items: center;
 }
 
 /*

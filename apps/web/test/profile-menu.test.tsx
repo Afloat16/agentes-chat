@@ -89,7 +89,7 @@ const statusCalls = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "orgs.setStatus").map((c) => c.args);
 
 describe("the account menu", () => {
-  test("Enter opens it: me on top, my face first, then four items; Esc closes it and focus is back on the row", async () => {
+  test("Enter opens it: me on top, my face first, then five items; Esc closes it and focus is back on the row", async () => {
     await go();
     const row = account();
     expect(row.getAttribute("aria-haspopup")).toBe("menu");
@@ -106,6 +106,7 @@ describe("the account menu", () => {
       "Definir status",
       "Editar perfil",
       "Configurações",
+      "Abrir em outro dispositivo",
       "Sair",
     ]);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Trocar foto");
@@ -190,6 +191,16 @@ describe("the account menu", () => {
     expect(within(dialog).getByRole<HTMLInputElement>("textbox", { name: "O que você está fazendo?" }).value).toBe(
       "Em reunião",
     );
+  });
+
+  test("Abrir em outro dispositivo, one click from the name: its dialog over the page, with a code made for it", async () => {
+    const { router, state } = await go();
+    await click(within(await openMenu()).getByRole("menuitem", { name: "Abrir em outro dispositivo" }));
+    // Its dialog loads when first asked for.
+    await settle(6);
+    expect(screen().getByRole("dialog", { name: "Abrir em outro dispositivo" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+    expect(state.calls.filter((c) => c.method === "account.phoneSignIn")).toHaveLength(1);
   });
 
   test("Editar perfil opens my profile over the page, on my @; closing it, focus is back on the row", async () => {
@@ -338,6 +349,7 @@ describe("the account menu", () => {
       "O que você está fazendo?",
       "Editar perfil",
       "Configurações",
+      "Abrir em outro dispositivo",
       "Sair",
     ]);
   });

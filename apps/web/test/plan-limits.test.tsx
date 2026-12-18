@@ -210,7 +210,13 @@ describe("the account menu", () => {
   test("holds no AI account, near its limit or at it: one line each, that plan's state is in Configurações › Uso", async () => {
     for (const usage of [used(12, 79), used(86, 40), used(100, 40)]) {
       await go("settings", onPlans(), [{ ...TEAM, usage }]);
-      expect(names(await openMenu())).toEqual(["Definir status", "Editar perfil", "Configurações", "Sair"]);
+      expect(names(await openMenu())).toEqual([
+        "Definir status",
+        "Editar perfil",
+        "Configurações",
+        "Abrir em outro dispositivo",
+        "Sair",
+      ]);
       cleanup();
     }
   });

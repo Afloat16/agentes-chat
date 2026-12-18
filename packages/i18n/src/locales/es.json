@@ -570,7 +570,7 @@
     "code": {
       "ask": "¿Tienes un código?",
       "title": "Escribe el código",
-      "lead": "En un dispositivo donde ya iniciaste sesión, abre Tu cuenta › Abrir en otro dispositivo › Computadora.",
+      "lead": "En un dispositivo donde ya iniciaste sesión, haz clic en tu nombre y elige Abrir en otro dispositivo › Computadora.",
       "label": "Código de inicio de sesión",
       "invalid": "Este código expiró o ya se usó. Genera otro en tu otro dispositivo.",
       "tries_one": "Demasiados intentos con un código de inicio de sesión. Inténtalo de nuevo en {{count}} minuto.",
@@ -656,7 +656,7 @@
       "ownerWaits": "Este servidor espera a su propietario.",
       "ownerWaitsLead": "Abre el enlace de propietario de este servidor (termina en /owner#claim=…), en esta computadora o en tu teléfono.",
       "noPassword": "Esta cuenta inicia sesión desde la app de agentes.chat.",
-      "ownerElsewhere": "¿Instalaste este servidor en tu computadora? Abre agentes.chat allí, ve a Tu cuenta › Abrir en otro dispositivo › Computadora y escribe el código aquí.",
+      "ownerElsewhere": "¿Instalaste este servidor en tu computadora? Allí, haz clic en tu nombre, elige Abrir en otro dispositivo › Computadora y escribe el código aquí.",
       "noPasswordEmail": "Esta cuenta aún no tiene contraseña.",
       "noPasswordEmailLead": "Te envío un código por correo para entrar.",
       "sendCode": "Enviar un código",

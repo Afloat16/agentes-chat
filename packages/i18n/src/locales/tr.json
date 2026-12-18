@@ -557,7 +557,7 @@
     "code": {
       "ask": "Kodunuz mu var?",
       "title": "Kodu yazın",
-      "lead": "Oturum açtığınız bir cihazda Hesabınız › Başka bir cihazda aç › Bilgisayar bölümünü açın.",
+      "lead": "Oturum açtığınız bir cihazda adınıza tıklayın ve Başka bir cihazda aç › Bilgisayar'ı seçin.",
       "label": "Giriş kodu",
       "invalid": "Bu kodun süresi doldu ya da kod zaten kullanıldı. Diğer cihazınızda yenisini oluşturun.",
       "tries_one": "Çok fazla giriş kodu denemesi. {{count}} dakika sonra tekrar deneyin.",
@@ -640,7 +640,7 @@
       "ownerWaits": "Bu sunucu sahibini bekliyor.",
       "ownerWaitsLead": "Bu sunucunun sahip bağlantısını (/owner#claim=… ile biter) bu bilgisayarda veya telefonunuzda açın.",
       "noPassword": "Bu hesap agentes.chat uygulamasından giriş yapar.",
-      "ownerElsewhere": "Bu sunucuyu kendi bilgisayarınıza mı kurdunuz? Orada agentes.chat'i açın, Hesabınız › Başka bir cihazda aç › Bilgisayar bölümüne gidin ve kodu buraya girin.",
+      "ownerElsewhere": "Bu sunucuyu kendi bilgisayarınıza mı kurdunuz? Orada adınıza tıklayın, Başka bir cihazda aç › Bilgisayar'ı seçin ve kodu buraya yazın.",
       "noPasswordEmail": "Bu hesabın henüz şifresi yok.",
       "noPasswordEmailLead": "Giriş yapman için e-postana bir kod gönderiyorum.",
       "sendCode": "Kod gönder",

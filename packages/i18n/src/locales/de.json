@@ -557,7 +557,7 @@
     "code": {
       "ask": "Hast du einen Code?",
       "title": "Gib den Code ein",
-      "lead": "Öffne auf einem Gerät, auf dem du angemeldet bist, Dein Konto › Auf einem anderen Gerät öffnen › Computer.",
+      "lead": "Klicke auf einem Gerät, auf dem du angemeldet bist, auf deinen Namen und wähle Auf einem anderen Gerät öffnen › Computer.",
       "label": "Anmeldecode",
       "invalid": "Dieser Code ist abgelaufen oder wurde schon benutzt. Erstelle auf deinem anderen Gerät einen neuen.",
       "tries_one": "Zu viele Versuche mit einem Anmeldecode. Versuch es in {{count}} Minute noch einmal.",
@@ -640,7 +640,7 @@
       "ownerWaits": "Dieser Server wartet auf seinen Inhaber.",
       "ownerWaitsLead": "Öffne den Inhaber-Link dieses Servers (er endet auf /owner#claim=…), auf diesem Computer oder auf deinem Handy.",
       "noPassword": "Dieses Konto meldet sich über die agentes.chat-App an.",
-      "ownerElsewhere": "Hast du diesen Server auf deinem Computer eingerichtet? Öffne dort agentes.chat, geh zu Dein Konto › Auf einem anderen Gerät öffnen › Computer und gib den Code hier ein.",
+      "ownerElsewhere": "Hast du diesen Server auf deinem Computer eingerichtet? Klicke dort auf deinen Namen, wähle Auf einem anderen Gerät öffnen › Computer und gib den Code hier ein.",
       "noPasswordEmail": "Dieses Konto hat noch kein Passwort.",
       "noPasswordEmailLead": "Ich schicke dir einen Code per E-Mail zum Anmelden.",
       "sendCode": "Code senden",

@@ -544,7 +544,7 @@
     "code": {
       "ask": "Punya kode?",
       "title": "Ketik kodenya",
-      "lead": "Di perangkat tempat kamu sudah masuk, buka Akunmu › Buka di perangkat lain › Komputer.",
+      "lead": "Di perangkat tempat kamu sudah masuk, klik namamu lalu pilih Buka di perangkat lain › Komputer.",
       "label": "Kode masuk",
       "invalid": "Kode ini sudah kedaluwarsa atau sudah dipakai. Buat yang baru di perangkatmu yang lain.",
       "tries_other": "Terlalu banyak percobaan kode masuk. Coba lagi dalam {{count}} menit."
@@ -624,7 +624,7 @@
       "ownerWaits": "Server ini menunggu pemiliknya.",
       "ownerWaitsLead": "Buka tautan pemilik server ini (berakhiran /owner#claim=…), di komputer ini atau di ponselmu.",
       "noPassword": "Akun ini masuk dari aplikasi agentes.chat.",
-      "ownerElsewhere": "Kamu memasang server ini di komputermu? Buka agentes.chat di sana, masuk ke Akunmu › Buka di perangkat lain › Komputer, lalu ketik kodenya di sini.",
+      "ownerElsewhere": "Kamu memasang server ini di komputermu? Di sana, klik namamu, pilih Buka di perangkat lain › Komputer, lalu ketik kodenya di sini.",
       "noPasswordEmail": "Akun ini belum punya kata sandi.",
       "noPasswordEmailLead": "Aku kirimkan kode lewat email untuk masuk.",
       "sendCode": "Kirim kode",

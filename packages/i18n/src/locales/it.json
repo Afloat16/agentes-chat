@@ -570,7 +570,7 @@
     "code": {
       "ask": "Hai un codice?",
       "title": "Scrivi il codice",
-      "lead": "Su un dispositivo dove hai già fatto l'accesso, apri Il tuo account › Apri su un altro dispositivo › Computer.",
+      "lead": "Su un dispositivo dove hai già fatto l'accesso, fai clic sul tuo nome e scegli Apri su un altro dispositivo › Computer.",
       "label": "Codice di accesso",
       "invalid": "Questo codice è scaduto o è già stato usato. Creane uno nuovo sull'altro dispositivo.",
       "tries_one": "Troppi tentativi con un codice di accesso. Riprova tra {{count}} minuto.",
@@ -656,7 +656,7 @@
       "ownerWaits": "Questo server aspetta il suo proprietario.",
       "ownerWaitsLead": "Apri il link del proprietario di questo server (finisce con /owner#claim=…), su questo computer o sul telefono.",
       "noPassword": "Questo account accede dall'app agentes.chat.",
-      "ownerElsewhere": "Hai installato questo server sul tuo computer? Apri lì agentes.chat, vai su Il tuo account › Apri su un altro dispositivo › Computer e inserisci qui il codice.",
+      "ownerElsewhere": "Hai installato questo server sul tuo computer? Lì, fai clic sul tuo nome, scegli Apri su un altro dispositivo › Computer e inserisci qui il codice.",
       "noPasswordEmail": "Questo account non ha ancora una password.",
       "noPasswordEmailLead": "Ti mando un codice via email per accedere.",
       "sendCode": "Invia un codice",
