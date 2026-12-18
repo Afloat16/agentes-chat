@@ -26511,6 +26511,8 @@
     "titleDm": "Arama bitti",
     "minutes_one": "{{count}} dakika",
     "minutes_other": "{{count}} dakika",
+    "seconds_one": "{{count}} saniye",
+    "seconds_other": "{{count}} saniye",
     "joined_one": "{{count}} katılımcı",
     "joined_other": "{{count}} katılımcı",
     "actionItems": "Yapılacaklar",

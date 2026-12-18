@@ -3262,6 +3262,7 @@
       "title": "Ringkasan panggilan",
       "meta_other": "{{count}} menit · {{people}} dalam panggilan",
       "minutes_other": "{{count}} menit",
+      "seconds_other": "{{count}} detik",
       "actionItems": "Langkah berikutnya",
       "decisions": "Keputusan",
       "summary": "Ringkasan",

@@ -26595,6 +26595,8 @@
     "titleDm": "Anruf beendet",
     "minutes_one": "{{count}} Minute",
     "minutes_other": "{{count}} Minuten",
+    "seconds_one": "{{count}} Sekunde",
+    "seconds_other": "{{count}} Sekunden",
     "joined_one": "{{count}} Teilnehmer",
     "joined_other": "{{count}} Teilnehmende",
     "actionItems": "Nächste Schritte",

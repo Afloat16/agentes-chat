@@ -25806,6 +25806,7 @@
     "title": "{{title}}が終了しました",
     "titleDm": "通話終了",
     "minutes_other": "{{count}} 分",
+    "seconds_other": "{{count}}秒",
     "joined_other": "{{count}} 人が参加",
     "actionItems": "やること",
     "decisions": "決定事項",

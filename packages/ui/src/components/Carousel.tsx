@@ -88,7 +88,24 @@ export function PictureCarousel({
 }: PictureCarouselProps) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; left: number } | null>(null);
+  const shown = useRef(index);
+  shown.current = index;
+  /** The track's width the offset was last placed for: a scroll at another width is a resize's, not a person's. */
+  const placedAt = useRef(0);
   const clamp = (i: number) => Math.min(count - 1, Math.max(0, i));
+  // A new width keeps the slide shown: the old offset at the new width would settle on another slide.
+  useEffect(() => {
+    const el = track.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    placedAt.current = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (!el.clientWidth || el.clientWidth === placedAt.current) return;
+      placedAt.current = el.clientWidth;
+      el.scrollTo?.({ left: shown.current * el.clientWidth, behavior: "auto" });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   // The track follows `index`; a jump past the next slide goes there at once, not through every slide between.
   useEffect(() => {
     const el = track.current;
@@ -104,6 +121,7 @@ export function PictureCarousel({
   const onScroll = () => {
     const el = track.current;
     if (!el?.clientWidth || drag.current) return;
+    if (placedAt.current && el.clientWidth !== placedAt.current) return;
     const at = el.scrollLeft / el.clientWidth;
     if (Math.abs(at - Math.round(at)) > 0.01) return;
     if (el.dataset.drag) delete el.dataset.drag;

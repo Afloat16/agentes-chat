@@ -3793,6 +3793,9 @@ export const featureKeysEn = {
       meta_other: "{{count}} minutes · {{people}} in the call",
       minutes_one: "{{count}} minute",
       minutes_other: "{{count}} minutes",
+      /** A recording under a minute long. */
+      seconds_one: "{{count}} second",
+      seconds_other: "{{count}} seconds",
       actionItems: "Action items",
       decisions: "Decisions",
       summary: "Summary",

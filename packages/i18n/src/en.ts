@@ -28748,6 +28748,9 @@ export const en = {
     titleDm: "Call ended",
     minutes_one: "{{count}} minute",
     minutes_other: "{{count}} minutes",
+    /** A recording under a minute long. */
+    seconds_one: "{{count}} second",
+    seconds_other: "{{count}} seconds",
     joined_one: "{{count}} joined",
     joined_other: "{{count}} joined",
     actionItems: "Action items",

@@ -27980,6 +27980,8 @@ export const ptBR = {
     titleDm: "Chamada encerrada",
     minutes_one: "{{count}} minuto",
     minutes_other: "{{count}} minutos",
+    seconds_one: "{{count}} segundo",
+    seconds_other: "{{count}} segundos",
     joined_one: "{{count}} participou",
     joined_other: "{{count}} participaram",
     actionItems: "Próximos passos",

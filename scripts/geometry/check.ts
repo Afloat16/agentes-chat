@@ -412,6 +412,7 @@ export const SELF_TESTED = [
   "covered",
   "band",
   "optheight",
+  "tilefill",
 ];
 
 /** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */

@@ -25991,6 +25991,7 @@
     "title": "{{title}} 已结束",
     "titleDm": "通话已结束",
     "minutes_other": "{{count}} 分钟",
+    "seconds_other": "{{count}} 秒",
     "joined_other": "{{count}} 人参加",
     "actionItems": "待办事项",
     "decisions": "决定",

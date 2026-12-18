@@ -3262,6 +3262,7 @@
       "title": "通话纪要",
       "meta_other": "{{count}} 分钟 · 通话中 {{people}} 人",
       "minutes_other": "{{count}} 分钟",
+      "seconds_other": "{{count}} 秒",
       "actionItems": "待办事项",
       "decisions": "决定",
       "summary": "摘要",

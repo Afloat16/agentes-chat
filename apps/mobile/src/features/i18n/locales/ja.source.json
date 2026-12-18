@@ -8240,6 +8240,12 @@
       "other": "{{count}} minutes"
     }
   },
+  "phoneCall.recap.seconds": {
+    "value": {
+      "one": "{{count}} second",
+      "other": "{{count}} seconds"
+    }
+  },
   "phoneCall.recap.actionItems": {
     "value": "Action items"
   },

@@ -64791,6 +64791,12 @@
       "other": "{{count}} minutes"
     }
   },
+  "callRecap.seconds": {
+    "value": {
+      "one": "{{count}} second",
+      "other": "{{count}} seconds"
+    }
+  },
   "callRecap.joined": {
     "value": {
       "one": "{{count}} joined",

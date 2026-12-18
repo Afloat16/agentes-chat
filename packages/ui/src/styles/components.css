@@ -17110,12 +17110,17 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
 [data-theme="dark"] .ac-call-tile[data-speaking]::after {
   box-shadow: inset 0 0 0 3px var(--call-ring-d);
 }
+/*
+ * One cell exactly the tile's size: a canvas drawn at an older size (a square on a narrow stage) would otherwise size
+ * an auto row by its pixels and keep that shape in a wider tile, its picture cropped.
+ */
 .ac-call-tile__backdrop,
 .ac-call-tile__video {
   position: absolute;
   inset: 0;
   z-index: var(--z-under);
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .ac-call-tile__video {
   z-index: var(--z-raised);

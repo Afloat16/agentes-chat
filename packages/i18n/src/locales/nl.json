@@ -26774,6 +26774,8 @@
     "titleDm": "Gesprek beëindigd",
     "minutes_one": "{{count}} minuut",
     "minutes_other": "{{count}} minuten",
+    "seconds_one": "{{count}} seconde",
+    "seconds_other": "{{count}} seconden",
     "joined_one": "{{count}} deelnemer",
     "joined_other": "{{count}} deelnemers",
     "actionItems": "Actiepunten",

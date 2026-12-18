@@ -3262,6 +3262,7 @@
       "title": "通話のまとめ",
       "meta_other": "{{count}}分 · 通話に{{people}}人",
       "minutes_other": "{{count}}分",
+      "seconds_other": "{{count}}秒",
       "actionItems": "次のアクション",
       "decisions": "決定事項",
       "summary": "概要",

@@ -25910,6 +25910,7 @@
     "title": "{{title}} selesai",
     "titleDm": "Panggilan selesai",
     "minutes_other": "{{count}} menit",
+    "seconds_other": "{{count}} detik",
     "joined_other": "{{count}} peserta",
     "actionItems": "Tindak lanjut",
     "decisions": "Keputusan",

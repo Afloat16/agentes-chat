@@ -25798,6 +25798,7 @@
     "title": "{{title}} 종료",
     "titleDm": "통화 종료",
     "minutes_other": "{{count}}분",
+    "seconds_other": "{{count}}초",
     "joined_other": "{{count}}명 참여",
     "actionItems": "할 일",
     "decisions": "결정 사항",

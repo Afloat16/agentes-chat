@@ -450,6 +450,16 @@ describe("calls in a conversation", () => {
     expect(me.hasAttribute("data-speaking")).toBe(false);
   });
 
+  test("an agent in the call reads as there in the sidebar, even with no AI of this person's to think with", async () => {
+    const state = withCall(seedState());
+    state.aiStatus = { any: true, agents: state.agents.map((a) => ({ agentId: a.id, state: "no_ai" as const })) };
+    await open(state);
+    const presence = (id: string) =>
+      document.querySelector<HTMLElement>(`nav a[href$="/dm/agent/${id}"]`)?.getAttribute("data-presence");
+    expect(presence(ADA_ID)).toBe("online");
+    expect(presence(ATLAS_ID)).toBe("offline");
+  });
+
   test("a tile's name carries a camera mark while that camera is on, never while it is off", async () => {
     const room = { camera: ["u:u-joao"], micOff: ["u:u-joao"], cameraOff: [`a:${ATLAS_ID}`] };
     await open(withCall(seedState(), room, [ADA_ID, ATLAS_ID], ["u-joao"]));
@@ -919,6 +929,20 @@ describe("the call's recap", () => {
     await act(async () => fireEvent.mouseDown(within(panel).getByRole("tab", { name: "Transcrição" }), { button: 0 }));
     await settle(8);
     expect(panel.textContent).toContain("O login foi corrigido.");
+  });
+
+  test("a recording under a minute says its seconds, a longer one its minutes", async () => {
+    const state = seedState();
+    const saved = (id: string, durationMs: number) => ({
+      recordingId: id,
+      messageId: `m-${id}`,
+      artifactId: id,
+      durationMs,
+    });
+    state.messages.push(recapMessage(recap({ recordings: [saved("r1", 22_400), saved("r2", 32 * 60_000)] })));
+    await open(state);
+    const rows = [...document.querySelectorAll(".call-recap__recording > span")].map((r) => r.textContent);
+    expect(rows).toEqual(["Gravada · 22 segundos", "Gravada · 32 minutos"]);
   });
 
   test("the card is there as the call ends, writing, and fills in where it stands", async () => {
