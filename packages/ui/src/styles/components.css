@@ -2606,6 +2606,11 @@ html:not([data-pointer]) .ac-eventpill__action:focus-visible {
   background: var(--chip-fill);
   color: var(--ink);
 }
+.ac-chip--sm {
+  height: calc(var(--space-4) + var(--space-half));
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+}
 .ac-chip--waiting {
   background: var(--attention-soft);
   color: var(--attention);

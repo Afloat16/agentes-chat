@@ -20,6 +20,7 @@ export type AppHref =
   | `/chat/${string}?end=1`
   | `/chat/${string}?thread=${string}&end=1`
   | `/approval/${string}`
+  | `/question/${string}`
   | `/mission/${string}`
   | `/chat/${string}?handoff=${string}`
   | `/chat/${string}?thread=${string}&handoff=${string}`
@@ -399,6 +400,13 @@ export function notificationHref(
   }
   if (isSafeId(s.missionId)) return `/mission/${s.missionId}`;
   return null;
+}
+
+/** From the inbox list or summary, a pending question opens its answer screen by notification id.
+ * A push and the question's own conversation link still use notificationHref. */
+export function waitingHref(n: AppNotification, ai?: Pick<AiStatus, "any" | "agents">): AppHref | null {
+  if (n.kind === "agent_question" && n.source.questionId && isSafeId(n.id)) return `/question/${n.id}`;
+  return notificationHref(n, ai);
 }
 
 /**

@@ -14843,6 +14843,48 @@
   "notifications.summaryNothing": {
     "value": "Nothing new here."
   },
+  "notifications.brief.title": {
+    "value": "Today’s summary"
+  },
+  "notifications.brief.attention": {
+    "value": "Needs your attention"
+  },
+  "notifications.brief.follow": {
+    "value": "For your information"
+  },
+  "notifications.brief.changed": {
+    "value": "What changed"
+  },
+  "notifications.brief.reply": {
+    "value": "Reply"
+  },
+  "notifications.brief.access": {
+    "value": "Access"
+  },
+  "notifications.brief.check": {
+    "value": "Review"
+  },
+  "notifications.brief.workspace": {
+    "value": "Workspace access"
+  },
+  "notifications.brief.pending": {
+    "value": {
+      "one": "{{count}} pending item",
+      "other": "{{count}} pending items"
+    }
+  },
+  "notifications.brief.updates": {
+    "value": {
+      "one": "{{count}} update",
+      "other": "{{count}} updates"
+    }
+  },
+  "notifications.brief.review": {
+    "value": {
+      "one": "Review {{count}} pending item",
+      "other": "Review {{count}} pending items"
+    }
+  },
   "notifications.readAll": {
     "value": "Mark all as read"
   },

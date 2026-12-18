@@ -134,10 +134,9 @@ const findIn = (data: NotificationPages, id: string) => {
 };
 
 /**
- * One item changed (a live event, or my own action): it leaves every page,
- * comes back in place on the first page when it still matches the filter,
- * and the counts move. `before` is the item as known anywhere (another
- * filter's list) when this list doesn't have it.
+ * Keep an existing row in place when only its read state changes. Moving it behind
+ * others with the same timestamp would make keyboard navigation skip the next row.
+ * New or reordered items enter on the first page. `before` may come from another filter.
  */
 export function upsertInPages(
   data: NotificationPages,
@@ -146,15 +145,27 @@ export function upsertInPages(
   before?: AppNotification,
   now = Date.now(),
 ): NotificationPages {
-  const old = findIn(data, item.id) ?? before;
-  const [first, ...rest] = data.pages.map((p) => ({ ...p, items: p.items.filter((n) => n.id !== item.id) }));
+  const compare = filter === "done" ? compareDone : compareNotifications;
+  const visible = matchesFilter(item, filter, now);
+  let current: AppNotification | undefined;
+  let placed = false;
+  const [first, ...rest] = data.pages.map((p) => {
+    const items: AppNotification[] = [];
+    for (const n of p.items) {
+      if (n.id !== item.id) items.push(n);
+      else if (!current) {
+        current = n;
+        placed = visible && compare(n, item) === 0;
+        if (placed) items.push(item);
+      }
+    }
+    return { ...p, items };
+  });
   if (!first) return data;
-  const items = matchesFilter(item, filter, now)
-    ? [...first.items, item].sort(filter === "done" ? compareDone : compareNotifications)
-    : first.items;
+  const items = visible && !placed ? [...first.items, item].sort(compare) : first.items;
   return {
     ...data,
-    pages: [{ ...first, items, counts: countsDelta(first.counts, old, item, now) }, ...rest],
+    pages: [{ ...first, items, counts: countsDelta(first.counts, current ?? before, item, now) }, ...rest],
   };
 }
 
