@@ -262,7 +262,7 @@ export const rowFrame = (block: number, gap: number) => ({
 export const eventRowFrame = (gap: number, kind: EventLineView["kind"] = "notice") => ({
   paddingHorizontal: space[4],
   // Two outlined cards need more separation than joined bubbles or unframed text.
-  marginTop: kind === "card" ? Math.max(space[2], gap) : gap,
+  marginTop: kind === "notice" ? gap : Math.max(space[2], gap),
 });
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
@@ -615,8 +615,8 @@ export function sameItems<T>(prev: readonly T[], next: readonly T[]): readonly T
  * what "Show" opens. A talker reply is never one: it shows as the agent's message (`noticeOf` leaves it out).
  */
 export interface EventLineView extends NoticeView {
-  /** GitHub events with a comment to open or a reply to request keep their buttons inside a card. */
-  kind: "notice" | "card";
+  /** A lone GitHub disclosure sits beside its summary. A reply request has a row of buttons. */
+  kind: "notice" | "summary" | "card";
   icon: "clock" | "agent" | "chat" | "check" | "bell" | "info" | "github";
 }
 
@@ -637,8 +637,8 @@ export function eventLineOf(
   const view = noticeView(m, names);
   if (!view) return null;
   const icon = NOTICE_ICON[noticeOf(m.meta)?.kind ?? ""] ?? "bell";
-  const card = icon === "github" && (view.answer || view.detail);
-  return { ...view, kind: card ? "card" : "notice", icon };
+  const kind = icon !== "github" ? "notice" : view.answer ? "card" : view.detail ? "summary" : "notice";
+  return { ...view, kind, icon };
 }
 
 // ── What a message carries ───────────────────────────────────────────────────
