@@ -55,7 +55,7 @@ import { widgetRunContext } from "./dashboards/refresh-context";
 import { deviceRoster, osName, switchesOff } from "./device-resolve";
 import { isAgentOnlyDm, personAgentDmKey } from "./dms";
 import { returnsBrief } from "./follow-through";
-import { cutText, stringsOf } from "./format";
+import { ago, cutText, stringsOf } from "./format";
 import { githubRoutineEventText, isGitHubPrEvent } from "./git/github-routines";
 import { type AppAuthor, appAuthorOf } from "./integrations/author";
 import { issueWorkBrief, issueWorkOf } from "./issue-work";
@@ -72,7 +72,7 @@ import { type Message, type QuoteRef, type ReplyRef, unreachedNote } from "./mes
 import { missionBrief } from "./mission-brief";
 import { notebookPrompt } from "./notebook";
 import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
-import { openRequestsBlock, openRequestsOf } from "./open-requests";
+import { openApprovalsOf, openRequestsBlock, openRequestsOf } from "./open-requests";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
 import { placeName } from "./places";
@@ -477,15 +477,6 @@ function handedLine(h: HandedFor) {
             ? "it was stopped before you finished"
             : "you couldn't finish it";
   return `- @${h.askerHandle} ${what}, ${ago(h.createdAt)}: ${asked} → ${came}`;
-}
-
-/** "13 min ago", "2 h ago", "3 days ago". */
-export function ago(at: Date, now = Date.now()) {
-  const minutes = Math.max(0, Math.round((now - at.getTime()) / 60_000));
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} days ago`;
 }
 
 /**
@@ -1011,10 +1002,17 @@ export async function buildRunContext(
       ? surfaceReaderOfRun(db, run.orgId, run.id, run.channelId).catch(() => null)
       : null;
   // What it asked people for and still stands, so it can take back what it no longer needs (`withdraw_request`).
-  // This conversation's only, and like the hand-offs not for a routine's task nor between agents.
+  // This conversation's only, and like the hand-offs not for a routine's task nor between agents. Its approval cards
+  // are listed from the whole workspace, since it has no other way to see them.
   const openRequests =
     options.toolsAvailable && !options.routine && !run.background && !isAgentOnlyDm(channel)
-      ? openRequestsOf(db, run.orgId, agent.id, run.channelId).then(openRequestsBlock, () => null)
+      ? Promise.all([
+          openRequestsOf(db, run.orgId, agent.id, run.channelId),
+          openApprovalsOf(db, run.orgId, agent.id, run.channelId).catch(() => []),
+        ]).then(
+          ([rows, cards]) => openRequestsBlock(rows, cards),
+          () => null,
+        )
       : null;
   // What other agents already asked the person behind this message (ADR 0172), so it doesn't pile a question on
   // theirs. Read where it could ask one, as its own open requests are.
