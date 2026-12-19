@@ -2374,7 +2374,8 @@ anyone who holds both can read those keys.
 
 **Every day, to a bucket.** The `backup` service dumps the database at 03:00 UTC to a bucket on
 Cloudflare R2 or another S3-compatible store, and deletes dumps older than `BACKUP_RETENTION_DAYS`
-(14 by default). To lose less than a day if the server is lost, dump more often:
+(14 by default). Continuous backups (below) lose at most about a minute instead, and restore to any moment.
+To lose less than a day with dumps, dump more often:
 `BACKUP_INTERVAL_HOURS=6` dumps at 03:00, 09:00, 15:00 and 21:00 UTC, and `1` every hour. To dump at
 hours of your choice instead, such as the quiet hours of your users, `BACKUP_HOURS` lists them in UTC
 (`BACKUP_HOURS=2,8` dumps at 02:00 and 08:00 UTC) and replaces `BACKUP_INTERVAL_HOURS`. Each dump is
@@ -2427,6 +2428,76 @@ docker compose run --rm backup list    # the dumps in the bucket
 
 The dumps cover the database, files kept in Postgres included. Files in an S3 bucket stay there;
 files in the `files` volume need the commands below.
+
+**Continuous backups (restore to any moment).** With `BACKUP_MODE=pitr` the same service keeps a copy that
+is never more than about a minute behind, and restores the database as it was at any moment of the last
+`BACKUP_RETENTION_DAYS` days (7 in this mode). Postgres copies each piece of its write-ahead log (WAL) into
+the `walspool` volume as it fills, and at least once a minute; the service uploads each one to the bucket
+with [WAL-G](https://github.com/wal-g/wal-g), under `pitr/`, and deletes it from the volume once it is
+there. Once a day, at `BACKUP_BASE_HOUR` UTC (`03` by default), it also takes a base backup: a copy of the
+data directory, read at `BACKUP_DISK_RATE_LIMIT` MiB/s at most (120; `0` for no limit), which takes no lock,
+so upgrades never wait for it. It keeps the base backups of the window plus one, and the WAL they need. It
+needs Postgres in this compose file (it reads the data directory); with a Postgres elsewhere, keep dumps.
+
+Encrypt it: create an OpenPGP key pair on another machine, without a passphrase, and keep the private half
+apart from the server and the bucket, as with age above (without it, nothing can be restored):
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-gen-key 'agentes.chat backups' rsa3072 cert,encr never
+gpg --armor --export > backup-public.asc
+(umask 077 && gpg --armor --export-secret-keys > backup-private.asc)
+```
+
+Then, on the server, with `backup-public.asc` copied beside `.env` (the key goes in on one line):
+
+```sh
+echo "BACKUP_PGP_PUBLIC_KEY='$(awk 1 ORS='\\n' backup-public.asc)'" >> .env
+printf 'BACKUP_MODE=pitr\nPOSTGRES_ARCHIVE_MODE=on\n' >> .env
+docker compose up -d
+```
+
+`POSTGRES_ARCHIVE_MODE=on` restarts Postgres once (a few seconds of failed requests; pick a quiet
+moment), and the first base backup starts right away. Set both together, and only with the `backup` profile
+on and a bucket set: with archiving on and nothing uploading, the `walspool` volume grows until the disk is
+full. The service refuses `pitr` while archiving is off and says so in `docker compose logs backup`; when
+the bucket can't be reached, the WAL waits in the volume and goes up once it can. What it did last, for a
+look or a monitor (`spool_files` that keeps growing means uploads are failing):
+
+```sh
+docker compose exec backup backup.sh status   # newest base backup, newest WAL uploaded, last errors, spool size
+docker compose exec backup backup.sh list     # the base backups in the bucket
+docker compose exec backup backup.sh verify   # WAL-G's check that the WAL in the bucket has no gap
+```
+
+Dumps and continuous backups share the bucket and its settings; `docker compose run --rm backup now`
+still takes a dump, before a big upgrade for example, and the dumps already there expire as before.
+
+**Restore to a moment** with everything stopped. The restore moves the data directory's files aside
+(`before-restore-<time>` in the same volume), fetches the newest base backup that ends before the target,
+and replays the WAL up to it: a moment in UTC (`--time 2026-10-20T14:05:00Z`), a restore point made
+earlier with `select pg_create_restore_point('name')` (`--name name`, from the newest base backup unless
+`--base` names an older one from `list`), or everything uploaded (`--latest`). The private key goes in on
+stdin, for this run only:
+
+```sh
+docker compose stop
+BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --time 2026-10-20T14:05:00Z < backup-private.asc
+docker compose up -d
+docker compose exec backup backup.sh base
+```
+
+The last line starts a new base backup at once: the restored database writes on a new timeline, and later
+restores are quicker from a base backup taken on it. The `files` volume needs its own restore, as below.
+Once the restored instance looks right, delete what the restore set aside:
+
+```sh
+BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps --entrypoint sh backup -c 'rm -rf /var/lib/postgresql/before-restore-*'
+```
+
+On a new server: the compose file and the old `.env`, `docker compose up -d --wait postgres` and
+`docker compose stop`, then the restore above. Rehearse it now and then on another machine: a backup that
+was never restored is a guess.
 
 **By hand**, on the server:
 

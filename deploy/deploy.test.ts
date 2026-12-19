@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -93,6 +94,9 @@ case "$*" in
 "image inspect --format "*) id_of "$5" ;;
 "build "*" -") cat >"$state/dockerfile" && tag agentes:next sha256:versioned ;;
 "compose ps --quiet backup") [[ ! -f $state/backup-image ]] || echo c0ffee ;;
+"compose ps --quiet postgres") [[ ! -f $state/postgres-hash ]] || echo cafe ;;
+"inspect --format {{index .Config.Labels "*" cafe") echo p1 ;;
+"compose config --hash postgres") echo "postgres $(cat "$state/postgres-hash")" ;;
 "inspect --format {{.Image}} c0ffee") cat "$state/backup-image" ;;
 "inspect --format {{index .Config.Labels "*" c0ffee") echo h1 ;;
 "compose config --hash backup") echo "backup $(cat "$state/backup-hash" 2>/dev/null || echo h1)" ;;
@@ -103,6 +107,7 @@ case "$*" in
 "build "*) tag agentes:next sha256:new ;;
 "tag "*) tag "$3" "$(id_of "$2" || echo "$2")" ;;
 "compose exec -T postgres psql "*__drizzle_migrations*) cat "$state/applied" 2>/dev/null ;;
+"compose exec -T postgres psql "*pg_create_restore_point*) ;;
 "compose exec -T postgres psql "*)
   left=$(cat "$state/dumping")
   if ((left > 0)); then echo $((left - 1)) >"$state/dumping" && echo 1; fi ;;
@@ -131,10 +136,10 @@ esac
     return {
       state,
       head: () => git(path, "rev-parse", "HEAD"),
-      deploy(args: string[]) {
+      deploy(args: string[], env: Record<string, string> = {}) {
         const run = Bun.spawnSync(["bash", join(path, "deploy/deploy.sh"), ...args], {
           cwd: dir,
-          env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, STUB_STATE: state, ...identity },
+          env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, STUB_STATE: state, ...identity, ...env },
         });
         const calls = readFileSync(join(state, "calls"), "utf8").split("\n").filter(Boolean);
         return { code: run.exitCode, out: `${run.stdout}${run.stderr}`, calls };
@@ -200,6 +205,8 @@ esac
     const steps = [
       "docker build --tag agentes:next .",
       "docker build --quiet --tag agentes:next -",
+      // A restore point named after the version, for continuous backups, right before the migration.
+      "docker compose exec -T postgres psql -U agentes -d agentes -tAc select pg_create_restore_point('deploy-2026.10.31.4')",
       "AGENTES_IMAGE=agentes:next docker compose run --rm agentes migrate",
     ].map((step) => calls.findIndex((call) => call.startsWith(step)));
     expect(steps.filter((index) => index < 0)).toEqual([]);
@@ -295,6 +302,24 @@ esac
     expect(run.out).toContain("a dump of the database is still running after 5 minutes");
     expect(run.calls.filter((call) => call.includes(" migrate") || call.startsWith("docker tag"))).toEqual([]);
     expect(stuck.head()).toBe(commits.first);
+  });
+
+  test("a version that would recreate the postgres container waits for DEPLOY_RESTART_POSTGRES=1", () => {
+    const env = "AGENTES_IMAGE=agentes:current\nRUN_MIGRATIONS_ON_BOOT=false\n";
+    const at = server(commits.first, env);
+    // The running container's definition (p1) is not the one the new compose file asks for.
+    writeFileSync(join(at.state, "postgres-hash"), "p2");
+    const refused = at.deploy([commits.second]);
+    expect(refused.code).not.toBe(0);
+    expect(refused.out).toContain("changes the postgres service, so it would restart the database");
+    expect(refused.calls.filter((call) => call.startsWith("docker build") || call.includes(" migrate"))).toEqual([]);
+    expect(at.head()).toBe(commits.first);
+    const chosen = at.deploy([commits.second], { DEPLOY_RESTART_POSTGRES: "1" });
+    expect({ code: chosen.code, out: chosen.out }).toMatchObject({ code: 0 });
+    expect(at.head()).toBe(commits.second);
+    // The same definition: no restart, nothing to ask.
+    writeFileSync(join(at.state, "postgres-hash"), "p1");
+    expect(at.deploy([commits.third]).code).toBe(0);
   });
 
   test("a version with no migration the database lacks goes ahead while a dump runs, unless compose would recreate the backup container", () => {
@@ -490,5 +515,266 @@ describe("deploy/backup/backup.sh", () => {
     const run = once({ BACKUP_PART_SIZE: "64M" });
     expect({ code: run.code, uploaded: run.uploaded }).toEqual({ code: 0, uploaded: "plain\n" });
     expect(run.copyto).toStartWith("copyto --s3-chunk-size 64M /tmp/agentes.dump ");
+  });
+});
+
+// Continuous backups (BACKUP_MODE=pitr), with stand-ins for WAL-G, Postgres's programs, the clock and the waits.
+describe("deploy/backup/backup.sh in pitr mode", () => {
+  // Thursday 2026-10-29, 10:20 UTC, as in the schedule's tests.
+  const now = Date.UTC(2026, 9, 29, 10, 20) / 1000;
+  // An armored key on one line, with literal \n, the way an .env line holds it.
+  const publicKey = "-----BEGIN PGP PUBLIC KEY BLOCK-----\\n\\nmQENBGc=\\n-----END PGP PUBLIC KEY BLOCK-----";
+  const privateKey = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBGc=\n-----END PGP PRIVATE KEY BLOCK-----\n";
+  const shared = join(dir, "pitr-bin");
+
+  beforeAll(() => {
+    copyFileSync(join(root, "deploy/backup/backup.sh"), join(dir, "backup.sh"));
+    chmodSync(join(dir, "backup.sh"), 0o755);
+    // Two bases in the bucket: this morning's (finished 07:14) and yesterday's (finished 07:15).
+    stub(
+      shared,
+      "wal-g",
+      `#!/bin/sh
+printf '%s\\n' "$*" >>"$STUB_STATE/walg"
+case $1 in
+wal-push)
+  case $2 in *03) echo "upload: 503 Service Unavailable" >&2 && exit 1 ;; esac
+  printf '%s %s %s\\n' "$PGDATA" "$WALG_UPLOAD_CONCURRENCY" "$(basename "$2")" >>"$STUB_STATE/pushed" ;;
+backup-push)
+  env | grep -E '^(WALG_|AWS_|PG(HOST|PORT|USER|PASSWORD|DATABASE)=)' | sort >"$STUB_STATE/backup-env"
+  cp "$WALG_PGP_KEY_PATH" "$STUB_STATE/key" 2>/dev/null || true ;;
+backup-fetch)
+  touch "$2/PG_VERSION"
+  cp "$WALG_PGP_KEY_PATH" "$STUB_STATE/key" 2>/dev/null || true ;;
+backup-list)
+  echo '[{"backup_name":"base_000000010000000000000009","time":"2026-10-29T07:14:00.5Z","finish_time":"2026-10-29T07:14:00.5Z"},{"backup_name":"base_000000010000000000000004","time":"2026-10-28T07:15:00Z","finish_time":"2026-10-28T07:15:00Z"}]' ;;
+esac
+`,
+    );
+    stub(shared, "psql", `#!/bin/sh\necho "\${STUB_ARCHIVE:-on}"\n`);
+    stub(shared, "pg_isready", `#!/bin/sh\nexit "\${STUB_PG_UP:-2}"\n`);
+    stub(shared, "date", `#!/bin/sh\ncase "$*" in *+%s*) echo "${now}" ;; *) exec /bin/date "$@" ;; esac\n`);
+    // The replay: says where it would replay to, then promotes (recovery.signal goes) and runs until pg_ctl stops it.
+    stub(
+      shared,
+      "postgres",
+      `#!/bin/sh\nprintf '%s\\n' "$@" >"$STUB_STATE/postgres"\necho $$ >"$STUB_STATE/postgres.pid"\nrm "$PGDATA/recovery.signal"\nexec /bin/sleep 30\n`,
+    );
+    stub(shared, "pg_ctl", `#!/bin/sh\necho "$*" >"$STUB_STATE/pg_ctl"\nkill "$(cat "$STUB_STATE/postgres.pid")"\n`);
+    // The short waits pass at once; the schedule's wait is written down and ends the run once the pusher is done.
+    stub(
+      shared,
+      "sleep",
+      `#!/bin/sh
+case $1 in 2 | 5 | 30) exec /bin/sleep 0.1 ;; esac
+echo "$1" >"$STUB_STATE/sleep"
+for _ in $(seq 100); do
+  if [ ! -e "$STUB_STATE/spool/000000010000000000000001" ] && [ ! -e "$STUB_STATE/spool/000000010000000000000002" ] &&
+    grep -q 503 "$STUB_STATE/spool/backup-status.json" 2>/dev/null; then break; fi
+  /bin/sleep 0.1
+done
+kill -TERM "$PPID"
+`,
+    );
+  });
+
+  /** A run of backup.sh with a spool holding `spooled`, and a data directory holding `data`. */
+  function pitr(
+    args: string[],
+    options: { env?: Record<string, string>; stdin?: string; spooled?: string[]; data?: string[] } = {},
+  ) {
+    const state = mkdtempSync(join(dir, "pitr-"));
+    const spool = join(state, "spool");
+    const pgdata = join(state, "pg/18/docker");
+    mkdirSync(spool);
+    mkdirSync(pgdata, { recursive: true });
+    for (const name of options.spooled ?? []) writeFileSync(join(spool, name), name);
+    for (const name of options.data ?? []) writeFileSync(join(pgdata, name), name);
+    const run = Bun.spawnSync(["sh", join(dir, "backup.sh"), ...args], {
+      env: {
+        PATH: `${shared}:${process.env.PATH}`,
+        STUB_STATE: state,
+        DATABASE_URL: "postgres://agentes:s3cret@postgres:5432/agentes",
+        S3_BACKUP_BUCKET: "backups/core",
+        S3_ENDPOINT: "http://s3:8080",
+        BACKUP_MODE: "pitr",
+        BACKUP_WAL_SPOOL: spool,
+        PGDATA: pgdata,
+        ...options.env,
+      },
+      stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
+      timeout: 20_000,
+    });
+    const read = (name: string) => (existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8") : "");
+    const lines = (name: string) => read(name).split("\n").filter(Boolean);
+    return { state, spool, pgdata, code: run.exitCode, out: `${run.stdout}${run.stderr}`, read, lines };
+  }
+
+  test("the service pushes each whole spooled file and deletes it once pushed; a failed push stays for the next try", () => {
+    const temporary = "archtemp.000000010000000000000004.77.1761733200";
+    const run = pitr([], {
+      env: { BACKUP_BASE_HOUR: "07" },
+      spooled: [
+        "000000010000000000000001",
+        "000000010000000000000002",
+        "000000010000000000000003",
+        "00000002.history",
+        temporary,
+      ],
+    });
+    expect(run.code).toBe(0);
+    expect(run.out).toContain("continuous backups to s3://backups/core/pitr");
+    expect(run.out).toContain("pushing 000000010000000000000003 failed, it stays in the spool");
+    // Postgres's temporary file is half a segment: never pushed, never deleted.
+    expect(readdirSync(run.spool).sort()).toEqual(["000000010000000000000003", temporary, "backup-status.json"]);
+    // Away from the read-only data directory, one file per WAL-G.
+    expect(run.lines("pushed").sort()).toEqual([
+      "/tmp 1 000000010000000000000001",
+      "/tmp 1 000000010000000000000002",
+      "/tmp 1 00000002.history",
+    ]);
+    const status = JSON.parse(run.read("spool/backup-status.json"));
+    expect(status).toMatchObject({
+      mode: "pitr",
+      last_base_backup: "base_000000010000000000000009",
+      last_base_backup_at: "2026-10-29T07:14:00.5Z",
+      spool_files: 1,
+    });
+    expect(status.last_wal_pushed).toMatch(/^(000000010000000000000001|000000010000000000000002|00000002\.history)$/);
+    expect(status.last_wal_error).toContain("503");
+    // This morning's base is recent: none at start, and the next at 07:00 UTC tomorrow.
+    expect(run.lines("walg").filter((call) => call.startsWith("backup-push"))).toEqual([]);
+    expect(Number(run.read("sleep"))).toBe(20 * 3600 + 40 * 60);
+  });
+
+  test("a base backup: rate-limited, encrypted to the public key, then the retention keeps the window's bases", () => {
+    const run = pitr(["base"], { env: { BACKUP_RETENTION_DAYS: "3", BACKUP_PGP_PUBLIC_KEY: publicKey } });
+    expect(run.code).toBe(0);
+    expect(run.lines("walg").filter((call) => !call.startsWith("backup-list"))).toEqual([
+      `backup-push ${run.pgdata}`,
+      "delete retain FULL 4 --confirm",
+      "delete garbage --confirm",
+    ]);
+    expect(run.lines("backup-env")).toEqual(
+      expect.arrayContaining([
+        "AWS_ENDPOINT=http://s3:8080",
+        "AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED",
+        "AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED",
+        "AWS_S3_FORCE_PATH_STYLE=true",
+        "PGDATABASE=agentes",
+        "PGHOST=postgres",
+        "PGPASSWORD=s3cret",
+        "PGPORT=5432",
+        "PGUSER=agentes",
+        "WALG_COMPRESSION_METHOD=zstd",
+        "WALG_DISK_RATE_LIMIT=125829120",
+        "WALG_S3_PREFIX=s3://backups/core/pitr",
+      ]),
+    );
+    expect(run.read("key")).toBe(`${publicKey.replaceAll("\\n", "\n")}\n`);
+    expect(JSON.parse(run.read("spool/backup-status.json")).last_base_backup).toBe("base_000000010000000000000009");
+    // 0 lifts the limit.
+    const unlimited = pitr(["base"], { env: { BACKUP_DISK_RATE_LIMIT: "0" } });
+    expect(unlimited.code).toBe(0);
+    expect(unlimited.read("backup-env")).not.toContain("WALG_DISK_RATE_LIMIT");
+    expect(unlimited.lines("walg")).toContain("delete retain FULL 8 --confirm");
+  });
+
+  test("pitr with archiving off refuses and names the setting to change", () => {
+    const run = pitr(["base"], { env: { STUB_ARCHIVE: "off" } });
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("set POSTGRES_ARCHIVE_MODE=on in .env");
+    expect(run.read("walg")).toBe("");
+  });
+
+  test("a restore to a moment: the newest base that finished before it, the old files moved aside, a replay to it", () => {
+    const run = pitr(["restore", "--time", "2026-10-29T09:00:00Z"], {
+      env: { BACKUP_PGP_PUBLIC_KEY: publicKey },
+      stdin: privateKey,
+      data: ["PG_VERSION", "postmaster.pid"],
+    });
+    expect({ code: run.code, out: run.out }).toMatchObject({ code: 0 });
+    expect(run.lines("walg")).toContain(`backup-fetch ${run.pgdata} base_000000010000000000000009`);
+    expect(run.read("key")).toBe(privateKey);
+    const aside = readdirSync(join(run.state, "pg")).filter((name) => name.startsWith("before-restore-"));
+    expect(aside).toHaveLength(1);
+    expect(readdirSync(join(run.state, "pg", aside[0] ?? "")).sort()).toEqual(["PG_VERSION", "postmaster.pid"]);
+    expect(run.lines("postgres")).toEqual(
+      expect.arrayContaining([
+        "recovery_target_time=2026-10-29T09:00:00Z",
+        "recovery_target_action=promote",
+        "restore_command=wal-g wal-fetch %f %p",
+        "archive_mode=on",
+        `basic_archive.archive_directory=${run.spool}`,
+      ]),
+    );
+    expect(run.read("pg_ctl")).toContain("stop");
+    expect(run.out).toContain("backup: restored");
+
+    // Before this morning's base finished: yesterday's.
+    const earlier = pitr(["restore", "--time", "2026-10-29T07:10:00Z"]);
+    expect(earlier.code).toBe(0);
+    expect(earlier.lines("walg")).toContain(`backup-fetch ${earlier.pgdata} base_000000010000000000000004`);
+    // A restore point replays from the newest base unless --base names another.
+    const named = pitr(["restore", "--name", "deploy-2026.10.29.1", "--base", "base_000000010000000000000004"]);
+    expect(named.code).toBe(0);
+    expect(named.lines("walg")).toContain(`backup-fetch ${named.pgdata} base_000000010000000000000004`);
+    expect(named.lines("postgres")).toContain("recovery_target_name=deploy-2026.10.29.1");
+  });
+
+  test("a restore refuses a running Postgres, a moment outside the window, a missing key and a read-only mount", () => {
+    const running = pitr(["restore", "--latest"], { env: { STUB_PG_UP: "0" } });
+    expect(running.code).toBe(1);
+    expect(running.out).toContain("is running: docker compose stop");
+    const before = pitr(["restore", "--time", "2026-10-27T00:00:00Z"]);
+    expect(before.code).toBe(1);
+    expect(before.out).toContain("no base backup finished before 2026-10-27T00:00:00Z");
+    const local = pitr(["restore", "--time", "2026-10-29 09:00"]);
+    expect(local.code).toBe(2);
+    expect(local.out).toContain("is not a moment in UTC");
+    const keyless = pitr(["restore", "--latest"], { env: { BACKUP_PGP_PUBLIC_KEY: publicKey } });
+    expect(keyless.code).toBe(1);
+    expect(keyless.out).toContain("no armored OpenPGP private key");
+    for (const run of [running, before, local, keyless]) {
+      expect(run.lines("walg").filter((call) => call.startsWith("backup-fetch"))).toEqual([]);
+    }
+  });
+});
+
+// docker-compose.yml as compose reads it (the docker CLI, no daemon): archiving off unless asked, and the backup
+// service with the postgres service's uid, its data read-only and the spool shared.
+describe("docker-compose.yml", () => {
+  const config = (env: string) => {
+    const at = mkdtempSync(join(dir, "compose-"));
+    copyFileSync(join(root, "docker-compose.yml"), join(at, "docker-compose.yml"));
+    writeFileSync(join(at, ".env"), `POSTGRES_PASSWORD=pw\nCOMPOSE_PROFILES=backup\n${env}`);
+    const run = Bun.spawnSync(["docker", "compose", "config", "--format", "json"], {
+      cwd: at,
+      env: { PATH: process.env.PATH },
+    });
+    expect(run.stderr.toString()).toBe("");
+    return JSON.parse(run.stdout.toString()).services;
+  };
+  const mounts = (service: { volumes: { source: string; target: string; read_only?: boolean }[] }) =>
+    service.volumes.map((volume) => `${volume.source}:${volume.target}${volume.read_only ? ":ro" : ""}`);
+
+  test.skipIf(!Bun.which("docker"))("archiving is off by default, and on with POSTGRES_ARCHIVE_MODE=on", () => {
+    const off = config("");
+    expect(off.postgres.command).toEqual([
+      "postgres",
+      "-c",
+      "archive_mode=off",
+      "-c",
+      "archive_library=basic_archive",
+      "-c",
+      "basic_archive.archive_directory=/wal-spool",
+      "-c",
+      "archive_timeout=60",
+    ]);
+    expect(mounts(off.postgres)).toEqual(["pgdata:/var/lib/postgresql", "walspool:/wal-spool"]);
+    expect(off.backup.user).toBe("999:999");
+    expect(mounts(off.backup)).toEqual(["pgdata:/var/lib/postgresql:ro", "walspool:/wal-spool"]);
+    expect(config("POSTGRES_ARCHIVE_MODE=on\n").postgres.command[2]).toBe("archive_mode=on");
+    expect(mounts(config("BACKUP_PGDATA_MODE=rw\n").backup)).toContain("pgdata:/var/lib/postgresql");
   });
 });
