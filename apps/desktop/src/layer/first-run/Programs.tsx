@@ -64,34 +64,28 @@ export function Programs({ onContinue, onBack }: { onContinue: () => void; onBac
     const { id, state } = row;
     const name = programName(t, id);
     const working = pending.includes(id);
-    const detail = programDetail(i18n.language, row);
+    const detail = working ? t("desktop.prefs.updates.installing") : programDetail(i18n.language, row);
     const title = (
       <>
-        <span className="dk-first__glyph">
-          {id === "claude" || id === "codex" ? (
-            <ProviderLogo id={id === "claude" ? "claude_code" : id} size="sm" />
-          ) : id === "desktop" ? (
-            <ComputerIcon kind={host.platform} size={20} />
-          ) : (
-            <Icon name={id === "tools" ? "code" : "globe"} size={20} />
-          )}
-        </span>
+        {id === "claude" || id === "codex" ? (
+          <ProviderLogo id={id === "claude" ? "claude_code" : id} size="sm" />
+        ) : (
+          <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
+            {id === "desktop" ? (
+              <ComputerIcon kind={host.platform} />
+            ) : (
+              <Icon name={id === "tools" ? "code" : "globe"} size={16} />
+            )}
+          </span>
+        )}
         <span className="dk-first__rowtext">
           <b>{name}</b>
-          {detail && <small>{detail}</small>}
-          {state === "manual" && (
-            <>
-              <small>{t("desktop.programs.manual")}</small>
-              <span>
-                <ProgramHelp row={row} />
-              </span>
-            </>
-          )}
-          {working && <small>{t("desktop.prefs.updates.installing")}</small>}
-          {failed.includes(id) && (
+          {failed.includes(id) ? (
             <span className="dk-honest" role="alert">
               {t("desktop.programs.failed")}
             </span>
+          ) : (
+            detail && <small>{detail}</small>
           )}
         </span>
       </>
@@ -106,6 +100,8 @@ export function Programs({ onContinue, onBack }: { onContinue: () => void; onBac
             <span aria-label={t("desktop.tools.found")} role="img">
               <Icon name="check" size={16} />
             </span>
+          ) : state === "manual" ? (
+            <ProgramHelp row={row} fallback={<span className="dk-first__hint">{t("desktop.programs.manual")}</span>} />
           ) : null}
         </div>
       );

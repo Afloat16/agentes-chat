@@ -638,11 +638,26 @@
   "first.welcome.foundHere": {
     "value": "agentes.chat is running on this {{device}}"
   },
-  "first.run.step": {
-    "value": "Run on this {{device}} · {{n}} of {{total}}"
-  },
   "first.run.flow": {
-    "value": "Run on this {{device}}"
+    "value": "Local setup"
+  },
+  "first.run.checking": {
+    "value": "Checking for an existing server…"
+  },
+  "first.run.readFailed": {
+    "value": "Couldn't check for an installation on this {{device}}"
+  },
+  "first.run.checkAgain": {
+    "value": "Check again"
+  },
+  "first.run.installTitle": {
+    "value": "Install agentes.chat on this {{device}}"
+  },
+  "first.run.data": {
+    "value": "You'll own the server. Your data stays in {{path}}."
+  },
+  "first.run.resume": {
+    "value": "Start the server on this {{device}}"
   },
   "first.run.ownerTitle": {
     "value": "Who will be the owner?"
@@ -654,31 +669,94 @@
     "value": "Where will you use it?"
   },
   "first.run.everywhere": {
-    "value": "On this {{device}}, your phone and your team"
+    "value": "Other devices"
   },
   "first.run.hereOnly": {
     "value": "Only on this {{device}}"
   },
+  "first.run.keepOpen": {
+    "value": "The app opens at login. Quitting the app stops the server."
+  },
+  "first.run.commands": {
+    "value": "Agents can use the terminal and access files with your permissions."
+  },
+  "first.run.install": {
+    "value": "Install on this {{device}}"
+  },
+  "first.run.createOwner": {
+    "value": "Create owner account"
+  },
+  "first.run.start": {
+    "value": "Start server"
+  },
+  "first.run.choose": {
+    "value": "Choose access"
+  },
   "first.run.netTitle": {
-    "value": "How do the phone and the team get here?"
+    "value": "How will other devices reach the server?"
   },
   "first.run.later": {
     "value": "Do it later"
   },
-  "first.run.changeAddress": {
-    "value": "Change the address"
+  "first.run.netLead": {
+    "value": "Use a private network or your own HTTPS address."
+  },
+  "first.run.addressFormat": {
+    "value": "Use only the HTTPS address, like https://agentes.example.com, without a path or sign-in details."
+  },
+  "first.run.getTailscale": {
+    "value": "Install Tailscale here and on your other devices, then confirm access."
+  },
+  "first.run.signIn": {
+    "value": "Sign in to Tailscale, then confirm access here."
+  },
+  "first.run.tailscaleFailed": {
+    "value": "Couldn't reach Tailscale. Try again or continue on this device only."
+  },
+  "first.run.installOnly": {
+    "value": "Install only on this {{device}}"
+  },
+  "first.run.startLocal": {
+    "value": "Start only on this {{device}}"
+  },
+  "first.run.installShared": {
+    "value": "Install and enable access"
+  },
+  "first.run.startShared": {
+    "value": "Start and enable access"
+  },
+  "first.run.enable": {
+    "value": "Enable access"
+  },
+  "first.run.approve": {
+    "value": "Enable HTTPS in Tailscale"
+  },
+  "first.run.waitForApproval": {
+    "value": "Waiting for Tailscale approval"
   },
   "first.run.askLine": {
     "value": "On the Tailscale page that opened, click <b>Enable</b>."
   },
-  "first.run.askOpen": {
-    "value": "Open the page"
+  "first.run.continueLocal": {
+    "value": "Continue only on this {{device}}"
   },
-  "first.run.askSkip": {
-    "value": "Finish without it"
+  "first.run.wrongServer": {
+    "value": "The address leads to another server"
+  },
+  "first.run.wrongHelp": {
+    "value": "agentes.chat is running on this {{device}}. Check where your tunnel or proxy points before enabling access."
+  },
+  "first.run.changeAddress": {
+    "value": "Change the address"
+  },
+  "first.run.correct": {
+    "value": "Correct address"
   },
   "first.run.doneTitle": {
-    "value": "Done. Take it to your phone"
+    "value": "Sign in on your phone"
+  },
+  "first.run.qrPrivate": {
+    "value": "This code signs you in. Use it only on your own phone and keep it private."
   },
   "first.run.phone1": {
     "value": "Install the agentes.chat app"
@@ -699,7 +777,10 @@
     "value": "The code didn't load."
   },
   "first.run.address": {
-    "value": "Your address: <b>{{address}}</b>"
+    "value": "Server address · <b>{{address}}</b>"
+  },
+  "first.run.password": {
+    "value": "A password lets you sign in on other computers."
   },
   "first.run.open": {
     "value": "Open agentes.chat"
@@ -954,25 +1035,25 @@
     "value": "Getting everything ready"
   },
   "here.settingAlmost": {
-    "value": "Almost ready"
+    "value": "Running only on this {{device}}"
   },
   "here.settingFailed": {
     "value": "Setup didn't finish"
   },
   "here.step.database": {
-    "value": "Making room for your data"
+    "value": "Preparing your data"
   },
   "here.step.start": {
-    "value": "Turning agentes.chat on"
+    "value": "Starting the server"
   },
   "here.step.account": {
     "value": "Creating your account"
   },
   "here.step.computer": {
-    "value": "Calling your agents"
+    "value": "Connecting this {{device}} to your agents"
   },
   "here.step.reach": {
-    "value": "Turning on access from anywhere"
+    "value": "Enabling access from other devices"
   },
   "here.stepState.active": {
     "value": "in progress"
@@ -994,9 +1075,6 @@
   },
   "here.fail.account": {
     "value": "Your account wasn't created."
-  },
-  "here.fail.retry": {
-    "value": "Try again in Settings"
   },
   "here.reason.https": {
     "value": "HTTPS is off on your Tailscale network"
@@ -1053,7 +1131,7 @@
     "value": "It runs on its own, installed with Docker. Use it in this app."
   },
   "here.useIt": {
-    "value": "Use it"
+    "value": "Use local server"
   },
   "here.notRunning": {
     "value": "agentes.chat is installed on this {{device}}, but it isn't running"
@@ -1066,9 +1144,6 @@
   },
   "here.runningText": {
     "value": "This app runs it. Open it to sign in."
-  },
-  "here.openIt": {
-    "value": "Open it"
   },
   "link.question": {
     "value": "Open this workspace in the app?"

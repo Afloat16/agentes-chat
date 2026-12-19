@@ -1,6 +1,7 @@
 # 0265. The desktop app in one window
 
 - Status: Proposed (in progress: built in steps on one branch; this record says what is built as each part lands)
+- Superseded by [0311](0311-local-install-access.md) for the local setup screens and access confirmation in §§3–4
 - Date: 2026-11-26
 - Amends: ADR 0036 (desktop app: its windows and Preferences), ADR 0066 §1 (the first run) and §7 (agentes.chat on
   this computer: reach through Tailscale)
