@@ -119,6 +119,7 @@ import {
   toolKind,
   toolPolicy,
   WHY_REFUSAL,
+  widgetRefreshCantUse,
   withWhy,
 } from "./run-policy";
 import {
@@ -1684,6 +1685,8 @@ export function createToolGateway(deps: {
       await record(ctx.db, step, "tool_call", {
         ...(widgetRead ? { widgetRead } : {}),
         ...(expectedWidgetRead ? { widgetRepeat: true } : {}),
+        // Read by `create_widget` in the same run: a widget fed only by this can't update by itself.
+        ...(!widget && tool && widgetRefreshCantUse(tool) ? { widgetCantUse: true } : {}),
         // A routine's script made it (ADR 0317): no read of the agent's own, so no proof of a widget's recipe either.
         ...(ctx.byScript ? { byScript: true } : {}),
         // Only count a firing as proof when all of the agent's work can be done by a read-only script.

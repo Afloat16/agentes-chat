@@ -53,7 +53,7 @@ import {
   WIDGET_PROMPT_MAX,
 } from "./types";
 
-const { dashboards, dashboardWidgets, messages, orgRoles, users, agents } = schema;
+const { dashboards, dashboardWidgets, messages, orgRoles, users, agents, agentRunSteps } = schema;
 
 /**
  * Agents' dashboard tools (ADR 0135 §10, §11), built in for every agent (no scope): boards and widgets for the person
@@ -264,6 +264,26 @@ const noAiForBuild = (reason: string | null, person: string) =>
         : reason === "plan_not_shared" || reason === "plans_not_yours"
           ? `your plan serves only its owner, and nobody asks for a widget's updates. Tell ${person} that an API key on your page builds it`
           : `you have no AI to think with. Tell ${person} to connect one on your page`;
+
+/**
+ * The tools this run read with that the widget's own updates can't use (the gateway's `widgetCantUse` mark): its
+ * agent hears it when it adds the widget, not when the first update fails.
+ */
+async function refreshCantUse(ctx: ToolContext): Promise<string[]> {
+  const rows = await ctx.db
+    .selectDistinct({ name: sql<string>`${agentRunSteps.data}->>'name'` })
+    .from(agentRunSteps)
+    .where(
+      and(
+        eq(agentRunSteps.orgId, ctx.orgId),
+        eq(agentRunSteps.runId, ctx.runId),
+        eq(agentRunSteps.kind, "tool_call"),
+        sql`${agentRunSteps.data}->>'widgetCantUse' = 'true'`,
+      ),
+    )
+    .limit(5);
+  return rows.map((r) => r.name).filter(Boolean);
+}
 
 export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
   const depsOf = (ctx: ToolContext): DashboardDeps => ({ ...deps, db: ctx.db });
@@ -520,8 +540,12 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         const alertText = alertOn
           ? ` On each update you judge its alert (${str(input.alert).trim() || "when something is off"}); ${person.name} hears it in Waiting on you.`
           : "";
+        const cantUse = await refreshCantUse(ctx);
+        const unattended = cantUse.length
+          ? ` Its updates run with nobody behind them and only read: they can't use ${cantUse.join(", ")}, which you used here. If its data comes only from that, switch its source now to one an update reads (a connected app's read, the web, your browser, a command on your computer with run_code) with edit_widget; if none fits, tell ${person.name} in their language that it can't update by itself and what would let it.`
+          : "";
         return {
-          content: `Added widget ${row.id} «${row.title}» to ${where}, updated ${SCHEDULE_WORDS[schedule]}. ${shows}${alertText} Tell ${person.name} where it is.`,
+          content: `Added widget ${row.id} «${row.title}» to ${where}, updated ${SCHEDULE_WORDS[schedule]}. ${shows}${alertText}${unattended} Tell ${person.name} where it is.`,
           data: { widget: { id: row.id, dashboardId: board.id } },
         };
       } catch (error) {
