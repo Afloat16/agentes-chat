@@ -142,6 +142,10 @@ import type {
   CalendarEventInput,
   CalendarEventPatch,
   CalendarRange,
+  CaptchaCancellation,
+  CaptchaPolicy,
+  CaptchaPolicyPatch,
+  CaptchaSettings,
   Channel,
   ChannelCard,
   ChannelInput,
@@ -2449,6 +2453,11 @@ export interface ApiClient {
     restore(orgId: string, id: string): Promise<ArtifactDetail | undefined>;
     /** Out of the trash for good, now. */
     purge(orgId: string, id: string): Promise<void>;
+  };
+  captcha: {
+    get(orgId: string): Promise<CaptchaSettings>;
+    save(orgId: string, input: CaptchaPolicyPatch): Promise<CaptchaPolicy>;
+    cancel(orgId: string, attemptId: string): Promise<CaptchaCancellation>;
   };
   storage: {
     get(orgId: string): Promise<StorageConfig>;
