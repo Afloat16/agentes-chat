@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CaptchaProviderError, type CaptchaSolver } from "@agenteschat/adapters";
-import { type Database, eq, schema } from "@agenteschat/db";
+import { and, type Database, eq, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
   advanceCaptchaAttempt,
@@ -16,8 +16,10 @@ import { CaptchaBudgetExceededError, reserveCaptchaBudget, settleCaptchaBudget }
 import {
   captchaBlockedByOperator,
   captchaDomainAllowed,
+  captchaPolicyRefusal,
   setManagedCaptchaBlocklist,
 } from "../src/browser/captcha-policy";
+import { BUILTIN_SCOPES, DEFAULT_AGENT_SCOPES, NOT_IN_ALL } from "../src/tools/scopes";
 import { budgetPeriodOf } from "../src/usage";
 
 let db: Database;
@@ -39,10 +41,8 @@ async function tenant() {
     .values({ orgId: org.id, name: "Browser", handle: "browser", model: "test-model" })
     .returning();
   if (!agent) throw new Error("no agent");
-  await db.insert(schema.agentScopes).values([
-    { orgId: org.id, agentId: agent.id, scope: "browser:use" },
-    { orgId: org.id, agentId: agent.id, scope: "captcha:solve" },
-  ]);
+  // `browser:use` alone: no separate CAPTCHA grant exists (ADR 0040).
+  await db.insert(schema.agentScopes).values({ orgId: org.id, agentId: agent.id, scope: "browser:use" });
   await db.insert(schema.captchaPolicies).values({
     orgId: org.id,
     domains: ["example.com"],
@@ -174,6 +174,59 @@ describe("CAPTCHA site policy", () => {
       captchaBlockedByOperator("https://checkout.example.com", "https://checkout.example.com/sensitive/step"),
     ).toBe(true);
     expect(captchaBlockedByOperator("https://checkout.example.com", "https://checkout.example.com/other")).toBe(false);
+  });
+});
+
+describe("CAPTCHA permission", () => {
+  const check = (org: { id: string }, agent: { id: string }, overrides: { pageUrl?: string; runId?: string } = {}) =>
+    captchaPolicyRefusal(db, {
+      orgId: org.id,
+      agentId: agent.id,
+      runId: overrides.runId ?? null,
+      origin: "https://example.com",
+      pageUrl: overrides.pageUrl ?? "https://example.com/challenge",
+      fingerprint: "fingerprint-1",
+      disclosures: ["page_url", "sitekey", "user_agent"],
+    });
+
+  test("browser:use is the only per-agent grant: no separate CAPTCHA scope exists or is given to new agents", () => {
+    expect(Object.hasOwn(BUILTIN_SCOPES, "captcha:solve")).toBe(false);
+    expect(DEFAULT_AGENT_SCOPES).toContain("browser:use");
+    expect(DEFAULT_AGENT_SCOPES).not.toContain("captcha:solve");
+    expect(NOT_IN_ALL.has("captcha:solve")).toBe(false);
+  });
+
+  test("an agent with browser:use passes; a legacy captcha:solve row neither helps nor hurts", async () => {
+    const { org, agent } = await tenant();
+    expect(await check(org, agent)).toBeNull();
+    await db.insert(schema.agentScopes).values({ orgId: org.id, agentId: agent.id, scope: "captcha:solve" });
+    expect(await check(org, agent)).toBeNull();
+    await db
+      .delete(schema.agentScopes)
+      .where(and(eq(schema.agentScopes.agentId, agent.id), eq(schema.agentScopes.scope, "browser:use")));
+    expect(await check(org, agent)).toBe("browser_scope");
+  });
+
+  test("the workspace switch, operator blocking, disclosures and attempt limits still refuse", async () => {
+    const { org, agent } = await tenant();
+    await db.update(schema.captchaPolicies).set({ enabled: false }).where(eq(schema.captchaPolicies.orgId, org.id));
+    expect(await check(org, agent)).toBe("disabled");
+    await db.update(schema.captchaPolicies).set({ enabled: true }).where(eq(schema.captchaPolicies.orgId, org.id));
+    // An operator-blocked site reads as switched off for that page.
+    setManagedCaptchaBlocklist(["example.com"]);
+    expect(await check(org, agent)).toBe("disabled");
+    setManagedCaptchaBlocklist([]);
+    await db
+      .update(schema.captchaPolicies)
+      .set({ disclosures: ["page_url"] })
+      .where(eq(schema.captchaPolicies.orgId, org.id));
+    expect(await check(org, agent)).toBe("disclosure");
+    await db
+      .update(schema.captchaPolicies)
+      .set({ disclosures: ["page_url", "sitekey", "user_agent"] })
+      .where(eq(schema.captchaPolicies.orgId, org.id));
+    await createCaptchaAttempt(deps(solver("primary").implementation), request(org, agent));
+    expect(await check(org, agent)).toBe("challenge_attempts");
   });
 });
 

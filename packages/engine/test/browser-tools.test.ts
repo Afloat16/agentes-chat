@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  BROWSER_CAPTCHA_PROTOCOL,
   BROWSER_FAST_PROTOCOL,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_WARM_PROTOCOL,
@@ -41,6 +42,7 @@ import {
   warmAgentBrowser,
   wrapPage,
 } from "../src";
+import { CAPTCHA_ADVANCE_JOB } from "../src/browser/captcha-jobs";
 import { actionCommands } from "../src/browser/surface";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine, pushFromFolder } from "./machine-fixtures";
@@ -166,6 +168,45 @@ test("offered only with browser:use (never through 'all tools') and a machine th
   await f.db.update(schema.agents).set({ machineId: null }).where(eq(schema.agents.id, f.agent.id));
   expect(await b.names()).toEqual([]);
   expect(await agentBrowserStatus(f.db, b.hub, f.org.id, f.agent.id)).toMatchObject({ code: "no_machine" });
+});
+
+test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant row starts a verification", async () => {
+  const b = await browserSetup();
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "browser:use" }]);
+  const rows = await f.db.select().from(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
+  expect(rows.map((r) => r.scope)).not.toContain("captcha:solve");
+  expect(await b.names()).toContain("browser_solve");
+
+  b.s.status = { protocol: BROWSER_CAPTCHA_PROTOCOL };
+  b.s.respond = (request) =>
+    request.op === "browser.captcha.detect"
+      ? {
+          status: "detected",
+          descriptor: {
+            kind: "hcaptcha_standard",
+            origin: "https://example.com",
+            pageUrl: "https://example.com/form",
+            sitekey: "public-test-sitekey",
+            widget: { id: "widget-1", fingerprint: "fingerprint-1", expiresAt: Date.now() + 90_000 },
+          },
+        }
+      : ok();
+  const out = await b.call("browser_solve", {});
+  expect(out.isError).toBeFalsy();
+  expect(out.content).toContain("Automatic verification started on https://example.com");
+  const [attempt] = await f.db
+    .select()
+    .from(schema.captchaAttempts)
+    .where(eq(schema.captchaAttempts.agentId, f.agent.id));
+  expect(attempt?.state).toBe("policy_checked");
+  const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, CAPTCHA_ADVANCE_JOB));
+  expect(jobs.map((j) => j.status)).toEqual(["pending"]);
+
+  // Taking browser:use away takes browser_solve with it.
+  await f.db
+    .delete(schema.agentScopes)
+    .where(and(eq(schema.agentScopes.agentId, f.agent.id), eq(schema.agentScopes.scope, "browser:use")));
+  expect(await b.names()).not.toContain("browser_solve");
 });
 
 test("readPage: null without a browser the agent may use, an empty page when the page doesn't open", async () => {

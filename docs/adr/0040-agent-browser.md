@@ -296,6 +296,14 @@ The computer dialog said "X's browser is closed" under "Live", with nothing to p
 - **Where it lives.** `agent_pictures`, one row per agent, replaced each time, UNLOGGED, left out of our backups. Relayed between replicas through `machine_rpc`, a picture's reply is blanked once read. `GET …/desktop/picture` gives the screen now where one runs, else this one, checked on every request (`requireBrowserAccess`), and nothing while someone else is in control. It stops showing at once, and is deleted within the hour, when the agent is archived, deleted, moved to another computer or loses its browser; at once when a thread it works in becomes confidential.
 - **Measured** (Chrome 158 on an M-series Mac): 24 to 32 KB and 0.2 to 0.4 s for a full page, the two checks 0.1 to 0.2 s each. `tab` on a Chrome already running connects in 0.9 s.
 
+### 23. Automatic verification comes with the browser (2026-12-19)
+
+Automatic verification (`browser_solve`, a configured provider recovering a supported verification challenge) first came with a scope of its own, `captcha:solve`, given to new agents only. An agent made before it had `browser:use` and no `captcha:solve`, so `browser_solve` was off for it and it had to ask a person for "Automatic verification" before it could try, though its workspace had automatic solving on.
+
+- **One permission.** `browser_solve` is a `browser:use` tool, like every other browser tool: any agent that may use its browser, made before or after, is offered it, with no grant row or approval card of its own. Taking `browser:use` away takes it too.
+- **The workspace decides the rest.** The run-time check (`captchaPolicyRefusal`) still refuses, in order: the workspace's switch off or the operator's opt-out or blocked site, no provider, a site outside the workspace's list, a disclosure it didn't approve, no `browser:use` row, and the attempt limits per challenge, per run and at once; the allowance is reserved before a provider is called (`reserveCaptchaBudget`). None of these changed.
+- **`captcha:solve` is gone** from the scope catalog, new agents' grants and the right hand's. Rows already given stay as harmless data: nothing reads them.
+
 ## Order
 
 First version: stages 0–7. Difficulty: **easy** (known pattern, little risk), **medium** (new pieces on known patterns).

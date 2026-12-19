@@ -1591,8 +1591,8 @@ export function createBrowserToolSource(
       name: "browser_solve",
       description: `${BROWSER_TOOL_INFO.browser_solve.description} Use this when a supported verification challenge blocks the current page. It takes no parameters: the browser supplies the live challenge. If automatic recovery is unavailable or uncertain, ask a person with browser_ask_person instead.`,
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      scope: "captcha:solve",
-      needs: { name: "browser_read", scope: BROWSER_SCOPE },
+      // `browser:use` alone (ADR 0040): the workspace's switch and policy gate the provider when it runs.
+      scope: BROWSER_SCOPE,
       execute: async (_input, ctx) => {
         if (!hub) return { content: "Automatic verification is not available on this server.", isError: true };
         const linked = await linkFor(ctx);
