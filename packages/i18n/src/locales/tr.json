@@ -4518,6 +4518,11 @@
     "skill": {
       "created": "Öğrendiklerimi <b>{{name}}</b> becerisine dönüştürdüm",
       "created_asked": "<b>{{name}}</b> becerisini oluşturdum",
+      "created_personal": "<b>{{name}}</b> adlı kişisel beceriyi oluşturdum",
+      "created_team": "Ekip için <b>{{name}}</b> adlı beceriyi oluşturdum",
+      "scope_changed": "<b>{{name}}</b> için erişimi değiştirdim",
+      "scope_changed_personal": "<b>{{name}}</b> için erişimi oluşturan kişiyle sınırladım",
+      "scope_changed_team": "<b>{{name}}</b> becerisini ekiple paylaştım",
       "updated": "<b>{{name}}</b> becerisini düzelttim"
     },
     "agent": {
@@ -4718,6 +4723,11 @@
       "skill": {
         "created": "Öğrendiklerimi becerilere dönüştürdüm: {{refs}}",
         "created_asked": "Becerileri oluşturdum: {{refs}}",
+        "created_personal": "{{refs}} adlı kişisel becerileri oluşturdum",
+        "created_team": "Ekip için {{refs}} adlı becerileri oluşturdum",
+        "scope_changed": "{{refs}} için erişimi değiştirdim",
+        "scope_changed_personal": "{{refs}} için erişimi oluşturan kişiyle sınırladım",
+        "scope_changed_team": "{{refs}} becerilerini ekiple paylaştım",
         "updated": "Becerileri düzelttim: {{refs}}"
       },
       "pr": {
@@ -11604,7 +11614,8 @@
       "others": "Başkalarının kişisel becerileri",
       "of": "{{name}} kişisel",
       "forWhom": "Kimin için",
-      "teamLocked": "Ekip becerilerini yalnızca ajanları yönetenler ekler."
+      "askScope": "{{name}} becerisini kimler görüp kullanabilsin?",
+      "teamLocked": "Burada ekip için beceri yükleme yetkisi yalnızca ajanları yönetenlerde. Sohbette herkes ekip için bir beceri isteyebilir."
     },
     "agentChange": "{{agent}} {{when}} değiştirdi",
     "undoAgentChange": "Değişikliği geri al",
@@ -21885,7 +21896,11 @@
     },
     "create_skill": {
       "label": "Beceri oluştur",
-      "description": "Biri istediğinde yaptığını kendi becerisine dönüştürür. Beceriler'de görünür, Geri Al ile."
+      "description": "İsteyen kişi veya tüm ekip için beceri oluşturur."
+    },
+    "change_skill_scope": {
+      "label": "Becerinin görünürlüğünü değiştir",
+      "description": "Oluşturan kişinin isteğiyle kişisel beceriyi ekip becerisine veya ekip becerisini kişisel beceriye dönüştürür."
     },
     "schedule_reminder": {
       "label": "Hatırlatıcı oluştur",

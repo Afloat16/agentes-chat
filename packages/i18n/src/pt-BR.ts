@@ -4956,6 +4956,11 @@ export const ptBR = {
     skill: {
       created: "Transformei o que aprendi na skill <b>{{name}}</b>",
       created_asked: "Criei a skill <b>{{name}}</b>",
+      created_personal: "Criei a skill pessoal <b>{{name}}</b>",
+      created_team: "Criei a skill <b>{{name}}</b> para o time",
+      scope_changed: "Mudei quem pode usar <b>{{name}}</b>",
+      scope_changed_personal: "Deixei <b>{{name}}</b> só para quem criou",
+      scope_changed_team: "Compartilhei <b>{{name}}</b> com o time",
       updated: "Corrigi a skill <b>{{name}}</b>",
     },
     agent: {
@@ -5165,6 +5170,11 @@ export const ptBR = {
       skill: {
         created: "Transformei o que aprendi nas skills {{refs}}",
         created_asked: "Criei as skills {{refs}}",
+        created_personal: "Criei as skills pessoais {{refs}}",
+        created_team: "Criei as skills {{refs}} para o time",
+        scope_changed: "Mudei quem pode usar {{refs}}",
+        scope_changed_personal: "Deixei {{refs}} só para quem criou",
+        scope_changed_team: "Compartilhei {{refs}} com o time",
         updated: "Corrigi as skills {{refs}}",
       },
       pr: {
@@ -12365,7 +12375,9 @@ export const ptBR = {
       others: "Pessoais de outras pessoas",
       of: "Pessoal de {{name}}",
       forWhom: "Para quem",
-      teamLocked: "Só quem gerencia agentes adiciona skills da equipe.",
+      askScope: "Quem pode ver e usar a skill {{name}}?",
+      teamLocked:
+        "Só quem gerencia agentes pode instalar skills para o time aqui. Pelo chat, qualquer pessoa pode pedir uma skill para o time.",
     },
     agentChange: "{{agent}} mudou {{when}}",
     undoAgentChange: "Desfazer mudança",
@@ -23057,7 +23069,11 @@ export const ptBR = {
     },
     create_skill: {
       label: "Criar skill",
-      description: "Transforma o que fez numa skill própria quando uma pessoa pede. Aparece em Skills, com Desfazer.",
+      description: "Cria uma skill pessoal ou para todo o time, conforme o pedido.",
+    },
+    change_skill_scope: {
+      label: "Mudar quem pode usar a skill",
+      description: "Move uma skill entre pessoal e do time a pedido de quem a criou.",
     },
     schedule_reminder: {
       label: "Criar lembrete",

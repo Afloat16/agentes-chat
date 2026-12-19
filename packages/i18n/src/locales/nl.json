@@ -4541,6 +4541,11 @@
     "skill": {
       "created": "Wat ik leerde omgezet in de skill <b>{{name}}</b>",
       "created_asked": "De skill <b>{{name}}</b> gemaakt",
+      "created_personal": "De persoonlijke skill <b>{{name}}</b> gemaakt",
+      "created_team": "De skill <b>{{name}}</b> voor het team gemaakt",
+      "scope_changed": "Gewijzigd wie <b>{{name}}</b> mag gebruiken",
+      "scope_changed_personal": "<b>{{name}}</b> alleen beschikbaar gemaakt voor de maker",
+      "scope_changed_team": "<b>{{name}}</b> met het team gedeeld",
       "updated": "Skill <b>{{name}}</b> verbeterd"
     },
     "agent": {
@@ -4741,6 +4746,11 @@
       "skill": {
         "created": "Wat ik leerde omgezet in de skills {{refs}}",
         "created_asked": "De skills {{refs}} gemaakt",
+        "created_personal": "De persoonlijke skills {{refs}} gemaakt",
+        "created_team": "De skills {{refs}} voor het team gemaakt",
+        "scope_changed": "Gewijzigd wie {{refs}} mag gebruiken",
+        "scope_changed_personal": "{{refs}} alleen beschikbaar gemaakt voor de maker",
+        "scope_changed_team": "{{refs}} met het team gedeeld",
         "updated": "Skills verbeterd: {{refs}}"
       },
       "pr": {
@@ -11711,7 +11721,8 @@
       "others": "Persoonlijke skills van anderen",
       "of": "Persoonlijk van {{name}}",
       "forWhom": "Voor wie",
-      "teamLocked": "Alleen wie agents beheert voegt teamskills toe."
+      "askScope": "Wie mag de skill {{name}} zien en gebruiken?",
+      "teamLocked": "Alleen wie agents beheert kan hier skills voor het team installeren. In de chat kan iedereen om een teamskill vragen."
     },
     "agentChange": "{{agent}} heeft hem gewijzigd {{when}}",
     "undoAgentChange": "Wijziging ongedaan maken",
@@ -22040,7 +22051,11 @@
     },
     "create_skill": {
       "label": "Skill maken",
-      "description": "Maakt van wat het deed een eigen skill als iemand erom vraagt. Staat in Skills, met Ongedaan maken."
+      "description": "Maakt een skill voor de aanvrager of voor het hele team."
+    },
+    "change_skill_scope": {
+      "label": "Zichtbaarheid van skill wijzigen",
+      "description": "Maakt een persoonlijke skill op verzoek van de maker beschikbaar voor het team of andersom."
     },
     "schedule_reminder": {
       "label": "Herinnering maken",

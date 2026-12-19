@@ -1082,6 +1082,15 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Skill personali e del team",
+        blocks: [
+          "Chiunque può chiedere a un agente «Crea una skill per il team da questo» o «Salva questa skill solo per me». Se siete in più persone e non lo specifichi, prima di salvare l’agente ti chiede di scegliere **Solo io** o **Tutto il team**.",
+          "Per condividere una skill personale, chiedi «Condividi la mia skill report-settimanale con il team». Puoi anche rendere personale una skill del team che hai creato. Restano il link e i file attuali. Le versioni precedenti e la cronologia di utilizzo rimangono separate.",
+          "Tutti vedono le skill del team in **Skill**. Solo chi può modificare un agente può attivarle per quell’agente. Una skill personale viene usata solo per chi la possiede.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Reparti",
         blocks: [

@@ -4710,6 +4710,11 @@
     "skill": {
       "created": "Ho trasformato ciò che ho imparato nella skill <b>{{name}}</b>",
       "created_asked": "Ho creato la skill <b>{{name}}</b>",
+      "created_personal": "Ho creato la skill personale <b>{{name}}</b>",
+      "created_team": "Ho creato la skill <b>{{name}}</b> per il team",
+      "scope_changed": "Ho cambiato chi può usare <b>{{name}}</b>",
+      "scope_changed_personal": "Ho riservato <b>{{name}}</b> a chi l’ha creata",
+      "scope_changed_team": "Ho condiviso <b>{{name}}</b> con il team",
       "updated": "Ho corretto la skill <b>{{name}}</b>"
     },
     "agent": {
@@ -4911,6 +4916,11 @@
       "skill": {
         "created": "Ho trasformato ciò che ho imparato nelle skill {{refs}}",
         "created_asked": "Ho creato le skill {{refs}}",
+        "created_personal": "Ho creato le skill personali {{refs}}",
+        "created_team": "Ho creato le skill {{refs}} per il team",
+        "scope_changed": "Ho cambiato chi può usare {{refs}}",
+        "scope_changed_personal": "Ho riservato {{refs}} a chi le ha create",
+        "scope_changed_team": "Ho condiviso {{refs}} con il team",
         "updated": "Ho corretto le skill {{refs}}"
       },
       "pr": {
@@ -12123,7 +12133,8 @@
       "others": "Skill personali di altre persone",
       "of": "Personale di {{name}}",
       "forWhom": "Per chi",
-      "teamLocked": "Solo chi gestisce gli agenti aggiunge skill del team."
+      "askScope": "Chi può vedere e usare la skill {{name}}?",
+      "teamLocked": "Qui solo chi gestisce gli agenti può installare skill per il team. In chat chiunque può chiedere una skill per il team."
     },
     "agentChange": "{{agent}} l'ha modificata {{when}}",
     "undoAgentChange": "Annulla modifica",
@@ -22649,7 +22660,11 @@
     },
     "create_skill": {
       "label": "Crea skill",
-      "description": "Trasforma ciò che ha fatto in una skill sua quando una persona lo chiede. Compare in Skill, con Annulla."
+      "description": "Crea una skill per chi la richiede o per tutto il team."
+    },
+    "change_skill_scope": {
+      "label": "Cambia visibilità della skill",
+      "description": "Sposta una skill tra quelle personali e quelle del team su richiesta di chi l’ha creata."
     },
     "schedule_reminder": {
       "label": "Crea promemoria",

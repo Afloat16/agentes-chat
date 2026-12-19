@@ -106,9 +106,9 @@ export function bareLineInset(
 }
 
 /** In display order after the words. All visible changes share one card, even when the agent made several. */
-export function replyCards(m: Message, requests: number, summary = false) {
+export function replyCards(m: Message, requests: number, summary = false, viewer?: string | null) {
   const agent = m.author.type === "agent";
-  const receipts = agent && m.actions?.length ? shownReceipts(m) : [];
+  const receipts = agent && m.actions?.length ? shownReceipts(m, viewer) : [];
   const work = agent && m.longWork;
   const routines = agent && !m.local && m.meta?.routineRuns ? routineRunsOf(m.meta) : [];
   const workIndex = Number(receipts.length > 0);

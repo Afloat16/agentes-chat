@@ -1082,6 +1082,15 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Persoonlijke skills en teamskills",
+        blocks: [
+          "Iedereen kan een agent vragen “Maak hier een skill voor het team van” of “Bewaar deze skill alleen voor mij”. Zijn er meerdere mensen in de werkruimte en geef je geen voorkeur aan, dan vraagt de agent voor het opslaan of je **Alleen ik** of **Het hele team** bedoelt.",
+          "Vraag bijvoorbeeld “Deel mijn skill weekverslag met het team”. Je kunt ook een teamskill die je zelf hebt gemaakt weer persoonlijk maken. De link en de huidige bestanden blijven behouden. Eerdere versies en de gebruiksgeschiedenis gaan niet mee.",
+          "Iedereen ziet de teamskills onder **Skills**. Alleen wie een agent mag bewerken kan ze voor die agent aanzetten. Een agent gebruikt een persoonlijke skill alleen voor de eigenaar.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Afdelingen",
         blocks: [

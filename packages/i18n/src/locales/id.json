@@ -4371,6 +4371,11 @@
     "skill": {
       "created": "Mengubah yang aku pelajari menjadi skill <b>{{name}}</b>",
       "created_asked": "Membuat skill <b>{{name}}</b>",
+      "created_personal": "Membuat skill pribadi <b>{{name}}</b>",
+      "created_team": "Membuat skill <b>{{name}}</b> untuk tim",
+      "scope_changed": "Mengubah siapa yang bisa memakai <b>{{name}}</b>",
+      "scope_changed_personal": "Membatasi <b>{{name}}</b> hanya untuk pembuatnya",
+      "scope_changed_team": "Membagikan <b>{{name}}</b> ke tim",
       "updated": "Memperbaiki skill <b>{{name}}</b>"
     },
     "agent": {
@@ -4570,6 +4575,11 @@
       "skill": {
         "created": "Mengubah yang aku pelajari menjadi skill {{refs}}",
         "created_asked": "Membuat skill {{refs}}",
+        "created_personal": "Membuat skill pribadi {{refs}}",
+        "created_team": "Membuat skill {{refs}} untuk tim",
+        "scope_changed": "Mengubah siapa yang bisa memakai {{refs}}",
+        "scope_changed_personal": "Membatasi {{refs}} hanya untuk pembuatnya",
+        "scope_changed_team": "Membagikan {{refs}} ke tim",
         "updated": "Memperbaiki skill {{refs}}"
       },
       "pr": {
@@ -11245,7 +11255,8 @@
       "others": "Skill pribadi orang lain",
       "of": "Pribadi milik {{name}}",
       "forWhom": "Untuk siapa",
-      "teamLocked": "Hanya orang yang mengelola agen yang menambahkan skill tim."
+      "askScope": "Siapa yang boleh melihat dan memakai skill {{name}}?",
+      "teamLocked": "Di sini hanya pengelola agen yang bisa memasang skill untuk tim. Di chat, siapa pun bisa meminta skill untuk tim."
     },
     "agentChange": "{{agent}} mengubahnya {{when}}",
     "undoAgentChange": "Urungkan perubahan",
@@ -21312,7 +21323,11 @@
     },
     "create_skill": {
       "label": "Buat skill",
-      "description": "Mengubah yang dikerjakannya menjadi skill miliknya saat seseorang meminta. Muncul di Skill, dengan Urungkan."
+      "description": "Membuat skill untuk orang yang meminta atau seluruh tim."
+    },
+    "change_skill_scope": {
+      "label": "Ubah visibilitas skill",
+      "description": "Mengubah skill pribadi menjadi skill tim atau sebaliknya atas permintaan pembuatnya."
     },
     "schedule_reminder": {
       "label": "Buat pengingat",

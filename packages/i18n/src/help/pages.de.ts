@@ -1085,6 +1085,15 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Persönliche Skills und Team-Skills",
+        blocks: [
+          "Jeder kann einen Agenten bitten „Mach daraus einen Skill für das Team“ oder „Speichere diesen Skill nur für mich“. Wenn ihr mehrere Personen seid und du nichts angibst, fragt der Agent vor dem Speichern nach. Wähle **Nur ich** oder **Das ganze Team**.",
+          "Schreib zum Beispiel „Teile meinen Skill wochenbericht mit dem Team“. Einen selbst erstellten Team-Skill kannst du auch wieder persönlich machen. Der Link und die aktuellen Dateien bleiben erhalten. Frühere Versionen und der Nutzungsverlauf werden nicht übernommen.",
+          "Team-Skills sind unter **Skills** für alle sichtbar. Nur wer einen Agenten bearbeiten darf, kann sie für ihn aktivieren. Persönliche Skills nutzt der Agent nur für die Person, der sie gehören.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Abteilungen",
         blocks: [

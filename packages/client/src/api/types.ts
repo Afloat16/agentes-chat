@@ -4184,6 +4184,7 @@ export const AGENT_ACTION_KINDS = [
   "thread.closed",
   "skill.created",
   "skill.updated",
+  "skill.scope_changed",
   "agent.settings_changed",
   "pr.merged",
   "workspace.changed",

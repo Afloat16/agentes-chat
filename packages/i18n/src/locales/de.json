@@ -4544,6 +4544,11 @@
     "skill": {
       "created": "Das Gelernte in den Skill <b>{{name}}</b> verwandelt",
       "created_asked": "Den Skill <b>{{name}}</b> erstellt",
+      "created_personal": "Persönlichen Skill <b>{{name}}</b> erstellt",
+      "created_team": "Skill <b>{{name}}</b> für das Team erstellt",
+      "scope_changed": "Zugriff auf <b>{{name}}</b> geändert",
+      "scope_changed_personal": "<b>{{name}}</b> auf persönliche Nutzung umgestellt",
+      "scope_changed_team": "<b>{{name}}</b> mit dem Team geteilt",
       "updated": "Skill <b>{{name}}</b> korrigiert"
     },
     "agent": {
@@ -4744,6 +4749,11 @@
       "skill": {
         "created": "Das Gelernte in Skills verwandelt: {{refs}}",
         "created_asked": "Skills erstellt: {{refs}}",
+        "created_personal": "Persönliche Skills {{refs}} erstellt",
+        "created_team": "Skills {{refs}} für das Team erstellt",
+        "scope_changed": "Zugriff auf {{refs}} geändert",
+        "scope_changed_personal": "{{refs}} auf persönliche Nutzung umgestellt",
+        "scope_changed_team": "{{refs}} mit dem Team geteilt",
         "updated": "Skills korrigiert: {{refs}}"
       },
       "pr": {
@@ -11671,7 +11681,8 @@
       "others": "Persönliche Skills anderer",
       "of": "Persönlich von {{name}}",
       "forWhom": "Für wen",
-      "teamLocked": "Nur wer Agenten verwaltet, fügt Team-Skills hinzu."
+      "askScope": "Wer darf den Skill {{name}} sehen und nutzen?",
+      "teamLocked": "Hier können nur Personen, die Agenten verwalten, Skills für das Team installieren. Im Chat kann jeder um einen Team-Skill bitten."
     },
     "agentChange": "{{agent}} hat ihn geändert {{when}}",
     "undoAgentChange": "Änderung rückgängig machen",
@@ -21967,7 +21978,11 @@
     },
     "create_skill": {
       "label": "Skill erstellen",
-      "description": "Macht auf Wunsch einer Person aus dem, was es getan hat, einen eigenen Skill. Erscheint unter Skills, mit Rückgängig."
+      "description": "Erstellt einen Skill für die anfragende Person oder für das ganze Team."
+    },
+    "change_skill_scope": {
+      "label": "Sichtbarkeit eines Skills ändern",
+      "description": "Wechselt auf Wunsch der Person, die den Skill erstellt hat, zwischen persönlichem und Team-Skill."
     },
     "schedule_reminder": {
       "label": "Erinnerung erstellen",

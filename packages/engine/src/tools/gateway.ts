@@ -725,7 +725,7 @@ export type InvokeResult =
       choices: string[] | null;
       requestedForUserId: string | null;
       why: string;
-      kind?: "location";
+      kind?: "location" | "skill";
     }
   /** `request_secret`: the executor posts the card and suspends the run. */
   | { type: "secret"; requestId: string };
@@ -2324,7 +2324,12 @@ export function createToolGateway(deps: {
         }
         if (prompt.poll && answer.behavior === "deny") await forgetPendingCommand(ctx.db, ctx.orgId, prompt.poll);
       }
-      if (builtIn && output.waitForAnswer?.text) {
+      // Skill tools keep their skills:read grant even when they pause to ask who the skill is for.
+      const skillQuestion =
+        (tool.name === "create_skill" || tool.name === "change_skill_scope") &&
+        tool.scope === "skills:read" &&
+        !tool.connectionId;
+      if ((builtIn || skillQuestion) && output.waitForAnswer?.text) {
         return { type: "question", ...output.waitForAnswer, why };
       }
       const asked = tool.connectionId ? undefined : output.waitForApproval;

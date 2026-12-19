@@ -4353,6 +4353,11 @@
     "skill": {
       "created": "把学到的内容整理成了技能 <b>{{name}}</b>",
       "created_asked": "创建了技能 <b>{{name}}</b>",
+      "created_personal": "创建了个人技能 <b>{{name}}</b>",
+      "created_team": "为团队创建了技能 <b>{{name}}</b>",
+      "scope_changed": "更改了 <b>{{name}}</b> 的使用权限",
+      "scope_changed_personal": "已将 <b>{{name}}</b> 设为个人使用",
+      "scope_changed_team": "已将 <b>{{name}}</b> 分享给团队",
       "updated": "修正了技能 <b>{{name}}</b>"
     },
     "agent": {
@@ -4552,6 +4557,11 @@
       "skill": {
         "created": "把学到的内容整理成了技能 {{refs}}",
         "created_asked": "创建了技能 {{refs}}",
+        "created_personal": "创建了个人技能 {{refs}}",
+        "created_team": "为团队创建了技能 {{refs}}",
+        "scope_changed": "更改了 {{refs}} 的使用权限",
+        "scope_changed_personal": "已将 {{refs}} 设为个人使用",
+        "scope_changed_team": "已将 {{refs}} 分享给团队",
         "updated": "修正了技能 {{refs}}"
       },
       "pr": {
@@ -11235,7 +11245,8 @@
       "others": "其他人的个人技能",
       "of": "{{name}} 的个人技能",
       "forWhom": "适用对象",
-      "teamLocked": "只有管理智能体的人才能添加团队技能。"
+      "askScope": "谁可以查看和使用技能 {{name}}？",
+      "teamLocked": "在这里，只有管理智能体的人才能为团队安装技能。在聊天中，任何人都可以让智能体为团队创建技能。"
     },
     "agentChange": "{{agent}} {{when}}修改了它",
     "undoAgentChange": "撤销修改",
@@ -21333,7 +21344,11 @@
     },
     "create_skill": {
       "label": "创建技能",
-      "description": "有人要求时，把做过的事变成自己的技能。显示在技能中，可撤销。"
+      "description": "为提出请求的人或整个团队创建技能。"
+    },
+    "change_skill_scope": {
+      "label": "更改技能的可见范围",
+      "description": "根据创建者的要求，在个人技能和团队技能之间切换。"
     },
     "schedule_reminder": {
       "label": "创建提醒",

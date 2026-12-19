@@ -4353,6 +4353,11 @@
     "skill": {
       "created": "学んだことをスキル<b>{{name}}</b>にまとめました",
       "created_asked": "スキル<b>{{name}}</b>を作りました",
+      "created_personal": "個人用のスキル <b>{{name}}</b> を作成しました",
+      "created_team": "チーム用のスキル <b>{{name}}</b> を作成しました",
+      "scope_changed": "<b>{{name}}</b> の公開範囲を変更しました",
+      "scope_changed_personal": "<b>{{name}}</b> を個人用にしました",
+      "scope_changed_team": "<b>{{name}}</b> をチームと共有しました",
       "updated": "スキル<b>{{name}}</b>を修正しました"
     },
     "agent": {
@@ -4552,6 +4557,11 @@
       "skill": {
         "created": "学んだことをスキルにまとめました: {{refs}}",
         "created_asked": "スキルを作りました: {{refs}}",
+        "created_personal": "個人用のスキル {{refs}} を作成しました",
+        "created_team": "チーム用のスキル {{refs}} を作成しました",
+        "scope_changed": "{{refs}} の公開範囲を変更しました",
+        "scope_changed_personal": "{{refs}} を個人用にしました",
+        "scope_changed_team": "{{refs}} をチームと共有しました",
         "updated": "スキルを修正しました: {{refs}}"
       },
       "pr": {
@@ -11192,7 +11202,8 @@
       "others": "ほかの人の個人スキル",
       "of": "{{name}}の個人用",
       "forWhom": "対象",
-      "teamLocked": "チームのスキルを追加できるのはエージェントを管理する人だけです。"
+      "askScope": "スキル「{{name}}」を見て使えるのは誰ですか？",
+      "teamLocked": "ここでチーム用のスキルをインストールできるのはエージェントの管理者だけです。チャットでは誰でもチーム用のスキルを作るよう頼めます。"
     },
     "agentChange": "{{agent}}が{{when}}に変更",
     "undoAgentChange": "変更を元に戻す",
@@ -21255,7 +21266,11 @@
     },
     "create_skill": {
       "label": "スキルを作成",
-      "description": "頼まれたときに、やったことを自分のスキルにします。スキルに表示され、元に戻せます。"
+      "description": "依頼した人だけが使うスキルか、チーム全体で使うスキルを作成します。"
+    },
+    "change_skill_scope": {
+      "label": "スキルの公開範囲を変更",
+      "description": "作成者の依頼に応じて、スキルを個人用とチーム用の間で切り替えます。"
     },
     "schedule_reminder": {
       "label": "リマインダーを作成",

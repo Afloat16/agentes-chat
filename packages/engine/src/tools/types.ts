@@ -132,10 +132,15 @@ export interface ToolOutput {
   /** Ground truth this call produced (tests passed, PR merged…), recorded by the gateway. */
   outcome?: { kind: OutcomeKind; subject?: string; summary?: string; details?: Record<string, unknown> };
   /**
-   * Built-in `ask_user` and `ask_location` only: suspend the run until a person answers this question (its `why` is
+   * Built-in `ask_user`, `ask_location` and skill audience choices: suspend the run until a person answers (its `why` is
    * the gateway's). `kind: "location"`: the person shares their location instead (ADR 0277).
    */
-  waitForAnswer?: { text: string; choices: string[] | null; requestedForUserId: string | null; kind?: "location" };
+  waitForAnswer?: {
+    text: string;
+    choices: string[] | null;
+    requestedForUserId: string | null;
+    kind?: "location" | "skill";
+  };
   /** `request_secret` only: suspend the run until the person answers this request (ADR 0027). */
   waitForSecret?: { requestId: string };
   /** `schedule_action` only: suspend the run until a person decides this approval (`prepareAhead` made it). */

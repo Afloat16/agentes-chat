@@ -306,6 +306,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   offer_install_skill: "offeringSkill",
   update_skill_from_source: "updatingSkills",
   create_skill: "creatingSkill",
+  change_skill_scope: "updatingSkills",
   propose_agent: "proposingAgent",
   // Another agent of the team (the consultation card says who and what it answered).
   ask_agent: "askingAgent",

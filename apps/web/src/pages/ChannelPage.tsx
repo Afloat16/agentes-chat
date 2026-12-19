@@ -5547,7 +5547,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   const issueWork = issueWorkOf(meta);
   // Mount the actions and their channel, account and machine queries only on replies that carry them.
   const savedAgent = m.author.type === "agent" && !m.local;
-  const changes = savedAgent && !live && m.actions?.length ? shownReceipts(m) : [];
+  const changes = savedAgent && !live && m.actions?.length ? shownReceipts(m, me.user.id) : [];
   // The face follows the last bubble, above files and reactions. A request or work update comes after the changes.
   const laterBubble = Boolean(!live && (approvalId || question || secretRequest || m.longWork || m.meta?.routineRuns));
   const reach = savedAgent ? reachOf(meta) : [];

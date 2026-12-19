@@ -1084,6 +1084,15 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Kişisel beceriler ve ekip becerileri",
+        blocks: [
+          "Herkes bir ajandan “Bunu ekip için bir beceriye dönüştür” veya “Bu beceriyi yalnızca benim için kaydet” diye isteyebilir. Çalışma alanında birden fazla kişi varsa ve kimin için olduğunu belirtmezsen ajan kaydetmeden önce sorar. **Yalnızca ben** veya **Tüm ekip** seçeneğini seç.",
+          "Kişisel bir beceriyi paylaşmak için “haftalik-rapor becerimi ekiple paylaş” diyebilirsin. Oluşturduğun bir ekip becerisini tekrar kişisel yapabilirsin. Bağlantı ve mevcut dosyalar korunur. Önceki sürümler ve kullanım geçmişi aktarılmaz.",
+          "Ekip becerilerini herkes **Beceriler** bölümünde görebilir. Bir ajan için becerileri yalnızca o ajanı düzenleyebilen kişiler açabilir. Ajan, kişisel beceriyi yalnızca sahibi için kullanır.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Departmanlar",
         blocks: [

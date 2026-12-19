@@ -3660,7 +3660,7 @@ async function executeRunInner(
         result =
           question?.status === "canceled" && mootText
             ? { isError: false, content: mootText }
-            : { isError: false, ...questionResult(question) };
+            : { isError: false, ...questionResult(question, call.name) };
         await addRunStep(db, run, "tool_result", {
           toolUseId: call.toolUseId,
           name: call.name,

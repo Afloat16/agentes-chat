@@ -1086,6 +1086,15 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Habilidades personales y del equipo",
+        blocks: [
+          "Cualquiera puede decirle a un agente «Crea una habilidad para el equipo con esto» o «Guarda esta habilidad solo para mí». Si hay varias personas y no lo indicas, el agente te pide que elijas **Solo yo** o **Todo el equipo** antes de guardar.",
+          "Para compartir una habilidad personal, pide «Comparte mi habilidad informe-semanal con el equipo». Si creaste una habilidad del equipo, puedes pedir que vuelva a ser personal. Conserva el enlace y los archivos actuales. Las versiones anteriores y el historial de uso quedan fuera.",
+          "Todos ven las habilidades del equipo en **Habilidades**. Solo quienes pueden editar un agente pueden activarlas para él. El agente solo usa una habilidad personal para su dueño.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Departamentos",
         blocks: [

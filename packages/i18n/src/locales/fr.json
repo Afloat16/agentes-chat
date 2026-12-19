@@ -4702,6 +4702,11 @@
     "skill": {
       "created": "J'ai fait de ce que j'ai appris la compétence <b>{{name}}</b>",
       "created_asked": "J'ai créé la compétence <b>{{name}}</b>",
+      "created_personal": "J’ai créé la compétence personnelle <b>{{name}}</b>",
+      "created_team": "J’ai créé la compétence <b>{{name}}</b> pour l’équipe",
+      "scope_changed": "J’ai modifié les droits d’utilisation de <b>{{name}}</b>",
+      "scope_changed_personal": "J’ai réservé <b>{{name}}</b> à son auteur",
+      "scope_changed_team": "J’ai partagé <b>{{name}}</b> avec l’équipe",
       "updated": "J'ai corrigé la compétence <b>{{name}}</b>"
     },
     "agent": {
@@ -4903,6 +4908,11 @@
       "skill": {
         "created": "J'ai fait de ce que j'ai appris les compétences {{refs}}",
         "created_asked": "J'ai créé les compétences {{refs}}",
+        "created_personal": "J’ai créé les compétences personnelles {{refs}}",
+        "created_team": "J’ai créé les compétences {{refs}} pour l’équipe",
+        "scope_changed": "J’ai modifié les droits d’utilisation de {{refs}}",
+        "scope_changed_personal": "J’ai réservé {{refs}} à leur auteur",
+        "scope_changed_team": "J’ai partagé {{refs}} avec l’équipe",
         "updated": "J'ai corrigé les compétences {{refs}}"
       },
       "pr": {
@@ -12095,7 +12105,8 @@
       "others": "Compétences personnelles des autres",
       "of": "Personnel de {{name}}",
       "forWhom": "Pour qui",
-      "teamLocked": "Seules les personnes qui gèrent les agents ajoutent des compétences d’équipe."
+      "askScope": "Qui peut voir et utiliser la compétence {{name}} ?",
+      "teamLocked": "Ici, seules les personnes qui gèrent les agents peuvent installer des compétences pour l’équipe. Dans le chat, tout le monde peut en demander une pour l’équipe."
     },
     "agentChange": "{{agent}} l'a modifiée {{when}}",
     "undoAgentChange": "Annuler la modification",
@@ -22631,7 +22642,11 @@
     },
     "create_skill": {
       "label": "Créer une compétence",
-      "description": "Fait de ce qu'il a fait une compétence à lui quand une personne le demande. Apparaît dans Compétences, avec Annuler."
+      "description": "Crée une compétence pour la personne qui la demande ou pour toute l’équipe."
+    },
+    "change_skill_scope": {
+      "label": "Modifier la visibilité d’une compétence",
+      "description": "Passe une compétence du mode personnel au mode équipe ou inversement à la demande de son auteur."
     },
     "schedule_reminder": {
       "label": "Créer un rappel",

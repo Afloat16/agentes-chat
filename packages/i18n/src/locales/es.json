@@ -4697,6 +4697,11 @@
     "skill": {
       "created": "Convertí lo que aprendí en la habilidad <b>{{name}}</b>",
       "created_asked": "Creé la habilidad <b>{{name}}</b>",
+      "created_personal": "Creé la habilidad personal <b>{{name}}</b>",
+      "created_team": "Creé la habilidad <b>{{name}}</b> para el equipo",
+      "scope_changed": "Cambié quién puede usar <b>{{name}}</b>",
+      "scope_changed_personal": "Dejé <b>{{name}}</b> solo para su autor",
+      "scope_changed_team": "Compartí <b>{{name}}</b> con el equipo",
       "updated": "Corregí la habilidad <b>{{name}}</b>"
     },
     "agent": {
@@ -4898,6 +4903,11 @@
       "skill": {
         "created": "Convertí lo que aprendí en las habilidades {{refs}}",
         "created_asked": "Creé las habilidades {{refs}}",
+        "created_personal": "Creé las habilidades personales {{refs}}",
+        "created_team": "Creé las habilidades {{refs}} para el equipo",
+        "scope_changed": "Cambié quién puede usar {{refs}}",
+        "scope_changed_personal": "Dejé {{refs}} solo para su autor",
+        "scope_changed_team": "Compartí {{refs}} con el equipo",
         "updated": "Corregí las habilidades {{refs}}"
       },
       "pr": {
@@ -12046,7 +12056,8 @@
       "others": "Habilidades personales de otras personas",
       "of": "Personal de {{name}}",
       "forWhom": "Para quién",
-      "teamLocked": "Solo quien gestiona agentes añade habilidades del equipo."
+      "askScope": "¿Quién puede ver y usar la habilidad {{name}}?",
+      "teamLocked": "Aquí solo quienes gestionan agentes pueden instalar habilidades para el equipo. En el chat, cualquiera puede pedir una para el equipo."
     },
     "agentChange": "{{agent}} la cambió {{when}}",
     "undoAgentChange": "Deshacer cambio",
@@ -22541,7 +22552,11 @@
     },
     "create_skill": {
       "label": "Crear habilidad",
-      "description": "Convierte lo que hizo en una habilidad propia cuando una persona lo pide. Aparece en Habilidades, con Deshacer."
+      "description": "Crea una habilidad para quien la pide o para todo el equipo."
+    },
+    "change_skill_scope": {
+      "label": "Cambiar la visibilidad de la habilidad",
+      "description": "Pasa una habilidad de personal a compartida o al revés a petición de su autor."
     },
     "schedule_reminder": {
       "label": "Crear recordatorio",
