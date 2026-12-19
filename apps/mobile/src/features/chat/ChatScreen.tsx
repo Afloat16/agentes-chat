@@ -55,7 +55,7 @@ import { ChannelHello } from "./ChannelHello";
 import { ChatSkeleton } from "./ChatSkeleton";
 import { ChatWallpaper, WallpaperBand } from "./ChatWallpaper";
 import { takeComposerRequest, useComposerRequest } from "./composer-request";
-import { openingDockHeight, rememberDockHeight } from "./dock-height";
+import { LIST_END_AIR, openingDockHeight, rememberDockHeight } from "./dock-height";
 import { FirstDay } from "./FirstDay";
 import { GroupCover, useGroupConversation } from "./GroupCover";
 import { useListEnd } from "./list-end";
@@ -92,8 +92,6 @@ const KEYBOARD_GAP = 8;
  * frame by frame on its progress (so dragging the keyboard down closes it back too).
  */
 const DOCK_REST = 16;
-/** Air under the conversation's last message, before the composer's box. */
-const LIST_END_AIR = 22;
 /** The composer's box over its field (`ChatDock`'s `composer`): part of the gap from the list's end to the field. */
 const DOCK_TOP = 6;
 /** The dock with a one-line field and nothing over it, above its bottom padding: the box's top and the field. */

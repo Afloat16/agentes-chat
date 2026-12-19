@@ -1,3 +1,20 @@
+/** Room below the final message when the conversation is at rest. */
+export const LIST_END_AIR = 22;
+/** The transition from the conversation to the composer's background, in points. */
+export const DOCK_FADE = 16;
+const EDGE_LEAD = 32;
+
+/**
+ * Relative to the dock's top. On plain glass the whole transition fits in the gap after the last message,
+ * so scrolling words disappear before the reply strip. Keep the working line sharp when it sits in that gap.
+ * Wallpaper and solid fields keep their longer transition into the dock.
+ */
+export function dockFade({ lead, glass, wallpaper }: { lead: boolean; glass: boolean; wallpaper: boolean }) {
+  if (!lead) return { top: 0, height: DOCK_FADE };
+  if (glass && !wallpaper) return { top: -LIST_END_AIR, height: DOCK_FADE };
+  return { top: -EDGE_LEAD, height: EDGE_LEAD + DOCK_FADE };
+}
+
 /**
  * The conversation's dock height (the composer's box with the lines over it), kept outside the screen's state: what is
  * drawn from it (the keyboard's gesture area, an empty conversation's greeting, the skeleton) redraws alone when it
