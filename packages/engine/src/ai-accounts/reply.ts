@@ -1,6 +1,6 @@
 import { and, type Executor, eq, type SQL, schema, sql } from "@agenteschat/db";
 import type { Agent } from "../agents";
-import { accountablePerson, fromApp, runAuthorityById } from "../authority";
+import { accountablePerson, fromApp, runAuthorityById, UUID } from "../authority";
 import type { AgentRun } from "../runs";
 import { planAnswersSql } from "./serves";
 
@@ -60,10 +60,11 @@ export async function replyRefusal(
 ): Promise<{ code: "plan_not_shared"; message: string } | null> {
   const { person, routineRunId } = await askerOf(db, agent, run);
   if (!person) return null;
-  const firing = routineRunId
-    ? sql`or granted.run_id = (select fired.agent_run_id from routine_runs fired
-        where fired.org_id = ${agent.orgId}::uuid and fired.id::text = ${routineRunId})`
-    : sql``;
+  const firing =
+    routineRunId && UUID.test(routineRunId)
+      ? sql`or granted.run_id = (select fired.agent_run_id from routine_runs fired
+        where fired.org_id = ${agent.orgId}::uuid and fired.id = ${routineRunId}::uuid)`
+      : sql``;
   const [row] = await db
     .select({
       answers: sql<boolean>`(${planAnswersSql(person)} or exists (select 1 from approvals granted
