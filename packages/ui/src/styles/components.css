@@ -16232,32 +16232,40 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
   width: auto;
   max-width: 100%;
 }
-/*
- * A value wider than the strip (a long name, "Ana, Bruno e mais 5") wraps inside its control instead of ending in "…":
- * the control is alone on its line by then (a wrapping row moves it down whole first), and grows from its 32.
- */
+/* The field keeps its one-line minimum. Its trigger stretches to fill it and can grow with a longer value. */
+.ac-select--wrap {
+  min-height: var(--control-h-md);
+}
+.ac-select--wrap.ac-select--sm {
+  min-height: var(--control-h-sm);
+}
+.ac-select--wrap .ac-select__trigger {
+  height: auto;
+  padding-block: var(--space-2);
+}
+.ac-select--wrap.ac-select--sm .ac-select__trigger,
 .ac-props :is(.ac-select--sm .ac-select__trigger, .ac-date__trigger--sm) {
   height: auto;
   min-height: var(--control-h-sm);
   padding-block: 5px;
 }
-.ac-props .ac-select__value {
+:is(.ac-props, .ac-select--wrap) .ac-select__value {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.ac-props :is(.ac-select__value, .ac-select__text) {
+:is(.ac-props, .ac-select--wrap) :is(.ac-select__value, .ac-select__text) {
   overflow: visible;
   text-overflow: clip;
 }
 /* Wrapped, its icon or face stays on the first line's capitals (`.ac-iconline`'s rule), never between the lines. */
-.ac-props .ac-select__value > span:has(> .ac-select__lead) {
+:is(.ac-props, .ac-select--wrap) .ac-select__value > span:has(> .ac-select__lead) {
   align-items: flex-start;
 }
-.ac-props .ac-select__lead {
+:is(.ac-props, .ac-select--wrap) .ac-select__lead {
   translate: 0 calc(8px - var(--cap-mid) - 50%);
 }
 @supports (top: 1lh) {
-  .ac-props .ac-select__lead {
+  :is(.ac-props, .ac-select--wrap) .ac-select__lead {
     translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
   }
 }

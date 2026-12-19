@@ -9691,7 +9691,7 @@
         "secret": "Entegrasyonun Client Secret'ı",
         "secretPlaceholder": "Client Secret'ı yapıştır",
         "secretSaved": "Kaydedildi. Değiştirmek için yenisini yapıştır",
-        "save": "Kaydet",
+        "save": "Client Secret’ı kaydet",
         "saved": "Client Secret kaydedildi."
       }
     },
@@ -10094,6 +10094,18 @@
         "webhook": "Webhook",
         "connector": "MillionSend e-postası"
       },
+      "start": {
+        "schedule": "Belirli bir zamanda",
+        "event": "Bir olay gerçekleştiğinde",
+        "email": "E-posta geldiğinde"
+      },
+      "example": {
+        "schedule": "Örneğin her pazartesi saat 09.00’da.",
+        "event": "Örneğin birisi GitHub’da bir pull request açtığında.",
+        "email": "Klasöre, gönderene veya konuya göre filtreleyin.",
+        "connector": "Alıcıya, gönderene veya konuya göre filtreleyin.",
+        "webhook": "Başka bir hizmet rutinin URL’sine veri gönderir."
+      },
       "frequency": "Sıklık",
       "timezone": "Saat dilimi",
       "event": "Olay",
@@ -10308,6 +10320,8 @@
       "stopTestBody": "{{agent}} her çalıştırmayı yapay zekayla yapmaya devam eder ve 30 gün boyunca bunu alışkanlık hâline getirmez.",
       "testStopped": "Alışkanlık denemesi durduruldu.",
       "allow": "Alışkanlığa dönüşebilir",
+      "allowShort": "{{name}} tekrarlanan görevleri otomatikleştirebilsin.",
+      "stopWhenOff": "Bu seçeneği kapatırsanız alışkanlık durur ve her çalıştırmayı {{name}} üstlenir.",
       "allowLine": "İş aynı şekilde tekrarlandığında {{name}}, rutini otomatikleştiren bir kod yazabilir."
     }
   },

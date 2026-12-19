@@ -205,7 +205,7 @@
   "src/features/roles/parts.tsx": 3,
   "src/features/routines/EventWebhookSetup.tsx": 1,
   "src/features/routines/GitHubFilterFields.tsx": 2,
-  "src/features/routines/RoutineForm.tsx": 6,
+  "src/features/routines/RoutineForm.tsx": 1,
   "src/features/routines/RoutineHorizon.tsx": 3,
   "src/features/routines/RoutineScreen.tsx": 7,
   "src/features/routines/RoutinesScreen.tsx": 2,

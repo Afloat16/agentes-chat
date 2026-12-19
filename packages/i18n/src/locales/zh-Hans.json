@@ -9423,7 +9423,7 @@
         "secret": "集成的 Client Secret",
         "secretPlaceholder": "粘贴 Client Secret",
         "secretSaved": "已保存。粘贴新的即可替换",
-        "save": "保存",
+        "save": "保存 Client Secret",
         "saved": "Client Secret 已保存。"
       }
     },
@@ -9821,6 +9821,18 @@
         "webhook": "Webhook",
         "connector": "MillionSend 邮件"
       },
+      "start": {
+        "schedule": "按计划运行",
+        "event": "发生事件时",
+        "email": "收到邮件时"
+      },
+      "example": {
+        "schedule": "例如，每周一上午 9 点。",
+        "event": "例如，有人在 GitHub 上发起拉取请求时。",
+        "email": "按文件夹、发件人或主题筛选。",
+        "connector": "按收件人、发件人或主题筛选。",
+        "webhook": "其他服务向例行工作的 URL 发送数据。"
+      },
       "frequency": "频率",
       "timezone": "时区",
       "event": "事件",
@@ -10029,6 +10041,8 @@
       "stopTestBody": "{{agent}} 会继续用 AI 完成每次运行，并在 30 天内不再养成习惯。",
       "testStopped": "已停止测试习惯。",
       "allow": "可以成为习惯",
+      "allowShort": "允许 {{name}} 自动处理重复的任务。",
+      "stopWhenOff": "关闭后，习惯会停止，所有执行都由 {{name}} 接管。",
       "allowLine": "当工作以相同方式重复时，{{name}} 可以编写代码来自动执行这项例行工作。"
     }
   },

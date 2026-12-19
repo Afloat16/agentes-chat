@@ -10411,7 +10411,7 @@
         "secret": "Client Secret integracji",
         "secretPlaceholder": "Wklej Client Secret",
         "secretSaved": "Zapisano. Wklej nowy, żeby go zastąpić",
-        "save": "Zapisz",
+        "save": "Zapisz Client Secret",
         "saved": "Zapisano Client Secret."
       }
     },
@@ -10824,6 +10824,18 @@
         "webhook": "Webhook",
         "connector": "E-mail w MillionSend"
       },
+      "start": {
+        "schedule": "Zgodnie z harmonogramem",
+        "event": "Gdy wystąpi zdarzenie",
+        "email": "Gdy nadejdzie e-mail"
+      },
+      "example": {
+        "schedule": "Na przykład w każdy poniedziałek o 9:00.",
+        "event": "Na przykład gdy ktoś otworzy pull request w serwisie GitHub.",
+        "email": "Filtruj według folderu, nadawcy lub tematu.",
+        "connector": "Filtruj według odbiorcy, nadawcy lub tematu.",
+        "webhook": "Inna usługa wysyła dane na adres URL rutyny."
+      },
       "frequency": "Częstotliwość",
       "timezone": "Strefa czasowa",
       "event": "Zdarzenie",
@@ -11050,6 +11062,8 @@
       "stopTestBody": "Agent {{agent}} dalej wykonuje każde uruchomienie, z AI, i przez 30 dni nie tworzy nawyku.",
       "testStopped": "Test nawyku zatrzymany.",
       "allow": "Może stać się nawykiem",
+      "allowShort": "Pozwól, by {{name}} automatyzował powtarzalne zadania.",
+      "stopWhenOff": "Po wyłączeniu tej opcji nawyk ustanie, a każde wykonanie przejmie {{name}}.",
       "allowLine": "Gdy praca powtarza się w ten sam sposób, {{name}} może napisać kod automatyzujący rutynę."
     }
   },

@@ -9786,7 +9786,7 @@
         "secret": "Client Secret van de integratie",
         "secretPlaceholder": "Plak het Client Secret",
         "secretSaved": "Opgeslagen. Plak een nieuw om het te vervangen",
-        "save": "Opslaan",
+        "save": "Client Secret opslaan",
         "saved": "Client Secret opgeslagen."
       }
     },
@@ -10189,6 +10189,18 @@
         "webhook": "Webhook",
         "connector": "MillionSend-mail"
       },
+      "start": {
+        "schedule": "Volgens een schema",
+        "event": "Bij een gebeurtenis",
+        "email": "Bij ontvangst van een e-mail"
+      },
+      "example": {
+        "schedule": "Bijvoorbeeld elke maandag om 9.00 uur.",
+        "event": "Bijvoorbeeld wanneer iemand een pull request opent op GitHub.",
+        "email": "Filter op map, afzender of onderwerp.",
+        "connector": "Filter op ontvanger, afzender of onderwerp.",
+        "webhook": "Een andere dienst stuurt gegevens naar de URL van de routine."
+      },
       "frequency": "Frequentie",
       "timezone": "Tijdzone",
       "event": "Gebeurtenis",
@@ -10403,6 +10415,8 @@
       "stopTestBody": "{{agent}} blijft elke run zelf doen, met AI, en maakt er 30 dagen geen gewoonte van.",
       "testStopped": "Test van de gewoonte gestopt.",
       "allow": "Kan een gewoonte worden",
+      "allowShort": "Laat {{name}} terugkerende taken automatiseren.",
+      "stopWhenOff": "Als je dit uitzet, stopt de gewoonte en neemt {{name}} elke uitvoering over.",
       "allowLine": "Als het werk steeds op dezelfde manier terugkomt, kan {{name}} code schrijven om de routine te automatiseren."
     }
   },

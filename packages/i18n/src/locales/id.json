@@ -9419,7 +9419,7 @@
         "secret": "Client Secret integrasi",
         "secretPlaceholder": "Tempel Client Secret",
         "secretSaved": "Tersimpan. Tempel yang baru untuk menggantinya",
-        "save": "Simpan",
+        "save": "Simpan Client Secret",
         "saved": "Client Secret disimpan."
       }
     },
@@ -9819,6 +9819,18 @@
         "webhook": "Webhook",
         "connector": "Email MillionSend"
       },
+      "start": {
+        "schedule": "Sesuai jadwal",
+        "event": "Saat peristiwa terjadi",
+        "email": "Saat email masuk"
+      },
+      "example": {
+        "schedule": "Misalnya, setiap Senin pukul 09.00.",
+        "event": "Misalnya, saat seseorang membuka pull request di GitHub.",
+        "email": "Filter berdasarkan folder, pengirim, atau subjek.",
+        "connector": "Filter berdasarkan penerima, pengirim, atau subjek.",
+        "webhook": "Layanan lain mengirim data ke URL rutinitas."
+      },
       "frequency": "Frekuensi",
       "timezone": "Zona waktu",
       "event": "Peristiwa",
@@ -10027,6 +10039,8 @@
       "stopTestBody": "{{agent}} tetap mengerjakan setiap jalannya, dengan AI, dan tidak membuat kebiasaan selama 30 hari.",
       "testStopped": "Pengujian kebiasaan dihentikan.",
       "allow": "Bisa menjadi kebiasaan",
+      "allowShort": "Izinkan {{name}} mengotomatiskan tugas berulang.",
+      "stopWhenOff": "Jika dinonaktifkan, kebiasaan berhenti dan {{name}} mengambil alih setiap eksekusi.",
       "allowLine": "Saat pekerjaan berulang dengan cara yang sama, {{name}} bisa menulis kode untuk mengotomatiskan rutinitas."
     }
   },

@@ -9744,7 +9744,7 @@
         "secret": "Client Secret der Integration",
         "secretPlaceholder": "Client Secret einfügen",
         "secretSaved": "Gespeichert. Füge ein neues ein, um es zu ersetzen",
-        "save": "Speichern",
+        "save": "Client Secret speichern",
         "saved": "Client Secret gespeichert."
       }
     },
@@ -10149,6 +10149,18 @@
         "webhook": "Webhook",
         "connector": "MillionSend-E-Mail"
       },
+      "start": {
+        "schedule": "Nach Zeitplan",
+        "event": "Bei einem Ereignis",
+        "email": "Beim Eingang einer E-Mail"
+      },
+      "example": {
+        "schedule": "Zum Beispiel jeden Montag um 9 Uhr.",
+        "event": "Zum Beispiel, wenn jemand einen Pull Request auf GitHub öffnet.",
+        "email": "Nach Ordner, Absender oder Betreff filtern.",
+        "connector": "Nach Empfänger, Absender oder Betreff filtern.",
+        "webhook": "Ein anderer Dienst sendet Daten an die URL der Routine."
+      },
       "frequency": "Häufigkeit",
       "timezone": "Zeitzone",
       "event": "Ereignis",
@@ -10363,6 +10375,8 @@
       "stopTestBody": "{{agent}} erledigt weiter jede Ausführung, mit KI, und macht 30 Tage lang keine Gewohnheit daraus.",
       "testStopped": "Test der Gewohnheit beendet.",
       "allow": "Kann zur Gewohnheit werden",
+      "allowShort": "Lass {{name}} wiederkehrende Aufgaben automatisieren.",
+      "stopWhenOff": "Wenn du diese Option ausschaltest, endet die Gewohnheit und {{name}} übernimmt alle Ausführungen.",
       "allowLine": "Wenn sich die Arbeit immer gleich wiederholt, kann {{name}} die Routine mit Code automatisieren."
     }
   },
