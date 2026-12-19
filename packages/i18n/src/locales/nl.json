@@ -5728,6 +5728,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "{{person}} één keer antwoorden",
+      "always": "Altijd voor {{person}}",
+      "everyone": "Iedereen",
+      "no": "Nee"
+    },
     "expiredChip": "Verlopen · {{when}}",
     "canceledChip": "Geannuleerd · {{when}}",
     "line": {
@@ -5970,7 +5976,8 @@
         "pull_request_review_write": "PR #{{number}} in {{repo}} beoordelen",
         "actions_run_trigger": "{{method}} in {{repo}} uitvoeren",
         "delete_repository": "Repository {{repo}} verwijderen"
-      }
+      },
+      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}"
     }
   },
   "home": {

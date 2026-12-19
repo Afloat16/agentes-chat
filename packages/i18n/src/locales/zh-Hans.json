@@ -5505,6 +5505,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "仅这一次回复 {{person}}",
+      "always": "始终回复 {{person}}",
+      "everyone": "所有人",
+      "no": "不"
+    },
     "expiredChip": "已过期 · {{when}}",
     "canceledChip": "已取消 · {{when}}",
     "line": {
@@ -5736,7 +5742,8 @@
         "pull_request_review_write": "审查 {{repo}} 的 PR #{{number}}",
         "actions_run_trigger": "在 {{repo}} 中运行 {{method}}",
         "delete_repository": "删除仓库 {{repo}}"
-      }
+      },
+      "answer_with_plan": "用 {{owner}} 的套餐回复 {{person}}"
     }
   },
   "home": {

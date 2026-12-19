@@ -5506,6 +5506,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "今回だけ{{person}}さんに返信",
+      "always": "{{person}}さんには常に",
+      "everyone": "全員",
+      "no": "いいえ"
+    },
     "expiredChip": "期限切れ · {{when}}",
     "canceledChip": "キャンセル済み · {{when}}",
     "line": {
@@ -5736,7 +5742,8 @@
         "pull_request_review_write": "{{repo}}のPR #{{number}}をレビュー",
         "actions_run_trigger": "{{repo}}で{{method}}を実行",
         "delete_repository": "リポジトリ{{repo}}を削除"
-      }
+      },
+      "answer_with_plan": "{{owner}}さんのプランで{{person}}さんに返信"
     }
   },
   "home": {

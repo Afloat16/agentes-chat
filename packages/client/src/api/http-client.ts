@@ -1422,7 +1422,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       get: (orgId, id) => request<Approval>(`${org(orgId)}/approvals/${enc(id)}`),
       approve: (orgId, id, reason, always, via) =>
         request<Approval>(`${org(orgId)}/approvals/${enc(id)}/approve`, {
-          json: { ...(reason ? { reason } : {}), ...(always ? { always: true } : {}), ...(via ? { via } : {}) },
+          json: {
+            ...(reason ? { reason } : {}),
+            ...(always === "everyone" ? { everyone: true } : always ? { always: true } : {}),
+            ...(via ? { via } : {}),
+          },
         }),
       refuse: (orgId, id, reason, via) =>
         request<Approval>(`${org(orgId)}/approvals/${enc(id)}/refuse`, {

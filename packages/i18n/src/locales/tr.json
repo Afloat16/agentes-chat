@@ -5704,6 +5704,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "{{person}} adlı kişiye bir kez yanıt ver",
+      "always": "{{person}} için her zaman",
+      "everyone": "Herkes",
+      "no": "Hayır"
+    },
     "expiredChip": "Süresi doldu · {{when}}",
     "canceledChip": "İptal edildi · {{when}}",
     "line": {
@@ -5945,7 +5951,8 @@
         "pull_request_review_write": "{{repo}} içinde PR #{{number}} incele",
         "actions_run_trigger": "{{repo}} içinde {{method}} çalıştır",
         "delete_repository": "{{repo}} deposunu sil"
-      }
+      },
+      "answer_with_plan": "{{owner}} adlı kişinin planıyla {{person}} adlı kişiye yanıt ver"
     }
   },
   "home": {

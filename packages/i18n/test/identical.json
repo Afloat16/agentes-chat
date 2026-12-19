@@ -383,6 +383,7 @@
       "agentPackage.skillsOf"
     ],
     "es": [
+      "approval.planAsk.no",
       "call.page.chat",
       "agentPage.voice.looks.natural",
       "artifacts.versionShort",
@@ -1854,6 +1855,7 @@
       "agentPackage.skillsOf"
     ],
     "it": [
+      "approval.planAsk.no",
       "call.page.chat",
       "artifacts.versionShort",
       "artifacts.sentIn",

@@ -30,7 +30,7 @@ import {
   setupsOutcome,
 } from "../lib/agents-bulk";
 import { approvalCardItems } from "../lib/approval-card";
-import { alwaysOffAtLevel } from "../lib/approval-kind";
+import { alwaysOffAtLevel, PLAN_ANSWER_TOOL } from "../lib/approval-kind";
 import { type LevelsBefore, levelsBefore } from "../lib/approvals-level";
 import { artifactRefs } from "../lib/artifacts";
 import { callChannelOf } from "../lib/audience";
@@ -3676,7 +3676,13 @@ export function useApprovalsDeciding(orgId: string, ids: readonly string[]) {
   return deciding > 0;
 }
 
-type ApprovalDecision = { id: string; decision: "approve" | "refuse"; reason?: string; always?: boolean };
+type ApprovalDecision = {
+  id: string;
+  decision: "approve" | "refuse";
+  reason?: string;
+  /** On a plan ask (`answer_with_plan`), "Always for <person>" or `"everyone"`. */
+  always?: boolean | "everyone";
+};
 
 /** `always` ("Aprovar sempre"): approves this one and the agent's next calls of its kind. */
 export function useDecideApproval(orgId: string) {
@@ -3708,6 +3714,11 @@ export function useDecideApproval(orgId: string) {
       void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
       if (always) void qc.invalidateQueries({ queryKey: keys.approvalRules(orgId, approval.agentId) });
       if (always && approval.approveAlways?.routineId) void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
+      // A plan ask's "Always" or "Everyone" changed whom the plan answers.
+      if (always && approval.tool === PLAN_ANSWER_TOOL) {
+        void qc.invalidateQueries({ queryKey: keys.aiAccounts(orgId) });
+        void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+      }
     },
   });
 }

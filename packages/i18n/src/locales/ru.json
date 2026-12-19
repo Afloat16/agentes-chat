@@ -6121,6 +6121,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "Ответить {{person}} один раз",
+      "always": "Всегда для {{person}}",
+      "everyone": "Всем",
+      "no": "Нет"
+    },
     "expiredChip": "Истёк · {{when}}",
     "canceledChip": "Отменён · {{when}}",
     "line": {
@@ -6384,7 +6390,8 @@
         "pull_request_review_write": "Проверить PR #{{number}} в {{repo}}",
         "actions_run_trigger": "Запустить {{method}} в {{repo}}",
         "delete_repository": "Удалить репозиторий {{repo}}"
-      }
+      },
+      "answer_with_plan": "Ответить {{person}} с планом, который принадлежит {{owner}}"
     }
   },
   "home": {

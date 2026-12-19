@@ -5524,6 +5524,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "Jawab {{person}} sekali",
+      "always": "Selalu untuk {{person}}",
+      "everyone": "Semua orang",
+      "no": "Tidak"
+    },
     "expiredChip": "Kedaluwarsa · {{when}}",
     "canceledChip": "Dibatalkan · {{when}}",
     "line": {
@@ -5754,7 +5760,8 @@
         "pull_request_review_write": "Tinjau PR #{{number}} di {{repo}}",
         "actions_run_trigger": "Jalankan {{method}} di {{repo}}",
         "delete_repository": "Hapus repositori {{repo}}"
-      }
+      },
+      "answer_with_plan": "Menjawab {{person}} dengan paket milik {{owner}}"
     }
   },
   "home": {

@@ -5732,6 +5732,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "{{person}} einmal antworten",
+      "always": "Immer für {{person}}",
+      "everyone": "Allen",
+      "no": "Nein"
+    },
     "expiredChip": "Abgelaufen · {{when}}",
     "canceledChip": "Abgebrochen · {{when}}",
     "line": {
@@ -5973,7 +5979,8 @@
         "pull_request_review_write": "PR #{{number}} in {{repo}} prüfen",
         "actions_run_trigger": "{{method}} in {{repo}} ausführen",
         "delete_repository": "Repository {{repo}} löschen"
-      }
+      },
+      "answer_with_plan": "{{person}} mit dem Abo von {{owner}} antworten"
     }
   },
   "home": {

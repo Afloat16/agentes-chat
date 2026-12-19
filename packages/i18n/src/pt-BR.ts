@@ -6209,6 +6209,13 @@ export const ptBR = {
     },
   },
   approval: {
+    /** A plan ask's buttons, for the plan's owner or an admin: `person` (first name) is whom it would answer. */
+    planAsk: {
+      once: "Responder {{person}} uma vez",
+      always: "Sempre para {{person}}",
+      everyone: "Todos",
+      no: "Não",
+    },
     expiredChip: "Expirou · {{when}}",
     canceledChip: "Cancelado · {{when}}",
     /** After an approved request's outcome on a shared card: it runs in the order asked. */
@@ -6456,6 +6463,8 @@ export const ptBR = {
       },
       deleteNamed: "Apagar {{target}}",
       vault_make_password: "Criar uma senha",
+      /** A plan ask (`answer_with_plan`): the agent's plan doesn't answer `person` yet; `owner`: the plan's owner. */
+      answer_with_plan: "Responder {{person}} com o plano de {{owner}}",
       pg_query: "Consultar {{target}}",
       request_approval: {
         merge: "Fazer merge de {{target}}",

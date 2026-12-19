@@ -5913,6 +5913,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "Rispondi a {{person}} una volta",
+      "always": "Sempre per {{person}}",
+      "everyone": "Tutti",
+      "no": "No"
+    },
     "expiredChip": "Scaduta · {{when}}",
     "canceledChip": "Annullata · {{when}}",
     "line": {
@@ -6165,7 +6171,8 @@
         "pull_request_review_write": "Rivedi la PR #{{number}} in {{repo}}",
         "actions_run_trigger": "Esegui {{method}} in {{repo}}",
         "delete_repository": "Elimina il repository {{repo}}"
-      }
+      },
+      "answer_with_plan": "Rispondere a {{person}} con il piano di {{owner}}"
     }
   },
   "home": {

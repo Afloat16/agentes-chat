@@ -8,6 +8,7 @@ import {
   emailTitleWords,
   innerTool,
   ownToolName,
+  planAskOf,
   sqlReadsTarget,
 } from "./approval-kind";
 import { humanize } from "./custom-tools";
@@ -203,6 +204,13 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
     return (t as unknown as Tt)(words.key, words.values);
   }
   if (driveTrash(approval)) return trashTitle(t, approval);
+  const plan = planAskOf(approval);
+  if (plan)
+    return t("approval.titles.answer_with_plan", {
+      person: plan.personName,
+      owner: plan.ownerName,
+      defaultValue: approval.title,
+    });
   const inner = innerTool(approval);
   if (inner) return toolName(t, doneParts(inner, false) ?? AS_WRITTEN, inner);
   const p = approval.params ?? {};

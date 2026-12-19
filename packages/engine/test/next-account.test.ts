@@ -2,6 +2,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  ACCOUNT_OPENED_JOB,
   answerQuestion,
   type Brain,
   type BrainEvent,
@@ -11,6 +12,7 @@ import {
   createAgent,
   createJobHandlers,
   createRoutine,
+  decideApproval,
   drainOutbox,
   enqueue,
   executeToolForRun,
@@ -19,6 +21,7 @@ import {
   listRuns,
   type MachineStatus,
   openPersonAgentDm,
+  PLAN_ANSWER_TOOL,
   pauseContinuesPastPlan,
   postPersonMessage,
   RESUME_AFTER_MS,
@@ -360,12 +363,20 @@ test("a run for someone besides the agent's owner goes on only with an account w
   const deps = { db: fx.db, machines: { status: async (id: string) => statusOf(id) } };
   // The agent's owner asks: Walter's account answers them by its place.
   expect((await nextAccountPlan(deps, agent, plan, [OWN1, OWN2])).plan?.account?.id).toBe(WALTER_ALL);
-  // Walter asks someone else's agent: his own account answers only the agent's owner, so it is passed over.
+  // Walter asks someone else's agent: the owner's account that answers everyone first, then his own (it always
+  // answers him), lent to the run.
   const asked = await nextAccountPlan(deps, agent, plan, [OWN1], { asker: walter.id });
   expect(asked.plan?.account?.id).toBe(OWN2);
-  expect(await nextAccountPlan(deps, agent, plan, [OWN1, OWN2], { asker: walter.id })).toMatchObject({ plan: null });
-  expect(await movedAccountPlan(deps, agent, plan, WALTER_ALL, null, walter.id)).toBeNull();
+  expect(await nextAccountPlan(deps, agent, plan, [OWN1, OWN2], { asker: walter.id })).toMatchObject({
+    plan: { account: { id: WALTER_ALL } },
+    lentBy: walter.id,
+  });
+  expect(await movedAccountPlan(deps, agent, plan, WALTER_ALL, null, walter.id)).not.toBeNull();
   expect(await movedAccountPlan(deps, agent, plan, OWN2, null, walter.id)).not.toBeNull();
+  // Someone else asks: Walter's account answers only him, so it is passed over.
+  const ana = await addMember(fx.db, fx.org.id, "member", "ana");
+  expect(await nextAccountPlan(deps, agent, plan, [OWN1, OWN2], { asker: ana.id })).toMatchObject({ plan: null });
+  expect(await movedAccountPlan(deps, agent, plan, WALTER_ALL, null, ana.id)).toBeNull();
 });
 
 test("the order: the owner's own accounts first, then others that serve everyone by their place; never an owner-only one", async () => {
@@ -1853,15 +1864,121 @@ async function switchToOwnerOnly(fx: Fixture, account: (id: string, by: string) 
   return wakeAgentUsageWaits(fx.db, fx.org.id, fx.agent.id);
 }
 
-test("a run for someone its account doesn't answer fails on that cause, the fix another account", async () => {
+/** The plan asks of a run (`insertPlanAsk`). */
+const planAsks = (fx: Fixture, runId: string) =>
+  fx.db
+    .select()
+    .from(schema.approvals)
+    .where(and(eq(schema.approvals.runId, runId), eq(schema.approvals.tool, PLAN_ANSWER_TOOL)));
+
+test("a run for someone its account doesn't answer asks the plan's owner where they asked; approved once, it answers them there", async () => {
   const { fx, walter } = await world();
   const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
   const id = await walterAsks(fx, walter.id);
-  await drainOutbox(fx.db, handlersWith(fx, brain));
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(0);
+  expect((await runById(fx, id))?.status).toBe("waiting_approval");
+  const [ask] = await planAsks(fx, id);
+  expect(ask).toMatchObject({
+    status: "pending",
+    channelId: fx.general.id,
+    requestedByUserId: walter.id,
+    approvers: { userIds: [fx.owner.id], requestedBy: walter.id },
+    params: { accountId: OWN1, personId: walter.id, personName: "walter" },
+    approveAlways: { tool: PLAN_ANSWER_TOOL },
+  });
+  // Its card is in the conversation where Walter asked.
+  const [card] = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).filter(
+    (m) => m.meta.approvalId === ask?.id,
+  );
+  expect(card?.id).toBe(ask?.messageId ?? "");
+  // Walter can't approve his own ask.
+  await expect(
+    decideApproval({ db: fx.db, pubsub: fx.pubsub }, walter.id, fx.org.id, ask?.id ?? "", { decision: "approve" }),
+  ).rejects.toMatchObject({ name: "ForbiddenError" });
+
+  const decided = await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, ask?.id ?? "", {
+    decision: "approve",
+  });
+  expect(decided.status).toBe("approved");
+  expect(decided.executedAt).not.toBeNull();
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(1);
+  expect((await runById(fx, id))?.status).toBe("done");
+  // Once: the plan still answers only its owner, so Walter's next ask asks again.
+  const [row] = await fx.db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, OWN1));
+  expect(row?.replyMode).toBe("owner");
+});
+
+test("a refused plan ask ends the run on that cause, never asking again", async () => {
+  const { fx, walter } = await world();
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  const id = await walterAsks(fx, walter.id);
+  await drainOutbox(fx.db, handlers);
+  const [ask] = await planAsks(fx, id);
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, ask?.id ?? "", {
+    decision: "refuse",
+  });
+  await drainOutbox(fx.db, handlers);
   expect(seen).toHaveLength(0);
   const run = await runById(fx, id);
   expect(run).toMatchObject({ status: "failed", error: "plan_not_shared" });
   expect(runErrorDetail(run?.error)).toEqual({ errorCode: "run.plan_not_shared" });
+  expect(await planAsks(fx, id)).toHaveLength(1);
+});
+
+test("Always for the person widens the plan to them and approves their other asks; Everyone opens it to all", async () => {
+  const { fx, walter } = await world();
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  const first = await walterAsks(fx, walter.id);
+  const second = await walterAsks(fx, walter.id);
+  await drainOutbox(fx.db, handlers);
+  const [ask] = await planAsks(fx, first);
+  const [other] = await planAsks(fx, second);
+  expect(other?.messageId).not.toBe(ask?.messageId);
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, ask?.id ?? "", {
+    decision: "approve",
+    always: true,
+  });
+  const plan = async () =>
+    (await fx.db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, OWN1)))[0];
+  expect(await plan()).toMatchObject({ replyMode: "people", replyUserIds: [walter.id] });
+  expect((await planAsks(fx, second))[0]?.status).toBe("approved");
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(2);
+
+  // Someone else's ask: an admin overrides with Everyone, and the plan's owner hears it was opened.
+  const ana = await addMember(fx.db, fx.org.id, "member", "ana");
+  const carla = await addMember(fx.db, fx.org.id, "admin", "carla");
+  const third = await walterAsks(fx, ana.id);
+  await drainOutbox(fx.db, handlers);
+  const [anas] = await planAsks(fx, third);
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, carla.id, fx.org.id, anas?.id ?? "", {
+    decision: "approve",
+    everyone: true,
+  });
+  expect((await plan())?.replyMode).toBe("everyone");
+  const opened = await fx.db.select().from(schema.outbox).where(eq(schema.outbox.kind, ACCOUNT_OPENED_JOB));
+  expect(opened).toHaveLength(1);
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(3);
+});
+
+test("the asker's own plan on that computer answers them, lent to the run: nobody is asked", async () => {
+  const { fx, walter, account } = await world();
+  await account(WALTER_ONLY, walter.id);
+  const { brain, seen } = scripted(() => answers);
+  const id = await walterAsks(fx, walter.id);
+  await drainOutbox(fx.db, handlersWith(fx, brain));
+  expect(seen).toHaveLength(1);
+  const done = await runById(fx, id);
+  expect(done?.status).toBe("done");
+  expect(moveOf(done)).toMatchObject({ to: WALTER_ONLY, lentBy: walter.id });
+  expect(switchOf(done)?.cause).toBe("not_shared");
+  expect(await planAsks(fx, id)).toEqual([]);
 });
 
 test("woken from its plan's limit onto an account that doesn't answer the asker: it waits again, then goes on with one that does", async () => {
@@ -1912,12 +2029,19 @@ test("a waiting run that fails ends its note's promise and drops the wake its pl
       .where(and(eq(schema.outbox.status, "pending"), eq(schema.outbox.kind, "agent_run.execute")));
   expect(await pending()).toHaveLength(1);
 
-  // Nothing of the order answers Walter anymore.
+  // Nothing of the order answers Walter anymore: the plan's owner is asked, and says no.
   await fx.db.update(schema.machineAccounts).set({ replyMode: "owner" }).where(eq(schema.machineAccounts.id, OWN1));
   await switchToOwnerOnly(fx, account);
   await drainOutbox(fx.db, handlers);
+  expect((await runById(fx, id))?.status).toBe("waiting_approval");
+  const [ask] = await planAsks(fx, id);
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, ask?.id ?? "", {
+    decision: "refuse",
+  });
+  await drainOutbox(fx.db, handlers);
   expect(await runById(fx, id)).toMatchObject({ status: "failed", error: "plan_not_shared" });
+  // Its wait on the plan ended when it went on to wait for the plan's owner.
   const [note] = await notes(fx, "plan_limit_wait");
-  expect(note?.meta.usageWait).toMatchObject({ canceled: true, reason: "failed" });
+  expect(note?.meta.usageWait).toMatchObject({ ended: true });
   expect(await pending()).toEqual([]);
 });
