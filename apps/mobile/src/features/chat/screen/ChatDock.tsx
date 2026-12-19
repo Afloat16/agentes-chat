@@ -29,6 +29,7 @@ import { TeamStalledLine } from "../TeamStalledLine";
 import { withOpacity } from "../turn";
 import type { ListPlacement } from "./ChatList";
 import { DOCK_SIDE, JUMP_END } from "./constants";
+import { GlassGround } from "./GlassGround";
 import { ChatComposer, FarGate, ToLatest } from "./parts";
 import type { ChatData } from "./useChatData";
 import type { ChatRows } from "./useChatRows";
@@ -411,8 +412,8 @@ export function ChatDock({
 /**
  * The composer's box: what stands over the field and the field (or what stands in its place), on the conversation's
  * own ground. The conversation fades under the box, no hard edge above it: over a background, into the background
- * itself (`wall`), lined up with the one behind as the keyboard moves the box. On a plain page, the glass gets the
- * same soft edge as the header. Solid fields keep their short fade (`DOCK_FADE`).
+ * itself (`wall`), lined up with the one behind as the keyboard moves the box. On a plain page under the field's glass,
+ * a soft edge the conversation shows through (`GlassGround`); under a solid field, its short fade (`DOCK_FADE`).
  */
 export function DockBox({
   ref,
@@ -466,12 +467,12 @@ export function DockBox({
           lift={lift}
         />
       ) : EDGE_BLUR && composerGlass(liquidHere, theme) ? (
-        // Keep some color behind the glass. Hold the blur through the field so passing words stay unreadable.
-        <EdgeBlur
-          edge="bottom"
+        <GlassGround
+          lead={lead ? EDGE_LEAD : 0}
+          atRest={BOX_TOP + COMPOSER_FIELD}
+          foot={bottomPad}
           color={c.bg}
-          hold={lead ? 0.75 : 0.9}
-          style={[StyleSheet.absoluteFill, lead && styles.groundLead]}
+          style={lead && styles.groundLead}
         />
       ) : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, lead && styles.groundLead]}>

@@ -2,7 +2,7 @@ import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { LinearGradient } from "expo-linear-gradient";
 import { memo, useMemo } from "react";
 import { Platform, type StyleProp, StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
-import { type Edge, edgeStrengths, edgeWash } from "./edge-blur";
+import { type Edge, edgeStrengths, edgeWash, type Wash } from "./edge-blur";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
 
@@ -34,8 +34,9 @@ export const chatScrollAnchor = Anchor ? (
  * Where a conversation goes under the floating bar or the field (`edge`): it blurs more and more toward the screen's
  * edge (`edgeStrengths`) under a wash of the page's `color` (`edgeWash`), as the system's soft edge does under its own
  * bars, so a message passing there dissolves instead of being cut by a ruler. Sized and placed by `style`; never in
- * the way of a touch. `wash: false` over a background, whose own band (`WallpaperBand`) is the wash. The wash alone on
- * Android, on builds without the native view and with Reduce Transparency.
+ * the way of a touch. `wash: false` over a background, whose own band (`WallpaperBand`) is the wash; stops of its own
+ * under the message field's glass (`glassGround`). The wash alone on Android, on builds without the native view and with
+ * Reduce Transparency.
  */
 export const EdgeBlur = memo(function EdgeBlur({
   edge,
@@ -48,12 +49,12 @@ export const EdgeBlur = memo(function EdgeBlur({
   color: string;
   /** How far from the edge the wash stays strong, as a share of the band (`edgeWash`). */
   hold: number;
-  wash?: boolean;
+  wash?: boolean | Wash;
   style?: StyleProp<ViewStyle>;
 }) {
   const { scheme, reducedTransparency } = useTheme();
   const strengths = useMemo(() => edgeStrengths(edge, hold), [edge, hold]);
-  const { alphas, locations } = edgeWash(edge, hold);
+  const { alphas, locations } = typeof wash === "object" ? wash : edgeWash(edge, hold);
   return (
     <View
       pointerEvents="none"
@@ -65,15 +66,17 @@ export const EdgeBlur = memo(function EdgeBlur({
         <Material dark={scheme === "dark"} strengths={strengths} style={StyleSheet.absoluteFill} />
       ) : null}
       {wash ? (
-        <LinearGradient
-          colors={[withAlpha(color, alphas[0]), withAlpha(color, alphas[1]), withAlpha(color, alphas[2])]}
-          locations={locations}
-          style={StyleSheet.absoluteFill}
-        />
+        <LinearGradient colors={washColors(color, alphas)} locations={locations} style={StyleSheet.absoluteFill} />
       ) : null}
     </View>
   );
 });
+
+/** The page's color at each of a wash's alphas, as the gradient takes them (two at least). */
+function washColors(color: string, alphas: Wash["alphas"]): [string, string, ...string[]] {
+  const [first, second, ...rest] = alphas;
+  return [withAlpha(color, first), withAlpha(color, second), ...rest.map((alpha) => withAlpha(color, alpha))];
+}
 
 const styles = StyleSheet.create({
   band: { position: "absolute", left: 0, right: 0, overflow: "hidden" },
