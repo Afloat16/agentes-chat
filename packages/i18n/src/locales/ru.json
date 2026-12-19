@@ -6391,7 +6391,8 @@
         "actions_run_trigger": "Запустить {{method}} в {{repo}}",
         "delete_repository": "Удалить репозиторий {{repo}}"
       },
-      "answer_with_plan": "Ответить {{person}} с планом, который принадлежит {{owner}}"
+      "answer_with_plan": "Ответить {{person}} с планом, который принадлежит {{owner}}",
+      "answer_with_plan_routine": "Запустить регулярную задачу «{{routine}}» для {{person}} с планом, который принадлежит {{owner}}"
     }
   },
   "home": {

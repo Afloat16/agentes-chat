@@ -5741,7 +5741,8 @@
         "actions_run_trigger": "{{repo}}에서 {{method}} 실행",
         "delete_repository": "저장소 {{repo}} 삭제"
       },
-      "answer_with_plan": "{{owner}}님의 플랜으로 {{person}}님에게 답하기"
+      "answer_with_plan": "{{owner}}님의 플랜으로 {{person}}님에게 답하기",
+      "answer_with_plan_routine": "{{owner}}님의 플랜으로 {{person}}님의 루틴 “{{routine}}” 실행하기"
     }
   },
   "home": {

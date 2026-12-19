@@ -5743,7 +5743,8 @@
         "actions_run_trigger": "在 {{repo}} 中运行 {{method}}",
         "delete_repository": "删除仓库 {{repo}}"
       },
-      "answer_with_plan": "用 {{owner}} 的套餐回复 {{person}}"
+      "answer_with_plan": "用 {{owner}} 的套餐回复 {{person}}",
+      "answer_with_plan_routine": "用 {{owner}} 的套餐为 {{person}} 运行例行工作“{{routine}}”"
     }
   },
   "home": {

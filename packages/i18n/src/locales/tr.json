@@ -5952,7 +5952,8 @@
         "actions_run_trigger": "{{repo}} içinde {{method}} çalıştır",
         "delete_repository": "{{repo}} deposunu sil"
       },
-      "answer_with_plan": "{{owner}} adlı kişinin planıyla {{person}} adlı kişiye yanıt ver"
+      "answer_with_plan": "{{owner}} adlı kişinin planıyla {{person}} adlı kişiye yanıt ver",
+      "answer_with_plan_routine": "“{{routine}}” rutinini {{person}} için {{owner}} adlı kişinin planıyla çalıştır"
     }
   },
   "home": {

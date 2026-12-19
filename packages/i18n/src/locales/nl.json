@@ -5977,7 +5977,8 @@
         "actions_run_trigger": "{{method}} in {{repo}} uitvoeren",
         "delete_repository": "Repository {{repo}} verwijderen"
       },
-      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}"
+      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}",
+      "answer_with_plan_routine": "Routine “{{routine}}” voor {{person}} uitvoeren met het abonnement van {{owner}}"
     }
   },
   "home": {

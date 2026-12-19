@@ -14582,6 +14582,9 @@
   "approval.titles.answer_with_plan": {
     "value": "Answer {{person}} with {{owner}}'s plan"
   },
+  "approval.titles.answer_with_plan_routine": {
+    "value": "Run the routine “{{routine}}” for {{person}} with {{owner}}'s plan"
+  },
   "approval.titles.pg_query": {
     "value": "Query {{target}}"
   },

@@ -6159,7 +6159,8 @@
         "actions_run_trigger": "Ejecutar {{method}} en {{repo}}",
         "delete_repository": "Eliminar el repositorio {{repo}}"
       },
-      "answer_with_plan": "Responder a {{person}} con el plan de {{owner}}"
+      "answer_with_plan": "Responder a {{person}} con el plan de {{owner}}",
+      "answer_with_plan_routine": "Ejecutar la rutina «{{routine}}» para {{person}} con el plan de {{owner}}"
     }
   },
   "home": {

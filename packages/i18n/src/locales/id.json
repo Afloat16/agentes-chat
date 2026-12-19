@@ -5761,7 +5761,8 @@
         "actions_run_trigger": "Jalankan {{method}} di {{repo}}",
         "delete_repository": "Hapus repositori {{repo}}"
       },
-      "answer_with_plan": "Menjawab {{person}} dengan paket milik {{owner}}"
+      "answer_with_plan": "Menjawab {{person}} dengan paket milik {{owner}}",
+      "answer_with_plan_routine": "Menjalankan rutinitas “{{routine}}” untuk {{person}} dengan paket milik {{owner}}"
     }
   },
   "home": {

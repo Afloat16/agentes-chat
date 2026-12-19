@@ -1,10 +1,12 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, ne, schema, sql } from "@agenteschat/db";
 import type { Agent } from "../agents";
+import { runAuthorityById } from "../authority";
 import { consultationOrigin } from "../consultations";
 import { ConflictError } from "../errors";
 import type { AgentRun } from "../runs";
 import { APPROVAL_TTL_MS, type Approval } from "../tools/gateway";
+import { approvalOrigin } from "../tools/run-policy";
 import { accountDisplayName, accountNameColumns } from "./name";
 import { setAccountPermissions } from "./permissions";
 import { PLAN_ANSWER_TOOL } from "./reply";
@@ -27,9 +29,10 @@ const alwaysFits = (reply: AccountAudience) => reply.mode === "owner" || reply.m
 /**
  * The ask a run makes of its plan's owner when the plan doesn't answer the person behind it (`replyRefusal`) and no
  * plan of theirs could think instead: an approval (`PLAN_ANSWER_TOOL`) whose card goes where that person asked (for a
- * consulted run, where the chain started), asked of the plan's owner; an administrator may decide it too (`decides`).
- * Null when nothing is asked: this run asked already (decided: it fails as before), the asker is no person, or the
- * plan's owner isn't in the workspace.
+ * consulted run, where the chain started; for a routine's, where it reports), asked of the plan's owner; an
+ * administrator may decide it too (`decides`). A routine's ask names the routine (`origin`, and its title). Null when
+ * nothing is asked: this run asked already (decided: it fails as before), the asker is no person, or the plan's owner
+ * isn't in the workspace.
  */
 export async function insertPlanAsk(
   tx: Executor,
@@ -57,6 +60,9 @@ export async function insertPlanAsk(
   const [person] = await tx.select({ name: users.name }).from(users).where(eq(users.id, asker));
   if (!account?.ownerId || !person) return null;
   const origin = await consultationOrigin(tx, run.orgId, run.id);
+  const authority = await runAuthorityById(tx, run.orgId, run.id).catch(() => null);
+  const from = authority ? approvalOrigin(authority) : null;
+  const routine = from?.kind === "routine" ? from.routineName : null;
   const params: PlanAskParams = {
     accountId,
     personId: asker,
@@ -77,13 +83,16 @@ export async function insertPlanAsk(
       scope: "",
       params: { ...params },
       actionHash: `${PLAN_ANSWER_TOOL}:${accountId}:${asker}`,
-      title: `Answer ${person.name} with ${account.ownerName}'s plan`,
+      title: routine
+        ? `Run the routine “${routine}” for ${person.name} with ${account.ownerName}'s plan`
+        : `Answer ${person.name} with ${account.ownerName}'s plan`,
       detail: `${agent.name} thinks with ${account.ownerName}'s plan (${params.plan}), which doesn't answer ${person.name} yet.`,
       ownerUserId: agent.ownerUserId,
       ownerRoleId: agent.ownerRoleId ?? null,
       approvers: { userIds: [account.ownerId], label: account.ownerName, requestedBy: asker, requesterDecides: false },
       requestedByUserId: asker,
       highRisk: false,
+      origin: from,
       // "Always for <person>" is offered where the plan's audience can take one more person.
       approveAlways: alwaysFits({ mode: account.replyMode as AccountAudience["mode"], userIds: [], roleIds: [] })
         ? { tool: PLAN_ANSWER_TOOL, actions: [] }

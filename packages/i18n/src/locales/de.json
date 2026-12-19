@@ -5980,7 +5980,8 @@
         "actions_run_trigger": "{{method}} in {{repo}} ausführen",
         "delete_repository": "Repository {{repo}} löschen"
       },
-      "answer_with_plan": "{{person}} mit dem Abo von {{owner}} antworten"
+      "answer_with_plan": "{{person}} mit dem Abo von {{owner}} antworten",
+      "answer_with_plan_routine": "Routine „{{routine}}“ für {{person}} mit dem Abo von {{owner}} ausführen"
     }
   },
   "home": {

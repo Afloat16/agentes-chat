@@ -5743,7 +5743,8 @@
         "actions_run_trigger": "{{repo}}で{{method}}を実行",
         "delete_repository": "リポジトリ{{repo}}を削除"
       },
-      "answer_with_plan": "{{owner}}さんのプランで{{person}}さんに返信"
+      "answer_with_plan": "{{owner}}さんのプランで{{person}}さんに返信",
+      "answer_with_plan_routine": "{{owner}}さんのプランで{{person}}さんのルーティン「{{routine}}」を実行"
     }
   },
   "home": {

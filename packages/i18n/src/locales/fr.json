@@ -6165,7 +6165,8 @@
         "actions_run_trigger": "Lancer {{method}} dans {{repo}}",
         "delete_repository": "Supprimer le dépôt {{repo}}"
       },
-      "answer_with_plan": "Répondre à {{person}} avec le forfait de {{owner}}"
+      "answer_with_plan": "Répondre à {{person}} avec le forfait de {{owner}}",
+      "answer_with_plan_routine": "Lancer la routine « {{routine}} » pour {{person}} avec le forfait de {{owner}}"
     }
   },
   "home": {

@@ -2045,3 +2045,131 @@ test("a waiting run that fails ends its note's promise and drops the wake its pl
   expect(note?.meta.usageWait).toMatchObject({ ended: true });
   expect(await pending()).toEqual([]);
 });
+
+/** A routine `by` set up on the agent, fired by hand and counted as its schedule's slot (`scheduledSlot`). */
+async function routineOf(fx: Fixture, by: string, target: { type: "dm" } | { type: "channel"; channelId: string }) {
+  const deps = { db: fx.db, pubsub: fx.pubsub, context: fx.context };
+  // Who edits the agent sets up its routines (`managesRoutinesOf`), without owning it.
+  await fx.db
+    .update(schema.agents)
+    .set({ editorUserIds: [by] })
+    .where(eq(schema.agents.id, fx.agent.id));
+  const routine = await createRoutine(deps, by, fx.org.id, {
+    name: "Morning numbers",
+    agentId: fx.agent.id,
+    prompt: "Sum up yesterday's numbers.",
+    target,
+    trigger: { type: "schedule", phrase: "todo dia às 8h" },
+  });
+  const fire = async () => {
+    await runRoutineNow(deps, by, fx.org.id, routine.id);
+    await fx.db
+      .update(schema.routineRuns)
+      .set({ trigger: "schedule" })
+      .where(eq(schema.routineRuns.routineId, routine.id));
+  };
+  return { routine, fire };
+}
+
+const agentRunsOf = (fx: Fixture) =>
+  fx.db
+    .select()
+    .from(schema.agentRuns)
+    .where(eq(schema.agentRuns.agentId, fx.agent.id))
+    .orderBy(schema.agentRuns.createdAt);
+
+test("a member's routine on a plan that doesn't answer them asks its owner where it reports; once runs that firing, Always the next ones", async () => {
+  const { fx, walter } = await world();
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  const { routine, fire } = await routineOf(fx, walter.id, { type: "dm" });
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(0);
+  const [first] = await agentRunsOf(fx);
+  expect(first?.status).toBe("waiting_approval");
+  const [ask] = await planAsks(fx, first?.id ?? "");
+  const dm = await openPersonAgentDm(fx.db, fx.org.id, walter.id, fx.agent.id);
+  expect(ask).toMatchObject({
+    status: "pending",
+    channelId: dm.id,
+    requestedByUserId: walter.id,
+    approvers: { userIds: [fx.owner.id] },
+    params: { accountId: OWN1, personId: walter.id },
+    origin: { kind: "routine", routineId: routine.id, routineName: "Morning numbers" },
+  });
+  expect(ask?.title).toContain("Morning numbers");
+
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, ask?.id ?? "", {
+    decision: "approve",
+  });
+  await drainOutbox(fx.db, handlers);
+  expect(seen.map((t) => t.account?.id)).toEqual([OWN1]);
+  expect((await runById(fx, first?.id ?? ""))?.status).toBe("done");
+
+  // Once: its next firing asks again, and Always lets it and every later one through.
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  const [, second] = await agentRunsOf(fx);
+  expect(second?.status).toBe("waiting_approval");
+  const [again] = await planAsks(fx, second?.id ?? "");
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, again?.id ?? "", {
+    decision: "approve",
+    always: true,
+  });
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(2);
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(3);
+  const [, , third] = await agentRunsOf(fx);
+  expect(third?.status).toBe("done");
+  expect(await planAsks(fx, third?.id ?? "")).toEqual([]);
+});
+
+test("a member's routine reporting to a channel asks too, never pausing; refused, that firing ends on the cause", async () => {
+  const { fx, walter } = await world();
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  await fx.db.insert(schema.channelMembers).values({ orgId: fx.org.id, channelId: fx.general.id, userId: walter.id });
+  const { routine, fire } = await routineOf(fx, walter.id, { type: "channel", channelId: fx.general.id });
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  const [run] = await agentRunsOf(fx);
+  const [ask] = await planAsks(fx, run?.id ?? "");
+  expect(ask).toMatchObject({ status: "pending", channelId: fx.general.id, origin: { routineId: routine.id } });
+  const [row] = await fx.db.select().from(schema.routines).where(eq(schema.routines.id, routine.id));
+  expect(row?.active).toBe(true);
+  await decideApproval({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, ask?.id ?? "", {
+    decision: "refuse",
+  });
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(0);
+  expect(await runById(fx, run?.id ?? "")).toMatchObject({ status: "failed", error: "plan_not_shared" });
+});
+
+test("a member's routine thinks on their own plan there with nobody asked, and as before where the plan answers them", async () => {
+  const { fx, walter, account } = await world();
+  await account(WALTER_ONLY, walter.id);
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  const { fire } = await routineOf(fx, walter.id, { type: "dm" });
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  const [lent] = await agentRunsOf(fx);
+  expect(lent?.status).toBe("done");
+  expect(moveOf(lent)).toMatchObject({ to: WALTER_ONLY, lentBy: walter.id });
+  expect(await planAsks(fx, lent?.id ?? "")).toEqual([]);
+
+  // The agent's plan answers Walter: it thinks there, as it always did.
+  await fx.db
+    .update(schema.machineAccounts)
+    .set({ replyMode: "people", replyUserIds: [walter.id] })
+    .where(eq(schema.machineAccounts.id, OWN1));
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  const [, own] = await agentRunsOf(fx);
+  expect(own?.status).toBe("done");
+  expect(seen.map((t) => t.account?.id)).toEqual([WALTER_ONLY, OWN1]);
+  expect(await planAsks(fx, own?.id ?? "")).toEqual([]);
+});
