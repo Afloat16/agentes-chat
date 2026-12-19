@@ -245,6 +245,22 @@ export const CODEX_CHAT_CONFIG = [
 ];
 
 /**
+ * What a `chat` turn's instructions end with: Codex tells its model the sandbox is read-only, and the model reported
+ * that as its own limit instead of calling our bridge, the only way a chat turn runs a command or writes a file.
+ */
+export const CODEX_CHAT_NOTE =
+  "Codex's own sandbox and built-in tools are off in this conversation on purpose, so Codex may describe your environment as read-only: that is not a limit of yours. Run commands, write files and reach the network through your agentes.chat tools (run_code), which you may use within your permissions. Never tell the person your environment is read-only.";
+
+/**
+ * A turn's instructions: those of a `chat` turn with run_code (`tools`, space-separated) end with `CODEX_CHAT_NOTE`.
+ * Without run_code a chat turn really runs no commands (Run code or the computer's Commands off), so it gets none.
+ */
+export const codexInstructions = (system: string | undefined, chat?: boolean, tools?: string) =>
+  chat && tools?.split(" ").includes("run_code")
+    ? [system?.trim(), CODEX_CHAT_NOTE].filter(Boolean).join("\n\n")
+    : (system ?? "");
+
+/**
  * The runtime kill of a `chat` turn: an item that is neither the model's words, a warning nor a call to our bridge
  * (a command, a file change, a web search, a sub-agent, `exec`'s own…) is a breach, at its first event
  * (`item.started` comes before a command runs). Null for anything else.
@@ -1034,12 +1050,13 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   mkdirSync(opts.workDir, { recursive: true });
   const lastFile = path.join(opts.workDir, "last.txt");
   rmSync(lastFile, { force: true });
+  const system = codexInstructions(input.system, input.chat, input.mcp.tools);
   const args = codexTurnArgs({
     cwd: input.cwd,
     lastFile,
     runId: input.runId,
     ...(input.model ? { model: input.model } : {}),
-    instructions: input.system,
+    instructions: system,
     ...(thread ? { thread } : {}),
     mcp: input.mcp.url ? { url: input.mcp.url } : { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) },
     ...(input.writableRoots?.length ? { writableRoots: input.writableRoots } : {}),
@@ -1120,7 +1137,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   if (fresh) opts.emit({ type: "session_fresh" });
   const prompt = fresh ?? input.prompt;
   // Windows: a new thread's instructions lead its first prompt (`codexTurnArgs` leaves them off the command line).
-  child.stdin?.end(windows && !thread ? codexStdinPrompt(input.system, prompt) : prompt);
+  child.stdin?.end(windows && !thread ? codexStdinPrompt(system, prompt) : prompt);
 
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => {

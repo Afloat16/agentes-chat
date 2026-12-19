@@ -91,7 +91,11 @@ function lastWays(tools: ReadonlySet<string>) {
  */
 export function untriedNudge(means: string[], tried: string[], tools: ReadonlySet<string>) {
   const have = means.length > 0 ? means.join("; ") : "your tools and find_tools";
-  return `You ended saying you couldn't, but you still have ways to try. Your means: ${have}. Already tried:\n${triedBlock(tried)}\nUse the ones that fit; when a search or a page gives nothing or is blocked, change the words, the source or the tool. Missing an access or a login? Look in the workspace first (your memory, search_context for who signed in or holds it) and ask the teammate who has it. ${lastWays(tools)}`;
+  // A CLI brain whose own sandbox is read-only says so as if it were the agent's limit: run_code is the way past it.
+  const runCode = tools.has("run_code")
+    ? "Asked to run a command or change a file? You have run_code: do it with run_code yourself, within your permissions, and never call your session read-only unless run_code refused for that. "
+    : "";
+  return `You ended saying you couldn't, but you still have ways to try. Your means: ${have}. Already tried:\n${triedBlock(tried)}\n${runCode}Use the ones that fit; when a search or a page gives nothing or is blocked, change the words, the source or the tool. Missing an access or a login? Look in the workspace first (your memory, search_context for who signed in or holds it) and ask the teammate who has it. ${lastWays(tools)}`;
 }
 
 /**

@@ -5,6 +5,7 @@ import path from "node:path";
 import { type CodexSandbox, type MachineRequest, parseBrainEvent } from "@agenteschat/adapters";
 import {
   CODEX_CHAT_CONFIG,
+  CODEX_CHAT_NOTE,
   CODEX_CHAT_OFF,
   CODEX_LIVE_SEARCH,
   type CodexBrainEvent,
@@ -15,6 +16,7 @@ import {
   codexChatBreach,
   codexContextOverride,
   codexEffort,
+  codexInstructions,
   codexProfileOf,
   codexRulesNear,
   codexThreadKey,
@@ -953,6 +955,17 @@ test("a chat turn (protocol 41): no user config nor rules, every feature that ad
   expect(args[sandbox + 1]).toBe("read-only");
   expect(args.join(" ")).not.toContain("writable_roots");
   expect(args).toContain(`mcp_servers.${CODEX_MCP_SERVER}.required=true`);
+});
+
+test("a chat turn with run_code is told Codex's read-only sandbox is no limit of the agent's; one without isn't", () => {
+  const tools = "read_file run_code web_search";
+  expect(codexInstructions("You are Ada.", true, tools)).toBe(`You are Ada.\n\n${CODEX_CHAT_NOTE}`);
+  expect(codexInstructions("", true, tools)).toBe(CODEX_CHAT_NOTE);
+  expect(CODEX_CHAT_NOTE).toContain("run_code");
+  // Run code or the computer's Commands off: the turn really runs no commands. A work turn never carries the note.
+  expect(codexInstructions("You are Ada.", true, "read_file web_search")).toBe("You are Ada.");
+  expect(codexInstructions("You are Ada.", true)).toBe("You are Ada.");
+  expect(codexInstructions("You are Ada.", false, tools)).toBe("You are Ada.");
 });
 
 test("a chat turn offers our bridge's tools outside code mode, whose host stays off", () => {
