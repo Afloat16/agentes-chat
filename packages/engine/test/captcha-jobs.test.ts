@@ -2,7 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { CaptchaSolver } from "@agenteschat/adapters";
 import { type Database, eq, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
-import { type CaptchaJobDeps, captchaResultText, runCaptchaJob } from "../src/browser/captcha-jobs";
+import {
+  type CaptchaJobDeps,
+  captchaResultText,
+  runCaptchaJob,
+  runCaptchaJobOrGiveUp,
+} from "../src/browser/captcha-jobs";
 import { setManagedCaptchaBlocklist } from "../src/browser/captcha-policy";
 
 let db: Database;
@@ -142,4 +147,80 @@ test("an operator block stops new provider work and requests the manual path", a
   };
   await runCaptchaJob(deps(solver), attemptId, orgId);
   expect(submissions).toBe(0);
+});
+
+async function unsubmitted(deadlineAt: Date) {
+  await db
+    .update(schema.captchaAttempts)
+    .set({
+      state: "policy_checked",
+      provider: null,
+      providerAttemptId: null,
+      reservedNanoUsd: 0,
+      reconciliationRequired: false,
+      completedAt: null,
+      deadlineAt,
+    })
+    .where(eq(schema.captchaAttempts.id, attemptId));
+}
+
+async function attempt() {
+  const [row] = await db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.id, attemptId));
+  return row;
+}
+
+test("an unsubmitted attempt past its deadline ends stale without reserving or submitting", async () => {
+  await unsubmitted(new Date(Date.now() - 1_000));
+  let submissions = 0;
+  const solver: CaptchaSolver = {
+    ...solved,
+    submit: async () => {
+      submissions++;
+      throw new Error("must not submit after the deadline");
+    },
+  };
+  await runCaptchaJob(deps(solver), attemptId, orgId);
+  expect(submissions).toBe(0);
+  const row = await attempt();
+  expect(row?.state).toBe("stale");
+  expect(row?.errorClass).toBe("expired_before_submission");
+  expect(row?.provider).toBeNull();
+  expect(row?.completedAt).not.toBeNull();
+});
+
+test("a job that fails for good ends its unsubmitted attempt and hands the failure to the waiting run", async () => {
+  await unsubmitted(new Date(Date.now() + 60_000));
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId,
+      agentId,
+      channelId: crypto.randomUUID(),
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "waiting_input",
+      transcript: { pending: { calls: [{ toolUseId: "call-1", name: "browser_solve", waitId: attemptId }] } },
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  await db.update(schema.captchaAttempts).set({ runId: run.id }).where(eq(schema.captchaAttempts.id, attemptId));
+  // No solver for the configured provider: every try throws a retryable error.
+  const broken: CaptchaJobDeps = { ...deps(solved), solvers: {} };
+
+  await expect(runCaptchaJobOrGiveUp(broken, attemptId, orgId, { finalAttempt: false })).rejects.toThrow();
+  expect((await attempt())?.state).toBe("policy_checked");
+
+  await expect(runCaptchaJobOrGiveUp(broken, attemptId, orgId, { finalAttempt: true })).rejects.toThrow();
+  const row = await attempt();
+  expect(row?.state).toBe("failed");
+  expect(row?.errorClass).toBe("advance_failed");
+  expect(row?.completedAt).not.toBeNull();
+  const [resumed] = await db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+  const call = (resumed?.transcript as { pending?: { calls: { result?: { isError: boolean } }[] } } | undefined)
+    ?.pending?.calls[0];
+  expect(call?.result?.isError).toBe(true);
+  const jobs = await db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  expect(jobs).toHaveLength(1);
 });

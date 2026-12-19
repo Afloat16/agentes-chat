@@ -287,7 +287,7 @@ async function reserve(
 }
 
 async function settle(
-  deps: CaptchaRecoveryDeps,
+  deps: Pick<CaptchaRecoveryDeps, "db">,
   row: CaptchaAttemptRow,
   patch: Partial<typeof captchaAttempts.$inferInsert>,
   actualNanoUsd = 0,
@@ -409,6 +409,28 @@ async function applyAndVerify(
   );
 }
 
+/**
+ * Ends an attempt no provider was sent: a reservation is released, nothing is charged. An attempt a provider may hold
+ * (submitting, submitted, submit_unknown) or one already ended is returned as it is.
+ */
+export async function endUnsubmittedCaptchaAttempt(
+  deps: Pick<CaptchaRecoveryDeps, "db">,
+  orgId: string,
+  attemptId: string,
+  end: { state: "stale" | "failed"; errorClass: string },
+): Promise<CaptchaAttemptRow> {
+  const row = await getCaptchaAttempt(deps.db, orgId, attemptId);
+  if (row.state === "reserved") return settle(deps, row, end);
+  // A reservation half made (provider set, state not yet reserved) can't say whether its budget was taken.
+  if ((row.state !== "detected" && row.state !== "policy_checked") || row.reservedNanoUsd > 0) return row;
+  const [ended] = await deps.db
+    .update(captchaAttempts)
+    .set({ ...end, completedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(captchaAttempts.id, row.id), eq(captchaAttempts.state, row.state)))
+    .returning();
+  return ended ?? getCaptchaAttempt(deps.db, orgId, attemptId);
+}
+
 /** Drives a persisted provider attempt to its next safe state. Recovery calls this with the same id, never resubmits. */
 export async function advanceCaptchaAttempt(
   deps: CaptchaRecoveryDeps,
@@ -417,6 +439,13 @@ export async function advanceCaptchaAttempt(
 ): Promise<CaptchaAttemptRow> {
   let row = await getCaptchaAttempt(deps.db, orgId, attemptId);
   if (row.state === "policy_checked") {
+    // Past its deadline the widget can't take a token: a late or retried job must not pay for one.
+    if ((deps.now?.() ?? new Date()) >= row.deadlineAt) {
+      return endUnsubmittedCaptchaAttempt(deps, orgId, attemptId, {
+        state: "stale",
+        errorClass: "expired_before_submission",
+      });
+    }
     const provider = deps.providerOrder(row.kind)[row.attemptOrdinal];
     if (!provider) {
       const [manual] = await deps.db

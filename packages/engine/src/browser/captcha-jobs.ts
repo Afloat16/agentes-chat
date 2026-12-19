@@ -2,7 +2,15 @@ import type { CaptchaSolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, schema } from "@agenteschat/db";
 import { NotFoundError } from "../errors";
 import type { MachineCaller } from "../machine-hub";
-import { BusyJobError, enqueue, type JobHandlers, PermanentJobError } from "../outbox";
+import {
+  BusyJobError,
+  enqueue,
+  isHandback,
+  isRetryable,
+  type JobContext,
+  type JobHandlers,
+  PermanentJobError,
+} from "../outbox";
 import { resumeRunWithResult } from "../run-resume";
 import {
   advanceCaptchaAttempt,
@@ -10,6 +18,7 @@ import {
   type CaptchaRecoveryDeps,
   cancelCaptchaAttempt,
   createCaptchaFallback,
+  endUnsubmittedCaptchaAttempt,
   getCaptchaAttempt,
   pollCaptchaAttempt,
 } from "./captcha";
@@ -173,17 +182,40 @@ export async function runCaptchaJob(deps: CaptchaJobDeps, attemptId: string, org
   await resumeCaptchaRun(deps, row);
 }
 
+/**
+ * `runCaptchaJob`, and when its job fails for good: an attempt no provider was sent ends as failed and its run gets
+ * the result, instead of staying open (it would hold the agent's at-once limit and leave the run waiting).
+ */
+export async function runCaptchaJobOrGiveUp(
+  deps: CaptchaJobDeps,
+  attemptId: string,
+  orgId: string,
+  ctx: Pick<JobContext, "finalAttempt">,
+): Promise<void> {
+  try {
+    await runCaptchaJob(deps, attemptId, orgId);
+  } catch (error) {
+    if (isHandback(error) || (!ctx.finalAttempt && isRetryable(error))) throw error;
+    const row = await endUnsubmittedCaptchaAttempt(deps, orgId, attemptId, {
+      state: "failed",
+      errorClass: "advance_failed",
+    }).catch(() => null);
+    if (row?.completedAt) await resumeCaptchaRun(deps, row);
+    throw error;
+  }
+}
+
 export function captchaJobHandlers(deps: CaptchaJobDeps): JobHandlers {
   return {
-    [CAPTCHA_ADVANCE_JOB]: async (job: { orgId: string | null; payload: Record<string, unknown> }) => {
+    [CAPTCHA_ADVANCE_JOB]: async (job, ctx) => {
       if (!job.orgId || typeof job.payload.attemptId !== "string")
         throw new PermanentJobError("Invalid CAPTCHA attempt job");
-      await runCaptchaJob(deps, job.payload.attemptId, job.orgId);
+      await runCaptchaJobOrGiveUp(deps, job.payload.attemptId, job.orgId, ctx);
     },
-    [CAPTCHA_POLL_JOB]: async (job: { orgId: string | null; payload: Record<string, unknown> }) => {
+    [CAPTCHA_POLL_JOB]: async (job, ctx) => {
       if (!job.orgId || typeof job.payload.attemptId !== "string")
         throw new PermanentJobError("Invalid CAPTCHA poll job");
-      await runCaptchaJob(deps, job.payload.attemptId, job.orgId);
+      await runCaptchaJobOrGiveUp(deps, job.payload.attemptId, job.orgId, ctx);
     },
   };
 }

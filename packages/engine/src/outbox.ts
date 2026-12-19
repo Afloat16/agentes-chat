@@ -489,7 +489,7 @@ export interface JobContext {
 export type JobHandler = (job: OutboxJob, ctx: JobContext) => Promise<void>;
 export type JobHandlers = Record<string, JobHandler>;
 
-const isRetryable = (error: unknown) => {
+export const isRetryable = (error: unknown) => {
   if (error instanceof PermanentJobError) return false;
   const flag = (error as { retryable?: unknown } | null)?.retryable;
   return typeof flag === "boolean" ? flag : true;
