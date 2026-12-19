@@ -1,7 +1,8 @@
 #!/bin/sh
 # The `backup` service of docker-compose.yml: every day at 03:00 UTC (or every BACKUP_INTERVAL_HOURS
-# hours from then), a pg_dump of the database to an S3-compatible bucket, deleting dumps older than
-# BACKUP_RETENTION_DAYS (14 by default). With BACKUP_AGE_RECIPIENT set, an age public key, the dump is
+# hours from then, or at each UTC hour of BACKUP_HOURS, such as 2,8), a pg_dump of the database to an
+# S3-compatible bucket, deleting dumps older than BACKUP_RETENTION_DAYS (14 by default). With
+# BACKUP_AGE_RECIPIENT set, an age public key, the dump is
 # encrypted to it before it leaves the server, and the bucket alone is not enough to read it. Settings
 # and the restore: https://agentes.chat/docs/install-on-a-server#backups
 #   backup.sh             the schedule (what the service runs)
@@ -72,6 +73,33 @@ case "${1:-}" in
         hours=24
         ;;
     esac
+    # BACKUP_HOURS, when set, replaces the interval: each item checked as written, without leading zeros
+    # (08 would read as octal), then sorted, each once; and the longest gap between two of them, the next
+    # day's first included.
+    at=
+    if [ -n "${BACKUP_HOURS:-}" ]; then
+      at=$(echo "$BACKUP_HOURS" | tr ',' '\n' | tr -d ' \t' | sed '/^$/d; s/^0\([0-9]\)$/\1/')
+      for h in $at; do
+        case $h in
+          [0-9] | 1[0-9] | 2[0-3]) ;;
+          *) at= && break ;;
+        esac
+      done
+      [ -z "$at" ] || at=$(echo "$at" | sort -nu)
+      gap=0
+      prev=
+      for h in $at; do
+        [ -z "$prev" ] || [ $((h - prev)) -le "$gap" ] || gap=$((h - prev))
+        prev=$h
+      done
+      if [ -z "$at" ]; then
+        echo "backup: BACKUP_HOURS=${BACKUP_HOURS} is not a list of UTC hours from 0 to 23 (such as 2,8), so it is ignored" >&2
+      else
+        first=${at%%[!0-9]*}
+        [ $((first + 24 - prev)) -le "$gap" ] || gap=$((first + 24 - prev))
+        hours=$gap
+      fi
+    fi
     # A dump at start, unless the last one is younger than the interval plus 2 hours: each restart or
     # upgrade would take another, and a migration waits for a dump to finish. A listing that fails
     # counts as none.
@@ -81,9 +109,22 @@ case "${1:-}" in
     period=$((hours * 3600))
     while :; do
       now=$(date -u +%s)
-      # At 03:00 UTC and every period from then. In the background, so a stop signal ends the wait at
-      # once instead of after the sleep.
-      sleep $((period - (now - 10800) % period)) &
+      if [ -n "$at" ]; then
+        # Until the first of today's hours still ahead, or else tomorrow's first.
+        day=$((now % 86400))
+        next=$((first * 3600 + 86400 - day))
+        for h in $at; do
+          if [ $((h * 3600)) -gt "$day" ]; then
+            next=$((h * 3600 - day))
+            break
+          fi
+        done
+      else
+        # At 03:00 UTC and every period from then.
+        next=$((period - (now - 10800) % period))
+      fi
+      # In the background, so a stop signal ends the wait at once instead of after the sleep.
+      sleep "$next" &
       wait $!
       "$0" now || echo "backup: failed, next try at the next scheduled dump" >&2
     done

@@ -361,7 +361,7 @@ describe("deploy/backup/backup.sh", () => {
     stub(bin, "sleep", `#!/bin/sh\necho "$1" >"$STUB_STATE/sleep"\nkill -TERM "$PPID"\n`);
   });
 
-  function schedule(hours?: string) {
+  function schedule(hours?: string, at?: string) {
     const state = mkdtempSync(join(dir, "backup-"));
     const run = Bun.spawnSync(["sh", join(dir, "backup.sh")], {
       env: {
@@ -369,6 +369,7 @@ describe("deploy/backup/backup.sh", () => {
         STUB_STATE: state,
         S3_BACKUP_BUCKET: "backups",
         ...(hours === undefined ? {} : { BACKUP_INTERVAL_HOURS: hours }),
+        ...(at === undefined ? {} : { BACKUP_HOURS: at }),
       },
       timeout: 10_000,
     });
@@ -393,6 +394,28 @@ describe("deploy/backup/backup.sh", () => {
       const run = schedule(hours);
       expect(run.err).toContain(`BACKUP_INTERVAL_HOURS=${hours} is not a whole number of hours`);
       expect(run).toMatchObject({ maxAge: "26h", sleep: 16 * 3600 + 40 * 60 });
+    }
+  });
+
+  test("BACKUP_HOURS dumps at each of its UTC hours, in place of the interval", () => {
+    // Tomorrow 02:00; the longest gap, 8:00 to 2:00, plus 2 hours.
+    expect(schedule("6", "02,08")).toMatchObject({ maxAge: "20h", sleep: 15 * 3600 + 40 * 60 });
+    expect(schedule(undefined, " 8, 2,2 ")).toMatchObject({ maxAge: "20h", sleep: 15 * 3600 + 40 * 60 });
+    // Later today.
+    expect(schedule(undefined, "23,11")).toMatchObject({ maxAge: "14h", sleep: 40 * 60 });
+    expect(schedule(undefined, "0,6,12,18")).toMatchObject({ maxAge: "8h", sleep: 1 * 3600 + 40 * 60 });
+    // One hour: a dump a day.
+    expect(schedule(undefined, "06")).toMatchObject({ maxAge: "26h", sleep: 19 * 3600 + 40 * 60 });
+    expect(schedule(undefined, "\t2")).toMatchObject({ err: "", maxAge: "26h", sleep: 15 * 3600 + 40 * 60 });
+    // Empty, as compose passes it unset: the interval's schedule, without a word.
+    expect(schedule("6", "")).toMatchObject({ err: "", maxAge: "8h", sleep: 4 * 3600 + 40 * 60 });
+  });
+
+  test("a BACKUP_HOURS that isn't a list of hours says so and keeps the interval's schedule", () => {
+    for (const at of ["24", "2,x", "0,x", "2,2.0", "11,11x", "0,-0", "8.5", "-1", "002"]) {
+      const run = schedule("6", at);
+      expect(run.err).toContain(`BACKUP_HOURS=${at} is not a list of UTC hours`);
+      expect(run).toMatchObject({ maxAge: "8h", sleep: 4 * 3600 + 40 * 60 });
     }
   });
 
