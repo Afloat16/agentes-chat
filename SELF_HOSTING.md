@@ -2495,7 +2495,8 @@ Once the restored instance looks right, delete what the restore set aside:
 BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps --entrypoint sh backup -c 'rm -rf /var/lib/postgresql/before-restore-*'
 ```
 
-On a new server: the compose file and the old `.env`, `docker compose up -d --wait postgres` and
+On a new server: the compose file and the old `.env`, `POSTGRES_ARCHIVE_MODE=off docker compose up -d --wait
+postgres` (archiving off, so the empty database's WAL never goes up under the names of the old one's) and
 `docker compose stop`, then the restore above. Rehearse it now and then on another machine: a backup that
 was never restored is a guess.
 

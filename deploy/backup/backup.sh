@@ -259,6 +259,13 @@ case "${1:-}" in
     ;;
   base)
     pitr_ready
+    # One at a time, across this container and `docker compose run`'s (the spool is shared): a base backup's
+    # `delete garbage` removes the files of another still uploading, which would then finish looking complete.
+    exec 9>"${spool}/.base.lock"
+    if ! flock -n 9; then
+      echo "backup: another base backup is running, so not this one"
+      exit 0
+    fi
     keep=$((${BACKUP_RETENTION_DAYS:-7} + 1))
     rate=${BACKUP_DISK_RATE_LIMIT:-120}
     case $rate in
@@ -320,6 +327,7 @@ case "${1:-}" in
         exit 1
       fi
       echo "backup: reading the private key from stdin"
+      trap 'rm -f "${notes}/private.asc"' EXIT
       (umask 077 && cat >"${notes}/private.asc")
       if ! grep -q 'BEGIN PGP PRIVATE KEY BLOCK' "${notes}/private.asc"; then
         echo "backup: stdin held no armored OpenPGP private key" >&2

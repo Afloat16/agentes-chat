@@ -680,6 +680,20 @@ kill -TERM "$PPID"
     expect(unlimited.lines("walg")).toContain("delete retain FULL 8 --confirm");
   });
 
+  test("a base backup while another runs leaves it alone: its retention would delete the other's files", () => {
+    const spool = mkdtempSync(join(dir, "pitr-locked-"));
+    const holder = Bun.spawn(["flock", join(spool, ".base.lock"), "sleep", "20"]);
+    try {
+      while (Bun.spawnSync(["flock", "-n", join(spool, ".base.lock"), "true"]).exitCode === 0) Bun.sleepSync(20);
+      const run = pitr(["base"], { env: { BACKUP_WAL_SPOOL: spool } });
+      expect(run.code).toBe(0);
+      expect(run.out).toContain("another base backup is running");
+      expect(run.read("walg")).toBe("");
+    } finally {
+      holder.kill();
+    }
+  });
+
   test("pitr with archiving off refuses and names the setting to change", () => {
     const run = pitr(["base"], { env: { STUB_ARCHIVE: "off" } });
     expect(run.code).toBe(1);
