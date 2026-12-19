@@ -21,10 +21,14 @@ export function nextCaptchaPollDelay(submission: CaptchaSubmission): number {
   const retryAfter = "retryAfterMs" in submission ? submission.retryAfterMs : undefined;
   return Math.min(CAPTCHA_POLL_MAX_MS, Math.max(CAPTCHA_POLL_DEFAULT_MS, retryAfter ?? CAPTCHA_POLL_DEFAULT_MS));
 }
-export type CaptchaRunnerResult = { status: "applied" } | { status: "stale" | "refused" | "expired"; error?: string };
+/** `applied`: the form was sent once; `submission` is what the target did with it (absent: nothing observed). */
+export type CaptchaRunnerResult =
+  | { status: "applied"; submission?: "navigated" | "changed" | "unchanged" }
+  | { status: "stale" | "refused" | "expired"; error?: string };
+/** `rejected` only when the target answered the submission with the challenge again; unclear is `manual_required`. */
 export type CaptchaVerification =
   | { status: "accepted"; score?: number }
-  | { status: "rejected" | "stale" | "score_too_low"; error?: string };
+  | { status: "rejected" | "stale" | "score_too_low" | "manual_required"; error?: string };
 
 export interface CaptchaRecoveryDeps {
   db: Database;
@@ -35,7 +39,10 @@ export interface CaptchaRecoveryDeps {
     row: CaptchaAttemptRow,
     artifact: Extract<CaptchaSubmission, { status: "solved" }>["artifact"],
   ): Promise<CaptchaRunnerResult>;
-  verify(row: CaptchaAttemptRow): Promise<CaptchaVerification>;
+  verify(
+    row: CaptchaAttemptRow,
+    applied: Extract<CaptchaRunnerResult, { status: "applied" }>,
+  ): Promise<CaptchaVerification>;
   now?: () => Date;
 }
 
@@ -372,11 +379,12 @@ async function applyAndVerify(
   if (!applying) throw new ConflictError("Verification attempt changed unexpectedly");
   const applied = await deps.apply(applying, submission.artifact);
   if (applied.status !== "applied") {
+    // The browser refused before the target saw the artifact: a person takes over, the target rejected nothing.
     return settle(
       deps,
       applying,
       {
-        state: applied.status === "refused" ? "rejected" : applied.status,
+        state: applied.status === "refused" ? "manual_required" : applied.status,
         errorClass: applied.error ?? applied.status,
       },
       submission.chargedNanoUsd ?? 0,
@@ -388,7 +396,7 @@ async function applyAndVerify(
     .where(and(eq(captchaAttempts.id, applying.id), eq(captchaAttempts.state, "applying")))
     .returning();
   if (!verifying) throw new ConflictError("Verification attempt changed unexpectedly");
-  const verification = await deps.verify(verifying);
+  const verification = await deps.verify(verifying, applied);
   const scoreAccepted =
     verifying.kind !== "recaptcha_v3" ||
     (verification.status === "accepted" &&

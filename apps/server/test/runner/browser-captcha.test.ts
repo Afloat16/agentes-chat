@@ -8,10 +8,14 @@ import {
   type CaptchaObservation,
   captchaFingerprint,
   detectCaptcha,
+  SENDABLE,
 } from "../../runner/browser-captcha";
 
-const TOKEN = "solution-artifact-not-for-output";
-const USER_AGENT = "Mozilla/5.0 (fixture)";
+const TOKEN = "fake-solution-token-not-for-output";
+/** The browser's own identity, and the different one a provider solved under. */
+const BROWSER_USER_AGENT = "Mozilla/5.0 (FakeBrowser; fixture)";
+const USER_AGENT = "Mozilla/5.0 (FakeProviderSolver; fixture)";
+const TIMING = { answerMs: 200, settleMs: 0, pollMs: 5 };
 const PAGE = "https://shop.example.com/checkout";
 
 type Candidate = {
@@ -46,6 +50,28 @@ class CaptchaPage implements StreamSocket {
   sentTokens: unknown[] = [];
   closed = false;
   userAgents: unknown[] = [];
+  userAgent = BROWSER_USER_AGENT;
+  /** A browser where the override doesn't take. */
+  ignoresOverride = false;
+  /** Whether the widget's form is one the runner may send. */
+  sendable = true;
+  submissions = 0;
+  /** What the target does once the form is sent: after `answerAfter` reads, a new document or a changed field. */
+  answer: "navigate" | "change" | "none" = "navigate";
+  answerAfter = 0;
+  answered = false;
+  reads = 0;
+  private submitted() {
+    this.submissions++;
+    if (this.answer === "none") return;
+    const settle = () => {
+      if (this.answer === "navigate") frames[0] = { ...(frames[0] as Frame), loaderId: "document-2" };
+      else this.answered = true;
+    };
+    if (this.answerAfter === 0) settle();
+    else this.onRead = () => this.reads >= this.answerAfter && settle();
+  }
+  private onRead: () => void = () => {};
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
@@ -57,6 +83,10 @@ class CaptchaPage implements StreamSocket {
     let result: Record<string, unknown> = {};
     switch (call.method) {
       case "Page.getFrameTree": {
+        if (this.submissions > 0) {
+          this.reads++;
+          this.onRead();
+        }
         const make = (f: Frame): unknown => ({
           frame: { ...f, ...(f.id === "top" ? { childFrames: frames.slice(1).map(make) } : {}) },
         });
@@ -68,6 +98,7 @@ class CaptchaPage implements StreamSocket {
         break;
       case "Network.setUserAgentOverride":
         this.userAgents.push(call.params.userAgent);
+        if (!this.ignoresOverride) this.userAgent = String(call.params.userAgent) || BROWSER_USER_AGENT;
         break;
       case "Runtime.callFunctionOn": {
         const id = String(call.params.objectId);
@@ -88,25 +119,37 @@ class CaptchaPage implements StreamSocket {
             break;
           }
         }
+        const declaration = String(call.params.functionDeclaration);
+        if (!call.params.arguments && declaration.includes("cc-")) {
+          result = { result: { value: this.sendable } };
+          break;
+        }
+        if (!call.params.arguments && declaration.includes("this.value === ''")) {
+          result = { result: { value: id === "form-0" ? false : this.answered } };
+          break;
+        }
         if (id === "recaptcha-api") {
           this.sentTokens.push(call.params.functionDeclaration, call.params.arguments);
-          result = {
-            result: {
-              value: (call.params.arguments as { value?: unknown }[] | undefined)?.some((arg) => arg.value === TOKEN),
-            },
-          };
+          const sent = (call.params.arguments as { value?: unknown }[] | undefined)?.some((arg) => arg.value === TOKEN);
+          if (sent) this.submitted();
+          result = { result: { value: sent } };
           break;
         }
         const f = fields.get(id);
         const args = call.params.arguments as { value?: unknown }[] | undefined;
         this.sentTokens.push(args?.[0]?.value);
-        result = { result: { value: !!f && f.instance === widgetInstance && args?.[0]?.value === TOKEN } };
+        const written = !!f && f.instance === widgetInstance && args?.[0]?.value === TOKEN;
+        if (written && declaration.includes("requestSubmit")) this.submitted();
+        result = { result: { value: written } };
         break;
       }
       case "Runtime.evaluate": {
         const expression = String(call.params.expression);
-        if (expression === "navigator.userAgent") result = { result: { value: USER_AGENT } };
+        if (expression === "navigator.userAgent") result = { result: { value: this.userAgent } };
         else if (expression === "window.grecaptcha") result = { result: { objectId: "recaptcha-api" } };
+        else if (expression === "document.forms[0]") result = { result: { objectId: "form-0" } };
+        else if (expression === "document.readyState") result = { result: { value: "complete" } };
+        else if (expression.startsWith("document.forms.length === 1")) result = { result: { value: this.sendable } };
         else if (expression.includes("window.grecaptcha.execute")) {
           this.sentTokens.push(expression);
           result = { result: { value: expression.includes(TOKEN) } };
@@ -278,18 +321,179 @@ describe("structured CAPTCHA detection", () => {
   });
 });
 
-test("application writes only the marked live response field and never returns its text", async () => {
+test("application writes only the marked live response field, sends its form once and never returns its text", async () => {
   fixture();
   const o = await observation();
-  const result = await applyCaptcha({ bridge, observation: o, request: request(o) });
-  expect(result).toEqual({ status: "applied" });
+  const result = await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) });
+  expect(result).toEqual({ status: "applied", submission: "navigated" });
   expect(JSON.stringify(result)).not.toContain(TOKEN);
   expect(JSON.stringify(result)).not.toContain(USER_AGENT);
   expect(page.sentTokens).toEqual([TOKEN]);
+  expect(page.submissions).toBe(1);
   expect(page.closed).toBe(true);
 });
 
-test("changed tab, document, origin, sitekey, widget and user agent refuse without leaking the artifact", async () => {
+test("hCaptcha solved under another user agent is applied under that agent, which is then removed", async () => {
+  fixture("hcaptcha_standard");
+  const o = await observation();
+  const result = await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) });
+  expect(result).toEqual({ status: "applied", submission: "navigated" });
+  expect(page.userAgents).toEqual([USER_AGENT, ""]);
+  expect(page.userAgent).toBe(BROWSER_USER_AGENT);
+  expect(page.submissions).toBe(1);
+  expect(JSON.stringify(result)).not.toContain(USER_AGENT);
+  expect(JSON.stringify(result)).not.toContain(TOKEN);
+});
+
+for (const kind of ["turnstile", "hcaptcha_standard", "recaptcha_v2", "recaptcha_v3"] as const) {
+  test(`${kind}: the provider's user agent is set before application and restored after it`, async () => {
+    fixture(kind);
+    const o = await observation();
+    expect(await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) })).toMatchObject({
+      status: "applied",
+    });
+    expect(page.userAgents).toEqual([USER_AGENT, ""]);
+    const set = page.calls.findIndex((c) => c.method === "Network.setUserAgentOverride");
+    const written = page.calls.findIndex((c) => JSON.stringify(c.params.arguments ?? []).includes(TOKEN));
+    expect(set).toBeGreaterThan(-1);
+    expect(set).toBeLessThan(written);
+    expect(page.submissions).toBe(1);
+  });
+}
+
+test("without a provider user agent the browser's identity is left alone", async () => {
+  fixture("hcaptcha_standard");
+  const o = await observation();
+  const result = await applyCaptcha({
+    bridge,
+    timing: TIMING,
+    observation: o,
+    request: request(o, { userAgent: undefined }),
+  });
+  expect(result).toEqual({ status: "applied", submission: "navigated" });
+  expect(page.userAgents).toEqual([]);
+});
+
+test("a user agent the browser won't take refuses before the artifact is written, and is still restored", async () => {
+  fixture("hcaptcha_standard");
+  const o = await observation();
+  page.ignoresOverride = true;
+  const result = await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) });
+  expect(result).toEqual({ status: "refused", reason: "user_agent" });
+  expect(page.sentTokens).toEqual([]);
+  expect(page.submissions).toBe(0);
+  expect(page.userAgents).toEqual([USER_AGENT, ""]);
+});
+
+test("a form a person must send is refused before the user agent changes or the artifact is written", async () => {
+  for (const kind of ["hcaptcha_standard", "recaptcha_v3"] as const) {
+    fixture(kind);
+    const o = await observation();
+    page.sendable = false;
+    expect(await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) })).toEqual({
+      status: "refused",
+      reason: "form",
+    });
+    expect(page.sentTokens).toEqual([]);
+    expect(page.submissions).toBe(0);
+    expect(page.userAgents).toEqual([]);
+    page = new CaptchaPage("ws://127.0.0.1:9222/devtools/page/tab-1");
+    frames[0] = { id: "top", loaderId: "document-1", url: PAGE };
+  }
+});
+
+describe("which forms the runner may send", () => {
+  const sendable = new Function(`return ${SENDABLE}`)() as (form: unknown) => { submitter: unknown } | null;
+  const form = (label: string) => {
+    const button = {
+      tagName: "BUTTON",
+      type: "submit",
+      disabled: false,
+      value: "",
+      textContent: label,
+      getAttribute: () => null,
+    };
+    const field = { tagName: "INPUT", type: "text", disabled: false, getAttribute: () => null };
+    return { tagName: "FORM", isConnected: true, elements: [field, button] };
+  };
+
+  test("a form whose button pays, buys or deletes is left to a person, in any of the app's languages", () => {
+    for (const label of [
+      "Pay now",
+      "Pagar",
+      "Finalizar compra",
+      "Excluir conta",
+      "Apagar",
+      "Eliminar cuenta",
+      "Borrar",
+      "Bezahlen",
+      "Kaufen",
+      "Löschen",
+      "Payer",
+      "Acheter",
+      "Supprimer",
+      "Acquista",
+      "Fazer pedido",
+      "Hacer pedido",
+      "Deletar conta",
+      "Cancelar assinatura",
+      "Kündigen",
+      "Jetzt zahlen",
+      "Faire un don",
+      "Contratar",
+    ]) {
+      expect(sendable(form(label))).toBeNull();
+    }
+  });
+
+  test("an ordinary form is sent", () => {
+    for (const label of ["Send", "Enviar", "Entrar", "Continuar", "Absenden", "Envoyer", "Sign in", "Next page"]) {
+      expect(sendable(form(label))).not.toBeNull();
+    }
+  });
+});
+
+describe("the target's answer to the one submission", () => {
+  test("a new document that arrives after a few reads is waited for, without sending again", async () => {
+    fixture("hcaptcha_standard");
+    const o = await observation();
+    page.answerAfter = 5;
+    expect(await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) })).toEqual({
+      status: "applied",
+      submission: "navigated",
+    });
+    expect(page.reads).toBeGreaterThanOrEqual(5);
+    expect(page.submissions).toBe(1);
+  });
+
+  test("a field the page empties or replaces without a new document is a changed page", async () => {
+    fixture("hcaptcha_standard");
+    const o = await observation();
+    page.answer = "change";
+    page.answerAfter = 3;
+    expect(await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) })).toEqual({
+      status: "applied",
+      submission: "changed",
+    });
+    expect(page.submissions).toBe(1);
+  });
+
+  test("no answer within the bounded wait is unchanged: the old widget is not read as a rejection", async () => {
+    fixture("hcaptcha_standard");
+    const o = await observation();
+    page.answer = "none";
+    const started = Date.now();
+    expect(await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) })).toEqual({
+      status: "applied",
+      submission: "unchanged",
+    });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(page.submissions).toBe(1);
+    expect(page.userAgents).toEqual([USER_AGENT, ""]);
+  });
+});
+
+test("changed tab, document, origin, sitekey and widget refuse without leaking the artifact", async () => {
   const cases: { reason: "document" | "origin" | "sitekey" | "widget"; change: (o: CaptchaObservation) => void }[] = [
     {
       reason: "document",
@@ -325,24 +529,20 @@ test("changed tab, document, origin, sitekey, widget and user agent refuse witho
     fixture();
     const o = await observation();
     c.change(o);
-    expect(await applyCaptcha({ bridge, observation: o, request: request(o) })).toEqual({
+    expect(await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) })).toEqual({
       status: "stale",
       reason: c.reason,
     });
   }
-  fixture();
-  const o = await observation();
-  expect(await applyCaptcha({ bridge, observation: o, request: request(o, { userAgent: "different-agent" }) })).toEqual(
-    { status: "refused", reason: "user_agent" },
-  );
 });
 
 test("reCAPTCHA v3 supplies its artifact to the action-bound submit handler, not an isolated-world write", async () => {
   fixture("recaptcha_v3");
   const o = await observation();
-  const result = await applyCaptcha({ bridge, observation: o, request: request(o) });
-  expect(result).toEqual({ status: "applied" });
+  const result = await applyCaptcha({ bridge, timing: TIMING, observation: o, request: request(o) });
+  expect(result).toEqual({ status: "applied", submission: "navigated" });
   expect(JSON.stringify(result)).not.toContain(TOKEN);
+  expect(page.submissions).toBe(1);
   const [expression, args] = page.sentTokens;
   expect(String(expression)).toContain("key !== sitekey || options.action !== action");
   expect(JSON.stringify(args)).toContain(TOKEN);

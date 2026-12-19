@@ -147,10 +147,10 @@ export function captchaRoutes(deps: AppDeps) {
                 runner && row.machineId
                   ? runner.apply(row, scope, artifact)
                   : Promise.resolve({ status: "refused" as const, error: "browser_unavailable" }),
-              verify: (row) =>
+              verify: (row, applied) =>
                 runner && row.machineId
-                  ? runner.verify(row, scope)
-                  : Promise.resolve({ status: "rejected" as const, error: "browser_unavailable" }),
+                  ? runner.verify(row, scope, applied)
+                  : Promise.resolve({ status: "manual_required" as const, error: "browser_unavailable" }),
             },
             orgId,
             attempt.id,

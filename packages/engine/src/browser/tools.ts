@@ -1563,7 +1563,7 @@ export function createBrowserToolSource(
         solvers: registry?.solvers ?? {},
         providerOrder: registry?.providerOrder ?? (() => []),
         apply: async () => ({ status: "refused", error: "worker_only" }),
-        verify: async () => ({ status: "rejected", error: "worker_only" }),
+        verify: async () => ({ status: "manual_required", error: "worker_only" }),
       },
       {
         orgId: input.orgId,

@@ -318,6 +318,52 @@ describe("CAPTCHA lifecycle", () => {
     expect(await ledger(org.id)).toEqual({ spent: 700_000, reserved: 0 });
   });
 
+  test("a browser refusal is not a target rejection and skips verification", async () => {
+    const { org, agent } = await tenant();
+    const fake = solver("primary");
+    const attempt = await createCaptchaAttempt(deps(fake.implementation), request(org, agent));
+    let verified = false;
+    const refused = await advanceCaptchaAttempt(
+      deps(fake.implementation, {
+        apply: async () => ({ status: "refused", error: "user_agent" }),
+        verify: async () => {
+          verified = true;
+          return { status: "rejected" };
+        },
+      }),
+      org.id,
+      attempt.id,
+    );
+    expect(refused.state).toBe("manual_required");
+    expect(refused.errorClass).toBe("user_agent");
+    expect(refused.appliedAt).toBeNull();
+    expect(verified).toBe(false);
+    expect(fake.calls).toEqual(["submit"]);
+    expect(await ledger(org.id)).toEqual({ spent: 700_000, reserved: 0 });
+  });
+
+  test("verification receives what the one submission led to", async () => {
+    const { org, agent } = await tenant();
+    const fake = solver("primary");
+    const second = await createCaptchaAttempt(deps(fake.implementation), request(org, agent));
+    const seen: unknown[] = [];
+    const unclear = await advanceCaptchaAttempt(
+      deps(fake.implementation, {
+        apply: async () => ({ status: "applied", submission: "unchanged" }),
+        verify: async (_row, applied) => {
+          seen.push(applied);
+          return { status: "manual_required", error: "verification_unclear" };
+        },
+      }),
+      org.id,
+      second.id,
+    );
+    expect(seen).toEqual([{ status: "applied", submission: "unchanged" }]);
+    expect(unclear.state).toBe("manual_required");
+    expect(unclear.appliedAt).not.toBeNull();
+    expect(fake.calls).toEqual(["submit"]);
+  });
+
   test("v3 requires actual target score at or above its action policy", async () => {
     const { org, agent } = await tenant();
     const fake = solver("primary");

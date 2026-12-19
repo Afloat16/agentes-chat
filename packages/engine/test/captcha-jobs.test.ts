@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { CaptchaSolver } from "@agenteschat/adapters";
 import { type Database, eq, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
+import type { CaptchaAttemptRow } from "../src/browser/captcha";
 import {
   type CaptchaJobDeps,
   captchaResultText,
@@ -71,19 +72,34 @@ afterEach(async () => {
   await close();
 });
 
-function deps(solver: CaptchaSolver, reports: string[] = []): CaptchaJobDeps {
+type Browser = { apply: Record<string, unknown>; detect: Record<string, unknown>; calls: string[] };
+const browser = (apply: Record<string, unknown>, detect: Record<string, unknown> = { status: "none" }): Browser => ({
+  apply,
+  detect,
+  calls: [],
+});
+
+function deps(
+  solver: CaptchaSolver,
+  reports: string[] = [],
+  page: Browser = browser({ status: "applied", submission: "navigated" }, { status: "cleared" }),
+): CaptchaJobDeps {
   return {
     db,
     solvers: { ninetile: solver },
     providerOrder: () => ["ninetile"],
     hub: {
       call: async (_machineId: string, request: { op: string }) => {
-        if (request.op === "browser.captcha.apply") return { status: "applied" };
-        if (request.op === "browser.captcha.detect") return { status: "cleared" };
+        page.calls.push(request.op);
+        if (request.op === "browser.captcha.apply") return page.apply;
+        if (request.op === "browser.captcha.detect") return page.detect;
         return { success: true, data: { url: "https://example.com/done" } };
       },
     } as never,
-    freshRead: async () => ({ url: "https://example.com/done" }),
+    freshRead: async () => {
+      page.calls.push("fresh_read");
+      return { url: "https://example.com/done" };
+    },
     report: async (_provider, id, outcome) => {
       reports.push(`${id}:${outcome}`);
     },
@@ -99,7 +115,7 @@ const solved: CaptchaSolver = {
   poll: async () => ({
     status: "solved",
     providerAttemptId: "provider-job",
-    artifact: { token: "P1_ephemeral-test-token", userAgent: "Mozilla/test" },
+    artifact: { token: "P1_ephemeral-test-token", userAgent: "Mozilla/5.0 (FakeProviderSolver; fixture)" },
     chargedNanoUsd: 700_000,
   }),
   cancel: async () => ({ status: "cancelled" }),
@@ -124,6 +140,163 @@ test("a known unknown submission reconciles by provider id, without another paid
   expect(month?.spentNanoUsd).toBe(700_000);
   expect(month?.reservedNanoUsd).toBe(0);
   expect(reports).toEqual(["provider-job:accepted"]);
+});
+
+async function currentAttempt() {
+  const [row] = await db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.id, attemptId));
+  return row;
+}
+describe("application and verification of a solved artifact", () => {
+  /** The same site's challenge, in the document the target answered with. */
+  const again = {
+    kind: "hcaptcha_standard",
+    origin: "https://example.com",
+    sitekey: "public-sitekey",
+    widget: { id: "fresh", fingerprint: "fresh" },
+  };
+  const cases: {
+    name: string;
+    page: Browser;
+    state: CaptchaAttemptRow["state"];
+    errorClass: string | null;
+    feedback: string;
+    calls: string[];
+  }[] = [
+    {
+      name: "a target that answers with a page without the challenge accepts it",
+      page: browser({ status: "applied", submission: "navigated" }, { status: "none" }),
+      state: "accepted",
+      errorClass: null,
+      feedback: "accepted",
+      calls: ["browser.captcha.apply", "browser.captcha.detect", "fresh_read"],
+    },
+    {
+      name: "a target that answers with the challenge again rejects it",
+      page: browser({ status: "applied", submission: "navigated" }, { status: "detected", descriptor: again }),
+      state: "rejected",
+      errorClass: "challenge_remains",
+      feedback: "rejected",
+      calls: ["browser.captcha.apply", "browser.captcha.detect"],
+    },
+    {
+      name: "a page changed in place that still shows the challenge is unclear: the old widget may just be reset",
+      page: browser({ status: "applied", submission: "changed" }, { status: "detected", descriptor: again }),
+      state: "manual_required",
+      errorClass: "verification_unclear",
+      feedback: "unknown",
+      calls: ["browser.captcha.apply", "browser.captcha.detect"],
+    },
+    {
+      name: "a new document with another site's challenge is unclear, not this target's rejection",
+      page: browser(
+        { status: "applied", submission: "navigated" },
+        { status: "detected", descriptor: { ...again, origin: "https://login.example.net", sitekey: "other-sitekey" } },
+      ),
+      state: "manual_required",
+      errorClass: "verification_unclear",
+      feedback: "unknown",
+      calls: ["browser.captcha.apply", "browser.captcha.detect"],
+    },
+    {
+      name: "a target that hasn't answered within the wait stays with a person, never read again as rejected",
+      page: browser({ status: "applied", submission: "unchanged" }, { status: "detected" }),
+      state: "manual_required",
+      errorClass: "verification_unclear",
+      feedback: "unknown",
+      calls: ["browser.captcha.apply"],
+    },
+    {
+      name: "a runner that reports no submission is unclear, not accepted",
+      page: browser({ status: "applied" }, { status: "none" }),
+      state: "manual_required",
+      errorClass: "verification_unclear",
+      feedback: "unknown",
+      calls: ["browser.captcha.apply"],
+    },
+    {
+      name: "an answer the fresh read can't classify stays with a person",
+      page: browser({ status: "applied", submission: "navigated" }, { status: "unsupported", kind: "unknown" }),
+      state: "manual_required",
+      errorClass: "verification_unclear",
+      feedback: "unknown",
+      calls: ["browser.captcha.apply", "browser.captcha.detect"],
+    },
+    {
+      name: "a browser that won't take the provider's user agent is the runner's failure, not the target's rejection",
+      page: browser({ status: "refused", reason: "user_agent" }),
+      state: "manual_required",
+      errorClass: "user_agent",
+      feedback: "error",
+      calls: ["browser.captcha.apply"],
+    },
+    {
+      name: "a form a person must send leaves the artifact unused",
+      page: browser({ status: "refused", reason: "form" }),
+      state: "manual_required",
+      errorClass: "form",
+      feedback: "unused",
+      calls: ["browser.captcha.apply"],
+    },
+    {
+      name: "a page that changed before application leaves the artifact unused",
+      page: browser({ status: "stale", reason: "document" }),
+      state: "stale",
+      errorClass: "document",
+      feedback: "unused",
+      calls: ["browser.captcha.apply"],
+    },
+  ];
+  for (const c of cases) {
+    test(c.name, async () => {
+      let submissions = 0;
+      let polls = 0;
+      const solver: CaptchaSolver = {
+        ...solved,
+        submit: async () => {
+          submissions++;
+          throw new Error("must not submit again");
+        },
+        poll: async (id) => {
+          polls++;
+          return solved.poll(id);
+        },
+      };
+      const reports: string[] = [];
+      await runCaptchaJob(deps(solver, reports, c.page), attemptId, orgId);
+      const row = await currentAttempt();
+      expect(row?.state).toBe(c.state);
+      expect(row?.errorClass).toBe(c.errorClass);
+      expect(reports).toEqual([`provider-job:${c.feedback}`]);
+      expect(c.page.calls).toEqual(c.calls);
+      expect(submissions).toBe(0);
+      expect(polls).toBe(1);
+      expect(row?.actualNanoUsd).toBe(700_000);
+      const rows = await db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.orgId, orgId));
+      expect(rows).toHaveLength(1);
+      const text = JSON.stringify([row, captchaResultText(row as never)]);
+      expect(text).not.toContain("P1_ephemeral-test-token");
+      expect(text).not.toContain("FakeProviderSolver");
+
+      // Running the finished attempt's job again neither applies, sends nor reports a second time.
+      await runCaptchaJob(deps(solver, reports, c.page), attemptId, orgId);
+      expect(c.page.calls).toEqual(c.calls);
+      expect(reports).toHaveLength(1);
+    });
+  }
+
+  test("each outcome tells the agent what happened without claiming the target rejected a browser failure", () => {
+    const row = (patch: Record<string, unknown>) =>
+      captchaResultText({ origin: "https://example.com", providerAttemptId: "provider-job", ...patch } as never)
+        .content;
+    expect(row({ state: "manual_required", errorClass: "user_agent", appliedAt: null })).toContain(
+      "nothing was sent to the site",
+    );
+    expect(row({ state: "manual_required", errorClass: "form", appliedAt: null })).toContain("a person sends");
+    expect(row({ state: "manual_required", errorClass: "verification_unclear", appliedAt: new Date() })).toContain(
+      "It was not sent again",
+    );
+    expect(row({ state: "rejected", errorClass: "challenge_remains" })).toContain("did not accept");
+  });
 });
 
 test("an unknown provider id with no recoverable artifact remains a manual, sanitized result", () => {

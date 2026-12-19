@@ -159,15 +159,50 @@ const DISCOVER_SCRIPT = String.raw`(() => {
   .replace("__V3_SITEKEYS__", `(${V3_SITEKEYS})()`)
   .replace("__V3_ACTION__", `(${V3_ACTION})()`);
 
-const WRITE_RESPONSE = `function(token) {
+/**
+ * The submit control of a form the runner may send for the agent: its one submit control, or none, and nothing that
+ * would move money or take a payment card. Null means a person sends it (several ways to send it, a disabled control,
+ * a payment, purchase or deletion), so no click the agent didn't plan for happens on its behalf.
+ */
+export const SENDABLE = String.raw`(form) => {
+  if (!form || !form.isConnected || form.tagName !== 'FORM') return null;
+  const controls = [...form.elements];
+  const submits = controls.filter((e) => (e.tagName === 'BUTTON' || e.tagName === 'INPUT') && (e.type === 'submit' || e.type === 'image'));
+  if (submits.length > 1 || submits.some((e) => e.disabled)) return null;
+  if (controls.some((e) => /(^|\s)cc-/.test(e.getAttribute('autocomplete') || ''))) return null;
+  const s = submits[0];
+  const label = s ? [s.value, s.textContent, s.getAttribute('aria-label'), s.getAttribute('formaction')].join(' ') : '';
+  if (/(^|[^\p{L}])(pay|purchase|buy|order|checkout|donat|delete|remove|transfer|subscri|pag(ar|amento|ue|o|are|a)(?!\p{L})|compr|finaliz|encomend|exclu|apag|remov|doa(r|ção|cao)|suscrib|elimin|borr|don(ar|ner|a)(?!\p{L})|achet|command|supprim|abonn|bezahl|kauf|bestell|lösch|losch|entfern|spend|überweis|acquist|ordin|cancel|pedid|delet|kündig|kundig|assin|contrat|zahl|don(?!\p{L}))/iu.test(label)) return null;
+  return { submitter: s || null };
+}`;
+
+/** Whether the response field's own form may be sent: checked before the user agent changes or the artifact is written. */
+const FIELD_SENDABLE = `function() {
+  return !!this && this.isConnected && !!(${SENDABLE})(this.form);
+}`;
+
+/** Writes the artifact, then sends the field's own form once, as its submit control would. */
+const WRITE_AND_SUBMIT = `function(token) {
   if (!this || !/^(TEXTAREA|INPUT)$/.test(this.tagName) || !this.isConnected) return false;
   const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
   setter.call(this, token);
   this.dispatchEvent(new Event('input', { bubbles: true }));
   this.dispatchEvent(new Event('change', { bubbles: true }));
-  return this.isConnected && this.value === token;
+  if (!this.isConnected || this.value !== token) return false;
+  const send = (${SENDABLE})(this.form);
+  if (!send) return false;
+  if (send.submitter) this.form.requestSubmit(send.submitter);
+  else this.form.requestSubmit();
+  return true;
 }`;
+
+/** A field the target emptied or replaced, or a form it removed: the page answered without a new document. */
+const ANSWERED = `function() {
+  return !this.isConnected || (/^(TEXTAREA|INPUT)$/.test(this.tagName) && this.value === '');
+}`;
+
+const V3_SENDABLE = `document.forms.length === 1 && !!(${SENDABLE})(document.forms[0])`;
 
 /** The main-world call returns before the site's async submit handler consumes the artifact. It is restored at once. */
 const APPLY_V3 = `function(sitekey, action, token) {
@@ -179,7 +214,10 @@ const APPLY_V3 = `function(sitekey, action, token) {
       return Promise.resolve(token);
     };
     if (document.forms.length !== 1) return false;
-    document.forms[0].requestSubmit();
+    const send = (${SENDABLE})(document.forms[0]);
+    if (!send) return false;
+    if (send.submitter) document.forms[0].requestSubmit(send.submitter);
+    else document.forms[0].requestSubmit();
     return true;
   } catch {
     return false;
@@ -418,15 +456,72 @@ async function userAgentMatches(page: Cdp, frameId: string, expected?: string): 
   return main && isObject(isolated.result) && isolated.result.value === expected;
 }
 
-/** Refills a visible widget's field, or supplies v3 to its bound submit handler. No artifact reaches the result. */
+/** How long the target gets to answer the one submission, and to finish loading a new document it sends. */
+export interface CaptchaTiming {
+  answerMs: number;
+  settleMs: number;
+  pollMs: number;
+}
+const TIMING: CaptchaTiming = { answerMs: 10_000, settleMs: 1_500, pollMs: 250 };
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const RESTORE_MS = 3_000;
+
+/**
+ * What the target did with the submission, read until it answers or `answerMs` runs out: a new top document
+ * (`navigated`, read once it has loaded and its widgets had `settleMs` to render), the field emptied or the form gone
+ * from the same document (`changed`), or nothing yet (`unchanged`). The old widget is never read as the answer.
+ */
+async function targetAnswer(
+  page: Cdp,
+  documentLoaderId: string,
+  watched: string | null,
+  timing: CaptchaTiming,
+): Promise<NonNullable<MachineReplies["browser.captcha.apply"]["submission"]>> {
+  const end = Date.now() + timing.answerMs;
+  while (Date.now() < end) {
+    await pause(timing.pollMs);
+    const top = flatten(await page.call("Page.getFrameTree").catch(() => null))[0];
+    if (top && top.loaderId !== documentLoaderId) {
+      while (Date.now() < end) {
+        const ready = await page
+          .call("Runtime.evaluate", { expression: "document.readyState", returnByValue: true })
+          .catch(() => null);
+        if (isObject(ready?.result) && ready.result.value === "complete") break;
+        await pause(timing.pollMs);
+      }
+      await pause(timing.settleMs);
+      return "navigated";
+    }
+    if (!watched) continue;
+    const read = await page
+      .call("Runtime.callFunctionOn", { objectId: watched, functionDeclaration: ANSWERED, returnByValue: true })
+      .catch(() => null);
+    if (isObject(read?.result) && read.result.value === true) {
+      await pause(timing.settleMs);
+      return "changed";
+    }
+  }
+  return "unchanged";
+}
+
+/**
+ * Puts the artifact into the widget's one form and sends that form once, under the provider's user agent when it gave
+ * one, then waits for the target's answer. A form a person must send is refused before anything is written. No
+ * artifact or user agent reaches the result.
+ */
 export async function applyCaptcha(o: {
   bridge: CaptchaBridge;
   observation: CaptchaObservation;
   request: BrowserCaptchaApplyRequest;
   signal?: AbortSignal;
+  timing?: CaptchaTiming;
 }): Promise<MachineReplies["browser.captcha.apply"]> {
-  const timeout = AbortSignal.timeout(BRIDGE_MS);
+  const timing = o.timing ?? TIMING;
+  const timeout = AbortSignal.timeout(BRIDGE_MS + timing.answerMs + timing.settleMs);
   let page: Cdp | null = null;
+  let overridden = false;
+  let sent = false;
   try {
     const endpoint = o.bridge.open(o.observation.targetId, o.signal ? AbortSignal.any([o.signal, timeout]) : timeout);
     page = await openCdp(endpoint.wsUrl, endpoint.connect, endpoint.signal ?? timeout);
@@ -470,16 +565,29 @@ export async function applyCaptcha(o: {
     ) {
       return { status: "stale", reason: "widget" };
     }
-    if (d.kind === "recaptcha_v3" && o.request.userAgent) {
+    const sendable =
+      d.kind === "recaptcha_v3"
+        ? await page.call("Runtime.evaluate", { expression: V3_SENDABLE, returnByValue: true })
+        : await page.call("Runtime.callFunctionOn", {
+            objectId: c.response?.objectId,
+            functionDeclaration: FIELD_SENDABLE,
+            returnByValue: true,
+          });
+    if (!isObject(sendable.result) || sendable.result.value !== true) return { status: "refused", reason: "form" };
+    if (o.request.userAgent) {
+      overridden = true;
       await page.call("Network.setUserAgentOverride", { userAgent: o.request.userAgent });
     }
     if (!(await userAgentMatches(page, top.id, o.request.userAgent))) {
       return { status: "refused", reason: "user_agent" };
     }
+    let watched: string | null;
     if (d.kind === "recaptcha_v3") {
       const api = await page.call("Runtime.evaluate", { expression: "window.grecaptcha", returnByValue: false });
       const apiId = isObject(api.result) && typeof api.result.objectId === "string" ? api.result.objectId : null;
       if (!apiId) return { status: "refused", reason: "widget" };
+      const form = await page.call("Runtime.evaluate", { expression: "document.forms[0]", returnByValue: false });
+      watched = isObject(form.result) && typeof form.result.objectId === "string" ? form.result.objectId : null;
       const written = await page.call("Runtime.callFunctionOn", {
         objectId: apiId,
         functionDeclaration: APPLY_V3,
@@ -487,25 +595,31 @@ export async function applyCaptcha(o: {
         returnByValue: true,
         userGesture: false,
       });
-      return isObject(written.result) && written.result.value === true
-        ? { status: "applied" }
-        : { status: "refused", reason: "widget" };
+      sent = isObject(written.result) && written.result.value === true;
+    } else {
+      watched = c.response?.objectId ?? null;
+      const written = await page.call("Runtime.callFunctionOn", {
+        objectId: watched,
+        functionDeclaration: WRITE_AND_SUBMIT,
+        arguments: [{ value: o.request.token }],
+        returnByValue: true,
+        userGesture: false,
+      });
+      sent = isObject(written.result) && written.result.value === true;
     }
-    if (!c.response?.objectId) return { status: "refused", reason: "widget" };
-    const written = await page.call("Runtime.callFunctionOn", {
-      objectId: c.response.objectId,
-      functionDeclaration: WRITE_RESPONSE,
-      arguments: [{ value: o.request.token }],
-      returnByValue: true,
-      userGesture: false,
-    });
-    if (isObject(written.result) && written.result.value === true) return { status: "applied" };
-    return { status: "refused", reason: "widget" };
+    if (!sent) return { status: "refused", reason: "widget" };
+    return { status: "applied", submission: await targetAnswer(page, top.loaderId, watched, timing) };
   } catch {
-    return { status: "refused", reason: "unavailable" };
+    // Once the form went, the target has the artifact: what it did with it is unknown, never a refusal.
+    return sent ? { status: "applied", submission: "unchanged" } : { status: "refused", reason: "unavailable" };
   } finally {
-    if (page && o.observation.descriptor.kind === "recaptcha_v3" && o.request.userAgent) {
-      await page.call("Network.setUserAgentOverride", { userAgent: "" }).catch(() => {});
+    // An empty override drops this connection's own; the tab's other DevTools clients keep theirs.
+    // Bounded: a browser that stopped answering must not hold the runner; closing the socket drops the override too.
+    if (page && overridden) {
+      await Promise.race([
+        page.call("Network.setUserAgentOverride", { userAgent: "" }, undefined, true).catch(() => {}),
+        pause(RESTORE_MS),
+      ]);
     }
     page?.close();
   }

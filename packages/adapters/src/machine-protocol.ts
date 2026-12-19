@@ -4499,9 +4499,14 @@ export interface MachineReplies {
   "browser.captcha.detect":
     | { status: "detected"; descriptor: BrowserCaptchaDescriptor }
     | { status: "none" | "cleared" | "unsupported" | "ambiguous"; kind?: BrowserCaptchaKind | "unknown" };
-  /** Protocol 114: an application reports no token or user-agent text, and a refusal leaves the attempt retryable. */
+  /**
+   * Protocol 114: an application reports no token or user-agent text. `applied`: the widget's one form was sent once,
+   * and `submission` says what the target did within the runner's wait (absent from runners that sent nothing).
+   * `refused` with `form`: the form is one a person sends, and nothing was written.
+   */
   "browser.captcha.apply": {
     status: "applied" | "stale" | "refused";
+    submission?: "navigated" | "changed" | "unchanged";
     reason?:
       | "expired"
       | "duplicate"
@@ -4513,6 +4518,7 @@ export interface MachineReplies {
       | "sitekey"
       | "widget"
       | "user_agent"
+      | "form"
       | "unavailable";
   };
   /** `started`: it wasn't running (a fresh desktop: whatever the agent saw on it before is gone). */
