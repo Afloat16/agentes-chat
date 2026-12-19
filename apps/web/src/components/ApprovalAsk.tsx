@@ -52,6 +52,7 @@ import { useTranslation } from "react-i18next";
 import { AppLink } from "@/chat/AppLink";
 import { AheadLine, ApprovalGroupMore, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { hasOwnMark } from "@/components/ConnectorIcon";
+import { DetailsLink } from "@/components/details-link";
 import { useOrg } from "@/components/org-context";
 import { inlineWords, Markdown } from "@/lib/markdown";
 import { softBreaks } from "@/lib/soft-breaks";
@@ -176,6 +177,8 @@ export function ApprovalAsk({
   members,
   who,
   tail,
+  neutral,
+  origin,
   summary = false,
 }: {
   approval: Approval;
@@ -185,6 +188,10 @@ export function ApprovalAsk({
   who?: ReactNode;
   /** After the fuse at the footer's end (the notifications' Remind me later and Done). */
   tail?: ReactNode;
+  /** A docked request from outside the loaded messages. Its link returns to the original card. */
+  origin?: ReactNode;
+  /** I may decide it, but the agent asked someone else. */
+  neutral?: boolean;
   /** One of a summary's cards: the line over them says what they are, so it has no header and no asking line. */
   summary?: boolean;
 }) {
@@ -200,7 +207,9 @@ export function ApprovalAsk({
   const ownerName = useOwnerName(approval, agent, members);
   const waits = approvalWaitsFor(approval, ownerName);
   const glance = useApprovalGlance(approval);
+  if (!pending && origin) return null;
   if (!pending) return <ApprovalDecided approval={approval} agent={agent} members={members} summary={summary} />;
+  const item = { kind: "approval" as const, id: approval.id };
   const details = <ApprovalDetails approval={approval} glance={glance} why={why} members={members} face={!summary} />;
   return (
     <RequestCard
@@ -213,14 +222,35 @@ export function ApprovalAsk({
       mine={approval.canDecide}
       waitingFor={waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
       heading={{
-        title: glance.title,
+        title: origin ? (
+          <DetailsLink className="wait-review__open" item={item} aria-haspopup="dialog">
+            {glance.title}
+          </DetailsLink>
+        ) : (
+          glance.title
+        ),
         where: glance.card.card ?? undefined,
         mark: glance.card.marked ? <ConnectorMark approval={approval} /> : undefined,
       }}
       // The reason expands in place; its one warning is in the details and on the approve button's tip.
       lead={summary ? undefined : (why ?? undefined)}
       headless={summary}
-      details={details}
+      elsewhere={
+        origin
+          ? {
+              neutral,
+              links: (
+                <div className="wait-review__links">
+                  <DetailsLink className="rq__more" item={item} aria-haspopup="dialog">
+                    {t("approval.seeDetails")} <Icon name="chevronRight" size={14} />
+                  </DetailsLink>
+                  {origin}
+                </div>
+              ),
+            }
+          : undefined
+      }
+      details={origin ? undefined : details}
       body={<AheadLine approval={approval} className="ap-ask__ahead" />}
       actions={
         !approval.canDecide ? undefined : refusing ? (

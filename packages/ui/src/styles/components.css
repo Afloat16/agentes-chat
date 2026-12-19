@@ -331,7 +331,12 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
 .ac-titlecount > :not(:first-child) {
   flex: none;
 }
-.ac-iconline > :first-child {
+/* A call tile can have several marks before a name. All of them lead its first line. */
+.ac-call-tile__name > [role="img"] {
+  align-self: flex-start;
+}
+.ac-iconline > :first-child,
+.ac-call-tile__name > [role="img"] {
   flex: none;
   /* Browsers without the lh unit: the page's 22px line. */
   translate: 0 calc(11px - var(--cap-mid) - 50%);
@@ -339,7 +344,8 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
 /* Behind @supports, not a second `translate` in the rule: a declaration holding var() parses even where lh is
    unknown, so it would replace the fallback there and then compute to none. */
 @supports (top: 1lh) {
-  .ac-iconline > :first-child {
+  .ac-iconline > :first-child,
+  .ac-call-tile__name > [role="img"] {
     translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
   }
 }
@@ -9276,9 +9282,10 @@ article.ac-msg[data-bubble-face]:not(:has(> .ac-msg__bubble-time)) {
   font-size: var(--text-xs);
   line-height: 1;
 }
-/* The face's badge hangs 4 past its corner (`.ac-avatar__badge`), past a bubble's foot: the row holds it in its plate,
-   since a long list skips painting what leaves a row off screen (`content-visibility`), which cut it. */
-article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
+/* The badge hangs 4 past the face, beside the last bubble or on a byline waiting for its card.
+   Keep it inside the row so content-visibility never clips it. The list gives the extra padding back. */
+article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]),
+article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child > .ac-msg__avatar) {
   --msg-block-end: max(var(--msg-block), var(--space-1));
 }
 /* The face is absolute. Its empty anchor follows the last bubble without adding a gap before the reactions. */

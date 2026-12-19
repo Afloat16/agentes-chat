@@ -33,7 +33,7 @@ import { joinNames, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
 import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
-import { useContext, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -89,7 +89,7 @@ import {
   WHERE_MARK,
   WhereLine,
 } from "./asks";
-import { markName, parseInline, threadFaces } from "./logic";
+import { approvalAsksMe, markName, parseInline, threadFaces } from "./logic";
 import { useCardWell, useMessageCardCorners, useRhythm } from "./look";
 import { Spans } from "./MessageSpans";
 import { useRowDirectory, useRowMeId, useRowRoles } from "./row-data";
@@ -524,7 +524,15 @@ function ApprovalGroupItem({ approval: a, place }: { approval: Approval; place: 
  * addendum of 2026-12-14, the second round's decided card): its title, the agent's why, "Details", and how it ended in
  * the buttons' place (`AskResult` through `answer`); in Bolhas it stays the agent's bubble.
  */
-function ApprovalAsk({ approval: a }: { approval: Approval }) {
+export function ApprovalAsk({
+  approval: a,
+  origin,
+  neutral,
+}: {
+  approval: Approval;
+  origin?: ReactNode;
+  neutral?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const dir = useRowDirectory();
   const roles = useRowRoles();
@@ -552,7 +560,8 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
       kind="approval"
       agentId={a.agentId}
       waitsFor={answer ? null : a.canDecide ? "you" : owner ? t("ask.waitingFor", { name: owner }) : null}
-      mine={a.canDecide}
+      mine={approvalAsksMe(a, neutral)}
+      origin={origin}
       heading={{
         title,
         where: where.card,
