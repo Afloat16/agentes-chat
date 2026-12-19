@@ -1305,6 +1305,23 @@ export const SHOTS: Shot[] = [
     sheet: true,
   },
   {
+    area: "Shell",
+    screen: "You",
+    state: "With support chat and feedback",
+    world: "help",
+    route: "(app)/(main,sheet)/me/index.tsx",
+    path: "/me",
+  },
+  {
+    area: "Shell",
+    screen: "Send feedback",
+    state: "Blank",
+    world: "help",
+    route: "(app)/feedback.tsx",
+    path: "/feedback",
+    sheet: true,
+  },
+  {
     area: "Agents",
     screen: "Agent profile",
     state: "What she can use",
@@ -1628,7 +1645,7 @@ export const NOT_PICTURED: Record<string, string> = {
   "connect.tsx": "signs in to the server its link names, over the network",
   "(app)/(main,sheet)/section/[name].tsx": "the iPhone's section sheets: on Android the link lands under the sheets",
   "(app)/(main,sheet)/me/chat-wallpaper-photo.tsx": "a photo the person just picked from the phone",
-  "(app)/(main,sheet)/me/support-chat.tsx": "the support service's own page, where the server has one",
+  "(app)/support-chat.tsx": "the support service's own page, where the server has one",
   "(app)/(main,sheet)/coding/[sessionId]/terminal.tsx":
     "streams over the computer's socket, which the made-up workspace does not serve",
   "(app)/(main,sheet)/slide-text/[id].tsx":

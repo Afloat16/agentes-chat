@@ -2035,6 +2035,21 @@ export const WORLDS: Record<string, World> = {
   },
   stopped: { signedIn: true, state: stoppedReplies },
   team: { signedIn: true, state: team, prepare: teamApi, made: firstFile },
+  /** The team on a server with a support chat and the feedback form: Você's Help has all four rows. */
+  help: {
+    signedIn: true,
+    state: (state) => {
+      team(state);
+      state.authConfig = {
+        ...state.authConfig,
+        feedback: true,
+        supportChat: { url: "https://support.example.com", websiteToken: "made-up-token" },
+      };
+      return state;
+    },
+    prepare: teamApi,
+    made: firstFile,
+  },
   "daily-summary": { signedIn: true, state: dailySummary },
   "package-review": { signedIn: true, ...packageStory(bundle) },
   "package-large": { signedIn: true, ...packageStory(largerStudio) },

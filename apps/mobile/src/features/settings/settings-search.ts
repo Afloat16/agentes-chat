@@ -51,6 +51,9 @@ export interface SettingsReach {
   appIcon?: boolean;
   /** The server has an About page. */
   about?: boolean;
+  /** The server has a support chat (Contact us) and takes feedback (Send feedback): Você's Help sheets. */
+  contact?: boolean;
+  feedback?: boolean;
 }
 
 const ME = "mobile.me.title";
@@ -59,6 +62,7 @@ const ACCOUNT = "mobile.me.account.title";
 const SETTINGS = "settings.title";
 const ADVANCED = "settings.advanced";
 const WORDS = "mobile.settingsSearch.words";
+const HELP = "mobile.me.help";
 
 /** The person's own settings, in Você's order, with the rows Você shows only here and now. */
 function mine(reach: SettingsReach): SettingEntry[] {
@@ -219,6 +223,24 @@ function mine(reach: SettingsReach): SettingEntry[] {
       path: pref,
       href: "/me/about",
       words: `${WORDS}.about`,
+    },
+    reach.contact === true && {
+      id: "contact",
+      scope: "me",
+      icon: "comment",
+      label: "supportChat.open",
+      path: [ME, HELP],
+      href: "/support-chat",
+      words: `${WORDS}.contact`,
+    },
+    reach.feedback === true && {
+      id: "feedback",
+      scope: "me",
+      icon: "message",
+      label: "feedback.open",
+      path: [ME, HELP],
+      href: "/feedback",
+      words: `${WORDS}.feedback`,
     },
   ];
   return rows.filter((r): r is SettingEntry => r !== false);
