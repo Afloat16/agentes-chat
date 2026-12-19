@@ -22,6 +22,7 @@ import { canTalkTo, speakerOf } from "../audience";
 import { accountablePerson, runAuthorityById } from "../authority";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { getMembership } from "../organizations";
+import { holdPastedError } from "../pasted-errors";
 import { routineBriefOf } from "../routine-brief";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { dashboardRights, dashboardSeerSql, viewerOf } from "./access";
@@ -646,7 +647,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
   const updateWidget: ToolDefinition = {
     name: UPDATE_WIDGET_TOOL,
     description:
-      "Redo the widget this run keeps up to date, in place: its new `data` (one kind's shape, as this run's instructions say; every `note` one short sentence on one line, as long as this run's instructions allow for the widget's width; a chart's or ranking's unit, like \"runs per day\", goes once in its `unit`, never in each value or label), a one-line `summary` of what changed for its history, and the `sources` you read. Set `alert` (one sentence for the person) only when its alert condition is met. `title` is required on its first build (a short name of at most 40 characters, sentence case, in the person's language, no period at the end, never the ask itself) and allowed only then or when a person asked for a change, never over a title a person gave it; `prompt` only on a change. If you couldn't get the data, give `failed` with why, in the person's words, instead of `data`. Call it once; nothing goes to any chat.",
+      "Redo the widget this run keeps up to date, in place: its new `data` (one kind's shape, as this run's instructions say; every `note` one short sentence on one line, as long as this run's instructions allow for the widget's width; a chart's or ranking's unit, like \"runs per day\", goes once in its `unit`, never in each value or label), a one-line `summary` of what changed for its history, and the `sources` you read. Set `alert` (one sentence for the person) only when its alert condition is met. `title` is required on its first build (a short name of at most 40 characters, sentence case, in the person's language, no period at the end, never the ask itself) and allowed only then or when a person asked for a change, never over a title a person gave it; `prompt` only on a change. If you couldn't get the data, give `failed` instead of `data`: why, in the person's language and your own words (never a tool's error as-is), with the one step that fixes it. Call it once; nothing goes to any chat.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -667,6 +668,16 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
       if (!brief?.widget) return refusal("update_widget belongs to a widget's update run; there is none here.");
       if (input.data === undefined && input.failed === undefined) {
         return refusal("Give the widget's `data` (or `failed` with why you couldn't get it).");
+      }
+      if (input.failed !== undefined && !ctx.scriptDelivery) {
+        const held = await holdPastedError(
+          ctx.db,
+          { id: ctx.runId, orgId: ctx.orgId },
+          str(input.failed),
+          UPDATE_WIDGET_TOOL,
+          "Not saved yet: `failed` is what people read on the widget.",
+        );
+        if (held) return { content: held, data: { held: true } };
       }
       try {
         const view = await applyWidgetUpdate(depsOf(ctx), {

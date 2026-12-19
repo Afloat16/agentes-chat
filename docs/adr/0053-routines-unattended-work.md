@@ -506,3 +506,12 @@ or lasting access. The command itself remains available in the details.
 
 Giving a reason still cannot trigger an approval. The approval levels, saved rules, actions the computer refuses
 and execution of an approved command are unchanged.
+
+## Addendum 2026-12-19: a tool's error never reaches people as-is (§4)
+
+A tool's error is written for the agent, in English: what it may do next ("Nobody is behind this run…", "say so, and…"). A routine's run that failed a read and passed that error on in `hand_off` showed people an English line about "this run", with advice meant for the model, in a conversation held in another language. The same happened on a widget whose refresh run passed the error on as `update_widget`'s `failed`, which the widget shows.
+
+1. **Held once.** `hand_off`'s posted message (not a `wake_me` note, which is the agent's own) and `update_widget`'s `failed` are checked against the run's tool errors (`pasted-errors.ts`). One that repeats a sentence of one word for word (40 characters or more, ignoring case and spacing; a leading `Failed: ` ignored) is not posted. The tool answers with a nudge: say it in the people's own language and in your own words, with the real cause and the one step that fixes it. A proven script's delivery is code's and is not checked.
+2. **Once per run and tool.** A `context` step (`heldPastedError`) marks the hold. The next call goes through, so an agent that must quote an error's exact words (a failing command's output an engineer acts on) still can. The hold is separate from the untried hold (ADR 0109) and does not use the run's extra turn.
+3. **Said up front too.** Both tools' descriptions say it: something you couldn't do goes in your own words with the one step that fixes it, never a tool's error as-is.
+4. **Unchanged.** Server-written lines already carry a `bodyCode` the apps word in the reader's language; tool errors stay English and agent-facing.

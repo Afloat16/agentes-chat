@@ -374,6 +374,24 @@ describe("the refresh run", () => {
     expect((await historyOf(w.id)).map((h) => h.status)).toEqual(["failed", "failed", "ok"]);
   });
 
+  test("a tool's error passed on as-is is held once: the widget shows the agent's own words in the person's language", async () => {
+    const OWN = "Não tenho acesso ao relatório de vendas: peça a quem o vê para compartilhá-lo comigo.";
+    await setupWidgets((req) => {
+      const s = seen(req);
+      if (s.includes("Recorded:")) return { chunks: ["Ok."] };
+      if (s.includes("word for word"))
+        return { chunks: [], toolUses: [{ name: "update_widget", input: { failed: OWN } }] };
+      const error = /Give the widget's[^"]*/.exec(s)?.[0];
+      if (error) return { chunks: [], toolUses: [{ name: "update_widget", input: { failed: error } }] };
+      return { chunks: [], toolUses: [{ name: "update_widget", input: { summary: "?" } }] };
+    });
+    const b = await board();
+    const w = await shownWidget(b.id);
+    await refreshWidgetNow(dash(), f.owner.id, f.org.id, w.id);
+    await drainOutbox(f.db, f.handlers);
+    expect(await widgetOf(w.id)).toMatchObject({ status: "failed", failureCode: "agent_reported", failureDetail: OWN });
+  });
+
   test("a failed run says its coded reason in the widget's words", async () => {
     await setupWidgets(() => ({ chunks: ["Ok."] }));
     const b = await board();
