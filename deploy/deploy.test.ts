@@ -33,7 +33,7 @@ describe("deploy/deploy.sh", () => {
     GIT_COMMITTER_NAME: "test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
-  const commits = { first: "", second: "", third: "" };
+  const commits = { first: "", second: "", third: "", fourth: "" };
   let runs = 0;
 
   function git(cwd: string, ...args: string[]): string {
@@ -57,11 +57,21 @@ describe("deploy/deploy.sh", () => {
     copyFileSync(join(root, "deploy/deploy.sh"), join(work, "deploy/deploy.sh"));
     writeFileSync(join(work, "deploy/speech/Dockerfile"), "FROM scratch\n");
     writeFileSync(join(work, ".gitignore"), ".env\n");
+    const journal = join(work, "packages/db/migrations/meta/_journal.json");
+    mkdirSync(join(journal, ".."), { recursive: true });
+    const entries = (...whens: number[]) =>
+      JSON.stringify({ entries: whens.map((when, idx) => ({ idx, when, tag: `000${idx}_x` })) }, null, 2);
+    writeFileSync(journal, entries(1000));
     commits.first = commit(work, "first");
+    // The second version brings a migration.
+    writeFileSync(journal, entries(1000, 2000));
     commits.second = commit(work, "second");
     // A later version whose compose file has a service the versions before it don't have.
     writeFileSync(join(work, "services"), "postgres\nagentes\nnewcomer\nspeech\n");
     commits.third = commit(work, "third");
+    // A later version that changes the compose file.
+    writeFileSync(join(work, "docker-compose.yml"), "services: {}\n");
+    commits.fourth = commit(work, "fourth");
     git(work, "push", "--quiet", "origin", "HEAD:main");
 
     // `compose config` answers as for an .env with AGENTES_IMAGE=agentes:current and no backup profile, or with the
@@ -82,11 +92,17 @@ case "$*" in
 "image inspect --format {{index"*) cat "$state/speech-label" 2>/dev/null ;;
 "image inspect --format "*) id_of "$5" ;;
 "build "*" -") cat >"$state/dockerfile" && tag agentes:next sha256:versioned ;;
+"compose ps --quiet backup") [[ ! -f $state/backup-image ]] || echo c0ffee ;;
+"inspect --format {{.Image}} c0ffee") cat "$state/backup-image" ;;
+"inspect --format {{index .Config.Labels "*" c0ffee") echo h1 ;;
+"compose config --hash backup") echo "backup $(cat "$state/backup-hash" 2>/dev/null || echo h1)" ;;
+"build --quiet --tag agentes-backup:current deploy/backup") tag agentes-backup:current "$(cat "$state/backup-build" 2>/dev/null || echo sha256:backup)" ;;
 "build "*" deploy/speech") [[ ! -f $state/speech-fails ]] && echo "\${4#*=}" >"$state/speech-label" ;;
 "compose up --detach speech") [[ ! -f $state/speech-down ]] ;;
 "compose up --detach --wait "*) [[ ! -f $state/unhealthy ]] ;;
 "build "*) tag agentes:next sha256:new ;;
 "tag "*) tag "$3" "$(id_of "$2" || echo "$2")" ;;
+"compose exec -T postgres psql "*__drizzle_migrations*) cat "$state/applied" 2>/dev/null ;;
 "compose exec -T postgres psql "*)
   left=$(cat "$state/dumping")
   if ((left > 0)); then echo $((left - 1)) >"$state/dumping" && echo 1; fi ;;
@@ -98,7 +114,8 @@ esac
 
   /**
    * A server's checkout at `at` with this .env, where `agentes:current` is the image `sha256:old`, and the next
-   * `dumping` looks at the database find a dump running.
+   * `dumping` looks at the database find a dump running. Its database has recorded no migration unless the state's
+   * `applied` file says the newest one's `when`.
    */
   function server(at: string, env: string, dumping = 0) {
     runs += 1;
@@ -263,9 +280,7 @@ esac
   test("a dump in progress holds every table: the migration waits for it to end, and one that outlasts the wait stops the deploy", () => {
     const env = "AGENTES_IMAGE=agentes:current\nRUN_MIGRATIONS_ON_BOOT=false\n";
     const looks = (calls: string[]) =>
-      calls.flatMap((call) =>
-        call.startsWith("docker compose exec -T postgres psql") ? ["look"] : call.startsWith("sleep ") ? [call] : [],
-      );
+      calls.flatMap((call) => (call.includes("pg_stat_activity") ? ["look"] : call.startsWith("sleep ") ? [call] : []));
 
     const at = server(commits.first, env, 2);
     const { code, out, calls } = at.deploy([commits.second]);
@@ -281,6 +296,49 @@ esac
     expect(run.calls.filter((call) => call.includes(" migrate") || call.startsWith("docker tag"))).toEqual([]);
     expect(stuck.head()).toBe(commits.first);
   });
+
+  test("a version with no migration the database lacks goes ahead while a dump runs, unless compose would recreate the backup container", () => {
+    const env = "AGENTES_IMAGE=agentes:current\nRUN_MIGRATIONS_ON_BOOT=false\n";
+    const looks = (calls: string[]) => calls.filter((call) => call.includes("pg_stat_activity")).length;
+    // A server whose backup container runs `sha256:backup`, whose next backup build gives `built`, and a dump that
+    // outlasts the wait.
+    const dumping = (from: string, applied: number, built = "sha256:backup") => {
+      const at = server(from, env, 1000);
+      writeFileSync(join(at.state, "applied"), String(applied));
+      writeFileSync(join(at.state, "services"), "postgres\nagentes\nbackup\n");
+      writeFileSync(join(at.state, "tags"), "agentes:current sha256:old\nagentes-backup:current sha256:backup\n");
+      writeFileSync(join(at.state, "backup-image"), "sha256:backup");
+      writeFileSync(join(at.state, "backup-build"), built);
+      return at;
+    };
+    const stopped = (run: { code: number | null; out: string }) => {
+      expect(run.code).toBe(1);
+      expect(run.out).toContain("a dump of the database is still running after 5 minutes");
+    };
+
+    // The database has the second version's migration already, and the backup container is the service's.
+    const nothingNew = dumping(commits.first, 2000).deploy([commits.second]);
+    expect({ code: nothingNew.code, out: nothingNew.out }).toMatchObject({ code: 0 });
+    expect(looks(nothingNew.calls)).toBe(0);
+    expect(nothingNew.calls).toContain("AGENTES_IMAGE=agentes:next docker compose run --rm agentes migrate");
+
+    // It lacks it: the migration waits for the dump.
+    const migration = dumping(commits.first, 1000).deploy([commits.second]);
+    stopped(migration);
+    expect(looks(migration.calls)).toBeGreaterThan(1);
+
+    // A new backup image: compose would recreate the container that runs the dump. A deploy again, once the first
+    // stopped, finds the tag on the new image already, and the container still on the old one.
+    const fresh = dumping(commits.first, 2000, "sha256:fresh");
+    stopped(fresh.deploy([commits.second]));
+    writeFileSync(join(fresh.state, "dumping"), "1000");
+    stopped(fresh.deploy([commits.second]));
+    // Its settings changed, or the compose file did.
+    const settings = dumping(commits.first, 2000);
+    writeFileSync(join(settings.state, "backup-hash"), "h2");
+    stopped(settings.deploy([commits.second]));
+    stopped(dumping(commits.third, 2000).deploy([commits.fourth]));
+  }, 30_000);
 });
 
 // The backup service's schedule, with stand-ins for the clock, the bucket and the wait: the stand-in for `sleep`
