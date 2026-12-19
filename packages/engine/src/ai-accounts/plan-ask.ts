@@ -61,7 +61,13 @@ export async function insertPlanAsk(
   if (!account?.ownerId || !person) return null;
   const origin = await consultationOrigin(tx, run.orgId, run.id);
   const authority = await runAuthorityById(tx, run.orgId, run.id).catch(() => null);
-  const from = authority ? approvalOrigin(authority) : null;
+  // A run a routine's work or report woke is that routine's too: its card names it, not as if the creator had asked.
+  const woke = authority?.kind === "unattended" ? authority.brief : null;
+  const from = woke
+    ? ({ kind: "routine", routineId: woke.routineId, routineName: woke.name } as const)
+    : authority
+      ? approvalOrigin(authority)
+      : null;
   const routine = from?.kind === "routine" ? from.routineName : null;
   const params: PlanAskParams = {
     accountId,
@@ -101,6 +107,16 @@ export async function insertPlanAsk(
     })
     .returning();
   return row ?? null;
+}
+
+/** Whether a run waits on its plan's owner: a plan ask of its own still pending. */
+export async function asksPlanOwner(db: Executor, runId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: approvals.id })
+    .from(approvals)
+    .where(and(eq(approvals.runId, runId), eq(approvals.tool, PLAN_ANSWER_TOOL), eq(approvals.status, "pending")))
+    .limit(1);
+  return Boolean(row);
 }
 
 /**
