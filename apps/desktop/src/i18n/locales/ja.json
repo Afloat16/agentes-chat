@@ -918,6 +918,7 @@
       "diagCopied": "詳細をコピーしました（パスワードやファイルは含みません）",
       "showMore": "もっと見る",
       "empty": "まだ何もありません。",
+      "incomplete": "一部のアクティビティを読み込めませんでした。",
       "today": "今日",
       "yesterday": "昨日",
       "you": "あなた",
@@ -994,6 +995,9 @@
       "server": "この{{device}}のサーバー",
       "activity": "アクティビティ",
       "app": "アプリの設定",
+      "search": "設定を検索",
+      "clearSearch": "検索をクリア",
+      "noResults": "設定が見つかりません",
       "needs_other": "{{count}}件があなたの対応待ち"
     },
     "away": {
@@ -1004,13 +1008,15 @@
       "rename": "名前を変更",
       "allSet": "すべて順調です",
       "always": "いつでも準備OK",
-      "who": "この{{device}}を使う人"
+      "who": "ワークスペースのアクセス権",
+      "withoutAccess": "アクセス権のないワークスペース",
+      "empty": "接続されているワークスペースはありません。"
     },
     "essentials": {
       "on": "オン",
       "allOn": "すべてオン",
-      "restOn": "その他すべて",
-      "everythingOn": "すべて",
+      "optional": "任意の設定",
+      "active": "有効な設定",
       "turnOn": "オンにする",
       "turnOnAgain": "もう一度オンにする",
       "permissions": "macOSの許可",

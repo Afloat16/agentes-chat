@@ -29,14 +29,14 @@ import { type Home, orgName, pairedHomes } from "../../control/store";
 import { CLI_INSTALL, toolsHere } from "../../control/this-mac";
 import { usePending } from "../../hooks";
 import { OrgTile } from "../../ui/bits";
-import { hintFor } from "../../ui/settings";
+import { hintFor, SettingsSummary } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { ToolAccounts } from "./Accounts";
 
 type Cli = "claude" | "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
 
 /** The coding programs agents think with, each with a switch of its own. */
-const CLIS: { tool: Cli; kind: string }[] = [
+export const CLIS: { tool: Cli; kind: string }[] = [
   { tool: "claude", kind: "claude_code" },
   { tool: "codex", kind: "codex" },
   { tool: "cursor", kind: "cursor" },
@@ -272,8 +272,8 @@ export function Tools() {
           />
         </SettingRow>
         <SettingRow
-          htmlFor="tool-commands"
-          title={t("desktop.tools.commandsName")}
+          htmlFor={only ? "tool-commands" : undefined}
+          title={<span data-focus="commands">{t("desktop.tools.commandsName")}</span>}
           hint={hintFor(t, t("desktop.tools.commandsName"), t("desktop.tools.commandsAbout"))}
           under={
             !only && (
@@ -281,6 +281,7 @@ export function Tools() {
                 {homes.map((h) => (
                   <SettingRow
                     key={h.homeId}
+                    nested
                     lead={<OrgTile logo={h.logo} />}
                     htmlFor={`tool-commands-${h.homeId}`}
                     title={orgName(h)}
@@ -296,7 +297,11 @@ export function Tools() {
         </SettingRow>
         {here.map(cliRow)}
         {away.length > 0 && (
-          <Disclosure summary={t("desktop.settings.access.notHere")}>
+          <Disclosure
+            summary={
+              <SettingsSummary icon="download" label={t("desktop.settings.access.notHere")} count={away.length} />
+            }
+          >
             {away.map(cliRow)}
             <span className="dk-checkline">
               <Button

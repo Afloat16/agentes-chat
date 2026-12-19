@@ -922,6 +922,7 @@
       "diagCopied": "Details kopiert, ohne Passwörter oder Dateien",
       "showMore": "Mehr zeigen",
       "empty": "Hier ist noch nichts.",
+      "incomplete": "Einige Aktivitäten konnten nicht geladen werden.",
       "today": "Heute",
       "yesterday": "Gestern",
       "you": "Du",
@@ -998,6 +999,9 @@
       "server": "Server auf diesem {{device}}",
       "activity": "Aktivität",
       "app": "App-Einstellungen",
+      "search": "Einstellungen suchen",
+      "clearSearch": "Suche löschen",
+      "noResults": "Keine Einstellungen gefunden",
       "needs_one": "{{count}} Sache braucht dich",
       "needs_other": "{{count}} Sachen brauchen dich"
     },
@@ -1009,13 +1013,15 @@
       "rename": "Umbenennen",
       "allSet": "Alles bereit",
       "always": "Immer bereit",
-      "who": "Wer diesen {{device}} nutzt"
+      "who": "Zugriff für Workspaces",
+      "withoutAccess": "Workspaces ohne Zugriff",
+      "empty": "Kein Workspace verbunden."
     },
     "essentials": {
       "on": "An",
       "allOn": "Alles an",
-      "restOn": "Alles andere",
-      "everythingOn": "Alles",
+      "optional": "Optionale Einstellungen",
+      "active": "Aktivierte Einstellungen",
       "turnOn": "Einschalten",
       "turnOnAgain": "Wieder einschalten",
       "permissions": "macOS-Berechtigungen",

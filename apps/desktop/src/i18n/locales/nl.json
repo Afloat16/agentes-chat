@@ -922,6 +922,7 @@
       "diagCopied": "Details gekopieerd, zonder wachtwoorden of bestanden",
       "showMore": "Meer tonen",
       "empty": "Hier is nog niets.",
+      "incomplete": "Niet alle activiteit kon worden geladen.",
       "today": "Vandaag",
       "yesterday": "Gisteren",
       "you": "Jij",
@@ -998,6 +999,9 @@
       "server": "Server op deze {{device}}",
       "activity": "Activiteit",
       "app": "App-instellingen",
+      "search": "Instellingen zoeken",
+      "clearSearch": "Zoekopdracht wissen",
+      "noResults": "Geen instellingen gevonden",
       "needs_one": "{{count}} ding heeft je nodig",
       "needs_other": "{{count}} dingen hebben je nodig"
     },
@@ -1009,13 +1013,15 @@
       "rename": "Naam wijzigen",
       "allSet": "Alles in orde",
       "always": "Altijd klaar",
-      "who": "Wie deze {{device}} gebruikt"
+      "who": "Toegang voor werkruimtes",
+      "withoutAccess": "Werkruimtes zonder toegang",
+      "empty": "Geen werkruimtes verbonden."
     },
     "essentials": {
       "on": "Aan",
       "allOn": "Alles aan",
-      "restOn": "Al het andere",
-      "everythingOn": "Alles",
+      "optional": "Optionele instellingen",
+      "active": "Ingeschakelde instellingen",
       "turnOn": "Aanzetten",
       "turnOnAgain": "Weer aanzetten",
       "permissions": "macOS-toestemmingen",

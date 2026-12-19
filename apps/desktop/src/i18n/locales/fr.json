@@ -926,6 +926,7 @@
       "diagCopied": "Détails copiés, sans mots de passe ni fichiers",
       "showMore": "Afficher plus",
       "empty": "Rien ici pour l'instant.",
+      "incomplete": "Impossible de charger toute l’activité.",
       "today": "Aujourd'hui",
       "yesterday": "Hier",
       "you": "Vous",
@@ -1002,6 +1003,9 @@
       "server": "Serveur sur ce {{device}}",
       "activity": "Activité",
       "app": "Paramètres de l'app",
+      "search": "Rechercher un réglage",
+      "clearSearch": "Effacer la recherche",
+      "noResults": "Aucun réglage trouvé",
       "needs_one": "{{count}} chose a besoin de vous",
       "needs_many": "{{count}} choses ont besoin de vous",
       "needs_other": "{{count}} choses ont besoin de vous"
@@ -1014,13 +1018,15 @@
       "rename": "Renommer",
       "allSet": "Tout est en ordre",
       "always": "Toujours prêt",
-      "who": "Qui utilise ce {{device}}"
+      "who": "Accès des espaces de travail",
+      "withoutAccess": "Espaces de travail sans accès",
+      "empty": "Aucun espace de travail connecté."
     },
     "essentials": {
       "on": "Activé",
       "allOn": "Tout est activé",
-      "restOn": "Tout le reste",
-      "everythingOn": "Tout",
+      "optional": "Réglages facultatifs",
+      "active": "Réglages activés",
       "turnOn": "Activer",
       "turnOnAgain": "Réactiver",
       "permissions": "Autorisations macOS",

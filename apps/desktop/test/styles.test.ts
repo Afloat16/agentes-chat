@@ -127,6 +127,7 @@ describe("This Mac is the kit's dialog (DK-02, DK-09)", () => {
     "Server",
     "Servers",
     "Settings",
+    "SettingsSearch",
     "ThisMac",
     "Tools",
     "Updates",

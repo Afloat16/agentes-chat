@@ -14,7 +14,7 @@ import type { LocalServerStatus } from "../src/control/local-server";
 import { DesktopStore } from "../src/control/store";
 import type { UpdateCheck } from "../src/hooks";
 import { createFakeHost, type FakeHost, type HereOptions, layerModeFor, type Scenario } from "../src/host/fake";
-import { createDesktopI18n } from "../src/i18n";
+import { type AppLocale, createDesktopI18n } from "../src/i18n";
 import { Advanced } from "../src/layer/settings/Advanced";
 import { essentialRows } from "../src/layer/settings/AlwaysOn";
 import { Settings } from "../src/layer/settings/Settings";
@@ -36,6 +36,7 @@ async function pane(
   ready: (el: HTMLElement) => unknown,
   check: (el: HTMLElement, host: FakeHost, opened: string[]) => Promise<void> | void,
   options: {
+    locale?: AppLocale;
     someCommands?: boolean;
     here?: HereOptions;
     site?: boolean;
@@ -62,7 +63,7 @@ async function pane(
   try {
     await act(async () =>
       root.render(
-        <I18nextProvider i18n={createDesktopI18n("en", host.platform)}>
+        <I18nextProvider i18n={createDesktopI18n(options.locale ?? "en", host.platform)}>
           <AppProvider host={host} store={store}>
             <ToastProvider>{view}</ToastProvider>
           </AppProvider>
@@ -267,23 +268,127 @@ describe("Settings › This computer: its sections", () => {
       { site: false },
     ));
 
-  test("the server here adds its section; Overview's dot says what needs the person", () =>
+  test("a single alert icon follows the Overview from its status to the section list", () =>
     pane(
       "here",
       <Settings />,
-      (el) => navItems(el).includes("Server on this Mac") && el.querySelector(".dk-sx__dot"),
-      (el) => {
-        const overview = [...el.querySelectorAll(".ac-dialog__navitem")].find(
-          (b) => b.querySelector(":scope > span")?.firstChild?.textContent === "Overview",
+      (el) => navItems(el).includes("Server on this Mac") && el.querySelector(".dk-sx__headtext .ac-icon--warn"),
+      async (el) => {
+        const overview = el.querySelector('.ac-dialog__navitem[aria-current="page"]');
+        expect(overview?.querySelector(".ac-visually-hidden")?.textContent).toMatch(
+          /^\d+ (thing needs|things need) you$/,
         );
-        // A dot in the waiting colour, its words for screen readers.
-        expect(overview?.querySelector(".dk-sx__dot")?.textContent).toMatch(/^\d+ (thing needs|things need) you$/);
+        expect(el.querySelectorAll(".ac-icon--warn")).toHaveLength(1);
+        await act(async () => buttonIn(el, "App settings")?.click());
+        expect(el.querySelector(".ac-dialog__page-title")?.textContent).toBe("App settings");
+        expect(overview?.querySelector(".ac-icon--warn")).toBeTruthy();
+        expect(el.querySelectorAll(".ac-icon--warn")).toHaveLength(1);
+      },
+    ));
+
+  test("search follows the available sections, focuses the result and reveals folded tools without enabling them", () =>
+    pane(
+      "selfhost",
+      <Settings />,
+      (el) => navItems(el).includes("Folders and tools"),
+      async (el) => {
+        const input = () => {
+          const field = el.querySelector<HTMLInputElement>('input[role="combobox"][aria-label="Search settings"]');
+          if (!field) throw new Error("Search field missing");
+          return field;
+        };
+        const search = async (query: string) => {
+          await act(async () => {
+            input().focus();
+            typeInto(input(), query);
+          });
+        };
+        const enter = () =>
+          act(async () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+        await search("backup");
+        expect(el.querySelector('[role="option"]')).toBeNull();
+        expect(el.textContent).toContain("No settings found");
+        await search("language");
+        await enter();
+        expect(el.querySelector(".ac-dialog__page-title")?.textContent).toBe("App settings");
+        expect(document.activeElement?.id).toBe("language");
+        expect(input().value).toBe("");
+        await search("Cursor");
+        await enter();
+        await until(() => el.querySelector("#tool-cursor"));
+        const cursor = el.querySelector("#tool-cursor");
+        expect(cursor?.closest("details")?.open).toBe(true);
+        expect(document.activeElement).toBe(cursor);
+        expect(el.querySelector("[data-search-target]")).toBe(cursor);
+        await act(async () => cursor?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })));
+        expect(el.querySelector("[data-search-target]")).toBeNull();
+        expect(el.querySelector(".ac-dialog__page-title")?.textContent).toBe("Folders and tools");
+      },
+    ));
+
+  test("an unaccented singular search finds the Portuguese setting before related results", () =>
+    pane(
+      "selfhost",
+      <Settings />,
+      (el) => navItems(el).includes("Pastas e ferramentas"),
+      async (el) => {
+        const input = el.querySelector<HTMLInputElement>('input[aria-label="Buscar ajustes"]');
+        if (!input) throw new Error("Search field missing");
+        await act(async () => {
+          input.focus();
+          typeInto(input, "notificacao");
+        });
+        expect(el.querySelector('[role="option"]')?.textContent).toStartWith("Notificações");
+        await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+        expect(el.querySelector(".ac-dialog__page-title")?.textContent).toBe("Ajustes do app");
+        expect(el.querySelector("[data-search-target]")?.textContent).toBe("Notificações");
+      },
+      { locale: "pt-BR" },
+    ));
+
+  test("a workspace result reveals its own switch or Allow button without changing access", () =>
+    pane(
+      "selfhost",
+      <Settings section="app" />,
+      (el) => navItems(el).includes("Activity") && rowEl(el, "agentes.chat"),
+      async (el, host) => {
+        const pick = async (query: string, description: string) => {
+          const input = el.querySelector<HTMLInputElement>('input[aria-label="Search settings"]');
+          if (!input) throw new Error("Search field missing");
+          await act(async () => {
+            input.focus();
+            typeInto(input, query);
+          });
+          expect(el.querySelector('[role="option"]')?.textContent).toContain(description);
+          await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+        };
+        await pick("estudio norte", "Workspaces without access");
+        const allow = el.querySelector('[aria-label="Allow Estúdio Norte"]');
+        expect(allow?.closest("details")?.open).toBe(true);
+        expect(document.activeElement).toBe(allow);
+        expect(host.runners.size).toBe(2);
+        await pick("Horizonte", "Workspace access");
+        const toggle = rowEl(el, "Horizonte")?.querySelector('[role="switch"]') ?? null;
+        expect(document.activeElement).toBe(toggle);
+        expect(toggle?.getAttribute("aria-checked")).toBe("true");
       },
     ));
 });
 
 describe("Settings › This computer › Overview", () => {
-  test("the Mac's name, what needs the person in the waiting colour, and Always ready with each fix first", () =>
+  test("a new computer shows its only enabled setting and how to connect its first workspace", () =>
+    pane(
+      "first",
+      <Settings />,
+      (el) => el.textContent?.includes("No workspaces connected."),
+      (el) => {
+        expect(navItems(el)).toEqual(["Overview", "App settings"]);
+        expect(rowEl(el, "Updates by itself at night")?.closest("details")).toBeNull();
+        expect(primaries(el)).toEqual(["Add a workspace"]);
+      },
+    ));
+
+  test("the Mac's name and pending fixes come before enabled settings and workspace access", () =>
     pane(
       "selfhost",
       <Settings />,
@@ -300,15 +405,13 @@ describe("Settings › This computer › Overview", () => {
           "Still off: Notifications, Screen Recording, and Full Disk Access.",
         );
         expect(rowEl(always, "macOS permissions")?.querySelector(".ac-setrow__end button")?.textContent).toBe("Allow");
-        // What is on folds into one last row, "On" in words, never a pill, each named behind its ⓘ.
-        expect(rows(always).at(-1)?.title).toBe("Everything else");
-        expect(rowEl(always, "Everything else")?.querySelector(".dk-sx__on")?.textContent).toBe("On");
-        expect(describedBy(rowEl(always, "Everything else")?.querySelector("button.ac-hint") ?? null)).toContain(
-          "Opens when the Mac starts",
-        );
-        expect(always.querySelector(".ac-chip")).toBeNull();
+        expect(rowEl(always, "macOS permissions")?.closest("details")).toBeNull();
+        const launch = rowEl(always, "Opens when the Mac starts");
+        expect(launch?.closest("details")?.open).toBe(false);
+        expect(launch?.closest("details")?.querySelector("summary")?.textContent).toContain("Enabled settings");
+        expect(launch?.querySelector(".dk-sx__on")?.textContent).toBe("On");
         // The workspaces that use it, each with its switch; one more is the section's action.
-        const who = cardUnder(el, "Who uses this Mac") as HTMLElement;
+        const who = cardUnder(el, "Workspace access") as HTMLElement;
         expect(rowEl(who, "Acme")?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
         expect(rowEl(who, "Another workspace")).toBeUndefined();
         expect(who.querySelector(".ac-section__action")?.textContent).toBe("Add a workspace");
@@ -318,25 +421,26 @@ describe("Settings › This computer › Overview", () => {
       },
     ));
 
-  test("every permission allowed: All set in the ok colour, and everything on is one row", () =>
+  test("all set: enabled settings and workspaces without access are two independent disclosures", () =>
     pane(
       "selfhost",
       <Settings />,
       // Until the workspaces' pairing is read this Mac isn't used yet, so its permissions wait for that too.
-      (el) =>
-        el.querySelector(".dk-sx__headtext .dk-sx__ok") &&
-        describedBy(
-          rowEl(cardUnder(el, "Always ready") ?? el, "Everything")?.querySelector("button.ac-hint") ?? null,
-        )?.includes("macOS permissions"),
+      (el) => el.querySelector(".dk-sx__headtext .dk-sx__ok") && rowEl(el, "macOS permissions")?.closest("details"),
       async (el) => {
         expect(el.querySelector(".dk-sx__headtext > p")?.textContent).toBe("All set");
         const always = cardUnder(el, "Always ready") as HTMLElement;
-        expect(rows(always).map((r) => r.title)).toEqual(["Everything"]);
-        expect(rowEl(always, "Everything")?.querySelector(".dk-sx__on")?.textContent).toBe("On");
-        expect(el.querySelector(".dk-sx__dot")).toBeNull();
+        expect(always.querySelectorAll("details")).toHaveLength(1);
+        expect(always.querySelector("summary")?.textContent).toBe(`Enabled settings ${rows(always).length}`);
+        expect(rowEl(always, "macOS permissions")?.querySelector(".dk-sx__on")?.textContent).toBe("All on");
+        expect(el.querySelector(".ac-icon--warn")).toBeNull();
         // Nothing needs the person: the first workspace to allow is the one filled button, the next one is bordered.
-        const who = cardUnder(el, "Who uses this Mac") as HTMLElement;
+        const who = cardUnder(el, "Workspace access") as HTMLElement;
         await until(() => buttonIn(rowEl(who, "Oficina") ?? who, "Allow"));
+        const available = rowEl(who, "Oficina")?.closest("details");
+        expect(available?.open).toBe(false);
+        expect(available?.querySelector("summary")?.textContent).toBe("Workspaces without access 2");
+        expect(rowEl(who, "Acme")?.closest("details")).toBeNull();
         expect(primaries(el)).toEqual(["Allow"]);
         expect(rowEl(who, "Estúdio Norte")?.querySelector(".ac-btn--primary")?.textContent).toBe("Allow");
         expect(rowEl(who, "Oficina")?.querySelector(".ac-btn--primary")).toBeNull();
@@ -356,6 +460,7 @@ describe("Settings › This computer › Overview", () => {
         const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
         await act(async () => input.dispatchEvent(esc));
         expect(el.querySelector("#machine-name")).toBeNull();
+        expect(document.activeElement?.id).toBe("rename");
         expect(esc.defaultPrevented).toBe(true);
         expect(host.layer.route).toEqual({ screen: "settings" });
       },
@@ -365,16 +470,15 @@ describe("Settings › This computer › Overview", () => {
     pane(
       "here",
       <Settings />,
-      (el) =>
-        row(el, "Reach from anywhere") &&
-        describedBy(rowEl(el, "Everything else")?.querySelector("button.ac-hint") ?? null)?.includes(
-          "Backup every night",
-        ),
+      (el) => row(el, "Reach from anywhere") && rowEl(el, "Backup every night")?.closest("details"),
       (el) => {
+        const reach = rowEl(el, "Reach from anywhere");
         expect(row(el, "Reach from anywhere")?.line).toBeNull();
-        expect(rowEl(el, "Reach from anywhere")?.querySelector(".ac-setrow__end button")?.textContent).toBe("Turn on");
-        // The nightly backup is on: folded into the last row, named behind its ⓘ.
-        expect(row(el, "Backup every night")).toBeUndefined();
+        expect(reach?.querySelector(".ac-setrow__end button")?.textContent).toBe("Turn on");
+        expect(reach?.closest("details")?.querySelector("summary")?.textContent).toContain("Optional settings");
+        expect(rowEl(el, "Backup every night")?.closest("details")?.querySelector("summary")?.textContent).toContain(
+          "Enabled settings",
+        );
         // macOS's own settings: their button says where, never counted.
         expect(row(el, "Starts by itself after a power cut")?.line ?? null).toBeNull();
       },
@@ -386,7 +490,9 @@ describe("Settings › This computer › Overview", () => {
       <Settings />,
       (el) => rowEl(el, "Reach from anywhere")?.querySelector(".ac-setrow__end button"),
       async (el) => {
-        await act(async () => buttonIn(rowEl(el, "Reach from anywhere") as HTMLElement, "Turn on")?.click());
+        const reach = rowEl(el, "Reach from anywhere") as HTMLElement;
+        await act(async () => reach.closest("details")?.querySelector("summary")?.click());
+        await act(async () => buttonIn(reach, "Turn on")?.click());
         await until(() => el.querySelector(".dk-sx__choose .dk-way"));
         expect(el.querySelector('.ac-dialog__navitem[aria-current="page"]')?.textContent).toBe("Server on this Mac");
         expect(el.querySelector('[data-focus="reach"] .dk-sx__choose')).not.toBeNull();
@@ -946,8 +1052,12 @@ describe("Settings › This computer › Folders and tools", () => {
       "selfhost",
       <Settings section="folders" />,
       (el) => el.querySelector('#tool-claude[aria-checked="true"]'),
-      (el) => {
+      async (el) => {
         const card = cardUnder(el, "Tools") as HTMLElement;
+        for (const image of card.querySelectorAll('.ac-brand img[src^="/brands/"]')) {
+          const url = new URL(`../public${image.getAttribute("src")}`, import.meta.url);
+          expect({ path: url.pathname, bundled: await Bun.file(url).exists() }).toMatchObject({ bundled: true });
+        }
         const tools = [...card.querySelectorAll(":scope > .ac-setrow, :scope > .ac-disclosure .ac-setrow")].map(
           (r) => ({
             title: r.querySelector(".ac-setrow__title")?.textContent ?? null,
@@ -977,7 +1087,7 @@ describe("Settings › This computer › Folders and tools", () => {
         // The programs not here fold into one closed line, with one Check again for them all; none on Claude Code.
         const away = card.querySelector(".ac-disclosure") as HTMLDetailsElement;
         expect(away.open).toBe(false);
-        expect(away.querySelector("summary")?.textContent).toBe("Not on this Mac yet");
+        expect(away.querySelector("summary")?.textContent).toBe("Not on this Mac yet 5");
         expect([...away.querySelectorAll(".ac-setrow__title")].map((t) => t.textContent)).toEqual([
           "Cursor",
           "OpenCode",
@@ -1070,6 +1180,34 @@ describe("Settings › This computer › Folders and tools", () => {
         );
       },
     ));
+});
+
+describe("Settings › This computer › Activity", () => {
+  test("a failed read offers a retry instead of claiming there is no history", () => {
+    let offline = true;
+    return pane(
+      "here",
+      <Settings section="activity" />,
+      (el) => rowEl(el, "Some activity could not be loaded."),
+      async (el) => {
+        expect(el.textContent).not.toContain("Nothing here yet.");
+        offline = false;
+        await act(async () => buttonIn(el, "Try again")?.click());
+        await until(() => el.querySelector(".dk-act__day h3"));
+        expect(el.textContent).not.toContain("Some activity could not be loaded.");
+        expect(el.querySelectorAll(".dk-ev").length).toBeGreaterThan(0);
+      },
+      {
+        host: (host) => {
+          const send = host.send;
+          host.send = async (home, line) => {
+            if (offline && JSON.parse(line).type === "activity") throw new Error("Offline");
+            await send(home, line);
+          };
+        },
+      },
+    );
+  });
 });
 
 describe("Settings › This computer › App settings", () => {

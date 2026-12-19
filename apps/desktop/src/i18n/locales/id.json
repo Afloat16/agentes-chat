@@ -918,6 +918,7 @@
       "diagCopied": "Detail disalin, tanpa kata sandi atau file",
       "showMore": "Tampilkan lainnya",
       "empty": "Belum ada apa-apa di sini.",
+      "incomplete": "Sebagian aktivitas tidak dapat dimuat.",
       "today": "Hari ini",
       "yesterday": "Kemarin",
       "you": "Kamu",
@@ -994,6 +995,9 @@
       "server": "Server di {{device}} ini",
       "activity": "Aktivitas",
       "app": "Pengaturan aplikasi",
+      "search": "Cari pengaturan",
+      "clearSearch": "Hapus pencarian",
+      "noResults": "Pengaturan tidak ditemukan",
       "needs_other": "{{count}} hal butuh kamu"
     },
     "away": {
@@ -1004,13 +1008,15 @@
       "rename": "Ganti nama",
       "allSet": "Semua beres",
       "always": "Selalu siap",
-      "who": "Siapa yang memakai {{device}} ini"
+      "who": "Akses ruang kerja",
+      "withoutAccess": "Ruang kerja tanpa akses",
+      "empty": "Belum ada ruang kerja yang terhubung."
     },
     "essentials": {
       "on": "Menyala",
       "allOn": "Semua menyala",
-      "restOn": "Semua yang lain",
-      "everythingOn": "Semuanya",
+      "optional": "Pengaturan opsional",
+      "active": "Pengaturan aktif",
       "turnOn": "Nyalakan",
       "turnOnAgain": "Nyalakan lagi",
       "permissions": "Izin macOS",

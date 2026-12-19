@@ -922,6 +922,7 @@
       "diagCopied": "Ayrıntılar kopyalandı, şifreler ve dosyalar olmadan",
       "showMore": "Daha fazla göster",
       "empty": "Burada henüz bir şey yok.",
+      "incomplete": "Etkinliklerin bir kısmı yüklenemedi.",
       "today": "Bugün",
       "yesterday": "Dün",
       "you": "Siz",
@@ -998,6 +999,9 @@
       "server": "Bu {{device}} üzerindeki sunucu",
       "activity": "Etkinlik",
       "app": "Uygulama ayarları",
+      "search": "Ayarlarda ara",
+      "clearSearch": "Aramayı temizle",
+      "noResults": "Ayar bulunamadı",
       "needs_one": "{{count}} şey sizi bekliyor",
       "needs_other": "{{count}} şey sizi bekliyor"
     },
@@ -1009,13 +1013,15 @@
       "rename": "Yeniden adlandır",
       "allSet": "Her şey hazır",
       "always": "Her zaman hazır",
-      "who": "Bu {{device}} cihazını kimler kullanıyor"
+      "who": "Çalışma alanı erişimi",
+      "withoutAccess": "Erişimi olmayan çalışma alanları",
+      "empty": "Bağlı çalışma alanı yok."
     },
     "essentials": {
       "on": "Açık",
       "allOn": "Hepsi açık",
-      "restOn": "Geri kalan her şey",
-      "everythingOn": "Her şey",
+      "optional": "İsteğe bağlı ayarlar",
+      "active": "Etkin ayarlar",
       "turnOn": "Aç",
       "turnOnAgain": "Yeniden aç",
       "permissions": "macOS izinleri",

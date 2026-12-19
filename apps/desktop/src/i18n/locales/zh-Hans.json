@@ -918,6 +918,7 @@
       "diagCopied": "详细信息已复制，不含密码和文件",
       "showMore": "显示更多",
       "empty": "这里还没有内容。",
+      "incomplete": "部分活动未能加载。",
       "today": "今天",
       "yesterday": "昨天",
       "you": "你",
@@ -994,6 +995,9 @@
       "server": "这台 {{device}} 上的服务器",
       "activity": "动态",
       "app": "应用设置",
+      "search": "搜索设置",
+      "clearSearch": "清除搜索",
+      "noResults": "未找到设置",
       "needs_other": "{{count}} 项等你处理"
     },
     "away": {
@@ -1004,13 +1008,15 @@
       "rename": "重命名",
       "allSet": "一切就绪",
       "always": "随时就绪",
-      "who": "谁在使用这台 {{device}}"
+      "who": "工作区访问权限",
+      "withoutAccess": "无访问权限的工作区",
+      "empty": "未连接任何工作区。"
     },
     "essentials": {
       "on": "已开启",
       "allOn": "全部开启",
-      "restOn": "其他全部",
-      "everythingOn": "全部",
+      "optional": "可选设置",
+      "active": "已启用的设置",
       "turnOn": "开启",
       "turnOnAgain": "重新开启",
       "permissions": "macOS 权限",
