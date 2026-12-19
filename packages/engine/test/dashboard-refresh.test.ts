@@ -1067,6 +1067,9 @@ describe("changes, Resolve and the routine's life", () => {
       { name: "desktop_do", scope: "desktop:use" },
       { name: "write_file", scope: "sandbox:files" },
       { name: "run_code", scope: "sandbox:run", connectionId: "x" },
+      // Other internal tools that only look elsewhere still change something or put a card before a person.
+      { name: "propose_instruction_change", scope: "memory:write" },
+      { name: "git_clone", scope: "github:git.read", connectionId: "x" },
     ]) {
       expect(toolPolicy(widgetRun, held).action).toBe("refuse");
     }

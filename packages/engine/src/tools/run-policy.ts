@@ -601,7 +601,7 @@ function widgetRunPolicy(what: ToolKind, asks: boolean, tool: PolicyTool): Polic
     case "self":
       return tool.name === "propose_routine_script" && tool.scope === "" ? ALLOW : refuse(REFUSALS.widgetOnly);
     case "internal":
-      if (what.area !== "browser" && !LOOKS_ONLY.has(tool.name) && !widgetCommand(tool))
+      if (what.area !== "browser" && !WIDGET_SCREEN_READS.has(tool.name) && !widgetCommand(tool))
         return refuse(REFUSALS.widgetOnly);
       return asks ? APPROVE : ALLOW;
     default:
@@ -614,6 +614,11 @@ function widgetRunPolicy(what: ToolKind, asks: boolean, tool: PolicyTool): Polic
  * skill's script. Not `start_task`: a refresh waits for no background task.
  */
 const WIDGET_COMMANDS = new Set(["run_code", "run_skill_script"]);
+/**
+ * The computer's screen and apps it reads, by name. Not `LOOKS_ONLY`, which also holds tools that clone into the
+ * computer or put a card in front of a person: a refresh changes nothing and never posts.
+ */
+const WIDGET_SCREEN_READS = new Set(["desktop_read", "desktop_screenshot", "apps_list", "apps_read"]);
 const widgetCommand = (tool: PolicyTool) => runsCode(tool) && WIDGET_COMMANDS.has(tool.name);
 
 /**
