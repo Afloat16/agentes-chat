@@ -144,7 +144,7 @@ export const ChatComposer = memo(function ChatComposer({
     onRecording,
   });
   if (PERF_BENCH) markChatOpening("voice");
-  return <Composer {...composer} voice={voice} />;
+  return <Composer {...composer} voice={voice} liquid />;
 });
 
 const ANDROID = Platform.OS === "android";

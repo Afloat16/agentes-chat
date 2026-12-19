@@ -1,15 +1,7 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { LinearGradient } from "expo-linear-gradient";
-import { memo, useEffect, useMemo, useState } from "react";
-import {
-  AccessibilityInfo,
-  Platform,
-  type StyleProp,
-  StyleSheet,
-  View,
-  type ViewProps,
-  type ViewStyle,
-} from "react-native";
+import { memo, useMemo } from "react";
+import { Platform, type StyleProp, StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
 import { type Edge, edgeStrengths, edgeWash } from "./edge-blur";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
@@ -38,26 +30,6 @@ export const chatScrollAnchor = Anchor ? (
   <Anchor pointerEvents="none" collapsable={false} style={{ position: "absolute", width: 0, height: 0 }} />
 ) : null;
 
-/** `AccessibilityInfo.isReduceTransparencyEnabled` (iOS), kept up to date. */
-function useReducedTransparency(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (Platform.OS !== "ios") return;
-    let alive = true;
-    AccessibilityInfo.isReduceTransparencyEnabled()
-      .then((v) => {
-        if (alive) setReduced(v);
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener("reduceTransparencyChanged", setReduced);
-    return () => {
-      alive = false;
-      sub.remove();
-    };
-  }, []);
-  return reduced;
-}
-
 /**
  * Where a conversation goes under the floating bar or the field (`edge`): it blurs more and more toward the screen's
  * edge (`edgeStrengths`) under a wash of the page's `color` (`edgeWash`), as the system's soft edge does under its own
@@ -79,8 +51,7 @@ export const EdgeBlur = memo(function EdgeBlur({
   wash?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { scheme } = useTheme();
-  const reduced = useReducedTransparency();
+  const { scheme, reducedTransparency } = useTheme();
   const strengths = useMemo(() => edgeStrengths(edge, hold), [edge, hold]);
   const { alphas, locations } = edgeWash(edge, hold);
   return (
@@ -90,7 +61,7 @@ export const EdgeBlur = memo(function EdgeBlur({
       importantForAccessibility="no-hide-descendants"
       style={[styles.band, style]}
     >
-      {Material && !reduced ? (
+      {Material && !reducedTransparency ? (
         <Material dark={scheme === "dark"} strengths={strengths} style={StyleSheet.absoluteFill} />
       ) : null}
       {wash ? (

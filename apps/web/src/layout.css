@@ -3547,11 +3547,6 @@ html:not([data-pointer]) .table-card__more:focus-visible {
   background: var(--plate);
   color: var(--ink-muted);
 }
-/* Words in quotation marks inside a sentence (`splitQuoted`): italics between typographic marks, the rest of the line's
-   color, so a caption or a title an agent quotes reads apart from its own words. */
-.md-quoted {
-  font-style: italic;
-}
 /* A message's list has no indent to pull a task back into: its box starts on the text's edge. `.md` too, so this
    outranks the wiki's `.md .md__task` pull-back further down, which a message (`md md--message`) also matches. */
 .md.md--message .md__task {

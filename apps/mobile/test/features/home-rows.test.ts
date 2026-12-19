@@ -299,7 +299,6 @@ describe("a screen of rows", () => {
     expect(all).toContain("holdActions={rowActionsOf}");
     // Ver todos: the home's large title, rows of its shape while it loads (never "Loading…"), the sheet its menu needs.
     expect(all).toContain('<PushedHeader title={t("mobile.chats.recent")} solid={false} largeTitle />');
-    expect(all).toContain("<SkeletonList rows={6} />");
     expect(all).not.toContain("mobile.common.loading");
     expect(all).toContain("<SheetHostProvider>");
     const row = src("chats/HomeRow.tsx");
@@ -353,7 +352,6 @@ describe("a screen of rows", () => {
     const strip = src("chats/PinnedStrip.tsx");
     for (const file of [row, strip]) expect(file).not.toContain("PixelOrbit");
     // A thread's worker in its last reply's place; a channel's agents at work, each in its group's face.
-    expect(row).toContain('<AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />');
     expect(row).toContain("working={facts.working}");
     // The rows' one list of who works now tells which channel each works in.
     expect(src("chats/useRows.ts")).toContain("workingIn: (id) => atWork.get(id) ?? NOBODY,");

@@ -58,7 +58,8 @@ import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
 import { TINT_TEXT } from "./Button";
 import { composerLayout } from "./composer-layout";
 import { FADE_OUT, RISE_IN } from "./entrances";
-import { composerSurface } from "./field-surface";
+import { composerGlass, composerSurface } from "./field-surface";
+import { Glass, liquidHere } from "./Glass";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
 import { PRESS_IN, PRESS_OUT, PressScale } from "./PressScale";
@@ -113,6 +114,8 @@ export interface PlusAnchor {
 }
 
 export interface ComposerProps {
+  /** Liquid Glass over a conversation's soft edge on supported iPhones. */
+  liquid?: boolean;
   placeholder: string;
   /** A short visual hint for larger type. The field keeps its full accessible name. */
   compactPlaceholder?: string;
@@ -400,11 +403,12 @@ function useShake(count: number, reduced: boolean) {
  * into an agent's work with a tap, a toast says so, once: a line under the field came and went with the send button
  * and moved the conversation each time.
  *
- * The capsule is raised on every system and in every window (`composerSurface`): 50 tall on iOS with its round
+ * The capsule floats on native glass in chat where available, a raised field elsewhere. 50 tall on iOS with its round
  * buttons 34; on Android Material's outlined text field, 52 tall, its buttons Material's 40dp icon buttons with 24dp
  * glyphs. With nothing typed, the mic at its end is the filled circle (`ComposerProps.voice`), send takes its place.
  */
 export function Composer({
+  liquid = false,
   placeholder,
   compactPlaceholder,
   onSend,
@@ -431,7 +435,9 @@ export function Composer({
   media,
   voice,
 }: ComposerProps) {
-  const { colors, shadows, fieldEdges, reducedMotion } = useTheme();
+  const theme = useTheme();
+  const { colors, shadows, fieldEdges, reducedMotion } = theme;
+  const glass = composerGlass(liquid && liquidHere, theme);
   const surface = composerSurface(colors, fieldEdges, os);
   const { t, i18n } = useTranslation();
   // An empty field is one line high on iOS (`oneLineIos`): emptied from code right after typing, a multiline field
@@ -734,11 +740,13 @@ export function Composer({
       <Animated.View
         style={[
           styles.field,
-          surface,
+          glass ? null : surface,
           { paddingLeft: onPlus ? INSET : 16, paddingRight: button || mediaButton || mic ? INSET : 14 },
           shakeStyle,
         ]}
       >
+        {/* Only the backdrop changes. The input keeps its focus, and the mic's press can travel past the edge. */}
+        {glass ? <Glass liquid interactive={false} style={styles.fieldGlass} /> : null}
         {/* What goes with the message: a row of its own across the field, over the words and the send button. */}
         {attachments ? <View style={styles.attachRow}>{attachments}</View> : null}
         <RNText
@@ -1241,6 +1249,12 @@ const styles = StyleSheet.create({
   },
   formatButton: { width: FORMAT_BUTTON, height: FORMAT_BUTTON, borderRadius: FORMAT_BUTTON / 2 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  fieldGlass: {
+    ...StyleSheet.absoluteFill,
+    pointerEvents: "none",
+    borderRadius: FIELD / 2,
+    borderCurve: "continuous",
+  },
   // The composer's whole width; its height grows with the words, from the one line's.
   field: {
     minHeight: FIELD,

@@ -9,10 +9,10 @@ import { type LayoutChangeEvent, type StyleProp, StyleSheet, View, type ViewStyl
 import { KeyboardStickyView, type useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { type SharedValue, useSharedValue } from "react-native-reanimated";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
-import { Button, padPastFold, Text, useFoldRoom } from "@/ui";
+import { Button, liquidHere, padPastFold, Text, useFoldRoom, useTheme } from "@/ui";
 import { COMPOSER_FIELD, ComposerFloat, type ComposerFloatSlot } from "@/ui/Composer";
 import { EDGE_BLUR, EdgeBlur } from "@/ui/EdgeBlur";
-import { useColors } from "../../shared/hooks";
+import { composerGlass } from "@/ui/field-surface";
 import { agentLook } from "../../shared/logic";
 import { AskDock } from "../AskDock";
 import { type useAwayAsk, WaitingHereBar } from "../asks";
@@ -42,9 +42,7 @@ const COMPOSER_INPUT_ID = "chat-composer";
 const BOX_TOP = 6;
 /**
  * How far over the box's top the conversation starts fading into the page's color, so a message goes softly under the
- * field instead of being cut at the box. Over a background on iOS (`EDGE_BLUR`) it blurs there too (`EdgeBlur`); on
- * the page's own color the fade alone: the field is a solid capsule, and a blur under it only smeared the words over
- * it and met the ground in a seam.
+ * field instead of being cut at the box. On iOS a soft edge blurs the words under the glass or wallpaper.
  */
 const EDGE_LEAD = 32;
 
@@ -413,8 +411,8 @@ export function ChatDock({
 /**
  * The composer's box: what stands over the field and the field (or what stands in its place), on the conversation's
  * own ground. The conversation fades under the box, no hard edge above it: over a background, into the background
- * itself (`wall`), lined up with the one behind as the keyboard moves the box; without one, a short fade (`DOCK_FADE`)
- * from the box's top, then the page: the first line over the field never sits over words.
+ * itself (`wall`), lined up with the one behind as the keyboard moves the box. On a plain page, the glass gets the
+ * same soft edge as the header. Solid fields keep their short fade (`DOCK_FADE`).
  */
 export function DockBox({
   ref,
@@ -447,7 +445,8 @@ export function DockBox({
   lift: number;
   children: ReactNode;
 }) {
-  const c = useColors();
+  const theme = useTheme();
+  const c = theme.colors;
   return (
     <View ref={ref} onLayout={onLayout} style={[styles.composer, { paddingBottom: bottomPad }, side]}>
       {/* Over a background: the blur under its ground, growing toward the foot (the ground's fade is its wash). */}
@@ -465,6 +464,14 @@ export function DockBox({
           box={boxHeight}
           keyboard={keyboardAt}
           lift={lift}
+        />
+      ) : EDGE_BLUR && composerGlass(liquidHere, theme) ? (
+        // Keep some color behind the glass. Hold the blur through the field so passing words stay unreadable.
+        <EdgeBlur
+          edge="bottom"
+          color={c.bg}
+          hold={lead ? 0.75 : 0.9}
+          style={[StyleSheet.absoluteFill, lead && styles.groundLead]}
         />
       ) : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, lead && styles.groundLead]}>

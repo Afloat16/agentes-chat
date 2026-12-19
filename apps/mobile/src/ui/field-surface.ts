@@ -34,6 +34,11 @@ export function filterSurface(colors: AppColors, edges: FieldEdges, os: OS, sele
   return { backgroundColor: colors.plate, ...edges?.shadow };
 }
 
+/** Native glass only when the field floats over the chat and the system allows transparency. */
+export function composerGlass(available: boolean, settings: { moreContrast: boolean; reducedTransparency: boolean }) {
+  return available && !settings.moreContrast && !settings.reducedTransparency;
+}
+
 /** The capsule and a voice take float over the chat. Light keeps each system's own edge. */
 export function composerSurface(colors: AppColors, edges: FieldEdges, os: OS) {
   const backgroundColor = colors.raised;

@@ -54,8 +54,7 @@ test("on iOS the floating day stays above the conversation's soft edge", () => {
   expect(chat).toContain("topEdge={edgeInList && !hasPin ? topEdge : null}");
   expect(chat).toContain('<EdgeBlur edge="top" color={c.bg} hold={topHold} style={{ top: 0, height: topBand }} />');
   // Under the field over a background the same blur, under the box's own ground, from a little over its top; from its
-  // top while the working line stands right over it. On the page's color the ground's fade alone, from as high: the
-  // solid field needs no blur under it.
+  // top while the working line stands right over it. On a plain page, a solid field keeps the short fade alone.
   expect(chat).toContain("{EDGE_BLUR && wall ? (");
   expect(chat).toContain("groundLead: { top: -EDGE_LEAD },");
   expect(chat).toContain("fadeLead: { height: EDGE_LEAD + DOCK_FADE },");

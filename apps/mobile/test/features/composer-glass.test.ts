@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { contrastRatio } from "../../src/lib/nav";
-import { composerSurface, fieldEdges } from "../../src/ui/field-surface";
+import { composerGlass, composerSurface, fieldEdges } from "../../src/ui/field-surface";
 import { appColors, sheetColors } from "../../src/ui/palette";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
@@ -57,11 +57,16 @@ describe("the message field is one raised capsule on both systems", () => {
     }
   });
 
-  test("the formatting bar floats over the opaque field", () => {
+  test("chat uses native glass only when available and the reader permits it", () => {
+    const standard = { moreContrast: false, reducedTransparency: false };
+    expect(composerGlass(true, standard)).toBe(true);
+    expect(composerGlass(false, standard)).toBe(false);
+    expect(composerGlass(true, { ...standard, reducedTransparency: true })).toBe(false);
+    expect(composerGlass(true, { ...standard, moreContrast: true })).toBe(false);
+  });
+
+  test("the formatting bar keeps its own opaque surface", () => {
     const composer = src("ui/Composer.tsx");
-    // The glass read through the words passing behind and lost the field's edge on a busy background: gone, with
-    // the blur that went under it and the hook that switched it on.
-    expect(composer).not.toMatch(/useFieldGlass|FieldGlass|liquidHere|BlurView|<Glass\b/);
     expect(composer).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
       "style={[styles.format, { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}",

@@ -1482,7 +1482,7 @@ const BULLET_RE = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/;
 const QUOTE_RE = /^>\s?(.*)$/;
 
 /**
- * Quotes first (`splitQuoted`: in italics between typographic marks), then internal ids, `#channel` references and
+ * Quotes keep the surrounding emphasis. Read internal ids, `#channel` references and
  * @mentions in the words between them.
  */
 function mentions(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
@@ -1491,13 +1491,9 @@ function mentions(text: string, out: Inline[], kind: "text" | "bold" | "italic")
     return;
   }
   for (const part of splitQuoted(text)) {
-    if (!part.quoted) {
-      refs(part.text, out, kind);
-      continue;
-    }
-    out.push({ kind: "italic", text: OPEN_QUOTE });
-    refs(part.text, out, "italic");
-    out.push({ kind: "italic", text: CLOSE_QUOTE });
+    if (part.quoted) out.push({ kind, text: OPEN_QUOTE });
+    refs(part.text, out, kind);
+    if (part.quoted) out.push({ kind, text: CLOSE_QUOTE });
   }
 }
 
