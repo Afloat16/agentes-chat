@@ -584,19 +584,6 @@ const saysWhy = (tool: ToolDefinition, input: Record<string, unknown>) =>
   tool.whyAsks === true && input.why !== undefined;
 
 /**
- * The card's reason for a command the computer held for a person (`command.approval_needed`), from what the computer
- * said (`approvalMessage`: "This is a merge: a person approves it first."); null for any other result. Also null when
- * the computer named a way that needs nobody (a push to the agent's own branch and a pull request), a secret read
- * (refused, never asked) or words it doesn't know (an older runner): the agent reads them and may still ask with why.
- */
-function heldCommandReason(output: ToolOutput): string | null {
-  if (output.data?.code !== "command.approval_needed") return null;
-  const held = /^[^:]*: (.+?): a person approves it first\. (.*)$/s.exec(output.content);
-  if (!held?.[1] || held[2]?.trim() !== ASK_AGAIN) return null;
-  return `${held[1].trim()}, so the computer waits for a person's approval before running it.`;
-}
-
-/**
  * Whether the computer held a command for a person's approval, whatever else it offered: what an agent that never
  * asks runs again as approved. Not a secret read, which carries the same code but is refused, never asked.
  */
@@ -2280,11 +2267,6 @@ export function createToolGateway(deps: {
       // Our own tools only (`schedule_action`), never a connected server's.
       if (!tool.connectionId) runCtx.prepareAhead = (request) => prepareAhead(runCtx, authority, request);
       let output = withRepo(await run(tool, call.input, runCtx));
-      // The computer held a command for a person (a merge, a deploy): the card goes out now, so it never rests on
-      // the agent calling again. Approved, it runs the approved way.
-      const held = tool.whyAsks && ctx.runId && !ctx.approved ? heldCommandReason(output) : null;
-      // Held in words this server doesn't read (an older runner): the agent that called again with why asks.
-      const stillAsks = Boolean(tool.whyAsks && ctx.runId && !ctx.approved && why) && heldForPerson(output);
       if (tool.whyAsks && !ctx.approved && heldForPerson(output)) {
         // An agent that never asks, or a kind someone approved for good ("Aprovar sempre"): the computer ran nothing
         // when it held the command, so running it again the approved way does it once. What it never runs (a push
@@ -2293,11 +2275,17 @@ export function createToolGateway(deps: {
         if (never || (await coveredBy(heldKinds))) {
           output = withRepo(await run(tool, call.input, { ...runCtx, approved: true }));
           unasked = never;
-        } else if (held || stillAsks) {
-          return askPerson(why || (held ?? ""), heldKinds[0] ?? null);
+        } else if (ctx.runId) {
+          if (why) return askPerson(why, heldKinds[0] ?? null);
+          // The computer explains which rule stopped the command. Only the agent knows what it intends to do.
+          // Keep a runner's alternative (e.g. a pull request) intact when it offered one.
+          if (output.content.trimEnd().endsWith(ASK_AGAIN))
+            return finish({
+              content: `Nothing ran and no approval was sent. Retry the same call with your explanation. ${WHY_REFUSAL}`,
+              isError: true,
+              data: { code: "tool.why_missing" },
+            });
         }
-      } else if (held || stillAsks) {
-        return askPerson(why || (held ?? ""), (await rememberKinds(tool, call.input, authority, level))[0] ?? null);
       }
       const merged = mergeAlone ?? (tool.whyAsks ? (output.data?.merge as MergeDone | undefined) : null);
       if (merged && !output.isError) await recordMergeDone(ctx, merged, tool.name).catch(() => {});

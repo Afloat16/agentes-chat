@@ -5942,6 +5942,8 @@
     "said": "<b>{{name}} :</b> « {{text}} »",
     "askPlain": "J'ai besoin de votre accord pour continuer :",
     "askPlainOther": "J'ai besoin d'un accord pour continuer :",
+    "permissionLasts": "L’agent conserve cet accès jusqu’à sa révocation.",
+    "connectorPermission": "L’agent a accès à tous les outils de ce connecteur jusqu’à la révocation de cet accès. Les règles d’approbation restent en vigueur.",
     "seeDetails": "Voir les détails",
     "hideDetails": "Masquer les détails",
     "trigger": {

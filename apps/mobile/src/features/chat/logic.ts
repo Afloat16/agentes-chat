@@ -1108,6 +1108,13 @@ export function askTitleOf(card: {
   return card.headless ? null : "kind";
 }
 
+/** Keep the complete reason with an approval's decision, even when its sheet can show more. */
+export function askReasonLines(kind: AskKind, ended: boolean, inRow: boolean, hasDetails: boolean) {
+  if (kind === "approval" && !ended) return undefined;
+  if (!inRow) return 1;
+  return hasDetails ? 3 : undefined;
+}
+
 /** A shared card can offer the decision without saying the agent asked me personally. */
 export function approvalAsksMe(approval: Pick<Approval, "canDecide">, neutral = false) {
   return approval.canDecide && !neutral;

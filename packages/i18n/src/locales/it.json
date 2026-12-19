@@ -5949,6 +5949,8 @@
     "said": "<b>{{name}}:</b> “{{text}}”",
     "askPlain": "Mi serve il tuo OK per andare avanti:",
     "askPlainOther": "Mi serve un OK per andare avanti:",
+    "permissionLasts": "L’agente mantiene questo accesso finché qualcuno non lo revoca.",
+    "connectorPermission": "L’agente può usare tutti gli strumenti di questo connettore finché qualcuno non revoca l’accesso. Le regole di approvazione restano valide.",
     "seeDetails": "Vedi i dettagli",
     "hideDetails": "Nascondi i dettagli",
     "trigger": {

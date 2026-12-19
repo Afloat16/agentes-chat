@@ -6162,6 +6162,8 @@
     "said": "<b>{{name}}:</b> „{{text}}”",
     "askPlain": "Potrzebuję twojej zgody, żeby kontynuować:",
     "askPlainOther": "Potrzebuję zgody, żeby kontynuować:",
+    "permissionLasts": "Agent zachowa ten dostęp, dopóki ktoś go nie cofnie.",
+    "connectorPermission": "Agent uzyska dostęp do wszystkich narzędzi tego konektora do czasu cofnięcia dostępu. Zasady zatwierdzania nadal obowiązują.",
     "seeDetails": "Zobacz szczegóły",
     "hideDetails": "Ukryj szczegóły",
     "trigger": {

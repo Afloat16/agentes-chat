@@ -1736,6 +1736,25 @@ describe("a turn end's reads and judgment", () => {
     });
   });
 
+  test("a choice awaiting a pick counts as asking, while secrets, unsupported claims and missed hand-offs keep their checks", async () => {
+    const withChoice = (over: Partial<TurnEnd>) =>
+      decideTurnEnd(turn({ waitsForChoice: true, wakesLater: async () => false, ...over }));
+    for (const verdict of ["ask", "continue", "untried"] as const) {
+      expect(await withChoice({ verdict: async () => verdict })).toEqual({
+        outcome: "waiting",
+        rule: "choice_card",
+        verdict,
+      });
+    }
+    for (const verdict of ["secret", "unbacked"] as const) {
+      expect(await withChoice({ verdict: async () => verdict })).toMatchObject({ outcome: "continue", rule: verdict });
+    }
+    expect(await withChoice({ verdict: async () => "continue", unreached: "Pass the task to Ada." })).toMatchObject({
+      outcome: "continue",
+      rule: "unreached",
+    });
+  });
+
   test("its own return to work it could do now goes on in this run; one that waits on something outside it waits", async () => {
     const returns = async () => [
       { id: "r1", at: new Date(Date.now() + 5 * 60_000).toISOString(), note: "Continue the review." },

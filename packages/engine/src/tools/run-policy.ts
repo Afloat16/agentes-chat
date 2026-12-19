@@ -658,7 +658,9 @@ export function approvalOrigin(authority: RunAuthority): ApprovalOrigin | null {
 /** The reason every request for a person (an approval, `ask_user`) carries, at least this long. */
 export const WHY_MIN_CHARS = 40;
 export const WHY_MAX_CHARS = 1000;
-export const WHY_REFUSAL = `Say why first, in \`why\`: at least ${WHY_MIN_CHARS} characters (at most ${WHY_MAX_CHARS}) on what you found and why this action; people see it on the card.`;
+export const WHY_GUIDANCE =
+  "In the person's language, explain what you need and why. Name the action, target and any cost or lasting access. This goes on the card. No secrets.";
+export const WHY_REFUSAL = `Say why first, in \`why\`: at least ${WHY_MIN_CHARS} characters (at most ${WHY_MAX_CHARS}). ${WHY_GUIDANCE}`;
 
 /** A reason people can read whole: one too short or too long is refused, never cut to fit. */
 const whyOf = (text: string) => (text.length >= WHY_MIN_CHARS && text.length <= WHY_MAX_CHARS ? text : null);
@@ -667,8 +669,7 @@ const WHY_PROPERTY: JsonSchema = {
   type: "string",
   minLength: WHY_MIN_CHARS,
   maxLength: WHY_MAX_CHARS,
-  description:
-    "Why you ask, for the people deciding (shown on the card): what you found and why this action, in their language.",
+  description: WHY_GUIDANCE,
 };
 
 /** Whether a tool's own schema already has a `why` (then it is the tool's, never stripped). */

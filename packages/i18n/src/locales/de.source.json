@@ -14099,6 +14099,12 @@
   "approval.askPlainOther": {
     "value": "I need an OK to go on:"
   },
+  "approval.permissionLasts": {
+    "value": "The agent keeps this access until someone revokes it."
+  },
+  "approval.connectorPermission": {
+    "value": "The agent gets access to every tool on this connector until someone revokes access. Approval rules still apply."
+  },
   "approval.seeDetails": {
     "value": "See details"
   },

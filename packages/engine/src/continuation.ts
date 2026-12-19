@@ -757,6 +757,8 @@ export interface TurnEnd {
   unreached: string;
   /** What is judged ("" skips the judgment: nothing to read, or an agents' DM run that owes no answer). */
   judged: string;
+  /** This reply carries a choice card that needs a pick before the agent goes on. */
+  waitsForChoice?: boolean;
   mission: boolean;
   /**
    * Its questions go back through the agent that handed it the work (`asksThroughAsker`): as in an agents' DM, what
@@ -924,6 +926,14 @@ async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
   // A hand-off by mention to an agent that isn't here is an unkept hand-off: it goes on and hands it over.
   if (verdict === "continue" && t.unreached && canNudge)
     return { outcome: "continue", rule: "unreached", verdict, nudge: t.unreached };
+  // The judge reads the words around the card. The question is on the card itself, and its answer comes back
+  // as a new message (ADR 0124). Asking again with ask_user would leave two ways to start the same work.
+  if (
+    t.kind === "conversation" &&
+    t.waitsForChoice &&
+    (verdict === "ask" || verdict === "continue" || verdict === "untried")
+  )
+    return { outcome: "waiting", rule: "choice_card", verdict };
   // Asking means waiting (ADR 0131 §1): a reply that ends asking the person whether to go on waits for their answer,
   // never pushed into going ahead. A secret asked in the chat and an unkept hand-off keep their rules above; one told
   // to ask (`askPending`) still becomes its question card below.

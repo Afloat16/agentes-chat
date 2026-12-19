@@ -492,3 +492,17 @@ The rule of 2026-11-19 refused `sudo` and system changes at every approvals leve
 2. **When only that was refused** (`elevationOnly`: the strict reading refuses for privilege or the system and the elevated one finds nothing), `run_code` returns a command held for a person (`command.approval_needed`, "It uses sudo or changes the system: a person approves it first."). The gateway then does what it does for any held command: at "Nunca perguntar" it runs it as approved, under a kept "Aprovar sempre" it runs, otherwise the card goes out. "Aprovar sempre" keeps `sudo` with the command's kind (`sudo apt-get install`), never `sudo` alone. Claude Code's or Codex's own shell outside a mission (`runPermissionPrompt`) allows it at "Nunca perguntar" and otherwise sends it to `run_code`, whose call asks.
 3. **What comes first is unchanged**: the agent's permission to run commands (`sandbox:run`), "files only", the run's computer, and the deny list. Anything else the rule refuses stays refused at every level. Missions keep `forbiddenReason` and their own card.
 4. **The agent is told**: on a connected computer sudo follows its approvals setting and works only where its user there may use it; on the workspace's own computer sudo doesn't work.
+
+## Addendum 2026-12-19 — the person sees the purpose of a held command
+
+This amends point 1 of the 2026-11-21 addendum. The computer decides whether a command needs approval. Its category
+can cover several different actions, including checking the account and changing it. Only the agent can say which
+one it intends and why.
+
+For a command that still needs a person, the gateway opens a card only with the agent's valid `why`. Without one,
+the usual hold tells the agent that nothing ran and to retry the same call with an explanation. A runner offering
+an alternative keeps that advice. A request should name the action, its target, the intended result and any cost
+or lasting access. The command itself remains available in the details.
+
+Giving a reason still cannot trigger an approval. The approval levels, saved rules, actions the computer refuses
+and execution of an approved command are unchanged.
