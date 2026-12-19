@@ -17,6 +17,7 @@ import {
 } from "@/lib/context-menu";
 import { desktopFollowsLocale, inDesktopApp, thisMac } from "@/lib/desktop";
 import { useToast } from "@/lib/toast";
+import { useHelpActions } from "./help-actions";
 import { useNavDrawer } from "./NavDrawer";
 import { useOrg } from "./org-context";
 import { openPalette } from "./palette";
@@ -193,6 +194,9 @@ export function MenuBarActions({ orgId }: { orgId: string }) {
   const navDrawer = useNavDrawer();
   const drawer = useRef(navDrawer);
   drawer.current = navDrawer;
+  const helpActions = useHelpActions();
+  const help = useRef(helpActions);
+  help.current = helpActions;
   useEffect(() => {
     const keyed = new Map<string, number>();
     const onKey = (e: KeyboardEvent) => {
@@ -215,6 +219,10 @@ export function MenuBarActions({ orgId }: { orgId: string }) {
       goWiki: to(`${org}/wiki`),
       goDrive: to(`${org}/drive`),
       orgSettings: to(`${org}/settings`),
+      contactUs: () => help.current.contactUs(),
+      helpCenter: () => help.current.helpCenter(),
+      sendFeedback: () => help.current.sendFeedback(),
+      whatsNew: () => help.current.whatsNew(),
     };
     const w = window as { __agentesMenu?: (action: string, arg?: string) => void };
     w.__agentesMenu = (action, arg) => {

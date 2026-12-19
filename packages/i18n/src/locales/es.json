@@ -23449,7 +23449,7 @@
       "full": "Este espacio de trabajo tiene {{members}} de {{limit}} personas.",
       "fullOne": "En este espacio de trabajo cabe 1 persona.",
       "fullAdmin": "Mejora el plan para sumar más personas.",
-      "fullTeam": "El plan de este espacio de trabajo lo configuró el equipo de agentes.chat. Para sumar más personas, chatea con nosotros.",
+      "fullTeam": "El plan de este espacio de trabajo lo configuró el equipo de agentes.chat. Para sumar más personas, contáctanos.",
       "upgrade": "Mejorar el plan",
       "approveUpgrade": "Para aprobar, mejora el plan.",
       "approveTeam": "Para aprobar, pídenos más lugares.",
@@ -25343,7 +25343,7 @@
     }
   },
   "supportChat": {
-    "open": "Chatea con nosotros",
+    "open": "Contáctanos",
     "failed": "El chat no se abrió"
   },
   "feedback": {

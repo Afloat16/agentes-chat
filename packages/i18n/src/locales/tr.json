@@ -22785,7 +22785,7 @@
       "full": "Bu çalışma alanında {{limit}} kişiden {{members}} kişi var.",
       "fullOne": "Bu çalışma alanında 1 kişilik yer var.",
       "fullAdmin": "Daha fazla kişi eklemek için planı yükseltin.",
-      "fullTeam": "Bu çalışma alanının planını agentes.chat ekibi ayarladı. Daha fazla kişi eklemek için bizimle sohbet edin.",
+      "fullTeam": "Bu çalışma alanının planını agentes.chat ekibi ayarladı. Daha fazla kişi eklemek için bize ulaşın.",
       "upgrade": "Planı yükselt",
       "approveUpgrade": "Onaylamak için planı yükseltin.",
       "approveTeam": "Onaylamak için bizden daha fazla yer isteyin.",
@@ -24598,7 +24598,7 @@
     }
   },
   "supportChat": {
-    "open": "Bizimle sohbet et",
+    "open": "Bize ulaşın",
     "failed": "Sohbet açılmadı"
   },
   "feedback": {

@@ -24275,7 +24275,7 @@
       "full": "Ta przestrzeń robocza ma {{members}} z {{limit}} osób.",
       "fullOne": "W tej przestrzeni roboczej mieści się 1 osoba.",
       "fullAdmin": "Rozszerz plan, aby dodać więcej osób.",
-      "fullTeam": "Plan tej przestrzeni roboczej ustawił zespół agentes.chat. Aby dodać więcej osób, napisz do nas na czacie.",
+      "fullTeam": "Plan tej przestrzeni roboczej ustawił zespół agentes.chat. Aby dodać więcej osób, skontaktuj się z nami.",
       "upgrade": "Rozszerz plan",
       "approveUpgrade": "Aby zatwierdzić, rozszerz plan.",
       "approveTeam": "Aby zatwierdzić, poproś nas o więcej miejsc.",
@@ -26195,7 +26195,7 @@
     }
   },
   "supportChat": {
-    "open": "Czat z nami",
+    "open": "Skontaktuj się z nami",
     "failed": "Czat się nie otworzył"
   },
   "feedback": {

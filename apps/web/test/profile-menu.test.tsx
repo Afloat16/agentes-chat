@@ -160,22 +160,18 @@ describe("the account menu", () => {
     expect(document.activeElement === row).toBe(true);
   });
 
-  test("Chat with us and Send feedback are in it, before Sair, and nowhere else in the sidebar", async () => {
+  test("Contact us and Send feedback are in it, before Sair, and nowhere else in the sidebar", async () => {
     await go(
       seedState({
         authConfig: { feedback: true, supportChat: { url: "https://chat.example.com", websiteToken: "t" } },
       }),
     );
     const nav = document.getElementById("app-nav") as HTMLElement;
-    expect(within(nav).queryByText("Fale com a gente")).toBeNull();
+    expect(within(nav).queryByText("Fale conosco")).toBeNull();
     expect(within(nav).queryByText("Enviar feedback")).toBeNull();
     expect(within(nav).queryByText("Beta")).toBeNull();
     const menu = await openMenu();
-    expect(names(within(menu).getAllByRole("menuitem")).slice(-3)).toEqual([
-      "Fale com a gente",
-      "Enviar feedback",
-      "Sair",
-    ]);
+    expect(names(within(menu).getAllByRole("menuitem")).slice(-3)).toEqual(["Fale conosco", "Enviar feedback", "Sair"]);
     await click(within(menu).getByRole("menuitem", { name: "Enviar feedback" }));
     expect(screen().getByRole("dialog", { name: "O que faltou, quebrou ou incomodou?" })).toBeTruthy();
   });

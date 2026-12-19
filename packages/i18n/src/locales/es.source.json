@@ -55628,7 +55628,7 @@
     "value": "Upgrade the plan to bring more people in."
   },
   "limits.members.fullTeam": {
-    "value": "This workspace's plan was set up by the agentes.chat team. To bring more people in, chat with us."
+    "value": "This workspace's plan was set up by the agentes.chat team. To bring more people in, contact us."
   },
   "limits.members.upgrade": {
     "value": "Upgrade plan"
@@ -59782,7 +59782,7 @@
     "value": "Not now"
   },
   "supportChat.open": {
-    "value": "Chat with us"
+    "value": "Contact us"
   },
   "supportChat.failed": {
     "value": "The chat didn't open"

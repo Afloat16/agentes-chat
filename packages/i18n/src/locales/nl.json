@@ -22986,7 +22986,7 @@
       "full": "Deze werkruimte heeft {{members}} van de {{limit}} mensen.",
       "fullOne": "In deze werkruimte past 1 persoon.",
       "fullAdmin": "Upgrade het abonnement om meer mensen toe te voegen.",
-      "fullTeam": "Het abonnement van deze werkruimte is ingesteld door het agentes.chat-team. Chat met ons om meer mensen toe te voegen.",
+      "fullTeam": "Het abonnement van deze werkruimte is ingesteld door het agentes.chat-team. Neem contact met ons op om meer mensen toe te voegen.",
       "upgrade": "Abonnement upgraden",
       "approveUpgrade": "Upgrade het abonnement om goed te keuren.",
       "approveTeam": "Vraag ons om meer plekken om goed te keuren.",
@@ -24860,7 +24860,7 @@
     }
   },
   "supportChat": {
-    "open": "Chat met ons",
+    "open": "Contact opnemen",
     "failed": "De chat ging niet open"
   },
   "feedback": {

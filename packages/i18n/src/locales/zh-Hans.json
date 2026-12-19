@@ -22271,7 +22271,7 @@
       "full": "此工作区已有 {{members}} 人，上限 {{limit}} 人。",
       "fullOne": "此工作区只容纳 1 人。",
       "fullAdmin": "要邀请更多人加入，请升级套餐。",
-      "fullTeam": "此工作区的套餐由 agentes.chat 团队开通。要邀请更多人加入，请在线联系我们。",
+      "fullTeam": "此工作区的套餐由 agentes.chat 团队开通。要邀请更多人加入，请联系我们。",
       "upgrade": "升级套餐",
       "approveUpgrade": "要批准，请升级套餐。",
       "approveTeam": "要批准，请向我们申请更多名额。",
@@ -24102,7 +24102,7 @@
     }
   },
   "supportChat": {
-    "open": "在线咨询",
+    "open": "联系我们",
     "failed": "聊天未能打开"
   },
   "feedback": {

@@ -22204,7 +22204,7 @@
       "full": "Ruang kerja ini berisi {{members}} dari {{limit}} orang.",
       "fullOne": "Ruang kerja ini muat untuk 1 orang.",
       "fullAdmin": "Tingkatkan paket untuk mengajak lebih banyak orang.",
-      "fullTeam": "Paket ruang kerja ini disiapkan oleh tim agentes.chat. Untuk mengajak lebih banyak orang, chat dengan kami.",
+      "fullTeam": "Paket ruang kerja ini disiapkan oleh tim agentes.chat. Untuk mengajak lebih banyak orang, hubungi kami.",
       "upgrade": "Tingkatkan paket",
       "approveUpgrade": "Untuk menyetujui, tingkatkan paket.",
       "approveTeam": "Untuk menyetujui, minta kursi tambahan kepada kami.",
@@ -24021,7 +24021,7 @@
     }
   },
   "supportChat": {
-    "open": "Chat dengan kami",
+    "open": "Hubungi kami",
     "failed": "Chat tidak terbuka"
   },
   "feedback": {

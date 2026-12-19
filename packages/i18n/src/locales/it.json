@@ -23604,7 +23604,7 @@
       "full": "Questo spazio di lavoro ha {{members}} persone su {{limit}}.",
       "fullOne": "In questo spazio di lavoro c'è posto per 1 persona.",
       "fullAdmin": "Passa a un piano superiore per far entrare altre persone.",
-      "fullTeam": "Il piano di questo spazio di lavoro è stato attivato dal team di agentes.chat. Per far entrare altre persone, chatta con noi.",
+      "fullTeam": "Il piano di questo spazio di lavoro è stato attivato dal team di agentes.chat. Per far entrare altre persone, contattaci.",
       "upgrade": "Passa a un piano superiore",
       "approveUpgrade": "Per approvare, passa a un piano superiore.",
       "approveTeam": "Per approvare, chiedici più posti.",
@@ -25513,7 +25513,7 @@
     }
   },
   "supportChat": {
-    "open": "Chatta con noi",
+    "open": "Contattaci",
     "failed": "La chat non si è aperta"
   },
   "feedback": {

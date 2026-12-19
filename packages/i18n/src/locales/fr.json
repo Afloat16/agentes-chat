@@ -23585,7 +23585,7 @@
       "full": "Cet espace de travail compte {{members}} personnes sur {{limit}}.",
       "fullOne": "Cet espace de travail peut accueillir 1 personne.",
       "fullAdmin": "Passez à un abonnement supérieur pour faire venir plus de monde.",
-      "fullTeam": "L'abonnement de cet espace de travail a été mis en place par l'équipe agentes.chat. Pour faire venir plus de monde, discutez avec nous.",
+      "fullTeam": "L'abonnement de cet espace de travail a été mis en place par l'équipe agentes.chat. Pour faire venir plus de monde, contactez-nous.",
       "upgrade": "Passer à un abonnement supérieur",
       "approveUpgrade": "Pour approuver, passez à un abonnement supérieur.",
       "approveTeam": "Pour approuver, demandez-nous plus de places.",
@@ -25494,7 +25494,7 @@
     }
   },
   "supportChat": {
-    "open": "Discuter avec nous",
+    "open": "Nous contacter",
     "failed": "Le chat ne s'est pas ouvert"
   },
   "feedback": {

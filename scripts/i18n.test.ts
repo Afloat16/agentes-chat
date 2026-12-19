@@ -6,11 +6,11 @@ import { outdatedKeys, SURFACES } from "./i18n";
 
 /**
  * These speak of writing to us and send nobody to a support channel: a sent report shows the code to quote when
- * writing about it. By surface and key.
+ * writing about it. And Contact us, which opens the support chat itself, where a server has one. By surface and key.
  */
 const WRITTEN_TO: Record<string, string[]> = {
-  app: ["problemReport.sentText", "problemReport.sentTextReply"],
-  desktop: ["report.sentText", "report.sentTextReply"],
+  app: ["problemReport.sentText", "problemReport.sentTextReply", "supportChat.open", "limits.members.fullTeam"],
+  desktop: ["report.sentText", "report.sentTextReply", "menu.contactUs"],
 };
 
 describe("what the apps say", () => {
