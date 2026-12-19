@@ -417,7 +417,8 @@
       "start": "agentes.chat bu {{device}} üzerinde başlamadı.",
       "database": "Veritabanı hazırlanamadı.",
       "account": "Hesabınız oluşturulamadı.",
-      "retry": "Ayarlar'da tekrar dene"
+      "retry": "Ayarlar'da tekrar dene",
+      "computer": "Bu {{device}} agentes.chat bağlantısı kuramadı."
     },
     "reason": {
       "https": "Tailscale ağınızda HTTPS kapalı",
@@ -699,6 +700,26 @@
     }
   },
   "tools": {
+    "accessHelp": "Ajanların ne kullanabileceğini anahtarlarla seçin. Kurulum izinleri değiştirmez.",
+    "beforePairing": "Ajanların ne kullanabileceğini seçmek için bir çalışma alanı bağlayın.",
+    "installation": "Kurulum",
+    "agentAccess": "Ajan erişimi",
+    "allowUse": "Ajanların {{name}} kullanmasına izin ver",
+    "allowed": "İzin verildi",
+    "blocked": "Engellendi",
+    "installFirst": "Önce kurun",
+    "byWorkspace": "Çalışma alanına göre",
+    "noSwitch": "Geçerli değil",
+    "included": "Yerleşik",
+    "manualInstall": "Elle kurulum",
+    "unavailable": "Kullanılamıyor",
+    "installed": "Kurulu",
+    "toolsInstalled": "Kurulu",
+    "desktopInstalled": "Kurulu",
+    "browserUse": "Siteleri ayrı bir profilde açar.",
+    "commandUse": "Komutları sizin izinlerinizle çalıştırır.",
+    "developerAbout": "Bu araçların ayrı bir izni yoktur. Ajanlar bu araçları Komutlar veya izin verdiğiniz bir kodlama programı aracılığıyla kullanabilir.",
+    "desktopAbout": "Her ajanın ayrı bir Linux masaüstü vardır. Masaüstünü denetlemek için Komutlar izni, orada site açmak için de tarayıcı izni gerekir.",
     "claudeName": "Claude Code",
     "claudeDesc": "Claude hesabınızla, izin verilen klasörlerde kod yazar ve değiştirir. Komutlar kapalıyken bile ajanın klasöründe kendi komutlarını çalıştırır.",
     "codexName": "Codex",
@@ -732,7 +753,7 @@
     "lookPath": "agentes.chat, oturum açma kabuğunuzun PATH'ine bakar.",
     "lookPathWindows": "agentes.chat, PATH'e bakar.",
     "stillMissing": "{{tool}} hâlâ bulunamadı. Yukarıdaki komutu çalıştırın, sonra tekrar kontrol edin.",
-    "install": "Benim için kur",
+    "install": "Kur",
     "installing": "{{tool}} kuruluyor. Yaklaşık bir dakika sürer.",
     "installFailed": "Kurulamadı: {{message}}",
     "gitMissing": "{{tool}}, bu bilgisayarda Git for Windows gerektirir.",
@@ -1230,5 +1251,19 @@
     "bringAllToFront": "Tümünü öne getir",
     "help": "Yardım",
     "downloaded": "İndirme tamamlandı"
+  },
+  "programs": {
+    "title": "Ajanlarınız için ne yükleyelim?",
+    "lead": "Bunları daha sonra Klasörler ve araçlar bölümünden de yükleyebilirsiniz.",
+    "tools": "Geliştirme araçları",
+    "desktop": "Ajanlar için sanal masaüstü",
+    "install": "Yükle ve devam et",
+    "permission": "Sistem, {{manager}} ile yükleme yapmak için izin isteyebilir.",
+    "manual": "Sisteminiz üzerinden yükleyin.",
+    "checkFailed": "Bu {{device}} üzerindeki programlar kontrol edilemedi.",
+    "failed": "Hâlâ kullanılamıyor. Tekrar deneyin veya daha sonra yükleyin.",
+    "wait": "Şimdi devam ederseniz yalnızca süren yükleme tamamlanır.",
+    "leave": "Beklemeden devam et",
+    "installed": "{{name}} yüklendi."
   }
 }

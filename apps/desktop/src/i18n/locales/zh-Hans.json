@@ -414,7 +414,8 @@
       "start": "agentes.chat 没有在这台 {{device}} 上启动。",
       "database": "数据库没有准备好。",
       "account": "你的账号没有创建成功。",
-      "retry": "在设置中重试"
+      "retry": "在设置中重试",
+      "computer": "这台{{device}}无法连接到 agentes.chat。"
     },
     "reason": {
       "https": "你的 Tailscale 网络未开启 HTTPS",
@@ -696,6 +697,26 @@
     }
   },
   "tools": {
+    "accessHelp": "用开关选择智能体可以使用的工具。安装不会更改权限。",
+    "beforePairing": "连接工作区后，即可选择智能体可以使用的工具。",
+    "installation": "安装",
+    "agentAccess": "智能体使用权限",
+    "allowUse": "允许智能体使用{{name}}",
+    "allowed": "已允许",
+    "blocked": "已禁止",
+    "installFirst": "请先安装",
+    "byWorkspace": "按工作区设置",
+    "noSwitch": "不适用",
+    "included": "内置",
+    "manualInstall": "手动安装",
+    "unavailable": "不可用",
+    "installed": "已安装",
+    "toolsInstalled": "已安装",
+    "desktopInstalled": "已安装",
+    "browserUse": "使用独立的浏览器配置文件打开网站。",
+    "commandUse": "以你的权限运行命令。",
+    "developerAbout": "这些工具没有单独的权限。智能体可以通过命令或获准使用的编程工具来使用它们。",
+    "desktopAbout": "每个智能体都有独立的 Linux 桌面。控制桌面还需要命令权限，在桌面上打开网站则需要浏览器权限。",
     "claudeName": "Claude Code",
     "claudeDesc": "使用你的 Claude 账号，在允许的文件夹中编写和修改代码。即使命令已关闭，也会在智能体的文件夹中运行自己的命令。",
     "codexName": "Codex",
@@ -729,7 +750,7 @@
     "lookPath": "agentes.chat 会在你的登录 shell 的 PATH 中查找。",
     "lookPathWindows": "agentes.chat 会在 PATH 中查找。",
     "stillMissing": "仍未找到 {{tool}}。运行上面的命令，然后重新检查。",
-    "install": "帮我安装",
+    "install": "安装",
     "installing": "正在安装 {{tool}}。大约需要一分钟。",
     "installFailed": "无法安装：{{message}}",
     "gitMissing": "{{tool}} 需要这台电脑上的 Git for Windows。",
@@ -1225,5 +1246,19 @@
     "bringAllToFront": "全部置于顶层",
     "help": "帮助",
     "downloaded": "下载完成"
+  },
+  "programs": {
+    "title": "要为智能体安装什么？",
+    "lead": "稍后也可以在“文件夹和工具”中安装。",
+    "tools": "开发工具",
+    "desktop": "智能体的虚拟桌面",
+    "install": "安装并继续",
+    "permission": "通过 {{manager}} 安装时，系统可能会请求授权。",
+    "manual": "请通过系统安装。",
+    "checkFailed": "无法检查这台{{device}}上的程序。",
+    "failed": "仍不可用。请重试或稍后安装。",
+    "wait": "如果现在继续，只有正在进行的安装会完成。",
+    "leave": "直接继续",
+    "installed": "已安装 {{name}}。"
   }
 }

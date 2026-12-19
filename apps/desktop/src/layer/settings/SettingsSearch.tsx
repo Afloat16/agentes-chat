@@ -97,12 +97,16 @@ export function SettingsSearch({
           : [];
       add("overview", t(ESSENTIAL_TITLE[id]), `essential-${id}`, names);
     }
+    // A tool can be installed even before a workspace can use it.
+    add("folders", t("desktop.tools.browserName"), "tool-browser");
+    add("folders", t("desktop.programs.tools"), "tool-tools", ["Git", "ripgrep", "Python 3", "Node.js"]);
+    if (platform === "linux")
+      add("folders", t("desktop.programs.desktop"), "tool-desktop", ["TigerVNC", "Xvnc", "XFCE"]);
+    for (const { tool } of CLIS) add("folders", t(`desktop.tools.${tool}Name`), `tool-${tool}`);
     if (works) {
       add("folders", t("desktop.settings.access.folders"), "folders");
       add("folders", t("desktop.prefs.advanced.folder"), "agentfolders");
-      add("folders", t("desktop.tools.browserName"), "tool-browser");
       add("folders", t("desktop.tools.commandsName"), "commands");
-      for (const { tool } of CLIS) add("folders", t(`desktop.tools.${tool}Name`), `tool-${tool}`);
       const installed = ctx.homes.find((h) => h.status)?.status?.executors;
       if (installed?.claude) add("folders", t("desktop.prefs.accounts.titleClaude"), "accounts-claude");
       if (installed?.codex)

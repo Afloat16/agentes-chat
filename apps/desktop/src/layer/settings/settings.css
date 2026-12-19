@@ -88,6 +88,68 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* The install column keeps its width when an installed program replaces its download with a check. */
+.dk-tools {
+  --dk-install-width: 10.5em;
+}
+.dk-tool-lead,
+.dk-tool-columns {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.dk-tool-columns {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  font-weight: 600;
+  margin-top: var(--space-1);
+}
+.dk-tool-columns > :first-child {
+  grid-column: 1 / action;
+}
+.dk-tool-columns > :nth-child(2) {
+  grid-column: action;
+}
+.dk-tool-columns > :nth-child(2),
+.dk-tool-install {
+  width: var(--dk-install-width);
+  max-width: 100%;
+  justify-self: end;
+  text-align: center;
+}
+.dk-tool-install {
+  padding-inline: var(--space-2);
+}
+.dk-tool-columns > :nth-child(3) {
+  grid-column: value / -1;
+  text-align: end;
+  max-inline-size: 11em;
+  justify-self: end;
+}
+@container ac-aligned (max-width: 519px) {
+  .dk-tool-columns {
+    display: none;
+  }
+}
+/* Keep system icons and workspace marks on the same axis as the program logos. */
+.dk-tool-mark {
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  color: var(--ink-muted);
+}
+.dk-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.dk-tool-actions:empty {
+  display: none;
+}
 /* A folder's agents, under its path, with room above for a face's hat, which reaches up past its tile. */
 .dk-folder__agents {
   display: flex;

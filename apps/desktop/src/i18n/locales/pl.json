@@ -423,7 +423,8 @@
       "start": "agentes.chat nie uruchomił się na tym urządzeniu ({{device}}).",
       "database": "Baza danych nie została przygotowana.",
       "account": "Twoje konto nie zostało utworzone.",
-      "retry": "Spróbuj ponownie w Ustawieniach"
+      "retry": "Spróbuj ponownie w Ustawieniach",
+      "computer": "Urządzenie {{device}} nie mogło połączyć się z agentes.chat."
     },
     "reason": {
       "https": "HTTPS jest wyłączone w twojej sieci Tailscale",
@@ -705,6 +706,26 @@
     }
   },
   "tools": {
+    "accessHelp": "Przełącznikami wybierasz, z czego mogą korzystać agenci. Instalacja nie zmienia uprawnień.",
+    "beforePairing": "Połącz przestrzeń roboczą, aby wybrać, z czego mogą korzystać agenci.",
+    "installation": "Instalacja",
+    "agentAccess": "Dostęp agentów",
+    "allowUse": "Zezwól agentom na używanie narzędzia {{name}}",
+    "allowed": "Dozwolony",
+    "blocked": "Zablokowany",
+    "installFirst": "Najpierw zainstaluj",
+    "byWorkspace": "Według przestrzeni",
+    "noSwitch": "Nie dotyczy",
+    "included": "Wbudowane",
+    "manualInstall": "Ręczna",
+    "unavailable": "Niedostępne",
+    "installed": "Zainstalowano",
+    "toolsInstalled": "Zainstalowano",
+    "desktopInstalled": "Zainstalowano",
+    "browserUse": "Otwiera strony w osobnym profilu.",
+    "commandUse": "Wykonuje polecenia z twoimi uprawnieniami.",
+    "developerAbout": "Te narzędzia nie mają osobnego uprawnienia. Agenci mogą z nich korzystać przez polecenia lub dozwolony program do pisania kodu.",
+    "desktopAbout": "Każdy agent ma osobny pulpit systemu Linux. Sterowanie nim wymaga też dostępu do poleceń, a otwieranie na nim stron wymaga dostępu do przeglądarki.",
     "claudeName": "Claude Code",
     "claudeDesc": "Pisze i zmienia kod w dozwolonych folderach, z twoim kontem Claude. Uruchamia własne polecenia w folderze agenta, nawet gdy Polecenia są wyłączone.",
     "codexName": "Codex",
@@ -738,7 +759,7 @@
     "lookPath": "agentes.chat szuka w PATH twojej powłoki logowania.",
     "lookPathWindows": "agentes.chat szuka w PATH.",
     "stillMissing": "Nadal nie znaleziono {{tool}}. Uruchom polecenie powyżej, a potem sprawdź ponownie.",
-    "install": "Zainstaluj za mnie",
+    "install": "Zainstaluj",
     "installing": "Instalowanie {{tool}}. Potrwa to około minuty.",
     "installFailed": "Nie udało się zainstalować: {{message}}",
     "gitMissing": "{{tool}} potrzebuje Git for Windows na tym komputerze.",
@@ -1240,5 +1261,19 @@
     "bringAllToFront": "Przenieś wszystko na wierzch",
     "help": "Pomoc",
     "downloaded": "Pobieranie zakończone"
+  },
+  "programs": {
+    "title": "Co zainstalować dla agentów?",
+    "lead": "Możesz też zainstalować te programy później w sekcji Foldery i narzędzia.",
+    "tools": "Narzędzia programistyczne",
+    "desktop": "Pulpit wirtualny dla agentów",
+    "install": "Zainstaluj i kontynuuj",
+    "permission": "System może poprosić o zgodę na instalację przy użyciu {{manager}}.",
+    "manual": "Zainstaluj program w systemie.",
+    "checkFailed": "Nie udało się sprawdzić programów na urządzeniu {{device}}.",
+    "failed": "Program jest nadal niedostępny. Spróbuj ponownie lub zainstaluj go później.",
+    "wait": "Jeśli przejdziesz dalej, zakończy się tylko bieżąca instalacja.",
+    "leave": "Kontynuuj bez czekania",
+    "installed": "Zainstalowano {{name}}."
   }
 }

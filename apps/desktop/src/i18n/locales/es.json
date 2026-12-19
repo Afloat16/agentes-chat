@@ -420,7 +420,8 @@
       "start": "agentes.chat no se inició en esta {{device}}.",
       "database": "La base de datos no se preparó.",
       "account": "Tu cuenta no se creó.",
-      "retry": "Reintentar en Configuración"
+      "retry": "Reintentar en Configuración",
+      "computer": "Este {{device}} no pudo conectarse a agentes.chat."
     },
     "reason": {
       "https": "HTTPS está desactivado en tu red de Tailscale",
@@ -702,6 +703,26 @@
     }
   },
   "tools": {
+    "accessHelp": "Elige con los interruptores qué pueden usar los agentes. Instalar no cambia los permisos.",
+    "beforePairing": "Conecta un espacio de trabajo para elegir qué pueden usar los agentes.",
+    "installation": "Instalación",
+    "agentAccess": "Acceso de agentes",
+    "allowUse": "Permitir que los agentes usen {{name}}",
+    "allowed": "Permitido",
+    "blocked": "Bloqueado",
+    "installFirst": "Instala primero",
+    "byWorkspace": "Por espacio de trabajo",
+    "noSwitch": "No se aplica",
+    "included": "Incluido",
+    "manualInstall": "Manual",
+    "unavailable": "No disponible",
+    "installed": "Instalado",
+    "toolsInstalled": "Instaladas",
+    "desktopInstalled": "Instalado",
+    "browserUse": "Abre sitios en un perfil separado.",
+    "commandUse": "Ejecuta comandos con tus permisos.",
+    "developerAbout": "Estas herramientas no tienen un permiso propio. Los agentes pueden usarlas mediante Comandos o un programa de desarrollo autorizado.",
+    "desktopAbout": "Cada agente tiene su propio escritorio de Linux. Para controlarlo también necesita acceso a Comandos. Para abrir sitios en él necesita acceso al Navegador.",
     "claudeName": "Claude Code",
     "claudeDesc": "Escribe y cambia código en las carpetas permitidas, con tu cuenta de Claude. Ejecuta sus propios comandos en la carpeta del agente, incluso con Comandos desactivado.",
     "codexName": "Codex",
@@ -735,7 +756,7 @@
     "lookPath": "agentes.chat busca en el PATH de tu shell de inicio de sesión.",
     "lookPathWindows": "agentes.chat busca en el PATH.",
     "stillMissing": "{{tool}} sigue sin encontrarse. Ejecuta el comando de arriba y vuelve a comprobar.",
-    "install": "Instalar por mí",
+    "install": "Instalar",
     "installing": "Instalando {{tool}}. Tarda alrededor de un minuto.",
     "installFailed": "No se pudo instalar: {{message}}",
     "gitMissing": "{{tool}} necesita Git for Windows en este computador.",
@@ -1235,5 +1256,19 @@
     "bringAllToFront": "Traer todo al frente",
     "help": "Ayuda",
     "downloaded": "Descarga completa"
+  },
+  "programs": {
+    "title": "¿Qué instalamos para tus agentes?",
+    "lead": "También puedes instalar estos programas más tarde en Carpetas y herramientas.",
+    "tools": "Herramientas de desarrollo",
+    "desktop": "Escritorio virtual para los agentes",
+    "install": "Instalar y continuar",
+    "permission": "El sistema puede pedirte permiso para instalar con {{manager}}.",
+    "manual": "Instálalo desde el sistema.",
+    "checkFailed": "No pudimos comprobar los programas de este {{device}}.",
+    "failed": "Sigue sin estar disponible. Vuelve a intentarlo o instálalo más tarde.",
+    "wait": "Si continúas ahora, solo se completará la instalación en curso.",
+    "leave": "Continuar sin esperar",
+    "installed": "Se instaló {{name}}."
   }
 }

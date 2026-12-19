@@ -1,4 +1,5 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
+import type { AppProgram } from "@agenteschat/adapters/runner-control";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -33,6 +34,7 @@ function LayerFirstRun() {
 
 interface Options {
   here?: HereOptions;
+  programs?: "missing" | "failed" | "manual";
   lang?: AppLocale;
   /** The fake servers' own answers (`fake.ts`), not "nothing answers" at once. */
   realChecks?: boolean;
@@ -45,7 +47,7 @@ interface Options {
  * setups it asked for.
  */
 async function firstRun(scenario: Scenario, check: (screen: Screen) => Promise<void>, options: Options = {}) {
-  const host = createFakeHost("app", scenario, { here: options.here });
+  const host = createFakeHost("app", scenario, { here: options.here, programs: options.programs });
   const opened: string[] = [];
   host.openExternal = async (url) => {
     opened.push(url);
@@ -405,6 +407,177 @@ describe("A server by its address", () => {
           host.layer.route = { screen: "link" };
         },
       },
+    ));
+});
+
+describe("Preparing the agents' programs", () => {
+  const here = { hold: "database", pace: 1 } as const;
+  const toPrograms = async (screen: Screen, device = "Mac") => {
+    await toWhere(screen, { row: `Run free on this ${device}` });
+    await screen.press("Continue");
+    await until(() => screen.step() === "programs");
+    expect(screen.choices).toHaveLength(0);
+  };
+
+  test("only the missing programs, optional and checked initially, with the same access choice afterwards", async () => {
+    const calls: AppProgram[][] = [];
+    await firstRun(
+      "first",
+      async (screen) => {
+        await toPrograms(screen);
+        expect(screen.title()).toBe("What should we install for your agents?");
+        expect(screen.el.textContent).toContain("ripgrep");
+        expect(screen.el.querySelector("#prepare-claude")).toBeNull();
+        expect(screen.el.querySelector("#prepare-cursor")).toBeNull();
+        expect(screen.el.querySelector("#prepare-desktop")).toBeNull();
+        expect(screen.el.querySelector("#prepare-tools")?.getAttribute("aria-checked")).toBe("true");
+        await act(async () => screen.el.querySelector<HTMLElement>("#prepare-tools")?.click());
+        await screen.press("Install and continue");
+        await until(() => screen.step() === "setup");
+        expect(calls).toEqual([[], ["codex"]]);
+        expect(screen.choices).toEqual([
+          expect.objectContaining({ email: "ana@example.com", place: "everywhere", way: { kind: "tailscale" } }),
+        ]);
+      },
+      {
+        here,
+        host: (host) => {
+          host.appPrograms = async (install) => {
+            calls.push(install);
+            return install.length
+              ? [{ id: "codex", state: "ready" }]
+              : [
+                  { id: "claude", state: "ready" },
+                  { id: "codex", state: "download" },
+                  { id: "tools", state: "brew", missing: ["rg"] },
+                  { id: "cursor", state: "download" },
+                ];
+          };
+        },
+      },
+    );
+  });
+
+  test("Linux groups the screen and the missing commands under one prompt and retries only the failed download", async () => {
+    const calls: AppProgram[][] = [];
+    await firstRun(
+      "linux",
+      async (screen) => {
+        await toPrograms(screen, "computer");
+        expect(screen.el.textContent).toContain("TigerVNC (Xvnc) + XFCE");
+        expect(screen.el.textContent).toContain("APT");
+        await screen.press("Install and continue");
+        await until(() => screen.button("Try again"));
+        expect(screen.el.querySelector('[role="alert"]')?.textContent).toContain("still unavailable");
+        expect(screen.el.querySelectorAll('[aria-label="Found"]')).toHaveLength(4);
+        expect(screen.choices).toHaveLength(0);
+        expect(calls).toEqual([["tools", "desktop"], ["browser"], ["claude"], ["codex"]]);
+        await screen.press("Try again");
+        await until(() => screen.step() === "setup");
+        expect(calls.slice(4)).toEqual([["codex"]]);
+        expect(screen.choices).toHaveLength(1);
+      },
+      {
+        here,
+        programs: "missing",
+        host: (host) => {
+          const prepare = host.appPrograms;
+          host.appPrograms = async (install) => {
+            if (install.length) calls.push(install);
+            // A process that finished but did not find Codex afterwards.
+            if (install[0] === "codex" && calls.length === 4) return [{ id: "codex", state: "download" }];
+            return prepare(install);
+          };
+        },
+      },
+    );
+  });
+
+  test("Back and Do it later install nothing, even without a package manager", () =>
+    firstRun(
+      "first",
+      async (screen) => {
+        await toPrograms(screen);
+        expect(screen.el.querySelector("#prepare-tools")).toBeNull();
+        expect(screen.el.textContent).toContain("Install this through your system.");
+        await screen.press("Homebrew");
+        expect(screen.opened).toEqual(["https://brew.sh/"]);
+        await screen.press("Check again");
+        expect(screen.step()).toBe("programs");
+        await pressEscape();
+        await until(() => screen.step() === "where");
+        await screen.press("Continue");
+        await until(() => screen.step() === "programs");
+        await screen.press("Do it later");
+        await until(() => screen.step() === "setup");
+        expect((await screen.host.appPrograms([])).some((p) => p.state === "ready")).toBe(false);
+      },
+      { here, programs: "manual" },
+    ));
+
+  test("a failed check is visible, can be repeated and doesn't block the setup", () =>
+    firstRun(
+      "first",
+      async (screen) => {
+        const read = screen.host.appPrograms;
+        screen.host.appPrograms = async () => {
+          throw new Error("missing runner");
+        };
+        await toPrograms(screen);
+        expect(screen.el.textContent).toContain("We couldn't check the programs on this Mac.");
+        screen.host.appPrograms = read;
+        await screen.press("Try again");
+        await until(() => screen.step() === "setup");
+        expect(screen.choices).toHaveLength(1);
+      },
+      { here },
+    ));
+
+  test("leaving while a download runs does not start any of the queued installs or submit twice", async () => {
+    let finish!: () => void;
+    const waiting = new Promise<void>((done) => {
+      finish = done;
+    });
+    const calls: AppProgram[][] = [];
+    await firstRun(
+      "first",
+      async (screen) => {
+        await toPrograms(screen);
+        await screen.press("Install and continue");
+        await screen.press("Continue without waiting");
+        await until(() => screen.step() === "setup");
+        await act(async () => finish());
+        expect(calls).toEqual([["tools"]]);
+        expect(screen.choices).toHaveLength(1);
+      },
+      {
+        here,
+        programs: "missing",
+        host: (host) => {
+          const prepare = host.appPrograms;
+          host.appPrograms = async (install) => {
+            if (!install.length) return prepare([]);
+            calls.push(install);
+            await waiting;
+            return [{ id: "tools", state: "ready" }];
+          };
+        },
+      },
+    );
+  });
+
+  test("a failed host sync stops at the computer step and offers a retry", () =>
+    firstRun(
+      "first",
+      async (screen) => {
+        await toSetup(screen);
+        await until(() => screen.button("Try again"));
+        expect(screen.title()).toBe("Setup didn't finish");
+        const failed = stepOf(screen.el, "Calling your agents");
+        expect(failed?.dataset.state).toBe("failed");
+        expect(failed?.textContent).toContain("This Mac couldn't connect to agentes.chat.");
+      },
+      { here: { fail: "computer", pace: 1 } },
     ));
 });
 

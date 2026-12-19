@@ -43,6 +43,7 @@ import { shortPath } from "../../ui/time";
 import { ProblemLine } from "./discovery";
 import { Flow } from "./Flow";
 import { Phone } from "./Phone";
+import { Programs } from "./Programs";
 import { HereSetup, type Setup } from "./Setup";
 
 /** The owner's form: the footer's Continue submits it. */
@@ -91,7 +92,10 @@ export function RunHere({
   // Continue was pressed with a field missing: each one says what it needs.
   const [tried, setTried] = useState(false);
   const [step, setStep] = useState<HereStep>(
-    start === "where" ? "where" : start === "net" || start === "address" ? "net" : "owner",
+    start === "where" || start === "programs" ? "where" : start === "net" || start === "address" ? "net" : "owner",
+  );
+  const [programs, setPrograms] = useState<{ where: LocalPlace; through?: ReachWay } | null>(
+    start === "programs" ? { where: "here" } : null,
   );
   const [setup, setSetup] = useState<Setup | null>(null);
   const [phone, setPhone] = useState(start === "done");
@@ -136,7 +140,7 @@ export function RunHere({
     setPlace(next);
   };
 
-  const busy = setup !== null;
+  const busy = setup !== null || programs !== null;
   useEffect(() => {
     onBusy(busy);
     return () => onBusy(false);
@@ -197,7 +201,10 @@ export function RunHere({
     },
     [host, ask, usage, backToSteps],
   );
-  const startSetup = (where: LocalPlace, through?: ReachWay) => void runSetup(where, { name, email }, through);
+  const startSetup = (where: LocalPlace, through?: ReachWay) => {
+    if (status?.installed === "none") setPrograms({ where, through });
+    else void runSetup(where, { name, email }, through);
+  };
 
   /** Set up already: access alone runs again, through `through` (its address changed, or Try again). */
   const reachAgain = useCallback(
@@ -267,7 +274,7 @@ export function RunHere({
   back.current = goBack;
 
   // Esc goes back a step (the setup and the phone's code have their own).
-  const ownKeys = setup !== null || phone;
+  const ownKeys = busy || phone;
   useEffect(() => {
     if (ownKeys) return;
     const onKey = (e: KeyboardEvent) => {
@@ -287,7 +294,7 @@ export function RunHere({
         {...setup}
         port={status?.port ?? null}
         onCancel={cancelSetup}
-        onRetry={() => startSetup(place, way)}
+        onRetry={() => void runSetup(place, { name, email }, setup.way ?? undefined)}
         onContinue={() => void host.hideLayer().catch(() => {})}
         onSkipReach={() => {
           skipped.current = true;
@@ -377,6 +384,20 @@ export function RunHere({
       </Flow>
     );
   }
+
+  if (programs)
+    return (
+      <Programs
+        onBack={() => {
+          setPrograms(null);
+          if (step === "net" && way.kind === "tailscale" && system?.state === "on") setStep("where");
+        }}
+        onContinue={() => {
+          setPrograms(null);
+          void runSetup(programs.where, { name, email }, programs.through);
+        }}
+      />
+    );
 
   if (at === "owner") {
     const nameOk = name.trim().length > 0;

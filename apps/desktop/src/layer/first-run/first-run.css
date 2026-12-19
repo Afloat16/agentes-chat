@@ -117,6 +117,16 @@
   align-items: center;
   gap: var(--space-2);
 }
+.dk-flow[data-step="programs"] :is(.dk-flow__foot, .dk-flow__acts) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dk-flow[data-step="programs"] .dk-flow__acts {
+  justify-content: flex-end;
+}
+.dk-flow[data-step="programs"] .dk-first__glyph {
+  width: var(--space-8);
+}
 
 /* ── type ── */
 .dk-first__h1 {

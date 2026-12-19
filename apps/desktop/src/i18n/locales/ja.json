@@ -414,7 +414,8 @@
       "start": "この{{device}}でagentes.chatが起動しませんでした。",
       "database": "データベースを準備できませんでした。",
       "account": "アカウントを作成できませんでした。",
-      "retry": "設定でもう一度試す"
+      "retry": "設定でもう一度試す",
+      "computer": "この{{device}}から agentes.chat に接続できませんでした。"
     },
     "reason": {
       "https": "TailscaleネットワークでHTTPSがオフになっています",
@@ -696,6 +697,26 @@
     }
   },
   "tools": {
+    "accessHelp": "スイッチでエージェントが使えるツールを選べます。インストールしても権限は変わりません。",
+    "beforePairing": "ワークスペースを接続すると、エージェントが使えるツールを選べます。",
+    "installation": "インストール",
+    "agentAccess": "エージェントの利用",
+    "allowUse": "エージェントに「{{name}}」の使用を許可",
+    "allowed": "許可",
+    "blocked": "ブロック",
+    "installFirst": "先にインストール",
+    "byWorkspace": "ワークスペース別",
+    "noSwitch": "対象外",
+    "included": "内蔵",
+    "manualInstall": "手動",
+    "unavailable": "利用不可",
+    "installed": "インストール済み",
+    "toolsInstalled": "インストール済み",
+    "desktopInstalled": "インストール済み",
+    "browserUse": "別のプロファイルでサイトを開きます。",
+    "commandUse": "あなたの権限でコマンドを実行します。",
+    "developerAbout": "これらのツールに個別の権限はありません。エージェントは「コマンド」または許可された開発用プログラムから利用できます。",
+    "desktopAbout": "エージェントごとに専用の Linux デスクトップがあります。操作には「コマンド」の許可も必要です。その画面でサイトを開くには「ブラウザ」の許可が必要です。",
     "claudeName": "Claude Code",
     "claudeDesc": "あなたのClaudeアカウントで、許可されたフォルダ内のコードを書いたり変更したりします。コマンドがオフでも、エージェントのフォルダ内で自分のコマンドを実行します。",
     "codexName": "Codex",
@@ -729,7 +750,7 @@
     "lookPath": "agentes.chatはログインシェルのPATHを探します。",
     "lookPathWindows": "agentes.chatはPATHを探します。",
     "stillMissing": "{{tool}}はまだ見つかりません。上のコマンドを実行してから、もう一度確認してください。",
-    "install": "インストールする",
+    "install": "インストール",
     "installing": "{{tool}} をインストールしています。1 分ほどかかります。",
     "installFailed": "インストールできませんでした: {{message}}",
     "gitMissing": "{{tool}} にはこのコンピューターの Git for Windows が必要です。",
@@ -1225,5 +1246,19 @@
     "bringAllToFront": "すべてを手前に移動",
     "help": "ヘルプ",
     "downloaded": "ダウンロード完了"
+  },
+  "programs": {
+    "title": "エージェント用に何をインストールしますか？",
+    "lead": "後から「フォルダとツール」でインストールすることもできます。",
+    "tools": "開発ツール",
+    "desktop": "エージェント用の仮想デスクトップ",
+    "install": "インストールして続ける",
+    "permission": "{{manager}} でのインストールにシステムの許可が必要な場合があります。",
+    "manual": "システムからインストールしてください。",
+    "checkFailed": "この{{device}}のプログラムを確認できませんでした。",
+    "failed": "まだ利用できません。再試行するか、後でインストールしてください。",
+    "wait": "今続けると、進行中のインストールだけが完了します。",
+    "leave": "待たずに続ける",
+    "installed": "{{name}} をインストールしました。"
   }
 }

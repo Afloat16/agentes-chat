@@ -15552,6 +15552,126 @@ html:not([data-pointer]) .ac-setrow--open:focus-visible {
     flex-basis: content;
   }
 }
+/* A list of settings with the same action on several rows. Only reserve space for logos and switches
+   when present. The heading, disclosures and anything under a row still take the full width. */
+.ac-section--aligned {
+  container: ac-aligned / inline-size;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) [menu] max-content [action] fit-content(40%) [value] max-content [switch] max-content;
+  column-gap: 0;
+}
+.ac-section--aligned > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.ac-section--aligned > .ac-setrow {
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: 0;
+  align-items: center;
+  min-height: var(--control-h-md);
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text {
+  grid-column: 1 / action;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: 0;
+  align-items: center;
+  padding-inline-end: var(--space-3);
+}
+/* A menu takes room from its own title only. */
+.ac-section--aligned > .ac-setrow:has(> .ac-setrow__end > .ac-more) > .ac-setrow__text {
+  grid-column-end: menu;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text > :not(.ac-setrow__head),
+.ac-section--aligned > .ac-setrow > .ac-setrow__text > .ac-setrow__head > :not(.ac-setrow__lead) {
+  grid-column: 2 / -1;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text > .ac-setrow__head,
+.ac-section--aligned > .ac-setrow > .ac-setrow__end {
+  display: contents;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text .ac-setrow__lead {
+  grid-column: 1;
+  justify-self: center;
+  margin-inline-end: var(--space-3);
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text:has(> small) .ac-setrow__lead {
+  grid-row: 1 / span 2;
+}
+/* Each control must remain above the switch label's full-row hit area. */
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > * {
+  position: relative;
+  z-index: var(--z-raised);
+  grid-column: action;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-more {
+  grid-column: menu;
+  grid-row: 1;
+  margin-inline-end: var(--space-2);
+}
+/* Reserve the same room for both states, so changing a switch never moves the install buttons. */
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-setrow__value {
+  grid-column: value;
+  grid-row: 1;
+  margin-inline-start: var(--space-6);
+  inline-size: 7.5em;
+  justify-content: flex-end;
+  text-align: end;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__end:not(:has(> .ac-switch)) > .ac-setrow__value {
+  grid-column: value / -1;
+  inline-size: auto;
+  max-inline-size: 10em;
+}
+/* A plain value describes the switch and shares the row label's hit target. */
+.ac-section--aligned > .ac-setrow--toggle > .ac-setrow__end > .ac-setrow__value:not(:has(*)) {
+  pointer-events: none;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-switch {
+  grid-column: switch;
+  grid-row: 1;
+  margin-inline-start: var(--space-2);
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__under {
+  grid-column: 1 / -1;
+}
+@container ac-aligned (max-width: 559px) {
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-setrow__value {
+    margin-inline-start: var(--space-3);
+    max-inline-size: 30cqi;
+  }
+}
+/* On narrow rows the menu sits by the title. Keep the action and the labelled switch together below. */
+@container ac-aligned (max-width: 519px) {
+  .ac-section--aligned > .ac-setrow > .ac-setrow__text {
+    grid-column: 1 / -1;
+    padding-inline-end: 0;
+  }
+  .ac-section--aligned > .ac-setrow:has(> .ac-setrow__end > .ac-more) > .ac-setrow__text {
+    grid-column: 1 / switch;
+  }
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-more {
+    grid-column: switch;
+    margin-inline-end: 0;
+  }
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > :not(.ac-more) {
+    grid-row: 2;
+  }
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > :not(.ac-more, .ac-switch, .ac-setrow__value) {
+    grid-column: 1 / value;
+  }
+  .ac-section--aligned:not(:has(> .ac-setrow > .ac-setrow__end > :is(.ac-switch, .ac-setrow__value)))
+    > .ac-setrow
+    > .ac-setrow__end
+    > :not(.ac-more) {
+    grid-column: 1 / -1;
+  }
+}
 /*
  * `SettingRows`: rows in a card, grouped by space (no hairlines), each the card's width so its hover reaches the card's
  * edges. One compact control's height and the row's room above and below it (48); a status line makes it two lines,

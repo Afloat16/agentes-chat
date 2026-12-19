@@ -96,6 +96,14 @@ export const OverviewOnWindows: StoryObj = desktopWindow(
 export const OverviewWithoutTheSite: StoryObj = settings("overview", "&site=0");
 
 export const Folders: StoryObj = settings("folders", "", { covers: ["settings/folders"] });
+export const ToolsMissing: StoryObj = settings("folders", "&programs=missing&tools=none");
+/** Every combination of install button, command menu and access switch, including the Linux desktop. */
+export const ToolsMissingOnLinux: StoryObj = settings("folders", "&programs=missing&tools=none", {
+  setup: (host) => Object.assign(host, { platform: "linux" }),
+});
+export const ToolsBeforePairing: StoryObj = desktopWindow(
+  `window=app&scenario=first&programs=missing&tools=none&${routeAt({ screen: "settings", section: "folders" })}`,
+);
 
 export const Server: StoryObj = {
   ...settings("server", "", { covers: ["settings/server"] }),

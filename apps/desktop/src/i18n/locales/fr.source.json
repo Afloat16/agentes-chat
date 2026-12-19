@@ -1730,6 +1730,66 @@
   "essentials.notify.awake.body": {
     "value": "Restart agentes.chat here so it stays awake for your phone and team."
   },
+  "tools.accessHelp": {
+    "value": "Use the switches to choose what agents can use. Installing a tool doesn't change permissions."
+  },
+  "tools.beforePairing": {
+    "value": "Connect a workspace to choose what agents can use."
+  },
+  "tools.installation": {
+    "value": "Installation"
+  },
+  "tools.agentAccess": {
+    "value": "Agent access"
+  },
+  "tools.allowUse": {
+    "value": "Allow agents to use {{name}}"
+  },
+  "tools.allowed": {
+    "value": "Allowed"
+  },
+  "tools.blocked": {
+    "value": "Blocked"
+  },
+  "tools.installFirst": {
+    "value": "Install first"
+  },
+  "tools.byWorkspace": {
+    "value": "Per workspace"
+  },
+  "tools.noSwitch": {
+    "value": "Not applicable"
+  },
+  "tools.included": {
+    "value": "Built in"
+  },
+  "tools.manualInstall": {
+    "value": "Manual setup"
+  },
+  "tools.unavailable": {
+    "value": "Unavailable"
+  },
+  "tools.installed": {
+    "value": "Installed"
+  },
+  "tools.toolsInstalled": {
+    "value": "Installed"
+  },
+  "tools.desktopInstalled": {
+    "value": "Installed"
+  },
+  "tools.browserUse": {
+    "value": "Opens sites in a separate profile."
+  },
+  "tools.commandUse": {
+    "value": "Runs commands with your permissions."
+  },
+  "tools.developerAbout": {
+    "value": "These tools have no separate permission. Agents can use them through Commands or a coding program you've allowed."
+  },
+  "tools.desktopAbout": {
+    "value": "Each agent gets a separate Linux desktop. Controlling it also requires Commands. Opening sites on it also requires Browser."
+  },
   "tools.claudeName": {
     "value": "Claude Code"
   },
@@ -1830,7 +1890,7 @@
     "value": "{{tool}} still isn't found. Run the command above, then check again."
   },
   "tools.install": {
-    "value": "Install for me"
+    "value": "Install"
   },
   "tools.installing": {
     "value": "Installing {{tool}}. It takes about a minute."
@@ -3166,5 +3226,44 @@
   },
   "menu.downloaded": {
     "value": "Download complete"
+  },
+  "programs.title": {
+    "value": "What should we install for your agents?"
+  },
+  "programs.lead": {
+    "value": "You can also install these later in Folders and tools."
+  },
+  "programs.tools": {
+    "value": "Developer tools"
+  },
+  "programs.desktop": {
+    "value": "Virtual desktop for agents"
+  },
+  "programs.install": {
+    "value": "Install and continue"
+  },
+  "programs.permission": {
+    "value": "Your system may ask for permission to install with {{manager}}."
+  },
+  "programs.manual": {
+    "value": "Install this through your system."
+  },
+  "programs.checkFailed": {
+    "value": "We couldn't check the programs on this {{device}}."
+  },
+  "programs.failed": {
+    "value": "This program is still unavailable. Try again or install it later."
+  },
+  "programs.wait": {
+    "value": "If you continue now, only the current installation will finish."
+  },
+  "programs.leave": {
+    "value": "Continue without waiting"
+  },
+  "here.fail.computer": {
+    "value": "This {{device}} couldn't connect to agentes.chat."
+  },
+  "programs.installed": {
+    "value": "Installed {{name}}."
   }
 }

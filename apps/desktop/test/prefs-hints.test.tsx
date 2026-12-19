@@ -41,6 +41,7 @@ async function pane(
     here?: HereOptions;
     site?: boolean;
     macReady?: boolean;
+    programs?: "missing" | "failed" | "manual";
     host?: (host: FakeHost) => void;
   } = {},
 ) {
@@ -49,6 +50,7 @@ async function pane(
     here: options.here,
     site: options.site,
     macReady: options.macReady,
+    programs: options.programs,
     route: { screen: "settings" },
   });
   options.host?.(host);
@@ -184,7 +186,7 @@ const expectFailureInDialog = (dialog: HTMLElement, line: string) => {
 
 describe("Settings › This computer: its sections", () => {
   test("which sections this computer has, and the one a route opens on", () => {
-    expect(sectionsOf({ works: false, server: false })).toEqual(["overview", "app"]);
+    expect(sectionsOf({ works: false, server: false })).toEqual(["overview", "folders", "app"]);
     const all = sectionsOf({ works: true, server: true });
     expect(all).toEqual(["overview", "folders", "server", "activity", "app"]);
     // A row decides its section, so an older way in ("updates" on the Overview) lands on its row.
@@ -196,7 +198,9 @@ describe("Settings › This computer: its sections", () => {
     expect(sectionFor({}, all)).toBe("overview");
     // A section this computer doesn't have: the Overview; reach without the server here is App settings'.
     const none = sectionsOf({ works: false, server: false });
-    expect(sectionFor({ section: "folders" }, none)).toBe("overview");
+    expect(sectionFor({ section: "folders" }, none)).toBe("folders");
+    expect(sectionFor({ focus: "tools" }, none)).toBe("folders");
+    expect(sectionFor({ section: "activity" }, none)).toBe("overview");
     expect(sectionFor({ focus: "reach" }, none)).toBe("app");
   });
 
@@ -204,7 +208,7 @@ describe("Settings › This computer: its sections", () => {
     pane(
       "selfhost",
       <Settings />,
-      (el) => navItems(el).includes("Folders and tools"),
+      (el) => navItems(el).includes("Activity"),
       async (el, host) => {
         expect(navItems(el)).toEqual(["Overview", "Folders and tools", "Activity", "App settings"]);
         // The kit's dialog: its title, the open section marked in the list, the kit's × on the head's line.
@@ -290,7 +294,7 @@ describe("Settings › This computer: its sections", () => {
     pane(
       "selfhost",
       <Settings />,
-      (el) => navItems(el).includes("Folders and tools"),
+      (el) => navItems(el).includes("Activity"),
       async (el) => {
         const input = () => {
           const field = el.querySelector<HTMLInputElement>('input[role="combobox"][aria-label="Search settings"]');
@@ -324,6 +328,32 @@ describe("Settings › This computer: its sections", () => {
         expect(el.querySelector("[data-search-target]")).toBeNull();
         expect(el.querySelector(".ac-dialog__page-title")?.textContent).toBe("Folders and tools");
       },
+    ));
+
+  test("search before pairing can find the Linux screen and programs without turning on agent access", () =>
+    pane(
+      "linux",
+      <Settings />,
+      (el) => el.textContent?.includes("No workspaces connected."),
+      async (el) => {
+        for (const [query, label] of [
+          ["Xvnc", "Virtual desktop for agents"],
+          ["ripgrep", "Developer tools"],
+          ["Cursor", "Cursor"],
+        ] as const) {
+          const input = el.querySelector<HTMLInputElement>('input[aria-label="Search settings"]');
+          if (!input) throw new Error("Search field missing");
+          await act(async () => {
+            input.focus();
+            typeInto(input, query);
+          });
+          await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+          await until(() => el.querySelector("[data-search-target]")?.textContent === label);
+          expect(document.activeElement?.textContent).toBe(label);
+          expect(el.querySelector(".dk-tools [role=switch]")).toBeNull();
+        }
+      },
+      { programs: "missing" },
     ));
 
   test("an unaccented singular search finds the Portuguese setting before related results", () =>
@@ -382,7 +412,7 @@ describe("Settings › This computer › Overview", () => {
       <Settings />,
       (el) => el.textContent?.includes("No workspaces connected."),
       (el) => {
-        expect(navItems(el)).toEqual(["Overview", "App settings"]);
+        expect(navItems(el)).toEqual(["Overview", "Folders and tools", "App settings"]);
         expect(rowEl(el, "Updates by itself at night")?.closest("details")).toBeNull();
         expect(primaries(el)).toEqual(["Add a workspace"]);
       },
@@ -1027,6 +1057,199 @@ describe("Settings › This computer › Server on this computer", () => {
 });
 
 describe("Settings › This computer › Folders and tools", () => {
+  const download = (el: HTMLElement, name: string, action = "Install") => {
+    const target = rowEl(el, name);
+    return target && buttonIn(target, action);
+  };
+  const permission = (el: HTMLElement, name: string) =>
+    rowEl(el, name)?.querySelector(":scope > .ac-setrow__end > .ac-setrow__value")?.textContent;
+
+  test("before pairing a PC, Codex and Claude Code both have a direct download without granting access", () =>
+    pane(
+      "windows",
+      <Settings section="folders" />,
+      (el) => download(el, "Codex"),
+      async (el) => {
+        const card = cardUnder(el, "Tools") as HTMLElement;
+        expect(card.querySelector('[role="switch"]')).toBeNull();
+        expect(card.textContent).toContain("Connect a workspace to choose what agents can use.");
+        expect(card.textContent).not.toContain("Agent access");
+        expect(permission(card, "Codex")).toBeUndefined();
+        expect(row(card, "Commands")).toBeUndefined();
+        expect(download(el, "Claude Code")?.closest("details")).toBeNull();
+        expect(download(el, "Codex")?.closest("details")).toBeNull();
+        expect(download(el, "Browser")).toBeDefined();
+        expect(download(el, "Developer tools")).toBeDefined();
+        expect(row(card, "Virtual desktop for agents")).toBeUndefined();
+        await act(async () => download(el, "Codex")?.click());
+        await until(() => download(card, "Codex", "Installed")?.disabled);
+        expect(el.querySelector(".dk-toast")?.textContent).toBe("Installed Codex.");
+        expect(download(el, "Codex")).toBeUndefined();
+        expect(download(el, "Codex", "Installed")?.disabled).toBe(true);
+        expect(download(el, "Claude Code")).toBeDefined();
+      },
+      { programs: "missing", here: { pace: 1 } },
+    ));
+
+  test("on Linux the install actions share a column and installing the desktop leaves its switch off", () =>
+    pane(
+      "here",
+      <Settings section="folders" />,
+      (el) => el.querySelector("#tool-desktop") && download(el, "Codex"),
+      async (el) => {
+        const card = cardUnder(el, "Tools") as HTMLElement;
+        expect(card.classList.contains("ac-section--aligned")).toBe(true);
+        expect(card.textContent).toContain("Installing a tool doesn't change permissions.");
+        expect(card.querySelector(".dk-tool-columns")?.textContent).toContain("Agent access");
+        expect(download(card, "Commands", "Built in")?.disabled).toBe(true);
+        expect(permission(card, "Commands")).toBe("Allowed");
+        expect(permission(card, "Developer tools")).toBe("Not applicable");
+        expect(row(card, "Developer tools")?.hint).toContain("no separate permission");
+        expect(row(card, "Virtual desktop for agents")?.hint).toContain("Controlling it also requires Commands");
+        expect(row(card, "Virtual desktop for agents")?.hint).toContain("also requires Browser");
+        expect(permission(card, "Browser")).toBe("Blocked");
+        expect(permission(card, "Claude Code")).toBe("Allowed");
+        expect(permission(card, "Codex")).toBe("Blocked");
+        expect(card.querySelector("#tool-codex")?.getAttribute("aria-label")).toBe("Allow agents to use Codex");
+        expect(download(card, "Codex")?.getAttribute("aria-label")).toContain("Codex");
+        const visible = [...card.querySelectorAll(":scope > .ac-setrow")];
+        expect(visible.map((r) => r.querySelector(".ac-setrow__title")?.textContent)).toEqual([
+          "Browser",
+          "Commands",
+          "Developer tools",
+          "Virtual desktop for agents",
+          "Claude Code",
+          "Codex",
+        ]);
+        for (const r of visible) {
+          expect(r.querySelector(".ac-setrow__lead")).toBeTruthy();
+          const sw = r.querySelector(":scope > .ac-setrow__end > .ac-switch");
+          if (sw) expect(r.querySelector("label")?.htmlFor).toBe(sw.id);
+        }
+        expect(card.querySelector("details .ac-section--aligned .ac-setrow")).toBeTruthy();
+        const desktop = card.querySelector<HTMLButtonElement>("#tool-desktop");
+        expect(desktop?.disabled).toBe(true);
+        expect(permission(card, "Virtual desktop for agents")).toBe("Install first");
+        await act(async () => download(card, "Virtual desktop for agents")?.click());
+        await until(() => desktop?.disabled === false);
+        expect(desktop?.getAttribute("aria-checked")).toBe("false");
+        expect(permission(card, "Virtual desktop for agents")).toBe("Blocked");
+        expect(download(card, "Virtual desktop for agents", "Installed")?.disabled).toBe(true);
+        expect(download(card, "Virtual desktop for agents")).toBeUndefined();
+        expect(download(card, "Developer tools")).toBeDefined();
+      },
+      { programs: "missing", here: { pace: 1 }, host: (host) => Object.assign(host, { platform: "linux" }) },
+    ));
+
+  test("a downloaded program reaches both workspaces, but the person's switches stay as they were", () =>
+    pane(
+      "selfhost",
+      <Settings section="folders" />,
+      (el) => el.querySelector("#tool-codex") && download(el, "Codex"),
+      async (el, host) => {
+        const state = () =>
+          [...el.querySelectorAll('[role="switch"]')].map((s) => [s.id, s.getAttribute("aria-checked")]);
+        const before = state();
+        expect(before).toContainEqual(["tool-codex", "false"]);
+        await act(async () => download(el, "Codex")?.click());
+        await until(() => row(el, "Codex")?.line === "Not signed in");
+        expect(host.runners.size).toBe(2);
+        for (const runner of host.runners.values()) expect(runner.executors.codex).toMatchObject({ loggedIn: false });
+        expect(state()).toEqual(before);
+        expect(download(el, "Codex")).toBeUndefined();
+      },
+      { programs: "missing", someCommands: true, here: { pace: 1 } },
+    ));
+
+  test("a missing Windows package manager opens its official instructions, and Check again discovers it", () =>
+    pane(
+      "windows",
+      <Settings section="folders" />,
+      (el) => buttonIn(el, "WinGet"),
+      async (el, host, opened) => {
+        await act(async () => buttonIn(el, "WinGet")?.click());
+        expect(opened).toEqual(["https://learn.microsoft.com/windows/package-manager/winget/"]);
+        host.appPrograms = async () => [{ id: "tools", state: "winget", missing: ["rg"] }];
+        await act(async () => buttonIn(el, "Check again")?.click());
+        await until(() => download(el, "Developer tools"));
+        expect(row(el, "Developer tools")?.line).toBe("ripgrep");
+      },
+      { programs: "manual" },
+    ));
+
+  test("Windows can prepare Git Bash even when Claude Code is already installed, with a manual fallback", () =>
+    pane(
+      "selfhost",
+      <Settings section="folders" />,
+      (el) => el.querySelector("#tool-claude") && download(el, "Claude Code"),
+      async (el, host, opened) => {
+        expect(row(el, "Claude Code")?.line).toContain("Git for Windows");
+        await act(async () => download(el, "Claude Code")?.click());
+        await until(() => buttonIn(el, "Download Git for Windows"));
+        await act(async () => buttonIn(el, "Download Git for Windows")?.click());
+        expect(opened).toEqual(["https://git-scm.com/downloads/win"]);
+        host.appPrograms = async () => [{ id: "claude", state: "ready" }];
+        await act(async () => download(el, "Claude Code", "Try again")?.click());
+        await until(() => !buttonIn(el, "Download Git for Windows"));
+        expect(download(el, "Claude Code")).toBeUndefined();
+        expect(row(el, "Claude Code")?.line ?? "").not.toContain("Git for Windows");
+      },
+      {
+        host: (host) => {
+          Object.assign(host, { platform: "windows" });
+          host.appPrograms = async () => [{ id: "claude", state: "download", needsGitBash: true }];
+        },
+      },
+    ));
+
+  test("without graphical authorization the Linux install command can be copied, never run by a check", () =>
+    pane(
+      "linux",
+      <Settings section="folders" />,
+      (el) => buttonIn(el, "Copy install command"),
+      async (el) => {
+        const button = buttonIn(el, "Copy install command");
+        expect(button?.title).toBe("sudo apt-get install ripgrep");
+        expect(download(el, "Developer tools")).toBeUndefined();
+        expect(download(el, "Virtual desktop for agents", "Manual setup")?.disabled).toBe(true);
+      },
+      {
+        host: (host) => {
+          host.appPrograms = async (install) => {
+            expect(install).toHaveLength(0);
+            return [
+              { id: "tools", state: "manual", missing: ["rg"], aptCommand: "sudo apt-get install ripgrep" },
+              { id: "desktop", state: "manual" },
+            ];
+          };
+        },
+      },
+    ));
+
+  test("an installation that didn't make a program usable offers a retry in that row", () =>
+    pane(
+      "linux",
+      <Settings section="folders" />,
+      (el) => download(el, "Codex"),
+      async (el, host) => {
+        expect(download(el, "Virtual desktop for agents")).toBeDefined();
+        await act(async () => download(el, "Codex")?.click());
+        await until(() => download(el, "Codex", "Try again"));
+        expect(download(el, "Codex", "Installed")).toBeUndefined();
+        expect(row(el, "Codex")?.line).toContain("still unavailable");
+        expect(el.querySelector(".dk-toast")?.textContent).toBe("");
+        await act(async () => download(el, "Claude Code")?.click());
+        await until(() => el.querySelector(".dk-toast")?.textContent === "Installed Claude Code.");
+        expect(download(el, "Codex", "Try again")).toBeDefined();
+        const read = host.appPrograms;
+        host.appPrograms = async (install) => (install.length ? [{ id: "codex", state: "ready" }] : read([]));
+        await act(async () => download(el, "Codex", "Try again")?.click());
+        await until(() => download(el, "Codex", "Installed")?.disabled);
+        expect(el.querySelector(".dk-toast")?.textContent).toBe("Installed Codex.");
+      },
+      { programs: "failed", here: { pace: 1 } },
+    ));
+
   test("every workspace's folders in one list, each with its workspace; the note links to how folders work", () =>
     pane(
       "selfhost",
@@ -1067,6 +1290,7 @@ describe("Settings › This computer › Folders and tools", () => {
         expect(tools.map((tool) => tool.title)).toEqual([
           "Browser",
           "Commands",
+          "Developer tools",
           "Claude Code",
           "Codex",
           "Cursor",
@@ -1078,10 +1302,10 @@ describe("Settings › This computer › Folders and tools", () => {
         expect(tools[1]?.hint).toBe(
           "Tests, builds and other Terminal commands. Each one shows in Activity. Commands run as you. They can read anything you can on this Mac, agentes.chat's database and keys included. Turn them on only for workspaces you trust with all of it.",
         );
-        // The browser's line said what its ⓘ says: gone.
-        expect(row(card, "Browser")?.line).toBeNull();
-        // Working, or under the fold that says it is not here: no line.
-        expect(row(card, "Commands")?.line).toBeNull();
+        expect(row(card, "Browser")?.line).toBe("Opens sites in a separate profile.");
+        expect(row(card, "Commands")?.line).toBe("Runs commands with your permissions.");
+        expect(permission(card, "Commands")).toBe("Per workspace");
+        // A working program or one under the fold needs no extra line.
         expect(row(card, "Claude Code")?.line).toBeNull();
         expect(row(card, "Cursor")?.line).toBeNull();
         // The programs not here fold into one closed line, with one Check again for them all; none on Claude Code.
@@ -1095,7 +1319,7 @@ describe("Settings › This computer › Folders and tools", () => {
           "Antigravity CLI",
           "Devin CLI",
         ]);
-        expect([...card.querySelectorAll("button")].filter((b) => b.textContent === "Check again")).toHaveLength(1);
+        expect([...el.querySelectorAll("button")].filter((b) => b.textContent === "Check again")).toHaveLength(1);
         expect(buttonIn(rowEl(card, "Claude Code") as HTMLElement, "Check again")).toBeUndefined();
         // No pills: states are words.
         expect(card.querySelector(".ac-chip")).toBeNull();
@@ -1122,6 +1346,8 @@ describe("Settings › This computer › Folders and tools", () => {
         expect(programs.map(state)).toEqual(["true", "false", "false", "false", "false", "false"]);
         await act(async () => (el.querySelector("#tool-opencode") as HTMLElement).click());
         await until(() => state("opencode") === "true");
+        expect(permission(el, "OpenCode")).toBe("Allowed");
+        expect(download(el, "OpenCode")).toBeDefined();
       },
     ));
 
@@ -1156,6 +1382,7 @@ describe("Settings › This computer › Folders and tools", () => {
       (el) => el.querySelector("#tool-devin"),
       (el) => {
         const devin = el.querySelector("#tool-devin")?.closest(".ac-setrow") as HTMLElement;
+        expect(buttonIn(devin, "Unavailable")?.disabled).toBe(true);
         expect(devin.textContent).toContain(
           "Devin doesn't run on Windows yet: here its CLI can't keep each account's sign-in apart.",
         );
