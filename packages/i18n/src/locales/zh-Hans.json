@@ -2581,7 +2581,12 @@
       "hint": "在{{surface}}上提到我们账号的帖子，{{assistant}}会在这里收到。回复会留在 agentes.chat。",
       "none": "{{assistant}}可以接收你在{{surface}}帖子中的请求",
       "pending": "有一个账号在等你确认",
-      "unlinkText": "{{assistant}}将不再接收你在{{surface}}上的帖子。你随时可以重新关联。"
+      "unlinkText": "{{assistant}}将不再接收你在{{surface}}上的帖子。你随时可以重新关联。",
+      "result": {
+        "denied": "你没有在{{surface}}上允许，因此没有关联任何内容。准备好后再打开。",
+        "expired": "这次登录在完成前已过期。重新打开{{surface}}即可从头开始。",
+        "failed": "{{surface}}没有完成登录。重新打开再试一次。"
+      }
     },
     "workspace": {
       "title": "回复所在的工作区",
@@ -19554,6 +19559,7 @@
       "account": "你的账号",
       "appearance": "外观",
       "notifications": "通知",
+      "links": "已关联的账号",
       "download": "agentes.chat 应用",
       "general": "常规",
       "right_hand": "得力助手",
@@ -19595,6 +19601,7 @@
       "account": "你的个人资料、邮箱、时区和语言。",
       "appearance": "应用和对话在你这里的样子。",
       "notifications": "在这里以通知形式推送给你的内容。收件箱会保留所有内容。",
+      "links": "你在其他应用中能联系到你的助手的账号。",
       "download": "电脑和手机上同一个工作区，用同一个账号。",
       "general": "名称、时区，以及每个智能体都知道的工作区信息。",
       "right_hand": "每个人自己的助手。",

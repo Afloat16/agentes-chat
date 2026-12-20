@@ -55,6 +55,8 @@ export interface SettingsReach {
   /** The server has a support chat (Contact us) and takes feedback (Send feedback): Você's Help sheets. */
   contact?: boolean;
   feedback?: boolean;
+  /** Some outside surface the server bridges lets this account link it: Você's Linked accounts. */
+  links?: boolean;
 }
 
 const ME = "mobile.me.title";
@@ -115,6 +117,14 @@ function mine(reach: SettingsReach): SettingEntry[] {
       path: pref,
       href: "/me/notifications",
       words: `${WORDS}.notifications`,
+    },
+    reach.links === true && {
+      id: "links",
+      scope: "me",
+      icon: "link",
+      label: "settings.section.links",
+      path: pref,
+      href: "/me/linked-accounts",
     },
     // A personal workspace lists its approvals under Settings › Advanced (ADR 0159 §3).
     {

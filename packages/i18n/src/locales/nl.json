@@ -2669,7 +2669,12 @@
       "hint": "{{assistant}} krijgt hier de berichten die ons account op {{surface}} noemen. De antwoorden blijven in agentes.chat.",
       "none": "{{assistant}} kan verzoeken uit je berichten op {{surface}} aannemen",
       "pending": "Een account wacht op je bevestiging",
-      "unlinkText": "{{assistant}} krijgt je berichten op {{surface}} niet meer. Je kunt het altijd opnieuw koppelen."
+      "unlinkText": "{{assistant}} krijgt je berichten op {{surface}} niet meer. Je kunt het altijd opnieuw koppelen.",
+      "result": {
+        "denied": "Je hebt het op {{surface}} niet toegestaan, dus er is niets gekoppeld. Open het opnieuw wanneer je zover bent.",
+        "expired": "Die aanmelding is verlopen voordat ze klaar was. Open {{surface}} opnieuw om opnieuw te beginnen.",
+        "failed": "{{surface}} heeft de aanmelding niet afgerond. Open het opnieuw om het nog eens te proberen."
+      }
     },
     "workspace": {
       "title": "Antwoordt in",
@@ -20228,6 +20233,7 @@
       "account": "Je account",
       "appearance": "Weergave",
       "notifications": "Meldingen",
+      "links": "Gekoppelde accounts",
       "download": "Apps van agentes.chat",
       "general": "Algemeen",
       "right_hand": "Rechterhand",
@@ -20269,6 +20275,7 @@
       "account": "Je profiel, e-mail, tijdzone en taal.",
       "appearance": "Hoe de app en je gesprekken er voor jou uitzien.",
       "notifications": "Wat je hier als melding bereikt. De inbox bewaart alles.",
+      "links": "Je accounts in andere apps die je assistent bereiken.",
       "download": "Dezelfde workspace op je computer en je telefoon, met je account.",
       "general": "Naam, tijdzone en wat elke agent over de werkruimte weet.",
       "right_hand": "Ieders eigen assistent.",

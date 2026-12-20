@@ -3,7 +3,9 @@ import { formatTimeLeft } from "@agenteschat/client/lib/actions";
 import { rightHandName } from "@agenteschat/client/lib/right-hand";
 import {
   hourLabel,
+  isSurfaceLinkResult,
   RENEW_BEFORE_MS,
+  type SurfaceLinkResult,
   type SurfaceRow,
   surfaceEntryOf,
   surfaceMarkUrl,
@@ -22,6 +24,16 @@ export function linkStep(row: SurfaceRow, linked: boolean): LinkStep {
   if (linked) return "linked";
   return row.kind === "pending" ? "confirm" : "code";
 }
+
+/**
+ * Back from a surface's sign-in page, the params name the surface whose row opens its sheet and the result it shows
+ * (an unknown one reads as none). Null when they name another surface or none.
+ */
+export const surfaceReturnOf = (
+  params: { surface?: string; result?: string },
+  id: string,
+): { result: SurfaceLinkResult | undefined } | null =>
+  params.surface === id ? { result: isSurfaceLinkResult(params.result) ? params.result : undefined } : null;
 
 /** No code yet, or the shown one is about to run out. */
 export const codeIsStale = (deadline: number | null, now: number) =>

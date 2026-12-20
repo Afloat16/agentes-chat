@@ -6528,6 +6528,15 @@
   "surface.app.unlinkText": {
     "value": "{{assistant}} stops taking your posts on {{surface}}. You can link it again any time."
   },
+  "surface.app.result.denied": {
+    "value": "You didn't allow it on {{surface}}, so nothing was linked. Open it again when you're ready."
+  },
+  "surface.app.result.expired": {
+    "value": "That sign-in ran out before it finished. Open {{surface}} again to start over."
+  },
+  "surface.app.result.failed": {
+    "value": "{{surface}} didn't finish the sign-in. Open it again to try once more."
+  },
   "surface.workspace.title": {
     "value": "Answering in"
   },
@@ -49225,6 +49234,9 @@
   "settings.section.notifications": {
     "value": "Notifications"
   },
+  "settings.section.links": {
+    "value": "Linked accounts"
+  },
   "settings.section.download": {
     "value": "agentes.chat apps"
   },
@@ -49317,6 +49329,9 @@
   },
   "settings.sectionText.notifications": {
     "value": "What reaches you as an alert here. The inbox keeps everything."
+  },
+  "settings.sectionText.links": {
+    "value": "Your accounts on other apps that reach your assistant."
   },
   "settings.sectionText.download": {
     "value": "The same workspace on your computer and your phone, with your account."

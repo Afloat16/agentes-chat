@@ -2581,7 +2581,12 @@
       "hint": "{{assistant}} menerima di sini postingan yang menyebut akun kami di {{surface}}. Jawabannya tetap di agentes.chat.",
       "none": "{{assistant}} bisa menerima permintaan dari postinganmu di {{surface}}",
       "pending": "Sebuah akun menunggu konfirmasimu",
-      "unlinkText": "{{assistant}} berhenti menerima postinganmu di {{surface}}. Kamu bisa menautkannya lagi kapan saja."
+      "unlinkText": "{{assistant}} berhenti menerima postinganmu di {{surface}}. Kamu bisa menautkannya lagi kapan saja.",
+      "result": {
+        "denied": "Kamu tidak mengizinkannya di {{surface}}, jadi tidak ada yang ditautkan. Buka lagi kalau sudah siap.",
+        "expired": "Proses masuk itu kedaluwarsa sebelum selesai. Buka {{surface}} lagi untuk mulai dari awal.",
+        "failed": "{{surface}} tidak menyelesaikan proses masuk. Buka lagi untuk mencoba sekali lagi."
+      }
     },
     "workspace": {
       "title": "Menjawab di",
@@ -19542,6 +19547,7 @@
       "account": "Akunmu",
       "appearance": "Tampilan",
       "notifications": "Notifikasi",
+      "links": "Akun tertaut",
       "download": "Aplikasi agentes.chat",
       "general": "Umum",
       "right_hand": "Tangan kanan",
@@ -19583,6 +19589,7 @@
       "account": "Profilmu, email, zona waktu, dan bahasa.",
       "appearance": "Tampilan aplikasi dan percakapanmu untukmu.",
       "notifications": "Apa yang sampai padamu sebagai notifikasi di sini. Kotak masuk menyimpan semuanya.",
+      "links": "Akunmu di aplikasi lain yang bisa menghubungi asistenmu.",
       "download": "Workspace yang sama di komputer dan ponsel, dengan akunmu.",
       "general": "Nama, zona waktu, dan apa yang diketahui setiap agen tentang ruang kerja.",
       "right_hand": "Asisten milik setiap orang.",

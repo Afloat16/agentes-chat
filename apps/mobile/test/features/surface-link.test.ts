@@ -12,6 +12,7 @@ import {
   linkRanOut,
   linkStep,
   quietHoursText,
+  surfaceReturnOf,
   surfaceRowText,
   surfaceSenderText,
   surfaceTagText,
@@ -46,7 +47,7 @@ const links = (list: SurfaceLink[], over: Partial<SurfaceLinks> = {}): SurfaceLi
   ...over,
 });
 
-describe("the row in Notificações", () => {
+describe("the row in Linked accounts", () => {
   test("hidden unless this account may link", () => {
     expect(surfaceRowOf(links([], { allowed: false }), NOW).kind).toBe("hidden");
     expect(surfaceRowOf(links([], { surface: null, allowed: false }), NOW).kind).toBe("hidden");
@@ -102,8 +103,10 @@ describe("the row in Notificações", () => {
     // What linking does is the ⓘ's beside the name, as on the phone switch's row above it.
     expect(src).toContain('hint: { name: t("common.about", { label: row.surface }), text: text.hint }');
     expect(src).toContain("confirmAction({");
+    // Its own page, Linked accounts, out of Notificações.
+    expect(src).toContain('<Page title={t("settings.section.links")}>');
     const page = readFileSync(join(import.meta.dir, "../../src/features/me/PreferencePages.tsx"), "utf8");
-    expect(page).toContain("<SurfaceLinkRows />");
+    expect(page).not.toContain("SurfaceLink");
   });
 
   test("unlink says the web's words, naming the right hand", async () => {
@@ -229,6 +232,14 @@ describe("the sheet", () => {
     expect(t("errors.surface.linkGone")).toContain("Make a new code");
   });
 
+  test("back from the sign-in page: only the named surface's row opens, with a known result or none", () => {
+    expect(surfaceReturnOf({ surface: "chat", result: "denied" }, "chat")).toEqual({ result: "denied" });
+    expect(surfaceReturnOf({ surface: "chat", result: "bogus" }, "chat")).toEqual({ result: undefined });
+    expect(surfaceReturnOf({ surface: "chat" }, "chat")).toEqual({ result: undefined });
+    expect(surfaceReturnOf({ surface: "other", result: "denied" }, "chat")).toBeNull();
+    expect(surfaceReturnOf({ result: "denied" }, "chat")).toBeNull();
+  });
+
   test("the request's email after it ran out: the code step says so, until the person starts again or reopens", async () => {
     expect(askExpiredShown(true, null)).toBe(true);
     // Not from the email, or the error already says why (it ran out while the sheet was open, a refused confirm).
@@ -304,8 +315,9 @@ describe("the surface's logo beside the line icons", () => {
     expect(read("ui/Grouped.tsx")).toContain("<IconTile icon={icon} danger={danger} mark={mark ?? null} />");
     const tile = read("ui/IconTile.tsx");
     expect(tile).toContain("<MarkIcon uri={mark} fallback={icon} size={glyph} color={ink} own />");
-    expect(read("features/me/SurfaceLink.tsx")).toMatch(
-      /icon="chat"\s+mark=\{iconUri\(serverUrl\(\), surfaceMarkUrl\(row\.surface\)\)\}/,
+    // Named by the surface's id: a name a person reads (a symbol) names no file. A linked sender's picture leads instead.
+    expect(read("features/me/SurfaceLink.tsx")).toContain(
+      '{ icon: "chat" as const, mark: iconUri(serverUrl(), surfaceMarkUrl(entry.id)) }',
     );
     const mark = read("ui/MarkIcon.tsx");
     // The box is the icon's own size; the logo sits where the icons' strokes do on their 24 grid.

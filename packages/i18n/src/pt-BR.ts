@@ -2838,6 +2838,11 @@ export const ptBR = {
       none: "{{assistant}} pode receber pedidos dos seus posts no {{surface}}",
       pending: "Uma conta espera sua confirmação",
       unlinkText: "{{assistant}} deixa de receber seus posts no {{surface}}. Você pode vincular de novo quando quiser.",
+      result: {
+        denied: "Você não permitiu no {{surface}}, então nada foi vinculado. Abra de novo quando quiser.",
+        expired: "Esse login expirou antes de terminar. Abra o {{surface}} de novo para recomeçar.",
+        failed: "O {{surface}} não terminou o login. Abra de novo para tentar outra vez.",
+      },
     },
     workspace: {
       title: "Responde em",
@@ -21056,6 +21061,7 @@ export const ptBR = {
       account: "Sua conta",
       appearance: "Aparência",
       notifications: "Notificações",
+      links: "Contas vinculadas",
       download: "Apps do agentes.chat",
       general: "Geral",
       right_hand: "Braço direito",
@@ -21096,6 +21102,7 @@ export const ptBR = {
       account: "Seu perfil, e-mail, fuso horário e idioma.",
       appearance: "Como o app e as conversas ficam para você.",
       notifications: "O que chega como aviso neste workspace. A caixa guarda tudo.",
+      links: "Suas contas em outros apps que falam com o seu assistente.",
       download: "O mesmo workspace no computador e no celular, com a sua conta.",
       general: "Nome, fuso e o que todo agente sabe do workspace.",
       right_hand: "O assistente de cada pessoa.",

@@ -3235,6 +3235,13 @@
       "when": 1797776362682,
       "tag": "0481_call_utterance_mark",
       "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1797790987155,
+      "tag": "0484_surface_link_avatar",
+      "breakpoints": true
     }
   ]
 }

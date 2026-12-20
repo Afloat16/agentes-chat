@@ -2757,7 +2757,12 @@
       "hint": "{{assistant}} recibe aquí las publicaciones que mencionan nuestra cuenta en {{surface}}. Sus respuestas se quedan en agentes.chat.",
       "none": "{{assistant}} puede recibir pedidos de tus publicaciones en {{surface}}",
       "pending": "Una cuenta espera tu confirmación",
-      "unlinkText": "{{assistant}} deja de recibir tus publicaciones en {{surface}}. Puedes vincularlo de nuevo cuando quieras."
+      "unlinkText": "{{assistant}} deja de recibir tus publicaciones en {{surface}}. Puedes vincularlo de nuevo cuando quieras.",
+      "result": {
+        "denied": "No lo permitiste en {{surface}}, así que no se vinculó nada. Ábrelo de nuevo cuando quieras.",
+        "expired": "Ese inicio de sesión caducó antes de terminar. Abre {{surface}} de nuevo para empezar otra vez.",
+        "failed": "{{surface}} no terminó el inicio de sesión. Ábrelo de nuevo para intentarlo otra vez."
+      }
     },
     "workspace": {
       "title": "Responde en",
@@ -20707,6 +20712,7 @@
       "account": "Tu cuenta",
       "appearance": "Apariencia",
       "notifications": "Notificaciones",
+      "links": "Cuentas vinculadas",
       "download": "Apps de agentes.chat",
       "general": "General",
       "right_hand": "Mano derecha",
@@ -20748,6 +20754,7 @@
       "account": "Tu perfil, correo, zona horaria e idioma.",
       "appearance": "Cómo se ven la app y tus conversaciones para ti.",
       "notifications": "Lo que te llega como aviso aquí. La bandeja de entrada guarda todo.",
+      "links": "Tus cuentas en otras apps que llegan a tu asistente.",
       "download": "El mismo workspace en la computadora y en el teléfono, con tu cuenta.",
       "general": "Nombre, zona horaria y lo que todos los agentes saben del espacio de trabajo.",
       "right_hand": "El asistente propio de cada persona.",

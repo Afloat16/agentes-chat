@@ -2758,7 +2758,12 @@
       "hint": "{{assistant}} reçoit ici les publications qui mentionnent notre compte sur {{surface}}. Ses réponses restent dans agentes.chat.",
       "none": "{{assistant}} peut recevoir des demandes depuis vos publications sur {{surface}}",
       "pending": "Un compte attend votre confirmation",
-      "unlinkText": "{{assistant}} ne reçoit plus vos publications sur {{surface}}. Vous pouvez le lier à nouveau quand vous voulez."
+      "unlinkText": "{{assistant}} ne reçoit plus vos publications sur {{surface}}. Vous pouvez le lier à nouveau quand vous voulez.",
+      "result": {
+        "denied": "Vous ne l'avez pas autorisé sur {{surface}}, donc rien n'a été lié. Ouvrez-le à nouveau quand vous êtes prêt.",
+        "expired": "Cette connexion a expiré avant la fin. Ouvrez {{surface}} à nouveau pour recommencer.",
+        "failed": "{{surface}} n'a pas terminé la connexion. Ouvrez-le à nouveau pour réessayer."
+      }
     },
     "workspace": {
       "title": "Répond dans",
@@ -20782,6 +20787,7 @@
       "account": "Votre compte",
       "appearance": "Apparence",
       "notifications": "Notifications",
+      "links": "Comptes liés",
       "download": "Apps agentes.chat",
       "general": "Général",
       "right_hand": "Bras droit",
@@ -20823,6 +20829,7 @@
       "account": "Votre profil, e-mail, fuseau horaire et langue.",
       "appearance": "L'apparence de l'app et de vos conversations pour vous.",
       "notifications": "Ce qui vous parvient en notification ici. La boîte de réception garde tout.",
+      "links": "Vos comptes sur d'autres apps qui joignent votre assistant.",
       "download": "Le même workspace sur l'ordinateur et le téléphone, avec votre compte.",
       "general": "Nom, fuseau horaire et ce que chaque agent sait de l'espace de travail.",
       "right_hand": "L'assistant de chaque personne.",

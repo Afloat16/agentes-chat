@@ -466,6 +466,8 @@ export interface SurfaceLink {
   display: string | null;
   /** The sender's own name on the surface. Untrusted. */
   profileName: string | null;
+  /** The sender's picture on the surface (`https://`), loaded with no referrer. Null or absent: initials. */
+  avatarUrl?: string | null;
   /** The workspace it answers in; null when that workspace is gone. */
   orgId: string | null;
   orgName: string | null;

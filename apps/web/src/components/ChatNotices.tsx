@@ -623,7 +623,7 @@ export function SurfaceViaMark({ via, person }: { via: SurfaceVia; person: strin
   const kind = via.forwarded ? "forwarded" : "via";
   return (
     <MessageVia
-      glyph={via.forwarded ? <Icon name="quote" size={14} /> : <SurfaceMark name={via.surface} size={14} />}
+      glyph={via.forwarded ? <Icon name="quote" size={14} /> : <SurfaceMark id={via.surface} size={14} />}
       label={t(`surface.${kind}`, { surface })}
       tip={t(`surface.${kind}Tip`, { person, surface })}
     />

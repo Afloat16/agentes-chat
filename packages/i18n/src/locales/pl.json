@@ -2846,7 +2846,12 @@
       "hint": "{{assistant}} odbiera tutaj wpisy, które wspominają nasze konto w {{surface}}. Odpowiedzi zostają w agentes.chat.",
       "none": "{{assistant}} może przyjmować prośby z twoich wpisów w {{surface}}",
       "pending": "Konto czeka na twoje potwierdzenie",
-      "unlinkText": "{{assistant}} przestanie odbierać twoje wpisy w {{surface}}. Możesz połączyć ponownie w każdej chwili."
+      "unlinkText": "{{assistant}} przestanie odbierać twoje wpisy w {{surface}}. Możesz połączyć ponownie w każdej chwili.",
+      "result": {
+        "denied": "Nie zezwolono na to w {{surface}}, więc nic nie zostało połączone. Otwórz ponownie, gdy będziesz gotowy.",
+        "expired": "To logowanie wygasło przed zakończeniem. Otwórz {{surface}} ponownie, aby zacząć od nowa.",
+        "failed": "{{surface}} nie dokończył logowania. Otwórz ponownie, aby spróbować jeszcze raz."
+      }
     },
     "workspace": {
       "title": "Odpowiada w",
@@ -21434,6 +21439,7 @@
       "account": "Twoje konto",
       "appearance": "Wygląd",
       "notifications": "Powiadomienia",
+      "links": "Połączone konta",
       "download": "Aplikacje agentes.chat",
       "general": "Ogólne",
       "right_hand": "Prawa ręka",
@@ -21475,6 +21481,7 @@
       "account": "Twój profil, e-mail, strefa czasowa i język.",
       "appearance": "Jak aplikacja i twoje rozmowy wyglądają dla ciebie.",
       "notifications": "Co dociera do ciebie tutaj jako powiadomienie. Skrzynka zachowuje wszystko.",
+      "links": "Twoje konta w innych aplikacjach, które docierają do twojego asystenta.",
       "download": "Ten sam workspace na komputerze i telefonie, z twoim kontem.",
       "general": "Nazwa, strefa czasowa i to, co każdy agent wie o przestrzeni roboczej.",
       "right_hand": "Własny asystent każdej osoby.",

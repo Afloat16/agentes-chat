@@ -2581,7 +2581,12 @@
       "hint": "{{surface}}에서 저희 계정을 언급한 게시물은 {{assistant}}가 여기서 받아요. 답변은 agentes.chat에 남아요.",
       "none": "{{assistant}}가 {{surface}} 게시물로 요청을 받을 수 있어요",
       "pending": "계정이 확인을 기다리고 있어요",
-      "unlinkText": "{{assistant}}가 더 이상 {{surface}} 게시물을 받지 않아요. 언제든 다시 연결할 수 있어요."
+      "unlinkText": "{{assistant}}가 더 이상 {{surface}} 게시물을 받지 않아요. 언제든 다시 연결할 수 있어요.",
+      "result": {
+        "denied": "{{surface}}에서 허용하지 않아 아무것도 연결되지 않았어요. 준비되면 다시 여세요.",
+        "expired": "로그인이 끝나기 전에 만료됐어요. 처음부터 다시 하려면 {{surface}}을(를) 다시 여세요.",
+        "failed": "{{surface}}에서 로그인을 끝내지 못했어요. 다시 열어 한 번 더 시도하세요."
+      }
     },
     "workspace": {
       "title": "응답하는 워크스페이스",
@@ -19477,6 +19482,7 @@
       "account": "내 계정",
       "appearance": "화면 모드",
       "notifications": "알림",
+      "links": "연결된 계정",
       "download": "agentes.chat 앱",
       "general": "일반",
       "right_hand": "오른팔",
@@ -19518,6 +19524,7 @@
       "account": "내 프로필, 이메일, 시간대, 언어예요.",
       "appearance": "앱과 대화가 내게 보이는 방식이에요.",
       "notifications": "여기서 알림으로 받을 것들이에요. 받은 편지함에는 모두 남아요.",
+      "links": "어시스턴트에게 닿는 다른 앱의 내 계정이에요.",
       "download": "컴퓨터와 휴대폰에서 같은 계정으로 같은 워크스페이스를.",
       "general": "이름, 시간대, 모든 에이전트가 워크스페이스에 대해 아는 내용이에요.",
       "right_hand": "각자의 어시스턴트예요.",

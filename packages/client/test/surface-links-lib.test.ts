@@ -15,6 +15,7 @@ import {
   linkConfirmReady,
   linkDigits,
   newlyLinked,
+  surfaceReturnLine,
   surfaceRowOf,
   surfacesOf,
   surfaceViaName,
@@ -128,10 +129,11 @@ test("a link confirmed on another device is one active link more than when the c
   expect(newlyLinked(undefined, [])).toBeNull();
 });
 
-test("a via mark's surface name: the server's when it matches the id, else the id capitalized", () => {
+test("a via mark's surface name: the server's for that id, whatever it reads, else the id capitalized", () => {
   expect(surfaceViaName("example chat", "Example Chat")).toBe("Example Chat");
-  expect(surfaceViaName("otherchat", "Example Chat")).toBe("Otherchat");
+  expect(surfaceViaName("social", "\u{1D54F}")).toBe("\u{1D54F}");
   expect(surfaceViaName("otherchat", undefined)).toBe("Otherchat");
+  expect(surfaceViaName("otherchat", " ")).toBe("Otherchat");
 });
 
 test("the right hand's name, null while the agents load or when there is none", () => {
@@ -253,4 +255,12 @@ test("the posts a message from a surface replied to or quoted read as quote line
     },
   ]);
   expect(outsideQuotesOf(undefined)).toEqual([]);
+});
+
+test("back from a surface's sign-in page: a confirm no longer waiting reads as expired, once the list is loaded", () => {
+  expect(surfaceReturnLine("pending", true, true)).toBeUndefined();
+  expect(surfaceReturnLine("pending", true, false)).toBe("expired");
+  expect(surfaceReturnLine("pending", false, false)).toBeUndefined();
+  expect(surfaceReturnLine("denied", true, false)).toBe("denied");
+  expect(surfaceReturnLine(undefined, true, false)).toBeUndefined();
 });

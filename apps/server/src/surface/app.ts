@@ -90,6 +90,15 @@ const Claim = z
       .nullable()
       .openapi({ description: "What the surface shows of the sender (a number, a handle). Shown only." }),
     profileName: z.string().max(64).nullable().openapi({ description: "The sender's own name there. Untrusted." }),
+    avatarUrl: z
+      .url({ protocol: /^https$/ })
+      .max(500)
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "The sender's picture there, as an `https://` address the apps load directly, with no referrer: shown beside their name in the confirm step and on the linked row. A picture large enough for 96 points at twice the density. Absent or null: their initials.",
+      }),
     code: z.string().min(1).max(32).openapi({ description: "As typed: case, spaces and dashes don't matter." }),
   })
   .strict()
@@ -298,7 +307,10 @@ const Posted = z
     voiceAsFile: z.boolean().openapi({ description: "The voice note went in as a file." }),
     orgId: z.uuid(),
     orgName: z.string(),
-    locale: z.string(),
+    locale: z.string().openapi({
+      description:
+        "The account's app language (`pt-BR`). Use it for what you write to the sender only when the message's own words don't show their language. Never use a network's language tag.",
+    }),
     workspaces: WorkspaceCount,
     ...amongAccounts,
     keyHidden: z.literal(true).optional().openapi({

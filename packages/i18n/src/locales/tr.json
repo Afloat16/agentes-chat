@@ -2668,7 +2668,12 @@
       "hint": "{{surface}} üzerinde hesabımızdan bahseden gönderileri {{assistant}} burada alır. Yanıtlar agentes.chat'te kalır.",
       "none": "{{assistant}}, {{surface}} gönderilerinizden gelen istekleri alabilir",
       "pending": "Bir hesap onayınızı bekliyor",
-      "unlinkText": "{{assistant}} artık {{surface}} gönderilerinizi almaz. İstediğiniz zaman yeniden bağlayabilirsiniz."
+      "unlinkText": "{{assistant}} artık {{surface}} gönderilerinizi almaz. İstediğiniz zaman yeniden bağlayabilirsiniz.",
+      "result": {
+        "denied": "{{surface}} üzerinde izin vermediğiniz için hiçbir şey bağlanmadı. Hazır olduğunuzda yeniden açın.",
+        "expired": "Bu giriş tamamlanmadan süresi doldu. Baştan başlamak için {{surface}} uygulamasını yeniden açın.",
+        "failed": "{{surface}} girişi tamamlamadı. Yeniden denemek için tekrar açın."
+      }
     },
     "workspace": {
       "title": "Yanıt veren çalışma alanı",
@@ -20088,6 +20093,7 @@
       "account": "Hesabınız",
       "appearance": "Görünüm",
       "notifications": "Bildirimler",
+      "links": "Bağlı hesaplar",
       "download": "agentes.chat uygulamaları",
       "general": "Genel",
       "right_hand": "Sağ kol",
@@ -20129,6 +20135,7 @@
       "account": "Profiliniz, e-postanız, saat diliminiz ve diliniz.",
       "appearance": "Uygulamanın ve sohbetlerinizin size nasıl göründüğü.",
       "notifications": "Burada size bildirim olarak ulaşanlar. Gelen kutusu her şeyi saklar.",
+      "links": "Asistanınıza ulaşan diğer uygulamalardaki hesaplarınız.",
       "download": "Bilgisayarda ve telefonda aynı workspace, hesabınızla.",
       "general": "Ad, saat dilimi ve her ajanın çalışma alanı hakkında bildikleri.",
       "right_hand": "Herkesin kendi asistanı.",
