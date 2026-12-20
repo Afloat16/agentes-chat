@@ -135,7 +135,7 @@ import {
 } from "./brains/types";
 import { takeBrowserRun } from "./browser/pictures";
 import { agentBrowserProfiles } from "./browser/profiles";
-import { browsersPrompt } from "./browser/tools";
+import { browserPlacePrompt, browsersPrompt } from "./browser/tools";
 import { BROWSER_SCOPE } from "./browser/types";
 import { tellBudgetPause } from "./budget-pause";
 import { resolveEarlierBudgetPaused } from "./budget-paused-rows";
@@ -3197,10 +3197,15 @@ async function executeRunInner(
               .then(repositoriesPrompt)
           : "",
         // Its shared browser profiles (ADR 0110), by name. Granted, not listed: on demand (ADR 0043) the tool is one
-        // `use_tool` away, and `promptKey` must not follow tool groups.
-        granted.some((t) => t.name === "browser_profile")
-          ? agentBrowserProfiles(db, run.orgId, agent.id).then((p) => browsersPrompt(p, agent.browserProfileId))
-          : "",
+        // `use_tool` away, and `promptKey` must not follow tool groups. Then the country sites place its browser in.
+        Promise.all([
+          granted.some((t) => t.name === "browser_profile")
+            ? agentBrowserProfiles(db, run.orgId, agent.id).then((p) => browsersPrompt(p, agent.browserProfileId))
+            : "",
+          granted.some((t) => t.name === "browser_open")
+            ? browserPlacePrompt(db, agent.browserMachineId ?? agent.machineId).catch(() => "")
+            : "",
+        ]).then((parts) => parts.filter(Boolean).join(" ")),
         // Listed in every run of the agent (`EVERY_TOOL`): the prompt speaks of them only where they apply.
         every ? workMayStart(ctx) : true,
         every ? someoneAnswers(ctx) : true,

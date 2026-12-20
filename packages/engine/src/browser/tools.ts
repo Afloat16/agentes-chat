@@ -32,7 +32,7 @@ import {
   vaultRuleLabel,
 } from "@agenteschat/adapters";
 import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
-import { and, type Database, desc, eq, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { ToolOffError, ValidationError } from "../errors";
 import type { Judge } from "../judge";
@@ -153,7 +153,7 @@ import { outboundRefusal } from "../outbound";
 import { releaseProfileTurns, replyThreadOf } from "../runs";
 import { neutralizeUntrusted } from "../untrusted";
 
-const { agents, agentRuns, secretRequests, users } = schema;
+const { agents, agentRuns, machines, secretRequests, users } = schema;
 
 /**
  * The run's browser becomes this profile, or its own (`null`): the turn it held elsewhere is let go at once, and the
@@ -173,6 +173,21 @@ export function browsersPrompt(profiles: { id: string; name: string }[], default
   const named = profiles.map((p) => `"${p.name}"${p.id === defaultId ? " (default)" : ""}`);
   const own = defaultId && profiles.some((p) => p.id === defaultId) ? "your own" : "your own (default)";
   return `Browsers: ${[own, ...named].join(", ")}. Switch with \`browser_profile\`; the profiles are the workspace's shared logins, one agent at a time.`;
+}
+
+/**
+ * Where sites place the agent's browser, for "What you can do": the country its computer's last observed way out was
+ * in (`machines.egress`: a proxy's, a lent connection's or its own). Sites that go by address answer in that country's
+ * language, currency and results whatever the person's, so the agent sets the person's own place where it matters.
+ * Empty when no country was seen there.
+ */
+export async function browserPlacePrompt(db: Executor, machineId: string | null) {
+  if (!machineId) return "";
+  const [row] = await db.select({ egress: machines.egress }).from(machines).where(eq(machines.id, machineId));
+  const country = row?.egress?.ip ? row.egress.country : undefined;
+  if (!country || !/^[A-Z]{2}$/.test(country)) return "";
+  const place = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(country) ?? country;
+  return `Sites see your browser in ${place}, where the internet address it goes out from is: sites that go by address answer in ${place}'s language, currency and results. When where the person is matters (prices, flights, shops, local results), set their own place and currency on the site, and never pass ${place}'s off as theirs.`;
 }
 
 /** Where the agent's browser runs now (`agents.browser_machine_id`): written only when it changes. */
