@@ -31,7 +31,7 @@ import { useOrg } from "@/providers/org";
 import { usePush } from "@/providers/push";
 import { useToast } from "@/ui";
 import { COMPOSER_FIELD, createComposerFloat } from "@/ui/Composer";
-import { EdgeBlur } from "@/ui/EdgeBlur";
+import { ChatEdgeScope, EdgeBlur } from "@/ui/EdgeBlur";
 import { usePane } from "@/ui/pane";
 import { ToastAnchorInView } from "@/ui/Toast";
 import { AgentSetupIntro } from "../agents/setup/SetupCard";
@@ -859,7 +859,11 @@ function Chat({
             focused={focused}
           />
         ) : null}
-        <View style={[styles.screen, { backgroundColor: c.bg }]} onTouchStart={markTouched} onLayout={onScreenLayout}>
+        <ChatEdgeScope
+          style={[styles.screen, { backgroundColor: c.bg }]}
+          onTouchStart={markTouched}
+          onLayout={onScreenLayout}
+        >
           {PERF_BENCH ? <OpeningMark at="wall" /> : null}
           {walled && wallSize ? (
             <ChatWallpaper
@@ -1217,7 +1221,7 @@ function Chat({
             />
           )}
           {PERF_BENCH ? <OpeningMark at="renderEnd" /> : null}
-        </View>
+        </ChatEdgeScope>
       </AskStoreProvider>
     </CodeConversation.Provider>
   );

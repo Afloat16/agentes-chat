@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DOCK_FADE, dockFade, LIST_END_AIR } from "../../src/features/chat/dock-height";
+import { DOCK_FADE, dockFade } from "../../src/features/chat/dock-height";
 import { headerFade, LIST_TOP_GAP } from "../../src/features/chat/screen/who-logic";
 import { chatScreenSource } from "./chat-screen-source";
 
@@ -17,20 +17,14 @@ test("the composer's box fades in in a short band at its top, solid under its fi
   expect(wall).not.toContain("positions={[0, 0.3, 1]}");
 });
 
-test("on plain glass the fade fits after the last message and ends before the reply strip", () => {
-  const fade = dockFade({ lead: true, glass: true, wallpaper: false });
-  expect(fade.top).toBe(-LIST_END_AIR);
-  expect(fade.height).toBe(16);
-  expect(fade.top + fade.height).toBeLessThan(0);
+test("the glass composer never paints over the conversation, including with a working line", () => {
+  expect(dockFade({ lead: true, glass: true })).toBeNull();
+  expect(dockFade({ lead: false, glass: true })).toBeNull();
 });
 
-test("wallpaper and solid fields keep their reach, and the working line always stays clear", () => {
-  for (const glass of [false, true]) {
-    for (const wallpaper of [false, true]) {
-      expect(dockFade({ lead: false, glass, wallpaper })).toEqual({ top: 0, height: 16 });
-      if (wallpaper || !glass) expect(dockFade({ lead: true, glass, wallpaper })).toEqual({ top: -32, height: 48 });
-    }
-  }
+test("solid fields keep their reach, and the working line stays clear", () => {
+  expect(dockFade({ lead: true, glass: false })).toEqual({ top: -32, height: 48 });
+  expect(dockFade({ lead: false, glass: false })).toEqual({ top: 0, height: 16 });
 });
 
 test("a thread covers scrolling messages behind the entire title and clears before the first row", () => {
@@ -64,7 +58,6 @@ test("on iOS the floating day stays above the conversation's soft edge", () => {
   expect(chat).toContain("topEdge={edgeInList && !hasPin ? topEdge : null}");
   expect(chat).toContain('<EdgeBlur edge="top" color={c.bg} hold={topHold} style={{ top: 0, height: topBand }} />');
   // Only the wallpaper needs a separate blur at the bottom.
-  expect(chat).toContain("{EDGE_BLUR && wall ? (");
   expect(chat).toContain(
     '<EdgeBlur edge="bottom" color={c.bg} hold={0} wash={false} style={StyleSheet.absoluteFill} />',
   );

@@ -5,13 +5,12 @@ export const DOCK_FADE = 16;
 const EDGE_LEAD = 32;
 
 /**
- * Relative to the dock's top. On plain glass the whole transition fits in the gap after the last message,
- * so scrolling words disappear before the reply strip. Keep the working line sharp when it sits in that gap.
- * Wallpaper and solid fields keep their longer transition into the dock.
+ * The glass field floats over the list. UIKit handles its scroll edge, so there is no backdrop to draw.
+ * Solid controls keep the old transition, starting below the working line when it is docked.
  */
-export function dockFade({ lead, glass, wallpaper }: { lead: boolean; glass: boolean; wallpaper: boolean }) {
+export function dockFade({ lead, glass }: { lead: boolean; glass: boolean }) {
+  if (glass) return null;
   if (!lead) return { top: 0, height: DOCK_FADE };
-  if (glass && !wallpaper) return { top: -LIST_END_AIR, height: DOCK_FADE };
   return { top: -EDGE_LEAD, height: EDGE_LEAD + DOCK_FADE };
 }
 

@@ -10,7 +10,8 @@ import { useTheme } from "./theme";
  * The soft edges' blur: iOS only. The one switch for it: off, a conversation keeps only the wash under the bar, and the
  * field's box its own ground.
  */
-export const EDGE_BLUR = Platform.OS === "ios" && requireOptionalNativeModule("ChatEdge") !== null;
+const nativeEdge = Platform.OS === "ios" ? requireOptionalNativeModule<{ hasDockEdge?: boolean }>("ChatEdge") : null;
+export const EDGE_BLUR = nativeEdge !== null;
 
 const Material = EDGE_BLUR
   ? requireNativeView<ViewProps & { dark: boolean; strengths: number[] }>("ChatEdge", "ChatEdgeView")
@@ -19,6 +20,13 @@ const Anchor =
   EDGE_BLUR && Number.parseInt(String(Platform.Version), 10) >= 26
     ? requireNativeView<ViewProps>("ChatEdge", "ChatScrollAnchor")
     : null;
+
+/** Each conversation pairs its own list with its floating controls, including during a navigation transition. */
+export const ChatEdgeScope = nativeEdge?.hasDockEdge ? requireNativeView<ViewProps>("ChatEdge", "ChatEdgeScope") : View;
+const DockAnchor = nativeEdge?.hasDockEdge ? requireNativeView<ViewProps>("ChatEdge", "ChatDockAnchor") : null;
+export const chatDockAnchor = DockAnchor ? (
+  <DockAnchor pointerEvents="none" collapsable={false} style={{ position: "absolute", width: 0, height: 0 }} />
+) : null;
 
 /**
  * Keeps the list's native top scroll edge off while the conversation is on screen (it ended at the navigation bar,

@@ -710,7 +710,11 @@ export function Composer({
       {float ? null : floating}
       {banner}
       {tooLong ? (
-        <View accessibilityRole="alert" style={[styles.tooLong, ANDROID && styles.tooLongCentered]}>
+        <View
+          accessibilityRole="alert"
+          style={[styles.tooLong, ANDROID && styles.tooLongCentered, glass && styles.glassAlert]}
+        >
+          {glass ? <ComposerBackdrop radius={16} /> : null}
           <RNText
             maxFontSizeMultiplier={CHROME_MAX_SCALE}
             style={[systemText("footnote", weights.regular), { color: colors.danger }]}
@@ -741,7 +745,14 @@ export function Composer({
           ) : null}
         </View>
       ) : null}
-      {hintsInTray ? null : voice?.above}
+      {hintsInTray ? null : glass && holding && voice?.above ? (
+        <View pointerEvents="none" style={styles.guides}>
+          <ComposerBackdrop radius={16} />
+          {voice.above}
+        </View>
+      ) : (
+        voice?.above
+      )}
       {voice?.bar ? (
         <Animated.View
           entering={reducedMotion ? undefined : RISE_IN}
@@ -1251,6 +1262,8 @@ const styles = StyleSheet.create({
   },
   // Android: the line and "Enviar como arquivo" on one middle line, the latter in its 48dp box.
   tooLongCentered: { alignItems: "center" },
+  glassAlert: { paddingTop: 8, marginBottom: 4 },
+  guides: { marginBottom: 4 },
   asFile: { paddingVertical: AS_FILE_PAD },
   tooLongAct: { textDecorationLine: "underline" },
   measure: { position: "absolute", top: 0, opacity: 0 },

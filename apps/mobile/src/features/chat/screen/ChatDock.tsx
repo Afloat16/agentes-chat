@@ -11,7 +11,7 @@ import Animated, { type SharedValue, useSharedValue } from "react-native-reanima
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { Button, liquidHere, padPastFold, Text, useFoldRoom, useTheme } from "@/ui";
 import { COMPOSER_FIELD, ComposerFloat, type ComposerFloatSlot } from "@/ui/Composer";
-import { EDGE_BLUR, EdgeBlur } from "@/ui/EdgeBlur";
+import { chatDockAnchor, EDGE_BLUR, EdgeBlur } from "@/ui/EdgeBlur";
 import { composerGlass } from "@/ui/field-surface";
 import { agentLook } from "../../shared/logic";
 import { AskDock } from "../AskDock";
@@ -237,6 +237,41 @@ export function ChatDock({
     (e: LayoutChangeEvent) => under.set(Math.ceil(e.nativeEvent.layout.height)),
     [under],
   );
+  // Read-only messages and the join button still need a solid background in place of the glass field.
+  const replacement = org?.deletion ? (
+    // Being deleted, it reads as ever and takes no message, nor anyone joining (ADR 0088 §7).
+    <Text variant="footnote" tone="muted" style={styles.readOnly}>
+      {t("deleting.composer")}
+    </Text>
+  ) : member && dmAgent && !canTalk(dmAgent) ? (
+    <AgentLocked agent={dmAgent} />
+  ) : member && dmAgent && !writesDm(org, dmAgent) ? (
+    // My roles don't write to agents in DMs (ADR 0085 addendum of 2026-12-02): the history stays readable.
+    <AgentNoDm agent={dmAgent} />
+  ) : member && dmAgent && planKeepsOut(dmAgent) ? (
+    // Its audience takes me, but its plan answers only its owner: why, and the way out, before I write.
+    <AgentPlanOwnerOnly agent={dmAgent} />
+  ) : member && channel?.can?.post === false ? (
+    // The channel's exceptions keep me from sending here (ADR 0134): reading stays open.
+    <Text variant="footnote" tone="muted" style={styles.readOnly}>
+      {t("channel.perms.readOnlyComposer")}
+    </Text>
+  ) : member ? null : (
+    <>
+      {admin ? (
+        <Text variant="footnote" tone="muted" style={styles.readOnly}>
+          {t("channel.adminReading")}
+        </Text>
+      ) : null}
+      <Button
+        variant="primary"
+        wide
+        label={t("mobile.chat.join")}
+        disabled={join.isPending}
+        onPress={() => join.mutate()}
+      />
+    </>
+  );
   return (
     <KeyboardStickyView offset={{ opened: lift }} style={styles.composerDock} pointerEvents="box-none">
       {/* Right above the composer and its working line, in the same dock: it rides the keyboard with them and
@@ -270,6 +305,7 @@ export function ChatDock({
         onLayout={onComposerBoxLayout}
         bottomPad={bottomPad}
         lead={!lineAtEnd}
+        hasField={replacement === null}
         side={room && padPastFold(room, DOCK_SIDE)}
         wall={walled && wallSize ? { ...backdrop, size: wallSize } : null}
         boxHeight={boxHeight}
@@ -278,38 +314,40 @@ export function ChatDock({
       >
         {/* In front of the dock's fade and wallpaper blur, behind the field and its controls. */}
         {peekAgentId && showList && settled ? <ChatPeek agentId={peekAgentId} pull={pull} /> : null}
-        {banner && !org?.deletion ? <NoAiBanner banner={banner} /> : null}
-        {channel?.name === "general" && !threadId && !dmAgentId && !org?.deletion ? <TeamStalledLine /> : null}
-        <UnavailableLines notices={notices} />
-        {/* A request waiting out of view, with "Ver" (and the working line's stop while one agent works).
+        <DockNotices>
+          {banner && !org?.deletion ? <NoAiBanner banner={banner} /> : null}
+          {channel?.name === "general" && !threadId && !dmAgentId && !org?.deletion ? <TeamStalledLine /> : null}
+          <UnavailableLines notices={notices} />
+          {/* A request waiting out of view, with "Ver" (and the working line's stop while one agent works).
             Who is working sits here only while there is no conversation yet: once there is one, it is the
             conversation's last line (`WORK_FOOTER`), scrolling with it. */}
-        {member && awayAsk ? (
-          <LineAskBar
-            away={waitingHere.length ? { ...awayAsk, more: awayAsk.more + waitingHere.length } : awayAsk}
-            onSee={seeAsk}
-            runs={runs}
-            consults={lineBase}
-            consultData={consultData}
-            canStop={canStop}
-            onStop={stopRun}
-          />
-        ) : null}
-        {member && waitingFirst ? <WaitingHereBar items={waitingHere} onOpen={seeWaiting} /> : null}
-        {member && !awayAsk && !waitingFirst && !showList ? (
-          // As wide as the field under it, its columns the field's.
-          <Animated.View style={capsuleRest}>
-            <LiveWorkingLine
+          {member && awayAsk ? (
+            <LineAskBar
+              away={waitingHere.length ? { ...awayAsk, more: awayAsk.more + waitingHere.length } : awayAsk}
+              onSee={seeAsk}
               runs={runs}
               consults={lineBase}
               consultData={consultData}
-              onSeeConsult={seeConsult}
-              onOpenBrowser={openBrowserLine}
-              stop={lineStop}
-              rest={returnLine}
+              canStop={canStop}
+              onStop={stopRun}
             />
-          </Animated.View>
-        ) : null}
+          ) : null}
+          {member && waitingFirst ? <WaitingHereBar items={waitingHere} onOpen={seeWaiting} /> : null}
+          {member && !awayAsk && !waitingFirst && !showList ? (
+            // As wide as the field under it, its columns the field's.
+            <Animated.View style={capsuleRest}>
+              <LiveWorkingLine
+                runs={runs}
+                consults={lineBase}
+                consultData={consultData}
+                onSeeConsult={seeConsult}
+                onOpenBrowser={openBrowserLine}
+                stop={lineStop}
+                rest={returnLine}
+              />
+            </Animated.View>
+          ) : null}
+        </DockNotices>
         {/* People typing or recording, right above the composer: never inside the agents' working line. */}
         {member && !awayAsk && !waitingFirst ? (
           <LiveTypingLine typing={live.typing} meId={meId} threadId={threadId} />
@@ -322,25 +360,7 @@ export function ChatDock({
           </View>
         ) : null}
         <View onLayout={onUnderLayout}>
-          {org?.deletion ? (
-            // Being deleted, it reads as ever and takes no message, nor anyone joining (ADR 0088 §7).
-            <Text variant="footnote" tone="muted" style={styles.readOnly}>
-              {t("deleting.composer")}
-            </Text>
-          ) : member && dmAgent && !canTalk(dmAgent) ? (
-            <AgentLocked agent={dmAgent} />
-          ) : member && dmAgent && !writesDm(org, dmAgent) ? (
-            // My roles don't write to agents in DMs (ADR 0085 addendum of 2026-12-02): the history stays readable.
-            <AgentNoDm agent={dmAgent} />
-          ) : member && dmAgent && planKeepsOut(dmAgent) ? (
-            // Its audience takes me, but its plan answers only its owner: why, and the way out, before I write.
-            <AgentPlanOwnerOnly agent={dmAgent} />
-          ) : member && channel?.can?.post === false ? (
-            // The channel's exceptions keep me from sending here (ADR 0134): reading stays open.
-            <Text variant="footnote" tone="muted" style={styles.readOnly}>
-              {t("channel.perms.readOnlyComposer")}
-            </Text>
-          ) : member ? (
+          {replacement ?? (
             <Animated.View style={capsuleRest}>
               <ChatComposer
                 placeholder={placeholder}
@@ -381,21 +401,6 @@ export function ChatDock({
                 onRecording={onRecording}
               />
             </Animated.View>
-          ) : (
-            <>
-              {admin ? (
-                <Text variant="footnote" tone="muted" style={styles.readOnly}>
-                  {t("channel.adminReading")}
-                </Text>
-              ) : null}
-              <Button
-                variant="primary"
-                wide
-                label={t("mobile.chat.join")}
-                disabled={join.isPending}
-                onPress={() => join.mutate()}
-              />
-            </>
           )}
         </View>
       </DockBox>
@@ -403,17 +408,26 @@ export function ChatDock({
   );
 }
 
+/** Keep notices readable over scrolling messages. With no lines this view has zero height. */
+export function DockNotices({ children }: { children: ReactNode }) {
+  const theme = useTheme();
+  return (
+    <View style={composerGlass(liquidHere, theme) && { backgroundColor: theme.colors.bg, borderRadius: 12 }}>
+      {children}
+    </View>
+  );
+}
+
 /**
- * The composer's box: what stands over the field and the field (or what stands in its place), on the conversation's
- * own ground. The conversation fades under the box, no hard edge above it: over a background, into the background
- * itself (`wall`), lined up with the one behind as the keyboard moves the box. On a plain page, use only the page's
- * own color. It hides passing messages without tinting the empty space around the glass when the list is at rest.
+ * The glass field floats directly over the conversation. Its marker lets UIKit soften the list at the controls,
+ * like the search toolbar in Chats. Solid fields keep the page color or the wallpaper aligned with the keyboard.
  */
 export function DockBox({
   ref,
   onLayout,
   bottomPad,
   lead = true,
+  hasField,
   side,
   wall,
   boxHeight,
@@ -429,6 +443,8 @@ export function DockBox({
    * Allow the fade to reach above the box unless the working line stands right over it.
    */
   lead?: boolean;
+  /** When false, a notice or a join button takes the place of the field. */
+  hasField: boolean;
   /** The box's sides past the fold (ADR 0212), when the conversation spans it. */
   side?: StyleProp<ViewStyle>;
   /** The conversation's background and the screen's size it is painted at; null without one. */
@@ -441,25 +457,33 @@ export function DockBox({
 }) {
   const theme = useTheme();
   const c = theme.colors;
-  const fade = dockFade({ lead, glass: composerGlass(liquidHere, theme), wallpaper: wall !== null });
+  const fade = dockFade({ lead, glass: hasField && composerGlass(liquidHere, theme) });
   return (
-    <View ref={ref} onLayout={onLayout} style={[styles.composer, { paddingBottom: bottomPad }, side]}>
-      {/* Over a background: the blur under its ground, growing toward the foot (the ground's fade is its wash). */}
-      {EDGE_BLUR && wall ? (
-        <View pointerEvents="none" style={[styles.edge, fade]}>
-          <EdgeBlur edge="bottom" color={c.bg} hold={0} wash={false} style={StyleSheet.absoluteFill} />
-        </View>
-      ) : null}
-      {wall ? (
-        <WallpaperUnder
-          wallpaper={wall.wallpaper}
-          strength={wall.strength}
-          width={wall.size.width}
-          height={wall.size.height}
-          box={boxHeight}
-          keyboard={keyboardAt}
-          lift={lift}
-        />
+    <View
+      ref={ref}
+      collapsable={false}
+      onLayout={onLayout}
+      style={[styles.composer, { paddingBottom: bottomPad }, side]}
+    >
+      {!fade ? (
+        chatDockAnchor
+      ) : wall ? (
+        <>
+          {EDGE_BLUR ? (
+            <View pointerEvents="none" style={[styles.edge, fade]}>
+              <EdgeBlur edge="bottom" color={c.bg} hold={0} wash={false} style={StyleSheet.absoluteFill} />
+            </View>
+          ) : null}
+          <WallpaperUnder
+            wallpaper={wall.wallpaper}
+            strength={wall.strength}
+            width={wall.size.width}
+            height={wall.size.height}
+            box={boxHeight}
+            keyboard={keyboardAt}
+            lift={lift}
+          />
+        </>
       ) : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { top: fade.top }]}>
           <LinearGradient colors={[withOpacity(c.bg, 0), c.bg]} style={{ height: fade.height }} />
