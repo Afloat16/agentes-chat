@@ -849,6 +849,42 @@ test("a turn that goes through on the plan wakes the runs parked on its limit no
   expect((await runs(f)).map((r) => r.status)).toEqual(["done", "done"]);
 });
 
+test("a turn cut at the plan's limit with its reset 90 minutes away goes on once another run's turn gets through on that sign-in", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const resetsAt = later(90 * 60_000).toISOString();
+  const { brain, seen } = scripted((n) =>
+    n === 0
+      ? [
+          {
+            type: "tool_call",
+            id: "t1",
+            name: "Bash",
+            input: { command: "bun run migrate" },
+            executed: { content: "ok" },
+          },
+          { type: "limit", resetsAt },
+          { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: true },
+        ]
+      : [{ type: "done", text: "Feito." }],
+  );
+  const handlers = handlersWith(f, brain);
+  await post(f, "@dev roda a migração");
+  await drainOutbox(f.db, handlers);
+  const [cut] = await runs(f);
+  expect(cut?.status).toBe("waiting_input");
+  expect((await resumeJob(f, cut?.id ?? ""))?.nextAttemptAt.getTime()).toBe(Date.parse(resetsAt) + RESUME_AFTER_MS);
+
+  // The sign-in has room again long before that reset: another conversation's turn goes through on it.
+  clearPlanLimits();
+  await post(f, "@dev e o resumo de ontem?", (await post(f, "outra conversa")).id);
+  await drainOutbox(f.db, handlers);
+  const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  expect(jobs.some((j) => j.payload.runId === cut?.id && j.dedupeKey?.includes(":plan_back:"))).toBe(true);
+  expect(seen).toHaveLength(3);
+  expect((await runs(f)).map((r) => r.status)).toEqual(["done", "done"]);
+});
+
 test("a wait on the plan whose wake job was lost is woken by the sweep once its time passed, again if that fails", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
   await computerAgent(f);
