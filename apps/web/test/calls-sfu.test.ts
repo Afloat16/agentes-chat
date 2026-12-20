@@ -78,8 +78,11 @@ mock.module("../src/calls/backgrounds", () => ({
 
 /** Strong suppression's filter: the microphone it filters, by id. */
 let filtered: string[] = [];
+/** Strong suppression can't start on this device (its audio worklet fails). */
+let noiseFails = false;
 mock.module("../src/calls/noise", () => ({
   startNoiseFilter: async (raw: FakeMediaTrack) => {
+    if (noiseFails) throw new Error("no audio worklet");
     filtered.push(raw.id);
     const track = newTrack("audio", `filtered-${raw.id}`);
     return { track, stop: () => track.stop() };
@@ -151,6 +154,7 @@ afterEach(() => {
   brokenMics = [];
   mics = 0;
   filtered = [];
+  noiseFails = false;
   devices = [];
   deviceListeners.clear();
   cutouts = [];
@@ -173,6 +177,7 @@ async function join(tracks: CallTrack[]) {
     status: [] as string[],
     backgroundFailed: 0,
     micOff: 0,
+    noiseFellBack: 0,
     link: [] as { poor: boolean; cameraStuck: boolean }[],
   };
   let push: (event: { type: string }) => void = () => {};
@@ -191,6 +196,9 @@ async function join(tracks: CallTrack[]) {
       seen.backgroundFailed++;
     },
     mutedSpeech: () => {},
+    noiseFellBack: () => {
+      seen.noiseFellBack++;
+    },
     link: (l) => void seen.link.push(l),
   };
   const media: CallMedia = await connectSfu(
@@ -324,6 +332,23 @@ describe("call media through the forwarding unit (web)", () => {
     media.disconnect();
   });
 
+  test("strong suppression kept from before that can't start sends my microphone plain and says so once", async () => {
+    noiseFails = true;
+    localStorage.setItem("agentes.call.audio", JSON.stringify({ noise: "strong" }));
+    const { seen, media } = await join([]);
+    expect(seen.noiseFellBack).toBe(1);
+    expect(peers[0]?.transceivers[0]?.sent?.id).toBe("my-mic");
+    // The microphone opened again (another device picked): standard now, nothing tried or said again.
+    await media.setDevice?.("audioinput", "desk-mic");
+    expect(seen.noiseFellBack).toBe(1);
+    expect(micAsked.at(-1)).toMatchObject({ noiseSuppression: true, deviceId: "desk-mic" });
+    // Picked again on purpose: tried again, and said again when it fails again.
+    await media.setNoise?.("strong");
+    expect(seen.noiseFellBack).toBe(2);
+    expect(peers[0]?.transceivers[0]?.sent?.id).toBe("my-mic-3");
+    media.disconnect();
+  });
+
   test(
     "my camera that sends nothing says so to me; someone's camera that brings no frames is asked for again once",
     async () => {
@@ -448,6 +473,7 @@ describe("call media through the forwarding unit (web)", () => {
       micOff() {},
       backgroundFailed() {},
       mutedSpeech() {},
+      noiseFellBack() {},
       link() {},
     };
     await expect(
