@@ -378,7 +378,7 @@ import {
   routedAsFollowUp,
   stripSentinel,
 } from "./reply-policy";
-import { routineCreatorOf, wikiPersonOf } from "./requester";
+import { lineLocale, routineCreatorOf, wikiPersonOf } from "./requester";
 import {
   isRightHand,
   locksTurn,
@@ -3851,7 +3851,7 @@ async function executeRunInner(
     // Cut mid-stream: what it was writing stays in the transcript too ("Continuar" picks up from there).
     if (partial.trim() && t.messages.at(-1)?.role !== "assistant")
       t.messages.push({ role: "assistant", content: [{ type: "text", text: partial.trim() }] });
-    const note = stopNote(person?.name, stopper?.name);
+    const note = stopNote(await lineLocale(db, run.orgId, null, run.id), person?.name, stopper?.name);
     const message = await db.transaction(async (tx) => {
       // What rides on the reply (files, memory, its browser's trail).
       const carried = takeMemoryUpdates(t);
