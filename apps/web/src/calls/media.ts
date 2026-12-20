@@ -3,6 +3,7 @@ import { CALL_AUDIO_KEY, type CallAudio, callAudioOf } from "@agenteschat/client
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
+import { mediaViews } from "@agenteschat/client/lib/call-views";
 import { createContext } from "react";
 
 /**
@@ -77,6 +78,17 @@ export interface CallMediaOptions {
 }
 
 export type ConnectCallMedia = (join: CallJoin, options: CallMediaOptions) => Promise<CallMedia>;
+
+/** The tiles' videos across media connections (`mediaViews`). */
+export function createVideoViews() {
+  type View = { identity: string; source: "camera" | "screen"; el: HTMLVideoElement };
+  const views = mediaViews<CallMedia, View>((media, v) => media.attachVideo(v.identity, v.source, v.el));
+  return {
+    set: views.set,
+    attach: (identity: string, source: "camera" | "screen", el: HTMLVideoElement) =>
+      views.add({ identity, source, el }),
+  };
+}
 
 /** Why media can't start: each has its own way out on screen. */
 export class CallMediaError extends Error {

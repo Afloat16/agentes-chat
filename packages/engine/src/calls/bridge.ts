@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { isLiveKind } from "@agenteschat/live";
 import type { ModelMessage } from "@agenteschat/providers";
@@ -64,6 +64,7 @@ const {
   organizationMembers,
   messages,
   outbox,
+  connectorConnections,
 } = schema;
 
 export interface BridgeDeps extends CallsDeps {
@@ -359,6 +360,43 @@ async function liveCallWith(deps: Pick<CallsDeps, "db">, callId: string, agentId
 const CONTEXT_TEXT = 20_000;
 /** The workspace's names the call's hearing leans toward, so a name said aloud is written as the name. */
 const HEARING_NAMES = 200;
+/**
+ * Products people name in calls about their work, which speech recognition writes as common words ("Claude" as
+ * "Cloud"): hearing leans toward them and the recap spells them so.
+ */
+export const CALL_PRODUCT_WORDS = ["agentes.chat", "Claude", "Claude Code", "Codex", "ChatGPT", "Gemini", "GitHub"];
+
+/**
+ * What a call's hearing and recap lean toward beyond who is in it: the workspace's name, the services it connected,
+ * the products people name at work, then its agents and people (the most recently active first).
+ */
+export async function callVocabulary(db: Database, orgId: string): Promise<string[]> {
+  const [people, team, org, services] = await Promise.all([
+    db
+      .select({ name: users.name })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .where(and(eq(organizationMembers.orgId, orgId), accountInUse))
+      .orderBy(sql`${organizationMembers.lastSeenAt} desc nulls last`)
+      .limit(HEARING_NAMES),
+    db
+      .select({ name: agents.name })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.deletedAt)))
+      .orderBy(desc(agents.updatedAt))
+      .limit(HEARING_NAMES),
+    db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId)),
+    db
+      .selectDistinct({ name: connectorConnections.label })
+      .from(connectorConnections)
+      .where(eq(connectorConnections.orgId, orgId))
+      .limit(50),
+  ]);
+  // The few fixed words first: a cut to a length keeps them and drops the least active people.
+  const named = [...org, ...services].map((r) => r.name);
+  const words = [...named, ...CALL_PRODUCT_WORDS, ...[...team, ...people].map((r) => r.name)];
+  return [...new Set(words.map((w) => w.trim().slice(0, 200)))].filter(Boolean);
+}
 
 /** What an agent needs to speak in the call: who it is, the workspace, who is there and what was just written. */
 export async function voiceContext(deps: BridgeDeps, callId: string, agentId: string) {
@@ -393,28 +431,10 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
     .where(and(eq(messages.channelId, call.channelId), isNull(messages.threadId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.createdAt))
     .limit(20);
-  const [people, team] = await Promise.all([
-    db
-      .select({ name: users.name })
-      .from(organizationMembers)
-      .innerJoin(users, eq(users.id, organizationMembers.userId))
-      .where(and(eq(organizationMembers.orgId, call.orgId), accountInUse))
-      .orderBy(sql`${organizationMembers.lastSeenAt} desc nulls last`)
-      .limit(HEARING_NAMES),
-    db
-      .select({ name: agents.name })
-      .from(agents)
-      .where(and(eq(agents.orgId, call.orgId), isNull(agents.archivedAt), isNull(agents.deletedAt)))
-      .orderBy(desc(agents.updatedAt))
-      .limit(HEARING_NAMES),
-  ]);
   const names = [
-    ...present.map((p) => p.person ?? p.agent ?? ""),
-    ...team.map((a) => a.name),
-    ...people.map((p) => p.name),
-  ]
-    .map((n) => n.trim().slice(0, 200))
-    .filter(Boolean);
+    ...present.map((p) => (p.person ?? p.agent ?? "").trim().slice(0, 200)),
+    ...(await callVocabulary(db, call.orgId)),
+  ].filter(Boolean);
   const camera = await agentCamera(db, call.orgId, agentId);
   const [inChannel] = await db
     .select({ id: channelMembers.id })

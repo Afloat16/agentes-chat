@@ -24,6 +24,7 @@ import {
   RING_GIVE_UP_MS,
   ringsBack,
 } from "@agenteschat/client/lib/call-sounds";
+import { mediaViews } from "@agenteschat/client/lib/call-views";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { Camera } from "expo-camera";
@@ -112,6 +113,8 @@ export interface CallSession {
 
 let current: CallSession | null = null;
 let room: RoomControl | null = null;
+/** The tiles' cameras, watched again on each room: one drawn before the room connected, or kept over a rejoin, shows. */
+const watched = mediaViews<RoomControl, { identity: string; width: number }>((r, v) => r.watch(v.identity, v.width));
 let api: CallsApi | null = null;
 let lastPosted: number | null = null;
 let idleTimer: ReturnType<typeof setInterval> | null = null;
@@ -311,6 +314,7 @@ export async function joinCall(input: {
       return;
     }
     room = joined;
+    watched.set(joined);
     mediaDown = false;
     watchOffline();
     startCallService(i18n.t("mobile.phoneCall.ongoing"), mic.granted, false);
@@ -442,6 +446,7 @@ function rejoin(since: number) {
   generation++;
   const old = room;
   room = null;
+  watched.set(null);
   void old?.disconnect().catch(() => undefined);
   set({ status: "reconnecting", droppedAt: since });
   const same = () => current?.callId === was.callId && current.status !== "ended";
@@ -456,6 +461,7 @@ function rejoin(since: number) {
         return;
       }
       room = joined;
+      watched.set(joined);
       await joined.setFacing(current.facing).catch(() => undefined);
       if (current.camera) await joined.setCamera(true).catch(() => set({ camera: false }));
       if (!current.speaker) await joined.setSpeaker(false).catch(() => undefined);
@@ -506,6 +512,7 @@ export async function leaveCall(reason: CallEnd = "left") {
   set({ status: "ended", end: reason, idle: "awake", droppedAt: null });
   const r = room;
   room = null;
+  watched.set(null);
   await r?.disconnect().catch(() => undefined);
   if (endTellsServer(reason) && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
   stopCallService();
@@ -652,4 +659,4 @@ export function silence(identity: string, on: boolean) {
 export const videoOf = (identity: string) => room?.videoOf(identity) ?? null;
 
 /** A tile shows this person's camera at `width`; the returned function says it stopped. */
-export const watchVideo = (identity: string, width: number) => room?.watch(identity, width) ?? (() => undefined);
+export const watchVideo = (identity: string, width: number) => watched.add({ identity, width });

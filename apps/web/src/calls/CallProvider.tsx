@@ -80,6 +80,7 @@ import {
   CallMediaContext,
   CallMediaError,
   type CallMediaStatus,
+  createVideoViews,
   saveAudio,
   saveBackground,
   saveCamera,
@@ -224,6 +225,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const available = useCallsAvailable(orgId);
   const store = useMemo(() => createCallStore(idleSnapshot(savedAudio())), []);
   const media = useRef<CallMedia | null>(null);
+  const videos = useMemo(createVideoViews, []);
   /** Our own rejoin while it runs (`call-reconnect.ts`). */
   const rejoiner = useRef<Rejoiner | null>(null);
   /** Each room this tab connects gets the next number: a room let go of can't move the call any more. */
@@ -322,11 +324,12 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       generation.current++;
       media.current?.disconnect();
       media.current = null;
+      videos.set(null);
       const { channelId, audio } = store.get();
       store.set({ ...idleSnapshot(audio), channelId: ended ? channelId : null, ended });
       void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
     },
-    [orgId, qc, store],
+    [orgId, qc, store, videos],
   );
 
   const leave = useCallback(
@@ -361,6 +364,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
           return;
         }
         media.current = handle;
+        videos.set(handle);
         mediaDown.current = false;
         store.set({ status: "connected" });
         void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
@@ -370,13 +374,14 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       } catch (error) {
         media.current?.disconnect();
         media.current = null;
+        videos.set(null);
         // Started on the server but never connected here: leave it, or it rings and holds a seat for nobody.
         const started = store.get().callId;
         if (started && store.get().channelId === channelId) void api.calls.leave(orgId, started).catch(() => {});
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connectMedia, leave, orgId, qc, store],
+    [api, clientId, connectMedia, leave, orgId, qc, store, videos],
   );
 
   // A recording of the call started or stopped: the toast, the sound and the mark.
@@ -394,6 +399,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       generation.current++;
       media.current?.disconnect();
       media.current = null;
+      videos.set(null);
       store.set({ status: "reconnecting", droppedAt: since });
       rejoiner.current = startRejoin({
         since,
@@ -402,6 +408,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
           const handle = await connectMedia(join, callId);
           if (store.get().callId !== callId) return handle.disconnect();
           media.current = handle;
+          videos.set(handle);
           const was = store.get();
           // Off too: a new connection may start with the microphone open.
           await handle
@@ -423,7 +430,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         },
       });
     },
-    [api, connectMedia, finish, orgId, store],
+    [api, connectMedia, finish, orgId, store, videos],
   );
 
   showDrop.current = () => {
@@ -746,7 +753,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         await start(ringing.channelId);
       },
       setAgentCamera: (agentId, on) => void media.current?.setAgentCamera(agentId, on).catch(() => {}),
-      attachVideo: (identity, source, el) => media.current?.attachVideo(identity, source, el) ?? (() => {}),
+      attachVideo: videos.attach,
       previewCamera: async (el) => (await media.current?.previewCamera(el)) ?? (() => {}),
       setCameraDevice: async (deviceId) => {
         saveCamera(deviceId);
@@ -773,6 +780,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       t,
       toast,
       toggle,
+      videos,
     ],
   );
 
