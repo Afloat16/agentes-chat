@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { channelTopic, type RealtimeEvent } from "@agenteschat/adapters";
 import { asc, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
@@ -25,6 +26,7 @@ import {
   type ToolContext,
 } from "../src";
 import { isQuietNotice, noticeText } from "../src/notices";
+import { settleReach } from "../src/reach";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine, RUNNER } from "./machine-fixtures";
 
@@ -390,6 +392,64 @@ describe("where the trace goes, and what it carries", () => {
     expect(await traces()).toEqual([]);
   });
 
+  test("a task the coordinating agent hands an agent for the person: the line shows in that agent's DM too", async () => {
+    f = await setup({ askAgent: true });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const a = await ada();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
+    const devDm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const dev = await devRun(devDm.id, "@dev passa a tarefa do cardápio pra Ada");
+    const made = await createIssue(deps, { type: "person", userId: f.owner.id }, f.org.id, { title: "Cardápio novo" });
+    const heard: RealtimeEvent[] = [];
+    f.pubsub.subscribe(channelTopic(dm.id), (e) => heard.push(e));
+    await askAgentToImplement(deps, f.owner.id, f.org.id, made.id, a.id, {
+      agentId: f.agent.id,
+      runId: dev.id,
+      hop: 1,
+    });
+    const [c] = await f.db.select().from(schema.agentConsultations);
+    const rows = await traces();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.message.channelId).toBe(dm.id);
+    expect(rows[0]?.refs).toMatchObject({
+      consultationId: c?.id,
+      askerAgentId: f.agent.id,
+      agentId: a.id,
+      kind: "note",
+    });
+    // Sent as it is written: the line shows without a reload.
+    expect(heard).toContainEqual(expect.objectContaining({ type: "message.created", messageId: rows[0]?.message.id }));
+    const opened = await handedConversation(f.db, f.org.id, dm.id, c?.id ?? "", f.owner.id);
+    expect(opened?.consultation).toMatchObject({ id: c?.id, consultedAgentId: a.id });
+  });
+
+  test("an @mention passed on as a note to an agent the person reaches only through agents: no line, as it isn't theirs to talk to", async () => {
+    f = await setup({ askAgent: true });
+    const a = await ada();
+    const bob = await addMember(f.db, f.org.id, "member", "bob");
+    // The person keeps an old DM with Ada, but Ada now answers them only through other agents.
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
+    await f.db
+      .update(schema.agents)
+      .set({ ownerUserId: bob.id, audienceMode: "owner" })
+      .where(eq(schema.agents.id, a.id));
+    const dev = await devRun(f.general.id, "@dev pergunta pra Ada sobre a feira");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: dev.triggerMessageId,
+      author: { type: "agent", agentId: f.agent.id, runId: dev.id, hop: 1 },
+      body: "@ada a feira é sábado ou domingo?",
+    });
+    const heard: RealtimeEvent[] = [];
+    f.pubsub.subscribe(channelTopic(dm.id), (e) => heard.push(e));
+    await settleReach({ db: f.db, pubsub: f.pubsub }, said, { blocked: [a.id] });
+    const [c] = await f.db.select().from(schema.agentConsultations);
+    expect(c).toMatchObject({ kind: "note", targetAgentId: a.id });
+    expect(await traces()).toEqual([]);
+    expect(heard).toEqual([]);
+  });
+
   test("handed off from a task's conversation the person wrote in: its trace opens the exchange", async () => {
     f = await setup({ askAgent: true });
     const deps = { db: f.db, pubsub: f.pubsub };
@@ -436,6 +496,60 @@ describe("where the trace goes, and what it carries", () => {
     await call(dev, "ask_agent", { agent: "@ada", question: "Onde está a planilha de novembro?" });
     expect((await f.db.select().from(schema.agentConsultations)).length).toBe(2);
     expect(await traces()).toHaveLength(1);
+  });
+
+  test("news handed on from the person's DM with another agent (a heads-up): a closed line that opens the exchange", async () => {
+    f = await setup({ askAgent: true });
+    const a = await ada();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
+    // The person asks the coordinating agent, in their DM with it, to pass a post on to Ada as news.
+    const devDm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const dev = await devRun(devDm.id, "@dev manda esse post pra Ada");
+    const told = await call(dev, "tell_agent", {
+      agent: "@ada",
+      message: "Para saber: um post sobre a feira de sábado.",
+      heads_up: true,
+    });
+    expect(JSON.stringify(told)).toContain("news only");
+    const [c] = await f.db.select().from(schema.agentConsultations);
+    expect(c).toMatchObject({ status: "answered", closeReason: "delivered", targetRunId: null });
+    const rows = await traces();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.message.channelId).toBe(dm.id);
+    expect(rows[0]?.refs).toMatchObject({
+      consultationId: c?.id,
+      askerAgentId: f.agent.id,
+      agentId: a.id,
+      kind: "note",
+      status: "answered",
+      headsUp: "1",
+    });
+    expect(rows[0]?.refs.answeredAt).toBe(c?.answeredAt?.toISOString());
+    expect(isQuietNotice(rows[0]?.message.meta)).toBe(true);
+    const opened = await handedConversation(f.db, f.org.id, dm.id, c?.id ?? "", f.owner.id);
+    expect(opened?.messages.map((m) => m.body)).toContain("Para saber: um post sobre a feira de sábado.");
+    // Ada reads it as news, never as a job to do.
+    const read = noticeText(rows[0]?.message.meta) ?? "";
+    expect(read).toContain("told you, as news");
+    expect(read).not.toContain("it is yours to do");
+  });
+
+  test("work handed after news in the same run gets a line of its own, whose state shows", async () => {
+    f = await setup({ askAgent: true });
+    const a = await ada();
+    await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
+    const dev = await devRun(f.general.id, "@dev avisa a Ada e pede o relatório");
+    await call(dev, "tell_agent", {
+      agent: "@ada",
+      message: "Para saber: a feira mudou para domingo.",
+      heads_up: true,
+    });
+    await tell(dev, "@ada", "Faz o relatório de vendas da feira.");
+    const rows = await traces();
+    expect(rows.map((r) => [r.refs.headsUp ?? null, r.refs.status])).toEqual([
+      ["1", "answered"],
+      [null, "open"],
+    ]);
   });
 
   test("it names the channel where the person asked, never a DM", async () => {

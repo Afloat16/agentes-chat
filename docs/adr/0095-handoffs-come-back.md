@@ -313,3 +313,24 @@ only answer stays in that thread, the next turn can refer to an answer the perso
   visible answer. Explicit quotes still carry the cited message. Other threads can explain follow-ups as attributed
   background. A computer session can continue its own root in a thread, but a new main-timeline turn cannot take
   a session used inside a thread. It reads the returned answer even if the same agent wrote it elsewhere.
+
+## Addendum (2026-12-20): every hand-off for a person leaves its line in the DM of the agent that got it
+
+A heads-up (`tell_agent` with `heads_up: true`, or the same words to a second agent in one run) and a task handed by
+the right hand left no trace in the person's DM with the agent that got it, so what a coordinator passed on for the
+person showed there as nothing, while a question or a job from another agent showed the "A ⇄ B" line. The rule: when an agent is asked or handed something
+by another agent on a person's behalf, that person's DM with it shows the line, whichever way it was sent.
+
+- **A heads-up leaves its trace, already closed** (`traceHandOff`): `status` and `answeredAt` from its row, which a
+  heads-up closes as it is written (`delivered`), and `refs.headsUp`. The line draws with no state, opens the two
+  agents' exchange like any other, and the agent reads it as news, never as a job to do (`noticeText`).
+- **A task the right hand hands an agent** (`askAgentToImplement` with `by`, a `note` row whose exchange is the task's
+  conversation) leaves its trace the same way; the line opens that exchange (`handedConversation`).
+- **A later hand-off of the same run** still folds into the run's newest line while that line is out; once that line
+  closed (a heads-up, an answered question), a hand-off still out gets its own line, or its state would never show.
+  The apps fold the closed one into it when they sit together (`talkFolds`).
+- **Still no line, by design**: no person behind the run (a routine's own work), a person who may not talk to that
+  agent (so never for a mention passed on as a note, `settleReach`: it goes only to agents the person reaches through
+  other agents), a DM the person doesn't have (none is opened for it), the DM where the person asked (the hand-off
+  already shows there), and an agent's @mention of another agent in a channel or thread, which wakes it right there
+  (plain mention runs, no consultation row), where the person reads the mention and the reply.
