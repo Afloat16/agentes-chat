@@ -74,6 +74,16 @@ type ChannelRow = typeof channels.$inferSelect;
 
 const nowOf = (deps: Pick<CallsDeps, "now">) => deps.now?.() ?? new Date();
 
+/** The people in this conversation's live call right now (none when no call is live there). */
+export async function peopleInLiveCall(db: Executor, channelId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ userId: callParticipants.userId })
+    .from(callParticipants)
+    .innerJoin(calls, eq(calls.id, callParticipants.callId))
+    .where(and(eq(calls.channelId, channelId), eq(calls.state, "live"), eq(callParticipants.state, "in")));
+  return new Set(rows.flatMap((r) => (r.userId ? [r.userId] : [])));
+}
+
 let configCache: { voice: VoiceService; at: number; value: VoiceServiceConfig } | null = null;
 
 /** The voice service's switch, read at most once a minute per process; its last answer stands while it is away. */

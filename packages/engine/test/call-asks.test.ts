@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createFakeVoiceService, type FakeVoiceService } from "@agenteschat/adapters";
+import { channelTopic, createFakeVoiceService, type FakeVoiceService, type RealtimeEvent } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   applyVoiceEvents,
@@ -21,7 +21,10 @@ import {
   type ToolContext,
   voiceHandoff,
 } from "../src";
+import { saidWhole, voiceChat } from "../src/calls/bridge";
 import { isAgentOnlyNotice } from "../src/notices";
+import { activeRunsIn } from "../src/recovery";
+import { sayNowApplies } from "../src/say-now";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -46,7 +49,9 @@ beforeAll(async () => {
               },
             ],
           }
-        : { chunks: ["Sure."] },
+        : JSON.stringify(req.messages.at(-1)?.content).includes("send me the link")
+          ? { chunks: ["It's in the chat now.\n\nhttps://example.com/report"] }
+          : { chunks: ["Sure."] },
   });
 });
 afterAll(() => f.close());
@@ -256,4 +261,87 @@ test("an agent in a call changes its own voice when asked, kept as chosen", asyn
   await endCall(calls, call.id, "empty");
   // Not in a live call here: not listed.
   expect(await source.tools(ctx)).toHaveLength(0);
+});
+
+/** Agent messages in the call's conversation other than notices: what people read in its chat. */
+const chatOf = async (channelId: string) =>
+  (
+    await f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, channelId), eq(schema.messages.authorType, "agent")))
+  ).filter((m) => !m.meta.notice);
+
+test("an answer said whole stays out of the call's chat: the call says it, and posts it only if it can't", async () => {
+  const { room, call } = await callWithAgent("asks-quiet");
+  const handlers = createJobHandlers({ ...f.jobDeps, calls });
+  const events: RealtimeEvent[] = [];
+  f.pubsub.subscribe(channelTopic(room.id), (e) => events.push(e));
+  const { messageId } = await voiceHandoff(calls, {
+    callId: call.id,
+    agentId: f.agent.id,
+    speaker: `u:${f.owner.id}`,
+    text: "Can you check the build?",
+  });
+  expect(events.find((e) => e.type === "agent.thinking")).toMatchObject({ background: true });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+  if (!run) throw new Error("no run");
+  // Its work shows on the call's tile, never as a working row in the conversation, nor as a line on the way there.
+  expect((await activeRunsIn(f.db, f.org.id, room.id)).find((r) => r.runId === run.id)?.background).toBe(true);
+  expect(await sayNowApplies(f.db, run)).toBe(false);
+  await drainOutbox(f.db, handlers);
+  // The run's own "thinking" says so too: a device that missed the delivery's event makes no row from it.
+  const thinking = events.filter((e) => e.type === "agent.thinking");
+  expect(thinking.length).toBeGreaterThan(1);
+  for (const e of thinking) expect(e).toMatchObject({ background: true });
+  expect(await chatOf(room.id)).toEqual([]);
+  expect(voice.said.at(-1)).toMatchObject({ callId: call.id, agentId: f.agent.id, text: "Sure.", unposted: true });
+  // The job ran after the agent left: its answer is posted where it was asked, as the run's.
+  await f.db
+    .update(schema.callParticipants)
+    .set({ state: "left" })
+    .where(and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.agentId, f.agent.id)));
+  const said = voice.said.length;
+  await sayRunAnswer(calls, { callId: call.id, agentId: f.agent.id, runId: run.id, text: "Sure." });
+  expect(voice.said).toHaveLength(said);
+  expect((await chatOf(room.id)).map((m) => [m.body, m.agentRunId])).toEqual([["Sure.", run.id]]);
+  await endCall(calls, call.id, "empty");
+  // The voice service posts one it didn't say as the agent leaves or the call ends: still taken.
+  await voiceChat(calls, { callId: call.id, agentId: f.agent.id, text: "The build is green." });
+  expect((await chatOf(room.id)).map((m) => m.body)).toContain("The build is green.");
+});
+
+test("an answer with a link goes to the chat, its spoken lines to the call; a call that ended gets it all posted", async () => {
+  const { room, call } = await callWithAgent("asks-link");
+  const handlers = createJobHandlers({ ...f.jobDeps, calls });
+  await voiceHandoff(calls, {
+    callId: call.id,
+    agentId: f.agent.id,
+    speaker: `u:${f.owner.id}`,
+    text: "Please send me the link to the report",
+  });
+  await drainOutbox(f.db, handlers);
+  expect((await chatOf(room.id)).map((m) => m.body)).toEqual(["It's in the chat now.\n\nhttps://example.com/report"]);
+  expect(voice.said.at(-1)).toMatchObject({ callId: call.id, agentId: f.agent.id, text: "It's in the chat now." });
+  expect(voice.said.at(-1)?.unposted).toBeUndefined();
+
+  const later = await callWithAgent("asks-ended");
+  await voiceHandoff(calls, {
+    callId: later.call.id,
+    agentId: f.agent.id,
+    speaker: `u:${f.owner.id}`,
+    text: "Can you check the build?",
+  });
+  await endCall(calls, later.call.id, "empty");
+  await drainOutbox(f.db, handlers);
+  expect((await chatOf(later.room.id)).map((m) => m.body)).toEqual(["Sure."]);
+  await endCall(calls, call.id, "empty");
+});
+
+test("said whole: plain lines only, nothing confidential", () => {
+  expect(saidWhole("Sure, it's done.", {})).toBe(true);
+  expect(saidWhole("It's done.\n\nThe build took four minutes.", {})).toBe(true);
+  expect(saidWhole("It's done.\n\n- build: ok\n- tests: ok", {})).toBe(false);
+  expect(saidWhole("It's done, see https://example.com/build", {})).toBe(false);
+  expect(saidWhole("It's done.", { confidential: true })).toBe(false);
 });

@@ -121,6 +121,32 @@ export const firstOf = (items: string[], max: number) =>
  */
 export const hasQuestionMark = (text: string) => /[?？؟¿]/.test(text);
 
+/** Words of four letters or more, lowercased: what two paragraphs that say the same thing share. */
+const longWords = (text: string) => new Set(text.toLowerCase().match(/\p{L}[\p{L}\p{N}'’-]{3,}/gu) ?? []);
+
+/**
+ * A reply that says the same thing twice: a computer brain's turn joins what it wrote before a call with what it wrote
+ * after, and after the call it often restates the first in full. A prose paragraph and the next one, at least as long,
+ * that share nearly all their words both ways are one said twice: the earlier is dropped. Both ways, so parallel
+ * paragraphs (two environments, two options written alike) both stay. Code is left as it is.
+ */
+export function dropRestated(text: string): string {
+  if (text.includes("```")) return text;
+  const paragraphs = text.split(/\n\s*\n/);
+  if (paragraphs.length < 2) return text;
+  const kept = paragraphs.filter((p, i) => {
+    const next = paragraphs[i + 1];
+    if (!next || next.length < p.length || /^\s*(?:[-*+>|#]|\d+[.)]\s)/.test(p)) return true;
+    const mine = longWords(p);
+    if (mine.size < 6) return true;
+    const theirs = longWords(next);
+    let shared = 0;
+    for (const w of mine) if (theirs.has(w)) shared++;
+    return shared / mine.size < 0.8 || shared / theirs.size < 0.8;
+  });
+  return kept.length === paragraphs.length ? text : kept.join("\n\n");
+}
+
 /** A person's first name, from their whole name. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
