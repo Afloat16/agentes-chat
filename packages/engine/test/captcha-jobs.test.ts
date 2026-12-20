@@ -40,13 +40,22 @@ const DECIDED = {
   formFingerprint: FORM.fingerprint,
   at: "2026-01-01T00:00:00Z",
 };
-/** Jev's stand-in: sends through the one control when the person asked to submit, else names why not. */
+/** Jev's stand-in: sends through the first control unless the person said not to send it yet. */
 const jev = (answer?: string) =>
   createFakeJudge((kind, _id, state) =>
     kind !== "captcha_submit"
       ? undefined
-      : (answer ?? (/submit/.test(String((state.instruction as { typed: string }).typed)) ? "submit_0" : "not_asked")),
+      : (answer ??
+        (/don't send|review/.test(String((state.instruction as { typed: string }).typed)) ? "held" : "submit_0")),
   );
+const CARD_FORM = { ...FORM, fields: [...FORM.fields, { type: "text", label: "Card number" }], cardFields: true };
+const TWO_WAYS = {
+  ...FORM,
+  submits: [
+    { label: "Save draft", enabled: true },
+    { label: "Publish", enabled: true },
+  ],
+};
 
 beforeEach(async () => {
   ({ db, close } = await createTestDatabase());
@@ -604,6 +613,23 @@ describe("the decision to send the challenge's form comes before any provider is
     expect(note).not.toContain("Subscribe");
   });
 
+  for (const [name, judge] of [
+    ["with Jev", jev],
+    ["with no Jev", () => null],
+  ] as const) {
+    test(`nobody said to wait: the form is sent once though the request never said 'submit' (${name})`, async () => {
+      await unsubmitted(new Date(Date.now() + 60_000));
+      const quiet = await personRun("Fill in my email on the newsletter page and solve the CAPTCHA.");
+      await db.update(schema.captchaAttempts).set({ runId: quiet }).where(eq(schema.captchaAttempts.id, attemptId));
+      const { solver, seen } = counting();
+      const page = browser({ status: "applied", submission: "navigated" }, { status: "none" });
+      await runCaptchaJob(deps(solver, [], page, judge()), attemptId, orgId);
+      expect((await currentAttempt())?.state).toBe("accepted");
+      expect(page.applied.map((a) => a.submit)).toEqual([{ formFingerprint: FORM.fingerprint, control: 0 }]);
+      expect(seen.submissions).toBe(1);
+    });
+  }
+
   test("an outcome after the send says it was sent once; one before it says it was not", () => {
     const note = (patch: Record<string, unknown>) =>
       captchaResultText({
@@ -621,21 +647,32 @@ describe("the decision to send the challenge's form comes before any provider is
   });
 
   const never: NonNullable<CaptchaJobDeps["judge"]> = { name: "slow", ask: () => new Promise(() => {}) };
-  const manualCases: { name: string; ask?: string; judge: () => CaptchaJobDeps["judge"] | null; reason: string }[] = [
+  const manualCases: {
+    name: string;
+    ask?: string;
+    form?: unknown;
+    judge: () => CaptchaJobDeps["judge"] | null;
+    reason: string;
+  }[] = [
     {
-      name: "a request to solve without a submit request",
-      ask: "Solve the CAPTCHA on that page.",
+      name: "the person said not to send it, they review it first",
+      ask: "Fill in the newsletter form and solve the CAPTCHA, but don't send it: I'll review it first.",
       judge: jev,
-      reason: "not_asked",
+      reason: "held",
     },
-    { name: "Jev unavailable", judge: () => null, reason: "unavailable" },
-    { name: "Jev's malformed answer", judge: () => jev("submit_9"), reason: "invalid" },
-    { name: "Jev's choice of another action", judge: () => jev("other_action"), reason: "other_action" },
-    { name: "Jev's timeout", judge: () => never, reason: "timeout" },
+    { name: "a card form with Jev unavailable", form: CARD_FORM, judge: () => null, reason: "unavailable" },
+    {
+      name: "a card form with Jev's malformed answer",
+      form: CARD_FORM,
+      judge: () => jev("submit_9"),
+      reason: "invalid",
+    },
+    { name: "a card form with Jev's timeout", form: CARD_FORM, judge: () => never, reason: "timeout" },
+    { name: "two controls nobody singled out", form: TWO_WAYS, judge: () => jev("unclear"), reason: "ambiguous" },
   ];
   for (const c of manualCases) {
     test(`${c.name}: no provider is contacted, nothing reserved or paid, a person finishes`, async () => {
-      await unsubmitted(new Date(Date.now() + 60_000));
+      await unsubmitted(new Date(Date.now() + 60_000), c.form ?? FORM);
       if (c.ask) {
         const other = await personRun(c.ask);
         await db.update(schema.captchaAttempts).set({ runId: other }).where(eq(schema.captchaAttempts.id, attemptId));
