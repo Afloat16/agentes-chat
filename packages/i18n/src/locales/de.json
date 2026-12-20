@@ -24632,7 +24632,7 @@
         "left_one": "Nur noch eine Sache.",
         "left_other": "Noch {{count}} Sachen.",
         "noAi": "{{name}} hat noch keine KI zum Denken. Verbinde eine, damit die erste Lieferung beginnt.",
-        "feedback": "Sag uns unter {{where}}, im Menü hinter deinem Namen, was fehlt.",
+        "feedback": "Sag uns unter {{where}}, im Hilfe-Menü (?) unten links, was fehlt.",
         "delivery": {
           "done": "Die erste Lieferung von {{name}} ist fertig",
           "working": "{{name}} arbeitet noch",
@@ -24683,6 +24683,12 @@
   "supportChat": {
     "open": "Kontakt aufnehmen",
     "failed": "Der Chat hat sich nicht geöffnet"
+  },
+  "help": {
+    "title": "Hilfe",
+    "center": "Hilfe-Center",
+    "whatsNew": "Neuigkeiten",
+    "keywords": "hilfe support kontakt frage dokumentation anleitung"
   },
   "feedback": {
     "open": "Feedback senden",

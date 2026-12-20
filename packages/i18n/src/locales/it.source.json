@@ -59673,7 +59673,7 @@
     "value": "{{name}} has no AI to think with yet. Connect one so its first delivery can start."
   },
   "arrival.welcome.ready.feedback": {
-    "value": "Tell us what's missing in {{where}}, in the menu that opens from your name."
+    "value": "Tell us what's missing in {{where}}, in the Help menu (?) at the bottom left."
   },
   "arrival.welcome.ready.delivery.done": {
     "value": "{{name}}'s first delivery is ready"
@@ -59786,6 +59786,18 @@
   },
   "supportChat.failed": {
     "value": "The chat didn't open"
+  },
+  "help.title": {
+    "value": "Help"
+  },
+  "help.center": {
+    "value": "Help center"
+  },
+  "help.whatsNew": {
+    "value": "What's new"
+  },
+  "help.keywords": {
+    "value": "help support contact question docs guide"
   },
   "feedback.open": {
     "value": "Send feedback"

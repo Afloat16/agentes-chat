@@ -23976,7 +23976,7 @@
         "word": "BETA",
         "left_other": "Tinggal {{count}} hal lagi.",
         "noAi": "{{name}} belum punya AI untuk berpikir. Hubungkan satu agar hasil kerja pertama bisa dimulai.",
-        "feedback": "Ceritakan apa yang kurang lewat {{where}}, di menu yang terbuka dari nama Anda.",
+        "feedback": "Ceritakan apa yang kurang lewat {{where}}, di menu Bantuan (?) di kiri bawah.",
         "delivery": {
           "done": "Hasil kerja pertama {{name}} sudah siap",
           "working": "{{name}} masih bekerja",
@@ -24023,6 +24023,12 @@
   "supportChat": {
     "open": "Hubungi kami",
     "failed": "Chat tidak terbuka"
+  },
+  "help": {
+    "title": "Bantuan",
+    "center": "Pusat bantuan",
+    "whatsNew": "Yang baru",
+    "keywords": "bantuan dukungan kontak pertanyaan dokumentasi panduan"
   },
   "feedback": {
     "open": "Kirim masukan",

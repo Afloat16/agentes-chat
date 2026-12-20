@@ -26140,7 +26140,7 @@
         "left_many": "Zostało {{count}} rzeczy.",
         "left_other": "Zostało {{count}} rzeczy.",
         "noAi": "Agent {{name}} nie ma jeszcze AI do myślenia. Podłącz ją, a ruszy pierwsza realizacja.",
-        "feedback": "Powiedz nam, czego brakuje, przez {{where}} w menu otwieranym z Twojej nazwy.",
+        "feedback": "Powiedz nam, czego brakuje, przez {{where}} w menu Pomoc (?) w lewym dolnym rogu.",
         "delivery": {
           "done": "Pierwsza realizacja agenta {{name}} jest gotowa",
           "done_female": "Pierwsza realizacja agentki {{name}} jest gotowa",
@@ -26197,6 +26197,12 @@
   "supportChat": {
     "open": "Skontaktuj się z nami",
     "failed": "Czat się nie otworzył"
+  },
+  "help": {
+    "title": "Pomoc",
+    "center": "Centrum pomocy",
+    "whatsNew": "Co nowego",
+    "keywords": "pomoc wsparcie kontakt pytanie dokumentacja poradnik"
   },
   "feedback": {
     "open": "Wyślij opinię",

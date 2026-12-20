@@ -23865,7 +23865,7 @@
         "word": "BETA",
         "left_other": "{{count}}가지만 남았어요.",
         "noAi": "{{name}}에게는 아직 생각할 AI가 없어요. AI를 연결하면 첫 결과물을 시작해요.",
-        "feedback": "부족한 점은 내 이름을 누르면 열리는 메뉴의 {{where}}에서 알려 주세요.",
+        "feedback": "부족한 점은 왼쪽 아래 도움말 메뉴(?)의 {{where}}에서 알려 주세요.",
         "delivery": {
           "done": "{{name}}의 첫 결과물이 준비됐어요",
           "working": "{{name}}은(는) 아직 작업 중이에요",
@@ -23912,6 +23912,12 @@
   "supportChat": {
     "open": "문의하기",
     "failed": "채팅을 열지 못했어요"
+  },
+  "help": {
+    "title": "도움말",
+    "center": "도움말 센터",
+    "whatsNew": "새로운 기능",
+    "keywords": "도움말 지원 문의 질문 문서 가이드"
   },
   "feedback": {
     "open": "피드백 보내기",

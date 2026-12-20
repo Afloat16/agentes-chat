@@ -140,7 +140,7 @@ export function VoiceConnection({
       aria-label={label}
       data-state={state}
     >
-      <div className="ac-voice-conn__head ac-faceline">
+      <div className="ac-voice-conn__head">
         <span
           className="ac-voice-conn__signal"
           data-quality={quality ?? undefined}
@@ -151,7 +151,7 @@ export function VoiceConnection({
           <Icon name="signal" />
         </span>
         <div className="ac-voice-conn__words">
-          <span className="ac-voice-conn__state ac-captop" role="status">
+          <span className="ac-voice-conn__state" role="status">
             {stateText}
           </span>
           <button type="button" className="ac-voice-conn__place" title={placeLabel} onClick={onPlace}>

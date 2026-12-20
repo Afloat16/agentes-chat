@@ -25295,7 +25295,7 @@
         "left_one": "Falta solo una cosa.",
         "left_other": "Faltan {{count}} cosas.",
         "noAi": "{{name}} todavía no tiene una IA para pensar. Conecta una para que empiece la primera entrega.",
-        "feedback": "Cuéntanos qué falta en {{where}}, en el menú que se abre desde tu nombre.",
+        "feedback": "Cuéntanos qué falta en {{where}}, en el menú Ayuda (?) abajo a la izquierda.",
         "delivery": {
           "done": "La primera entrega de {{name}} está lista",
           "working": "{{name}} sigue trabajando",
@@ -25345,6 +25345,12 @@
   "supportChat": {
     "open": "Contáctanos",
     "failed": "El chat no se abrió"
+  },
+  "help": {
+    "title": "Ayuda",
+    "center": "Centro de ayuda",
+    "whatsNew": "Novedades",
+    "keywords": "ayuda soporte contacto pregunta documentación guía"
   },
   "feedback": {
     "open": "Enviar feedback",

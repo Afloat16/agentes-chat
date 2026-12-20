@@ -24811,7 +24811,7 @@
         "left_one": "Nog maar één ding.",
         "left_other": "Nog {{count}} dingen.",
         "noAi": "{{name}} heeft nog geen AI om mee te denken. Koppel er een, dan begint de eerste levering.",
-        "feedback": "Vertel ons wat er mist via {{where}}, in het menu onder je naam.",
+        "feedback": "Vertel ons wat er mist via {{where}}, in het Hulp-menu (?) linksonder.",
         "delivery": {
           "done": "De eerste levering van {{name}} is klaar",
           "working": "{{name}} is nog bezig",
@@ -24862,6 +24862,12 @@
   "supportChat": {
     "open": "Contact opnemen",
     "failed": "De chat ging niet open"
+  },
+  "help": {
+    "title": "Hulp",
+    "center": "Helpcentrum",
+    "whatsNew": "Wat is er nieuw",
+    "keywords": "hulp help ondersteuning contact vraag documentatie handleiding"
   },
   "feedback": {
     "open": "Feedback sturen",

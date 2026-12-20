@@ -24550,7 +24550,7 @@
         "left_one": "Yalnızca bir şey kaldı.",
         "left_other": "{{count}} şey kaldı.",
         "noAi": "{{name}} ajanının henüz düşünmek için bir yapay zekası yok. İlk teslimatın başlaması için bir tane bağlayın.",
-        "feedback": "Eksik olanı adınızdan açılan menüdeki {{where}} bölümünden bize söyleyin.",
+        "feedback": "Eksik olanı sol alttaki Yardım menüsündeki (?) {{where}} bölümünden bize söyleyin.",
         "delivery": {
           "done": "{{name}} ajanının ilk teslimatı hazır",
           "working": "{{name}} hâlâ çalışıyor",
@@ -24600,6 +24600,12 @@
   "supportChat": {
     "open": "Bize ulaşın",
     "failed": "Sohbet açılmadı"
+  },
+  "help": {
+    "title": "Yardım",
+    "center": "Yardım merkezi",
+    "whatsNew": "Yenilikler",
+    "keywords": "yardım destek iletişim soru belgeler rehber"
   },
   "feedback": {
     "open": "Geri bildirim gönder",

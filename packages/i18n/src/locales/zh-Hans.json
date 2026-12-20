@@ -24057,7 +24057,7 @@
         "word": "BETA",
         "left_other": "还剩 {{count}} 件事。",
         "noAi": "{{name}} 还没有可以用来思考的 AI。连接一个，第一项成果就会开始。",
-        "feedback": "在点击你的名字打开的菜单中，通过{{where}}告诉我们还缺什么。",
+        "feedback": "通过左下角帮助菜单（?）中的{{where}}告诉我们还缺什么。",
         "delivery": {
           "done": "{{name}} 的第一项成果已完成",
           "working": "{{name}} 还在工作",
@@ -24104,6 +24104,12 @@
   "supportChat": {
     "open": "联系我们",
     "failed": "聊天未能打开"
+  },
+  "help": {
+    "title": "帮助",
+    "center": "帮助中心",
+    "whatsNew": "新功能",
+    "keywords": "帮助 支持 联系 问题 文档 指南"
   },
   "feedback": {
     "open": "发送反馈",

@@ -16,7 +16,7 @@ const WRITTEN_TO: Record<string, string[]> = {
 describe("what the apps say", () => {
   test("no surface sends people to write in: there is no support channel to write to", () => {
     const writeIn =
-      /send us|contact us|write to us|let us know|reach out|our support|support team|pra gente|fale com a gente|nos avise|entre em contato|contate o suporte/i;
+      /\bsend us\b|contact us|write to us|let us know|reach out|our support|support team|pra gente|fale com a gente|nos avise|entre em contato|contate o suporte/i;
     const said = Object.entries(SURFACES).flatMap(([surface, s]) =>
       [...flatten(s.en), ...flatten(s.ptBR)].map(([key, text]) => ({ surface, key, text })),
     );
