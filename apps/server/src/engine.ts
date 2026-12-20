@@ -56,6 +56,7 @@ import {
   createChatToolSource,
   createClaudeCodeBrain,
   createCoAuthorToolSource,
+  createCodingToolSource,
   createCommentToolSource,
   createConnectorToolSource,
   createContextToolSource,
@@ -663,6 +664,13 @@ export function buildEngine(o: EngineOptions) {
       createContextToolSource(context),
       createNotebookToolSource(),
       createProductHelpToolSource(isAgentesCloud(config.PUBLIC_URL) ? "cloud" : "selfhost"),
+      createCodingToolSource({
+        db,
+        pubsub: adapters.pubsub,
+        connectors: connectorDeps,
+        hub: machineHub,
+        github: githubAppAccess,
+      }),
       createConnectorToolSource({
         ...connectorDeps,
         artifacts,
