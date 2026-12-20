@@ -1,5 +1,6 @@
-import { findPullRequestUrl } from "@agenteschat/adapters";
+import { findPullRequestUrl, redactCommon } from "@agenteschat/adapters";
 import { z } from "zod";
+import { projectPath, repositoryKey } from "./projects";
 import {
   type CodingMcpCall,
   type CodingProject,
@@ -30,12 +31,38 @@ const id = z
   .max(512)
   .regex(/^[^\p{Cc}]+$/u);
 const link = z.string().nullish();
+const identity = z.object({
+  canonicalKey: z.string().nullish(),
+  locator: z.object({ remoteName: z.string().nullish(), remoteUrl: z.string().nullish() }).nullish(),
+  webUrl: z.string().nullish(),
+  origin: z.object({ canonicalKey: z.string().nullish(), remoteUrl: z.string().nullish() }).nullish(),
+});
 const page = z.object({
   projects: z.array(
-    z.object({ id, title: z.string(), deletedAt: z.string().nullish(), archivedAt: z.string().nullish() }),
+    z.object({
+      id,
+      title: z.string(),
+      workspaceRoot: z.string().nullish(),
+      repositoryIdentity: identity.nullish(),
+      deletedAt: z.string().nullish(),
+      archivedAt: z.string().nullish(),
+    }),
   ),
   nextCursor: z.number().int().nonnegative().nullish(),
 });
+
+// A fork can share T3's primary identity with upstream. Match the checkout's origin when known.
+function projectRepository(repo: z.infer<typeof identity> | null | undefined) {
+  if (!repo) return;
+  if (repo.locator?.remoteName === "origin") {
+    const origin = repositoryKey(repo.locator.remoteUrl);
+    if (origin) return origin;
+  }
+  if (repo.origin) return repositoryKey(repo.origin.canonicalKey) ?? repositoryKey(repo.origin.remoteUrl);
+  if (repo.locator?.remoteName && repo.locator.remoteName !== "origin") return;
+  return repositoryKey(repo.canonicalKey) ?? repositoryKey(repo.locator?.remoteUrl) ?? repositoryKey(repo.webUrl);
+}
+
 const turn = z.object({ threadId: id, runId: id.nullish(), link });
 const pr = z.object({ url: z.string() });
 const detail = z.object({
@@ -229,17 +256,31 @@ export function t3Provider(callTool: CodingMcpCall): CodingProvider {
     async projects() {
       const projects = new Map<string, CodingProject>();
       let cursor = 0;
-      // Pages can shift between calls. Never loop indefinitely on a remote cursor.
+      // A partial list can make an ambiguous project look unique. Only return a complete scan.
       for (let i = 0; i < 20; i++) {
         const result = await call(t3Adapter.actions.projects, { cursor, limit: 100 }, page);
         for (const project of result.projects) {
-          if (project.deletedAt || project.archivedAt) continue;
-          projects.set(project.id, { id: project.id, name: project.title.trim() || project.id });
+          if (project.deletedAt || project.archivedAt) {
+            projects.delete(project.id);
+            continue;
+          }
+          // The id travels to the agent and can be persisted. Reject unsafe ids instead of omitting a candidate.
+          if (!/^[\p{L}\p{N}_.:-]+$/u.test(project.id) || redactCommon(project.id) !== project.id)
+            throw new Error("Invalid T3 Code project identifier");
+          const repository = projectRepository(project.repositoryIdentity);
+          const path = projectPath(project.workspaceRoot);
+          projects.set(project.id, {
+            id: project.id,
+            name: project.title.trim() || project.id,
+            ...(repository && { repository }),
+            ...(path && { path }),
+          });
         }
-        if (result.nextCursor == null || result.nextCursor <= cursor) break;
+        if (result.nextCursor == null) return [...projects.values()];
+        if (result.nextCursor <= cursor) break;
         cursor = result.nextCursor;
       }
-      return [...projects.values()];
+      throw new Error("Incomplete T3 Code project list");
     },
     async start({ projectId, title, prompt, requestId }) {
       const opened = await call(

@@ -7,13 +7,23 @@ import { validBranch } from "../git/branches";
 export interface CodingProject {
   id: string;
   name: string;
+  /** Credential-free origin, e.g. github.com/owner/repo. */
+  repository?: string;
+  /** For exact, local matching only. Never put the checkout's path into tool output or chat. */
+  path?: string;
 }
 
 export type CodingSession = schema.CodingTurn;
 
 export interface CodingProvider {
   projects(): Promise<CodingProject[]>;
-  start(input: { projectId: string; title: string; prompt: string; requestId: string }): Promise<CodingSession>;
+  start(input: {
+    projectId: string;
+    project?: CodingProject;
+    title: string;
+    prompt: string;
+    requestId: string;
+  }): Promise<CodingSession>;
   read(session: CodingSession): Promise<CodingSession>;
   send(session: CodingSession, prompt: string, requestId: string): Promise<CodingSession>;
   stop(session: CodingSession): Promise<CodingSession>;

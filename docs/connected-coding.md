@@ -37,8 +37,10 @@ opens a chat with the selected agent.
 | `t3_thread_send` | Approval or write | Continue in that thread |
 | `t3_thread_interrupt` | Approval or write | Request a stop |
 | `t3_pending_request` | Optional write | Read and answer a single question in the thread |
+| `t3_project_create` | Optional approval or write | Register an existing folder on this computer |
+| `t3_project_clone` | Optional approval or write | Clone a GitHub repository before registration. Requires `t3_project_create` too. |
 
-If you leave the optional tool off or require approval for it, answer in T3 Code. Native permission prompts and
+If you leave `t3_pending_request` off or require approval for it, answer in T3 Code. Native permission prompts and
 forms with several answers always stay there. Open the session from its details when T3 supplies a link.
 
 ## Connect Orca
@@ -62,11 +64,37 @@ forms with several answers always stay there. Open the session from its details 
 Orca creates a worker and a worktree. Questions sent through Orchestration can be answered in the thread.
 For a native permission request, open Orca on that computer. Local workers have no universal web link.
 
+## Choose a project in chat
+
+Try “@dev use T3 Code to fix the total in the project Shop” or “@dev fix the total in
+https://github.com/example/shop”. You can give an exact project title, a repository link, an owner/repository
+pair or an absolute folder on the connected computer. Repository matching depends on the Git information
+the app shares. For a fork, use the link to your copy. Put the project name in quotes to require
+that exact name even if it is missing from the app. In ordinary messages, the agent checks unquoted
+names against the available projects so a phrase like “the project has a bug” can use your default.
+
+If several projects fit, the agent asks in chat before opening the coding thread. Pick a repository or
+computer, or supply the exact folder. The agent can then continue the original request. Without a project
+in the request, the agent can use your saved project or the only project available on the chosen connection.
+If the saved project has disappeared, choose again.
+
+If the project is missing, check the selected computer and account. A failed lookup calls for checking
+the connection and permissions first. If the list is empty or the project is absent, you can open it
+in the app and ask the agent to check again.
+
+- In T3 Code, with the optional tools enabled, you can also ask the agent to register an existing folder
+  or clone a GitHub repository into a new or empty folder and register it. For example, “@dev clone
+  https://github.com/example/shop into /work/shop on T3 Code and fix the total.” Give the full path on that
+  computer. Use quotes around a path with spaces. Importing and starting work have separate permissions.
+  If T3 Code cannot confirm a clone, check the folder before trying again.
+- In Orca, open the local repository on the paired computer first.
+- For a different project during an existing task, make a new request in the main conversation.
+  Follow-ups in the original thread stay with its coding session.
+
 ## Request and follow work
 
-Try “@dev fix the coupon calculation in Shop, add a regression test and open a pull request.” With no default
-project, name the project or let the agent use the only available one. A default is a convenience. Manage which
-repositories the connection can access in the coding app.
+Try “@dev fix the coupon calculation in Shop, add a regression test and open a pull request.”
+Manage which repositories the connection can access in the coding app.
 
 - Approve the agent's request if prompted. The server tracks progress even when you close the chat.
 - The agent replies in the main chat and opens a thread under that message. The app logo sits next to

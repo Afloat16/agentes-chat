@@ -9,6 +9,7 @@ import {
   inArray,
   isNull,
   lt,
+  ne,
   or,
   schema,
   sql,
@@ -45,6 +46,8 @@ import {
   resolveCoding,
 } from "./access";
 import { readChecks } from "./github";
+import { codingRequestTexts, requestedApp } from "./project-request";
+import { mayReferenceProject, projectName, requestedProject, resolveLaunch, resolveProject } from "./projects";
 import type { CodingSession } from "./provider";
 import { visibleCodingTask } from "./visibility";
 
@@ -407,7 +410,7 @@ export async function startCodingTask(
   ctx: ToolContext,
   dest: Destination,
   access: CodingAccess,
-  input: { title: string; prompt: string; message?: string; projectId?: string },
+  input: { title: string; prompt: string; message?: string; projectId?: string; project?: string },
 ) {
   const { orgId, agentId, channelId, runId } = ctx;
   const createdBy = await personBehindCall(ctx);
@@ -421,15 +424,49 @@ export async function startCodingTask(
     if (await isThreadArchived(deps.db, orgId, existingThread)) throw new ForbiddenError();
     const root = await getMessage(deps.db, orgId, existingThread);
     if (!root || root.channelId !== channelId || root.threadId || root.deletedAt) throw new NotFoundError();
-    if (root.authorType === "agent" && root.meta.codingTask)
+    // Tasks launched inside an ordinary discussion keep the person's message as their thread root.
+    const [bound] = await deps.db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.orgId, orgId),
+          eq(tasks.channelId, channelId),
+          eq(tasks.threadId, existingThread),
+          eq(tasks.agentId, agentId),
+          ne(tasks.runId, runId),
+        ),
+      )
+      .limit(1);
+    if (bound || (root.authorType === "agent" && root.meta.codingTask))
       throw new ValidationError(
         "This thread already has a coding task. Use coding_task_status and send_coding_message to continue it. Start separate work in the main conversation.",
       );
   }
-  const projects = await access.provider.projects();
-  const selected = input.projectId || dest.projectId || (projects.length === 1 ? projects[0]?.id : null);
-  const project = projects.find((p) => p.id === selected);
-  if (!project) throw new ValidationError("Pick a project from coding_projects before starting");
+  // Recheck the live list after approval, before writing a task, opening a thread or touching a checkout.
+  const request = await codingRequestTexts(ctx);
+  const app = requestedApp(request);
+  if (app && app !== dest.provider)
+    throw new ValidationError(
+      "The person requested a different coding app. Ask before changing apps. No task started.",
+    );
+  const projects = await access.provider.projects().catch(() => null);
+  if (!projects) throw new ValidationError("Couldn't list projects. Check the connection and access. No task started.");
+  const selected = resolveLaunch(projects, { ...input, defaultProjectId: dest.projectId }, request);
+  if (selected.status !== "matched") {
+    const reason = {
+      empty: "This destination has no accessible projects.",
+      choose: "There is more than one project.",
+      ambiguous: "Several projects match the request.",
+      stale_default: "The saved project is no longer available.",
+      missing: "The requested project isn't available here.",
+      mismatch: "The chosen project does not match the request.",
+    }[selected.status];
+    throw new ValidationError(
+      `${reason} No task started. Check coding_projects, then ask_user if needed. Never substitute another project.`,
+    );
+  }
+  const project = selected.project;
   // A model retry can get a new tool use id even though it is the same request in the same run.
   const requestKey = sha256(JSON.stringify([dest.provider, dest.targetId, project.id, input.prompt]));
   const result = await deps.db.transaction(async (tx) => {
@@ -444,7 +481,7 @@ export async function startCodingTask(
         runId,
         requestKey,
         title: clean(input.title, 120),
-        project: clean(project.name, 200),
+        project: clean(projectName(project), 200),
         projectId: project.id,
         targetId: dest.targetId,
         provider: dest.provider,
@@ -507,7 +544,7 @@ export async function startCodingTask(
   const fresh = await accessOrDisconnect(deps, row);
   if (!fresh) throw new ForbiddenError();
   const session = await fresh.provider
-    .start({ requestId: row.id, title: row.title, projectId: project.id, prompt: input.prompt })
+    .start({ requestId: row.id, title: row.title, projectId: project.id, project, prompt: input.prompt })
     .catch(() => null);
   const updated = await settle(
     deps,
@@ -660,7 +697,27 @@ export async function taskFromChat(
   await requireVisibleOrigin(deps.db, row);
   if (!input) return row;
   if (!row.createdBy || (await personBehindCall(ctx)) !== row.createdBy) throw new ForbiddenError();
-  return changeTask(deps, row, await currentAccess(deps, row), input, { type: "agent", id: ctx.agentId });
+  const access = await currentAccess(deps, row);
+  if (input.action === "send") {
+    const texts = await codingRequestTexts(ctx);
+    const app = requestedApp(texts);
+    const separate =
+      "This thread is bound to one coding session. Ask the person to start separate work in the main conversation.";
+    if (app && app !== row.provider) throw new ValidationError(separate);
+    if (mayReferenceProject(texts)) {
+      const projects = await access.provider.projects().catch(() => null);
+      if (!projects) throw new ValidationError("Couldn't verify the project. Nothing sent. Check the connection.");
+      // Resolve the full title against the live list. "Store Admin" must never be shortened to "Store".
+      const project = requestedProject(texts, projects);
+      if (
+        project !== undefined &&
+        project !== row.project &&
+        resolveProject(projects, { project, projectId: row.projectId }).status !== "matched"
+      )
+        throw new ValidationError(separate);
+    }
+  }
+  return changeTask(deps, row, access, input, { type: "agent", id: ctx.agentId });
 }
 
 export async function codingTasksHere(db: Database, ctx: Chat, dest: Destination) {

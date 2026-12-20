@@ -37,19 +37,23 @@ const T3_ACTIONS = {
   send: "t3_thread_send",
   stop: "t3_thread_interrupt",
 } as const;
-const enabled = [...Object.values(T3_ACTIONS), "t3_pending_request"];
 const reads = new Set<string>([T3_ACTIONS.projects, T3_ACTIONS.read]);
 const credential = "test-t3-account-token";
 
 /** Real app, login, OAuth client, chat, approval, Tool Gateway, jobs and Postgres. Only the services across the wire are scripted. */
-function services() {
+function services(enabled: string[]) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const remote = {
+    projects: [
+      { id: "store", title: "Shop" },
+      { id: "admin", title: "Admin" },
+    ],
     state: "running",
     settled: false,
     merged: false,
     check: null as string | null,
     down: false,
+    listingUnavailable: false,
     failedLaunch: false,
     githubDown: false,
     incompleteChecks: false,
@@ -106,13 +110,21 @@ function services() {
       structuredContent,
       content: [{ type: "text", text: "display summary" }],
     });
-    if (name === T3_ACTIONS.projects)
-      return ok({
-        projects: [
-          { id: "store", title: "Shop" },
-          { id: "admin", title: "Admin" },
-        ],
-      });
+    if (name === T3_ACTIONS.projects) {
+      if (remote.listingUnavailable) throw new Error("Cannot list /private/checkouts");
+      return ok({ projects: remote.projects });
+    }
+    if (name === "t3_project_clone") return ok({ cwd: args.destinationPath, remoteUrl: args.remoteUrl });
+    if (name === "t3_project_create") {
+      const project = {
+        id: "new-catalog",
+        title: String(args.title),
+        workspaceRoot: args.workspaceRoot,
+        repositoryIdentity: { canonicalKey: "github.com/example/catalog" },
+      };
+      remote.projects.push(project);
+      return ok(project);
+    }
     if (name === T3_ACTIONS.start) {
       if (remote.failedLaunch) throw new Error("Uncertain launch");
       const other = calls.filter((c) => c.name === T3_ACTIONS.start).length > 1;
@@ -199,10 +211,18 @@ function services() {
 
 async function setup(
   place: "channel" | "dm" | "both" = "channel",
-  { afterLaunch = "", offerContact = false }: { afterLaunch?: string; offerContact?: boolean } = {},
+  {
+    afterLaunch = "",
+    offerContact = false,
+    imports = false,
+  }: { afterLaunch?: string; offerContact?: boolean; imports?: boolean } = {},
 ) {
-  const f = services();
-  let ask: { name: string; input: Record<string, unknown>; provider?: "t3" | "orca"; retry?: boolean } | undefined;
+  const enabled = [...Object.values(T3_ACTIONS), "t3_pending_request"];
+  if (imports) enabled.push("t3_project_create", "t3_project_clone");
+  const f = services(enabled);
+  type AgentCall = { name: string; input: Record<string, unknown>; provider?: "t3" | "orca"; retry?: boolean };
+  let ask: AgentCall | undefined;
+  const nextCalls: AgentCall[] = [];
   let chooseProject = place !== "channel";
   let listed: string[] = [];
   let lastPrompt = "";
@@ -232,7 +252,12 @@ async function setup(
           return { chunks: afterLaunch ? [afterLaunch] : [] };
         }
       }
-      const tool = req.tools?.find((tool) => tool.name.startsWith(`${ask?.name}__${ask?.provider ?? "t3"}_`));
+      ask ??= nextCalls.shift();
+      const tool = req.tools?.find((tool) =>
+        ask?.name === "ask_user"
+          ? tool.name === "ask_user"
+          : tool.name.startsWith(`${ask?.name}__${ask?.provider ?? "t3"}_`),
+      );
       if (!ask || !tool || !req.tools) return { chunks: ["I will report back here."] };
       listed = req.tools.map((tool) => tool.name);
       if (chooseProject) {
@@ -386,7 +411,7 @@ async function setup(
       ...(offerContact ? [supportReply] : []),
     ]);
     const task = `/coding-tasks/${taskId}`;
-    const replyToCard = async (targetId = taskId, answer?: string) => {
+    const replyToCard = async (targetId = taskId, answer?: string, followUp = "Could you also cover the phone?") => {
       ask = {
         name: "send_coding_message",
         input: {
@@ -397,7 +422,7 @@ async function setup(
             : "The person asked to extend checkout coverage to the phone app.",
         },
       };
-      const body = answer ? `Please tell T3 Code to use ${answer} for this test.` : "Could you also cover the phone?";
+      const body = answer ? `Please tell T3 Code to use ${answer} for this test.` : followUp;
       const res = await api(path, { json: { body, threadId: root } });
       expect(res.status).toBe(201);
       const { id } = (await res.json()) as { id: string };
@@ -451,6 +476,14 @@ async function setup(
     ...f,
     approveLaunch,
     allowQuestions,
+    request: async (body: string, ...actions: AgentCall[]) => {
+      nextCalls.push(...actions);
+      const res = await api(path, { json: { body } });
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      await t.drain();
+      return id;
+    },
     listed,
     sendViaOrca: (taskId: string) => {
       ask = { name: "send_coding_message", provider: "orca", input: { task_id: taskId, prompt: "Check the phone" } };
@@ -479,6 +512,187 @@ test("repeating the thread acknowledgement keeps a pending contact button on the
   const { allow } = await setup("channel", { afterLaunch: acknowledgement, offerContact: true });
   const { delivered } = await allow();
   expect(delivered.filter((m) => m.meta.contactOffer).map((m) => m.body)).toEqual([supportReply]);
+});
+
+function launchProject(selection: { project?: string; project_id?: string }) {
+  return {
+    name: "start_coding_task",
+    input: {
+      ...selection,
+      title: "Improve search",
+      prompt: "Fix product search.",
+      message: "Vou conferir a busca de produtos.",
+      why: "The person asked me to fix product search in their T3 Code project.",
+    },
+  };
+}
+
+test("two T3 projects named Shop: ask in chat, then launch only the repository chosen in that same run", async () => {
+  const { api, path, remote, calls, request, prompt, t, settings, config, allow, allowQuestions } = await setup();
+  await allow();
+  await allowQuestions(true);
+  const choices = ["github.com/example/store", "github.com/example/other"];
+  remote.projects = ["store", "other"].map((id) => ({
+    id,
+    title: "Shop",
+    workspaceRoot: `/private/work/${id}`,
+    repositoryIdentity: { canonicalKey: `github.com/example/${id}` },
+  }));
+  expect(await (await api(`${settings}/projects`, { json: config })).json()).toEqual({
+    projects: [
+      { id: "store", name: "Shop · github.com/example/store" },
+      { id: "other", name: "Shop · github.com/example/other" },
+    ],
+  });
+  const messages = async () => ((await (await api(path)).json()) as { messages: MessageView[] }).messages;
+  const launches = () => calls.filter((c) => c.name === T3_ACTIONS.start).map((c) => c.args.projectId);
+  const trigger = await request(
+    "@dev use o T3 Code para corrigir a busca no projeto Shop",
+    { name: "coding_projects", input: { project: "Shop" } },
+    {
+      name: "ask_user",
+      input: {
+        question: "Em qual projeto Shop?",
+        choices,
+        why: "Encontrei dois projetos chamados Shop. Preciso saber em qual deles devo corrigir a busca.",
+      },
+    },
+    launchProject({ project: "example/other", project_id: "other" }),
+  );
+  expect(prompt()).toContain(String.raw`\"status\":\"ambiguous\"`);
+  for (const repo of choices) expect(prompt()).toContain(repo);
+  expect(prompt()).not.toContain("/private/work/");
+  const before = await messages();
+  // Only the original setup task exists, even though the default project is still valid.
+  expect(launches()).toEqual(["store"]);
+  expect(before.filter((m) => m.meta.codingTask)).toHaveLength(1);
+  const question = before.find((m) => m.meta.questionId)?.meta.question as { id: string; runId: string };
+  expect(question).toMatchObject({ status: "open", choices, threadId: null });
+  expect((await api(`/questions/${question.id}/answer`, { json: { choice: choices[1] } })).status).toBe(200);
+  await t.drain();
+  expect(launches()).toEqual(["store", "other"]);
+  const opened = (await messages()).filter((m) => m.meta.codingTask && m.agentRunId === question.runId);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]?.meta.codingTask).toMatchObject({ requestId: trigger });
+  expect(prompt()).not.toContain("/private/work/");
+});
+
+test("ordinary project talk keeps the saved T3 project at launch and the same session on follow-up", async () => {
+  const { allow, allowQuestions, request, calls } = await setup();
+  const { replyToCard } = await allow();
+  await replyToCard(undefined, undefined, "The project has a failing test. Could you also cover the phone?");
+  expect(calls.filter((c) => c.name === T3_ACTIONS.send)).toMatchObject([{ args: { threadId } }]);
+  await allowQuestions(true);
+  await request("@dev o projeto tem um bug na busca, corrige", launchProject({}));
+  expect(calls.filter((c) => c.name === T3_ACTIONS.start).map((c) => c.args.projectId)).toEqual(["store", "store"]);
+});
+
+test("an absent or conflicting T3 project never launches in the saved default or creates a coding thread", async () => {
+  const { allow, allowQuestions, request, calls, api, path, prompt, t, orgId } = await setup();
+  await allow();
+  await allowQuestions(true);
+  const initial = calls.length;
+  // Even when the model omits the requested URL on both calls, the server reads it from the person's message.
+  await request(
+    "@dev corrija a busca em https://github.com/example/missing",
+    { name: "coding_projects", input: {} },
+    launchProject({}),
+  );
+  expect(prompt()).toContain(String.raw`\"status\":\"missing\"`);
+  expect(prompt()).toContain("No task started");
+  await request('@dev corrija a busca no projeto "Ausente"', launchProject({}));
+  await request("@dev corrija a busca no projeto Ausente", launchProject({ project: "Ausente" }));
+  await request("@dev melhore a busca também", launchProject({ project: "Absent" }));
+  await request("@dev confira a busca no projeto Admin", launchProject({ project: "Admin", project_id: "store" }));
+  const attempted = calls.slice(initial);
+  expect(attempted.filter((c) => c.name === T3_ACTIONS.projects).length).toBeGreaterThanOrEqual(5);
+  expect(attempted.filter((c) => c.name === T3_ACTIONS.start)).toHaveLength(0);
+  const { messages } = (await (await api(path)).json()) as { messages: MessageView[] };
+  expect(messages.filter((m) => m.meta.codingTask)).toHaveLength(1);
+  const tasks = schema.codingTasks;
+  expect(await t.db.select({ project: tasks.projectId }).from(tasks).where(eq(tasks.orgId, orgId))).toEqual([
+    { project: "store" },
+  ]);
+});
+
+test("an empty T3 account, a removed default and a failed lookup each give different guidance without launching", async () => {
+  const { allow, allowQuestions, request, prompt, remote, calls } = await setup();
+  await allow();
+  await allowQuestions(true);
+  const initial = calls.length;
+  for (const status of ["empty", "stale_default", "unavailable"]) {
+    remote.projects = status === "empty" ? [] : [{ id: "other", title: "Other" }];
+    remote.listingUnavailable = status === "unavailable";
+    await request("@dev use o T3 Code para revisar a busca", { name: "coding_projects", input: {} }, launchProject({}));
+    expect(prompt()).toContain(String.raw`\"status\":\"${status}\"`);
+    expect(prompt()).toContain("No task started");
+    expect(prompt()).not.toContain("/private/checkouts");
+  }
+  expect(calls.slice(initial).filter((c) => c.name === T3_ACTIONS.start)).toHaveLength(0);
+});
+
+test("T3 imports only after approval, then confirms the new project before a separate launch approval", async () => {
+  const { allow, request, calls, listed, api, path, prompt, t } = await setup("channel", { imports: true });
+  await allow();
+  expect(listed.filter((name) => name.startsWith("import_coding_project__t3_"))).toHaveLength(1);
+  expect(listed.some((name) => /t3_project_(clone|create)$/.test(name))).toBe(false);
+  const pending = async () => {
+    const { approvals } = (await (await api("/approvals?status=pending")).json()) as { approvals: { id: string }[] };
+    expect(approvals).toHaveLength(1);
+    return approvals[0]?.id;
+  };
+  const roots = async () => {
+    const { messages } = (await (await api(path)).json()) as { messages: MessageView[] };
+    return messages.filter((m) => m.meta.codingTask);
+  };
+  const initial = calls.length;
+  const discover = { name: "coding_projects", input: { project: "example/catalog" } };
+  const trigger = await request(
+    "@dev clone https://github.com/example/catalog em /work/catalog no T3 Code e corrija a busca.",
+    discover,
+    {
+      name: "import_coding_project",
+      input: {
+        repository: "example/catalog",
+        path: "/work/catalog",
+        why: "Vou clonar o repositório na pasta indicada e registrar esse projeto no T3 Code.",
+      },
+    },
+    discover,
+    launchProject({ project: "example/catalog", project_id: "new-catalog" }),
+  );
+  const importing = await pending();
+  expect(prompt()).toContain(String.raw`\"status\":\"missing\"`);
+  expect(prompt()).toContain(String.raw`\"canClone\":true`);
+  expect(calls.slice(initial).map((c) => c.name)).toEqual([T3_ACTIONS.projects]);
+  expect((await api(`/approvals/${importing}/approve`, { json: {} })).status).toBe(200);
+  await t.drain();
+  const launching = await pending();
+  expect(launching).not.toBe(importing);
+  expect(calls.slice(initial)).toEqual([
+    { name: T3_ACTIONS.projects, args: expect.any(Object) },
+    { name: T3_ACTIONS.projects, args: expect.any(Object) },
+    {
+      name: "t3_project_clone",
+      args: {
+        destinationPath: "/work/catalog",
+        remoteUrl: "https://github.com/example/catalog.git",
+        protocol: "https",
+      },
+    },
+    {
+      name: "t3_project_create",
+      args: { title: "catalog", workspaceRoot: "/work/catalog", createWorkspaceRootIfMissing: false },
+    },
+    { name: T3_ACTIONS.projects, args: expect.any(Object) },
+  ]);
+  expect(prompt()).toContain(String.raw`\"projectId\":\"new-catalog\"`);
+  expect(await roots()).toHaveLength(1);
+  expect((await api(`/approvals/${launching}/approve`, { json: {} })).status).toBe(200);
+  await t.drain();
+  const launches = calls.slice(initial).filter((c) => c.name === T3_ACTIONS.start);
+  expect(launches.map((c) => c.args.projectId)).toEqual(["new-catalog"]);
+  expect((await roots()).at(-1)?.meta.codingTask).toMatchObject({ requestId: trigger });
 });
 
 test("a DM follow-up talks to the agent, which can answer locally or pass just the answer to T3 Code", async () => {

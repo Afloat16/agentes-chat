@@ -14561,6 +14561,9 @@
   "approval.titles.run_code": {
     "value": "Run a command"
   },
+  "approval.titles.clone_coding_project": {
+    "value": "Clone and add a project"
+  },
   "approval.titles.upload_file": {
     "value": "Send {{path}} to the Drive"
   },
@@ -40871,6 +40874,9 @@
   "toolNames.label.coding_projects": {
     "value": "List coding projects"
   },
+  "toolNames.label.import_coding_project": {
+    "value": "Add a project"
+  },
   "toolNames.label.start_coding_task": {
     "value": "Start a coding task"
   },
@@ -52455,6 +52461,9 @@
   "chat.work.step.listingProjects": {
     "value": "Listed projects"
   },
+  "chat.work.step.addingProject": {
+    "value": "Added a project"
+  },
   "chat.work.step.sendingInstructions": {
     "value": "Sent instructions"
   },
@@ -52841,6 +52850,9 @@
   },
   "chat.activity.listingProjects": {
     "value": "listing projects"
+  },
+  "chat.activity.addingProject": {
+    "value": "adding a project"
   },
   "chat.activity.sendingInstructions": {
     "value": "sending instructions"

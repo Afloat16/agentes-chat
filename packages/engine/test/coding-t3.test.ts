@@ -44,10 +44,10 @@ test("the SDK transport preserves T3's structured result when its visible text o
   }
 });
 
-test("T3 project discovery handles shifting pages, text-only MCP results and private project metadata", async () => {
+test("T3 deduplicates shifting pages, removes newly archived projects and keeps only useful match data", async () => {
   const web = { id: "web", title: "Web", workspaceRoot: "/private/folder", scripts: [{ command: "secret" }] };
   const { provider, calls } = fixture(
-    { isError: false, content: JSON.stringify({ projects: [web], nextCursor: 1 }) },
+    { isError: false, content: JSON.stringify({ projects: [web, { id: "one", title: "One" }], nextCursor: 2 }) },
     ok({
       projects: [
         web,
@@ -55,17 +55,99 @@ test("T3 project discovery handles shifting pages, text-only MCP results and pri
         { id: "two", title: "Two", deletedAt: "2026-01-01" },
         { id: "mobile", title: "Mobile" },
       ],
-      nextCursor: 1,
+      nextCursor: null,
     }),
   );
   expect(await provider.projects()).toEqual([
-    { id: "web", name: "Web" },
+    { id: "web", name: "Web", path: "/private/folder" },
     { id: "mobile", name: "Mobile" },
   ]);
   expect(calls).toEqual([
     ["t3_project_list", { cursor: 0, limit: 100 }],
-    ["t3_project_list", { cursor: 1, limit: 100 }],
+    ["t3_project_list", { cursor: 2, limit: 100 }],
   ]);
+});
+
+test("T3 matches a fork to its origin even when its primary identity describes upstream", async () => {
+  const { provider } = fixture(
+    ok({
+      projects: [
+        {
+          id: "fork",
+          title: "Shop",
+          repositoryIdentity: {
+            canonicalKey: "github.com/example/store",
+            locator: { remoteName: "upstream", remoteUrl: "https://user:private@example.com/example/store.git" },
+            origin: { canonicalKey: "github.com/example/fork" },
+          },
+        },
+        {
+          id: "checkout",
+          title: "Shop",
+          repositoryIdentity: {
+            canonicalKey: "github.com/example/store",
+            locator: { remoteName: "origin", remoteUrl: "git@github.com:example/checkout.git" },
+          },
+        },
+        { id: "store", title: "Shop", repositoryIdentity: { canonicalKey: "github.com/example/store" } },
+        { id: "docs", title: "Docs", repositoryIdentity: { webUrl: "https://github.com/example/docs" } },
+        {
+          id: "worker",
+          title: "Worker",
+          repositoryIdentity: { origin: { remoteUrl: "https://github.com/example/worker.git" } },
+        },
+        {
+          id: "unverified",
+          title: "Unverified",
+          repositoryIdentity: {
+            canonicalKey: "github.com/example/store",
+            locator: { remoteName: "upstream", remoteUrl: "git@github.com:example/store.git" },
+          },
+        },
+        { id: "local", title: "Local", repositoryIdentity: null },
+      ],
+    }),
+  );
+  expect(await provider.projects()).toEqual([
+    { id: "fork", name: "Shop", repository: "github.com/example/fork" },
+    { id: "checkout", name: "Shop", repository: "github.com/example/checkout" },
+    { id: "store", name: "Shop", repository: "github.com/example/store" },
+    { id: "docs", name: "Docs", repository: "github.com/example/docs" },
+    { id: "worker", name: "Worker", repository: "github.com/example/worker" },
+    { id: "unverified", name: "Unverified" },
+    { id: "local", name: "Local" },
+  ]);
+});
+
+test("a stalled, backwards or truncated project scan never selects from a partial list", async () => {
+  const projects = [{ id: "web", title: "Only so far" }];
+  for (const nextCursor of [0, 1]) {
+    const { provider } = fixture(ok({ projects, nextCursor: 1 }), ok({ projects, nextCursor }));
+    await expect(provider.projects()).rejects.toThrow("Incomplete T3 Code project list");
+  }
+  const { provider, calls } = fixture(...Array.from({ length: 20 }, (_, i) => ok({ projects, nextCursor: i + 1 })));
+  await expect(provider.projects()).rejects.toThrow("Incomplete T3 Code project list");
+  expect(calls).toHaveLength(20);
+});
+
+test("never expose an unsafe T3 project identifier or silently skip it", async () => {
+  for (const id of [
+    "/private/store",
+    "C:\\private\\store",
+    "https://key@example.com",
+    "sk-1234567890abcdef",
+    "x\u202ey",
+  ]) {
+    const { provider } = fixture(
+      ok({
+        projects: [
+          { id: "a", title: "A" },
+          { id, title: "B" },
+        ],
+      }),
+    );
+    await expect(provider.projects()).rejects.toThrow(/^Invalid T3 Code project identifier$/);
+  }
 });
 
 test("launch a supervised worktree, retry with the same key, and steer the same thread", async () => {
