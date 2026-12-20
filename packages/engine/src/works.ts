@@ -131,6 +131,26 @@ export const workHomeThreadOf = (w: HomeFields) => (w.how === "handed" ? w.hande
 export const updatesThreadOf = (w: Pick<WorkRow, "ownThread" | "anchorMessageId"> & HomeFields) =>
   w.how === "handed" ? w.handedThreadId : w.ownThread ? w.anchorMessageId : w.homeThreadId;
 
+/**
+ * Whether `threadId` is the anchor's own thread of an ended work of `run`'s agent: its report went to the main
+ * timeline, and nobody looks under the anchor once the work says it ended.
+ */
+export async function endedWorkThread(db: Executor, run: Pick<AgentRun, "orgId" | "agentId">, threadId: string) {
+  const [work] = await db
+    .select({ id: agentWorks.id })
+    .from(agentWorks)
+    .where(
+      and(
+        eq(agentWorks.orgId, run.orgId),
+        eq(agentWorks.anchorMessageId, threadId),
+        eq(agentWorks.agentId, run.agentId),
+        eq(agentWorks.ownThread, true),
+        inArray(agentWorks.status, ["done", "failed", "canceled"] satisfies WorkStatus[]),
+      ),
+    );
+  return Boolean(work);
+}
+
 const clampNext = (n: unknown) =>
   Math.min(
     WORK_LIMITS.nextMax,

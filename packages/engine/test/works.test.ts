@@ -2183,6 +2183,39 @@ test("an answer that comes after the work reported is read and answered home, no
   expect(said?.threadId).toBeNull();
 });
 
+test("a turn its own timer wakes in the work's thread after the report closes home; a person there is answered there", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Migração conferida: nada pendente."] }) });
+  const run = await working("@dev roda a migração da cobrança");
+  const { anchor } = await moved(run);
+  // A turn of the agent in the work's thread, with a timer set there: each time it fires, the agent wakes there.
+  const turn = await finishRun((await working("@dev confere as tabelas depois", anchor.id)).id);
+  const wake = async () => {
+    const { message } = await f.db.transaction((tx) =>
+      deliverNoticeToRun(tx, turn, {
+        kind: "follow_up",
+        text: "Conferir se a migração terminou.",
+        refs: { wake: "1" },
+      }),
+    );
+    expect(message.threadId).toBe(anchor.id);
+    return message.id;
+  };
+  const answerTo = async (messageId: string) => {
+    await drainOutbox(f.db, f.handlers);
+    const woken = (await runs()).find((r) => r.triggerMessageId === messageId);
+    return (await messages()).find((m) => m.agentRunId === woken?.id);
+  };
+
+  // While the work is on, its thread is where it reports.
+  await finishRun(run.id);
+  expect((await answerTo(await wake()))?.threadId).toBe(anchor.id);
+  // Once the work reported home, so does what goes on with it.
+  await endWork(deps(), await finishRun(run.id), "done");
+  expect(await answerTo(await wake())).toMatchObject({ body: "Migração conferida: nada pendente.", threadId: null });
+  const asked = await ask("@dev e os relatórios antigos?", anchor.id);
+  expect((await answerTo(asked.id))?.threadId).toBe(anchor.id);
+});
+
 /** Calls a tool in `runId`'s turn, as the gateway does. */
 const callIn = (runId: string, name: string, input: Record<string, unknown>) =>
   invokeToolForRun(
