@@ -96,12 +96,6 @@
   padding: var(--space-4);
 }
 
-.call-stage__status {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
 /* The tiles, or live work over its strip. */
 .call-stage__room {
   position: relative;
@@ -971,7 +965,8 @@
 
 /* The camera's panel over its chevron: my camera's preview, which camera, then the backgrounds three a row. */
 /* Its room is the menu's (`--menu-pad`), so the preview's corner sits concentric in the panel's. */
-.call-cam {
+.call-cam,
+.call-mic {
   --menu-pad: var(--space-3);
   display: flex;
   flex-direction: column;

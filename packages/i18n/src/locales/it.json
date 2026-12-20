@@ -27483,6 +27483,7 @@
       "deafen": "Silenzia ciò che senti",
       "undeafen": "Senti di nuovo la chiamata",
       "micOptions": "Opzioni del microfono",
+      "micSettings": "Impostazioni del microfono",
       "soundOptions": "Opzioni audio",
       "input": "Dispositivo di ingresso",
       "output": "Dispositivo di uscita",
@@ -27491,6 +27492,17 @@
       "speakerN": "Altoparlante {{n}}",
       "outputSystemOnly": "Questo browser riproduce le chiamate dall'altoparlante del computer.",
       "deviceFailed": "Quel dispositivo non si è avviato. La chiamata resta su quello di prima.",
+      "deviceFellBack": "Quel microfono non si è avviato. La chiamata usa il microfono di sistema.",
+      "noiseFailed": "La soppressione forte del rumore non funziona qui. La chiamata usa quella standard.",
+      "level": "Livello del microfono",
+      "mutedSpeech": "Stai parlando con il microfono spento.",
+      "unmute": "Attiva microfono",
+      "noise": {
+        "title": "Soppressione del rumore",
+        "standard": "Standard",
+        "strong": "Forte",
+        "off": "Disattivata"
+      },
       "camera": "Fotocamera",
       "quality": {
         "good": "Connessione buona, {{ms}} ms di andata e ritorno",
@@ -27536,6 +27548,8 @@
       "unmuteForMe": "Riattiva l'audio per me",
       "muteForAll": "Silenzia per tutti",
       "mutedForYou": "Silenziato per te",
+      "poorLink": "Connessione debole",
+      "cameraStuck": "Gli altri non vedono la tua fotocamera",
       "remove": "Togli dalla chiamata"
     },
     "joiningSoon": "{{name}} si unirà tra un attimo",

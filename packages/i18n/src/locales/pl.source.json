@@ -64698,6 +64698,9 @@
   "call.voice.micOptions": {
     "value": "Microphone options"
   },
+  "call.voice.micSettings": {
+    "value": "Microphone settings"
+  },
   "call.voice.soundOptions": {
     "value": "Sound options"
   },
@@ -64721,6 +64724,33 @@
   },
   "call.voice.deviceFailed": {
     "value": "That device didn't start. The call stays on the one before."
+  },
+  "call.voice.deviceFellBack": {
+    "value": "That microphone didn't start. The call uses the system's microphone."
+  },
+  "call.voice.noiseFailed": {
+    "value": "Strong noise suppression can't run here. The call uses standard."
+  },
+  "call.voice.level": {
+    "value": "Microphone level"
+  },
+  "call.voice.mutedSpeech": {
+    "value": "You're talking with your microphone off."
+  },
+  "call.voice.unmute": {
+    "value": "Unmute"
+  },
+  "call.voice.noise.title": {
+    "value": "Noise suppression"
+  },
+  "call.voice.noise.standard": {
+    "value": "Standard"
+  },
+  "call.voice.noise.strong": {
+    "value": "Strong"
+  },
+  "call.voice.noise.off": {
+    "value": "Off"
   },
   "call.voice.camera": {
     "value": "Camera"
@@ -64823,6 +64853,12 @@
   },
   "call.tile.mutedForYou": {
     "value": "Muted for you"
+  },
+  "call.tile.poorLink": {
+    "value": "Weak connection"
+  },
+  "call.tile.cameraStuck": {
+    "value": "Others can't see your camera"
   },
   "call.tile.remove": {
     "value": "Remove from the call"

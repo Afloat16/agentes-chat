@@ -25939,6 +25939,7 @@
       "deafen": "Bisukan yang kamu dengar",
       "undeafen": "Dengar panggilan lagi",
       "micOptions": "Opsi mikrofon",
+      "micSettings": "Pengaturan mikrofon",
       "soundOptions": "Opsi suara",
       "input": "Perangkat input",
       "output": "Perangkat output",
@@ -25947,6 +25948,17 @@
       "speakerN": "Pengeras suara {{n}}",
       "outputSystemOnly": "Browser ini memutar panggilan lewat speaker komputer sendiri.",
       "deviceFailed": "Perangkat itu tidak menyala. Panggilan tetap di perangkat sebelumnya.",
+      "deviceFellBack": "Mikrofon itu tidak mulai. Panggilan memakai mikrofon sistem.",
+      "noiseFailed": "Peredam bising kuat tidak bisa berjalan di sini. Panggilan memakai yang standar.",
+      "level": "Level mikrofon",
+      "mutedSpeech": "Anda berbicara dengan mikrofon mati.",
+      "unmute": "Nyalakan mikrofon",
+      "noise": {
+        "title": "Peredam bising",
+        "standard": "Standar",
+        "strong": "Kuat",
+        "off": "Mati"
+      },
       "camera": "Kamera",
       "quality": {
         "good": "Koneksi bagus, pulang-pergi {{ms}} md",
@@ -25990,6 +26002,8 @@
       "unmuteForMe": "Bunyikan lagi untuk saya",
       "muteForAll": "Bisukan untuk semua",
       "mutedForYou": "Dibisukan untukmu",
+      "poorLink": "Koneksi lemah",
+      "cameraStuck": "Orang lain tidak bisa melihat kamera Anda",
       "remove": "Keluarkan dari panggilan"
     },
     "joiningSoon": "{{name}} akan bergabung sebentar lagi",

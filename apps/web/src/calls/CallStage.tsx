@@ -48,6 +48,7 @@ import { useOpenConversation } from "./conversation";
 import { cameraSupported, screenShareSupported } from "./media";
 import { useRecordControl } from "./recording";
 import { useStageWork } from "./stage-work";
+import { MicPanel } from "./VoicePanel";
 
 /** An agent's live file on the stage: its editors load only when work comes on. */
 const CallWorkView = lazy(() => import("./CallWork"));
@@ -71,10 +72,15 @@ export function useVoiceBackOn(): string {
 
 /** Who shows on the stage: the room's people and agents, then agents still waiting for a voice and people it rings. */
 export function useStageMembers(channelId: string): { members: CallMember[]; joining: CallMember[] } {
-  const { org } = useOrg();
-  const members = useCallState((s) => s.members);
+  const { org, me } = useOrg();
+  const roomMembers = useCallState((s) => s.members);
+  const connecting = useCallState((s) => s.status === "connecting" && s.channelId === channelId);
+  const micOn = useCallState((s) => s.micOn);
   const call = useChannelCall(org.id, channelId);
   return useMemo(() => {
+    // While my device connects the room says nothing yet: me and who the call says is in it hold their tiles, never a
+    // blank stage that fills in later.
+    const members = roomMembers.length || !connecting ? roomMembers : waitingRoom(call, me.user.id, micOn);
     const inRoom = new Set(members.map((m) => m.identity));
     const joining = (call?.participants ?? [])
       .filter(
@@ -99,7 +105,26 @@ export function useStageMembers(channelId: string): { members: CallMember[]; joi
     const voices = new Map((call?.participants ?? []).map((p) => [callIdentity(p.kind, p.id), p.voice]));
     const inCall = members.map((m) => (m.kind === "agent" ? { ...m, voice: voices.get(m.identity) ?? m.voice } : m));
     return { members: inCall, joining };
-  }, [members, call]);
+  }, [roomMembers, connecting, micOn, me.user.id, call]);
+}
+
+/** Me first, then the people and agents the call has in it, as tiles while my device connects. */
+function waitingRoom(call: ReturnType<typeof useChannelCall>, meId: string, micOn: boolean): CallMember[] {
+  const tile = (kind: "person" | "agent", id: string, mine: boolean): CallMember => ({
+    identity: callIdentity(kind, id),
+    kind,
+    id,
+    speaking: false,
+    micOn: mine ? micOn : true,
+    cameraOn: false,
+    screenOn: false,
+    activity: kind === "agent" ? "listening" : null,
+    voice: null,
+    hand: null,
+    quiet: false,
+  });
+  const others = (call?.participants ?? []).filter((p) => p.state === "in" && !(p.kind === "person" && p.id === meId));
+  return [tile("person", meId, true), ...others.map((p) => tile(p.kind, p.id, false))];
 }
 
 /**
@@ -365,6 +390,7 @@ export function CallControls({
         }}
         muted={!s.micOn}
         onMute={calls.toggleMic}
+        afterMic={compact ? undefined : <MicPanel />}
         cameraOff={!s.cameraOn}
         onCamera={calls.toggleCamera}
         afterCamera={compact || !cameraSupported() ? undefined : <CameraPanel />}
@@ -547,16 +573,10 @@ export function CallStage({
   controls?: boolean;
 }) {
   const { t } = useTranslation();
-  const status = useCallState((s) => s.status);
   const { org } = useOrg();
   const work = useStageWork(useStageLinger(useChannelCall(org.id, channelId)));
   return (
     <section className="call-stage" aria-label={t("call.stage")} data-work={work ? "" : undefined}>
-      {status === "connecting" && (
-        <p className="call-stage__status" role="status">
-          {t("call.connecting")}
-        </p>
-      )}
       <CallDrop />
       <div className="call-stage__room">
         {work ? (

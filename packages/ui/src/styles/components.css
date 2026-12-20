@@ -17534,6 +17534,21 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
 
 /* The voice panel's toggles (VoiceToggle): the toggle and its chevron, one plate in two halves, the chevron narrow.
    Off (muted, deafened), both halves keep the danger tint, a state and not a hover. */
+/* A microphone's level: a thin bar whose fill grows from the start with the voice (`--level`, 0..1). */
+.ac-voice-level {
+  display: block;
+  height: var(--space-1);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.ac-voice-level__fill {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transform-origin: left;
+  transform: scaleX(var(--level, 0));
+}
 .ac-voice-toggle {
   flex: none;
   display: flex;

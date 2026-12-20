@@ -27463,6 +27463,7 @@
       "deafen": "Couper ce que vous entendez",
       "undeafen": "Réentendre l'appel",
       "micOptions": "Options du micro",
+      "micSettings": "Réglages du micro",
       "soundOptions": "Options du son",
       "input": "Périphérique d'entrée",
       "output": "Périphérique de sortie",
@@ -27471,6 +27472,17 @@
       "speakerN": "Haut-parleur {{n}}",
       "outputSystemOnly": "Ce navigateur joue les appels sur le haut-parleur de l'ordinateur.",
       "deviceFailed": "Cet appareil n'a pas démarré. L'appel reste sur le précédent.",
+      "deviceFellBack": "Ce micro n'a pas démarré. L'appel utilise le micro du système.",
+      "noiseFailed": "La suppression de bruit forte ne fonctionne pas ici. L'appel utilise la standard.",
+      "level": "Niveau du micro",
+      "mutedSpeech": "Vous parlez avec le micro coupé.",
+      "unmute": "Activer le micro",
+      "noise": {
+        "title": "Suppression du bruit",
+        "standard": "Standard",
+        "strong": "Forte",
+        "off": "Désactivée"
+      },
       "camera": "Caméra",
       "quality": {
         "good": "Bonne connexion, {{ms}} ms aller-retour",
@@ -27516,6 +27528,8 @@
       "unmuteForMe": "Rétablir le son pour moi",
       "muteForAll": "Couper le micro pour tous",
       "mutedForYou": "Son coupé pour vous",
+      "poorLink": "Connexion instable",
+      "cameraStuck": "Les autres ne voient pas votre caméra",
       "remove": "Retirer de l'appel"
     },
     "joiningSoon": "{{name}} arrive dans un instant",

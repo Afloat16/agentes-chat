@@ -26804,6 +26804,7 @@
       "deafen": "Dempen wat je hoort",
       "undeafen": "Het gesprek weer horen",
       "micOptions": "Microfoonopties",
+      "micSettings": "Microfooninstellingen",
       "soundOptions": "Geluidsopties",
       "input": "Invoerapparaat",
       "output": "Uitvoerapparaat",
@@ -26812,6 +26813,17 @@
       "speakerN": "Luidspreker {{n}}",
       "outputSystemOnly": "Deze browser speelt gesprekken af via de eigen luidspreker van de computer.",
       "deviceFailed": "Dat apparaat is niet gestart. Het gesprek blijft op het vorige.",
+      "deviceFellBack": "Die microfoon is niet gestart. Het gesprek gebruikt de microfoon van het systeem.",
+      "noiseFailed": "Sterke ruisonderdrukking werkt hier niet. Het gesprek gebruikt de standaard.",
+      "level": "Microfoonniveau",
+      "mutedSpeech": "Je praat met je microfoon uit.",
+      "unmute": "Microfoon aan",
+      "noise": {
+        "title": "Ruisonderdrukking",
+        "standard": "Standaard",
+        "strong": "Sterk",
+        "off": "Uit"
+      },
       "camera": "Camera",
       "quality": {
         "good": "Goede verbinding, {{ms}} ms heen en terug",
@@ -26856,6 +26868,8 @@
       "unmuteForMe": "Geluid aan voor mij",
       "muteForAll": "Dempen voor iedereen",
       "mutedForYou": "Gedempt voor jou",
+      "poorLink": "Zwakke verbinding",
+      "cameraStuck": "Anderen zien je camera niet",
       "remove": "Uit het gesprek halen"
     },
     "joiningSoon": "{{name}} komt er zo bij",

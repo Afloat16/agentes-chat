@@ -96,11 +96,11 @@ function CallStrip({ title, channelId }: { title: string; channelId: string }) {
   if (!calls) return null;
   const count = members.length + joining.length;
   // The conversation's header above already names it: the bar says how many are in the call. While it connects the
-  // room has reported nobody yet, so the bar says Connecting alone rather than "0 in the call".
+  // room has reported nobody yet, so the bar says Connecting alone, with the faces the call says are there.
   return (
     <section className="call-strip" aria-label={title} data-channel={channelId}>
       <span className="call-strip__who">
-        {count > 0 ? <b>{t("call.people", { count })}</b> : null}
+        {count > 0 && status !== "connecting" ? <b>{t("call.people", { count })}</b> : null}
         {status === "connected" ? (
           <CallClock since={startedAt} />
         ) : status === "connecting" ? (

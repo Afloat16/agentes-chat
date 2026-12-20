@@ -1,5 +1,5 @@
 import type { CallJoin, MediaRequest, MediaResponse } from "@agenteschat/client";
-import { CALL_AUDIO_KEY, type CallAudio, callAudioOf } from "@agenteschat/client/lib/call-audio";
+import { CALL_AUDIO_KEY, type CallAudio, callAudioOf, type NoiseSuppression } from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
@@ -32,6 +32,10 @@ export interface CallMediaHandlers {
   micOff(): void;
   /** My camera turned on plain: the background picked for it couldn't start on this device. */
   backgroundFailed(): void;
+  /** I have been talking with my microphone off. */
+  mutedSpeech(): void;
+  /** My connection has been poor for a while (or is fine again); my camera sends nothing though it is on. */
+  link(link: { poor: boolean; cameraStuck: boolean }): void;
 }
 
 export interface CallMedia {
@@ -57,8 +61,13 @@ export interface CallMedia {
   setVolume(identity: string, volume: number): void;
   /** Raises or lowers my hand for everyone in the call. */
   setHand(up: boolean): Promise<void>;
-  /** Moves my voice to another microphone, or everyone's to another speaker (null: the system's). */
+  /**
+   * Moves my voice to another microphone, or everyone's to another speaker (null: the system's). A microphone that
+   * won't start leaves the call on the system's one and rejects with `device`.
+   */
   setDevice?(kind: "audioinput" | "audiooutput", deviceId: string | null): Promise<void>;
+  /** How much noise my microphone takes out; strong suppression that can't start here stays standard (`noise`). */
+  setNoise?(noise: NoiseSuppression): Promise<void>;
   /** The connection's round trip now (ms), or null before one is measured. */
   rtt?(): Promise<number | null>;
   disconnect(): void;
@@ -92,7 +101,7 @@ export function createVideoViews() {
 
 /** Why media can't start: each has its own way out on screen. */
 export class CallMediaError extends Error {
-  constructor(readonly problem: "mic_blocked" | "no_webrtc" | "connect") {
+  constructor(readonly problem: "mic_blocked" | "no_webrtc" | "connect" | "device" | "noise") {
     super(problem);
   }
 }
@@ -183,6 +192,10 @@ export function saveAudio(audio: CallAudio) {
     // A browser that keeps nothing: this tab still has it.
   }
 }
+
+/** A browser that can run strong noise suppression (an audio worklet with the speech model). */
+export const strongNoiseSupported = () =>
+  typeof window !== "undefined" && typeof window.AudioWorkletNode === "function";
 
 /** A browser that can play a call on a speaker other than the system's. */
 export const outputPickSupported = () =>

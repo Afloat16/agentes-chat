@@ -25827,6 +25827,7 @@
       "deafen": "들리는 소리 음소거",
       "undeafen": "통화 다시 듣기",
       "micOptions": "마이크 옵션",
+      "micSettings": "마이크 설정",
       "soundOptions": "소리 옵션",
       "input": "입력 장치",
       "output": "출력 장치",
@@ -25835,6 +25836,17 @@
       "speakerN": "스피커 {{n}}",
       "outputSystemOnly": "이 브라우저는 컴퓨터 자체 스피커로 통화를 재생합니다.",
       "deviceFailed": "그 장치가 시작되지 않았어요. 통화는 이전 장치로 계속됩니다.",
+      "deviceFellBack": "그 마이크가 시작되지 않았습니다. 통화는 시스템 마이크를 사용합니다.",
+      "noiseFailed": "강한 소음 억제는 여기서 실행할 수 없습니다. 통화는 표준을 사용합니다.",
+      "level": "마이크 레벨",
+      "mutedSpeech": "마이크가 꺼진 채로 말하고 있습니다.",
+      "unmute": "마이크 켜기",
+      "noise": {
+        "title": "소음 억제",
+        "standard": "표준",
+        "strong": "강하게",
+        "off": "끔"
+      },
       "camera": "카메라",
       "quality": {
         "good": "연결 좋음, 왕복 {{ms}}ms",
@@ -25878,6 +25890,8 @@
       "unmuteForMe": "나에게만 음소거 해제",
       "muteForAll": "모두에게 음소거",
       "mutedForYou": "나에게 음소거됨",
+      "poorLink": "연결 불안정",
+      "cameraStuck": "다른 사람에게 카메라가 보이지 않습니다",
       "remove": "통화에서 내보내기"
     },
     "joiningSoon": "{{name}}이(가) 곧 참여해요",

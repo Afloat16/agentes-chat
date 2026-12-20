@@ -26625,6 +26625,7 @@
       "deafen": "Ton stummschalten",
       "undeafen": "Anruf wieder hören",
       "micOptions": "Mikrofonoptionen",
+      "micSettings": "Mikrofoneinstellungen",
       "soundOptions": "Tonoptionen",
       "input": "Eingabegerät",
       "output": "Ausgabegerät",
@@ -26633,6 +26634,17 @@
       "speakerN": "Lautsprecher {{n}}",
       "outputSystemOnly": "Dieser Browser spielt Anrufe über den Lautsprecher des Computers ab.",
       "deviceFailed": "Dieses Gerät ist nicht gestartet. Der Anruf bleibt beim vorherigen.",
+      "deviceFellBack": "Dieses Mikrofon ist nicht gestartet. Der Anruf nutzt das Mikrofon des Systems.",
+      "noiseFailed": "Die starke Rauschunterdrückung läuft hier nicht. Der Anruf nutzt die normale.",
+      "level": "Mikrofonpegel",
+      "mutedSpeech": "Du sprichst mit ausgeschaltetem Mikrofon.",
+      "unmute": "Mikrofon an",
+      "noise": {
+        "title": "Rauschunterdrückung",
+        "standard": "Normal",
+        "strong": "Stark",
+        "off": "Aus"
+      },
       "camera": "Kamera",
       "quality": {
         "good": "Gute Verbindung, {{ms}} ms Umlaufzeit",
@@ -26677,6 +26689,8 @@
       "unmuteForMe": "Für mich wieder einschalten",
       "muteForAll": "Für alle stummschalten",
       "mutedForYou": "Für dich stummgeschaltet",
+      "poorLink": "Schwache Verbindung",
+      "cameraStuck": "Andere sehen deine Kamera nicht",
       "remove": "Aus dem Anruf nehmen"
     },
     "joiningSoon": "{{name}} kommt gleich dazu",

@@ -219,7 +219,7 @@ export function CallPage({ channelId }: { channelId: string }) {
                 {status === "connected" ? (
                   <CallClock since={startedAt} />
                 ) : (
-                  <span className="call-clock">
+                  <span className="call-clock" role="status">
                     {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
                   </span>
                 )}

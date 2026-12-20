@@ -136,6 +136,47 @@ export const CameraPanel: StoryObj = screen(ENG, {
   },
 });
 
+/** The microphone's chevron open over the controls: which microphone with its level, which speaker, noise suppression. */
+export const MicPanel: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await press("Microphone settings");
+    await dialogOpen("Microphone settings");
+  },
+});
+
+/** Joining while the media connects: my tile and who the call says is in it, each with the loader, never a blank stage. */
+export const Connecting: StoryObj = screen(ENG, {
+  state: standup({ hang: true }),
+  play: async () => {
+    await press("Join");
+    await onPage("[data-call-identity]");
+  },
+});
+
+/** My own tile says what only I can know: my camera reaches nobody (it was on), or my connection is weak. */
+export const MyTileWarnings: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await onPage("[data-call-identity]");
+    fakeMediaRooms.at(-1)?.link({ poor: true, cameraStuck: false });
+    await onPage(".ac-call-tile__chip");
+  },
+});
+
+/** Talking with the microphone off: a toast says so, with Unmute. */
+export const MutedSpeech: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await press("Mute");
+    fakeMediaRooms.at(-1)?.mutedSpeech();
+    await onPage(".ac-toast");
+  },
+});
+
 /**
  * A DM call on its page, Ada in it, beside the chat on a wide screen: the stage is taller than wide there and on a
  * phone-wide page, so the two tiles stack one under the other.

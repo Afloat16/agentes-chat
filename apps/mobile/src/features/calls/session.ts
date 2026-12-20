@@ -103,6 +103,10 @@ export interface CallSession {
   idle: IdlePhase;
   /** The microphone was refused: the call goes on listen-only, and the screen offers Settings. */
   micBlocked: boolean;
+  /** My connection has been poor for a while: the screen says so. */
+  poorLink: boolean;
+  /** My camera is on but sends nothing: the screen says others can't see it. */
+  cameraStuck: boolean;
   /** Who this phone turned down ("Mute for me"): room identities. */
   silenced: string[];
   /** Every voice in the call silenced on this phone, the microphone off with them. */
@@ -295,6 +299,8 @@ export async function joinCall(input: {
     lastActiveAt: now,
     idle: "awake",
     micBlocked: false,
+    poorLink: false,
+    cameraStuck: false,
     silenced: [],
     deafened: false,
     mySpeech: MY_SPEECH_IDLE,
@@ -357,6 +363,9 @@ function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
     },
     onMicOff: () => {
       if (live()) set({ mic: false });
+    },
+    onLink: ({ poor, cameraStuck }) => {
+      if (live()) set({ poorLink: poor, cameraStuck });
     },
   };
   const call = current;

@@ -28780,6 +28780,7 @@ export const en = {
       undeafen: "Hear the call again",
       /** The chevron beside the microphone, which opens its devices. */
       micOptions: "Microphone options",
+      micSettings: "Microphone settings",
       /** The chevron beside the headphones, which opens the speakers. */
       soundOptions: "Sound options",
       /** The heading over the microphones. */
@@ -28796,6 +28797,18 @@ export const en = {
       outputSystemOnly: "This browser plays calls through the computer's own speaker.",
       /** A device picked that couldn't start. */
       deviceFailed: "That device didn't start. The call stays on the one before.",
+      deviceFellBack: "That microphone didn't start. The call uses the system's microphone.",
+      noiseFailed: "Strong noise suppression can't run here. The call uses standard.",
+      level: "Microphone level",
+      mutedSpeech: "You're talking with your microphone off.",
+      unmute: "Unmute",
+      /** How much of the room's noise the microphone takes out. */
+      noise: {
+        title: "Noise suppression",
+        standard: "Standard",
+        strong: "Strong",
+        off: "Off",
+      },
       /** The camera toggle in the panel (pressed while it is on). */
       camera: "Camera",
       /** The connection bars' tip: how the connection is and its round trip, in milliseconds. */
@@ -28858,6 +28871,8 @@ export const en = {
       /** An owner's or admin's: turns that person's microphone off for everyone; they turn it back on themselves. */
       muteForAll: "Mute for everyone",
       mutedForYou: "Muted for you",
+      poorLink: "Weak connection",
+      cameraStuck: "Others can't see your camera",
       remove: "Remove from the call",
     },
     /** An agent waiting for its voice to start: never "full" or "unavailable". */

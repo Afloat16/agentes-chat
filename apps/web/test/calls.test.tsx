@@ -573,8 +573,9 @@ describe("calls in a conversation", () => {
       await open(state);
       await click(screen().getByRole("button", { name: "Entrar" }));
       // The camera and its chevron are one split control; the old background button is gone.
-      const split = stage().querySelector(".ac-call-controls__split");
-      expect(split?.querySelector('[aria-label="Desligar câmera"]')).not.toBeNull();
+      const split = [...stage().querySelectorAll(".ac-call-controls__split")].find((s) =>
+        s.querySelector('[aria-label="Desligar câmera"]'),
+      );
       expect(split?.querySelector('[aria-label="Configurações da câmera"]')).not.toBeNull();
       expect(within(stage()).queryByRole("button", { name: "Fundo" })).toBeNull();
       const panel = await cameraPanel();
@@ -801,6 +802,58 @@ describe("calls in a conversation", () => {
     expect(bar.querySelector(".call-strip__who b")).toBeNull();
   });
 
+  test("while the call connects, the stage holds my tile and who is in the call, each saying so, never a bare page", async () => {
+    const state = withCall(seedState(), { hang: true });
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const tiles = [...stage().querySelectorAll<HTMLElement>("[data-call-identity]")];
+    expect(tiles.map((el) => el.dataset.callIdentity)).toEqual([`u:${state.me?.user.id}`, `a:${ADA_ID}`]);
+    for (const tile of tiles)
+      expect(tile.querySelector('.ac-call-tile__dropped[aria-label="Conectando"]')).not.toBeNull();
+    expect(callPage().getByRole("status").textContent).toBe("Conectando");
+  });
+
+  test("the microphone's chevron: which microphone with its level, which speaker, and noise suppression", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const split = [...stage().querySelectorAll(".ac-call-controls__split")].find((s) =>
+      s.querySelector('[aria-label="Silenciar"]'),
+    );
+    const chevron = split?.querySelector<HTMLElement>('[aria-label="Configurações do microfone"]');
+    if (!chevron) throw new Error("no microphone chevron");
+    await click(chevron);
+    const panel = document.querySelector<HTMLElement>(".call-mic");
+    if (!panel) throw new Error("no microphone panel");
+    expect(within(panel).getByRole("combobox", { name: "Dispositivo de entrada" })).toBeTruthy();
+    expect(within(panel).getByRole("img", { name: "Nível do microfone" })).toBeTruthy();
+    await click(within(panel).getByRole("radio", { name: "Desligada" }));
+    expect(state.voiceCalls?.room?.noises).toEqual(["off"]);
+    expect(JSON.parse(localStorage.getItem("agentes.call.audio") ?? "{}").noise).toBe("off");
+    localStorage.removeItem("agentes.call.audio");
+  });
+
+  test("talking while muted says so with Unmute; my tile says when my connection is weak or my camera reaches nobody", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await click(within(stage()).getByRole("button", { name: "Silenciar" }));
+    const room = fakeMediaRooms.at(-1);
+    if (!room) throw new Error("no room");
+    await act(async () => room.mutedSpeech());
+    await settle(2);
+    await click(screen().getByRole("button", { name: "Ligar microfone" }));
+    expect(state.voiceCalls?.room?.mics?.at(-1)).toBe(true);
+    const mine = () => stage().querySelector<HTMLElement>(`[data-call-identity="u:${state.me?.user.id}"]`);
+    await act(async () => room.link({ poor: true, cameraStuck: false }));
+    expect(mine()?.querySelector(".ac-call-tile__chip")?.textContent).toBe("Conexão instável");
+    await click(within(stage()).getByRole("button", { name: "Desligar câmera" }));
+    await act(async () => room.link({ poor: true, cameraStuck: true }));
+    expect(mine()?.querySelector(".ac-call-tile__chip")?.textContent).toBe("Os outros não veem sua câmera");
+    await act(async () => room.link({ poor: false, cameraStuck: false }));
+    expect(mine()?.querySelector(".ac-call-tile__chip")).toBeNull();
+  });
+
   test("away from the call: the small window's bar is where and how long, one group of mic, camera and hand, and Leave; Back sits in its corner", async () => {
     const state = withCall(seedState());
     const eng = state.channels.find((c) => c.id === ENG_ID);
@@ -840,14 +893,33 @@ describe("calls in a conversation", () => {
     expect(tiles.map((el) => el.dataset.callIdentity)).toEqual([`a:${ATLAS_ID}`]);
     // Starts in the bottom right corner; dragged to the left half and let go, it pulls to the left edge.
     expect(Number.parseFloat(mini.style.left)).toBeGreaterThan(window.innerWidth / 2);
+    const startLeft = mini.style.left;
+    const tile = mini.querySelector("[data-call-identity]");
     await act(async () => {
       fireEvent.pointerDown(mini, { button: 0, clientX: 900, clientY: 600, pointerId: 1 });
       fireEvent.pointerMove(mini, { clientX: 300, clientY: 400, pointerId: 1 });
+    });
+    // While dragged it moves by a transform alone: nothing in it is drawn again for each move.
+    expect(mini.style.left).toBe(startLeft);
+    expect(mini.style.transform).toBe("translate(-600px, -200px)");
+    expect(mini.querySelector("[data-call-identity]")).toBe(tile);
+    await act(async () => {
       fireEvent.pointerUp(mini, { clientX: 300, clientY: 400, pointerId: 1 });
     });
+    expect(mini.style.transform).toBe("");
     await settle(2);
     expect(mini.style.left).toBe("16px");
     expect(JSON.parse(localStorage.getItem("agentes.call.mini") ?? "{}").x).toBe(16);
+    // Nudged along the left edge, it pulls back to the same edge, not left where it was let go.
+    await act(async () => {
+      fireEvent.pointerDown(mini, { button: 0, clientX: 100, clientY: 400, pointerId: 1 });
+      fireEvent.pointerMove(mini, { clientX: 130, clientY: 300, pointerId: 1 });
+      fireEvent.pointerUp(mini, { clientX: 130, clientY: 300, pointerId: 1 });
+    });
+    await settle(2);
+    const kept = JSON.parse(localStorage.getItem("agentes.call.mini") ?? "{}");
+    expect(mini.style.left).toBe("16px");
+    expect(mini.style.top).toBe(`${kept.y}px`);
     localStorage.removeItem("agentes.call.mini");
   });
 

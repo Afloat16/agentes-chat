@@ -148,8 +148,15 @@ test("the microphone's chevron lists the devices, the system's first; one picked
     await click(screen().getByRole("button", { name: "Entrar" }));
     const menu = await openMenu("Opções do microfone");
     const options = within(menu).getAllByRole("menuitemradio");
-    // The browser's own "default" is the system's, said once; a device it doesn't name yet gets a number.
-    expect(options.map((o) => o.textContent)).toEqual(["Padrão do sistema", "USB Microphone", "Microfone 2"]);
+    // The browser's own "default" is the system's, said once; a device it doesn't name yet gets a number. Noise
+    // suppression follows (strong only where the browser runs an audio worklet).
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Padrão do sistema",
+      "USB Microphone",
+      "Microfone 2",
+      "Padrão",
+      "Desligada",
+    ]);
     expect(options[0]?.getAttribute("aria-checked")).toBe("true");
     await click(options[1] as HTMLElement);
     expect(room.devices).toEqual(["audioinput:mic-usb"]);
