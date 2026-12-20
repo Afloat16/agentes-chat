@@ -737,6 +737,10 @@
                 "type": "boolean",
                 "description": "It has a computer whose screen it may show in the call."
               },
+              "screen": {
+                "type": "boolean",
+                "description": "Its browser runs on its desktop, which its tile shows: what it does on its computer can show in the call."
+              },
               "camera": {
                 "type": "object",
                 "properties": {
@@ -766,7 +770,7 @@
                 "description": "What links it to other agents in a shared office on camera: another agent of the call with one in common sits there with it, when both rooms are offices."
               }
             },
-            "required": ["name", "role", "persona", "computer"]
+            "required": ["name", "role", "persona", "computer", "screen"]
           },
           "org": {
             "type": "object",
@@ -912,6 +916,16 @@
           },
           "screen": {
             "$ref": "#/components/schemas/VoiceScreen"
+          },
+          "camera": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VoiceScreen"
+              },
+              {
+                "description": "The speaker's camera as they started speaking, while it is on: the answer to them sees it."
+              }
+            ]
           },
           "speaker": {
             "type": "string",

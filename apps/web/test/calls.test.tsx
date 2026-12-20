@@ -594,12 +594,25 @@ describe("calls in a conversation", () => {
     }
   });
 
-  test("an agent's screen this person can't watch leaves its face, with the screen still trying out of sight", async () => {
+  test("an agent's screen this person can't watch leaves its camera on, with the screen still trying out of sight", async () => {
     await open(withCall(seedState(), { screens: [`a:${ADA_ID}`] }));
     await click(screen().getByRole("button", { name: "Entrar" }));
     await settle(8);
+    const tile = stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`) as HTMLElement;
+    // Never what looks like its camera going off, nor "sharing" over a screen nobody sees.
+    expect(within(tile).getByRole("img", { name: /Câmera de Ada/ })).toBeTruthy();
+    expect(tile.textContent).not.toContain("Ada está compartilhando a tela");
+    expect(
+      tile.querySelector(".ac-call-tile__video:not([data-hidden]) .call-tile-stack__behind .dsk-screen"),
+    ).not.toBeNull();
+    expect(tile.querySelector(".ac-call-tile__face")).toBeNull();
+  });
+
+  test("an agent's screen that can't show, with its camera off, leaves its face", async () => {
+    await open(withCall(seedState(), { screens: [`a:${ADA_ID}`], cameraOff: [`a:${ADA_ID}`] }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await settle(8);
     const tile = stage().querySelector(`[data-call-identity="a:${ADA_ID}"]`);
-    expect(tile?.textContent).toContain("Ada está compartilhando a tela");
     expect(tile?.querySelector(".ac-call-tile__video[data-hidden] .dsk-screen")).not.toBeNull();
     expect(tile?.querySelector(".ac-call-tile__face")).not.toBeNull();
   });

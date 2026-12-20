@@ -30,6 +30,7 @@ import {
   CALL_RECAP_JOB,
   CALL_RING_TIMEOUT_JOB,
   CALL_SAY_JOB,
+  CALL_SCREEN_OFF_JOB,
   CALL_SWEEP_JOB,
   endChannelCalls,
   ringTimedOut,
@@ -42,6 +43,7 @@ import {
   recordingLimitReached,
   recordingStartTimedOut,
 } from "./calls/recordings";
+import { callScreenIdle } from "./calls/tools";
 import { CHANNEL_DELETE_JOB, purgeChannel } from "./channel-deletion";
 import { announceJoins, CHANNEL_JOINED_JOB } from "./channel-joins";
 import { tellChannelLead } from "./channel-lead";
@@ -1124,6 +1126,16 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
           : {}),
         ...(typeof personId === "string" ? { personId } : {}),
         ...(typeof text === "string" ? { text } : {}),
+      });
+    },
+    [CALL_SCREEN_OFF_JOB]: async (job) => {
+      if (!deps.calls || !job.orgId) return;
+      const { callId, agentId, runId } = job.payload;
+      await callScreenIdle(deps.calls, {
+        orgId: job.orgId,
+        callId: String(callId),
+        agentId: String(agentId),
+        runId: String(runId),
       });
     },
     [CALL_RING_TIMEOUT_JOB]: async (job) => {

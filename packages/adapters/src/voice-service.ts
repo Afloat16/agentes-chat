@@ -160,6 +160,11 @@ export interface VoiceService {
   removePerson(orgId: string, callId: string, identity: string): Promise<void>;
   /** Stops an agent speaking and keeps it quiet (it still listens and answers in the chat), or lets it speak again. */
   quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<void>;
+  /**
+   * Shows the agent's computer screen on its tile in the call, or stops showing it: on while its work for the call
+   * uses its browser or desktop, off once that work is over or the agent stops sharing. A no-op when it isn't there.
+   */
+  shareAgent(orgId: string, callId: string, agentId: string, on: boolean): Promise<void>;
   /** Turns a person's (`u:<id>`) microphone off for everyone; they turn it back on themselves. A no-op when they aren't in the call. */
   mutePerson(orgId: string, callId: string, identity: string): Promise<void>;
   /**
@@ -277,6 +282,14 @@ export function createVoiceService(options: {
     async quietAgent(orgId, callId, agentId, quiet) {
       await json("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/quiet`, { orgId, body: { quiet } });
     },
+    async shareAgent(orgId, callId, agentId, on) {
+      const res = await send("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/screen`, {
+        orgId,
+        body: { on },
+      });
+      if (!res.ok && res.status !== 404)
+        throw new VoiceServiceError(`voice service share agent: ${res.status}`, res.status);
+    },
     async mutePerson(orgId, callId, identity) {
       const res = await send("POST", `${call(callId)}/people/${encodeURIComponent(identity)}/mute`, { orgId });
       if (!res.ok && res.status !== 404)
@@ -352,6 +365,8 @@ export type FakeVoiceService = VoiceService & {
   said: { callId: string; agentId: string; text: string; voiceId?: string | null; unposted?: true }[];
   /** Agents kept quiet, as `callId:agentId`. */
   quiet: Set<string>;
+  /** Agents' screens turned on or off by `shareAgent`, in order. */
+  shared: { callId: string; agentId: string; on: boolean }[];
   /** Microphones turned off by `mutePerson`, in order. */
   muted: { callId: string; identity: string }[];
   tokens: { callId: string; identity: string; kind: "person" | "recorder" }[];
@@ -481,6 +496,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     agentsIn: new Map(),
     said: [],
     quiet: new Set(),
+    shared: [],
     muted: [],
     tokens: [],
     removed: [],
@@ -541,6 +557,9 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
       if (!fake.agentsIn.get(callId)?.has(agentId)) throw new VoiceServiceError("no such agent in the call", 404);
       if (quiet) fake.quiet.add(`${callId}:${agentId}`);
       else fake.quiet.delete(`${callId}:${agentId}`);
+    },
+    async shareAgent(_orgId, callId, agentId, on) {
+      if (fake.agentsIn.get(callId)?.has(agentId)) fake.shared.push({ callId, agentId, on });
     },
     async mutePerson(_orgId, callId, identity) {
       fake.muted.push({ callId, identity });

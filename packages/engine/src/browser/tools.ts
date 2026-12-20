@@ -44,7 +44,7 @@ import { missionOfRun } from "../mission-context";
 import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
-import { machineScope, screenKey } from "../right-hand-seats";
+import { agentLang, machineScope, screenKey } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
 import {
   actsBeforeOpening,
@@ -188,12 +188,20 @@ export async function rememberBrowserMachine(db: Database, orgId: string, agentI
     );
 }
 
-/** The agent as its browser requests name it. */
-const scopeOf = (agentId: string, agent: Awaited<ReturnType<typeof getAgentCached>>): AgentScope => ({
-  id: agentId,
-  handle: agent?.handle ?? "agent",
-  ...(agent?.name ? { name: agent.name } : {}),
-});
+/** The agent as its browser requests name it, with the language its Chrome starts in. */
+const scopeOf = async (
+  db: Database,
+  agentId: string,
+  agent: Awaited<ReturnType<typeof getAgentCached>>,
+): Promise<AgentScope> => {
+  const lang = await agentLang(db, agent);
+  return {
+    id: agentId,
+    handle: agent?.handle ?? "agent",
+    ...(agent?.name ? { name: agent.name } : {}),
+    ...(lang ? { lang } : {}),
+  };
+};
 
 /**
  * Starts the agent's Chrome before its next browser command, on the computer that command goes to (protocol 27,
@@ -225,7 +233,7 @@ export async function warmAgentBrowser(
   const desktop = await browserOnDesktop(db, orgId, agentId, status.machineId);
   const reply = await hub.call<"browser.warm">(status.machineId, {
     op: "browser.warm",
-    agent: scopeOf(agentId, agent),
+    agent: await scopeOf(db, agentId, agent),
     ...(desktop ? { desktop: true } : {}),
   });
   return reply.started === true;
@@ -2315,7 +2323,7 @@ export function createBrowserToolSource(
     await hub
       .call<"browser.warm">(machineId, {
         op: "browser.warm",
-        agent: scopeOf(ctx.agentId, agent),
+        agent: await scopeOf(ctx.db, ctx.agentId, agent),
         profile: { id: profileId },
       })
       .catch(() => {});

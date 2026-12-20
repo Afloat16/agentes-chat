@@ -614,6 +614,16 @@ export async function toolMachineId(
 }
 
 /**
+ * The language an agent's browser speaks to sites: its person's (the owner's app language), so every agent of theirs
+ * on a computer reads the same pages, never what one profile picked up. Null without an owner who chose one.
+ */
+export async function agentLang(db: Executor, agent: { ownerUserId: string | null } | null | undefined) {
+  if (!agent?.ownerUserId) return null;
+  const [row] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, agent.ownerUserId));
+  return row?.locale ?? null;
+}
+
+/**
  * The agent a request to `machineId` is for, built from a tool call: the agent itself, or for the right hand the seat
  * its run works in (`runSeat`: a person's own, or the shared one), on whichever computer of the workspace the call is
  * for: whether it may use that one is checked before (`checkDeviceUse` for a computer it names). Throws what the agent
@@ -626,7 +636,13 @@ export async function machineScope(
 ): Promise<AgentScope> {
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
   if (!isRightHand(agent)) {
-    return { id: ctx.agentId, handle: agent?.handle ?? "agent", ...(agent?.name ? { name: agent.name } : {}) };
+    const lang = await agentLang(ctx.db, agent);
+    return {
+      id: ctx.agentId,
+      handle: agent?.handle ?? "agent",
+      ...(agent?.name ? { name: agent.name } : {}),
+      ...(lang ? { lang } : {}),
+    };
   }
   const owner =
     agent && ctx.channelId

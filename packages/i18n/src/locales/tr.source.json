@@ -52359,6 +52359,9 @@
   "chat.work.step.settingVoice": {
     "value": "Changed its voice"
   },
+  "chat.work.step.sharingScreen": {
+    "value": "Changed its screen sharing in the call"
+  },
   "chat.work.step.settingCommitLine": {
     "value": "Adjusted the agents' line on commits"
   },
@@ -52739,6 +52742,9 @@
   },
   "chat.activity.settingVoice": {
     "value": "changing its voice"
+  },
+  "chat.activity.sharingScreen": {
+    "value": "changing its screen sharing in the call"
   },
   "chat.activity.settingCommitLine": {
     "value": "adjusting the agents' line on commits"

@@ -3959,6 +3959,11 @@ export interface AgentScope {
    * leaving the rest of those folders where they are: the shared seat's, once, when the only person takes the folder.
    */
   mergeNotes?: string[];
+  /**
+   * Its person's language (`pt-BR`), on the requests a tool call makes: its Chrome starts in it and tells sites it.
+   * Absent, the computer's own. A runner that doesn't know it keeps the computer's.
+   */
+  lang?: string;
 }
 
 /** Who a commit is authored as: a name and an address, each one line. */

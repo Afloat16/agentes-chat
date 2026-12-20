@@ -639,14 +639,13 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         if (!cutout) return;
         await s.replace("camera", raw);
         dropCutout();
-      } else if (cutout) {
-        await cutout.switchTo(next);
-        return;
       } else {
-        // The plain camera keeps going out until the cut-out has its first picture: no freeze, no black frame.
+        // What goes out now (the plain camera, or the last background) keeps going until the new cut-out has its
+        // first picture, then the sent track is swapped: switching a running cut-out in place froze the camera.
+        const old = cutout;
         const cut = await cutoutFor(raw);
         if (!cut) return;
-        if (local.camera !== raw || cutout) {
+        if (local.camera !== raw || cutout !== old || background !== next) {
           void cut.stop().catch(() => {});
           return;
         }
@@ -654,9 +653,13 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         try {
           await s.replace("camera", cut.track);
         } catch (error) {
-          if (cutout === cut) dropCutout();
+          if (cutout === cut) {
+            cutout = old;
+            void cut.stop().catch(() => {});
+          }
           throw error;
         }
+        void old?.stop().catch(() => {});
       }
       showAll();
     },

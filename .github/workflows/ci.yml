@@ -463,7 +463,7 @@ jobs:
       !cancelled() && needs.test-web.result != 'skipped' &&
       (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -483,7 +483,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/geometry"
           for pack in "$RUNNER_TEMP"/packs/*/screens.tgz; do tar -xzf "$pack" -C "$RUNNER_TEMP/geometry"; done
       - name: Geometry (the layout rules on every screen the tests reach)
-        timeout-minutes: 20
+        # A slice runs 11 to 20 minutes on GitHub's runners (2026-12-20): 20 here timed out slices that were finishing.
+        timeout-minutes: 30
         run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/4 --report geometry-report.md --text-size xs,xl
       - name: Upload the report
         if: always()

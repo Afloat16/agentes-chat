@@ -33,6 +33,7 @@ export const CALL_RECAP_JOB = "call.recap";
 export const CALL_SWEEP_JOB = "call.sweep";
 export const CALL_SAY_JOB = "call.say";
 export const CALL_RING_TIMEOUT_JOB = "call.ring_timeout";
+export const CALL_SCREEN_OFF_JOB = "call.screen_off";
 
 /** How long a call rings on the people it rings before it counts as missed. */
 export const RING_MS = 45_000;

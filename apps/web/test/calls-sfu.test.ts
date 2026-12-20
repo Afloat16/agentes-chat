@@ -574,18 +574,34 @@ describe("camera backgrounds on the forwarding unit's media (web)", () => {
     // Swapped in place: one publish for the camera, no new offer.
     expect(server.requests.filter((r) => r.op === "publish")).toHaveLength(1);
 
-    await media.setBackground({ id: "sky", kind: "art" });
-    expect(cutouts.map((c) => c.switched)).toEqual([["sky"]]);
+    // Another background: blur keeps going out until the new cut-out draws, then the sent track swaps (switching a
+    // running cut-out in place froze the camera for everyone).
+    cutoutReady = new Promise((resolve) => {
+      draw = resolve;
+    });
+    const sky = media.setBackground({ id: "sky", kind: "art" });
+    await settle();
+    expect(sending()).toBe("blur-light-on-my-camera-0");
+    expect(cutouts[0]?.stopped).toBe(false);
+    draw();
+    await sky;
+    expect(sending()).toBe("sky-on-my-camera-1");
+    expect(myTile(media)).toBe("sky-on-my-camera-1");
+    expect(cutouts.map((c) => [c.switched, c.stopped])).toEqual([
+      [[], true],
+      [[], false],
+    ]);
+    expect(server.requests.filter((r) => r.op === "publish")).toHaveLength(1);
 
     await media.setCamera(false);
-    expect(cutouts[0]?.stopped).toBe(true);
+    expect(cutouts[1]?.stopped).toBe(true);
     await media.setCamera(true);
-    expect(sending()).toBe("sky-on-my-camera-1");
+    expect(sending()).toBe("sky-on-my-camera-2");
 
     await media.setBackground({ id: "off", kind: "off" });
     expect(sending()).toBe("my-camera");
     expect(myTile(media)).toBe("my-camera");
-    expect(cutouts[1]?.stopped).toBe(true);
+    expect(cutouts[2]?.stopped).toBe(true);
     media.disconnect();
   });
 });

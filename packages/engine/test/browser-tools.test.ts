@@ -823,7 +823,9 @@ test("warmAgentBrowser: the agent's Chrome starts ahead only where its next comm
   expect(warms()).toEqual([]);
   b.s.status = { protocol: BROWSER_WARM_PROTOCOL };
   expect(await warm()).toBe(true);
-  expect(warms()).toEqual([{ op: "browser.warm", agent: { id: f.agent.id, handle: "dev", name: "Dev" } }]);
+  expect(warms()).toEqual([
+    { op: "browser.warm", agent: { id: f.agent.id, handle: "dev", name: "Dev", lang: "pt-BR" } },
+  ]);
   // A person asked to take the browser, or in control of it: nothing.
   const [asked] = await f.db
     .insert(schema.browserHandoffs)
