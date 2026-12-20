@@ -18,6 +18,7 @@ import {
   browserSetupOf,
   browserTabsOf,
   browserViewportOf,
+  CAPTCHA_SHOWN_PROTOCOL,
   type CaptchaFormSummary,
   chromeFailureKind,
   type ErrorReporter,
@@ -1028,7 +1029,13 @@ export function createBrowserToolSource(
       return reply.success ? { ok: true, data: reply.data } : failed(reply.error, reply.code);
     };
     const link: BrowserLink = {
-      detectCaptcha: () => caller.call(status.machineId, { op: "browser.captcha.detect", ...common }),
+      // Only `browser_solve` detects: whoever watches sees the agent's cursor go to the widget it starts on.
+      detectCaptcha: () =>
+        caller.call(status.machineId, {
+          op: "browser.captcha.detect",
+          ...common,
+          ...(status.protocol >= CAPTCHA_SHOWN_PROTOCOL ? { show: true as const } : {}),
+        }),
       applyCaptcha: (request) => caller.call(status.machineId, { op: "browser.captcha.apply", ...request, ...common }),
       act,
       async batch(commands) {

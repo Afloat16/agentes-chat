@@ -23430,7 +23430,8 @@
       "scroll": "Fait défiler",
       "drag": "Glisse",
       "wait": "Attend",
-      "open": "Ouvre un site"
+      "open": "Ouvre un site",
+      "solve": "Vérification"
     },
     "watch": {
       "title": "Dans le navigateur",
@@ -23438,6 +23439,7 @@
       "takeover": "Prendre la main",
       "captcha": {
         "solving": "Résolution de la vérification…",
+        "sent": "Formulaire envoyé. Vérification de la réponse du site…",
         "passed": "Vérification réussie et le formulaire a été envoyé.",
         "needsPerson": "Une personne doit terminer la vérification.",
         "cancelled": "Vérification annulée.",

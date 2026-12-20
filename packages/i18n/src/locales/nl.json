@@ -22835,7 +22835,8 @@
       "scroll": "Scrolt",
       "drag": "Sleept",
       "wait": "Wacht",
-      "open": "Opent site"
+      "open": "Opent site",
+      "solve": "Verifiëren"
     },
     "watch": {
       "title": "In de browser",
@@ -22843,6 +22844,7 @@
       "takeover": "Overnemen",
       "captcha": {
         "solving": "Verificatie wordt opgelost…",
+        "sent": "Formulier verzonden. Het antwoord van de site wordt gecontroleerd…",
         "passed": "Verificatie geslaagd en het formulier is verzonden.",
         "needsPerson": "Een persoon moet de verificatie afronden.",
         "cancelled": "Verificatie geannuleerd.",
