@@ -783,7 +783,7 @@ export interface Transcript {
   held?: string;
   /**
    * Its last message was a reply judged `untried` and posted at once (`shownNudge`): the next words go out below it,
-   * unless they only say there is nothing to add (`heldWords`).
+   * unless they only restate it or say there is nothing to add (`heldWords`).
    */
   addsTo?: true;
   /**
@@ -8046,7 +8046,8 @@ async function executeRunInner(
         // only what that adds goes out below it. In an agents' DM, where nobody waits on it, it is held back (`held`):
         // it reads as unseen, and goes out if nothing better comes.
         const shown = decision.rule === "untried" && !betweenAgents;
-        if (decision.rule === "untried" && !shown) t.held = text;
+        // A reply beside a return of its own waits for the work it goes on with now (`RETURN_MEANWHILE_NUDGE`).
+        if ((decision.rule === "untried" && !shown) || decision.rule === "meanwhile") t.held = text;
         // A check that couldn't run says so in its own nudge (`uncheckedNudge`).
         const nudge = shown
           ? shownNudge(decision.nudge)
@@ -8060,11 +8061,13 @@ async function executeRunInner(
         // Nor a secret asked in the chat (ADR 0109 addendum).
         // Nor a result it claims that no call produced (ADR 0167).
         // Nor a reply naming its tools to a person, nor one citing files on its computer, which nobody else can open.
-        // Nor one announcing when it comes back to work it goes on with now (`pause`).
+        // Nor one announcing when it comes back to work it goes on with now (`pause`), nor one beside its return
+        // (`meanwhile`): what the rest adds goes out with it.
         if (
           decision.rule === "decision" ||
           decision.rule === "answer" ||
           (decision.rule === "untried" && !shown) ||
+          decision.rule === "meanwhile" ||
           decision.rule === "secret" ||
           decision.rule === "unbacked" ||
           decision.rule === "tool_names" ||

@@ -150,7 +150,7 @@ export async function heldReplyRead(
           reply:
             "`reply` stands on its own: it gives the answer, or what it did and what is left, so the person needs nothing from `held`.",
           both: "`reply` builds on `held`: it adds to it, corrects a part of it or leaves the rest to it, so the person needs `held` too.",
-          held: "`reply` adds nothing: it only says there is nothing to add, that it already answered, or to see the message above.",
+          held: "`reply` adds nothing: it only restates `held` in other words, says there is nothing to add or nothing changed, that it already answered, or to see the message above.",
         },
       },
     },
@@ -409,10 +409,12 @@ export const RETURN_PAUSE_NUDGE =
 
 /**
  * What a run reads when its return waits on something real but part of what the person asked needs nothing from it
- * (`readReturns` → `meanwhile`): the return stays, its reply was posted, and the run goes on with the rest now.
+ * (`readReturns` → `meanwhile`): the return stays, and its reply is held back (`Transcript.held`) while the run goes on
+ * with the rest, so it goes out once, with what the rest adds or alone. Posted first, the next turn's "nothing to add"
+ * or the same reply again went out below it.
  */
 export const RETURN_MEANWHILE_NUDGE =
-  "Your follow-up stays set for what it waits on. Part of what they asked needs nothing from that wait: go on with it now, and tell them what came of it once it is done. When nothing is left before your follow-up, end your turn without writing anything more.";
+  "Not posted yet: nobody has seen your reply above. Your follow-up stays set for what it waits on. Part of what they asked needs nothing from that wait: go on with it now. Then write only what you add to that reply: both go out as one message. When nothing is left before your follow-up, end your turn without any text and your reply is posted as it is.";
 
 export const RETURN_PAUSE_QUESTION = {
   type: "noul",
@@ -856,9 +858,10 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
 
 /**
  * Rules whose reply is not posted as the turn's answer: a bound past which no rewrite fits, a quiet turn, a widget's,
- * one with no words, a reply held for what it says (an untried give-up, a secret asked in the chat, an unbacked claim),
- * or one posted only by its own rule's cap. A reply held for its wording (`wordingHold`) is posted if the rewrite never
- * comes, so only a reply about to be posted can be held for it.
+ * one with no words, a reply held for what it says (an untried give-up, a secret asked in the chat, an unbacked claim)
+ * or until the work beside its return is done (`meanwhile`), or one posted only by its own rule's cap. A reply held for
+ * its wording (`wordingHold`) is posted if the rewrite never comes, so only a reply about to be posted can be held for
+ * it.
  */
 const UNPOSTED = new Set([
   "pause",
@@ -869,6 +872,7 @@ const UNPOSTED = new Set([
   "decision",
   "answer",
   "untried",
+  "meanwhile",
   "secret",
   "secret_cap",
   "unbacked",

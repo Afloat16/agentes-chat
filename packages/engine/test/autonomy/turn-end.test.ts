@@ -553,6 +553,10 @@ scenario(
     await w.settle();
     expect(await nudges(w, "meanwhile")).toBe(1);
     expect((await w.calls("otto")).map((c) => c.name)).toEqual(["create_issue", "follow_up", "create_issue"]);
+    // Its reply waited for the rest of the work: one message for the run, never one per turn.
+    expect((await w.posts("otto")).map((p) => p.body)).toEqual([
+      "Fiz também o relatório Leste. O Sul sai quando a exportação terminar.",
+    ]);
     // The return still waits on the export: the person sees it, and it brings the agent back.
     const [line] = (await w.db.select().from(schema.messages)).filter(
       (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",

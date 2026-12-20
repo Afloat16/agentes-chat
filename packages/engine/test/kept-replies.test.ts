@@ -190,3 +190,58 @@ describe("a promise something already keeps", () => {
     await assertInvariants(w);
   });
 });
+
+describe("a final answer beside a follow-up of its own", () => {
+  const ANSWER = "Fiz o relatório Norte. A exportação do Sul ainda está rodando; volto quando terminar.";
+  const followUp = {
+    name: "follow_up",
+    input: { minutes: 15, note: "Montar o relatório Sul quando a exportação terminar.", about: "o Sul" },
+  };
+
+  test("the extra turn's 'nothing changed' is never posted: the answer goes out once", async () => {
+    const w = await world({
+      agents: ["otto"],
+      judge: {
+        followThrough: () => "done",
+        meanwhile: (s) => (s.reply === ANSWER ? 0.9 : 0),
+        heldReply: (s) => (String(s.reply).startsWith("Nada mudou") ? "held" : "reply"),
+      },
+      script: {
+        otto: [
+          { calls: [{ name: "create_issue", input: { title: "Relatório Norte" } }, followUp] },
+          { text: ANSWER },
+          { text: "Nada mudou desde a última mensagem: sigo esperando a exportação." },
+        ],
+      },
+    });
+    await w.grant("otto", ["issues:write"]);
+    await w.say("@otto faz os relatórios Norte e Sul");
+    await w.settle();
+    expect(await nudges(w, "meanwhile")).toBe(1);
+    expect((await w.posts("otto")).map((p) => p.body)).toEqual([ANSWER]);
+    // The nudged turn read its reply as unseen: nothing went out before it.
+    const after = requestsOf(w, "otto").at(-1) ?? [];
+    expect(textOf(after.at(-1)?.content ?? "")).toContain("Not posted yet: nobody has seen your reply above.");
+    const [run] = await w.runs("otto");
+    expect((run?.transcript as { held?: string } | undefined)?.held).toBeUndefined();
+    await assertInvariants(w);
+  });
+
+  test("a near copy of the answer after the nudge goes out in its place, never as a second message", async () => {
+    const w = await world({
+      agents: ["otto"],
+      judge: { followThrough: () => "done", meanwhile: (s) => (s.reply === ANSWER ? 0.9 : 0) },
+      script: {
+        otto: [
+          { calls: [followUp] },
+          { text: ANSWER },
+          { text: "Relatório Norte feito. A exportação do Sul segue rodando; volto quando terminar." },
+        ],
+      },
+    });
+    await w.say("@otto faz os relatórios Norte e Sul");
+    await w.settle();
+    expect(await w.posts("otto")).toHaveLength(1);
+    await assertInvariants(w);
+  });
+});
