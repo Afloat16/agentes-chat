@@ -17344,8 +17344,10 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   display: grid;
   place-items: center;
   min-height: 0;
-  /* A smaller window sets `--call-tile-r` so its tiles' corners stay concentric with its own. */
-  border-radius: var(--call-tile-r, var(--radius-section));
+  /* A smaller window sets `--call-tile-r` so its tiles' corners stay concentric with its own. Whatever draws along the
+     tile's edge (its rings, the aura) takes its corner from `--tile-r`. */
+  --tile-r: var(--call-tile-r, var(--radius-section));
+  border-radius: var(--tile-r);
   background: var(--sunken);
 }
 .ac-call-tile::after {
@@ -17497,7 +17499,7 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   position: absolute;
   inset: var(--tile-aura);
   z-index: var(--z-lifted);
-  border-radius: calc(var(--radius-section) - var(--tile-aura));
+  border-radius: calc(var(--tile-r) - var(--tile-aura));
   pointer-events: none;
 }
 /* On the agent's own sky its own tones barely show: a light line with a white light running round it, the tile's
@@ -17505,6 +17507,9 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
 .ac-call-tile__aura > .ac-aura,
 [data-theme="dark"] .ac-call-tile__aura > .ac-aura {
   --aura-width: var(--tile-aura);
+  /* Its box reaches the tile's edge, so its corner is the tile's: inherited from the box inside, the line would curve
+     off the tile's corner and leave the picture showing past it. */
+  border-radius: var(--tile-r);
   --aura-glow: var(--on-dark);
   --aura-glow-alpha: 0.45;
   --aura-sweep:
