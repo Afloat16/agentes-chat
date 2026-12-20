@@ -38,6 +38,15 @@ export async function captchaDisabledByManagedPolicy(
   return !policy.defaultEnabled || policy.optOutOrgIds.includes(orgId) || captchaBlockedByOperator(origin, pageUrl);
 }
 
+/** Automatic solving is off here now: the workspace's switch, or the operator's policy for it or this site. */
+export async function captchaSwitchedOff(db: Database, orgId: string, origin: string, pageUrl: string) {
+  const [stored] = await db
+    .select({ enabled: captchaPolicies.enabled })
+    .from(captchaPolicies)
+    .where(eq(captchaPolicies.orgId, orgId));
+  return !(stored ?? DEFAULT_CAPTCHA_POLICY).enabled || captchaDisabledByManagedPolicy(db, orgId, origin, pageUrl);
+}
+
 export function captchaBlockedByOperator(origin: string, pageUrl: string): boolean {
   let host: string;
   try {

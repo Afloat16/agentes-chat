@@ -2985,7 +2985,8 @@ export class BrowserManager {
         observation: { ...found.observation, descriptor, targetId },
         descriptor,
       });
-      return { status: "detected", descriptor };
+      const form = found.observation.form;
+      return { status: "detected", descriptor, ...(form ? { form } : {}) };
     });
   }
 
@@ -3011,7 +3012,13 @@ export class BrowserManager {
       request.token.length < 1 ||
       request.token.length > 16_384 ||
       (request.userAgent !== undefined && (typeof request.userAgent !== "string" || request.userAgent.length > 512)) ||
-      !Number.isSafeInteger(request.expiresAt)
+      !Number.isSafeInteger(request.expiresAt) ||
+      (request.submit !== undefined &&
+        (!isRecord(request.submit) ||
+          typeof request.submit.formFingerprint !== "string" ||
+          !/^[a-f0-9]{64}$/.test(request.submit.formFingerprint) ||
+          (request.submit.control !== null &&
+            !(Number.isInteger(request.submit.control) && request.submit.control >= 0))))
     ) {
       return bad("attempt");
     }

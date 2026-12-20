@@ -3,6 +3,8 @@ import {
   type BrowserCaptchaApplyRequest,
   type BrowserCaptchaDescriptor,
   type BrowserCaptchaKind,
+  CAPTCHA_FORM_LIMITS,
+  type CaptchaFormSummary,
   isObject,
   type MachineReplies,
 } from "@agenteschat/adapters/machine-protocol";
@@ -28,6 +30,8 @@ export interface CaptchaObservation {
   providerFrameId: string | null;
   providerLoaderId: string | null;
   descriptor: BrowserCaptchaDescriptor;
+  /** The widget's form as detected; null when it has none a summary can describe (nothing will be sent). */
+  form: CaptchaFormSummary | null;
 }
 
 interface Frame {
@@ -159,42 +163,89 @@ const DISCOVER_SCRIPT = String.raw`(() => {
   .replace("__V3_SITEKEYS__", `(${V3_SITEKEYS})()`)
   .replace("__V3_ACTION__", `(${V3_ACTION})()`);
 
+/** A form's submit controls, in its order: what a summary lists and what a chosen index names. */
+const SUBMITS = `(form) => [...form.elements].filter((e) => (e.tagName === 'BUTTON' || e.tagName === 'INPUT') && (e.type === 'submit' || e.type === 'image'))`;
+
 /**
- * The submit control of a form the runner may send for the agent: its one submit control, or none, and nothing that
- * would move money or take a payment card. Null means a person sends it (several ways to send it, a disabled control,
- * a payment, purchase or deletion), so no click the agent didn't plan for happens on its behalf.
+ * The structure of the form a challenge belongs to, never a field's value: what the decision to send it reads, and what
+ * binds that decision (its JSON is hashed). Null: no live form, or more submit controls than a summary lists.
  */
-export const SENDABLE = String.raw`(form) => {
+export const FORM_SUMMARY = String.raw`(form) => {
   if (!form || !form.isConnected || form.tagName !== 'FORM') return null;
-  const controls = [...form.elements];
-  const submits = controls.filter((e) => (e.tagName === 'BUTTON' || e.tagName === 'INPUT') && (e.type === 'submit' || e.type === 'image'));
-  if (submits.length > 1 || submits.some((e) => e.disabled)) return null;
-  if (controls.some((e) => /(^|\s)cc-/.test(e.getAttribute('autocomplete') || ''))) return null;
-  const s = submits[0];
-  const label = s ? [s.value, s.textContent, s.getAttribute('aria-label'), s.getAttribute('formaction')].join(' ') : '';
-  if (/(^|[^\p{L}])(pay|purchase|buy|order|checkout|donat|delete|remove|transfer|subscri|pag(ar|amento|ue|o|are|a)(?!\p{L})|compr|finaliz|encomend|exclu|apag|remov|doa(r|ção|cao)|suscrib|elimin|borr|don(ar|ner|a)(?!\p{L})|achet|command|supprim|abonn|bezahl|kauf|bestell|lösch|losch|entfern|spend|überweis|acquist|ordin|cancel|pedid|delet|kündig|kundig|assin|contrat|zahl|don(?!\p{L}))/iu.test(label)) return null;
-  return { submitter: s || null };
+  const cut = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, ${CAPTCHA_FORM_LIMITS.label});
+  // A label wrapping its field would also give a textarea's text and a select's options: its own words only.
+  const labelOf = (l) => {
+    if (!l) return '';
+    const own = l.cloneNode(true);
+    own.querySelectorAll('input, select, textarea, button').forEach((n) => n.remove());
+    return own.textContent;
+  };
+  const where = (raw) => {
+    try {
+      const u = new URL(raw, document.baseURI);
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin + u.pathname : '';
+    } catch { return ''; }
+  };
+  const submits = (${SUBMITS})(form);
+  if (submits.length > ${CAPTCHA_FORM_LIMITS.submits}) return null;
+  const fields = [...form.elements]
+    .filter((e) => !submits.includes(e) && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.tagName) && e.type !== 'hidden')
+    .slice(0, ${CAPTCHA_FORM_LIMITS.fields})
+    .map((e) => ({
+      type: cut(e.type || e.tagName.toLowerCase()).slice(0, 32),
+      label: cut(labelOf(e.labels && e.labels[0]) || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.getAttribute('name')),
+    }));
+  const method = String(form.getAttribute('method') || 'get').toLowerCase();
+  return {
+    method: method === 'post' || method === 'dialog' ? method : 'get',
+    action: where(form.getAttribute('action') || document.baseURI),
+    fields,
+    submits: submits.map((e) => {
+      const own = e.getAttribute('formaction');
+      return {
+        label: cut(e.tagName === 'INPUT' ? (e.type === 'image' ? e.getAttribute('alt') : e.value) || e.getAttribute('aria-label') : e.textContent || e.getAttribute('aria-label')),
+        enabled: !e.disabled,
+        ...(own ? { action: where(own) } : {}),
+      };
+    }),
+    cardFields: [...form.elements].some((e) => /(^|\s)cc-/.test(e.getAttribute('autocomplete') || '')),
+  };
 }`;
 
-/** Whether the response field's own form may be sent: checked before the user agent changes or the artifact is written. */
-const FIELD_SENDABLE = `function() {
-  return !!this && this.isConnected && !!(${SENDABLE})(this.form);
-}`;
-
-/** Writes the artifact, then sends the field's own form once, as its submit control would. */
-const WRITE_AND_SUBMIT = `function(token) {
-  if (!this || !/^(TEXTAREA|INPUT)$/.test(this.tagName) || !this.isConnected) return false;
-  const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
-  setter.call(this, token);
-  this.dispatchEvent(new Event('input', { bubbles: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
-  if (!this.isConnected || this.value !== token) return false;
-  const send = (${SENDABLE})(this.form);
-  if (!send) return false;
-  if (send.submitter) this.form.requestSubmit(send.submitter);
-  else this.form.requestSubmit();
+/**
+ * Sends `form` once through the chosen control, while its summary is still the one hashed (`expected`, its JSON):
+ * `form` when the form changed or the control can't send it, else whether it went. `write` runs between the check and
+ * the submission. Compared field by field, not by `JSON.stringify`: in the page's own world (reCAPTCHA v3) a library
+ * may have changed how it serializes.
+ */
+export const SEND_CHOSEN = `(form, expected, control, write) => {
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]));
+  };
+  if (!form || !same((${FORM_SUMMARY})(form), JSON.parse(expected))) return 'form';
+  const submitter = control === null ? null : (${SUBMITS})(form)[control];
+  if (control === null ? (${SUBMITS})(form).length !== 0 : !submitter || submitter.disabled) return 'form';
+  if (!write()) return false;
+  if (submitter && (!submitter.isConnected || submitter.disabled || submitter.form !== form)) return 'form';
+  if (submitter) form.requestSubmit(submitter);
+  else form.requestSubmit();
   return true;
+}`;
+
+/** Writes the artifact, then sends the field's own form once through the chosen control. */
+const WRITE_AND_SUBMIT = `function(token, expected, control) {
+  if (!this || !/^(TEXTAREA|INPUT)$/.test(this.tagName) || !this.isConnected) return false;
+  const field = this;
+  return (${SEND_CHOSEN})(field.form, expected, control, () => {
+    const proto = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, token);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    return field.isConnected && field.value === token;
+  });
 }`;
 
 /** A field the target emptied or replaced, or a form it removed: the page answered without a new document. */
@@ -202,10 +253,8 @@ const ANSWERED = `function() {
   return !this.isConnected || (/^(TEXTAREA|INPUT)$/.test(this.tagName) && this.value === '');
 }`;
 
-const V3_SENDABLE = `document.forms.length === 1 && !!(${SENDABLE})(document.forms[0])`;
-
 /** The main-world call returns before the site's async submit handler consumes the artifact. It is restored at once. */
-const APPLY_V3 = `function(sitekey, action, token) {
+const APPLY_V3 = `function(sitekey, action, token, expected, control) {
   const execute = this.execute;
   const api = this;
   try {
@@ -214,11 +263,7 @@ const APPLY_V3 = `function(sitekey, action, token) {
       return Promise.resolve(token);
     };
     if (document.forms.length !== 1) return false;
-    const send = (${SENDABLE})(document.forms[0]);
-    if (!send) return false;
-    if (send.submitter) document.forms[0].requestSubmit(send.submitter);
-    else document.forms[0].requestSubmit();
-    return true;
+    return (${SEND_CHOSEN})(document.forms[0], expected, control, () => true);
   } catch {
     return false;
   } finally {
@@ -262,6 +307,57 @@ function frameAddress(url: string): string {
   } catch {
     return "";
   }
+}
+
+const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+
+/** A summary the page answered, checked against its bounds (never cut: the hash is of what the page said). */
+function formSummary(raw: unknown): { summary: CaptchaFormSummary; json: string } | null {
+  if (!isObject(raw) || !Array.isArray(raw.fields) || !Array.isArray(raw.submits)) return null;
+  const { label } = CAPTCHA_FORM_LIMITS;
+  const ok =
+    (raw.method === "get" || raw.method === "post" || raw.method === "dialog") &&
+    short(raw.action, 2048) &&
+    typeof raw.cardFields === "boolean" &&
+    raw.fields.length <= CAPTCHA_FORM_LIMITS.fields &&
+    raw.fields.every((f) => isObject(f) && short(f.type, 32) && short(f.label, label)) &&
+    raw.submits.length <= CAPTCHA_FORM_LIMITS.submits &&
+    raw.submits.every(
+      (b) =>
+        isObject(b) &&
+        short(b.label, label) &&
+        typeof b.enabled === "boolean" &&
+        (b.action === undefined || short(b.action, 2048)),
+    );
+  if (!ok) return null;
+  const json = JSON.stringify(raw);
+  const fingerprint = createHash("sha256").update(json).digest("hex");
+  return { summary: { fingerprint, ...(raw as Omit<CaptchaFormSummary, "fingerprint">) }, json };
+}
+
+/** The live form of the widget (its response field's, or the page's one form for reCAPTCHA v3), read apart from the page's scripts. */
+async function readForm(page: Cdp, frameId: string, c: Candidate) {
+  if (c.kind !== "recaptcha_v3") {
+    if (!c.response?.objectId) return null;
+    const read = await page.call("Runtime.callFunctionOn", {
+      objectId: c.response.objectId,
+      functionDeclaration: `function() { return (${FORM_SUMMARY})(this.form); }`,
+      returnByValue: true,
+    });
+    return formSummary(isObject(read.result) ? read.result.value : null);
+  }
+  const world = await page.call("Page.createIsolatedWorld", {
+    frameId,
+    worldName: "agentes-captcha-form",
+    grantUniveralAccess: false,
+  });
+  if (typeof world.executionContextId !== "number") return null;
+  const read = await page.call("Runtime.evaluate", {
+    expression: `document.forms.length === 1 ? (${FORM_SUMMARY})(document.forms[0]) : null`,
+    contextId: world.executionContextId,
+    returnByValue: true,
+  });
+  return formSummary(isObject(read.result) ? read.result.value : null);
 }
 
 function candidate(raw: unknown): Candidate | null {
@@ -428,6 +524,7 @@ export async function detectCaptcha(o: {
         providerFrameId: live?.id ?? null,
         providerLoaderId: live?.loaderId ?? null,
         descriptor,
+        form: (await readForm(page, top.id, c))?.summary ?? null,
       },
     };
   } catch {
@@ -506,9 +603,9 @@ async function targetAnswer(
 }
 
 /**
- * Puts the artifact into the widget's one form and sends that form once, under the provider's user agent when it gave
- * one, then waits for the target's answer. A form a person must send is refused before anything is written. No
- * artifact or user agent reaches the result.
+ * Puts the artifact into the widget's form and sends that form once through the control the engine chose for it, under
+ * the provider's user agent when it gave one, then waits for the target's answer. No choice, a changed form or a
+ * control that can't send it refuses before anything is written. No artifact or user agent reaches the result.
  */
 export async function applyCaptcha(o: {
   bridge: CaptchaBridge;
@@ -565,15 +662,21 @@ export async function applyCaptcha(o: {
     ) {
       return { status: "stale", reason: "widget" };
     }
-    const sendable =
-      d.kind === "recaptcha_v3"
-        ? await page.call("Runtime.evaluate", { expression: V3_SENDABLE, returnByValue: true })
-        : await page.call("Runtime.callFunctionOn", {
-            objectId: c.response?.objectId,
-            functionDeclaration: FIELD_SENDABLE,
-            returnByValue: true,
-          });
-    if (!isObject(sendable.result) || sendable.result.value !== true) return { status: "refused", reason: "form" };
+    // The form is sent only through the control chosen for this very form: never one the runner picks itself.
+    const submit = o.request.submit;
+    if (!submit || !o.observation.form) return { status: "refused", reason: "form" };
+    const form = await readForm(page, top.id, c);
+    if (
+      !form ||
+      form.summary.fingerprint !== o.observation.form.fingerprint ||
+      form.summary.fingerprint !== submit.formFingerprint
+    ) {
+      return { status: "stale", reason: "form" };
+    }
+    const chosen = submit.control === null ? null : form.summary.submits[submit.control];
+    if (submit.control === null ? form.summary.submits.length > 0 : !chosen?.enabled) {
+      return { status: "refused", reason: "form" };
+    }
     if (o.request.userAgent) {
       overridden = true;
       await page.call("Network.setUserAgentOverride", { userAgent: o.request.userAgent });
@@ -586,26 +689,35 @@ export async function applyCaptcha(o: {
       const api = await page.call("Runtime.evaluate", { expression: "window.grecaptcha", returnByValue: false });
       const apiId = isObject(api.result) && typeof api.result.objectId === "string" ? api.result.objectId : null;
       if (!apiId) return { status: "refused", reason: "widget" };
-      const form = await page.call("Runtime.evaluate", { expression: "document.forms[0]", returnByValue: false });
-      watched = isObject(form.result) && typeof form.result.objectId === "string" ? form.result.objectId : null;
+      const element = await page.call("Runtime.evaluate", { expression: "document.forms[0]", returnByValue: false });
+      watched =
+        isObject(element.result) && typeof element.result.objectId === "string" ? element.result.objectId : null;
       const written = await page.call("Runtime.callFunctionOn", {
         objectId: apiId,
         functionDeclaration: APPLY_V3,
-        arguments: [{ value: d.sitekey }, { value: d.action }, { value: o.request.token }],
+        arguments: [
+          { value: d.sitekey },
+          { value: d.action },
+          { value: o.request.token },
+          { value: form.json },
+          { value: submit.control },
+        ],
         returnByValue: true,
         userGesture: false,
       });
       sent = isObject(written.result) && written.result.value === true;
+      if (isObject(written.result) && written.result.value === "form") return { status: "stale", reason: "form" };
     } else {
       watched = c.response?.objectId ?? null;
       const written = await page.call("Runtime.callFunctionOn", {
         objectId: watched,
         functionDeclaration: WRITE_AND_SUBMIT,
-        arguments: [{ value: o.request.token }],
+        arguments: [{ value: o.request.token }, { value: form.json }, { value: submit.control }],
         returnByValue: true,
         userGesture: false,
       });
       sent = isObject(written.result) && written.result.value === true;
+      if (isObject(written.result) && written.result.value === "form") return { status: "stale", reason: "form" };
     }
     if (!sent) return { status: "refused", reason: "widget" };
     return { status: "applied", submission: await targetAnswer(page, top.loaderId, watched, timing) };

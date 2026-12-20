@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import {
   BROWSER_CAPTCHA_PROTOCOL,
+  BROWSER_CAPTCHA_SUBMIT_PROTOCOL,
   BROWSER_FAST_PROTOCOL,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_WARM_PROTOCOL,
@@ -177,7 +178,15 @@ test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant
   expect(rows.map((r) => r.scope)).not.toContain("captcha:solve");
   expect(await b.names()).toContain("browser_solve");
 
-  b.s.status = { protocol: BROWSER_CAPTCHA_PROTOCOL };
+  const form = {
+    fingerprint: "a".repeat(64),
+    method: "post",
+    action: "https://example.com/form",
+    fields: [{ type: "email", label: "Email" }],
+    submits: [{ label: "Subscribe", enabled: true }],
+    cardFields: false,
+  };
+  let withForm = false;
   b.s.respond = (request) =>
     request.op === "browser.captcha.detect"
       ? {
@@ -189,8 +198,19 @@ test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant
             sitekey: "public-test-sitekey",
             widget: { id: "widget-1", fingerprint: "fingerprint-1", expiresAt: Date.now() + 90_000 },
           },
+          ...(withForm ? { form } : {}),
         }
       : ok();
+  const attempts = () =>
+    f.db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.agentId, f.agent.id));
+  // A runner that would send a form through a control nobody chose, or a challenge outside any form: nothing is paid.
+  b.s.status = { protocol: BROWSER_CAPTCHA_PROTOCOL };
+  expect((await b.call("browser_solve", {})).content).toContain("needs an update");
+  b.s.status = { protocol: BROWSER_CAPTCHA_SUBMIT_PROTOCOL };
+  expect((await b.call("browser_solve", {})).content).toContain("isn't part of a form");
+  expect(await attempts()).toEqual([]);
+
+  withForm = true;
   const out = await b.call("browser_solve", {});
   expect(out.isError).toBeFalsy();
   expect(out.content).toContain("Automatic verification started on https://example.com");
@@ -199,6 +219,7 @@ test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant
     .from(schema.captchaAttempts)
     .where(eq(schema.captchaAttempts.agentId, f.agent.id));
   expect(attempt?.state).toBe("policy_checked");
+  expect(attempt?.descriptor.form).toEqual(form);
   const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, CAPTCHA_ADVANCE_JOB));
   expect(jobs.map((j) => j.status)).toEqual(["pending"]);
 

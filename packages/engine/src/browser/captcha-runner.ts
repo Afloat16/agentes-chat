@@ -2,7 +2,7 @@ import type { AgentScope } from "@agenteschat/adapters";
 import { and, type Database, eq, schema } from "@agenteschat/db";
 import { NotFoundError } from "../errors";
 import type { MachineCaller } from "../machine-hub";
-import type { CaptchaAttemptRow, CaptchaRunnerResult, CaptchaVerification } from "./captcha";
+import type { CaptchaAttemptRow, CaptchaRunnerResult, CaptchaSubmitChoice, CaptchaVerification } from "./captcha";
 import { captchaDisclosuresAllowed } from "./captcha-policy";
 
 const { agents } = schema;
@@ -39,6 +39,7 @@ export function captchaRunnerOperations(deps: CaptchaRunnerDeps) {
       row: CaptchaAttemptRow,
       scope: AgentScope,
       artifact: { token: string; userAgent?: string },
+      submit: CaptchaSubmitChoice,
     ): Promise<CaptchaRunnerResult> {
       if (!row.machineId || !row.widgetId || !row.widgetExpiresAt)
         return { status: "stale", error: "widget_binding_missing" };
@@ -57,6 +58,7 @@ export function captchaRunnerOperations(deps: CaptchaRunnerDeps) {
         token: artifact.token,
         ...(artifact.userAgent ? { userAgent: artifact.userAgent } : {}),
         expiresAt: Math.min(row.widgetExpiresAt.getTime(), row.deadlineAt.getTime()),
+        submit,
       });
       if (result.status === "applied") {
         return { status: "applied", ...(result.submission ? { submission: result.submission } : {}) };

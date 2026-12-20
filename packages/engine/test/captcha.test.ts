@@ -9,6 +9,7 @@ import {
   cancelCaptchaAttempt,
   createCaptchaAttempt,
   createCaptchaFallback,
+  getCaptchaAttempt,
   nextCaptchaPollDelay,
   pollCaptchaAttempt,
 } from "../src/browser/captcha";
@@ -120,6 +121,7 @@ function deps(primary: CaptchaSolver, overrides: Partial<CaptchaRecoveryDeps> = 
     db,
     solvers: { primary },
     providerOrder: () => ["primary"],
+    decide: async () => ({ outcome: "submit_once", control: 0, formFingerprint: "f".repeat(64) }),
     apply: async () => ({ status: "applied" }),
     verify: async () => ({ status: "accepted" }),
     ...overrides,
@@ -246,6 +248,11 @@ describe("CAPTCHA lifecycle", () => {
     const attempt = await createCaptchaAttempt(deps(fake.implementation), request(org, agent));
     const result = await advanceCaptchaAttempt(
       deps(fake.implementation, {
+        // An instant solve stays `submitted` while the decision runs: `applying` means the decision passed.
+        decide: async (row) => {
+          events.push(`decide:${(await getCaptchaAttempt(db, org.id, row.id)).state}`);
+          return { outcome: "submit_once", control: 0, formFingerprint: "f".repeat(64) };
+        },
         apply: async () => {
           events.push("apply");
           return { status: "applied" };
@@ -259,7 +266,7 @@ describe("CAPTCHA lifecycle", () => {
       attempt.id,
     );
     expect(result.state).toBe("accepted");
-    expect(events).toEqual(["apply", "verify"]);
+    expect(events).toEqual(["decide:submitted", "apply", "verify"]);
     expect(fake.calls).toEqual(["submit"]);
     expect(result.actualNanoUsd).toBe(700_000);
     expect(JSON.stringify(result)).not.toContain("P1_ephemeral-test-token");
