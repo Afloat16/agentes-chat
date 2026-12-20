@@ -2362,7 +2362,7 @@ export const en = {
       privacy: "This server has no privacy page",
     },
   },
-  /** Configurações › Você › Aprovações: who approves for me, and whom I approve for (ADR 0139). */
+  /** Configurações › Avançado › Aprovações: who approves for me, and whom I approve for (ADR 0139). */
   approvalCover: {
     title: "Who approves for me",
     subtitle: "Decides in your name what is asked of you, and never what that person asked for.",
