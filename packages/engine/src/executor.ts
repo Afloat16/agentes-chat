@@ -263,6 +263,7 @@ import {
   heldReplyRead,
   type LearnSignal,
   localPathsCited,
+  noNewsOnReturn,
   readReturns,
   repeatedCalls,
   reportRunFailure,
@@ -783,10 +784,11 @@ export interface Transcript {
    */
   held?: string;
   /**
-   * Its last message was a reply judged `untried` and posted at once (`shownNudge`): the next words go out below it,
-   * unless they only restate it or say there is nothing to add (`heldWords`).
+   * Its last message was a reply judged `untried`, or a promise (`"promise"`), posted at once (`shownNudge`): the next
+   * words go out below it, unless they only restate it or say there is nothing to add (`heldWords`). Words a promise's
+   * next turn drops that way are still judged: a promise only repeated is still unkept.
    */
-  addsTo?: true;
+  addsTo?: true | "promise";
   /**
    * A reply held for its wording (`tool_names`, `local_paths`), always one the run would otherwise have posted: unseen,
    * and never merged into its next words. It goes out wherever the run ends before any (an empty rewrite, a pass, a
@@ -4511,7 +4513,7 @@ async function executeRunInner(
    * only the silence word, or nothing. A message that came in meanwhile is read first instead (false).
    * A run that changed something posts its receipts instead (`endWithReceipts`).
    */
-  const endQuietly = async (how: "pass" | "sentinel" | "empty", reason: string): Promise<boolean> => {
+  const endQuietly = async (how: "pass" | "sentinel" | "empty" | "no_news", reason: string): Promise<boolean> => {
     const still = { pending: await unreadNow(db, run.id, { awaitTriage }) };
     const t = transcript as Transcript;
     if (still.pending.length > 0) {
@@ -7767,7 +7769,20 @@ async function executeRunInner(
         return finishBackground(kept);
       }
       // Nobody called it by name: it passed, or ended with nothing to say. Nothing is posted. (A reaction, a GIF or
-      // a sticker it sent is an answer: below.)
+      // a sticker it sent is an answer: below.) Nor when, back on its own follow-up, it only set another and says
+      // nothing changed (`noNewsOnReturn`).
+      const noNews =
+        policy.mayPass &&
+        !transcript.passed &&
+        judge !== undefined &&
+        updates.length === 0 &&
+        !saved &&
+        (await noNewsOnReturn(db, judge, run, {
+          trigger: triggerMessage,
+          reply: said,
+          tools: [...granted, ...tools],
+          threadId: replyThreadId,
+        }).catch(() => false));
       if (
         policy.mayPass &&
         // Asks passed on to a background work that ended: only `pass`, which checks each has an answer, ends it quiet.
@@ -7782,9 +7797,10 @@ async function executeRunInner(
             (transcript.executedCalls ?? 0) <= transcript.takenOver &&
             updates.length === 0 &&
             !saved) ||
-          (!anythingPosted && (wantsQuiet || !said) && updates.length === 0 && !saved && !transcript.reported))
+          (!anythingPosted && (wantsQuiet || !said) && updates.length === 0 && !saved && !transcript.reported) ||
+          noNews)
       ) {
-        const how = transcript.passed ? "pass" : wantsQuiet ? "sentinel" : "empty";
+        const how = transcript.passed ? "pass" : noNews ? "no_news" : wantsQuiet ? "sentinel" : "empty";
         if (await endQuietly(how, transcript.passed?.reason ?? "")) return;
         continue;
       }
@@ -7831,7 +7847,7 @@ async function executeRunInner(
       const judged = !silent
         ? held && words === held
           ? ""
-          : words
+          : words || (transcript.addsTo === "promise" ? said : "")
         : plan.missionId && t.reported
           ? said || (await missionReportSince(db, run, replyThreadId).catch(() => ""))
           : "";
@@ -8060,13 +8076,15 @@ async function executeRunInner(
       if (decision.outcome !== "continue") learnLater(decision);
       if (decision.outcome === "ask_card") return askWithCard(text || judged);
       let keep: string | null = null;
-      let addsTo = false;
+      let addsTo: Transcript["addsTo"];
       if (decision.outcome === "continue" && decision.nudge) {
         // A give-up judged untried in a person's conversation goes out now: they read it while the run tries again, and
         // only what that adds goes out below it. In an agents' DM, where nobody waits on it, it is held back (`held`):
         // it reads as unseen, and goes out if nothing better comes.
         // Nor in a call: the call hears one answer, its last, and a first try said before it is only noise there.
-        const shown = decision.rule === "untried" && !betweenAgents && !callAsk;
+        // So does a promise it is sent to keep: a next turn that only sets a follow-up and restates it, or says nothing
+        // changed, adds nothing below it (`heldWords`).
+        const shown = (decision.rule === "untried" || decision.rule === "promise") && !betweenAgents && !callAsk;
         // A reply beside a return of its own waits for the work it goes on with now (`RETURN_MEANWHILE_NUDGE`).
         if ((decision.rule === "untried" && !shown) || decision.rule === "meanwhile") t.held = text;
         // A check that couldn't run says so in its own nudge (`uncheckedNudge`).
@@ -8113,7 +8131,7 @@ async function executeRunInner(
           continue;
         }
         keep = decision.nudge;
-        if (shown) addsTo = true;
+        if (shown) addsTo = decision.rule === "promise" ? "promise" : true;
       }
       // No words after being asked for them: a computer brain's CLI answered nothing (`cli_empty`, whose line says to
       // ask again and check that program there); the API's model fails saying how its last call ended.
@@ -8174,13 +8192,13 @@ async function executeRunInner(
                 const m = await post(tx, replyThreadId, text, withFallback(t, withCode(takeMemoryUpdates(t), code)));
                 t.postedUpTo = t.messages.length;
                 t.postedCount++;
-                if (addsTo) t.addsTo = true;
+                if (addsTo) t.addsTo = addsTo;
                 await addRunStep(tx, run, "message", { messageId: m.id });
                 await saveTranscript(tx, t);
                 return m;
               })
             : null;
-        if (addsTo) t.addsTo = true;
+        if (addsTo) t.addsTo = addsTo;
         if (posted) {
           const [view] = await withWikiLinks(db, run.orgId, [messageView(posted)]);
           // Not its end: the apps keep its working row while it reads on.
