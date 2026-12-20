@@ -3108,6 +3108,7 @@
     "linkCopied": "Enlace copiado.",
     "reply": "Responder",
     "quoteOf": "Respuesta a {{name}}: {{excerpt}}. Ver el mensaje",
+    "openProfile": "Abrir el perfil de {{name}}",
     "quoteGone": "Mensaje original eliminado",
     "quoteNoWords": "Mensaje sin texto",
     "replyingTo": "Respondiendo a {{name}}",

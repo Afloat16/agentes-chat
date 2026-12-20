@@ -7299,6 +7299,9 @@
   "channel.quoteOf": {
     "value": "Reply to {{name}}: {{excerpt}}. See the message"
   },
+  "channel.openProfile": {
+    "value": "Open {{name}}'s profile"
+  },
   "channel.quoteGone": {
     "value": "Original message deleted"
   },

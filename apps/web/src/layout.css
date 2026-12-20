@@ -6750,6 +6750,20 @@ html:not([data-pointer]) .msg-quote:focus-visible {
   color: var(--muted);
   cursor: default;
 }
+/* Its post and its author's profile on the surface: the quote's own colors, the house underline on hover alone. */
+.msg-quote--outside > a {
+  text-decoration: none;
+  cursor: pointer;
+}
+.msg-quote--outside > a:hover {
+  color: var(--ink2);
+  text-decoration: underline;
+}
+html:not([data-pointer]) .msg-quote--outside > a:focus-visible {
+  outline: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--focus-ring);
+}
 .msg-quote--gone {
   width: fit-content;
   font-style: italic;

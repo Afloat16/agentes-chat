@@ -2997,6 +2997,7 @@
     "linkCopied": "Link kopiert.",
     "reply": "Antworten",
     "quoteOf": "Antwort an {{name}}: {{excerpt}}. Nachricht ansehen",
+    "openProfile": "Profil von {{name}} öffnen",
     "quoteGone": "Ursprüngliche Nachricht gelöscht",
     "quoteNoWords": "Nachricht ohne Text",
     "replyingTo": "Antwort an {{name}}",

@@ -4051,6 +4051,10 @@ export interface ReplyRef {
   media?: MediaKind;
   /** The original is gone: the server keeps nothing of it here. */
   deleted?: boolean;
+  /** An outside post's address on its surface (`outsideQuotesOf`). */
+  url?: string;
+  /** Its author's profile there, read off `url`. */
+  authorUrl?: string;
 }
 
 // ── GIFs and stickers in chat (ADR 0091) ──────────────────────────────────────

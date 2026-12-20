@@ -3110,6 +3110,7 @@
     "linkCopied": "Lien copié.",
     "reply": "Répondre",
     "quoteOf": "Réponse à {{name}} : {{excerpt}}. Voir le message",
+    "openProfile": "Ouvrir le profil de {{name}}",
     "quoteGone": "Message d'origine supprimé",
     "quoteNoWords": "Message sans texte",
     "replyingTo": "Réponse à {{name}}",

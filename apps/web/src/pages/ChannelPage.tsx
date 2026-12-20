@@ -798,12 +798,26 @@ function QuotedMessage({ reply }: { reply: ReplyRef }) {
   // A quoted GIF or sticker has no words: its word stands for it (ADR 0091).
   const excerpt = quoteText(t, reply);
   if (reply.deleted) return <span className="msg-quote msg-quote--gone">{t("channel.quoteGone")}</span>;
-  // Someone else's post from an outside surface (`outsideQuotesOf`): no message of ours to open.
+  // Someone else's post from an outside surface (`outsideQuotesOf`): no message of ours, but the post and its author's
+  // profile on the surface when the service gave the post's address.
   if (!reply.messageId) {
+    const away = { target: "_blank", rel: "noopener noreferrer" } as const;
     return (
       <span className="msg-quote msg-quote--outside">
-        <span className="msg-quote__who">@{name}</span>
-        <span className="msg-quote__excerpt">{excerpt}</span>
+        {reply.authorUrl ? (
+          <a className="msg-quote__who" href={reply.authorUrl} {...away}>
+            @{name}
+          </a>
+        ) : (
+          <span className="msg-quote__who">@{name}</span>
+        )}
+        {reply.url ? (
+          <a className="msg-quote__excerpt" href={reply.url} {...away}>
+            {excerpt}
+          </a>
+        ) : (
+          <span className="msg-quote__excerpt">{excerpt}</span>
+        )}
       </span>
     );
   }

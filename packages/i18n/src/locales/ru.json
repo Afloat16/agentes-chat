@@ -3221,6 +3221,7 @@
     "linkCopied": "Ссылка скопирована.",
     "reply": "Ответить",
     "quoteOf": "Ответ {{name}}: {{excerpt}}. Показать сообщение",
+    "openProfile": "Открыть профиль: {{name}}",
     "quoteGone": "Исходное сообщение удалено",
     "quoteNoWords": "Сообщение без текста",
     "replyingTo": "Ответ для {{name}}",
