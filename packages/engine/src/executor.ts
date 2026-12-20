@@ -843,6 +843,8 @@ export interface Transcript {
   views?: SurfaceViewRef[];
   /** It sent a GIF or its sticker (`send_gif`, `send_sticker`, ADR 0091): an empty final answer posts nothing. */
   mediaSent?: boolean;
+  /** What `post_message` posted at its own conversation's top level: its reply, never posted twice. */
+  repliedHere?: string;
   /** A mission `report` card was posted this run: it is the answer, an empty final reply posts nothing. */
   reported?: boolean;
   /** Nobody called it by name and it called `pass`: the run ends without a message. */
@@ -3115,7 +3117,8 @@ async function executeRunInner(
    * What it says now only repeats its last message word for word: a brain sent on with a nudge (or after an
    * answer) often opens its next turn with the same line ("Vou procurar…"), and posting it again shows it twice.
    */
-  const repeatsLastPost = (text: string) => text.trim() !== "" && text.trim() === transcript?.lastPosted;
+  const repeatsLastPost = (text: string) =>
+    text.trim() !== "" && (text.trim() === transcript?.lastPosted || text.trim() === transcript?.repliedHere);
   /**
    * What a message of the run says when it held a reply back (`held`): `words` alone when they stand on their own, the
    * held reply with them, or the held reply alone when they add nothing ("nothing to add", "see above", no words, the
@@ -4595,7 +4598,7 @@ async function executeRunInner(
     t.postedUpTo = t.messages.length;
     // `silent`: it said nothing anywhere, so its receipt reads "didn't reply" (`receiptsFor`), not "replied". A reaction,
     // a GIF or a sticker it sent earlier was its answer, though none of them counts as a post.
-    const silent = t.postedCount === 0 && !t.reacted && !t.mediaSent;
+    const silent = t.postedCount === 0 && !t.reacted && !t.mediaSent && !t.repliedHere;
     await addRunStep(db, run, "context", {
       passed: { how, ...(reason ? { reason } : {}), ...(silent ? { silent } : {}) },
     });
@@ -7884,6 +7887,7 @@ async function executeRunInner(
         !transcript.answerOwed &&
         !transcript.reacted &&
         !transcript.mediaSent &&
+        !transcript.repliedHere &&
         (transcript.passed ||
           (transcript.takenOver !== undefined &&
             (transcript.executedCalls ?? 0) <= transcript.takenOver &&
@@ -7909,6 +7913,7 @@ async function executeRunInner(
       const silent =
         (!held && Boolean(transcript.reacted) && restatesReaction(said)) ||
         (!held && Boolean(transcript.mediaSent) && !said && noCards) ||
+        (!held && Boolean(transcript.repliedHere) && (!said || repeatsLastPost(said)) && noCards) ||
         (Boolean(transcript.reported) && noCards);
       // Its own words: this turn's, with the reply it held back, or that reply alone when this turn adds nothing. A
       // reply held for its wording is the answer when its rewrite writes nothing (a tool call alone, an empty turn, an
