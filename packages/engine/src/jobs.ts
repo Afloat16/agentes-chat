@@ -822,11 +822,15 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
           }
           const reportLater = await deferMentionReport(deps.db, message, allowed);
           if (reportLater) allowed = allowed.filter((id) => id !== reportLater);
-          // Only the agents its settings let it call (ADR 0131 §8), then the brakes on work nobody asked for.
+          // Only the agents its settings let it call (ADR 0131 §8), then the brakes on work nobody asked for. A routine
+          // names only the agents that must act (`wakeAll`): never noise for them, though repeats and caps still hold.
           allowed = await onlyCallable(message, allowed);
           if (allowed.length > 0)
-            allowed = (await brakeWakes({ db: deps.db, pubsub: deps.pubsub, judge: brakeJudge() }, message, allowed))
-              .wake;
+            allowed = (
+              await brakeWakes({ db: deps.db, pubsub: deps.pubsub, judge: brakeJudge() }, message, allowed, {
+                triage: !actingRoutine,
+              })
+            ).wake;
           const res = allowed.length
             ? await dispatchMentions(deps.db, input, { maxHops: deps.maxHops, onlyAgentIds: allowed })
             : { runs: [] };
