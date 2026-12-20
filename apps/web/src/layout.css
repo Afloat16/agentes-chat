@@ -5813,8 +5813,11 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
  * grows down over what is read. A row never skipped (below) is always at its height: `:where` lets that rule win. The
  * message the person is taken to (`highlightMessage`) keeps the place though never drawn: the list lands there before
  * any row around it is drawn, and with no row on screen to hold it, those drawn above would push it away for a frame.
+ * Only a message row is ever skipped: a row of the conversation's own (a call's recap, a recording) is always drawn,
+ * never marked, and keeps the place, or a tall one filling the screen left nothing to hold it while rows above grew.
+ * `.ac-msg` stays in `:where` too: any more weight and this rule would beat the never-skipped rows' `overflow-anchor: auto`.
  */
-:where(.channel__messages[data-anchor-drawn]) [data-message-id]:not([data-sized], [data-message-focus]) {
+:where(.channel__messages[data-anchor-drawn]) :where(.ac-msg)[data-message-id]:not([data-sized], [data-message-focus]) {
   overflow-anchor: none;
 }
 /* A shift held back while a touch scroll runs (`listMover`, chat/anchor.ts): writing scrollTop would stop it. */
