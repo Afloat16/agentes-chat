@@ -6368,6 +6368,8 @@
       },
       "deleteNamed": "Usuń {{target}}",
       "vault_make_password": "Utwórz hasło",
+      "answer_with_plan": "Odpowiedz {{person}} z planem należącym do {{owner}}",
+      "answer_with_plan_routine": "Uruchom rutynę „{{routine}}” dla {{person}} z planem należącym do {{owner}}",
       "pg_query": "Odpytaj {{target}}",
       "request_approval": {
         "merge": "Wykonaj merge {{target}}",
@@ -6397,9 +6399,7 @@
         "pull_request_review_write": "Przejrzyj PR #{{number}} w {{repo}}",
         "actions_run_trigger": "Uruchom {{method}} w {{repo}}",
         "delete_repository": "Usuń repozytorium {{repo}}"
-      },
-      "answer_with_plan": "Odpowiedz {{person}} z planem należącym do {{owner}}",
-      "answer_with_plan_routine": "Uruchom rutynę „{{routine}}” dla {{person}} z planem należącym do {{owner}}"
+      }
     }
   },
   "home": {
@@ -7909,14 +7909,6 @@
       "done": "Gotowe",
       "hidden": "Uruchomienia widzą tylko administratorzy i {{owner}}.",
       "errors": {
-        "captcha_budget_mismatch": "Budżet CAPTCHA zmienił się nieoczekiwanie. Nie pobrano kolejnej opłaty. Próba wymaga przeglądu.",
-        "captcha_cancellation_unsupported": "Ten dostawca CAPTCHA nie może anulować trwającej pracy. Możesz przejąć przeglądarkę.",
-        "captcha_fallback_not_allowed": "Inny dostawca CAPTCHA nie może być użyty dla tej próby.",
-        "captcha_no_fallback": "Żaden dostawca CAPTCHA nie może już rozwiązać tego wyzwania. Przejmij przeglądarkę.",
-        "captcha_provider_unavailable": "Dostawca CAPTCHA jest niedostępny. Przejmij przeglądarkę lub spróbuj ponownie później.",
-        "captcha_reconciliation_required": "Opłata dostawcy CAPTCHA wymaga uzgodnienia przed kolejną próbą.",
-        "captcha_submission_in_flight": "Zgłoszenie do dostawcy CAPTCHA jest nadal sprawdzane. Zaczekaj na wynik zamiast rozpoczynać kolejne.",
-        "invalid_captcha_charge": "Dostawca CAPTCHA zwrócił nieprawidłową opłatę. Próby nie uznano za zaakceptowaną.",
         "budget_exceeded": "Skończył się miesięczny budżet.",
         "too_many_tool_calls": "Przekroczono limit narzędzi w jednym uruchomieniu.",
         "stuck": "Zatrzymano, bo się zawiesiło.",
@@ -7941,6 +7933,14 @@
         "provider_said": "Odpowiedź od {{provider}}: {{detail}}",
         "canceled": "Ktoś zatrzymał zadanie.",
         "interrupted": "Przerwane przez restart serwera.",
+        "captcha_budget_mismatch": "Budżet CAPTCHA zmienił się nieoczekiwanie. Nie pobrano kolejnej opłaty. Próba wymaga przeglądu.",
+        "captcha_cancellation_unsupported": "Ten dostawca CAPTCHA nie może anulować trwającej pracy. Możesz przejąć przeglądarkę.",
+        "captcha_fallback_not_allowed": "Inny dostawca CAPTCHA nie może być użyty dla tej próby.",
+        "captcha_no_fallback": "Żaden dostawca CAPTCHA nie może już rozwiązać tego wyzwania. Przejmij przeglądarkę.",
+        "captcha_provider_unavailable": "Dostawca CAPTCHA jest niedostępny. Przejmij przeglądarkę lub spróbuj ponownie później.",
+        "captcha_reconciliation_required": "Opłata dostawcy CAPTCHA wymaga uzgodnienia przed kolejną próbą.",
+        "captcha_submission_in_flight": "Zgłoszenie do dostawcy CAPTCHA jest nadal sprawdzane. Zaczekaj na wynik zamiast rozpoczynać kolejne.",
+        "invalid_captcha_charge": "Dostawca CAPTCHA zwrócił nieprawidłową opłatę. Próby nie uznano za zaakceptowaną.",
         "missing_credential": "Przestrzeń robocza nie ma klucza {{provider}}.",
         "credential_revoked": "Klucz tego agenta został unieważniony.",
         "credential_unreadable": "Nie da się otworzyć zapisanego klucza API, zwykle dlatego, że sekret serwera zmienił się po jego zapisaniu. Wklej klucz ponownie w Klucze AI.",
@@ -14302,6 +14302,61 @@
   "wiki": {
     "title": "Wiki",
     "subtitle": "Co wie firma, na połączonych stronach.",
+    "gitSync": {
+      "open": "Synchronizacja Git",
+      "title": "Synchronizuj wiki z Git",
+      "description": "Pliki Markdown z tego folderu trafią do wiki. Wszystkie odblokowane strony bez ograniczeń zostaną opublikowane w repozytorium.",
+      "noConnection": "Połącz zespołowe konto Git w sekcji Połączenia, zanim skonfigurujesz synchronizację.",
+      "connection": "Konto Git",
+      "chooseConnection": "Wybierz konto zespołu",
+      "repository": "Repozytorium",
+      "repositoryExample": "Wpisz ścieżkę repozytorium, na przykład acme/handbook.",
+      "enterManually": "Wpisz ścieżkę repozytorium ręcznie",
+      "chooseFromList": "Wybierz z listy repozytoriów",
+      "branch": "Gałąź",
+      "directory": "Katalog",
+      "directoryExample": "Użyj . dla katalogu głównego repozytorium.",
+      "interval": "Automatyczna synchronizacja",
+      "minutes": "Co {{count}} min",
+      "active": "Synchronizacja włączona",
+      "paused": "Synchronizacja wstrzymana",
+      "lastSync": "Ostatnia synchronizacja: {{date}}",
+      "syncFailed": "Ostatnia synchronizacja nie powiodła się. Popraw połączenie lub ustawienia repozytorium i spróbuj ponownie.",
+      "saved": "Zapisano ustawienia synchronizacji.",
+      "finished": "Synchronizacja zakończona. Pobrano {{pulled}}, wysłano {{pushed}}, konflikty {{conflicts}}.",
+      "conflicts": "Do sprawdzenia",
+      "conflictDescription": "Porównaj obie wersje. Pozostałe pliki nadal się synchronizują.",
+      "wikiVersion": "Wersja wiki",
+      "gitVersion": "Wersja repozytorium",
+      "gitDeletedPreview": "Ten plik został usunięty z repozytorium.",
+      "keepWiki": "Zachowaj wersję wiki",
+      "keepGit": "Zachowaj wersję repozytorium",
+      "acceptDeletion": "Przenieś stronę do kosza",
+      "pause": "Wstrzymaj synchronizację",
+      "resume": "Wznów synchronizację",
+      "syncNow": "Synchronizuj teraz",
+      "disconnect": "Odłącz repozytorium",
+      "manual": "Tylko ręcznie",
+      "running": "Trwa synchronizacja",
+      "connect": "Połącz i synchronizuj",
+      "pending": "Do wysłania ({{count}})",
+      "noChanges": "Brak zmian lokalnych",
+      "disconnectHint": "Strony wiki i pliki repozytorium zostaną zachowane. Oczekujące przeglądy konfliktów zostaną usunięte.",
+      "resolution": "Rozwiązanie",
+      "merge": "Połącz i edytuj",
+      "base": "Ostatnia wspólna wersja",
+      "resolve": "Rozwiąż konflikt",
+      "branchError": "Sprawdź nazwę gałęzi i czy taka gałąź istnieje.",
+      "folderError": "Sprawdź nazwy folderów i plików. Ukryte ścieżki są pomijane.",
+      "sizeError": "Limit to 2000 plików, 200 KB na plik i łącznie 20 MB.",
+      "changed": "Strona lub plik uległy zmianie. Sprawdź najnowszą wersję i spróbuj ponownie.",
+      "pushError": "Git odrzucił wysyłanie. Sprawdź uprawnienia do zapisu i ochronę gałęzi, a następnie ponów synchronizację.",
+      "invalidRepository": "Podaj ścieżkę repozytorium na tym serwerze Git.",
+      "invalidMarkdown": "Użyj plików Markdown w formacie UTF-8 bez zawartości binarnej.",
+      "frequency": "Zmień częstotliwość",
+      "chooseVersion": "Wybierz wersję",
+      "finalVersion": "Końcowa treść Markdown"
+    },
     "how": "Jak działa wiki",
     "nav": "Nawigacja wiki",
     "tree": "Strony",
@@ -14892,61 +14947,6 @@
       "saved_message": "zapisano wiadomość",
       "created_from_message": "utworzono z wiadomości",
       "imported": "zaimportowano z „{{source}}”"
-    },
-    "gitSync": {
-      "open": "Synchronizacja Git",
-      "title": "Synchronizuj wiki z Git",
-      "description": "Pliki Markdown z tego folderu trafią do wiki. Wszystkie odblokowane strony bez ograniczeń zostaną opublikowane w repozytorium.",
-      "noConnection": "Połącz zespołowe konto Git w sekcji Połączenia, zanim skonfigurujesz synchronizację.",
-      "connection": "Konto Git",
-      "chooseConnection": "Wybierz konto zespołu",
-      "repository": "Repozytorium",
-      "repositoryExample": "Wpisz ścieżkę repozytorium, na przykład acme/handbook.",
-      "enterManually": "Wpisz ścieżkę repozytorium ręcznie",
-      "chooseFromList": "Wybierz z listy repozytoriów",
-      "branch": "Gałąź",
-      "directory": "Katalog",
-      "directoryExample": "Użyj . dla katalogu głównego repozytorium.",
-      "interval": "Automatyczna synchronizacja",
-      "minutes": "Co {{count}} min",
-      "active": "Synchronizacja włączona",
-      "paused": "Synchronizacja wstrzymana",
-      "lastSync": "Ostatnia synchronizacja: {{date}}",
-      "syncFailed": "Ostatnia synchronizacja nie powiodła się. Popraw połączenie lub ustawienia repozytorium i spróbuj ponownie.",
-      "saved": "Zapisano ustawienia synchronizacji.",
-      "finished": "Synchronizacja zakończona. Pobrano {{pulled}}, wysłano {{pushed}}, konflikty {{conflicts}}.",
-      "conflicts": "Do sprawdzenia",
-      "conflictDescription": "Porównaj obie wersje. Pozostałe pliki nadal się synchronizują.",
-      "keepWiki": "Zachowaj wersję wiki",
-      "keepGit": "Zachowaj wersję repozytorium",
-      "acceptDeletion": "Przenieś stronę do kosza",
-      "pause": "Wstrzymaj synchronizację",
-      "resume": "Wznów synchronizację",
-      "syncNow": "Synchronizuj teraz",
-      "disconnect": "Odłącz repozytorium",
-      "wikiVersion": "Wersja wiki",
-      "gitVersion": "Wersja repozytorium",
-      "gitDeletedPreview": "Ten plik został usunięty z repozytorium.",
-      "manual": "Tylko ręcznie",
-      "running": "Trwa synchronizacja",
-      "connect": "Połącz i synchronizuj",
-      "pending": "Do wysłania ({{count}})",
-      "noChanges": "Brak zmian lokalnych",
-      "disconnectHint": "Strony wiki i pliki repozytorium zostaną zachowane. Oczekujące przeglądy konfliktów zostaną usunięte.",
-      "resolution": "Rozwiązanie",
-      "merge": "Połącz i edytuj",
-      "base": "Ostatnia wspólna wersja",
-      "resolve": "Rozwiąż konflikt",
-      "branchError": "Sprawdź nazwę gałęzi i czy taka gałąź istnieje.",
-      "folderError": "Sprawdź nazwy folderów i plików. Ukryte ścieżki są pomijane.",
-      "sizeError": "Limit to 2000 plików, 200 KB na plik i łącznie 20 MB.",
-      "changed": "Strona lub plik uległy zmianie. Sprawdź najnowszą wersję i spróbuj ponownie.",
-      "pushError": "Git odrzucił wysyłanie. Sprawdź uprawnienia do zapisu i ochronę gałęzi, a następnie ponów synchronizację.",
-      "invalidRepository": "Podaj ścieżkę repozytorium na tym serwerze Git.",
-      "invalidMarkdown": "Użyj plików Markdown w formacie UTF-8 bez zawartości binarnej.",
-      "frequency": "Zmień częstotliwość",
-      "chooseVersion": "Wybierz wersję",
-      "finalVersion": "Końcowa treść Markdown"
     }
   },
   "run": {
@@ -21346,6 +21346,7 @@
       "access": "Agenci i dostęp",
       "connectors": "Aplikacje",
       "skills": "Umiejętności",
+      "captcha": "Odzyskiwanie wyzwań",
       "storage": "Miejsce na dane",
       "computers": "Komputery",
       "devices": "Urządzenia",
@@ -21361,8 +21362,12 @@
       "about": "O agentes.chat",
       "generalPersonal": "O tobie",
       "keysPersonal": "AI i aplikacje",
-      "membersPersonal": "Osoby",
-      "captcha": "Odzyskiwanie wyzwań"
+      "membersPersonal": "Osoby"
+    },
+    "captcha": {
+      "enabled": "Automatyczne rozwiązywanie CAPTCHA",
+      "disclosureText": "Próby mogą udostępniać adres URL strony, publiczny klucz weryfikacji witryny i działanie weryfikacyjne. W razie potrzeby udostępniany jest także user agent zwrócony przez dostawcę. Dane logowania i odpowiedzi dostawcy nigdy nie są tu widoczne.",
+      "saveFailed": "Nie udało się zapisać automatycznej weryfikacji. Spróbuj ponownie."
     },
     "advanced": "Zaawansowane",
     "tab": {
@@ -21382,6 +21387,7 @@
       "access": "Z czego może korzystać każdy agent: jeden poziom na aplikację.",
       "connectors": "Aplikacje i serwery MCP, podłączone dla zespołu albo tylko dla ciebie.",
       "skills": "Instrukcje, które agenci otwierają, gdy ich potrzebują.",
+      "captcha": "Automatyczne odzyskiwanie weryfikacji przeglądarki w witrynach HTTPS, miesięczny limit i udostępniane dane.",
       "storage": "Gdzie są przechowywane pliki przestrzeni roboczej.",
       "usage": "Konta AI przestrzeni roboczej oraz ile zużywa każda osoba i każdy agent.",
       "audit": "Co agenci zrobili poza rozmową i co zmienili ludzie.",
@@ -21397,8 +21403,7 @@
       "usagePersonal": "Ile AI używają twoi agenci, i twój plan.",
       "connectorsPersonal": "Twoje aplikacje i serwery MCP, połączone raz dla twoich agentów.",
       "membersPersonal": "Kto jest tu z tobą.",
-      "rolesPersonal": "Co może robić każda osoba tutaj. Właściciel może wszystko.",
-      "captcha": "Automatyczne odzyskiwanie weryfikacji przeglądarki w witrynach HTTPS, miesięczny limit i udostępniane dane."
+      "rolesPersonal": "Co może robić każda osoba tutaj. Właściciel może wszystko."
     },
     "about": {
       "basedOn": "Oparte na <site>agentes.chat</site> od AGENTESCHAT, LLC",
@@ -21743,11 +21748,6 @@
         "jev": "Agenci wysyłają naklejki sami tylko z Jev.",
         "jevLink": "Skonfiguruj Jev"
       }
-    },
-    "captcha": {
-      "enabled": "Automatyczne rozwiązywanie CAPTCHA",
-      "disclosureText": "Próby mogą udostępniać adres URL strony, publiczny klucz weryfikacji witryny i działanie weryfikacyjne. W razie potrzeby udostępniany jest także user agent zwrócony przez dostawcę. Dane logowania i odpowiedzi dostawcy nigdy nie są tu widoczne.",
-      "saveFailed": "Nie udało się zapisać automatycznej weryfikacji. Spróbuj ponownie."
     }
   },
   "personalMode": {
@@ -22772,6 +22772,7 @@
         "settingCommitLine": "Dostosowano linię agentów w commitach",
         "sendingFeedback": "Poproszono o wysłanie opinii",
         "offeringFeedback": "Zaproponowano zgłoszenie problemu",
+        "offeringContact": "Zaproponował Kontakt",
         "deletingRoutine": "Usunięto rutynę",
         "runningRoutine": "Uruchomiono rutynę teraz",
         "proposingTeam": "Zaproponowano zespół",
@@ -22901,6 +22902,7 @@
       "settingCommitLine": "dostosowywanie linii agentów w commitach",
       "sendingFeedback": "przygotowywanie opinii",
       "offeringFeedback": "przygotowywanie zgłoszenia",
+      "offeringContact": "proponuje Kontakt",
       "deletingRoutine": "usuwanie rutyny",
       "runningRoutine": "uruchamianie rutyny teraz",
       "proposingTeam": "proponowanie zespołu",
@@ -23601,6 +23603,10 @@
       "label": "Poproś o pomoc w przeglądarce",
       "description": "Prosi człowieka o zrobienie czegoś na stronie (np. zalogowanie się) i czeka, aż skończy."
     },
+    "browser_solve": {
+      "label": "Automatyczna weryfikacja",
+      "description": "Sprawdza odpowiedź na stronie docelowej. Rozwiązane CAPTCHA od dostawcy nie oznacza akceptacji."
+    },
     "browser_close": {
       "label": "Zamknij przeglądarkę",
       "description": "Zamyka przeglądarkę agenta. Logowania zostają zapisane."
@@ -23608,10 +23614,6 @@
     "browser_profile": {
       "label": "Zmień profil przeglądarki",
       "description": "Przełącza między własną przeglądarką agenta a współdzielonymi profilami, których może używać."
-    },
-    "browser_solve": {
-      "label": "Automatyczna weryfikacja",
-      "description": "Sprawdza odpowiedź na stronie docelowej. Rozwiązane CAPTCHA od dostawcy nie oznacza akceptacji."
     },
     "desktop_ask_person": {
       "label": "Poproś o pomoc na pulpicie",
@@ -24003,6 +24005,9 @@
       "title": "W przeglądarce",
       "live": "Na żywo",
       "takeover": "Przejmij",
+      "captchaPending": "Automatyczna weryfikacja w toku",
+      "captchaCancelFailed": "Nie udało się anulować automatycznej weryfikacji.",
+      "captchaCancelRefused": "Dostawca nie anulował tej próby. Możesz przejąć przeglądarkę.",
       "stop": "Zatrzymaj",
       "stopAsk": "Zatrzymać agenta {{name}}?",
       "stopAsk_female": "Zatrzymać agentkę {{name}}?",
@@ -24030,15 +24035,12 @@
         "browser_make_password": "Utworzono hasło",
         "browser_wait": "Czekano na stronę",
         "browser_screenshot": "Zrobiono zrzut ekranu",
+        "browser_solve": "Automatyczna weryfikacja",
         "browser_ask_person": "Poproszono o pomoc",
         "browser_close": "Zamknięto przeglądarkę",
         "browser_profile": "Przełączono na profil {{detail}}",
-        "other": "Użyto przeglądarki",
-        "browser_solve": "Automatyczna weryfikacja"
-      },
-      "captchaPending": "Automatyczna weryfikacja w toku",
-      "captchaCancelFailed": "Nie udało się anulować automatycznej weryfikacji.",
-      "captchaCancelRefused": "Dostawca nie anulował tej próby. Możesz przejąć przeglądarkę."
+        "other": "Użyto przeglądarki"
+      }
     }
   },
   "standing": {
@@ -26196,7 +26198,8 @@
   },
   "supportChat": {
     "open": "Skontaktuj się z nami",
-    "failed": "Czat się nie otworzył"
+    "failed": "Czat się nie otworzył",
+    "offer": "Ktoś z zespołu wsparcia może w tym pomóc"
   },
   "help": {
     "title": "Pomoc",

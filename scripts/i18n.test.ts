@@ -6,15 +6,24 @@ import { outdatedKeys, SURFACES } from "./i18n";
 
 /**
  * These speak of writing to us and send nobody to a support channel: a sent report shows the code to quote when
- * writing about it. And Contact us, which opens the support chat itself, where a server has one. By surface and key.
+ * writing about it. And Contact us, which opens the support chat itself, where a server has one, with an agent's offer
+ * of it. By surface and key.
  */
 const WRITTEN_TO: Record<string, string[]> = {
-  app: ["problemReport.sentText", "problemReport.sentTextReply", "supportChat.open", "limits.members.fullTeam"],
+  app: [
+    "problemReport.sentText",
+    "problemReport.sentTextReply",
+    "supportChat.open",
+    "supportChat.offer",
+    "limits.members.fullTeam",
+    "chat.work.step.offeringContact",
+    "chat.activity.offeringContact",
+  ],
   desktop: ["report.sentText", "report.sentTextReply", "menu.contactUs"],
 };
 
 describe("what the apps say", () => {
-  test("no surface sends people to write in: there is no support channel to write to", () => {
+  test("only the support chat's words send people to write in", () => {
     const writeIn =
       /\bsend us\b|contact us|write to us|let us know|reach out|our support|support team|pra gente|fale com a gente|nos avise|entre em contato|contate o suporte/i;
     const said = Object.entries(SURFACES).flatMap(([surface, s]) =>

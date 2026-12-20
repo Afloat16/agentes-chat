@@ -5949,6 +5949,8 @@
       },
       "deleteNamed": "{{target}} verwijderen",
       "vault_make_password": "Een wachtwoord maken",
+      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}",
+      "answer_with_plan_routine": "Routine “{{routine}}” voor {{person}} uitvoeren met het abonnement van {{owner}}",
       "pg_query": "{{target}} bevragen",
       "request_approval": {
         "merge": "{{target}} mergen",
@@ -5978,9 +5980,7 @@
         "pull_request_review_write": "PR #{{number}} in {{repo}} beoordelen",
         "actions_run_trigger": "{{method}} in {{repo}} uitvoeren",
         "delete_repository": "Repository {{repo}} verwijderen"
-      },
-      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}",
-      "answer_with_plan_routine": "Routine “{{routine}}” voor {{person}} uitvoeren met het abonnement van {{owner}}"
+      }
     }
   },
   "home": {
@@ -7370,14 +7370,6 @@
       "done": "Klaar",
       "hidden": "Alleen beheerders en {{owner}} zien de runs.",
       "errors": {
-        "captcha_budget_mismatch": "Het CAPTCHA-budget is onverwacht gewijzigd. Er is geen verdere kost gemaakt. De poging moet worden beoordeeld.",
-        "captcha_cancellation_unsupported": "Deze CAPTCHA-provider kan zijn lopende werk niet annuleren. Je kunt de browser overnemen.",
-        "captcha_fallback_not_allowed": "De andere CAPTCHA-provider mag niet voor deze poging worden gebruikt.",
-        "captcha_no_fallback": "Geen CAPTCHA-provider kan deze uitdaging meer oplossen. Neem de browser over.",
-        "captcha_provider_unavailable": "De CAPTCHA-provider is niet beschikbaar. Neem de browser over of probeer het later nog eens.",
-        "captcha_reconciliation_required": "De kosten van de CAPTCHA-provider moeten worden afgestemd voor een volgende poging.",
-        "captcha_submission_in_flight": "De inzending bij de CAPTCHA-provider wordt nog gecontroleerd. Wacht op het resultaat in plaats van er nog een te starten.",
-        "invalid_captcha_charge": "De CAPTCHA-provider gaf een ongeldige kost terug. De poging werd niet als geaccepteerd behandeld.",
         "budget_exceeded": "Het maandbudget is op.",
         "too_many_tool_calls": "Over de toollimiet voor één run gegaan.",
         "stuck": "Gestopt omdat hij vastliep.",
@@ -7402,6 +7394,14 @@
         "provider_said": "Het antwoord van {{provider}}: {{detail}}",
         "canceled": "Iemand heeft de taak gestopt.",
         "interrupted": "Onderbroken door een herstart van de server.",
+        "captcha_budget_mismatch": "Het CAPTCHA-budget is onverwacht gewijzigd. Er is geen verdere kost gemaakt. De poging moet worden beoordeeld.",
+        "captcha_cancellation_unsupported": "Deze CAPTCHA-provider kan zijn lopende werk niet annuleren. Je kunt de browser overnemen.",
+        "captcha_fallback_not_allowed": "De andere CAPTCHA-provider mag niet voor deze poging worden gebruikt.",
+        "captcha_no_fallback": "Geen CAPTCHA-provider kan deze uitdaging meer oplossen. Neem de browser over.",
+        "captcha_provider_unavailable": "De CAPTCHA-provider is niet beschikbaar. Neem de browser over of probeer het later nog eens.",
+        "captcha_reconciliation_required": "De kosten van de CAPTCHA-provider moeten worden afgestemd voor een volgende poging.",
+        "captcha_submission_in_flight": "De inzending bij de CAPTCHA-provider wordt nog gecontroleerd. Wacht op het resultaat in plaats van er nog een te starten.",
+        "invalid_captcha_charge": "De CAPTCHA-provider gaf een ongeldige kost terug. De poging werd niet als geaccepteerd behandeld.",
         "missing_credential": "De werkruimte heeft geen sleutel voor {{provider}}.",
         "credential_revoked": "De sleutel van deze agent is ingetrokken.",
         "credential_unreadable": "De opgeslagen API-sleutel kan niet worden geopend, meestal omdat het geheim van de server is gewijzigd nadat de sleutel was opgeslagen. Plak de sleutel opnieuw bij AI-sleutels.",
@@ -13422,6 +13422,61 @@
   "wiki": {
     "title": "Wiki",
     "subtitle": "Wat het bedrijf weet, in gekoppelde pagina's.",
+    "gitSync": {
+      "open": "Git-synchronisatie",
+      "title": "Wiki synchroniseren met Git",
+      "description": "Markdown-bestanden in deze map komen in de wiki. Alle ontgrendelde pagina’s zonder beperkingen worden in de repository gepubliceerd.",
+      "noConnection": "Koppel eerst een Git-teamaccount bij Verbindingen.",
+      "connection": "Git-account",
+      "chooseConnection": "Kies een teamaccount",
+      "repository": "Opslagplaats",
+      "repositoryExample": "Voer het repositorypad in, bijvoorbeeld acme/handboek.",
+      "enterManually": "Repositorypad handmatig invoeren",
+      "chooseFromList": "Kiezen uit de repositorylijst",
+      "branch": "Tak",
+      "directory": "Map",
+      "directoryExample": "Gebruik . voor de hoofdmap van de repository.",
+      "interval": "Automatische synchronisatie",
+      "minutes": "Elke {{count}} min",
+      "active": "Synchronisatie aan",
+      "paused": "Synchronisatie gepauzeerd",
+      "lastSync": "Laatst gesynchroniseerd: {{date}}",
+      "syncFailed": "De laatste synchronisatie is mislukt. Herstel de verbinding of repositoryinstellingen en probeer het opnieuw.",
+      "saved": "Synchronisatie-instellingen opgeslagen.",
+      "finished": "Synchronisatie klaar. Opgehaald {{pulled}}, verzonden {{pushed}}, conflicten {{conflicts}}.",
+      "conflicts": "Controleren",
+      "conflictDescription": "Vergelijk beide versies. Andere bestanden blijven synchroniseren.",
+      "wikiVersion": "Wiki-versie",
+      "gitVersion": "Repositoryversie",
+      "gitDeletedPreview": "Dit bestand is uit de repository verwijderd.",
+      "keepWiki": "Wiki-versie behouden",
+      "keepGit": "Repositoryversie behouden",
+      "acceptDeletion": "Pagina naar prullenbak verplaatsen",
+      "pause": "Pauzeren",
+      "resume": "Hervatten",
+      "syncNow": "Nu synchroniseren",
+      "disconnect": "Repository loskoppelen",
+      "manual": "Alleen handmatig",
+      "running": "Bezig met synchroniseren",
+      "connect": "Verbinden en synchroniseren",
+      "pending": "Klaar om te verzenden ({{count}})",
+      "noChanges": "Geen lokale wijzigingen",
+      "disconnectHint": "De wikipagina’s en bestanden in de repository blijven behouden. Openstaande conflictbeoordelingen worden verwijderd.",
+      "resolution": "Oplossing",
+      "merge": "Samenvoegen en bewerken",
+      "base": "Laatste gedeelde versie",
+      "resolve": "Conflict oplossen",
+      "branchError": "Controleer de naam van de branch en of deze bestaat.",
+      "folderError": "Controleer de bestands- en mapnamen. Verborgen paden worden uitgesloten.",
+      "sizeError": "Maximaal 2.000 bestanden van elk 200 KB en in totaal 20 MB.",
+      "changed": "De pagina of het bestand is gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.",
+      "pushError": "Git heeft de push geweigerd. Controleer de schrijfrechten en branchbeveiliging en synchroniseer opnieuw.",
+      "invalidRepository": "Voer een repositorypad op deze Git-server in.",
+      "invalidMarkdown": "Gebruik UTF-8-Markdown-bestanden zonder binaire inhoud.",
+      "frequency": "Frequentie wijzigen",
+      "chooseVersion": "Kies een versie",
+      "finalVersion": "Definitieve Markdown-tekst"
+    },
     "how": "Hoe de wiki werkt",
     "nav": "Wikinavigatie",
     "tree": "Pagina's",
@@ -13918,61 +13973,6 @@
       "saved_message": "sloeg een bericht op",
       "created_from_message": "gemaakt uit een bericht",
       "imported": "geïmporteerd uit \"{{source}}\""
-    },
-    "gitSync": {
-      "open": "Git-synchronisatie",
-      "title": "Wiki synchroniseren met Git",
-      "description": "Markdown-bestanden in deze map komen in de wiki. Alle ontgrendelde pagina’s zonder beperkingen worden in de repository gepubliceerd.",
-      "noConnection": "Koppel eerst een Git-teamaccount bij Verbindingen.",
-      "connection": "Git-account",
-      "chooseConnection": "Kies een teamaccount",
-      "repository": "Opslagplaats",
-      "repositoryExample": "Voer het repositorypad in, bijvoorbeeld acme/handboek.",
-      "enterManually": "Repositorypad handmatig invoeren",
-      "chooseFromList": "Kiezen uit de repositorylijst",
-      "branch": "Tak",
-      "directory": "Map",
-      "directoryExample": "Gebruik . voor de hoofdmap van de repository.",
-      "interval": "Automatische synchronisatie",
-      "minutes": "Elke {{count}} min",
-      "active": "Synchronisatie aan",
-      "paused": "Synchronisatie gepauzeerd",
-      "lastSync": "Laatst gesynchroniseerd: {{date}}",
-      "syncFailed": "De laatste synchronisatie is mislukt. Herstel de verbinding of repositoryinstellingen en probeer het opnieuw.",
-      "saved": "Synchronisatie-instellingen opgeslagen.",
-      "finished": "Synchronisatie klaar. Opgehaald {{pulled}}, verzonden {{pushed}}, conflicten {{conflicts}}.",
-      "conflicts": "Controleren",
-      "conflictDescription": "Vergelijk beide versies. Andere bestanden blijven synchroniseren.",
-      "keepWiki": "Wiki-versie behouden",
-      "keepGit": "Repositoryversie behouden",
-      "acceptDeletion": "Pagina naar prullenbak verplaatsen",
-      "pause": "Pauzeren",
-      "resume": "Hervatten",
-      "syncNow": "Nu synchroniseren",
-      "disconnect": "Repository loskoppelen",
-      "wikiVersion": "Wiki-versie",
-      "gitVersion": "Repositoryversie",
-      "gitDeletedPreview": "Dit bestand is uit de repository verwijderd.",
-      "manual": "Alleen handmatig",
-      "running": "Bezig met synchroniseren",
-      "connect": "Verbinden en synchroniseren",
-      "pending": "Klaar om te verzenden ({{count}})",
-      "noChanges": "Geen lokale wijzigingen",
-      "disconnectHint": "De wikipagina’s en bestanden in de repository blijven behouden. Openstaande conflictbeoordelingen worden verwijderd.",
-      "resolution": "Oplossing",
-      "merge": "Samenvoegen en bewerken",
-      "base": "Laatste gedeelde versie",
-      "resolve": "Conflict oplossen",
-      "branchError": "Controleer de naam van de branch en of deze bestaat.",
-      "folderError": "Controleer de bestands- en mapnamen. Verborgen paden worden uitgesloten.",
-      "sizeError": "Maximaal 2.000 bestanden van elk 200 KB en in totaal 20 MB.",
-      "changed": "De pagina of het bestand is gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.",
-      "pushError": "Git heeft de push geweigerd. Controleer de schrijfrechten en branchbeveiliging en synchroniseer opnieuw.",
-      "invalidRepository": "Voer een repositorypad op deze Git-server in.",
-      "invalidMarkdown": "Gebruik UTF-8-Markdown-bestanden zonder binaire inhoud.",
-      "frequency": "Frequentie wijzigen",
-      "chooseVersion": "Kies een versie",
-      "finalVersion": "Definitieve Markdown-tekst"
     }
   },
   "run": {
@@ -20140,6 +20140,7 @@
       "access": "Agents en toegang",
       "connectors": "Apps",
       "skills": "Skills",
+      "captcha": "Herstel van uitdagingen",
       "storage": "Opslag",
       "computers": "Computers",
       "devices": "Apparaten",
@@ -20155,8 +20156,12 @@
       "about": "Over agentes.chat",
       "generalPersonal": "Over jou",
       "keysPersonal": "AI en apps",
-      "membersPersonal": "Mensen",
-      "captcha": "Herstel van uitdagingen"
+      "membersPersonal": "Mensen"
+    },
+    "captcha": {
+      "enabled": "CAPTCHA automatisch oplossen",
+      "disclosureText": "Pogingen kunnen de pagina-URL, de openbare verificatiesleutel van de site en de verificatieactie delen. Indien nodig delen ze ook de door de provider geretourneerde user agent. Inloggegevens en antwoorden van de provider verschijnen hier nooit.",
+      "saveFailed": "Automatische verificatie opslaan is niet gelukt. Probeer opnieuw."
     },
     "advanced": "Geavanceerd",
     "tab": {
@@ -20176,6 +20181,7 @@
       "access": "Wat elke agent kan gebruiken: één niveau per app.",
       "connectors": "Apps en MCP-servers, gekoppeld voor het team of alleen voor jou.",
       "skills": "Instructies die agents openen als ze ze nodig hebben.",
+      "captcha": "Automatisch herstel van browserverificaties op HTTPS-sites, maandelijkse toewijzing en gedeelde gegevens.",
       "storage": "Waar de bestanden van de werkruimte staan.",
       "usage": "De AI-accounts van de werkruimte, en hoeveel elke persoon en elke agent gebruikt.",
       "audit": "Wat agents buiten het gesprek deden en wat mensen veranderden.",
@@ -20191,8 +20197,7 @@
       "usagePersonal": "Hoeveel AI je agents gebruiken, en je abonnement.",
       "connectorsPersonal": "Je apps en MCP-servers, één keer verbonden voor je agents.",
       "membersPersonal": "Wie hier met je is.",
-      "rolesPersonal": "Wat ieder hier kan doen. Eigenaren kunnen alles.",
-      "captcha": "Automatisch herstel van browserverificaties op HTTPS-sites, maandelijkse toewijzing en gedeelde gegevens."
+      "rolesPersonal": "Wat ieder hier kan doen. Eigenaren kunnen alles."
     },
     "about": {
       "basedOn": "Gebaseerd op <site>agentes.chat</site> van AGENTESCHAT, LLC",
@@ -20523,11 +20528,6 @@
         "jev": "Agents sturen alleen zelf stickers met Jev.",
         "jevLink": "Jev instellen"
       }
-    },
-    "captcha": {
-      "enabled": "CAPTCHA automatisch oplossen",
-      "disclosureText": "Pogingen kunnen de pagina-URL, de openbare verificatiesleutel van de site en de verificatieactie delen. Indien nodig delen ze ook de door de provider geretourneerde user agent. Inloggegevens en antwoorden van de provider verschijnen hier nooit.",
-      "saveFailed": "Automatische verificatie opslaan is niet gelukt. Probeer opnieuw."
     }
   },
   "personalMode": {
@@ -21507,6 +21507,7 @@
         "settingCommitLine": "De regel van de agents in commits aangepast",
         "sendingFeedback": "Gevraagd om feedback te versturen",
         "offeringFeedback": "Aangeboden om een probleem te melden",
+        "offeringContact": "Bood Contact aan",
         "deletingRoutine": "Een routine verwijderd",
         "runningRoutine": "Een routine nu uitgevoerd",
         "proposingTeam": "Een team voorgesteld",
@@ -21636,6 +21637,7 @@
       "settingCommitLine": "aan het aanpassen van de regel van de agents in commits",
       "sendingFeedback": "feedback aan het voorbereiden",
       "offeringFeedback": "een melding aan het voorbereiden",
+      "offeringContact": "biedt Contact aan",
       "deletingRoutine": "een routine aan het verwijderen",
       "runningRoutine": "een routine nu aan het uitvoeren",
       "proposingTeam": "een team aan het voorstellen",
@@ -22328,6 +22330,10 @@
       "label": "Om hulp vragen in de browser",
       "description": "Vraagt een mens iets te doen op de pagina (zoals inloggen) en wacht tot die klaar is."
     },
+    "browser_solve": {
+      "label": "Automatische verificatie",
+      "description": "Controleert het antwoord op de doelpagina. Een opgeloste CAPTCHA van de provider is geen acceptatie."
+    },
     "browser_close": {
       "label": "Browser sluiten",
       "description": "Sluit de browser van de agent. Logins blijven bewaard."
@@ -22335,10 +22341,6 @@
     "browser_profile": {
       "label": "Browserprofiel wisselen",
       "description": "Wisselt tussen de eigen browser van de agent en de gedeelde profielen die hij mag gebruiken."
-    },
-    "browser_solve": {
-      "label": "Automatische verificatie",
-      "description": "Controleert het antwoord op de doelpagina. Een opgeloste CAPTCHA van de provider is geen acceptatie."
     },
     "desktop_ask_person": {
       "label": "Om hulp vragen op het bureaublad",
@@ -22722,6 +22724,9 @@
       "title": "In de browser",
       "live": "Live",
       "takeover": "Overnemen",
+      "captchaPending": "Automatische verificatie bezig",
+      "captchaCancelFailed": "Automatische verificatie annuleren is niet gelukt.",
+      "captchaCancelRefused": "De provider heeft deze poging niet geannuleerd. Je kunt de browser overnemen.",
       "stop": "Stoppen",
       "stopAsk": "{{name}} stoppen?",
       "stopAsk_female": "{{name}} stoppen?",
@@ -22749,15 +22754,12 @@
         "browser_make_password": "Een wachtwoord gemaakt",
         "browser_wait": "Op de pagina gewacht",
         "browser_screenshot": "Een screenshot gemaakt",
+        "browser_solve": "Automatische verificatie",
         "browser_ask_person": "Om hulp gevraagd",
         "browser_close": "De browser gesloten",
         "browser_profile": "Overgeschakeld naar het profiel {{detail}}",
-        "other": "De browser gebruikt",
-        "browser_solve": "Automatische verificatie"
-      },
-      "captchaPending": "Automatische verificatie bezig",
-      "captchaCancelFailed": "Automatische verificatie annuleren is niet gelukt.",
-      "captchaCancelRefused": "De provider heeft deze poging niet geannuleerd. Je kunt de browser overnemen."
+        "other": "De browser gebruikt"
+      }
     }
   },
   "standing": {
@@ -24861,7 +24863,8 @@
   },
   "supportChat": {
     "open": "Contact opnemen",
-    "failed": "De chat ging niet open"
+    "failed": "De chat ging niet open",
+    "offer": "Iemand van het supportteam kan je hiermee helpen"
   },
   "help": {
     "title": "Hulp",

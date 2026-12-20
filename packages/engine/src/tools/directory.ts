@@ -448,6 +448,7 @@ export const RARE_TOOLS: ReadonlySet<string> = new Set([
   "read_call_transcript",
   "send_feedback",
   "offer_feedback",
+  "offer_contact_us",
 ]);
 const RARE_GROUP = "more";
 

@@ -5733,6 +5733,8 @@
       },
       "deleteNamed": "Hapus {{target}}",
       "vault_make_password": "Buat kata sandi",
+      "answer_with_plan": "Menjawab {{person}} dengan paket milik {{owner}}",
+      "answer_with_plan_routine": "Menjalankan rutinitas “{{routine}}” untuk {{person}} dengan paket milik {{owner}}",
       "pg_query": "Kueri {{target}}",
       "request_approval": {
         "merge": "Lakukan merge {{target}}",
@@ -5762,9 +5764,7 @@
         "pull_request_review_write": "Tinjau PR #{{number}} di {{repo}}",
         "actions_run_trigger": "Jalankan {{method}} di {{repo}}",
         "delete_repository": "Hapus repositori {{repo}}"
-      },
-      "answer_with_plan": "Menjawab {{person}} dengan paket milik {{owner}}",
-      "answer_with_plan_routine": "Menjalankan rutinitas “{{routine}}” untuk {{person}} dengan paket milik {{owner}}"
+      }
     }
   },
   "home": {
@@ -7063,14 +7063,6 @@
       "done": "Selesai",
       "hidden": "Hanya admin dan {{owner}} yang melihat proses.",
       "errors": {
-        "captcha_budget_mismatch": "Anggaran CAPTCHA berubah secara tak terduga. Tidak ada biaya lebih lanjut. Percobaan ini perlu ditinjau.",
-        "captcha_cancellation_unsupported": "Penyedia CAPTCHA ini tidak dapat membatalkan pekerjaan yang sedang berjalan. Kamu dapat mengambil alih browser.",
-        "captcha_fallback_not_allowed": "Penyedia CAPTCHA lain tidak dapat digunakan untuk percobaan ini.",
-        "captcha_no_fallback": "Tidak ada penyedia CAPTCHA yang dapat menyelesaikan tantangan ini. Ambil alih browser.",
-        "captcha_provider_unavailable": "Penyedia CAPTCHA tidak tersedia. Ambil alih browser atau coba lagi nanti.",
-        "captcha_reconciliation_required": "Biaya penyedia CAPTCHA harus direkonsiliasi sebelum percobaan lain.",
-        "captcha_submission_in_flight": "Pengiriman ke penyedia CAPTCHA masih diperiksa. Tunggu hasilnya daripada memulai pengiriman lain.",
-        "invalid_captcha_charge": "Penyedia CAPTCHA mengembalikan biaya yang tidak valid. Percobaan ini tidak dianggap diterima.",
         "budget_exceeded": "Anggaran bulanan sudah habis.",
         "too_many_tool_calls": "Melewati batas alat untuk satu proses.",
         "stuck": "Berhenti karena macet.",
@@ -7095,6 +7087,14 @@
         "provider_said": "Jawaban dari {{provider}}: {{detail}}",
         "canceled": "Seseorang menghentikan tugas.",
         "interrupted": "Terputus karena server dimulai ulang.",
+        "captcha_budget_mismatch": "Anggaran CAPTCHA berubah secara tak terduga. Tidak ada biaya lebih lanjut. Percobaan ini perlu ditinjau.",
+        "captcha_cancellation_unsupported": "Penyedia CAPTCHA ini tidak dapat membatalkan pekerjaan yang sedang berjalan. Kamu dapat mengambil alih browser.",
+        "captcha_fallback_not_allowed": "Penyedia CAPTCHA lain tidak dapat digunakan untuk percobaan ini.",
+        "captcha_no_fallback": "Tidak ada penyedia CAPTCHA yang dapat menyelesaikan tantangan ini. Ambil alih browser.",
+        "captcha_provider_unavailable": "Penyedia CAPTCHA tidak tersedia. Ambil alih browser atau coba lagi nanti.",
+        "captcha_reconciliation_required": "Biaya penyedia CAPTCHA harus direkonsiliasi sebelum percobaan lain.",
+        "captcha_submission_in_flight": "Pengiriman ke penyedia CAPTCHA masih diperiksa. Tunggu hasilnya daripada memulai pengiriman lain.",
+        "invalid_captcha_charge": "Penyedia CAPTCHA mengembalikan biaya yang tidak valid. Percobaan ini tidak dianggap diterima.",
         "missing_credential": "Ruang kerja tidak punya kunci {{provider}}.",
         "credential_revoked": "Kunci agen ini sudah dicabut.",
         "credential_unreadable": "Kunci API yang disimpan tidak bisa dibuka, biasanya karena rahasia server berubah setelah kunci itu disimpan. Tempel lagi kuncinya di Kunci AI.",
@@ -12895,6 +12895,61 @@
   "wiki": {
     "title": "Wiki",
     "subtitle": "Yang diketahui perusahaan, dalam halaman yang saling terhubung.",
+    "gitSync": {
+      "open": "Sinkronisasi Git",
+      "title": "Sinkronkan wiki dengan Git",
+      "description": "File Markdown dalam folder ini akan masuk ke wiki. Semua halaman yang tidak dibatasi dan tidak terkunci akan dipublikasikan ke repositori.",
+      "noConnection": "Hubungkan akun Git tim di Konektor sebelum mengatur sinkronisasi.",
+      "connection": "Akun Git",
+      "chooseConnection": "Pilih akun tim",
+      "repository": "Repositori",
+      "repositoryExample": "Masukkan jalur repositori, misalnya acme/handbook.",
+      "enterManually": "Masukkan jalur repositori secara manual",
+      "chooseFromList": "Pilih dari daftar repositori",
+      "branch": "Cabang",
+      "directory": "Direktori",
+      "directoryExample": "Gunakan . untuk direktori utama repositori.",
+      "interval": "Sinkronisasi otomatis",
+      "minutes": "Setiap {{count}} menit",
+      "active": "Sinkronisasi aktif",
+      "paused": "Sinkronisasi dijeda",
+      "lastSync": "Sinkronisasi terakhir: {{date}}",
+      "syncFailed": "Sinkronisasi terakhir gagal. Perbaiki koneksi atau pengaturan repositori lalu coba lagi.",
+      "saved": "Pengaturan sinkronisasi disimpan.",
+      "finished": "Sinkronisasi selesai. Diambil {{pulled}}, dikirim {{pushed}}, konflik {{conflicts}}.",
+      "conflicts": "Perlu ditinjau",
+      "conflictDescription": "Bandingkan kedua versi. File lain tetap disinkronkan.",
+      "wikiVersion": "Versi wiki",
+      "gitVersion": "Versi repositori",
+      "gitDeletedPreview": "File ini dihapus dari repositori.",
+      "keepWiki": "Pertahankan versi wiki",
+      "keepGit": "Pertahankan versi repositori",
+      "acceptDeletion": "Pindahkan halaman ke sampah",
+      "pause": "Jeda sinkronisasi",
+      "resume": "Lanjutkan sinkronisasi",
+      "syncNow": "Sinkronkan sekarang",
+      "disconnect": "Putuskan repositori",
+      "manual": "Hanya manual",
+      "running": "Menyinkronkan",
+      "connect": "Hubungkan dan sinkronkan",
+      "pending": "Siap dikirim ({{count}})",
+      "noChanges": "Tidak ada perubahan lokal",
+      "disconnectHint": "Halaman wiki dan file repositori akan tetap ada. Tinjauan konflik yang tertunda akan dihapus.",
+      "resolution": "Penyelesaian",
+      "merge": "Gabungkan dan edit",
+      "base": "Versi sama terakhir",
+      "resolve": "Selesaikan konflik",
+      "branchError": "Periksa nama cabang dan pastikan cabang itu ada.",
+      "folderError": "Periksa nama folder dan file. Jalur tersembunyi dikecualikan.",
+      "sizeError": "Batasnya 2.000 file, 200 KB per file dan 20 MB secara keseluruhan.",
+      "changed": "Halaman atau file berubah. Tinjau versi terbaru dan coba lagi.",
+      "pushError": "Git menolak pengiriman. Periksa izin tulis dan perlindungan cabang, lalu sinkronkan lagi.",
+      "invalidRepository": "Masukkan jalur repositori di server Git ini.",
+      "invalidMarkdown": "Gunakan file Markdown UTF-8 tanpa konten biner.",
+      "frequency": "Ubah frekuensi",
+      "chooseVersion": "Pilih versi",
+      "finalVersion": "Teks Markdown akhir"
+    },
     "how": "Cara kerja wiki",
     "nav": "Navigasi wiki",
     "tree": "Halaman",
@@ -13344,61 +13399,6 @@
       "saved_message": "menyimpan pesan",
       "created_from_message": "dibuat dari pesan",
       "imported": "diimpor dari \"{{source}}\""
-    },
-    "gitSync": {
-      "open": "Sinkronisasi Git",
-      "title": "Sinkronkan wiki dengan Git",
-      "description": "File Markdown dalam folder ini akan masuk ke wiki. Semua halaman yang tidak dibatasi dan tidak terkunci akan dipublikasikan ke repositori.",
-      "noConnection": "Hubungkan akun Git tim di Konektor sebelum mengatur sinkronisasi.",
-      "connection": "Akun Git",
-      "chooseConnection": "Pilih akun tim",
-      "repository": "Repositori",
-      "repositoryExample": "Masukkan jalur repositori, misalnya acme/handbook.",
-      "enterManually": "Masukkan jalur repositori secara manual",
-      "chooseFromList": "Pilih dari daftar repositori",
-      "branch": "Cabang",
-      "directory": "Direktori",
-      "directoryExample": "Gunakan . untuk direktori utama repositori.",
-      "interval": "Sinkronisasi otomatis",
-      "minutes": "Setiap {{count}} menit",
-      "active": "Sinkronisasi aktif",
-      "paused": "Sinkronisasi dijeda",
-      "lastSync": "Sinkronisasi terakhir: {{date}}",
-      "syncFailed": "Sinkronisasi terakhir gagal. Perbaiki koneksi atau pengaturan repositori lalu coba lagi.",
-      "saved": "Pengaturan sinkronisasi disimpan.",
-      "finished": "Sinkronisasi selesai. Diambil {{pulled}}, dikirim {{pushed}}, konflik {{conflicts}}.",
-      "conflicts": "Perlu ditinjau",
-      "conflictDescription": "Bandingkan kedua versi. File lain tetap disinkronkan.",
-      "keepWiki": "Pertahankan versi wiki",
-      "keepGit": "Pertahankan versi repositori",
-      "acceptDeletion": "Pindahkan halaman ke sampah",
-      "pause": "Jeda sinkronisasi",
-      "resume": "Lanjutkan sinkronisasi",
-      "syncNow": "Sinkronkan sekarang",
-      "disconnect": "Putuskan repositori",
-      "wikiVersion": "Versi wiki",
-      "gitVersion": "Versi repositori",
-      "gitDeletedPreview": "File ini dihapus dari repositori.",
-      "manual": "Hanya manual",
-      "running": "Menyinkronkan",
-      "connect": "Hubungkan dan sinkronkan",
-      "pending": "Siap dikirim ({{count}})",
-      "noChanges": "Tidak ada perubahan lokal",
-      "disconnectHint": "Halaman wiki dan file repositori akan tetap ada. Tinjauan konflik yang tertunda akan dihapus.",
-      "resolution": "Penyelesaian",
-      "merge": "Gabungkan dan edit",
-      "base": "Versi sama terakhir",
-      "resolve": "Selesaikan konflik",
-      "branchError": "Periksa nama cabang dan pastikan cabang itu ada.",
-      "folderError": "Periksa nama folder dan file. Jalur tersembunyi dikecualikan.",
-      "sizeError": "Batasnya 2.000 file, 200 KB per file dan 20 MB secara keseluruhan.",
-      "changed": "Halaman atau file berubah. Tinjau versi terbaru dan coba lagi.",
-      "pushError": "Git menolak pengiriman. Periksa izin tulis dan perlindungan cabang, lalu sinkronkan lagi.",
-      "invalidRepository": "Masukkan jalur repositori di server Git ini.",
-      "invalidMarkdown": "Gunakan file Markdown UTF-8 tanpa konten biner.",
-      "frequency": "Ubah frekuensi",
-      "chooseVersion": "Pilih versi",
-      "finalVersion": "Teks Markdown akhir"
     }
   },
   "run": {
@@ -19454,6 +19454,7 @@
       "access": "Agen dan akses",
       "connectors": "Aplikasi",
       "skills": "Skill",
+      "captcha": "Pemulihan tantangan",
       "storage": "Penyimpanan",
       "computers": "Komputer",
       "devices": "Perangkat",
@@ -19469,8 +19470,12 @@
       "about": "Tentang agentes.chat",
       "generalPersonal": "Tentang kamu",
       "keysPersonal": "AI dan aplikasi",
-      "membersPersonal": "Orang",
-      "captcha": "Pemulihan tantangan"
+      "membersPersonal": "Orang"
+    },
+    "captcha": {
+      "enabled": "Penyelesaian CAPTCHA otomatis",
+      "disclosureText": "Percobaan dapat membagikan URL halaman, kunci verifikasi publik situs, dan tindakan verifikasi. Jika diperlukan, user agent yang dikembalikan penyedia juga dibagikan. Kredensial dan respons penyedia tidak pernah muncul di sini.",
+      "saveFailed": "Verifikasi otomatis tidak dapat disimpan. Coba lagi."
     },
     "advanced": "Lanjutan",
     "tab": {
@@ -19490,6 +19495,7 @@
       "access": "Yang bisa dipakai tiap agen: satu tingkat per aplikasi.",
       "connectors": "Aplikasi dan server MCP, dihubungkan untuk tim atau hanya untukmu.",
       "skills": "Instruksi yang dibuka agen saat dibutuhkan.",
+      "captcha": "Pemulihan otomatis verifikasi browser di situs HTTPS, jatah, dan data yang dibagikan.",
       "storage": "Tempat file ruang kerja disimpan.",
       "usage": "Akun AI ruang kerja, dan berapa banyak yang dipakai tiap orang dan tiap agen.",
       "audit": "Apa yang dilakukan agen di luar percakapan dan apa yang diubah orang.",
@@ -19505,8 +19511,7 @@
       "usagePersonal": "Seberapa banyak AI yang dipakai agen-agenmu, dan paketmu.",
       "connectorsPersonal": "Aplikasi dan server MCP-mu, dihubungkan sekali untuk agen-agenmu.",
       "membersPersonal": "Siapa yang ada di sini bersamamu.",
-      "rolesPersonal": "Apa yang bisa dilakukan setiap orang di sini. Pemilik bisa melakukan semuanya.",
-      "captcha": "Pemulihan otomatis verifikasi browser di situs HTTPS, jatah, dan data yang dibagikan."
+      "rolesPersonal": "Apa yang bisa dilakukan setiap orang di sini. Pemilik bisa melakukan semuanya."
     },
     "about": {
       "basedOn": "Berdasarkan <site>agentes.chat</site> oleh AGENTESCHAT, LLC",
@@ -19830,11 +19835,6 @@
         "jev": "Agen mengirim stiker sendiri hanya dengan Jev.",
         "jevLink": "Siapkan Jev"
       }
-    },
-    "captcha": {
-      "enabled": "Penyelesaian CAPTCHA otomatis",
-      "disclosureText": "Percobaan dapat membagikan URL halaman, kunci verifikasi publik situs, dan tindakan verifikasi. Jika diperlukan, user agent yang dikembalikan penyedia juga dibagikan. Kredensial dan respons penyedia tidak pernah muncul di sini.",
-      "saveFailed": "Verifikasi otomatis tidak dapat disimpan. Coba lagi."
     }
   },
   "personalMode": {
@@ -20784,6 +20784,7 @@
         "settingCommitLine": "Menyesuaikan baris agen di commit",
         "sendingFeedback": "Meminta mengirim masukan",
         "offeringFeedback": "Menawarkan untuk melaporkan masalah",
+        "offeringContact": "Menawarkan Hubungi kami",
         "deletingRoutine": "Menghapus rutinitas",
         "runningRoutine": "Menjalankan rutinitas sekarang",
         "proposingTeam": "Mengusulkan tim",
@@ -20913,6 +20914,7 @@
       "settingCommitLine": "menyesuaikan baris agen di commit",
       "sendingFeedback": "menyiapkan masukan",
       "offeringFeedback": "menyiapkan laporan",
+      "offeringContact": "menawarkan Hubungi kami",
       "deletingRoutine": "menghapus rutinitas",
       "runningRoutine": "menjalankan rutinitas sekarang",
       "proposingTeam": "mengusulkan tim",
@@ -21600,6 +21602,10 @@
       "label": "Minta bantuan di browser",
       "description": "Meminta seseorang melakukan sesuatu di halaman (misalnya masuk) dan menunggu sampai selesai."
     },
+    "browser_solve": {
+      "label": "Verifikasi otomatis",
+      "description": "Memeriksa jawaban di halaman tujuan. CAPTCHA yang diselesaikan penyedia bukan berarti diterima."
+    },
     "browser_close": {
       "label": "Tutup browser",
       "description": "Menutup browser agen. Login tetap tersimpan."
@@ -21607,10 +21613,6 @@
     "browser_profile": {
       "label": "Ganti profil browser",
       "description": "Beralih antara browser milik agen sendiri dan profil bersama yang boleh dipakainya."
-    },
-    "browser_solve": {
-      "label": "Verifikasi otomatis",
-      "description": "Memeriksa jawaban di halaman tujuan. CAPTCHA yang diselesaikan penyedia bukan berarti diterima."
     },
     "desktop_ask_person": {
       "label": "Minta bantuan di desktop",
@@ -21945,6 +21947,9 @@
       "title": "Di browser",
       "live": "Langsung",
       "takeover": "Ambil alih",
+      "captchaPending": "Verifikasi otomatis sedang berlangsung",
+      "captchaCancelFailed": "Verifikasi otomatis tidak dapat dibatalkan.",
+      "captchaCancelRefused": "Penyedia tidak membatalkan percobaan ini. Anda dapat mengambil alih browser.",
       "stop": "Hentikan",
       "stopAsk": "Hentikan {{name}}?",
       "no": "Tidak",
@@ -21971,15 +21976,12 @@
         "browser_make_password": "Membuat kata sandi",
         "browser_wait": "Menunggu halaman",
         "browser_screenshot": "Mengambil tangkapan layar",
+        "browser_solve": "Verifikasi otomatis",
         "browser_ask_person": "Meminta bantuan",
         "browser_close": "Menutup browser",
         "browser_profile": "Beralih ke profil {{detail}}",
-        "other": "Memakai browser",
-        "browser_solve": "Verifikasi otomatis"
-      },
-      "captchaPending": "Verifikasi otomatis sedang berlangsung",
-      "captchaCancelFailed": "Verifikasi otomatis tidak dapat dibatalkan.",
-      "captchaCancelRefused": "Penyedia tidak membatalkan percobaan ini. Anda dapat mengambil alih browser."
+        "other": "Memakai browser"
+      }
     }
   },
   "standing": {
@@ -24022,7 +24024,8 @@
   },
   "supportChat": {
     "open": "Hubungi kami",
-    "failed": "Chat tidak terbuka"
+    "failed": "Chat tidak terbuka",
+    "offer": "Seseorang dari tim dukungan bisa membantu soal ini"
   },
   "help": {
     "title": "Bantuan",

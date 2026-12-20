@@ -7,7 +7,14 @@ import {
   type SpeechFetch,
   STREAM_CLOSE,
 } from "@agenteschat/adapters";
-import { type Config, connectorOAuthApps, githubAppConfig, mcpCallerIdentity } from "@agenteschat/config";
+import {
+  type Config,
+  connectorOAuthApps,
+  emailHelpOf,
+  githubAppConfig,
+  mcpCallerIdentity,
+  supportChatOf,
+} from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
   type ActionServices,
@@ -560,6 +567,7 @@ export function buildEngine(o: EngineOptions) {
         to: feedbackDestination(config),
         version,
         rateLimiter: adapters.rateLimiter,
+        contact: supportChatOf(config) !== null,
       }),
       createReactToolSource({ pubsub: adapters.pubsub }),
       createSayNowToolSource({ pubsub: adapters.pubsub }),
@@ -1054,7 +1062,7 @@ export function buildEngine(o: EngineOptions) {
     context,
     search: adapters.search,
     email: adapters.email,
-    emailArt: o.emailArt ?? emailArtAt(config.PUBLIC_URL),
+    emailArt: { ...(o.emailArt ?? emailArtAt(config.PUBLIC_URL)), help: emailHelpOf(config) },
     push: adapters.push,
     // Product analytics' collector (ADR 0274), only with `ANALYTICS_API_URL`.
     productAnalytics: adapters.productAnalytics,

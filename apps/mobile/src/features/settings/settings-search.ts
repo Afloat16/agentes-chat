@@ -2,6 +2,7 @@ import type { OrgSummary } from "@agenteschat/client";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { IconName } from "@/ui";
+import { SUPPORT_CHAT_ROUTE } from "../me/support-chat";
 import { fold } from "../search/logic";
 import {
   groupLabel,
@@ -230,7 +231,7 @@ function mine(reach: SettingsReach): SettingEntry[] {
       icon: "comment",
       label: "supportChat.open",
       path: [ME, HELP],
-      href: "/support-chat",
+      href: SUPPORT_CHAT_ROUTE,
       words: `${WORDS}.contact`,
     },
     reach.feedback === true && {

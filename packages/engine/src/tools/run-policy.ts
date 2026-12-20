@@ -198,6 +198,8 @@ const HERE = new Set([
   "offer_connect_app",
   // A report about the app, as a row under the reply the person sends or dismisses (ADR 0160 §12).
   "offer_feedback",
+  // A Contact us button on the reply, for the person to open the support chat themselves.
+  "offer_contact_us",
   "offer_invites",
   "offer_install_skill",
   "propose_agent",

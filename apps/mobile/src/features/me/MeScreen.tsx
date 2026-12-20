@@ -71,6 +71,7 @@ import {
 import { useChangePhoto } from "./parts";
 import { useMePickers } from "./pickers";
 import { ME_FALLBACK, type MePageHref, meSplit } from "./split";
+import { SUPPORT_CHAT_ROUTE } from "./support-chat";
 import { useWorkspacesAcross, WorkspaceMark } from "./WorkspacesPages";
 
 /** Opens a screen over this page with the platform's push (back comes here), in either size. */
@@ -338,7 +339,7 @@ function MePage() {
         icon="comment"
         label={t("supportChat.open")}
         chevron
-        onPress={() => pushScreen("/support-chat")}
+        onPress={() => pushScreen(SUPPORT_CHAT_ROUTE)}
       />
     ),
     docs: (

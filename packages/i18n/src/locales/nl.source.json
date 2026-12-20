@@ -52368,6 +52368,9 @@
   "chat.work.step.offeringFeedback": {
     "value": "Offered to report a problem"
   },
+  "chat.work.step.offeringContact": {
+    "value": "Offered Contact us"
+  },
   "chat.work.step.deletingRoutine": {
     "value": "Deleted a routine"
   },
@@ -52745,6 +52748,9 @@
   },
   "chat.activity.offeringFeedback": {
     "value": "preparing a report"
+  },
+  "chat.activity.offeringContact": {
+    "value": "offering Contact us"
   },
   "chat.activity.deletingRoutine": {
     "value": "deleting a routine"
@@ -59786,6 +59792,9 @@
   },
   "supportChat.failed": {
     "value": "The chat didn't open"
+  },
+  "supportChat.offer": {
+    "value": "A person on the support team can help with this"
   },
   "help.title": {
     "value": "Help"

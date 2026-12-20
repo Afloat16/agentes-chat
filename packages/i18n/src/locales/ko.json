@@ -5713,6 +5713,8 @@
       },
       "deleteNamed": "{{target}} 삭제",
       "vault_make_password": "비밀번호 만들기",
+      "answer_with_plan": "{{owner}}님의 플랜으로 {{person}}님에게 답하기",
+      "answer_with_plan_routine": "{{owner}}님의 플랜으로 {{person}}님의 루틴 “{{routine}}” 실행하기",
       "pg_query": "{{target}} 조회",
       "request_approval": {
         "merge": "{{target}} 병합",
@@ -5742,9 +5744,7 @@
         "pull_request_review_write": "{{repo}}의 PR #{{number}} 검토",
         "actions_run_trigger": "{{repo}}에서 {{method}} 실행",
         "delete_repository": "저장소 {{repo}} 삭제"
-      },
-      "answer_with_plan": "{{owner}}님의 플랜으로 {{person}}님에게 답하기",
-      "answer_with_plan_routine": "{{owner}}님의 플랜으로 {{person}}님의 루틴 “{{routine}}” 실행하기"
+      }
     }
   },
   "home": {
@@ -7039,14 +7039,6 @@
       "done": "완료",
       "hidden": "실행 내역은 관리자와 {{owner}}님만 볼 수 있어요.",
       "errors": {
-        "captcha_budget_mismatch": "CAPTCHA 허용량이 예상치 못하게 변경되었습니다. 추가 요금은 청구되지 않았으며 이 시도는 검토가 필요합니다.",
-        "captcha_cancellation_unsupported": "이 CAPTCHA 제공업체는 진행 중인 작업을 취소할 수 없습니다. 브라우저를 인계받을 수 있습니다.",
-        "captcha_fallback_not_allowed": "이 시도에는 다른 CAPTCHA 제공업체를 사용할 수 없습니다.",
-        "captcha_no_fallback": "이 챌린지를 해결할 CAPTCHA 제공업체가 남아 있지 않습니다. 브라우저에서 직접 처리하세요.",
-        "captcha_provider_unavailable": "CAPTCHA 제공업체를 사용할 수 없습니다. 브라우저를 인계받거나 나중에 다시 시도하세요.",
-        "captcha_reconciliation_required": "다른 시도를 하기 전에 CAPTCHA 제공업체의 요금을 대조해야 합니다.",
-        "captcha_submission_in_flight": "CAPTCHA 제공업체에 제출한 작업을 아직 확인하고 있습니다. 다른 제출을 시작하지 말고 결과를 기다리세요.",
-        "invalid_captcha_charge": "CAPTCHA 제공업체가 잘못된 요금을 반환했습니다. 이 시도는 수락된 것으로 처리되지 않았습니다.",
         "budget_exceeded": "월 예산을 다 썼어요.",
         "too_many_tool_calls": "한 번의 실행에서 도구 사용 한도를 넘었어요.",
         "stuck": "막혀서 중지했어요.",
@@ -7071,6 +7063,14 @@
         "provider_said": "{{provider}}의 응답: {{detail}}",
         "canceled": "누군가 작업을 중지했어요.",
         "interrupted": "서버 재시작으로 중단됐어요.",
+        "captcha_budget_mismatch": "CAPTCHA 허용량이 예상치 못하게 변경되었습니다. 추가 요금은 청구되지 않았으며 이 시도는 검토가 필요합니다.",
+        "captcha_cancellation_unsupported": "이 CAPTCHA 제공업체는 진행 중인 작업을 취소할 수 없습니다. 브라우저를 인계받을 수 있습니다.",
+        "captcha_fallback_not_allowed": "이 시도에는 다른 CAPTCHA 제공업체를 사용할 수 없습니다.",
+        "captcha_no_fallback": "이 챌린지를 해결할 CAPTCHA 제공업체가 남아 있지 않습니다. 브라우저에서 직접 처리하세요.",
+        "captcha_provider_unavailable": "CAPTCHA 제공업체를 사용할 수 없습니다. 브라우저를 인계받거나 나중에 다시 시도하세요.",
+        "captcha_reconciliation_required": "다른 시도를 하기 전에 CAPTCHA 제공업체의 요금을 대조해야 합니다.",
+        "captcha_submission_in_flight": "CAPTCHA 제공업체에 제출한 작업을 아직 확인하고 있습니다. 다른 제출을 시작하지 말고 결과를 기다리세요.",
+        "invalid_captcha_charge": "CAPTCHA 제공업체가 잘못된 요금을 반환했습니다. 이 시도는 수락된 것으로 처리되지 않았습니다.",
         "missing_credential": "워크스페이스에 {{provider}} 키가 없어요.",
         "credential_revoked": "이 에이전트의 키가 해지됐어요.",
         "credential_unreadable": "저장된 API 키를 열 수 없어요. 대개 키를 저장한 뒤 서버의 시크릿이 바뀌어서 그래요. AI 키에서 키를 다시 붙여 넣어 주세요.",
@@ -12833,6 +12833,61 @@
   "wiki": {
     "title": "Wiki",
     "subtitle": "회사가 아는 것을 서로 연결된 페이지로 정리해요.",
+    "gitSync": {
+      "open": "Git 동기화",
+      "title": "Wiki를 Git과 동기화",
+      "description": "이 폴더의 Markdown 파일을 위키로 가져옵니다. 제한이 없고 잠기지 않은 모든 페이지가 저장소에 게시됩니다.",
+      "noConnection": "동기화를 설정하기 전에 커넥터에서 팀 Git 계정을 연결하세요.",
+      "connection": "Git 계정",
+      "chooseConnection": "팀 계정 선택",
+      "repository": "저장소",
+      "repositoryExample": "저장소 경로를 입력하세요(예: acme/handbook).",
+      "enterManually": "저장소 경로 직접 입력",
+      "chooseFromList": "저장소 목록에서 선택",
+      "branch": "브랜치",
+      "directory": "폴더",
+      "directoryExample": "저장소 루트에는 . 을 입력하세요.",
+      "interval": "자동 동기화",
+      "minutes": "{{count}}분마다",
+      "active": "동기화 켜짐",
+      "paused": "동기화 일시 중지됨",
+      "lastSync": "마지막 동기화: {{date}}",
+      "syncFailed": "마지막 동기화에 실패했습니다. 연결 또는 저장소 설정을 수정한 후 다시 시도하세요.",
+      "saved": "동기화 설정을 저장했습니다.",
+      "finished": "동기화 완료. 가져옴 {{pulled}}, 보냄 {{pushed}}, 충돌 {{conflicts}}.",
+      "conflicts": "검토 필요",
+      "conflictDescription": "두 버전을 비교하세요. 다른 파일은 계속 동기화됩니다.",
+      "wikiVersion": "Wiki 버전",
+      "gitVersion": "저장소 버전",
+      "gitDeletedPreview": "이 파일은 저장소에서 삭제되었습니다.",
+      "keepWiki": "Wiki 버전 유지",
+      "keepGit": "저장소 버전 유지",
+      "acceptDeletion": "페이지를 휴지통으로 이동",
+      "pause": "일시 중지",
+      "resume": "재개",
+      "syncNow": "지금 동기화",
+      "disconnect": "저장소 연결 해제",
+      "manual": "수동만",
+      "running": "동기화 중",
+      "connect": "연결 및 동기화",
+      "pending": "전송 대기 중({{count}})",
+      "noChanges": "로컬 변경 사항 없음",
+      "disconnectHint": "위키 페이지와 저장소 파일은 유지됩니다. 검토 대기 중인 충돌은 삭제됩니다.",
+      "resolution": "해결 방법",
+      "merge": "병합 후 편집",
+      "base": "마지막 공통 버전",
+      "resolve": "충돌 해결",
+      "branchError": "브랜치 이름과 존재 여부를 확인하세요.",
+      "folderError": "폴더와 파일 이름을 확인하세요. 숨겨진 경로는 제외됩니다.",
+      "sizeError": "최대 2,000개 파일, 파일당 200KB, 총 20MB까지 지원합니다.",
+      "changed": "페이지 또는 파일이 변경되었습니다. 최신 버전을 확인하고 다시 시도하세요.",
+      "pushError": "Git이 푸시를 거부했습니다. 쓰기 권한과 브랜치 보호를 확인한 후 다시 동기화하세요.",
+      "invalidRepository": "이 Git 서버의 저장소 경로를 입력하세요.",
+      "invalidMarkdown": "바이너리 콘텐츠가 없는 UTF-8 Markdown 파일을 사용하세요.",
+      "frequency": "주기 변경",
+      "chooseVersion": "버전 선택",
+      "finalVersion": "최종 Markdown"
+    },
     "how": "Wiki 사용 방법",
     "nav": "Wiki 탐색",
     "tree": "페이지",
@@ -13282,61 +13337,6 @@
       "saved_message": "메시지를 저장했어요",
       "created_from_message": "메시지에서 만들었어요",
       "imported": "\"{{source}}\"에서 가져왔어요"
-    },
-    "gitSync": {
-      "open": "Git 동기화",
-      "title": "Wiki를 Git과 동기화",
-      "description": "이 폴더의 Markdown 파일을 위키로 가져옵니다. 제한이 없고 잠기지 않은 모든 페이지가 저장소에 게시됩니다.",
-      "noConnection": "동기화를 설정하기 전에 커넥터에서 팀 Git 계정을 연결하세요.",
-      "connection": "Git 계정",
-      "chooseConnection": "팀 계정 선택",
-      "repository": "저장소",
-      "repositoryExample": "저장소 경로를 입력하세요(예: acme/handbook).",
-      "enterManually": "저장소 경로 직접 입력",
-      "chooseFromList": "저장소 목록에서 선택",
-      "branch": "브랜치",
-      "directory": "폴더",
-      "directoryExample": "저장소 루트에는 . 을 입력하세요.",
-      "interval": "자동 동기화",
-      "minutes": "{{count}}분마다",
-      "active": "동기화 켜짐",
-      "paused": "동기화 일시 중지됨",
-      "lastSync": "마지막 동기화: {{date}}",
-      "syncFailed": "마지막 동기화에 실패했습니다. 연결 또는 저장소 설정을 수정한 후 다시 시도하세요.",
-      "saved": "동기화 설정을 저장했습니다.",
-      "finished": "동기화 완료. 가져옴 {{pulled}}, 보냄 {{pushed}}, 충돌 {{conflicts}}.",
-      "conflicts": "검토 필요",
-      "conflictDescription": "두 버전을 비교하세요. 다른 파일은 계속 동기화됩니다.",
-      "keepWiki": "Wiki 버전 유지",
-      "keepGit": "저장소 버전 유지",
-      "acceptDeletion": "페이지를 휴지통으로 이동",
-      "pause": "일시 중지",
-      "resume": "재개",
-      "syncNow": "지금 동기화",
-      "disconnect": "저장소 연결 해제",
-      "wikiVersion": "Wiki 버전",
-      "gitVersion": "저장소 버전",
-      "gitDeletedPreview": "이 파일은 저장소에서 삭제되었습니다.",
-      "manual": "수동만",
-      "running": "동기화 중",
-      "connect": "연결 및 동기화",
-      "pending": "전송 대기 중({{count}})",
-      "noChanges": "로컬 변경 사항 없음",
-      "disconnectHint": "위키 페이지와 저장소 파일은 유지됩니다. 검토 대기 중인 충돌은 삭제됩니다.",
-      "resolution": "해결 방법",
-      "merge": "병합 후 편집",
-      "base": "마지막 공통 버전",
-      "resolve": "충돌 해결",
-      "branchError": "브랜치 이름과 존재 여부를 확인하세요.",
-      "folderError": "폴더와 파일 이름을 확인하세요. 숨겨진 경로는 제외됩니다.",
-      "sizeError": "최대 2,000개 파일, 파일당 200KB, 총 20MB까지 지원합니다.",
-      "changed": "페이지 또는 파일이 변경되었습니다. 최신 버전을 확인하고 다시 시도하세요.",
-      "pushError": "Git이 푸시를 거부했습니다. 쓰기 권한과 브랜치 보호를 확인한 후 다시 동기화하세요.",
-      "invalidRepository": "이 Git 서버의 저장소 경로를 입력하세요.",
-      "invalidMarkdown": "바이너리 콘텐츠가 없는 UTF-8 Markdown 파일을 사용하세요.",
-      "frequency": "주기 변경",
-      "chooseVersion": "버전 선택",
-      "finalVersion": "최종 Markdown"
     }
   },
   "run": {
@@ -19389,6 +19389,7 @@
       "access": "에이전트와 접근 권한",
       "connectors": "앱",
       "skills": "스킬",
+      "captcha": "챌린지 복구",
       "storage": "저장 공간",
       "computers": "컴퓨터",
       "devices": "기기",
@@ -19404,8 +19405,12 @@
       "about": "agentes.chat 정보",
       "generalPersonal": "나에 대해",
       "keysPersonal": "AI와 앱",
-      "membersPersonal": "사람",
-      "captcha": "챌린지 복구"
+      "membersPersonal": "사람"
+    },
+    "captcha": {
+      "enabled": "CAPTCHA 자동 해결",
+      "disclosureText": "시도는 페이지 URL, 사이트의 공개 확인 키 및 확인 작업을 공유할 수 있습니다. 필요한 경우 제공업체가 반환한 사용자 에이전트도 공유합니다. 제공업체 자격 증명과 응답은 여기에 표시되지 않습니다.",
+      "saveFailed": "자동 확인을 저장하지 못했습니다. 다시 시도하세요."
     },
     "advanced": "고급",
     "tab": {
@@ -19425,6 +19430,7 @@
       "access": "각 에이전트가 사용할 수 있는 것이에요. 앱마다 하나의 수준이 있어요.",
       "connectors": "팀용이나 나만을 위해 연결하는 앱과 MCP 서버예요.",
       "skills": "에이전트가 필요할 때 여는 지침이에요.",
+      "captcha": "HTTPS 사이트의 브라우저 확인 자동 복구, 월간 허용량 및 공유 데이터.",
       "storage": "워크스페이스의 파일이 저장되는 곳이에요.",
       "usage": "워크스페이스의 AI 계정과, 각 사람과 각 에이전트가 쓰는 양.",
       "audit": "에이전트가 대화 밖에서 한 일과 사람들이 바꾼 것이에요.",
@@ -19440,8 +19446,7 @@
       "usagePersonal": "에이전트가 쓰는 AI의 양과 내 요금제예요.",
       "connectorsPersonal": "내 앱과 MCP 서버를 한 번 연결해 에이전트가 쓰게 해요.",
       "membersPersonal": "여기에 함께 있는 사람이에요.",
-      "rolesPersonal": "여기 있는 사람마다 할 수 있는 일. 소유자는 모든 걸 할 수 있어요.",
-      "captcha": "HTTPS 사이트의 브라우저 확인 자동 복구, 월간 허용량 및 공유 데이터."
+      "rolesPersonal": "여기 있는 사람마다 할 수 있는 일. 소유자는 모든 걸 할 수 있어요."
     },
     "about": {
       "basedOn": "AGENTESCHAT, LLC의 <site>agentes.chat</site> 기반",
@@ -19765,11 +19770,6 @@
         "jev": "에이전트가 스스로 스티커를 보내는 건 Jev를 쓸 때만 가능해요.",
         "jevLink": "Jev 설정"
       }
-    },
-    "captcha": {
-      "enabled": "CAPTCHA 자동 해결",
-      "disclosureText": "시도는 페이지 URL, 사이트의 공개 확인 키 및 확인 작업을 공유할 수 있습니다. 필요한 경우 제공업체가 반환한 사용자 에이전트도 공유합니다. 제공업체 자격 증명과 응답은 여기에 표시되지 않습니다.",
-      "saveFailed": "자동 확인을 저장하지 못했습니다. 다시 시도하세요."
     }
   },
   "personalMode": {
@@ -20719,6 +20719,7 @@
         "settingCommitLine": "커밋의 에이전트 줄을 조정했어요",
         "sendingFeedback": "피드백 전송을 요청했어요",
         "offeringFeedback": "문제 보고를 제안했어요",
+        "offeringContact": "문의하기를 안내했어요",
         "deletingRoutine": "루틴을 삭제했어요",
         "runningRoutine": "루틴을 지금 실행했어요",
         "proposingTeam": "팀을 제안했어요",
@@ -20848,6 +20849,7 @@
       "settingCommitLine": "커밋의 에이전트 줄을 조정하는 중",
       "sendingFeedback": "피드백을 준비하는 중",
       "offeringFeedback": "보고를 준비하는 중",
+      "offeringContact": "문의하기 안내 중",
       "deletingRoutine": "루틴을 삭제하는 중",
       "runningRoutine": "루틴을 지금 실행하는 중",
       "proposingTeam": "팀을 제안하는 중",
@@ -21535,6 +21537,10 @@
       "label": "브라우저에서 도움 요청",
       "description": "사람에게 페이지에서 할 일(로그인 등)을 요청하고 끝날 때까지 기다려요."
     },
+    "browser_solve": {
+      "label": "자동 확인",
+      "description": "대상 페이지에서 응답을 확인합니다. 제공업체가 해결한 CAPTCHA가 수락은 아닙니다."
+    },
     "browser_close": {
       "label": "브라우저 닫기",
       "description": "에이전트의 브라우저를 닫아요. 로그인은 유지돼요."
@@ -21542,10 +21548,6 @@
     "browser_profile": {
       "label": "브라우저 프로필 전환",
       "description": "에이전트 자신의 브라우저와 사용할 수 있는 공유 프로필 사이를 전환해요."
-    },
-    "browser_solve": {
-      "label": "자동 확인",
-      "description": "대상 페이지에서 응답을 확인합니다. 제공업체가 해결한 CAPTCHA가 수락은 아닙니다."
     },
     "desktop_ask_person": {
       "label": "데스크톱에서 도움 요청",
@@ -21880,6 +21882,9 @@
       "title": "브라우저에서",
       "live": "실시간",
       "takeover": "제어하기",
+      "captchaPending": "자동 확인 진행 중",
+      "captchaCancelFailed": "자동 확인을 취소하지 못했습니다.",
+      "captchaCancelRefused": "제공업체가 이 시도를 취소하지 않았습니다. 브라우저를 인계받을 수 있습니다.",
       "stop": "중지",
       "stopAsk": "{{name}}을(를) 중지할까요?",
       "no": "아니요",
@@ -21906,15 +21911,12 @@
         "browser_make_password": "비밀번호를 만들었어요",
         "browser_wait": "페이지를 기다렸어요",
         "browser_screenshot": "스크린샷을 찍었어요",
+        "browser_solve": "자동 확인",
         "browser_ask_person": "도움을 요청했어요",
         "browser_close": "브라우저를 닫았어요",
         "browser_profile": "{{detail}} 프로필로 전환했어요",
-        "other": "브라우저를 사용했어요",
-        "browser_solve": "자동 확인"
-      },
-      "captchaPending": "자동 확인 진행 중",
-      "captchaCancelFailed": "자동 확인을 취소하지 못했습니다.",
-      "captchaCancelRefused": "제공업체가 이 시도를 취소하지 않았습니다. 브라우저를 인계받을 수 있습니다."
+        "other": "브라우저를 사용했어요"
+      }
     }
   },
   "standing": {
@@ -23911,7 +23913,8 @@
   },
   "supportChat": {
     "open": "문의하기",
-    "failed": "채팅을 열지 못했어요"
+    "failed": "채팅을 열지 못했어요",
+    "offer": "지원팀 담당자가 도와드릴 수 있어요"
   },
   "help": {
     "title": "도움말",
