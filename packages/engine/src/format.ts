@@ -124,11 +124,19 @@ export const hasQuestionMark = (text: string) => /[?？؟¿]/.test(text);
 /** Words of four letters or more, lowercased: what two paragraphs that say the same thing share. */
 const longWords = (text: string) => new Set(text.toLowerCase().match(/\p{L}[\p{L}\p{N}'’-]{3,}/gu) ?? []);
 
+/** The label a paragraph opens with ("Current:", "**After:**", "Option B:"), lowercased; none for plain prose. */
+const labelOf = (paragraph: string) =>
+  paragraph
+    .match(/^\s*(?:\*\*|__)?([\p{L}\p{N}][\p{L}\p{N} '’-]{0,30}?)(?:\*\*|__)?\s*:(?:\*\*|__)?\s/u)?.[1]
+    ?.toLowerCase();
+
 /**
  * A reply that says the same thing twice: a computer brain's turn joins what it wrote before a call with what it wrote
  * after, and after the call it often restates the first in full. A prose paragraph and the next one, at least as long,
  * that share nearly all their words both ways are one said twice: the earlier is dropped. Both ways, so parallel
- * paragraphs (two environments, two options written alike) both stay. Code is left as it is.
+ * paragraphs (two environments, two options written alike) both stay. A labeled paragraph whose next one doesn't open
+ * with the same label is a pair put side by side on purpose ("Current:" then "Suggested:"), however alike: both stay.
+ * Code is left as it is.
  */
 export function dropRestated(text: string): string {
   if (text.includes("```")) return text;
@@ -137,6 +145,8 @@ export function dropRestated(text: string): string {
   const kept = paragraphs.filter((p, i) => {
     const next = paragraphs[i + 1];
     if (!next || next.length < p.length || /^\s*(?:[-*+>|#]|\d+[.)]\s)/.test(p)) return true;
+    const label = labelOf(p);
+    if (label && label !== labelOf(next)) return true;
     const mine = longWords(p);
     if (mine.size < 6) return true;
     const theirs = longWords(next);

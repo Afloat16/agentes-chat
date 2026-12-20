@@ -47,7 +47,17 @@ describe("a reply that restates its first paragraph after a call", () => {
       "```\norder shipped denver arrives thursday\n```\n\norder shipped denver arrives thursday noon",
       // Parallel paragraphs written alike: the second says more, so both stay.
       "Staging: the deploy runs migrations, restarts the workers and checks health before traffic moves.\n\nProduction: the deploy runs migrations, restarts the workers and checks health before traffic moves, then waits fifteen minutes.",
+      // A before/after pair a word apart: the first is what the second changes, so both stay.
+      "Current: Your order ships within three business days from our warehouse.\n\nSuggested: Your order usually ships within three business days from our warehouse.",
+      "**Before:** Agents answer every message in the channel automatically today.\n\n**After:** Agents answer every message in the channel automatically today, unless muted.",
     ])
       expect(dropRestated(text)).toBe(text);
+  });
+
+  test("a paragraph restated under its own label is still dropped", () => {
+    const before = "Status: your order shipped this morning from the Denver warehouse, arriving Thursday by noon.";
+    const after =
+      "Status: your order shipped from the Denver warehouse this morning and should arrive Thursday by noon.";
+    expect(dropRestated(`${before}\n\n${after}`)).toBe(after);
   });
 });
