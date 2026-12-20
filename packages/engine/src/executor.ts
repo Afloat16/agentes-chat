@@ -61,7 +61,7 @@ import { type Agent, getAgentCached } from "./agents";
 import { agentsDmReads, readerOfRun } from "./agents-dm-reads";
 import { reachFamily } from "./agents-reach";
 import { planKeyFallbackOn } from "./ai-accounts/fallback";
-import { insertPlanAsk } from "./ai-accounts/plan-ask";
+import { insertPlanAsk, refusedFiring } from "./ai-accounts/plan-ask";
 import { runAsker } from "./ai-accounts/reply";
 import { type AgentAi, agentAiState, noAiReasonOf, ownNotSignedIn } from "./ai-status";
 import { heldBehind, markNotRun, notRunAfter, notRunText, wakeLine } from "./approval-order";
@@ -468,6 +468,7 @@ import {
   runAtWork,
   runErrorDetail,
   STUCK_ERROR,
+  stopError,
   stopNote,
   transitionRun,
 } from "./runs";
@@ -4616,6 +4617,40 @@ async function executeRunInner(
     return true;
   };
 
+  /**
+   * A routine firing whose plan's owner said No to its plan ask: that firing alone ends, stopped by them, so it counts
+   * as no failure and the routine keeps its schedule. One line under the card says so and when it runs next. False:
+   * this is no such firing.
+   */
+  const endRefusedFiring = async (): Promise<boolean> => {
+    const refused = await refusedFiring(db, run).catch(() => null);
+    if (!refused) return false;
+    await deferred;
+    const stopped = await transitionRun(db, run.id, "running", "canceled", {
+      error: stopError({ type: "person", id: refused.byUserId }),
+    });
+    if (!stopped) throw new PermanentJobError("run changed state while executing");
+    await closeRoutine({ status: "canceled", code: "declined", byUserId: refused.byUserId });
+    const card = refused.messageId ? await getMessage(db, run.orgId, refused.messageId) : null;
+    if (card) {
+      const next = refused.nextRunAt && refused.nextRunAt.getTime() > Date.now() ? refused.nextRunAt : null;
+      const line = await insertMessage(db, {
+        orgId: run.orgId,
+        channelId: card.channelId,
+        threadId: card.threadId,
+        author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
+        body: next
+          ? `Ok, I won't run it this time. It runs again at ${next.toISOString()}.`
+          : "Ok, I won't run it this time.",
+        meta: next ? bodyCode("routine_declined", { at: next.toISOString() }) : bodyCode("routine_declinedNoNext"),
+      });
+      await publishMessageCreated(deps.pubsub, messageView(line));
+    }
+    await publishChannelEvent(deps.pubsub, event("canceled"));
+    await finished("canceled");
+    return true;
+  };
+
   /** What this run already ran, as a dropped turn's resume names it: a fresh session must not repeat it. */
   const doneInRun = async () => [
     ...(await executedSince(db, run.id, 0, [])).map((c) => c.label),
@@ -5016,6 +5051,7 @@ async function executeRunInner(
         return "waited";
       }
       if (await askPlanOwner()) return "waited";
+      if (await endRefusedFiring()) return "failed";
       await fail(PLAN_NOT_SHARED, { code: u.code, detail: u.message });
       return "failed";
     }
