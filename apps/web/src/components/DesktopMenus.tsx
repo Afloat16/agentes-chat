@@ -24,12 +24,11 @@ import { openPalette } from "./palette";
 import { NEW_CHANNEL_EVENT, toggleSidebar } from "./sidebar-state";
 
 /**
- * The right click: draws our menu when a screen opens one (a message, a channel). In the desktop app links and empty
- * space get theirs too; in the browser they keep the browser's menu. Typing and selected text keep the system's menu.
+ * The right click: draws our menu when a screen opens one (a message, a channel). In the desktop app links and selected
+ * words get theirs too, and empty space none; in the browser they keep the browser's menu. Typing keeps the system's.
  */
 export function ContextMenuHost() {
   const { t } = useTranslation();
-  const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState<OpenMenu | null>(null);
   const close = useCallback(() => setOpen(null), []);
@@ -45,9 +44,10 @@ export function ContextMenuHost() {
       if (e.defaultPrevented || keepsSystemMenu(e.target)) return;
       const selected = selectedTextAt(e.target);
       const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
-      const entries: MenuEntry[] = selected ? selectionEntries(selected) : link ? linkEntries(link) : pageEntries();
+      // Where nothing has a menu of its own, none, as a desktop app's empty space: never the web view's Back, Reload.
       e.preventDefault();
-      openContextMenu(e.clientX, e.clientY, entries, e.target);
+      if (selected) openContextMenu(e.clientX, e.clientY, selectionEntries(selected), e.target);
+      else if (link) openContextMenu(e.clientX, e.clientY, linkEntries(link), e.target);
     };
     const selectionEntries = (text: string): MenuEntry[] => [
       {
@@ -84,26 +84,9 @@ export function ContextMenuHost() {
         },
       ];
     };
-    const pageEntries = (): MenuEntry[] => [
-      { kind: "item", id: "back", label: t("contextMenu.back"), icon: "chevronLeft", run: () => router.history.back() },
-      {
-        kind: "item",
-        id: "forward",
-        label: t("contextMenu.forward"),
-        icon: "chevronRight",
-        run: () => router.history.forward(),
-      },
-      { kind: "item", id: "reload", label: t("contextMenu.reload"), icon: "refresh", run: () => location.reload() },
-      ...(window.location.pathname.startsWith("/org/")
-        ? ([
-            { kind: "separator" },
-            { kind: "item", id: "search", label: t("contextMenu.search"), icon: "search", run: openPalette },
-          ] satisfies MenuEntry[])
-        : []),
-    ];
     document.addEventListener("contextmenu", onContextMenu);
     return () => document.removeEventListener("contextmenu", onContextMenu);
-  }, [t, router, toast]);
+  }, [t, toast]);
 
   if (!open) return null;
   return (

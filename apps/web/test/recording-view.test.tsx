@@ -10,6 +10,7 @@ import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { transformSync } from "@babel/core";
 import { act, cleanup, render } from "@testing-library/react";
 import { reactCompilerPreset } from "@vitejs/plugin-react";
+import type { ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import { CallMediaContext, type ConnectCallMedia } from "@/calls/media";
 import { createI18n } from "@/i18n";
@@ -108,6 +109,10 @@ const members: CallMember[] = [
   })),
 ];
 
+// The recorder's page is 720 tall (its `#root` fills it): a stage left to the content's height has no room for a
+// shared screen's main tile, which takes only the room it is given.
+const Page = ({ children }: { children: ReactNode }) => <div style={{ height: 720 }}>{children}</div>;
+
 /** A recorder file as the production build compiles it (vite.config.ts): TSX parsed as written, then the React Compiler. */
 function built(file: string): string {
   const path = new URL(`../src/recorder/${file}`, import.meta.url).pathname;
@@ -181,6 +186,7 @@ describe("the recording view", () => {
             />
           </CallMediaContext.Provider>
         </I18nextProvider>,
+        { wrapper: Page },
       );
       await settle(8);
       await act(() => new Promise((r) => setTimeout(r, 50)));
@@ -260,6 +266,7 @@ describe("the recording view", () => {
           />
         </CallMediaContext.Provider>
       </I18nextProvider>,
+      { wrapper: Page },
     );
     await settle(8);
     await act(() => new Promise((r) => setTimeout(r, 80)));
@@ -313,6 +320,7 @@ describe("the recording view", () => {
             />
           </CallMediaContext.Provider>
         </I18nextProvider>,
+        { wrapper: Page },
       );
       await settle(8);
       await act(() => new Promise((r) => setTimeout(r, 50)));
@@ -392,6 +400,7 @@ describe("the recording view", () => {
           />
         </CallMediaContext.Provider>
       </I18nextProvider>,
+      { wrapper: Page },
     );
     await settle(8);
     await act(() => new Promise((r) => setTimeout(r, 100)));

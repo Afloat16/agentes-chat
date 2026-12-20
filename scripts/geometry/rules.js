@@ -149,7 +149,7 @@
   };
   /**
    * What the eye reads as the content of a box: its words, its icons, and anything with a surface of its own (a key cap,
-   * a count). An icon stands in the kit's square, so it counts as that, except a ✕ whose plate shows only on hover: that
+   * a count, a face's gradient). An icon stands in the kit's square, so it counts as that, except a ✕ whose plate shows only on hover: that
    * one counts as what it draws.
    */
   const contentRect = (box) => {
@@ -178,6 +178,8 @@
         tag === "img" ||
         tag === "canvas" ||
         !node.childNodes.length ||
+        // A person's face is its gradient plate (`background-image`), not the initials centred in it.
+        style(node).backgroundImage !== "none" ||
         (hasSurface(style(node)) && !node.matches("[class*='remove']"))
       ) {
         rects.push(node.getBoundingClientRect());

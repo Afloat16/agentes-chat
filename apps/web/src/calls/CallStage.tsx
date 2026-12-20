@@ -9,7 +9,7 @@ import {
   useStageLinger,
 } from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
-import { capTiles, fitSquares, fitTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
+import { capTiles, fitSquares, fitTiles, raisedHands, screenOrder } from "@agenteschat/client/lib/call-grid";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { myCaptionPending, speakerOrder } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
@@ -533,24 +533,29 @@ function StageWork({ channelId, work }: { channelId: string; work: CallWork }) {
   );
 }
 
-/** Under an agent's live work, the people in a strip of small tiles: face, name, ring and hand, no chip. */
-function WorkStrip({ channelId, plain }: { channelId: string; plain: boolean }) {
+/**
+ * Under an agent's live work or a shared screen, the people in a strip of small tiles: face, name, ring and hand, no
+ * chip. `except`: the one on the main tile.
+ */
+function WorkStrip({ channelId, plain, except }: { channelId: string; plain: boolean; except?: string }) {
   const { t } = useTranslation();
   const { members, joining } = useStageMembers(channelId);
   const me = useOrg().me.user.id;
   const back = useVoiceBackOn();
   return (
     <section className="call-stage__strip" data-call-tiles aria-label={t("call.work.people")}>
-      {members.map((m) => (
-        <CallTile
-          key={m.identity}
-          member={m}
-          me={m.kind === "person" && m.id === me}
-          voiceBackOn={back}
-          small
-          plain={plain}
-        />
-      ))}
+      {members
+        .filter((m) => m.identity !== except)
+        .map((m) => (
+          <CallTile
+            key={m.identity}
+            member={m}
+            me={m.kind === "person" && m.id === me}
+            voiceBackOn={back}
+            small
+            plain={plain}
+          />
+        ))}
       {joining.map((m) => (
         <CallTile key={m.identity} member={m} joining voiceBackOn={back} small plain={plain} />
       ))}
@@ -558,9 +563,33 @@ function WorkStrip({ channelId, plain }: { channelId: string; plain: boolean }) 
   );
 }
 
+/** The newest screen someone else shares in the call, held across renders so an earlier one keeps its place. */
+function useSharedScreen(channelId: string): CallMember | null {
+  const { members } = useStageMembers(channelId);
+  const me = `u:${useOrg().me.user.id}`;
+  const order = useRef<string[]>([]);
+  order.current = screenOrder(order.current, members, me);
+  const newest = order.current.at(-1);
+  return members.find((m) => m.identity === newest) ?? null;
+}
+
+/** A shared screen as the stage's main tile, as big as the room holds, the people in a strip under it. */
+function ScreenStage({ channelId, member, plain }: { channelId: string; member: CallMember; plain: boolean }) {
+  const back = useVoiceBackOn();
+  return (
+    <>
+      <div className="call-stage__main" data-call-tiles>
+        <CallTile member={member} voiceBackOn={back} plain={plain} />
+      </div>
+      <WorkStrip channelId={channelId} plain={plain} except={member.identity} />
+    </>
+  );
+}
+
 /**
  * The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. An agent's
- * live file takes the stage while it works on it, the people a strip under it.
+ * live file takes the stage while it works on it, the people a strip under it; so does a screen someone shares, the
+ * newest when several do.
  */
 export function CallStage({
   channelId,
@@ -575,6 +604,7 @@ export function CallStage({
   const { t } = useTranslation();
   const { org } = useOrg();
   const work = useStageWork(useStageLinger(useChannelCall(org.id, channelId)));
+  const screen = useSharedScreen(channelId);
   return (
     <section className="call-stage" aria-label={t("call.stage")} data-work={work ? "" : undefined}>
       <CallDrop />
@@ -584,6 +614,8 @@ export function CallStage({
             <StageWork channelId={channelId} work={work} />
             <WorkStrip channelId={channelId} plain={!controls} />
           </>
+        ) : screen ? (
+          <ScreenStage channelId={channelId} member={screen} plain={!controls} />
         ) : (
           <CallGrid channelId={channelId} onMore={onMore} plain={!controls} />
         )}

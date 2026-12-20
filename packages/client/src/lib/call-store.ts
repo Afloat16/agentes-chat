@@ -93,7 +93,7 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   audio: CALL_AUDIO_DEFAULT,
   cameraOn: false,
   screenOn: false,
-  captionsOn: true,
+  captionsOn: false,
   poorLink: false,
   cameraStuck: false,
   members: [],

@@ -82,6 +82,33 @@ test("out of a call: no call, microphone, sound or gear in the sidebar; in one, 
   expect(JSON.parse(localStorage.getItem(CALL_AUDIO_KEY) ?? "{}").mic).toBe(false);
 });
 
+test("the foot's camera has the call bar's chevron: its panel opens on a preview, the camera stays off", async () => {
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: {
+      getUserMedia: () => {},
+      enumerateDevices: async () => [{ kind: "videoinput", deviceId: "cam-1", label: "Built-in camera" }],
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  });
+  try {
+    const room: FakeRoom = {};
+    await open(withCall(room));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const conn = foot().getByRole("region", { name: "Na chamada" });
+    const camera = within(conn).getByRole("button", { name: "Câmera" });
+    expect(camera.getAttribute("aria-pressed")).toBe("false");
+    expect(camera.parentElement?.classList.contains("ac-split")).toBe(true);
+    await click(within(conn).getByRole("button", { name: "Configurações da câmera" }));
+    expect(screen().getByRole("dialog", { name: "Configurações da câmera" })).toBeTruthy();
+    expect(room.previews).toHaveLength(1);
+    expect(camera.getAttribute("aria-pressed")).toBe("false");
+  } finally {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  }
+});
+
 test("in a call: the connection over the person, Connected with its round trip; the name opens the call and Leave leaves", async () => {
   const r = await open(withCall({ rtt: 42 }));
   await click(screen().getByRole("button", { name: "Entrar" }));

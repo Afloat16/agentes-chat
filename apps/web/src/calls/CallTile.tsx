@@ -317,6 +317,7 @@ export function CallTile({
     : undefined;
   const faceGaze: readonly [number, number] | null =
     handUp && member.activity !== "speaking" && member.activity !== "thinking" ? HAND_GAZE : gaze;
+  const onMenu = joining || plain ? undefined : contextMenuHandler(menu);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the right click's menu; the tile's ⋯ is the keyboard way
     <div
@@ -324,7 +325,15 @@ export function CallTile({
       className="call-tile-slot"
       data-call-identity={member.identity}
       data-own-menu={joining || plain ? undefined : ""}
-      onContextMenu={joining || plain ? undefined : contextMenuHandler(menu)}
+      onContextMenu={onMenu}
+      // An agent's screen is noVNC's canvas, which stops every right click on it: the tile's menu is taken before it.
+      onContextMenuCapture={
+        onMenu && agentScreen
+          ? (e) => {
+              if (e.target instanceof Element && e.target.closest(".call-agent-screen")) onMenu(e);
+            }
+          : undefined
+      }
     >
       {member.kind === "person" && !plain && (
         // Where a person's profile card opens from the menu's "View profile": the tile's foot.
@@ -368,7 +377,7 @@ export function CallTile({
         }
         video={
           showVideo ? (
-            <video ref={video} autoPlay playsInline muted />
+            <video ref={video} autoPlay playsInline muted data-screen={source === "screen" || undefined} />
           ) : agentScreen ? (
             <Suspense fallback={null}>
               <AgentScreen agentId={member.id} name={name} onView={setScreenView} />

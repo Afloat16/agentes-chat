@@ -18,8 +18,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
+import { CameraPanel } from "./CameraPanel";
 import { useConversationName, useOpenCall } from "./conversation";
-import { outputPickSupported, screenShareSupported, strongNoiseSupported } from "./media";
+import { cameraSupported, outputPickSupported, screenShareSupported, strongNoiseSupported } from "./media";
 
 /** How often the connection's round trip is read while connected (ms). */
 const RTT_EVERY_MS = 5_000;
@@ -191,17 +192,21 @@ function Connection({ channelId }: { channelId: string }) {
       onLeave={() => calls.leave()}
     >
       <Toggles />
-      <Button
-        size="sm"
-        variant="ghost"
-        iconOnly
-        icon={cameraOn ? "camera" : "cameraOff"}
-        aria-pressed={cameraOn}
-        aria-label={t("call.voice.camera")}
-        title={t("call.voice.camera")}
-        disabled={!live}
-        onClick={calls.toggleCamera}
-      />
+      {/* The call bar's split control: the camera, and its chevron's preview, device and backgrounds. */}
+      <div className="ac-voice-toggle ac-split">
+        <Button
+          size="sm"
+          variant="ghost"
+          iconOnly
+          icon={cameraOn ? "camera" : "cameraOff"}
+          aria-pressed={cameraOn}
+          aria-label={t("call.voice.camera")}
+          title={t("call.voice.camera")}
+          disabled={!live}
+          onClick={calls.toggleCamera}
+        />
+        {live && cameraSupported() && <CameraPanel size="sm" />}
+      </div>
       {screenShareSupported() && (
         <Button
           size="sm"
