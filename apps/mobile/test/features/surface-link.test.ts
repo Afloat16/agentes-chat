@@ -318,8 +318,8 @@ describe("the surface's logo beside the line icons", () => {
 test("the nudge's quiet hours on the reader's clock, in every language (ADR 0234)", async () => {
   const nudge = { on: true, afterHours: 4, quietFrom: 22, quietTo: 8 };
   expect(quietHoursText(await translator("en"), "en-US", nudge)).toBe("10:00 PM to 8:00 AM");
-  expect(quietHoursText(await translator("pt-BR"), "pt-BR", nudge)).toBe("22:00 às 8:00");
-  expect(quietHoursText(await translator("de"), "de", nudge)).toBe("22:00 bis 8:00");
+  expect(quietHoursText(await translator("pt-BR"), "pt-BR", nudge)).toBe("22:00 às 08:00");
+  expect(quietHoursText(await translator("de"), "de", nudge)).toBe("22:00 bis 08:00");
 });
 
 test("the workspace that answers: its own row for someone in several, picked in the sheet", async () => {

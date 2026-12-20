@@ -346,7 +346,7 @@ describe("the outside chat app's row in Notificações", () => {
     await act(async () => fireEvent.keyDown(after, { key: "Enter" }));
     await click(screen().getByRole("option", { name: "8 h" }));
     expect(screen().getByRole("combobox", { name: "De" }).textContent).toBe("22:00");
-    expect(screen().getByRole("combobox", { name: "Até" }).textContent).toBe("8:00");
+    expect(screen().getByRole("combobox", { name: "Até" }).textContent).toBe("08:00");
     await click(toggle);
     expect(calls(state, "surfaces.setNudge")).toEqual([
       ["link-1", { afterHours: 8 }],

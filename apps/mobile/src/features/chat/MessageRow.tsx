@@ -177,6 +177,7 @@ import {
   codingLaunchOf,
   consultationsOf,
   DOUBLE_TAP_MS,
+  endsInWords,
   HEADING_FACE,
   hangsUnder,
   incomingFill,
@@ -332,7 +333,7 @@ function RowBody({
   before,
 }: RowProps) {
   // The app's words, language and clock, read once for every row (`RowEnv`).
-  const { t, language, when } = useRowEnv();
+  const { t, language, when, fontScale } = useRowEnv();
   // Its hold lines the reactions and the menu up with the painted bubble (ADR 0310).
   const holdParts = useHoldParts();
   // Mine and not sent for lack of a connection: it waits and goes by itself when the connection is back.
@@ -809,6 +810,42 @@ function RowBody({
   const voiced = bubbled && Boolean(voiceOf(meta)) && !brainWait && !deviceWait && !choiceReply;
   const inBubble = (bubbled && Boolean(body) && !brainWait && !deviceWait && !choiceReply) || voiced;
   const quoteAbove = Boolean(quote && !inBubble);
+  // In bubbles the time is the bubble's, after its words with the receipt beside it (where a phone's chat puts it),
+  // always seen: in every bubble whose typed words end it. On their last line when they keep its room (`endsInWords`),
+  // that line's height up; else on a line of its own. Anything else (a card, a file, a voice message) keeps the pull.
+  const stamped =
+    bubbled &&
+    Boolean(body) &&
+    !voiceOf(meta) &&
+    !brainWait &&
+    !deviceWait &&
+    !choiceReply &&
+    !(isAgent && meta?.bodyCode === "no_internet") &&
+    m.local !== "failed";
+  const stampLift =
+    stamped && endsInWords(body) ? (look.text?.lineHeight ?? 24) * Math.min(fontScale, CHAT_TEXT_MAX_SCALE) : 0;
+  const stampWords = stamped ? { time: when.time(m.createdAt), marks: Boolean(receipt || seenBy || mine) } : undefined;
+  // The words' room (`MessageText`'s `stamp`) is text a screen reader reads with them: the time shown is then not read.
+  const stampOf = (ownRow: boolean, ink?: string) =>
+    stamped
+      ? (spoken: boolean) => (
+          <View style={styles.stamp}>
+            <Text
+              variant="caption"
+              tone="muted"
+              style={ink ? [styles.stampInk, { color: ink }] : undefined}
+              {...(spoken
+                ? {}
+                : { accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" as const })}
+            >
+              {when.time(m.createdAt)}
+            </Text>
+            {receipt || seenBy || ownRow ? (
+              <ReceiptMark message={m} mine={ownRow} receipt={receipt} seenBy={seenBy} {...(ink ? { ink } : {})} />
+            ) : null}
+          </View>
+        )
+      : undefined;
   // The gap above the row, empty: its hold lifts the message without it (ADR 0310). Someone's mention of me has a
   // plate reaching into its lower half, and a consultation's line stands a turn under what is above.
   const plated = !onRight && tintsMe && !inBubble && !quoteAbove && liveRef === null;
@@ -819,7 +856,7 @@ function RowBody({
 
   if (onRight) {
     const swipeTime =
-      bubbled && m.local !== "failed" ? (
+      bubbled && m.local !== "failed" && !stamped ? (
         <SwipeTime>
           <Text variant="caption" tone="muted">
             {when.time(m.createdAt)}
@@ -856,7 +893,7 @@ function RowBody({
         <ThreadBubbleVeil corners={shape} />
         {quote ? <QuotePlate reply={quote} onJump={onQuote} {...(solidInk ? { ink: solidInk } : {})} /> : null}
         {body ? (
-          <ClippedMessage id={m.id} behind={[myFill]} ink={solidInk}>
+          <ClippedMessage id={m.id} behind={[myFill]} ink={solidInk} stamp={stampOf(true, solidInk)} lift={stampLift}>
             <MessageText
               body={body}
               selectable={false}
@@ -864,6 +901,7 @@ function RowBody({
               channelRefs={channelRefsOf(m.meta)}
               everyone={m.meta?.mentionsEveryone === true}
               {...(solidInk ? { ink: solidInk } : {})}
+              {...(stampWords ? { stamp: stampWords } : {})}
             />
           </ClippedMessage>
         ) : null}
@@ -885,7 +923,7 @@ function RowBody({
           pressed && press && styles.mePressed,
         ]}
       >
-        <SwipeSlide on={bubbled} style={styles.meSlide}>
+        <SwipeSlide on={bubbled && !stamped} style={styles.meSlide}>
           <RowParts top={cardTop} part={bubblePart}>
             <View style={[styles.meParts, { gap: rhythm.part }]}>
               {m.pinned ? (
@@ -1088,11 +1126,12 @@ function RowBody({
   const wordsSurface = bubbled ? otherBubble : tintsMe ? mixHex(c.bg, c.amber, 0x17 / 0xff) : c.bg;
   const channelRefs = body ? channelRefsOf(m.meta) : undefined;
   const everyone = m.meta?.mentionsEveryone === true;
-  const saying = (text: string) => (
+  const saying = (text: string, stamp?: { time: string; marks: boolean }) => (
     <MessageText
       body={text}
       muted={workOver}
       selectable={false}
+      {...(stamp ? { stamp } : {})}
       accent={accent}
       channelRefs={channelRefs}
       everyone={everyone}
@@ -1121,8 +1160,10 @@ function RowBody({
       lead={talk ? saying(talk.lead) : undefined}
       // In a bubble, where its words end keeps the bubble no taller than them (`useBubbleCap`).
       onEnd={bubbled && !voiceOf(meta) ? bubbleCap.onEnd : undefined}
+      stamp={stampOf(mine)}
+      lift={stampLift}
     >
-      {saying(body)}
+      {saying(body, stampWords)}
     </ClippedMessage>
   ) : null;
   const words = said ? <WordsSurfaceContext.Provider value={wordsSurface}>{said}</WordsSurfaceContext.Provider> : null;
@@ -1295,7 +1336,7 @@ function RowBody({
             room is there before it moves), so the bubble never runs under the face; a compact row runs to the screen's
             edge, and its face and words slide over, for its time. The other looks hold still, with nothing to move. */}
         <RowLanes
-          move={bubbled ? "giveWay" : compact ? "slide" : null}
+          move={bubbled && !stamped ? "giveWay" : compact ? "slide" : null}
           bubble={cardCount ? "card" : inBubble ? "text" : null}
           spare={ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE}
           slot={
@@ -1517,7 +1558,7 @@ function RowBody({
         </RowLanes>
         {/* A bubble holds no time (its words alone set its width), nor does a compact row: a pull to the left shows it,
             in the row's gutter (a compact row's mark stays on its first line). */}
-        {hasBubble || compact ? (
+        {(hasBubble && !stamped) || compact ? (
           <SwipeTime>
             <Text variant="caption" tone="muted">
               {when.time(m.createdAt)}
@@ -2097,6 +2138,9 @@ const styles = StyleSheet.create({
   meParts: { alignSelf: "stretch" },
   // What slides with a pull to the left (`SwipeSlide`): the row's whole width, as its parts were.
   meSlide: { alignSelf: "stretch" },
+  // The bubble's time, at its end after the words: 8 off them, its receipt 4 after it, on the line's foot.
+  stamp: { flexDirection: "row", alignItems: "flex-end", alignSelf: "flex-end", gap: 4, marginLeft: 8 },
+  stampInk: { opacity: 0.75 },
   meTime: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, minHeight: 16 },
   mePressed: { opacity: 0.7 },
   meEnd: { alignSelf: "flex-end" },
