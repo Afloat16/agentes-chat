@@ -312,6 +312,20 @@ export async function rightHandReader(
 }
 
 /**
+ * The creator of the routine behind a run of any agent, where only they read what it says and nobody but them set what
+ * it does (`readByCreatorAlone`, its report to their own DM with this agent alone): a webhook's calls never feed it, and
+ * neither a widget's board nor the Drive takes its report. Null for any other run. Whether they are still a member is
+ * the caller's to check.
+ */
+export async function routineCreatorReader(db: Executor, orgId: string, agentId: string, runId: string | undefined) {
+  const authority = runId ? await runAuthorityById(db, orgId, runId) : null;
+  const brief = authority?.kind === "routine" && !fedByWebhook(authority) ? authority.brief : null;
+  if (!brief?.creatorUserId || brief.widget) return null;
+  const creator = brief.creatorUserId;
+  return (await readByCreatorAlone(db, orgId, agentId, brief, creator)) ? creator : null;
+}
+
+/**
  * Whether only `creator` reads what a routine's run says: its run works in an agent-only room (ADR 0053 §4), so the
  * room says nothing of that. A widget's refresh (a draft's test too) is read on its board: the creator's Home or a
  * private board of theirs (ADR 0135 §8). Any other routine's, where it reports: their own DM with the right hand.
