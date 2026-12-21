@@ -198,6 +198,8 @@ test("a turn cut by the plan after a tool waits in its session and picks up afte
   const [note] = await notes(f, "plan_limit_cut");
   expect(note?.meta.usageWait).toEqual({ code: "plan_limit", runId: run?.id, forUserId: f.owner.id, resetsAt });
   expect(note?.meta.bodyParams).toEqual({ plan: "Claude" });
+  // Written in the language of the person it serves (the fixture's people read Portuguese), not in English.
+  expect(note?.body).toBe("Parei no limite do plano do Claude. Continuo de onde parei assim que ele renovar.");
 
   setSystemTime(new Date(now + 200));
   await drainOutbox(f.db, handlers, { now: later(RESUME_AFTER_MS + RESUME_GAP_MS) });
@@ -992,11 +994,9 @@ for (const signIn of ["account", "own"] as const)
     await drainOutbox(f.db, handlers);
     const [note, ...rest] = [...(await notes(f, "plan_limit_wait")), ...(await notes(f, "plan_limit_wait_reset"))];
     expect(rest).toEqual([]);
-    expect(note?.body).toBe(
-      signIn === "account"
-        ? "The Gemini plan hit its limit. I'll answer when it resets. If it's freed sooner on Gemini, I'll notice and answer right away."
-        : "The Gemini plan hit its limit. I'll answer when it resets.",
-    );
+    // The apps say "If it's freed sooner…" by the code alone: the stored body has no reset time to say.
+    expect(note?.meta.bodyCode).toBe(signIn === "account" ? "plan_limit_wait" : "plan_limit_wait_reset");
+    expect(note?.body).toBe("O plano do Gemini chegou ao limite. Respondo assim que ele renovar.");
     expect(note?.meta.usageWait).toMatchObject({ code: "plan_limit" });
   });
 

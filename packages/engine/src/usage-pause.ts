@@ -1,5 +1,7 @@
 import type { PlanUsage, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, or, type SQL, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import { extraUsageLeft, PLAN_PAUSE, planBinding, planState } from "@agenteschat/ui/plan-state";
 import { ACCESS_COLUMNS, type AgentAccessFields, managesRoutinesOf, OWNER_COLUMNS, REACH_COLUMNS } from "./audience";
@@ -581,6 +583,64 @@ export const USAGE_WINDOW_WORDS: Record<string, string> = {
   seven_day_sonnet: "of its Sonnet week",
   monthly: "of its month",
 };
+
+/**
+ * The words a note's stored body uses in place of a code that names when the limit resets: the apps say the time in
+ * the reader's zone by the note's `bodyCode`, while the stored body (read back by agents, the apps' tools and as the
+ * apps' fallback) has no reader's zone to say it in.
+ */
+const WHENLESS: Record<string, string> = {
+  plan_limit_cut: "plan_limit_cut_unknown",
+  plan_limit_wait: "plan_limit_wait_unknown",
+  plan_limit_wait_reset: "plan_limit_wait_unknown",
+  plan_limit_all_wait: "plan_limit_all_wait_unknown",
+  plan_model_limit_wait: "plan_model_limit_wait_unknown",
+};
+
+/** A budget's renewal (the first of a month, UTC) as `chat.usageWhen.date` says it. */
+const renewalWhen = (locale: AppLocale, at: string | undefined) =>
+  at
+    ? serverText(locale, "chat.usageWhen.date", {
+        date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(at)),
+      })
+    : "";
+
+/**
+ * The stored body of a note the server writes as the agent about its plan's or budget's limit, in the language of the
+ * person it serves (`lineLocale`): `code` is its `bodyCode`, `vars` its `bodyParams`.
+ */
+export function usageNoteBody(
+  locale: AppLocale,
+  code: string,
+  vars: Record<string, string>,
+  w: { resetsAt?: string; creditsEnded?: boolean } = {},
+) {
+  const said = serverText(locale, `chat.body.${WHENLESS[code] ?? code}`, {
+    ...vars,
+    when: renewalWhen(locale, w.resetsAt),
+  });
+  return w.creditsEnded ? `${said} ${serverText(locale, "chat.body.usage_credits_ended", vars)}` : said;
+}
+
+/** The stored body of long work's card paused near a limit (ADR 0118), as `usageNoteBody`'s. */
+export function usagePauseBody(
+  locale: AppLocale,
+  pause: { source: "plan" | "budget"; used: number; window?: string },
+  w: { agent: string; plan: string; resetsAt?: string; creditsEnded?: boolean },
+) {
+  const percent = String(pause.used);
+  if (pause.source === "budget")
+    return `${serverText(locale, "chat.body.usage_paused_budget", { agent: w.agent, percent })}. ${serverText(locale, "usageCard.lineBudget", { when: renewalWhen(locale, w.resetsAt) })}`;
+  const window = pause.window ? serverText(locale, `usageCard.window.${pause.window}`) : "";
+  const title = serverText(locale, "chat.body.usage_paused", {
+    agent: w.agent,
+    plan: w.plan,
+    percent,
+    window: window.startsWith("usageCard.") ? "" : window,
+  }).trim();
+  const line = serverText(locale, "usageCard.lineUnknown");
+  return `${title}. ${line}${w.creditsEnded ? ` ${serverText(locale, "chat.body.usage_credits_ended", { plan: w.plan })}` : ""}`;
+}
 
 /**
  * What a computer brain reads in "# This turn" from 90% of its plan (ADR 0118). `granted`: a person let this work go
