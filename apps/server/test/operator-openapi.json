@@ -202,6 +202,13 @@
                       },
                       "totalMs": {
                         "type": "integer"
+                      },
+                      "queries": {
+                        "type": "number",
+                        "description": "SQL statements per request, on average. Absent: recorded before they were counted."
+                      },
+                      "maxQueries": {
+                        "type": "integer"
                       }
                     },
                     "required": ["route", "count", "p95Ms", "maxMs", "totalMs"]
@@ -239,11 +246,23 @@
                       },
                       "reconnects": {
                         "$ref": "#/components/schemas/OperatorClientVitalStat"
+                      },
+                      "chatOpenMs": {
+                        "$ref": "#/components/schemas/OperatorClientVitalStat"
+                      },
+                      "chatOpenFetchMs": {
+                        "$ref": "#/components/schemas/OperatorClientVitalStat"
+                      },
+                      "historyPageMs": {
+                        "$ref": "#/components/schemas/OperatorClientVitalStat"
+                      },
+                      "mediaFirstPaintMs": {
+                        "$ref": "#/components/schemas/OperatorClientVitalStat"
                       }
                     },
                     "required": ["reports"]
                   },
-                  "description": "What the apps that reported to it over its last minute measured, by platform (`ios`, `android`, `web`, and the desktop app on each system: `macos`, `windows`, `linux`): cold start to the first screen and to the first rows, JavaScript stalls, heap, the desktop's web view memory (`webviewBytes`), reads after each return to the app, socket reconnects. Null: no report."
+                  "description": "What the apps that reported to it over its last minute measured, by platform (`ios`, `android`, `web`, and the desktop app on each system: `macos`, `windows`, `linux`): cold start to the first screen and to the first rows, JavaScript stalls, heap, the desktop's web view memory (`webviewBytes`), reads after each return to the app, socket reconnects, and each conversation opened, older page read and picture or video shown (`chatOpenMs`, `chatOpenFetchMs`, `historyPageMs`, `mediaFirstPaintMs`). Null: no report."
                 },
                 "machineHellosBusy": {
                   "type": "integer",
