@@ -257,7 +257,10 @@ interface Context {
       pairerName: string | null;
       own: Partial<Record<AccountKind, PlanUsage>>;
       claudePlan: string | null;
+      codexPlan: string | null;
       claudeOut: boolean;
+      /** The CLIs its runner says are signed in on their own there (`claude auth status`, Codex's `account/read`). */
+      signedIn: AccountKind[];
     }
   >;
   accounts: Map<string, { row: typeof machineAccounts.$inferSelect; ownerName: string | null }>;
@@ -328,7 +331,11 @@ async function loadContext(db: Database, orgId: string): Promise<Context> {
           pairerName: m.pairerName,
           own: m.executors?.ownUsage ?? {},
           claudePlan: m.executors?.claude?.plan ?? null,
+          codexPlan: m.executors?.codex?.plan ?? null,
           claudeOut: m.executors?.claude?.loggedIn === false,
+          signedIn: (["claude_code", "codex"] as const).filter(
+            (k) => m.executors?.[k === "claude_code" ? "claude" : "codex"]?.loggedIn === true,
+          ),
         },
       ]),
     ),
@@ -401,7 +408,7 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
         accountId: null,
         label: null,
         named: false,
-        plan: kind === "claude_code" ? machine.claudePlan : null,
+        plan: kind === "claude_code" ? machine.claudePlan : kind === "codex" ? machine.codexPlan : null,
         provider: null,
         ownerName: machine.pairerName,
         mine: viewerId !== null && machine.pairer === viewerId,
@@ -678,7 +685,10 @@ export interface OrgPlanUsageView {
   month: string;
   /** The viewer sees money (`view_usage`). */
   money: boolean;
-  /** Every plan account worth showing, by computer: the accounts added there, and a computer's own sign-in agents used this month or think with now. */
+  /**
+   * Every plan account worth showing, by computer: the accounts added there, and a computer's own sign-in that agents
+   * used this month or think with now, or (to the person who connected that computer) that its runner says is signed in.
+   */
   accounts: PlanAccountUsage[];
   /** The agents that spent through the API this month. */
   api: ApiAgentUsage[];
@@ -701,6 +711,10 @@ export async function orgPlanUsage(
   const keys = new Set<string>();
   for (const { row } of ctx.accounts.values()) keys.add(sourceKeyOf(row.machineId, row.kind, row.id));
   for (const r of month) if (r.machineId) keys.add(r.key);
+  // A computer's own sign-in is an account from when its runner says it's signed in, before any agent used it. Only to
+  // the person who connected that computer: whether a CLI is signed in there is theirs alone (`AiComputer.own`).
+  for (const [machineId, m] of ctx.machines)
+    if (m.pairer === userId) for (const kind of m.signedIn) keys.add(sourceKeyOf(machineId, kind, null));
   for (const id of ctx.agents.keys()) {
     const key = currentKey(ctx, id);
     if (key) keys.add(key);

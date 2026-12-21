@@ -3024,6 +3024,13 @@ export class RunnerDaemon implements RequestObserver {
     return { loginId, url: r.url ?? "", ...(r.userCode ? { userCode: r.userCode } : {}) };
   }
 
+  /** The code Claude's page showed, typed in the app's "Adicionar conta": to the CLI waiting for it. */
+  async accountCode(loginId: string, code: string): Promise<ControlReplies["account.code"]> {
+    if (!isAccountId(loginId)) throw new ControlError("bad_request", "Invalid sign-in id");
+    await this.accounts.localCode(loginId, code);
+    return { sent: true };
+  }
+
   accountStatus(loginId: string): ControlReplies["account.status"] {
     if (!isAccountId(loginId)) throw new ControlError("bad_request", "Invalid sign-in id");
     const r = this.accounts.status(loginId);

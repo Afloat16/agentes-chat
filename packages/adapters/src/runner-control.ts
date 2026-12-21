@@ -308,11 +308,13 @@ export type ControlRequest =
   /**
    * ADR 0041: the computer brains' accounts on this computer. `accounts.list`
    * asks each CLI (cached). `account.begin` starts the CLI's sign-in here: it
-   * opens this computer's browser and finishes by itself; poll `account.status`.
+   * prints the provider's link (the app opens it) and finishes by itself, or, for Claude Code, once `account.code`
+   * hands it the code Claude's page shows; poll `account.status`.
    * The server learns about the new account from the next `hello`/status.
    */
   | { type: "accounts.list" }
   | { type: "account.begin"; kind: AccountKind }
+  | { type: "account.code"; loginId: string; code: string }
   | { type: "account.status"; loginId: string }
   | { type: "account.cancel"; loginId: string }
   | { type: "account.remove"; kind: AccountKind; accountId: string }
@@ -370,6 +372,7 @@ export interface ControlReplies {
   "accounts.list": { accounts: RunnerAccountInfo[] };
   /** The URL the CLI opened (shown in case the browser didn't open) and, for Codex, the code to type there. */
   "account.begin": { loginId: string; url: string; userCode?: string };
+  "account.code": { sent: true };
   "account.status": { state: AccountLoginState; account?: RunnerAccountInfo; error?: string };
   "account.cancel": { canceled: boolean };
   "account.remove": { removed: boolean };
