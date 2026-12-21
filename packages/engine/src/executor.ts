@@ -5197,9 +5197,11 @@ async function executeRunInner(
           )
         : null;
     // "Continuar com a chave de API" (`planKeyFallback`, off by default): with every plan account of its order at its
-    // limit, any agent's turn goes on with the workspace's key, as the right hand's does.
+    // limit, any agent's turn goes on with the workspace's key, as the right hand's does. A key already refused this run
+    // (no credit, invalid, no access) never stands in again: the run waits for its plan, as with the setting off.
     const keyAfterPlans =
       !isRightHand(agent) &&
+      !t.standInRefused &&
       u.code === "plan_limit" &&
       !u.scope &&
       !next?.plan &&

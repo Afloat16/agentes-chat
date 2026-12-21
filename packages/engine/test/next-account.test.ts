@@ -1,6 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
+import { ProviderError } from "@agenteschat/providers";
 import {
   ACCOUNT_OPENED_JOB,
   answerQuestion,
@@ -563,6 +564,27 @@ test("every account at its limit with Continuar com a chave de API on: the works
   expect(await notes(fx, "plan_limit_all_wait")).toHaveLength(0);
   // The move is the run's: the agent keeps its own account as its first choice.
   expect((await agentRow(fx))?.brainAccountId).toBe(OWN1);
+});
+
+test("every account at its limit with Continuar com a chave de API on and the key out of credit: the run waits for the plan, never failed on that key", async () => {
+  const { fx, usage } = await world(
+    {},
+    { reply: () => new ProviderError("no prepaid credit left at the provider", false, 402) },
+  );
+  await usage(OWN1, 100);
+  await setPlanKeyFallback(fx.db, fx.owner.id, fx.org.id, true);
+  const { brain, seen } = scripted(() => answers);
+  await ask(fx);
+  await drainOutbox(fx.db, handlersWith(fx, brain));
+  expect(seen).toHaveLength(0);
+  const [run] = await runs(fx);
+  // As with the key off: the agent thinks with its plan, so the key's refusal is nobody's error to read.
+  expect(run).toMatchObject({ status: "waiting_input", error: null, brain: "claude_code" });
+  const kept = run?.transcript as { fallback?: unknown; standInRefused?: boolean; usageWait?: unknown };
+  expect(kept.fallback).toBeUndefined();
+  expect(kept.standInRefused).toBe(true);
+  expect(kept.usageWait).toBeDefined();
+  expect(await notes(fx, "plan_limit_wait")).toHaveLength(1);
 });
 
 test("an agent pinned to its account waits for it, as before", async () => {
