@@ -9519,14 +9519,10 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
 }
 .ac-msg__in-time .ac-msg__time {
   font-size: inherit;
-  color: inherit;
 }
 .ac-msg__in-time > .ac-msg__aside {
   display: flex;
   gap: var(--space-1);
-}
-.ac-msg__in-time .ac-receipt {
-  color: inherit;
 }
 .ac-msg__in-time .ac-receipt__check,
 .ac-msg__in-time .ac-receipt__check:has(> .ac-icon:only-child) {
@@ -9534,6 +9530,11 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
   height: var(--space-4);
   margin: 0;
   padding: 0;
+}
+.ac-msg__in-time .ac-msg__time,
+.ac-msg__in-time > .ac-msg__aside,
+.ac-msg__in-time .ac-receipt,
+.ac-msg__in-time .ac-receipt__check {
   color: inherit;
 }
 .ac-msg__in-time .ac-receipt__check:hover {
