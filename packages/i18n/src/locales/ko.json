@@ -6696,6 +6696,7 @@
           "grokCode": "Grok용 코드",
           "deviceCodeText": "열리는 페이지에 이 코드를 입력하세요.",
           "starting": "{{computer}}에 요청하는 중…",
+          "startingBack": "컴퓨터를 업데이트하는 중… 잠시만요",
           "waiting": "기다리는 중",
           "reconnecting": "다시 연결하는 중…",
           "failed": "그 계정에 로그인하지 못했어요. 다시 시도해 주세요.",

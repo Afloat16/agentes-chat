@@ -7892,6 +7892,8 @@ export const en = {
           grokCode: "Code for Grok",
           deviceCodeText: "Type this code on the page that opens.",
           starting: "Asking {{computer}}…",
+          /** In place of `starting` while the computer is away for our own update or just reconnecting: it waits for it. */
+          startingBack: "Updating the computer… one moment",
           waiting: "Waiting",
           reconnecting: "Reconnecting…",
           failed: "Couldn't sign in to that account. Try again.",

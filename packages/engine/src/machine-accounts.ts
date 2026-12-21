@@ -100,14 +100,8 @@ import { BRAIN_NAMES, brainRunsOn } from "./brains/types";
 import { caches } from "./cache";
 import { claudeAuthMethodFor, claudeAuthPolicy } from "./claude-auth-policy";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { awakeForPerson, type MachineCaller, MachineRequestError } from "./machine-hub";
-import {
-  getMachine,
-  MACHINE_CONTROL_TOPIC,
-  MachineOfflineError,
-  type MachineRow,
-  publishMachineUpdated,
-} from "./machines";
+import { type MachineCaller, MachineRequestError, requireAwakeForPerson } from "./machine-hub";
+import { getMachine, MACHINE_CONTROL_TOPIC, type MachineRow, publishMachineUpdated } from "./machines";
 import { recordAccountFailure } from "./operator-events";
 import { can, requirePermission } from "./organizations";
 import { firstIn, productEvent } from "./product-events";
@@ -1756,8 +1750,7 @@ const runnerOld = (machine: Pick<MachineRow, "name" | "kind" | "executors">) =>
  */
 async function requireLive(deps: MachineAccountHubDeps, machine: MachineRow, protocol = ACCOUNTS_PROTOCOL) {
   if (machine.protocol < protocol) throw runnerOld(machine);
-  const status = await deps.hub.status(machine.id);
-  if (!status || !(await awakeForPerson(deps.hub, status))) throw new MachineOfflineError(machine.name, machine.kind);
+  const status = await requireAwakeForPerson(deps.hub, machine);
   if (status.protocol < protocol) throw runnerOld(machine);
   return status.protocol;
 }

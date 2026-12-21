@@ -7240,6 +7240,7 @@
           "grokCode": "Codice per Grok",
           "deviceCodeText": "Inserisci questo codice nella pagina che si apre.",
           "starting": "Richiesta a {{computer}}…",
+          "startingBack": "Aggiornamento del computer… un attimo",
           "waiting": "In attesa",
           "reconnecting": "Riconnessione…",
           "failed": "Impossibile accedere a quell'account. Riprova.",

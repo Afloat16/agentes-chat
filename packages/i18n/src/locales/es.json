@@ -7206,6 +7206,7 @@
           "grokCode": "Código para Grok",
           "deviceCodeText": "Escribe este código en la página que se abre.",
           "starting": "Consultando a {{computer}}…",
+          "startingBack": "Actualizando la computadora… un momento",
           "waiting": "Esperando",
           "reconnecting": "Reconectando…",
           "failed": "No se pudo iniciar sesión en esa cuenta. Inténtalo de nuevo.",

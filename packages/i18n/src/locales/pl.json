@@ -7508,6 +7508,7 @@
           "grokCode": "Kod do Grok",
           "deviceCodeText": "Wpisz ten kod na stronie, która się otworzy.",
           "starting": "Pytanie komputera {{computer}}…",
+          "startingBack": "Aktualizowanie komputera… chwileczkę",
           "waiting": "Czekanie",
           "reconnecting": "Ponowne łączenie…",
           "failed": "Nie udało się zalogować na to konto. Spróbuj ponownie.",

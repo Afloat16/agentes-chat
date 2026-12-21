@@ -555,6 +555,13 @@ export function computerState(
   return m.online ? "online" : "offline";
 }
 
+/**
+ * Away for what we do to it, or just gone (`maintenance.away`): a person's request to it waits on the server for it to
+ * come back, so the app says it is updating instead of failing.
+ */
+export const comingBack = (m: Pick<Machine, "online" | "maintenance"> | undefined) =>
+  m !== undefined && !m.online && m.maintenance?.away === true;
+
 /** A computer's state in words ("online", "Reconnecting", "Restarting"): away for maintenance, never "paused". */
 export function computerStateText(
   t: TFunction,

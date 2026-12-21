@@ -17210,6 +17210,9 @@
   "agentPage.work.brain.add.starting": {
     "value": "Asking {{computer}}…"
   },
+  "agentPage.work.brain.add.startingBack": {
+    "value": "Updating the computer… one moment"
+  },
   "agentPage.work.brain.add.waiting": {
     "value": "Waiting"
   },

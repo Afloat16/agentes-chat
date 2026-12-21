@@ -6698,6 +6698,7 @@
           "grokCode": "Grok用のコード",
           "deviceCodeText": "開いたページでこのコードを入力してください。",
           "starting": "{{computer}}に問い合わせています…",
+          "startingBack": "パソコンを更新しています… 少々お待ちください",
           "waiting": "待機中",
           "reconnecting": "再接続しています…",
           "failed": "そのアカウントにログインできませんでした。もう一度お試しください。",

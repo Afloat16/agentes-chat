@@ -25,7 +25,7 @@ import { announceCodeSessionById } from "./code-session-events";
 import { tellBorrowersOnly } from "./egress-share";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
-import type { MachineCaller, MachineHub } from "./machine-hub";
+import { type MachineCaller, type MachineHub, requireAwakeForPerson } from "./machine-hub";
 import {
   borrowsInternet,
   cleanMachineName,
@@ -866,9 +866,8 @@ export async function updateComputerDevice(
         "machine.outdated",
       );
     }
-    if (!deps.hub || !(await deps.hub.status(machine.id))?.online) {
-      throw new MachineOfflineError(machine.name, machine.kind);
-    }
+    if (!deps.hub) throw new MachineOfflineError(machine.name, machine.kind);
+    await requireAwakeForPerson(deps.hub, machine);
     const { maxTasks, room } = await deps.hub.call(machine.id, {
       op: "limits.set",
       ...(input.maxTasks !== undefined ? { maxTasks: input.maxTasks } : {}),

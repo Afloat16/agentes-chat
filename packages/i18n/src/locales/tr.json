@@ -6953,6 +6953,7 @@
           "grokCode": "Grok kodu",
           "deviceCodeText": "Bu kodu açılan sayfaya yazın.",
           "starting": "{{computer}} bilgisayarına soruluyor…",
+          "startingBack": "Bilgisayar güncelleniyor… bir saniye",
           "waiting": "Bekleniyor",
           "reconnecting": "Yeniden bağlanıyor…",
           "failed": "Bu hesaba giriş yapılamadı. Tekrar deneyin.",

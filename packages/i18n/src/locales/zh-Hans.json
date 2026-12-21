@@ -6719,6 +6719,7 @@
           "grokCode": "Grok 验证码",
           "deviceCodeText": "在打开的页面中输入这个验证码。",
           "starting": "正在请求 {{computer}}…",
+          "startingBack": "正在更新电脑… 稍等片刻",
           "waiting": "等待中",
           "reconnecting": "正在重新连接…",
           "failed": "无法登录该账号，请重试。",

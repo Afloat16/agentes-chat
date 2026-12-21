@@ -6720,6 +6720,7 @@
           "grokCode": "Kode untuk Grok",
           "deviceCodeText": "Ketik kode ini di halaman yang terbuka.",
           "starting": "Menghubungi {{computer}}…",
+          "startingBack": "Memperbarui komputer… sebentar",
           "waiting": "Menunggu",
           "reconnecting": "Menghubungkan ulang…",
           "failed": "Tidak bisa masuk ke akun itu. Coba lagi.",
