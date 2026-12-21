@@ -133,6 +133,7 @@ import {
   isComputerBrain,
   type ToolResult,
 } from "./brains/types";
+import { splitLastQuestion } from "./brakes";
 import { takeBrowserRun } from "./browser/pictures";
 import { agentBrowserProfiles } from "./browser/profiles";
 import { browserPlacePrompt, browsersPrompt } from "./browser/tools";
@@ -345,6 +346,7 @@ import {
   MAX_MESSAGE_LENGTH,
   type Message,
   messageView,
+  parseMentionHandles,
   unreachedAgents,
   unreachedNote,
   unreachedPeople,
@@ -4694,8 +4696,9 @@ async function executeRunInner(
   /**
    * Told to ask and still describing what it needs (ADR 0097): its reply becomes the question, as `ask_user` would
    * post it. The run waits on the card, the accountable person hears it, and the answer resumes the run as text.
+   * `lead`: what leads to a question lifted from a longer reply, posted above its card as `ask_user`'s text would be.
    */
-  const askWithCard = async (text: string) => {
+  const askWithCard = async (text: string, lead = "") => {
     await deferred;
     const t = transcript as Transcript;
     const questionId = Bun.randomUUIDv7();
@@ -4705,19 +4708,30 @@ async function executeRunInner(
     delete t.held;
     delete t.heldMeanwhile;
     delete t.heldWording;
+    let leadMessage: Message | null = null;
     const pause = await db.transaction(async (tx) => {
+      leadMessage = lead ? await post(tx, replyThreadId, lead, withFallback(t, takeMemoryUpdates(t))) : null;
+      if (leadMessage) await addRunStep(tx, run, "message", { messageId: leadMessage.id });
       const posted = await postPauseCards(tx, run, {
         approvals: [],
         questions: [{ id: questionId, toolUseId, text, choices: null }],
         secretRequestIds: [],
       });
       t.postedUpTo = t.messages.length;
-      t.postedCount += posted.messages.length;
+      t.postedCount += (leadMessage ? 1 : 0) + posted.messages.length;
       await saveTranscript(tx, t);
       if (!(await transitionRun(tx, run.id, "running", "waiting_input")))
         throw new PermanentJobError("run changed state while executing");
       return posted;
     });
+    const leadPosted = leadMessage as Message | null;
+    if (leadPosted) {
+      const [view] = await withWikiLinks(db, run.orgId, [messageView(leadPosted)]);
+      if (view) await publishMessageCreated(deps.pubsub, view);
+      // As a done reply would be: nothing of a confidential thread is copied onto its task (ADR 0190).
+      if (typeof issueId === "string" && !isConfidential(leadPosted.meta))
+        await mirrorReplyToIssue({ db, pubsub: deps.pubsub }, run, issueId, leadPosted.body).catch(() => {});
+    }
     await publishPauseCards(deps, run, pause);
     await publishChannelEvent(deps.pubsub, event("waiting_input"));
     await finished("waiting_input");
@@ -8318,22 +8332,55 @@ async function executeRunInner(
       // On its way to asking a person, by the verdict `ask` or by repeating a promise (`continue`), yet asking them for
       // nothing it needs (a status note, an optional offer, a question it already asked): it is its answer, never a
       // nudge to ask nor a question card the run would wait on. On a judge error the rule stands.
-      if (checker && (decision.rule === "ask" || decision.rule === "ask_card")) {
-        const asks = (await repeatedAsk(db, run, judged))
-          ? "none"
-          : await askVerdict(checker, {
+      const askedFor = async (
+        judge: NonNullable<typeof checker>,
+        question = judged,
+        reply?: string,
+        onError?: "none",
+      ) =>
+        (await repeatedAsk(db, run, question))
+          ? ("none" as const)
+          : await askVerdict(judge, {
               orgId: run.orgId,
               agentId: run.agentId,
               runId: run.id,
-              question: judged,
+              question,
               request,
+              ...(reply ? { reply } : {}),
               ...judging.evidence,
-            }).catch(() => (saysNeedsNothing(judged) ? ("none" as const) : ("person" as const)));
+            }).catch(() => onError ?? (saysNeedsNothing(question) ? ("none" as const) : ("person" as const)));
+      let asks: Awaited<ReturnType<typeof askedFor>> | null = null;
+      if (checker && (decision.rule === "ask" || decision.rule === "ask_card")) {
+        asks = await askedFor(checker);
         if (asks === "none") decision = { outcome: "done", rule: "asks_nothing", verdict: "done" };
       }
-      // A card holds one short question: a longer reply is posted whole, and the person's answer wakes it all the same.
+      // A card holds one short question: a longer reply is never one (its closing question may be, below).
       if (decision.outcome === "ask_card" && (text || judged).length > QUESTION_MAX_CHARS)
         decision = { outcome: "done", rule: "ask_long", verdict: decision.verdict };
+      // A long reply that ends asking a person for what only they can give (a decision, a go), judged done or too long
+      // for a card, still waits on them where they look: its last question becomes the card (inbox, the waiting mark, a
+      // push) and the rest is posted above it. Otherwise the run reads as done and the question, under all that text,
+      // is tracked by nothing. A short reply is its question already; one for someone it names is a hand-off.
+      const endWords = text || judged;
+      const lifted =
+        checker &&
+        decision.outcome === "done" &&
+        LIFTS_QUESTION.has(decision.rule) &&
+        endWords.length > QUESTION_MAX_CHARS &&
+        !code &&
+        !betweenAgents &&
+        !relayed &&
+        !plan.missionId
+          ? splitLastQuestion(endWords)
+          : null;
+      const lift =
+        lifted && lifted.question.length <= QUESTION_MAX_CHARS && parseMentionHandles(lifted.question).length === 0
+          ? lifted
+          : null;
+      // The ask check reads the lifted question itself (it keeps only the start of a long text) with the rest as what
+      // led to it; a judge error leaves the turn done.
+      if (lift && checker && (asks ?? (await askedFor(checker, lift.question, lift.lead, "none"))) === "person")
+        decision = { outcome: "ask_card", rule: "ask_lifted", verdict: decision.verdict };
       turnEnd = decision;
       // From the model's answer to the turn's decision (its judgments included): where a run's end waits shows apart.
       prof.mark(`turn_end#${run.turns}`);
@@ -8367,7 +8414,10 @@ async function executeRunInner(
         }),
       );
       if (decision.outcome !== "continue") learnLater(decision);
-      if (decision.outcome === "ask_card") return askWithCard(text || judged);
+      if (decision.outcome === "ask_card")
+        return decision.rule === "ask_lifted" && lift
+          ? askWithCard(lift.question, lift.lead)
+          : askWithCard(text || judged);
       let keep: string | null = null;
       let addsTo: Transcript["addsTo"];
       if (decision.outcome === "continue" && decision.nudge) {
@@ -9612,6 +9662,9 @@ function noReplyLine(stop: StopReason | undefined) {
 
 const withCode = (meta: Record<string, unknown> | undefined, code: ReturnType<typeof bodyCode> | undefined) =>
   code ? { ...(meta ?? {}), ...code } : meta;
+
+/** Turn ends that leave a reply's closing question to a person as bare text, which `splitLastQuestion` makes a card. */
+const LIFTS_QUESTION = new Set(["asked", "judged", "ask_long"]);
 
 /**
  * The quiet notes on a reply: Fast was refused and it came at standard speed (`meta.speedFallback`, the apps say so
