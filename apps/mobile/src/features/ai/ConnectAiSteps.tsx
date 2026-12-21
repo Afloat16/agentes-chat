@@ -1237,7 +1237,7 @@ function PlanWithoutAgent({
         onComputer={onComputer}
       />
       {elsewhere && can(org, "pair_computers") ? (
-        <Button variant="primary" wide label={t("connectAi.connectMine")} onPress={onComputer} />
+        <Button variant="primary" wide label={t("connectAi.connectMine")} onPress={connectComputer} />
       ) : null}
       {(offersKeyNow(gate, holdText(t, org?.standing) !== null) || (elsewhere && mayAddKey)) && !signingIn ? (
         <Button variant="ghost" wide label={t("connectAi.wait.useKey")} onPress={onKey} />
@@ -1552,6 +1552,12 @@ export function PlanSteps({
 }
 
 /**
+ * Where people connect their own computers (a self-hosted server): Connect a device's chooser, this phone's guide,
+ * the desktop app on another computer or a server's one line. The Cloud's own computer has its wait (`onComputer`).
+ */
+const connectComputer = () => router.push("/settings/devices/connect");
+
+/**
  * Why a plan's page waits or can't sign in there (`PlanGate`), with the way on: the computer's wait, a computer to
  * connect. Nothing once it's ready.
  */
@@ -1656,7 +1662,13 @@ function GateWait({
         <InfoCard
           icon="laptop"
           action={
-            <Button size="sm" variant="primary" wide label={t("aiAccounts.connect.addComputer")} onPress={onComputer} />
+            <Button
+              size="sm"
+              variant="primary"
+              wide
+              label={t("aiAccounts.connect.addComputer")}
+              onPress={edition === "cloud" ? onComputer : connectComputer}
+            />
           }
         >
           {t("aiAccounts.connect.noComputer")}

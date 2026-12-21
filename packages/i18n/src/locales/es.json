@@ -4286,8 +4286,7 @@
       "email": "Te escribiremos por correo cuando la computadora esté lista. Puedes cerrar esta página.",
       "ready": "La computadora está lista.",
       "useKey": "Usar una clave de API ahora",
-      "connecting": "La computadora de este servidor se conecta en menos de un minuto. Inicias sesión aquí en cuanto lo haga.",
-      "computerLater": "Las cuentas necesitan una computadora, y este espacio de trabajo aún no tiene. Puedes añadir una en cuanto se abra el espacio de trabajo."
+      "connecting": "La computadora de este servidor se conecta en menos de un minuto. Inicias sesión aquí en cuanto lo haga."
     },
     "theComputer": "la computadora",
     "own": {

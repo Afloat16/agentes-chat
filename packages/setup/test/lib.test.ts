@@ -735,15 +735,17 @@ describe("the agents' computer", () => {
     expect(computerOffer(mac, null, false, DIR)).toEqual({ mac: true, simple: false, yes: true, why: null });
   });
 
-  test("no by default under 4 GB, or without apt-get for the screens' and browsers' packages, saying why", () => {
+  test("under 4 GB still yes by default, with no screens or browsers; no without apt-get, saying why", () => {
     expect(computerOffer({ ...server, memory: 2 * GB }, null, false, DIR)).toEqual({
       mac: false,
       simple: false,
-      yes: false,
-      why: "This machine has 2 GB of memory. Each agent's screen needs about 0.2 GB, and its browser 0.6 GB more.",
+      lite: true,
+      yes: true,
+      why: "This machine has 2 GB of memory, too little for agents' screens and browsers (about 0.8 GB each). So they work in its terminal, with no screen or browser: enough for AI plans like Claude and ChatGPT.",
     });
     expect(computerOffer({ ...server, memory: 1.9 * GB }, null, false, DIR)).toMatchObject({
-      why: expect.stringMatching(/^This machine has 1\.9 GB of memory\./),
+      lite: true,
+      why: expect.stringMatching(/^This machine has 1\.9 GB of memory,/),
     });
     expect(computerOffer({ ...server, apt: false }, null, false, DIR)).toEqual({
       mac: false,
@@ -872,7 +874,7 @@ describe("the agents' computer", () => {
 
     test("a first run asks, yes by default; yes writes a new token, no the key left empty", () => {
       expect(decide(server)).toEqual({ ask: "computer", yes: true });
-      expect(decide({ ...server, memory: 2 * GB })).toEqual({ ask: "computer", yes: false });
+      expect(decide({ ...server, memory: 2 * GB })).toEqual({ ask: "computer", yes: true });
       const yes = decide(server, { answers: { on: true } });
       expect(plan(yes)).toMatchObject({ state: "on", mac: false, commands: true, kept: false });
       expect("entries" in yes && yes.entries.HOST_COMPUTER_TOKEN).toMatch(/^[A-Za-z0-9+/]{64}$/);
@@ -880,6 +882,22 @@ describe("the agents' computer", () => {
         plan: { state: "off", wasOn: false },
         entries: { HOST_COMPUTER_TOKEN: "" },
       });
+    });
+
+    test("a small machine's yes installs no screens or browsers: --system --no-browser, without --desktop", () => {
+      const small = plan(decide({ ...server, memory: 2 * GB }, { answers: { on: true } }));
+      expect(small).toMatchObject({ state: "on", lite: true });
+      expect(small?.state === "on" && small.install.args).toEqual([
+        "--system",
+        "--no-browser",
+        "--server",
+        "http://127.0.0.1:3000",
+        "--host-token-file",
+        "/opt/agentes/host-computer-token",
+      ]);
+      const full = plan(decide(server, { answers: { on: true } }));
+      expect(full?.state === "on" && full.install.args.slice(0, 2)).toEqual(["--system", "--desktop"]);
+      expect(full).not.toHaveProperty("lite");
     });
 
     test("on a Mac a second question, commands, yes by default", () => {
@@ -1587,6 +1605,12 @@ describe("what the agents need", () => {
       error:
         "--requirements is all, none, or some of browser, desktop, claude, codex, tools, desktop-use (comma-separated).",
     });
+  });
+
+  test("a small machine's computer (lite) asks for no screens, browsers or desktop control: the AI plans' programs and the tools", () => {
+    const lite = checkRequirements({ mac: false, simple: false, lite: true, arch: "x64", exists: () => false });
+    expect(lite.map((c) => c.id)).toEqual(["claude", "codex", "tools"]);
+    expect(askableRequirements(lite).map((c) => c.id)).toEqual(["claude", "codex", "tools"]);
   });
 
   test("checked where the runner looks for each; system mode's installer brings the browser and screens itself", () => {

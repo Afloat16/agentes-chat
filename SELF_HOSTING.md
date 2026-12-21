@@ -396,8 +396,8 @@ curl -fsSL https://agentes.chat/install | AGENTES_SETUP_TAILSCALE_KEY='tskey-cli
 - Every answer is a flag or an `AGENTES_SETUP_<OPTION>` variable; `--help` lists them, and a flag
   wins over a variable. With `--json` nothing is asked: a missing answer is a failed check, and the
   two yes/no questions take their defaults. The server becomes its agents' computer where it can be
-  (on Linux as root, with systemd built with `BPF_FRAMEWORK`, apt-get and 4 GB of memory or more, in simple
-  mode where systemd lacks `BPF_FRAMEWORK`, and on a Mac; `--computer no` says otherwise), what the agents
+  (on Linux as root, with systemd built with `BPF_FRAMEWORK` and apt-get, with no screens or browsers under 4 GB
+  of memory, in simple mode where systemd lacks `BPF_FRAMEWORK`, and on a Mac; `--computer no` says otherwise), what the agents
   need there is installed when missing (`--requirements none` skips optional programs), and the usage statistics are
   on (`--telemetry off` says otherwise).
 - stdout is one JSON object, and progress goes to stderr. Exit code 0: done; 1: a check failed;
@@ -1975,8 +1975,9 @@ agent's home. Mac and Windows computers have no desktop use.
 **This server as the agents' computer.** The machine agentes.chat runs on can be a computer too, for
 the organizations the installation's first account made and is an owner or an admin of. The setup
 does it by default, after asking: on Linux each agent gets a user of its own with a screen (as root,
-with systemd built with `BPF_FRAMEWORK`: yes by default with apt-get and 4 GB of memory or more, no by
-default otherwise, saying why; where systemd lacks `BPF_FRAMEWORK`, as on Ubuntu, it offers **simple
+with systemd built with `BPF_FRAMEWORK`: yes by default with apt-get, no by default without it, saying
+why. Under 4 GB of memory it is still yes, with no screens or browsers (`--system --no-browser`): agents work
+in the terminal, which is all an AI plan's sign-in needs; where systemd lacks `BPF_FRAMEWORK`, as on Ubuntu, it offers **simple
 mode** instead: every agent works as one user, `agentes`, made without sudo, so they see each other's
 folders but not yours or the server's; its service is a user unit kept running with
 `loginctl enable-linger`, with its own copy of the token in `/home/agentes/host-computer-token`),

@@ -702,6 +702,26 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
+  "install.sh --system --no-browser: a machine too small for browsers gets the runner with no Chrome or agent-browser",
+  () => {
+    const pc = rootX64();
+    const r = pc.run(pc.script, ["--no-browser", "--no-start"]);
+    expect(r.status).toBe(0);
+    expect(r.log).not.toContain("google-chrome-stable");
+    expect(r.log).not.toContain(GOOGLE_APT.key);
+    expect(existsSync(pc.at("systemd/agentes-chrome-update.timer"))).toBe(false);
+    expect(existsSync(pc.browser(`agent-browser-${AGENT_BROWSER_VERSION}`))).toBe(false);
+    expect(r.log).toContain("service install --system --no-start");
+    expect(existsSync(pc.at("opt/agentes-runner.mjs"))).toBe(true);
+    // Without --system it is refused, as --desktop is.
+    const alone = pc.install(pc.script, ["--no-browser"]);
+    expect(alone.status).not.toBe(0);
+    expect(alone.out).toContain("--no-browser");
+  },
+  30_000,
+);
+
+test.skipIf(process.platform === "win32")(
   "install.sh --system: a key that isn't Google's stops the install; apt failing only says so, and the install goes on",
   () => {
     const forged = rootX64({ fingerprint: "0".repeat(40) });

@@ -1414,7 +1414,10 @@ describe("the agent's AI", () => {
     expect(screen).toContain("connectedHere ?? (pick ? null : (askedPlan ??");
     // Someone else's computer: a computer of their own is the way on, for whoever may connect one.
     expect(steps).toContain('elsewhere && can(org, "pair_computers") ?');
-    expect(steps).toContain('label={t("connectAi.connectMine")} onPress={onComputer}');
+    expect(steps).toContain('label={t("connectAi.connectMine")} onPress={connectComputer}');
+    // No computer at all on a self-hosted server: Connect a device's chooser; the Cloud's own computer has its wait.
+    expect(steps).toContain('const connectComputer = () => router.push("/settings/devices/connect");');
+    expect(steps).toContain('onPress={edition === "cloud" ? onComputer : connectComputer}');
   });
 });
 

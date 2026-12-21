@@ -10121,9 +10121,6 @@
   "connectAi.wait.connecting": {
     "value": "This server's computer connects within a minute. You sign in here as soon as it does."
   },
-  "connectAi.wait.computerLater": {
-    "value": "Accounts need a computer, and this workspace has none yet. You can add one once the workspace opens."
-  },
   "connectAi.theComputer": {
     "value": "the computer"
   },

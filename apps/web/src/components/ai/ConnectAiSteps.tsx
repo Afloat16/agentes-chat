@@ -777,9 +777,8 @@ export interface PlanPanelProps {
   /** "Usar uma chave de API agora": the API key row. */
   onKey: () => void;
   /**
-   * Self-host with no computer for the agent: where one is connected. None on the onboarding, whose workspace pages
-   * don't open until it ends (the org route sends them back to it): the panel says a computer comes after, and offers
-   * the key.
+   * Self-host with no computer for the agent: Connect a device, in place over the dialog, on the onboarding too (its
+   * flows wait by polling, since no socket is open there).
    */
   onComputer?: () => void;
   /**
@@ -871,7 +870,7 @@ export function PlanWithoutAgent({
   /** Only an admin adds an API key: the way on from someone else's computer for them. */
   mayAddKey: boolean;
   onKey: () => void;
-  /** None on the onboarding (`PlanPanelProps.onComputer`). */
+  /** Connect a computer, in place (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
   onDone: (account: MachineAccount) => void;
   /**
@@ -1764,7 +1763,7 @@ function GateWait({
   said: boolean;
   signingIn: boolean;
   onKey: () => void;
-  /** None on the onboarding (`PlanPanelProps.onComputer`). */
+  /** Connect a computer, in place (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
 }) {
   const { t } = useTranslation();
@@ -1890,20 +1889,18 @@ function GateWait({
       </>
     );
   } else if (gate.state === "missing") {
-    wait = onComputer ? (
+    // A computer connects in place, the onboarding's too; a key thinks with none meanwhile.
+    wait = (
       <>
         <SettingNote icon="computer">{t("aiAccounts.connect.noComputer")}</SettingNote>
-        <span className="ai-panel__act">
-          <Button size="sm" variant="primary" onClick={onComputer}>
-            {t("aiAccounts.connect.addComputer")}
-          </Button>
-        </span>
-      </>
-    ) : (
-      // On the onboarding no page to connect one is open yet: it comes once the workspace opens, the key meanwhile.
-      <>
-        <SettingNote icon="computer">{t("connectAi.wait.computerLater")}</SettingNote>
-        {useKey}
+        <div className="ac-acts">
+          {onComputer && (
+            <Button size="sm" variant="primary" onClick={onComputer}>
+              {t("aiAccounts.connect.addComputer")}
+            </Button>
+          )}
+          {keyButton}
+        </div>
       </>
     );
   } else if (gate.state === "locked") {

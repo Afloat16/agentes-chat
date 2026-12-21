@@ -1,5 +1,5 @@
 import { type DeviceJoinRequest, useMe } from "@agenteschat/client";
-import { linkPhase, newComputerOf } from "@agenteschat/client/lib/devices";
+import { LINK_POLL_MS, linkPhase, newComputerOf } from "@agenteschat/client/lib/devices";
 import { isHandheld, platformOf } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { appPairsWith, pairLink, plainHttpServer } from "@agenteschat/client/lib/server";
@@ -271,7 +271,8 @@ function Chooser({
 
 /**
  * Another computer: the desktop app on it, signed in as the person, asks before it connects, and the computer shows
- * up here as theirs by itself (the devices list, refreshed by the computer events). Or one line for its terminal.
+ * up here as theirs by itself (the devices list, read again while this waits: the onboarding opens no socket for the
+ * computer events). Or one line for its terminal.
  */
 function ComputerFlow({
   onClose,
@@ -282,7 +283,7 @@ function ComputerFlow({
   const { t } = useTranslation();
   const { org } = useOrg();
   const myId = useMe().data?.user.id;
-  const devices = useDevices(org.id);
+  const devices = useDevices(org.id, LINK_POLL_MS);
   const known = useRef<Set<string> | null>(null);
   // From a list read now, not the cache: a computer that joined while nothing watched isn't the new one.
   if (!known.current && devices.data && !devices.isFetching)
