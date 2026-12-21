@@ -2353,7 +2353,7 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
       const input = c.req.valid("json");
-      const view = await setAgentBrain({ db }, c.get("user").id, orgId, agentId, {
+      const view = await setAgentBrain({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, agentId, {
         ...input,
         scope: input.scope ?? "mine",
       });

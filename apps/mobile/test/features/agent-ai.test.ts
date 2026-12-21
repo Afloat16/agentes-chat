@@ -1113,11 +1113,15 @@ describe("the agent's AI", () => {
     );
     expect(flow).toContain('result?.state === "failed" || result?.state === "expired"');
     // Its computer offline mid-sign-in: the steps stay, with no offline card or key over them, and nothing restarts.
-    expect(connect).toContain(
-      'const steps = ready || gate.state === "preparing" || (gate.state === "offline" && signingIn);',
+    // The server's own computer connecting for the first time keeps them too, with no key offered over the wait.
+    expect(connect).toMatch(
+      /const steps =\s*ready \|\|\s*gate\.state === "preparing" \|\|\s*\(gate\.state === "offline" && \(signingIn \|\| hostConnecting\(gate, machineRow\)\)\);/,
     );
     expect(connect).toContain('} else if (why && !(gate.state === "offline" && signingIn)) {');
-    expect(connect).toContain("offersKeyNow(gate, hold !== null) && !signingIn");
+    expect(connect).toContain(
+      "offersKeyNow(gate, hold !== null) && !signingIn && !hostConnecting(gate, machineRow) ? useKey : null",
+    );
+    expect(connect).toContain("} else if (hostConnecting(gate, row) && !signingIn && !hold) {");
     expect(connect).toContain("onSigningIn={setSigningIn}");
     expect(flow).toMatch(
       /useEffect\(\(\) => \{\s*onSigningIn\?\.\(begun\);\s*return \(\) => onSigningIn\?\.\(false\);/,

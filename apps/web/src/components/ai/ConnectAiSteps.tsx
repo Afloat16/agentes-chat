@@ -62,6 +62,7 @@ import {
   planTiers,
   planTitle,
   signsInOnce,
+  withHomeComputer,
 } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
@@ -158,7 +159,8 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
   const setupQ = useComputerSetup(orgId);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
-  const view = brain.data;
+  const machines = useMachines(orgId, asks, poll);
+  const view = withHomeComputer(brain.data, ai.data?.computers, machines.data, edition);
   const row = ai.data?.computers.find((c) => c.machineId === view?.computer?.machineId);
   // Once ready, the workspace's computer is every agent's: a view from before that still has none is asked again
   // now with the accounts (a coding plan reads that computer's row there), not at their next poll. Until both

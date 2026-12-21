@@ -69,6 +69,7 @@ import {
   signsInOnce,
   signsInPerAgent,
   standInKey,
+  withHomeComputer,
 } from "../src/lib/no-ai";
 import { LOGIN_PER_AGENT, OPENCODE_KEY_PLAN, providerFitsChoice, SHARED_SIGN_INS, signInKey } from "../src/lib/plans";
 
@@ -509,6 +510,68 @@ describe("hostConnecting: the server's own computer added with a new workspace",
     const old = { ...host, createdAt: new Date(NOW - HOST_CONNECT_WAIT_MS).toISOString() };
     expect(hostConnecting(offline, old, NOW)).toBe(false);
     expect(hostConnecting(offline, undefined, NOW)).toBe(false);
+  });
+});
+
+describe("withHomeComputer: a self-hosted agent with no computer signs its plan in on one the person may give it", () => {
+  const NOW = Date.parse("2026-12-20T12:00:00Z");
+  const KINDS = ["claude_code", "codex", "antigravity", "opencode"] as const;
+  const options = KINDS.map((kind) => ({ ...option("claude_code"), kind }));
+  const SERVER = { machineId: "m2", name: "", online: true, os: "linux", options };
+  const box: AiComputer = {
+    ...MAC,
+    machineId: "m2",
+    name: "",
+    brains: { claude_code: true, codex: true, antigravity: true, opencode: true },
+  } as AiComputer;
+  // What the server says of an agent with no computer: no options, no accounts to add.
+  const none = brain({ computer: null, options: [], canManageAccounts: false, accountsSupported: false });
+  const host = { id: "m2", kind: "host" as const, lastSeenAt: null, createdAt: new Date(NOW - 10_000).toISOString() };
+  const gateOf = (choice: PlanChoice, view: AgentBrain | undefined, computer?: AiComputer) =>
+    planGate({ choice, edition: "selfhost", setup: null, brain: view, computer });
+
+  test("Claude, ChatGPT, Gemini and OpenCode sign in on the computer it may have, instead of only an API key", () => {
+    for (const choice of ["claude", "chatgpt", "gemini", "zen"] as const)
+      expect(gateOf(choice, none)).toEqual({ state: "missing" });
+    const view = withHomeComputer({ ...none, machines: [SERVER] }, [box], [], "selfhost", NOW);
+    expect(view?.computer).toEqual({ machineId: "m2", name: "", online: true, os: "linux" });
+    for (const choice of ["claude", "chatgpt", "gemini", "zen"] as const) {
+      const g = gateOf(choice, view, box);
+      expect(g).toEqual({ state: "ready" });
+      expect(gateDims(g)).toBe(false);
+    }
+  });
+
+  test("the server's own computer waiting for its token reads as connecting, its steps in view", () => {
+    const joining = { ...SERVER, online: false };
+    const view = withHomeComputer({ ...none, machines: [joining] }, [], [host], "selfhost", NOW);
+    for (const choice of ["claude", "chatgpt", "gemini", "zen"] as const) {
+      const g = gateOf(choice, view);
+      expect(g).toEqual({ state: "offline" });
+      expect(hostConnecting(g, host, NOW)).toBe(true);
+    }
+    // Past the wait it is a computer like any other: nothing to lend, so the plan still needs one.
+    const late = NOW + HOST_CONNECT_WAIT_MS;
+    expect(withHomeComputer({ ...none, machines: [joining] }, [], [host], "selfhost", late)?.computer).toBeNull();
+  });
+
+  test("an online computer comes first; one the person may not add accounts to or give it is never lent", () => {
+    const off = { ...SERVER, machineId: "m3", online: false };
+    const offRow = { ...box, machineId: "m3", online: false };
+    expect(
+      withHomeComputer({ ...none, machines: [off, SERVER] }, [offRow, box], [], "selfhost", NOW)?.computer,
+    ).toMatchObject({ machineId: "m2" });
+    const offered = { ...none, machines: [SERVER] };
+    expect(withHomeComputer(offered, [{ ...box, canAdd: false }], [], "selfhost", NOW)).toBe(offered);
+    expect(withHomeComputer(none, [box], [], "selfhost", NOW)).toBe(none);
+  });
+
+  test("an agent with a computer, and the Cloud's, are read as they are", () => {
+    const own = brain();
+    expect(withHomeComputer(own, [box], [], "selfhost", NOW)).toBe(own);
+    const cloud = { ...none, machines: [SERVER] };
+    expect(withHomeComputer(cloud, [box], [], "cloud", NOW)).toBe(cloud);
+    expect(withHomeComputer(undefined, [box], [], "selfhost", NOW)).toBeUndefined();
   });
 });
 
