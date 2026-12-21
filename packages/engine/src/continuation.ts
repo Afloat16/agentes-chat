@@ -152,7 +152,7 @@ export async function heldReplyRead(
           reply:
             "`reply` stands on its own: it gives the answer, or what it did and what is left, so the person needs nothing from `held`.",
           both: "`reply` builds on `held`: it adds to it, corrects a part of it or leaves the rest to it, so the person needs `held` too.",
-          held: "`reply` adds nothing: it only restates `held` in other words, says there is nothing to add or nothing changed, that it already answered, or to see the message above.",
+          held: "`reply` adds nothing: it only restates `held` in other words or in another language, says there is nothing to add or nothing changed, that it already answered, or to see the message above.",
         },
       },
     },

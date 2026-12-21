@@ -398,6 +398,43 @@ for (const instructions of ["Always write your messages in Portuguese.", ""]) {
   });
 }
 
+for (const read of ["held", "both"] as const) {
+  test(`woken by its follow-up, a run that posted its result with post_message here ${read === "held" ? "says it again in another language: posted once" : "adds to it: the addition goes out too"}`, async () => {
+    const result = "Terminou: testes 9 min, lint 2 min.";
+    const closing = "CI finished: tests 9 min, lint 2 min.";
+    f = await setup({
+      followUps: true,
+      chatTools: true,
+      judge: (kind) => (kind === "held_reply" ? read : undefined),
+      reply: (_request, call) =>
+        call === 1
+          ? {
+              chunks: ["O CI ainda está rodando."],
+              toolUses: [{ name: FOLLOW_UP_TOOL, input: { minutes: 30, note: "Check CI run 42.", about: "ver o CI" } }],
+            }
+          : call === 2
+            ? { chunks: ["Volto em 30 minutos."] }
+            : call === 3
+              ? { chunks: [], toolUses: [{ name: "post_message", input: { channel: "#general", text: result } }] }
+              : { chunks: [closing] },
+    });
+    await ask(f, "@dev o CI terminou?");
+    await drainOutbox(f.db, f.handlers);
+    await f.db.update(schema.outbox).set({ nextAttemptAt: new Date() }).where(eq(schema.outbox.kind, FOLLOW_UP_JOB));
+    await drainOutbox(f.db, f.handlers);
+
+    const runs = await f.db.select().from(schema.agentRuns).orderBy(schema.agentRuns.createdAt);
+    expect(runs.length).toBe(2);
+    expect(runs[1]?.status).toBe("done");
+    const [judged] = (f.context.judge as unknown as { calls: { kind: string; state: unknown }[] }).calls.filter(
+      (c) => c.kind === "held_reply",
+    );
+    expect(judged?.state).toMatchObject({ held: result, reply: closing });
+    const woken = (await agentMessages(f)).filter((m) => m.agentRunId === runs[1]?.id).map((m) => m.body);
+    expect(woken).toEqual(read === "held" ? [result] : [result, closing]);
+  });
+}
+
 test("a follow-up a person asked for comes at its time even when the agent's last word was a side question", async () => {
   f = await setup({
     followUps: true,
