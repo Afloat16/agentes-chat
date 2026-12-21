@@ -498,6 +498,7 @@ test("a system-mode runner (root) without workers does no agent work; machine-le
   // a stream's or a view's data socket needs the machine token, which no worker holds.
   expect(Object.keys(OP_ROUTES).sort()).toEqual([...MACHINE_OPS].sort());
   expect(MACHINE_OPS.filter((op) => OP_ROUTES[op] === "machine")).toEqual([
+    "maestri",
     "secret",
     "account",
     "access.request",

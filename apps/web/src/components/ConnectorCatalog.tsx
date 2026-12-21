@@ -260,7 +260,7 @@ export function useCatalogEntries({
       if (!listing) return [];
       const facts = codingStoreDetails(t, app);
       const computer = app.target === "computer";
-      const manageLabel = t(computer ? "coding.storeDevices" : "coding.storeManage");
+      const manageLabel = t(computer && !app.paired ? "coding.storeDevices" : "coding.storeManage");
       const configured = Boolean(listing.names?.length);
       const expired = configured && !listing.connected;
       const addLabel = t(computer ? "devices.connectComputer" : "connectors.detail.addAccount");

@@ -20,6 +20,7 @@ import {
   type KeyWrapper,
   listenResumedTopic,
   MACHINE_CLOSE,
+  MAESTRI_PROTOCOL,
   MAX_FRAME_BYTES,
   type MachineErrorCode,
   type MachineOp,
@@ -30,6 +31,7 @@ import {
   MIN_RUNNER_PROTOCOL,
   machineRpcReplyTopic,
   machineRpcTopic,
+  maestriStartsWork,
   PAUSE_PROTOCOL,
   PHONE_PAIRING_PROTOCOL,
   PHONES_PROTOCOL,
@@ -54,6 +56,7 @@ import { noteCaptchaSent } from "./browser/captcha-jobs";
 import { TtlCache } from "./cache";
 import { CLI_OF_KIND, storeCliFetch } from "./cli-fetch";
 import { noticeComputerBack, queueDownChecks } from "./computer-down";
+import { openSecret, type SealedSecret, sealSecret } from "./crypto";
 import { internetSharedGroup, type MachinePhoneRow, publishDevicesChanged, syncMachinePhones } from "./devices";
 import { queueDiskFullEmail } from "./email";
 import { cutText } from "./format";
@@ -474,6 +477,7 @@ export function requestTimeoutMs(request: MachineRequest) {
 }
 
 type RpcReply = { ok: true; data: unknown } | { ok: false; error: { code: string; message: string } };
+const pairsMaestri = (request: MachineRequest) => request.op === "maestri" && request.action.kind === "pair";
 
 /** What a tool of the right hand reads when its request would go out under its own id: nothing was sent. */
 export const RIGHT_HAND_OWN_ID_MESSAGE =
@@ -494,6 +498,8 @@ export const isLockedTurn = (request: MachineRequest) =>
  */
 export function isNewWork(request: MachineRequest) {
   switch (request.op) {
+    case "maestri":
+      return maestriStartsWork(request.action);
     case "task.status":
     case "task.cancel":
     case "task.output":
@@ -1251,6 +1257,8 @@ export function createMachineHub(deps: MachineHubDeps) {
     protocol: number,
     machineId: string | null,
   ): Promise<R> {
+    if (request.op === "maestri" && protocol < MAESTRI_PROTOCOL)
+      throw new MachineRequestError("unsupported", "Update the computer before connecting Maestri.");
     const scope = request.agent;
     if (!scope || !orgId) return request;
     // A read that fails sends nothing: who the id is must be known before it goes out. An id that is no row's
@@ -1605,9 +1613,19 @@ export function createMachineHub(deps: MachineHubDeps) {
     options: MachineCallOptions = {},
   ): Promise<MachineReplies[Op]> {
     void pruneRows();
+    // The short-lived Wire code can authorize a new device. Seal it for the replica holding the socket.
+    let stored = request as unknown as Record<string, unknown>;
+    if (pairsMaestri(request)) {
+      const wrapper = deps.keyWrappers?.[0];
+      if (!wrapper) throw new MachineRequestError("unsupported", "This server cannot protect a pairing code.");
+      stored = {
+        op: "maestri",
+        pairing: await sealSecret(wrapper, JSON.stringify(request), `maestri|${machine.orgId}|${machine.id}`),
+      };
+    }
     const [rpc] = await db
       .insert(machineRpc)
-      .values({ orgId: machine.orgId, machineId: machine.id, request: request as unknown as Record<string, unknown> })
+      .values({ orgId: machine.orgId, machineId: machine.id, request: stored })
       .returning({ id: machineRpc.id });
     if (!rpc) throw new Error("machine_rpc insert returned nothing");
     let wake: (() => void) | null = null;
@@ -1632,10 +1650,10 @@ export function createMachineHub(deps: MachineHubDeps) {
           .catch(() => []);
         if (row && (row.status === "done" || row.status === "failed")) {
           const reply = row.reply as RpcReply | null;
-          if (SCREEN_PICTURE_OPS.has(request.op)) {
+          if (SCREEN_PICTURE_OPS.has(request.op) || request.op === "maestri") {
             await db
               .update(machineRpc)
-              .set({ reply: null })
+              .set({ reply: null, ...(request.op === "maestri" ? { request: { op: "maestri" } } : {}) })
               .where(eq(machineRpc.id, rpc.id))
               .catch(() => undefined);
           }
@@ -1716,7 +1734,18 @@ export function createMachineHub(deps: MachineHubDeps) {
       const controller = new AbortController();
       running.set(rpcId, controller);
       try {
-        const request = row.request as unknown as MachineRequest;
+        let request = row.request as unknown as MachineRequest;
+        if (request.op === "maestri") {
+          if (conn.protocol < MAESTRI_PROTOCOL) throw new MachineRequestError("unsupported", "Update the computer.");
+          if (row.request.pairing) {
+            const raw = await openSecret(
+              deps.keyWrappers ?? [],
+              row.request.pairing as SealedSecret,
+              `maestri|${row.orgId}|${row.machineId}`,
+            );
+            request = JSON.parse(raw) as MachineRequest;
+          }
+        }
         const data = await callLocal(conn, request, { signal: controller.signal });
         reply = { ok: true, data };
       } catch (error) {

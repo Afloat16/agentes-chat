@@ -408,7 +408,7 @@ export async function callVocabulary(db: Database, orgId: string): Promise<strin
     db
       .selectDistinct({ name: connectorConnections.label })
       .from(connectorConnections)
-      .where(eq(connectorConnections.orgId, orgId))
+      .where(and(eq(connectorConnections.orgId, orgId), isNull(connectorConnections.machineId)))
       .limit(50),
   ]);
   // The few fixed words first: a cut to a length keeps them and drops the least active people.

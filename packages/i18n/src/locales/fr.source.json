@@ -31197,7 +31197,7 @@
     "value": "Code mode is being retired."
   },
   "coding.chat": {
-    "value": "Use T3 Code or Orca in chat."
+    "value": "Use a coding app in chat."
   },
   "coding.project": {
     "value": "Default project"
@@ -31219,6 +31219,54 @@
   },
   "coding.storeOrca": {
     "value": "Work on local repositories in Orca from chat."
+  },
+  "coding.storeMaestri": {
+    "value": "Ask agents in your Maestri workspaces to code from chat."
+  },
+  "coding.storeCanMaestri": {
+    "value": "List Maestri workspaces"
+  },
+  "coding.maestriSetup": {
+    "value": "Connect Maestri in the app store using a computer you paired with commands enabled."
+  },
+  "coding.maestriCode": {
+    "value": "Pairing code"
+  },
+  "coding.maestriPair": {
+    "value": "In Maestri, open Settings → Wire. Turn on Wire and enter the six digits shown in Pairing. Choose Full control without screen access."
+  },
+  "coding.maestriAccess": {
+    "value": "Computer sharing and code execution permissions determine who can use this connection."
+  },
+  "coding.maestriHost": {
+    "value": "Tailscale IPv4 address (optional)"
+  },
+  "coding.maestriKey": {
+    "value": "Security key"
+  },
+  "coding.maestriKeyHint": {
+    "value": "For another computer, enter its Tailscale IP and copy the security key from Settings → Wire → Manual in Maestri."
+  },
+  "coding.maestriDisconnect": {
+    "value": "Disconnect Maestri on {{computer}}? New messages will stop syncing. Tasks already running may continue. You can also revoke access in Maestri under Settings → Wire → Devices."
+  },
+  "coding.maestriInvalidCode": {
+    "value": "Check the six digits or get a new code from Wire → Pairing in Maestri."
+  },
+  "coding.maestriUntrusted": {
+    "value": "Check the Tailscale IP and the security key in Maestri. Copy the full key, including the colons."
+  },
+  "coding.maestriReadOnly": {
+    "value": "Maestri only granted read access. Pair again with Full control to send instructions."
+  },
+  "coding.maestriUnsupported": {
+    "value": "Update Maestri and the agentes.chat app on the paired computer, then try again."
+  },
+  "coding.maestriUnavailable": {
+    "value": "Check that the computer is online and Wire is on in Maestri. Check the address and port."
+  },
+  "coding.maestriFailed": {
+    "value": "We couldn't connect to Maestri. Check the Wire settings and try again."
   },
   "coding.storeOrcaSetup": {
     "value": "Open the repository in Orca on a Mac or Linux computer. Connect that computer here and allow commands. The Orca CLI must support Orchestration."

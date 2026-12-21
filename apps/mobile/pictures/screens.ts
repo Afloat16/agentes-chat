@@ -365,6 +365,7 @@ const WORK: Shot[] = [
   W("Settings", "Service", "Connected", main("connectors/service/[id].tsx"), "/connectors/service/github"),
   W("Settings", "Service", "T3 Code", main("connectors/service/[id].tsx"), "/connectors/service/coding%3At3"),
   W("Settings", "Service", "Orca", main("connectors/service/[id].tsx"), "/connectors/service/coding%3Aorca"),
+  W("Settings", "Service", "Maestri", main("connectors/service/[id].tsx"), "/connectors/service/coding%3Amaestri"),
   W("Settings", "Service", "Not connected", main("connectors/service/[id].tsx"), "/connectors/service/linear"),
   W("Settings", "Connect a service", "Sentry's key", main("connectors/connect.tsx"), "/connectors/connect?def=sentry"),
   W("Settings", "Connect by address", "Blank", main("connectors/address.tsx"), "/connectors/address"),

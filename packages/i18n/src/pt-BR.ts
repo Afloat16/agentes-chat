@@ -13700,7 +13700,7 @@ export const ptBR = {
     connectionLost: "Conexão perdida. O trabalho pode continuar no {{app}}.",
     checkConnection: "Verificar conexão",
     retiring: "O modo Código será descontinuado.",
-    chat: "Use o T3 Code ou o Orca no chat.",
+    chat: "Use um app de programação pelo chat.",
     project: "Projeto padrão",
     automatic: "Deixar o agente escolher",
     autoApp: "Automático",
@@ -13708,6 +13708,29 @@ export const ptBR = {
     preference: "App preferido",
     storeT3: "Trabalhe nos seus projetos do T3 Code pelo chat.",
     storeOrca: "Trabalhe em repositórios locais no Orca pelo chat.",
+    storeMaestri: "Peça alterações pelo chat aos agentes dos seus espaços de trabalho no Maestri.",
+    storeCanMaestri: "Listar espaços de trabalho do Maestri",
+    maestriSetup:
+      "Na loja de apps, conecte o Maestri por um computador que você pareou e onde permitiu a execução de comandos.",
+    maestriCode: "Código de pareamento",
+    maestriPair:
+      "No Maestri, abra Settings → Wire. Ative o Wire e digite os seis números de Pairing. Escolha Full control sem acesso à tela.",
+    maestriAccess:
+      "O compartilhamento do computador e as permissões de execução de código definem quem pode usar esta conexão.",
+    maestriHost: "Endereço IPv4 do Tailscale (opcional)",
+    maestriKey: "Chave de segurança",
+    maestriKeyHint:
+      "Para usar outro computador, informe o IP dele no Tailscale e copie a chave de segurança em Settings → Wire → Manual no Maestri.",
+    maestriDisconnect:
+      "Desconectar o Maestri em {{computer}}? As novas mensagens deixarão de sincronizar. As tarefas em andamento podem continuar. Você também pode revogar o acesso em Settings → Wire → Devices no Maestri.",
+    maestriInvalidCode: "Confira os seis números ou gere um novo código em Wire → Pairing no Maestri.",
+    maestriUntrusted:
+      "Confira o IP do Tailscale e a chave de segurança no Maestri. Copie a chave completa, incluindo os dois-pontos.",
+    maestriReadOnly: "O Maestri liberou apenas a leitura. Pareie de novo com Full control para enviar instruções.",
+    maestriUnsupported: "Atualize o Maestri e o app do agentes.chat no computador pareado e tente de novo.",
+    maestriUnavailable:
+      "Confira se o computador está online e se o Wire está ativo no Maestri. Verifique o endereço e a porta.",
+    maestriFailed: "Não foi possível conectar ao Maestri. Confira as configurações do Wire e tente de novo.",
     storeOrcaSetup:
       "Abra o repositório no Orca em um Mac ou computador com Linux. Conecte esse computador aqui e permita a execução de comandos. A CLI do Orca precisa ter suporte ao Orchestration.",
     storeAfter: "Peça uma alteração no chat. Seu agente vai abrir uma thread para as perguntas e os resultados.",

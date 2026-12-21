@@ -11,7 +11,7 @@ People who can read the conversation can see the project name, progress, questio
 conversation with the right audience and keep credentials out of the brief.
 
 The built-in **Code** mode is being retired. You can still open and start sessions on the **Code** page during
-the transition. To use T3 Code or Orca, ask your agent in chat. On the web, the link below the Code composer
+the transition. To use T3 Code, Orca or Maestri, ask your agent in chat. On the web, the link below the Code composer
 opens a chat with the selected agent.
 
 ## Connect T3 Code
@@ -67,6 +67,42 @@ rejects the base, check that the reference resolves to a commit in the project o
 
 Orca creates a worker and a worktree. Questions sent through Orchestration can be answered in the thread.
 For a native permission request, open Orca on that computer. Local workers have no universal web link.
+
+## Connect Maestri
+
+Maestri connects through a personal computer you paired with agentes.chat. It can run on that computer
+or on another machine the computer reaches over Tailscale. The cloud server needs no access to your tailnet.
+
+1. Open **App store → Development → Maestri → Connect**. Pair a computer if needed, enable commands on it
+   and choose it in the connection dialog. Use an up-to-date runner (protocol 121 or later). Check the
+   computer's sharing settings. People who can use this computer and agents with permission to run code
+   can use the connected Maestri workspaces. Workspace code execution must be enabled.
+2. On the machine running Maestri, open **Settings → Wire** and turn it on. Leave **Pairing** open.
+   On [Maestri Box](https://www.themaestri.app/en/docs/maestri-box), run `maestri-box pair` instead.
+   The six-digit code works once and expires in five minutes. Use **Full control** without screen access.
+   Read-only access cannot start coding tasks.
+3. For Maestri on the paired computer, keep the default port (7434) unless you changed it in Wire. For a
+   Tailscale connection, open **Advanced settings** in agentes.chat and enter the Maestri host's Tailscale
+   IPv4 address and Wire port. Copy the full **Security key** including the colons from **Settings → Wire →
+   Manual**. If necessary, enable Manual in Maestri to see the key. The password stays in Maestri.
+4. Enter the six digits in the connection dialog and choose **Connect**. Keep the code out of messages.
+5. Open the workspace in Maestri and set a default Quick Start preset for Claude Code, Codex, OpenCode
+   or Gemini CLI. Sign in on the host. Use the plain command or the built-in Codex preset
+   (`codex --no-daemon`). Try “@dev use Maestri to fix the cart total in the project Shop.”
+   A workspace name or exact folder works even without a
+   Git remote. Wire's workspace list does not supply the repository URL.
+
+Each task has its own floor, terminal and conversation. With Git, Maestri can isolate the checkout in a
+worktree. Without Git, floors can share files. Keep concurrent changes to the same files separate. Answer
+questions in the chat thread and handle permission prompts in Maestri. Codex may ask for permission to
+report its answer with `maestri say`. Keep the task's conversation and agent running in that terminal.
+Stopping work ends that terminal's process and leaves its floor and files in place.
+
+You can connect Maestri on several computers. Each computer can have one active Maestri pairing.
+To disconnect one computer, choose it in **Settings → Apps → Maestri**. This stops synchronization for
+that pairing and leaves the work on the host. Other computers stay connected. To revoke the device at the source, open
+**Settings → Wire → Devices** in Maestri. After revocation, pair again and start a fresh task. The
+[Maestri Wire reference](https://www.themaestri.app/en/docs/wire) lists the protocol's beta capabilities.
 
 ## Choose a project in chat
 

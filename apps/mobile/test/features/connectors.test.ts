@@ -117,10 +117,10 @@ describe("coding apps in the store", () => {
     tools: [{ name: "t3_thread_launch", description: "", access: null, readOnlyHint: false }],
   };
 
-  test("both coding apps live in Development and each is searchable by name or command", async () => {
+  test("coding apps live in Development and each is searchable by name or command", async () => {
     const apps = codingTiles(base);
     expect(catalogShelves(apps).map(({ key, defs }) => [key, defs.map((d) => d.label)])).toEqual([
-      ["dev", ["T3 Code", "Orca"]],
+      ["dev", ["T3 Code", "Orca", "Maestri"]],
     ]);
     expect(apps.some(tileConnected)).toBe(false);
     const t = await translator("pt-BR");
@@ -135,18 +135,27 @@ describe("coding apps in the store", () => {
     expect(search("t3code")).toBe("coding:t3");
     expect(search("Orca")).toBe("coding:orca");
     expect(search("orca-ide")).toBe("coding:orca");
+    expect(search("Maestri Wire")).toBe("coding:maestri");
   });
 
   test("native service details and account artwork use the same catalog marks and facts", async () => {
     const t = await translator("pt-BR");
     const apps = codingTiles(base);
     for (const app of apps) {
-      expect(brandLook(app.iconUrl, app.brandColor).mark).toBe(`/connectors/${app.provider}.svg`);
+      expect(brandLook(app.iconUrl, app.brandColor).mark).toBe(
+        app.provider === "maestri" ? "/brands/maestri.png" : `/connectors/${app.provider}.svg`,
+      );
       const facts = storeDetails(t, existsIn(t), app, false, false);
       expect(facts.how).toBe(t(app.provider === "t3" ? "coding.storeViaMcp" : "coding.storeViaComputer"));
       expect(facts.who).toBe(t("coding.storeWho"));
       expect(facts.can.map((c) => c.text)).toEqual([
-        t(app.provider === "t3" ? "coding.storeCanT3" : "coding.storeCanOrca"),
+        t(
+          app.provider === "t3"
+            ? "coding.storeCanT3"
+            : app.provider === "maestri"
+              ? "coding.storeCanMaestri"
+              : "coding.storeCanOrca",
+        ),
         t("coding.storeCanCode"),
         t("coding.storeCanFollow"),
       ]);
@@ -210,6 +219,20 @@ describe("coding apps in the store", () => {
     expect(codingTiles({ ...base, team: false, devices })[0]?.connected).toBe(false);
     const existing = codingTiles({ ...base, team: false, pair: false, devices: [...devices, orca] });
     expect(existing.filter(tileConnected).map((d) => d.targets)).toEqual([[{ id: orca.id, name: orca.name }]]);
+  });
+
+  test("a Wire pairing is separate from Orca, and a pairing ID never opens the computer's settings", () => {
+    const data = {
+      ...base,
+      devices: [computer({ orca: "1" })],
+      pairings: { maestri: [{ id: "link", label: "My laptop" }] },
+    };
+    const listed = codingTiles(data).filter(tileConnected);
+    expect(listed.map((app) => [app.provider, app.targets[0]?.id])).toEqual([
+      ["orca", "mac-1"],
+      ["maestri", "link"],
+    ]);
+    expect(codingTiles({ ...data, pair: false }).map((app) => app.provider)).not.toContain("maestri");
   });
 });
 
@@ -566,6 +589,10 @@ test("icons only from our own path; brand colors only as #rrggbb; https addresse
     "https://app.agentes.chat/brands/paypal.svg",
   );
   expect(iconUri("https://app.agentes.chat", "/brands/paypal.svg")).toBeNull();
+  expect(ownMarkUri("https://app.agentes.chat", "/brands/maestri.png")).toBe(
+    "https://app.agentes.chat/brands/maestri.png",
+  );
+  expect(ownMarkUri("https://app.agentes.chat", "/brands/other.png")).toBeNull();
   expect(ownMarkUri("https://app.agentes.chat", "/connectors/github.svg")).toBeNull();
   expect(ownMarkUri("https://app.agentes.chat", "/brands/../x.svg")).toBeNull();
   expect(ownMarkUri("https://app.agentes.chat", "https://evil.example/brands/x.svg")).toBeNull();

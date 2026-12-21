@@ -19,6 +19,7 @@ import {
   type MachineOp,
   type MachineReplies,
   type MachineRequest,
+  maestriStartsWork,
   type RunnerAccess,
   type RunnerFrame,
   type RunnerPause,
@@ -51,6 +52,7 @@ import { errnoCode, RunnerError, toMachineError } from "./errors";
 import { MAX_OUTPUT_BYTES, runCommand } from "./exec";
 import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
+import { handleMaestri, type MaestriHome } from "./maestri";
 import { type McpTaskInfo, redactDeep } from "./mcp";
 import { missionWorktree } from "./mission-worktree";
 import { permissionOfOutput, screenRefused } from "./os-permissions";
@@ -223,6 +225,7 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
  * doesn't compile until someone decides where it runs.
  */
 export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
+  maestri: "machine", // Always refused on a system runner. Wire belongs to a person's computer.
   exec: "agent",
   read: "agent",
   write: "agent",
@@ -366,6 +369,8 @@ export interface HandlerContext {
   fetch?: FetchLike;
   /** Where each agent's secrets live (ADR 0027); without it the machine keeps none. */
   secretsDir?: string;
+  /** The private runner home on a personally paired computer. Never available in a worker. */
+  maestri?: MaestriHome;
   /** Background tasks (protocol 4); without it the runner refuses `task.*`. */
   tasks?: TaskManager;
   /**
@@ -567,6 +572,11 @@ const resolveToRead = (ctx: HandlerContext, input: string) =>
     ctx.ownHome ? { path: ctx.ownHome, reads: toolOn(ctx, "commands") } : undefined,
   );
 
+// Only a single local Orca invocation with literal arguments may receive message data.
+// Never pipe a request into an interpreter, a command chain or a different executable.
+const orcaMessage =
+  /^'orchestration' '(?:worker-start|reply|send)'(?: '[\w.:-]+')+ '--(?:spec|body)-file' '-' --environment local --json$/;
+
 async function doExec(
   ctx: HandlerContext,
   req: Extract<MachineRequest, { op: "exec" }>,
@@ -575,6 +585,18 @@ async function doExec(
 ) {
   requireTool(ctx, "commands");
   const command = requireString(req.command, "command");
+  if (req.orcaInput !== undefined) {
+    const exe = process.platform === "linux" ? "orca-ide " : process.platform === "darwin" ? "orca " : undefined;
+    if (
+      !exe ||
+      !command.startsWith(exe) ||
+      !orcaMessage.test(command.slice(exe.length)) ||
+      typeof req.orcaInput !== "string" ||
+      req.orcaInput.length > 16_000 ||
+      req.orcaInput.includes("\0")
+    )
+      throw new RunnerError("bad_request", "Invalid Orca message");
+  }
   let cwd = ctx.workspaceReal;
   if (typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolvePath(ctx, req.cwd);
@@ -612,6 +634,7 @@ async function doExec(
   }
   const result = await runCommand({
     command,
+    stdin: req.orcaInput === undefined ? undefined : `${req.orcaInput}\n`,
     cwd,
     timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
     maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
@@ -872,6 +895,13 @@ async function scrubbed(ctx: HandlerContext, req: MachineRequest, err: unknown):
 async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: RequestScope): Promise<unknown> {
   // Protocol 9: paused by the owner. What already runs finishes; status, output and cancel still answer.
   if ((NEW_WORK_OPS.has(req.op) || workStream(req)) && ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+  if (req.op === "maestri") {
+    if (!ctx.maestri || ctx.systemMode?.() || req.profile)
+      return { ok: false, reason: "unsupported" } satisfies MachineReplies["maestri"];
+    if (maestriStartsWork(req.action) && ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+    if (req.action?.kind !== "forget") requireTool(ctx, "commands");
+    return handleMaestri(ctx.maestri, req, scope.signal);
+  }
   if (req.op === "pause.set") {
     if (!ctx.setPause) throw new RunnerError("unsupported", "This runner can't be paused from the apps.");
     const by = requireString(req.by, "by");

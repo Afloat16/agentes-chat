@@ -3256,6 +3256,13 @@
       "when": 1797852644164,
       "tag": "0491_mcp_calls_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 492,
+      "version": "7",
+      "when": 1797864458644,
+      "tag": "0492_machine_connector_pairings",
+      "breakpoints": true
     }
   ]
 }

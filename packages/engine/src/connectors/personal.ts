@@ -10,6 +10,7 @@ import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { ALL_TOOLS, grantedScopeKeys, grantKey, isAllowed, listAgentScopes, toolAccess } from "../tools/scopes";
 import type { ToolContext, ToolDefinition } from "../tools/types";
 import { isOwnGitAccount } from "./own-github";
+import { activeService } from "./transport";
 
 const { connectorConnections } = schema;
 type ConnectorConnection = typeof connectorConnections.$inferSelect;
@@ -102,13 +103,7 @@ export async function connectionFor(db: Database, actorId: string, orgId: string
   const [c] = await db
     .select()
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.id, id),
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-      ),
-    );
+    .where(and(eq(connectorConnections.id, id), activeService(orgId)));
   if (!c) throw new NotFoundError("Connection not found");
   if (mayConnection(c, actorId, membership, act)) return c;
   if (othersPersonal(c, actorId) && !(act === "remove" && can(membership, "manage_connectors")))
@@ -181,13 +176,7 @@ export async function takeConnectionOffAgent(
   const [c] = await db
     .select()
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.id, connectionId),
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-      ),
-    );
+    .where(and(eq(connectorConnections.id, connectionId), activeService(orgId)));
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   const may = c && (c.ownerUserId === actorId || seesOthersOnAgent(membership, agent, actorId));

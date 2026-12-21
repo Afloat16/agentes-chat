@@ -46,7 +46,7 @@ import {
   resolveCoding,
 } from "./access";
 import { readChecks } from "./github";
-import { codingRequestTexts, requestedApp } from "./project-request";
+import { allowsRequestedApp, codingRequestTexts } from "./project-request";
 import { mayReferenceProject, projectName, requestedProject, resolveLaunch, resolveProject } from "./projects";
 import { CodingLaunchRejected, type CodingSession } from "./provider";
 import { visibleCodingTask } from "./visibility";
@@ -451,12 +451,14 @@ export async function startCodingTask(
   }
   // Recheck the live list after approval, before writing a task, opening a thread or touching a checkout.
   const request = await codingRequestTexts(ctx);
-  const app = requestedApp(request);
-  if (app && app !== dest.provider)
+  if (!allowsRequestedApp(request, dest.provider))
     throw new ValidationError(
-      "The person requested a different coding app. Ask before changing apps. No task started.",
+      "This coding app conflicts with the person's request. Ask before changing apps. No task started.",
     );
-  const projects = await access.provider.projects().catch(() => null);
+  const projects = await access.provider.projects({ forLaunch: true }).catch((error) => {
+    if (error instanceof ValidationError) throw error;
+    return null;
+  });
   if (!projects) throw new ValidationError("Couldn't list projects. Check the connection and access. No task started.");
   const selected = resolveLaunch(projects, { ...input, defaultProjectId: dest.projectId }, request);
   if (selected.status !== "matched") {
@@ -715,10 +717,9 @@ export async function taskFromChat(
   const access = await currentAccess(deps, row);
   if (input.action === "send") {
     const texts = await codingRequestTexts(ctx);
-    const app = requestedApp(texts);
     const separate =
       "This thread is bound to one coding session. Ask the person to start separate work in the main conversation.";
-    if (app && app !== row.provider) throw new ValidationError(separate);
+    if (!allowsRequestedApp(texts, row.provider)) throw new ValidationError(separate);
     if (mayReferenceProject(texts)) {
       const projects = await access.provider.projects().catch(() => null);
       if (!projects) throw new ValidationError("Couldn't verify the project. Nothing sent. Check the connection.");

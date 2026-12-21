@@ -3,18 +3,16 @@ import { z } from "zod";
 import { customScope } from "../connectors/custom";
 import { exposedToolName, type McpCallResult } from "../connectors/mcp";
 import type { ToolContext, ToolDefinition } from "../tools/types";
-import { codingRequestTexts, requestedApp } from "./project-request";
+import { allowsRequestedApp, codingRequestTexts } from "./project-request";
 import { projectPath, repositoryKey } from "./projects";
-import type { CodingMcpCall, CodingProvider } from "./provider";
+import type { CodingProvider, ProjectImport, ProjectImportTarget } from "./provider";
 
-export const importActions = ["t3_project_create", "t3_project_clone"] as const;
-const [register, clone] = importActions;
-
-export interface ProjectImport {
-  canClone: boolean;
-  asks(cloning: boolean): boolean;
-  call: CodingMcpCall;
-}
+/** T3 owns its MCP action names, request shape and receipt checks. */
+export const t3ProjectImport = {
+  actions: ["t3_project_create", "t3_project_clone"],
+  tool: projectImportTool,
+} as const;
+const [register, clone] = t3ProjectImport.actions;
 
 // Never pass through arbitrary Git transports, userinfo, redirects, query strings or shell arguments.
 function github(raw: unknown) {
@@ -63,7 +61,7 @@ async function requestedImport(access: ProjectImport, input: Record<string, unkn
   if (input.repository !== undefined && !repository)
     return "Use a GitHub owner/repository or plain HTTPS repository URL without credentials.";
   const texts = await codingRequestTexts(ctx);
-  if (requestedApp(texts) === "orca") return "Ask before switching to T3 Code to import a project.";
+  if (!allowsRequestedApp(texts, "t3")) return "Ask before switching to T3 Code to import a project.";
   const supplied = texts.reverse().map(references);
   if (lastReference(supplied, projectPath) !== path)
     return "Ask the person for the exact folder on the T3 Code computer. Never invent a path.";
@@ -83,9 +81,9 @@ const failure = (content: string) => ({ isError: true, content });
 
 /** A single, scoped approval can cover both steps. Neither operation is idempotent: never retry a write
  * after an uncertain response or automatically remove a partially imported checkout. */
-export function projectImportTool(
+function projectImportTool(
   access: ProjectImport,
-  target: { prefix: string; key: string; targetId: string; label: string; tag: string },
+  target: ProjectImportTarget,
   provider: CodingProvider,
 ): ToolDefinition {
   const { prefix, key, targetId, label, tag } = target;

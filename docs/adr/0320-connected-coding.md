@@ -23,6 +23,9 @@ Migration 0480 adds an optional destination preference per workspace and agent, 
 pins the provider, connection or computer, project, conversation, originating run and requester. A provider
 lists projects, launches work, reads a turn, sends a message and interrupts it. T3 Code uses the workspace's
 MCP connection. Orca uses the runner on a computer where the person can use commands. Both create a worktree.
+From runner protocol 121, Orca briefs and replies travel separately from the command. Only a single
+local Orca message command may receive this input. The command still goes through the command policy.
+Older runners use a quoted here-document and may hold a task that mentions a Git push.
 The [setup guide](../connected-coding.md) lists requirements and limits for each.
 
 A person must be behind the request. The tools are absent from background runs, confidential conversations and

@@ -2,6 +2,7 @@ import { redactCommon } from "@agenteschat/adapters";
 import type { schema } from "@agenteschat/db";
 import type { McpCallResult } from "../connectors/mcp";
 import { validBranch } from "../git/branches";
+import type { ToolDefinition } from "../tools/types";
 
 /** A durable link to a turn in an external coding application. Never includes credentials. */
 export interface CodingProject {
@@ -25,7 +26,7 @@ export class CodingLaunchRejected extends Error {
 }
 
 export interface CodingProvider {
-  projects(): Promise<CodingProject[]>;
+  projects(options?: { forLaunch: boolean }): Promise<CodingProject[]>;
   start(input: {
     projectId: string;
     project?: CodingProject;
@@ -40,10 +41,32 @@ export interface CodingProvider {
 
 export type CodingMcpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>;
 
+export interface ProjectImport {
+  canClone: boolean;
+  asks(cloning: boolean): boolean;
+  call: CodingMcpCall;
+}
+
+export interface ProjectImportTarget {
+  prefix: string;
+  key: string;
+  targetId: string;
+  label: string;
+  tag: string;
+}
+
+export type ProjectImportActions = readonly [register: string] | readonly [register: string, clone: string];
+
 /** Both access checks and the agent's managed tools use the adapter's own operation names. */
 export interface McpCodingAdapter {
   target: "mcp";
   actions: Record<keyof CodingProvider, string>;
+  projectGuidance?: string;
+  /** Always hide these raw actions, even when their grants preclude the managed import. */
+  projectImport?: {
+    actions: ProjectImportActions;
+    tool(access: ProjectImport, target: ProjectImportTarget, provider: CodingProvider): ToolDefinition;
+  };
   /** An optional write tool that may also read a question. Polls must never exercise an approval. */
   question?: { name: string; isReply: (args: Record<string, unknown>) => boolean };
   create: (call: CodingMcpCall) => CodingProvider;

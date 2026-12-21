@@ -73,6 +73,32 @@ test("another MCP app runs the five operations using its own tool names, grants 
   ]);
 });
 
+test("only an adapter that declares project import receives its own granted actions", async () => {
+  const calls: string[] = [];
+  const call: CodingMcpCall = async (name) => {
+    calls.push(name);
+    return { content: "", isError: false };
+  };
+  expect(bindCodingMcp(sample, "Demo", allowed, call).projectImport).toBeUndefined();
+  const adapter: McpCodingAdapter = {
+    ...sample,
+    projectImport: {
+      actions: ["add_folder"],
+      tool() {
+        throw new Error("Binding must not construct the tool");
+      },
+    },
+  };
+  const { projectImport } = bindCodingMcp(adapter, "Demo", allowed, call);
+  if (!projectImport) throw new Error("Missing registration grant");
+  expect(projectImport.canClone).toBe(false);
+  expect(projectImport.asks(false)).toBe(true);
+  expect(() => projectImport.call("t3_project_create", {})).toThrow(ForbiddenError);
+  expect(() => projectImport.call("t3_project_clone", {})).toThrow(ForbiddenError);
+  await projectImport.call("add_folder", {});
+  expect(calls).toEqual(["add_folder"]);
+});
+
 test("an app cannot bind missing or misclassified tools, call unrelated tools or answer an approval while polling", async () => {
   const calls: string[] = [];
   const invoke: CodingMcpCall = async (name) => {

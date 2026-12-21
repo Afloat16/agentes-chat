@@ -154,6 +154,7 @@ describe("the marks as the phone draws them", () => {
       "image" in mark ? [{ id, image: mark.image }] : [],
     );
     expect(images).toEqual([
+      { id: "maestri", image: "/brands/maestri.png" },
       { id: "soniox", image: "/brands/soniox.png" },
       { id: "gemini", image: "/brands/gemini.png" },
       { id: "vscode", image: "/brands/vscode.png" },

@@ -1013,7 +1013,7 @@ textarea.ac-input:not(:hover, :focus-visible) {
   display: flex;
   padding-inline-end: calc((var(--control-h-md) - 2px - var(--control-h-sm)) / 2);
 }
-/* A code typed one character per box (CodeInput, ADR 0144): fields of the ruler's large height and its radius, as wide
+/* A code typed one character per box (CodeInput, ADR 0144): fields of the ruler's large or medium size, as wide
    as they fit up to a square-ish 44, the character centred in tabular figures. Twelve boxes still fit a chat card on a
    phone. */
 .ac-code {
@@ -1036,6 +1036,11 @@ textarea.ac-input:not(:hover, :focus-visible) {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+.ac-code--md .ac-code__box.ac-input {
+  height: var(--control-h-md);
+  border-radius: var(--control-r-md);
+  font-size: var(--text-lg);
 }
 
 /* Avatar: people are circles, agents are rounded squares with one cut corner */
