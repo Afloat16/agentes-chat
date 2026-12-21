@@ -1,7 +1,14 @@
 import { useSyncExternalStore } from "react";
 import type { CallKind, CallVoice } from "../calls/types";
 import { CALL_AUDIO_DEFAULT, type CallAudio } from "./call-audio";
-import type { Caption, FaceState } from "./call-faces";
+import {
+  CAPTION_WAIT_MS,
+  type Caption,
+  type CaptionLine,
+  captionWaiting,
+  type FaceState,
+  withoutWaitsBefore,
+} from "./call-faces";
 import type { CallIdleStage } from "./call-idle";
 import { type CallAgentActivity, MY_SPEECH_IDLE, type MySpeech, mySpeechAfter, stampSpeakers } from "./call-room";
 
@@ -68,7 +75,7 @@ export interface CallSnapshot {
   members: CallMember[];
   faces: Record<string, FaceState>;
   /** The newest captions, oldest first. */
-  captions: Caption[];
+  captions: CaptionLine[];
   idle: CallIdleStage;
   /** Who I turned down on this device only ("Mute for me"): room identities. */
   silenced: string[];
@@ -133,11 +140,29 @@ export function createCallStore(initial: CallSnapshot = CALL_IDLE_SNAPSHOT): Cal
   };
 }
 
-/** A caption added or replaced (same id: a partial line growing), keeping the newest `CAPTIONS_KEPT`. */
-export function withCaption(list: readonly Caption[], caption: Caption): Caption[] {
+/**
+ * A caption added or replaced (same id: a line growing while its speaker talks), keeping the newest `CAPTIONS_KEPT`. A
+ * final line with no words (a sound the hearing found none in) takes its line away.
+ */
+export function withCaption(list: readonly CaptionLine[], caption: Caption, now: number): CaptionLine[] {
+  if (caption.final && !caption.text.trim()) return list.filter((c) => c.id !== caption.id);
+  const line = { ...caption, at: now };
   const i = list.findIndex((c) => c.id === caption.id);
-  const next = i >= 0 ? list.map((c, j) => (j === i ? caption : c)) : [...list, caption];
+  const next = i >= 0 ? list.map((c, j) => (j === i ? line : c)) : [...list, line];
   return next.slice(-CAPTIONS_KEPT);
+}
+
+/**
+ * A caption arrived: `update` gets it, and, for a line still waiting for its words, a check `CAPTION_WAIT_MS` later
+ * that takes the bars away if that line heard nothing since.
+ */
+export function receiveCaption(
+  caption: Caption,
+  update: (next: (lines: readonly CaptionLine[]) => CaptionLine[]) => void,
+): void {
+  update((lines) => withCaption(lines, caption, Date.now()));
+  if (captionWaiting(caption))
+    setTimeout(() => update((lines) => withoutWaitsBefore(lines, Date.now() - CAPTION_WAIT_MS)), CAPTION_WAIT_MS);
 }
 
 /** The room's members now, with who last spoke and my own speech followed (`me`: my room identity). */

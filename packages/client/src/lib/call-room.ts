@@ -89,35 +89,19 @@ export function stampSpeakers(
   return next;
 }
 
-/**
- * My own words on their way to the captions: I spoke, and no caption of mine has come since. `speaking` while I talk;
- * the line waits `MY_CAPTION_WAIT_MS` after I stop, then gives up (noise the hearing never writes).
- */
+/** My own speech as the room hears it: `since` when I last started speaking, for my raised hand coming down. */
 export interface MySpeech {
   speaking: boolean;
   /** When I last started speaking. */
   since: number | null;
-  endedAt: number | null;
-  /** When my newest caption came. */
-  captionAt: number | null;
 }
 
-export const MY_SPEECH_IDLE: MySpeech = { speaking: false, since: null, endedAt: null, captionAt: null };
-export const MY_CAPTION_WAIT_MS = 6000;
+export const MY_SPEECH_IDLE: MySpeech = { speaking: false, since: null };
 
 /** My speech after the room said whether I speak now. Unchanged, the same object. */
 export function mySpeechAfter(prev: MySpeech, speaking: boolean, now: number): MySpeech {
   if (speaking === prev.speaking) return prev;
-  return speaking ? { ...prev, speaking, since: now, endedAt: null } : { ...prev, speaking, endedAt: now };
-}
-
-/** A caption of mine came: the waiting line gives way to it. */
-export const mySpeechCaptioned = (prev: MySpeech, now: number): MySpeech => ({ ...prev, captionAt: now });
-
-/** Whether my waiting line shows now. */
-export function myCaptionPending(s: MySpeech, now: number): boolean {
-  if (s.since === null || (s.captionAt !== null && s.captionAt >= s.since)) return false;
-  return s.speaking || (s.endedAt !== null && now - s.endedAt < MY_CAPTION_WAIT_MS);
+  return speaking ? { speaking, since: now } : { ...prev, speaking };
 }
 
 /**

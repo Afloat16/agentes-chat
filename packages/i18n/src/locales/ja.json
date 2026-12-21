@@ -26074,6 +26074,7 @@
     "popOut": "別ウィンドウで開く",
     "backToApp": "アプリに戻る",
     "captionPending": "発言を書き起こしています",
+    "captionPendingOf": "{{name}}さんの発言を書き起こしています",
     "quiet": "話すのを止められています。{{name}} は引き続き聞いていて、チャットで返答します。",
     "tile": {
       "actions": "{{name}} の操作",

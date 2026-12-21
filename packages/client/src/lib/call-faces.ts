@@ -27,6 +27,26 @@ export interface Caption {
   lang: string | null;
 }
 
+/** A line whose speaker is talking and whose words are not written yet: their face and the voice's bars. */
+export const captionWaiting = (c: Pick<Caption, "text" | "final">) => !c.final && !c.text.trim();
+
+/** A caption line on this device, with when its newest update came. */
+export interface CaptionLine extends Caption {
+  at: number;
+}
+
+/**
+ * How long a line's bars wait with no update. The voice moves a talking speaker's line every 0.8 s while it hears new
+ * words and ends it with a final, which this device never gets when its connection drops or the voice restarts mid-turn.
+ */
+export const CAPTION_WAIT_MS = 9000;
+
+/** The lines without the bars last updated at or before `before`; the same list when none go. */
+export function withoutWaitsBefore(lines: readonly CaptionLine[], before: number): CaptionLine[] {
+  const next = lines.filter((c) => !(captionWaiting(c) && c.at <= before));
+  return next.length === lines.length ? (lines as CaptionLine[]) : next;
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 

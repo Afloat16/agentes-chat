@@ -355,8 +355,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  /* About three lines, the newest at the bottom: older ones scroll up, the tiles and the bar keep their place. */
-  max-height: calc(var(--space-6) * 3);
+  /*
+   * About five lines, the newest at the bottom: older ones scroll up, the tiles and the bar keep their place. Three
+   * held barely two lines of a long turn, which then read as a block jumping past.
+   */
+  max-height: calc(var(--space-6) * 5);
   overflow-y: auto;
   overscroll-behavior: contain;
   font-size: var(--text-sm);
@@ -376,7 +379,7 @@
   color: var(--ink);
 }
 
-/* My words on their way: "You" and the voice's bars, centred on the line. */
+/* Words on their way: the speaker's name and the voice's bars, centred on the line. */
 .call-captions__line[data-pending] > .call-captions__words {
   display: inline-flex;
   align-items: center;

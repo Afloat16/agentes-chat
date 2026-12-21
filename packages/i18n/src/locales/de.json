@@ -26867,6 +26867,7 @@
     "popOut": "In eigenem Fenster",
     "backToApp": "Zurück zur App",
     "captionPending": "Schreibt mit, was du sagst",
+    "captionPendingOf": "Schreibt mit, was {{name}} sagt",
     "quiet": "Spricht nicht mehr. {{name}} hört weiter zu und antwortet im Chat.",
     "tile": {
       "actions": "Aktionen für {{name}}",

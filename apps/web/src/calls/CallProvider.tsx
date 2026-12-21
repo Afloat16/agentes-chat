@@ -19,7 +19,7 @@ import {
   withMicPressed,
 } from "@agenteschat/client/lib/call-audio";
 import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
-import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
+import { applyFaceEvent, FACE_IDLE, withoutWaitsBefore } from "@agenteschat/client/lib/call-faces";
 import {
   agentKeepsCallAwake,
   CALL_ACTIVITY_EVERY_MS,
@@ -37,7 +37,7 @@ import {
   startReconnectSounds,
   startRejoin,
 } from "@agenteschat/client/lib/call-reconnect";
-import { HAND_SPEECH_MS, handComesDown, mySpeechCaptioned, takenOut } from "@agenteschat/client/lib/call-room";
+import { HAND_SPEECH_MS, handComesDown, takenOut } from "@agenteschat/client/lib/call-room";
 import { callMediaReporter } from "@agenteschat/client/lib/call-roster";
 import {
   callSoundsBetween,
@@ -53,8 +53,8 @@ import {
   type CallStore,
   createCallStore,
   peopleIn,
+  receiveCaption,
   useCallSnapshot,
-  withCaption,
   withMembers,
 } from "@agenteschat/client/lib/call-store";
 import { playSound } from "@agenteschat/client/lib/sounds";
@@ -296,10 +296,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
           },
           caption: (caption) => {
             if (!current()) return;
-            store.set((s) => ({
-              captions: withCaption(s.captions, caption),
-              mySpeech: caption.speaker === me ? mySpeechCaptioned(s.mySpeech, Date.now()) : s.mySpeech,
-            }));
+            receiveCaption(caption, (next) => store.set((s) => ({ captions: next(s.captions) })));
           },
           // While a rejoin runs, a room that failed to connect is that try's failure, not a new drop. Being let go
           // (taken out, or for my newer device) is never one.
@@ -426,7 +423,12 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       media.current?.disconnect();
       media.current = null;
       videos.set(null);
-      store.set({ status: "reconnecting", droppedAt: since });
+      // A line's final may be lost with the old room: its bars go now, not after their wait.
+      store.set((s) => ({
+        status: "reconnecting",
+        droppedAt: since,
+        captions: withoutWaitsBefore(s.captions, Date.now()),
+      }));
       rejoiner.current = startRejoin({
         since,
         attempt: async () => {

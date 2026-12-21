@@ -28297,6 +28297,7 @@ export const ptBR = {
     popOut: "Abrir em janela",
     backToApp: "Voltar para o app",
     captionPending: "Anotando o que você diz",
+    captionPendingOf: "Anotando o que {{name}} diz",
     quiet: "Parou de falar. {{name}} continua ouvindo e responde no chat.",
     tile: {
       actions: "Ações para {{name}}",

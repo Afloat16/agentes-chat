@@ -65301,6 +65301,9 @@
   "call.captionPending": {
     "value": "Writing down what you say"
   },
+  "call.captionPendingOf": {
+    "value": "Writing down what {{name}} says"
+  },
   "call.quiet": {
     "value": "Stopped from speaking. {{name}} still listens and answers in the chat."
   },

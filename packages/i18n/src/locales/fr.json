@@ -27706,6 +27706,7 @@
     "popOut": "Ouvrir dans une fenêtre",
     "backToApp": "Revenir à l'app",
     "captionPending": "Transcription de ce que vous dites",
+    "captionPendingOf": "Transcription de ce que dit {{name}}",
     "quiet": "Ne parle plus. {{name}} écoute toujours et répond dans le chat.",
     "tile": {
       "actions": "Actions pour {{name}}",

@@ -27555,6 +27555,7 @@
     "popOut": "Abrir en ventana",
     "backToApp": "Volver a la app",
     "captionPending": "Anotando lo que dices",
+    "captionPendingOf": "Anotando lo que dice {{name}}",
     "quiet": "Dejó de hablar. {{name}} sigue escuchando y responde en el chat.",
     "tile": {
       "actions": "Acciones para {{name}}",

@@ -28446,6 +28446,7 @@
     "popOut": "Otwórz w oknie",
     "backToApp": "Wróć do aplikacji",
     "captionPending": "Zapisywanie tego, co mówisz",
+    "captionPendingOf": "Zapisywanie tego, co mówi {{name}}",
     "quiet": "Nie mówi. {{name}} nadal słucha i odpowiada na czacie.",
     "tile": {
       "actions": "Działania: {{name}}",

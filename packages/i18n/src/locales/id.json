@@ -26178,6 +26178,7 @@
     "popOut": "Buka di jendela",
     "backToApp": "Kembali ke aplikasi",
     "captionPending": "Mencatat yang kamu katakan",
+    "captionPendingOf": "Mencatat yang dikatakan {{name}}",
     "quiet": "Berhenti berbicara. {{name}} tetap mendengarkan dan menjawab di chat.",
     "tile": {
       "actions": "Tindakan untuk {{name}}",

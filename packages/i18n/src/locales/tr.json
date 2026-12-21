@@ -26783,6 +26783,7 @@
     "popOut": "Ayrı pencerede aç",
     "backToApp": "Uygulamaya dön",
     "captionPending": "Söyledikleriniz yazılıyor",
+    "captionPendingOf": "{{name}} tarafından söylenenler yazılıyor",
     "quiet": "Konuşması durduruldu. {{name}} dinlemeye devam ediyor ve sohbette yanıtlıyor.",
     "tile": {
       "actions": "{{name}} için işlemler",

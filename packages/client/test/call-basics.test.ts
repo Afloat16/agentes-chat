@@ -17,11 +17,8 @@ import {
   HAND_SPEECH_MS,
   handComesDown,
   isAtWork,
-  MY_CAPTION_WAIT_MS,
   MY_SPEECH_IDLE,
-  myCaptionPending,
   mySpeechAfter,
-  mySpeechCaptioned,
   speakerOrder,
   stageAgentPeer,
   stampSpeakers,
@@ -123,18 +120,12 @@ describe("an agent's activity", () => {
   });
 });
 
-describe("my caption on its way", () => {
-  test("shows while I speak and a while after, until a caption of mine comes", () => {
-    let s = mySpeechAfter(MY_SPEECH_IDLE, true, 1000);
-    expect(myCaptionPending(s, 1000)).toBe(true);
-    s = mySpeechAfter(s, false, 3000);
-    expect(myCaptionPending(s, 3000 + MY_CAPTION_WAIT_MS - 1)).toBe(true);
-    expect(myCaptionPending(s, 3000 + MY_CAPTION_WAIT_MS)).toBe(false);
-    expect(myCaptionPending(mySpeechCaptioned(s, 3500), 3600)).toBe(false);
-    // Speaking again after that caption: waiting again.
-    const again = mySpeechAfter(mySpeechCaptioned(s, 3500), true, 4000);
-    expect(myCaptionPending(again, 4000)).toBe(true);
-    expect(myCaptionPending(MY_SPEECH_IDLE, 0)).toBe(false);
+describe("my speech", () => {
+  test("starts when I speak and keeps its start while I go on", () => {
+    const s = mySpeechAfter(MY_SPEECH_IDLE, true, 1000);
+    expect(s).toEqual({ speaking: true, since: 1000 });
+    expect(mySpeechAfter(s, true, 2000)).toBe(s);
+    expect(mySpeechAfter(s, false, 3000)).toEqual({ speaking: false, since: 1000 });
   });
 
   test("the store follows my speech and who spoke from the room's members", () => {

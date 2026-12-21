@@ -26259,6 +26259,7 @@
     "popOut": "在窗口中打开",
     "backToApp": "返回应用",
     "captionPending": "正在记录你说的话",
+    "captionPendingOf": "正在记录{{name}}说的话",
     "quiet": "已停止发言。{{name}} 仍在听，并会在聊天中回答。",
     "tile": {
       "actions": "{{name}} 的操作",

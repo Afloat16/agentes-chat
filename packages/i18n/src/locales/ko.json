@@ -26066,6 +26066,7 @@
     "popOut": "별도 창으로 열기",
     "backToApp": "앱으로 돌아가기",
     "captionPending": "말하는 내용을 받아 적는 중",
+    "captionPendingOf": "{{name}}님이 말하는 내용을 받아 적는 중",
     "quiet": "말하기가 멈췄어요. {{name}}은(는) 계속 듣고 채팅으로 답해요.",
     "tile": {
       "actions": "{{name}} 작업",

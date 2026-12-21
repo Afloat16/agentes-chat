@@ -27046,6 +27046,7 @@
     "popOut": "In eigen venster openen",
     "backToApp": "Terug naar de app",
     "captionPending": "Schrijft op wat je zegt",
+    "captionPendingOf": "Schrijft op wat {{name}} zegt",
     "quiet": "Spreekt niet meer. {{name}} luistert nog en antwoordt in de chat.",
     "tile": {
       "actions": "Acties voor {{name}}",

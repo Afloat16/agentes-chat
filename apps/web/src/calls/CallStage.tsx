@@ -9,9 +9,10 @@ import {
   useStageLinger,
 } from "@agenteschat/client";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
+import { captionWaiting } from "@agenteschat/client/lib/call-faces";
 import { capTiles, fitSquares, fitTiles, raisedHands, screenOrder } from "@agenteschat/client/lib/call-grid";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
-import { myCaptionPending, speakerOrder } from "@agenteschat/client/lib/call-room";
+import { speakerOrder } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -189,8 +190,10 @@ export function CallDrop({ inline = false }: { inline?: boolean }) {
 }
 
 /**
- * The captions under the tiles: each line the speaker's face, name and words, the newest at the bottom. A long call's
- * lines scroll in their box, which fades at a cut edge and follows the newest unless the person scrolled up to read.
+ * The captions under the tiles: each line the speaker's face, name and words, the newest at the bottom. A line shows
+ * as soon as the hearing hears someone speak, with the voice's bars until its first words, and grows while they talk.
+ * A long call's lines scroll in their box, which fades at a cut edge and follows the newest unless the person scrolled
+ * up to read.
  */
 export function CallCaptions() {
   const { t } = useTranslation();
@@ -200,14 +203,7 @@ export function CallCaptions() {
   const me = useOrg().me.user.id;
   const box = useRef<HTMLElement>(null);
   const pinned = useRef(true);
-  // My own words on their way: my face and the voice's bars while I speak, until the hearing writes them (agents
-  // hear). Bars, not a loader: nothing is loading, I am speaking.
-  const mySpeech = useCallState((s) => s.mySpeech);
-  const heard = useCallState((s) => s.members.some((m) => m.kind === "agent"));
-  const waiting = on && heard && mySpeech.since !== null && (mySpeech.captionAt ?? 0) < mySpeech.since;
-  const now = useNow(waiting && !mySpeech.speaking ? 1000 : false);
-  const pending = waiting && myCaptionPending(mySpeech, now);
-  const shown = on && (captions.length > 0 || pending);
+  const shown = on && captions.length > 0;
   // A box that just appeared (captions turned back on) opens on the newest line, whatever was scrolled before.
   useLayoutEffect(() => {
     if (shown) pinned.current = true;
@@ -216,7 +212,7 @@ export function CallCaptions() {
   useLayoutEffect(() => {
     const el = box.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [captions, shown, pending]);
+  }, [captions, shown]);
   if (!shown) return null;
   return (
     <ScrollArea
@@ -232,26 +228,34 @@ export function CallCaptions() {
       {captions.map((c) => {
         const who = parseCallIdentity(c.speaker);
         if (!who) return null;
+        const mine = who.kind === "person" && who.id === me;
         const whoName = name(who.kind, who.id);
+        // Bars, not a loader, while the words are on their way: nothing is loading, someone is speaking.
+        const waiting = captionWaiting(c);
         return (
-          <p key={c.id} className="call-captions__line ac-iconline" data-final={c.final || undefined}>
+          <p
+            key={c.id}
+            className="call-captions__line ac-iconline"
+            data-final={c.final || undefined}
+            data-pending={waiting || undefined}
+          >
             <ActorAvatar actor={{ type: who.kind, id: who.id }} name={whoName} size="xs" />
             <span className="call-captions__words">
-              <b>{who.kind === "person" && who.id === me ? t("call.you") : whoName}</b> {c.text}
+              <b>{mine ? t("call.you") : whoName}</b>
+              {waiting ? (
+                <>
+                  <VoiceBars />
+                  <span className="ac-visually-hidden">
+                    {mine ? t("call.captionPending") : t("call.captionPendingOf", { name: whoName })}
+                  </span>
+                </>
+              ) : (
+                ` ${c.text}`
+              )}
             </span>
           </p>
         );
       })}
-      {pending && (
-        <p className="call-captions__line ac-iconline" data-pending>
-          <ActorAvatar actor={{ type: "person", id: me }} name={name("person", me)} size="xs" />
-          <span className="call-captions__words">
-            <b>{t("call.you")}</b>
-            <VoiceBars />
-            <span className="ac-visually-hidden">{t("call.captionPending")}</span>
-          </span>
-        </p>
-      )}
     </ScrollArea>
   );
 }

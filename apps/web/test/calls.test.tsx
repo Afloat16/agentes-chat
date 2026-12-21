@@ -337,18 +337,39 @@ describe("calls in a conversation", () => {
     expect(tile?.textContent).toContain("Trabalhando");
   });
 
-  test("while I speak, my caption line waits with my face and the voice's bars, never a loader", async () => {
-    await open(withCall(seedState(), { speakingLater: ["u:u-walter"] }));
+  test("each speaker's line waits with their face and the voice's bars until the hearing writes their words", async () => {
+    await open(
+      withCall(seedState(), {
+        speakingLater: ["u:u-walter"],
+        captions: [
+          { id: "k1", speaker: "u:u-walter", text: "", final: false, lang: null },
+          { id: "k2", speaker: `a:${ADA_ID}`, text: "", final: false, lang: null },
+        ],
+      }),
+    );
     await click(screen().getByRole("button", { name: "Entrar" }));
     await click(within(stage()).getByRole("button", { name: "Legendas" }));
     await settle(4);
     const captions = within(stage()).getByRole("region", { name: "Legendas" });
-    const line = captions.querySelector<HTMLElement>(".call-captions__line[data-pending]");
-    expect(line?.textContent).toContain("Você");
-    expect(line?.querySelector(".ac-avatar")).not.toBeNull();
-    expect(line?.querySelector(".ac-typing__bars")).not.toBeNull();
-    expect(line?.querySelector(".ac-pixspin")).toBeNull();
-    expect(line?.textContent).toContain("Anotando o que você diz");
+    const lines = [...captions.querySelectorAll<HTMLElement>(".call-captions__line[data-pending]")];
+    // Two people talking at once: a waiting line each, never a loader.
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.querySelector(".ac-avatar")).not.toBeNull();
+      expect(line.querySelector(".ac-typing__bars")).not.toBeNull();
+      expect(line.querySelector(".ac-pixspin")).toBeNull();
+    }
+    expect(lines[0]?.textContent).toContain("Você");
+    expect(lines[0]?.textContent).toContain("Anotando o que você diz");
+    expect(lines[1]?.textContent).toContain("Anotando o que Ada diz");
+  });
+
+  test("my speaking alone, with no line from the hearing, writes nothing in the captions", async () => {
+    await open(withCall(seedState(), { speakingLater: ["u:u-walter"] }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await click(within(stage()).getByRole("button", { name: "Legendas" }));
+    await settle(4);
+    expect(within(stage()).queryByRole("region", { name: "Legendas" })).toBeNull();
   });
 
   test("the call ending for everyone ends it here too, from its conversation's events", async () => {
