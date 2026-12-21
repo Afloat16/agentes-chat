@@ -52,6 +52,7 @@ import { type LodiPrefsPatch, readLodiPrefs, setLodiPrefs } from "./right-hand-p
 import { bodyCode } from "./run-tools";
 import { REPORT_SCHEMA, SCHEDULE_INPUT } from "./schedule-tools";
 import type { WantedLine } from "./settings-proposals";
+import { AGENT_SKILLS_PER_SAVE } from "./skills";
 import { speechOwnerIn } from "./speech-settings";
 import { CREATED_AGENT_ACTION } from "./surfaces/config";
 import { DONE_ON_SURFACE, notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
@@ -2231,13 +2232,14 @@ const CHANGE_PROPERTIES = {
   add_skills: {
     type: "array",
     items: { type: "string", minLength: 1, maxLength: 80 },
-    maxItems: 20,
-    description: "Skills to turn on for it, by name as the Skills screen lists them.",
+    maxItems: AGENT_SKILLS_PER_SAVE,
+    description:
+      "Skills to turn on for it, by name as the Skills screen lists them: all of them in one call, however many.",
   },
   remove_skills: {
     type: "array",
     items: { type: "string", minLength: 1, maxLength: 80 },
-    maxItems: 20,
+    maxItems: AGENT_SKILLS_PER_SAVE,
     description: "Skills to turn off for it.",
   },
   name: { type: "string", minLength: 1, maxLength: 80 },

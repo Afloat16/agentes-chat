@@ -790,6 +790,20 @@ describe("an agent's skills on the card, as on its page", () => {
     expect(await skillsOf(f)).toEqual([]);
   });
 
+  test("every skill of a large plugin goes on in one call, and off in one, with no batches", async () => {
+    f = await setup({ rightHand: true });
+    const names = Array.from({ length: 45 }, (_, i) => `plugin-skill-${String(i + 1).padStart(2, "0")}`);
+    for (const n of names) await install(f, n);
+    const ctx = await lodiRun(f, f.owner.id, "liga todas as skills do plugin no dev", true);
+    const on = await call(f, ctx, { changes: [{ agent: "@dev", add_skills: names }], reason: "pediu" });
+    expect(on.isError).toBeFalsy();
+    expect(on.content).toContain("Done: it is in effect");
+    expect((await skillsOf(f)).sort()).toEqual(names);
+    const off = await call(f, ctx, { changes: [{ agent: "@dev", remove_skills: names }], reason: "pediu" });
+    expect(off.content).toContain("Done: it is in effect");
+    expect(await skillsOf(f)).toEqual([]);
+  });
+
   test("the right hand's own skill goes on at once, like a teammate's", async () => {
     f = await setup({ rightHand: true });
     const pdf = await install(f, "pdf");
