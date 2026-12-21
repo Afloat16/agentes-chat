@@ -427,7 +427,10 @@ export function DesktopView({
     return () => {
       // Still under the one it opened over: that one stays as it was kept.
       const last = heldPicture(el) ? null : pictureOf(el);
-      if (last) cardScreens.set(agentId, { src: last, at: Date.now() });
+      if (!last) return;
+      // Pictures past their minute go: one per agent ever watched would otherwise stay for the tab's whole life.
+      for (const [id, kept] of cardScreens) if (Date.now() - kept.at >= CARD_SCREEN_KEPT_MS) cardScreens.delete(id);
+      cardScreens.set(agentId, { src: last, at: Date.now() });
     };
   }, [preview, agentId]);
   // The page's last picture, when the dialog switches from it to the screen, waits here dimmed for the screen's
