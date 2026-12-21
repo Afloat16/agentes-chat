@@ -5640,9 +5640,6 @@
   "shell.addAccount": {
     "value": "Add another account"
   },
-  "shell.yourServer": {
-    "value": "Your server"
-  },
   "shell.serverHere": {
     "value": "The agentes.chat on this {{device}}"
   },

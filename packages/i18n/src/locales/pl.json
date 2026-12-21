@@ -2452,7 +2452,6 @@
     "otherServerAny": "agentes.chat lub serwer twojego zespołu",
     "otherServerTeam": "Serwer twojego zespołu, po adresie",
     "addAccount": "Dodaj kolejne konto",
-    "yourServer": "Twój serwer",
     "serverHere": "agentes.chat na tym urządzeniu ({{device}})",
     "serverStopped": "zatrzymany",
     "serverOffline": "offline od {{time}}",

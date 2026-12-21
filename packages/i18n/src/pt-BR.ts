@@ -2451,7 +2451,6 @@ export const ptBR = {
     otherServerTeam: "O da sua equipe, pelo endereço",
     /** Another account on this server, signed in beside the one open (ADR 0183). */
     addAccount: "Adicionar outra conta",
-    yourServer: "Seu servidor",
     /** A server's line in "Your workspaces" in the desktop app: the one on this computer, and its state (ADR 0158). */
     serverHere: "O agentes.chat neste {{device}}",
     serverStopped: "parado",

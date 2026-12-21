@@ -2379,7 +2379,6 @@
     "otherServerAny": "agentes.chat o el de tu equipo",
     "otherServerTeam": "El de tu equipo, por su dirección",
     "addAccount": "Añadir otra cuenta",
-    "yourServer": "Tu servidor",
     "serverHere": "El agentes.chat de esta {{device}}",
     "serverStopped": "detenido",
     "serverOffline": "sin conexión desde las {{time}}",

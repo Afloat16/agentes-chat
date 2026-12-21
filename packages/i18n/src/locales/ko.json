@@ -2235,7 +2235,6 @@
     "otherServerAny": "agentes.chat 또는 팀의 서버",
     "otherServerTeam": "주소로 팀의 서버에 연결",
     "addAccount": "다른 계정 추가",
-    "yourServer": "내 서버",
     "serverHere": "이 {{device}}의 agentes.chat",
     "serverStopped": "중지됨",
     "serverOffline": "{{time}}부터 오프라인",

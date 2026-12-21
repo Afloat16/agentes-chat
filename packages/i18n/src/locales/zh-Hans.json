@@ -2235,7 +2235,6 @@
     "otherServerAny": "agentes.chat 或你团队的服务器",
     "otherServerTeam": "通过地址登录你团队的服务器",
     "addAccount": "添加另一个账户",
-    "yourServer": "你的服务器",
     "serverHere": "这台 {{device}} 上的 agentes.chat",
     "serverStopped": "已停止",
     "serverOffline": "自 {{time}} 起离线",

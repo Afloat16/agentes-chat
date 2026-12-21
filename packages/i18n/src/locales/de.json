@@ -2310,7 +2310,6 @@
     "otherServerAny": "agentes.chat oder der deines Teams",
     "otherServerTeam": "Der deines Teams, über seine Adresse",
     "addAccount": "Weiteres Konto hinzufügen",
-    "yourServer": "Dein Server",
     "serverHere": "agentes.chat auf diesem {{device}}",
     "serverStopped": "gestoppt",
     "serverOffline": "offline seit {{time}}",

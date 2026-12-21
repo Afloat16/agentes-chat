@@ -8138,6 +8138,14 @@ html:not([data-pointer]) .ac-seg__item:focus-visible {
 .ac-menu__heading--plain > .ac-icon {
   margin-inline: 1px;
 }
+/* One line at any width: a long address gives way with an ellipsis, its whole text in the heading's title. */
+.ac-menu__heading--plain,
+.ac-menu__heading--plain > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ac-menu__separator {
   margin: 4px var(--menu-item-px);
 }

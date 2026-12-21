@@ -2235,7 +2235,6 @@
     "otherServerAny": "agentes.chat atau server timmu",
     "otherServerTeam": "Server timmu, lewat alamatnya",
     "addAccount": "Tambah akun lain",
-    "yourServer": "Servermu",
     "serverHere": "agentes.chat di {{device}} ini",
     "serverStopped": "berhenti",
     "serverOffline": "offline sejak {{time}}",

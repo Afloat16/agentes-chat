@@ -2449,7 +2449,6 @@
     "otherServerAny": "agentes.chat или сервер вашей команды",
     "otherServerTeam": "Сервер вашей команды, по адресу",
     "addAccount": "Добавить ещё один аккаунт",
-    "yourServer": "Ваш сервер",
     "serverHere": "agentes.chat на этом {{device}}",
     "serverStopped": "остановлен",
     "serverOffline": "не в сети с {{time}}",
