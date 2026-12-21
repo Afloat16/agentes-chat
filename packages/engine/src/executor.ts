@@ -717,6 +717,8 @@ export interface EngineDeps {
   computerWakeWaitMs?: number;
   /** How long a computer turn is still read after its plan's `limit` event (default `PLAN_LIMIT_GRACE_MS`). */
   planLimitGraceMs?: number;
+  /** How long a run whose turn found its sign-in refused waits for the runner's look at it (`SIGN_IN_LOOK_WAIT_MS`). */
+  signInLookWaitMs?: number;
   /** Runs one Claude plan sign-in thinks for at once (`CLAUDE_PLAN_CONCURRENCY`); unset or 0: no limit. */
   signInConcurrency?: number;
   /**
@@ -1212,6 +1214,12 @@ export const COMPUTER_DROP_GRACE_MS = 2 * 60_000;
  * is posted then (the plan is marked limited for the next turns); an error or this long without an end is a cut.
  */
 export const PLAN_LIMIT_GRACE_MS = 2 * 60_000;
+/**
+ * A turn refused its sign-in: the runner checks that sign-in at once and marks the account signed out only if it really
+ * ended (a passing refusal leaves it active). The run waits this long for that look before it fails.
+ */
+export const SIGN_IN_LOOK_WAIT_MS = 15_000;
+const SIGN_IN_LOOK_POLL_MS = 500;
 /** A run resumes on its computer after this many drops at most; then it ends like any failed turn. */
 export const MAX_COMPUTER_DROPS = 3;
 /**
@@ -4736,10 +4744,13 @@ async function executeRunInner(
     return true;
   };
 
+  /** What a turn the plan cut in this claim ran with its CLI's own tools, which no step of the run names. */
+  let cutTurnRan: string[] = [];
   /** What this run already ran, as a dropped turn's resume names it: a fresh session must not repeat it. */
   const doneInRun = async () => [
     ...(await executedSince(db, run.id, 0, [])).map((c) => c.label),
     ...((transcript as Transcript).harnessTried ?? []),
+    ...cutTurnRan,
   ];
   /** The session last told what the run already did (`movedSessionNote`). */
   let notedFor: string | null = null;
@@ -4809,9 +4820,9 @@ async function executeRunInner(
    * At its plan's limit the run goes on with the next account of the workspace's order (ADR 0041 §6), in a fresh
    * session there with the conversation so far, quietly: the reply goes on, so no line in the chat, which would also
    * end the run's working row in the apps (a message of the run reads as its reply). The run's details and Atividade
-   * show it (`Transcript.accountSwitch`). Never a turn the plan cut after it worked (`turnStaysOnItsComputer`: a fresh
-   * session can't see what it did there), nor a spilled run. `room`: long work also needs the next account under the
-   * pause line. `cause`: what moved it (the plan's limit, the pause line or the paid extra usage it would go into).
+   * show it (`Transcript.accountSwitch`). Never a turn parked as cut (`turnStaysOnItsComputer`: its session finishes
+   * it), nor a spilled run; a turn the plan cuts in this claim asks here before it parks, its calls kept in
+   * `cutTurnRan`. `room`: long work also needs the next account under the pause line. `cause`: what moved it (the plan's limit, the pause line or the paid extra usage it would go into).
    * What `nextAccountPlan` found; null where no move is looked for.
    */
   const moveToNextAccount = async (
@@ -4988,9 +4999,53 @@ async function executeRunInner(
     const status = await deps.machines?.status(machineId).catch(() => null);
     return reachUnavailable({ db, machines: deps.machines }, run.orgId, machineId, failure, status?.kind);
   };
+  /**
+   * The turn found its account's sign-in refused (`not_logged_in`): true once the account reads signed out, as the
+   * runner's look right after the refusal marks it when the sign-in really ended. Waited for only where another active
+   * sign-in of its kind on that computer could take the run.
+   */
+  const signInLookedOut = async () => {
+    const account = plan.account;
+    const machineId = plan.session?.machineId;
+    if (!account || !machineId) return false;
+    if (account.status === "signed_out") return true;
+    if (plan.kind === "model" || transcript.spill || (await planAgent()).brainAccountPinned) return false;
+    const [other] = await db
+      .select({ id: machineAccounts.id })
+      .from(machineAccounts)
+      .where(
+        and(
+          eq(machineAccounts.orgId, run.orgId),
+          eq(machineAccounts.machineId, machineId),
+          eq(machineAccounts.kind, plan.kind),
+          eq(machineAccounts.status, "active"),
+          ne(machineAccounts.id, account.id),
+        ),
+      )
+      .limit(1);
+    if (!other) return false;
+    const until = Date.now() + (deps.signInLookWaitMs ?? SIGN_IN_LOOK_WAIT_MS);
+    for (;;) {
+      const [row] = await db
+        .select({ status: machineAccounts.status })
+        .from(machineAccounts)
+        .where(and(eq(machineAccounts.id, account.id), eq(machineAccounts.orgId, run.orgId)));
+      if (row?.status === "signed_out") {
+        plan = { ...plan, account: { ...account, status: "signed_out" } };
+        return true;
+      }
+      if (!row || Date.now() >= until || (await isCanceled())) return false;
+      await Bun.sleep(SIGN_IN_LOOK_POLL_MS);
+    }
+  };
+  /**
+   * `goOnOnly`: a turn the plan cut after it worked asks only for something else to go on with (the next account, the
+   * workspace's key): "no" when nothing does, and its caller parks it for the same session to finish.
+   */
   const brainUnavailable = async (
     u: BrainUnavailability & { queued?: boolean; retryAt?: number; room?: RoomWaitCause },
     look?: "first" | "again",
+    goOnOnly = false,
   ): Promise<"fallback" | "waited" | "failed" | "no" | "back" | "canceled" | "moved"> => {
     const from = plan.kind;
     if (from === "model") return "no";
@@ -5003,7 +5058,7 @@ async function executeRunInner(
     // gone): its own computer takes the fresh turn back, and that computer isn't tried again for this run. Only its own
     // computer's state decides whether it has an AI. Waiting for room there stays a wait in that line, and once a turn
     // thought or ran a tool there, the run stays with that computer's session.
-    if (spillHome && t.spill && u.code !== "busy" && computerTurns === 0 && !t.interruptedTurn) {
+    if (!goOnOnly && spillHome && t.spill && u.code !== "busy" && computerTurns === 0 && !t.interruptedTurn) {
       const refused = t.spill.to;
       t.spillRefused = [...new Set([...(t.spillRefused ?? []), refused])];
       plan = spillHome;
@@ -5016,11 +5071,11 @@ async function executeRunInner(
     }
     // The account's limit (not one model's), or it is signed out or held by its provider: the next account in the order takes the turn, the
     // right hand's too. An agent pinned to its account waits for it (`nextAccountPlan`). A sign-in a turn found ended
-    // doesn't move it: the runner's next look says whether the account is signed out.
+    // moves it once the runner's look after that refusal signs the account out (`signInLookedOut`).
     const next =
       u.code === "plan_limit" && !u.scope
         ? await moveToNextAccount("limit", (await longNow()) ? underTheLine : undefined)
-        : (u.code === "not_logged_in" && plan.account?.status === "signed_out") || u.code === "account_on_hold"
+        : (u.code === "not_logged_in" && (await signInLookedOut())) || u.code === "account_on_hold"
           ? await moveToNextAccount("signed_out", (await longNow()) ? underTheLine : undefined)
           : null;
     if (next?.plan) return "moved";
@@ -5069,6 +5124,7 @@ async function executeRunInner(
     // never sees must not read as its computer away (ADR 0161).
     // No internet waits like any agent's run (the message is kept): no plan could think there either.
     if (
+      !goOnOnly &&
       isRightHand(agent) &&
       u.code !== "busy" &&
       !u.queued &&
@@ -5118,6 +5174,7 @@ async function executeRunInner(
       standInUsed = rightHandKey;
       return "fallback";
     }
+    if (goOnOnly) return "no";
     // "Atender todos" keeps the person who asked out of the plan (ADR 0059, amended 2026-12-16). The order's accounts
     // that answer them take it first, their own plan there among them (lent, so never into its paid usage); back from
     // its plan's limit with all of those at their limit, it waits for the first to reset again. With none, the plan's
@@ -7158,15 +7215,33 @@ async function executeRunInner(
               run.channelId,
             ).catch(() => {});
           // The plan refused the rest of a turn that worked (the runner says so; an older one is taken as having
-          // worked): never ended there nor handed to the API, which can't see what it did. It waits for the plan and
-          // the same session finishes the turn.
+          // worked): never ended there. At the account's limit the next account of the order goes on with it in a
+          // fresh session, or the workspace's key ("Continuar com a chave de API"), each told what the run already ran
+          // (`noteMoved`). With neither, it waits for the plan and the same session finishes the turn.
           if (
             machineId &&
             error instanceof BrainFailure &&
             error.code === "plan_limit" &&
             (error.worked !== false || executed.length > 0)
           ) {
+            const refusal = await refusalOf(machineId, error);
             const prev = transcript.interruptedTurn;
+            if (!refusal.scope) {
+              cutTurnRan = [...new Set([...cutTurnRan, ...(prev?.executed ?? []), ...executed.map((c) => c.label)])];
+              delete transcript.interruptedTurn;
+              const handled = await brainUnavailable(
+                { code: "plan_limit", message: error.message, ...refusal },
+                undefined,
+                true,
+              );
+              if (handled === "moved") continue;
+              if (handled === "fallback") {
+                const done = await doneInRun();
+                if (done.length > 0) appendUserText(transcript, movedSessionNote(done));
+                continue;
+              }
+              if (handled === "failed") return;
+            }
             transcript.interruptedTurn = {
               prompt: prev?.prompt ?? prompt,
               executed: [...new Set([...(prev?.executed ?? []), ...executed.map((c) => c.label)])],
@@ -7174,7 +7249,7 @@ async function executeRunInner(
               ...(prev?.early ? { early: prev.early } : {}),
               cause: "plan_limit",
             };
-            return waitForUsage({ code: "plan_limit", message: error.message, ...(await refusalOf(machineId, error)) });
+            return waitForUsage({ code: "plan_limit", message: error.message, ...refusal });
           }
           // The right hand's CLI killed at a tool of its own (ADR 0137 §4): nothing of that turn is posted, only its
           // DM's line (`brainUnavailable`), whatever it did through the bridge before.
