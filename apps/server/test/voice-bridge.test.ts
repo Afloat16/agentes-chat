@@ -503,13 +503,13 @@ test("who answers a turn: the router's judge, when chosen, picks among the agent
   expect(JSON.stringify(picks)).not.toContain("privado");
   expect(await answer("Bom dia, pessoal!")).toEqual([org.agentId, other]);
   expect(t.engine.calls?.whoModel).toBe("router");
-  // The router's calibrated judge decides, for the workspace and the agent expected to answer, and waits up to 1.4 s.
+  // The router's calibrated judge decides, for the workspace and the agent expected to answer, and waits up to 2.8 s.
   expect(whoAsked[0]).toMatchObject({
     kind: WHO_KIND,
     orgId: org.orgId,
     agentId: org.agentId,
     calibrated: true,
-    timeoutMs: 1400,
+    timeoutMs: 2800,
   });
   expect(whoAsked[0]?.state).toMatchObject({ turn: "Tá, Dev, você consegue compartilhar a tela aí?" });
   expect(whoAsked[0]?.state).not.toHaveProperty("possiblySaid");

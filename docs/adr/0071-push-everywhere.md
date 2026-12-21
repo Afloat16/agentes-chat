@@ -120,3 +120,10 @@ a short preview. Questions and their choices remain readable in full, scrolling 
 On the web a lasting reminder and notifications over a tabbed header leave the header controls available.
 On the phone the preview clears the camera, stays on one side of a fold and makes room for the keyboard
 when expanded. Only a waiting reminder can shrink beside the camera.
+
+## Amendment (2026-12-21): quiet while in a call
+
+Someone in a live call (`call_participants.state` `in`) isn't interrupted by what isn't about that call: its
+`notification.upserted` carries `alert: false` (no island, no desktop banner) and it queues no push. It still lands in
+Activity and the counts. What is about the call's own channel, and what waits on them (an approval or a question),
+reaches them as before (`notify`, `liveCallChannels`).

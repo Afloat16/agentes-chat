@@ -47,6 +47,7 @@ import {
   voiceReply,
   voiceWho,
   WHO_SYSTEM,
+  WHO_TIMEOUT_MS,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -1393,7 +1394,7 @@ test("who answers a turn on the calls' reply model by default: a short JSON list
   // A failing or slow model: a conflict, and the service has nobody answer.
   whoReply = () => new Error("provider down");
   await expect(ask("max o site caiu")).rejects.toMatchObject({ code: "call.who_failed" });
-  whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(1700) });
+  whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(WHO_TIMEOUT_MS + 300) });
   await expect(ask("max o site caiu")).rejects.toMatchObject({ code: "call.who_failed" });
   // The service hung up: the model call is aborted with it, though its answer would have come in time.
   whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(200) });

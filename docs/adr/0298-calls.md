@@ -74,9 +74,11 @@ as a cached prefix and the turn after it; or `router`, opt-in, the router's cali
 a calibrated router on the server. Both read the same
 rules and examples (`calls/who.ts`): a follow-up goes to the agent that just spoke when it doubts, corrects, decides,
 approves or answers it; misheard names, nicknames and roles count as names; a line naming a person is for that person;
-pronouns refer back; opening a standup is said to the people; "A, ask B" has both answer aloud, A first. Recorded as
-usage kind `router` with the workspace and the agent the service expected, within the workspace's standing. The server
-waits 1.4 s, the service 1.5 s; no answer in time, or an error, means nobody answers that turn (logged). When the
+pronouns refer back; opening a standup is said to the people; "A, ask B" has both answer aloud, A first; a line to
+any agent gets exactly one; "go on" right after an agent spoke gives it the floor; a request people make of each other
+is theirs. Recorded as usage kind `router` with the workspace and the agent the service expected, within the
+workspace's standing. The server waits 2.8 s, the service 3.5 s (a live call's judge took up to 2.5 s end to end); no
+answer in time, or an error, means nobody answers that turn (logged). When the
 service hangs up on the request, the model call stops with it. The service decides alone only for the app's "talk to"
 pick and one person alone with one agent. It asks early, at the first pause inside a turn, and once more at a later
 pause only after about six more words of speech; it uses that answer when the turn ends with the same words and

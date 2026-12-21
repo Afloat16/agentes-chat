@@ -4,6 +4,7 @@ import {
   parseWho,
   WHO_INSTRUCTIONS,
   WHO_SYSTEM,
+  WHO_TIMEOUT_MS,
   type WhoInput,
   whoAnswer,
   whoPrompt,
@@ -90,6 +91,27 @@ test("the rules every decider reads, with examples in three languages", () => {
   expect(WHO_SYSTEM.endsWith("Reply with the JSON only.")).toBe(true);
   expect(WHO_INSTRUCTIONS).toContain('"ada pergunta pro max quanto custou o servidor novo" → Ada, then Max');
   expect(WHO_INSTRUCTIONS).toContain('"morning all can everyone hear me" → everyone');
+});
+
+test("a line to any agent gets one; going on gives the floor back; a request between people and a question without its mark", () => {
+  for (const text of [WHO_SYSTEM, WHO_INSTRUCTIONS]) {
+    expect(text).toContain("gets exactly one agent, never nobody");
+    expect(text).toContain("gives that agent the floor");
+    expect(text).toContain("a request one makes of another");
+    expect(text).toContain("A question often comes without its question mark");
+    expect(text).toContain("naming it while describing what one did or sees");
+  }
+  expect(WHO_SYSTEM).toContain('"can any of the agents check if the site is up" → {"answer":["a2"]}');
+  expect(WHO_SYSTEM).toContain('"algum agente sabe quando vence a fatura" → {"answer":["a1"]}');
+  expect(WHO_SYSTEM).toContain('"e o boleto já foi junto" → {"answer":["a1"]}');
+  expect(WHO_SYSTEM).toContain('"sorry go on" → {"answer":["a2"]}');
+  expect(WHO_SYSTEM).toContain('"ok and send me that spreadsheet after the call" → {"answer":[]}');
+  expect(WHO_INSTRUCTIONS).toContain('"moví el cuadro de max a la izquierda para ver el gráfico" → nobody');
+});
+
+test("core waits for the judge longer than a live call's slowest answer, and less than the voice service", () => {
+  expect(WHO_TIMEOUT_MS).toBeGreaterThanOrEqual(2500);
+  expect(WHO_TIMEOUT_MS).toBeLessThan(3000);
 });
 
 test("the router's judge: one choice over the agents, everyone and nobody; the turn and the call in the state", () => {
