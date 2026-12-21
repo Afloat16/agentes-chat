@@ -5706,6 +5706,12 @@
       "removed": "{{name}} desconectado",
       "listOf": "Conexiones con {{name}}",
       "note": "Tus agentes leen lo que hay allí cuando lo necesitan. A agentes.chat solo se copian nombres y direcciones.",
+      "leftOut": {
+        "organization_one": "{{count}} inicio de sesión de aquí pertenece a una organización de {{name}} que aún no ha confirmado esta cuenta, así que los agentes no lo ven. Pide al administrador de la organización que confirme la cuenta y sincroniza.",
+        "organization_other": "{{count}} inicios de sesión de aquí pertenecen a una organización de {{name}} que aún no ha confirmado esta cuenta, así que los agentes no los ven. Pide al administrador de la organización que confirme la cuenta y sincroniza.",
+        "unreadable_one": "{{count}} inicio de sesión de aquí usa un cifrado que esta conexión no puede leer, así que los agentes no lo ven. Guarda una copia en {{name}} y sincroniza.",
+        "unreadable_other": "{{count}} inicios de sesión de aquí usan un cifrado que esta conexión no puede leer, así que los agentes no los ven. Guarda una copia de cada uno en {{name}} y sincroniza."
+      },
       "error": {
         "auth_failed": "Acceso rechazado",
         "locked": "Contraseña incorrecta",

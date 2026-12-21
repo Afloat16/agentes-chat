@@ -13589,6 +13589,18 @@
   "vault.connections.note": {
     "value": "Your agents read what is there when they need it. Nothing is copied into agentes.chat but names and addresses."
   },
+  "vault.connections.leftOut.organization": {
+    "value": {
+      "one": "{{count}} login here belongs to a {{name}} organization that hasn't confirmed this account yet, so agents don't see it. Ask the organization's admin to confirm the account, then sync.",
+      "other": "{{count}} logins here belong to a {{name}} organization that hasn't confirmed this account yet, so agents don't see them. Ask the organization's admin to confirm the account, then sync."
+    }
+  },
+  "vault.connections.leftOut.unreadable": {
+    "value": {
+      "one": "{{count}} login here uses encryption this connection can't read, so agents don't see it. Save a copy of it in {{name}}, then sync.",
+      "other": "{{count}} logins here use encryption this connection can't read, so agents don't see them. Save a copy of each in {{name}}, then sync."
+    }
+  },
   "vault.connections.error.auth_failed": {
     "value": "Sign-in refused"
   },

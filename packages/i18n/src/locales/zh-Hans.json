@@ -5316,6 +5316,10 @@
       "removed": "已断开 {{name}}",
       "listOf": "与 {{name}} 的连接",
       "note": "你的智能体需要时会读取那里的内容。除名称和地址外，不会向 agentes.chat 复制任何内容。",
+      "leftOut": {
+        "organization_other": "这里有 {{count}} 个登录项属于尚未确认此账户的 {{name}} 组织，所以智能体看不到。请组织管理员确认此账户，然后同步。",
+        "unreadable_other": "这里有 {{count}} 个登录项使用了此连接无法读取的加密方式，所以智能体看不到。请在 {{name}} 中为每一项另存一份副本，然后同步。"
+      },
       "error": {
         "auth_failed": "登录被拒绝",
         "locked": "密码错误",

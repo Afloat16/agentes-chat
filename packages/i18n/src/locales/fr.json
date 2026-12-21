@@ -5711,6 +5711,12 @@
       "removed": "{{name}} déconnecté",
       "listOf": "Connexions à {{name}}",
       "note": "Vos agents lisent ce qui s'y trouve quand ils en ont besoin. Rien n'est copié dans agentes.chat, sauf les noms et les adresses.",
+      "leftOut": {
+        "organization_one": "{{count}} identifiant ici appartient à une organisation {{name}} qui n'a pas encore confirmé ce compte, donc les agents ne le voient pas. Demandez à l'administrateur de l'organisation de confirmer le compte, puis synchronisez.",
+        "organization_other": "{{count}} identifiants ici appartiennent à une organisation {{name}} qui n'a pas encore confirmé ce compte, donc les agents ne les voient pas. Demandez à l'administrateur de l'organisation de confirmer le compte, puis synchronisez.",
+        "unreadable_one": "{{count}} identifiant ici utilise un chiffrement que cette connexion ne sait pas lire, donc les agents ne le voient pas. Enregistrez-en une copie dans {{name}}, puis synchronisez.",
+        "unreadable_other": "{{count}} identifiants ici utilisent un chiffrement que cette connexion ne sait pas lire, donc les agents ne les voient pas. Enregistrez une copie de chacun dans {{name}}, puis synchronisez."
+      },
       "error": {
         "auth_failed": "Connexion refusée",
         "locked": "Mot de passe incorrect",

@@ -5539,6 +5539,12 @@
       "removed": "{{name}} getrennt",
       "listOf": "Verbindungen zu {{name}}",
       "note": "Deine Agenten lesen, was dort liegt, wenn sie es brauchen. In agentes.chat wird nichts kopiert außer Namen und Adressen.",
+      "leftOut": {
+        "organization_one": "{{count}} Login hier gehört zu einer {{name}}-Organisation, die dieses Konto noch nicht bestätigt hat, daher sehen Agenten es nicht. Bitte den Admin der Organisation, das Konto zu bestätigen, und synchronisiere dann.",
+        "organization_other": "{{count}} Logins hier gehören zu einer {{name}}-Organisation, die dieses Konto noch nicht bestätigt hat, daher sehen Agenten sie nicht. Bitte den Admin der Organisation, das Konto zu bestätigen, und synchronisiere dann.",
+        "unreadable_one": "{{count}} Login hier nutzt eine Verschlüsselung, die diese Verbindung nicht lesen kann, daher sehen Agenten es nicht. Speichere in {{name}} eine Kopie davon und synchronisiere dann.",
+        "unreadable_other": "{{count}} Logins hier nutzen eine Verschlüsselung, die diese Verbindung nicht lesen kann, daher sehen Agenten sie nicht. Speichere in {{name}} von jedem eine Kopie und synchronisiere dann."
+      },
       "error": {
         "auth_failed": "Anmeldung abgelehnt",
         "locked": "Falsches Passwort",

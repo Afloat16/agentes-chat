@@ -5334,6 +5334,10 @@
       "removed": "{{name}} diputus",
       "listOf": "Koneksi ke {{name}}",
       "note": "Agenmu membaca isinya saat perlu. Tidak ada yang disalin ke agentes.chat selain nama dan alamat.",
+      "leftOut": {
+        "organization_other": "{{count}} login di sini milik organisasi {{name}} yang belum mengonfirmasi akun ini, jadi agen tidak melihatnya. Minta admin organisasi mengonfirmasi akun, lalu sinkronkan.",
+        "unreadable_other": "{{count}} login di sini memakai enkripsi yang tidak bisa dibaca koneksi ini, jadi agen tidak melihatnya. Simpan salinan masing-masing di {{name}}, lalu sinkronkan."
+      },
       "error": {
         "auth_failed": "Masuk ditolak",
         "locked": "Kata sandi salah",

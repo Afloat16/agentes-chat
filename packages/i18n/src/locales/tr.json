@@ -5512,6 +5512,12 @@
       "removed": "{{name}} bağlantısı kesildi",
       "listOf": "{{name}} bağlantıları",
       "note": "Ajanlarınız ihtiyaç duyduklarında oradakileri okur. agentes.chat'e adlar ve adresler dışında hiçbir şey kopyalanmaz.",
+      "leftOut": {
+        "organization_one": "Buradaki {{count}} giriş, bu hesabı henüz onaylamamış bir {{name}} kuruluşuna ait, bu yüzden ajanlar onu görmüyor. Kuruluşun yöneticisinden hesabı onaylamasını isteyin, sonra eşitleyin.",
+        "organization_other": "Buradaki {{count}} giriş, bu hesabı henüz onaylamamış bir {{name}} kuruluşuna ait, bu yüzden ajanlar onları görmüyor. Kuruluşun yöneticisinden hesabı onaylamasını isteyin, sonra eşitleyin.",
+        "unreadable_one": "Buradaki {{count}} giriş, bu bağlantının okuyamadığı bir şifreleme kullanıyor, bu yüzden ajanlar onu görmüyor. {{name}} içinde bir kopyasını kaydedin, sonra eşitleyin.",
+        "unreadable_other": "Buradaki {{count}} giriş, bu bağlantının okuyamadığı bir şifreleme kullanıyor, bu yüzden ajanlar onları görmüyor. {{name}} içinde her birinin kopyasını kaydedin, sonra eşitleyin."
+      },
       "error": {
         "auth_failed": "Giriş reddedildi",
         "locked": "Yanlış şifre",
