@@ -139,6 +139,27 @@ describe("Jev's key in Configurações › IA e uso", () => {
     expect(document.body.textContent).not.toMatch(/jev|typesafe/i);
   });
 
+  test("what checks replies: the viewer's own plan, else each agent's, with an ⓘ saying what the check is for", async () => {
+    const section = () => screen().getByRole("region", { name: "Quem escolhe os agentes" });
+    await open({ aiStatus: { ...routed("plans"), checks: { by: "plan", model: null, plan: "chatgpt" } } });
+    const line = [...section().querySelectorAll(".who-line")].find((p) => p.textContent?.includes("ChatGPT"));
+    expect(line?.textContent).toContain(
+      "Seu plano do ChatGPT confere cada resposta para você antes de um agente terminar.",
+    );
+    const about = within(section()).getByRole("button", { name: "Sobre Conferência das respostas" });
+    expect(line?.contains(about)).toBe(true);
+    expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toContain(
+      "uma segunda olhada rápida lê a resposta",
+    );
+    cleanup();
+    await open({ aiStatus: { ...routed("rules"), checks: { by: "plan", model: null, plan: null } } });
+    expect(section().textContent).toContain("O plano com que cada agente pensa confere as respostas dele");
+    cleanup();
+    // An older server says nothing: no line.
+    await open({ aiStatus: routed("plans") });
+    expect(within(section()).queryByRole("button", { name: "Sobre Conferência das respostas" })).toBeNull();
+  });
+
   test("memory that can't reflect asks for a provider key only off agentes.chat Cloud", async () => {
     const note = "A memória ainda não aprende com as conversas encerradas";
     const section = () => screen().getByRole("region", { name: "Quem escolhe os agentes" });

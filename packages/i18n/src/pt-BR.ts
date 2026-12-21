@@ -4129,6 +4129,15 @@ export const ptBR = {
       noSmall:
         "{{provider}} não tem um modelo pequeno para isso. Os agentes respondem a menções, respostas e continuações. O responsável de um canal também responde ao que é dito para todos.",
     },
+    checks: {
+      label: "Conferência das respostas",
+      jev: "O Jev confere cada resposta antes de um agente terminar.",
+      model: "O {{model}} confere cada resposta antes de um agente terminar.",
+      plan: "Seu plano do {{plan}} confere cada resposta para você antes de um agente terminar.",
+      agentPlan: "O plano com que cada agente pensa confere as respostas dele antes de ele terminar.",
+      off: "As respostas não são conferidas antes de um agente terminar: adicione uma chave do Jev ou de um provedor.",
+      hint: "Antes de um agente terminar, uma segunda olhada rápida lê a resposta dele: fez mesmo o que foi pedido, ou parou no meio, disse que seguiria depois sem nada rodando, ou pediu sua aprovação para algo que nunca mostrou? Aí o agente volta e termina antes. Você recebe respostas completas e quase nunca precisa pedir de novo. Cada conferência usa um pouco do plano ou da chave que a faz.",
+    },
   },
   /** No AI connected (ADR 0061): the banner, the agent's card, its chip and the receipt under a message. */
   noAi: {

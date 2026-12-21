@@ -2140,6 +2140,16 @@ export interface AiRouting {
   noSmallModel: string | null;
 }
 
+/**
+ * What checks an agent's reply at the end of its turn (`ai-status`): Jev, the small model (`model`), a plan where
+ * neither is set up (`plan`: the viewer's own, null for the plan each agent thinks with), or nothing (`off`).
+ */
+export interface AiChecks {
+  by: "jev" | "model" | "plan" | "off";
+  model: string | null;
+  plan: "claude" | "chatgpt" | null;
+}
+
 /** What a person who met "no AI" asked for (Jev): a Connect dialog step; `any` and `task` open its first step. */
 export type ConnectIntent = "claude" | "chatgpt" | "api_key" | "any" | "task";
 
@@ -2149,6 +2159,8 @@ export interface AiStatus {
   any: boolean;
   /** Who picks the agents (absent from an older server). */
   routing?: AiRouting;
+  /** What checks replies (absent from an older server, null with the router off). */
+  checks?: AiChecks | null;
   /** The organization has a key of its own, or the server's own Claude key. */
   apiKey?: boolean;
   /** Memory reflects on finished conversations: there is a summary model it can call (absent from an older server). */

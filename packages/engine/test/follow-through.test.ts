@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { orgTopic } from "@agenteschat/adapters";
+import { orgTopic, ROUTE_PROTOCOL } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, ProviderError, systemText, textOf } from "@agenteschat/providers";
 import type { FakeReply } from "@agenteschat/providers/testing";
@@ -16,6 +16,7 @@ import {
   createIssue,
   createJobHandlers,
   createPassToolSource,
+  createPlanJudge,
   createRole,
   drainOutbox,
   FOLLOW_THROUGH_NUDGE,
@@ -25,8 +26,10 @@ import {
   insertMessage,
   invokeToolForRun,
   JevOffError,
+  type Judge,
   joinChannel,
   listThreads,
+  type MachineStatus,
   moveRun,
   openAgentDm,
   openDm,
@@ -49,19 +52,25 @@ import {
   taskManager,
   toolPolicy,
   wakeFollowUp,
+  withPlanCheck,
 } from "../src";
 import {
   advance,
+  callLine,
+  continuationVerdict,
   decideTurnEnd,
   RETURN_MEANWHILE_NUDGE,
   RETURN_PAUSE_NUDGE,
   type TurnEnd,
   toolsNamed,
   UNBACKED_NUDGE,
+  UNPOSTED_NUDGE,
+  VERDICT_QUESTION,
 } from "../src/continuation";
 import { createLlmJudge, JudgeBudgetError, withJudgeFallback } from "../src/judge";
 import { personCanPost } from "../src/routine-state";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 
 /**
  * Agents follow through (ADR 0037, round 3; ADR 0089): every conversation run's end gets one judge call, in any
@@ -2055,3 +2064,181 @@ describe("a turn end's reads and judgment", () => {
     });
   });
 });
+
+describe("asking people to approve what they can't see in the conversation", () => {
+  const turn = (over: Partial<TurnEnd> = {}): TurnEnd => ({
+    state: { count: 0 },
+    kind: "conversation",
+    executed: 1,
+    bound: null,
+    quiet: false,
+    decided: null,
+    unanswered: false,
+    unreached: "",
+    judged: "Roteiro do evento pronto: escolha no cartão.",
+    mission: false,
+    wakesLater: async () => false,
+    verdict: async () => "unposted",
+    ...over,
+  });
+
+  test("sent back once to post it in the message, then posted; a card it posted still waits for its pick", async () => {
+    const d = await decideTurnEnd(turn());
+    expect(d).toMatchObject({ outcome: "continue", rule: "unposted", verdict: "unposted", nudge: UNPOSTED_NUDGE });
+    expect(d.nudge).toContain("Post it in this message");
+    const state = advance({ count: 0 }, d, 1);
+    expect(state).toMatchObject({ count: 1, unpostedNudged: true });
+    expect(await decideTurnEnd(turn({ state }))).toMatchObject({ outcome: "done", rule: "unposted_cap" });
+    expect(await decideTurnEnd(turn({ state, waitsForChoice: true }))).toMatchObject({
+      outcome: "waiting",
+      rule: "choice_card",
+    });
+  });
+
+  test("the verdict reads a card's questions and holds only where people read the reply", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const judge: Judge = {
+      name: "fake",
+      ask: async (request) => {
+        asked.push(request.state);
+        return { verdict: { choice: "unposted", probabilities: { unposted: 0.9, done: 0.1 } } };
+      },
+    };
+    const card = {
+      title: "Roteiro",
+      questions: [
+        {
+          question: "Aprova o roteiro (manhã de palestras, tarde de oficinas)?",
+          options: [{ label: "Sim" }, { label: "Ajustar" }],
+        },
+      ],
+    };
+    const input = {
+      orgId: "org-1",
+      agentId: "agent-1",
+      runId: "run-1",
+      request: "@ada monta o roteiro do evento e me traz pra aprovar",
+      reply: "Escolha no cartão.",
+      means: [],
+      tried: [callLine("ask_choices", card)],
+    };
+    expect(await continuationVerdict(judge, { ...input, runKind: "conversation" })).toBe("unposted");
+    expect(asked[0]?.tried).toEqual(["ask_choices(Aprova o roteiro (manhã de palestras, tarde de oficinas)?)"]);
+    expect(await continuationVerdict(judge, { ...input, runKind: "agents_dm" })).toBe("done");
+    expect(await continuationVerdict(judge, { ...input, runKind: "routine" })).toBe("done");
+  });
+});
+
+describe("a turn's end checked on a plan where no judge is set up (a self-hosted server with plans only)", () => {
+  const verdictOf = (choice: string) => ({ verdict: { choice, probabilities: { [choice]: 1 } } });
+  const noJudge = withJudgeFallback(
+    { name: "jev", ask: () => Promise.reject(new JevOffError()) },
+    createLlmJudge({
+      gateway: { complete: () => Promise.reject(new Error("unused")) },
+      resolveModel: async () => null,
+    }),
+  );
+
+  test("only a turn end's verdict, and only where no judge is set up", async () => {
+    const plan: Judge = { name: "plan", ask: async () => verdictOf("continue") };
+    const checked = withPlanCheck(noJudge, plan);
+    const request = (kind: string) => ({ orgId: "org-1", kind, state: {}, questions: {} });
+    expect(await checked.ask(request("follow_through"))).toEqual(verdictOf("continue"));
+    expect(await checked.ask(request("steer_handling")).catch((e: unknown) => e)).toBeInstanceOf(JevOffError);
+    // A judge that is set up but failed (slow, down, past a cap) stays failed: no plan is spent on it.
+    const slow = withPlanCheck({ name: "jev", ask: () => Promise.reject(new JudgeBudgetError()) }, plan);
+    expect(await slow.ask(request("follow_through")).catch((e: unknown) => e)).toBeInstanceOf(JudgeBudgetError);
+    expect(withPlanCheck(noJudge, null)).toBe(noJudge);
+    const d = await decideTurnEnd({
+      state: { count: 0 },
+      kind: "conversation",
+      executed: 1,
+      bound: null,
+      quiet: false,
+      decided: null,
+      unanswered: false,
+      unreached: "",
+      judged: "A migração segue em segundo plano.",
+      mission: false,
+      wakesLater: async () => false,
+      verdict: () => continuationVerdict(checked, { ...TURN, runKind: "conversation" }),
+    });
+    expect(d).toMatchObject({ outcome: "continue", rule: "promise" });
+  });
+
+  test("the plan answers through its computer, every tool off, and is recorded on it", async () => {
+    f = await setup();
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Mac" });
+    const accountId = crypto.randomUUID();
+    await f.db.insert(schema.machineAccounts).values({
+      id: accountId,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "Pessoal",
+      createdBy: f.owner.id,
+    });
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", machineId, brainAccountId: accountId, ownerUserId: f.owner.id })
+      .where(eq(schema.agents.id, f.agent.id));
+    let online = true;
+    const calls: Record<string, unknown>[] = [];
+    const hub = {
+      status: async (id: string): Promise<MachineStatus> => ({
+        id,
+        orgId: f.org.id,
+        name: "Mac",
+        online,
+        execAllowed: true,
+        os: "darwin",
+        protocol: ROUTE_PROTOCOL,
+        executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+      }),
+      call: async (_machine: string, request: Record<string, unknown>) => {
+        calls.push(request);
+        return { json: { verdict: "unposted" }, model: "claude-sonnet-5-5", usage: { input: 900, output: 4 } };
+      },
+    } as never;
+    const judge = createPlanJudge({ db: f.db, hub });
+    const request = {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: "routine-run",
+      kind: "follow_through",
+      state: { request: "monta o roteiro", reply: "Aprova no cartão?" },
+      questions: { verdict: VERDICT_QUESTION },
+    };
+    // Nobody is behind this run: the plan of the agent's owner.
+    expect(await judge.ask(request)).toEqual({ verdict: { choice: "unposted", probabilities: { unposted: 1 } } });
+    expect(calls[0]).toMatchObject({
+      op: "brain.route",
+      kind: "claude_code",
+      account: accountId,
+      schema: { required: ["verdict"] },
+    });
+    expect(String(calls[0]?.prompt)).toContain("Aprova no cartão?");
+    const [usage] = await f.db
+      .select()
+      .from(schema.usageRecords)
+      .where(and(eq(schema.usageRecords.orgId, f.org.id), eq(schema.usageRecords.agentId, f.agent.id)));
+    expect(usage).toMatchObject({ kind: "router", inputTokens: 900 });
+    // Any other judgment never goes to a plan; with no sign-in online the check fails as with no judge.
+    expect(await judge.ask({ ...request, kind: "steer_handling" }).catch((e: Error) => e.message)).toContain(
+      "not asked of a plan",
+    );
+    online = false;
+    expect(await judge.ask(request).catch((e: Error) => e.message)).toContain("no plan answered");
+    expect(calls).toHaveLength(1);
+  });
+});
+
+const TURN = {
+  orgId: "org-1",
+  agentId: "agent-1",
+  runId: "run-1",
+  request: "@ada roda a migração",
+  reply: "A migração segue em segundo plano.",
+  means: [],
+  tried: [],
+};

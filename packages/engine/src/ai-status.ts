@@ -420,30 +420,56 @@ export interface AiRouting {
 }
 
 /**
- * The first step of the chain that can pick for this workspace now, without asking any. `off`: the router is
- * off. `apiKey`: a key of its own, or the server's own Claude key. No key is decrypted.
+ * What checks an agent's reply at the end of its turn (`decideTurnEnd`), as Settings says it: Jev, the small model
+ * (`model`), or a plan where neither is set up (`withPlanCheck`): `plan` names the viewer's own that checks the replies
+ * to them (`claude`, `chatgpt`), null for the plan each agent thinks with. `off`: nothing checks them.
+ */
+export interface AiChecks {
+  by: "jev" | "model" | "plan" | "off";
+  model: string | null;
+  plan: "claude" | "chatgpt" | null;
+}
+
+/**
+ * The first step of the chain that can pick for this workspace now, without asking any, and what checks replies
+ * (`checks`, null with the router off: unknown here). `off`: the router is off. `apiKey`: a key of its own, or the
+ * server's own Claude key. No key is decrypted.
  */
 export async function orgRouting(
   deps: AiStatusDeps,
   routing: RoutingSetup | null,
   orgId: string,
   userId: string,
-): Promise<{ routing: AiRouting; apiKey: boolean }> {
+): Promise<{ routing: AiRouting; checks: AiChecks | null; apiKey: boolean }> {
   const keys = await orgKeyProviders(deps.db, orgId);
   const claude = routerModelOf("anthropic");
   const apiKey =
     keys.size > 0 ||
     (claude !== null && (await deps.gateway.hasModelCredential({ orgId, model: claude, credentialId: null })));
-  const of = (by: AiRouting["by"], mine: AiRouting["mine"], model: string | null, noSmallModel: string | null) => ({
-    routing: { by, mine, model, noSmallModel },
-    apiKey,
-  });
-  if (!routing) return of("off", "off", null, null);
-  if (await routing.jev()) return of("jev", "jev", null, null);
+  const of = (
+    by: AiRouting["by"],
+    mine: AiRouting["mine"],
+    model: string | null,
+    noSmallModel: string | null,
+    checks: AiChecks | null,
+  ) => ({ routing: { by, mine, model, noSmallModel }, checks, apiKey });
+  if (!routing) return of("off", "off", null, null, null);
+  if (await routing.jev()) return of("jev", "jev", null, null, { by: "jev", model: null, plan: null });
   const model = await routing.smallModel(orgId);
-  if (model) return of("model", "model", model, null);
-  const plans = routing.plans ? await planSignInsOf(deps.db, routing.plans, orgId) : [];
+  if (model) return of("model", "model", model, null, { by: "model", model, plan: null });
+  const [plans, signedIn] = routing.plans
+    ? await Promise.all([
+        planSignInsOf(deps.db, routing.plans, orgId),
+        planSignInsOf(deps.db, routing.plans, orgId, undefined, { routing: false }),
+      ])
+    : [[], []];
+  // A plan checks where one is signed in (`withPlanCheck`): the viewer's own for replies to them, else the agent's.
+  const own = signedIn.find((p) => p.ownerId === userId);
+  const checks: AiChecks =
+    signedIn.length > 0
+      ? { by: "plan", model: null, plan: own ? (own.kind === "codex" ? "chatgpt" : "claude") : null }
+      : { by: "off", model: null, plan: null };
   const mine = plans.some((p) => p.ownerId === userId) ? "plan" : "rules";
-  if (plans.length > 0) return of("plans", mine, null, null);
-  return of("rules", mine, null, keys.size > 0 ? await orgModelProvider(deps.db, orgId) : null);
+  if (plans.length > 0) return of("plans", mine, null, null, checks);
+  return of("rules", mine, null, keys.size > 0 ? await orgModelProvider(deps.db, orgId) : null, checks);
 }

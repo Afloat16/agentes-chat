@@ -396,6 +396,7 @@ import {
   withPersonalBrain,
 } from "./right-hand";
 import { seatState } from "./right-hand-seats";
+import { createPlanJudge, PLAN_CHECK_BUDGET_MS, withPlanCheck } from "./router-plan";
 import { routineBriefOf } from "./routine-brief";
 import { missStaleRoutineRun, routineRunWaitingForComputer, routineRunWaitingForPlan } from "./routine-firing";
 import {
@@ -2572,7 +2573,15 @@ async function executeRunInner(
   const compaction = new RunCompaction(deps.context, run, signal);
   /** A turn end's checks timed out once: the run's later ones take their default at once (`withJudgeBudget`). */
   const slowChecks = { timedOut: false };
-  const turnEndJudge = () => (judge ? withJudgeBudget(judge, TURN_END_CHECK_BUDGET_MS, slowChecks) : undefined);
+  // With no judge set up here, a turn end's verdict goes to a person's plan (`withPlanCheck`), on its own longer wait.
+  const planJudge = judge && deps.context?.plans ? createPlanJudge({ db, hub: deps.context.plans }) : null;
+  const turnEndJudge = () =>
+    judge
+      ? withPlanCheck(
+          withJudgeBudget(judge, TURN_END_CHECK_BUDGET_MS, slowChecks),
+          planJudge && withJudgeBudget(planJudge, PLAN_CHECK_BUDGET_MS, slowChecks),
+        )
+      : undefined;
   /** The latest messages where the run answers, read once for every judge that needs them. */
   let recentRead: Promise<string[]> | null = null;
   const recentMessages = () => {
@@ -4477,7 +4486,8 @@ async function executeRunInner(
         backgroundWork: await backgroundWorkHere(),
         recent: await recentMessages(),
       }).catch(() => null);
-      if (verdict === "secret" || verdict === "unbacked" || verdict === "untried") return false;
+      if (verdict === "secret" || verdict === "unbacked" || verdict === "unposted" || verdict === "untried")
+        return false;
     }
     // The steps it took so far are written first: they are the work this reply lists.
     await deferred;
@@ -8474,6 +8484,7 @@ async function executeRunInner(
         untried: "untried",
         secret: "secret",
         unbacked: "unbacked",
+        unposted: "unposted",
         open_request: "open_request",
         tool_names: "tool_names",
         local_paths: "local_paths",
@@ -8518,7 +8529,7 @@ async function executeRunInner(
         // Nothing to post first: it simply goes on. A give-up judged untried in an agents' DM isn't posted either: it
         // would send the other agent after something the next turn may do itself.
         // Nor a secret asked in the chat (ADR 0109 addendum).
-        // Nor a result it claims that no call produced (ADR 0167).
+        // Nor a result it claims that no call produced (ADR 0167), nor an ask to approve what nobody here can see.
         // Nor a reply naming its tools to a person, nor one citing files on its computer, which nobody else can open.
         // Nor one announcing when it comes back to work it goes on with now (`pause`), nor one beside its return
         // (`meanwhile`): what the rest adds goes out with it.
@@ -8529,6 +8540,7 @@ async function executeRunInner(
           decision.rule === "meanwhile" ||
           decision.rule === "secret" ||
           decision.rule === "unbacked" ||
+          decision.rule === "unposted" ||
           decision.rule === "tool_names" ||
           decision.rule === "local_paths" ||
           decision.rule === "pause"
@@ -8536,7 +8548,7 @@ async function executeRunInner(
           // Its text is never picked up again as unposted words: as the closing line of a turn that writes nothing, in
           // what a stopped run wrote, or by the restart sweep. A give-up judged untried still goes out if nothing better
           // comes (`held`), and so does a reply held for its wording (`heldWording`).
-          if (["secret", "unbacked", "tool_names", "local_paths", "pause"].includes(decision.rule))
+          if (["secret", "unbacked", "unposted", "tool_names", "local_paths", "pause"].includes(decision.rule))
             t.postedUpTo = t.messages.length;
           // Held for its wording only, it is still an answer: posted wherever the run ends before its next words. Its
           // text already carries a reply held back before it (`heldWords`). A later reply held for what it says

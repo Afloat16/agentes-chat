@@ -26,22 +26,29 @@ const { agentRuns } = schema;
 
 const refused = (content: string): ToolOutput => ({ content, isError: true });
 
+/**
+ * What a work's report holds. People read only the report and the progress lines: a plan or a text it asks them to
+ * approve that stayed in its own notes never reaches them.
+ */
+const REPORT_LINE =
+  "the result, what you checked, what is left. Anything you ask them to approve or review (a plan, a text) goes whole in the report itself, never only in your progress_note.";
+
 /** What the run reads once it is background work: the same words on every brain (§0). */
 export const movedNote = (minutes: number) =>
-  `This is now background work (people were told). Keep going until it is done. Post short progress with ${POST_UPDATE_TOOL} (its progress_note keeps what's done, what's next and the key facts for you); your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
+  `This is now background work (people were told). Keep going until it is done. Post short progress with ${POST_UPDATE_TOOL} (its progress_note keeps what's done, what's next and the key facts for you); your next update is due in ~${minutes} min. Your final message is your report: ${REPORT_LINE}`;
 
 /**
  * What the run reads when the server moved it (the safety net): the people saw a line it didn't write, so its first
  * update says, at once and in its own words, what it is doing, and names the work when nothing could.
  */
 export const autoMovedNote = (minutes: number, titled: boolean) =>
-  `This took a while, so the server moved it to the background and told the people it goes on there. Keep going until it is done. Right away, post one line with ${POST_UPDATE_TOOL} saying in your own words what you are doing${titled ? "" : ", with `title`: a few words naming the work (it has no name yet)"}; after it, your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
+  `This took a while, so the server moved it to the background and told the people it goes on there. Keep going until it is done. Right away, post one line with ${POST_UPDATE_TOOL} saying in your own words what you are doing${titled ? "" : ", with `title`: a few words naming the work (it has no name yet)"}; after it, your next update is due in ~${minutes} min. Your final message is your report: ${REPORT_LINE}`;
 
 export const queuedNote =
   "This is now background work (people were told), but it waits in line: enough of your work is already running. Stop here without a reply; you'll be resumed here by yourself when it starts.";
 
 /** What a work that waited in line reads when its turn comes. */
-export const workStartsNote = `Your background work's turn came: go on with it now. Post short progress with ${POST_UPDATE_TOOL}; your final message is your report.`;
+export const workStartsNote = `Your background work's turn came: go on with it now. Post short progress with ${POST_UPDATE_TOOL}; your final message is your report: ${REPORT_LINE}`;
 
 const planSchema = {
   type: "array",
@@ -178,7 +185,7 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
    */
   const updateInWork: ToolDefinition = {
     ...update,
-    description: `${update.description} \`progress_note\`: your own note, never shown to people, replacing the last one: what's done, what's next, and the key facts you would need if your earlier steps were gone (ids, paths, links, numbers, decisions). You read it again when this work goes on later. Send \`progress_note\` without \`text\` to save it alone, with no line for people.`,
+    description: `${update.description} \`progress_note\`: your own note, never shown to people (what they must approve goes in your report), replacing the last one: what's done, what's next, and the key facts you would need if your earlier steps were gone (ids, paths, links, numbers, decisions). You read it again when this work goes on later. Send \`progress_note\` without \`text\` to save it alone, with no line for people.`,
     inputSchema: {
       ...updateSchema,
       // Cut to `WORK_LIMITS.noteMax` (`cleanProgressNote`), never refused.
