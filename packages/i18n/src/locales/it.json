@@ -10473,7 +10473,8 @@
         "pr_closed": "PR unita o chiusa su GitHub"
       },
       "issue": {
-        "created": "Attività creata in agentes"
+        "created": "Attività creata in agentes",
+        "updated": "Attività modificata in agentes"
       },
       "deploy": {
         "succeeded": "Deploy completato"

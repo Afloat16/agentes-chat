@@ -9785,7 +9785,8 @@
         "pr_closed": "PR digabung atau ditutup di GitHub"
       },
       "issue": {
-        "created": "Tugas dibuat di agentes"
+        "created": "Tugas dibuat di agentes",
+        "updated": "Tugas diubah di agentes"
       },
       "deploy": {
         "succeeded": "Deploy selesai"

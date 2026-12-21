@@ -5410,6 +5410,7 @@ export type RoutineEvent =
   | "github.pr_comment"
   | "github.pr_closed"
   | "issue.created"
+  | "issue.updated"
   | "deploy.succeeded"
   | "telegram.message";
 

@@ -9741,7 +9741,8 @@
         "pr_closed": "GitHub에서 PR이 병합되거나 닫혔을 때"
       },
       "issue": {
-        "created": "agentes에서 작업 생성됨"
+        "created": "agentes에서 작업 생성됨",
+        "updated": "agentes에서 작업 변경됨"
       },
       "deploy": {
         "succeeded": "배포 완료"

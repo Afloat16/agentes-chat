@@ -11193,6 +11193,7 @@ export const en = {
       "github.pr_comment": "Comment on a PR on GitHub",
       "github.pr_closed": "PR merged or closed on GitHub",
       "issue.created": "Task created in agentes",
+      "issue.updated": "Task changed in agentes",
       "deploy.succeeded": "Deploy finished",
       "telegram.message": "Message to the Telegram bot",
     },

@@ -9787,7 +9787,8 @@
         "pr_closed": "GitHub 上的 PR 已合并或关闭"
       },
       "issue": {
-        "created": "在 agentes 中创建了任务"
+        "created": "在 agentes 中创建了任务",
+        "updated": "在 agentes 中更改了任务"
       },
       "deploy": {
         "succeeded": "部署完成"

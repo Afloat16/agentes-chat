@@ -10117,7 +10117,8 @@
         "pr_closed": "PR auf GitHub gemergt oder geschlossen"
       },
       "issue": {
-        "created": "Aufgabe in agentes erstellt"
+        "created": "Aufgabe in agentes erstellt",
+        "updated": "Aufgabe in agentes geändert"
       },
       "deploy": {
         "succeeded": "Deploy abgeschlossen"

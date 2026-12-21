@@ -10759,7 +10759,8 @@
         "pr_closed": "PR слит или закрыт на GitHub"
       },
       "issue": {
-        "created": "Создана задача в agentes"
+        "created": "Создана задача в agentes",
+        "updated": "Изменена задача в agentes"
       },
       "deploy": {
         "succeeded": "Деплой завершён"

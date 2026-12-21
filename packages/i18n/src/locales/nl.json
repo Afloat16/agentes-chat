@@ -10157,7 +10157,8 @@
         "pr_closed": "PR samengevoegd of gesloten op GitHub"
       },
       "issue": {
-        "created": "Taak gemaakt in agentes"
+        "created": "Taak gemaakt in agentes",
+        "updated": "Taak gewijzigd in agentes"
       },
       "deploy": {
         "succeeded": "Deploy voltooid"

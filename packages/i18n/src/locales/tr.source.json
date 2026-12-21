@@ -24468,6 +24468,9 @@
   "routines.event.issue.created": {
     "value": "Task created in agentes"
   },
+  "routines.event.issue.updated": {
+    "value": "Task changed in agentes"
+  },
   "routines.event.deploy.succeeded": {
     "value": "Deploy finished"
   },

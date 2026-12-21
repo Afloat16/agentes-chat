@@ -10408,7 +10408,8 @@
         "pr_closed": "PR fusionado o cerrado en GitHub"
       },
       "issue": {
-        "created": "Tarea creada en agentes"
+        "created": "Tarea creada en agentes",
+        "updated": "Tarea modificada en agentes"
       },
       "deploy": {
         "succeeded": "Deploy terminado"

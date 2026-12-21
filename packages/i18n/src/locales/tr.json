@@ -10062,7 +10062,8 @@
         "pr_closed": "GitHub'da PR birleştirildi veya kapatıldı"
       },
       "issue": {
-        "created": "agentes'te görev oluşturuldu"
+        "created": "agentes'te görev oluşturuldu",
+        "updated": "agentes'te görev değiştirildi"
       },
       "deploy": {
         "succeeded": "Dağıtım tamamlandı"
