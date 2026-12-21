@@ -18552,23 +18552,24 @@
       "late": "dauert etwas länger als erwartet",
       "slower": "kann solange langsamer sein",
       "slowerFor": "kann etwa {{time}} langsamer sein",
-      "why": {
-        "moving": "Wir ziehen ihn auf einen neuen Server um.",
-        "copying": "Wir kopieren seine Dateien auf einen neuen Server, während er arbeitet.",
-        "handover": "Wir übergeben seine letzten Änderungen an den neuen Server.",
-        "restarting": "Wir starten ihn neu.",
-        "unresponsive": "Er hat nicht mehr geantwortet, deshalb haben wir ihn automatisch neu gestartet.",
-        "updating": "Wir aktualisieren seine Software.",
-        "converting": "Wir verlegen seine Festplatte auf schnelleren Speicher.",
-        "host_maintenance": "Der Server, auf dem er läuft, wird gewartet.",
-        "reconnecting": "Seine Verbindung ist kurz abgebrochen. Sie kommt von selbst zurück.",
-        "other": "Wir arbeiten gerade an ihm."
+      "tip": {
+        "away": {
+          "moving": "Der Computer zieht gerade auf einen neuen Server um, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "restarting": "Der Computer startet gerade neu, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "unresponsive": "Der Computer hat nicht mehr geantwortet und startet neu, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "updating": "Der Computer wird gerade aktualisiert, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "converting": "Die Festplatte des Computers wird gerade verbessert, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "host_maintenance": "Der Server des Computers wird gerade gewartet, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "reconnecting": "Der Computer verbindet sich gerade neu, Agenten warten und machen von selbst weiter, wenn er zurück ist",
+          "other": "Am Computer wird gerade gearbeitet, Agenten warten und machen von selbst weiter, wenn er zurück ist"
+        },
+        "working": {
+          "copying": "Der Computer wird gerade auf einen neuen Server kopiert, Agenten arbeiten währenddessen weiter",
+          "other": "Am Computer wird gerade gearbeitet, Agenten arbeiten währenddessen weiter"
+        },
+        "eta": "Restzeit: {{time}}",
+        "late": "Dauert etwas länger als erwartet"
       },
-      "since": "Seit {{time}}",
-      "expectedBack": "Zurück gegen {{time}} erwartet",
-      "expectedDone": "Fertig gegen {{time}} erwartet",
-      "meanwhile": "Nachrichten an seine Agenten warten und gehen von selbst weiter, sobald er zurück ist.",
-      "working": "Seine Agenten arbeiten währenddessen weiter.",
       "about": "Was gerade passiert"
     },
     "online": "Online",

@@ -19840,24 +19840,33 @@ export const en = {
       /** Online while it is done (a move's copy): it works. */
       slower: "it may be slower meanwhile",
       slowerFor: "it may be slower for about {{time}}",
-      /** The tip's first line: why, in plain words. */
-      why: {
-        moving: "We're moving it to a new server.",
-        copying: "We're copying its files to a new server while it works.",
-        handover: "We're handing its last changes over to the new server.",
-        restarting: "We're restarting it.",
-        unresponsive: "It stopped answering, so we restarted it automatically.",
-        updating: "We're updating its software.",
-        converting: "We're moving its disk to faster storage.",
-        host_maintenance: "The server it runs on is getting maintenance.",
-        reconnecting: "Its connection dropped for a moment. It comes back by itself.",
-        other: "We're doing some work on it.",
+      /**
+       * The ⓘ beside "back in about 2 min": what is happening and that the agents wait (or keep working), then, after a
+       * blank line, about when it is done. `unresponsive`: it stopped answering and is restarting by itself.
+       */
+      tip: {
+        away: {
+          moving:
+            "The computer is currently moving to a new server, agents wait and go on by themselves when it's back",
+          restarting: "The computer is currently restarting, agents wait and go on by themselves when it's back",
+          unresponsive:
+            "The computer stopped answering and is restarting, agents wait and go on by themselves when it's back",
+          updating: "The computer is currently updating, agents wait and go on by themselves when it's back",
+          converting:
+            "The computer is currently upgrading its disk, agents wait and go on by themselves when it's back",
+          host_maintenance:
+            "The computer's server is currently under maintenance, agents wait and go on by themselves when it's back",
+          reconnecting: "The computer is currently reconnecting, agents wait and go on by themselves when it's back",
+          other: "The computer is currently being worked on, agents wait and go on by themselves when it's back",
+        },
+        working: {
+          copying: "The computer is currently being copied to a new server, agents keep working meanwhile",
+          other: "The computer is currently being worked on, agents keep working meanwhile",
+        },
+        /** `time`: "2 min", "1 h". */
+        eta: "ETA: {{time}}",
+        late: "Taking a little longer than expected",
       },
-      since: "Since {{time}}",
-      expectedBack: "Expected back around {{time}}",
-      expectedDone: "Expected done around {{time}}",
-      meanwhile: "Messages to its agents wait and go on by themselves when it's back.",
-      working: "Its agents keep working meanwhile.",
       /** The ⓘ's name beside the chip. */
       about: "What's happening",
     },

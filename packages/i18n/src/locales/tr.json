@@ -18476,23 +18476,24 @@
       "late": "beklenenden biraz uzun sürüyor",
       "slower": "bu sırada daha yavaş olabilir",
       "slowerFor": "yaklaşık {{time}} boyunca daha yavaş olabilir",
-      "why": {
-        "moving": "Onu yeni bir sunucuya taşıyoruz.",
-        "copying": "O çalışırken dosyalarını yeni bir sunucuya kopyalıyoruz.",
-        "handover": "Son değişikliklerini yeni sunucuya aktarıyoruz.",
-        "restarting": "Onu yeniden başlatıyoruz.",
-        "unresponsive": "Yanıt vermeyi bıraktı, bu yüzden otomatik olarak yeniden başlattık.",
-        "updating": "Yazılımını güncelliyoruz.",
-        "converting": "Diskini daha hızlı bir depolamaya taşıyoruz.",
-        "host_maintenance": "Çalıştığı sunucu bakımda.",
-        "reconnecting": "Bağlantısı bir anlığına koptu. Kendiliğinden geri gelir.",
-        "other": "Üzerinde çalışıyoruz."
+      "tip": {
+        "away": {
+          "moving": "Bilgisayar şu anda yeni bir sunucuya taşınıyor, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "restarting": "Bilgisayar şu anda yeniden başlatılıyor, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "unresponsive": "Bilgisayar yanıt vermeyi bıraktı ve yeniden başlatılıyor, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "updating": "Bilgisayar şu anda güncelleniyor, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "converting": "Bilgisayarın diski şu anda iyileştiriliyor, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "host_maintenance": "Bilgisayarın sunucusu şu anda bakımda, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "reconnecting": "Bilgisayar şu anda yeniden bağlanıyor, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder",
+          "other": "Bilgisayar şu anda bakımda, ajanlar bekler ve bilgisayar dönünce kendiliğinden devam eder"
+        },
+        "working": {
+          "copying": "Bilgisayar şu anda yeni bir sunucuya kopyalanıyor, ajanlar bu sırada çalışmaya devam eder",
+          "other": "Bilgisayar şu anda bakımda, ajanlar bu sırada çalışmaya devam eder"
+        },
+        "eta": "Kalan süre: {{time}}",
+        "late": "Beklenenden biraz uzun sürüyor"
       },
-      "since": "{{time}} itibarıyla",
-      "expectedBack": "Dönüşü yaklaşık {{time}} bekleniyor",
-      "expectedDone": "Bitişi yaklaşık {{time}} bekleniyor",
-      "meanwhile": "Ajanlarına gönderilen mesajlar bekler ve o dönünce kendiliğinden devam eder.",
-      "working": "Ajanları bu sırada çalışmaya devam eder.",
       "about": "Neler oluyor"
     },
     "online": "Çevrimiçi",

@@ -20,12 +20,7 @@ import {
   useReduceMachineAccess,
 } from "@agenteschat/client";
 import { computerName, setupView } from "@agenteschat/client/lib/computer";
-import {
-  maintenanceDetails,
-  maintenanceLine,
-  maintenanceOf,
-  maintenanceShort,
-} from "@agenteschat/client/lib/computer-maintenance";
+import { maintenanceDetails, maintenanceOf, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import {
   computerLine,
   doctorShown,
@@ -298,9 +293,8 @@ function MachinePage({ machineId }: { machineId: string }) {
     causeLine,
     why ?? null,
     pausedNow ? (pausedByText(t, i18n.language, m.paused, meId ?? "") ?? t("machines.pausedHint")) : null,
-    told && (away || m.online)
-      ? [maintenanceLine(t, told), ...maintenanceDetails(t, i18n.language, told)].join(" ")
-      : null,
+    // What is happening and that the agents wait, a blank line, then its ETA: the web's ⓘ, said under the row.
+    told && (away || m.online) ? maintenanceDetails(t, told).join("\n\n") : null,
   ].filter((x): x is string => Boolean(x));
 
   const access = m.access;

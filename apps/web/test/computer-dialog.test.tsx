@@ -368,7 +368,9 @@ describe("the computer dialog, Cloud: the workspace's own computer", () => {
     expect(sub()).toBe("Reiniciando");
     const text = box().textContent ?? "";
     expect(text).toContain("Reiniciando… volta em cerca de 2 min");
-    expect(text).toContain("Ele parou de responder, então reiniciamos automaticamente.");
+    expect(text).toContain(
+      "O computador parou de responder e está reiniciando, os agentes esperam e seguem sozinhos quando ele voltar",
+    );
     expect(text).not.toContain("Sem resposta");
   });
 

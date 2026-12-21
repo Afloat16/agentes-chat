@@ -18616,23 +18616,24 @@
       "late": "duurt iets langer dan verwacht",
       "slower": "kan intussen trager zijn",
       "slowerFor": "kan ongeveer {{time}} trager zijn",
-      "why": {
-        "moving": "We verhuizen hem naar een nieuwe server.",
-        "copying": "We kopiëren zijn bestanden naar een nieuwe server terwijl hij werkt.",
-        "handover": "We zetten zijn laatste wijzigingen over naar de nieuwe server.",
-        "restarting": "We herstarten hem.",
-        "unresponsive": "Hij reageerde niet meer, dus we hebben hem automatisch herstart.",
-        "updating": "We werken zijn software bij.",
-        "converting": "We zetten zijn schijf over naar snellere opslag.",
-        "host_maintenance": "De server waarop hij draait krijgt onderhoud.",
-        "reconnecting": "De verbinding viel even weg. Die komt vanzelf terug.",
-        "other": "We werken aan hem."
+      "tip": {
+        "away": {
+          "moving": "De computer verhuist nu naar een nieuwe server, agents wachten en gaan vanzelf verder als hij terug is",
+          "restarting": "De computer start nu opnieuw op, agents wachten en gaan vanzelf verder als hij terug is",
+          "unresponsive": "De computer reageerde niet meer en start opnieuw op, agents wachten en gaan vanzelf verder als hij terug is",
+          "updating": "De computer wordt nu bijgewerkt, agents wachten en gaan vanzelf verder als hij terug is",
+          "converting": "De schijf van de computer wordt nu verbeterd, agents wachten en gaan vanzelf verder als hij terug is",
+          "host_maintenance": "De server van de computer is nu in onderhoud, agents wachten en gaan vanzelf verder als hij terug is",
+          "reconnecting": "De computer maakt nu opnieuw verbinding, agents wachten en gaan vanzelf verder als hij terug is",
+          "other": "Er wordt nu aan de computer gewerkt, agents wachten en gaan vanzelf verder als hij terug is"
+        },
+        "working": {
+          "copying": "De computer wordt nu naar een nieuwe server gekopieerd, agents blijven intussen werken",
+          "other": "Er wordt nu aan de computer gewerkt, agents blijven intussen werken"
+        },
+        "eta": "Resterende tijd: {{time}}",
+        "late": "Het duurt iets langer dan verwacht"
       },
-      "since": "Sinds {{time}}",
-      "expectedBack": "Rond {{time}} terug verwacht",
-      "expectedDone": "Rond {{time}} klaar verwacht",
-      "meanwhile": "Berichten aan zijn agents wachten en gaan vanzelf verder als hij terug is.",
-      "working": "Zijn agents blijven intussen werken.",
       "about": "Wat er gebeurt"
     },
     "online": "Online",

@@ -19392,23 +19392,27 @@ export const ptBR = {
       late: "está levando um pouco mais que o previsto",
       slower: "pode ficar mais lento enquanto isso",
       slowerFor: "pode ficar mais lento por cerca de {{time}}",
-      why: {
-        moving: "Estamos mudando ele para um novo servidor.",
-        copying: "Estamos copiando os arquivos dele para um novo servidor enquanto ele trabalha.",
-        handover: "Estamos passando as últimas mudanças dele para o novo servidor.",
-        restarting: "Estamos reiniciando ele.",
-        unresponsive: "Ele parou de responder, então reiniciamos automaticamente.",
-        updating: "Estamos atualizando o software dele.",
-        converting: "Estamos passando o disco dele para um armazenamento mais rápido.",
-        host_maintenance: "O servidor onde ele roda está em manutenção.",
-        reconnecting: "A conexão dele caiu por um instante. Ela volta sozinha.",
-        other: "Estamos fazendo uma manutenção nele.",
+      tip: {
+        away: {
+          moving: "O computador está mudando de servidor, os agentes esperam e seguem sozinhos quando ele voltar",
+          restarting: "O computador está reiniciando, os agentes esperam e seguem sozinhos quando ele voltar",
+          unresponsive:
+            "O computador parou de responder e está reiniciando, os agentes esperam e seguem sozinhos quando ele voltar",
+          updating: "O computador está atualizando, os agentes esperam e seguem sozinhos quando ele voltar",
+          converting: "O computador está melhorando o disco, os agentes esperam e seguem sozinhos quando ele voltar",
+          host_maintenance:
+            "O servidor do computador está em manutenção, os agentes esperam e seguem sozinhos quando ele voltar",
+          reconnecting: "O computador está reconectando, os agentes esperam e seguem sozinhos quando ele voltar",
+          other: "O computador está em manutenção, os agentes esperam e seguem sozinhos quando ele voltar",
+        },
+        working: {
+          copying:
+            "O computador está sendo copiado para um novo servidor, os agentes continuam trabalhando enquanto isso",
+          other: "O computador está em manutenção, os agentes continuam trabalhando enquanto isso",
+        },
+        eta: "Previsão: {{time}}",
+        late: "Está levando um pouco mais que o previsto",
       },
-      since: "Desde {{time}}",
-      expectedBack: "Previsão de volta por volta de {{time}}",
-      expectedDone: "Previsão de término por volta de {{time}}",
-      meanwhile: "As mensagens para os agentes dele esperam e seguem sozinhas quando ele voltar.",
-      working: "Os agentes dele continuam trabalhando enquanto isso.",
       about: "O que está acontecendo",
     },
     online: "Online",

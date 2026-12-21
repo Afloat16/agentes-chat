@@ -45173,50 +45173,41 @@
   "machines.maintenance.slowerFor": {
     "value": "it may be slower for about {{time}}"
   },
-  "machines.maintenance.why.moving": {
-    "value": "We're moving it to a new server."
+  "machines.maintenance.tip.away.moving": {
+    "value": "The computer is currently moving to a new server, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.copying": {
-    "value": "We're copying its files to a new server while it works."
+  "machines.maintenance.tip.away.restarting": {
+    "value": "The computer is currently restarting, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.handover": {
-    "value": "We're handing its last changes over to the new server."
+  "machines.maintenance.tip.away.unresponsive": {
+    "value": "The computer stopped answering and is restarting, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.restarting": {
-    "value": "We're restarting it."
+  "machines.maintenance.tip.away.updating": {
+    "value": "The computer is currently updating, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.unresponsive": {
-    "value": "It stopped answering, so we restarted it automatically."
+  "machines.maintenance.tip.away.converting": {
+    "value": "The computer is currently upgrading its disk, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.updating": {
-    "value": "We're updating its software."
+  "machines.maintenance.tip.away.host_maintenance": {
+    "value": "The computer's server is currently under maintenance, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.converting": {
-    "value": "We're moving its disk to faster storage."
+  "machines.maintenance.tip.away.reconnecting": {
+    "value": "The computer is currently reconnecting, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.host_maintenance": {
-    "value": "The server it runs on is getting maintenance."
+  "machines.maintenance.tip.away.other": {
+    "value": "The computer is currently being worked on, agents wait and go on by themselves when it's back"
   },
-  "machines.maintenance.why.reconnecting": {
-    "value": "Its connection dropped for a moment. It comes back by itself."
+  "machines.maintenance.tip.working.copying": {
+    "value": "The computer is currently being copied to a new server, agents keep working meanwhile"
   },
-  "machines.maintenance.why.other": {
-    "value": "We're doing some work on it."
+  "machines.maintenance.tip.working.other": {
+    "value": "The computer is currently being worked on, agents keep working meanwhile"
   },
-  "machines.maintenance.since": {
-    "value": "Since {{time}}"
+  "machines.maintenance.tip.eta": {
+    "value": "ETA: {{time}}"
   },
-  "machines.maintenance.expectedBack": {
-    "value": "Expected back around {{time}}"
-  },
-  "machines.maintenance.expectedDone": {
-    "value": "Expected done around {{time}}"
-  },
-  "machines.maintenance.meanwhile": {
-    "value": "Messages to its agents wait and go on by themselves when it's back."
-  },
-  "machines.maintenance.working": {
-    "value": "Its agents keep working meanwhile."
+  "machines.maintenance.tip.late": {
+    "value": "Taking a little longer than expected"
   },
   "machines.maintenance.about": {
     "value": "What's happening"

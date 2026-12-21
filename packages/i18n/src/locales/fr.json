@@ -19144,23 +19144,24 @@
       "late": "cela prend un peu plus longtemps que prévu",
       "slower": "il peut être plus lent en attendant",
       "slowerFor": "il peut être plus lent pendant environ {{time}}",
-      "why": {
-        "moving": "Nous le déplaçons sur un nouveau serveur.",
-        "copying": "Nous copions ses fichiers vers un nouveau serveur pendant qu’il travaille.",
-        "handover": "Nous transférons ses dernières modifications vers le nouveau serveur.",
-        "restarting": "Nous le redémarrons.",
-        "unresponsive": "Il ne répondait plus, alors nous l’avons redémarré automatiquement.",
-        "updating": "Nous mettons à jour son logiciel.",
-        "converting": "Nous passons son disque sur un stockage plus rapide.",
-        "host_maintenance": "Le serveur sur lequel il tourne est en maintenance.",
-        "reconnecting": "Sa connexion a coupé un instant. Elle revient toute seule.",
-        "other": "Nous effectuons une intervention dessus."
+      "tip": {
+        "away": {
+          "moving": "L'ordinateur est en train de passer sur un nouveau serveur, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "restarting": "L'ordinateur est en train de redémarrer, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "unresponsive": "L'ordinateur ne répondait plus et redémarre, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "updating": "L'ordinateur est en cours de mise à jour, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "converting": "Le disque de l'ordinateur est en cours d'amélioration, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "host_maintenance": "Le serveur de l'ordinateur est en maintenance, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "reconnecting": "L'ordinateur est en train de se reconnecter, les agents attendent et reprennent d'eux-mêmes à son retour",
+          "other": "L'ordinateur est en maintenance, les agents attendent et reprennent d'eux-mêmes à son retour"
+        },
+        "working": {
+          "copying": "L'ordinateur est en cours de copie vers un nouveau serveur, les agents continuent de travailler pendant ce temps",
+          "other": "L'ordinateur est en maintenance, les agents continuent de travailler pendant ce temps"
+        },
+        "eta": "Temps restant : {{time}}",
+        "late": "Cela prend un peu plus de temps que prévu"
       },
-      "since": "Depuis {{time}}",
-      "expectedBack": "Retour prévu vers {{time}}",
-      "expectedDone": "Fin prévue vers {{time}}",
-      "meanwhile": "Les messages à ses agents attendent et repartent d’eux-mêmes à son retour.",
-      "working": "Ses agents continuent de travailler en attendant.",
       "about": "Ce qui se passe"
     },
     "online": "En ligne",

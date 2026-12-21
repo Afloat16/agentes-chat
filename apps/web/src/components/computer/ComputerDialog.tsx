@@ -514,7 +514,7 @@ export function ComputerStage({
             color={color}
             art={<ComputerPortrait kind={WORKSPACE_COMPUTER_KIND} state="paused" size={96} />}
             text={maintenanceLine(t, away)}
-            help={maintenanceDetails(t, i18n.language, away).join(" ")}
+            help={maintenanceDetails(t, away)[0]}
           />
         </Stage>
         {notice}

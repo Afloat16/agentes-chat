@@ -281,7 +281,7 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
         <Cover
           art={<ComputerPortrait kind={WORKSPACE_COMPUTER_KIND} state="paused" size={96} />}
           text={maintenanceLine(t, away)}
-          help={maintenanceDetails(t, i18n.language, away).join(" ")}
+          help={maintenanceDetails(t, away)[0]}
         />
       );
     } else if (f.edition === "cloud") {

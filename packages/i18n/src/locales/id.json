@@ -17954,23 +17954,24 @@
       "late": "sedikit lebih lama dari perkiraan",
       "slower": "mungkin lebih lambat untuk sementara",
       "slowerFor": "mungkin lebih lambat selama sekitar {{time}}",
-      "why": {
-        "moving": "Kami sedang memindahkannya ke server baru.",
-        "copying": "Kami sedang menyalin filenya ke server baru sambil ia bekerja.",
-        "handover": "Kami sedang menyerahkan perubahan terakhirnya ke server baru.",
-        "restarting": "Kami sedang memulai ulangnya.",
-        "unresponsive": "Ia berhenti merespons, jadi kami memulai ulangnya secara otomatis.",
-        "updating": "Kami sedang memperbarui perangkat lunaknya.",
-        "converting": "Kami sedang memindahkan disknya ke penyimpanan yang lebih cepat.",
-        "host_maintenance": "Server tempat ia berjalan sedang dalam pemeliharaan.",
-        "reconnecting": "Koneksinya terputus sebentar. Akan tersambung lagi dengan sendirinya.",
-        "other": "Kami sedang melakukan pekerjaan padanya."
+      "tip": {
+        "away": {
+          "moving": "Komputer sedang pindah ke server baru, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "restarting": "Komputer sedang dimulai ulang, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "unresponsive": "Komputer berhenti merespons dan sedang dimulai ulang, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "updating": "Komputer sedang diperbarui, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "converting": "Disk komputer sedang ditingkatkan, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "host_maintenance": "Server komputer sedang dalam pemeliharaan, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "reconnecting": "Komputer sedang tersambung ulang, agen menunggu dan lanjut sendiri saat komputer kembali",
+          "other": "Komputer sedang dalam pemeliharaan, agen menunggu dan lanjut sendiri saat komputer kembali"
+        },
+        "working": {
+          "copying": "Komputer sedang disalin ke server baru, agen tetap bekerja sementara itu",
+          "other": "Komputer sedang dalam pemeliharaan, agen tetap bekerja sementara itu"
+        },
+        "eta": "Perkiraan: {{time}}",
+        "late": "Butuh sedikit lebih lama dari perkiraan"
       },
-      "since": "Sejak {{time}}",
-      "expectedBack": "Diperkirakan kembali sekitar {{time}}",
-      "expectedDone": "Diperkirakan selesai sekitar {{time}}",
-      "meanwhile": "Pesan untuk agennya menunggu dan berlanjut sendiri saat ia kembali.",
-      "working": "Agennya tetap bekerja sementara itu.",
       "about": "Apa yang terjadi"
     },
     "online": "Online",

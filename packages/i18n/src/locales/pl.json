@@ -19773,23 +19773,24 @@
       "late": "trwa to trochę dłużej, niż zakładano",
       "slower": "w tym czasie może działać wolniej",
       "slowerFor": "może działać wolniej przez około {{time}}",
-      "why": {
-        "moving": "Przenosimy go na nowy serwer.",
-        "copying": "Kopiujemy jego pliki na nowy serwer, gdy pracuje.",
-        "handover": "Przekazujemy jego ostatnie zmiany na nowy serwer.",
-        "restarting": "Restartujemy go.",
-        "unresponsive": "Przestał odpowiadać, więc automatycznie go zrestartowaliśmy.",
-        "updating": "Aktualizujemy jego oprogramowanie.",
-        "converting": "Przenosimy jego dysk na szybszą pamięć.",
-        "host_maintenance": "Serwer, na którym działa, przechodzi konserwację.",
-        "reconnecting": "Połączenie na chwilę się zerwało. Wróci samo.",
-        "other": "Wykonujemy przy nim prace."
+      "tip": {
+        "away": {
+          "moving": "Komputer przenosi się właśnie na nowy serwer, agenci czekają i sami ruszą dalej, gdy wróci",
+          "restarting": "Komputer właśnie się uruchamia ponownie, agenci czekają i sami ruszą dalej, gdy wróci",
+          "unresponsive": "Komputer przestał odpowiadać i uruchamia się ponownie, agenci czekają i sami ruszą dalej, gdy wróci",
+          "updating": "Komputer właśnie się aktualizuje, agenci czekają i sami ruszą dalej, gdy wróci",
+          "converting": "Dysk komputera jest właśnie ulepszany, agenci czekają i sami ruszą dalej, gdy wróci",
+          "host_maintenance": "Serwer komputera przechodzi właśnie konserwację, agenci czekają i sami ruszą dalej, gdy wróci",
+          "reconnecting": "Komputer właśnie łączy się ponownie, agenci czekają i sami ruszą dalej, gdy wróci",
+          "other": "Trwają prace przy komputerze, agenci czekają i sami ruszą dalej, gdy wróci"
+        },
+        "working": {
+          "copying": "Komputer jest właśnie kopiowany na nowy serwer, agenci w tym czasie pracują dalej",
+          "other": "Trwają prace przy komputerze, agenci w tym czasie pracują dalej"
+        },
+        "eta": "Pozostały czas: {{time}}",
+        "late": "Trwa to trochę dłużej niż przewidywano"
       },
-      "since": "Od {{time}}",
-      "expectedBack": "Powrót przewidywany około {{time}}",
-      "expectedDone": "Koniec przewidywany około {{time}}",
-      "meanwhile": "Wiadomości do jego agentów czekają i ruszą same, gdy wróci.",
-      "working": "Jego agenci w tym czasie dalej pracują.",
       "about": "Co się dzieje"
     },
     "online": "Online",

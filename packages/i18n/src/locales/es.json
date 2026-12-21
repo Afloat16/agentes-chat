@@ -19069,23 +19069,24 @@
       "late": "está tardando un poco más de lo previsto",
       "slower": "puede ir más lento mientras tanto",
       "slowerFor": "puede ir más lento durante unos {{time}}",
-      "why": {
-        "moving": "Lo estamos pasando a un servidor nuevo.",
-        "copying": "Estamos copiando sus archivos a un servidor nuevo mientras trabaja.",
-        "handover": "Estamos pasando sus últimos cambios al servidor nuevo.",
-        "restarting": "Lo estamos reiniciando.",
-        "unresponsive": "Dejó de responder, así que lo reiniciamos automáticamente.",
-        "updating": "Estamos actualizando su software.",
-        "converting": "Estamos pasando su disco a un almacenamiento más rápido.",
-        "host_maintenance": "El servidor donde funciona está en mantenimiento.",
-        "reconnecting": "Su conexión se cortó un momento. Vuelve sola.",
-        "other": "Estamos haciendo un mantenimiento en él."
+      "tip": {
+        "away": {
+          "moving": "La computadora se está mudando a un nuevo servidor, los agentes esperan y siguen solos cuando vuelva",
+          "restarting": "La computadora se está reiniciando, los agentes esperan y siguen solos cuando vuelva",
+          "unresponsive": "La computadora dejó de responder y se está reiniciando, los agentes esperan y siguen solos cuando vuelva",
+          "updating": "La computadora se está actualizando, los agentes esperan y siguen solos cuando vuelva",
+          "converting": "Se está mejorando el disco de la computadora, los agentes esperan y siguen solos cuando vuelva",
+          "host_maintenance": "El servidor de la computadora está en mantenimiento, los agentes esperan y siguen solos cuando vuelva",
+          "reconnecting": "La computadora se está reconectando, los agentes esperan y siguen solos cuando vuelva",
+          "other": "La computadora está en mantenimiento, los agentes esperan y siguen solos cuando vuelva"
+        },
+        "working": {
+          "copying": "La computadora se está copiando a un nuevo servidor, los agentes siguen trabajando mientras tanto",
+          "other": "La computadora está en mantenimiento, los agentes siguen trabajando mientras tanto"
+        },
+        "eta": "Tiempo restante: {{time}}",
+        "late": "Está tardando un poco más de lo previsto"
       },
-      "since": "Desde las {{time}}",
-      "expectedBack": "Vuelve hacia las {{time}}",
-      "expectedDone": "Termina hacia las {{time}}",
-      "meanwhile": "Los mensajes a sus agentes esperan y siguen solos cuando vuelva.",
-      "working": "Sus agentes siguen trabajando mientras tanto.",
       "about": "Qué está pasando"
     },
     "online": "En línea",

@@ -1540,8 +1540,12 @@ describe("A device's page", () => {
     const line = document.querySelector(".dv-statusline__text");
     expect(line?.textContent).toContain("Restarting… back in about 2 min");
     expect(document.body.textContent).toContain("Restarting");
-    expect(document.body.textContent).toContain("It stopped answering, so we restarted it automatically.");
-    expect(document.body.textContent).toContain("Messages to its agents wait and go on by themselves when it's back.");
+    // Behind its ⓘ: what happens and that agents wait, then, a paragraph apart, about when it is back.
+    const tip = [...document.querySelectorAll(".ac-hint__para")].map((p) => p.textContent);
+    expect(tip).toContain(
+      "The computer stopped answering and is restarting, agents wait and go on by themselves when it's back",
+    );
+    expect(tip).toContain("ETA: 2 min");
     expect(line?.textContent).not.toMatch(/offline/i);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
@@ -1576,8 +1580,9 @@ describe("A device's page", () => {
     await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, reconnecting);
     const line = document.querySelector(".dv-statusline__text");
     expect(line?.textContent).toContain("Reconnecting… back in about 2 min");
-    expect(document.body.textContent).toContain("Its connection dropped for a moment. It comes back by itself.");
-    expect(document.body.textContent).toContain("Messages to its agents wait and go on by themselves when it's back.");
+    expect(document.body.textContent).toContain(
+      "The computer is currently reconnecting, agents wait and go on by themselves when it's back",
+    );
     expect(line?.textContent).not.toMatch(/offline/i);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
