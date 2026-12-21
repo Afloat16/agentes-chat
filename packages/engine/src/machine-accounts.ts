@@ -1606,8 +1606,9 @@ export function accountFailureCause(code: string, cause?: ProviderFailureCause):
 
 /**
  * A Claude Code turn on the account failed for `cause`: kept on its row, and told the operator (`account.failure`).
- * Shut off by Claude (`account_disabled`: on hold, restricted, suspended), every login of that account is held
- * (`holdAccount`). Returns the computer of an account held just now, for its people to see it at once.
+ * Shut off by Claude (`account_disabled`: on hold, restricted, suspended), or refused by Google for the Antigravity CLI
+ * (no license, not eligible), every login of that account is held (`holdAccount`), with the provider's link. Returns
+ * the computer of an account held just now, for its people to see it at once.
  */
 export async function noteAccountFailure(
   db: Executor,
@@ -1634,7 +1635,11 @@ export async function noteAccountFailure(
     kind: row.kind,
     authMethod: row.authMethod,
   });
-  if (failure.cause === "account_disabled" && row.kind === "claude_code" && (await holdAccount(db, row, said)))
+  if (
+    failure.cause === "account_disabled" &&
+    (row.kind === "claude_code" || row.kind === "antigravity") &&
+    (await holdAccount(db, row, said))
+  )
     return { heldOn: row.machineId };
   // A refusal while its status can't be read may be a sign-in that ended: looked at now, once in 10 minutes.
   if (failure.cause === "auth_rejected")

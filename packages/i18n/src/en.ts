@@ -3654,6 +3654,8 @@ export const en = {
       plan_not_shared: "its AI account doesn't answer the person who asked",
       provider_no_credit: "no credit left at {{provider}}",
       provider_invalid_key: "key refused by {{provider}}",
+      /** A plan sign-in its provider refused (Gemini, ChatGPT, Claude): the full words are behind the line's ⓘ. */
+      provider_plan_no_access: "its {{provider}} account was refused for now",
       credential_unreadable: "the saved key can't be opened",
     },
     popoverTitle: "Agents",
@@ -3675,6 +3677,8 @@ export const en = {
       hintNone: "The message asked nothing of the agents, so none answered. They all read it.",
     },
     retry: "Try again",
+    /** A refused plan's way out on its line: the provider's own page its words named (`errorParams.link`). */
+    openProviderLink: "Open the link",
     /** On its way (`receipts.retry` pressed): the line says so until the server answers. */
     retrying: "Trying again…",
     platformCap: "Mention an agent with @ to have it answer.",
@@ -4419,11 +4423,11 @@ export const en = {
     /** The same, while another account of the order (`via`) thinks for it. */
     signedOutVia: "{{account}} is signed out: {{name}} thinks with {{via}} for\u00a0now.",
     /** Its provider put the account it thinks with on hold (`reason: account_on_hold`). */
-    accountOnHold: "{{name}} won't reply: Claude put the account on\u00a0hold.",
-    /** On the agent's page and its computer's: its own account (`account`) is on hold by Claude. */
-    heldAccount: "{{name}} can't think: Claude put {{account}} on\u00a0hold.",
+    accountOnHold: "{{name}} won't reply: the account it thinks with is on\u00a0hold.",
+    /** On the agent's page and its computer's: its own account (`account`) is on hold by its provider (Claude, Google). */
+    heldAccount: "{{name}} can't think: {{account}} is on\u00a0hold.",
     /** The same, while another account of the order (`via`) thinks for it. */
-    heldVia: "Claude put {{account}} on hold: {{name}} thinks with {{via}} for\u00a0now.",
+    heldVia: "{{account}} is on hold: {{name}} thinks with {{via}} for\u00a0now.",
     /** The way out on such a line: another account for the agent. */
     heldSwitch: "Choose another account",
     notSignedIn: {
@@ -6913,9 +6917,12 @@ export const en = {
       /** A Claude token that ends within 3 days (`SIGN_IN_SOON_MS`), told ahead of time. */
       sign_in_soon_one: "The sign-in for {{names}} ends within 3\u00a0days. Sign in again before then.",
       sign_in_soon_other: "The sign-ins for {{names}} end within 3\u00a0days. Sign in again before then.",
-      /** Claude put a plan on hold (or restricted it): its appeal and another account for its agents are the ways out. */
-      sign_in_hold_one: "Claude put {{names}} on hold. Appeal, or choose another account for its agents.",
-      sign_in_hold_other: "Claude put {{names}} on hold. Appeal, or choose other accounts for their agents.",
+      /**
+       * Its provider (Claude, Google) put a plan on hold, restricted or refused it: its appeal and another account for
+       * its agents are the ways out.
+       */
+      sign_in_hold_one: "The provider put {{names}} on hold. Appeal, or choose another account for its agents.",
+      sign_in_hold_other: "The provider put {{names}} on hold. Appeal, or choose other accounts for their agents.",
       connector_one: "{{names}} needs reconnecting.",
       connector_other: "{{names}} need reconnecting.",
       mailbox_one: "The mailbox {{names}} needs reconnecting.",
@@ -8370,6 +8377,8 @@ export const en = {
         provider_no_credit: "No credit left at {{provider}}. Add credit there or use another key.",
         provider_invalid_key: "The key was refused by {{provider}}: it's invalid or was revoked. Use another key.",
         provider_no_access: "Refused by {{provider}}: {{detail}}",
+        /** A plan sign-in its provider refused: its own words (`detail`), with its link when it gave one. */
+        provider_plan_no_access: "{{provider}} refused this account for now: {{detail}}",
         provider_model_unavailable: "This model isn't available at {{provider}} right now. Choose another model.",
         provider_rate_limit: "Too many requests to {{provider}} right now. Ask again in a little while.",
         provider_down: "The AI at {{provider}} is down or overloaded. Ask again in a little while.",
@@ -13187,11 +13196,11 @@ export const en = {
       /** Back to the sign-in for one more account. `brand`: "Claude", "ChatGPT". */
       another: "Add another {{brand}} account",
     },
-    /** Claude put the account on hold or restricted it (`MachineAccount.hold`): no turn goes to it until it's back. */
+    /** Its provider put the account on hold or refused it (`MachineAccount.hold`): no turn goes to it until it's back. */
     held: {
       /** At a row's end, where its usage would be. */
       state: "On hold",
-      /** `maker`: whose account it is ("Claude"). */
+      /** `maker`: who holds the account ("Claude", "Google" for a Gemini plan). */
       note: "{{maker}} put this account on hold. Appeal, or choose another account for its agents.",
       /** Opens the provider's appeal page. */
       appeal: "Appeal",
@@ -23618,7 +23627,7 @@ export const en = {
       no_ai_plan_inactive:
         "I can't answer: OpenCode Go isn't active on my key's OpenCode account. Check the Go subscription in OpenCode, or connect a key from the account that has it.",
       no_ai_commands_off: "I can't answer now: commands are turned off on my plan's computer.",
-      no_ai_account_on_hold: "I can't answer yet: Claude put the account I think with on hold.",
+      no_ai_account_on_hold: "I can't answer yet: the account I think with is on hold.",
       no_ai_cli_missing: "I can't answer yet: my AI's program isn't installed on my computer.",
       no_ai_plan_hold:
         "I kept your message. I'll answer here once the workspace has an agentes.chat plan and an AI connected.",

@@ -7905,6 +7905,9 @@
   "receipts.why.provider_invalid_key": {
     "value": "key refused by {{provider}}"
   },
+  "receipts.why.provider_plan_no_access": {
+    "value": "its {{provider}} account was refused for now"
+  },
   "receipts.why.credential_unreadable": {
     "value": "the saved key can't be opened"
   },
@@ -7946,6 +7949,9 @@
   },
   "receipts.retry": {
     "value": "Try again"
+  },
+  "receipts.openProviderLink": {
+    "value": "Open the link"
   },
   "receipts.retrying": {
     "value": "Trying again…"
@@ -9465,13 +9471,13 @@
     "value": "{{account}} is signed out: {{name}} thinks with {{via}} for now."
   },
   "noAi.accountOnHold": {
-    "value": "{{name}} won't reply: Claude put the account on hold."
+    "value": "{{name}} won't reply: the account it thinks with is on hold."
   },
   "noAi.heldAccount": {
-    "value": "{{name}} can't think: Claude put {{account}} on hold."
+    "value": "{{name}} can't think: {{account}} is on hold."
   },
   "noAi.heldVia": {
-    "value": "Claude put {{account}} on hold: {{name}} thinks with {{via}} for now."
+    "value": "{{account}} is on hold: {{name}} thinks with {{via}} for now."
   },
   "noAi.heldSwitch": {
     "value": "Choose another account"
@@ -14854,8 +14860,8 @@
   },
   "notifications.teamWatch.sign_in_hold": {
     "value": {
-      "one": "Claude put {{names}} on hold. Appeal, or choose another account for its agents.",
-      "other": "Claude put {{names}} on hold. Appeal, or choose other accounts for their agents."
+      "one": "The provider put {{names}} on hold. Appeal, or choose another account for its agents.",
+      "other": "The provider put {{names}} on hold. Appeal, or choose other accounts for their agents."
     }
   },
   "notifications.teamWatch.connector": {
@@ -18229,6 +18235,9 @@
   },
   "agentPage.activity.errors.provider_no_access": {
     "value": "Refused by {{provider}}: {{detail}}"
+  },
+  "agentPage.activity.errors.provider_plan_no_access": {
+    "value": "{{provider}} refused this account for now: {{detail}}"
   },
   "agentPage.activity.errors.provider_model_unavailable": {
     "value": "This model isn't available at {{provider}} right now. Choose another model."
@@ -53647,7 +53656,7 @@
     "value": "I can't answer now: commands are turned off on my plan's computer."
   },
   "chat.body.no_ai_account_on_hold": {
-    "value": "I can't answer yet: Claude put the account I think with on hold."
+    "value": "I can't answer yet: the account I think with is on hold."
   },
   "chat.body.no_ai_cli_missing": {
     "value": "I can't answer yet: my AI's program isn't installed on my computer."

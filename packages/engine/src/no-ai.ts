@@ -20,9 +20,10 @@ import { type RightHandStandIn, type StandInWhy, standInWhy } from "./right-hand
 import { type RouterDeps, routeMessage } from "./router";
 import { inChannelRun } from "./run-scope";
 import { bodyCode } from "./run-tools";
-import { type AgentRun, NO_AI, replyThreadOf } from "./runs";
+import { type AgentRun, NO_AI, replyThreadOf, runErrorDetail } from "./runs";
 import { assertCanWork, billingHold } from "./standing";
 import { continueStretch, stretchCardOf } from "./stretch";
+import { redactCredentials } from "./tool-detail";
 import { continueUsagePause, usagePauseCardOf } from "./usage-pause";
 import { withWikiLinks } from "./wiki-links";
 
@@ -399,10 +400,11 @@ async function didWork(db: Executor, runId: string, redo = false) {
 }
 
 /**
- * Starts a failed run again on the person's own message, in one transaction: the old run is deleted (it
- * did nothing; its steps go with it, its usage records stay), so `(trigger_message_id, agent_id)` stays
- * unique and the requester, authority, hop and budget checks are the normal ones. When another call got
- * there first, the run it started (null if none); `worked` when the run had done something, and stays.
+ * Starts a failed run again on the person's own message, in one transaction: the old run is deleted (it did nothing;
+ * its steps go with it, its usage records stay, and its error code and masked text stay in the audit's details), so
+ * `(trigger_message_id, agent_id)` stays unique and the requester, authority, hop and budget checks are the normal
+ * ones. When another call got there first, the run it started (null if none); `worked` when the run had done
+ * something, and stays.
  */
 async function restartFailedRun(deps: AnswerNowDeps, userId: string, failed: AgentRun, redo = false) {
   const trigger = await getMessage(deps.db, failed.orgId, failed.triggerMessageId);
@@ -428,7 +430,17 @@ async function restartFailedRun(deps: AnswerNowDeps, userId: string, failed: Age
       actor: { type: "person", id: userId },
       action: failed.error === NO_AI ? "run.answered_after_connect" : "run.retried",
       target: { type: "agent_run", id: runId },
-      details: { oldRunId: failed.id, agentId: failed.agentId, messageId: trigger.id },
+      details: {
+        oldRunId: failed.id,
+        agentId: failed.agentId,
+        messageId: trigger.id,
+        ...(failed.error
+          ? {
+              errorCode: runErrorDetail(failed.error)?.errorCode ?? null,
+              error: redactCredentials(failed.error).slice(0, 1000),
+            }
+          : {}),
+      },
     });
     return { runId, created: "created" in next ? next.created : null };
   });

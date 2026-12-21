@@ -2093,6 +2093,61 @@ test("an account Claude put on hold is held: its runs fail fast with that reason
   expect((await account())?.providerHold).toBeNull();
 });
 
+test("a Gemini plan Google refused is held like an account on hold, and its run offers Google's link", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Respondi pela API."] }) });
+  const ACCOUNT = "0193dddd-0000-4000-8000-000000000004";
+  const machineId = await computerAgent(f, { brain: "antigravity" });
+  await f.db.insert(schema.machineAccounts).values({
+    id: ACCOUNT,
+    orgId: f.org.id,
+    machineId,
+    kind: "antigravity",
+    label: "Trabalho",
+    status: "active",
+    authMethod: "cli_login",
+    createdBy: f.owner.id,
+  });
+  await f.db.update(schema.agents).set({ brainAccountId: ACCOUNT }).where(eq(schema.agents.id, f.agent.id));
+  const link = "https://accounts.google.com/signin/continue?ref=TEST";
+  const refused = `This account is not eligible for Antigravity CLI yet. Confirm it at ${link}`;
+  let turns = 0;
+  const brain: Brain = {
+    kind: "antigravity",
+    async *run() {
+      turns++;
+      yield {
+        type: "error",
+        code: "antigravity_failed",
+        message: refused,
+        retryable: false,
+        cause: "account_disabled",
+        httpStatus: 403,
+      };
+    },
+  };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { antigravity: () => brain },
+    machines: {
+      status: async (id) => ({
+        ...statusOf(id),
+        protocol: MACHINE_PROTOCOL_VERSION,
+        executors: { antigravity: { version: "agy 1.4.12" }, detectedAt: new Date().toISOString() },
+      }),
+    },
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  expect(turns).toBe(1);
+  const [account] = await f.db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, ACCOUNT));
+  expect(account?.providerHold).toMatchObject({ appealUrl: link });
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(runErrorDetail(run?.error)).toMatchObject({
+    errorCode: "run.provider_plan_no_access",
+    errorParams: { provider: "Gemini", link },
+  });
+});
+
 test("a CLI that fails a turn before anything ran tries once more, then the run fails on what it said", async () => {
   f = await setup();
   await computerAgent(f);

@@ -2116,6 +2116,27 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     const keyLine = receiptOf("e a chave?");
     expect(keyLine.textContent).toContain(services.i18n.t("receipts.why.provider_invalid_key", { provider: "Claude" }));
     expect(within(keyLine).getByRole("button", { name: services.i18n.t("noAi.rightHand.useKey") })).toBeTruthy();
+
+    await sendText("@ada e o gemini?");
+    const link = "https://accounts.google.com/signin/continue?ref=x";
+    const detail = `Not eligible yet. Confirm it at ${link}`;
+    await fail(ADA_ID, "r-ada-2", {
+      error: `provider_error: plan_no_access@Gemini: ${detail}`,
+      errorCode: "run.provider_plan_no_access",
+      errorParams: { provider: "Gemini", detail, link },
+    });
+    // A plan its provider refused: the short reason on the line, the full words behind its ⓘ, the link a button,
+    // and another account, never a key.
+    const planLine = receiptOf("e o gemini?");
+    const short = services.i18n.t("receipts.why.provider_plan_no_access", { provider: "Gemini" });
+    expect(planLine.querySelector(".ac-hintline > span")?.textContent).toBe(short);
+    expect(
+      within(planLine).getByRole("button", { name: services.i18n.t("common.about", { label: short }) }),
+    ).toBeTruthy();
+    const opens = within(planLine).getByRole("link", { name: services.i18n.t("receipts.openProviderLink") });
+    expect(opens.getAttribute("href")).toBe(link);
+    expect(within(planLine).getByRole("link", { name: services.i18n.t("usageCard.changeAccount") })).toBeTruthy();
+    expect(within(planLine).queryByRole("button", { name: services.i18n.t("noAi.rightHand.useKey") })).toBeNull();
   };
 
   test("worst case: the longest agent name, a CLI's longest reason with an address, a refused key with its fix", () =>
