@@ -11,6 +11,7 @@ import {
   TASK_LIMITS,
   TASKS_PROTOCOL,
   type TaskExecutor,
+  taskSummaryLine,
 } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
@@ -885,6 +886,12 @@ export async function applyTaskDone(
 ) {
   const now = new Date();
   const pr = findPullRequestUrl(frame.result) ?? findPullRequestUrl(frame.lastLine);
+  // Only a clean exit has a report to stand for it: a failed task's result may be the output tail,
+  // where the CLI's own error line is the cause and must stay the summary.
+  const lastLine =
+    frame.lastLine !== undefined && frame.exitCode === 0
+      ? taskSummaryLine(frame.lastLine, frame.result)
+      : frame.lastLine;
   const row = await deps.db.transaction(async (tx) => {
     const [ended] = await tx
       .update(machineTasks)
@@ -893,8 +900,8 @@ export async function applyTaskDone(
         exitCode: frame.exitCode,
         signal: frame.signal ?? null,
         seconds: frame.seconds,
-        ...(frame.lastLine !== undefined ? { lastLine: frame.lastLine } : {}),
-        ...(frame.lastLine ? { recentLines: pushRecentLine(frame.lastLine) } : {}),
+        ...(lastLine !== undefined ? { lastLine } : {}),
+        ...(lastLine ? { recentLines: pushRecentLine(lastLine) } : {}),
         ...(pr ? { prUrl: keepPrUrl(pr) } : {}),
         ...(frame.files ? { files: frame.files.slice(0, TASK_LIMITS.files) } : {}),
         result: frame.result ? frame.result.slice(0, TASK_LIMITS.result) : null,
