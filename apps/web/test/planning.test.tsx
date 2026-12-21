@@ -598,8 +598,9 @@ describe("Issue detail", () => {
     expect(screen().getByText("Salvo")).toBeTruthy();
 
     await click(screen().getByRole("button", { name: "Editar a descrição" }));
+    // The visual editor (contenteditable): its words are written in place, as typing would.
     const description = screen().getByRole("textbox", { name: "Descrição" });
-    await type(description, "Mandar a confirmação 24 h antes da consulta.");
+    description.innerHTML = "<p>Mandar a confirmação 24 h antes da consulta.</p>";
     await act(async () => fireEvent.blur(description));
     await settle(4);
     expect((await api.issues.get(ORG_ID, 131)).description).toBe("Mandar a confirmação 24 h antes da consulta.");

@@ -210,6 +210,13 @@ const WORK: Shot[] = [
   W("Work", "Issues", "Loaded", main("issues/index.tsx"), "/issues"),
   W("Work", "Issue", "In review", main("issues/[id].tsx"), `/issues/${ISSUE_NUMBER}`),
   W("Work", "New issue", "Blank", main("issues/new.tsx"), "/issues/new"),
+  W(
+    "Work",
+    "Issue description",
+    "Existing text",
+    main("issue-description.tsx"),
+    `/issue-description?number=${ISSUE_NUMBER}`,
+  ),
   W("Work", "Who sees", "Issue", main("who-sees.tsx"), `/who-sees?number=${ISSUE_NUMBER}`),
   W("Work", "Who sees", "Wiki page", main("who-sees.tsx"), `/who-sees?slug=${WIKI_SLUG}`),
   W("Work", "Routines", "Loaded", main("routines/index.tsx"), "/routines"),
