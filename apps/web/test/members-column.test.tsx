@@ -845,6 +845,25 @@ describe("an agent out of office", () => {
 });
 
 describe("the column's Threads", () => {
+  test("the context menu closes a thread in place and its row can reopen it", async () => {
+    widthIs(DESKTOP_QUERY);
+    const api = createFakeApi(seedState());
+    await api.chat.post(ORG_ID, ENG_ID, { threadId: "m-1", body: "Obrigado!", openThread: true });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const threads = within(column() as HTMLElement).getByRole("region", { name: "Threads" });
+    const row = threads.querySelector(".side-row") as HTMLElement;
+    await act(async () => fireEvent.contextMenu(row, { clientX: 40, clientY: 60 }));
+    await settle(3);
+    await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Fechar" })));
+    await settle(8);
+    expect((await api.threads.get(ORG_ID, "m-1")).state).toBe("closed");
+    expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
+    await act(async () => fireEvent.click(within(threads).getByRole("button", { name: "Reabrir" })));
+    await settle(8);
+    expect((await api.threads.get(ORG_ID, "m-1")).state).toBe("open");
+  });
+
   test("a channel run leaves the starter's threads quiet, and a thread run lights only its own row", async () => {
     widthIs(DESKTOP_QUERY);
     const state = seedState();
