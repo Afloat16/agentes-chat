@@ -31256,6 +31256,15 @@
   "coding.openForDecision": {
     "value": "Open {{app}} to review the request."
   },
+  "coding.launch.worktree": {
+    "value": "{{app}} couldn't create the worktree. The base reference is missing or invalid."
+  },
+  "coding.launch.parameters": {
+    "value": "{{app}} rejected the session parameters. Check the integration before trying again."
+  },
+  "coding.launch.unconfirmed": {
+    "value": "{{app}} didn't confirm whether the session started. Check the app before trying again."
+  },
   "coding.pr.open": {
     "value": "PR open"
   },

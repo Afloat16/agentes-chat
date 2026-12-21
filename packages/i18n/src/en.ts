@@ -13997,6 +13997,11 @@ export const en = {
     orcaSetup: "Connect the agent to a computer with the Orca CLI and allow it to run code.",
     disconnected: "App disconnected",
     openForDecision: "Open {{app}} to review the request.",
+    launch: {
+      worktree: "{{app}} couldn't create the worktree. The base reference is missing or invalid.",
+      parameters: "{{app}} rejected the session parameters. Check the integration before trying again.",
+      unconfirmed: "{{app}} didn't confirm whether the session started. Check the app before trying again.",
+    },
     pr: {
       open: "PR open",
       merged: "PR merged",

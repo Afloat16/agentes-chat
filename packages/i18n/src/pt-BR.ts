@@ -13715,6 +13715,11 @@ export const ptBR = {
     orcaSetup: "Conecte o agente a um computador com a CLI do Orca e permita que ele rode código.",
     disconnected: "App desconectado",
     openForDecision: "Abra o {{app}} para revisar o pedido.",
+    launch: {
+      worktree: "O {{app}} não conseguiu criar a worktree. A referência de base está ausente ou é inválida.",
+      parameters: "O {{app}} recusou os parâmetros da sessão. Confira a integração antes de tentar de novo.",
+      unconfirmed: "O {{app}} não confirmou se a sessão começou. Confira no app antes de tentar de novo.",
+    },
     pr: {
       open: "PR aberto",
       merged: "PR integrado",

@@ -12926,6 +12926,11 @@
     "orcaSetup": "Verbind de agent met een computer met de Orca-CLI en sta toe dat de agent code uitvoert.",
     "disconnected": "App losgekoppeld",
     "openForDecision": "Open {{app}} om het verzoek te beoordelen.",
+    "launch": {
+      "worktree": "{{app}} kon de worktree niet maken. De basisreferentie ontbreekt of is ongeldig.",
+      "parameters": "{{app}} heeft de sessieparameters geweigerd. Controleer de integratie voordat je het opnieuw probeert.",
+      "unconfirmed": "{{app}} heeft niet bevestigd of de sessie is gestart. Controleer dit in de app voordat je het opnieuw probeert."
+    },
     "pr": {
       "open": "Open PR",
       "merged": "PR samengevoegd",

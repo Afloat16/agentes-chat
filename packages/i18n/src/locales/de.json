@@ -12859,6 +12859,11 @@
     "orcaSetup": "Verbinde den Agenten mit einem Computer mit Orca-CLI und erlaube ihm, Code auszuführen.",
     "disconnected": "Verbindung zur App getrennt",
     "openForDecision": "Öffne {{app}}, um die Anfrage zu prüfen.",
+    "launch": {
+      "worktree": "{{app}} konnte den Worktree nicht erstellen. Die Basisreferenz fehlt oder ist ungültig.",
+      "parameters": "{{app}} hat die Sitzungsparameter abgelehnt. Prüfe die Integration vor einem neuen Versuch.",
+      "unconfirmed": "{{app}} hat den Start der Sitzung nicht bestätigt. Sieh in der App nach, bevor du es erneut versuchst."
+    },
     "pr": {
       "open": "PR offen",
       "merged": "PR zusammengeführt",

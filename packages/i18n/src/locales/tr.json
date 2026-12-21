@@ -12789,6 +12789,11 @@
     "orcaSetup": "Ajanı Orca CLI yüklü bir bilgisayara bağlayın ve kod çalıştırmasına izin verin.",
     "disconnected": "Uygulama bağlantısı kesildi",
     "openForDecision": "İsteği incelemek için {{app}} uygulamasını açın.",
+    "launch": {
+      "worktree": "{{app}} çalışma ağacını oluşturamadı. Temel referans eksik veya geçersiz.",
+      "parameters": "{{app}} oturum parametrelerini reddetti. Tekrar denemeden önce entegrasyonu kontrol edin.",
+      "unconfirmed": "{{app}} oturumun başlayıp başlamadığını doğrulamadı. Tekrar denemeden önce uygulamadan kontrol edin."
+    },
     "pr": {
       "open": "PR açık",
       "merged": "PR birleştirildi",

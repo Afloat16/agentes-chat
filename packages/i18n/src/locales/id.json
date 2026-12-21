@@ -12409,6 +12409,11 @@
     "orcaSetup": "Hubungkan agen ke komputer dengan CLI Orca dan izinkan agen menjalankan kode.",
     "disconnected": "Aplikasi terputus",
     "openForDecision": "Buka {{app}} untuk meninjau permintaan.",
+    "launch": {
+      "worktree": "{{app}} tidak dapat membuat worktree. Referensi dasar tidak ada atau tidak valid.",
+      "parameters": "{{app}} menolak parameter sesi. Periksa integrasi sebelum mencoba lagi.",
+      "unconfirmed": "{{app}} belum mengonfirmasi apakah sesi sudah dimulai. Periksa di aplikasi sebelum mencoba lagi."
+    },
     "pr": {
       "open": "PR terbuka",
       "merged": "PR digabungkan",

@@ -12425,6 +12425,11 @@
     "orcaSetup": "将智能体连接到安装了 Orca CLI 的电脑，并允许其运行代码。",
     "disconnected": "应用已断开连接",
     "openForDecision": "打开 {{app}} 查看请求。",
+    "launch": {
+      "worktree": "{{app}} 无法创建工作树。基准引用缺失或无效。",
+      "parameters": "{{app}} 拒绝了会话参数。请检查集成设置后再试。",
+      "unconfirmed": "{{app}} 未确认会话是否已启动。请先在应用中查看，再决定是否重试。"
+    },
     "pr": {
       "open": "PR 已打开",
       "merged": "PR 已合并",

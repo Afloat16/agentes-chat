@@ -13256,6 +13256,11 @@
     "orcaSetup": "Conecta al agente a una computadora con la CLI de Orca y dale permiso para ejecutar código.",
     "disconnected": "App desconectada",
     "openForDecision": "Abre {{app}} para revisar la solicitud.",
+    "launch": {
+      "worktree": "{{app}} no pudo crear el árbol de trabajo. Falta la referencia de base o no es válida.",
+      "parameters": "{{app}} rechazó los parámetros de la sesión. Revisa la integración antes de volver a intentarlo.",
+      "unconfirmed": "{{app}} no confirmó si se inició la sesión. Compruébalo en la aplicación antes de volver a intentarlo."
+    },
     "pr": {
       "open": "PR abierta",
       "merged": "PR integrada",
