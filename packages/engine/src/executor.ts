@@ -5971,6 +5971,10 @@ async function executeRunInner(
             return null;
           }
           const ownModel = scope ? ownLimitsModel(plan.account?.provider, plan.model) : null;
+          // Only a plan whose usage is read can be seen freed before its reset. Gemini's is read only in an account's
+          // folder, never on a computer's own sign-in (`refreshAiAccounts`).
+          const readsFreed =
+            USAGE_PROBE_KINDS.some((k) => k === plan.kind) && (plan.kind !== "antigravity" || Boolean(plan.account));
           const modelWords: Record<string, string> = ownModel ? { model: ownModel.label, agent: agent.name } : {};
           const [code, text] = budget
             ? [
@@ -6012,8 +6016,7 @@ async function executeRunInner(
                               "plan_limit_wait_unknown",
                               `The ${name} plan hit its limit. I'll answer as soon as it resets.`,
                             ]
-                          : // Only a plan whose usage is read can be seen freed before its reset.
-                            USAGE_PROBE_KINDS.some((k) => k === plan.kind)
+                          : readsFreed
                             ? [
                                 "plan_limit_wait",
                                 `The ${name} plan hit its limit. I'll answer when it resets. If it's freed sooner on ${name}, I'll notice and answer right away.`,

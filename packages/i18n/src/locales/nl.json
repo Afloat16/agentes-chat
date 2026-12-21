@@ -12375,7 +12375,6 @@
       "stale": "oude cijfers, {{ago}} bijgewerkt",
       "lastRead": "{{windows}}: laatst gelezen {{ago}}",
       "notShared": "{{maker}} deelt het gebruik hier niet.",
-      "geminiNotShared": "Google deelt het gebruik hier niet. Bekijk het in de Antigravity-app.",
       "offer": {
         "use": "{{label}} gebruiken ({{pct}}%)",
         "useUnknown": "{{label}} gebruiken"

@@ -13103,7 +13103,6 @@ export const ptBR = {
       stale: "números antigos, atualizados {{ago}}",
       lastRead: "{{windows}}: última leitura {{ago}}",
       notShared: "{{maker}} não mostra o uso por aqui.",
-      geminiNotShared: "O Google não mostra o uso por aqui. Veja no app do Antigravity.",
       offer: {
         use: "Usar {{label}} ({{pct}}%)",
         useUnknown: "Usar {{label}}",

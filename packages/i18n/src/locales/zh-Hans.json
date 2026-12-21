@@ -11880,7 +11880,6 @@
       "stale": "数据较旧，{{ago}}更新",
       "lastRead": "{{windows}}：上次读取 {{ago}}",
       "notShared": "{{maker}} 不在这里提供用量数据。",
-      "geminiNotShared": "Google 不在这里提供用量数据。请在 Antigravity 应用中查看。",
       "offer": {
         "use": "使用 {{label}}（{{pct}}%）",
         "useUnknown": "使用 {{label}}"

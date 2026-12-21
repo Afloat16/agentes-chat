@@ -1701,10 +1701,10 @@ export const ACCOUNT_KINDS: readonly AccountKind[] = [
 ];
 export const isAccountKind = (v: unknown): v is AccountKind => ACCOUNT_KINDS.some((k) => k === v);
 /**
- * The kinds whose plan usage a computer looks up (`list.fresh`). Cursor, OpenCode, Grok Build and Devin have none their
- * CLIs report; Gemini's (Antigravity's `/usage`) is never read, following Google's guidance for third-party apps.
+ * The kinds whose plan usage a computer looks up (`list.fresh`); Gemini's is Antigravity's `/usage`. Cursor, OpenCode,
+ * Grok Build and Devin have none their CLIs report.
  */
-export const USAGE_PROBE_KINDS: readonly AccountKind[] = ["claude_code", "codex"];
+export const USAGE_PROBE_KINDS: readonly AccountKind[] = ["claude_code", "codex", "antigravity"];
 /** Account and sign-in ids: UUIDs (the server makes them; the desktop app's runner too). */
 export const isAccountId = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);

@@ -13183,7 +13183,6 @@
       "stale": "старые данные, обновлено {{ago}}",
       "lastRead": "{{windows}}: последнее чтение {{ago}}",
       "notShared": "{{maker}} не показывает здесь расход.",
-      "geminiNotShared": "Google не показывает здесь расход. Посмотрите его в приложении Antigravity.",
       "offer": {
         "use": "Использовать {{label}} ({{pct}}%)",
         "useUnknown": "Использовать {{label}}"

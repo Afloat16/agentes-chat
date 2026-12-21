@@ -11881,7 +11881,6 @@
       "stale": "angka lama, diperbarui {{ago}}",
       "lastRead": "{{windows}}: terakhir dibaca {{ago}}",
       "notShared": "{{maker}} tidak membagikan pemakaian di sini.",
-      "geminiNotShared": "Google tidak membagikan pemakaian di sini. Lihat di aplikasi Antigravity.",
       "offer": {
         "use": "Pakai {{label}} ({{pct}}%)",
         "useUnknown": "Pakai {{label}}"

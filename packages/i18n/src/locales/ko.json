@@ -11822,7 +11822,6 @@
       "stale": "오래된 수치, {{ago}} 업데이트됨",
       "lastRead": "{{windows}}: 마지막 확인 {{ago}}",
       "notShared": "{{maker}}은(는) 여기에 사용량을 공유하지 않아요.",
-      "geminiNotShared": "Google은 여기에 사용량을 공유하지 않아요. Antigravity 앱에서 확인하세요.",
       "offer": {
         "use": "{{label}} 사용({{pct}}%)",
         "useUnknown": "{{label}} 사용"
