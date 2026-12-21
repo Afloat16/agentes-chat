@@ -10525,10 +10525,18 @@ button.ac-voice__play:active {
 }
 /*
  * What it says, under the wave, 4 under it, as the message's words (ADR 0100, addendum of 2026-12-14): their size,
- * line and ink, on the card's words' edge (12 in, as far as its other side). Three lines until "Ver mais" opens the
- * rest (`.ac-voice__more`, there only when the fold hides some at this width).
+ * line and ink, on the card's words' edge (12 in, as far as its other side). Three lines until the chevron at their
+ * right opens the rest (`.ac-voice__more`, there only when the fold hides some at this width); folded, the last line
+ * fades out, a mask, so it fades into whatever is behind it (a card, a bubble of any color).
  */
+.ac-voice__said {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
 .ac-voice__words {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding-inline-start: var(--space-1);
   font-size: var(--msg-text);
@@ -10537,29 +10545,62 @@ button.ac-voice__play:active {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Three whole lines, no ellipsis: the fade says there is more. */
 .ac-voice__words:not([data-open]) {
-  display: -webkit-box;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  max-height: calc(3 * var(--msg-line));
 }
-/* The chat's "Ver mais" (`.msg-clip__more`): the words' own color, its line only on hover, on the words' edge. */
+.ac-voice__said[data-cut] > .ac-voice__words:not([data-open]) {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--msg-line)), rgb(0 0 0 / 0.2));
+  mask-image: linear-gradient(#000 calc(100% - var(--msg-line)), rgb(0 0 0 / 0.2));
+}
+@supports (top: 1lh) {
+  .ac-voice__words:not([data-open]) {
+    max-height: 3lh;
+  }
+  .ac-voice__said[data-cut] > .ac-voice__words:not([data-open]) {
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 1lh), rgb(0 0 0 / 0.2));
+    mask-image: linear-gradient(#000 calc(100% - 1lh), rgb(0 0 0 / 0.2));
+  }
+}
+/* One chevron, no words (its name is for screen readers and the pointer's tip), on the last line's middle. */
 .ac-voice__more {
-  align-self: flex-start;
-  margin-inline-start: var(--space-1);
-  font-size: var(--text-sm);
-  color: inherit;
-  text-decoration-color: transparent;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: var(--msg-line);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--control-r-sm);
+  background: none;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
 }
-.ac-voice__more > .ac-icon {
-  margin-inline-start: var(--space-1);
+.ac-voice__more:hover {
+  background: var(--plate);
+  color: var(--ink);
+}
+html:not([data-pointer]) .ac-voice__more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* A finger's press area, a control's height, around the 16px chevron, taking no layout room. */
+@media (pointer: coarse) {
+  .ac-voice__more::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  }
 }
 /*
  * In its message's bubble (`bubble`): the bubble is its card, so the player and its words are the bubble's own lines,
  * the play key and the speed's plate as far from the bubble's sides as from its top (8), the words on the bubble's
- * words' edge (`--bubble-x`, 14, my bubble's in Confortável too) in its own size, line and color. The player keeps a
- * width of its own, so the bubble is as wide as it or its words, whichever is wider, never past the bubble's.
+ * words' edge (`--bubble-x`, 14, my bubble's in Confortável too) in its own size, line and color. The player asks
+ * for 280 (`width`, what the bubble's own width counts) and then fills the bubble (`min-width`, a percentage the
+ * bubble's width doesn't count): a short note's bubble is 280 wide, a long one's wave as wide as its words.
  */
 .ac-voice--bubble,
 .ac-voice--bubble > .ac-voice__card {
@@ -10569,6 +10610,7 @@ button.ac-voice__play:active {
   --voice-out: calc(var(--bubble-x, calc(var(--space-3) + var(--space-1) / 2)) - var(--space-2));
   width: 280px;
   max-width: calc(100% + 2 * var(--voice-out));
+  min-width: calc(100% + 2 * var(--voice-out));
   margin-inline: calc(-1 * var(--voice-out));
 }
 /* Under what stands over it in the bubble (the words typed beside it, a quote), 4 under it, as its words stand under
@@ -10580,13 +10622,20 @@ button.ac-voice__play:active {
 .ac-msg--own .ac-msg__text:has(> .ac-voice--bubble) {
   padding-block: var(--space-2);
 }
-.ac-voice--bubble :is(.ac-voice__words, .ac-voice__note, .ac-msg__unsent) {
+.ac-voice--bubble :is(.ac-voice__said, .ac-voice__note, .ac-msg__unsent) {
   margin: var(--space-1) 0 0;
+}
+.ac-voice--bubble :is(.ac-voice__words, .ac-voice__note, .ac-msg__unsent) {
   padding: 0;
 }
 .ac-voice--bubble .ac-voice__more {
-  display: block;
-  margin: var(--space-1) 0 0;
+  margin-inline-end: calc(-1 * var(--space-1));
+  color: inherit;
+}
+@supports (top: 1lh) {
+  .ac-voice--bubble .ac-voice__more {
+    height: 1lh;
+  }
 }
 .ac-voice--bubble .ac-voice__words {
   font-size: inherit;
@@ -10611,11 +10660,11 @@ button.ac-voice__play:active {
 .ac-msg--own:not([data-tone="light"]) .ac-voice--bubble .ac-msg__unsent > * {
   color: var(--own-words, inherit);
 }
-/* The speed's plate on a bubble: a tint of the bubble's words, over any bubble's color. */
-.ac-voice--bubble .ac-voice__speed:hover {
+/* The speed's and the chevron's plate on a bubble: a tint of the bubble's words, over any bubble's color. */
+.ac-voice--bubble :is(.ac-voice__speed, .ac-voice__more):hover {
   background: color-mix(in srgb, var(--own-words, var(--ink)) 10%, transparent);
 }
-.ac-msg--own .ac-voice--bubble .ac-voice__speed:hover {
+.ac-msg--own .ac-voice--bubble :is(.ac-voice__speed, .ac-voice__more):hover {
   color: var(--own-words, var(--ink));
 }
 .ac-voice__note {
