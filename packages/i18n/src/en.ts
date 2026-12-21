@@ -3906,6 +3906,8 @@ export const en = {
       appliedByYou: "Applied by you",
       declinedBy: "Declined by {{name}}",
       declinedByYou: "Declined by you",
+      /** Applied when what it changes already was that way (done by hand, or by another card): nothing was done. */
+      alreadySo: "Already like that, nothing to change",
       undo: "Undo",
       undone: "Undone",
       stale: "Out of date",
@@ -8409,6 +8411,9 @@ export const en = {
         /** The computer kept failing while we restarted or recovered it (its server's trouble, a restart). */
         computer_recovering:
           "The computer ran into a problem and we're restarting it. Send the message again in a few minutes, once it's back.",
+        /** The AI program on the agent's computer started twice, each time without the tools of agentes.chat. */
+        computer_tools:
+          "The AI program on the computer started without agentes.chat's tools, twice. Restart the agentes.chat program on that computer (or update it), then send the message again.",
         /** The agent's computer has no disk space left (ENOSPC/EDQUOT): nothing runs there until someone frees some. */
         disk_full:
           "This computer's disk is full. Delete files you no longer need on it (an agent can do it once there's a little room), or ask an admin to free space.",
@@ -19108,7 +19113,18 @@ export const en = {
       nameTaken: "That name is already in use. Pick another one.",
       deleteName: "Type the channel's name to delete it.",
       generalKept: "#general can't be deleted.",
+      generalRename: "#general can't be renamed.",
       generalStays: "Everyone stays in #general.",
+      /** A direct conversation's settings: its name, its people and who sees it come from who is in it. */
+      dmFixed: "A direct conversation can't be changed like a channel.",
+      /** Limiting a public channel to roles: only a private one is. */
+      rolesPrivate: "Only a private channel can be limited to roles. Make it private first.",
+      rolesUnknown: "One of those roles isn't in the workspace anymore.",
+      rolesMax: "A channel can be limited to at most {{max}} roles.",
+      personUnknown: "That person isn't in the workspace anymore.",
+      /** A channel exception that both allows and denies the same thing. */
+      permissionBoth: "A permission can be allowed or denied, not both.",
+      overridesMax: "A channel can have at most {{max}} exceptions. Remove one first.",
       leadChannelOnly: "Only channels have a responsible agent.",
       leadNotMember: "The responsible agent has to be in the channel.",
       groupNameInvalid: "Give it a name of up to 80 characters, on one line.",

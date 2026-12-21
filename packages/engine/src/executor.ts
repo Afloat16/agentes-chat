@@ -449,6 +449,7 @@ import {
   addRunStep,
   brainFailureText,
   COMPUTER_RECOVERING,
+  COMPUTER_TOOLS,
   cliFailureOf,
   cliFailureText,
   cliRefusedStart,
@@ -456,6 +457,7 @@ import {
   DISK_FULL,
   isTerminal,
   keyRefused,
+  lostAgentesTools,
   NO_AI,
   noAiDetail,
   OUR_ERROR,
@@ -1104,6 +1106,8 @@ export interface Transcript {
    * on in a fresh session in the agent's own folder, whose first turn is told so (`sessionLostNote`).
    */
   sessionLost?: string;
+  /** Its computer's AI program started once without the tools of agentes.chat: the turn was sent again (`lostAgentesTools`). */
+  toolsRetried?: true;
   /**
    * This run continues one a person stopped ("Continuar"): the line a computer brain reads first
    * (the model brain reads it at the end of `messages`). Taken by the first turn.
@@ -7216,6 +7220,15 @@ async function executeRunInner(
             transcript.sessionLost = gone;
             await saveTranscript(db, transcript);
             later(() => addRunStep(db, run, "context", { sessionLost: gone }));
+            continue;
+          }
+          // Its CLI started without the tools of agentes.chat (their MCP server never came up there) before doing
+          // anything: once more, with a fresh tool token and a fresh process; a second time, the run says so.
+          if (error instanceof BrainFailure && executed.length === 0 && lostAgentesTools(error.message)) {
+            if (transcript.toolsRetried) return fail(COMPUTER_TOOLS);
+            transcript.toolsRetried = true;
+            await saveTranscript(db, transcript);
+            later(() => addRunStep(db, run, "context", { toolsRetried: true }));
             continue;
           }
           // A code session's worktree gone from its computer: the session says so and its retry makes it again.

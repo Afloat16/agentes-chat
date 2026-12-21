@@ -1476,6 +1476,8 @@ export function useDecideActionCard(
   return useMutation({
     mutationFn: (decision: "apply" | "dismiss" | "ask") =>
       part(api, "actionCards").decide(orgId, where.messageId, decision, knows),
+    // The card says why it was refused, in place (its callers): no toast beside it.
+    meta: { silent: true },
     onSuccess: ({ card }) => {
       cacheActionCard(qc, orgId, where, card);
       for (const key of [
