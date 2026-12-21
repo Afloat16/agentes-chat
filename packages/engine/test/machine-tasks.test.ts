@@ -416,6 +416,72 @@ describe("background tasks (ADR 0029)", () => {
     });
   });
 
+  test("a task of the agent's own from another conversation says where it is; another agent's stays unknown", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const paired = await pairedMachine();
+    const runner = taskRunner(f.machineHub as MachineHub);
+    await runner.hello(paired.token);
+    const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev oi",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    if (!run) throw new Error("no run");
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.id,
+      channelId: f.general.id,
+      threadRootId: run.threadRootId,
+      triggerMessageId: msg.id,
+    };
+    const call = async (name: string, taskId: string) => {
+      const outcome = await f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name, input: { task_id: taskId } });
+      if (outcome?.type !== "result") throw new Error(`expected a result, got ${outcome?.type}`);
+      return outcome.output;
+    };
+    const [design] = await f.db.insert(schema.channels).values({ orgId: f.org.id, name: "design" }).returning();
+    const [dm] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "dm-secret-name", kind: "dm", dmKey: "a:x|u:y" })
+      .returning();
+    const task = async (values: { channelId: string; agentId?: string; threadRootId?: string }) => {
+      const [row] = await f.db
+        .insert(schema.machineTasks)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          machineId: paired.machineId,
+          title: "Build",
+          executor: "shell",
+          ...values,
+        })
+        .returning();
+      if (!row) throw new Error("no task");
+      return row.id;
+    };
+    if (!design || !dm) throw new Error("no channels");
+
+    const elsewhere = await task({ channelId: design.id, threadRootId: crypto.randomUUID() });
+    for (const tool of ["task_status", "cancel_task"]) {
+      const out = await call(tool, elsewhere);
+      expect(out).toMatchObject({ isError: true, data: { code: "task.other_conversation" } });
+      expect(out.content).toContain(`belongs to another conversation: #design, in a thread there.`);
+      expect(out.content).toContain("start a new task here");
+    }
+    expect(await taskRow(elsewhere)).toMatchObject({ canceledBy: null });
+
+    const inDm = await call("task_status", await task({ channelId: dm.id }));
+    expect(inDm.content).toContain("belongs to another conversation: a DM of yours.");
+    expect(inDm.content).not.toContain("dm-secret-name");
+
+    // Another agent's task, even in this very channel, is unknown here.
+    const bia = await createAgent(f.db, f.owner.id, f.org.id, { name: "Bia", handle: "bia" }, NEW_AGENT_DEFAULTS);
+    const theirs = await call("task_status", await task({ channelId: f.general.id, agentId: bia.id }));
+    expect(theirs).toEqual({ content: "No such task of yours in this conversation.", isError: true });
+  });
+
   test("task_status says what becomes of an interrupted task: it resumes only when its computer resumes tasks", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     const paired = await pairedMachine();

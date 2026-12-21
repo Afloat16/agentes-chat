@@ -48,6 +48,7 @@ import { fedByRoutine, runAuthorityById } from "./authority";
 import { sniffModelImage } from "./avatars";
 import { codeSessionWriter, READ_ONLY, whoWrites } from "./code-session-write";
 import { codeSessionOfChannel } from "./code-sessions";
+import { getChannelCached } from "./context";
 import { autoComputer, deviceRoster, devicesForRequester, rosterFacts, secretsMayGo } from "./device-resolve";
 import { ToolOffError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -80,6 +81,7 @@ import {
 import {
   enqueueWake,
   formatDuration,
+  getAgentTask,
   getConversationTask,
   isCutStart,
   listConversationTasks,
@@ -1894,6 +1896,23 @@ export function createSandboxToolSource(
     const seat = await runSeatId(ctx);
     return found.filter((row) => !row.scopeId || row.scopeId === seat);
   };
+  /**
+   * Why a task id isn't one this conversation may see. The agent's own task started elsewhere names where (a DM never
+   * by its name); any other id, another agent's included, gets the plain refusal.
+   */
+  const notHere = async (ctx: ToolContext, taskId: string): Promise<ToolOutput> => {
+    const [own] = await inRunSeat(ctx, [await getAgentTask(ctx.db, ctx.orgId, ctx.agentId, taskId)]);
+    if (!own) return { content: "No such task of yours in this conversation.", isError: true };
+    const channel = own.channelId === ctx.channelId ? null : await getChannelCached(ctx.db, ctx.orgId, own.channelId);
+    const where = !channel
+      ? "another thread of this channel"
+      : `${channel.kind === "dm" ? "a DM of yours" : `#${channel.name}`}${own.threadRootId ? ", in a thread there" : ""}`;
+    return {
+      content: `Task ${own.id} ("${own.title}") is yours but belongs to another conversation: ${where}. It can only be looked at or stopped there, and you are woken there when it ends. Continue in that conversation, or start a new task here.`,
+      isError: true,
+      data: { code: "task.other_conversation" },
+    };
+  };
 
   /** Background tasks on a connected computer (ADR 0029): start, list, look at, cancel. */
   const taskTools = (
@@ -2133,7 +2152,7 @@ export function createSandboxToolSource(
       },
       async execute(input, ctx) {
         const [row] = await inRunSeat(ctx, [await getConversationTask(ctx.db, ctx, str(input.task_id))]);
-        if (!row) return { content: "No such task of yours in this conversation.", isError: true };
+        if (!row) return notHere(ctx, str(input.task_id));
         const files = Array.isArray(row.files) ? row.files : [];
         const lines = [
           taskLine(row),
@@ -2175,7 +2194,7 @@ export function createSandboxToolSource(
       async execute(input, ctx) {
         try {
           const [row] = await inRunSeat(ctx, [await getConversationTask(ctx.db, ctx, str(input.task_id))]);
-          if (!row) return { content: "No such task of yours in this conversation.", isError: true };
+          if (!row) return notHere(ctx, str(input.task_id));
           if (row.endedAt || !["queued", "running", "interrupted"].includes(row.status)) {
             return { content: `Task ${row.id} already ended (${row.status}).` };
           }
