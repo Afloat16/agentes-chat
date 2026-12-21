@@ -50,6 +50,7 @@ import {
   createJobHandlers,
   createMissionEngine,
   createMissionHooks,
+  createRoutine,
   decideApproval,
   drainLocalRuns,
   drainOutbox,
@@ -94,6 +95,7 @@ import {
   roomHead,
   runClaims,
   runErrorDetail,
+  runRoutineNow,
   runWhere,
   SESSION_IDLE_MS,
   SESSION_MAX_INPUT_TOKENS,
@@ -3399,6 +3401,47 @@ test("a computer that keeps failing while the platform recovers it: the run ends
   expect(run?.error).toBe("computer_recovering");
   expect(runErrorDetail(run?.error)).toEqual({ errorCode: "run.computer_recovering" });
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
+});
+
+test("a routine's run whose computer is away for what we do to it waits for it, and nobody hears of a stall", async () => {
+  const maintenance: NonNullable<MachineStatus["maintenance"]> = {
+    kind: "host_maintenance",
+    since: new Date().toISOString(),
+    eta: new Date(Date.now() + 20 * 60_000).toISOString(),
+    detail: null,
+    away: true,
+  };
+  // An outage of its own is heard once; its server's maintenance, not at all.
+  for (const moving of [false, true]) {
+    if (moving) await f.close();
+    f = await setup();
+    const machineId = await computerAgent(f);
+    const { brain, seen } = scriptedComputerBrain(() => [{ type: "done", text: "Pronto." }]);
+    const away = { online: false, lastSeenAt: new Date(0).toISOString(), ...(moving ? { moving, maintenance } : {}) };
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id, away) },
+    });
+    const deps = { db: f.db, pubsub: f.pubsub, context: f.context };
+    const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+      name: "Deploys",
+      agentId: f.agent.id,
+      prompt: "Check the deploys.",
+      target: { type: "channel", channelId: f.general.id },
+      trigger: { type: "schedule", phrase: "todo dia às 8h" },
+    });
+    await runRoutineNow(deps, f.owner.id, f.org.id, routine.id);
+    await drainOutbox(f.db, handlers);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    expect(run).toMatchObject({ status: "waiting_input", waitingMachineId: machineId });
+    expect(seen).toHaveLength(0);
+    const stalled = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.kind, "routine_stalled"));
+    expect(stalled).toHaveLength(moving ? 0 : 1);
+  }
 });
 
 test("a computer turn failing with no word from the platform fails the run as the computer's problem", async () => {

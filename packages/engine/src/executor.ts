@@ -5054,7 +5054,15 @@ async function executeRunInner(
       const until = t.standbyWaitSince + TASK_OFFLINE_GRACE_MS;
       if (Date.now() < until) quietUntil = until;
     } else if (status && !status.online && Date.now() < reconnectEnds(status)) quietUntil = reconnectEnds(status);
-    return { quietUntil, moving };
+    return { quietUntil, moving, managed: status?.kind === "managed" };
+  };
+  /**
+   * Just gone, waking, or away for what we do to it (`quietWait`): the right hand waits for it too, never "no AI". So
+   * does the workspace's own computer, which only our own work takes away and which comes back by itself.
+   */
+  const waitsQuietly = async (machineId: string) => {
+    const away = await quietWait(machineId);
+    return away.quietUntil !== null || away.moving || away.managed;
   };
 
   /**
@@ -5196,7 +5204,9 @@ async function executeRunInner(
       !plan.missionId &&
       (await planKeyFallbackOn(db, run.orgId));
     // Just gone or waking from standby, the right hand waits without a word as any agent does: a standby the person
-    // never sees must not read as its computer away (ADR 0161).
+    // never sees must not read as its computer away (ADR 0161). The workspace's own computer away is our doing (its
+    // host's reboot, a restart, a wake its host holds up) and comes back by itself: the right hand waits for it as any
+    // agent does, however long it takes, and goes on when it is back (`resumeRunsWaitingForMachine`).
     // No internet waits like any agent's run (the message is kept): no plan could think there either.
     if (
       !goOnOnly &&
@@ -5205,7 +5215,7 @@ async function executeRunInner(
       !u.queued &&
       !rightHandKey &&
       !NO_INTERNET_CODES.has(u.code) &&
-      !(u.code === "machine_offline" && machineId && (await quietWait(machineId)).quietUntil !== null)
+      !(u.code === "machine_offline" && machineId && (await waitsQuietly(machineId)))
     ) {
       const ownModel = u.scope ? ownLimitsModel(plan.account?.provider, plan.model) : null;
       const line = rightHandNoAiReason(u.code, ownModel ? u.scope : undefined);
@@ -5493,8 +5503,9 @@ async function executeRunInner(
     if (!moved) throw new PermanentJobError("run changed state while executing");
     // A routine's run waits for its own computer, never the API (ADR 0053 §6.4): its people hear it once.
     // Waiting for room is no outage: it ends when a turn there does, and the routine's ledger tells.
+    // Away for what we do to it (a restart, a move, its server's maintenance), nobody hears it waits: it runs when back.
     if (run.background && !busy && quietUntil === null) {
-      await routineRunWaitingForComputer({ db, pubsub: deps.pubsub }, run, machineId).catch(() => {});
+      if (!moving) await routineRunWaitingForComputer({ db, pubsub: deps.pubsub }, run, machineId).catch(() => {});
       await widgetRunWaitChanged({ db, pubsub: deps.pubsub }, run).catch(() => {});
     }
     if (note) {
