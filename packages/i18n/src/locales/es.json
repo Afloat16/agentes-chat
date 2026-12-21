@@ -27401,6 +27401,8 @@
       "check_failed": "La cuenta no respondió. Revisa la clave y su acceso e intenta de nuevo.",
       "signin_failed": "El inicio de sesión no terminó.",
       "signin_refused": "Se rechazó el inicio de sesión en la página del servicio.",
+      "whatsapp_unreachable": "{{computer}} no pudo conectar con WhatsApp. Comprueba que puede abrir web.whatsapp.com y vuelve a intentarlo.",
+      "whatsapp_proxy": "WhatsApp no respondió a través de la conexión que usan los agentes de {{computer}}: la de otro ordenador o un proxy. Comprueba que puede abrir web.whatsapp.com y vuelve a intentarlo.",
       "signed_out": "La cuenta cerró sesión: inicia sesión de nuevo.",
       "failed": "Algo salió mal en la instalación."
     }
