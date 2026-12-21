@@ -15,7 +15,8 @@ name: CI
 # every job on the pull request with main and the entries ahead of it, so what a pull request skipped is checked
 # before main has it, and a skipped job fails "CI result" there.
 #
-# Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret.
+# Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret; a merge queue
+# run may also cancel the runs of merge queue groups that no longer exist.
 #
 # Runners: GitHub's own (4 vCPU, 16 GB on Linux), which cost a public repository nothing. The tests use the cores
 # the runner has, so a smaller runner is slower, not broken. Everything but the arm64 image runs on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
@@ -166,6 +167,37 @@ jobs:
           done
           if shared || changed backend || changed engine || changed web || changed docker; then echo image=true; else echo image=false; fi >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
+
+  discarded-groups:
+    name: Cancel discarded merge queue runs
+    # The queue rebuilds its groups when an entry ahead fails, leaves or jumps the queue, and deletes the old
+    # groups' branches, but their runs go on and hold runners the new groups wait for.
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          # Runs first, branches second: a group's branch exists before its run, so a branch missing from the
+          # later list was deleted, never too new to be listed.
+          runs=$(for status in queued in_progress; do
+            gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=$status&per_page=100" \
+              --paginate --jq '.workflow_runs[] | "\(.id) \(.head_branch)"'
+          done)
+          live=$(gh api "repos/$GH_REPO/git/matching-refs/heads/gh-readonly-queue/" --paginate --jq '.[].ref | ltrimstr("refs/heads/")')
+          # This run's own branch is listed unless the list came back wrong: then cancel nothing.
+          grep -qxF "$GITHUB_REF_NAME" <<<"$live" || { echo "own group not listed; cancelling nothing"; exit 0; }
+          while read -r id branch; do
+            [ -n "$id" ] || continue
+            grep -qxF "$branch" <<<"$live" && continue
+            echo "cancel $id ($branch)"
+            gh api -X POST "repos/$GH_REPO/actions/runs/$id/cancel" >/dev/null || true
+          done <<<"$runs"
 
   check:
     name: Lint, boundaries, typecheck, build
