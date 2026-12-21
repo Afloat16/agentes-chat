@@ -1,5 +1,5 @@
 import { type AgentColorName, gradientOf } from "@agenteschat/ui/agent/engine";
-import type { RippleMode } from "@agenteschat/ui/sky/ripples";
+import { type RippleMode, ripplesMove } from "@agenteschat/ui/sky/ripples";
 import { type SkyHour, skyHourOf, workspaceInk, workspaceTones } from "@agenteschat/ui/sky/workspace";
 import type { StyleProp, ViewStyle } from "react-native";
 import { useServer } from "@/lib/server";
@@ -48,6 +48,7 @@ export function RippleSky({
   return (
     <Dither
       kind="ripples"
+      animated={ripplesMove(mode)}
       tones={[...tones, gradientOf(color)[0]]}
       pixel={3}
       extra={{ top: tones.length - 1, mode: RIPPLE_MODES.indexOf(mode), level: 0.4 }}

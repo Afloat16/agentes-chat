@@ -362,15 +362,28 @@ export function CallControls({
 }) {
   const { t } = useTranslation();
   const calls = useCalls();
-  const s = useCallState((x) => x);
   const me = useOrg().me.user.id;
+  const meId = `u:${me}`;
+  // Each what the bar shows, by value: the call's state changes many times a second (who speaks, faces, captions).
+  const callId = useCallState((x) => x.callId);
+  const channelId = useCallState((x) => x.channelId);
+  const status = useCallState((x) => x.status);
+  const micOn = useCallState((x) => x.micOn);
+  const cameraOn = useCallState((x) => x.cameraOn);
+  const screenOn = useCallState((x) => x.screenOn);
+  const captionsOn = useCallState((x) => x.captionsOn);
+  const agentIds = useCallState((x) =>
+    x.members
+      .filter((m) => m.kind === "agent")
+      .map((m) => m.id)
+      .join(" "),
+  );
+  const handUp = useCallState((x) => x.members.some((m) => m.identity === meId && m.hand !== null));
   const [inviting, setInviting] = useState(false);
   const record = useRecordControl();
-  if (!calls || !s.callId) return null;
-  const hasAgent = s.members.some((m) => m.kind === "agent");
-  const present = new Set(s.members.filter((m) => m.kind === "agent").map((m) => m.id));
-  const meId = `u:${me}`;
-  const handUp = s.members.some((m) => m.identity === meId && m.hand !== null);
+  if (!calls || !callId) return null;
+  const hasAgent = agentIds !== "";
+  const present = new Set(hasAgent ? agentIds.split(" ") : []);
   return (
     <>
       <KitCallControls
@@ -388,15 +401,15 @@ export function CallControls({
           invite: t("call.invite"),
           leave: t("call.leave"),
         }}
-        muted={!s.micOn}
+        muted={!micOn}
         onMute={calls.toggleMic}
         afterMic={compact ? undefined : <MicPanel />}
-        cameraOff={!s.cameraOn}
+        cameraOff={!cameraOn}
         onCamera={calls.toggleCamera}
         afterCamera={compact || !cameraSupported() ? undefined : <CameraPanel />}
-        sharing={compact ? undefined : s.screenOn}
+        sharing={compact ? undefined : screenOn}
         onShare={compact || !screenShareSupported() ? undefined : calls.toggleScreen}
-        captions={hasAgent && !compact ? s.captionsOn : undefined}
+        captions={hasAgent && !compact ? captionsOn : undefined}
         onCaptions={hasAgent && !compact ? calls.toggleCaptions : undefined}
         hand={handUp}
         onHand={calls.toggleHand}
@@ -404,13 +417,13 @@ export function CallControls({
         onRecord={compact ? undefined : record.onRecord}
         onInvite={compact ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
-        leaving={s.status === "connecting"}
+        leaving={status === "connecting"}
       />
       {record.dialog}
-      {inviting && s.channelId && (
+      {inviting && channelId && (
         <InviteDialog
-          callId={s.callId}
-          channelId={s.channelId}
+          callId={callId}
+          channelId={channelId}
           present={present}
           open={inviting}
           onOpenChange={setInviting}

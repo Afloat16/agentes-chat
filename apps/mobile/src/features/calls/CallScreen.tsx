@@ -19,6 +19,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LivePause } from "@/agent/live";
 import { useOrg } from "@/providers/org";
 import {
   Button,
@@ -41,6 +42,7 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { pickOne, showActionSheet } from "../shared/PickerSheet";
+import { usePickerShown } from "../shared/sheet-up";
 import { CallWorkView, useStageWork } from "./CallWork";
 import { useCallPlace, useJoinCall } from "./entry";
 import {
@@ -100,8 +102,15 @@ export function CallScreen({ callId, answer = false }: { callId: string; answer?
   const mine = session?.callId === callId ? session : null;
   const call = useCall(callId);
   const meId = useMeId() ?? "";
+  // A menu or a list over the call: the stage's faces and skies hold still under it, so the sheet slides in smoothly.
+  const sheetUp = usePickerShown();
   useEffect(() => () => forgetCall(), []);
-  if (mine && mine.status !== "ended") return <Stage session={mine} call={call.data} />;
+  if (mine && mine.status !== "ended")
+    return (
+      <LivePause paused={sheetUp}>
+        <Stage session={mine} call={call.data} />
+      </LivePause>
+    );
   if (mine) return <Ended session={mine} />;
   if (call.isPending) return <SheetSurface>{null}</SheetSurface>;
   if (!call.data) return <SheetSurface>{<LoadFailed onRetry={() => void call.refetch()} />}</SheetSurface>;

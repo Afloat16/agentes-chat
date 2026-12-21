@@ -17542,7 +17542,6 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   padding: 0 var(--space-2);
   border-radius: var(--control-r-sm);
   background: var(--call-label);
-  backdrop-filter: blur(8px);
   color: var(--on-dark);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -17728,7 +17727,6 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   border-radius: var(--control-r-sm);
   background: var(--call-label);
   color: var(--on-dark);
-  backdrop-filter: blur(8px);
 }
 .ac-call-tile__actions .ac-btn,
 .ac-call-plate .ac-btn {

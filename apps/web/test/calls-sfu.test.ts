@@ -97,6 +97,7 @@ let mics = 0;
 const deviceListeners = new Set<() => void>();
 let devices: { kind: string; deviceId: string; groupId: string }[] = [];
 let micAsked: unknown[] = [];
+let screenAsked: unknown[] = [];
 let made: FakeMediaTrack[] = [];
 const newTrack = (kind: string, id: string, deviceId = "") => {
   const t = new FakeMediaTrack(kind, id, deviceId);
@@ -130,7 +131,10 @@ beforeAll(() => {
       enumerateDevices: async () => devices,
       addEventListener: (_: string, cb: () => void) => deviceListeners.add(cb),
       removeEventListener: (_: string, cb: () => void) => deviceListeners.delete(cb),
-      getDisplayMedia: async () => new FakeStream([newTrack("video", "my-screen")]),
+      getDisplayMedia: async (c: unknown) => {
+        screenAsked.push(c);
+        return new FakeStream([newTrack("video", "my-screen")]);
+      },
     },
   });
   HTMLMediaElement.prototype.play = () => Promise.resolve();
@@ -151,6 +155,7 @@ afterEach(() => {
   made = [];
   micDenied = false;
   micAsked = [];
+  screenAsked = [];
   brokenMics = [];
   mics = 0;
   filtered = [];
@@ -437,6 +442,15 @@ describe("call media through the forwarding unit (web)", () => {
     await media.setCamera(false);
     expect(made.find((t) => t.id === "my-camera")?.stopped).toBe(true);
     expect(server.requests.at(-1)).toMatchObject({ op: "unpublish" });
+    media.disconnect();
+  });
+
+  test("a shared screen is captured at 1080p and 15 frames a second at most", async () => {
+    const { media } = await join([]);
+    await media.setScreen(true);
+    expect(screenAsked).toEqual([
+      { video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } }, audio: false },
+    ]);
     media.disconnect();
   });
 

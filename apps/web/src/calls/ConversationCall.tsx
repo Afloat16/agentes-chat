@@ -150,14 +150,16 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
   const { org } = useOrg();
   const calls = useCalls();
   const mine = useCallState((s) => s.channelId === channelId);
-  const s = useCallState((x) => x);
+  const problem = useCallState((x) => x.problem);
+  const here = useCallState((x) => x.callId !== null || x.status === "connecting");
+  const endedWhy = useCallState((x) => x.ended);
   const live = useChannelCall(org.id, channelId, Boolean(calls?.available));
   const title = useCallTitle(channelId);
   const markShown = calls?.markShown;
   useEffect(() => markShown?.(channelId), [markShown, channelId]);
   if (!calls || (!calls.available && !mine)) return null;
-  if (mine && s.problem) return <CallProblemNotice problem={s.problem} channelId={channelId} />;
-  if (mine && (s.callId || s.status === "connecting")) return <CallStrip title={title} channelId={channelId} />;
+  if (mine && problem) return <CallProblemNotice problem={problem} channelId={channelId} />;
+  if (mine && here) return <CallStrip title={title} channelId={channelId} />;
   const join = () => {
     openCall(channelId);
     void calls.start(channelId);
@@ -165,8 +167,8 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
   // Why it ended here, when that needs saying: moved to another device or taken out, always; ended for quiet or for
   // everyone, unless a call goes on here now. Never my own leaving: a call still going shows to join, with who is in it.
   const ended =
-    mine && (s.ended === "moved" || s.ended === "removed" || ((s.ended === "idle" || s.ended === "ended") && !live))
-      ? s.ended
+    mine && (endedWhy === "moved" || endedWhy === "removed" || ((endedWhy === "idle" || endedWhy === "ended") && !live))
+      ? endedWhy
       : null;
   if (ended) {
     return (

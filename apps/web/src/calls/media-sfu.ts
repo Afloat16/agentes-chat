@@ -45,8 +45,21 @@ import {
 } from "./media";
 import type { NoiseFilter } from "./noise";
 
-/** How often voices' levels are measured (ms). */
-const LEVEL_EVERY_MS = 20;
+/**
+ * How often voices' levels are measured (ms). Faces draw at most 25 times a second and the speaking ring holds for
+ * `SPEAKING_HOLD_MS`, so a faster reader only costs timer work on every voice. Each reading covers about this long
+ * (`METER_FFT` samples at 48 kHz).
+ */
+const LEVEL_EVERY_MS = 50;
+const METER_FFT = 2048;
+/**
+ * What a shared screen captures: a Retina screen at full size and the browser's 30 frames a second, encoded twice
+ * (`SCREEN_LAYERS`), keeps the sharer's GPU and CPU busy for detail nobody on a call needs.
+ */
+export const SCREEN_CAPTURE: DisplayMediaStreamOptions = {
+  video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } },
+  audio: false,
+};
 /** Someone stays "speaking" this long after their level (0..1, see `rmsOfBytes`) was over their speaking line. */
 const SPEAKING_HOLD_MS = 300;
 /** Quarter, half and full size: each viewer gets the layer its tile needs. */
@@ -147,7 +160,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     try {
       const source = ctx.createMediaStreamSource(new MediaStream([track]));
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
+      analyser.fftSize = METER_FFT;
       source.connect(analyser);
       meters.set(who, { analyser, bytes: new Uint8Array(new ArrayBuffer(analyser.fftSize)), loudAt: 0, floor: 1 });
     } catch {
@@ -582,12 +595,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     },
     async setScreen(next) {
       if (next === Boolean(local.screen)) return;
-      if (next)
-        await startVideo(
-          "screen",
-          () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
-          SCREEN_LAYERS,
-        );
+      if (next) await startVideo("screen", () => navigator.mediaDevices.getDisplayMedia(SCREEN_CAPTURE), SCREEN_LAYERS);
       else await stopVideo("screen");
     },
     attachVideo(who, source, el) {

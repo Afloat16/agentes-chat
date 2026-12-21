@@ -1827,6 +1827,30 @@ const recordingAs = (state: "processing" | "ready" | "failed"): World => ({
   },
 });
 
+/** Walter in #eng's call from his computer, not from this phone: the home and the strip say so, with Join here. */
+const callsElsewhere: World = {
+  ...callsWorld,
+  prepare: (api) => {
+    callsWorld.prepare?.(api);
+    const live = api.calls.live;
+    const eng = {
+      id: "call-eng",
+      channelId: ENG_ID,
+      kind: "channel" as const,
+      state: "live" as const,
+      startedAt: ago(6),
+      endedAt: null,
+      endReason: null,
+      participants: [
+        { kind: "person" as const, id: "u-walter", state: "in" as const, voice: null },
+        { kind: "agent" as const, id: ATLAS_ID, state: "in" as const, voice: "on" as const },
+        { kind: "person" as const, id: "u-joao", state: "in" as const, voice: null },
+      ],
+    };
+    api.calls.live = async (orgId) => [eng, ...(await live(orgId))];
+  },
+};
+
 /** Ada's DM call, recording for two minutes: the strip over the composer shows the red dot. */
 const recordingLive: World = {
   ...callsWorld,
@@ -2087,6 +2111,7 @@ export const WORLDS: Record<string, World> = {
   },
   // The recap's card the moment its call ended (writing), and one its job gave up on: the transcript a tap away.
   "calls-recap-writing": recapAs("writing"),
+  "calls-elsewhere": callsElsewhere,
   "calls-recap-failed": recapAs("failed"),
   // The stage above while the call records for two minutes: the mark beside the call's clock.
   "call-stage-recording": {

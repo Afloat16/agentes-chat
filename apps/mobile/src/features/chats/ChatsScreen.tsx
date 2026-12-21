@@ -38,6 +38,7 @@ import {
   useWide,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { LiveCallNotices } from "../calls/entry";
 import { useRowMenus } from "../channel-sectors/menus";
 import { betweenGestures, prepareRecent, prepareScreen } from "../chat/prepare-screen";
 import { useRowMyHandle, useRowNamesComputers } from "../chat/row-data";
@@ -674,6 +675,7 @@ function Home() {
         <>
           <ConfirmEmailNotice />
           <InvitedNotice />
+          <LiveCallNotices />
           <SetupNotice />
           <OutageNotices />
         </>

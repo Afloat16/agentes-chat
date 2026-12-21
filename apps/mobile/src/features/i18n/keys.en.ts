@@ -3745,6 +3745,13 @@ export const featureKeysEn = {
     returnToCallIn: "Back to the call in {{place}}",
     liveHere_one: "A call is on here with {{count}} person",
     liveHere_other: "A call is on here with {{count}} people",
+    /** On the home, a call this phone isn't in; where it is shows under it. */
+    liveIn_one: "A call is on with {{count}} person",
+    liveIn_other: "A call is on with {{count}} people",
+    /** The same person is in the call from a computer or another phone: Join here moves it to this phone. */
+    inElsewhere: "You're in this call on another device",
+    /** On the home; where the call is shows under it. */
+    inElsewhereHome: "You're in a call on another device",
     minimize: "Minimize the call",
     openChat: "Open the chat",
     mute: "Mute",

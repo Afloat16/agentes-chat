@@ -1027,6 +1027,14 @@ const CALLS: Shot[] = [
   C("Chat", "Channel members", "In a call", main("channel-members.tsx"), `/channel-members?channelId=${ENG_ID}`),
   C("Agents", "Agent profile", "In a call", main("agent/[id].tsx"), `/agent/${ADA_ID}`),
   C("Chat", "Chats", "In a call", main("(tabs)/(chats)/index.tsx"), "/"),
+  inWorld("calls-elsewhere")("Chat", "Chats", "In a call on another device", main("(tabs)/(chats)/index.tsx"), "/"),
+  inWorld("calls-elsewhere")(
+    "Chat",
+    "Conversation",
+    "In this call on another device, Join here over the composer",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
   inWorld("calls-free")("Agents", "Agents", "In a call", main("(tabs)/agents/index.tsx"), "/agents"),
   inWorld("calls-recap-writing")(
     "Chat",

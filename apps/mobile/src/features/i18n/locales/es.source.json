@@ -8102,6 +8102,18 @@
       "other": "A call is on here with {{count}} people"
     }
   },
+  "phoneCall.liveIn": {
+    "value": {
+      "one": "A call is on with {{count}} person",
+      "other": "A call is on with {{count}} people"
+    }
+  },
+  "phoneCall.inElsewhere": {
+    "value": "You're in this call on another device"
+  },
+  "phoneCall.inElsewhereHome": {
+    "value": "You're in a call on another device"
+  },
   "phoneCall.minimize": {
     "value": "Minimize the call"
   },

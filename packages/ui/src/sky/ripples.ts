@@ -1,11 +1,17 @@
 /**
  * An agent's call tile sky, "voice ripples": a quiet field from the surface into the agent's light tones (`callTones`),
  * lighter behind the face. Speaking, three dithered rings travel out from behind the face, as strong as its voice;
- * listening, they pass slowly and faint; thinking, three pixel motes circle the face; joining, the field alone.
+ * listening, they stand faint; thinking, three pixel motes circle the face; joining, the field alone.
  * DOM-free: the web's `CallTileSky` draws it on the pixel sky, the phone's `ripples` dither draws the same steps in SkSL.
  */
 
 export type RippleMode = "quiet" | "listening" | "speaking" | "thinking";
+
+/**
+ * Whether a tile's sky moves: only while its agent speaks or thinks. A call holds many tiles, and every moving one is
+ * drawn again on every frame; a listening or joining one is drawn once.
+ */
+export const ripplesMove = (mode: RippleMode) => mode === "speaking" || mode === "thinking";
 
 /** Where the face's middle sits on the tile, as a share of its height from the top. */
 export const RIPPLE_FACE_V = 0.47;

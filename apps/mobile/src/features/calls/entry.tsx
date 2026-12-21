@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useRealtime } from "@/providers/realtime";
-import { Button, FacePile, type HeaderMenuItem, liquidHere, Text, TOOL_H, useTheme, useToast } from "@/ui";
+import { Button, FacePile, type HeaderMenuItem, LineIcon, liquidHere, Text, TOOL_H, useTheme, useToast } from "@/ui";
 import { ComposerBackdrop } from "@/ui/Composer";
 import { composerGlass } from "@/ui/field-surface";
 import { router } from "@/ui/navigation";
@@ -14,7 +14,8 @@ import { controlRadius } from "@/ui/radius";
 import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
-import { inCall, liveCallIn, offersCall, ringEventOf, stripFaces } from "./logic";
+import { useSurface } from "../shared/parts";
+import { homeCalls, inCall, inElsewhere, liveCallIn, offersCall, ringEventOf, stripFaces } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
@@ -157,9 +158,11 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   const session = useCallSession();
   const live = liveCallIn(useLiveCalls(enabled && available).data, channelId);
   const { start, pending } = useStartCall();
+  const meId = useMeId() ?? "";
   return useMemo(() => {
     if (!enabled || !available || !live) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
+    const elsewhere = !mine && inElsewhere(live, meId, null);
     const count = live.participants.filter(inCall).length;
     return (
       <View style={[styles.strip, glass ? null : { backgroundColor: colors.raised, borderColor: colors.line }]}>
@@ -168,7 +171,7 @@ export function useCallStrip(channelId: string, enabled: boolean) {
           <View style={styles.stripLine}>
             {isCapturing(liveRecordingOf(live)) ? <RecordingDotSaid /> : null}
             <Text variant="subhead" numberOfLines={2} style={styles.stripText}>
-              {t("mobile.phoneCall.liveHere", { count })}
+              {elsewhere ? t("mobile.phoneCall.inElsewhere") : t("mobile.phoneCall.liveHere", { count })}
             </Text>
           </View>
           <StripFaces call={live} />
@@ -176,13 +179,81 @@ export function useCallStrip(channelId: string, enabled: boolean) {
         <Button
           variant="primary"
           size="sm"
-          label={t(mine ? "mobile.phoneCall.returnToCall" : "mobile.phoneCall.joinCall")}
+          label={t(
+            mine
+              ? "mobile.phoneCall.returnToCall"
+              : elsewhere
+                ? "mobile.phoneCall.joinHere"
+                : "mobile.phoneCall.joinCall",
+          )}
           loading={pending}
           onPress={() => void start(channelId)}
         />
       </View>
     );
-  }, [enabled, available, live, session, colors, glass, t, pending, start, channelId]);
+  }, [enabled, available, live, session, colors, glass, t, pending, start, channelId, meId]);
+}
+
+/**
+ * On top of the home, while a call goes on in a conversation this person reads and this phone isn't in it: where, who
+ * is in it, and Join. One they are in on another device (a computer) says so first, with Join on this phone.
+ */
+export function LiveCallNotices() {
+  const available = useCallsAvailable();
+  const session = useCallSession();
+  const meId = useMeId() ?? "";
+  const live = useLiveCalls(available).data;
+  const here = session && session.status !== "ended" ? session.callId : null;
+  const shown = homeCalls(live, meId, here);
+  if (!available || shown.length === 0) return null;
+  return (
+    <View style={styles.homeList}>
+      {shown.map(({ call, elsewhere }) => (
+        <LiveCallNotice key={call.id} call={call} elsewhere={elsewhere} />
+      ))}
+    </View>
+  );
+}
+
+function LiveCallNotice({ call, elsewhere }: { call: CallView; elsewhere: boolean }) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const surface = useSurface();
+  const place = useCallPlace(call.channelId);
+  const { start, pending } = useStartCall();
+  const count = call.participants.filter(inCall).length;
+  const title = elsewhere ? t("mobile.phoneCall.inElsewhereHome") : t("mobile.phoneCall.liveIn", { count });
+  return (
+    <View style={[styles.homeCard, surface]}>
+      <View
+        style={styles.homeLine}
+        accessible
+        accessibilityRole="summary"
+        accessibilityLabel={[title, place].filter(Boolean).join(", ")}
+      >
+        <LineIcon name="call" variant="callout" size={16} color={colors.ok} />
+        <View style={styles.homeWords}>
+          <Text variant="callout" tone="ink" style={styles.homeTitle}>
+            {title}
+          </Text>
+          {place ? (
+            <Text variant="footnote" tone="muted">
+              {place}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <StripFaces call={call} />
+      <Button
+        variant="primary"
+        size="sm"
+        wide
+        label={t(elsewhere ? "mobile.phoneCall.joinHere" : "mobile.phoneCall.joinCall")}
+        loading={pending}
+        onPress={() => void start(call.channelId)}
+      />
+    </View>
+  );
 }
 
 const FACE = 24;
@@ -247,4 +318,10 @@ const styles = StyleSheet.create({
   stripWords: { flex: 1, minWidth: 0, gap: SPACE[2] },
   stripLine: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   stripText: { flex: 1, minWidth: 0 },
+  // As the home's other notices (an invitation, a computer being set up): a card under the title, a full-width action.
+  homeList: { paddingHorizontal: SPACE[4], paddingTop: SPACE[1], paddingBottom: SPACE[2], gap: SPACE[2] },
+  homeCard: { borderRadius: 20, paddingHorizontal: SPACE[4], paddingVertical: SPACE[3], gap: SPACE[3] },
+  homeLine: { flexDirection: "row", alignItems: "flex-start", gap: SPACE[2] },
+  homeWords: { flex: 1, minWidth: 0, gap: SPACE[1] },
+  homeTitle: { fontWeight: "600" },
 });

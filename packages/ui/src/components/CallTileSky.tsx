@@ -3,7 +3,7 @@ import type { AgentColorName } from "../agent/engine.js";
 import { gradientOf } from "../agent/engine.js";
 import type { SkyOptions } from "../sky/engine";
 import { callTones, pixelOf } from "../sky/math";
-import { type RippleMode, ripplesField, ripplesMotes } from "../sky/ripples";
+import { type RippleMode, ripplesField, ripplesMotes, ripplesMove } from "../sky/ripples";
 import type { CallTileState } from "./CallTile";
 import { PixelSky } from "./PixelSky";
 
@@ -18,7 +18,7 @@ const MODE: Record<CallTileState, RippleMode> = {
 const SILENT = { current: 0 };
 
 /** The sky's options for one agent's tile: read again on every frame, so its state and voice change it live. */
-function callTileSkyOptions(
+export function callTileSkyOptions(
   color: AgentColorName,
   mode: RippleMode,
   level: { current: number },
@@ -28,6 +28,7 @@ function callTileSkyOptions(
   const ratio = aspect();
   return {
     pixel: 3,
+    still: !ripplesMove(mode),
     // Its rings are the agent's voice: they keep moving with the window behind another, as the call does.
     signal: true,
     surface: "--sunken",

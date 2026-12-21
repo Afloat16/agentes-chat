@@ -24,10 +24,12 @@ import {
   faceEventOf,
   faceGaze,
   gazeOf,
+  homeCalls,
   IDLE_LEAVE_MS,
   IDLE_PROMPT_MS,
   identityOf,
   idlePhase,
+  inElsewhere,
   liveCallIn,
   mayMakeTasks,
   nameMarks,
@@ -565,6 +567,26 @@ describe("words and places", () => {
     );
     expect(stripFaces(crowd).shown.map((p) => p.id)).toEqual(["u-0", "u-1", "u-2", "u-3", "u-4"]);
     expect(stripFaces(crowd).more).toBe(2);
+  });
+
+  test("the home's live calls: mine on another device first, others with someone in, never this phone's", () => {
+    const me = { kind: "person" as const, id: "u-me", state: "in" as const, voice: null };
+    const other = { kind: "person" as const, id: "u-ana", state: "in" as const, voice: null };
+    const theirs = { ...call([other]), id: "call-2", channelId: "ch-2", kind: "channel" as const };
+    const mine = { ...call([me, other]), id: "call-3", channelId: "ch-3" };
+    const dm = { ...call([other]), id: "call-6" };
+    const empty = { ...call([{ ...other, state: "left" as const }]), id: "call-4" };
+    const done = { ...call([other], "ended"), id: "call-5" };
+    expect(inElsewhere(mine, "u-me", null)).toBe(true);
+    expect(inElsewhere(mine, "u-me", "call-3")).toBe(false);
+    expect(inElsewhere(theirs, "u-me", null)).toBe(false);
+    expect(homeCalls([theirs, mine, empty, done, dm], "u-me", null)).toEqual([
+      { call: mine, elsewhere: true },
+      { call: theirs, elsewhere: false },
+    ]);
+    // This phone is in it: the bar over the tabs leads back, the home shows the rest.
+    expect(homeCalls([theirs, mine], "u-me", "call-3")).toEqual([{ call: theirs, elsewhere: false }]);
+    expect(homeCalls(undefined, "u-me", null)).toEqual([]);
   });
 });
 
