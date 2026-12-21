@@ -37,6 +37,8 @@ import {
   clearPlanLimits,
   computerBrainUnavailable,
   computerQueue,
+  computerWaitOf,
+  computerWaitSql,
   connectorScope,
   consultationWait,
   createAgent,
@@ -58,6 +60,7 @@ import {
   getMessage,
   grantScopes,
   insertMessage,
+  insertMessageWithRuns,
   invokeToolForRun,
   issueRunToolToken,
   listApprovals,
@@ -3041,6 +3044,94 @@ test("a resumed computer turn is told what each cut-off call ran on: a command's
   await drainOutbox(f.db, handlers);
   expect(seen.length).toBe(2);
   expect(seen[1]?.trigger).toContain("do not repeat: Bash (git push origin main), Edit (src/app.ts).");
+});
+
+test("a turn cut by our server stopping reads again what it told them, what they wrote meanwhile and what came back", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  let online = true;
+  const line = "Vou rodar os testes de novo e te digo se passaram.";
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    if (n === 0) {
+      const run = { id: turn.runId, orgId: turn.orgId };
+      // Its line on the way went out, and a person's message was read into the turn after it.
+      await addRunStep(f.db, run, "tool_call", { toolUseId: "s-1", name: "say_now", input: { text: line } });
+      await addRunStep(f.db, run, "tool_result", {
+        toolUseId: "s-1",
+        name: "say_now",
+        isError: false,
+        content: "Posted.",
+        data: { saidNow: { text: line, messageId: "m-1" } },
+      });
+      // Read live, it left the run's inbox: only the turn had it.
+      const { message: meanwhile } = await insertMessageWithRuns(
+        f.db,
+        {
+          orgId: f.org.id,
+          channelId: f.general.id,
+          author: { type: "person", userId: f.owner.id },
+          body: "roda só os de pagamento",
+        },
+        { startRuns: false, deliver: false },
+      );
+      await addRunStep(f.db, run, "context", { steeredMessageIds: [meanwhile.id], live: true });
+      // A call through the bridge came back; one from outside never goes back into the prompt.
+      await addRunStep(f.db, run, "tool_call", { toolUseId: "c-1", name: "check_env", input: {} });
+      await addRunStep(f.db, run, "tool_result", {
+        toolUseId: "c-1",
+        name: "check_env",
+        isError: false,
+        content: "go 1.23",
+      });
+      await addRunStep(f.db, run, "tool_call", { toolUseId: "w-1", name: "web_fetch", input: {} });
+      await addRunStep(f.db, run, "tool_result", {
+        toolUseId: "w-1",
+        name: "web_fetch",
+        isError: false,
+        content: "texto de uma página",
+        data: { outside: true },
+      });
+      online = false;
+      yield {
+        type: "error",
+        code: "machine_offline",
+        message: "The connection to the computer MacBook dropped while this ran.",
+        retryable: true,
+        serverStop: true,
+      };
+      return;
+    }
+    yield { type: "done", text: "Os de pagamento passaram." };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id, { online }) },
+  });
+  await post(f, "@dev roda os testes");
+  await drainOutbox(f.db, handlers);
+  const [cut] = await f.db.select().from(schema.agentRuns);
+  expect(cut?.status).toBe("waiting_input");
+  // While it waits, our restart reads as reconnecting, not as its computer gone.
+  expect(cut && computerWaitOf(cut)).toBe("reconnecting");
+  const [shown] = await f.db.select({ computer: computerWaitSql }).from(schema.agentRuns);
+  expect(shown?.computer).toBe("reconnecting");
+
+  online = true;
+  await resumeRunsWaitingForMachine(f.db, machineId);
+  await drainOutbox(f.db, handlers);
+  expect(seen.length).toBe(2);
+  const again = seen[1]?.trigger ?? "";
+  expect(again).toContain("cut off because the server restarted (a restart on our side, not your computer)");
+  expect(again).toContain("do not repeat: check_env, web_fetch.");
+  expect(again).toContain("roda os testes");
+  expect(again).toContain("What they wrote while you worked on it, still to answer:\n\n[New message from ");
+  expect(again).toContain("while you were working]: roda só os de pagamento");
+  expect(again).toContain(`still owed: do it now and report it in your reply.\n- ${line}`);
+  expect(again).toContain("- check_env: go 1.23");
+  expect(again).not.toContain("texto de uma página");
+  expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+  expect((await timeline(f)).at(-1)?.body).toBe("Os de pagamento passaram.");
 });
 
 test("drops caused by our own server stopping aren't the computer's: the turn resumes past the drop limit", async () => {
