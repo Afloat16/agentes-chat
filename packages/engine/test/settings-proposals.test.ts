@@ -446,6 +446,7 @@ describe("a change of department", () => {
     const refused = await call(f, ctx, { changes: [{ agent: "@dev", group: "Marketing" }], reason: "pediu" });
     expect(refused).toMatchObject({ isError: true });
     expect(refused.content).toContain('no department called "Marketing" here');
+    expect(refused.content).toContain("create it first");
     expect((await getAgent(f.db, f.org.id, f.agent.id))?.groupId).toBe(vendas?.id);
 
     const out = await call(f, ctx, { changes: [{ agent: "@dev", group: "none" }], reason: "pediu" });
