@@ -361,12 +361,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The backend suite (PGlite, servers) on five runners at once. One file after another, a third of it took
+  # The backend suite (PGlite, servers) on six runners at once. One file after another, a third of it took
   # 13 to 20 minutes on a runner whose other cores sat idle (2026-11-10), so each runner now spreads its files
   # over its cores and Bun does the split. In three, a shard took 9 to 17 minutes on GitHub's 4 vCPU runners
-  # (2026-11-11), so the split is in five. The paths select the same test files as before.
+  # (2026-11-11), so the split went to five; in five, the heaviest shard's Test step took up to 24.5 minutes of
+  # its 25 and sometimes timed out with every test passing (2026-12-21), so the split is in six. The paths select
+  # the same test files as before.
   test-backend:
-    name: Test (backend ${{ matrix.shard }}/5)
+    name: Test (backend ${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
@@ -374,7 +376,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       # The engine's own folder only: the suites in its subfolders are not part of this job.
       PATHS: >-
@@ -386,11 +388,11 @@ jobs:
       - *cache-bun
       - *install
       # Test files run on every core, each in a process and with modules of its own (--parallel), and Bun splits
-      # them in five by count. Splitting by each file's measured time was tried (2026-11-10): the shards then
+      # them in six by count. Splitting by each file's measured time was tried (2026-11-10): the shards then
       # opened with their heaviest files all at once and ran 40 to 60% longer.
       - name: Test
         timeout-minutes: 25
-        run: bun test --parallel --shard=${{ matrix.shard }}/5 $PATHS 2>&1 | tee test.log
+        run: bun test --parallel --shard=${{ matrix.shard }}/6 $PATHS 2>&1 | tee test.log
       - &keep-test-errors
         name: Keep errors
         if: always()
