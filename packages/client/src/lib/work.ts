@@ -974,6 +974,34 @@ export function barStep(
   return lowerFirst(waitStep(t, run.work, long ? run.step : undefined, run.intent, locale, run.phase), locale);
 }
 
+/** How many of a long work's latest steps its line unfolds to. */
+export const WORK_RECENT_STEPS = 4;
+
+/**
+ * A long work's live line (ADR 0121), from its run as it goes (`workRunOf`): what it does now in the waiting row's words
+ * (`now`, "Consultando o GitHub · issue 42…", none between calls), and its latest steps before that, oldest first
+ * (`recent`: what the line unfolds to). Null when this app hasn't heard the run since it moved.
+ */
+export function workNow(
+  t: TFunction,
+  run: Pick<LiveRun, "work" | "step" | "intent" | "phase"> | undefined,
+  locale?: string,
+): { now: string | null; recent: string[] } | null {
+  if (!run) return null;
+  // Between calls with nothing of its own to say, "Pensando…" says less than its last update: no line then.
+  const busy = (run.work ?? []).some((w) => w.kind === "call" && w.running) || run.step || run.phase || run.intent;
+  const now = busy ? waitStep(t, run.work, run.step, run.intent, locale, run.phase) : null;
+  // The call running now is the line itself: the steps before it are the ones that ended.
+  const recent = linesOf(toolItemsLive(run.work ?? []))
+    .filter((l) => l.state !== "run")
+    .slice(-WORK_RECENT_STEPS)
+    .map((l) => {
+      const hint = hintWords(t, l);
+      return hint ? `${toolPhrase(t, l, locale)} · ${shortTarget(hint)}` : toolPhrase(t, l, locale);
+    });
+  return now || recent.length ? { now, recent } : null;
+}
+
 /** A call to an app that just ended keeps its mark on the face this long (`barApp`): a burst of calls reads as one. */
 export const BAR_APP_HOLD_MS = 2500;
 

@@ -123,6 +123,8 @@ type Action =
 /** A "pensando…" the server never confirmed is dropped after this long (the web's `PROVISIONAL_TTL_MS`). */
 export const PROVISIONAL_TTL_MS = 20_000;
 
+const NO_WORKING: Readonly<Record<string, LiveRun>> = {};
+
 /** The id of my message's copy while it is on its way (`usePostMessage`'s optimistic copy). */
 const localIdOf = (clientId: string) => `local-${clientId}`;
 
@@ -576,6 +578,8 @@ export function useLiveTyping(typing: LiveTyping): TypingState {
 export interface ChatLive {
   /** Runs in this channel, oldest first. */
   runs: LiveRun[];
+  /** Long work's runs as they go, by run id (`workRunOf`): what each work's line says it does now. */
+  working: Readonly<Record<string, LiveRun>>;
   /** Agents asking agents right now. */
   consults: LiveConsult[];
   /** Agents' receipts on people's messages, by message id (`receiptView` reads one). */
@@ -810,11 +814,15 @@ export function useChatLive(orgId: string, channelId: string, enabled: boolean, 
   );
 
   // Each list keeps its identity until its own part changes: someone typing redraws the line, not the timeline.
-  const runs = useMemo(() => runsInChannel(streams, channelId), [streams, channelId]);
+  // From the rows alone: a long work's step (`aside`) redraws its line, not the timeline.
+  const rows = streams.runs;
+  const runs = useMemo(() => runsInChannel({ ...emptyStreams, runs: rows }, channelId), [rows, channelId]);
+  const working = streams.aside ?? NO_WORKING;
   const consults = useMemo(() => consultsIn(consultsState, channelId), [consultsState, channelId]);
   return useMemo(
     () => ({
       runs,
+      working,
       consults,
       receipts,
       expect,
@@ -827,6 +835,6 @@ export function useChatLive(orgId: string, channelId: string, enabled: boolean, 
       sendTyping,
       notices,
     }),
-    [runs, consults, receipts, typing, expect, retarget, forget, seed, picking, stop, sendTyping, notices],
+    [runs, working, consults, receipts, typing, expect, retarget, forget, seed, picking, stop, sendTyping, notices],
   );
 }

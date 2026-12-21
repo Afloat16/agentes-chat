@@ -333,6 +333,38 @@ test("an anchor in a thread its updates no longer go to keeps the last update on
   expect(line.querySelector(".work-card__update")?.textContent).toBe(UPDATE);
 });
 
+describe("what it does now, live", () => {
+  test("at work its card says the step it is on, in place, and opens its last steps; no row in the chat", async () => {
+    const line = await open(work({ state: "working", question: null }));
+    const ev = (event: Record<string, unknown>) =>
+      act(async () =>
+        rendered.sockets
+          .last()
+          .push({ type: "event", channelId: ENG_ID, event: { channelId: ENG_ID, threadId: "anchor", ...event } }),
+      );
+    const ids = { runId: "r1", agentId: ADA_ID };
+    // Moved to the background: its row goes, what it was doing stays for its card.
+    await ev({ type: "agent.tool", ...ids, tool: "web_search", toolUseId: "a" });
+    await ev({ type: "agent.idle", ...ids, background: true });
+    await ev({ type: "agent.tool", ...ids, tool: null, toolUseId: "a" });
+    await ev({
+      type: "agent.tool",
+      ...ids,
+      tool: "browser_open",
+      toolUseId: "b",
+      said: "Vou abrir a planilha de maio",
+    });
+    await settle(2);
+    expect(document.querySelector('[data-run-id="r1"]')).toBeNull();
+    const now = within(line).getByRole("button", { name: /Vou abrir a planilha de maio/ });
+    expect(now.getAttribute("aria-expanded")).toBe("false");
+    expect(line.textContent).not.toContain("Revisei a lista.");
+    fireEvent.click(now);
+    expect(now.getAttribute("aria-expanded")).toBe("true");
+    expect(line.querySelector(".work-card__steps")?.textContent).toBe("Pesquisou na web");
+  });
+});
+
 test("a request started in a thread keeps its own title even when another job runs there", async () => {
   const state = seedState();
   state.messages = state.messages.filter((m) => m.channelId !== ENG_ID);

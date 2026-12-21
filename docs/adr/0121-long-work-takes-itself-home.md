@@ -297,3 +297,20 @@ report says the work ended.
   stays there too. The rule for an automatic progress thread applies only to older work with `ownThread`.
   If the requester moves the work while a timer or another agent's answer is arriving, the notice and the
   turn it wakes use the destination on the locked run, even if the work finished during delivery.
+
+## Addendum 2026-12-21: the work's line says what it does now
+
+Once a run became long work, the apps dropped its live row and every later event of it (`background`), so the
+conversation showed only "in the background · N min" and the last update for as long as the job ran.
+
+- The apps keep a moved run aside (`StreamsState.aside`, `workRunOf`): no row is drawn from it, and it holds its latest
+  calls only (`ASIDE_CALLS`, without their output). A pause between its turns keeps it; its end (`run.finished`,
+  `run.canceled`) drops it. A run heard only after a reload starts there with its next event.
+- The work's card in the conversation (web `WorkCard`, phone `WorkBubble`) says what it does now in the live row's
+  words (`workNow`, the same `waitStep`), changed in place and never posted as a message, in place of the last update.
+  Between calls with nothing of its own to say it shows the last update, never "Thinking…". A tap opens its latest
+  steps under it (`WORK_RECENT_STEPS`), newest first. The phone task screen's line hears no run and keeps the last
+  update.
+- The server flags a work run's events (`background: true`), its end too: a flagged `run.finished` or `run.canceled`
+  of a run already aside still drops it.
+- The report still arrives whole, once, as a message (no streaming).
