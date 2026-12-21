@@ -90,11 +90,11 @@ function EventLine({ message, kind, view }: { message: Message; kind: string; vi
       </div>
     ) : null;
   if (github && (text || answer)) {
+    // A quiet word and its chevron, as every event's: never a plated button beside the sentence.
     const more = text && (
-      <Button className="cn-github__action" size="sm" variant="well" wrap aria-expanded={open} onClick={toggle}>
+      <EventPillMore className="cn-github__more" open={open} onClick={toggle}>
         {toggleLabel}
-        <Icon name="chevronRight" className="cn-github__chevron" />
-      </Button>
+      </EventPillMore>
     );
     return (
       <GitHubEventCard message={message} mark={mark} label={label} time={time} action={!answer && more}>

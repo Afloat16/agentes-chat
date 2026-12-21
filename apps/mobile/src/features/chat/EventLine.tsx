@@ -142,12 +142,9 @@ export const EventLine = memo(function EventLine({
         },
       }
     : null;
-  const more =
-    show && line.kind !== "notice" ? (
-      <Button variant="secondary" size="ask" wide={line.kind === "card"} wrap muted {...show} />
-    ) : null;
-  const footer =
-    line.kind === "card" ? <DecisionRow main={<AnswerGitHub messageId={message.id} />} other={more} /> : null;
+  // "Ver" is a quiet word and its chevron on every event, a GitHub card's too: never a plated button beside it.
+  const more = show ? <EventPillAction {...show} /> : null;
+  const footer = line.kind === "card" ? <DecisionRow main={<AnswerGitHub messageId={message.id} />} /> : null;
   return (
     <View style={eventRowFrame(gap, line.kind)}>
       <EventPill
@@ -166,7 +163,7 @@ export const EventLine = memo(function EventLine({
           )
         }
         time={when.time(message.createdAt)}
-        actions={line.kind === "notice" && show ? <EventPillAction {...show} /> : null}
+        actions={line.kind === "summary" ? null : more}
         trailing={line.kind === "summary" ? more : null}
         footer={footer}
         below={
