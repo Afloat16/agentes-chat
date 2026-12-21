@@ -1369,6 +1369,68 @@ export async function wakeAgentUsageWaits(
 }
 
 /**
+ * The agent has room on a sign-in (`room`, a plan's `usageWaitKey`): a turn just went through there, or the stored
+ * readings say so (`officeOf`). Its runs parked on another sign-in's limit go on now, in line order, 60 s apart, instead
+ * of sleeping until that one resets: each claim moves to the account with room (`nextAccountPlan`), and one with
+ * nothing to go on with parks again. Not the right hand (its plans are each person's), an agent pinned to its account
+ * (it waits for that one), one model's limit, nor a wait that parked again right after a wake (`steady`).
+ * `conversations`: only people's conversations (the readings say nothing about long work's pause line).
+ */
+export async function wakeLimitWaitsElsewhere(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  room: string,
+  options: { now?: number; conversations?: boolean } = {},
+): Promise<string[]> {
+  const { agentRuns, agents } = schema;
+  const now = options.now ?? Date.now();
+  const found = await db
+    .select({
+      id: agentRuns.id,
+      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
+      until: sql<string | null>`${runState}->'waitingForBrain'->>'until'`,
+      background: agentRuns.background,
+      workId: agentRuns.workId,
+      since: waitSinceSql,
+      createdAt: agentRuns.createdAt,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.agentId, agentId),
+        eq(agentRuns.status, "waiting_input"),
+        sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`,
+        sql`not (${runState}->'waitingForBrain' ? 'scope')`,
+        sql`${runState}->'waitingForBrain'->>'waitKey' is distinct from ${room}`,
+        sql`(not (${runState}->'waitingForBrain' ? 'steady')
+          or coalesce((${runState}->'usageWait'->>'parkedAt')::bigint, 0) < ${now - REPARK_STEADY_MS})`,
+        eq(agents.brainAccountPinned, false),
+        sql`${agents.builtin} is distinct from ${RIGHT_HAND}`,
+        ...(options.conversations ? [eq(agentRuns.background, false), sql`${agentRuns.workId} is null`] : []),
+      ),
+    )
+    .limit(100);
+  const due = found
+    .filter((r) => r.waitId && !(Date.parse(r.until ?? "") <= now + RESUME_GAP_MS))
+    .map((r) => ({ ...r, since: Number(r.since) }))
+    .sort(inLineOrder);
+  for (const [i, r] of due.entries()) {
+    await enqueue(db, {
+      orgId,
+      kind: "agent_run.execute",
+      payload: { runId: r.id, wait: r.waitId },
+      dedupeKey: `agent_run.execute:${r.id}:elsewhere:${r.waitId}`,
+      runAt: new Date(now + i * RESUME_GAP_MS),
+      maxAttempts: 4,
+    });
+  }
+  return due.map((r) => r.id);
+}
+
+/**
  * A cut-off turn only its own computer may finish: tools already ran in it (another brain would redo them), or the
  * plan cut it after it worked, stored with no executed tools when the runner can't name them (a CLI's own tools).
  */
