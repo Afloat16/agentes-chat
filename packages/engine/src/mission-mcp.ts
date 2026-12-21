@@ -355,6 +355,10 @@ function taskGatewayOf(deps: HookDeps) {
   return gateway;
 }
 
+/** A mission task's own gateway; a run's, or a task outside a mission (ADR 0032 addendum 2026-12-21), the agent's. */
+const gatewayOf = (deps: HookDeps, id: { taskId?: string; agentTools?: true }) =>
+  id.taskId && !id.agentTools ? taskGatewayOf(deps) : (deps.tools ?? null);
+
 /** Who a frame acts for: its token's run or task, or (older runners, no token) the task it names. */
 async function identityOf(
   deps: HookDeps,
@@ -404,7 +408,7 @@ export async function handleMissionMcpCall(
   const id = who.identity;
   const held = await standingRefusal(deps.db, id.orgId, id.agentId);
   if (held) return refuse(held.code, held.message);
-  const tools = id.taskId ? taskGatewayOf(deps) : (deps.tools ?? null);
+  const tools = gatewayOf(deps, id);
   try {
     const out = await invokeToolForRun({ db: deps.db, pubsub: deps.pubsub, tools }, id, {
       id: frame.callId,
@@ -441,10 +445,7 @@ export async function handleMissionMcpList(
   const held = await standingRefusal(deps.db, id.orgId, id.agentId);
   if (held) return { ok: false, error: { code: held.code, message: held.message } };
   try {
-    const tools = await bridgeToolsFor(
-      { db: deps.db, tools: id.taskId ? taskGatewayOf(deps) : (deps.tools ?? null) },
-      id,
-    );
+    const tools = await bridgeToolsFor({ db: deps.db, tools: gatewayOf(deps, id) }, id);
     return {
       ok: true,
       tools: tools.slice(0, MCP_TOOLS_MAX).map((t) => ({

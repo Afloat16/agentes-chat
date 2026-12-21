@@ -521,15 +521,17 @@ export async function launchTask(
   try {
     // Its CLI signs in with the agent's own account, as its turns (refused here when there's nothing to sign in with).
     const signIn = await taskSignIn(deps.db, input);
-    // The mission tools' token (ADR 0032): the runner sends it with each of the executor's calls.
-    const mcpToken = input.mission
-      ? await issueRunToolToken(deps.db, {
-          orgId: input.orgId,
-          agentId: input.agent.id,
-          machineId: input.machineId,
-          taskId: row.id,
-        })
-      : null;
+    // The bridge's token (ADR 0032): the runner sends it with each of the executor's calls. A mission task's tools are
+    // the mission's; any other CLI task's are the agent's own (addendum 2026-12-21). A shell command has no MCP client.
+    const mcpToken =
+      input.mission || input.executor === "claude" || input.executor === "codex"
+        ? await issueRunToolToken(deps.db, {
+            orgId: input.orgId,
+            agentId: input.agent.id,
+            machineId: input.machineId,
+            taskId: row.id,
+          })
+        : null;
     const started = await deps.call<"task.start">(input.machineId, {
       agent: input.scopeId ? { ...input.agent, id: input.scopeId } : input.agent,
       op: "task.start",
@@ -542,7 +544,11 @@ export async function launchTask(
       ...(input.branch ? { branch: input.branch } : {}),
       ...(input.maxSeconds ? { maxSeconds: input.maxSeconds } : {}),
       ...(input.cwd ? { cwd: input.cwd } : {}),
-      ...(input.mission ? { mission: { ...input.mission, ...(mcpToken ? { mcpToken } : {}) } } : {}),
+      ...(input.mission
+        ? { mission: { ...input.mission, ...(mcpToken ? { mcpToken } : {}) } }
+        : mcpToken
+          ? { mcpToken }
+          : {}),
       ...(input.commit ? { commit: input.commit } : {}),
       ...(input.baseCheck ? { baseCheck: input.baseCheck } : {}),
       ...(input.approved ? { approved: true } : {}),

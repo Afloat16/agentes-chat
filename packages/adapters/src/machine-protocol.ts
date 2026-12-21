@@ -2943,6 +2943,12 @@ export interface TaskStart {
     mode?: "plan" | "work";
   };
   /**
+   * `claude` / `codex` outside a mission: the server's token for the agent's own tools (ADR 0032 addendum 2026-12-21),
+   * as `mission.mcpToken` is a mission task's. The runner gives the executor our `agentes` MCP server bound to the task
+   * and sends this with each `mcp.call` and `mcp.list`. A runner that doesn't read it runs the task without our tools.
+   */
+  mcpToken?: string;
+  /**
    * Protocol 14 (ADR 0044), for a task in a git folder: record `HEAD` when it
    * starts and, when it ends (any way: done, failed, canceled), `git add -A`
    * and commit what changed with this message (nothing when the tree is
