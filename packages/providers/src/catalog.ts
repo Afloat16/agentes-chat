@@ -241,6 +241,19 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     serverSideFallback: true,
     thinkingUpdates: true,
   },
+  // Claude Opus 5.6 at Opus 5.5's prices and limits (platform.claude.com/docs/en/models/opus-5-6/overview,
+  // 2026-12-21). No tier yet: it refuses calls from an organization without 30-day data retention, which a workspace's
+  // own key may not have, so "Automático" keeps Opus 5.5 and people choose 5.6.
+  "claude-opus-5-6": {
+    provider: "anthropic",
+    label: "Claude Opus 5.6",
+    prices: { input: 4000, output: 20000, cacheRead: 200, cacheWrite: 5000 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    efforts: CLAUDE_EFFORTS,
+    serverSideFallback: true,
+    thinkingUpdates: true,
+  },
   "claude-opus-5-5": {
     provider: "anthropic",
     label: "Claude Opus 5.5",

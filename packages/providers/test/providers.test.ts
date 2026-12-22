@@ -70,6 +70,28 @@ describe("pricing", () => {
     ]);
   });
 
+  test("Opus 5.6: Opus 5.5's prices and limits, chosen only by people", () => {
+    const perMTok = [usage(1e6, 0), usage(0, 0, 1e6), usage(0, 0, 0, 1e6), usage(0, 1e6)].map(
+      (u) => costNanoUsd("claude-opus-5-6", u) / 1e9,
+    );
+    expect(perMTok).toEqual([4, 0.2, 5, 20]);
+    const written = { ...usage(0, 0, 0, 1_000_000), cacheWriteLongTokens: 1_000_000 };
+    expect(costNanoUsd("claude-opus-5-6", written)).toBe(usdToNanoUsd(8));
+    const opus = MODEL_CATALOG["claude-opus-5-6"];
+    expect(opus).toMatchObject({
+      provider: "anthropic",
+      contextWindow: 1_000_000,
+      maxOutputTokens: 128_000,
+      serverSideFallback: true,
+    });
+    expect([opus?.tier, opus?.recommended, opus?.cheap, opus?.router]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("1-hour cache writes cost twice the input price, and reservations allow for them", () => {
     // Opus 5.5: $4 input, $5 per million for 5-minute writes, $8 for 1-hour ones.
     const written = { ...usage(0, 0, 0, 1_000_000), cacheWriteLongTokens: 800_000 };
