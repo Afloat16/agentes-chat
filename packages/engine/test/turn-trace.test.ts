@@ -42,6 +42,16 @@ test("a warm turn's wait on its runner before its CLI had it is the runner's, ne
   ]);
 });
 
+test("a new CLI that got its turn once ready (Codex): its start is no wait of the runner's, and counts once", () => {
+  const cold = (initMs: number, sentMs: number) =>
+    slowMarks([], [turn({ brain: "codex", runner: { warm: false, initMs, sentMs, firstTokenMs: sentMs + 1500 } })]);
+  expect(cold(3084, 3090)).toEqual([]);
+  expect(cold(9000, 9010)).toEqual([{ stage: "init", ms: 9000, budgetMs: 8000, cause: "cold", turn: 1 }]);
+  expect(cold(3000, 5500)).toEqual([{ stage: "pre_turn", ms: 2500, budgetMs: 2000, cause: "spawn", turn: 1 }]);
+  // Claude Code gets it before it is ready: the wait before the process is whole.
+  expect(cold(5000, 2600)).toEqual([{ stage: "pre_turn", ms: 2600, budgetMs: 2000, cause: "spawn", turn: 1 }]);
+});
+
 test("a turn's marks sit after what was timed before its claim (the router, a wait for room)", () => {
   const stages = [stage("router", 100), stage("room_wait", 5000), stage("claim", 20), stage("model#1", 3000)];
   const t = {

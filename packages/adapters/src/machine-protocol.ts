@@ -3068,6 +3068,10 @@ export const CURSOR_MODEL_LIMITS = { models: 80, id: 80, label: 80 } as const;
  * turn's start) and how long the bridge took to answer it (`toolsListWaitMs`): Claude Code says it is ready only after.
  * A `warm_mismatch` turn says where the warm start's system text and its own first differ (`warmMismatchAt`, in
  * characters of the turn's): the run's stored context shows which part it was.
+ *
+ * Codex gives `initMs` (a new process and its thread open, our MCP bridge answered), `sentMs` (the turn handed over)
+ * and `firstTokenMs`: the model's first item as Codex starts it (thinking, text or a call) on an app-server. `codex
+ * exec` (`cold` is `exec`) says text and thinking only once whole, so there it is the end of the first one.
  */
 export interface BrainTurnTimings {
   warm: boolean;
@@ -3129,7 +3133,8 @@ export const SLOW_TURN_BUDGETS = {
  * account, sign-in), a warm start with another system text, exited by itself, closed after its turn (canceled,
  * died, a background turn), or a session that ran before with no process left in this runner (it restarted). A warm
  * start that came to nothing says why: started with another launch than its turn's (`warm_settings`), or asked before
- * this runner ran a turn of the agent's, so with no system text to start it with (`no_launch`); `cap` too.
+ * this runner ran a turn of the agent's, so with no system text to start it with (`no_launch`); `cap` too. Codex says
+ * only `exec`: the turn ran on `codex exec`, a process of its own each time.
  */
 export const BRAIN_COLD_CAUSES = [
   "new_session",
@@ -3143,6 +3148,7 @@ export const BRAIN_COLD_CAUSES = [
   "restart",
   "warm_settings",
   "no_launch",
+  "exec",
 ] as const;
 export type BrainColdCause = (typeof BRAIN_COLD_CAUSES)[number];
 

@@ -118,7 +118,7 @@ test("every CLI tool off, nothing of the folder or its owner loaded, no session 
     schemaFile: "/tmp/r/schema.json",
     lastFile: "/tmp/r/last.txt",
   });
-  expect(codex.slice(0, 11)).toEqual([
+  expect(codex.slice(0, 13)).toEqual([
     "exec",
     "--json",
     "--ephemeral",
@@ -130,6 +130,8 @@ test("every CLI tool off, nothing of the folder or its owner loaded, no session 
     "gpt-5.6-luna",
     "-c",
     'model_reasoning_effort="low"',
+    "-c",
+    "analytics.enabled=false",
   ]);
   for (const feature of ["shell_tool", "plugins", "apps", "multi_agent", "browser_use", "computer_use"]) {
     expect(CODEX_ROUTE_OFF).toContain(feature as (typeof CODEX_ROUTE_OFF)[number]);

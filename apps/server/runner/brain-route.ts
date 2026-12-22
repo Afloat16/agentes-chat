@@ -67,6 +67,12 @@ export function claudeRouteArgs(o: { systemFile: string; schema: Record<string, 
   ];
 }
 
+/**
+ * `codex exec` ends by sending its usage analytics and exits only once they were answered (two requests one after the
+ * other on codex-cli 0.172.0, up to 25 s): a finished answer would wait for them. Codex's own setting for them, off.
+ */
+export const CODEX_EXEC_NO_ANALYTICS = "analytics.enabled=false";
+
 /** Codex features a route turns off: it reads and answers, nothing else. */
 export const CODEX_ROUTE_OFF = [
   "shell_tool",
@@ -95,6 +101,8 @@ export function codexRouteArgs(o: { model: string; schemaFile: string; lastFile:
     o.model,
     "-c",
     'model_reasoning_effort="low"',
+    "-c",
+    CODEX_EXEC_NO_ANALYTICS,
     ...CODEX_ROUTE_OFF.flatMap((feature) => ["--disable", feature]),
     "--output-schema",
     o.schemaFile,
