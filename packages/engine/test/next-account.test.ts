@@ -2537,4 +2537,19 @@ test("a member's routine parked with no account that answers them with room: wok
   expect(seen).toHaveLength(0);
   expect((await runById(fx, run?.id ?? ""))?.status).toBe("waiting_input");
   expect(await wakeParkedWithRoom(fx.db)).toEqual([]);
+
+  // Each time the 10 minutes are over it is woken once more, never again a minute later.
+  const start = Date.now();
+  try {
+    for (const minutes of [11, 22, 33]) {
+      setSystemTime(new Date(start + minutes * 60_000));
+      expect(await wakeParkedWithRoom(fx.db)).toEqual([run?.id ?? ""]);
+      await drainOutbox(fx.db, handlers);
+      setSystemTime(new Date(start + (minutes + 1) * 60_000));
+      expect(await wakeParkedWithRoom(fx.db)).toEqual([]);
+    }
+  } finally {
+    setSystemTime();
+  }
+  expect(seen).toHaveLength(0);
 });
