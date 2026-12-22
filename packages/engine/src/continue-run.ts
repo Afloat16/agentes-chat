@@ -5,6 +5,7 @@ import { runBrainOf } from "./brains/select";
 import { canceledBy, mayStopRun, runRequester } from "./cancel";
 import { catchUpText } from "./catch-up";
 import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
+import { settleHandedWorkTrace } from "./consultations";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { continuedTranscript, type Transcript } from "./executor";
@@ -14,8 +15,10 @@ import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, takeInbox } from "./run-inbox";
-import { continuableEnd } from "./runs";
-import { announceWork, reopenWork, updatesThreadOf } from "./works";
+import { placeAfter } from "./run-scope";
+import { runState } from "./run-state";
+import { continuableEnd, replyThreadOf } from "./runs";
+import { announceWork, progressNoteText, reopenWork, updatesThreadOf } from "./works";
 
 const { agentRuns, agents, messages, channels, users } = schema;
 
@@ -43,6 +46,7 @@ export async function continueRun(
     .select({
       run: agentRuns,
       ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
       requester: runRequester,
       request: messages.body,
       channelKind: channels.kind,
@@ -69,7 +73,10 @@ export async function continueRun(
   const providerCut = stopped.status === "failed";
   if (!(byPerson || providerCut || stopped.status === "done") || !stopped.transcript) throw notContinuable();
   const [work] = stopped.workId
-    ? await db.select().from(schema.agentWorks).where(eq(schema.agentWorks.id, stopped.workId))
+    ? await db
+        .select()
+        .from(schema.agentWorks)
+        .where(and(eq(schema.agentWorks.orgId, orgId), eq(schema.agentWorks.id, stopped.workId)))
     : [];
   const replyId = skipped
     ? await skippedNoteOf(db, stopped)
@@ -80,6 +87,9 @@ export async function continueRun(
   const reply = await getMessage(db, orgId, replyId);
   // How it ended decides, as at a work's end (`continuableEnd`); a catch-up the check skipped is answered anyway.
   if (!reply || (!skipped && !continuableEnd(stopped, reply))) throw notContinuable();
+  // Each continuation reuses the work. After it finishes, resultMessageId points to a different run.
+  // A delayed retry of Continue must never revive the old failure from that newer report.
+  if (providerCut && (reply.agentRunId !== stopped.id || work?.status !== "failed")) throw notContinuable();
   // Its reply says how it ended: stopped by a person (`meta.canceled`), at its step limit (`meta.stepLimit`), its
   // work's end after a provider error (`meta.workEnd`), or skipped as handled (`meta.usageWait.closed`).
   const ending = skipped ? "usageWait" : byPerson ? "canceled" : providerCut ? "workEnd" : "stepLimit";
@@ -88,8 +98,10 @@ export async function continueRun(
   if (skipped && !(Date.now() - Date.parse(ended.closed?.at ?? "") < ANSWER_ANYWAY_MS)) throw notContinuable();
 
   // The new run answers where the stopped reply is: its thread, or (flat: a DM) the reply itself. Long work (ADR 0121)
-  // goes on in its own thread, as the same work.
-  const threadRootId = (work ? updatesThreadOf(work) : null) ?? reply.threadId ?? reply.id;
+  // keeps its existing destination and identity. A handed one resumes where it was handed the work.
+  const place = placeAfter(stopped, reply);
+  const threadRootId =
+    work?.how === "handed" ? stopped.threadRootId : ((work ? updatesThreadOf(work) : null) ?? place.threadRootId);
   const roots = [...new Set([stopped.threadRootId, threadRootId])];
   // A DM is one conversation; a channel's are its threads.
   const inConversation = row.channelKind === "dm" ? undefined : inArray(agentRuns.threadRootId, roots);
@@ -102,8 +114,9 @@ export async function continueRun(
         eq(agentRuns.agentId, stopped.agentId),
         eq(agentRuns.channelId, stopped.channelId),
         inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
-        // A background run (a routine's) holds no conversation.
+        // Routines and unrelated background works hold no conversation. Reopening a work still observes its queue.
         eq(agentRuns.background, false),
+        work ? sql`(${agentRuns.workId} is null or ${agentRuns.workId} = ${work.id}::uuid)` : undefined,
         inConversation,
       ),
     )
@@ -114,7 +127,9 @@ export async function continueRun(
   const carried = stopped.transcript as unknown as Transcript;
   const line = skipped
     ? await answerAnywayText(db, stopped, carried, ended.closed, person?.name ?? "A person")
-    : `[${person?.name ?? "A person"} asked you to continue from where you stopped.]`;
+    : `[${person?.name ?? "A person"} asked you to continue from where you stopped.]${
+        work?.progressNote ? `\n\n${progressNoteText(work.progressNote)}` : ""
+      }`;
   const transcript = continuedTranscript(carried, line);
   const request = carried.request ?? row.request;
   if (request) transcript.request = request;
@@ -146,6 +161,7 @@ export async function continueRun(
         channelId: stopped.channelId,
         threadRootId,
         triggerMessageId: reply.id,
+        replyInThread: place.replyInThread,
         // Nobody brings it in this time: a person asked for it, so it starts a stretch of its own (ADR 0089).
         trigger: stopped.trigger === "router" ? "mention" : stopped.trigger,
         hop: 1,
@@ -160,7 +176,7 @@ export async function continueRun(
       .onConflictDoNothing()
       .returning({ id: agentRuns.id });
     if (!inserted) return false;
-    if (work) await reopenWork(tx, work.id);
+    if (work) await reopenWork(tx, work);
     // A skipped note says who asked for the answer, in its own words ("Ana pediu para eu responder mesmo assim").
     const mark = JSON.stringify({
       continuedRunId: newRunId,
@@ -178,7 +194,7 @@ export async function continueRun(
       await tx
         .update(agentRuns)
         .set({
-          transcript: sql`jsonb_set(${agentRuns.transcript}, '{catchUpTriage}', (${agentRuns.transcript}->'catchUpTriage')
+          transcript: sql`jsonb_set(${agentRuns.transcript}, '{catchUpTriage}', (${runState}->'catchUpTriage')
             || jsonb_build_object('overruledBy', ${userId}::text, 'overruledAt', ${new Date().toISOString()}::text))`,
         })
         .where(eq(agentRuns.id, stopped.id));
@@ -201,6 +217,7 @@ export async function continueRun(
   if (!created) throw notContinuable();
   if (work) {
     if (work.issueId) await setWorkIssueState(deps, work, {}).catch(() => null);
+    await settleHandedWorkTrace(deps, work).catch(() => {});
     await announceWork(deps.pubsub, db, orgId, work.id).catch(() => {});
   }
 
@@ -297,7 +314,7 @@ export async function restartAfterStopAndSend(
   const candidates = [...(stopped?.pendingMessageIds ?? []), ...(reply.read ? [reply.read] : [])];
   if (!stopped || !by || candidates.length === 0) return null;
   // A model brain reads a "Parar e mandar" mid-task (its call is cut); only a computer brain is restarted.
-  // The brain the stopped run thought with (a fallback ran on the model brain), the agent's before its first turn.
+  // The brain the stopped run thought with (a mission's may differ), the agent's before its first turn.
   const [agent] = await db.select({ brain: agents.brain }).from(agents).where(eq(agents.id, stopped.agentId));
   if (!agent || runBrainOf(stopped, agent) === "model") return null;
   const [said] = await db
@@ -316,6 +333,8 @@ export async function restartAfterStopAndSend(
   if (!said) return null;
   const [person] = await db.select({ name: users.name }).from(users).where(eq(users.id, by));
   const line = `[${person?.name ?? "A person"} stopped you to say this:]\n\n${said.body}`;
+  // It goes on where the stopped run answers, wherever the message that stopped it is (ADR 0214).
+  const place = placeAfter(stopped, said);
   const newRunId = Bun.randomUUIDv7();
   const created = await db
     .transaction(async (tx) => {
@@ -327,7 +346,7 @@ export async function restartAfterStopAndSend(
           orgId: stopped.orgId,
           agentId: stopped.agentId,
           channelId: stopped.channelId,
-          threadRootId: said.threadId ?? said.id,
+          ...place,
           triggerMessageId: said.id,
           trigger: stopped.trigger === "router" ? "mention" : stopped.trigger,
           // The person's message is its stretch (ADR 0089).
@@ -386,6 +405,7 @@ export async function restartAfterStopAndSend(
     runId: stopped.id,
     messageIds: [said.id],
   });
-  await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, runId: newRunId });
+  const threadId = replyThreadOf({ ...place, triggerMessageId: said.id });
+  await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, threadId, runId: newRunId });
   return newRunId;
 }

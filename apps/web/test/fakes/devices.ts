@@ -1,7 +1,8 @@
 /**
  * Test fake — bring your own devices. Mirrors the server's `/organizations/{orgId}/devices` routes:
  * - `GET …/devices` → `{ devices, requests }` (what `set()` gave; nothing by default)
- * - `PATCH`/`DELETE …/devices/computers/{id}`, `PATCH`/`DELETE …/devices/phones/{id}`, `POST …/phones/{id}/stop`
+ * - `PATCH`/`DELETE …/devices/computers/{id}`, `PATCH`/`DELETE …/devices/phones/{id}`, `POST …/phones/{id}/stop`,
+ *   `POST …/phones/{id}/power` `{ on }` (a simulator starting, or offline)
  * - `POST …/devices/connect-links` `{ kind }` → a link with its two one-line commands
  * - `GET …/devices/connect-links/{id}` → where it stands (`setLink()` moves it on: a computer asking, joined…)
  * - `POST …/devices/requests/{id}/approve` `{ name?, audience? }` → `{ machineId }`, `…/deny`
@@ -22,6 +23,7 @@ import type {
   PhoneDevice,
   WifiIphone,
   WifiPairing,
+  XcodeFixView,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { clone } from "./context";
@@ -35,6 +37,8 @@ export interface FakeDevices {
   setPairing(state: Partial<WifiPairing>): void;
   /** The iPhones on `machineId`'s Wi-Fi that trust it, on offer. */
   setWifi(machineId: string, available: WifiIphone[]): void;
+  /** What `GET …/xcode-fix` answers next (a start answers `asking`, or `running` for `update`). */
+  setXcodeFix(view: XcodeFixView): void;
   list(): DevicesList;
 }
 
@@ -50,6 +54,7 @@ const deviceOf = (m: Machine): ComputerDevice => ({
   memoryGb: null,
   ownerUserId: m.pairedBy?.id ?? null,
   belongsToWorkspace: m.kind === "managed" || m.kind === "host",
+  spill: { own: true },
   systemMode: m.mode === "system",
   audience: { mode: "owner", userIds: [], roleIds: [] },
   status: m.online ? { kind: "ready" } : { kind: "offline", lastSeenAt: m.lastSeenAt },
@@ -73,11 +78,14 @@ export function createFakeDevices(
 ): FakeDevices {
   let own: DevicesList | null = null;
   const current = (): DevicesList => own ?? { devices: machines().map(deviceOf), requests: [] };
+  /** The workspace's switch over every computer's help (`devicesHelp`). */
+  let help = true;
   let link: ConnectLinkState = { status: "waiting" };
   let links = 0;
   let pairing: WifiPairing | null = null;
   let pairings = 0;
   const wifi = new Map<string, WifiIphone[]>();
+  let xcode: XcodeFixView = { fix: null };
   const computer = (id: string): ComputerDevice => {
     own ??= current();
     const found = own.devices.find((d) => d.id === id);
@@ -95,12 +103,46 @@ export function createFakeDevices(
   const client: ApiClient["devices"] = {
     list: async (orgId) => {
       record("devices.list", orgId);
-      return clone(current());
+      return clone({ browsers: [], browserAgents: [], ...current(), devicesHelp: help });
+    },
+    pairBrowser: async (orgId) => {
+      record("devices.pairBrowser", orgId);
+      return {
+        id: "browser-pair",
+        server: "https://example.com",
+        code: "acbp_0123456789abcdef0123456789abcdef",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      };
+    },
+    updateBrowser: async (orgId, id, input) => {
+      record("devices.updateBrowser", orgId, id, input);
+      const browser = current().browsers?.find((b) => b.id === id);
+      if (!browser) throw new ApiError(404, "device.not_found", "Not found");
+      Object.assign(browser, clone(input));
+    },
+    removeBrowser: async (orgId, id) => {
+      record("devices.removeBrowser", orgId, id);
+      own ??= current();
+      own.browsers = own.browsers?.filter((b) => b.id !== id);
     },
     updateComputer: async (orgId, id, input) => {
       record("devices.updateComputer", orgId, id, input);
-      Object.assign(computer(id), input);
-      return clone(computer(id));
+      const { spill, shareInternet, internetOnly, ...rest } = input;
+      const c = computer(id);
+      Object.assign(c, rest, spill ? { spill: { ...c.spill, ...spill } } : {});
+      // As the server: on again picks this one, so it is the one in use while the workspace's computer goes out.
+      if (shareInternet !== undefined && c.shareInternet) {
+        if (shareInternet) for (const d of current().devices) if (d.shareInternet) d.shareInternet.inUse = false;
+        c.shareInternet = { ...c.shareInternet, on: shareInternet, inUse: shareInternet };
+        if (!shareInternet && c.shareInternet.only !== undefined) c.shareInternet.only = false;
+      }
+      if (internetOnly !== undefined && c.shareInternet) c.shareInternet.only = internetOnly;
+      return clone(c);
+    },
+    setHelp: async (orgId, on) => {
+      record("devices.setHelp", orgId, on);
+      help = on;
+      return { on };
     },
     removeComputer: async (orgId, id) => {
       record("devices.removeComputer", orgId, id);
@@ -121,6 +163,12 @@ export function createFakeDevices(
     stopPhone: async (orgId, id) => {
       record("devices.stopPhone", orgId, id);
       phone(id).status = { kind: "ready" };
+    },
+    powerPhone: async (orgId, id, on) => {
+      record("devices.powerPhone", orgId, id, on);
+      phone(id).status = on
+        ? { kind: "preparing", reason: "booting" }
+        : { kind: "offline", lastSeenAt: now().toISOString() };
     },
     createLink: async (orgId, kind) => {
       record("devices.createLink", orgId, kind);
@@ -144,7 +192,26 @@ export function createFakeDevices(
     approveRequest: async (orgId, id, input) => {
       record("devices.approveRequest", orgId, id, input);
       const list = current();
-      own = { ...list, requests: list.requests.filter((r) => r.id !== id) };
+      const request = list.requests.find((r) => r.id === id);
+      // The computer joins as the server adds it: the maker's, with the name and rule they let it in with.
+      const joined: ComputerDevice[] = request
+        ? [
+            {
+              ...deviceOf({
+                id: `m-${id}`,
+                name: input.name ?? request.name,
+                os: request.os,
+                arch: request.arch,
+                hostname: request.hostname,
+                online: true,
+                lastSeenAt: now().toISOString(),
+                canManage: true,
+              } as Machine),
+              ...(input.audience ? { audience: input.audience } : {}),
+            },
+          ]
+        : [];
+      own = { ...list, devices: [...list.devices, ...joined], requests: list.requests.filter((r) => r.id !== id) };
       link = { ...link, status: "joined", machineId: `m-${id}` };
       return { machineId: `m-${id}` };
     },
@@ -189,6 +256,28 @@ export function createFakeDevices(
       record("devices.wifiIphones", orgId, machineId);
       return { available: clone(wifi.get(machineId) ?? []) };
     },
+    startXcodeFix: async (orgId, machineId, kind) => {
+      record("devices.startXcodeFix", orgId, machineId, kind);
+      if (!xcode.update) xcode = { fix: { kind, state: kind === "select" ? "asking" : "running", step: 0 } };
+      return clone(xcode);
+    },
+    xcodeFix: async (orgId, machineId) => {
+      record("devices.xcodeFix", orgId, machineId);
+      return clone(xcode);
+    },
+    openXcode: async (orgId, machineId) => {
+      record("devices.openXcode", orgId, machineId);
+      return { opened: true };
+    },
+    repairIphone: async (orgId, phoneId) => {
+      record("devices.repairIphone", orgId, phoneId);
+      return { repairing: true };
+    },
+    cancelXcodeFix: async (orgId, machineId) => {
+      record("devices.cancelXcodeFix", orgId, machineId);
+      if (xcode.fix) xcode = { fix: { ...xcode.fix, state: "canceled" } };
+      return clone(xcode);
+    },
     pickIphoneOverWifi: async (orgId, machineId, serial) => {
       record("devices.pickIphoneOverWifi", orgId, machineId, serial);
       const offered = wifi.get(machineId) ?? [];
@@ -231,6 +320,9 @@ export function createFakeDevices(
     },
     setWifi: (machineId, available) => {
       wifi.set(machineId, clone(available));
+    },
+    setXcodeFix: (view) => {
+      xcode = clone(view);
     },
     list: () => clone(current()),
   };

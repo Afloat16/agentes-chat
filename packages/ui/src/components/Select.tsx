@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../cx";
 import { movesByKeys, trackInput } from "../device";
 import { EDGE_ROOM } from "../floating";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon } from "../icons/Icon";
 import { useFieldControl } from "./Field";
 
@@ -21,7 +22,7 @@ export interface SelectOption<V extends string = string> {
    * click on it (which never picks the option), and while the keys rest on the option; always its description.
    */
   hint?: string;
-  /** A row that does something rather than a choice ("Nova categoria…"): a line sets the first one apart. */
+  /** A row that does something rather than a choice ("New category"): a line sets the first one apart. */
   action?: boolean;
 }
 
@@ -36,6 +37,8 @@ export interface SelectProps<V extends string = string> {
   "aria-describedby"?: string;
   placeholder?: string;
   size?: "md" | "sm";
+  /** Grow with the chosen label when it needs a second line, as a button with `wrap` does. */
+  wrap?: boolean;
   disabled?: boolean;
   className?: string;
   /** Accessible name of the listbox; defaults to `aria-label`. */
@@ -70,6 +73,9 @@ function renderItems<V extends string>(items: SelectOption<V>[], all: typeof ite
 
 function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }) {
   const hintId = `hint${useId().replace(/[^\w-]/g, "")}`;
+  // Radix names the option from ItemText alone. Keep the example and help available as its description.
+  const descriptionId = o.description ? `${hintId}-desc` : undefined;
+  const describedBy = [descriptionId, o.hint && hintId].filter(Boolean).join(" ");
   const mark = useRef<HTMLSpanElement>(null);
   // Where the ⓘ is while its note shows: the list scrolls and clips, so the note is drawn over the page, above it.
   const [at, setAt] = useState<DOMRect | null>(null);
@@ -80,14 +86,14 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
   const hide = () => setAt(null);
   const keep = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
-    // The chosen option shows by its background and a check at its end, whose room every row keeps: names line up.
+    // The chosen option shows by its plate and its heavier name: no check column, so a row's end is its own.
     <RSelect.Item
       value={toRadix(o.value)}
       disabled={o.disabled}
       className="ac-menu__item"
+      aria-describedby={describedBy || undefined}
       {...(o.hint
         ? {
-            "aria-describedby": hintId,
             onFocus: () => (movesByKeys() ? show() : undefined),
             onBlur: hide,
           }
@@ -100,7 +106,11 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
       )}
       <span className="ac-menu__label">
         <RSelect.ItemText>{o.label}</RSelect.ItemText>
-        {o.description && <span className="ac-menu__desc">{o.description}</span>}
+        {o.description && (
+          <span className="ac-menu__desc" id={descriptionId}>
+            {o.description}
+          </span>
+        )}
       </span>
       {o.hint && (
         <span
@@ -124,9 +134,6 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
           </span>
         </span>
       )}
-      <svg className="ac-menu__check" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="m5.5 10.5 3 3 6-7" />
-      </svg>
       {at &&
         createPortal(
           <span
@@ -179,6 +186,7 @@ export function Select<V extends string = string>({
   id,
   placeholder,
   size = "md",
+  wrap = false,
   disabled,
   className,
   listLabel,
@@ -189,8 +197,10 @@ export function Select<V extends string = string>({
 }: SelectProps<V>) {
   const wiring = useFieldControl({ id });
   const chosen = options.find((o) => o.value === value);
+  // Its options whole where the window holds them, as `Menu`'s: on the other side, else over the trigger.
+  const fit = usePullToFit("--radix-select-content-available-height", { scroller: "[data-radix-select-viewport]" });
   return (
-    <div className={cx("ac-select", size === "sm" && "ac-select--sm", className)}>
+    <div className={cx("ac-select", size === "sm" && "ac-select--sm", wrap && "ac-select--wrap", className)}>
       <RSelect.Root
         // A value none of the options has (a list still loading, an option gone) is nothing chosen to Radix ("", its
         // placeholder): passed as it is, Radix shows that value with no item to draw it, an empty box.
@@ -222,9 +232,11 @@ export function Select<V extends string = string>({
         </RSelect.Trigger>
         <RSelect.Portal>
           <RSelect.Content
+            ref={fit.ref}
             className="ac-menu ac-menu--select"
             position="popper"
-            sideOffset={4}
+            side={fit.side}
+            sideOffset={4 - fit.pull}
             collisionPadding={EDGE_ROOM}
             align={align}
             aria-label={listLabel ?? rest["aria-label"]}

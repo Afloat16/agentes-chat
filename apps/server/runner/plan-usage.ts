@@ -3,12 +3,13 @@ import type { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import {
   PLAN_USAGE_LIMITS,
+  type PlanCredits,
   type PlanUsage,
   type PlanWindow,
   type PlanWindowKind,
 } from "@agenteschat/adapters/machine-protocol";
 import { type PlanId, planOf } from "@agenteschat/providers/plans";
-import { killTree } from "./exec";
+import { endTree } from "./exec";
 import { cliSpawn } from "./executors";
 
 /**
@@ -38,7 +39,8 @@ const label = (v: string) => v.replace(/\s+/g, " ").trim().slice(0, PLAN_USAGE_L
 export function resetIso(v: unknown): string | undefined {
   if (typeof v === "string") {
     const t = Date.parse(v);
-    return Number.isNaN(t) ? undefined : iso(t);
+    // A quota never started is printed with the epoch's zero time: no reset.
+    return Number.isNaN(t) || t <= 0 ? undefined : iso(t);
   }
   const n = finite(v);
   return n !== undefined && n > 0 ? iso(n < 1e12 ? n * 1000 : n) : undefined;
@@ -57,11 +59,12 @@ const usedIn = (u: PlanUsage | undefined, w: PlanWindow) =>
   u?.windows.find((x) => x.kind === w.kind && x.label === w.label)?.usedPercent;
 
 /**
- * People should hear it at once: a limit hit or cleared, or a window crossing a line where its bar changes color
+ * People should hear it at once: a limit hit or cleared, credits that came or ran out, or a window crossing a line where its bar changes color
  * (80, 90) or 100.
  */
 export function usageCrossed(prev: PlanUsage | undefined, next: PlanUsage): boolean {
   if (!prev || Boolean(prev.limited) !== Boolean(next.limited)) return true;
+  if (prev.credits?.left !== next.credits?.left) return true;
   return next.windows.some((w) => {
     const before = usedIn(prev, w) ?? 0;
     // `PLAN_ALMOST` and `PLAN_CRITICAL` in packages/ui/src/plan-state.ts, then the limit.
@@ -81,8 +84,12 @@ const RATE_LIMIT_WINDOWS = new Map<string, Pick<PlanWindow, "kind" | "label">>([
   ["overage", { kind: "other", label: "Extra usage" }],
 ]);
 
-/** A utilization up to 1 is a fraction. */
-const usedOf = (u: number) => (u <= 1 ? u * 100 : u);
+/**
+ * The event's utilization is always a fraction: Claude Code passes the API's `anthropic-ratelimit-unified-*-utilization`
+ * header through as a number (2.1.327, read 2026-11-18). So 1 is a full window, and one past it (1.2) is over it, never
+ * 1%. `get_usage`'s 0–100 never comes here (`claudeUsage`).
+ */
+const usedOf = (u: number) => u * 100;
 const windowKey = (w: Pick<PlanWindow, "kind" | "label">) => `${w.kind}:${w.label ?? ""}`;
 
 /**
@@ -109,8 +116,7 @@ export function withRateLimit(prev: PlanUsage | undefined, info: unknown, now = 
       read.set(windowKey(at), planWindow(at, usedOf(reading), w.resetsAt));
   }
   if (read.size === 0 && limited === Boolean(prev?.limited)) return null;
-  const windows = (prev?.windows ?? []).filter((w) => !read.has(windowKey(w)));
-  windows.push(...read.values());
+  const windows = keptWindows(prev, [...read.values()], now);
   return {
     windows: windows.slice(-PLAN_USAGE_LIMITS.windows),
     ...(limited ? { limited: true } : {}),
@@ -118,6 +124,22 @@ export function withRateLimit(prev: PlanUsage | undefined, info: unknown, now = 
     at: iso(now),
   };
 }
+
+/**
+ * A turn's reading over what was known: `read` replaces its windows, and a window it didn't name keeps the time it
+ * was read (a week the provider restarted early must look old, not fresh).
+ */
+function keptWindows(prev: PlanUsage | undefined, read: PlanWindow[], now: number): PlanWindow[] {
+  const named = new Set(read.map(windowKey));
+  const kept = (prev?.windows ?? [])
+    .filter((w) => !named.has(windowKey(w)))
+    .map((w) => (prev && !w.at && prev.at < iso(now) ? { ...w, at: prev.at } : w));
+  return [...kept, ...read];
+}
+
+/** When a reading was read, as of its oldest window (a turn that named only some windows leaves the others older); 0: none. */
+export const oldestRead = (u: PlanUsage | undefined) =>
+  Math.min(Date.parse(u?.at ?? "") || 0, ...(u?.windows ?? []).flatMap((w) => (w.at ? [Date.parse(w.at) || 0] : [])));
 
 const CLAUDE_WINDOWS: [string, Pick<PlanWindow, "kind" | "label">][] = [
   ["five_hour", { kind: "five_hour" }],
@@ -154,12 +176,63 @@ export function claudeUsage(response: unknown, now = Date.now()): PlanUsage | nu
 // ── Codex ────────────────────────────────────────────────────────────────────
 
 /**
+ * Codex's `rateLimits.credits` (0.172.0's `RateLimitSnapshot`). `hasCredits` or `unlimited`: OpenAI lets turns go on
+ * into them once a window is full, with nothing to turn on. A workspace's spend cap (`spendControlReached`, an
+ * `individualLimit` with nothing left, a `workspace_*` reached type) closes them whatever the balance. A full read
+ * with none has none; a turn's update is sparse, and what it doesn't say stays as it was (`prev`). A turn's update
+ * may close them but never opens them: its credits come from response headers that never carry the spend cap
+ * (`codex-api/src/rate_limits.rs`), so only a full read can say no cap is reached.
+ */
+function codexCredits(
+  limits: Record<string, unknown>,
+  source: PlanUsage["source"],
+  full: boolean,
+  prev: PlanCredits | undefined,
+): PlanCredits | undefined {
+  const said = isObj(limits.credits) ? limits.credits : null;
+  if (!said && source === "turn" && !prev) return undefined;
+  const kept = said || source === "probe" ? undefined : prev;
+  const reached = typeof limits.rateLimitReachedType === "string" ? limits.rateLimitReachedType : "";
+  const cap = isObj(limits.individualLimit) ? finite(limits.individualLimit.remainingPercent) : undefined;
+  const closed =
+    limits.spendControlReached === true || (cap !== undefined && cap <= 0) || reached.startsWith("workspace_");
+  const unlimited = said ? said.unlimited === true : kept?.unlimited === true;
+  const balance = said ? numeric(said.balance) : kept?.balance;
+  const opens = source === "probe" || prev?.left === true;
+  const left = !closed && (said ? opens && (unlimited || said.hasCredits === true) : kept?.left === true);
+  const ended =
+    !left &&
+    (reached.endsWith("_credits_depleted") || (!closed && full && (prev?.left === true || prev?.ended === true)));
+  return {
+    left,
+    ...(unlimited ? { unlimited: true as const } : {}),
+    ...(balance !== undefined && balance >= 0 ? { balance } : {}),
+    ...(ended ? { ended: true as const } : {}),
+  };
+}
+
+/** The bucket `account/rateLimits/read`'s single-bucket `rateLimits` mirrors: the plan's own limits. */
+const CODEX_PLAN_LIMIT = "codex";
+
+/**
  * Codex's `rateLimits` (`account/rateLimits/read`, `account/rateLimits/updated`):
  * `primary` and `secondary` windows, told apart by their length (300 minutes,
- * 10080), else primary is the 5 hours and secondary the week.
+ * 10080), else primary is the 5 hours and secondary the week; and the plan's
+ * credits (`codexCredits`, over the last reading's, `prev`). A turn's update is
+ * sparse and per bucket (`limitId`, Codex 0.169's `AccountRateLimitsUpdatedNotification`):
+ * one of another bucket (a model with limits of its own) says nothing of the
+ * plan's windows, and a window the update leaves out keeps its last reading.
  */
-export function codexUsage(rateLimits: unknown, source: PlanUsage["source"], now = Date.now()): PlanUsage | null {
+export function codexUsage(
+  rateLimits: unknown,
+  source: PlanUsage["source"],
+  now = Date.now(),
+  prev?: PlanUsage,
+): PlanUsage | null {
   if (!isObj(rateLimits)) return null;
+  // ponytail: another bucket's windows are dropped; show them as their model's own once people ask for them.
+  const otherBucket = typeof rateLimits.limitId === "string" && rateLimits.limitId !== CODEX_PLAN_LIMIT;
+  if (otherBucket && source === "turn") return null;
   const windows: PlanWindow[] = [];
   const add = (w: unknown, fallback: PlanWindowKind) => {
     const used = isObj(w) ? finite(w.usedPercent) : undefined;
@@ -175,7 +248,10 @@ export function codexUsage(rateLimits: unknown, source: PlanUsage["source"], now
   };
   add(rateLimits.primary, "five_hour");
   add(rateLimits.secondary, "seven_day");
-  return snapshot(windows, source, now);
+  const usage = snapshot(source === "turn" && windows.length ? keptWindows(prev, windows, now) : windows, source, now);
+  const full = (usage?.windows ?? []).some((w) => w.usedPercent >= 100);
+  const credits = codexCredits(rateLimits, source, full, prev?.credits);
+  return usage && credits ? { ...usage, credits } : usage;
 }
 
 // ── Coding-plan keys ─────────────────────────────────────────────────────────
@@ -300,12 +376,17 @@ export interface UsageProbe {
   cwd: string;
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /**
+   * Written to a fourth pipe (descriptor 3) and closed: a token the CLI reads there at its start
+   * (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`), so neither its environment nor its arguments hold it.
+   */
+  fd3?: string;
 }
 
 /**
  * Runs a CLI that speaks JSON lines until `onLine` has its answer (or the CLI
- * ends, or the timeout): the answer, else null. Its process tree is killed at
- * the end either way.
+ * ends, or the timeout): the answer, else null. Its process tree is ended at
+ * the end either way (`endTree`: a refresh it started is saved first).
  */
 export function jsonLines<T>(
   p: UsageProbe,
@@ -320,7 +401,7 @@ export function jsonLines<T>(
       child = spawn(run.file, run.args, {
         cwd: p.cwd,
         env: run.env ? { ...p.env, ...run.env } : p.env,
-        stdio: ["pipe", "pipe", "ignore"],
+        stdio: p.fd3 === undefined ? ["pipe", "pipe", "ignore"] : ["pipe", "pipe", "ignore", "pipe"],
         windowsHide: true,
         // Its own process group: the kill reaches what it started (posix).
         detached: process.platform !== "win32",
@@ -335,7 +416,7 @@ export function jsonLines<T>(
       if (done) return;
       done = true;
       clearTimeout(timer);
-      killTree(child, "SIGKILL");
+      endTree(child);
       resolve(v);
     };
     const timer = setTimeout(() => finish(null), p.timeoutMs ?? USAGE_PROBE_TIMEOUT_MS);
@@ -348,6 +429,11 @@ export function jsonLines<T>(
       }
     };
     child.stdin?.on("error", () => {});
+    if (p.fd3 !== undefined) {
+      const pipe = child.stdio[3] as NodeJS.WritableStream | null | undefined;
+      pipe?.on("error", () => {});
+      pipe?.end(`${p.fd3}\n`);
+    }
     (child as unknown as EventEmitter).on("error", () => finish(null));
     if (!child.stdout) return finish(null);
     const lines = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY });
@@ -383,12 +469,18 @@ export const CLAUDE_PROBE_ARGS = [
   "--no-session-persistence",
 ];
 
-/** `get_usage` on a short-lived Claude Code (after `initialize`): the snapshot, or null. */
-export function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
+/** What `get_usage` on a short-lived Claude Code answered: its response, the CLI's words for a refusal, or null. */
+type ClaudeUsageAnswer = { ok: true; response: unknown } | { ok: false; error: string };
+
+function askClaudeUsage(p: UsageProbe): Promise<ClaudeUsageAnswer | null> {
   const request = (id: string, body: Record<string, unknown>) => ({
     type: "control_request",
     request_id: id,
     request: body,
+  });
+  const refusal = (r: Record<string, unknown>): ClaudeUsageAnswer => ({
+    ok: false,
+    error: typeof r.error === "string" ? r.error : "",
   });
   return jsonLines(
     p,
@@ -397,16 +489,63 @@ export function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
     (msg, send) => {
       const r = msg.type === "control_response" && isObj(msg.response) ? msg.response : null;
       if (r?.request_id === "init") {
-        if (r.subtype !== "success") return null;
+        if (r.subtype !== "success") return refusal(r);
         send(request("usage", { subtype: "get_usage", skip_behaviors: true }));
-      } else if (r?.request_id === "usage") return r.subtype === "success" ? claudeUsage(r.response) : null;
+      } else if (r?.request_id === "usage")
+        return r.subtype === "success" ? { ok: true, response: r.response } : refusal(r);
       return undefined;
     },
   );
 }
 
+/** `get_usage` on a short-lived Claude Code (after `initialize`): the snapshot, or null. */
+export async function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
+  const answer = await askClaudeUsage(p);
+  return answer?.ok ? claudeUsage(answer.response) : null;
+}
+
+/**
+ * Whether a Claude login still signs in now, after a turn was refused: `get_usage` reads the folder's sign-in as it is
+ * now and refreshes it first when it is due, as the CLI's next turn would. `ok`: the provider answered; else the CLI's
+ * words for why not (the caller tells a refusal from a passing failure), or null when no answer came at all.
+ */
+export async function checkClaudeSignIn(p: UsageProbe): Promise<{ ok: true } | { ok: false; error: string } | null> {
+  const answer = await askClaudeUsage(p);
+  return answer?.ok ? { ok: true } : answer;
+}
+
+/** A token check: the cheapest model, no tools, a one-word answer (Claude refuses it before any token when full). */
+export const CLAUDE_TOKEN_CHECK_ARGS = [
+  ...CLAUDE_PROBE_ARGS,
+  "--model",
+  "haiku",
+  "--tools",
+  "",
+  "--system-prompt",
+  "Reply with one word.",
+];
+
+/**
+ * A Claude setup token's plan, read the only way a token allows: one turn on the cheapest model, whose
+ * `rate_limit_event` (`withRateLimit`, from `prev`) says where each window stands and whether it refused. The reading,
+ * or null when it said nothing (the CLI failed, a network error).
+ */
+export function checkClaudeToken(p: UsageProbe, prev: PlanUsage | undefined): Promise<PlanUsage | null> {
+  let reading: PlanUsage | null = null;
+  return jsonLines(
+    p,
+    CLAUDE_TOKEN_CHECK_ARGS,
+    (send) =>
+      send({ type: "user", message: { role: "user", content: "ok" }, parent_tool_use_id: null, session_id: "" }),
+    (msg) => {
+      if (msg.type === "rate_limit_event") reading = withRateLimit(reading ?? prev, msg.rate_limit_info) ?? reading;
+      return msg.type === "result" ? reading : undefined;
+    },
+  );
+}
+
 /** `account/rateLimits/read` on a short-lived `codex app-server` (after `initialize`): the snapshot, or null. */
-export function probeCodexUsage(p: UsageProbe): Promise<PlanUsage | null> {
+export function probeCodexUsage(p: UsageProbe, prev?: PlanUsage): Promise<PlanUsage | null> {
   return jsonLines(
     p,
     ["app-server"],
@@ -417,7 +556,7 @@ export function probeCodexUsage(p: UsageProbe): Promise<PlanUsage | null> {
         send({ method: "initialized" });
         send({ id: 2, method: "account/rateLimits/read", params: {} });
       } else if (msg.id === 2) {
-        return isObj(msg.result) ? codexUsage(msg.result.rateLimits, "probe") : null;
+        return isObj(msg.result) ? codexUsage(msg.result.rateLimits, "probe", Date.now(), prev) : null;
       }
       return undefined;
     },
@@ -446,46 +585,85 @@ export function resetFromWords(text: string, now = Date.now()): string | undefin
   return ms > 0 ? iso(now + ms) : undefined;
 }
 
+/** A name without the panel's info glyphs (ⓘ), bullets and trailing punctuation. */
+const agyName = (s: string) => s.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, "");
+/** A limit line of Antigravity's report: which window, and what comes before its words (Argon's own name). */
+const agyLimit = (line: string) => {
+  const m = /five[- ]hour|weekly|seven[- ]day/i.exec(line);
+  if (!m) return null;
+  return {
+    which: /^five/i.test(m[0]) ? ("five_hour" as const) : ("seven_day" as const),
+    prefix: agyName(line.slice(0, m.index)),
+  };
+};
+
 /**
- * The Antigravity CLI's `/usage` report (ADR 0143), printed in print mode: per model group, its "Five Hour Limit
- * Remaining" and "Weekly Limit Remaining" as percentages left (antigravity.google/docs/models' View Usage panel, read
- * 2026-11-04), with when each refreshes where it says. The first group's (Gemini's) are the plan's windows; another
- * group's ("Claude and GPT models") come as `other` with its name.
- * ponytail: read from the docs' panel, not a real report; the probe drops what it can't read.
+ * The Antigravity CLI's `/usage` report (ADR 0143), printed in print mode: per model group ("Gemini Models", "Claude
+ * and GPT models", "Gemini 4 Argon"), its five-hour and weekly limits, with when each refreshes. Gemini's group
+ * ("Gemini Models", wherever the CLI lists it; else the first group) holds the plan's windows; every other group's
+ * come as `other` named `<group> · 5h|7d`: a model group's own quota, which binds only that group's models
+ * (`planBinding`), never the whole account (`planState`).
+ *
+ * Two shapes: the CLI's (1.5.6, read 2026-11-14), one tab-separated row per quota (`Gemini Models\tWeekly Limit
+ * Remaining\t98%\t2026-11-21T21:48:50Z`, the percent `disabled` where the plan has none, its reset an ISO time); and
+ * the docs' panel (antigravity.google/docs/models' View Usage panel), the group on a line of its own above its quotas
+ * (a group starts at any short line without a % that limit lines follow, whatever its words), a reset in words.
+ * Every percentage is what is left, whether or not the line says "Remaining" (Argon's "Weekly Limit\t99%"); only a
+ * line or a row that says "used" counts up. A reset at the epoch's zero time (a quota not started) is none.
  */
 export function antigravityUsage(text: string, source: PlanUsage["source"], now = Date.now()): PlanUsage | null {
   const lines = text
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the CLI's colors
     .replace(/\u001b\[[0-9;]*m/g, "")
-    .split("\n")
-    .map((l) => l.trim());
-  const windows: PlanWindow[] = [];
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const read: { where: string; which: "five_hour" | "seven_day"; used: number; at: string | undefined }[] = [];
   let group = "";
-  let first: string | undefined;
+  const add = (where: string, which: "five_hour" | "seven_day", used: number, at: string | undefined) =>
+    read.push({ where, which, used, at });
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    const which = /five[- ]hour/i.test(line) ? "five_hour" : /weekly|seven[- ]day/i.test(line) ? "seven_day" : null;
-    if (!which) {
-      if (/\bmodels?\b/i.test(line) && !/%/.test(line) && line.length <= 60) {
-        group = line.replace(/[:]+$/, "");
-      }
+    const cells = line.split("\t").map((c) => c.trim());
+    const row = cells.length >= 3 ? agyLimit(cells[1] ?? "") : null;
+    if (row) {
+      // The CLI's row: a quota that's `disabled` (no number) is no window.
+      const shown = /^(\d{1,3}(?:\.\d+)?)\s*%$/.exec(cells[2] ?? "");
+      const at = cells[3] ? resetIso(cells[3]) : undefined;
+      const used = /\bused\b/i.test(cells[1] ?? "");
+      if (shown?.[1]) add(cells[0] ?? "", row.which, used ? Number(shown[1]) : 100 - Number(shown[1]), at);
       continue;
     }
-    const near = `${line} ${lines[i + 1] ?? ""}`;
-    const left = /(\d{1,3}(?:\.\d+)?)\s*%/.exec(near);
-    if (!left?.[1]) continue;
-    const remaining = /remaining|left/i.test(line);
-    const used = remaining ? 100 - Number(left[1]) : Number(left[1]);
-    const at = resetFromWords(`${near} ${lines[i + 2] ?? ""}`, now);
-    first ??= group;
-    const other = group !== first && group;
-    windows.push({
-      ...(other
-        ? { kind: "other" as const, label: label(`${group} · ${which === "five_hour" ? "5h" : "7d"}`) }
+    // The docs' panel.
+    const limit = agyLimit(line);
+    if (!limit) {
+      const header = !/%|\b(?:resets?|refresh)/i.test(line) && line.length <= 60;
+      if (header && agyLimit(lines[i + 1] ?? "")) group = agyName(line);
+      continue;
+    }
+    if (limit.prefix) group = limit.prefix;
+    const j = /%/.test(line) ? i : i + 1;
+    const shown = lines[j] ?? "";
+    const pct = /(\d{1,3}(?:\.\d+)?)\s*%/.exec(shown);
+    if (!pct?.[1]) continue;
+    const used = /\bused\b/i.test(`${line} ${shown}`) ? Number(pct[1]) : 100 - Number(pct[1]);
+    const after = lines[j + 1] ?? "";
+    add(
+      group,
+      limit.which,
+      used,
+      resetFromWords(`${line} ${shown} ${agyLimit(after) || /%/.test(after) ? "" : after}`, now),
+    );
+  }
+  const plan = read.find((r) => /^gemini models?$/i.test(r.where))?.where ?? read[0]?.where;
+  const windows = read.map(
+    ({ where, which, used, at }): PlanWindow => ({
+      ...(where !== plan && where
+        ? { kind: "other" as const, label: label(`${where} · ${which === "five_hour" ? "5h" : "7d"}`) }
         : { kind: which }),
       usedPercent: percent(used),
       ...(at ? { resetsAt: at } : {}),
-    });
-  }
+    }),
+  );
   return snapshot(windows, source, now);
 }

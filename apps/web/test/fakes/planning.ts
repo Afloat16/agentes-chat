@@ -29,13 +29,14 @@ import type {
   Routine,
   RoutineHook,
   RoutineRun,
+  RoutineRunCall,
   RuleInfo,
   ScheduleParse,
   WebhookProvider,
   WebhookSetup,
 } from "@agenteschat/client";
-import { nextOccurrences } from "@agenteschat/ui";
-import { fromApiRule } from "@/lib/recurrence";
+import { nextOccurrences } from "@agenteschat/ui/recurrence";
+import { fromApiRule } from "../../src/lib/recurrence";
 import { clone, type MockContext, MockNotFoundError, minutesAgo, mockId, perOrg } from "./context";
 
 const DAY_LABEL = [
@@ -83,7 +84,14 @@ const webhookOf = (s: { webhooks: Map<WebhookProvider, WebhookSetup> }, provider
 };
 
 const hookOf = (s: { hooks: Map<string, RoutineHook> }, routineId: string) => {
-  const hook = s.hooks.get(routineId) ?? { url: hookUrl(), signed: false, methods: ["POST"], calls: [] };
+  const hook = s.hooks.get(routineId) ?? {
+    url: hookUrl(),
+    signed: false,
+    methods: ["POST"],
+    groupBy: null,
+    trusted: false,
+    calls: [],
+  };
   s.hooks.set(routineId, hook);
   return hook;
 };
@@ -104,6 +112,8 @@ const routineDefaults = (): Pick<
   | "lastRun"
   | "recentRuns"
   | "usage"
+  | "scriptsAllowed"
+  | "scriptable"
 > => ({
   access: "read",
   report: "when_new",
@@ -118,6 +128,9 @@ const routineDefaults = (): Pick<
   lastRun: null,
   recentRuns: [],
   usage: { runs: 0, tokens: 0, costNanoUsd: 0, billedTo: "api" },
+  // Habits off, as by default while they are tried out (ADR 0317); only a routine that fires most days has room for one.
+  scriptsAllowed: false,
+  scriptable: false,
 });
 
 /** A finished run of the new shape. */
@@ -181,6 +194,16 @@ export function nextCronRun(cron: string, from: Date): Date | null {
   return null;
 }
 
+/**
+ * When a schedule runs next after `from`, as the server reads it: by its rule, in the routine's own zone (as
+ * `describe-rule`'s next runs), else by its cron in the machine's zone.
+ */
+function nextScheduleRun(trigger: Routine["trigger"], from: Date): Date | null {
+  if (trigger.type !== "schedule") return null;
+  if (!trigger.rule) return nextCronRun(trigger.cron, from);
+  return nextOccurrences(fromApiRule(trigger.rule, localYmd(from)), new Date(from.getTime() + 1), 1)[0] ?? null;
+}
+
 export function startOfWeek(d: Date) {
   const day = (d.getDay() + 6) % 7; // Monday = 0
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - day);
@@ -194,6 +217,26 @@ const defaultColumns = (): IssueColumn[] =>
 const boardOrder = (cols: IssueColumn[]) =>
   [...cols].sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.position - b.position);
 
+/**
+ * A routine's script as the fake keeps it (ADR 0317): the code its agent wrote, for every routine that has one, and
+ * the reads it names. Code, so its words are English in the pictures too.
+ */
+export const FAKE_ROUTINE_SCRIPT = `export default async function ({ tools, state, report, silent }) {
+  const { issues } = (await tools.sentry_list_issues({ query: "is:unresolved age:-24h" })).json();
+  const seen = new Set(state.seen ?? []);
+  const fresh = issues.filter((issue) => !seen.has(issue.id));
+  state.seen = issues.map((issue) => issue.id);
+  if (fresh.length === 0) return silent(issues.length + " open, none new");
+  return report("New errors today:\\n" + fresh.map((issue) => "- " + issue.title).join("\\n"));
+}`;
+export const FAKE_ROUTINE_SCRIPT_TOOLS = ["sentry_list_issues"];
+
+/** Seed the Sentry routine once so edits in a story survive the next list, including a rename or a switch off. */
+export const fakeRoutineHabit = new WeakMap<
+  ApiClient["routines"],
+  Pick<Routine, "prompt" | "scriptsAllowed" | "script"> & { runs?: RoutineRun[] }
+>();
+
 interface Store {
   issues: Issue[];
   columns: IssueColumn[];
@@ -202,6 +245,8 @@ interface Store {
   activity: Map<string, IssueActivity[]>;
   routines: Routine[];
   runs: Map<string, RoutineRun[]>;
+  /** A webhook run's calls, by its id. */
+  runCalls: Map<string, RoutineRunCall[]>;
   /** Webhook routines' addresses and calls. */
   hooks: Map<string, RoutineHook>;
   /** GitHub's and Sentry's webhooks of the workspace. */
@@ -210,10 +255,12 @@ interface Store {
   proposals: CalendarProposal[];
 }
 
+type Planning = Pick<ApiClient, "issues" | "routines" | "calendar">;
+
 export function createMockPlanning(
   ctx: MockContext,
   record: (method: string, ...args: unknown[]) => void = () => {},
-): Pick<ApiClient, "issues" | "routines" | "calendar"> {
+): Planning {
   const me = async (): Promise<Actor> => ({ type: "person", id: (await ctx.lookup.me())?.user.id ?? "me" });
   const store = perOrg<Store>(async (orgId) => {
     const s: Store = {
@@ -223,6 +270,7 @@ export function createMockPlanning(
       activity: new Map(),
       routines: [],
       runs: new Map(),
+      runCalls: new Map(),
       hooks: new Map(),
       webhooks: new Map(),
       events: [],
@@ -256,7 +304,7 @@ export function createMockPlanning(
       boardRank: -n,
       description: "",
       priority: "normal",
-      assignee: null,
+      assignees: [],
       labels: [],
       dueDate: null,
       criteria: [],
@@ -271,17 +319,17 @@ export function createMockPlanning(
       ...over,
     });
     s.issues.push(
-      issue({ title: "Organizar o roadmap do trimestre", status: "done", assignee: agent(3) }),
+      issue({ title: "Organizar o roadmap do trimestre", status: "done", assignees: [agent(3)] }),
       issue({
         title: "Resumo semanal de erros do Sentry no #eng",
         status: "done",
-        assignee: agent(1),
+        assignees: [agent(1)],
         labels: ["ops"],
       }),
       issue({
         title: "Login devolve 401 depois do deploy das 9h",
         status: "in_review",
-        assignee: agent(0),
+        assignees: [agent(0)],
         priority: "high",
         labels: ["bug"],
         dueDate: day(0),
@@ -290,7 +338,7 @@ export function createMockPlanning(
       issue({
         title: "Timeout no agendamento em horários de pico",
         status: "in_progress",
-        assignee: agent(0),
+        assignees: [agent(0)],
         labels: ["bug"],
         dueDate: day(2),
         pullRequests: [{ number: 44, url: "https://github.com/acme/app/pull/44", openedBy: agent(0) }],
@@ -298,7 +346,7 @@ export function createMockPlanning(
           { id: mockId("crit"), text: "Responde em 2 s no pico", done: true, doneBy: agent(0) },
           { id: mockId("crit"), text: "Teste de carga", done: false },
         ],
-        // The agent is on it now (a live run): the board shows it under "Agentes trabalhando agora".
+        // The agent is on it now (a live run): its card on the board says so.
         work: {
           agentId: agent(0).id,
           runId: null,
@@ -307,19 +355,24 @@ export function createMockPlanning(
           steps: [{ tool: "update_issue", detail: "#129", at: minutesAgo(now, 2) }],
         },
       }),
-      issue({ title: "Revisar textos do onboarding", status: "in_progress", assignee: person(1), labels: ["produto"] }),
+      issue({
+        title: "Revisar textos do onboarding",
+        status: "in_progress",
+        assignees: [person(1)],
+        labels: ["produto"],
+      }),
       issue({
         title: "Confirmação do agendamento por WhatsApp",
         status: "todo",
         priority: "high",
-        assignee: person(1),
+        assignees: [person(1)],
         labels: ["produto", "agendamento"],
         dueDate: day(4),
         description:
-          "31 reviews da semana pedem confirmação por WhatsApp; 12 citam faltas de pacientes. Enviar uma mensagem 24 h antes da consulta com botões para confirmar ou remarcar.",
+          "31 reviews da semana pedem confirmação por WhatsApp e 12 citam faltas de pacientes. Enviar uma mensagem 24 h antes da consulta com botões para confirmar ou remarcar.",
         criteria: [
           "Mensagem enviada 24 h antes da consulta, no fuso da clínica",
-          "Botões “Confirmar” e “Remarcar”; a resposta atualiza a agenda",
+          "Botões “Confirmar” e “Remarcar”, e a resposta atualiza a agenda",
           "Paciente sem WhatsApp recebe SMS",
           "Relatório semanal de faltas no Drive",
         ].map((text) => ({ id: mockId("crit"), text, done: false })),
@@ -330,7 +383,7 @@ export function createMockPlanning(
       issue({
         title: "Tabela de concorrentes atualizada",
         status: "todo",
-        assignee: agent(2),
+        assignees: [agent(2)],
         labels: ["pesquisa"],
         dueDate: day(10),
       }),
@@ -358,8 +411,7 @@ export function createMockPlanning(
         ...over,
       };
       if (!r.active) r.state = "paused";
-      if (r.active && r.trigger.type === "schedule")
-        r.nextRunAt = nextCronRun(r.trigger.cron, now)?.toISOString() ?? null;
+      if (r.active) r.nextRunAt = nextScheduleRun(r.trigger, now)?.toISOString() ?? null;
       return r;
     };
     const sched = (phrase: string) => {
@@ -383,10 +435,14 @@ export function createMockPlanning(
       trigger: sched("toda segunda às 9h"),
       ownActions: ["SLACK_SEND_MESSAGE"],
     });
+    const { runs: habitRuns, ...habit } = fakeRoutineHabit.get(api.routines) ?? {};
     const errors = routine({
       name: "Erros do Sentry do dia",
       agentId: agent(1).id,
       trigger: sched("dias úteis às 18h"),
+      // Every weekday: a habit fits it.
+      scriptable: true,
+      ...habit,
     });
     const pr = routine({
       name: "Revisar PR aberto",
@@ -408,7 +464,7 @@ export function createMockPlanning(
       run(21 * 1440, "", "failed", "budget_exceeded"),
       run(28 * 1440, "Resumo postado no canal"),
     ]);
-    s.runs.set(errors.id, [run(1440, "Abriu 1 issue")]);
+    s.runs.set(errors.id, habitRuns ? clone(habitRuns) : [run(1440, "Abriu 1 issue")]);
     s.runs.set(pr.id, [run(180, "Revisou o PR #42")]);
     s.runs.set(monthly.id, [run(13 * 1440, "Relatório no Drive")]);
     for (const r of s.routines) {
@@ -509,7 +565,7 @@ export function createMockPlanning(
     return r;
   };
 
-  return {
+  const api: Planning = {
     issues: {
       list: async (orgId, filters = {}) => {
         const q = filters.q?.trim().toLowerCase();
@@ -540,7 +596,7 @@ export function createMockPlanning(
           boardRank: -ctx.now().getTime(),
           priority: input.priority ?? "normal",
           project: s.projects.find((p) => p.id === input.projectId) ?? null,
-          assignee: input.assignee ?? null,
+          assignees: input.assignees ?? [],
           labels: input.labels ?? [],
           dueDate: input.dueDate ?? null,
           criteria: (input.criteria ?? []).map((text) => ({ id: mockId("crit"), text, done: false })),
@@ -569,9 +625,27 @@ export function createMockPlanning(
         const i = await findIssue(orgId, id);
         const author = await me();
         const s = await columnsOf(orgId);
-        const { columnId, criteria, projectId, ...rest } = patch;
-        let change: Omit<IssuePatch, "columnId" | "criteria" | "projectId"> = rest;
+        const { columnId, criteria, projectId, removeFiles, afterIssueId, ...rest } = patch;
+        let change: Omit<IssuePatch, "columnId" | "criteria" | "projectId" | "removeFiles" | "afterIssueId"> = rest;
         if (projectId !== undefined) i.project = (await store(orgId)).projects.find((p) => p.id === projectId) ?? null;
+        // "Depois de": the server names the task it waits on.
+        if (afterIssueId !== undefined) {
+          const a = afterIssueId ? (await store(orgId)).issues.find((x) => x.id === afterIssueId) : undefined;
+          i.after = a ? { id: a.id, number: a.number, title: a.title, status: a.status } : null;
+        }
+        // As the server does: off the task's attachments, still in the Drive.
+        const taken = i.artifacts.filter((f) => removeFiles?.includes(f.id));
+        if (taken.length) {
+          i.artifacts = i.artifacts.filter((f) => !taken.includes(f));
+          await log(orgId, i, {
+            kind: "event",
+            author,
+            event: "artifact_unlinked",
+            text: "removeu um arquivo",
+            textCode: "files_removed",
+            textParams: { names: taken.map((f) => f.title).join(", ") },
+          });
+        }
         // The whole list, as the backend takes it: an id keeps that criterion (and its check), none is a new one.
         if (criteria) {
           const list = criteria.filter((c) => c.text.trim());
@@ -616,6 +690,29 @@ export function createMockPlanning(
             text: `mudou o status para ${words[change.status]}`,
           });
         }
+        // As the server does: an event for each one put on the task or taken off it, none for a new order.
+        if (change.assignees) {
+          const same = (a: Actor, b: Actor) => a.type === b.type && a.id === b.id;
+          const next = change.assignees;
+          for (const assignee of next.filter((a) => !i.assignees.some((b) => same(a, b))))
+            await log(orgId, i, {
+              kind: "event",
+              author,
+              event: "assigned",
+              text: "assigned the issue",
+              textCode: "assigned",
+              assignee,
+            });
+          for (const assignee of i.assignees.filter((a) => !next.some((b) => same(a, b))))
+            await log(orgId, i, {
+              kind: "event",
+              author,
+              event: "assigned",
+              text: "removed an assignee",
+              textCode: "unassigned",
+              assignee,
+            });
+        }
         Object.assign(i, change, { updatedAt: ctx.now().toISOString() });
         return clone(i);
       },
@@ -658,7 +755,11 @@ export function createMockPlanning(
       },
       askAgent: async (orgId, id, agentId) => {
         const i = await findIssue(orgId, id);
-        i.assignee = { type: "agent", id: agentId };
+        // As the server does: the agent asked comes first among who has the task, the others stay.
+        i.assignees = [
+          { type: "agent", id: agentId },
+          ...i.assignees.filter((a) => !(a.type === "agent" && a.id === agentId)),
+        ];
         if (i.status !== "in_progress") {
           i.status = "in_progress";
           i.columnId = (await columnsOf(orgId)).columns.find((c) => c.stage === "in_progress")?.id ?? null;
@@ -795,7 +896,6 @@ export function createMockPlanning(
     },
     routines: {
       list: async (orgId) => clone((await store(orgId)).routines),
-      parseSchedule: async (_orgId, phrase, timezone) => parseSchedulePhrase(phrase, timezone),
       parseRule: async (_orgId, phrase, timezone = "America/Sao_Paulo") => {
         const rule = PHRASES[phrase.trim().toLowerCase()];
         if (!rule) return { ok: false, error: UNREADABLE };
@@ -815,7 +915,14 @@ export function createMockPlanning(
             description: input.trigger.at,
           };
         else if (input.trigger.type === "webhook")
-          trigger = { type: "webhook", url: null, signed: false, methods: input.trigger.methods ?? ["POST"] };
+          trigger = {
+            type: "webhook",
+            url: null,
+            signed: false,
+            methods: input.trigger.methods ?? ["POST"],
+            groupBy: input.trigger.groupBy ?? null,
+            trusted: input.trigger.trusted ?? false,
+          };
         else if (input.trigger.type === "connector") trigger = { ...input.trigger, status: "active", lastError: null };
         else trigger = input.trigger;
         const agents = await ctx.lookup.agents(orgId);
@@ -833,7 +940,7 @@ export function createMockPlanning(
           target: input.target,
           trigger,
           active: true,
-          nextRunAt: trigger.type === "schedule" ? (nextCronRun(trigger.cron, ctx.now())?.toISOString() ?? null) : null,
+          nextRunAt: nextScheduleRun(trigger, ctx.now())?.toISOString() ?? null,
           createdAt: ctx.now().toISOString(),
           access: "act",
           report: input.report ?? "when_new",
@@ -850,6 +957,11 @@ export function createMockPlanning(
         if (patch.target !== undefined) r.target = patch.target;
         if (patch.report !== undefined) r.report = patch.report;
         if (patch.ownActions !== undefined) r.ownActions = patch.ownActions;
+        if (patch.scriptsAllowed !== undefined) {
+          r.scriptsAllowed = patch.scriptsAllowed;
+          // Off, its habit stops at once and is shown no more: the switch says it (ADR 0317).
+          if (!patch.scriptsAllowed) r.script = null;
+        }
         if (patch.active !== undefined) setActive(r, patch.active);
         if (patch.trigger?.type === "schedule") r.trigger = scheduleOf(patch.trigger);
         else if (patch.trigger?.type === "once")
@@ -862,14 +974,20 @@ export function createMockPlanning(
         else if (patch.trigger?.type === "webhook") {
           const hook = hookOf(await store(orgId), id);
           if (patch.trigger.methods) hook.methods = patch.trigger.methods;
-          r.trigger = { type: "webhook", url: hook.url, signed: false, methods: hook.methods };
+          if (patch.trigger.groupBy !== undefined) hook.groupBy = patch.trigger.groupBy?.trim() || null;
+          if (patch.trigger.trusted !== undefined) hook.trusted = patch.trigger.trusted;
+          r.trigger = {
+            type: "webhook",
+            url: hook.url,
+            signed: false,
+            methods: hook.methods,
+            groupBy: hook.groupBy,
+            trusted: hook.trusted,
+          };
         } else if (patch.trigger?.type === "connector")
           r.trigger = { ...patch.trigger, status: "active", lastError: null };
         else if (patch.trigger) r.trigger = patch.trigger;
-        r.nextRunAt =
-          r.active && r.trigger.type === "schedule"
-            ? (nextCronRun(r.trigger.cron, ctx.now())?.toISOString() ?? null)
-            : null;
+        r.nextRunAt = (r.active && nextScheduleRun(r.trigger, ctx.now())?.toISOString()) || null;
         return clone(r);
       },
       remove: async (orgId, id) => {
@@ -899,10 +1017,7 @@ export function createMockPlanning(
         record("routines.setActive", id, active);
         const r = await findRoutine(orgId, id);
         setActive(r, active);
-        r.nextRunAt =
-          active && r.trigger.type === "schedule"
-            ? (nextCronRun(r.trigger.cron, ctx.now())?.toISOString() ?? null)
-            : null;
+        r.nextRunAt = (active && nextScheduleRun(r.trigger, ctx.now())?.toISOString()) || null;
         return clone(r);
       },
       runNow: async (orgId, id) => {
@@ -942,6 +1057,25 @@ export function createMockPlanning(
         await findRoutine(orgId, id);
         return clone((await store(orgId)).runs.get(id) ?? []);
       },
+      script: async (orgId, id) => {
+        const r = await findRoutine(orgId, id);
+        return r.script ? clone({ ...r.script, code: FAKE_ROUTINE_SCRIPT, tools: FAKE_ROUTINE_SCRIPT_TOOLS }) : null;
+      },
+      undoScript: async (orgId, id) => {
+        record("routines.undoScript", id);
+        const r = await findRoutine(orgId, id);
+        if (r.script && r.script.status !== "retired")
+          r.script = {
+            ...r.script,
+            status: "retired",
+            retired: { reason: "undone", at: ctx.now().toISOString(), byUserId: (await me()).id },
+          };
+        return clone(r);
+      },
+      runCalls: async (orgId, id, runId) => {
+        await findRoutine(orgId, id);
+        return clone((await store(orgId)).runCalls.get(runId) ?? []);
+      },
       hook: async (orgId, id) => clone(hookOf(await store(orgId), id)),
       newHookAddress: async (orgId, id) => {
         record("routines.newHookAddress", id);
@@ -949,11 +1083,11 @@ export function createMockPlanning(
         hook.url = hookUrl();
         return clone(hook);
       },
-      newHookSecret: async (orgId, id) => {
-        record("routines.newHookSecret", id);
+      newHookSecret: async (orgId, id, pasted) => {
+        record("routines.newHookSecret", pasted === undefined ? id : `${id} pasted`);
         const hook = hookOf(await store(orgId), id);
         hook.signed = true;
-        return { secret: mockId("secret"), hook: clone(hook) };
+        return { secret: pasted ?? mockId("secret"), hook: clone(hook) };
       },
       removeHookSecret: async (orgId, id) => {
         record("routines.removeHookSecret", id);
@@ -1007,7 +1141,7 @@ export function createMockPlanning(
         const routines: Awaited<ReturnType<ApiClient["calendar"]["range"]>>["routines"] = [];
         for (const r of s.routines) {
           if (!r.active || r.trigger.type !== "schedule") continue;
-          let next = nextCronRun(r.trigger.cron, new Date(a.getTime() - 60_000));
+          let next = nextScheduleRun(r.trigger, new Date(a.getTime() - 60_000));
           while (next && next < b) {
             routines.push({
               routineId: r.id,
@@ -1016,7 +1150,7 @@ export function createMockPlanning(
               at: next.toISOString(),
               target: r.target,
             });
-            next = nextCronRun(r.trigger.cron, next);
+            next = nextScheduleRun(r.trigger, next);
           }
         }
         const day = (d: string) => new Date(`${d}T12:00:00`);
@@ -1037,7 +1171,7 @@ export function createMockPlanning(
               number: i.number,
               title: i.title,
               date: i.dueDate as string,
-              assignee: i.assignee,
+              assignees: i.assignees,
             })),
           proposals: s.proposals.filter((p) => inRange(p.start)),
         });
@@ -1180,6 +1314,7 @@ export function createMockPlanning(
       },
     },
   };
+  return api;
 }
 
 /** A schedule trigger from a phrase (looked up in the table) or a rule. */

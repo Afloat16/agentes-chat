@@ -1,13 +1,14 @@
 import { type Message, usePinMessage } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { can } from "@agenteschat/client/lib/permissions";
-import { voiceOf } from "@agenteschat/client/lib/voice";
-import { Button, EmojiPickerPopover, Menu } from "@agenteschat/ui";
+import { listedText } from "@agenteschat/client/lib/voice";
+import { Button, EmojiPickerPopover, MessageBarTime, MoreMenu } from "@agenteschat/ui";
 import { chartBlocksOf, chartBlockToWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChannelActions } from "@/components/channel-actions";
 import { MenuEntries } from "@/components/DesktopMenus";
+import { ResolveButton } from "@/components/live/media/ResolveBits";
 import { useOrg } from "@/components/org-context";
 import { PinToDashboard } from "@/components/widgets/PinToDashboard";
 import {
@@ -18,9 +19,11 @@ import {
   selectedTextAt,
   tidy,
 } from "@/lib/context-menu";
+import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 import { CorrectionDialog } from "./MessageFeedback";
-import { DOWN, ReactButton, reactionOf, useEmojiLabels, useMessageReactions } from "./Reactions";
+import { selectionSource } from "./QuoteSelection";
+import { DOWN, type MessageReactionState, ReactButton, reactionOf } from "./Reactions";
 import { SaveToWikiDialog } from "./SaveToWiki";
 
 /** A message's address (`messagePath`): its conversation, or a reply's thread, with `?m=` (it scrolls to it). */
@@ -30,22 +33,20 @@ export const messageLink = (
   m: Pick<Message, "id" | "channelId"> & { threadId?: string | null },
 ) => `${origin}${messagePath(orgId, m)}`;
 
+type MessageEntries = (() => MenuEntry[]) | null;
+
 /** "…" on any message: the same list as its right click (`useMessageMenu`'s `more`). */
-export function MessageMoreMenu({ entries }: { entries: MenuEntry[] }) {
+export function MessageMoreMenu({ entries }: { entries: MessageEntries }) {
   const { t } = useTranslation();
-  if (!entries.length) return null;
+  if (!entries) return null;
   return (
-    <Menu
-      align="end"
-      label={t("channel.more")}
-      trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={t("channel.more")} />}
-    >
+    <MoreMenu label={t("channel.more")}>
       <MenuEntries entries={entries} />
-    </Menu>
+    </MoreMenu>
   );
 }
 
-/** "Responder" on the hover bar: the message's thread in the panel (a thread view: the composer). */
+/** The default reply action. Work offers a separate, deliberate thread action in the menu. */
 export function ReplyButton({ message }: { message: Message }) {
   const { t } = useTranslation();
   const actions = useChannelActions();
@@ -67,18 +68,21 @@ export function ReplyButton({ message }: { message: Message }) {
 export function PersonMessageActions({
   message,
   authorName,
+  reactions,
   more,
 }: {
   message: Message;
   authorName: string;
-  more: MenuEntry[];
+  reactions: MessageReactionState;
+  more: MessageEntries;
 }) {
   const { t } = useTranslation();
-  const reactions = useMessageReactions(message.id, message.reactions);
   return (
     <div className="ac-msg__actions" role="toolbar" aria-label={t("channel.actions", { name: authorName })}>
-      <ReactButton onPick={(emoji) => reactions.toggle(reactionOf(emoji))} />
+      <MessageBarTime />
+      <ReactButton reactions={reactions} />
       <ReplyButton message={message} />
+      <ResolveButton message={message} />
       <MessageMoreMenu entries={more} />
     </div>
   );
@@ -87,7 +91,7 @@ export function PersonMessageActions({
 /**
  * A message's menu (lib/context-menu.ts), one list for its right click and its "…" (`more`): reactions with every
  * emoji, Responder, Copiar texto, Copiar link, Fixar mensagem, Salvar na wiki. With text selected in it, the
- * selection's own menu (Copiar, Responder; Salvar na wiki saves the selection). `touch` is the same menu for a tap on
+ * selection's own menu (Copiar, Citar, Responder; Salvar na wiki saves the selection). `touch` is the same menu for a long press on
  * touch, where it stands in for the bar, so an agent's reply (`feedback`) also has the bar's Não ajudou and Corrigir
  * resposta. `dialog` goes with the message. Fixar needs `post` (the server's rule) and a conversation that isn't
  * read only.
@@ -95,23 +99,33 @@ export function PersonMessageActions({
 export function useMessageMenu(
   message: Message,
   channelName: string,
-  options: { feedback?: boolean; agentName?: string; readOnly?: boolean } = {},
+  options: {
+    reactions: MessageReactionState;
+    feedback?: boolean;
+    agentName?: string;
+    readOnly?: boolean;
+    replyInThread?: boolean;
+  },
 ) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const actions = useChannelActions();
-  const reactions = useMessageReactions(message.id, message.reactions, { feedback: options.feedback });
+  const { reactions } = options;
   // What Salvar na wiki saves: the selection when it was asked, else the whole message.
   const [saving, setSaving] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [picking, setPicking] = useState(false);
-  const labels = useEmojiLabels();
   const pin = usePinMessage(org.id);
   // An agent's chart can go on a board as a widget (ADR 0135): the first one the message has that reads as one.
+  // Fast guard: skip markdown fence scanning on the ~99% of messages that contain no fenced code block.
   const chart = useMemo(
     () =>
-      message.author.type === "agent" && message.author.id && !message.local && !options.readOnly
+      message.author.type === "agent" &&
+      message.author.id &&
+      !message.local &&
+      !options.readOnly &&
+      message.body.includes("```")
         ? (chartBlocksOf(message.body).find((b) => chartBlockToWidgetSpec(b) !== null) ?? null)
         : null,
     [message.author.type, message.author.id, message.local, message.body, options.readOnly],
@@ -137,15 +151,21 @@ export function useMessageMenu(
           },
         ]
       : [];
+    if (options.replyInThread && actions?.reply && actions.openThread)
+      reply.push({
+        kind: "item",
+        id: "reply-in-thread",
+        label: t("threads.view.composer"),
+        icon: "reply",
+        run: () => actions.reply?.(message, "thread"),
+      });
     const copyLink: MenuEntry = {
       kind: "item",
       id: "copy-link",
       label: t("messageRefs.copy"),
       icon: "link",
       run: () =>
-        void copyText(messageLink(window.location.origin, org.id, message), () =>
-          toast.show(t("contextMenu.linkCopied")),
-        ),
+        void copyText(messageLink(publicOrigin(), org.id, message), () => toast.show(t("contextMenu.linkCopied"))),
     };
     const wiki = (text: string): MenuEntry => ({
       kind: "item",
@@ -155,10 +175,31 @@ export function useMessageMenu(
       run: () => setSaving(text),
     });
     if (selected) {
-      return [copy(selected, "copy", t("contextMenu.copy")), ...reply, { kind: "separator" }, copyLink, wiki(selected)];
+      // "Citar": the selected words into the composer, as a quote (the Q key does the same).
+      const source = selectionSource(message.id);
+      const quote: MenuEntry[] = actions?.quote
+        ? [
+            {
+              kind: "item",
+              id: "quote",
+              label: t("contextMenu.quote"),
+              icon: "quote",
+              run: () => actions.quote?.(selected, source),
+            },
+          ]
+        : [];
+      return [
+        copy(selected, "copy", t("contextMenu.copy")),
+        ...quote,
+        ...reply,
+        { kind: "separator" },
+        copyLink,
+        wiki(selected),
+      ];
     }
-    // A file with no words has no text to copy or save.
-    const words = message.body.trim() !== "" && !voiceOf(message.meta);
+    // A file with no words has no text to copy or save; a voice message only what was typed beside it.
+    const text = listedText(message.body, message.meta);
+    const words = text.trim() !== "";
     const pinned = Boolean(message.pinned);
     const pinEntry: MenuEntry | null =
       options.readOnly || !can(org, "post")
@@ -196,7 +237,7 @@ export function useMessageMenu(
           ] satisfies MenuEntry[])
         : []),
       { kind: "separator" },
-      ...(words ? [copy(message.body, "copy-text", t("contextMenu.copyText"))] : []),
+      ...(words ? [copy(text, "copy-text", t("contextMenu.copyText"))] : []),
       copyLink,
       { kind: "separator" },
       ...(pinEntry ? [pinEntry] : []),
@@ -211,12 +252,14 @@ export function useMessageMenu(
             },
           ] satisfies MenuEntry[])
         : []),
-      ...(words ? [wiki(message.body)] : []),
+      ...(words ? [wiki(text)] : []),
     ];
   };
   const onContextMenu = contextMenuHandler((e) => entries(selectedTextAt(e.target)));
-  const touch = tidy(entries("", true));
-  const more = tidy(entries(""));
+  // Every posted message has reactions and a link. Only local drafts have no menu. Leave translation,
+  // extracting the copyable text and allocating actions to the one open menu.
+  const more = message.local ? null : () => tidy(entries(""));
+  const touch = more && options.feedback ? () => tidy(entries("", true)) : more;
   const dialog = (
     <>
       {saving !== null && (
@@ -249,7 +292,7 @@ export function useMessageMenu(
         <EmojiPickerPopover
           open
           onOpenChange={setPicking}
-          labels={labels}
+          labels={reactions.labels}
           onPick={(emoji) => reactions.toggle(reactionOf(emoji))}
           side="bottom"
           align="end"

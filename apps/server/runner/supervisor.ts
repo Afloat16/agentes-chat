@@ -1,19 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
-import {
-  chmodSync,
-  chownSync,
-  closeSync,
-  constants,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  renameSync,
-  rmdirSync,
-  unlinkSync,
-} from "node:fs";
+import { chmodSync, chownSync, lstatSync, mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -40,15 +27,17 @@ import {
   type ToolNotice,
   type TurnContext,
 } from "@agenteschat/adapters/machine-protocol";
+import { saysDiskFull } from "@agenteschat/adapters/redact";
 import type { AccountGrant } from "./accounts";
 import { type AgentUser, keepContainers, readAgentUsers, rootlessContainers, systemLauncher } from "./agent-users";
+import type { IdleCli } from "./brain-route";
 import { type BindPolicyOptions, ensureBrowserBindPolicy } from "./browser-bind-policy";
 import type { BrowserViews } from "./browser-views";
 import { backoffDelay } from "./connection";
 import type { DelegatedBridge } from "./delegated-tools";
 import { DESKTOP_USE_OPS } from "./desktop";
 import { SHOW_MS } from "./desktop-browser";
-import { errnoCode, NetworkChangingError, RunnerError, toMachineError } from "./errors";
+import { NetworkChangingError, RunnerError, toMachineError } from "./errors";
 import { localCloneSlot } from "./git";
 import type { RequestScope } from "./handlers";
 import { readJson, writeJson } from "./json-file";
@@ -57,14 +46,7 @@ import { type NetworkConfig, networkConfig, networkKey } from "./network-state";
 import { PULL_TIMEOUT_MS } from "./pull";
 import { type FetchLike, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
 import type { ScopeKind } from "./scope-gate";
-import {
-  type ActivatedSecret,
-  activatedSecret,
-  dropStoredSiteSecrets,
-  handedSiteSecret,
-  handleSecret,
-  handOffSiteSecret,
-} from "./secrets";
+import { type ActivatedSecret, activatedSecret, handedSiteSecret, handleSecret, handOffSiteSecret } from "./secrets";
 import { agentCategorySlice, agentSlice, scopeOomPolicy } from "./service";
 import type { RelayCount } from "./streams";
 import type { HostedExit } from "./tasks";
@@ -87,7 +69,10 @@ import type { HostedExit } from "./tasks";
  *
  * Worker sessions follow the server's: when the socket drops, theirs end too
  * (what they ran is aborted, as in a single runner) and they say hello again,
- * to be welcomed once the server is back.
+ * to be welcomed once the server is back. A brain turn is the exception, as in a
+ * single runner (`HELD_TURN_PROTOCOL`): the worker keeps it running, and its
+ * next welcomed session is asked to take it back, so the server's reattach finds
+ * the turn still going here.
  */
 
 /**
@@ -98,6 +83,8 @@ import type { HostedExit } from "./tasks";
 export const WORKER_TASKS_FILE = "worker-tasks.json";
 /** How long a worker may take to say hello once started. */
 const WORKER_START_TIMEOUT_MS = 20_000;
+/** How long a crashed worker's last stderr lines get to arrive after its exit. */
+const CRASH_WORDS_WAIT_MS = 200;
 /** A worker that ran this long before it stopped starts again without a wait. */
 const WORKER_STABLE_MS = 60_000;
 /** Pings keep each worker's session alive; well inside its watchdog (two heartbeats). */
@@ -158,11 +145,25 @@ const busctl = (args: string[]) =>
 /** What a worker must know about its computer, sent after each hello and when it changes. */
 export interface WorkerState {
   privateNetwork?: boolean;
+  /** ADR 0237: the computer's loopback proxy its agents use now (`setEgressProxy`); null or absent: none. */
+  egressProxy?: { port: number; direct: string[]; only?: boolean } | null;
   /** The server's host: an agent's commit email without one in its checkout is `<handle>@agents.<host>`. */
   commitHost?: string;
   access: RunnerAccess;
   paused: RunnerPause;
-  limits: { maxConcurrentTasks: number; taskMaxSeconds: number; brainIdleMinutes: number; brainMaxProcesses: number };
+  limits: {
+    maxConcurrentTasks: number;
+    taskMaxSeconds: number;
+    brainIdleMinutes: number;
+    brainMaxProcesses: number;
+    /** Codex app-servers' own (`CODEX_DEFAULT_LIMITS`); absent: the brains'. */
+    codexIdleMinutes?: number;
+    codexMaxProcesses?: number;
+    /** The owner's Push harder (`RunnerConfig.pushHarder`). */
+    pushHarder?: boolean;
+    /** Tasks start on the machine's room (`DaemonOptions.taskRoom`); absent: on the count. */
+    onRoom?: boolean;
+  };
   /** People watching or controlling its agent's desktop (root's): its Chrome there isn't idle meanwhile. */
   desktopViewers?: number;
   /** Its agent holds its browser (`keep_running`, ADR 0176): it isn't closed as idle meanwhile. */
@@ -171,6 +172,8 @@ export interface WorkerState {
   account?: string | null;
   /** The other accounts it thinks with (the right hand on people's own plans): kept too. */
   accounts?: string[];
+  /** The language of its agent's person (`MachineAgent.locale`), for the pages people see in its browser. */
+  locale?: string;
 }
 
 /** The agent's desktop as its worker uses it (desktop use, its Chrome): where it runs, never its VNC passwords. */
@@ -182,10 +185,10 @@ export type WorkerDesktopUse = "desktop" | "browser";
 /** Browser requests that may start the agent's Chrome, whose answers say what they waited on (protocol 27). */
 const BROWSER_SETUP_OPS: ReadonlySet<string> = new Set(["browser.act", "browser.batch", "browser.warm"]);
 
-/** The account a request's CLI signs in with: a turn's or route's, or a Claude Code or Codex task's (protocol 31). */
+/** The account a request's CLI signs in with: a turn's, route's or warm start's, or a Claude Code or Codex task's (protocol 31). */
 export function accountOf(req: MachineRequest): { kind: AccountKind; account: string } | null {
   const cli =
-    req.op === "brain.turn" || req.op === "brain.route"
+    req.op === "brain.turn" || req.op === "brain.route" || req.op === "brain.warm"
       ? req.kind
       : req.op === "task.start" && (req.executor === "claude" || req.executor === "codex")
         ? req.executor
@@ -193,7 +196,12 @@ export function accountOf(req: MachineRequest): { kind: AccountKind; account: st
   if (cli === null || !("account" in req) || typeof req.account !== "string" || !req.account) return null;
   return {
     kind:
-      cli === "codex" || cli === "cursor" || cli === "opencode" || cli === "grok" || cli === "antigravity"
+      cli === "codex" ||
+      cli === "cursor" ||
+      cli === "opencode" ||
+      cli === "grok" ||
+      cli === "antigravity" ||
+      cli === "devin"
         ? cli
         : "claude_code",
     account: req.account,
@@ -206,13 +214,18 @@ function desktopUseOf(req: MachineRequest): WorkerDesktopUse | null {
   return BROWSER_SETUP_OPS.has(req.op) && "desktop" in req && req.desktop === true ? "browser" : null;
 }
 
+/** Which worker's idle CLI closes first: a Claude Code, then a Codex app-server, the waiting session's own last. */
+const reclaimRank = (idle: IdleCli) => (idle.spare ? 2 : idle.codex ? 1 : 0);
+
 /** The link's own frames, besides the machine protocol's. */
 /** A worker's answer to `brain.reclaim`. */
 export interface BrainReclaimed {
   closed: boolean;
-  idle?: { since: number; spare: boolean };
+  idle?: IdleCli;
   /** A peek: `spare` has an open CLI. */
   warm?: boolean;
+  /** A browser peek: when the agent's browser `BrowserManager.reclaimIdle` would close was last used. */
+  browserIdle?: number;
 }
 
 export type WorkerLinkFrame =
@@ -248,10 +261,11 @@ export type WorkerLinkFrame =
   /** From the worker: its agent's Chrome is in use on the agent's desktop (`BROWSER_LEASE_MS`). */
   | { type: "browser.desktop" }
   /**
-   * To the worker: close its least recently used idle brain CLI (`BrainManager.reclaimIdle`), `spare` last; with
-   * `peek`, only say which it would (`idleCandidate`).
+   * To the worker: close its least recently used idle brain CLI (`BrainManager.reclaimIdle`), `spare` last, else its
+   * idle Codex app-server (`CodexAppServers.reclaimIdle`), or with `browser` its agent's idle browser
+   * (`BrowserManager.reclaimIdle`); with `peek`, only say which it would.
    */
-  | { type: "brain.reclaim"; reclaimId: string; spare?: string; peek?: boolean }
+  | { type: "brain.reclaim"; reclaimId: string; spare?: string; peek?: boolean; browser?: boolean }
   /** From the worker: whether it closed one, or (`peek`) when the one it would close was last used. */
   | ({ type: "brain.reclaimed"; reclaimId: string } & BrainReclaimed)
   /**
@@ -271,6 +285,8 @@ export type WorkerLinkFrame =
   | { type: "usage"; kind: AccountKind; account: string; info: unknown }
   /** From the worker: its Codex refreshed the ChatGPT sign-in root keeps for all agents (`watchCodexAuth`). */
   | { type: "codex.auth"; account: string; auth: string }
+  /** From the worker: its Grok Build refreshed the sign-in root keeps for all agents (`watchGrokAuth`). */
+  | { type: "grok.auth"; account: string; auth: string }
   /** To the worker: a delegated CLI's bridge, again for each turn; a null `token` closes it (`delegated-tools.ts`). */
   | ({ type: "bridge.token" } & DelegatedBridge)
   /** From the worker: that bridge is open and the CLI's relay may dial, or why not. */
@@ -360,9 +376,10 @@ export interface SupervisorOptions {
   guard?: { start(): void; stop(): void };
   /**
    * System mode: apply socket bind policy to every persisted UID before restoring or serving workers
-   * (`prepareAgents`: an agent whose check fails is left out, never the whole boot).
+   * (`prepareAgents`: an agent whose check fails is left out, never the whole boot). One that answers each agent's
+   * wait (`prepareAgentsInBackground`) leaves the boot at once: only that agent's work waits for its own.
    */
-  prepareExisting?: (users: AgentUser[]) => void;
+  prepareExisting?: (users: AgentUser[], signal: AbortSignal) => ((agentId: string) => Promise<void>) | undefined;
   /** A brain turn's account folder becomes its agent's user's before the turn reaches the worker (`AccountManager.lendTo`). */
   lend?: (kind: AccountKind, accountId: string, uid: number) => Promise<unknown>;
   /**
@@ -378,6 +395,8 @@ export interface SupervisorOptions {
   usage?: (kind: AccountKind, accountId: string, info: unknown) => void;
   /** A refreshed ChatGPT sign-in root keeps for all agents (`AccountManager.keepCodexAuth`). */
   codexAuth?: (accountId: string, auth: unknown) => void;
+  /** A refreshed Grok Build sign-in root keeps for all agents (`AccountManager.keepGrokAuth`). */
+  grokAuth?: (accountId: string, auth: unknown) => void;
   /** A background shell of a session root hosts (`AccountBrains.toolNotice`). */
   toolNotice?: (agentId: string, notice: ToolNotice) => void;
   /** The worker asked to stop the CLI of its task root hosts (`AccountBrains.stopTask`). */
@@ -392,6 +411,8 @@ export interface SupervisorOptions {
   account?: (agentId: string) => string | null;
   /** The other accounts it thinks with now (`MachineAgent.accounts`). */
   accounts?: (agentId: string) => string[];
+  /** The language of the agent's person (`MachineAgent.locale`). */
+  locale?: (agentId: string) => string | undefined;
   /** Root's shared git cache (`systemGitCache`); without it a worker's clones get none. */
   gitCache?: (input: { connection: string; repo: string; github: string; uid: number }) => Promise<string | null>;
   /** Tests: the clock of the browser's lease. */
@@ -423,6 +444,11 @@ interface Inflight {
   upload?: { parts: Buffer[]; size: number; sent: boolean };
   /** `pull`: the file was asked for; fetched once. */
   pulling?: boolean;
+  /**
+   * A brain turn whose worker session ended under it: the worker holds the turn, so it waits for that worker's next
+   * welcomed session (`waiting`), which is asked to take it back (`asked`).
+   */
+  held?: "waiting" | "asked";
 }
 
 interface Worker {
@@ -452,6 +478,8 @@ interface Worker {
   browserLeaseAt: number;
   /** The ChatGPT sign-ins root handed it (`codex_auth` grants): only theirs may come back refreshed. */
   codexAuths: Set<string>;
+  /** The Grok Build sign-ins root handed it (`grok_auth` grants): only theirs may come back refreshed. */
+  grokAuths: Set<string>;
   /** When it asked for its processes to be moved, in the last minute (`scope.enter`). */
   enters: number[];
   /** Its clone slots, by its id (`release` once it has one): a worker that stops gives them back. */
@@ -464,6 +492,8 @@ interface Worker {
   hostedTasks: Set<(err: RunnerError) => void>;
   /** What root asked it for such a turn, in order, by what the answer names. */
   asks: Map<string, Ask[]>;
+  /** Its process said its disk is full (`saysDiskFull`): its stop says so, so the run ends on that cause. */
+  diskFull: boolean;
 }
 
 interface Ask {
@@ -492,6 +522,10 @@ export class Supervisor {
   private seq = 0;
   private readonly secretRoot: string;
   private pinger: ReturnType<typeof setInterval> | null = null;
+  /** Each listed agent's wait for its check at the runner's start (`prepareExisting`), when it runs in the background. */
+  private prepared: ((agentId: string) => Promise<void>) | undefined;
+  /** Ends the checks still running in the background when the session ends, so the next session's don't add up. */
+  private readonly preparing = new AbortController();
   /** What the workers said their agents' Chromes sent and received, not taken yet (protocol 23). */
   private traffic = { up: 0, down: 0 };
 
@@ -508,8 +542,6 @@ export class Supervisor {
   constructor(private readonly opts: SupervisorOptions) {
     this.network = networkConfig(opts.network ?? {});
     this.secretRoot = secureSecretRoot(opts.home, opts.requireRootBroker);
-    // A site's password an older runner kept in the broker's `store.json` goes (ADR 0144).
-    void dropStoredSiteSecrets(this.secretRoot);
     const saved = readJson<Record<string, { agentId?: unknown; startedAt?: unknown } | null>>(this.ownersFile);
     const cutoff = Date.now() - TASK_OWNER_KEEP_MS;
     for (const [taskId, o] of Object.entries(saved ?? {})) {
@@ -527,12 +559,15 @@ export class Supervisor {
     // Browser ports are guarded for the entire UID range before any worker can bind.
     this.opts.guard?.start();
     const users = readAgentUsers(this.opts.home);
-    this.opts.prepareExisting?.(users);
+    this.prepared = this.opts.prepareExisting?.(users, this.preparing.signal);
     for (const agentId of new Set([...this.owners.values()].map((o) => o.agentId))) {
       const user = users.find((u) => u.id === agentId);
+      if (!user) continue;
       // A restored owner must not keep the machine offline while its old network drains. launch() owns
       // resolution failures and retry/backoff; normal new requests still resolve eagerly in entry().
-      if (user) this.launch(this.entry(user, false));
+      const restore = () => !this.closed && this.launch(this.entry(user, false));
+      if (this.prepared) void this.prepared(agentId).then(restore);
+      else restore();
     }
     this.pinger = setInterval(() => {
       for (const w of this.workers.values()) this.send(w, { type: "ping", at: Date.now() });
@@ -553,6 +588,11 @@ export class Supervisor {
     const now = this.opts.now ?? Date.now;
     const since = now();
     const cold = BROWSER_SETUP_OPS.has(req.op) && this.workers.get(String(req.agent.id))?.ready !== true;
+    // Only with a wait: without one, the worker starts within this call.
+    if (this.prepared) {
+      await this.prepared(String(req.agent.id));
+      if (this.closed) throw new RunnerError("dropped", STOPPING);
+    }
     let w = this.entryNow(req.agent);
     if (!w) {
       const started = Date.now();
@@ -577,6 +617,7 @@ export class Supervisor {
         );
       grant = (await this.opts.grant?.(kind, account).catch(failed)) ?? null;
       if (grant?.kind === "codex_auth") w.codexAuths.add(account);
+      if (grant?.kind === "grok_auth") w.grokAuths.add(account);
       if (!grant) await this.opts.lend?.(kind, account, w.user.uid).catch(failed);
     }
     await this.ready(w, scope.signal);
@@ -610,7 +651,7 @@ export class Supervisor {
   /** Its OS user with the network it has now, its worker up (`AgentWorkers`). */
   async agentReady(agent: AgentScope, signal: AbortSignal): Promise<AgentUser> {
     if (this.closed) throw new RunnerError("dropped", STOPPING);
-    const w = this.entryNow(agent) ?? (await this.entryAfterNetworkSwitch(agent, "dropped", signal));
+    const w = await this.workerFor(agent, "dropped", signal);
     await this.ready(w, signal);
     if (!w.ready) throw new RunnerError("internal", "The agent's worker isn't connected right now. Try again.");
     return w.user;
@@ -693,7 +734,7 @@ export class Supervisor {
   async secret(req: Extract<MachineRequest, { op: "secret" }>, scope: RequestScope): Promise<MachineReplies["secret"]> {
     if (!req.agent) throw new RunnerError("bad_request", "Secrets belong to an agent");
     if (this.closed) throw new RunnerError("internal", STOPPING);
-    const w = this.entryNow(req.agent) ?? (await this.entryAfterNetworkSwitch(req.agent, "internal", scope.signal));
+    const w = await this.workerFor(req.agent, "internal", scope.signal);
     if (req.action === "discard" || req.action === "keypair")
       return handleSecret(this.secretRoot, req.agent, this.opts.home, req, { storageOnly: true });
     if (req.action === "remove") {
@@ -823,7 +864,8 @@ export class Supervisor {
 
   /**
    * A brain turn found no room on the computer: one idle CLI closes, the least recently used across the workers
-   * (never one mid-turn or holding its agent's work; `spare`, the waiting turn's own session, last). Every worker
+   * (never one mid-turn or holding its agent's work; Claude Code's before Codex app-servers, `spare`, the waiting
+   * turn's own session, last: `reclaimRank`). Every worker
    * says which it would close, then they are asked in that order until one did. A worker that doesn't answer in
    * time counts as none.
    */
@@ -834,8 +876,20 @@ export class Supervisor {
     );
     const order = peeks
       .flatMap(({ w, idle }) => (idle ? [{ w, idle }] : []))
-      .sort((a, b) => Number(a.idle.spare) - Number(b.idle.spare) || a.idle.since - b.idle.since);
+      .sort((a, b) => reclaimRank(a.idle) - reclaimRank(b.idle) || a.idle.since - b.idle.since);
     for (const { w } of order) if ((await this.askBrains(w, { spare }))?.closed) return true;
+    return false;
+  }
+
+  /** No idle CLI was left to close: the least recently used idle agent's browser across the workers closes instead. */
+  async reclaimBrowsers(): Promise<boolean> {
+    const workers = [...this.workers.values()].filter((w) => w.ready);
+    const peeks = await Promise.all(
+      workers.map(async (w) => ({ w, since: (await this.askBrains(w, { peek: true, browser: true }))?.browserIdle })),
+    );
+    const order = peeks.flatMap(({ w, since }) => (since === undefined ? [] : [{ w, since }]));
+    order.sort((a, b) => a.since - b.since);
+    for (const { w } of order) if ((await this.askBrains(w, { browser: true }))?.closed) return true;
     return false;
   }
 
@@ -846,7 +900,10 @@ export class Supervisor {
     return (await this.askBrains(w, { spare: key, peek: true }))?.warm === true;
   }
 
-  private askBrains(w: Worker, ask: { spare?: string; peek?: boolean }): Promise<BrainReclaimed | null> {
+  private askBrains(
+    w: Worker,
+    ask: { spare?: string; peek?: boolean; browser?: boolean },
+  ): Promise<BrainReclaimed | null> {
     const reclaimId = String(++this.seq);
     return new Promise((resolve) => {
       const late = setTimeout(() => {
@@ -863,6 +920,7 @@ export class Supervisor {
         reclaimId,
         ...(ask.spare ? { spare: ask.spare } : {}),
         ...(ask.peek ? { peek: true } : {}),
+        ...(ask.browser ? { browser: true } : {}),
       });
     });
   }
@@ -971,7 +1029,7 @@ export class Supervisor {
    */
   async showBrowser(agent: AgentScope, installing: () => void): Promise<void> {
     if (this.closed) throw new RunnerError("internal", STOPPING);
-    const w = this.entryNow(agent) ?? (await this.entryAfterNetworkSwitch(agent, "internal"));
+    const w = await this.workerFor(agent, "internal");
     await this.ready(w, new AbortController().signal);
     if (!w.ready) throw new RunnerError("internal", "The agent's worker isn't connected right now. Try again.");
     const showId = String(++this.seq);
@@ -1006,6 +1064,7 @@ export class Supervisor {
   /** The session is over: workers' stdin closes (they finish and exit), and the ones still there after `graceMs` are killed. */
   async close(graceMs = 5000) {
     this.closed = true;
+    this.preparing.abort();
     if (this.pinger) clearInterval(this.pinger);
     this.opts.guard?.stop();
     const exits: Promise<unknown>[] = [];
@@ -1029,6 +1088,20 @@ export class Supervisor {
   }
 
   // ── Workers ────────────────────────────────────────────────────────────────
+
+  /** Resolves once the agent's check at the runner's start is done, for what root itself starts as the agent. */
+  async agentPrepared(agentId: string): Promise<void> {
+    await this.prepared?.(agentId);
+  }
+
+  /** The agent's worker once its check at the runner's start is done (`prepareExisting`) and its network settled. */
+  private async workerFor(agent: AgentScope, closedCode: "dropped" | "internal", signal?: AbortSignal) {
+    if (this.prepared) {
+      await this.prepared(String(agent.id));
+      if (this.closed) throw new RunnerError(closedCode, STOPPING);
+    }
+    return this.entryNow(agent) ?? (await this.entryAfterNetworkSwitch(agent, closedCode, signal));
+  }
 
   /** The agent's worker, or null while its network is switching (`entryAfterNetworkSwitch`). */
   private entryNow(agent: AgentScope): Worker | null {
@@ -1087,12 +1160,14 @@ export class Supervisor {
         shows: new Map(),
         browserLeaseAt: 0,
         codexAuths: new Set(),
+        grokAuths: new Set(),
         enters: [],
         slots: new Map(),
         reclaims: new Map(),
         hosted: new Set(),
         hostedTasks: new Set(),
         asks: new Map(),
+        diskFull: false,
       };
       this.workers.set(user.id, w);
     }
@@ -1156,6 +1231,7 @@ export class Supervisor {
       return;
     }
     w.proc = proc;
+    w.diskFull = false;
     const tag = `[${w.user.user}]`;
     // A broken pipe ends in the worker's exit, handled below.
     proc.stdin.on("error", () => {});
@@ -1174,7 +1250,10 @@ export class Supervisor {
       readLines(
         proc.stderr,
         16 * 1024,
-        (line) => this.opts.log(`${tag} ${line}`),
+        (line) => {
+          if (saysDiskFull(line)) w.diskFull = true;
+          this.opts.log(`${tag} ${line}`);
+        },
         () => this.opts.log(`${tag} (a log line too long was left out)`),
       );
     }
@@ -1184,8 +1263,16 @@ export class Supervisor {
       proc.kill();
     }, WORKER_START_TIMEOUT_MS);
     slow.unref?.();
-    void proc.exited.then((code) => {
+    void proc.exited.then(async (code) => {
       clearTimeout(slow);
+      // A crash's last words (a full disk) may still be in the pipe after its exit: read before saying why it stopped.
+      const stderr = proc.stderr;
+      if (stderr && !stderr.readableEnded && typeof code === "number" && code !== 0) {
+        await new Promise<void>((resolve) => {
+          stderr.once("end", resolve);
+          setTimeout(resolve, CRASH_WORDS_WAIT_MS).unref?.();
+        });
+      }
       this.stopped(w, proc, code);
     });
   }
@@ -1205,7 +1292,9 @@ export class Supervisor {
     w.browserPaced = false;
     this.endSession(
       w,
-      "The agent's worker on this computer stopped while this ran: it may have stopped partway or finished. Check before running it again.",
+      w.diskFull
+        ? "The agent's worker on this computer stopped because the disk is full (no space left on device)."
+        : "The agent's worker on this computer stopped while this ran: it may have stopped partway or finished. Check before running it again.",
       true,
     );
     this.endShows(w, "The agent's worker stopped on this computer. Try again.");
@@ -1223,11 +1312,15 @@ export class Supervisor {
 
   /**
    * Whatever the worker's last session ran is gone: its requests fail, its calls go nowhere. `dropped`: the
-   * server waits for the computer and resumes an agent's turn instead of failing it. `workerGone`: the worker itself
-   * goes, with what its hosted tasks stand on.
+   * server waits for the computer and resumes an agent's turn instead of failing it. A brain turn waits instead, held
+   * by the worker for its next session (`welcome`). `workerGone`: the worker itself goes, with what its hosted tasks
+   * and turns stand on.
    */
   private endSession(w: Worker, message: string, workerGone = false) {
-    for (const e of [...w.inflight.values()]) e.settle({ ok: false, error: new RunnerError("dropped", message) });
+    for (const e of [...w.inflight.values()]) {
+      if (!workerGone && e.req.op === "brain.turn") e.held = "waiting";
+      else e.settle({ ok: false, error: new RunnerError("dropped", message) });
+    }
     for (const install of [...w.installs.values()]) install.settle(new RunnerError("internal", message));
     for (const [callId, caller] of this.calls) if (caller === w) this.calls.delete(callId);
     const gone = new RunnerError("dropped", message);
@@ -1269,6 +1362,13 @@ export class Supervisor {
     });
     const handoff = this.handoffs.get(w.user.id);
     if (handoff) this.send(w, handoff);
+    for (const [id, e] of w.inflight) {
+      if (e.held !== "waiting") continue;
+      e.held = "asked";
+      // Its run was canceled meanwhile: taken back only to stop it.
+      const reattach = e.scope.signal.aborted ? "stop" : true;
+      this.send(w, { ...e.req, type: "request", id, reattach } as ServerFrame);
+    }
   }
 
   /** The worker sees only its own agent's folders, who watches its own agent's desktop and its account. */
@@ -1287,6 +1387,7 @@ export class Supervisor {
       ...(this.opts.browserKept?.(w.user.id) ? { browserKept: true } : {}),
       ...(this.opts.account ? { account: this.opts.account(w.user.id) } : {}),
       ...(this.opts.accounts?.(w.user.id).length ? { accounts: this.opts.accounts(w.user.id) } : {}),
+      ...(this.opts.locale?.(w.user.id) ? { locale: this.opts.locale(w.user.id) } : {}),
     };
     const line = JSON.stringify(frame);
     if (line === w.state) return;
@@ -1315,6 +1416,9 @@ export class Supervisor {
       case "result": {
         const e = w.inflight.get(f.id);
         if (!e) return;
+        // The worker no longer holds that turn (its hold ran out, or it restarted): a cut turn, which the server resumes.
+        if (!f.ok && e.held === "asked" && f.error.code === "not_found")
+          return e.settle({ ok: false, error: new RunnerError("dropped", f.error.message) });
         // Refused by the worker: that task never started.
         if (!f.ok && e.req.op === "task.start") this.disown(e.req.taskId);
         if (f.ok && e.req.op === "browser.stream.start") w.browserStreaming = true;
@@ -1355,6 +1459,11 @@ export class Supervisor {
         if (this.opts.send(f)) this.calls.set(f.callId, w);
         return;
       }
+      case "browser.pointer":
+      case "desktop.pointer":
+        // Its own agent's pointer only.
+        if (f.agentId === w.user.id) this.opts.send(f);
+        return;
       case "browser.frame":
       case "browser.stream.ended": {
         if (f.agentId !== w.user.id) return;
@@ -1487,8 +1596,17 @@ export class Supervisor {
       const valid = typeof idle?.since === "number" && Number.isFinite(idle.since) && typeof idle.spare === "boolean";
       w.reclaims.get(typeof f.reclaimId === "string" ? f.reclaimId : "")?.({
         closed: f.closed === true,
-        ...(valid ? { idle: { since: idle.since as number, spare: idle.spare as boolean } } : {}),
+        ...(valid
+          ? {
+              idle: {
+                since: idle.since as number,
+                spare: idle.spare as boolean,
+                ...(idle.codex === true ? { codex: true } : {}),
+              },
+            }
+          : {}),
         ...(f.warm === true ? { warm: true } : {}),
+        ...(typeof f.browserIdle === "number" && Number.isFinite(f.browserIdle) ? { browserIdle: f.browserIdle } : {}),
       });
       return;
     }
@@ -1530,6 +1648,11 @@ export class Supervisor {
     if (f?.type === "codex.auth") {
       const account = typeof f.account === "string" ? f.account : "";
       if (w.codexAuths.has(account)) this.opts.codexAuth?.(account, f.auth);
+      return;
+    }
+    if (f?.type === "grok.auth") {
+      const account = typeof f.account === "string" ? f.account : "";
+      if (w.grokAuths.has(account)) this.opts.grokAuth?.(account, f.auth);
       return;
     }
     if (f?.type === "turn.context" || f?.type === "bridge.ready") {
@@ -1779,12 +1902,15 @@ export class Supervisor {
 
 /**
  * The worker's home `<base>/<user>`: the agent's own (0700), in a folder only
- * root writes to and nobody else can list (0711), so no agent can plant a
- * link where root makes or opens it.
+ * root writes to (0755), so no agent can plant a link where root makes or opens
+ * it. Listable, not 0711: Grok Build's sandbox binds every folder above its
+ * `GROK_HOME` and its turn's folder, which a shared sign-in and a chat turn keep
+ * in this home, and bubblewrap can't bind under a folder its user can't list.
+ * The names it lists are the agents' users, which `/etc/passwd` lists anyway.
  */
 export function workerHome(base: string, user: AgentUser): string {
-  mkdirSync(base, { recursive: true, mode: 0o711 });
-  chmodSync(base, 0o711);
+  mkdirSync(base, { recursive: true, mode: 0o755 });
+  chmodSync(base, 0o755);
   const dir = path.join(base, user.user);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = lstatSync(dir);
@@ -1792,93 +1918,6 @@ export function workerHome(base: string, user: AgentUser): string {
   if (st.uid !== user.uid) chownSync(dir, user.uid, st.gid);
   if ((st.mode & 0o777) !== 0o700) chmodSync(dir, 0o700);
   return dir;
-}
-
-/**
- * Pre-broker keys were readable by the agent UID. They cannot be trusted for
- * a later committed delivery, even if copied into a root directory: the
- * agent may already have copied or changed them. Retire them before the new
- * worker starts. Active values in store.json remain available to the agent.
- * Linux /proc/self/fd pins both agent-owned parent directories, so a symlink
- * swap cannot redirect root's rename into another tree.
- */
-export function retireLegacyPending(
-  base: string,
-  home: string,
-  user: AgentUser,
-  afterRetire?: (name: string, attempt: number) => void,
-): void {
-  if (process.platform !== "linux" || process.getuid?.() !== 0)
-    throw new RunnerError("internal", "Retiring legacy secrets requires root on Linux");
-  const baseStat = lstatSync(base);
-  if (!baseStat.isDirectory() || baseStat.uid !== 0 || baseStat.mode & 0o022)
-    throw new RunnerError("internal", "The worker home base is not owned securely");
-  const quarantine = path.join(base, ".legacy-secret-quarantine");
-  mkdirSync(quarantine, { mode: 0o700, recursive: true });
-  const qst = lstatSync(quarantine);
-  if (!qst.isDirectory() || qst.uid !== 0 || qst.mode & 0o077)
-    throw new RunnerError("internal", "The legacy secret quarantine is not owned securely");
-  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-  let secretsFd: number;
-  try {
-    secretsFd = openSync(path.join(home, "secrets"), flags);
-  } catch (err) {
-    if (errnoCode(err) === "ENOENT") return;
-    throw err;
-  }
-  try {
-    const id8 = user.user.slice(3);
-    if (!/^[a-z0-9]{8}$/.test(id8)) throw new RunnerError("internal", "Invalid agent user");
-    let agentFd: number;
-    try {
-      agentFd = openSync(`/proc/self/fd/${secretsFd}/${id8}`, flags);
-    } catch (err) {
-      if (errnoCode(err) === "ENOENT") return;
-      throw err;
-    }
-    try {
-      for (const name of ["keys", "staged"]) {
-        // An agent that continually recreates this directory makes startup
-        // fail closed. No new broker key is ever written under this home.
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const source = `/proc/self/fd/${agentFd}/${name}`;
-          const retired = path.join(quarantine, randomUUID());
-          try {
-            renameSync(source, retired);
-          } catch (err) {
-            if (errnoCode(err) === "ENOENT") break;
-            throw err;
-          }
-          afterRetire?.(name, attempt);
-          const retiredFd = openSync(retired, flags);
-          try {
-            for (const entry of readdirSync(retired)) {
-              if (entry === "." || entry === "..") continue;
-              const file = `/proc/self/fd/${retiredFd}/${entry}`;
-              const item = lstatSync(file);
-              if (item.isDirectory()) throw new RunnerError("internal", "Legacy pending secrets contain a directory");
-              unlinkSync(file);
-            }
-          } finally {
-            closeSync(retiredFd);
-          }
-          rmdirSync(retired);
-          if (attempt === 2) {
-            try {
-              lstatSync(source);
-              throw new RunnerError("internal", "Legacy pending secrets were recreated during startup");
-            } catch (err) {
-              if (errnoCode(err) !== "ENOENT") throw err;
-            }
-          }
-        }
-      }
-    } finally {
-      closeSync(agentFd);
-    }
-  } finally {
-    closeSync(secretsFd);
-  }
 }
 
 /** `agentes-runner worker` for one agent through its launcher (its user, its slice, only its environment). */
@@ -1915,7 +1954,6 @@ export function launchWorker(
     const problem = rootlessContainers() ? keepContainers(user, containers(user.id)) : null;
     if (problem) log?.(`[${user.user}] containers unavailable: ${problem}`);
     const home = workerHome(base, user);
-    retireLegacyPending(base, home, user);
     const { argv, cwd, env } = workerCommand(user, runner, home);
     const [file = "", ...args] = argv;
     const child = spawn(file, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -1930,7 +1968,7 @@ export function launchWorker(
       stdout: child.stdout,
       stderr: child.stderr,
       exited,
-      // runuser passes SIGTERM on to the worker.
+      // Every step of the launcher execs the next one, so this is the worker itself.
       kill: () => {
         child.stdin.destroy();
         child.kill("SIGTERM");

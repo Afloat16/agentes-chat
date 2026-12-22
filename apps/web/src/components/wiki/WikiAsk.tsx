@@ -1,5 +1,6 @@
-import { canTalk } from "@agenteschat/client/lib/audience";
-import { errorText } from "@agenteschat/client/lib/errors";
+import { newClientId } from "@agenteschat/client";
+import { canTalk, writesDm } from "@agenteschat/client/lib/audience";
+import { errorText, withServerTries } from "@agenteschat/client/lib/errors";
 import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, Select, Textarea } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -32,7 +33,7 @@ export function WikiAskDialog({
   const api = useApi();
   const toast = useToast();
   const dir = useDirectory(org.id);
-  const agents = dir.agents.filter((a) => canTalk(a));
+  const agents = dir.agents.filter((a) => canTalk(a) && writesDm(org, a));
   const first = suggested.find((id) => agents.some((a) => a.id === id)) ?? agents[0]?.id ?? "";
   const [agentId, setAgentId] = useState(first);
   const [text, setText] = useState("");
@@ -50,7 +51,9 @@ export function WikiAskDialog({
         : "";
       const body = `${t("wiki.ask.message", { title })}${quoted}\n\n${text.trim()}`;
       const { channelId } = await api.dms.open(org.id, { agentId: agent.id });
-      await api.chat.post(org.id, channelId, { body });
+      // A failure of the server's own goes again by itself, with the same `clientId`: written once.
+      const clientId = newClientId();
+      await withServerTries(() => api.chat.post(org.id, channelId, { body, clientId }));
       toast.show(t("wiki.ask.sent", { name: agent.name }));
       onClose();
     } catch (e) {
@@ -67,7 +70,7 @@ export function WikiAskDialog({
       description={t("wiki.ask.text")}
       closeLabel={t("common.close")}
       unsaved={text.trim() !== ""}
-      width={480}
+      size="sm"
     >
       <Locked when={sending}>
         <DialogBody className="wiki-ask">

@@ -24,6 +24,11 @@ test("a DM's name wraps whole on a phone, its pill 8 after it and under it when 
   // On a phone the header's search is its icon, in a DM's header as in a channel's: both hold it with their glyphs.
   const header = atRule(await read("components/channel-header.css"), "@media (max-width: 760px)");
   expect(last(header, ".channel__acts>.channel__search", "display")).toBe("none");
+  // An agent's role and its person, the one exception: one line ending in "…", whole in the tip of the button over it.
+  const top = topLevel(await read("layout.css"));
+  expect(last(top, ".dm-who__text>.channel__topic--line", "white-space")).toBe("nowrap");
+  expect(last(top, ".dm-who__text>.channel__topic--line", "text-overflow")).toBe("ellipsis");
+  expect(last(top, ".dm-who__text>.channel__topic--line", "overflow")).toBe("hidden");
   // A tag on a first line that rises keeps the line where it is, as the kit's pills do.
   expect(last(topLevel(await read("layout.css")), ".ac-captop:has(.agp-tag)", "margin-block-start")).toBe("0");
 });
@@ -45,9 +50,7 @@ test("every page starts at the page's top and side: lists, Settings, the wiki, t
   // Header, toolbar and content 16 apart on every page, its columns included.
   expect(last(layout, ".page", "gap")).toBe("var(--space-4)");
   expect(declarations(layout, ".page--list").filter(([p]) => p === "gap")).toEqual([]);
-  expect(declarations(layout, ".page--tight")).toEqual([]);
   for (const [sheet, column] of [
-    ["pages/approvals.css", ".ap__main"],
     ["pages/issues.css", ".issues__main"],
     ["pages/threads.css", ".threads__main"],
     ["pages/routines.css", ".routines__main"],
@@ -61,19 +64,20 @@ test("every page starts at the page's top and side: lists, Settings, the wiki, t
   expect(last(layout, ".settings", "padding")).toBe("var(--page-top) var(--page-x) 96px");
   expect(last(layout, ".settings__body", "gap")).toBe("var(--space-4)");
   const split = atRule(await read("layout.css"), "@media (min-width: 941px) and (min-height: 560px)");
-  expect(last(split, ".settings", "padding")).toBe("0 0 0 max(var(--page-x), calc(50% - 532px))");
+  expect(last(split, ".settings", "padding")).toBe("0 0 0 var(--page-x)");
   expect(last(split, ".settings__nav", "padding")).toBe("var(--page-top) 6px 24px");
   // Its 12px room on the left is `--bleed`, which a strip that scrolls sideways in it runs out over.
   expect(last(split, ".settings__body", "--bleed")).toBe("12px");
-  expect(last(split, ".settings__body", "padding")).toBe(
-    "var(--page-top) max(var(--page-x), calc(100% - 1064px)) 96px var(--bleed)",
-  );
+  expect(last(split, ".settings__body", "padding")).toBe("var(--page-top) var(--page-x) 96px var(--bleed)");
   const wiki = await read("pages/wiki.css");
   expect(last(topLevel(wiki), ".wiki__center", "padding")).toBe("var(--page-top) var(--page-x) 96px");
-  // The wiki's bar starts on the page's top and sticks there, its face reaching over the room above it.
+  // The wiki's bar starts on the page's top and sticks there, its face reaching over the room above it (and under the
+  // crumbs' ring room before them).
   expect(last(topLevel(wiki), ".wiki-top", "top")).toBe("0");
   expect(declarations(wiki, ".wiki-top").filter(([p]) => p === "margin-top")).toEqual([]);
-  expect(last(topLevel(wiki), ".wiki-top::before", "inset")).toBe("calc(-1 * var(--page-top)) 0 0");
+  expect(last(topLevel(wiki), ".wiki-top::before", "inset")).toBe(
+    "calc(-1 * var(--page-top)) 0 0 calc(-2 * var(--ring-room))",
+  );
   expect(declarations(wiki, ".wiki-top").filter(([p]) => p === "background")).toEqual([]);
   const calendar = await read("pages/calendar.css");
   expect(last(topLevel(calendar), ".cal-page__header", "padding")).toBe("var(--page-top) var(--page-x) 16px");
@@ -94,17 +98,15 @@ test("every page starts at the page's top and side: lists, Settings, the wiki, t
   );
 });
 
-test("your name and @ wrap whole: on the account menu's top they go on under your face, in the sidebar never cut", async () => {
+test("in the sidebar your name keeps one line", async () => {
   const layout = topLevel(await read("layout.css"));
-  // The face floats: the words beside it go on under it at the menu's width, a long @ breaking anywhere.
-  expect(last(layout, ".profile-menu__head", "display")).toBe("flow-root");
-  expect(last(layout, ".profile-menu__head", "overflow-wrap")).toBe("anywhere");
-  expect(last(layout, ".profile-menu__head>.ac-face-edit", "float")).toBe("left");
-  expect(last(layout, ".profile-menu__head>.list-col", "display")).toBe("block");
-  // The account row at a team's foot and a personal workspace's top row: the name wraps, no ellipsis.
-  const cut = declarations(layout, ".sidebar__user-name").filter(([p]) => p === "text-overflow" || p === "white-space");
-  expect(cut).toEqual([]);
-  expect(last(layout, ".sidebar__user-name", "overflow-wrap")).toBe("anywhere");
-  expect(last(layout, ".sidebar__org-button--me .sidebar__org-name", "white-space")).toBe("normal");
-  expect(last(layout, ".sidebar__org-button--me .sidebar__org-name", "overflow-wrap")).toBe("anywhere");
+  // A personal workspace's top row: the name on one line, cut to an ellipsis (the button's label and title say it
+  // whole), so the face never stands beside more than it.
+  for (const selector of [".sidebar__org-name"]) {
+    expect([
+      last(layout, selector, "overflow"),
+      last(layout, selector, "text-overflow"),
+      last(layout, selector, "white-space"),
+    ]).toEqual(["hidden", "ellipsis", "nowrap"]);
+  }
 });

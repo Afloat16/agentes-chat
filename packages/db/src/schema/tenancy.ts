@@ -38,8 +38,10 @@ export const organizations = pgTable("organizations", {
    * rules). Goes into the system prompt of every agent of the organization.
    */
   context: text().notNull().default(""),
-  /** The workspace logo (`/api/app/org-logos/{orgId}/{hash}.{ext}`), uploaded by an admin; null = the agent mark. */
+  /** The workspace logo (`/api/app/org-logos/{orgId}/{hash}.{ext}`, then `#ink=light` when its ink is light); null = the agent mark. */
   logo: text(),
+  /** The workspace's accent, a lower-case "#rrggbb" (ADR 0193): the agent colors its apps derive; null = the default. */
+  accent: text(),
   /**
    * Set by the people who run this server through the operator API (ADR 0056): `hold` stops its agents,
    * `suspended` the whole workspace. With the notice `silent` the workspace is told only that it is paused,
@@ -76,6 +78,14 @@ export const organizations = pgTable("organizations", {
   limitStorageBytes: bigint({ mode: "number" }),
   limitUploadBytesPerDay: bigint({ mode: "number" }),
   limitPlatformNanoUsd: bigint({ mode: "number" }),
+  /** What vendors that bill this server per call (X) may charge for the workspace in a UTC month (ADR 0079). */
+  limitConnectorNanoUsd: bigint({ mode: "number" }),
+  /** A bigger computer another plan gives, offered while agents wait for room on this one (ADR 0079); null: none. */
+  limitBiggerComputer: jsonb().$type<{ cpus: number; memoryGb: number }>(),
+  /** A bigger disk another plan gives, offered once its computer's disk is almost full (ADR 0079); null: none. */
+  limitBiggerDisk: jsonb().$type<{ gb: number }>(),
+  /** Calls one connection of an AI app may make to `/mcp` in 10 minutes (ADR 0119); null: the server's default. */
+  limitMcpCallsPer10Min: integer(),
   /** When a limit last changed; null: never set. */
   limitsUpdatedAt: timestamp({ withTimezone: true }),
   /** The month (`YYYY-MM`) and highest share (50, 100) of the platform's AI already told (`platform_ai.threshold`). */
@@ -91,6 +101,12 @@ export const organizations = pgTable("organizations", {
   /** The operator's deletion hold (a legal hold): the deletion waits while it is set. Never shown to the workspace. */
   deletionHoldAt: timestamp({ withTimezone: true }),
   deletionHoldReason: text(),
+  /**
+   * Set while an owner's reset is under way (`org.reset` job): its content goes and it starts over as a new one. The
+   * job clears both in the transaction that erases it, so a retry after that erases nothing new.
+   */
+  resetRequestedAt: timestamp({ withTimezone: true }),
+  resetRequestedBy: text().references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -169,16 +185,21 @@ export const organizationMembers = pgTable(
      */
     chatPrefs: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     /**
-     * The dashboard Início shows instead of the person's own home board (ADR 0135 §18); null = their own. No foreign
-     * key: read against the boards they see, so one deleted or no longer shown to them falls back to their own.
+     * The person's choice for Início (ADR 0135 §24), including their own home board. Null or a board they no longer
+     * see follows the workspace default, which in turn falls back to their own home.
      */
     homeDashboardId: uuid(),
     /**
-     * Lodi's weekly card for this person (ADR 0137 §9): `{ off?, day?, hour? }` (day 0 = Sunday, the hour in the
-     * workspace's time zone); a key not here keeps the default, Friday at 17h. Read through `teamWeekPrefsOf`
-     * (packages/engine/src/team-week.ts).
+     * What this person lets the right hand do for them by itself (ADR 0177): when its daily and weekly cards come or
+     * that they are off, its other switches of theirs and the suggestions they put away. A key not here keeps its
+     * default. Read through `lodiPrefsOf` and saved by merging (packages/engine/src/right-hand-prefs.ts).
      */
     teamWeek: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * Who the person works for, when they come from outside the workspace (ADR 0191): shown beside their name. Not
+     * null marks an outside collaborator, who never counts toward the workspace's limit of people (`limits.ts`).
+     */
+    outsideOf: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -268,7 +289,17 @@ export const organizationInvitations = pgTable(
     channelIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /** The inviter's words, in the invitation email (ADR 0090). */
     note: text(),
+    /**
+     * The agents the person starts with (ADR 0184): pinned on joining, and a restricted one starts answering them while
+     * whoever sent it may still open it. Ids no longer there are skipped.
+     */
+    agentIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
+    /**
+     * Its last email could never be delivered (`suppressed`: the mail provider stopped mailing the address after a
+     * bounce; `rejected`: the address was refused), set by the `email.send` job; null again on each sending.
+     */
+    undelivered: text().$type<"suppressed" | "rejected">(),
     acceptedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -276,11 +307,12 @@ export const organizationInvitations = pgTable(
 );
 
 /**
- * An organization-wide invite link (ADR 0068): whoever opens it can only ask to join
- * (`organization_join_requests`), until it expires (30 days) or is turned off. Its token is an HMAC of
- * its id (`inviteLinkToken`), so it can be shown again; only the token's hash is stored. Links made
- * before that carry a random token and can't be shown again. `uses` counts the people approved
- * through it; `role` is unused (the role is picked at approval).
+ * An invite link (ADR 0068, 0184): whoever opens it can only ask to join (`organization_join_requests`), until it
+ * expires or is turned off. A workspace has many; the `plain` one is the workspace's link.
+ * Its token is an HMAC of its id (`inviteLinkToken`), so it can be shown again; only the token's hash is stored. Links
+ * made before that carry a random token and can't be shown again. `uses` counts the people approved through it
+ * (the role is picked at approval). "Não expira" is a far-future `expires_at`
+ * (`INVITE_LINK_NEVER`), so every `expires_at > now` check holds.
  */
 export const organizationInviteLinks = pgTable(
   "organization_invite_links",
@@ -289,12 +321,27 @@ export const organizationInviteLinks = pgTable(
     orgId: uuid()
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
-    role: memberRoleEnum().notNull().default("member"),
     tokenHash: text().notNull().unique(),
     createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     revokedAt: timestamp({ withTimezone: true }),
     uses: integer().notNull().default(0),
+    /** Cargos an approval starts on (ADR 0184); ids no longer there are skipped. */
+    roleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /** Channels an approval adds, besides `general`, as far as the approver may give them. */
+    channelIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /** Agents an approval starts the person with, as an invitation's. */
+    agentIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    /**
+     * Approvals it takes, then asking (`join.link_full`) and approving (`join.link_full_approval`) through it are
+     * refused. Null: no limit.
+     */
+    maxUses: integer(),
+    /**
+     * The workspace's own link (`inviteLink`): made with no choice of cargo, channel, agent, expiry or maximum. One made
+     * or edited with any is a link of its own, which the dialog's defaults never pick up nor renew.
+     */
+    plain: boolean().notNull().default(true),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index().on(t.orgId)],
@@ -345,6 +392,12 @@ export const organizationJoinRequests = pgTable(
     passwordHash: text(),
     /** sha256 of the key the asking page keeps, traded once for a sign-in after an approval (ADR 0090). */
     claimHash: text(),
+    /**
+     * Who the person works for, on a request the operator API filed for an outside collaborator (ADR 0191): an
+     * approval lets `userId` in with it, past the workspace's limit of people. Unlike other requests, one that ran out
+     * is stored as `closed` by the daily sweep, which tells the operator once.
+     */
+    outsideOf: text(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

@@ -17,7 +17,7 @@ import { cleanOutside } from "./untrusted";
 import { liveWorksByAgent } from "./works";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-const { agentQuestions, agentRuns, agents, channels } = schema;
+const { agentGroups, agentQuestions, agentRuns, agents, channels } = schema;
 
 export const TEAM_STATUS_TOOL = "team_status";
 
@@ -60,13 +60,17 @@ export async function teamStatus(
   only?: SupervisorScope,
 ) {
   const membership = await getMembership(db, personId, orgId);
+  // The department's name comes with the row: one join, never a query per agent.
   const team = (
     await db
-      .select()
+      .select({ agent: agents, groupName: agentGroups.name })
       .from(agents)
+      .leftJoin(agentGroups, eq(agentGroups.id, agents.groupId))
       .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.builtin)))
       .orderBy(agents.createdAt)
-  ).filter((a) => !only || only.agentIds.has(a.id));
+  )
+    .map((r) => ({ ...r.agent, groupName: r.groupName }))
+    .filter((a) => !only || only.agentIds.has(a.id));
   const visible = team.filter((a) => seesAgentDetails(a, personId, membership));
   const seen = visible.slice(0, TEAM_MAX);
   const ids = seen.map((a) => a.id);
@@ -112,7 +116,7 @@ export async function teamStatus(
       : [],
   ]);
   const reportsTask = (t: (typeof allTasks)[number]) =>
-    t.assignee?.type === "agent" && !!only?.agentIds.has(t.assignee.id);
+    t.assignees.some((a) => a.type === "agent" && !!only?.agentIds.has(a.id));
   let tasks = only ? allTasks.filter(reportsTask) : allTasks;
   if (only?.shared) {
     const named = await Promise.all(tasks.map((t) => nameableIn(db, only.channelId, t)));
@@ -175,23 +179,28 @@ export async function teamStatus(
     else quiet.push(`@${a.handle}`);
   }
 
+  const agentsOn = (t: (typeof tasks)[number]) => t.assignees.filter((a) => a.type === "agent");
   const owner = (t: (typeof tasks)[number]) =>
-    t.assignee?.type === "agent" ? ` (@${handle.get(t.assignee.id) ?? "an agent"})` : "";
+    agentsOn(t).length
+      ? ` (${agentsOn(t)
+          .map((a) => `@${handle.get(a.id) ?? "an agent"}`)
+          .join(", ")})`
+      : "";
   const task = (t: (typeof tasks)[number]) =>
     `- #${t.number} ${clean(t.title)}${owner(t)} ${appPageLink(orgId, `/issues/${t.number}`)}`;
   const open = tasks.filter((t) => ["todo", "in_progress", "in_review"].includes(t.status));
   const moved = (t: (typeof tasks)[number]) => new Date(t.updatedAt).getTime();
   const stuck = open.filter(
-    (t) => t.assignee?.type === "agent" && t.status !== "todo" && now.getTime() - moved(t) > STUCK_MS,
+    (t) => agentsOn(t).length > 0 && t.status !== "todo" && now.getTime() - moved(t) > STUCK_MS,
   );
   const done = tasks.filter((t) => t.status === "done" && now.getTime() - moved(t) < LATELY_MS);
 
-  const counts = (key: "done" | "failed") =>
+  const failed = () =>
     ended
-      .filter((r) => Number(r[key]) > 0)
+      .filter((r) => Number(r.failed) > 0)
       .map((r) => {
         const seenHere = reads.has(r.channel_id);
-        return `- @${handle.get(r.agent_id)}: ${r[key]}${seenHere ? where(r.channel_id) : " somewhere this person can't see"}`;
+        return `- @${handle.get(r.agent_id)}: ${r.failed}${seenHere ? where(r.channel_id) : " somewhere this person can't see"}`;
       });
   const waiting = approvals.filter((a) => a.canDecide);
   const asked = await forThem(questions.map((q) => q.runId));
@@ -202,16 +211,24 @@ export async function teamStatus(
   ].filter(Boolean);
   const hidden = team.length - visible.length;
 
+  // Which department each listed agent is in, so the report can route work to the right one (ADR 0083).
+  const departments = new Map<string, string[]>();
+  for (const a of seen)
+    if (a.groupName) departments.set(a.groupName, [...(departments.get(a.groupName) ?? []), `@${a.handle}`]);
+
   const section = (title: string, lines: string[]) => (lines.length ? `${title}\n${lines.join("\n")}` : "");
   return [
-    "Tell it in one message with three short parts, in the person's language: done, in progress, needs you. Each line starts with the agent's name and links to the work. Leave out what has nothing.",
+    "Tell it in one short message, in the person's language: first what needs them, then what is stuck or failed (why only when the lines below say it: never guess one), then what changed that matters (a finished task by its title and what it gave). Never counts of runs or tasks done: they ask nothing of the person. Each line starts with the agent's name and links to the work. Leave out what has nothing.",
     section("Working now:", working),
     quiet.length ? `Quiet: ${quiet.join(", ")}.` : "",
-    section(`Open tasks (${open.length}):`, open.slice(0, TASKS_LISTED).map(task)),
+    section(
+      "Departments:",
+      [...departments].map(([name, handles]) => `- ${name}: ${handles.join(", ")}`),
+    ),
+    section("Open tasks:", open.slice(0, TASKS_LISTED).map(task)),
     section("Stuck for hours:", stuck.slice(0, TASKS_LISTED).map(task)),
     section("Tasks done today:", done.slice(0, TASKS_LISTED).map(task)),
-    section("Runs finished today:", counts("done")),
-    section("Runs that failed today:", counts("failed")),
+    section("Runs that failed today:", failed()),
     section("Waiting for this person:", needs),
     visible.length > seen.length ? `(${visible.length - seen.length} more agents not listed.)` : "",
     hidden > 0 ? `(${hidden} more agent${hidden > 1 ? "s" : ""} this person can't see.)` : "",
@@ -243,6 +260,9 @@ const TEAM_STATUS_PERSONAL = {
   title: "Check on your agents",
 };
 
+const ONLY_ONE_READER =
+  "Only where one person alone reads you: your private conversation with them, or a routine or widget of theirs that only they see (a widget on their Home or a private board of theirs).";
+
 /**
  * `team_status`: the tool of "what's going on". The right hand's, in the core group so it is there on the first turn
  * of any brain, and only in the person's own DM with it: in a channel, others read the reply. A supervisor's (an agent
@@ -258,7 +278,7 @@ export function createTeamStatusToolSource(): ToolSource {
     describe: () => ({ title: "Check on the team" }),
     async execute(_input, ctx) {
       const person = await rightHandReader(ctx);
-      if (!person) return { content: "Only in your private conversation with a person.", isError: true };
+      if (!person) return { content: ONLY_ONE_READER, isError: true };
       return { content: await teamStatus(ctx.db, ctx.orgId, person) };
     },
   };

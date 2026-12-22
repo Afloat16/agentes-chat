@@ -1,34 +1,47 @@
-import { DESKTOP_PROTOCOL, type PubSub } from "@agenteschat/adapters";
+import { type AgentScope, DESKTOP_PROTOCOL, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { announceAgentStatus } from "./agent-status";
 import { publishApproval } from "./approvals";
+import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { personOfMessage } from "./authority";
+import { codeSessionQueueToKick } from "./code-session-write";
 import { lineMachineOf, publishQueueChanged } from "./computer-queue";
 import { INBOX_JOB } from "./dispatch";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
-import { publishChannelEvent } from "./events";
+import { publishChannelEvent, publishMessageCreated } from "./events";
+import { queueLiveActivityRun } from "./live-activity-queue";
 import type { MachineHub } from "./machine-hub";
 import { cancelOrgTasks, type TaskCall } from "./machine-tasks";
+import { insertMessage, type Message, messageView } from "./messages";
 import { resolveQuestionNotifications } from "./notification-producers";
 import { can, type Membership, requireActiveMembership } from "./organizations";
+import { enqueue, jobsOfRun } from "./outbox";
 import { type AgentQuestionRow, publishQuestion, syncQuestionMessage } from "./questions";
+import { lineLocale } from "./requester";
+import { isRightHandId } from "./right-hand";
+import { seatScopes } from "./right-hand-seats";
 import { closeRoutineRun } from "./routine-ledger";
 import { ACTIVE_RUN_STATUSES, releaseInbox } from "./run-inbox";
 import { tellAgentStopped } from "./run-stopped";
-import { isTerminal, type RunStatus, replyThreadOf, transitionRun } from "./runs";
+import {
+  addRunStep,
+  isTerminal,
+  type RunStatus,
+  replyThreadOf,
+  type StopActor,
+  stopError,
+  stopNote,
+  transitionRun,
+} from "./runs";
 import { cancelSecretRequests, publishSecret, type SecretRequestRow, syncSecretMessage } from "./secrets";
 import { standingErrorDetail } from "./standing";
 import { endWork } from "./works";
 
-const { agentRuns, agents, approvals, agentQuestions, outbox, messages, channels, machines } = schema;
+const { agentRuns, agents, approvals, agentQuestions, outbox, messages, channels, machines, users } = schema;
 
 /** Cross-instance: the worker running the run aborts it (LISTEN/NOTIFY with the Postgres pub/sub). */
 export const RUN_CANCEL_TOPIC = "system:run-cancel";
-
-/** How often a running run's worker says it is alive; after `RUN_STALE_MS` without it, the run is recovered. */
-export const RUN_HEARTBEAT_MS = 20_000;
-export const RUN_STALE_MS = 2 * 60_000;
 
 /** Runs executing in this process, by id: canceling aborts the model stream, tools and code. */
 const active = new Map<string, AbortController>();
@@ -173,21 +186,59 @@ const continuedBy = sql`coalesce(${messages.meta}->'canceled'->>'continuedByUser
   ${messages.meta}->'stepLimit'->>'continuedByUserId')`;
 export const runRequester = sql<string | null>`coalesce(${messages.authorUserId}, ${continuedBy})`;
 
+/** A run's agent as `managesAgent` reads it (`REACH_COLUMNS`). */
+type RunAgent = Parameters<typeof managesAgent>[0];
+
+/**
+ * A run as the rules over stopping it read it. `agent`: its agent's `REACH_COLUMNS`, when the caller's select has them
+ * (nothing is read for it then).
+ */
+interface StoppableRun {
+  run: { orgId: string; agentId: string; triggerMessageId: string };
+  requester: string | null;
+  ownerUserId: string | null;
+  /** Its agent's owner role (ADR 0085, addendum of 2026-11-21): whoever holds it may as its owner. */
+  ownerRoleId?: string | null;
+  agent?: RunAgent;
+}
+
+/** Whether the person answers for the run's agent (`ownsAgent`): its owner, or holding its owner role. */
+const ownsRunAgent = (row: Pick<StoppableRun, "ownerUserId" | "ownerRoleId">, userId: string, membership: Membership) =>
+  ownsAgent({ ownerUserId: row.ownerUserId, ownerRoleId: row.ownerRoleId ?? null }, userId, membership.roleIds);
+
 /**
  * Who may stop a run, continue it, or start it again ("Responder agora"): who asked for it (`runRequester`), the
- * person behind its work (a run another agent woke works for them too, ADR 0089), the agent's owner, or an admin.
+ * person behind its work (a run another agent woke works for them too, ADR 0089), the agent's owner, or who manages
+ * the agent (`managesRunAgent`). A caller checking many runs passes each one's `agent`: nothing is read for it then.
  */
-export async function mayStopRun(
-  db: Executor,
-  userId: string,
-  membership: Membership,
-  row: { run: { orgId: string; triggerMessageId: string }; requester: string | null; ownerUserId: string | null },
-) {
-  if (row.requester === userId || row.ownerUserId === userId || can(membership, "manage_agents")) return true;
+export async function mayStopRun(db: Executor, userId: string, membership: Membership, row: StoppableRun) {
+  if (row.requester === userId || ownsRunAgent(row, userId, membership)) return true;
+  if (await managesRunAgent(db, userId, membership, row)) return true;
   return (await personOfMessage(db, row.run.orgId, row.run.triggerMessageId)) === userId;
 }
 
-export { canceledBy } from "./runs";
+/**
+ * Whether the person decides for an agent's runs as an admin: who manages that agent (`managesAgent`, ADR 0085 addendum
+ * of 2026-11-17), never who merely holds "Edit agents" over a private agent. The agent is `row.agent`, or read here
+ * (its `REACH_COLUMNS` only); one no longer there leaves the key alone.
+ */
+async function managesRunAgent(
+  db: Executor,
+  userId: string,
+  membership: Membership,
+  row: Pick<StoppableRun, "run" | "agent">,
+) {
+  if (!can(membership, "manage_agents")) return false;
+  const [agent] = row.agent
+    ? [row.agent]
+    : await db
+        .select(REACH_COLUMNS)
+        .from(agents)
+        .where(and(eq(agents.orgId, row.run.orgId), eq(agents.id, row.run.agentId)));
+  return !agent || managesAgent(agent, userId, membership);
+}
+
+export { canceledBy, RUN_HEARTBEAT_MS, RUN_STALE_MS } from "./runs";
 
 /**
  * Stops an agent's run (`POST …/runs/{runId}/cancel`), for who may (`mayStopRun`).
@@ -207,15 +258,25 @@ export async function cancelRun(
   /**
    * `chain`: what the run asked of other agents stops with it, all the way down (`stopHelpers`).
    * `sendMessageId`: "Parar e mandar" to a computer brain: the message it is stopped to read (`stoppedToSend`).
+   * `byAgentId`: the agent that stops it at the person's word (the right hand).
    */
-  options: { stopMessageId?: string; sendMessageId?: string; reason?: string; tell?: boolean; chain?: boolean } = {},
+  options: {
+    stopMessageId?: string;
+    sendMessageId?: string;
+    reason?: string;
+    tell?: boolean;
+    chain?: boolean;
+    byAgentId?: string;
+  } = {},
 ): Promise<{ id: string; status: RunStatus; previousStatus: RunStatus }> {
   const { db } = deps;
   const membership = await requireActiveMembership(db, userId, orgId);
   const [row] = await db
     .select({
       run: agentRuns,
+      agent: REACH_COLUMNS,
       ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
       requester: runRequester,
       channelKind: channels.kind,
     })
@@ -233,18 +294,19 @@ export async function cancelRun(
     ? await (await import("./consultations")).stopHelpers(deps, userId, orgId, runId, options.reason)
     : [];
   // It ended as the person pressed stop, but what it asked was still on: that stopped, and its agent reads so.
+  const by = options.byAgentId;
   if (helpers.length > 0 && isTerminal(row.run.status)) {
-    await tellAgentStopped(deps, row.run, row.run.status, userId, options.reason, helpers).catch(() => null);
+    await tellAgentStopped(deps, row.run, row.run.status, userId, options.reason, helpers, by).catch(() => null);
     return { id: row.run.id, status: row.run.status, previousStatus: row.run.status };
   }
-  // The agent's owner or an admin decides for the whole conversation; who asked, only for what they sent.
-  const forAll = row.ownerUserId === userId || can(membership, "manage_agents");
+  // The agent's owner or who manages it decides for the whole conversation; who asked, only for what they sent.
+  const forAll = ownsRunAgent(row, userId, membership) || (await managesRunAgent(db, userId, membership, row));
   const stopped = await stopRun(
     deps,
     orgId,
     row.run,
     row.channelKind,
-    { type: "person", id: userId },
+    { type: "person", id: userId, ...(by ? { agentId: by } : {}) },
     {
       ...options,
       forAll,
@@ -253,18 +315,21 @@ export async function cancelRun(
   // The agent is told (ADR 0128), unless the stop came with a message to it ("Parar e mandar": that message says it)
   // or the agent stopped it itself on a person's word (`tell: false`).
   if (!options.stopMessageId && !options.sendMessageId && options.tell !== false) {
-    await tellAgentStopped(deps, row.run, stopped.previousStatus, userId, options.reason, helpers).catch(() => null);
+    await tellAgentStopped(deps, row.run, stopped.previousStatus, userId, options.reason, helpers, by).catch(
+      () => null,
+    );
   }
   // Its usage note's "Don't run it" speaks for every turn that note took in, each for who may stop it.
-  for (const id of stopped.joined ?? []) await cancelRun(deps, userId, orgId, id, { tell: false }).catch(() => null);
+  for (const id of stopped.joined ?? [])
+    await cancelRun(deps, userId, orgId, id, { tell: false, ...(by ? { byAgentId: by } : {}) }).catch(() => null);
   return stopped;
 }
 
 /**
  * Ends a run that hasn't finished: its pending approvals, questions and
  * secret requests close, its queued jobs are dropped, the worker running it
- * aborts, and the app hears it stopped. `actor`: the person who stopped it,
- * or the system (a consultation nobody waits for anymore, ADR 0034).
+ * aborts, and the app hears it stopped. `actor`: the person who stopped it (or the agent at their word),
+ * or the system (a consultation nobody waits for anymore, ADR 0034), kept on the run (`stopError`).
  * Its unread messages are handed on, and an agent whose question it answered
  * hears it couldn't: by the worker executing it once it has posted the stop
  * (it may restart from a "Parar e mandar"), else here.
@@ -274,12 +339,12 @@ export async function stopRun(
   orgId: string,
   start: typeof agentRuns.$inferSelect,
   channelKind: string | null,
-  actor: { type: "person"; id: string } | { type: "system"; reason: string },
+  actor: StopActor,
   /** `forAll`: the person stops a conversation's catch-up for everyone in it (the agent's owner, an admin). */
   options: { stopMessageId?: string; sendMessageId?: string; forAll?: boolean } = {},
 ): Promise<{ id: string; status: RunStatus; previousStatus: RunStatus; joined?: string[] }> {
   const { db } = deps;
-  const error = actor.type === "person" ? `canceled_by:${actor.id}` : actor.reason;
+  const error = stopError(actor);
   let run = start;
   let previous: RunStatus = run.status;
   let line: string | null = null;
@@ -291,9 +356,50 @@ export async function stopRun(
     let closedSecrets: SecretRequestRow[] = [];
     let closedQuestions: AgentQuestionRow[] = [];
     let closedApprovals: (typeof approvals.$inferSelect)[] = [];
+    let heldPost: Message | null = null;
     const done = await db.transaction(async (tx) => {
       const moved = await transitionRun(tx, run.id, status, "canceled", { error });
       if (!moved) return null;
+      // Parked with a reply held for its wording, nobody runs its worker's stop (`stopCanceled`): that finished answer
+      // is posted here, already as the run would publish it, or the person never sees it. Stopped to read a message
+      // ("Parar e mandar"), it goes just before that message, as written, with no stop said.
+      const held = (moved.transcript as { heldWording?: string } | null)?.heldWording;
+      if (held && status !== "running" && !moved.background && !moved.workId && actor.type === "person") {
+        const [sent] = options.sendMessageId
+          ? await tx
+              .select({ createdAt: messages.createdAt })
+              .from(messages)
+              .where(and(eq(messages.orgId, orgId), eq(messages.id, options.sendMessageId)))
+          : [];
+        const [person] = sent ? [] : await tx.select({ name: users.name }).from(users).where(eq(users.id, actor.id));
+        const [stopper] =
+          sent || !actor.agentId
+            ? []
+            : await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, actor.agentId));
+        heldPost = await insertMessage(tx, {
+          orgId,
+          channelId: moved.channelId,
+          threadId: replyThreadOf(moved),
+          author: { type: "agent", agentId: moved.agentId, runId: moved.id, hop: moved.hop },
+          ...(sent
+            ? { body: held, createdAt: new Date(sent.createdAt.getTime() - 1) }
+            : {
+                body: `${held}\n\n${stopNote(await lineLocale(tx, orgId, null, moved.id), person?.name, stopper?.name)}`,
+                meta: {
+                  canceled: {
+                    byUserId: actor.id,
+                    ...(actor.agentId ? { byAgentId: actor.agentId } : {}),
+                    text: held,
+                  },
+                },
+              }),
+        });
+        await addRunStep(tx, moved, "message", { messageId: heldPost.id, held: true });
+        await tx
+          .update(agentRuns)
+          .set({ replyMessageId: heldPost.id, transcript: sql`${agentRuns.transcript} - 'heldWording'` })
+          .where(eq(agentRuns.id, moved.id));
+      }
       // The "stop" itself needs no answer: it never gets a run of its own.
       if (options.stopMessageId) {
         await tx
@@ -334,18 +440,21 @@ export async function stopRun(
       closedSecrets = await cancelSecretRequests(tx, run.id);
       for (const r of closedSecrets) await syncSecretMessage(tx, r);
       // Jobs of this run that haven't started never will.
-      await tx
-        .delete(outbox)
-        .where(
-          and(
-            eq(outbox.kind, "agent_run.execute"),
-            eq(outbox.status, "pending"),
-            sql`${outbox.payload}->>'runId' = ${run.id}`,
-          ),
-        );
+      await tx.delete(outbox).where(and(jobsOfRun(run.id), eq(outbox.status, "pending")));
+      // Its code session closed (ADR 0215 §17): nothing runs there any more, so what it was sent and didn't read goes
+      // with it. Left in its inbox, its worker's stop or the ended-inbox sweep would hand it on to a run there.
+      if (error === "code_session_closed")
+        await tx.update(agentRuns).set({ pendingMessageIds: [], afterMessageIds: [] }).where(eq(agentRuns.id, run.id));
       await recordAudit(tx, {
         orgId,
-        actor: actor.type === "person" ? actor : { type: "system", id: null },
+        // The right hand's stop is its own, on behalf of the person whose word it acted on.
+        actor:
+          actor.type === "system"
+            ? { type: "system", id: null }
+            : actor.agentId
+              ? { type: "agent", id: actor.agentId }
+              : { type: "person", id: actor.id },
+        ...(actor.type === "person" && actor.agentId ? { onBehalfOfUserId: actor.id } : {}),
         action: "run.canceled",
         target: { type: "agent_run", id: run.id },
         details: { agentId: run.agentId, from: status, ...(actor.type === "system" ? { reason: actor.reason } : {}) },
@@ -354,6 +463,7 @@ export async function stopRun(
     });
     if (done) {
       run = done;
+      if (heldPost && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(heldPost));
       for (const r of closedSecrets) await publishSecret(deps, r, "secret.updated");
       // Their cards say canceled and they leave the inbox: nothing waits on a person for a run that stopped.
       for (const a of closedApprovals) await publishApproval(deps, a, "approval.decided").catch(() => {});
@@ -414,7 +524,12 @@ export async function stopRun(
     }
   }
   // Long work (ADR 0121): its end goes home now ("Parado por …"), whoever runs it; the card goes back to A fazer.
-  if (run.workId) await endWork(deps, run, "canceled").catch(() => null);
+  if (run.workId)
+    await endWork(
+      { ...deps, stoppedWhileRunning: previous === "running" && !options.sendMessageId },
+      run,
+      "canceled",
+    ).catch(() => null);
   // A routine's background run is stopped quietly (ADR 0053 §6.7): nothing in a conversation, its ledger
   // ends `canceled` with who stopped it. Any other stop of it (a pause, a delete, the next slot) is closed
   // by whoever stopped it, with its own reason.
@@ -428,21 +543,28 @@ export async function stopRun(
     agentId: run.agentId,
     runId: run.id,
   };
-  const bg = run.background ? { background: true as const } : {};
-  if (actor.type === "person" && !run.background)
-    await publishChannelEvent(deps.pubsub, { type: "run.canceled", ...where, byUserId: actor.id });
+  const bg = run.background || run.workId ? { background: true as const } : {};
+  // A background work already has its public end. A foreground stop notice would add a second bubble.
+  if (actor.type === "person" && !run.background && !run.workId)
+    await publishChannelEvent(deps.pubsub, {
+      type: "run.canceled",
+      ...where,
+      byUserId: actor.id,
+      ...(actor.agentId ? { byAgentId: actor.agentId } : {}),
+    });
   await publishChannelEvent(deps.pubsub, { type: "agent.run", ...where, ...bg, status: "canceled" });
-  // Its line ends with the run (ADR 0084 §11).
+  // Its line ends with the run (ADR 0084 §11), and so does its place in its person's Live Activity (ADR 0210).
   await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await queueLiveActivityRun(db, run).catch(() => {});
   if (line) await publishQueueChanged(deps.pubsub, run.orgId, line);
   if (previous !== "running" && run.background) {
     await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...where, ...bg });
     await publishChannelEvent(deps.pubsub, { type: "run.finished", ...where, ...bg, status: "canceled" });
   } else if (previous !== "running") {
     // Nobody is executing it: finish it for the app here.
-    await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...where });
+    await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...where, ...bg });
     const passed = run.startedAt ? {} : { passed: true as const };
-    await publishChannelEvent(deps.pubsub, { type: "run.finished", ...where, status: "canceled", ...passed });
+    await publishChannelEvent(deps.pubsub, { type: "run.finished", ...where, ...bg, status: "canceled", ...passed });
     await publishChannelEvent(deps.pubsub, {
       type: "message.handled",
       channelId: run.channelId,
@@ -460,9 +582,26 @@ export async function stopRun(
       const { onConsultedRunStopped } = await import("./consultations");
       await onConsultedRunStopped(deps, run, error).catch(() => null);
     }
+    // The code session's write it held is free now (ADR 0215 §15): a write task queued behind it starts. A running
+    // run's worker frees it when the run ends (`afterMissionRunEnded`).
+    const kick = await codeSessionQueueToKick(db, run).catch(() => null);
+    if (kick) {
+      await enqueue(db, {
+        orgId: run.orgId,
+        kind: "machine.queue_retry",
+        payload: { machineId: kick },
+        dedupeKey: `machine.queue_retry:${kick}:run:${run.id}`,
+      }).catch(() => null);
+    }
     // Nobody executes it: what was sent to it and not read gets a run of its own now, unless its workspace
-    // or its agent's end stopped it (that run would only fail too), or a person said not to run its catch-up.
-    if (!standingErrorDetail(error) && dropped !== "all" && error !== "agent_archived") {
+    // or its agent's end stopped it (that run would only fail too), a person said not to run its catch-up, or its
+    // code session closed (ADR 0215 §17: nothing runs in a closed session).
+    if (
+      !standingErrorDetail(error) &&
+      dropped !== "all" &&
+      error !== "agent_archived" &&
+      error !== "code_session_closed"
+    ) {
       const exclude = [...(options.stopMessageId ? [options.stopMessageId] : []), ...dropped];
       await releaseInbox(db, deps.pubsub, run, { reason: "canceled", ...(exclude.length ? { exclude } : {}) }).catch(
         () => null,
@@ -470,6 +609,58 @@ export async function stopRun(
     }
   }
   return { id: run.id, status: run.status, previousStatus: previous, ...(joined.length ? { joined } : {}) };
+}
+
+/** The run a follow-up to another agent took over (`rerouteBurst`): it stops with nothing said. */
+export const REROUTED = "rerouted";
+
+/**
+ * A person's follow-up went to another agent (it @mentions it, or the router gave it to it) within `quietMs` of their
+ * message the router gave to this one: that run, while it has shown nothing (no message of its own) and the follow-up
+ * isn't in its inbox too, stops quietly (`REROUTED`), and the agent the follow-up went to answers, reading both
+ * (ADR 0112). A run a person started by name (a mention, a DM) is theirs to keep.
+ */
+export async function rerouteBurst(
+  deps: { db: Database; pubsub?: PubSub },
+  run: { id: string; agentId: string },
+  followUp: Pick<Message, "id" | "orgId" | "channelId" | "threadId" | "authorUserId" | "createdAt">,
+  quietMs: number,
+) {
+  if (!followUp.authorUserId) return [];
+  const { db } = deps;
+  const since = new Date(followUp.createdAt.getTime() - quietMs);
+  const taken = await db
+    .select({ run: agentRuns, channelKind: channels.kind })
+    .from(agentRuns)
+    .innerJoin(messages, and(eq(messages.orgId, agentRuns.orgId), eq(messages.id, agentRuns.triggerMessageId)))
+    .leftJoin(channels, eq(channels.id, agentRuns.channelId))
+    .where(
+      and(
+        eq(agentRuns.orgId, followUp.orgId),
+        eq(agentRuns.channelId, followUp.channelId),
+        eq(agentRuns.trigger, "router"),
+        inArray(agentRuns.status, ["queued", "running"]),
+        eq(agentRuns.background, false),
+        sql`${agentRuns.agentId} <> ${run.agentId}::uuid`,
+        sql`not (${followUp.id}::uuid = any(${agentRuns.pendingMessageIds}))`,
+        sql`${agentRuns.replyMessageId} is null`,
+        eq(messages.authorUserId, followUp.authorUserId),
+        sql`${messages.threadId} is not distinct from ${followUp.threadId ?? null}::uuid`,
+        gte(messages.createdAt, since),
+        sql`${messages.createdAt} <= ${followUp.createdAt.toISOString()}::timestamptz`,
+        sql`${messages.id} <> ${followUp.id}::uuid`,
+        sql`not exists (select 1 from ${messages} said where said.org_id = ${agentRuns.orgId}
+          and said.agent_run_id = ${agentRuns.id} and said.created_at >= ${since.toISOString()}::timestamptz)`,
+      ),
+    );
+  const stopped: string[] = [];
+  for (const { run: before, channelKind } of taken) {
+    const done = await stopRun(deps, followUp.orgId, before, channelKind, { type: "system", reason: REROUTED }).catch(
+      () => null,
+    );
+    if (done) stopped.push(done.id);
+  }
+  return stopped;
 }
 
 /**
@@ -532,8 +723,15 @@ export async function stopOrgWork(
         agentId ? eq(agents.id, agentId) : undefined,
       ),
     );
+  // The right hand's desktops are its people's seats, each on the computer it sits on (ADR 0175).
+  const seats = !agentId || (await isRightHandId(deps.db, orgId, agentId)) ? await seatScopes(deps.db, orgId) : [];
+  const stops: { machineId: string; agent: AgentScope }[] = desktops.map(({ machineId, ...agent }) => ({
+    machineId,
+    agent,
+  }));
+  stops.push(...seats);
   await Promise.all(
-    desktops.map(({ machineId, ...agent }) =>
+    stops.map(({ machineId, agent }) =>
       hub.call(machineId, { op: "desktop.session.stop", agent }, { timeoutMs: 15_000 }).catch(() => null),
     ),
   );

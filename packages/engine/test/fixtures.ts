@@ -13,17 +13,20 @@ import {
 } from "@agenteschat/adapters";
 import { and, arrayContains, type Database, eq, schema, sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
-import { PROVIDER_IDS } from "@agenteschat/providers";
+import { PROVIDER_IDS, systemText, textOf } from "@agenteschat/providers";
 import { createFakeEmbeddings, createFakeProvider, type FakeProvider } from "@agenteschat/providers/testing";
 import {
   type AgentRun,
   type ArtifactDeps,
   addChannelMember,
+  CHANNEL_JOINED_JOB,
   type ContextDeps,
+  captchaJobHandlers,
   createAgent,
   createAgentGifPoster,
   createArtifactToolSource,
   createAskAgentToolSource,
+  createAskLocationToolSource,
   createAskUserToolSource,
   createBlobStoreResolver,
   createBlockToolSource,
@@ -39,6 +42,7 @@ import {
   createHandOffToolSource,
   createIssueToolSource,
   createJobHandlers,
+  createLiveDocs,
   createLocalKeyWrapper,
   createMachineHub,
   createMediaToolSource,
@@ -48,7 +52,9 @@ import {
   createOrganization,
   createPermissionToolSource,
   createReactToolSource,
+  createRoutineScriptToolSource,
   createSandboxToolSource,
+  createSayNowToolSource,
   createScheduleToolSource,
   createSkillToolSource,
   createToolGateway,
@@ -60,14 +66,18 @@ import {
   localDateTimeOf,
   type RunExecutorDeps,
   type SandboxDeps,
+  SETTLE_JOB,
   type ServerCatalog,
+  type SettleOrigin,
   type StorageDeps,
   type ToolGateway,
   type ToolSource,
   type WorkspaceComputer,
   zonedParts,
 } from "../src";
+import { settleProposals } from "../src/context/proposal-review";
 import { type LiveSteeringHooks, listenLiveSteering } from "../src/live-steer";
+import { FAST, quietLog } from "./live-fixtures";
 
 export const SECRET = "test-secret-".padEnd(48, "x");
 
@@ -112,6 +122,15 @@ export async function adminRoleId(db: Database, orgId: string) {
 export async function makeAdmin(db: Database, orgId: string, userId: string) {
   const roleId = await adminRoleId(db, orgId);
   await db.insert(schema.organizationMemberRoles).values({ orgId, userId, roleId }).onConflictDoNothing();
+}
+
+/** Takes `key` off the workspace's base role ("Todos"), as an admin may in Cargos. */
+export async function everyoneWithout(db: Database, orgId: string, key: string) {
+  await ensureRoles(db, orgId);
+  await db
+    .update(schema.orgRoles)
+    .set({ permissions: sql`array_remove(${schema.orgRoles.permissions}, ${key}::text)` })
+    .where(and(eq(schema.orgRoles.orgId, orgId), eq(schema.orgRoles.kind, "everyone")));
 }
 
 export async function addMember(db: Database, orgId: string, role: TestRole, name: string = role) {
@@ -168,6 +187,8 @@ export async function setup(
   options: {
     reply?: Parameters<typeof createFakeProvider>[0];
     budgetNanoUsd?: number | null;
+    /** The server's output cap of an agent's call (`AGENT_MAX_OUTPUT_TOKENS`); null: unset. Default 1000. */
+    maxOutputTokens?: number | null;
     platform?: PlatformCredentials;
     /** Tool sources for the Tool Gateway (none = agents only chat). */
     toolSources?: ToolSource[];
@@ -175,12 +196,19 @@ export async function setup(
     contextTools?: boolean;
     /** Add the built-in `ask_user` tool. */
     askUser?: boolean;
+    /** Add the built-in `ask_location` tool (ADR 0277). */
+    askLocation?: boolean;
     /** Add the built-in `request_permission` tool. */
     permissionTools?: boolean;
     /** Add the built-in `ask_agent` tool. */
     askAgent?: boolean;
     /** Add the built-in `react` tool. */
     react?: boolean;
+    /**
+     * Add the built-in `say_now` tool (ADR 0207): one short line before slow work. Off by default, so the prompts and
+     * tool lists other tests pin stay as they are.
+     */
+    sayNow?: boolean;
     /**
      * Add the built-in `send_gif` and `send_sticker` tools (ADR 0091), with `gifs` as the server's GIF search (also
      * `post_message`'s `gif`).
@@ -190,8 +218,12 @@ export async function setup(
     followUps?: boolean;
     /** Add the built-in `hand_off` tool (background runs: routines). */
     handOff?: boolean;
+    /** Add `propose_routine_script` (ADR 0317): a routine's agent writes its work as a script. */
+    routineScripts?: boolean;
     /** Add the Drive tools (create_artifact…). Storage is always wired (memory platform store, fake S3). */
     artifactTools?: boolean;
+    /** Live files' documents for the Drive and sandbox tools (`f.live`, the test's to stop): a table sent to a spreadsheet. */
+    live?: boolean;
     /** Add `show_block` and `start_poll` (ADR 0113). */
     blockTools?: boolean;
     chatTools?: boolean;
@@ -238,12 +270,14 @@ export async function setup(
      * own stickers only.
      */
     gifs?: GifProvider | null;
-    /** How long a run started on a person's message waits for their next one (`waitForBurst`). None: no wait. */
+    /** The unit of how long a run holds its first model call while the person types (`waitWhileTyping`). None: never. */
     quietMs?: number;
     /** Add long work's tools (work_in_background, post_update, steer_work, stop_work; ADR 0121). */
     workTools?: boolean;
     /** Long work's safety net (ADR 0121 §1). None: off (no test moves by accident). */
     workAuto?: { afterMs?: number; afterCalls?: number; minMs?: number; tickMs?: number };
+    /** Brains the jobs think with besides the model brain (computer brains). None: a computer brain's turn waits. */
+    brains?: RunExecutorDeps["brains"];
   } = {},
 ) {
   const { db, close } = await createTestDatabase();
@@ -326,6 +360,9 @@ export async function setup(
     resolveHost: async (host) => (host.endsWith("example.com") ? ["93.184.216.34"] : ["10.0.0.5"]),
   };
   const artifactDeps: ArtifactDeps = { db, blobs: createBlobStoreResolver(storage), pubsub };
+  const live = options.live
+    ? createLiveDocs({ ...artifactDeps, pubsub, replicaId: "replica-a", log: quietLog, timing: FAST })
+    : undefined;
   const machineHub = options.machines ? createMachineHub({ db, pubsub, replicaId: "replica-a" }) : null;
   const sandboxDeps: SandboxDeps | null = machineHub
     ? { db, machines: { hub: machineHub }, publicUrl: "http://localhost:3000" }
@@ -343,6 +380,7 @@ export async function setup(
     ...(options.askUser
       ? [createAskUserToolSource({ judge: context.judge, tools: (): ToolGateway | undefined => tools })]
       : []),
+    ...(options.askLocation ? [createAskLocationToolSource()] : []),
     ...(options.permissionTools ? [createPermissionToolSource()] : []),
     ...(options.askAgent
       ? [
@@ -351,6 +389,7 @@ export async function setup(
         ]
       : []),
     ...(options.react ? [createReactToolSource({ pubsub })] : []),
+    ...(options.sayNow ? [createSayNowToolSource({ pubsub })] : []),
     ...(options.mediaTools ? [createMediaToolSource({ pubsub, gifs: options.gifs ?? null })] : []),
     ...(options.followUps ? [createFollowUpToolSource({ pubsub })] : []),
     ...(options.workTools ? [createWorkToolSource({ pubsub })] : []),
@@ -364,10 +403,20 @@ export async function setup(
           }),
         ]
       : []),
-    ...(options.artifactTools ? [createArtifactToolSource(artifactDeps)] : []),
+    ...(options.routineScripts
+      ? [createRoutineScriptToolSource({ tools: (): ToolGateway | undefined => tools, judge: context.judge })]
+      : []),
+    ...(options.artifactTools ? [createArtifactToolSource(artifactDeps, live)] : []),
     ...(options.blockTools ? [createBlockToolSource(artifactDeps)] : []),
     ...(options.chatTools
-      ? [createChatToolSource({ pubsub, artifacts: artifactDeps, gif: createAgentGifPoster(options.gifs) })]
+      ? [
+          createChatToolSource({
+            pubsub,
+            artifacts: artifactDeps,
+            gif: createAgentGifPoster(options.gifs),
+            relayWaitMs: 0,
+          }),
+        ]
       : []),
     ...(options.issueTools ? [createIssueToolSource(artifactDeps)] : []),
     ...(options.calendarTools ? [createCalendarToolSource({ db, pubsub })] : []),
@@ -378,6 +427,7 @@ export async function setup(
             blobs: artifactDeps.blobs,
             pubsub,
             judge: context.judge,
+            context,
             ...(sandboxDeps ? { computer: sandboxDeps } : {}),
           }),
         ]
@@ -392,6 +442,7 @@ export async function setup(
             artifacts: artifactDeps,
             skills: { blobs: artifactDeps.blobs },
             pubsub,
+            live,
           }),
         ]
       : []),
@@ -404,7 +455,7 @@ export async function setup(
     db,
     gateway,
     pubsub,
-    maxOutputTokens: 1000,
+    ...(options.maxOutputTokens === null ? {} : { maxOutputTokens: options.maxOutputTokens ?? 1000 }),
     contextMessages: 30,
     workspaceComputer: options.workspaceComputer,
     maxHops: 100,
@@ -422,8 +473,24 @@ export async function setup(
     workAutoAfterCalls: options.workAuto?.afterCalls ?? 100_000,
     workAutoMinMs: options.workAuto?.minMs,
     workTickMs: options.workAuto?.tickMs ?? 60_000,
+    ...(options.brains ? { brains: options.brains } : {}),
   };
-  const handlers = createJobHandlers(jobDeps);
+  const handlers = {
+    ...createJobHandlers(jobDeps),
+    ...captchaJobHandlers({
+      db,
+      hub: {
+        call: async () => {
+          throw new Error("No CAPTCHA runner in the fixture");
+        },
+      },
+      solvers: {},
+      providerOrder: () => [],
+      freshRead: async () => ({ url: null }),
+    }),
+  };
+  // The workspace as it starts: its agents' joins aren't news, so no test meets their lines' jobs.
+  await db.delete(schema.outbox).where(eq(schema.outbox.kind, CHANNEL_JOINED_JOB));
 
   /** Records every event published to a channel. */
   const listen = (channelId: string) => {
@@ -456,6 +523,7 @@ export async function setup(
     s3,
     storage,
     artifactDeps,
+    live,
     sandboxDeps,
     machineHub,
     missionDeps: { db, ...missionDeps },
@@ -463,6 +531,60 @@ export async function setup(
 }
 
 export type Fixture = Awaited<ReturnType<typeof setup>>;
+
+/** What the review of proposals (ADR 0219) answers for each change it is shown. */
+export interface ReviewVerdict {
+  apply: boolean;
+  why: string;
+  rule?: string;
+  replaces?: string;
+}
+
+type Reply = NonNullable<Parameters<typeof createFakeProvider>[0]>;
+
+/**
+ * A fake model that answers the review of proposals (its system prompt, `context/proposal-review.ts`) with `verdict`
+ * for every change it is shown, and any other call with `reply` ("ok" without one).
+ */
+export function withReview(verdict: ReviewVerdict | (() => ReviewVerdict), reply?: Reply): Reply {
+  return (request, call) => {
+    if (!systemText(request.system).includes("You look after how a team of AI agents is set up."))
+      return reply ? reply(request, call) : { chunks: ["ok"] };
+    const v = typeof verdict === "function" ? verdict() : verdict;
+    const last = request.messages.at(-1)?.content ?? "";
+    const ids = [...textOf(last).matchAll(/<change id="(c\d+)">/g)].map((m) => m[1]);
+    return { chunks: [JSON.stringify({ changes: ids.map((id) => ({ id, rule: "", replaces: "", ...v })) })] };
+  };
+}
+
+/** The reviews queued for new proposals (job `proposals.settle`), oldest first: their ids, origin and the words. */
+export async function queuedJobs(f: Pick<Fixture, "db" | "org">) {
+  const jobs = await f.db
+    .select()
+    .from(schema.outbox)
+    .where(and(eq(schema.outbox.orgId, f.org.id), eq(schema.outbox.kind, SETTLE_JOB)))
+    .orderBy(schema.outbox.createdAt);
+  return jobs.map((j) => j.payload as { ids: string[]; origin: SettleOrigin; words?: string });
+}
+
+/** The reviews queued for new proposals: each one's ids and origin, oldest first (the words: `queuedJobs`). */
+export async function queuedReviews(f: Pick<Fixture, "db" | "org">) {
+  return (await queuedJobs(f)).map(({ ids, origin }) => ({ ids, origin }));
+}
+
+/** Runs the reviews queued for new proposals, as the worker would (with the fixture's model and skill files). */
+export async function settleQueued(f: Fixture) {
+  const out = { applied: [] as string[], left: [] as string[] };
+  for (const job of await queuedJobs(f)) {
+    const res = await settleProposals(
+      { context: f.context, blobs: f.artifactDeps.blobs, deletion: { hub: f.machineHub } },
+      { orgId: f.org.id, ...job },
+    );
+    out.applied.push(...res.applied);
+    out.left.push(...res.left);
+  }
+  return out;
+}
 
 /**
  * What the executor of a run set to `running` by hand would do: answer a message steered into the run at once

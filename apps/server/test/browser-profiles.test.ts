@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { BROWSER_PROFILE_PROTOCOL, type MachineRequest } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
+import { MachineRequestError } from "@agenteschat/engine";
 import { parseBrowserClientFrame } from "../src/realtime/browser";
 import { browser, createTestServer, joinByInvitation, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -106,6 +107,30 @@ test("Fazer login: control, open a site only while in control, Devolver; the liv
   void org;
 });
 
+test("Fazer login on a computer whose browser is off: 400 with the cause and the way out, and nothing held", async () => {
+  const { api, machine } = await seeded();
+  const p = await json<Profile>(
+    await api("/browser-profiles", { json: { machineId: machine.machineId, name: "Shop chat" } }),
+  );
+  const hub = t.engine.machineHub;
+  const answer = hub.call;
+  hub.call = (async (machineId: string, request: MachineRequest, options?: unknown) => {
+    if (request.op === "browser.warm")
+      throw new MachineRequestError("not_allowed", "Browser is turned off on this computer");
+    return (answer as (...a: unknown[]) => unknown)(machineId, request, options);
+  }) as typeof hub.call;
+  const refused = await api(`/browser-profiles/${p.id}/takeover`, { json: {} });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: {
+      code: "browser_profile.tool_off",
+      params: { machineId: machine.machineId, tool: "browser", outdated: true, mayAllow: false },
+    },
+  });
+  const [listed] = (await json<{ profiles: Profile[] }>(await api("/browser-profiles"))).profiles;
+  expect(listed?.holder).toBeNull();
+});
+
 test("an agent's owner asks for a profile but can't grant one", async () => {
   const { owner, org, api, machine } = await seeded();
   const member = await joinByInvitation(t, owner, org.orgId, "ana@example.com");
@@ -188,4 +213,34 @@ test("a system-mode computer refuses every profile call: create, list, change, F
   await refused(await api(`/browser-profiles/${p.id}/open`, { json: { url: "chat.example" } }));
   await refused(await api(`/agents/${org.agentId}/browser-profile`, { method: "PUT", json: { profileId: p.id } }));
   expect((await json<{ profiles: Profile[] }>(await api("/browser-profiles"))).profiles).toEqual([]);
+});
+
+test("someone from another workspace gets nothing from any profile route, and the hold stays", async () => {
+  const { org, api, machine } = await seeded();
+  const p = await json<Profile>(
+    await api("/browser-profiles", { json: { machineId: machine.machineId, name: "Shop chat" } }),
+  );
+  expect((await api(`/browser-profiles/${p.id}/takeover`, { json: {} })).status).toBe(200);
+  const other = browser(t);
+  await signUp(other, "outsider@example.com");
+  await seedOrg(other);
+  const base = `/api/app/organizations/${org.orgId}`;
+  const calls: [string, Parameters<typeof other>[1]][] = [
+    ["/browser-profiles", undefined],
+    ["/browser-profiles", { json: { machineId: machine.machineId, name: "Other" } }],
+    [`/browser-profiles/${p.id}`, { method: "PATCH", json: { name: "Renamed", agentIds: [] } }],
+    [`/browser-profiles/${p.id}`, { method: "DELETE" }],
+    [`/browser-profiles/${p.id}/takeover`, { json: {} }],
+    [`/browser-profiles/${p.id}/handback`, { json: {} }],
+    [`/browser-profiles/${p.id}/open`, { json: { url: "chat.example" } }],
+    [`/agents/${org.agentId}/browser-profile`, { method: "PUT", json: { profileId: p.id } }],
+    [`/agents/${org.agentId}/browser-profile/request`, { json: {} }],
+  ];
+  for (const [path, init] of calls) {
+    const res = await other(`${base}${path}`, init);
+    expect([403, 404], `${init?.method ?? (init ? "POST" : "GET")} ${path}`).toContain(res.status);
+    expect(await res.text()).not.toContain(machine.machineId);
+  }
+  const [listed] = (await json<{ profiles: Profile[] }>(await api("/browser-profiles"))).profiles;
+  expect(listed).toMatchObject({ id: p.id, name: "Shop chat", holder: { type: "person" } });
 });

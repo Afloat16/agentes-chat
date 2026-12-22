@@ -4,6 +4,7 @@ import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
+  answerQuestion,
   BROWSER_SCOPE,
   createAgent,
   createBrowserHandoffToolSource,
@@ -19,6 +20,7 @@ import {
   postPersonMessage,
   type ToolContext,
 } from "../src";
+import { withdrawMoot } from "../src/parked-asks";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -213,6 +215,45 @@ describe("withdraw_request", () => {
     ).toBe(1);
   });
 
+  test("a stale withdrawal rolls back the card and cannot replace a person's answer or queue the change", async () => {
+    f = await setup({
+      askUser: true,
+      reply: () => ({
+        chunks: [],
+        toolUses: [
+          {
+            name: "ask_user",
+            input: {
+              question: "Qual ambiente?",
+              why: "I need a person's answer before I go on: it decides the deploy.",
+            },
+          },
+        ],
+      }),
+    });
+    const message = await post("@dev deploy it");
+    await drainOutbox(f.db, f.handlers);
+    const [q] = await f.db.select().from(schema.agentQuestions);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    if (!q || !run) throw new Error("expected a waiting question");
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const request = { id: q.id, kind: "question" as const };
+    const change = { messageId: message.id, workId: crypto.randomUUID() };
+    // The selected question is still open, but the run no longer belongs to that work.
+    expect(await withdrawMoot(deps, run, request, "Changed the plan", null, change)).toBe(false);
+    expect((await f.db.select().from(schema.agentQuestions))[0]?.status).toBe("open");
+    await answerQuestion(deps, f.owner.id, f.org.id, q.id, { text: "Staging" });
+    // The answer won before a second attempt. The original wait can still have a pending resume job.
+    expect(await withdrawMoot(deps, run, request, "Never mind", null, true)).toBe(false);
+    expect((await f.db.select().from(schema.agentQuestions))[0]).toMatchObject({
+      status: "answered",
+      answer: "Staging",
+    });
+    const [after] = await f.db.select().from(schema.agentRuns);
+    expect(after?.pendingMessageIds).toEqual([]);
+    expect(after?.transcript).toEqual(run.transcript);
+  });
+
   test("a question still open elsewhere: withdrawn, its card closes and the run waiting on it goes on, told so", async () => {
     f = await setup({
       askUser: true,
@@ -309,6 +350,110 @@ describe("withdraw_request", () => {
     // Only its question card.
     const lines = await f.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, f.agent.id));
     expect(lines.filter((m) => !m.meta.questionId && !m.meta.notice)).toEqual([]);
+  });
+
+  test("withdrawn by its own newer run: woken with no call made, what it writes is never posted (the newer run answers)", async () => {
+    f = await setup({
+      askUser: true,
+      toolSources: [createWithdrawRequestToolSource()],
+      reply: (req) => {
+        // Woken, it writes anyway: a second answer to what the newer run already answers.
+        if (JSON.stringify(req.messages.at(-1)?.content).includes("You withdrew this question yourself"))
+          return { chunks: ["Ok, I withdrew the question about the environment."] };
+        return {
+          chunks: [],
+          toolUses: [
+            {
+              name: "ask_user",
+              input: {
+                why: "I need a person's answer before I go on: it decides the deploy.",
+                question: "Qual ambiente?",
+              },
+            },
+          ],
+        };
+      },
+    });
+    const ask = await post("@dev deploy it");
+    await drainOutbox(f.db, f.handlers);
+    const [q] = await f.db.select().from(schema.agentQuestions);
+    const [asking] = await f.db.select().from(schema.agentRuns);
+    expect(asking?.status).toBe("waiting_input");
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: crypto.randomUUID(),
+      channelId: f.general.id,
+      threadRootId: ask.id,
+      triggerMessageId: ask.id,
+    };
+    const [tool] = await createWithdrawRequestToolSource().tools(ctx);
+    expect((await tool?.execute({ id: q?.id ?? "", reason: "they chose staging" }, ctx))?.content).toContain(
+      "Withdrawn",
+    );
+    const [marked] = await f.db
+      .select()
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.id, asking?.id ?? ""));
+    // The calls it had made when taken over: its question.
+    expect((marked?.transcript as { takenOver?: number } | undefined)?.takenOver).toBe(1);
+    await drainOutbox(f.db, f.handlers);
+    expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+    // Only its question card: the words it wrote after waking stay unposted.
+    const lines = await f.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, f.agent.id));
+    expect(lines.filter((m) => !m.meta.questionId && !m.meta.notice)).toEqual([]);
+  });
+
+  test("a thread cannot see or withdraw the same agent's main browser and credential cards, even by id", async () => {
+    await start();
+    const ask = await post("@dev sign in please");
+    await drainOutbox(f.db, f.handlers);
+    const [handoff] = await handoffs();
+    if (!handoff?.runId) throw new Error("missing handoff");
+    const [secret] = await f.db
+      .insert(schema.secretRequests)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        runId: handoff.runId,
+        channelId: f.general.id,
+        toolUseId: "setup",
+        requestedForUserId: f.owner.id,
+        name: "SERVICE_KEY",
+        purpose: "Connect the account",
+        targetKind: "env",
+        publicKey: "key",
+        expiresAt: new Date(Date.now() + 600_000),
+      })
+      .returning();
+    if (!secret) throw new Error("missing request");
+    const topic = await post("Another topic");
+    const message = await post("@dev hello from another thread", topic.id);
+    await drainOutbox(f.db, f.handlers);
+    const hello = f.provider.calls.find((c) =>
+      JSON.stringify(c.request.messages).includes("hello from another thread"),
+    );
+    expect(hello).toBeDefined();
+    expect(systemText(hello?.request.system ?? "")).not.toContain("# Your open requests");
+    expect(hello?.request.tools?.some((t) => t.name === "withdraw_request")).toBe(false);
+    const source = createWithdrawRequestToolSource();
+    const main: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      runId: crypto.randomUUID(),
+      threadRootId: ask.id,
+      triggerMessageId: ask.id,
+    };
+    const [tool] = await source.tools(main);
+    expect(tool).toBeDefined();
+    const thread = { ...main, threadRootId: topic.id, triggerMessageId: message.id };
+    for (const id of [handoff.id, secret.id])
+      expect((await tool?.execute({ id }, thread))?.content).toContain("No open request of yours");
+    expect((await handoffs())[0]?.status).toBe("pending");
+    expect((await f.db.select().from(schema.secretRequests))[0]?.status).toBe("pending");
   });
 
   test("another conversation's run neither reads nor withdraws the request; a routine's run isn't offered the tool", async () => {

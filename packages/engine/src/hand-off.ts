@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, desc, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
-import { filesOfRun } from "./artifacts";
+import { and, desc, type Executor, eq, gte, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import { filesOfRun, oncePerContent } from "./artifacts";
 import { routineBriefOfRun } from "./background";
 import { sameSentence } from "./context/items";
 import { deliverNotice, publishDelivery } from "./delivery";
@@ -8,23 +8,77 @@ import { cutText, stringsOf } from "./format";
 import type { Judge } from "./judge";
 import type { GifMedia } from "./media";
 import type { AgentGifPoster } from "./media-tools";
-import { insertMessage, type Message, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
+import {
+  insertMessage,
+  type Message,
+  parseMentionHandles,
+  unreachedAgents,
+  unreachedNote,
+  unreachedPeople,
+} from "./messages";
 import { runReadOutsideById } from "./outside";
-import { isRightHandId } from "./right-hand";
+import { holdPastedError } from "./pasted-errors";
+import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
+import { commitScriptReport, lockScriptDelivery } from "./routine-scripts/guards";
 import { personCanPost } from "./routine-state";
 import { type AgentRun, addRunStep } from "./runs";
+import { localDateTimeOf } from "./schedule-reader";
+import { enqueueIndex } from "./search";
 import { REQUEST_SECRET_TOOL } from "./secrets";
 import { maskCredentials } from "./tool-detail";
 import { reachesTeammates, turnMeans } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
-import { neutralizeUntrusted } from "./untrusted";
 
 export const HAND_OFF_TOOL = "hand_off";
 /** A report, not a transcript: long enough for findings, why and what next. */
 export const MAX_HAND_OFF = 8000;
 
-const { agentRuns, routines, routineRuns } = schema;
+const { agentRuns, messages, routines, routineRuns } = schema;
+
+/** How long a routine's post grows with what it says again the same day: past it, the next goes as a new message. */
+export const ROUTINE_POST_MAX = MAX_HAND_OFF * 4;
+
+/**
+ * The routine's own post of today (in its zone) where it reports, written by its agent as the message itself (no
+ * GIF): what it says there again today is added to it. Null when there is none, or it would grow past
+ * `ROUTINE_POST_MAX`.
+ */
+async function postOfToday(
+  tx: Executor,
+  input: { orgId: string; agentId: string; brief: RoutineBrief; adding: number },
+): Promise<Message | null> {
+  const { brief } = input;
+  const [routine] = await tx
+    .select({ timezone: routines.timezone })
+    .from(routines)
+    .where(eq(routines.id, brief.routineId));
+  const now = new Date();
+  const [post] = await tx
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, input.orgId),
+        eq(messages.channelId, brief.deliverTo.channelId),
+        brief.deliverTo.threadId ? eq(messages.threadId, brief.deliverTo.threadId) : isNull(messages.threadId),
+        // A day back bounds the partitions read; the zone's day is checked below.
+        gte(messages.createdAt, new Date(now.getTime() - 24 * 3600_000)),
+        eq(messages.authorAgentId, input.agentId),
+        isNull(messages.deletedAt),
+        sql`${messages.meta} -> 'routine' ->> 'id' = ${brief.routineId}`,
+        sql`not (${messages.meta} ? 'media')`,
+        // A sealed post (ADR 0190) keeps its words in `meta.sealedBody`, its body a stub: never added to.
+        sql`coalesce(${messages.meta} ->> 'confidential', '') <> 'true'`,
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+  if (!post || post.body.length + input.adding + 2 > ROUTINE_POST_MAX) return null;
+  const zone = routine?.timezone ?? "UTC";
+  const dayOf = (at: Date) => localDateTimeOf(at, zone).slice(0, 10);
+  return dayOf(post.createdAt) === dayOf(now) ? post : null;
+}
 
 /** Why a routine's report can't be delivered now (the routine run ends `skipped` with it). */
 export type HandOffBlock = "deleted" | "paused" | "creator_no_access" | "handoff_blocked";
@@ -76,7 +130,7 @@ export async function deliverRoutineReport(
     /** Found before the transaction (`hand_off`'s `gif`); only with the message itself, never with `wake`. */
     gif?: GifMedia | null;
   },
-): Promise<{ message: Message; runs: AgentRun[] } | null> {
+): Promise<{ message: Message; runs: AgentRun[]; added?: true } | null> {
   const { run, brief } = input;
   // Its final text delivered for it (`auto_report`) never went through the Tool Gateway: no credential in it.
   const text = maskCredentials(input.text);
@@ -104,8 +158,55 @@ export async function deliverRoutineReport(
       handedTo: run.id,
     });
     const missed = await unreachedPeople(tx, { orgId: run.orgId, channelId: brief.deliverTo.channelId, body: text });
-    // Its saved files come with it, as a reply's do: no other card of the run reaches the people.
-    const files = await filesOfRun(tx, run.orgId, run.id, brief.deliverTo.channelId);
+    // Its saved files come with it, as a reply's do: no other card of the run reaches the people. One card per file's
+    // bytes, as on a reply (`oncePerContent`).
+    const files = await oncePerContent(
+      tx,
+      run.orgId,
+      await filesOfRun(tx, run.orgId, run.id, brief.deliverTo.channelId),
+    );
+    // Said again in the same place the same day: added to its post of today, which notifies nobody and counts as
+    // nothing unread (a routine's repeats were most of a busy channel's noise). One that mentions someone is meant to
+    // reach them: a message of its own.
+    const today =
+      input.gif || parseMentionHandles(text).length > 0
+        ? null
+        : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
+    if (today) {
+      const before = Array.isArray(today.meta.artifacts)
+        ? (today.meta.artifacts as { id: string; version: number }[])
+        : [];
+      const artifacts = await oncePerContent(tx, run.orgId, [
+        ...before,
+        ...files.filter((f) => !before.some((b) => b.id === f.id)),
+      ]);
+      const [message] = await tx
+        .update(messages)
+        .set({
+          body: `${today.body}\n\n${text.trim()}`,
+          meta: {
+            ...today.meta,
+            ...(artifacts.length > 0 ? { artifacts } : {}),
+            ...(relays ? { readOutside: true } : {}),
+          },
+          editedAt: new Date(),
+        })
+        .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
+        .returning();
+      if (message) {
+        await enqueueIndex(tx, { orgId: run.orgId, kind: "message", sourceId: message.id });
+        await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));
+        // What this run's text names out of reach, for the tool's result (not what earlier runs named).
+        return {
+          message: {
+            ...message,
+            meta: { ...message.meta, unreachedAgents: unreached, unreachedPeople: missed },
+          },
+          runs: [],
+          added: true,
+        };
+      }
+    }
     const message = await insertMessage(tx, {
       orgId: run.orgId,
       channelId: brief.deliverTo.channelId,
@@ -154,7 +255,12 @@ export async function deliverRoutineReport(
 async function blockRoutineRun(tx: Executor, brief: RoutineBrief, orgId: string, code: HandOffBlock) {
   await tx
     .update(routineRuns)
-    .set({ status: "skipped", code, finishedAt: new Date() })
+    .set({
+      status: "skipped",
+      code,
+      finishedAt: new Date(),
+      ...(brief.scripts ? { script: sql`${routineRuns.script} - 'pending' - 'message' - 'data'` } : {}),
+    })
     .where(
       and(
         eq(routineRuns.id, brief.routineRunId),
@@ -247,6 +353,20 @@ export async function handOffHolds(db: Executor, run: { id: string; orgId: strin
 type RunRow = typeof agentRuns.$inferSelect;
 type RunTranscript = { continuation?: { count?: number }; request?: string; harnessTried?: string[] };
 
+const agentForLock = async (db: Executor, orgId: string, agentId: string) =>
+  (
+    await db
+      .select({
+        id: schema.agents.id,
+        orgId: schema.agents.orgId,
+        builtin: schema.agents.builtin,
+        brain: schema.agents.brain,
+        machineId: schema.agents.machineId,
+      })
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, agentId)))
+  )[0] ?? null;
+
 /**
  * What the resourcefulness judge reads of a run (ADR 0109): the task (Continuar's request, else the message or the
  * routine's instructions that started it), its general means and every call it tried.
@@ -260,9 +380,10 @@ async function runEvidence(deps: ResourcefulDeps, ctx: ToolContext, run: RunRow)
     ?.list(ctx)
     .catch(() => []);
   const names = new Set((listed ?? []).map((x) => x.name));
-  // The right hand's turn is locked (`RIGHT_HAND_TURN`): a nudge toward shell or files would get it killed.
+  // A locked turn (`locksTurn`): a nudge toward shell or files would get it killed.
   const own =
-    ctx.bridge && !(await isRightHandId(ctx.db, ctx.orgId, ctx.agentId))
+    ctx.bridge &&
+    !(await locksTurn(ctx.db, await agentForLock(ctx.db, ctx.orgId, ctx.agentId), { orgId: ctx.orgId, runId: run.id }))
       ? ["your computer's own tools: shell and files"]
       : [];
   const teammates = reachesTeammates(names) ? await teammateMeans(ctx).catch(() => []) : [];
@@ -294,7 +415,7 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
   const t = (run.transcript ?? {}) as RunTranscript;
   const used = Math.max(t.continuation?.count ?? 0, await handOffHolds(ctx.db, run));
   if (used >= CONTINUE.routineMaxPerRun) return null;
-  const { request, means, tried } = await runEvidence(deps, ctx, run);
+  const { request, means, tried, names } = await runEvidence(deps, ctx, run);
   const verdict = await continuationVerdict(deps.judge, {
     orgId: ctx.orgId,
     agentId: ctx.agentId,
@@ -310,14 +431,14 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
     continuation: { outcome: "continue", rule: "untried", verdict, held: HAND_OFF_TOOL, count: used + 1 },
     nudged: "untried",
   });
-  return `Not posted yet. ${untriedNudge(means, tried)} Then call hand_off again: that one posts.`;
+  return `Not posted yet. ${untriedNudge(means, tried, names)} Then call hand_off again: that one posts.`;
 }
 
 /**
  * What a question to a person asks for (`askVerdict`): something the run could find, a secret, a person's own, or
  * nothing it needs to go on (`none`: a status note or an optional offer).
  */
-export type AskVerdict = "findable" | "secret" | "person" | "none";
+export type AskVerdict = "findable" | "secret" | "person" | "none" | "unposted";
 
 /**
  * Says it needs nothing, with no question and no "nothing but your ok" in it: a card over this keeps a person from
@@ -347,8 +468,11 @@ export async function askVerdict(
     tried: string[];
     /** What the agent already wrote in this turn, before asking. */
     reply?: string;
+    /** Earlier messages where it asks, oldest first (`recentForJudge`). */
+    recent?: string[];
   },
 ): Promise<AskVerdict> {
+  const { shownTried } = await import("./continuation");
   const answers = await judge.ask({
     orgId: input.orgId,
     agentId: input.agentId,
@@ -358,20 +482,23 @@ export async function askVerdict(
       question: cutText(input.question, 1000),
       request: cutText(input.request, 2000),
       ...(input.reply ? { reply: cutText(input.reply, 2000) } : {}),
+      ...(input.recent?.length ? { recent: input.recent.map((m) => cutText(m, 600)).join("\n") } : {}),
       means: input.means,
-      tried: input.tried.slice(-20).map(neutralizeUntrusted),
+      tried: shownTried(input.tried),
     },
     questions: {
       verdict: {
         type: "choice",
         instructions:
-          "An AI agent in a team chat was asked `request` and now wants to ask a person `question`, then wait for the answer. `reply`, when given: what it already wrote to them in this turn. `means`: the general ways it has (web search, browser, terminal, tool directory, teammates). `tried`: each tool call it made in this run, with its argument and outcome. What does the question ask for?",
+          "An AI agent in a team chat was asked `request` and now wants to ask a person `question`, then wait for the answer. `reply`, when given: what it already wrote to them in this turn. `recent`, when given: earlier messages there, oldest first. `means`: the general ways it has (web search, browser, terminal, tool directory, teammates). `tried`: each tool call it made in this run, with its argument and outcome. What does the question ask for?",
         criteria: {
           findable:
             "Information the agent could find itself with `means` and hasn't really looked for in `tried`: an API's address or endpoints, a product's or a service's docs, what a name or a term the person used refers to (search the workspace and the web first), a public fact, something written in the workspace's messages or files.",
           secret: "A secret typed into the chat: a password, an API key, a token, a code, a private key.",
           person:
             "Something only a person can give that the agent needs to go on: a decision, a preference or a priority, an approval, a payment, an access or a sign-in, a test only they can run; or a request so ambiguous that what they meant can't be found anywhere; or `tried` already shows it searched where the answer would be.",
+          unposted:
+            "An approval, a validation or a review of a plan, a text or a file the agent made, and neither `question`, `reply` nor `recent` holds that content (a message cut short here still holds it): it is only named, summed up, said to be above, or kept in the agent's own notes, and no call in `tried` sent it to them.",
           none: "Nothing the agent needs to go on: `question` is a status note or an update that needs no answer, says it needs nothing from them, or only offers optional extra work the request doesn't need ('only if you want…', 'I can also…'); or `reply` already settles the request and `question` merely offers more. A way to do the request itself, or the step it needs from them (a sign-in, a QR code, their consent to their own account), is never this, however it is worded. A note that describes something it still needs from them to finish the request (an access, a decision, a test) is not this, even when it asks no question.",
         },
       },
@@ -380,8 +507,9 @@ export async function askVerdict(
   const a = answers.verdict;
   const p = (k: AskVerdict) => a?.probabilities?.[k] ?? (a?.choice === k ? 1 : 0);
   const wins = (k: AskVerdict) =>
-    p(k) >= 0.5 && (["secret", "none", "findable", "person"] as const).every((o) => p(k) >= p(o));
+    p(k) >= 0.5 && (["secret", "none", "findable", "person", "unposted"] as const).every((o) => p(k) >= p(o));
   if (wins("secret")) return "secret";
+  if (wins("unposted")) return "unposted";
   if (wins("none")) return "none";
   if (wins("findable")) return "findable";
   return saysNeedsNothing(input.question) ? "none" : "person";
@@ -390,6 +518,13 @@ export async function askVerdict(
 /** A question naming a secret, read when the judge fails: a missed one would be typed into the chat in plain text. */
 const NAMES_SECRET =
   /\b(api[ _-]?keys?|chaves?|tokens?|senhas?|passwords?|secrets?|segredos?|credenciais|credentials?)\b/i;
+
+/**
+ * What the run reads, once, when its question asks to approve or review a plan, a text or a file nobody here can see
+ * (`unposted`).
+ */
+export const UNPOSTED_ASK =
+  "Not asked yet: they can't see what you ask them to approve or review (it is only in your notes, or summed up in the question). Post it in this message: write the plan or the text whole in your reply, or send the file, then ask again.";
 
 /** What the run reads when its question asks the person for nothing it needs (`none`). */
 export const ASKS_NOTHING =
@@ -453,7 +588,8 @@ const SECRET_IN_CHAT = "Not asked: a secret typed in the chat stays in the conve
  * the next findable question is asked), a secret asked as a chat question is refused every time and turned to
  * `request_secret` (on a judge error, a question naming a secret is refused too), and one that asks the person for
  * nothing the run needs (a status note, an optional offer) is refused every time, so the run never waits on it (on a
- * judge error it is asked, unless it says so itself). One it already asked is refused before any of this. Null: ask it.
+ * judge error it is asked, unless it says so itself). One that asks to approve or review a plan, a text or a file nobody
+ * here can see is held once (`UNPOSTED_ASK`). One it already asked is refused before any of this. Null: ask it.
  */
 export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question: string): Promise<string | null> {
   const repeated = await repeatedAsk(ctx.db, { id: ctx.runId, orgId: ctx.orgId }, question);
@@ -466,9 +602,10 @@ export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question:
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
   if (run?.status !== "running") return null;
   const held = await heldRules(ctx.db, run, "ask_user");
-  const [{ request, means, tried, names }, reply] = await Promise.all([
+  const [{ request, means, tried, names }, reply, recent] = await Promise.all([
     runEvidence(deps, ctx, run),
     turnNarration(ctx),
+    import("./tool-loading").then(({ recentForJudge }) => recentForJudge(ctx.db, run)).catch(() => []),
   ]);
   const verdict = await askVerdict(deps.judge, {
     orgId: ctx.orgId,
@@ -479,14 +616,21 @@ export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question:
     means,
     tried,
     reply,
+    recent,
   }).catch((): AskVerdict => (NAMES_SECRET.test(question) ? "secret" : saysNeedsNothing(question) ? "none" : "person"));
-  if (verdict === "person" || (verdict === "findable" && held.includes("findable"))) return null;
+  if (
+    verdict === "person" ||
+    (verdict === "findable" && held.includes("findable")) ||
+    (verdict === "unposted" && held.includes("unposted"))
+  )
+    return null;
   await addRunStep(ctx.db, run, "context", {
     continuation: { outcome: "continue", rule: verdict, held: "ask_user", count: held.length + 1 },
     ...(verdict === "findable" ? { nudged: "untried" } : {}),
   });
   if (verdict === "findable") return findableNudge(means, tried);
   if (verdict === "none") return ASKS_NOTHING;
+  if (verdict === "unposted") return UNPOSTED_ASK;
   return names.has(REQUEST_SECRET_TOOL)
     ? `${SECRET_IN_CHAT} Ask for it with request_secret: the person types it into a secure card. Find everything else yourself first.`
     : `${SECRET_IN_CHAT} You have no secure way to receive it here: say which key you need and where it is set up, without asking for it in the chat.`;
@@ -504,7 +648,7 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
   const tool: ToolDefinition = {
     name: HAND_OFF_TOOL,
     description:
-      "Post this routine's message where it reports, once. `message` is posted as-is as your own message to the people there: write the message itself (the greeting, the digest, the reminder, what you found and what you recommend), in their language, never about this routine or its runs. An agent of that conversation it @mentions wakes and works on it; one outside it hears nothing (tell_agent reaches it). Set `wake_me` only when what you found needs you to act or decide in that conversation: then `message` is a note to you there (you'll be woken with it and tell the people yourself), not posted as-is. Without it nothing is posted.",
+      "Post this routine's message where it reports, once. `message` is posted as-is as your own message to the people there: write the message itself (the greeting, the digest, the reminder, what you found and what you recommend), in their language, never about this routine or its runs. Something you couldn't do: say it in your own words with the one step that fixes it, never a tool's error as-is. An agent of that conversation it @mentions wakes and works on it; one outside it hears nothing (tell_agent reaches it). Set `wake_me` only when what you found needs you to act or decide in that conversation: then `message` is a note to you there (you'll be woken with it and tell the people yourself), not posted as-is. Without it nothing is posted.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -529,7 +673,13 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
           isError: true,
         };
       }
-      const held = await holdUntried(deps, ctx, text);
+      // A proven script's report is code's, not a model's turn: nothing to nudge (ADR 0317 §2).
+      const pasted =
+        ctx.scriptDelivery || input.wake_me === true
+          ? null
+          : await holdPastedError(ctx.db, { id: ctx.runId, orgId: ctx.orgId }, text, HAND_OFF_TOOL, "Not posted yet.");
+      if (pasted) return { content: pasted, data: { held: true } };
+      const held = ctx.scriptDelivery ? null : await holdUntried(deps, ctx, text);
       if (held) return { content: held, data: { held: true } };
       // Searched outside the transaction below: the provider may take seconds, and the run's row stays locked there.
       let gif: GifMedia | null = null;
@@ -559,6 +709,8 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
               "You already handed off this run's message; it was delivered and can't be changed. Finish now: nothing else is posted.",
           };
         }
+        if (ctx.scriptDelivery && !(await lockScriptDelivery(tx, ctx.orgId, brief.routineId, ctx.scriptDelivery)))
+          return { refused: "The routine or its script changed while reading.", stale: true };
         const block = await routineDeliveryBlock(tx, brief);
         if (block) {
           await blockRoutineRun(tx, brief, run.orgId, block);
@@ -566,9 +718,15 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
         }
         const delivered = await deliverRoutineReport(tx, { run, brief, text, wake: input.wake_me === true, gif });
         if (!delivered) return { refused: `Nothing was delivered: ${BLOCKED.stopped}. Finish now.` };
+        if (ctx.scriptDelivery) await commitScriptReport(tx, ctx.orgId, ctx.scriptDelivery);
         return { delivered };
       });
-      if ("refused" in handed) return { content: handed.refused ?? "", isError: true };
+      if ("refused" in handed)
+        return {
+          content: handed.refused ?? "",
+          isError: true,
+          ...("stale" in handed ? { data: { staleScript: true } } : {}),
+        };
       await publishDelivery(deps.pubsub, handed.delivered);
       const { unreachedAgents: agents, unreachedPeople: people } = handed.delivered.message.meta;
       const note = unreachedNote(stringsOf(agents), "that conversation", false, stringsOf(people), true);

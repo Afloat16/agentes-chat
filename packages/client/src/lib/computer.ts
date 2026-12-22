@@ -1,7 +1,105 @@
 import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
-import type { ComputerSetup, ComputerSetupStep, Edition, Machine } from "../api/types";
+import type {
+  AgentOwnMcp,
+  AgentOwnMcpPick,
+  AgentOwnMcpServer,
+  ComputerSetup,
+  ComputerSetupStep,
+  Edition,
+  Machine,
+} from "../api/types";
 import { type ComputerState, computerKind, machineTitle } from "./machines";
+
+/**
+ * "Usar seus servidores MCP" can't be pressed: blocked and off. Saved on and blocked since (another sign-in), it can
+ * still go off.
+ */
+export const ownMcpLocked = (v: AgentOwnMcp) => Boolean(v.blocked) && !v.on;
+
+/** Only whoever connected the computer adds a server, a key or a hidden tool back, and not while blocked. */
+export const ownMcpCanAdd = (v: AgentOwnMcp) => Boolean(v.canAdd) && !v.blocked;
+
+/** The servers "Add a tool server" offers: the computer's ones the agent doesn't use yet. */
+export const ownMcpAddable = (v: AgentOwnMcp) => (ownMcpCanAdd(v) ? (v.servers ?? []).filter((s) => !s.on) : []);
+
+/** The variables a server names: those it waits for and those with a default. */
+const namedVars = (s: AgentOwnMcpServer) => [...(s.needs ?? []), ...(s.optional ?? [])];
+
+/**
+ * The Vault keys "Advanced" may still give `s`: a program on the computer only, only keys whose names it references,
+ * from those shared with the agent, and none it has already (picked, or linked by name).
+ */
+export const ownMcpKeyChoices = (v: AgentOwnMcp, s: AgentOwnMcpServer) =>
+  v.canAdd && s.type === "stdio"
+    ? (v.vaultKeys ?? []).filter((k) => namedVars(s).includes(k) && !s.keys.includes(k) && !(s.auto ?? []).includes(k))
+    : [];
+
+/**
+ * Why nothing can be added on the computer now: blocked, no servers there, or only its owner adds. Empty when there
+ * is nothing to say.
+ */
+export function ownMcpNote(t: TFunction, v: AgentOwnMcp, machine: string): string {
+  return v.blocked
+    ? t(`agentPage.computer.ownMcp.blocked.${v.blocked}`, { machine })
+    : !v.servers?.length
+      ? t("agentPage.computer.ownMcp.empty", { machine })
+      : v.canAdd
+        ? ""
+        : t("agentPage.computer.ownMcp.onlyPairer", { machine });
+}
+
+/** Whose plan the agent thinks with, since what these servers read reaches that account: for the section's info. */
+export function ownMcpPlanNote(t: TFunction, v: AgentOwnMcp): string {
+  if (!v.plan) return "";
+  return v.plan.owner
+    ? t("agentPage.computer.ownMcp.plan", { label: v.plan.label, owner: v.plan.owner })
+    : t("agentPage.computer.ownMcp.planOwnerless", { label: v.plan.label });
+}
+
+/**
+ * The owner's MCP servers on the Access page, in a few words: the ones on, every one (a runner before protocol 100
+ * picks none by name), or off. They follow their own setting, not Run code (ADR 0252 addendum 2026-12-03).
+ */
+export function ownMcpSummary(t: TFunction, v: AgentOwnMcp): string {
+  if (!v.on) return t("access.ownMcp.off");
+  const on = (v.servers ?? []).filter((s) => s.on).map((s) => s.name);
+  return on.length > 0 ? on.join(", ") : t("access.ownMcp.every");
+}
+
+/** A server's one status line: where it runs, then ready or the keys it still needs. */
+export function ownMcpServerStatus(t: TFunction, s: AgentOwnMcpServer, machine: string): string {
+  const where = s.type === "stdio" ? t("agentPage.toolServers.runsOn", { machine }) : t("agentPage.toolServers.online");
+  const missing = s.missing ?? [];
+  const state = missing.length
+    ? t("agentPage.toolServers.needs", { count: missing.length, names: missing.join(", ") })
+    : t("agentPage.toolServers.ready");
+  return `${where} · ${state}`;
+}
+
+/** How many of a server's tools the agent gets, in a few words (empty while its tools aren't known). */
+export function ownMcpToolsLine(t: TFunction, s: AgentOwnMcpServer): string {
+  if (!s.tools?.length) return "";
+  const hidden = (s.hidden ?? []).filter((h) => s.tools?.includes(h)).length;
+  return hidden
+    ? t("agentPage.toolServers.toolsSome", { count: s.tools.length, shown: s.tools.length - hidden })
+    : t("agentPage.toolServers.toolsAll", { count: s.tools.length });
+}
+
+/** The picked servers after one change to `name`: on or off, its keys, or its hidden tools. */
+export function ownMcpPicks(
+  servers: readonly AgentOwnMcpServer[],
+  name: string,
+  change: { on?: boolean; keys?: string[]; hidden?: string[] },
+): AgentOwnMcpPick[] {
+  return servers.flatMap((s) => {
+    const mine = s.name === name;
+    if (!(mine && change.on !== undefined ? change.on : s.on)) return [];
+    const keys = mine && change.keys ? change.keys : s.keys;
+    const hidden = mine && change.hidden ? change.hidden : (s.hidden ?? []);
+    return [{ name: s.name, ...(keys.length ? { keys } : {}), ...(hidden.length ? { hidden } : {}) }];
+  });
+}
 
 /** "Pronto" stays this long before the step line goes away. */
 export const READY_FLASH_MS = 1500;
@@ -58,7 +156,7 @@ export interface SetupView {
     | `computerSetup.status.${SetupStatus}`;
   /** The short word for a chip. */
   chipKey: `computerSetup.chip.${SetupStatus}`;
-  /** `computerSetup.specs`'s values ("4 CPUs · 8 GB…"), once the provisioner said. */
+  /** `computerSetup.specs`'s values ("8 CPUs · 16 GB…"), once the provisioner said. */
   specs: ComputerSetup["specs"];
   /** The computer itself, once made (its page). */
   machineId: string | null;
@@ -232,6 +330,16 @@ export function newerSetup(cached: ComputerSetup | undefined, fetched: ComputerS
   return Date.parse(fetched.since) < Date.parse(cached.since) ? cached : fetched;
 }
 
+/**
+ * The workspace's own computer is on now: ready, and online in the list (`machines`). Null where the workspace has none
+ * of its own (people connect theirs).
+ */
+export const workspaceComputerOn = (
+  view: SetupView | null,
+  machines: readonly Pick<Machine, "kind" | "online">[] | undefined,
+): boolean | null =>
+  view === null ? null : view.phase === "ready" && machines?.find((m) => m.kind === "managed")?.online === true;
+
 /** The portrait: lit once ready and online, dimmed while on its way, dark when stuck or offline. */
 export function setupPortrait(view: SetupView, online: boolean): ComputerState {
   if (view.phase === "ready") return online ? "online" : "offline";
@@ -327,7 +435,7 @@ const givenNames = (orgName: string): string[] => [
 
 /**
  * The agent's computer as this reader calls it. The workspace's own keeps the name it got in its first owner's
- * language (mirrors `managedMachineName` in packages/engine/src/machine-provisioning.ts) until someone renames
+ * language (mirrors `managedMachineName` in packages/engine/src/machine-names.ts) until someone renames
  * it: until then it reads in the reader's words, as before it exists, in the workspace's mode (a name given in the
  * other mode reads as this one's too). Any other computer goes by its own name, and the server's own, until its
  * runner names it, by what it is. `personal`: the workspace is personal (ADR 0159), where its own computer is its

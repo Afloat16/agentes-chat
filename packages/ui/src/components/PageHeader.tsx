@@ -1,8 +1,12 @@
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { cx } from "../cx";
+import type { IconName } from "../icons/Icon";
+import { InfoHint } from "./InfoHint";
 
 export interface PageHeaderProps {
   title: ReactNode;
+  /** A mark beside the title's last word, such as who can see a dashboard. */
+  hint?: { name: string; text: ReactNode; icon?: IconName };
   /**
    * The line under the title: what the page holds now (the period shown) or what it is for, in one short line. Its room
    * stays while it loads (`false`), so the page doesn't move when it arrives. Every page has it, or a `count` instead.
@@ -19,6 +23,11 @@ export interface PageHeaderProps {
   lead?: ReactNode;
   /** At the end of the title's line: the page's own buttons, its main one last. */
   actions?: ReactNode;
+  /**
+   * At the end of the line under the title, the line then running the header's whole width: a narrow column's view
+   * control (the inbox's filter), which beside the title would squeeze it or take a row of its own.
+   */
+  metaActions?: ReactNode;
   /** Under the title: the page's tabs, search, filters or navigation. */
   children?: ReactNode;
   /** 1 for a page; 2 when the page shows inside another one (a Settings section). */
@@ -34,11 +43,13 @@ export interface PageHeaderProps {
  */
 export function PageHeader({
   title,
+  hint,
   meta,
   count,
   metaLive,
   lead,
   actions,
+  metaActions,
   children,
   level = 1,
   titleId,
@@ -47,10 +58,26 @@ export function PageHeader({
   ...rest
 }: PageHeaderProps & Omit<HTMLAttributes<HTMLElement>, "title" | "children">) {
   const Heading = level === 1 ? "h1" : "h2";
-  const heading = (
+  const label = (
     <Heading className="ac-pagehead__title" id={titleId} ref={titleRef}>
       {title}
     </Heading>
+  );
+  // Keep the button out of the heading's accessible name, even when the title wraps.
+  const heading = hint ? (
+    <div className="ac-hintline ac-pagehead__label">
+      {label}
+      <InfoHint name={hint.name} icon={hint.icon} iconSize={18} align="start">
+        {hint.text}
+      </InfoHint>
+    </div>
+  ) : (
+    label
+  );
+  const metaLine = (
+    <p className="ac-pagehead__meta" aria-live={metaLive ? "polite" : undefined}>
+      {meta}
+    </p>
   );
   return (
     <header className={cx("ac-pagehead", className)} {...rest}>
@@ -65,19 +92,16 @@ export function PageHeader({
           ) : (
             heading
           )}
-          {meta !== undefined && (
-            <p
-              className="ac-pagehead__meta"
-              aria-live={metaLive ? "polite" : undefined}
-              // One line: a longer one ends in "…", and the whole of it shows on hover.
-              title={typeof meta === "string" ? meta : undefined}
-            >
-              {meta}
-            </p>
-          )}
+          {meta !== undefined && !metaActions && metaLine}
         </div>
         {actions && <div className="ac-pagehead__actions">{actions}</div>}
       </div>
+      {metaActions && (
+        <div className="ac-pagehead__metaline">
+          {meta !== undefined ? metaLine : <span />}
+          <div className="ac-pagehead__metaacts">{metaActions}</div>
+        </div>
+      )}
       {children && <div className="ac-pagehead__bar">{children}</div>}
     </header>
   );

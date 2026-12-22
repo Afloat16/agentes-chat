@@ -1,6 +1,6 @@
 # 0153. Agent browsers on Linux ARM run Chromium; the self-host setup's simple mode and requirements
 
-- Status: Accepted
+- Status: Accepted. Amended 2026-12-18 in §7 for Linux setup and repair.
 - Date: 2026-11-07
 - Amends: 0133 §1 ("One browser: Google Chrome stable, no fallback"), on Linux on ARM only; the self-host setup's
   agents' computer, which needed systemd's BPF_FRAMEWORK on Linux
@@ -12,7 +12,7 @@
   `install_requirements`, `install_claude`, `install_codex`, `get_cli`, `desktop_packages`); setup `lib.ts`
   (`computerOffer`, `SIMPLE_*`, `computerInstall`, `computerFiles`, `REQUIREMENTS`, `parseRequirements`,
   `checkRequirements`, `askableRequirements`, `planSteps`), `cli.ts` (`chooseRequirements`, `prepareSimpleUser`,
-  `setUpComputer`)
+  `setUpComputer`), `programs.ts` (shared command and package lists)
 
 ## Context
 
@@ -93,10 +93,13 @@ What it installs goes through the computers' installer, as root: `install.sh --r
 installs only those and stops (it works by hand too). The browser is `get_chrome` (Google's apt repository, or on
 ARM Debian's `chromium`, else Ubuntu's snap, which refreshes itself, so no timer); the screens are
 `DESKTOP_APT_PACKAGES` and the extras, without system mode's isolation packages; Claude Code is Anthropic's installer
-run in a home that is thrown away, its binary copied to `/usr/local/bin/claude`; Codex is the latest release's static
-build for the processor (`codex-<arch>-unknown-linux-musl.tar.gz` from GitHub), to `/usr/local/bin/codex`. Neither
-is pinned: Claude's installer checks what it downloads against its own manifest, and Codex's release is fetched over
-HTTPS from OpenAI's repository. One already there is kept.
+run in a home that is thrown away, its binary copied to `/usr/local/bin/claude`; Codex is the latest release's whole
+package for the processor (`codex-package-<arch>-unknown-linux-musl.tar.gz` from GitHub: the CLI with the helpers it
+starts, `codex-code-mode-host` for code mode among them, and its resources), unpacked in `/usr/local/lib/codex`, with
+`/usr/local/bin/codex` a link to its `bin/codex`. Neither is pinned: Claude's installer checks what it downloads
+against its own manifest, and Codex's package is checked against its release's `codex-package_SHA256SUMS`. One
+already there is kept, but a Codex that is a lone binary with no `codex-code-mode-host` beside it (what the installer
+put there before) can't run code mode, so it is installed again, whole.
 
 The organizations' homes of the server's own computer now start with the agents' screens on (`access.tools.desktop`),
 with the browser: the setup offered each agent its own screen, and before this the person had to run
@@ -105,6 +108,26 @@ with the browser: the setup offered each agent its own screen, and before this t
 A snap's Chromium on an agent's screen can't read the screen's Xauthority either (it lives under the runner's
 hidden home), so it gets a copy beside the agent's profile (`readableDisplay`, `.agentes/Xauthority`, owner only),
 made at each start.
+
+### 7. Install and verify the Linux programs together (2026-12-18)
+
+An apt failure or a failed CLI download could leave a computer connected with no usable screen or coding
+tools. The installer printed a warning followed by `Done`. The setup trusted that exit status and checked only
+two of the ten commands needed to start the desktop.
+
+The setup now offers one choice for all missing programs, with individual choices still available. When
+agents can run commands, `tools` supplies Git, ripgrep, Python 3 and Node.js from apt. The runner's own Bun
+doesn't provide the `node` command. With a separate user per agent, `desktop-use` supplies the packages from
+ADR 0062. It leaves the desktop and command permissions alone. The runner, setup and installer share their
+lists in `packages/setup/src/programs.ts`.
+
+The computers' installer tries the requested groups and exits 3 with the names that failed. The setup can
+still connect the computer. It checks the programs again, including the browser and screen installed by
+`--system --desktop`, and reports any missing groups alongside the working chat address. A subsequent setup
+can repair those programs without restarting a healthy runner. A simple-mode service that fell back to Node
+needs a restart on Bun to provide screens and terminals, so choosing `desktop` retries its installer too.
+When the server predates the two new groups,
+the setup installs their missing apt packages directly and sends only names the server understands.
 
 ## Consequences
 

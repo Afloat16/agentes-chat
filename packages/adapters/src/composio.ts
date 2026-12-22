@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * Composio over its REST API v3.1 (`https://backend.composio.dev/api/v3.1`, `x-api-key` header): Gmail and Outlook
  * mailboxes (ADR 0038) and the connectors that go through it (ADR 0107).
@@ -148,6 +149,19 @@ export function gmailQueryFromFilter(filter: { from?: string[]; subject?: string
   const text = gmailPhrase(filter.text ?? "");
   if (text) parts.push(`"${text}"`);
   return parts.length ? parts.join(" ") : null;
+}
+
+/**
+ * The Gmail trigger's config for a watched folder. Composio's `query` wins over `labelIds`, so the folder must ride
+ * in the query whenever there is one: `INBOX` as `in:inbox`, `ALL` as no `in:` at all (Gmail's search then covers
+ * All Mail, never Spam or Trash). A user label's search name isn't its id, so with a filter it is watched by
+ * `labelIds` alone and the filter applies on our side (`matchesMailFilter`), as for Outlook.
+ */
+function gmailTriggerConfig(folder: string, query: string | null): Record<string, string> {
+  if (folder === GMAIL_ALL) return { query: query ?? "-in:spam -in:trash" };
+  if (folder === "INBOX") return query ? { query: `in:inbox ${query}` } : { labelIds: "INBOX" };
+  // ponytail: unrelated mail under the label is a billed event; resolve the label's name into `label:` if that costs.
+  return { labelIds: folder };
 }
 
 /** A `MailQuery` as a Gmail search (folder goes in `label_ids`). Dates use epoch seconds, so they are exact. */
@@ -355,6 +369,39 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
       return data;
     },
 
+    async uploadFile(input) {
+      const md5 = createHash("md5").update(input.data).digest("hex");
+      const asked = await request("POST", "/files/upload/request", {
+        toolkit_slug: input.toolkit,
+        tool_slug: input.slug,
+        filename: input.name,
+        mimetype: input.mimetype,
+        md5,
+      });
+      const url = str(asked?.new_presigned_url) ?? str(asked?.newPresignedUrl);
+      const key = str(asked?.key);
+      if (!url || !key || !/^https:\/\//i.test(url))
+        throw new MailError("Composio did not say where to upload the file", true);
+      // Azure keeps a file only as a block blob when the upload says so.
+      const azure = str(obj(asked?.metadata).storage_backend) === "azure_blob_storage";
+      let res: Response;
+      try {
+        res = await http(url, {
+          method: "PUT",
+          headers: { "content-type": input.mimetype, ...(azure ? { "x-ms-blob-type": "BlockBlob" } : {}) },
+          body: input.data,
+          redirect: "error",
+        });
+      } catch (error) {
+        throw new MailError(
+          `could not upload the file: ${error instanceof Error ? error.message : String(error)}`,
+          true,
+        );
+      }
+      if (!res.ok) throw new MailError(`could not upload the file (${res.status})`, res.status >= 500);
+      return { name: input.name, mimetype: input.mimetype, s3key: key };
+    },
+
     async createConnectLink(input) {
       const result = await request("POST", "/connected_accounts/link", {
         auth_config_id: await authConfigId(input.toolkit),
@@ -402,12 +449,7 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
 
     async createMailTrigger(input) {
       let triggerConfig: Obj = {};
-      if (input.toolkit === "gmail") {
-        const query = input.query?.trim();
-        triggerConfig = query
-          ? { query: /\b(in|label):/i.test(query) ? query : `in:inbox ${query}` }
-          : { labelIds: "INBOX" };
-      }
+      if (input.toolkit === "gmail") triggerConfig = gmailTriggerConfig(input.folder, input.query?.trim() || null);
       const result = await request("POST", `/trigger_instances/${COMPOSIO_MAIL_TRIGGERS[input.toolkit]}/upsert`, {
         connected_account_id: input.connectedAccountId,
         // Checked against the connected account's owner on projects with 2FA on.
@@ -571,11 +613,14 @@ export function gmailMessage(raw: Obj): MailMessage {
   const snippetSource = str(raw.snippet) ?? str(preview.body) ?? text;
   const attachments = gmailAttachments(raw, payload);
   const folder = labels.find((label) => label in GMAIL_ROLES);
+  // A user label (`Label_12`) is a folder too, and everything outside Spam and Trash is in All Mail.
+  const folders = labels.includes("SPAM") || labels.includes("TRASH") ? labels : [...labels, GMAIL_ALL];
   const deliveredTo = gmailDeliveredTo(payload);
   return {
     id: str(raw.messageId ?? raw.id ?? raw.message_id) ?? "",
     threadId: str(raw.threadId ?? raw.thread_id),
     ...(folder ? { folder } : {}),
+    folders,
     from: parseAddressList(headers.from ?? raw.sender ?? raw.from)[0] ?? null,
     to: parseAddressList(headers.to ?? raw.to),
     cc: parseAddressList(headers.cc ?? raw.cc),

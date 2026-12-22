@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { ApiClient } from "../../api/client";
 import { ApiError } from "../../api/http";
 import type {
+  BundleAgent,
   BundleNote,
   BundleTodo,
   ImportItemKind,
@@ -11,8 +12,10 @@ import type {
 } from "../../api/types";
 import { IMPORT_APP_CLIENTS } from "../app-clients";
 import { forbiddenText } from "../errors";
+import { formatBytes } from "../files";
 import { joinNames } from "../format";
 import { hiddenRepoOf, hiddenRepoText } from "../skills";
+import { type ComputerCard, computerChat } from "./computer";
 import {
   type AgentFile,
   type AgentFileSkip,
@@ -48,7 +51,23 @@ export const kindsLine = (t: TFunction, count: (kind: ImportItemKind) => number)
 export function todoLine(t: TFunction, todo: BundleTodo, nameOf: (key: string) => string): string {
   const names = todo.agents.map(nameOf);
   const who = names.length > 0 ? joinNames(names, t) : t("onboarding.import.need.someone");
-  return t(`onboarding.import.need.${todo.kind}`, { who, label: todo.label, count: Math.max(names.length, 1) });
+  const kind = todo.kind === "computer" && ABSOLUTE_PATH.test(todo.label) ? "computerFolder" : todo.kind;
+  return t(`onboarding.import.need.${kind}`, { who, label: todo.label, count: Math.max(names.length, 1) });
+}
+
+/** A `computer` to-do's folder: a path from the root (`/work/room`, `C:\work\room`); else it names an MCP server. */
+const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
+
+/**
+ * What a new agent's row says about how much it asks, from the source's approval mode: the level it gets, `dropped`
+ * when the source never asked and the importer may not set that (it follows the workspace), else nothing.
+ */
+export function asksOf(
+  item: ImportItemResult,
+  wanted: BundleAgent["approvals"],
+): "always" | "never" | "dropped" | null {
+  if (item.action !== "create" || !wanted) return null;
+  return item.approvals ?? "dropped";
 }
 
 /** Apps that answer `EXPORT_PROMPT`: the brand, and the `source.app` the prompt suggests it writes. */
@@ -84,8 +103,11 @@ export type RequestCard = Extract<ImportCard, PromptApp | "other">;
 export const isRequestCard = (card: ImportCard | null): card is RequestCard =>
   card === "grok-bot" || card === "chatgpt-dots" || card === "other";
 
-/** How a source's agents come: the app creates them here through this server's MCP, or the request and its reply. */
-export type ImportMethod = "mcp" | "prompt";
+/**
+ * How a source's agents come: the app creates them here through this server's MCP, the request and its reply, or (an
+ * app on the person's computer) the command that reads it there.
+ */
+export type ImportMethod = "mcp" | "prompt" | "command";
 
 /** A source's steps to connect it to this server's MCP; none for one that can't take an MCP server. */
 export const mcpClient = (card: ImportCard) => IMPORT_APP_CLIENTS.find((c) => c.id === card);
@@ -95,6 +117,17 @@ export const mcpClient = (card: ImportCard) => IMPORT_APP_CLIENTS.find((c) => c.
  * read-only, which can't create agents.
  */
 const MCP_UNCONFIRMED: ReadonlySet<ImportCard> = new Set(["chatgpt-dots"]);
+
+/**
+ * The ways an app on the person's computer offers (ADR 0055, addendum 2026-11-16): the command always (it brings the
+ * most), its own agent creating them here through MCP where the app takes it and reaches this server, and its agent
+ * writing the export where it has a chat to ask in.
+ */
+export const computerPaths = (card: ComputerCard, reachable: boolean): ImportMethod[] => [
+  "command",
+  ...(reachable && mcpClient(card) ? (["mcp"] as const) : []),
+  ...(computerChat(card) ? (["prompt"] as const) : []),
+];
 
 /** MCP wherever the app takes it and apps on the internet reach this server (`aiAppImport`'s `available`). */
 export const defaultMethod = (card: ImportCard, reachable: boolean): ImportMethod =>
@@ -199,6 +232,28 @@ export function blockedItems(
   return out;
 }
 
+/**
+ * What comes with one agent of a bundle (the onboarding brings one, ADR 0264 addendum of 2026-11-29), as item ids:
+ * the agent, the skills it uses, its routines and the group chats they post in, the group chats it is in, its own
+ * memories and the ones about everyone. Empty for a key the bundle has no agent for.
+ */
+export function agentOwn(bundle: MigrationBundle, key: string): Set<string> {
+  const out = new Set<string>();
+  const agent = bundle.agents.find((a) => a.key === key);
+  if (!agent) return out;
+  out.add(itemId({ kind: "agent", key }));
+  for (const skill of agent.skills) out.add(itemId({ kind: "skill", key: skill }));
+  for (const r of bundle.routines) {
+    if (r.agent !== key) continue;
+    out.add(itemId({ kind: "routine", key: r.key }));
+    if (r.channel !== null) out.add(itemId({ kind: "channel", key: r.channel }));
+  }
+  for (const c of bundle.channels)
+    if (c.agents.some((m) => m.key === key)) out.add(itemId({ kind: "channel", key: c.key }));
+  for (const n of bundle.notes) if (n.agent === key || n.agent === null) out.add(itemId({ kind: "note", key: n.key }));
+  return out;
+}
+
 /** What to apply, in the plan's order (what an item needs comes before it). */
 export function picksOf(
   items: ImportItemResult[],
@@ -278,10 +333,20 @@ export function importFailureText(
   { from, step, cause }: ImportFailure,
   offline: (e: unknown) => boolean,
   mayConnect = false,
+  locale = "en",
 ) {
   if (cause === NOT_GITHUB) return t("onboarding.import.errors.notGithub");
   const hidden = hiddenRepoOf(cause);
   if (hidden) return hiddenRepoText(t, hidden, mayConnect).text;
+  if (cause instanceof ImportError && cause.limit) {
+    const { kind, have, max, name } = cause.limit;
+    const size = (n: number) => (kind === "files" ? new Intl.NumberFormat(locale).format(n) : formatBytes(locale, n));
+    return t(`onboarding.import.errors.limit.${kind}`, {
+      have: size(have),
+      max: size(max),
+      name: name ? baseName(name) : "",
+    });
+  }
   if (cause instanceof ImportError) {
     return cause.code === "unknown" && from === "paste"
       ? t("onboarding.import.errors.unknownPasted")
@@ -403,6 +468,13 @@ export function agentsArrived(
     if (now?.targetId && now.action !== "skip") out.set(item.key, now.targetId);
   }
   return out;
+}
+
+/** The channels and agents an apply made (not those it updated or left), in order: where Lodi's cursor shows them land. */
+export function madeByImport(applied: readonly ImportItemResult[]): { channelIds: string[]; agentIds: string[] } {
+  const made = (kind: ImportItemResult["kind"]) =>
+    applied.flatMap((i) => (i.kind === kind && i.action === "create" && i.targetId ? [i.targetId] : []));
+  return { channelIds: made("channel"), agentIds: made("agent") };
 }
 
 /** The line each agent keeps in its memory about where its files are: a note the import brings (once). */

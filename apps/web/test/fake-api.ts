@@ -1,14 +1,17 @@
 import type {
   AccountDeletionPlan,
+  AccountPermissions,
   ActiveRun,
   Agent,
   AgentAudience,
   AgentBrain,
+  AgentEditors,
   AgentGroup,
   AgentProposal,
   AgentProposalCard,
   AgentQuestion,
   AgentSecret,
+  AgentSetup,
   AgentSetupResult,
   AgentStatus,
   AiStatus,
@@ -18,12 +21,13 @@ import type {
   ApprovalCovers,
   ApprovalRule,
   ArchivedChannel,
+  ArchiveImpact,
   AuditRow,
   AuthConfig,
   Availability,
   BrainMachine,
+  BrowserHandoff,
   Channel,
-  ChannelCategory,
   ChannelMember,
   ChannelOverride,
   ComposioUsage,
@@ -32,9 +36,14 @@ import type {
   ConnectorDef,
   ConsultationConversation,
   Credential,
+  DeviceAccount,
   Edition,
+  EmailChange,
   EndpointCheck,
   FeedbackOffer,
+  FirstAgentRest,
+  FirstAgents,
+  FirstDeliveryRow,
   ForeignMailbox,
   FormerAgent,
   Gif,
@@ -56,6 +65,10 @@ import type {
   JoinApproval,
   JoinClaim,
   JoinRequest,
+  LinkPreview,
+  LocalSpeech,
+  MachineAccount,
+  MachineAccountKind,
   Me,
   Member,
   MemberPresence,
@@ -66,18 +79,25 @@ import type {
   ModelTier,
   MySuggestion,
   NewAgentSetup,
+  NotebookPage,
+  OrgPlanUsage,
   OrgRole,
   OrgSettings,
   OrgStanding,
+  PendingReturn,
   PeopleUsage,
   Person,
   PersonLimits,
   PersonUsage,
+  PlanAccountInfo,
   PlanAccountUsage,
+  ProblemReportPreview,
   Proposal,
   ReactionCount,
+  RecentPlace,
   RightHandApprovals,
   Role,
+  RoleMailLoss,
   Run,
   RunConsultation,
   RunStep,
@@ -89,40 +109,68 @@ import type {
   SidebarItems,
   SidebarSection,
   SidebarView,
+  SignInMethod,
   SignInOptions,
   SpeechKey,
   StoragePlatform,
   StorageUsage,
+  SurfaceLink,
+  TalkAsk,
   TaskManagerView,
   TaskSteps,
+  TeamConsultation,
   TeamProposalCard,
   TeamTemplate,
+  ThreadAfterReturn,
   UnreadTask,
+  UsageOutlook,
+  UsageOverview,
+  UsageOverviewNamed,
+  UsageOverviewSource,
   UsageQueue,
+  WikiGitConflictDetail,
+  WikiGitSync,
   WorkspaceLimits,
 } from "@agenteschat/client";
-import { ApiError } from "@agenteschat/client";
+import { ApiError, codeSuggestionOf } from "@agenteschat/client";
 import { moveInGroups } from "@agenteschat/client/lib/agent-groups";
-import { answersOthers, audienceOf } from "@agenteschat/client/lib/audience";
+import { answersOthers, audienceOf, listsAllAgents } from "@agenteschat/client/lib/audience";
 import type { ChatPrefs } from "@agenteschat/client/lib/chat-look";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import { freeHandle, takenHandles } from "@agenteschat/client/lib/new-agent";
 import { stepIndex } from "@agenteschat/client/lib/onboarding";
 import type { PlanModel } from "@agenteschat/client/lib/plans";
-import { grants, SUMMARY_ORDER } from "@agenteschat/client/lib/roles";
+import { RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
+import { type LodiPrefs, lodiPrefsOf } from "@agenteschat/client/lib/right-hand-prefs";
+import { grants, rowMax, SUMMARY_ORDER, withRowHolders } from "@agenteschat/client/lib/roles";
+import type { ServerRelease } from "@agenteschat/client/lib/server-release";
 import { sidebarItemOrder, sidebarSections } from "@agenteschat/client/lib/sidebar-items";
-import type { TeamWeekPrefs } from "@agenteschat/client/lib/team-week";
+import type {
+  SurfaceView,
+  ViewApproval,
+  ViewBoard,
+  ViewConnect,
+  ViewConnectAi,
+  ViewPlan,
+  ViewScreen,
+  ViewSecret,
+  ViewTask,
+} from "@agenteschat/client/lib/surface-view";
+import { outlookSource } from "@agenteschat/client/lib/usage-overview";
 import { driveFolder, isSecretFile } from "@agenteschat/ui/names";
 import { createFakeAccess } from "./fakes/access";
 import { createFakeApps, type FakeApps } from "./fakes/apps";
 import { createMockArtifacts } from "./fakes/artifacts";
 import { createFakeBrowser, type FakeBrowser } from "./fakes/browser";
+import { createFakeCalls, type FakeVoiceCalls } from "./fakes/calls";
 import type { MockContext } from "./fakes/context";
 import { createMockCustomConnectors } from "./fakes/custom-connectors";
 import { createFakeDashboards, type FakeDashboards } from "./fakes/dashboards";
 import { createFakeDatabases, type FakeDatabases } from "./fakes/databases";
 import { createFakeDevices, type FakeDevices } from "./fakes/devices";
-import { createFakeMachines, type FakeMachines } from "./fakes/machines";
+import { createFakeIntegrationApps } from "./fakes/integration-apps";
+import { createFakeLive, type FakeLive } from "./fakes/live";
+import { createFakeMachines, type FakeMachines, withNamed } from "./fakes/machines";
 import { createFakeMail, type FakeMail } from "./fakes/mail";
 import { createFakeMissions } from "./fakes/missions";
 import { createFakeNotifications } from "./fakes/notifications";
@@ -134,6 +182,8 @@ import { createFakeThreads } from "./fakes/threads";
 import { createFakeWiki } from "./fakes/wiki";
 
 export const NOW = new Date("2026-10-14T13:44:00.000Z");
+/** The session the fake server answers a view link's token with (`views.open`). */
+export const FAKE_VIEW_SESSION = "view-session-0000000000000000";
 export const ORG_ID = "00000000-0000-4000-8000-000000000001";
 export const GENERAL_ID = "00000000-0000-4000-8000-0000000000c1";
 export const ENG_ID = "00000000-0000-4000-8000-0000000000c2";
@@ -191,28 +241,424 @@ function fakePlanAccount(money: boolean): PlanAccountUsage {
   };
 }
 
+/**
+ * IA e uso › Uso by default: the team's Claude on its week, lasting until it renews at this pace; this month's days on
+ * two models, Ada and Atlas.
+ */
+/**
+ * A window's steps from its points, as the server sends them: each rise between two points spread over its hours, and
+ * split between the agents by their parts, each one busier some hours than others, so the bars differ day to day.
+ */
+export function fakeSteps(
+  points: readonly { at: string; percent: number }[],
+  parts: readonly { agentId: string; percent: number }[],
+): NonNullable<UsageOutlook["steps"]> {
+  const HOUR = 3_600_000;
+  const steps: NonNullable<UsageOutlook["steps"]> = [];
+  points.forEach((b, i) => {
+    const a = points[i - 1];
+    if (!a || b.percent <= a.percent) return;
+    const from = Math.floor(Date.parse(a.at) / HOUR) * HOUR;
+    const to = Math.max(from + HOUR, Math.floor((Date.parse(b.at) - 1) / HOUR) * HOUR + HOUR);
+    const hours = (to - from) / HOUR;
+    for (let h = 0; h < hours; h++) {
+      const at = from + h * HOUR;
+      const weights = parts.map((p, k) => p.percent * (1 + 0.85 * Math.sin(at / (9 * HOUR) + k * 2.1)));
+      const sum = weights.reduce((x, w) => x + w, 0);
+      const rise = (b.percent - a.percent) / hours;
+      if (sum <= 0) continue;
+      steps.push({
+        at: new Date(at).toISOString(),
+        agents: Object.fromEntries(parts.map((p, k) => [p.agentId, ((weights[k] ?? 0) / sum) * rise])),
+      });
+    }
+  });
+  return steps;
+}
+
+export function fakeUsageOverview(money: boolean, period: UsageOverview["period"] = "month"): UsageOverview {
+  const { usage, agents: _a, monthTokens: _m, equivalentUsd: _e, ...account } = fakePlanAccount(money);
+  const now = Date.now();
+  // The phone pictures use this server too. Only the current month has days left to project.
+  const dayMs = 86_400_000;
+  const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const at = new Date(now);
+  const month = (offset: number) => Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + offset, 1);
+  const through = period === "lastMonth" ? month(0) - dayMs : Math.floor(now / dayMs) * dayMs;
+  const from = {
+    month: month(0),
+    last7: through - 6 * dayMs,
+    last30: through - 29 * dayMs,
+    lastMonth: month(-1),
+  }[period];
+  const days = Array.from({ length: 1 + (through - from) / dayMs }, (_, i) => {
+    const time = from + i * dayMs;
+    const d = new Date(time);
+    const busy = d.getUTCDay() === 0 || d.getUTCDay() === 6 ? 0.25 : 1;
+    return {
+      date: date(time),
+      tokens: {
+        "claude-opus-5-5": (85_000 + ((d.getUTCDate() * 31_000) % 125_000)) * busy,
+        "claude-sonnet-5-5": (30_000 + ((d.getUTCDate() * 17_000) % 80_000)) * busy,
+      },
+    };
+  });
+  const opus = days.reduce((s, d) => s + d.tokens["claude-opus-5-5"], 0);
+  const sonnet = days.reduce((s, d) => s + d.tokens["claude-sonnet-5-5"], 0);
+  const start = new Date(now - 4 * 86_400_000).toISOString();
+  const outlookPoints = [
+    { at: start, percent: 0 },
+    { at: new Date(now - 2 * 86_400_000).toISOString(), percent: 20 },
+    { at: new Date(now).toISOString(), percent: 41 },
+  ];
+  const outlookParts = [
+    { agentId: ADA_ID, name: "Ada", percent: 30 },
+    { agentId: ATLAS_ID, name: "Atlas", percent: 11 },
+  ];
+  const view: UsageOverview = {
+    period,
+    account: null,
+    from: date(from),
+    to: date(period === "month" ? month(1) - dayMs : through),
+    today: date(through),
+    money,
+    days,
+    tokens: opus + sonnet,
+    kinds: {
+      input: Math.round((opus + sonnet) * 0.6),
+      output: Math.round((opus + sonnet) * 0.1),
+      cacheRead: Math.round((opus + sonnet) * 0.25),
+      cacheWrite: Math.round((opus + sonnet) * 0.05),
+    },
+    responses: 40 * days.length,
+    before: null,
+    ...(money ? { usd: 77, billedUsd: 1 } : {}),
+    models: [
+      {
+        key: "claude-opus-5-5",
+        label: "Claude Opus 5.5",
+        provider: "anthropic",
+        tokens: opus,
+        ...(money ? { usd: 60, estimate: true } : {}),
+      },
+      {
+        key: "claude-sonnet-5-5",
+        label: "Claude Sonnet 5.5",
+        provider: "anthropic",
+        tokens: sonnet,
+        ...(money ? { usd: 17, estimate: true } : {}),
+      },
+    ],
+    agents: [
+      {
+        agentId: ADA_ID,
+        name: "Ada",
+        tokens: Math.round((opus + sonnet) * 0.8),
+        ...(money ? { usd: 62, estimate: true } : {}),
+      },
+      {
+        agentId: ATLAS_ID,
+        name: "Atlas",
+        tokens: Math.round((opus + sonnet) * 0.2),
+        ...(money ? { usd: 15, estimate: true } : {}),
+      },
+    ],
+    outlook: {
+      kind: "plan",
+      short: false,
+      account,
+      window: "seven_day",
+      start,
+      end: usage?.windows[1]?.resetsAt ?? hoursFromNow(72),
+      used: 41,
+      points: outlookPoints,
+      full: null,
+      ends: 72,
+      agents: [
+        { agentId: ADA_ID, name: "Ada" },
+        { agentId: ATLAS_ID, name: "Atlas" },
+      ],
+      parts: outlookParts,
+      steps: fakeSteps(outlookPoints, outlookParts),
+    },
+    accounts: [],
+    api: null,
+  };
+  return withSources(view, [
+    {
+      account,
+      share: 0.96,
+      agents: [
+        { agentId: ADA_ID, name: "Ada" },
+        { agentId: ATLAS_ID, name: "Atlas" },
+      ],
+      usage,
+      ...(money ? { usd: 76 } : {}),
+    },
+    { api: true, share: 0.04, ...(money ? { usd: 1 } : {}) },
+    {
+      account: {
+        key: `${FAKE_SERVER_ID}:codex:${FAKE_CHATGPT_ID}`,
+        machineId: FAKE_SERVER_ID,
+        machineName: "Servidor",
+        kind: "codex",
+        accountId: FAKE_CHATGPT_ID,
+        label: "ChatGPT",
+        named: true,
+        plan: "plus",
+        provider: null,
+        ownerName: "Walter Lima",
+        mine: false,
+        email: null,
+        signedOut: false,
+        seat: null,
+      },
+      share: 0,
+      usage: {
+        source: "probe",
+        at: new Date(now - 20 * 60_000).toISOString(),
+        windows: [{ kind: "five_hour", usedPercent: 12, resetsAt: hoursFromNow(3), agents: [] }],
+      },
+    },
+  ]);
+}
+
+const FAKE_SERVER_ID = "00000000-0000-4000-8000-0000000000d2";
+const FAKE_CHATGPT_ID = "00000000-0000-4000-8000-0000000000e1";
+
+/** A source of the period's tokens as a fixture says it: its share of the period's (0: the period didn't use it). */
+export interface FakeSource {
+  /** A plan account; none for the API, a removed account and a plan's old use. */
+  account?: PlanAccountInfo;
+  api?: boolean;
+  /** A removed account's key, or a plan's old use's (`plan:<kind>`). */
+  key?: string;
+  kind?: UsageOverviewSource["kind"];
+  removed?: boolean;
+  share: number;
+  agents?: UsageOverviewNamed[];
+  usage?: UsageOverviewSource["usage"];
+  budget?: UsageOverviewSource["budget"];
+  logins?: number;
+  /** What it cost, when the share of the period's isn't it (the API's own charge). */
+  usd?: number;
+}
+
+/**
+ * Every account's view with its sources as the server lists them (the period's biggest first, then the rest in the
+ * order given): each source's tokens and answers its share of the period's, and every day split the same way.
+ */
+export function withSources(view: UsageOverview, list: readonly FakeSource[]): UsageOverview {
+  const sources = list.map((f): UsageOverviewSource & { share: number } => {
+    const type = f.api ? "api" : "plan";
+    const usd = f.usd ?? (view.usd === undefined || view.usd === null ? null : view.usd * f.share);
+    return {
+      key: f.api ? "api" : (f.account?.key ?? f.key ?? "plan:claude_code"),
+      type,
+      kind: f.api ? null : (f.account?.kind ?? f.kind ?? "claude_code"),
+      account: f.account ?? null,
+      removed: f.removed ?? false,
+      logins: f.logins ?? 1,
+      agents: f.agents ?? [],
+      usage: f.usage ?? null,
+      budget: f.budget ?? null,
+      tokens: Math.round(view.tokens * f.share),
+      responses: Math.round(view.responses * f.share),
+      ...(view.money ? { usd: f.share > 0 ? usd : null, estimate: type === "plan" && f.share > 0 } : {}),
+      share: f.share,
+    };
+  });
+  const used = sources.filter((s) => s.tokens > 0);
+  return {
+    ...view,
+    account: null,
+    days: view.days.map((d) => {
+      const total = Object.values(d.tokens).reduce((sum, n) => sum + n, 0);
+      return { ...d, sources: Object.fromEntries(used.map((s) => [s.key, total * s.share])) };
+    }),
+    sources: [...used.sort((a, b) => b.tokens - a.tokens), ...sources.filter((s) => s.tokens === 0)].map(
+      ({ share: _share, ...s }) => s,
+    ),
+  };
+}
+
+const WEEK_MS = 7 * 86_400_000;
+
+/**
+ * A plan's window drawn as the server draws one account's: the fullest of its weeks and month, climbing evenly from
+ * its start to where it is now, and where it ends at that pace. Null for an account with neither.
+ */
+function fakeOutlook(s: UsageOverviewSource): UsageOutlook | null {
+  if (!s.account || !s.usage) return null;
+  const window = s.usage.windows
+    .filter((w) => w.kind !== "five_hour" && w.kind !== "other" && w.resetsAt)
+    .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  if (!window?.resetsAt) return null;
+  const end = Date.parse(window.resetsAt);
+  const start = end - (window.kind === "monthly" ? 4 * WEEK_MS + 2 * 86_400_000 : WEEK_MS);
+  const now = Date.now();
+  const elapsed = Math.max(3_600_000, now - start);
+  const used = window.usedPercent;
+  const ends = (used * (end - start)) / elapsed;
+  const points = Array.from({ length: 9 }, (_, i) => ({
+    at: new Date(start + (elapsed * i) / 8).toISOString(),
+    percent: (used * i) / 8,
+  }));
+  const parts = window.agents ?? [];
+  return {
+    kind: "plan",
+    short: ends > 100,
+    account: s.account,
+    window: window.kind,
+    start: new Date(start).toISOString(),
+    end: window.resetsAt,
+    used,
+    points,
+    full: ends > 100 ? new Date(start + (100 / Math.max(used, 1)) * elapsed).toISOString() : null,
+    ends: Math.round(ends),
+    agents: s.agents,
+    parts,
+    steps: fakeSteps(points, parts),
+  };
+}
+
+/**
+ * One account's view of an every-account one, as the server narrows it: its share of every number, its days, its own
+ * window (the answer's when it speaks of it), none of the every-account lists. An account it doesn't know: nothing.
+ */
+export function narrowView(view: UsageOverview, key: string): UsageOverview {
+  const source = view.sources?.find((s) => s.key === key);
+  const share = source && view.tokens > 0 ? source.tokens / view.tokens : 0;
+  const scale = (n: number) => Math.round(n * share);
+  const priced = (usd: number | null | undefined) =>
+    usd === undefined ? {} : { usd: usd === null ? null : usd * share };
+  return {
+    ...view,
+    account: key,
+    days: view.days.map((d) => {
+      const total = Object.values(d.tokens).reduce((sum, n) => sum + n, 0);
+      const mine = d.sources?.[key] ?? 0;
+      const part = total > 0 ? mine / total : 0;
+      return {
+        date: d.date,
+        tokens: Object.fromEntries(Object.entries(d.tokens).map(([model, n]) => [model, n * part])),
+        sources: mine > 0 ? { [key]: mine } : {},
+      };
+    }),
+    tokens: source?.tokens ?? 0,
+    kinds: {
+      input: scale(view.kinds.input),
+      output: scale(view.kinds.output),
+      cacheRead: scale(view.kinds.cacheRead),
+      cacheWrite: scale(view.kinds.cacheWrite),
+    },
+    responses: source?.responses ?? 0,
+    before: view.before === null ? null : scale(view.before) || null,
+    ...(view.money ? { usd: source?.usd ?? null, billedUsd: key === "api" ? (source?.usd ?? 0) : 0 } : {}),
+    models: view.models.map((m) => ({ ...m, tokens: scale(m.tokens), ...priced(m.usd) })).filter((m) => m.tokens > 0),
+    agents: view.agents.map((a) => ({ ...a, tokens: scale(a.tokens), ...priced(a.usd) })).filter((a) => a.tokens > 0),
+    outlook: !source ? null : outlookSource(view) === key ? view.outlook : fakeOutlook(source),
+    accounts: [],
+    api: null,
+  };
+}
+
+const EMPTY_PAGE: NotebookPage = { content: "", fromOutside: false, updatedAt: null, by: null };
+const NO_NOTEBOOK = { shared: EMPTY_PAGE, mine: EMPTY_PAGE };
+
 export interface FakeState {
   me: Me | null;
+  gitSync?: WikiGitSync | null;
+  gitConflict?: WikiGitConflictDetail;
   /** "Ver modelos de time" (`agents.teamTemplates`; default none). */
   teamTemplates?: TeamTemplate[];
   /** What a one-click proposed agent thinks with (default: what its draft suggested). */
   proposalAi?: "account" | "model" | "none";
   /** By agent: the mailboxes others gave it, which a wider audience would take (`agents.mailLoss`; default none). */
   mailLoss?: Record<string, ForeignMailbox[]>;
+  /** By role: the mailboxes agents would lose if someone got it (`roles.mailLoss`; default none). */
+  roleMailLoss?: Record<string, RoleMailLoss[]>;
   /** Overrides `account.authConfig` (default: GitHub only, sign-up open). */
   authConfig?: Partial<AuthConfig>;
+  /**
+   * A page opened from a link in an outside chat (`views.*`, ADR 0187 §12): `token` opens it, again while it lasts, and
+   * its session (`FAKE_VIEW_SESSION`) reads what it shows. Unset: every link is gone. `ended`: what every read answers
+   * from now.
+   */
+  view?: {
+    token: string;
+    view: SurfaceView;
+    board?: ViewBoard;
+    tasks?: ViewTask[];
+    screen?: ViewScreen;
+    /** A plan view's workspace; `billingLink` is what its button leaves for. */
+    plan?: ViewPlan;
+    /** A secret view's page; each of its sends ends the page, as the server's does. */
+    secret?: ViewSecret;
+    /** Keeping an answered request's value in the Vault fails, after it reached the agent. */
+    vaultFails?: boolean;
+    /** A connect_ai page's; a plan's sign-in on it is done by its second read. */
+    connectAi?: ViewConnectAi;
+    /** A connect page's; `startConnect` leaves for its provider's page. */
+    connect?: ViewConnect;
+    /** Its sign-in comes back through the person's desktop app (ADR 0299). */
+    connectVia?: "computer";
+    /** An approval page's; its decision ends the page. */
+    approval?: ViewApproval;
+    /** A page of the link already did what it is for: opening it answers `view.done`. */
+    done?: boolean;
+    ended?: boolean;
+    /** Thrown by `views.me` in place of the page (no answer from the server…). */
+    meFails?: unknown;
+    /** Thrown by `views.open` before it looks at the token (a busy or restarting server). */
+    openFails?: unknown;
+  };
+  /**
+   * The outside chat surface (`surfaces.*`, ADR 0187); unset: the server bridges none. Set, `authConfig.surface` is
+   * true. `undo` is what `surfaces.undo` answers, or the error it throws.
+   */
+  surface?: {
+    name: string;
+    /** The surface's id, when it isn't the lower-cased name (a name that is a symbol). */
+    id?: string;
+    /** `app`: listed as a surface whose replies stay in the app (ADR 0322), alone in `surfaces`. */
+    reply?: "app";
+    allowed?: boolean;
+    links: SurfaceLink[];
+    /** The workspaces the link can answer in; unset: the answer names none, as an older server's. */
+    workspaces?: { orgId: string; name: string }[];
+    /** What confirming an `asked` link takes; other digits end it (`surface.digits_wrong`). */
+    digits?: string;
+    mintError?: ApiError;
+    confirmError?: ApiError;
+    removeError?: ApiError;
+    workspaceError?: ApiError;
+    undo?: { unlinked: boolean; display: string | null } | ApiError;
+  };
+  /** Another workspace's agents, by its id (default: `agents`, whatever the workspace). */
+  agentsOf?: Record<string, Agent[]>;
+  /** The team screen's last day of consultations (default: none). */
+  teamConsultations?: TeamConsultation[];
   /** Overrides `account.signInOptions` (default: no account, sign-up allowed). */
   signInOptions?: SignInOptions;
   /** The server `account.phoneSignIn` names (default: https://app.agentes.chat). */
   phoneServer?: string;
+  /** `account.phoneSignIn` refuses with this. */
+  phoneSignInError?: ApiError;
   /** Questions someone else answered on the server (this tab still shows them open). */
   answeredElsewhere?: Set<string>;
   /** Answers to questions wait for this before the server replies (a slow network). */
   answerHold?: Promise<void>;
+  /** The accounts signed in on this browser (`account.deviceAccounts`, ADR 0183); unset: the server names none. */
+  deviceAccounts?: DeviceAccount[];
   /** Threads I follow with an unread reply (`reads.unreadThreads`). */
   unreadThreads?: number;
+  /** Threads waiting on me (`reads.unreadThreads`'s `waiting`). */
+  waitingThreads?: number;
   /** Tasks whose conversation has a reply I haven't read (`reads.unreadTasks`). */
   unreadTasks?: UnreadTask[];
+  /** Where I was, on any device (`recents.list`; default none). */
+  recents?: RecentPlace[];
   /** Secrets on agents' computers, by agent id (`secrets.list`). */
   agentSecrets?: Record<string, AgentSecret[]>;
   members: Member[];
@@ -223,11 +669,13 @@ export interface FakeState {
   agentGroups?: AgentGroup[];
   /** Agents no longer in the team (`agents.former`); a purge moves one here. */
   former?: FormerAgent[];
+  /** Agents archived here, as they were: `agents.unarchive` puts them back in the team. */
+  archivedAgents?: Agent[];
+  /** What depends on an agent, for its archive dialog: every agent the same; none set, nothing depends on it. */
+  archiveImpact?: ArchiveImpact | null;
   /** The archived channels the viewer may bring back (`chat.archived`). */
   archivedChannels?: ArchivedChannel[];
   channels: Channel[];
-  /** Sidebar categories (ADR 0080); absent: none. */
-  channelCategories?: ChannelCategory[];
   channelMembers: Record<string, ChannelMember[]>;
   messages: Message[];
   invitations: InvitationWithStatus[];
@@ -256,12 +704,22 @@ export interface FakeState {
   connections: Connection[];
   /**
    * GitHub App installations bound to the org and the server's app (`githubApp.info`); undefined = none, app not
-   * installable. `uninstallRefused`: GitHub doesn't confirm a removal's uninstall.
+   * installable. `uninstallRefused`: GitHub doesn't confirm a removal's uninstall. `callbackMissing`: this server's
+   * callback URL, which the app lacks on GitHub, so linking is refused (`github_app.callback_missing`).
    */
-  githubApp?: GitHubAppInfo & { uninstallRefused?: boolean };
+  githubApp?: GitHubAppInfo & { uninstallRefused?: boolean; callbackMissing?: string };
+  /** Sua conta › Formas de entrar (`GET /me/sign-ins`), and the server's refusal to unlink one. */
+  signIns?: SignInMethod[];
+  signInRefusal?: Error;
   githubAccess?: { orgs: string[] | null; manageUrl: string | null };
   /** The workspace's Composio calls this month (default: none counted, no cap). */
   composioUsage?: ComposioUsage;
+  /** IA e uso › Uso (`GET …/usage/overview`, ADR 0296); default: `fakeUsageOverview`. */
+  usageOverview?: (money: boolean, period: UsageOverview["period"]) => UsageOverview;
+  /** One account's view (`account` asked): by default the every-account view narrowed to it (`narrowView`). */
+  usageOverviewOf?: (money: boolean, period: UsageOverview["period"], account: string) => UsageOverview;
+  /** IA e uso › Uso's plans and API per agent (`GET …/plan-usage`); default: one plan account and Atlas at 23%. */
+  planUsage?: (money: boolean) => OrgPlanUsage;
   /** What the organization's GitHub reaches (`githubApp.repositories`); unset = not connected. */
   githubRepos?: GitHubRepositories;
   /** The GitHub connection whose token GitHub no longer takes (its id): skills from private links say so. */
@@ -279,11 +737,22 @@ export interface FakeState {
   consultations?: Record<string, RunConsultation[]>;
   /** By consultation id: what `agents.consultation` returns. */
   consultationConversations?: Record<string, ConsultationConversation>;
+  /** By consultation id: what it returns with `whole`. */
+  wholeConversations?: Record<string, ConsultationConversation>;
   platformKey: boolean;
   /** What `agents.importFromGithub` returns per link (else a 400 like the backend's). */
   githubFiles?: Record<string, { path: string; text: string }[]>;
   /** Each item an applied import brought, as the server keeps them (`imports.sources`). */
   imported?: { app: string; ref: string; kind: ImportItemKind }[];
+  /** My newest first-agent proposal (`firstAgents.latest`, ADR 0264): none until a test seeds one or pastes one. */
+  firstAgents?: FirstAgents | null;
+  /**
+   * My first delivery (`firstAgents.delivery`, ADR 0264 addendum): kept disarmed by `start`, armed by `keepDelivery`; a
+   * test fires it by setting `firedAt`.
+   */
+  firstDelivery?: FirstDeliveryRow | null;
+  /** What my onboarding import left for later (`firstAgents.rest`): kept by `adopt`, cleared by `dropRest`. */
+  firstAgentRest?: FirstAgentRest | null;
   online: Set<string>;
   /** People's chosen availability and line (`orgs.setStatus`); unset = auto, nothing written. */
   statuses?: Map<string, { availability: Availability; status: MemberStatus | null }>;
@@ -296,9 +765,15 @@ export interface FakeState {
   /** A person's month by id; unset: an empty month. */
   personUsage?: Record<string, PersonUsage>;
   personLimits?: PersonLimits;
-  /** Lodi's weekly card for the signed-in person. */
-  teamWeek?: TeamWeekPrefs;
+  /** What Lodi does by itself for the signed-in person; unset: both cards on, no other switch. */
+  teamWeek?: Partial<LodiPrefs>;
+  /** The workspace's own switches of Lodi; unset: on. */
+  lodiSwitches?: { teamWatch?: boolean; welcomePeople?: boolean };
+  /** The workspace's approvals level (ADR 0173); unset: `risky`. */
+  approvalsLevel?: "always" | "risky" | "never";
   memories: Memory[];
+  /** Agents' notebooks by agent id; none: both pages empty, the shared one editable. */
+  notebooks?: Record<string, { shared: NotebookPage | null; mine: NotebookPage }>;
   proposals: Proposal[];
   reactions: Record<string, ReactionCount[]>;
   autoReply: Record<string, boolean>;
@@ -312,10 +787,13 @@ export interface FakeState {
     channelId: string;
     with: { type: "person" | "agent"; id: string; name: string; handle: string | null };
     unread?: number;
+    lastReadAt?: string | null;
     everRead?: boolean;
     openedAt?: string;
   }[];
   calls: { method: string; args: unknown[] }[];
+  /** Calls with agents (ADR 0297): off unless set (`fakeVoiceCalls`). */
+  voiceCalls?: FakeVoiceCalls;
   context?: string;
   defaultCredentialId?: string | null;
   /** The workspace default agent budget (US$); 50 when unset. */
@@ -337,22 +815,35 @@ export interface FakeState {
   gifResults?: Gif[];
   /** Make `gifs.search` fail with this error (`gifs.off`…). */
   gifsError?: ApiError;
+  /** What `links.preview` answers by address (ADR 0278); an address not here has no card. */
+  linkPreviews?: Record<string, LinkPreview>;
   /** What agents did outside (search kind `action`), as the search returns it. */
   teamActions?: SearchHit[];
   /** My inbox (`notifications.*`); empty unless a test fills it. */
   notifications?: AppNotification[];
+  /** "Pedir para falar" asks (`notifications.talkAsks`), as the server lists them to me. */
+  talkAsks?: TalkAsk[];
   /** `actions.undo`/`redo`/`undoMessage` fail for these receipt ids with this error (`action.changed_since`…). */
   actionErrors?: Record<string, ApiError>;
   /** Set by `createFakeApi`: `chat.post` with `openThread` marks the thread (the threads fake). */
   openThread?: (orgId: string, threadId: string, at: string) => Promise<void>;
+  syncWorkThread?: (orgId: string, threadId: string, inThread: boolean) => Promise<ThreadAfterReturn | undefined>;
+  /** Set by `createFakeApi`: the server closing a thread by itself (the threads fake). */
+  closeThreadByItself?: (orgId: string, threadId: string) => Promise<void>;
   /** Set by `createFakeApi`: the Drive an import copies the agents' files into (the artifacts fake). */
   drive?: ApiClient["artifacts"];
   /** Make `chat.post` fail (optimistic send tests): `true` is the server refusing it, or this error. */
   failPosts?: boolean | ApiError;
   /** `chat.post` waits for this (to see the pending state). */
   holdPosts?: Promise<void>;
+  /** `orgs.setAccent` waits for this (to see the pending state). */
+  setAccentGate?: Promise<void>;
   /** What `orgs.billingLink` throws (default: a link on billing.example.com). */
   billingLinkError?: ApiError;
+  /** What `account.referralsLink` throws (default: a link on refer.example.com). */
+  referralsLinkError?: ApiError;
+  /** What `account.supportChatIdentity` throws (default: the signed-in person). */
+  supportChatIdentityError?: ApiError;
   /** A new workspace's standing (`orgs.create`): agentes.chat Cloud starts it waiting for its first plan. */
   newWorkspaceStanding?: OrgStanding;
   /** `orgs.limits` (ADR 0079); unset = no limits, the members counted from `members`. */
@@ -367,14 +858,27 @@ export interface FakeState {
   edition?: Edition;
   /** Overrides `system.instance` (default: agentes.chat Cloud). */
   instance?: Partial<Instance>;
+  /** `system.serverRelease`: the newest server release on GitHub (default: none found). */
+  serverRelease?: ServerRelease | null;
+  /** How many times the app asked for it. */
+  serverReleaseAsked?: number;
   /** `agents.brainMachines`: the computers a new agent could think on ("Criar agente"); unset = none. */
   brainMachines?: BrainMachine[];
   /** `agents.newAgentSetup`: what a new agent starts thinking with; unset = none ("Automático"). */
   newAgentSetup?: NewAgentSetup | null;
+  /**
+   * `agents.update`, per agent: a new owner moves its AI (their plan isn't theirs), as the backend sends it to the API
+   * and says what it thought with before (`aiBefore`); once.
+   */
+  ownerMoves?: Record<string, AgentSetup>;
   /** `agents.applySetup`, per agent: what the setup does to it; unset = it takes it. */
   setupResults?: Record<string, Omit<AgentSetupResult, "agentId">>;
   /** `system.telemetry`: the usage report's switch; unset = I'm not the installation's owner (null). */
   telemetry?: ServerTelemetry;
+  /** `system.previewProblemReport`: the report shown; unset = a small one with sending on. A function may wait or throw. */
+  problemReport?: ProblemReportPreview | (() => Promise<ProblemReportPreview>);
+  /** `system.sendProblemReport`: its code, or what it throws; unset = `R-7K3QXM`. */
+  problemReportSend?: { id: string } | ApiError;
   /** `system.jev`: the installation's Jev key; unset = I'm not its owner on a self-hosted server (null). */
   jev?: JevKey;
   /**
@@ -387,6 +891,8 @@ export interface FakeState {
    * (null). Saving one makes GIFs available here (`media.gifsAvailable`), removing it takes them away.
    */
   gifKey?: GifKey;
+  /** `system.speechLocal` for the installation's owner (with `speechKey`): unset = not offered here. */
+  speechLocal?: LocalSpeech;
   /** `system.speechKey`: unset = I'm not the installation's owner on a self-hosted server (null). */
   speechKey?: SpeechKey;
   /** The keys a provider refuses when `system.saveSpeechKey` tries them (422, nothing kept). */
@@ -423,11 +929,15 @@ export interface FakeState {
   joinCode?: string;
   /** Make `invites.sendCode` fail with this error (`join.code_wait`, `join.code_limit`…). */
   sendCodeError?: ApiError;
+  /** `invites.createLink` refuses with this, when set. */
+  createLinkError?: Error;
+  /** `orgs.inviteMany` fails with this, when set (no answer, a channel or an agent refused). */
+  inviteManyError?: Error;
   /** The workspace's invitation links (`invites.links`); `invites.createLink` makes one when none has a URL. */
   inviteLinks?: InviteLink[];
   /** Requests to join waiting (`joinRequests.list`). */
   joinRequests?: JoinRequest[];
-  /** What `joinRequests.approve` answers; unset: in at once when confirmed, else an emailed invitation. */
+  /** What `joinRequests.approve` answers; unset: in at once when verified, else an emailed invitation. */
   approval?: JoinApproval;
   /** Make `joinRequests.approve` and `deny` fail with this error (`join.answered`…). */
   answerError?: ApiError;
@@ -437,6 +947,14 @@ export interface FakeState {
   deletionError?: ApiError;
   /** Make `orgs.deletionCode` and `account.deletionCode` fail with this error (`reauth.code_wait`…). */
   codeError?: ApiError;
+  /** What `account.changeEmail` answers without a code; unset: a code goes to my address first (`code`). */
+  emailChange?: EmailChange;
+  /** Make `account.changeEmail` fail with this error (`email.held`, `reauth.code_wrong`…). */
+  emailChangeError?: ApiError;
+  /** Make `account.undoEmailChange` fail with this error (`email.undo_gone`…). */
+  undoError?: ApiError;
+  /** The address `account.undoEmailChange` brings back; unset: walter@example.com. */
+  undoBack?: string;
   /** The workspace's roles (ADR 0085, `roles.*`); unset: a new workspace's (`seedRoles`). */
   roles?: OrgRole[];
   /** Where I put the sidebar's tools (`orgs.sidebarItems`); unset = none moved. */
@@ -451,6 +969,8 @@ export interface FakeState {
   idRefs?: Record<string, IdRef>;
   /** The sidebar's tools in my order (`orgs.sidebarToolOrder`); unset = the default. */
   sidebarToolOrder?: SidebarItem[];
+  /** Whether Code has anything for me (`OrgOverview.code`, ADR 0215 §12); unset = no. */
+  codeWork?: boolean;
   /** How my sidebar shows the agents and what I pinned (`orgs.sidebarView`); unset = never changed. */
   sidebarView?: SidebarView;
   /**
@@ -460,6 +980,12 @@ export interface FakeState {
   taskManager?: TaskManagerView;
   /** A task's steps by run (`working.taskSteps`, the task manager's panel); a run not here has none yet. */
   taskSteps?: Record<string, TaskSteps>;
+  /**
+   * The returns agents set, still to come (`chat.followUps`, a conversation's by its channel); canceling one
+   * (`chat.cancelFollowUp`) takes it out. `followUpCancelError` makes the cancel fail.
+   */
+  followUps?: PendingReturn[];
+  followUpCancelError?: Error;
 }
 
 /** A new workspace's "Admin" role (ADR 0085); João holds it. */
@@ -492,6 +1018,8 @@ export function seedRoles(): OrgRole[] {
         "post",
         "create_channels",
         "talk_to_agents",
+        "dm_agents",
+        "view_all_agents",
         "assign_work",
         "pair_computers",
         "own_computers",
@@ -530,8 +1058,17 @@ const PERMISSION_AREAS = [
   },
   {
     id: "agents",
-    use: ["talk_to_agents", "assign_work", "manage_routines"],
-    keys: ["talk_to_agents", "assign_work", "manage_routines", "approve_actions", "create_agents", "manage_agents"],
+    use: ["talk_to_agents", "dm_agents", "view_all_agents", "assign_work", "manage_routines"],
+    keys: [
+      "talk_to_agents",
+      "dm_agents",
+      "view_all_agents",
+      "assign_work",
+      "manage_routines",
+      "approve_actions",
+      "create_agents",
+      "manage_agents",
+    ],
   },
   {
     id: "tools",
@@ -544,7 +1081,6 @@ const PERMISSION_AREAS = [
       "control_computers",
       "manage_connectors",
       "manage_credentials",
-      "use_others_plans",
     ],
   },
   {
@@ -635,6 +1171,8 @@ export const OPENROUTER_KEY: Credential = {
 type MediaSetting =
   | "voiceMessages"
   | "voiceAvailable"
+  | "speechState"
+  | "speechOwner"
   | "gifs"
   | "gifRating"
   | "agentStickers"
@@ -649,6 +1187,10 @@ export const FAKE_GIFS: Gif[] = [
   { id: "gif-coffee", title: "coffee time", width: 360, height: 480 },
 ];
 
+/** What Lodi does by itself for the signed-in person, as the server sends it (defaults: both cards on). */
+const lodiPrefs = (state: FakeState): LodiPrefs =>
+  lodiPrefsOf({ weekOff: false, dayOff: false, timezone: "America/Sao_Paulo", ...state.teamWeek });
+
 /** The GIFs and stickers settings as the server sends them (defaults: everything on and available). */
 function mediaSettings(state: FakeState): Pick<OrgSettings, MediaSetting> {
   return {
@@ -658,6 +1200,10 @@ function mediaSettings(state: FakeState): Pick<OrgSettings, MediaSetting> {
     agentMedia: state.media?.agentMedia ?? "sometimes",
     voiceMessages: state.media?.voiceMessages ?? true,
     voiceAvailable: state.media?.voiceAvailable ?? false,
+    // Unset: a server older than `speechState`, whose microphone shows only with an engine.
+    ...(state.media?.speechState
+      ? { speechState: state.media.speechState, speechOwner: state.media.speechOwner ?? null }
+      : {}),
     gifsAvailable: state.media?.gifsAvailable ?? true,
     agentMediaAvailable: state.media?.agentMediaAvailable ?? true,
   };
@@ -670,7 +1216,7 @@ function mediaSettings(state: FakeState): Pick<OrgSettings, MediaSetting> {
  */
 export const LODI_ID = "00000000-0000-4000-8000-0000000000a9";
 
-/** The workspace's right hand (ADR 0137), as the server makes it: Lodi, teal, owned by the workspace owner. */
+/** The workspace's right hand (ADR 0137), as the server makes it: Lodi, its default look, owned by the workspace owner. */
 export function withRightHand(state: FakeState, extra: Partial<Agent> = {}) {
   state.agents.push({
     id: LODI_ID,
@@ -683,7 +1229,7 @@ export function withRightHand(state: FakeState, extra: Partial<Agent> = {}) {
     hasCredential: true,
     monthlyBudgetUsd: null,
     createdAt: NOW.toISOString(),
-    appearance: { color: "teal", eyes: "happy", accessory: "headset" },
+    appearance: { ...RIGHT_HAND_DEFAULT.appearance },
     builtin: "right_hand",
     ...extra,
   });
@@ -817,10 +1363,15 @@ export function seedState(overrides: Partial<FakeState> = {}): FakeState {
         channelId: ENG_ID,
         threadId: null,
         author: { type: "agent", id: ADA_ID },
-        body: "",
+        // As the server writes an approval card: its words for previews (the card itself says the action).
+        body: "Approval request: Merge PR #42 into main",
         mentionedAgentIds: [],
         agentRunId: "r-1",
-        meta: { approvalId: "ap-merge" },
+        meta: {
+          approvalId: "ap-merge",
+          bodyCode: "approval_request",
+          bodyParams: { title: "Merge PR #42 into main" },
+        },
         createdAt: minutesAgo(60),
       },
     ],
@@ -958,7 +1509,7 @@ export function seedState(overrides: Partial<FakeState> = {}): FakeState {
         { type: "agent_instructions", agentId: ADA_ID },
         "Manter PRs pequenos e pedir revisão do João em pagamentos",
         "Programa em branches, nunca direto na main.\nAbre PRs pequenos, com teste para cada correção.\nPede ajuda ao João quando a mudança tocar em pagamentos.",
-        "Programa em branches, nunca direto na main.\nAbre PRs de até 300 linhas; se passar disso, divide em PRs menores.\nAbre PRs pequenos, com teste para cada correção.\nAntes de abrir PR que toque em pagamentos, pede revisão do João no canal.",
+        "Programa em branches, nunca direto na main.\nAbre PRs de até 300 linhas. Se passar disso, divide em PRs menores.\nAbre PRs pequenos, com teste para cada correção.\nAntes de abrir PR que toque em pagamentos, pede revisão do João no canal.",
         { type: "user", userId: "u-joao", name: "João" },
         60,
       ),
@@ -1034,6 +1585,12 @@ function proposal(
     decider,
     createdAt: minutesAgo(minutes),
     decidedBy: null,
+    decidedByAgent: null,
+    review: null,
+    reviewed: false,
+    undoable: false,
+    undoneBy: null,
+    undoneAt: null,
     decidedAt: null,
   };
 }
@@ -1203,10 +1760,15 @@ export const CATALOG: ConnectorCatalog = {
 
 let n = 0;
 const id = (prefix: string) => `${prefix}-${++n}`;
+/** A connect_ai page's sign-in: how many times its status was read. */
+let signInReads = 0;
+/** The kind the page's last sign-in began: the account it ends signed in as. */
+let signInKind: MachineAccountKind = "claude_code";
 
 /** Served by the in-memory fakes in `test/fakes` (same shapes as the server). */
 type FakedParts =
   | "apps"
+  | "integrationApps"
   | "wiki"
   | "notifications"
   | "sandbox"
@@ -1217,6 +1779,7 @@ type FakedParts =
   | "invites"
   | "joinRequests"
   | "storage"
+  | "captcha"
   | "artifacts"
   | "issues"
   | "routines"
@@ -1228,7 +1791,10 @@ type FakedParts =
   | "mail"
   | "databases"
   | "browser"
-  | "desktop";
+  | "desktop"
+  | "live"
+  | "calls"
+  | "code";
 
 /** The core of the fake backend, over `FakeState`. Records every call in `state.calls`. */
 /** A member as the signed-in person sees them: hidden reads as offline to everyone else (ADR 0084). */
@@ -1258,6 +1824,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   const log = (method: string, ...args: unknown[]): void => {
     state.calls.push({ method, args });
   };
+  /**
+   * A waiting request as the server reads it now (`alwaysOffOf`): one that offers "Aprovar sempre" is off with `level`
+   * while its agent always asks, whatever it was when it asked; a reason of the reader's own comes first.
+   */
+  const offNow = <A extends Approval>(a: A): A => {
+    if (a.status !== "pending" || !a.approveAlways || (a.approveAlwaysOff && a.approveAlwaysOff !== "level")) return a;
+    const always = state.agents.find((x) => x.id === a.agentId)?.approvalsLevel === "always";
+    return { ...a, approveAlwaysOff: always ? "level" : null };
+  };
   const requireMe = () => {
     if (!state.me) throw new ApiError(401, "unauthorized", "Sign in to continue");
     return state.me;
@@ -1266,6 +1841,55 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     state.roles ??= seedRoles();
     return state.roles;
   };
+  /**
+   * `GET …/roles`: the roles with how many hold each, what each reaches (the channels limited to it, `everyone` the
+   * public ones; the agents whose audience lists it, `everyone` those that answer everyone) and the areas.
+   */
+  const rolesPayload = () => ({
+    roles: roles().map((r) => ({
+      ...r,
+      people:
+        r.kind === "everyone" ? state.members.length : state.members.filter((m) => m.roleIds?.includes(r.id)).length,
+      channelIds: state.channels
+        .filter((c) =>
+          r.kind === "everyone"
+            ? c.visibility === "public"
+            : c.visibility === "private" && (c.audienceRoleIds ?? []).includes(r.id),
+        )
+        .map((c) => c.id),
+      hiddenChannels: 0,
+      agentIds: state.agents
+        .filter((a) => {
+          if (a.builtin === "right_hand" || a.former) return false;
+          const mode = a.audience?.mode ?? a.audienceMode ?? "everyone";
+          return r.kind === "everyone"
+            ? mode === "everyone"
+            : mode === "people" && (a.audience?.roleIds ?? []).includes(r.id);
+        })
+        .map((a) => a.id),
+    })),
+    areas: structuredClone(PERMISSION_AREAS),
+    colors: ["indigo", "violet", "rose", "amber", "green", "teal", "graphite"],
+    // The server's ROLE_ICONS (packages/engine/src/permissions.ts).
+    icons: [
+      "shield",
+      "code",
+      "wallet",
+      "mail",
+      "bolt",
+      "flag",
+      "book",
+      "chart",
+      "bulb",
+      "globe",
+      "pullRequest",
+      "calendar",
+      "message",
+      "eye",
+      "plug",
+      "person",
+    ],
+  });
   // What each membership may do, as the server resolves it (ADR 0085): an owner everything, a member what their
   // roles and `everyone` give. A test may set `permissions` itself.
   const withPermissions = (me: Me): Me => ({
@@ -1288,7 +1912,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     return {
       ...d,
       lastMessage: last
-        ? { id: last.id, body: last.body, createdAt: last.createdAt, authorType: last.author.type }
+        ? {
+            id: last.id,
+            body: last.body,
+            createdAt: last.createdAt,
+            authorType: last.author.type,
+            mine: last.author.type === "person" && last.author.id === state.me?.user.id,
+          }
         : null,
       unread: d.unread ?? 0,
     };
@@ -1315,6 +1945,63 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   };
   // Budgets like the backend: every agent has one (its own or the default); members see only percentages.
   const seesCost = () => state.me?.organizations[0]?.role !== "member";
+  // Same rule as the backend: everyone, the listed people, or only the owner (who can always talk to it).
+  const talksToMe = (a: Agent) => {
+    const mode = a.audience?.mode ?? "everyone";
+    const me = state.me?.user.id ?? "";
+    return (
+      mode === "everyone" || a.ownerUserId === me || (mode === "people" && (a.audience?.userIds ?? []).includes(me))
+    );
+  };
+  // The server's `listsAgentTo`: Equipe, its sectors, the counts and every list name only these. Who sees every agent
+  // sees all but a private one (it answers only its owner); else who it answers, who edits it and admins.
+  const listsToMe = (a: Agent) =>
+    (listsAllAgents(state.me ? withPermissions(state.me).organizations[0] : undefined) &&
+      answersOthers(audienceOf(a), a.ownerUserId)) ||
+    talksToMe(a) ||
+    rightsOf(a).canEdit ||
+    seesCost();
+  const listed = () => state.agents.filter(listsToMe);
+  /** Whether my workspace keys include `key`, as `me` resolves them (`withPermissions`). */
+  const holds = (key: string) =>
+    (state.me ? withPermissions(state.me).organizations[0]?.permissions : undefined)?.includes(key) === true;
+  /**
+   * What I may do with an agent, as the server's `agentRights` (ADR 0085 addendum of 2026-11-17): my keys over agents
+   * reach every agent for owners and administrators, else the ones with no owner and the ones whose audience takes me;
+   * "Edit agents" there manages it; its owner, who manages it and the people its "Who can edit" names edit it; "Create
+   * routines" where the keys reach sets up its routines too. A test may set any of them on the agent itself.
+   */
+  const rightsOf = (a: Agent) => {
+    const me = state.me?.user.id ?? "";
+    const myRoles = state.members.find((m) => m.userId === me)?.roleIds ?? [];
+    const mode = a.audience?.mode ?? "everyone";
+    const reach =
+      holds("administrator") ||
+      !a.ownerUserId ||
+      a.ownerUserId === me ||
+      mode === "everyone" ||
+      (mode === "people" &&
+        ((a.audience?.userIds ?? []).includes(me) || (a.audience?.roleIds ?? []).some((r) => myRoles.includes(r))));
+    const named =
+      (a.editors?.userIds ?? []).includes(me) || (a.editors?.roleIds ?? []).some((r) => myRoles.includes(r));
+    const canManage = a.canManage ?? (holds("manage_agents") && reach);
+    const canEdit = a.canEdit ?? (a.ownerUserId === me || canManage || named);
+    const canManageRoutines = a.canManageRoutines ?? (canEdit || (holds("manage_routines") && reach));
+    return { canManage, canEdit, canManageRoutines };
+  };
+  /** The agent with what I may do with it and its "Who can edit", as the server sends it (`toAgent`). */
+  const withRights = (a: Agent, seesDetails: boolean) => ({
+    ...rightsOf(a),
+    // Only who sees how it works reads who edits it.
+    editors: seesDetails
+      ? { userIds: [...(a.editors?.userIds ?? [])], roleIds: [...(a.editors?.roleIds ?? [])] }
+      : { userIds: [], roleIds: [] },
+  });
+  /** "Who can edit" as the server saves it (`setAgentEditors`): each once, its owner left out (they always edit). */
+  const savedEditors = (e: AgentEditors, ownerUserId: string | null): AgentEditors => ({
+    userIds: [...new Set(e.userIds)].filter((id) => id !== ownerUserId),
+    roleIds: [...new Set(e.roleIds)],
+  });
   // A personal workspace (ADR 0159), as `me` says.
   const personalOrg = (orgId: string) => state.me?.organizations.find((o) => o.id === orgId)?.mode === "personal";
   // A new `me` with the org's logo changed, as the server answers: what the app read before stays as it was.
@@ -1334,6 +2021,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   return {
     system: {
       health: async () => ({ status: "ok", version: "test", edition: state.edition ?? "cloud" }),
+      serverRelease: async () => {
+        state.serverReleaseAsked = (state.serverReleaseAsked ?? 0) + 1;
+        return state.serverRelease ?? null;
+      },
       instance: async () => ({
         name: "agentes.chat",
         version: "test",
@@ -1351,6 +2042,25 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!state.telemetry) throw new ApiError(404, "not_found", "Not found");
         state.telemetry = { ...state.telemetry, enabled };
         return state.telemetry;
+      },
+      previewProblemReport: async (input) => {
+        log("system.previewProblemReport", input);
+        const p = state.problemReport;
+        if (typeof p === "function") return p();
+        return (
+          p ?? {
+            report: { format: 1, source: "server", place: input.place },
+            text: '{\n  "format": 1\n}',
+            send: "on",
+            missing: {},
+          }
+        );
+      },
+      sendProblemReport: async (input) => {
+        log("system.sendProblemReport", input);
+        const r = state.problemReportSend ?? { id: "R-7K3QXM" };
+        if (r instanceof ApiError) throw r;
+        return r;
       },
       sendFeedback: async (input) => {
         log("system.sendFeedback", input);
@@ -1375,16 +2085,27 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return { ...offer, state: decision === "send" ? "sent" : "dismissed", decidedAt: new Date().toISOString() };
       },
       jev: async () => state.jev ?? null,
-      saveJev: async (apiKey) => {
-        log("system.saveJev", apiKey);
+      saveJev: async (input) => {
+        log("system.saveJev", input);
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
+        // The workspace's own OpenRouter key: a key ending like that credential's.
+        const apiKey =
+          typeof input === "string"
+            ? input
+            : `sk-or-v1-${state.credentials.find((c) => c.id === input.credentialId)?.keyHint ?? "0000"}`;
         const verdict = state.jevVerdicts?.[apiKey];
         if (verdict === "invalid") throw new ApiError(422, "jev_key_invalid", "TypeSafe didn't accept this key.");
         if (verdict === "rate_limited") {
           delete state.jevVerdicts?.[apiKey];
           throw new ApiError(429, "rate_limited", "Too many tries. Wait a minute.");
         }
-        state.jev = { ...state.jev, source: "settings", hint: apiKey.slice(-4), state: verdict ?? "ok" };
+        state.jev = {
+          ...state.jev,
+          source: "settings",
+          via: apiKey.startsWith("sk-or-") ? "openrouter" : "typesafe",
+          hint: apiKey.slice(-4),
+          state: verdict ?? "ok",
+        };
         return state.jev;
       },
       checkJev: async () => {
@@ -1395,7 +2116,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       removeJev: async () => {
         log("system.removeJev");
         if (!state.jev) throw new ApiError(404, "not_found", "Not found");
-        state.jev = { ...state.jev, source: null, hint: null, state: "off" };
+        state.jev = { ...state.jev, source: null, via: null, hint: null, state: "off" };
         return state.jev;
       },
       gifKey: async () => state.gifKey ?? null,
@@ -1435,6 +2156,20 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.media = { ...state.media, voiceAvailable: false };
         return state.speechKey;
       },
+      speechLocal: async () => (state.speechKey ? (state.speechLocal ?? null) : null),
+      installSpeechLocal: async () => {
+        log("system.installSpeechLocal");
+        if (!state.speechLocal) throw new ApiError(404, "not_found", "Not found");
+        state.speechLocal = { ...state.speechLocal, status: { state: "ready" } };
+        state.media = { ...state.media, speechState: "ready" };
+        return state.speechLocal;
+      },
+      removeSpeechLocal: async () => {
+        log("system.removeSpeechLocal");
+        if (!state.speechLocal) throw new ApiError(404, "not_found", "Not found");
+        state.speechLocal = { ...state.speechLocal, status: { state: "off" } };
+        return state.speechLocal;
+      },
     },
     voice: {
       allowed: async () => ({ allowed: state.voiceAllowed ?? true }),
@@ -1448,8 +2183,27 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         socialProviders: { google: false, github: true },
         signupOpen: true,
         firstRun: false,
+        ...(state.surface ? { surface: true } : {}),
         ...state.authConfig,
       }),
+      referralsLink: async (returnTo) => {
+        log("account.referralsLink", returnTo);
+        if (state.referralsLinkError) throw state.referralsLinkError;
+        return { url: "https://refer.example.com/link?t=v1", expiresAt: NOW.toISOString() };
+      },
+      supportChatIdentity: async () => {
+        log("account.supportChatIdentity");
+        if (state.supportChatIdentityError) throw state.supportChatIdentityError;
+        const user = meNow()?.user;
+        if (!user) throw new ApiError(401, "unauthorized", "Not signed in");
+        return {
+          identifier: user.id,
+          identifierHash: "fake-hash",
+          name: user.name,
+          // As the server: no email until it is confirmed (a seeded person, with no `emailVerified`, is).
+          ...(user.emailVerified === false ? {} : { email: user.email }),
+        };
+      },
       signInOptions: async (input, humanCheck) => {
         if (humanCheck !== undefined) state.calls.push({ method: "account.signInOptions", args: [input, humanCheck] });
         return state.signInOptions ?? { account: false, password: false, providers: [], canSignUp: true };
@@ -1462,9 +2216,25 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("account.setWorkArea", area);
         if (state.me) state.me.user.workArea = area;
       },
+      setProductAnalytics: async (on) => {
+        log("account.setProductAnalytics", on);
+        if (state.me) Object.assign(state.me.user, { productAnalytics: on, productAnalyticsAsk: false });
+      },
+      track: async (call, body) => {
+        log("account.track", { call, body });
+        return null;
+      },
       addPassword: async (password) => {
         log("account.addPassword", { password });
         if (state.me) state.me.user.hasPassword = true;
+      },
+      signIns: async () => ({ providers: state.signIns ?? [] }),
+      unlinkSignIn: async (provider) => {
+        log("account.unlinkSignIn", provider);
+        if (state.signInRefusal) throw state.signInRefusal;
+        state.signIns = (state.signIns ?? []).map((p) =>
+          p.id === provider ? { ...p, linked: false, login: null } : p,
+        );
       },
       deletionCode: async () => {
         log("account.deletionCode");
@@ -1482,27 +2252,361 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         },
       restore: async () => {
         log("account.restore");
-        if (state.me) {
-          const { deletion: _gone, ...user } = state.me.user;
-          state.me = { ...state.me, user };
-        }
+        const me = requireMe();
+        const { deletion: _gone, ...user } = me.user;
+        state.me = { ...me, user };
       },
       delete: async (input) => {
         log("account.delete", input);
         if (state.deletionError) throw state.deletionError;
         state.me = null;
       },
+      changeEmail: async (input) => {
+        log("account.changeEmail", input);
+        if (state.emailChangeError) throw state.emailChangeError;
+        if (input.code) return { status: "sent", email: input.newEmail };
+        return state.emailChange ?? { status: "code", email: requireMe().user.email, resendIn: 60 };
+      },
+      undoEmailChange: async (token) => {
+        log("account.undoEmailChange", token);
+        if (state.undoError) throw state.undoError;
+        return { email: state.undoBack ?? "walter@example.com" };
+      },
       unread: async () =>
         state.me
           ? { organizations: state.me.organizations.map((o) => ({ orgId: o.id, unread: 0, waiting: 0 })) }
           : null,
+      deviceAccounts: async () => state.deviceAccounts ?? [],
+      switchDeviceAccount: async (userId) => {
+        state.calls.push({ method: "account.switchDeviceAccount", args: [userId] });
+      },
+      signOutDeviceAccount: async (userId) => {
+        state.calls.push({ method: "account.signOutDeviceAccount", args: [userId] });
+        return { signedIn: false };
+      },
       phoneSignIn: async () => {
         log("account.phoneSignIn");
+        if (state.phoneSignInError) throw state.phoneSignInError;
         return {
           token: `tok-${state.calls.filter((c) => c.method === "account.phoneSignIn").length}`,
+          code: "ABCD-EFGH",
           server: state.phoneServer ?? "https://app.agentes.chat",
           expiresIn: 180,
         };
+      },
+    },
+    views: (() => {
+      const gone = () => new ApiError(404, "view.gone", "This link ran out. Ask for a new one in the chat.");
+      /** The page behind a session, or `view.gone`. */
+      const page = (session: string) => {
+        const v = state.view;
+        if (!v || v.ended || session !== FAKE_VIEW_SESSION) throw gone();
+        return v;
+      };
+      return {
+        open: async (token) => {
+          log("views.open");
+          if (state.view?.openFails) throw state.view.openFails;
+          const v = state.view;
+          if (!v || v.token !== token) throw gone();
+          if (v.done) throw new ApiError(409, "view.done", "This was already done on this link.");
+          if (v.ended) throw gone();
+          return { session: FAKE_VIEW_SESSION, view: v.view };
+        },
+        me: async (session) => {
+          if (state.view?.meFails) throw state.view.meFails;
+          return page(session).view;
+        },
+        board: async (session) => {
+          log("views.board");
+          return page(session).board ?? { columns: [], tasks: [] };
+        },
+        task: async (session, taskId) => {
+          log("views.task", taskId);
+          const task = page(session).tasks?.find((t) => t.id === taskId);
+          if (!task) throw new ApiError(404, "not_found", "Issue not found");
+          return task;
+        },
+        screen: async (session) => {
+          const screen = page(session).screen;
+          if (!screen) throw new ApiError(403, "view.not_allowed", "This page shows no screen");
+          return screen;
+        },
+        takeover: async (session) => {
+          log("views.takeover");
+          const v = page(session);
+          if (!v.screen) throw new ApiError(403, "view.not_allowed", "This page shows no screen");
+          const handoff = {
+            id: "handoff-view",
+            agentId: v.view.agentId ?? "",
+            runId: null,
+            machineId: "machine-view",
+            screen: "desktop",
+            kind: "takeover",
+            instructions: "",
+            status: "active",
+            requestedForUserId: null,
+            controllerUserId: v.screen.me,
+            note: null,
+            expiresAt: null,
+            createdAt: NOW.toISOString(),
+            resolvedAt: null,
+          } as unknown as BrowserHandoff;
+          v.screen = { ...v.screen, status: { ...v.screen.status, handoff, controllerUserId: v.screen.me } };
+          v.view = { ...v.view, control: true };
+          return { handoff, view: v.view };
+        },
+        done: async (session) => {
+          log("views.done");
+          const v = page(session);
+          const handoff = v.screen?.status.handoff ?? null;
+          if (v.screen)
+            v.screen = { ...v.screen, status: { ...v.screen.status, handoff: null, controllerUserId: null } };
+          return { handoff };
+        },
+        plan: async (session) => {
+          log("views.plan");
+          const plan = page(session).plan;
+          if (!plan) throw new ApiError(403, "view.not_allowed", "This page shows no plan");
+          return plan;
+        },
+        billingLink: async (session) => {
+          log("views.billingLink");
+          const plan = page(session).plan;
+          if (!plan) throw new ApiError(403, "view.not_allowed", "This page shows no plan");
+          if (!plan.held) throw new ApiError(409, "billing.not_held", "This workspace has its plan already");
+          return { url: "https://billing.example.com/link?t=v2.test" };
+        },
+        secret: async (session) => {
+          log("views.secret");
+          const secret = page(session).secret;
+          if (!secret) throw new ApiError(403, "view.not_allowed", "This page takes no secret");
+          return secret;
+        },
+        saveSecret: async (session, input) => {
+          log("views.saveSecret", { ...input, value: "<typed>" });
+          const v = page(session);
+          if (!v.secret?.draft) throw new ApiError(403, "view.not_allowed", "This page takes no secret");
+          Object.assign(v, { ended: true, done: true });
+          return { title: v.secret.draft.title, keyHint: null };
+        },
+        answerSecret: async (session, input) => {
+          log("views.answerSecret", { keep: Boolean(input.keep) });
+          const v = page(session);
+          if (!v.secret?.request) throw new ApiError(403, "view.not_allowed", "This page takes no secret");
+          Object.assign(v, { ended: true, done: true });
+          return { saved: Boolean(input.keep) && !v.vaultFails };
+        },
+        declineSecret: async (session) => {
+          log("views.declineSecret");
+          Object.assign(page(session), { ended: true, done: true });
+        },
+        connectAi: async (session) => {
+          log("views.connectAi");
+          const connectAi = page(session).connectAi;
+          if (!connectAi) throw new ApiError(403, "view.not_allowed", "This page connects no AI");
+          return connectAi;
+        },
+        saveKey: async (session, input) => {
+          log("views.saveKey", {
+            provider: input.provider,
+            apiKey: "<typed>",
+            ...(input.label ? { label: input.label } : {}),
+          });
+          // As the server: a model named "broken" fails its test, and an endpoint none of whose models passed leaves
+          // the page open.
+          const checks = input.endpoint?.models.map((m) =>
+            m.id.includes("broken")
+              ? { model: m.id, check: "failed" as const, error: "connection refused" }
+              : { model: m.id, check: "ok" as const },
+          );
+          if (!checks || checks.some((c) => c.check === "ok"))
+            Object.assign(page(session), { ended: true, done: true });
+          return {
+            id: "cred-view",
+            provider: input.provider,
+            label: input.label ?? input.provider,
+            keyHint: input.apiKey.slice(-4),
+            ...(input.endpoint ? { endpoint: input.endpoint } : {}),
+            createdAt: NOW.toISOString(),
+            revokedAt: null,
+            ...(checks ? { checks } : {}),
+          };
+        },
+        endpointModels: async (session, input) => {
+          log("views.endpointModels", { ...input, apiKey: "<typed>" });
+          page(session);
+          return {
+            baseURL: input.baseURL,
+            models: [{ id: input.baseURL.includes("down") ? "broken-1" : "llama-3-70b" }],
+          };
+        },
+        pickHave: async (session, input) => {
+          log("views.pickHave", input);
+          Object.assign(page(session), { ended: true, done: true });
+          return { label: "Plan account" };
+        },
+        beginSignIn: async (session, input) => {
+          log("views.beginSignIn", input);
+          page(session);
+          signInReads = 0;
+          const { kind } = input;
+          signInKind = kind;
+          return {
+            loginId: "login-view",
+            kind,
+            url: kind === "codex" ? "https://auth.example.com/device" : "https://claude.example.com/oauth",
+            ...(kind === "codex" ? { userCode: "ABCD-1234" } : { publicKey: "fake-public-key-for-tests" }),
+            expiresAt: new Date(NOW.getTime() + 600_000).toISOString(),
+          };
+        },
+        cancelSignIn: async (session, loginId) => {
+          log("views.cancelSignIn", loginId);
+          page(session);
+        },
+        sendSignInCode: async (session, loginId) => {
+          log("views.sendSignInCode", loginId);
+          page(session);
+        },
+        signInStatus: async (session, loginId) => {
+          log("views.signInStatus", loginId);
+          const v = page(session);
+          signInReads += 1;
+          if (signInReads < 2) return { state: "waiting" };
+          Object.assign(v, { ended: true, done: true });
+          const account = {
+            id: "acct-view",
+            kind: signInKind,
+            label: "Plan account",
+            email: null,
+            plan: null,
+            status: "active",
+            ownerId: null,
+            ownerName: null,
+            mine: true,
+            usedBy: [],
+            usage: null,
+            provider: null,
+            keyHint: null,
+          } as unknown as MachineAccount;
+          return { state: "done", account, moved: [], notMoved: [] };
+        },
+        connect: async (session) => {
+          log("views.connect");
+          const connect = page(session).connect;
+          if (!connect) throw new ApiError(403, "view.not_allowed", "This page connects no app");
+          return connect;
+        },
+        startConnect: async (session) => {
+          log("views.startConnect");
+          const via = page(session).connectVia;
+          return { url: "https://provider.example.com/authorize", connected: false, ...(via ? { via } : {}) };
+        },
+        completeConnect: async (session, input) => {
+          log("views.completeConnect", "mail" in input ? "mail" : "oauth", "iss" in input ? input.iss : undefined);
+          Object.assign(page(session), { ended: true, done: true });
+          return { connected: true };
+        },
+        connectDatabase: async (session) => {
+          log("views.connectDatabase", "<typed>");
+          Object.assign(page(session), { ended: true, done: true });
+          return { label: "Postgres" };
+        },
+        approval: async (session) => {
+          log("views.approval");
+          const approval = page(session).approval;
+          if (!approval) throw new ApiError(403, "view.not_allowed", "This page decides nothing");
+          return approval;
+        },
+        decide: async (session, input) => {
+          log("views.decide", input.decision);
+          Object.assign(page(session), { ended: true, done: true });
+          return { status: input.decision === "approve" ? "approved" : "refused" };
+        },
+      };
+    })(),
+    surfaces: {
+      list: async () => {
+        log("surfaces.list");
+        const sf = state.surface;
+        if (sf?.reply === "app") {
+          const { name, reply, links, workspaces = [] } = sf;
+          const id = sf.id ?? name.toLowerCase();
+          const entry = { id, name, reply, allowed: sf.allowed ?? true, links, workspaces };
+          return { surfaces: [entry], surface: null, allowed: false, links: [] };
+        }
+        return sf
+          ? {
+              surface: { name: sf.name },
+              allowed: sf.allowed ?? true,
+              links: sf.links,
+              ...(sf.workspaces ? { workspaces: sf.workspaces } : {}),
+            }
+          : { surface: null, allowed: false, links: [] };
+      },
+      mintCode: async (orgId, surface) => {
+        log("surfaces.mintCode", orgId, ...(state.surface?.reply ? [surface] : []));
+        const sf = state.surface;
+        if (!sf) throw new ApiError(404, "surface.off", "Outside chat surfaces are off on this server");
+        if (sf.mintError) throw sf.mintError;
+        const n = state.calls.filter((c) => c.method === "surfaces.mintCode").length;
+        const code = `KQ7M-3XP${n}`;
+        return {
+          code,
+          openUrl: `https://chat.example.com/send?text=${code}`,
+          expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        };
+      },
+      confirm: async (linkId, digits) => {
+        log("surfaces.confirm", linkId, ...(digits === undefined ? [] : [digits]));
+        const sf = state.surface;
+        const link = sf?.links.find((l) => l.id === linkId && l.status === "pending");
+        if (sf?.confirmError) throw sf.confirmError;
+        if (!sf || !link) throw new ApiError(404, "surface.link_gone", "This link is no longer waiting");
+        if (link.asked && digits !== sf.digits) {
+          sf.links = sf.links.filter((l) => l.id !== linkId);
+          throw new ApiError(403, "surface.digits_wrong", "Wrong digits: the request is canceled");
+        }
+        const active = {
+          ...link,
+          status: "active" as const,
+          confirmedAt: new Date().toISOString(),
+          expiresAt: null,
+          asked: false,
+        };
+        sf.links = [active];
+        return active;
+      },
+      remove: async (linkId) => {
+        log("surfaces.remove", linkId);
+        const sf = state.surface;
+        if (sf?.removeError) throw sf.removeError;
+        if (!sf?.links.some((l) => l.id === linkId)) throw new ApiError(404, "surface.link_gone", "This link is gone");
+        sf.links = sf.links.filter((l) => l.id !== linkId);
+      },
+      setWorkspace: async (linkId, orgId) => {
+        log("surfaces.setWorkspace", linkId, orgId);
+        const sf = state.surface;
+        const link = sf?.links.find((l) => l.id === linkId && l.status === "active");
+        if (sf?.workspaceError) throw sf.workspaceError;
+        if (!link) throw new ApiError(404, "surface.link_gone", "This link is gone");
+        link.orgId = orgId;
+        link.orgName = state.me?.organizations.find((o) => o.id === orgId)?.name ?? null;
+        return link;
+      },
+      setNudge: async (linkId, input) => {
+        log("surfaces.setNudge", linkId, input);
+        const link = state.surface?.links.find((l) => l.id === linkId && l.status === "active");
+        if (!link) throw new ApiError(404, "surface.link_gone", "This link is gone");
+        link.nudge = { ...link.nudge, ...input };
+        return link.nudge;
+      },
+      undo: async () => {
+        log("surfaces.undo");
+        const undo = state.surface?.undo;
+        if (!undo) throw new ApiError(404, "surface.undo_gone", "This link expired or was already used");
+        if (undo instanceof ApiError) throw undo;
+        return { ...undo, surface: state.surface?.name ?? "" };
       },
     },
     push: {
@@ -1513,6 +2617,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       unregister: async (token) => {
         log("push.unregister", token);
       },
+      liveActivity: async (input) => {
+        log("push.liveActivity", input);
+      },
+      liveActivityOff: async (installId) => {
+        log("push.liveActivityOff", installId);
+      },
       stale: async (ids) => {
         log("push.stale", ids);
         return ids.filter((id) => state.stalePushIds?.includes(id));
@@ -1521,18 +2631,22 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     roles: {
       list: async (orgId) => {
         log("roles.list", orgId);
-        return {
-          roles: roles().map((r) => ({
-            ...r,
-            people:
-              r.kind === "everyone"
-                ? state.members.length
-                : state.members.filter((m) => m.roleIds?.includes(r.id)).length,
-          })),
-          areas: structuredClone(PERMISSION_AREAS),
-          colors: ["indigo", "violet", "rose", "amber", "green", "teal", "graphite"],
-          icons: ["shield", "code", "wallet", "mail", "bolt", "flag", "book", "chart", "bulb", "globe", "person"],
-        };
+        return rolesPayload();
+      },
+      setRow: async (orgId, row, holders) => {
+        log("roles.setRow", orgId, row, holders);
+        // The server's `Level`: each level 0 to the row's highest.
+        const max = rowMax(row);
+        if (
+          [holders.everyone, ...holders.roles.map((r) => r.level)].some((l) => !Number.isInteger(l) || l < 0 || l > max)
+        )
+          throw new ApiError(400, "role.level_invalid", `Each level is 0 to ${max}`);
+        state.roles = withRowHolders(roles(), row, holders);
+        return rolesPayload();
+      },
+      mailLoss: async (orgId, roleId, userIds) => {
+        log("roles.mailLoss", orgId, roleId, userIds);
+        return state.roleMailLoss?.[roleId] ?? [];
       },
       create: async (orgId, input) => {
         log("roles.create", orgId, input);
@@ -1566,9 +2680,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("roles.reorder", orgId, ids);
         state.roles = roles().map((r) => (ids.includes(r.id) ? { ...r, position: ids.indexOf(r.id) } : r));
       },
-      setFor: async (orgId, userId, roleIds, via) => {
+      setFor: async (orgId, userId, roleIds, via, mailLossSeen) => {
         log("roles.setFor", orgId, userId, roleIds);
         if (via) log("via", via);
+        const lost = roleIds.flatMap((id) => state.roleMailLoss?.[id] ?? []);
+        if (mailLossSeen && lost.some((m) => !mailLossSeen.includes(m.accountId)))
+          throw new ApiError(409, "agent.mail_loss_changed", "An agent holds a mailbox you weren't asked about");
         const m = state.members.find((x) => x.userId === userId);
         if (m) m.roleIds = [...roleIds];
         return { roleIds: [...roleIds] };
@@ -1630,7 +2747,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           ...("finished" in input ? opened() : {}),
         };
       },
-      get: async (orgId) => ({ id: orgId, name: "Acme", role: "owner", context: "" }),
       deletionCode: async (orgId) => {
         log("orgs.deletionCode", orgId);
         if (state.codeError) throw state.codeError;
@@ -1653,6 +2769,16 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         };
         return { dueAt };
       },
+      resetCode: async (orgId) => {
+        log("orgs.resetCode", orgId);
+        if (state.codeError) throw state.codeError;
+        return { email: requireMe().user.email, resendIn: 60 };
+      },
+      reset: async (orgId, input) => {
+        log("orgs.reset", orgId, input);
+        if (state.deletionError) throw state.deletionError;
+        return { startedAt: new Date().toISOString() };
+      },
       restore: async (orgId) => {
         log("orgs.restore", orgId);
         const me = requireMe();
@@ -1661,7 +2787,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           organizations: me.organizations.map((o) => (o.id === orgId ? { ...o, deletion: undefined } : o)),
         };
       },
-      update: async (orgId, input) => log("orgs.update", orgId, input),
       updateMe: async (orgId, input) => {
         log("orgs.updateMe", orgId, input);
         const m = state.members.find((x) => x.userId === state.me?.user.id);
@@ -1720,6 +2845,18 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         org.chatPrefs = { ...org.chatPrefs, ...patch };
         return org.chatPrefs;
       },
+      setConversationWallpaper: async (orgId, channelId, wallpaper) => {
+        log("orgs.setConversationWallpaper", orgId, channelId, wallpaper);
+        const org = state.me?.organizations.find((o) => o.id === orgId);
+        if (!org) throw new ApiError(404, "not_found", "Organization not found");
+        const { [channelId]: _old, ...rest } = org.chatPrefs?.wallpapers ?? {};
+        org.chatPrefs = { ...org.chatPrefs, wallpapers: wallpaper ? { ...rest, [channelId]: wallpaper } : rest };
+        return org.chatPrefs;
+      },
+      uploadWallpaperPhoto: async (orgId, input) => {
+        log("orgs.uploadWallpaperPhoto", orgId, input.contentType);
+        return { url: "/api/app/wallpapers/me/0123456789abcdef.jpg" };
+      },
       sidebarItems: async () => structuredClone(state.sidebarItems ?? {}),
       setSidebarItem: async (orgId, item, place) => {
         log("orgs.setSidebarItem", orgId, item, place);
@@ -1755,8 +2892,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.sidebarToolOrder = order ? [...order] : undefined;
         return [...(order ?? sidebarItemOrder(personalOrg(orgId)))];
       },
-      sidebarView: async () =>
-        structuredClone(state.sidebarView ?? { agentSort: "workspace", showAllAgents: false, pins: null }),
+      sidebarView: async () => structuredClone(state.sidebarView ?? { agentSort: "workspace", pins: null }),
       setSidebarView: async (orgId, view) => {
         log("orgs.setSidebarView", orgId, view);
         state.sidebarView = structuredClone(view);
@@ -1787,10 +2923,29 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("orgs.removeLogo", orgId);
         setOrgLogo(orgId, null);
       },
+      setAccent: async (orgId, accent) => {
+        log("orgs.setAccent", orgId, accent);
+        if (state.setAccentGate) await state.setAccentGate;
+        if (state.me) {
+          const next = accent?.toLowerCase() ?? null;
+          state.me = {
+            ...state.me,
+            organizations: state.me.organizations.map((o) => (o.id === orgId ? { ...o, accent: next } : o)),
+          };
+        }
+        return { accent: accent?.toLowerCase() ?? null };
+      },
       billingLink: async (orgId, from, _returnTo, plan) => {
         log("orgs.billingLink", orgId, from, ...(plan ? [plan] : []));
         if (state.billingLinkError) throw state.billingLinkError;
         return { url: `https://billing.example.com/link?t=${from}`, expiresAt: NOW.toISOString() };
+      },
+      billingOffer: async (orgId) => {
+        log("orgs.billingOffer", orgId);
+        return { url: `https://billing.example.com/offer.json?t=sealed-${orgId}`, expiresAt: NOW.toISOString() };
+      },
+      movePlan: async (orgId, to) => {
+        log("orgs.movePlan", orgId, to);
       },
       limits: async () =>
         state.limits ?? {
@@ -1829,14 +2984,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         };
       },
       invitations: async () => structuredClone(state.invitations),
-      invite: async (orgId, input) => {
-        log("orgs.invite", orgId, input);
-        if (state.members.some((m) => m.email === input.email))
-          throw new ApiError(409, "conflict", `${input.email} is already a member`);
-        const invitation = newInvitation(input.email, input.role ?? "member", input.roleIds);
-        state.invitations.push(invitation);
-        return { invitation, url: `http://localhost:3000/invite/tok-${invitation.id}` };
-      },
       revokeInvitation: async (orgId, invitationId) => {
         log("orgs.revokeInvitation", orgId, invitationId);
         state.invitations = state.invitations.filter((i) => i.id !== invitationId);
@@ -1864,26 +3011,45 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         timezone: "America/Sao_Paulo",
         actionCheck: state.actionCheck ?? true,
         autoModels: state.autoModels ?? {},
+        teamWatch: state.lodiSwitches?.teamWatch ?? true,
+        welcomePeople: state.lodiSwitches?.welcomePeople ?? true,
+        approvalsLevel: state.approvalsLevel ?? "risky",
         ...mediaSettings(state),
         mode: personalOrg(orgId) ? "personal" : "team",
         // Money: admins only, like the backend.
         ...(seesCost() ? { defaultAgentBudgetUsd: state.defaultAgentBudgetUsd ?? 50 } : {}),
       }),
+      setApprovalsLevel: async (orgId, { level, everyAgent }) => {
+        log("orgs.setApprovalsLevel", orgId, { level, everyAgent });
+        // As the backend: agents that follow the workspace take it, or every agent, their own choices cleared.
+        state.approvalsLevel = level;
+        for (const a of state.agents)
+          if (everyAgent || a.approvalsLevelOwn === false)
+            Object.assign(a, { approvalsLevel: level, approvalsLevelOwn: false });
+        return { level, ownAgents: state.agents.filter((a) => a.approvalsLevelOwn === true).length };
+      },
       updateSettings: async (orgId, input) => {
         log("orgs.updateSettings", orgId, input);
         // A switch of mode (ADR 0159), with the name it may bring: `me` says them at once, as the server's.
         const { mode, name } = input;
-        if (mode !== undefined && state.me) {
-          const named = name ? { name } : {};
+        // A new name (the onboarding's Trocar, Settings) is the workspace's everywhere, as the server's.
+        if ((mode !== undefined || name) && state.me) {
+          const changed = { ...(mode !== undefined ? { mode } : {}), ...(name ? { name } : {}) };
           state.me = {
             ...state.me,
-            organizations: state.me.organizations.map((o) => (o.id === orgId ? { ...o, mode, ...named } : o)),
+            organizations: state.me.organizations.map((o) => (o.id === orgId ? { ...o, ...changed } : o)),
           };
         }
         if (input.context !== undefined) state.context = input.context;
         if (input.defaultCredentialId !== undefined) state.defaultCredentialId = input.defaultCredentialId;
         if (input.defaultAgentBudgetUsd !== undefined) state.defaultAgentBudgetUsd = input.defaultAgentBudgetUsd;
         if (input.actionCheck !== undefined) state.actionCheck = input.actionCheck;
+        if (input.teamWatch !== undefined || input.welcomePeople !== undefined)
+          state.lodiSwitches = {
+            ...state.lodiSwitches,
+            ...(input.teamWatch !== undefined ? { teamWatch: input.teamWatch } : {}),
+            ...(input.welcomePeople !== undefined ? { welcomePeople: input.welcomePeople } : {}),
+          };
         const { gifs, gifRating, agentStickers, agentMedia } = input;
         state.media = {
           ...state.media,
@@ -1909,6 +3075,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           timezone: input.timezone ?? "America/Sao_Paulo",
           actionCheck: state.actionCheck ?? true,
           autoModels: state.autoModels ?? {},
+          teamWatch: state.lodiSwitches?.teamWatch ?? true,
+          welcomePeople: state.lodiSwitches?.welcomePeople ?? true,
           ...mediaSettings(state),
           mode: personalOrg(orgId) ? "personal" : "team",
           // As the server's answer: the same settings a read gives, money included for who sees it.
@@ -1919,10 +3087,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         name: "Acme",
         role: state.me?.organizations[0]?.role ?? "member",
         people: state.members.length,
-        agents: state.agents.length,
+        agents: listed().length,
         budgetUsedPercent: workspacePercent(),
         approvalsWaitingForMe: state.approvals.filter((a) => a.status === "pending" && a.canDecide).length,
         proposalsWaitingForMe: state.proposals.filter((p) => p.status === "pending" && !p.stale && p.canDecide).length,
+        code: state.codeWork ?? false,
       }),
       people: async () =>
         state.members.map((m) => ({
@@ -1933,12 +3102,14 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       allInvitations: async () => structuredClone(state.invitations),
       inviteMany: async (orgId, input) => {
         log("orgs.inviteMany", orgId, input);
+        if (state.inviteManyError) throw state.inviteManyError;
         const asked = input.invites ?? (input.emails ?? []).map((email) => ({ email, roleIds: input.roleIds }));
         return asked.map(({ email, roleIds }) => {
           if (state.members.some((m) => m.email === email)) return { email, status: "already_member" as const };
           if (state.invitations.some((i) => i.email === email)) return { email, status: "already_invited" as const };
           const inv = newInvitation(email, "member", roleIds);
           inv.channelIds = input.channelIds ?? [];
+          inv.agentIds = input.agentIds ?? [];
           inv.url = `http://localhost:3000/invite/tok-${inv.id}`;
           state.invitations.push(inv);
           return {
@@ -1960,11 +3131,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         }
         return { url: inv?.url ?? `http://localhost:3000/invite/tok-${invitationId}`, expiresAt: inv?.expiresAt ?? "" };
       },
-      setInvitationRoles: async (orgId, invitationId, roleIds) => {
-        log("orgs.setInvitationRoles", orgId, invitationId, roleIds);
+      updateInvitation: async (orgId, invitationId, change) => {
+        log("orgs.updateInvitation", orgId, invitationId, change);
         const inv = state.invitations.find((i) => i.id === invitationId);
-        if (inv) inv.roleIds = roleIds;
-        return { roleIds };
+        if (inv) Object.assign(inv, change);
+        return { roleIds: inv?.roleIds ?? [], channelIds: inv?.channelIds ?? [], agentIds: inv?.agentIds ?? [] };
       },
       peopleUsage: async () =>
         state.peopleUsage ?? {
@@ -2014,32 +3185,36 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       refuseMoreUsage: async (orgId, userId) => {
         log("orgs.refuseMoreUsage", orgId, userId);
       },
-      teamWeek: async () => state.teamWeek ?? { off: false, day: 5, hour: 17, timezone: "America/Sao_Paulo" },
+      teamWeek: async () => lodiPrefs(state),
       setTeamWeek: async (orgId, patch) => {
         log("orgs.setTeamWeek", orgId, patch);
-        state.teamWeek = {
-          ...(state.teamWeek ?? { off: false, day: 5, hour: 17, timezone: "America/Sao_Paulo" }),
-          ...patch,
-        };
-        return state.teamWeek;
+        state.teamWeek = { ...state.teamWeek, ...patch };
+        return lodiPrefs(state);
       },
       actOnTeamWeek: async (orgId, messageId, act) => {
         log("orgs.actOnTeamWeek", orgId, messageId, act);
       },
-      planUsage: async () => ({
-        month: new Date().toISOString().slice(0, 7),
-        money: seesCost(),
-        accounts: [fakePlanAccount(seesCost())],
-        api: [
-          {
-            agentId: ATLAS_ID,
-            name: "Atlas",
-            tokens: 1_100_000,
-            budgetPercent: 23,
-            ...(seesCost() ? { costUsd: 11.5, budgetUsd: 50, budgetIsDefault: true } : {}),
-          },
-        ],
-      }),
+      usageOverview: async (_orgId, period = "month", account = null) => {
+        const money = seesCost();
+        if (account && state.usageOverviewOf) return state.usageOverviewOf(money, period, account);
+        const view = (state.usageOverview ?? fakeUsageOverview)(money, period);
+        return account ? narrowView(view, account) : view;
+      },
+      planUsage: async () =>
+        state.planUsage?.(seesCost()) ?? {
+          month: new Date().toISOString().slice(0, 7),
+          money: seesCost(),
+          accounts: [fakePlanAccount(seesCost())],
+          api: [
+            {
+              agentId: ATLAS_ID,
+              name: "Atlas",
+              tokens: 1_100_000,
+              budgetPercent: 23,
+              ...(seesCost() ? { costUsd: 11.5, budgetUsd: 50, budgetIsDefault: true } : {}),
+            },
+          ],
+        },
       audit: async (_orgId, query = {}) => {
         const rows = (state.audit ?? []).filter(
           (r) =>
@@ -2080,14 +3255,28 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     // Groups of agents (ADR 0083), with the server's order rules; every change answers with all of them.
     agentGroups: {
-      list: async () => structuredClone(state.agentGroups ?? []),
+      list: async () => {
+        const all = listsAllAgents(state.me ? withPermissions(state.me).organizations[0] : undefined);
+        const ids = new Set(listed().map((a) => a.id));
+        return (
+          structuredClone(state.agentGroups ?? [])
+            .map((g) => ({ ...g, agentIds: g.agentIds.filter((id) => ids.has(id)), was: g.agentIds.length }))
+            // A sector holding a channel the person sees shows too (ADR 0240).
+            .filter(
+              (g) => g.agentIds.length > 0 || state.channels.some((c) => c.groupId === g.id) || (all && g.was === 0),
+            )
+            .map(({ was: _was, ...g }) => g)
+        );
+      },
       create: async (orgId, input) => {
         state.calls.push({ method: "agentGroups.create", args: [orgId, input] });
         const ids = input.agentIds ?? [];
+        const made = crypto.randomUUID();
         state.agentGroups = [
           ...(state.agentGroups ?? []).map((g) => ({ ...g, agentIds: g.agentIds.filter((id) => !ids.includes(id)) })),
-          { id: crypto.randomUUID(), name: input.name, agentIds: ids },
+          { id: made, name: input.name, agentIds: ids, color: input.color, icon: input.icon },
         ];
+        for (const c of state.channels) if (input.channelIds?.includes(c.id)) c.groupId = made;
         return structuredClone(state.agentGroups);
       },
       update: async (orgId, groupId, patch) => {
@@ -2107,6 +3296,16 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       remove: async (orgId, groupId) => {
         state.calls.push({ method: "agentGroups.remove", args: [orgId, groupId] });
         state.agentGroups = (state.agentGroups ?? []).filter((g) => g.id !== groupId);
+        for (const c of state.channels) if (c.groupId === groupId) c.groupId = null;
+        return structuredClone(state.agentGroups);
+      },
+      merge: async (orgId, groupId, into) => {
+        state.calls.push({ method: "agentGroups.merge", args: [orgId, groupId, into] });
+        const from = (state.agentGroups ?? []).find((g) => g.id === groupId);
+        state.agentGroups = (state.agentGroups ?? [])
+          .filter((g) => g.id !== groupId)
+          .map((g) => (g.id === into ? { ...g, agentIds: [...g.agentIds, ...(from?.agentIds ?? [])] } : g));
+        for (const c of state.channels) if (c.groupId === groupId) c.groupId = into;
         return structuredClone(state.agentGroups);
       },
       move: async (orgId, agentId, input) => {
@@ -2116,48 +3315,76 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
     },
     agents: {
+      performance: async () => ({
+        week: {
+          runs: 23,
+          failed: 1,
+          replySeconds: 95,
+          approvalsAsked: 4,
+          approvalsRefused: 0,
+          setbacks: 0,
+          redoAsks: 7,
+          costNanoUsd: seesCost() ? 9_000_000_000 : 0,
+          tasksClosed: 6,
+        },
+        now: { redo: 7, failed: 4, slow: 95, refused: 0, setbacks: 0, cost: seesCost() ? 1_500_000_000 : null },
+        usual: { redo: 1, failed: 5, slow: 80, refused: 0, setbacks: 0, cost: seesCost() ? 1_200_000_000 : null },
+        flag: { measure: "redo", now: 7, usual: 1, fix: "instructions" },
+      }),
       planUsage: async (_orgId, agentId) => {
         const money = seesCost();
         const account = fakePlanAccount(money);
         const { usage: _u, agents: _a, monthTokens: _m, equivalentUsd: _e, ...info } = account;
-        const today = new Date().toISOString().slice(0, 10);
-        const day = Number(today.slice(8, 10));
+        // Opening an agent from the overview should show the same month, now split by source.
+        const month = fakeUsageOverview(money);
+        const agent = month.agents.find((a) => a.agentId === agentId);
+        const tokens = agent?.tokens ?? 0;
+        const fraction = tokens / month.tokens;
+        const days = month.days.map(({ date, tokens: models }) => {
+          const total = Math.round(Object.values(models).reduce((sum, n) => sum + n, 0) * fraction);
+          const api = Math.round(total * 0.026);
+          return { date, tokens: { [account.key]: total - api, api } };
+        });
+        const apiTokens = days.reduce((sum, d) => sum + d.tokens.api, 0);
+        const today = month.today;
+        // The overview includes paid API calls. The agent's estimate covers only its plan.
+        const costUsd = (month.billedUsd ?? 0) * fraction;
+        const equivalentUsd = (agent?.usd ?? 0) - costUsd;
         return {
           month: today.slice(0, 7),
           money,
-          tokens: 3_900_000,
-          ...(money ? { equivalentUsd: 77 } : {}),
-          sources: [
-            {
-              key: account.key,
-              type: "plan" as const,
-              kind: "claude_code" as const,
-              account: info,
-              removed: false,
-              tokens: 3_800_000,
-              share: 97.4,
-              lastDay: today,
-              now: true,
-              ...(money ? { equivalentUsd: 76 } : {}),
-            },
-            {
-              key: "api",
-              type: "api" as const,
-              kind: null,
-              account: null,
-              removed: false,
-              tokens: 100_000,
-              share: 2.6,
-              lastDay: today,
-              now: false,
-              budgetPercent: 2,
-              ...(money ? { costUsd: 0.8 } : {}),
-            },
-          ],
-          days: Array.from({ length: day }, (_, i) => ({
-            date: `${today.slice(0, 8)}${String(i + 1).padStart(2, "0")}`,
-            tokens: (i + 1 === day ? { [account.key]: 250_000, api: 10_000 } : {}) as Record<string, number>,
-          })),
+          tokens,
+          ...(money ? { equivalentUsd } : {}),
+          sources: tokens
+            ? [
+                {
+                  key: account.key,
+                  type: "plan" as const,
+                  kind: "claude_code" as const,
+                  account: info,
+                  removed: false,
+                  tokens: tokens - apiTokens,
+                  share: 97.4,
+                  lastDay: today,
+                  now: true,
+                  ...(money ? { equivalentUsd } : {}),
+                },
+                {
+                  key: "api",
+                  type: "api" as const,
+                  kind: null,
+                  account: null,
+                  removed: false,
+                  tokens: apiTokens,
+                  share: 2.6,
+                  lastDay: today,
+                  now: false,
+                  budgetPercent: 2,
+                  ...(money ? { costUsd } : {}),
+                },
+              ]
+            : [],
+          days,
           current: agentId === ADA_ID ? account : null,
         };
       },
@@ -2178,39 +3405,39 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return { previous };
       },
       team: async () => ({
-        agents: state.agents.map((a) => ({
-          id: a.id,
-          name: a.name,
-          handle: a.handle,
-          role: a.role,
-          appearance: a.appearance ?? null,
-          ownerUserId: a.ownerUserId,
-          reportsToAgentId: a.reportsToAgentId ?? null,
-          capabilities: ["drive", "issues"],
-          busy: false,
-          channelIds: state.channels
-            .filter((c) => (state.channelMembers[c.id] ?? []).some((m) => m.type === "agent" && m.id === a.id))
-            .map((c) => c.id),
-          canTalk: true,
-          ...(a.seesDetails === false ? { capabilities: [], canTalk: false, seesDetails: false } : {}),
-        })),
+        // A teammate's private agent seen by its facts alone (`factsOnly` set by the test) is on Equipe too.
+        agents: state.agents
+          .filter((a) => listsToMe(a) || a.factsOnly)
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            handle: a.handle,
+            role: a.role,
+            appearance: a.appearance ?? null,
+            ownerUserId: a.ownerUserId,
+            reportsToAgentId: a.reportsToAgentId ?? null,
+            capabilities: ["drive", "issues"],
+            busy: false,
+            channelIds: state.channels
+              .filter((c) => (state.channelMembers[c.id] ?? []).some((m) => m.type === "agent" && m.id === a.id))
+              .map((c) => c.id),
+            canTalk: true,
+            canManage: rightsOf(a).canManage,
+            ...(a.seesDetails === false ? { capabilities: [], canTalk: false, seesDetails: false } : {}),
+            ...(a.factsOnly ? { factsOnly: true } : {}),
+          })),
         people: state.members
           .filter((m) => state.agents.some((a) => a.ownerUserId === m.userId))
           .map((m) => ({ id: m.userId, name: m.name, image: m.image ?? null })),
-        consultations: [],
+        consultations: state.teamConsultations ?? [],
       }),
-      // Same rule as the backend: everyone, the listed people, or only the owner (who can always talk to it).
-      list: async () =>
-        state.agents.map((a) => {
+      list: async (orgId) =>
+        (state.agentsOf?.[orgId] ?? state.agents).map((a) => {
           const mode = a.audience?.mode ?? "everyone";
-          const me = state.me?.user.id ?? "";
-          const canTalk =
-            mode === "everyone" ||
-            a.ownerUserId === me ||
-            (mode === "people" && (a.audience?.userIds ?? []).includes(me));
+          const canTalk = talksToMe(a);
           const { monthlyBudgetUsd, ...rest } = a;
-          // Same rule as the backend: how it works only for who it answers, its owner and admins.
-          const seesDetails = canTalk || seesCost();
+          // Same rule as the backend: how it works only for who it answers, who edits it and admins.
+          const seesDetails = canTalk || seesCost() || rightsOf(a).canEdit;
           return {
             ...rest,
             ...(seesCost() ? { monthlyBudgetUsd } : {}),
@@ -2218,7 +3445,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             budgetUsedPercent: percentOf(a),
             audienceMode: mode,
             canTalk,
+            ...withRights(a, seesDetails),
             seesDetails,
+            listed: listsToMe(a),
           };
         }),
       create: async (orgId, input) => {
@@ -2239,6 +3468,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           monthlyBudgetUsd: input.monthlyBudgetUsd ?? null,
           createdAt: NOW.toISOString(),
           audience: input.audience ?? { mode: "everyone", userIds: [] },
+          ...(input.editors ? { editors: savedEditors(input.editors, input.ownerUserId ?? null) } : {}),
           ...(input.appearance ? { appearance: input.appearance } : {}),
           // As the backend: every new agent starts with its setup checklist (ADR 0155 §2), who and how done.
           setup: { role: input.setup?.role ?? null, done: ["who", "how"] },
@@ -2386,7 +3616,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (card.state !== "pending") throw new ApiError(409, "agent_proposal.decided", "Already decided");
         const me = state.me?.user.id ?? null;
         const { draft } = card.params;
-        const agent: Agent = {
+        // A draft with the handle of an agent already here stands for it, made: a test reaches what opens once an
+        // agent is made (Connect for it alone) on one it seeded.
+        const seeded = state.agents.find((a) => a.handle === draft.handle);
+        const agent: Agent = seeded ?? {
           id: id("agent"),
           name: draft.name,
           handle: draft.handle,
@@ -2400,7 +3633,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           audience: { mode: "everyone", userIds: [] },
           ...(draft.appearance ? { appearance: draft.appearance } : {}),
         };
-        state.agents.push(agent);
+        if (!seeded) state.agents.push(agent);
         Object.assign(card, {
           state: "created",
           agentId: agent.id,
@@ -2446,12 +3679,27 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           agent.previousHandles = [...(agent.previousHandles ?? []).filter((h) => h !== input.handle), agent.handle];
         }
         // As the backend: a mailbox given since the person was asked refuses the save.
-        const { mailLossSeen, ...fields } = input;
+        const { mailLossSeen, approvalsLevel, editors, ...fields } = input;
+        // As the backend: a level is the agent's own choice; null follows the workspace's again.
+        if (approvalsLevel !== undefined)
+          Object.assign(agent, {
+            approvalsLevel: approvalsLevel ?? state.approvalsLevel ?? "risky",
+            approvalsLevelOwn: approvalsLevel !== null,
+          });
         if (mailLossSeen && (state.mailLoss?.[agentId] ?? []).some((m) => !mailLossSeen.includes(m.accountId))) {
           throw new ApiError(409, "agent.mail_loss_changed", "It holds a mailbox you weren't asked about");
         }
         Object.assign(agent, fields);
-        return { ...agent };
+        // "Who can edit" (ADR 0085 addendum of 2026-11-17): the whole lists, after the owner it has now.
+        if (editors) agent.editors = savedEditors(editors, agent.ownerUserId);
+        const aiBefore =
+          input.ownerUserId !== undefined || input.ownerRoleId !== undefined ? state.ownerMoves?.[agentId] : undefined;
+        if (aiBefore) {
+          delete state.ownerMoves?.[agentId];
+          agent.brain = { kind: "model", model: null };
+          return { ...agent, ...withRights(agent, true), aiBefore };
+        }
+        return { ...agent, ...withRights(agent, true) };
       },
       confirmSetup: async (orgId, agentId, step) => {
         log("agents.confirmSetup", orgId, agentId, step);
@@ -2462,14 +3710,52 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         }
         return { ...agent };
       },
+      closeSetup: async (orgId, agentId) => {
+        log("agents.closeSetup", orgId, agentId);
+        const agent = state.agents.find((a) => a.id === agentId);
+        if (!agent) throw new ApiError(404, "not_found", "Agent not found");
+        if (agent.setup) agent.setup = { ...agent.setup, closed: true };
+        return { ...agent };
+      },
       mailLoss: async (orgId, agentId, audience) => {
         log("agents.mailLoss", orgId, agentId, audience);
         return state.mailLoss?.[agentId] ?? [];
       },
-      archive: async (orgId, agentId) => log("agents.archive", orgId, agentId),
+      // Out of the team, kept to come back: Desfazer puts it back where it was.
+      archiveImpact: async (orgId, agentId) => {
+        log("agents.archiveImpact", orgId, agentId);
+        if (state.archiveImpact === null) throw new Error("no archive impact");
+        return (
+          state.archiveImpact ?? {
+            routines: { count: 0, names: [] },
+            widgets: { count: 0, boards: [] },
+            tasks: { count: 0, items: [] },
+            channels: { count: 0, leads: [], answers: [] },
+            approvals: { count: 0 },
+            surfaces: [],
+            successors: state.agents.filter((a) => a.id !== agentId).map((a) => a.id),
+            suggested: null,
+          }
+        );
+      },
+      archive: async (orgId, agentId, choices) => {
+        log("agents.archive", orgId, agentId, ...(choices ? [choices] : []));
+        const was = state.agents.find((a) => a.id === agentId);
+        if (!was) return null;
+        state.archivedAgents = [...(state.archivedAgents ?? []).filter((a) => a.id !== agentId), was];
+        state.agents = state.agents.filter((a) => a.id !== agentId);
+        state.former = [
+          ...(state.former ?? []).filter((a) => a.id !== agentId),
+          { id: was.id, name: was.name, role: was.role, appearance: was.appearance ?? null, deleted: false },
+        ];
+        return choices ? { routines: 0, routinesKept: 0, tasks: 0, channels: 0 } : null;
+      },
       unarchive: async (orgId, agentId) => {
         log("agents.unarchive", orgId, agentId);
         state.former = (state.former ?? []).filter((a) => a.id !== agentId || a.deleted);
+        const back = state.archivedAgents?.find((a) => a.id === agentId);
+        if (back && !state.agents.some((a) => a.id === agentId)) state.agents = [...state.agents, back];
+        state.archivedAgents = state.archivedAgents?.filter((a) => a.id !== agentId);
       },
       purge: async (orgId, agentId) => {
         log("agents.purge", orgId, agentId);
@@ -2482,7 +3768,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           { id: was.id, name: was.name, role: was.role, appearance: was.appearance ?? null, deleted: true },
         ];
       },
-      former: async () => state.former ?? [],
+      // An archived one says whether I manage it (who brings it back or deletes it for good): "Edit agents", unless the
+      // test says otherwise. A deleted one says nothing.
+      former: async () =>
+        (state.former ?? []).map((a) => (a.deleted ? a : { ...a, canManage: a.canManage ?? holds("manage_agents") })),
       models: async () => ({
         ...(state.planModels ? { planModels: state.planModels } : {}),
         defaultModel: "claude-sonnet-5-5",
@@ -2517,8 +3806,24 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("agents.addCredential", orgId, { ...input, apiKey: "[redacted]" });
         if (state.keyRefusal)
           throw new ApiError(400, state.keyRefusal, "The provider didn't accept this key.", state.keyRefusalParams);
+        // As the server: the same key saved again updates the one there (here: same provider, ending and address).
+        const same = state.credentials.find(
+          (c) =>
+            !c.revokedAt &&
+            c.provider === input.provider &&
+            c.keyHint === input.apiKey.slice(-4) &&
+            c.endpoint?.baseURL === input.endpoint?.baseURL,
+        );
+        if (same) {
+          if (input.endpoint) same.endpoint = input.endpoint;
+          const checks = input.endpoint?.models.map((m) => ({ model: m.id, check: "ok" as const }));
+          return { ...same, reused: true, ...(checks ? { checks } : {}) };
+        }
+        // The counter starts again with each fake: never the id of a key the seed already has.
+        let credId = id("cred");
+        while (state.credentials.some((c) => c.id === credId)) credId = id("cred");
         const cred: Credential = {
-          id: id("cred"),
+          id: credId,
           provider: input.provider,
           label: input.label,
           keyHint: input.apiKey.slice(-4),
@@ -2550,6 +3855,21 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       removeCredential: async (orgId, credentialId, purge, release) => {
         log("agents.removeCredential", orgId, credentialId, purge, release);
         state.credentials = state.credentials.filter((c) => c.id !== credentialId);
+      },
+      makeDefaultCredential: async (orgId, credentialId) => {
+        log("agents.makeDefaultCredential", orgId, credentialId);
+        const cred = state.credentials.find((c) => c.id === credentialId);
+        if (!cred) throw new ApiError(404, "not_found", "Credential not found");
+        state.defaultCredentialId = credentialId;
+        return { ...cred };
+      },
+      removeCredentialCopies: async (orgId, credentialId) => {
+        log("agents.removeCredentialCopies", orgId, credentialId);
+        const copies = state.credentials.filter((c) => c.copyOf === credentialId);
+        state.credentials = state.credentials
+          .filter((c) => c.copyOf !== credentialId)
+          .map((c) => (c.id === credentialId ? { ...c, copies: undefined } : c));
+        return { removed: copies.length };
       },
       checkCredential: async (orgId, credentialId) => {
         log("agents.checkCredential", orgId, credentialId);
@@ -2633,6 +3953,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
               : [{ day: 1, runs: 12, failed: 0 }],
           pendingApprovals: state.approvals.filter((x) => x.agentId === agentId && x.status === "pending").length,
           channels,
+          editors: a.editors ?? { userIds: [], roleIds: [] },
+          createdByUserId: a.ownerUserId,
+          lastActivityAt: new Date(NOW.getTime() - 2 * 3_600_000).toISOString(),
         };
       },
       channels: async (_orgId, agentId) =>
@@ -2658,7 +3981,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const agent = state.agents.find((a) => a.id === agentId);
         if (me.organizations[0]?.role === "member" && agent?.ownerUserId !== me.user.id && !agent?.builtin)
           throw new ApiError(403, "agent.not_owner", "Only an admin or the agent's owner");
-        return structuredClone(brainOf(agentId));
+        const view = structuredClone(brainOf(agentId));
+        return { ...view, accounts: view.accounts.map(withNamed) };
       },
       brainMachines: async (orgId) => {
         log("agents.brainMachines", orgId);
@@ -2683,6 +4007,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           if (!input.preview && result.status === "applied") {
             const b = brainOf(agentId);
             const s = input.setup;
+            // As the backend: what it thought with before, a setup that puts it back.
+            const model = state.agents.find((a) => a.id === agentId)?.model ?? "auto";
+            result.before =
+              b.brain === "model"
+                ? { brain: "model", model, key: null, contextTokens: b.contextTokens ?? null }
+                : {
+                    brain: b.brain,
+                    model: b.model,
+                    machineId: b.computer?.machineId ?? null,
+                    account: b.account,
+                    effort: b.effort,
+                    contextTokens: b.contextTokens ?? null,
+                  };
             brains.set(agentId, {
               ...b,
               brain: s.brain,
@@ -2713,7 +4050,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           brain,
           model,
           effectiveModel: brain === "model" ? null : (model ?? option?.defaultModel ?? null),
-          fallback: input.fallback ?? b.fallback,
           // ADR 0041: another brain kind starts on the computer's own account.
           account: input.account !== undefined ? input.account : changed ? null : b.account,
           effort: input.effort !== undefined ? input.effort : b.effort,
@@ -2774,18 +4110,29 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           });
         }
       },
-      stopReason: async (orgId, runId, reason) => {
-        log("agents.stopReason", orgId, runId, reason);
-        // The notice the agent reads keeps the reason, as the server's does.
-        for (const m of state.messages) {
-          const notice = m.meta?.notice as { kind?: string; refs?: Record<string, string> } | undefined;
-          if (notice?.kind === "run_stopped" && notice.refs?.runId === runId)
-            m.meta = { ...m.meta, notice: { ...notice, refs: { ...notice.refs, reason } } };
-        }
-      },
       continueRun: async (orgId, runId) => {
         log("agents.continueRun", orgId, runId);
         return { runId: `${runId}-continued` };
+      },
+      setWorkThread: async (orgId, runId, inThread) => {
+        log("agents.setWorkThread", orgId, runId, inThread);
+        const anchor = state.messages.find((m) => m.longWork?.runId === runId);
+        const work = anchor?.longWork;
+        if (!anchor || !work) throw new Error("No job");
+        const threadId = inThread ? anchor.id : null;
+        const fresh = { ...work, threadId, homeThreadId: threadId };
+        anchor.longWork = fresh;
+        const messageIds: string[] = [];
+        for (const message of state.messages) {
+          if (message.id === work.question?.messageId || message.id === work.approval?.messageId) {
+            messageIds.push(message.id);
+            message.threadId = threadId;
+            const question = message.meta?.question as AgentQuestion | undefined;
+            if (question) question.threadId = threadId;
+          }
+        }
+        const threadAfterReturn = await state.syncWorkThread?.(orgId, anchor.id, inThread);
+        return { work: fresh, messageIds, ...(threadAfterReturn !== undefined ? { threadAfterReturn } : {}) };
       },
       activeRuns: async (_orgId, channelId) => {
         log("agents.activeRuns", channelId);
@@ -2795,8 +4142,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("agents.consultations", channelId);
         return state.consultations?.[channelId] ?? [];
       },
-      consultation: async (_orgId, _channelId, consultationId) => {
+      consultation: async (_orgId, _channelId, consultationId, whole) => {
         log("agents.consultation", consultationId);
+        if (whole) return state.wholeConversations?.[consultationId] ?? null;
         return state.consultationConversations?.[consultationId] ?? null;
       },
       run: async (_orgId, runId) => {
@@ -2922,11 +4270,251 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return { status: "created", artifactId: created.id, title, folder };
       },
     },
+    // Like the backend (ADR 0264): my newest proposal, a pasted answer kept as one, a pick that makes one agent once.
+    firstAgents: {
+      latest: async (orgId) => {
+        log("firstAgents.latest", orgId);
+        return structuredClone(state.firstAgents ?? null);
+      },
+      paste: async (orgId, input) => {
+        log("firstAgents.paste", orgId, input);
+        const colors = ["teal", "violet", "amber"];
+        const proposal: FirstAgents = {
+          id: id("first-agents"),
+          about: input.about ?? null,
+          source: "paste",
+          options: input.options.map((o, i) => ({
+            name: o.name,
+            handle: o.handle ?? (o.name.toLowerCase().replace(/[^a-z0-9]+/g, "") || `agent-${i + 1}`),
+            role: o.role,
+            why: o.why,
+            tasks: o.tasks,
+            apps: (o.apps ?? []).map((label) => ({ key: null, label })),
+            routine: o.routine
+              ? {
+                  title: o.routine.title,
+                  schedule: o.routine.schedule,
+                  prompt: o.routine.prompt,
+                  cron: o.routine.cron ?? null,
+                  timezone: o.routine.cron ? "America/Sao_Paulo" : null,
+                }
+              : null,
+            today: o.today ?? [],
+            instructions: o.instructions ?? "",
+            appearance: { color: colors[i % colors.length] ?? "teal", eyes: "happy", accessory: "none" },
+          })),
+          picked: null,
+          agentId: null,
+          createdAt: new Date().toISOString(),
+        };
+        state.firstAgents = proposal;
+        return structuredClone(proposal);
+      },
+      // `replace`, as the backend: my pending first agent from the onboarding takes the new one's place.
+      pick: async (orgId, proposalId, index, replace) => {
+        log("firstAgents.pick", orgId, proposalId, index, ...(replace ? [replace] : []));
+        const proposal = state.firstAgents;
+        if (!proposal || proposal.id !== proposalId) {
+          throw new ApiError(404, "first_agents.not_found", "Proposal not found");
+        }
+        const option = proposal.options[index];
+        if (!option) throw new ApiError(400, "first_agents.no_option", "Pick one of the options");
+        const mine = state.me ? withPermissions(state.me).organizations.find((o) => o.id === orgId) : undefined;
+        if (!mine?.permissions?.includes("create_agents")) {
+          throw new ApiError(403, "create_agents_required", "Ask an admin to create agents");
+        }
+        // Picked again: the same agent.
+        const made = proposal.agentId ? state.agents.find((a) => a.id === proposal.agentId) : undefined;
+        if (made) {
+          const entry = Object.entries(state.channelMembers).find(([, ms]) => ms.some((m) => m.id === made.id));
+          return { agentId: made.id, handle: made.handle, channelId: entry?.[0] ?? "" };
+        }
+        const pending = state.firstDelivery;
+        if (replace && pending && !pending.firedAt && pending.area !== null && pending.agentId === replace)
+          state.agents = state.agents.filter((a) => a.id !== replace);
+        const taken = new Set(state.agents.map((a) => a.handle));
+        let handle = option.handle;
+        for (let i = 2; taken.has(handle); i++) handle = `${option.handle}${i}`;
+        const agentId = id("agent");
+        state.agents.push({
+          id: agentId,
+          name: option.name,
+          handle,
+          role: option.role,
+          instructions: option.instructions,
+          model: "claude-sonnet-5-5",
+          ownerUserId: state.me?.user.id ?? null,
+          hasCredential: false,
+          monthlyBudgetUsd: null,
+          createdAt: new Date().toISOString(),
+          audience: { mode: "everyone", userIds: [] },
+          appearance: option.appearance,
+        });
+        const me = { type: "person" as const, id: state.me?.user.id ?? "" };
+        const agent = { type: "agent" as const, id: agentId };
+        // Its own channel in a team's workspace; in a personal one it lives in my DM with it.
+        let channelId: string;
+        if (personalOrg(orgId)) {
+          channelId = `dm-${agentId}`;
+          state.dms.push({ channelId, with: { ...agent, name: option.name, handle }, unread: 0 });
+        } else {
+          channelId = id("chan");
+          state.channels.push({
+            id: channelId,
+            name: handle,
+            topic: option.role,
+            visibility: "public",
+            isMember: true,
+            createdAt: new Date().toISOString(),
+            groupId: null,
+          });
+        }
+        state.channelMembers[channelId] = [me, agent];
+        proposal.picked = index;
+        proposal.agentId = agentId;
+        // Like the backend: the agent picked is my first delivery's, unless one already went.
+        if (!state.firstDelivery?.firedAt)
+          state.firstDelivery = {
+            agentId,
+            area: "ask",
+            task: option.today[0] ?? option.tasks[0] ?? "",
+            armedAt: null,
+            firedAt: null,
+            runId: null,
+            rest: null,
+          };
+        return { agentId, handle, channelId };
+      },
+      // Like the backend: one agent as me, no routine, its first delivery kept disarmed; `replace` takes my pending one's
+      // place.
+      start: async (orgId, input) => {
+        log("firstAgents.start", orgId, input);
+        const mine = state.me ? withPermissions(state.me).organizations.find((o) => o.id === orgId) : undefined;
+        if (!mine?.permissions?.includes("create_agents")) {
+          throw new ApiError(403, "create_agents_required", "Ask an admin to create agents");
+        }
+        const pending = state.firstDelivery;
+        if (input.replace && pending && !pending.firedAt && pending.area !== null && pending.agentId === input.replace)
+          state.agents = state.agents.filter((a) => a.id !== input.replace);
+        const base = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "") || "agent";
+        const taken = new Set(state.agents.map((a) => a.handle));
+        let handle = base;
+        for (let i = 2; taken.has(handle); i++) handle = `${base}${i}`;
+        const agentId = id("agent");
+        state.agents.push({
+          id: agentId,
+          name: input.name,
+          handle,
+          role: input.role ?? "",
+          instructions: input.instructions ?? "",
+          model: "claude-sonnet-5-5",
+          ownerUserId: state.me?.user.id ?? null,
+          hasCredential: false,
+          monthlyBudgetUsd: null,
+          createdAt: new Date().toISOString(),
+          audience: { mode: "everyone", userIds: [] },
+          appearance: input.appearance ?? { color: "teal", eyes: "happy", accessory: "none" },
+        });
+        const me = { type: "person" as const, id: state.me?.user.id ?? "" };
+        const agent = { type: "agent" as const, id: agentId };
+        let channelId: string;
+        if (personalOrg(orgId)) {
+          channelId = `dm-${agentId}`;
+          state.dms.push({ channelId, with: { ...agent, name: input.name, handle }, unread: 0 });
+        } else {
+          channelId = id("chan");
+          state.channels.push({
+            id: channelId,
+            name: handle,
+            topic: input.role ?? "",
+            visibility: "public",
+            isMember: true,
+            createdAt: new Date().toISOString(),
+            groupId: null,
+          });
+        }
+        state.channelMembers[channelId] = [me, agent];
+        if (!pending?.firedAt)
+          state.firstDelivery = {
+            agentId,
+            area: input.area,
+            task: input.task ?? "",
+            armedAt: null,
+            firedAt: null,
+            runId: null,
+            rest: null,
+          };
+        return { agentId, handle, channelId };
+      },
+      // Like the backend: an agent my import brought becomes my first agent (area `import`); `replace` takes my pending
+      // one's place.
+      adopt: async (orgId, input) => {
+        log("firstAgents.adopt", orgId, input);
+        const agent = state.agents.find((a) => a.id === input.agentId);
+        if (!agent) throw new ApiError(404, "first_delivery.no_agent", "Agent not found");
+        const pending = state.firstDelivery;
+        if (input.replace && pending && !pending.firedAt && pending.area !== null && pending.agentId === input.replace)
+          state.agents = state.agents.filter((a) => a.id !== input.replace);
+        if (!pending?.firedAt) {
+          state.firstDelivery = {
+            agentId: agent.id,
+            area: "import",
+            task: "",
+            armedAt: null,
+            firedAt: null,
+            runId: null,
+            rest: input.rest ? { app: input.rest.app, names: input.rest.names } : null,
+          };
+          state.firstAgentRest = input.rest ? structuredClone(input.rest) : null;
+        }
+        const entry = Object.entries(state.channelMembers).find(([, ms]) => ms.some((m) => m.id === agent.id));
+        return { agentId: agent.id, handle: agent.handle, channelId: entry?.[0] ?? `dm-${agent.id}` };
+      },
+      rest: async (orgId) => {
+        log("firstAgents.rest", orgId);
+        return state.firstAgentRest ? structuredClone(state.firstAgentRest) : null;
+      },
+      dropRest: async (orgId) => {
+        log("firstAgents.dropRest", orgId);
+        state.firstAgentRest = null;
+        if (state.firstDelivery) state.firstDelivery.rest = null;
+      },
+      delivery: async (orgId) => {
+        log("firstAgents.delivery", orgId);
+        const kept = state.firstDelivery;
+        return kept && state.agents.some((a) => a.id === kept.agentId) ? structuredClone(kept) : null;
+      },
+      keepDelivery: async (orgId, agentId) => {
+        log("firstAgents.keepDelivery", orgId, agentId);
+        if (!state.agents.some((a) => a.id === agentId))
+          throw new ApiError(404, "first_delivery.no_agent", "Agent not found");
+        // Like the backend: my waiting one of this agent is armed as it is; another agent takes its place, armed.
+        const kept = state.firstDelivery;
+        const armedAt = new Date().toISOString();
+        if (kept && !kept.firedAt && kept.agentId === agentId) kept.armedAt = armedAt;
+        else if (!kept?.firedAt)
+          state.firstDelivery = { agentId, area: null, task: "", armedAt, firedAt: null, runId: null, rest: null };
+        return structuredClone(state.firstDelivery as FirstDeliveryRow);
+      },
+    },
     chat: {
-      channels: async () => state.channels,
+      // The first four ids of each kind, excluding the reader, and the complete counts.
+      channels: async () =>
+        state.channels.map((c) => {
+          const members = state.channelMembers[c.id] ?? [];
+          const agents = members.filter((m) => m.type === "agent").map((m) => m.id);
+          const people = members.filter((m) => m.type === "person" && m.id !== state.me?.user.id).map((m) => m.id);
+          return {
+            ...c,
+            agentIds: agents.slice(0, 4),
+            agentCount: agents.length,
+            personIds: people.slice(0, 4),
+            personCount: people.length,
+          };
+        }),
       createChannel: async (orgId, input) => {
         log("chat.createChannel", orgId, input);
-        if (state.channels.some((c) => c.name === input.name))
+        if (state.channels.some((c) => c.name.toLowerCase() === input.name.toLowerCase()))
           throw new ApiError(409, "conflict", `#${input.name} already exists`);
         const channel: Channel = {
           id: id("chan"),
@@ -2935,47 +4523,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           visibility: input.visibility ?? "public",
           isMember: true,
           createdAt: new Date().toISOString(),
-          categoryId: input.categoryId ?? null,
+          groupId: input.groupId ?? null,
         };
         state.channels.push(channel);
         state.channelMembers[channel.id] = [{ type: "person", id: state.me?.user.id ?? "" }];
         return channel;
       },
-      categories: async () => structuredClone(state.channelCategories ?? []),
-      createCategory: async (orgId, input) => {
-        log("chat.createCategory", orgId, input);
-        state.channelCategories ??= [];
-        const list = state.channelCategories;
-        if (list.some((c) => c.name.toLowerCase() === input.name.trim().toLowerCase()))
-          throw new ApiError(409, "conflict", `The category ${input.name} already exists`);
-        const category: ChannelCategory = { id: id("cat"), name: input.name.trim(), position: list.length };
-        list.push(category);
-        for (const channelId of input.channelIds ?? []) {
-          const c = state.channels.find((x) => x.id === channelId);
-          if (c) c.categoryId = category.id;
-        }
-        return { ...category };
-      },
-      renameCategory: async (orgId, categoryId, name) => {
-        log("chat.renameCategory", orgId, categoryId, name);
-        const c = state.channelCategories?.find((x) => x.id === categoryId);
-        if (!c) throw new ApiError(404, "not_found", "Category not found");
-        c.name = name.trim();
-        return { ...c };
-      },
-      deleteCategory: async (orgId, categoryId) => {
-        log("chat.deleteCategory", orgId, categoryId);
-        state.channelCategories = (state.channelCategories ?? []).filter((c) => c.id !== categoryId);
-        for (const c of state.channels) if (c.categoryId === categoryId) c.categoryId = null;
-      },
-      placeCategory: async (orgId, categoryId, beforeCategoryId) => {
-        log("chat.placeCategory", orgId, categoryId, beforeCategoryId);
-      },
       place: async (orgId, channelId, input) => {
         log("chat.place", orgId, channelId, input);
         const c = state.channels.find((x) => x.id === channelId);
         if (!c) throw new ApiError(404, "not_found", "Channel not found");
-        c.categoryId = input.categoryId;
+        c.groupId = input.groupId;
         // Like the server: before `beforeChannelId`, else at the end; the list comes back in that order.
         const rest = state.channels.filter((x) => x !== c);
         const at = rest.findIndex((x) => x.id === input.beforeChannelId);
@@ -3037,6 +4595,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.archivedChannels = (state.archivedChannels ?? []).filter((c) => c.id !== channelId);
       },
       archived: async () => state.archivedChannels ?? [],
+      duplicate: async (orgId, channelId) => {
+        log("chat.duplicate", orgId, channelId);
+        const c = state.channels.find((x) => x.id === channelId);
+        if (!c) throw new ApiError(404, "not_found", "Channel not found");
+        const channel: Channel = { ...c, id: id("chan"), name: `${c.name}-2`, isMember: true };
+        state.channels.push(channel);
+        state.channelMembers[channel.id] = [...(state.channelMembers[channelId] ?? [])];
+        return { channel, left: 0 };
+      },
       leave: async (orgId, channelId) => {
         log("chat.leave", orgId, channelId);
         const c = state.channels.find((x) => x.id === channelId);
@@ -3087,8 +4654,14 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (state.answerNowError) throw state.answerNowError;
         return { runs: state.answerNowRuns ?? [] };
       },
+      followUps: async (orgId, channelId) => {
+        log("chat.followUps", orgId, channelId);
+        return (state.followUps ?? []).filter((r) => r.channelId === channelId);
+      },
       cancelFollowUp: async (orgId, messageId) => {
         log("chat.cancelFollowUp", orgId, messageId);
+        if (state.followUpCancelError) throw state.followUpCancelError;
+        state.followUps = state.followUps?.filter((r) => r.messageId !== messageId);
         const line = state.messages.find((m) => m.id === messageId);
         const notice = line?.meta?.notice as { refs?: Record<string, string> } | undefined;
         if (notice?.refs) notice.refs = { ...notice.refs, state: "canceled" };
@@ -3157,8 +4730,22 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             ...inChannel.filter((m) => m.threadId === options.threadId),
           ]);
         }
-        // Like the server: the latest `limit` before `before`, oldest first.
-        const top = inChannel.filter((m) => m.threadId === null && (!options.before || m.createdAt < options.before));
+        if (options.around || options.after) log("chat.messages", channelId, options);
+        const all = inChannel.filter((m) => m.threadId === null);
+        // Like the server: `around` is the page with the message in its middle; gone or elsewhere is a 404.
+        if (options.around) {
+          const at = all.findIndex((m) => m.id === options.around);
+          if (at < 0) throw new ApiError(404, "not_found", "Message not found");
+          const half = Math.floor((options.limit ?? 50) / 2);
+          return structuredClone(all.slice(Math.max(0, at - half), at + (options.limit ?? 50) - half));
+        }
+        // `after`: the oldest `limit` after it.
+        if (options.after) {
+          const after = options.after;
+          return structuredClone(all.filter((m) => m.createdAt > after).slice(0, options.limit ?? 50));
+        }
+        // The latest `limit` before `before`, oldest first.
+        const top = all.filter((m) => !options.before || m.createdAt < options.before);
         return structuredClone(options.limit ? top.slice(-options.limit) : top);
       },
       post: async (orgId, channelId, input) => {
@@ -3240,29 +4827,40 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         };
       },
     },
+    // Link previews (ADR 0278): the card a test set for the address, else none, like a page with no title.
+    links: {
+      preview: async (orgId, url, messageId) => {
+        log("links.preview", orgId, url, messageId);
+        const preview = state.linkPreviews?.[url];
+        return { preview: preview ? structuredClone(preview) : null };
+      },
+    },
     approvals: {
       list: async (_orgId, filter = {}) => {
         log("approvals.list", filter);
-        const all = structuredClone(state.approvals).filter(
-          (a) =>
-            (!filter.agentId || a.agentId === filter.agentId) &&
-            (!filter.messageId || a.messageId === filter.messageId) &&
-            (!filter.status || (filter.status === "pending") === (a.status === "pending")),
-        );
+        const all = structuredClone(state.approvals)
+          .map(offNow)
+          .filter(
+            (a) =>
+              (!filter.agentId || a.agentId === filter.agentId) &&
+              (!filter.messageId || a.messageId === filter.messageId) &&
+              (!filter.status || (filter.status === "pending") === (a.status === "pending")),
+          );
         if (filter.messageId || state.approvalsWindow === undefined) return all;
         return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, state.approvalsWindow);
       },
       get: async (_orgId, id) => {
         const a = state.approvals.find((x) => x.id === id);
         if (!a) throw new ApiError(404, "not_found", "Approval not found");
-        return structuredClone(a);
+        return offNow(structuredClone(a));
       },
       approve: async (orgId, approvalId, reason, always, via) => {
         if (via) log("via", via);
         if (!always) return decide(orgId, approvalId, "approved", reason);
         const a = state.approvals.find((x) => x.id === approvalId);
         const kind = a?.approveAlways;
-        if (!a || !kind)
+        // The server refuses it where it says why it's off for this person too (ADR 0273, addendum of 2026-12-16).
+        if (!a || !kind || offNow(a).approveAlwaysOff)
           throw new ApiError(409, "approval.always_unavailable", "This request can't be approved for good");
         const decided = await decide(orgId, approvalId, "approved", reason, true);
         const mine = state.approvalRules?.[a.agentId] ?? [];
@@ -3300,13 +4898,24 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         });
         return { ...a };
       },
+      runNow: async (orgId, approvalId) => {
+        log("approvals.runNow", orgId, approvalId);
+        const a = state.approvals.find((x) => x.id === approvalId);
+        if (a?.status !== "approved" || a.executedAt || !a.afterIds?.length) {
+          throw new ApiError(409, "approval.not_waiting", "This request isn't waiting for another one");
+        }
+        Object.assign(a, { afterIds: [], canRunNow: false });
+        return { ...a };
+      },
       decideMany: async (orgId, input) => {
-        log("approvals.decideMany", orgId, input.ids, input.decision);
+        log("approvals.decideMany", orgId, input.ids, input.decision, ...(input.only ? [input.only] : []));
+        if (input.via) log("via", input.via);
         const out: Approval[] = [];
         const skipped: string[] = [];
         for (const approvalId of input.ids) {
           const a = state.approvals.find((x) => x.id === approvalId);
-          if (a?.status !== "pending" || !a.canDecide) skipped.push(approvalId);
+          if (a?.status !== "pending" || !a.canDecide || (input.only === "routine" && !a.routine))
+            skipped.push(approvalId);
           else {
             Object.assign(a, {
               status: input.decision === "approve" ? "approved" : "refused",
@@ -3364,7 +4973,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     connectors: {
       catalog: async () => CATALOG,
-      list: async () => structuredClone(state.connections),
+      toolLabels: async (orgId, locale, keys) => {
+        log("connectors.toolLabels", orgId, locale, keys);
+        return {};
+      },
+      // As the backend: the team's and the viewer's own; everyone's with `others`.
+      list: async (_orgId, options) =>
+        structuredClone(
+          state.connections.filter(
+            (c) => options?.others || !c.ownerUserId || c.ownerUserId === (state.me?.user.id ?? null),
+          ),
+        ),
       connectWithKey: async (orgId, input) => {
         log("connectors.connectWithKey", orgId, { ...input, apiKey: "[redacted]" });
         const conn: Connection = {
@@ -3377,13 +4996,25 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           tokenExpiresAt: null,
           createdAt: new Date().toISOString(),
           revokedAt: null,
+          ...(input.personal ? { ownerUserId: state.me?.user.id ?? null } : {}),
         };
         state.connections.push(conn);
         return conn;
       },
       startOAuth: async (orgId, connector, input) => {
         log("connectors.startOAuth", orgId, connector, input);
-        return `https://github.com/login/oauth/authorize?state=s&return=${encodeURIComponent(input.returnTo)}`;
+        return {
+          authorizeUrl: `https://github.com/login/oauth/authorize?state=s&return=${encodeURIComponent(input.returnTo)}`,
+        };
+      },
+      relayReady: async (input) => {
+        log("connectors.relayReady", input);
+      },
+      relayOpen: async (orgId, input) => {
+        log("connectors.relayOpen", orgId, input);
+      },
+      relayArm: async (orgId, pendingId) => {
+        log("connectors.relayArm", orgId, pendingId);
       },
       completeOAuth: async (orgId, input) => {
         log("connectors.completeOAuth", orgId, input);
@@ -3395,6 +5026,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const conn = state.connections.find((c) => c.id === connectionId);
         if (!conn) throw new ApiError(404, "not_found", "Connection not found");
         conn.label = label;
+        return structuredClone(conn);
+      },
+      takeOffAgent: async (orgId, connectionId, agentId) => {
+        log("connectors.takeOffAgent", orgId, connectionId, agentId);
+        state.scopes[agentId] = (state.scopes[agentId] ?? []).filter((g) => g.connectionId !== connectionId);
+      },
+      moveToTeam: async (orgId, connectionId) => {
+        log("connectors.moveToTeam", orgId, connectionId);
+        const conn = state.connections.find((c) => c.id === connectionId);
+        if (!conn) throw new ApiError(404, "not_found", "Connection not found");
+        conn.ownerUserId = null;
         return structuredClone(conn);
       },
       disconnect: async (orgId, connectionId) => {
@@ -3413,7 +5055,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           },
         ),
       info: async () => {
-        const { uninstallRefused: _, ...info } = state.githubApp ?? { installable: false, installations: [] };
+        const {
+          uninstallRefused: _,
+          callbackMissing: __,
+          ...info
+        } = state.githubApp ?? { installable: false, installations: [] };
         return structuredClone(info);
       },
       install: async (orgId, returnTo) => {
@@ -3430,14 +5076,32 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           state.githubApp.installations = state.githubApp.installations.filter((i) => i.id !== installId);
         return { uninstalled: !state.githubApp?.uninstallRefused };
       },
-      startManifest: async (returnTo) => {
-        log("githubApp.startManifest", returnTo);
+      startLink: async (returnTo, handover) => {
+        log("githubApp.startLink", returnTo, handover);
+        const url = state.githubApp?.callbackMissing;
+        if (url) throw new ApiError(409, "github_app.callback_missing", "Add the callback URL first", { url });
+        return "https://chat.example.com/api/app/github-app/link/start?state=l";
+      },
+      undoLink: async (token) => {
+        log("githubApp.undoLink", token);
+        return { unlinked: true, login: "ana-gh" };
+      },
+      startManifest: async (returnTo, handover, owner) => {
+        log("githubApp.startManifest", returnTo, handover, ...(owner ? [owner] : []));
         return "https://chat.example.com/api/app/github-app/manifest/start?state=s";
       },
       removeSettings: async () => {
         log("githubApp.removeSettings");
         const setup = { source: null, slug: null, htmlUrl: null, state: "off" as const, canCreate: true };
         if (state.githubApp) state.githubApp = { ...state.githubApp, installable: false, setup };
+        return setup;
+      },
+      addCallback: async () => {
+        log("githubApp.addCallback");
+        const app = state.githubApp;
+        if (!app?.setup) throw new ApiError(404, "not_found", "Not found");
+        const { callback: _, ...setup } = app.setup;
+        state.githubApp = { ...app, setup, callbackMissing: undefined };
         return setup;
       },
       repositories: async () =>
@@ -3473,7 +5137,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
                 m.threadId && m.threadId !== m.id
                   ? (state.messages.find((r) => r.id === m.threadId)?.body.split("\n")[0] ?? null)
                   : null,
-              author: m.author.id ? { type: m.author.type, id: m.author.id, name } : null,
+              author: m.author.id && m.author.type !== "app" ? { type: m.author.type, id: m.author.id, name } : null,
             };
           });
         const items = state.memories
@@ -3500,6 +5164,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       setArchived: async (orgId, id, archived) => patchMemory(orgId, id, { archived }),
       confirm: async (orgId, id) => patchMemory(orgId, id, { confirmed: true }),
       listTeam: async () => state.memories.filter((m) => !m.agentId && !m.archived),
+      forgetRightHandLearned: async (orgId) => {
+        log("memory.forgetRightHandLearned", orgId);
+        const before = state.memories.length;
+        state.memories = state.memories.filter((m) => !(m.onlyYou && m.learned && m.editedByUserId === null));
+        return { forgotten: before - state.memories.length };
+      },
       makeTeam: async (orgId, id) => {
         log("memory.team", orgId, id);
         const m = state.memories.find((x) => x.id === id);
@@ -3509,6 +5179,21 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       revert: async (orgId, id) => {
         log("memory.revert", orgId, id);
+      },
+      notebook: async (_orgId, agentId) => structuredClone(state.notebooks?.[agentId] ?? NO_NOTEBOOK),
+      saveNotebook: async (orgId, agentId, page, content) => {
+        log("memory.saveNotebook", orgId, agentId, page, content);
+        const saved = {
+          content,
+          fromOutside: false,
+          updatedAt: new Date().toISOString(),
+          by: { kind: "person" as const, name: "Ana" },
+        };
+        state.notebooks = {
+          ...state.notebooks,
+          [agentId]: { ...(state.notebooks?.[agentId] ?? NO_NOTEBOOK), [page]: saved },
+        };
+        return saved;
       },
     },
     dms: {
@@ -3548,9 +5233,26 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const c = state.channels.find((x) => x.id === channelId);
         if (c) c.muted = muted;
       },
+      // Unread again from its newest message: one, as the server counts it.
+      markUnread: async (orgId, channelId) => {
+        log("reads.markUnread", orgId, channelId);
+        const c = state.channels.find((x) => x.id === channelId);
+        if (c) c.unreadCount = Math.max(1, c.unreadCount ?? 0);
+        const dm = state.dms.find((d) => d.channelId === channelId);
+        if (dm) dm.unread = Math.max(1, dm.unread ?? 0);
+      },
       markThreadRead: async (orgId, threadId) => log("reads.markThreadRead", orgId, threadId),
-      unreadThreads: async () => state.unreadThreads ?? 0,
+      unreadThreads: async () => ({ count: state.unreadThreads ?? 0, waiting: state.waitingThreads ?? 0 }),
+      markAllThreadsRead: async (orgId) => {
+        log("reads.markAllThreadsRead", orgId);
+        const n = state.unreadThreads ?? 0;
+        state.unreadThreads = 0;
+        return n;
+      },
       unreadTasks: async () => structuredClone(state.unreadTasks ?? []),
+    },
+    recents: {
+      list: async () => structuredClone(state.recents ?? []),
     },
     questions: {
       // Same rules as the server: the choice must be one of the options; answering twice is 409.
@@ -3585,6 +5287,22 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         });
         return structuredClone(q);
       },
+      // A location request (ADR 0277): only a location question, once; the card keeps the place the device named.
+      shareLocation: async (orgId, questionId, input) => {
+        log("questions.shareLocation", orgId, questionId, input);
+        const msg = state.messages.find((m) => (m.meta?.question as AgentQuestion | undefined)?.id === questionId);
+        const q = msg?.meta?.question as AgentQuestion | undefined;
+        if (!q) throw new ApiError(404, "not_found", "Question not found");
+        if (q.kind !== "location") throw new ApiError(400, "validation", "This question doesn't ask for a location");
+        if (q.status === "answered") throw new ApiError(409, "conflict", "This request was already answered");
+        Object.assign(q, {
+          status: "answered",
+          answer: null,
+          answeredByUserId: state.me?.user.id ?? null,
+          sharedLocation: { address: input.address ?? null, approximate: input.approximate === true },
+        });
+        return structuredClone(q);
+      },
     },
     secrets: {
       // "Save to the Vault" on the card (ADR 0144): logged, so a test can check it came after the delivery.
@@ -3599,8 +5317,21 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return structuredClone(r);
       },
       // Like the server: only the person asked answers, once; the fake keeps the box to check it was sealed.
-      deliver: async (orgId, requestId, box) => {
-        log("secrets.deliver", orgId, requestId, box);
+      share: async (orgId, requestId, itemId) => {
+        log("secrets.share", orgId, requestId, itemId);
+        const msg = state.messages.find((m) => (m.meta?.secretRequest as SecretRequest | undefined)?.id === requestId);
+        const r = msg?.meta?.secretRequest as SecretRequest | undefined;
+        if (r?.status !== "pending") throw new ApiError(404, "not_found", "Secret request not found");
+        Object.assign(r, {
+          status: "delivered",
+          publicKey: null,
+          deliveredAt: new Date().toISOString(),
+          removed: true,
+        });
+        return structuredClone(r);
+      },
+      deliver: async (orgId, requestId, box, username) => {
+        log("secrets.deliver", orgId, requestId, box, ...(username ? [username] : []));
         const msg = state.messages.find((m) => (m.meta?.secretRequest as SecretRequest | undefined)?.id === requestId);
         const r = msg?.meta?.secretRequest as SecretRequest | undefined;
         if (!r || r.requestedForUserId !== state.me?.user.id)
@@ -3616,6 +5347,22 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!r) throw new ApiError(404, "not_found", "Secret request not found");
         if (r.status !== "pending") throw new ApiError(409, "conflict", "This request was already answered or expired");
         Object.assign(r, { status: "declined", publicKey: null });
+        return structuredClone(r);
+      },
+      // A card for several items: each is kept or skipped once; the last answer closes it, as on the server.
+      answerItem: async (orgId, requestId, index, input) => {
+        log("secrets.answerItem", orgId, requestId, index, input);
+        const msg = state.messages.find((m) => (m.meta?.secretRequest as SecretRequest | undefined)?.id === requestId);
+        const r = msg?.meta?.secretRequest as SecretRequest | undefined;
+        const item = r?.items?.[index];
+        if (!r || !item || r.requestedForUserId !== state.me?.user.id)
+          throw new ApiError(404, "not_found", "Secret request not found");
+        if (r.status !== "pending") throw new ApiError(409, "conflict", "This request was already answered or expired");
+        item.state ??= "skip" in input ? "skipped" : "saved";
+        if (r.items?.every((i) => i.state)) {
+          const kept = r.items.some((i) => i.state === "saved");
+          Object.assign(r, { status: kept ? "delivered" : "declined", deliveredAt: new Date().toISOString() });
+        }
         return structuredClone(r);
       },
       list: async (orgId, agentId) => {
@@ -3643,6 +5390,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           decidedBy: { userId: state.me?.user.id ?? "", name: state.me?.user.name ?? "" },
           decidedAt: new Date().toISOString(),
           canDecide: false,
+          // Applied by a person now, as the server answers: no review's word on it, nothing left to apply.
+          reviewed: false,
+          decidedByAgent: null,
+          review: null,
+          applicable: false,
         });
         return structuredClone(p);
       },
@@ -3660,6 +5412,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           decidedBy: { userId: state.me?.user.id ?? "", name: state.me?.user.name ?? "" },
           decidedAt: new Date().toISOString(),
           canDecide: false,
+        });
+        return structuredClone(p);
+      },
+      // As the server's undo (ADR 0219): only an applied row the viewer may put back; 409 once it changed since.
+      undo: async (orgId, id) => {
+        log("proposals.undo", orgId, id);
+        const p = findProposal(id);
+        if (p.status !== "accepted" || !p.undoable) throw new ApiError(409, "proposal.changed", "It changed since");
+        Object.assign(p, {
+          status: "undone",
+          undoable: false,
+          undoneBy: { userId: state.me?.user.id ?? "", name: state.me?.user.name ?? "" },
+          undoneAt: new Date().toISOString(),
         });
         return structuredClone(p);
       },
@@ -3860,11 +5625,19 @@ export const fakeAppsOf = new WeakMap<ApiClient, FakeApps>();
 /** The boards and widgets fake behind each `createFakeApi` client (tests add boards and finish widgets with it). */
 export const fakeDashboardsOf = new WeakMap<ApiClient, FakeDashboards>();
 
+/**
+ * The live files fake behind each `createFakeApi` client (ADR 0196): its in-memory live server, the files' pictures,
+ * image requests (`finishImages`) and Office previews. `render.tsx` routes the app's live sockets to its server.
+ */
+export const fakeLiveOf = new WeakMap<ApiClient, FakeLive>();
+
 /** Full client: fake HTTP + the real in-memory mocks (seeded like development). */
 export function createFakeApi(state: FakeState = seedState(), options: { seed?: boolean } = {}): ApiClient {
   const http = createFakeHttpApi(state);
   const ctx: MockContext = {
     seed: options.seed ?? true,
+    gitSync: state.gitSync,
+    gitConflict: state.gitConflict,
     now: () => new Date(),
     lookup: {
       me: () => http.account.me(),
@@ -3876,7 +5649,10 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     },
   };
   const threads = createFakeThreads(ctx, (method, ...args) => state.calls.push({ method, args }));
+  const missions = createFakeMissions(ctx, (method, ...args) => state.calls.push({ method, args }));
   state.openThread = threads.openByReply;
+  state.syncWorkThread = threads.syncWorkThread;
+  state.closeThreadByItself = threads.closeByItself;
   const machines = createFakeMachines(ctx, (method, ...args) => state.calls.push({ method, args }));
   const devices = createFakeDevices(
     (method, ...args) => state.calls.push({ method, args }),
@@ -3885,15 +5661,24 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     (orgId, id) => machines.client.remove(orgId, id),
   );
   const agentIds = async (orgId: string) => (await http.agents.list(orgId)).map((a) => a.id);
+  const ownAgentIds = async (orgId: string) =>
+    (await http.agents.list(orgId)).filter((a) => a.ownerUserId === state.me?.user.id).map((a) => a.id);
   const customConnectors = createMockCustomConnectors(
     ctx,
     (method, ...args) => state.calls.push({ method, args }),
-    async (orgId, serverId) => access.connected(serverId, await agentIds(orgId)),
+    async (orgId, serverId, initialAgentIds) => {
+      // A personal account goes on for its person's own agents, a team one for every agent.
+      const server = (await customConnectors.list(orgId)).find((x) => x.id === serverId);
+      const eligible = server?.ownerUserId ? await ownAgentIds(orgId) : await agentIds(orgId);
+      access.connected(serverId, initialAgentIds ? eligible.filter((id) => initialAgentIds.includes(id)) : eligible);
+    },
+    () => state.me?.user.id ?? null,
   );
   const access = createFakeAccess(
-    (orgId) => http.connectors.list(orgId),
+    (orgId, options) => http.connectors.list(orgId, options),
     (method, ...args) => state.calls.push({ method, args }),
-    (orgId) => customConnectors.list(orgId),
+    (orgId, options) => customConnectors.list(orgId, options),
+    () => state.me?.user.id ?? null,
   );
   const mail = createFakeMail(
     (method, ...args) => state.calls.push({ method, args }),
@@ -3909,11 +5694,14 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   );
   const browser = createFakeBrowser((method, ...args) => state.calls.push({ method, args }), ctx.now);
   const apps = createFakeApps((method, ...args) => state.calls.push({ method, args }), ctx.now);
+  const integrationApps = createFakeIntegrationApps((method, ...args) => state.calls.push({ method, args }), ctx.now);
   const artifacts = createMockArtifacts(ctx, (method, ...args) => state.calls.push({ method, args }));
   state.drive = artifacts;
+  const live = createFakeLive(ctx, (method, ...args) => state.calls.push({ method, args }), artifacts);
   const client: ApiClient = {
     ...http,
     apps: apps.client,
+    integrationApps: integrationApps.client,
     sandbox: createFakeSandbox(ctx, (method, ...args) => state.calls.push({ method, args }), machines),
     machines: machines.client,
     devices: devices.client,
@@ -3923,12 +5711,40 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
           state.notifications ??= [];
           return state.notifications;
         },
+        get talkAsks() {
+          return state.talkAsks;
+        },
+        set talkAsks(asks) {
+          state.talkAsks = asks;
+        },
+        newTalkAsk: (input) => ({
+          channelId: state.messages.find((m) => m.id === input.messageId)?.channelId ?? "",
+          requesterUserId: state.me?.user.id ?? "",
+          sentTo: [state.agents.find((a) => a.id === input.agentId)?.ownerUserId ?? ""].filter(Boolean),
+        }),
       },
       (method, ...args) => state.calls.push({ method, args }),
     ),
     wiki: createFakeWiki(ctx, (method, ...args) => state.calls.push({ method, args })),
-    threads,
-    missions: createFakeMissions(ctx, (method, ...args) => state.calls.push({ method, args })),
+    threads: {
+      ...threads,
+      // Like the server, a thread names the mission in it.
+      get: async (orgId, threadId) => {
+        const thread = await threads.get(orgId, threadId);
+        if (thread.mission) return thread;
+        const m = await missions.ofThread(orgId, threadId).catch(() => null);
+        if (!m) return thread;
+        const mission = {
+          id: m.id,
+          agentId: m.agentId,
+          status: m.status,
+          planDone: m.plan.done,
+          planTotal: m.plan.total,
+        };
+        return { ...thread, mission: { ...mission, waitingYou: m.plan.waiting } };
+      },
+    },
+    missions,
     skills: createFakeSkills(
       ctx,
       (method, ...args) => state.calls.push({ method, args }),
@@ -3938,8 +5754,20 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       },
     ),
     access,
+    // Someone else's personal server comes with the agents that hold it, as the backend lists it with `others`.
+    customConnectors: {
+      ...customConnectors,
+      list: async (orgId, options) =>
+        (await customConnectors.list(orgId, options)).map((x) =>
+          x.ownerUserId ? { ...x, agentIds: access.holders(x.id) } : x,
+        ),
+    },
     connectors: {
       ...http.connectors,
+      takeOffAgent: async (orgId, connectionId, agentId) => {
+        await http.connectors.takeOffAgent(orgId, connectionId, agentId);
+        access.takeOff(connectionId, agentId);
+      },
       // Any kind: a server's account or a catalog connection. Names are unique in the workspace.
       rename: async (orgId, connectionId, label) => {
         const name = label.trim();
@@ -3965,18 +5793,61 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       },
       // A first connection of a connector is every agent's (a new key for it keeps their grants).
       connectWithKey: async (orgId, input) => {
-        const first = !(await http.connectors.list(orgId)).some((c) => c.connector === input.connector);
+        const first = !(await http.connectors.list(orgId)).some(
+          (c) => c.connector === input.connector && !c.ownerUserId === !input.personal,
+        );
         const connection = await http.connectors.connectWithKey(orgId, input);
-        if (first) access.connected(connection.id, await agentIds(orgId));
+        if (first) access.connected(connection.id, input.personal ? await ownAgentIds(orgId) : await agentIds(orgId));
         return connection;
       },
     },
     invites: {
-      // The same link every time, like the server: a new one only when none can be shown.
-      createLink: async (orgId) => {
-        state.calls.push({ method: "invites.createLink", args: [orgId] });
+      // The workspace's link every time, like the server: a new one only when none can be shown. With choices
+      // (ADR 0184) a link of its own; at the defaults the workspace's, renewed to 30 days.
+      createLink: async (orgId, choices) => {
+        state.calls.push({ method: "invites.createLink", args: choices ? [orgId, choices] : [orgId] });
+        if (state.createLinkError) throw state.createLinkError;
         state.inviteLinks ??= [];
-        let link = state.inviteLinks.find((l) => l.url !== null);
+        const plain =
+          !choices ||
+          (!choices.roleIds?.length &&
+            !choices.channelIds?.length &&
+            !choices.agentIds?.length &&
+            (choices.maxUses ?? null) === null &&
+            (choices.expiresIn ?? "30d") === "30d");
+        if (!plain && choices) {
+          const id = `link-${state.inviteLinks.length + 1}`;
+          const ttl = {
+            "30m": 30 * 60_000,
+            "1h": 3_600_000,
+            "1d": 86_400_000,
+            "7d": 7 * 86_400_000,
+            "30d": 30 * 86_400_000,
+          };
+          const never = choices.expiresIn === "never";
+          const made = {
+            id,
+            url: `http://localhost:3000/invite/${id}`,
+            expiresAt: never
+              ? "9999-12-31T00:00:00.000Z"
+              : new Date(Date.now() + ttl[(choices.expiresIn ?? "30d") as keyof typeof ttl]).toISOString(),
+            ...(never ? { neverExpires: true as const } : {}),
+            createdAt: new Date().toISOString(),
+            createdBy: "Walter",
+            createdByUserId: "u-walter",
+            waiting: 0,
+            plain: false,
+            roleIds: choices.roleIds ?? [],
+            channelIds: choices.channelIds ?? [],
+            agentIds: choices.agentIds ?? [],
+            maxUses: choices.maxUses ?? null,
+            uses: 0,
+          };
+          state.inviteLinks.unshift(made);
+          return { id, url: made.url, expiresAt: made.expiresAt, ...(never ? { neverExpires: true as const } : {}) };
+        }
+        let link = state.inviteLinks.find((l) => l.url !== null && l.plain !== false);
+        if (link && choices) link.expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
         if (!link) {
           const id = `link-${state.inviteLinks.length + 1}`;
           link = {
@@ -3991,6 +5862,13 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
         }
         return { id: link.id, url: link.url ?? "", expiresAt: link.expiresAt };
       },
+      editLink: async (orgId, linkId, choices) => {
+        state.calls.push({ method: "invites.editLink", args: [orgId, linkId, choices] });
+        const link = state.inviteLinks?.find((l) => l.id === linkId);
+        if (!link) throw new ApiError(404, "not_found", "Invitation link not found");
+        Object.assign(link, choices, { plain: false });
+        return { id: link.id, url: link.url ?? "", expiresAt: link.expiresAt, ...choices };
+      },
       links: async (orgId) => {
         state.calls.push({ method: "invites.links", args: [orgId] });
         return structuredClone(state.inviteLinks ?? []);
@@ -3998,13 +5876,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       turnOff: async (orgId, linkId) => {
         state.calls.push({ method: "invites.turnOff", args: [orgId, linkId] });
         state.inviteLinks = (state.inviteLinks ?? []).filter((l) => l.id !== linkId);
-      },
-      renewLink: async (orgId, linkId) => {
-        state.calls.push({ method: "invites.renewLink", args: [orgId, linkId] });
-        const link = state.inviteLinks?.find((l) => l.id === linkId);
-        const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
-        if (link) link.expiresAt = expiresAt;
-        return { expiresAt };
       },
       sendCode: async (token, input, humanCheck) => {
         state.calls.push({
@@ -4051,7 +5922,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
         if (state.answerError) throw state.answerError;
         const request = state.joinRequests?.find((r) => r.id === requestId);
         state.joinRequests = state.joinRequests?.filter((r) => r.id !== requestId);
-        if (request?.confirmed && !state.approval)
+        if (request?.verified && !state.approval)
           state.members.push({
             userId: `u-${requestId}`,
             name: request.name,
@@ -4065,7 +5936,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
           });
         return (
           state.approval ??
-          (request?.confirmed
+          (request?.verified
             ? { outcome: "joined" }
             : { outcome: "invited", url: `http://localhost:3000/invite/tok-${requestId}`, emailed: true })
         );
@@ -4094,16 +5965,197 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
         state.suggestions = state.suggestions?.filter((s) => s.id !== requestId);
       },
     },
+    captcha: {
+      get: async (orgId) => {
+        state.calls.push({ method: "captcha.get", args: [orgId] });
+        return {
+          policy: {
+            enabled: true,
+            fallback: true,
+            domains: [],
+            disclosures: ["page_url", "sitekey", "action", "user_agent"],
+            providerConfigured: true,
+            monthlyCapNanoUsd: 2_000_000_000,
+            dailyCapNanoUsd: 2_000_000_000,
+            maxAttemptsPerChallenge: 1,
+            maxAttemptsPerRun: 1,
+            concurrency: 1,
+            minimumScore: 0.9,
+            version: 0,
+          },
+          usage: {
+            capNanoUsd: 2_000_000_000,
+            spentNanoUsd: 0,
+            reservedNanoUsd: 0,
+            remainingNanoUsd: 2_000_000_000,
+            attempts: 0,
+            accepted: 0,
+            rejected: 0,
+            pending: 0,
+          },
+        };
+      },
+      save: async (orgId, input) => {
+        state.calls.push({ method: "captcha.save", args: [orgId, input] });
+        return {
+          enabled: input.enabled ?? true,
+          fallback: true,
+          domains: [],
+          disclosures: ["page_url", "sitekey", "action", "user_agent"],
+          providerConfigured: true,
+          monthlyCapNanoUsd: 2_000_000_000,
+          dailyCapNanoUsd: 2_000_000_000,
+          maxAttemptsPerChallenge: 1,
+          maxAttemptsPerRun: 1,
+          concurrency: 1,
+          minimumScore: 0.9,
+          version: 1,
+        };
+      },
+      cancel: async () => ({ state: "cancelled", cancellationRequested: true }),
+    },
     storage: createMockStorage(
       () => state.storagePlatform,
       () => state.storageUsage,
     ),
     artifacts,
     ...createMockPlanning(ctx, (method, ...args) => state.calls.push({ method, args })),
-    customConnectors,
     mail: mail.client,
     databases: databases.client,
     dashboards: dashboards.client,
+    live: live.client,
+    calls: createFakeCalls(state, (method, ...args) => state.calls.push({ method, args })),
+    // Code sessions (ADR 0215): none in these tests.
+    code: {
+      maestri: async () => ({ computers: [], links: [] }),
+      pairMaestri: async () => {},
+      forgetMaestri: async () => {},
+      conversationTasks: async () => [],
+      task: async () => {
+        throw new Error("no external coding task");
+      },
+      act: async () => {
+        throw new Error("no external coding task");
+      },
+      agentCoding: async () => ({
+        provider: null,
+        connectionId: null,
+        projectId: null,
+        connections: [],
+        computers: [],
+        defaultComputerId: null,
+        hasComputer: false,
+      }),
+      setAgentCoding: async (_orgId, _agentId, input) => ({
+        ...input,
+        connections: [],
+        computers: [],
+        defaultComputerId: null,
+        hasComputer: false,
+      }),
+      projects: async () => [],
+      list: async () => [],
+      start: async () => ({ agents: [] }),
+      create: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+      get: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+      retry: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+      close: async () => {},
+      diff: async () => ({
+        scope: "base" as const,
+        base: { branch: null, sha: null },
+        files: [],
+        added: 0,
+        removed: 0,
+        truncated: false,
+      }),
+      gitLog: async () => ({
+        branch: null,
+        base: { branch: null, sha: null },
+        changes: [],
+        changesMore: false,
+        commits: [],
+        more: false,
+      }),
+      files: async () => ({ paths: [], truncated: false, changes: [] }),
+      file: async (_orgId: string, _sessionId: string, path: string) => ({
+        path,
+        state: "missing" as const,
+        content: "",
+        size: 0,
+        truncated: false,
+        rev: "",
+      }),
+      saveFile: async (_orgId: string, _sessionId: string, input: { path: string; content: string }) => ({
+        path: input.path,
+        state: "ok" as const,
+        content: input.content,
+        size: input.content.length,
+        truncated: false,
+        rev: "saved",
+      }),
+      // A session an agent suggested in the chat (ADR 0215 §11): opened (just started, preparing) or kept here.
+      openSuggestion: async (orgId: string, messageId: string) => {
+        state.calls.push({ method: "code.openSuggestion", args: [orgId, messageId] });
+        const s = codeSuggestionOf(state.messages.find((m) => m.id === messageId)?.meta);
+        if (s?.status !== "pending") throw new ApiError(409, "code_session.suggestion_gone", "Answered already");
+        const now = new Date().toISOString();
+        return {
+          id: "0193f1a2-7b3c-7d4e-8f90-1a2b3c4d5e6f",
+          channelId: "ch-code-1",
+          rootId: "m-code-root-1",
+          title: s.title,
+          repo: s.repo,
+          branch: null,
+          baseBranch: null,
+          baseFrom: null,
+          agentId: s.agentId,
+          machineId: null,
+          worktree: { state: "preparing" as const, error: null, errorCode: null },
+          local: !s.repo.includes("/"),
+          pr: null,
+          stat: { files: 0, added: 0, removed: 0, at: null },
+          plan: null,
+          work: "preparing" as const,
+          createdBy: state.me?.user.id ?? null,
+          createdAt: now,
+          lastAt: now,
+        };
+      },
+      keepHere: async (orgId: string, messageId: string) => {
+        state.calls.push({ method: "code.keepHere", args: [orgId, messageId] });
+        const s = codeSuggestionOf(state.messages.find((m) => m.id === messageId)?.meta);
+        if (s?.status !== "pending") throw new ApiError(409, "code_session.suggestion_gone", "Answered already");
+        return {
+          suggestion: { ...s, status: "here" as const, by: state.me?.user.id ?? "", at: new Date().toISOString() },
+        };
+      },
+      // A session's phones, terminals and other conversations, and its card where it was opened from (ADR 0215 §4,
+      // §16, §18, §19): no session here has any; its terminals read as a computer that doesn't list them.
+      addDevice: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+      removeDevice: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+      terminals: async () => ({ supported: false, open: 0, max: 0, computer: { open: 0, max: 0 }, terminals: [] }),
+      endTerminal: async () => {},
+      newConversation: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+      commands: async () => ({ commands: [] }),
+      renameConversation: async () => {},
+      closeConversation: async () => {},
+      reopenConversation: async () => {},
+      link: async () => {
+        throw new Error("code sessions aren't faked");
+      },
+    },
     browser: browser.client,
     desktop: browser.desktop,
     // "Trabalhando agora" and the task manager only for a test that gives the task manager (`state.taskManager`).
@@ -4111,9 +6163,11 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       ? {
           working: {
             list: async () => [],
-            taskManager: async (orgId: string, since?: string) => {
-              state.calls.push({ method: "working.taskManager", args: [orgId, since] });
-              return structuredClone(state.taskManager as TaskManagerView);
+            taskManager: async (orgId: string, since?: string, doneToday?: boolean) => {
+              state.calls.push({ method: "working.taskManager", args: [orgId, since, doneToday] });
+              const view = structuredClone(state.taskManager as TaskManagerView);
+              if (!doneToday) delete view.doneToday;
+              return view;
             },
             taskSteps: async (orgId: string, runId: string) => {
               state.calls.push({ method: "working.taskSteps", args: [orgId, runId] });
@@ -4129,6 +6183,71 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
           },
         }
       : {}),
+  };
+  // "Contas de IA" (`hub`) as the server builds it from the same accounts, the workspace's keys and the order of use,
+  // unless a test's `setAiAccounts` gave one. Permissions start at their defaults (Gerenciar: its owner and admins,
+  // Usar em agentes: as "Quem usa" was, Atender todos: the agent's owner) and keep what a test saved.
+  const permissionsSaved = new Map<string, AccountPermissions>();
+  const seededPermissions = client.machines.setAccountPermissions;
+  client.machines.setAccountPermissions = async (orgId, accountId, input) => {
+    const saved = await seededPermissions(orgId, accountId, input);
+    const was = permissionsSaved.get(accountId);
+    permissionsSaved.set(accountId, { ...(was ?? saved.permissions), ...input } as AccountPermissions);
+    return saved;
+  };
+  const seededAi = client.machines.aiAccounts;
+  client.machines.aiAccounts = async (...args) => {
+    const view = await seededAi(...args);
+    if (view.hub) return view;
+    const nobody = { userIds: [], roleIds: [] };
+    const { groups, keyFallback, canConfigure } = await client.machines.accountOrder(args[0]);
+    return {
+      ...view,
+      hub: {
+        accounts: view.accounts.map((a) => {
+          const ownerOnly = a.serves === "owner";
+          // As the server's `sameAs`: the logins of one account on a computer share its oldest login's id.
+          const same = view.accounts.find(
+            (b) =>
+              b.machineId === a.machineId &&
+              b.kind === a.kind &&
+              b.provider === a.provider &&
+              (a.provider ? b.keyHint === a.keyHint : !!a.email && b.email?.toLowerCase() === a.email.toLowerCase()),
+          );
+          return {
+            ...a,
+            ...(a.sameAs ? {} : { sameAs: same?.id ?? a.id }),
+            permissions: permissionsSaved.get(a.sameAs ?? a.id) ??
+              permissionsSaved.get(a.id) ?? {
+                manage: { mode: "admins", ...nobody },
+                use: { mode: ownerOnly ? "owner" : "everyone", ...nobody },
+                reply: { mode: "owner", ...nobody },
+              },
+            rights: {
+              canManage: a.mine,
+              canSetManage: a.mine,
+              canUse: a.mine || !ownerOnly,
+              ...(!a.mine && ownerOnly ? { useReason: "owner_only" as const } : {}),
+              canReplyAll: a.mine,
+            },
+          };
+        }),
+        keys: state.credentials
+          .filter((c) => !c.revokedAt)
+          .map((c) => ({
+            id: c.id,
+            provider: c.provider,
+            label: c.label,
+            keyHint: c.keyHint,
+            isDefault: c.id === (state.defaultCredentialId ?? null),
+            ...(c.endpoint ? { endpoint: c.endpoint } : {}),
+          })),
+        order: groups,
+        keyFallback: keyFallback ?? false,
+        canManageKeys: true,
+        canConfigure: canConfigure ?? false,
+      },
+    };
   };
   // As the server's: the usage views list every account on a computer, so what `setAiAccounts` set is there too, each
   // the viewer's own with its address, after the computer's own sign-in.
@@ -4147,12 +6266,14 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
           kind: a.kind,
           accountId: a.id,
           label: a.label,
+          ...(a.named !== undefined ? { named: a.named } : {}),
           plan: a.plan,
           provider: a.provider,
           ownerName: a.ownerName,
           mine: a.mine,
           email: a.email,
           signedOut: a.status === "signed_out",
+          ...(a.serves ? { serves: a.serves } : {}),
           usage: a.usage && { ...a.usage, windows: a.usage.windows.map((w) => ({ ...w, agents: [] })) },
           agents: a.usedBy.map((name) => ({
             agentId: state.agents.find((x) => x.name === name)?.id ?? name,
@@ -4170,6 +6291,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   fakeMailOf.set(client, mail);
   fakeDatabasesOf.set(client, databases);
   fakeDashboardsOf.set(client, dashboards);
+  fakeLiveOf.set(client, live);
   fakeBrowserOf.set(client, browser);
   fakeAppsOf.set(client, apps);
   return client;
@@ -4182,8 +6304,6 @@ export function fakeAgentBrain(agentId: string, patch: Partial<AgentBrain> = {})
     brain: "model",
     model: null,
     effectiveModel: null,
-    fallback: true,
-    extraUsage: true,
     computer: { machineId: "machine_1", name: "MacBook", online: true },
     options: [
       { kind: "model", available: true, models: [], defaultModel: null },
@@ -4191,9 +6311,9 @@ export function fakeAgentBrain(agentId: string, patch: Partial<AgentBrain> = {})
         kind: "claude_code",
         available: true,
         models: [
-          { value: "opus", label: "Opus", modelId: "claude-opus-5-5" },
-          { value: "sonnet", label: "Sonnet", modelId: "claude-sonnet-5-5", recommended: true },
-          { value: "haiku", label: "Haiku", modelId: "claude-haiku-5-5" },
+          { value: "opus", label: "Opus 5.5", modelId: "claude-opus-5-5" },
+          { value: "sonnet", label: "Sonnet 5.5", modelId: "claude-sonnet-5-5", recommended: true },
+          { value: "haiku", label: "Haiku 5.5", modelId: "claude-haiku-5-5" },
         ],
         defaultModel: "sonnet",
       },
@@ -4221,6 +6341,8 @@ export function fakeAgentBrain(agentId: string, patch: Partial<AgentBrain> = {})
     ownUsage: {},
     ...patch,
   };
+  // Its accounts as the server sends them: whether each name is the automatic one.
+  brain.accounts = brain.accounts.map(withNamed);
   // The computers the person may give the agent: the MacBook, with what it offers.
   if (patch.machines) return brain;
   const computer = brain.computer ?? { machineId: "machine_1", name: "MacBook", online: true };

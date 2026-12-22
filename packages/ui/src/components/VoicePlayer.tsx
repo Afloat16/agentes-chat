@@ -4,14 +4,15 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
-import { claimPlayback, releasePlayback, stopPlayback } from "./media-playback";
-import { drawVoiceWave, useWaveRepaint } from "./voice-wave";
+import { claimPlayback, joinSound, soundElement, soundFailed, soundOf, stopPlayback } from "./media-playback";
+import { steadyClock } from "./voice-bars";
+import { drawVoiceWave, useWaveRepaint, waveAt } from "./voice-wave";
 
 export interface VoicePlayerLabels {
   play: string;
@@ -21,8 +22,12 @@ export interface VoicePlayerLabels {
   /** The speed button's name, for "1.5". */
   speed: (speed: number) => string;
   expired: string;
-  showText: string;
-  hideText: string;
+  /** Under it when it couldn't play ("Não deu para tocar o áudio."), before `retry`. */
+  cantPlay: string;
+  retry: string;
+  /** The chevron's name beside words longer than their fold ("Ver mais"), and once opened ("Mostrar menos"). */
+  more: string;
+  less: string;
 }
 
 export interface VoicePlayerProps {
@@ -30,19 +35,37 @@ export interface VoicePlayerProps {
   src: string;
   /** The wave, from 0 to 1. */
   peaks: readonly number[];
+  /** 0 when not known yet: read from the sound once it loads. */
   durationMs: number;
   labels: VoicePlayerLabels;
   /** Its date passed: nothing plays, and the words can still be opened. */
   expired?: boolean;
   /** Asked when it fails to play: true when the recording is gone. */
   isGone?: () => Promise<boolean>;
-  /** Its words, opened on demand; null or empty: there are none to open. */
+  /**
+   * What it says, under the wave as the message's words: its first lines fading out, and the rest behind a chevron at
+   * their right when there is more at this width. Null or empty: there are none.
+   */
   words?: string | null;
   /** Under the player ("Vai assim que a conexão voltar"). */
   note?: ReactNode;
+  /** The speed, when its caller shares one between players; without it each player keeps its own, from 1x. */
+  speed?: number;
+  /** The speed button picked `speed`. */
+  onSpeed?: (speed: number) => void;
+  /** Given: a sound that can't play hands its place back (a file's tile) instead of offering to try again. */
+  onFailed?: () => void;
+  /** `lg`: a sound file on its own (a file's viewer), the same player on a larger card, a bigger play and wave. */
+  size?: "md" | "lg";
+  /**
+   * In its message's bubble (`MessageText`): the bubble is its card, its words the bubble's, so the bubble is as wide
+   * as the player or its words, whichever is wider.
+   */
+  bubble?: boolean;
   className?: string;
 }
 
+/** Mirrors `VOICE_SPEEDS` in @agenteschat/client/lib/voice (the kit doesn't depend on it). */
 const SPEEDS = [1, 1.5, 2];
 const clock = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -53,52 +76,96 @@ const clock = (ms: number) => {
 export const stopVoicePlayback = stopPlayback;
 
 /**
- * A voice message: play, wave, time and speed, a click or a drag on the wave moves through it. The words stay closed on
- * every load and open only from the small button at its end. An expired one shows its wave dimmed, and doesn't play.
+ * A voice message: play, wave, time and speed, a click or a drag on the wave moves through it. What it says is under
+ * the wave, as the message's words (ADR 0100, addendum of 2026-12-14), as wide as the wave, folded to its first three
+ * lines fading out with one chevron at their right when it runs longer. An expired one shows its wave dimmed, and
+ * doesn't play.
  */
 export function VoicePlayer({
   src,
   peaks,
-  durationMs,
   labels,
   expired,
   isGone,
   words,
   note,
+  speed: shared,
+  onSpeed,
+  onFailed,
+  size = "md",
+  bubble = false,
   className,
+  durationMs: givenMs,
 }: VoicePlayerProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
   const frame = useRef(0);
   const pos = useRef(0);
+  // The one element every copy of this sound on screen shares (made on the first press of any of them).
+  const [audio, setAudio] = useState<HTMLAudioElement | null>(() => soundOf(src));
   const [on, setOn] = useState(false);
   const [gone, setGone] = useState(false);
+  const [broken, setBroken] = useState(false);
   const [time, setTime] = useState(0);
-  const [speed, setSpeed] = useState(1);
-  const [open, setOpen] = useState(false);
-  const wordsId = useId();
+  const [own, setOwn] = useState(1);
+  const [loadedMs, setLoadedMs] = useState(0);
+  const durationMs = givenMs > 0 ? givenMs : loadedMs;
+  const speed = shared ?? own;
   const dead = Boolean(expired) || gone;
+  const hasWords = Boolean(words?.trim());
+  const wordsBox = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  // Whether the fold hides any of them at this width, again when they change; kept while open, so "Mostrar menos" stays.
+  useLayoutEffect(() => {
+    const el = wordsBox.current;
+    if (!el || !words?.trim() || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const size = new ResizeObserver(measure);
+    size.observe(el);
+    return () => size.disconnect();
+  }, [open, words]);
 
   const paint = useCallback(
     () => drawVoiceWave(canvas.current, peaks, { progress: pos.current, handle: !dead }),
     [peaks, dead],
   );
   useWaveRepaint(canvas, paint);
-
-  const halt = useCallback(() => {
-    cancelAnimationFrame(frame.current);
-    audio.current?.pause();
+  const failedHere = useRef(() => {});
+  failedHere.current = () => {
     setOn(false);
-  }, []);
-  useEffect(
-    () => () => {
-      cancelAnimationFrame(frame.current);
-      audio.current?.pause();
-      audio.current = null;
-      releasePlayback(halt);
-    },
-    [halt],
-  );
+    if (onFailed) {
+      onFailed();
+      return;
+    }
+    void (isGone?.() ?? Promise.resolve(false)).then((yes) => (yes ? setGone(true) : setBroken(true)));
+  };
+  useEffect(() => {
+    setAudio(soundOf(src));
+    return joinSound(src, { change: setAudio, failed: () => failedHere.current() });
+  }, [src]);
+  // A speed picked on another player reaches this one while it plays, without starting over. Set only when it differs:
+  // setting the rate again makes some browsers cut the sound for a moment.
+  useEffect(() => {
+    const a = soundOf(src);
+    if (a && a.playbackRate !== speed) a.playbackRate = speed;
+  }, [speed, src]);
+
+  // A length not given: the sound's own, read from its first bytes, so the clock says it before a press.
+  useEffect(() => {
+    if (givenMs > 0 || typeof Audio === "undefined") return;
+    const probe = new Audio();
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0) setLoadedMs(probe.duration * 1000);
+    };
+    probe.src = src;
+    return () => {
+      probe.onloadedmetadata = null;
+      probe.removeAttribute("src");
+    };
+  }, [givenMs, src]);
   const to = useCallback(
     (next: number) => {
       pos.current = next;
@@ -107,57 +174,88 @@ export function VoicePlayer({
     },
     [durationMs, paint],
   );
-  const failed = useCallback(() => {
-    halt();
-    void isGone?.().then((yes) => {
-      if (yes) setGone(true);
-    });
-  }, [halt, isGone]);
+  // Follows the shared element, whichever copy moved it: a copy opened while it plays (its thread) shows it playing,
+  // where it is. Before paint, so that copy never shows it stopped at 0:00 first.
+  useLayoutEffect(() => {
+    if (!audio) {
+      setOn(false);
+      return;
+    }
+    const at = () => {
+      // From the element: a length learnt after the press isn't in `durationMs`.
+      const total = durationMs > 0 ? durationMs : audio.duration * 1000;
+      if (!(total > 0) || !Number.isFinite(total)) return;
+      pos.current = Math.min(1, (audio.currentTime * 1000) / total);
+      setTime(Math.min(total, audio.currentTime * 1000));
+      paint();
+    };
+    const tick = () => {
+      at();
+      frame.current = requestAnimationFrame(tick);
+    };
+    const playing = () => {
+      setOn(true);
+      cancelAnimationFrame(frame.current);
+      tick();
+    };
+    const paused = () => {
+      cancelAnimationFrame(frame.current);
+      setOn(false);
+      at();
+    };
+    const ended = () => {
+      cancelAnimationFrame(frame.current);
+      setOn(false);
+      to(0);
+    };
+    const moved = () => audio.paused && at();
+    audio.addEventListener("play", playing);
+    audio.addEventListener("pause", paused);
+    audio.addEventListener("ended", ended);
+    audio.addEventListener("seeked", moved);
+    if (!audio.paused) playing();
+    else if (audio.currentTime > 0) at();
+    return () => {
+      cancelAnimationFrame(frame.current);
+      audio.removeEventListener("play", playing);
+      audio.removeEventListener("pause", paused);
+      audio.removeEventListener("ended", ended);
+      audio.removeEventListener("seeked", moved);
+    };
+  }, [audio, durationMs, paint, to]);
 
   const play = () => {
     if (dead) return;
     if (on) {
-      halt();
+      audio?.pause();
+      setOn(false);
       return;
     }
-    if (!audio.current) {
-      const a = new Audio(src);
-      a.onerror = failed;
-      a.onended = () => {
-        halt();
-        to(0);
-      };
-      audio.current = a;
-    }
-    const a = audio.current;
-    claimPlayback(halt);
-    a.playbackRate = speed;
-    if (pos.current > 0) a.currentTime = (pos.current * durationMs) / 1000;
-    a.play().catch(failed);
+    setBroken(false);
+    const { audio: a, made, stop } = soundElement(src);
+    claimPlayback(stop);
+    if (a.playbackRate !== speed) a.playbackRate = speed;
+    // A new element starts where this copy's wave was moved to; a shared one is already there.
+    if (made && pos.current > 0) a.currentTime = (pos.current * durationMs) / 1000;
+    // A pause before it started rejects with AbortError: not a failure.
+    a.play().catch((error: unknown) => {
+      if ((error as { name?: string } | null)?.name !== "AbortError") soundFailed(src, a);
+    });
     setOn(true);
-    const tick = () => {
-      if (!audio.current) return;
-      to(Math.min(1, (audio.current.currentTime * 1000) / durationMs));
-      frame.current = requestAnimationFrame(tick);
-    };
-    frame.current = requestAnimationFrame(tick);
   };
 
   const seek = (next: number) => {
+    if (durationMs <= 0) return;
     const clamped = Math.max(0, Math.min(0.999, next));
     to(clamped);
-    if (audio.current) audio.current.currentTime = (clamped * durationMs) / 1000;
+    if (audio) audio.currentTime = (clamped * durationMs) / 1000;
   };
   const grab = (e: PointerEvent<HTMLCanvasElement>) => {
     if (dead) return;
     e.preventDefault();
     const el = e.currentTarget;
-    const at = (x: number) => {
-      const r = el.getBoundingClientRect();
-      seek((x - r.left) / r.width);
-    };
-    at(e.clientX);
-    const move = (ev: globalThis.PointerEvent) => at(ev.clientX);
+    seek(waveAt(el, e.clientX));
+    const move = (ev: globalThis.PointerEvent) => seek(waveAt(el, ev.clientX));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -174,10 +272,12 @@ export function VoicePlayer({
     seek(pos.current + (step * 5000) / durationMs);
   };
 
-  const hasWords = Boolean(words?.trim());
   return (
-    <div className={cx("ac-voice", className)} data-expired={dead || undefined} data-open={open || undefined}>
-      <div className="ac-voice__card">
+    <div
+      className={cx("ac-voice", size === "lg" && "ac-voice--lg", bubble && "ac-voice--bubble", className)}
+      data-expired={dead || undefined}
+    >
+      <div className={cx("ac-voice__card", !bubble && "ac-msgcard")}>
         <div className="ac-voice__bar">
           {dead ? (
             <span className="ac-voice__play" aria-hidden="true">
@@ -214,15 +314,17 @@ export function VoicePlayer({
             <span className="ac-voice__expired">{labels.expired}</span>
           ) : (
             <>
-              <span className="ac-voice__time">{clock(on || time > 0 ? time : durationMs)}</span>
+              <span className="ac-voice__time">
+                {steadyClock(clock(on || time > 0 ? time : durationMs), clock(durationMs))}
+              </span>
               <button
                 type="button"
                 className="ac-voice__speed"
                 aria-label={labels.speed(speed)}
                 onClick={() => {
                   const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length] ?? 1;
-                  setSpeed(next);
-                  if (audio.current) audio.current.playbackRate = next;
+                  setOwn(next);
+                  onSpeed?.(next);
                 }}
               >
                 {speed}×
@@ -230,27 +332,37 @@ export function VoicePlayer({
             </>
           )}
         </div>
-        {hasWords &&
-          (open ? (
-            <div className="ac-voice__words" id={wordsId}>
-              <p>{words}</p>
-              <button type="button" className="ac-voice__words-close" aria-expanded onClick={() => setOpen(false)}>
-                {labels.hideText}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="ac-voice__preview"
-              aria-label={labels.showText}
-              aria-expanded={false}
-              title={labels.showText}
-              onClick={() => setOpen(true)}
-            >
+        {hasWords && (
+          <div className="ac-voice__said" data-cut={cut || undefined}>
+            <p ref={wordsBox} className="ac-voice__words" data-open={open || undefined}>
               {words}
-            </button>
-          ))}
+            </p>
+            {cut && (
+              <button
+                type="button"
+                className="ac-voice__more"
+                aria-label={open ? labels.less : labels.more}
+                title={open ? labels.less : labels.more}
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+              >
+                <Icon name={open ? "chevronUp" : "chevronDown"} size={16} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
+      {broken && (
+        <div className="ac-msg__unsent" role="alert">
+          <p className="ac-msg__error ac-iconline">
+            <Icon name="alert" size={16} />
+            <span>{labels.cantPlay}</span>
+          </p>
+          <button type="button" className="ac-link" onClick={play}>
+            {labels.retry}
+          </button>
+        </div>
+      )}
       {note && <span className="ac-voice__note">{note}</span>}
     </div>
   );

@@ -1,53 +1,80 @@
 import type { Dirent } from "node:fs";
-import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { ASK_AGAIN, inBrowserProfile } from "@agenteschat/adapters/command-policy";
 import {
   type AgentScope,
   browserSetupOf,
   type FileEntry,
+  inRange,
+  isProviderFailureCause,
   isStreamId,
+  isTerminalGroup,
+  isTerminalId,
+  isTerminalKeep,
   isTerminalSize,
   MAX_INLINE_FILE_BYTES,
   type MachineErrorCode,
   type MachineOp,
   type MachineReplies,
   type MachineRequest,
+  maestriStartsWork,
   type RunnerAccess,
   type RunnerFrame,
   type RunnerPause,
   type RunnerTools,
+  SEARCH_LIMITS,
   STEER_LIMITS,
+  TASK_LIMIT_BOUNDS,
 } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
-import { realFoldersFor } from "./access";
+import { allowedForOthers, realFoldersFor } from "./access";
 import type { AccountBrains } from "./account-brains";
-import type { AccountFolders, AccountGrant, AccountManager } from "./accounts";
+import type { AccountFolders, AccountGrant, AccountManager, RefusalSeen } from "./accounts";
+import type { AppControl } from "./apps";
 import { type BrainManager, brainKey } from "./brain";
 import { type AntigravityBrainTurnRequest, handleAntigravityBrainTurn } from "./brain-antigravity";
 import { type CodexBrainEvent, type CodexBrainTurnRequest, handleCodexBrainTurn } from "./brain-codex";
 import type { CodexAppServers } from "./brain-codex-app";
 import { type CursorBrainTurnRequest, handleCursorBrainTurn } from "./brain-cursor";
+import { type DevinBrainTurnRequest, handleDevinBrainTurn } from "./brain-devin";
 import { type GrokBrainTurnRequest, handleGrokBrainTurn } from "./brain-grok";
-import { handleOpencodeBrainTurn, type OpencodeBrainTurnRequest } from "./brain-opencode";
+import { handleOpencodeBrainTurn, type OpencodeBrainTurnRequest, steerOpencodeTurn } from "./brain-opencode";
 import { routeWithPlan } from "./brain-route";
 import { type BrowserManager, browserSetupText } from "./browser";
 import type { BrowserViews } from "./browser-views";
 import { allowedMerge, commandApproval, mergeOf, ownBranches } from "./command-gate";
+import { expandHome } from "./config";
 import type { DesktopManager } from "./desktop";
-import { type DesktopSessions, hostMemAvailable, MIN_FREE_BYTES } from "./desktop-session";
-import { RunnerError, toMachineError } from "./errors";
-import { runCommand } from "./exec";
+import { type DesktopSessions, freeMemoryNow, MIN_FREE_BYTES } from "./desktop-session";
+import type { EgressShare } from "./egress-share";
+import { errnoCode, RunnerError, toMachineError } from "./errors";
+import { MAX_OUTPUT_BYTES, runCommand } from "./exec";
 import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
+import { handleMaestri, type MaestriHome } from "./maestri";
 import { type McpTaskInfo, redactDeep } from "./mcp";
 import { missionWorktree } from "./mission-worktree";
-import { agentWorkspace, hiddenIn, isInside, resolveForAgent } from "./paths";
+import { permissionOfOutput, screenRefused } from "./os-permissions";
+import {
+  agentWorkspace,
+  closedToRead,
+  hiddenIn,
+  hiddenPart,
+  isAbsoluteRequest,
+  isInside,
+  openReal,
+  type Resolved,
+  resolveForAgent,
+  resolveInWorkspace,
+} from "./paths";
 import type { PhoneManager, PhoneRequest } from "./phones";
 import { pullFile } from "./pull";
 import { type FetchLike, pushPath } from "./push";
 import { openDesktopStream } from "./rfb";
 import type { Spawn } from "./scope-gate";
+import { searchFiles } from "./search";
 import { agentSecrets, handleSecret, holdsSecretFile } from "./secrets";
 import type { DataSockets } from "./streams";
 import type { TaskManager } from "./tasks";
@@ -61,7 +88,7 @@ import type { PairRequest } from "./wifi-pair";
  */
 export const MAX_IN_FLIGHT = 128;
 /**
- * Where the memory isn't known (not Linux): brain turns at once, the count the runner always had. Background
+ * Where no memory can be read (`freeMemoryNow` null): brain turns at once, the count the runner always had. Background
  * tasks keep their own count (`maxConcurrentTasks`): a mission item refused for room would sit in its queue,
  * which moves when a task ends or the computer comes back, never when room frees.
  */
@@ -85,15 +112,63 @@ export const LOCKED_TURNS_PAST_COUNT = 2;
 export const PERSON_TURN_MIN_FREE_BYTES = TURN_BYTES + 0.4e9;
 /** A CLI takes seconds to grow: a turn admitted this recently isn't in the memory reading yet, so it is counted. */
 export const TURN_SETTLE_MS = 30_000;
+/**
+ * Past this share of the computer's memory in use, idle CLIs close one at a time (`closeIdleUnderPressure`). Below it
+ * they stay open: on a computer that sleeps, a sleeping CLI holds no host memory.
+ */
+export const BRAIN_PRESSURE_USED = 0.65;
+export const PRESSURE_POLL_MS = 30_000;
+
+/**
+ * Where memory is read (`freeMemoryNow`: Linux, macOS, Windows): while more than `BRAIN_PRESSURE_USED` of it is in use,
+ * `close` closes one idle CLI (the least recently used) every `PRESSURE_POLL_MS`. The interval, for the caller to clear.
+ */
+export function closeIdleUnderPressure(
+  close: () => Promise<boolean>,
+  o: { memAvailable?: () => number | null; totalBytes?: number; everyMs?: number } = {},
+) {
+  let closing = false;
+  const timer = setInterval(() => {
+    const free = (o.memAvailable ?? freeMemoryNow)();
+    if (closing || free === null || free >= (1 - BRAIN_PRESSURE_USED) * (o.totalBytes ?? os.totalmem())) return;
+    closing = true;
+    void close()
+      .catch(() => false)
+      .finally(() => {
+        closing = false;
+      });
+  }, o.everyMs ?? PRESSURE_POLL_MS);
+  timer.unref?.();
+  return timer;
+}
+
 /** How long a turn without room may wait while idle warm CLIs close for it, before `no_slot`. */
 export const RECLAIM_MS = 5_000;
 /**
+ * After a `no_slot`, how often the memory is read again: once the agents' floor holds, `room.freed` tells the server's
+ * line at once instead of at its next retry. Only while the last refusal is younger than `ROOM_WATCH_MS` (the line asks
+ * again well within it while it still waits).
+ */
+export const ROOM_POLL_MS = 1_000;
+export const ROOM_WATCH_MS = 60_000;
+/**
+ * A turn refused for room this long (its run asking again all along) runs anyway, under every floor, one such turn at a
+ * time (`pastFloor`). So does a turn while no other runs. A computer whose reading stays short (a PC full of the
+ * person's own apps) runs its turns one at a time instead of never.
+ */
+export const ROOM_WAIT_MAX_MS = 60_000;
+/** What the person sees on a turn `pastFloor` let in. */
+export const PAST_FLOOR_NOTE = "This computer is short of memory, so this may be slow.";
+/**
  * Never refused for room nor at the ceiling: a brain turn holds its request for the whole turn, so a computer
- * full of agents' work would otherwise keep people from watching or taking control, or a person in control from
- * being screened (`desktop.text`). Short, and capped per agent on both sides.
+ * full of agents' work would otherwise keep people from watching or taking control, a person in control from
+ * being screened (`desktop.text`), or a person from seeing and closing a code session's terminals (`terminal.list`,
+ * `terminal.end`). Each is short, and the streams are capped per agent on both sides.
  */
 const PEOPLE_OPS: ReadonlySet<string> = new Set([
   "stream.open",
+  "terminal.list",
+  "terminal.end",
   "browser.view.open",
   "desktop.session.status",
   "desktop.session.stop",
@@ -107,22 +182,30 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "read",
   "write",
   "list",
+  "search",
   "push",
   "pull",
   "task.start",
   "brain.turn",
   "brain.route",
+  "brain.warm",
   "git.sync",
   "browser.act",
   "browser.batch",
   "browser.capture",
   "browser.warm",
+  "browser.layout",
+  "browser.snapshot",
+  "browser.picture",
+  "browser.captcha.detect",
+  "browser.captcha.apply",
   "browser.stream.start",
   "desktop.session.start",
   "desktop.look",
   "desktop.act",
   "desktop.capture",
   "desktop.apps",
+  "apps.run",
   "vault.key",
   "vault.password",
   "phone.claim",
@@ -132,6 +215,7 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "phone.record",
   "phone.screenshot",
   "phone.logs",
+  "egress.dial",
 ]);
 
 /**
@@ -142,10 +226,12 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
  * doesn't compile until someone decides where it runs.
  */
 export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
+  maestri: "machine", // Always refused on a system runner. Wire belongs to a person's computer.
   exec: "agent",
   read: "agent",
   write: "agent",
   list: "agent",
+  search: "agent",
   push: "agent",
   pull: "agent",
   // Keys and staged boxes stay in the root supervisor until DB-committed activation.
@@ -159,10 +245,13 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "brain.steer": "agent",
   // As the agent's own user: the account folder is lent to it, as for a turn.
   "brain.route": "agent",
+  "brain.warm": "agent",
   "git.sync": "agent",
   "mission.worktree": "agent",
   "access.request": "machine",
   "access.reduce": "machine",
+  "access.allow": "machine",
+  "access.pick": "machine",
   "browser.act": "agent",
   "browser.stop": "agent",
   "browser.stream.start": "agent",
@@ -171,6 +260,12 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "browser.batch": "agent",
   "browser.capture": "agent",
   "browser.warm": "agent",
+  // The agent's own Chrome, which in system mode runs as the agent's user in its worker (ADR 0276).
+  "browser.layout": "agent",
+  "browser.snapshot": "agent",
+  "browser.picture": "agent",
+  "browser.captcha.detect": "agent",
+  "browser.captcha.apply": "agent",
   // Root answers it, and refuses it (and every op with `profile`) in system mode until profiles have their own users.
   "browser.profile.delete": "machine",
   // Root's: a stream's data socket needs the machine token, which no worker holds, and a desktop's password file
@@ -179,6 +274,9 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "desktop.session.stop": "machine",
   "desktop.session.status": "machine",
   "stream.open": "machine",
+  // Root's, like `stream.open`: a group's terminals live in the process that opened them (ADR 0215 §4).
+  "terminal.list": "machine",
+  "terminal.end": "machine",
   // The live view's data socket is the process's that holds the server connection (only it has the token).
   "browser.view.open": "machine",
   // The helper runs as the agent's own user, in its worker; the worker asks the supervisor for the desktop.
@@ -187,6 +285,8 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "desktop.capture": "agent",
   "desktop.apps": "agent",
   "desktop.text": "agent",
+  // Never in system mode (`hello.apps`): a worker has no `apps` and refuses it.
+  "apps.run": "agent",
   // ADR 0144: the key lives in the process that opens the values (the agent's worker), so root never holds one.
   "vault.key": "agent",
   // The password is made and sealed where the Vault's values open: root relays only the box.
@@ -207,20 +307,60 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "phone.pair.cancel": "machine",
   // The computer's own pause lives in its config, root's.
   "pause.set": "machine",
+  // So is its task limit; root tells each worker (`stateChanged`).
+  "limits.set": "machine",
   "phone.look": "machine",
   // The Mac's own pick of iPhones on its Wi-Fi, kept beside its phones' locks.
   "phone.wifi": "machine",
   // Root takes each hold in the agent's slice (`holds.ts`), and checks its program is the agent's.
   "keep.start": "machine",
   "keep.end": "machine",
+  // The person's own session: macOS's password window opens on their screen (a system-mode runner answers unsupported).
+  "xcode.fix": "machine",
+  "xcode.open": "machine",
+  // The process that sees the phones runs their helpers.
+  "phone.repair": "machine",
+  "phone.power": "machine",
+  // Looking for the coding CLIs only reads the computer's PATH, so root answers it in system mode too.
+  "clis.check": "machine",
+  // Installed as the runner's own user. Root answers unsupported: the agents' users get their CLIs from the
+  // computer's setup, never from an install run as root.
+  "cli.install": "machine",
+  // The runner's own copies (ADR 0228 §6) live with the runner; a system-mode root has none and says so.
+  "cli.fetch": "machine",
+  // Reads the runner's own log and state: root's.
+  "report.collect": "machine",
+  // Root's: its data socket needs the machine token, and the connection is the computer's, not an agent's.
+  "egress.dial": "machine",
+  // Root's: its loopback proxy is the computer's, and root hands its agents the proxy settings.
+  "egress.proxy": "machine",
+  // Root's: the proxy's user and password stay in root's memory, and root hands its agents the loopback address.
+  "proxy.set": "machine",
+  // Root's: the guard's policy file and the loopback proxy are the computer's.
+  "egress.only": "machine",
 };
 
 type AccessRequestOp = Extract<MachineRequest, { op: "access.request" }>;
 type AccessReduceOp = Extract<MachineRequest, { op: "access.reduce" }>;
+type AccessAllowOp = Extract<MachineRequest, { op: "access.allow" }>;
+type AccessPickOp = Extract<MachineRequest, { op: "access.pick" }>;
 
 export interface HandlerContext {
   /** Real path of the workspace folder. */
   workspaceReal: string;
+  /** Tests: the system a failed command's output is read for refusals (`permissionOfOutput`). */
+  platform?: string;
+  /**
+   * The agentes.chat app runs this runner and asks the person for an OS permission a command was refused; from a
+   * terminal nothing would ask, so a refusal stays the command's own output.
+   */
+  appAsks?: boolean;
+  /**
+   * Whether macOS's Screen Recording is on for the app (null: unread), and while it is off a folder put first on a
+   * command's PATH, whose `screencapture` refuses at once (`screenShimDir`), so the app's own dialog asks before
+   * macOS's prompt does.
+   */
+  screen?: () => Promise<{ on: boolean | null; shim?: string }>;
   /** `false`: commands off (`--no-exec`, or `access.tools.commands` off). */
   exec: boolean;
   /** The machine token (authenticates `push` uploads). */
@@ -230,6 +370,8 @@ export interface HandlerContext {
   fetch?: FetchLike;
   /** Where each agent's secrets live (ADR 0027); without it the machine keeps none. */
   secretsDir?: string;
+  /** The private runner home on a personally paired computer. Never available in a worker. */
+  maestri?: MaestriHome;
   /** Background tasks (protocol 4); without it the runner refuses `task.*`. */
   tasks?: TaskManager;
   /**
@@ -252,7 +394,8 @@ export interface HandlerContext {
   /**
    * A brain turn found no room: closes one idle warm CLI on this computer (any agent's in system mode), least
    * recently used first, `spare` (the waiting turn's own session, `brainKey`) last, never one mid-turn or
-   * holding the agent's work; false when none could close.
+   * holding the agent's work; with none left, an agent's browser idle for `BROWSER_RECLAIM_IDLE_MS`; false when
+   * nothing could close.
    */
   reclaimBrains?: (spare: string) => Promise<boolean>;
   /** Whether the session `spare` (`brainKey`) has an open CLI: a turn on it takes no new process's memory. */
@@ -281,6 +424,8 @@ export interface HandlerContext {
   paused?: () => boolean;
   /** `REMOTE_PAUSE_PROTOCOL`: pause (`until` null: until resumed) or resume as asked from the apps; absent: refused. */
   setPause?: (paused: boolean, until: string | null, by: string) => RunnerPause;
+  /** `TASK_LIMIT_PROTOCOL`: the background tasks it runs at once, stored in its config; answers the limit kept. */
+  setTaskLimit?: (patch: { maxTasks?: number; pushHarder?: boolean }) => MachineReplies["limits.set"];
   /** System mode: this process is root and answers only the `machine` ops of `OP_ROUTES` itself. */
   systemMode?: () => boolean;
   /** System mode: runs an `agent` op in its agent's worker; without it those ops are refused. */
@@ -298,6 +443,10 @@ export interface HandlerContext {
   accessOps?: {
     request(agent: AgentScope, req: AccessRequestOp): Promise<MachineReplies["access.request"]>;
     reduce(req: AccessReduceOp): Promise<MachineReplies["access.reduce"]>;
+    /** `ACCESS_ALLOW_PROTOCOL`: the owner turned a tool on from the apps; absent: refused. */
+    allow?(req: AccessAllowOp): Promise<MachineReplies["access.allow"]>;
+    /** `FOLDER_PICK_PROTOCOL`: someone asks from the apps for a folder, picked here in the app; absent: refused. */
+    pick?(req: AccessPickOp): Promise<MachineReplies["access.pick"]>;
   };
   /** Set per request (protocol 10): the folders allowed for the request's agent, as real paths. */
   grants?: string[];
@@ -319,8 +468,12 @@ export interface HandlerContext {
   browserViews?: BrowserViews;
   /** Protocol 21: the agents' use of their own desktops (ADR 0062); without it the runner refuses `desktop.look`… */
   desktopUse?: DesktopManager;
+  /** `PERSON_APPS_PROTOCOL`: the person's apps through `agent-desktop` (ADR 0258); without it `apps.run` is refused. */
+  apps?: AppControl;
   /** A person takes control of the agent's desktop: what the agent's pointer and keys are doing stops. */
   desktopTaken?: (agentId: string) => void;
+  /** `DESKTOP_STARTING_PROTOCOL`: tells the server a stream's open starts the desktop first (`stream.starting`). */
+  streamStarting?: (streamId: string) => void;
   /** The phones this computer reaches (`PHONES_PROTOCOL`); without it every phone op answers `phone_missing`. */
   phones?: PhoneManager;
   /** `KEEP_RUNNING_PROTOCOL` (system mode under systemd): the agents' holds; without it `keep.*` is `unsupported`. */
@@ -328,6 +481,27 @@ export interface HandlerContext {
     start(agent: AgentScope, req: Extract<MachineRequest, { op: "keep.start" }>): Promise<MachineReplies["keep.start"]>;
     end(req: Extract<MachineRequest, { op: "keep.end" }>): Promise<MachineReplies["keep.end"]>;
   };
+  /** `XCODE_FIX_PROTOCOL`: fixing this Mac's own Xcode; without it the op answers `unsupported`. */
+  xcodeFix?: (req: Extract<MachineRequest, { op: "xcode.fix" }>) => MachineReplies["xcode.fix"];
+  /** `CLI_INSTALL_PROTOCOL`: the coding CLIs looked up now, and installed from the apps. */
+  clisCheck?: () => Promise<MachineReplies["clis.check"]>;
+  cliInstall?: (req: Extract<MachineRequest, { op: "cli.install" }>) => MachineReplies["cli.install"];
+  /** `CLI_COPIES_PROTOCOL`: the apps' "Try again" on a CLI's fetch. */
+  cliFetch?: (cli: Extract<MachineRequest, { op: "cli.fetch" }>["cli"]) => MachineReplies["cli.fetch"];
+  /** `CLI_COPIES_PROTOCOL`: a brain's CLI ready before its turn (the runner's own copy fetched if it must be). */
+  cliEnsure?: (kind: Extract<MachineRequest, { op: "brain.turn" }>["kind"]) => Promise<void>;
+  /** `IPHONE_DEV_MODE_PROTOCOL`: opening Xcode on this Mac; without it the op answers `opened: false`. */
+  xcodeOpen?: () => Promise<MachineReplies["xcode.open"]>;
+  /** `PROBLEM_REPORT_PROTOCOL`: what a problem report adds from this computer. */
+  reportParts?: () => MachineReplies["report.collect"];
+  /** `EGRESS_SHARE_PROTOCOL`: this computer's internet lent to its workspace's own computer (ADR 0237). */
+  egressShare?: EgressShare;
+  /** `EGRESS_PROXY_PROTOCOL`: this computer borrows a person's internet now, or no longer (ADR 0237). */
+  egressProxy?: (on: boolean) => Promise<boolean>;
+  /** `CUSTOM_PROXY_PROTOCOL`: the proxy the workspace chose for its agents now, or none (ADR 0262). */
+  chooseProxy?: (url: string | null) => Promise<boolean>;
+  /** `EGRESS_ONLY_PROTOCOL`: the workspace uses only the lending computer's internet now, or no longer. */
+  egressOnly?: (on: boolean) => Promise<boolean>;
 }
 
 export interface RequestScope {
@@ -357,6 +531,7 @@ const TOOL_LABEL: Record<keyof RunnerTools, string> = {
   opencode: "OpenCode",
   grok: "Grok Build",
   antigravity: "Antigravity CLI",
+  devin: "Devin CLI",
   commands: "Commands",
   browser: "Browser",
   desktop: "The desktop",
@@ -376,7 +551,8 @@ function requireTool(ctx: HandlerContext, tool: keyof RunnerTools) {
       "Commands are turned off on this computer (the runner was paired with --no-exec)",
     );
   }
-  const how = `its owner can turn it on in the agentes app (Preferences > Tools) or with agentes-runner tools enable ${tool}`;
+  // The apps match "<Tool> is turned off" (`browserOffMessage`) to offer the one-click switch: keep those words.
+  const how = "its owner can turn it on from agentes.chat";
   if (tool === "commands") throw new RunnerError("exec_disabled", `Commands are turned off on this computer (${how})`);
   throw new RunnerError("not_allowed", `${TOOL_LABEL[tool]} is turned off on this computer (${how})`);
 }
@@ -397,6 +573,11 @@ const resolveToRead = (ctx: HandlerContext, input: string) =>
     ctx.ownHome ? { path: ctx.ownHome, reads: toolOn(ctx, "commands") } : undefined,
   );
 
+// Only a single local Orca invocation with literal arguments may receive message data.
+// Never pipe a request into an interpreter, a command chain or a different executable.
+const orcaMessage =
+  /^'orchestration' '(?:worker-start|reply|send)'(?: '[\w.:-]+')+ '--(?:spec|body)-file' '-' --environment local --json$/;
+
 async function doExec(
   ctx: HandlerContext,
   req: Extract<MachineRequest, { op: "exec" }>,
@@ -405,6 +586,18 @@ async function doExec(
 ) {
   requireTool(ctx, "commands");
   const command = requireString(req.command, "command");
+  if (req.orcaInput !== undefined) {
+    const exe = process.platform === "linux" ? "orca-ide " : process.platform === "darwin" ? "orca " : undefined;
+    if (
+      !exe ||
+      !command.startsWith(exe) ||
+      !orcaMessage.test(command.slice(exe.length)) ||
+      typeof req.orcaInput !== "string" ||
+      req.orcaInput.length > 16_000 ||
+      req.orcaInput.includes("\0")
+    )
+      throw new RunnerError("bad_request", "Invalid Orca message");
+  }
   let cwd = ctx.workspaceReal;
   if (typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolvePath(ctx, req.cwd);
@@ -436,16 +629,35 @@ async function doExec(
     env = { ...(env ?? {}), ...Object.fromEntries(keys.map((k) => [k.name, k.value])) };
     redact = await agentSecrets(ctx.secretsDir, req.agent);
   }
+  const screen = ctx.appAsks ? await ctx.screen?.().catch(() => undefined) : undefined;
+  if (screen?.shim) {
+    env = { ...(env ?? {}), PATH: `${screen.shim}${path.delimiter}${env?.PATH ?? process.env.PATH ?? ""}` };
+  }
   const result = await runCommand({
     command,
+    stdin: req.orcaInput === undefined ? undefined : `${req.orcaInput}\n`,
     cwd,
     timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
+    maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
     signal: scope.signal,
     onOutput: req.stream === true ? scope.output : undefined,
     ...(env ? { env } : {}),
     ...(redact ? { redact: redact.redact, redactHold: redact.hold } : {}),
+    ...(sealed ? { endGroup: true } : {}),
   });
-  return merge ? { ...result, merge } : result;
+  const output = `${result.stderr}\n${result.stdout}`;
+  // A script may go on after a refused screenshot and end well: that refusal still asks.
+  const refused = !ctx.appAsks
+    ? null
+    : result.exitCode !== 0
+      ? permissionOfOutput(output, ctx.platform)
+      : screenRefused(output) && (ctx.platform ?? process.platform) === "darwin"
+        ? "screen"
+        : null;
+  // Screen Recording already on: the capture failed for another reason, and a wait would end at once and wake the
+  // agent to retry the same failure.
+  const permission = refused === "screen" && screen?.on === true ? null : refused;
+  return { ...result, ...(merge ? { merge } : {}), ...(permission ? { permission } : {}) };
 }
 
 /**
@@ -454,11 +666,35 @@ async function doExec(
  */
 async function refuseSecretFile(ctx: HandlerContext, secrets: Secrets, requested: string) {
   const target = await resolveToRead(ctx, requested);
+  if (target.exists) refuseSecretName(ctx, target, requested);
   if (inBrowserProfile(target.abs)) {
     throw new RunnerError("bad_request", `${requested} holds your browser's logins. It stays on this computer.`);
   }
   if (secrets && (await holdsSecretFile(ctx.workspaceReal, secrets.files, target.abs))) {
     throw new RunnerError("bad_request", `${requested} holds a secret. It stays on this computer.`);
+  }
+}
+
+/**
+ * A path the file tools keep closed (`closedToRead`: named like a key, a token or an env file, a repository's `.git`,
+ * an account's folder) inside the folder it was found in, as asked or through its links: left out in every folder, as
+ * run_code's commands and Claude Code's own Read refuse it, not only in the agent's home (`hiddenIn`).
+ */
+function refuseSecretName(ctx: HandlerContext, target: Resolved, requested: string) {
+  const root = target.root ?? ctx.workspaceReal;
+  const inRoot = (abs: string) => path.relative(root, abs).split(path.sep).join("/");
+  const typed = requested.trim();
+  const tilde = /^~([/\\]|$)/.test(typed);
+  const asked = !(tilde || isAbsoluteRequest(requested))
+    ? typed.replace(/\\/g, "/")
+    : isInside(root, path.resolve(typed))
+      ? inRoot(path.resolve(typed))
+      : path.basename(typed);
+  if (closedToRead(inRoot(target.abs)) || closedToRead(asked)) {
+    throw new RunnerError(
+      "bad_request",
+      `${requested} is where keys, tokens or sign-ins are kept (a key's or an env file's name, a repository's .git, an account's folder), so the file tools leave it out. It stays on this computer.`,
+    );
   }
 }
 
@@ -469,16 +705,27 @@ async function doRead(
 ): Promise<MachineReplies["read"]> {
   const target = await resolveToRead(ctx, requireString(req.path, "path"));
   if (!target.exists) return { base64: null, size: 0 };
-  const st = await stat(target.abs);
-  if (st.isDirectory()) throw new RunnerError("bad_request", `${req.path} is a folder`);
-  if (!st.isFile()) throw new RunnerError("bad_request", `${req.path} is not a regular file`);
-  const limit = Math.min(
-    clampInt(req.maxBytes, 0, MAX_INLINE_FILE_BYTES, MAX_INLINE_FILE_BYTES),
-    MAX_INLINE_FILE_BYTES,
-  );
-  if (st.size > limit) throw new RunnerError("too_large", `The file has ${st.size} bytes (max ${limit})`);
-  const data = await readFile(target.abs);
-  if (data.byteLength > limit) throw new RunnerError("too_large", `The file is larger than ${limit} bytes`);
+  // Checked again right before reading: a part of the path swapped for a link since it was resolved is refused.
+  const file = await openReal(target.abs).catch((err: unknown) => {
+    // Windows opens no folder to read.
+    if (errnoCode(err) === "EISDIR") throw new RunnerError("bad_request", `${req.path} is a folder`);
+    throw err;
+  });
+  let data: Buffer;
+  try {
+    const st = await file.stat();
+    if (st.isDirectory()) throw new RunnerError("bad_request", `${req.path} is a folder`);
+    if (!st.isFile()) throw new RunnerError("bad_request", `${req.path} is not a regular file`);
+    const limit = Math.min(
+      clampInt(req.maxBytes, 0, MAX_INLINE_FILE_BYTES, MAX_INLINE_FILE_BYTES),
+      MAX_INLINE_FILE_BYTES,
+    );
+    if (st.size > limit) throw new RunnerError("too_large", `The file has ${st.size} bytes (max ${limit})`);
+    data = await file.readFile();
+    if (data.byteLength > limit) throw new RunnerError("too_large", `The file is larger than ${limit} bytes`);
+  } finally {
+    await file.close();
+  }
   // A file a command wrote a value into (`env > dump.txt`) goes back to the model like command output: redacted.
   if (secrets) {
     const text = data.toString("utf8");
@@ -529,8 +776,10 @@ async function doList(
   ctx: HandlerContext,
   req: Extract<MachineRequest, { op: "list" }>,
 ): Promise<MachineReplies["list"]> {
-  const target = await resolveToRead(ctx, typeof req.path === "string" ? req.path : "");
+  const requested = typeof req.path === "string" ? req.path : "";
+  const target = await resolveToRead(ctx, requested);
   if (!target.exists) return { entries: [] };
+  refuseSecretName(ctx, target, requested);
   const root = target.root ?? ctx.workspaceReal;
   const st = await stat(target.abs);
   if (!st.isDirectory()) return { entries: [{ path: target.rel, isDir: false, size: st.size }] };
@@ -575,6 +824,42 @@ async function doList(
   return { entries };
 }
 
+async function doSearch(
+  ctx: HandlerContext,
+  req: Extract<MachineRequest, { op: "search" }>,
+  secrets: Secrets,
+): Promise<MachineReplies["search"]> {
+  const pattern = requireString(req.pattern, "pattern");
+  const requested = typeof req.path === "string" ? req.path : "";
+  const target = await resolveToRead(ctx, requested);
+  if (!target.exists) throw new RunnerError("not_found", `${requested || "Your folder"} doesn't exist`);
+  refuseSecretName(ctx, target, requested);
+  if (hiddenPart(path.relative(target.root ?? ctx.workspaceReal, target.abs))) {
+    throw new RunnerError(
+      "bad_request",
+      `${requested} is hidden, and search_files leaves hidden files and folders out. Read a file there with read_file.`,
+    );
+  }
+  // Files that hold the agent's saved secrets, found once: the walk leaves them out.
+  const held = new Set<string>();
+  for (const file of secrets?.files ?? []) {
+    const found = await resolveInWorkspace(ctx.workspaceReal, file).catch(() => null);
+    if (found?.exists) held.add(found.abs);
+  }
+  return searchFiles({
+    root: target.root ?? ctx.workspaceReal,
+    start: target,
+    pattern,
+    regex: req.regex === true,
+    ...(typeof req.glob === "string" ? { glob: req.glob } : {}),
+    caseInsensitive: req.caseInsensitive === true,
+    maxResults: clampInt(req.maxResults, 1, SEARCH_LIMITS.maxResults, SEARCH_LIMITS.maxResults),
+    contextLines: clampInt(req.contextLines, 0, SEARCH_LIMITS.contextLines, 0),
+    skip: (abs) => inBrowserProfile(abs) || held.has(abs),
+    ...(secrets ? { redact: secrets.redact } : {}),
+  });
+}
+
 export const PAUSED = "The owner paused this computer. Nothing new starts here until it's resumed.";
 
 /** Protocol 18: a stream that is new work (control of a desktop, a terminal); watching one that runs isn't. */
@@ -593,8 +878,26 @@ export async function handleRequest(ctx: HandlerContext, req: MachineRequest, sc
   try {
     return await routeRequest(ctx, req, scope);
   } catch (err) {
-    throw await scrubbed(ctx, req, err);
+    throw await scrubbed(ctx, req, withFolderHint(ctx, req, err));
   }
+}
+
+/**
+ * A path refused for an agent inside a folder the person allowed for other agents (or none yet): says so, since the
+ * person sees that folder listed as allowed and would otherwise not know what is left to do.
+ */
+function withFolderHint(ctx: HandlerContext, req: MachineRequest, err: unknown): unknown {
+  const asked = (req as { path?: unknown }).path;
+  const agentId = req.agent?.id;
+  if (!(err instanceof RunnerError) || err.code !== "not_allowed" || !ctx.access || typeof agentId !== "string")
+    return err;
+  if (!isAbsoluteRequest(asked)) return err;
+  const folder = allowedForOthers(ctx.access(), agentId, expandHome(asked.trim()));
+  if (!folder) return err;
+  return new RunnerError(
+    "not_allowed",
+    `${err.message.replace(/\.$/, "")}. ${folder} is allowed on this computer, but not for you yet: the person at it ticks you under that folder's Agents, in the agentes.chat app there (Preferences › Folders).`,
+  );
 }
 
 /** The error with every secret value of the request's agent (and of its browser profile's session) redacted. */
@@ -611,11 +914,35 @@ async function scrubbed(ctx: HandlerContext, req: MachineRequest, err: unknown):
 async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: RequestScope): Promise<unknown> {
   // Protocol 9: paused by the owner. What already runs finishes; status, output and cancel still answer.
   if ((NEW_WORK_OPS.has(req.op) || workStream(req)) && ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+  if (req.op === "maestri") {
+    if (!ctx.maestri || ctx.systemMode?.() || req.profile)
+      return { ok: false, reason: "unsupported" } satisfies MachineReplies["maestri"];
+    if (maestriStartsWork(req.action) && ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+    if (req.action?.kind !== "forget") requireTool(ctx, "commands");
+    return handleMaestri(ctx.maestri, req, scope.signal);
+  }
   if (req.op === "pause.set") {
     if (!ctx.setPause) throw new RunnerError("unsupported", "This runner can't be paused from the apps.");
     const by = requireString(req.by, "by");
     const until = req.paused && typeof req.until === "string" ? req.until : null;
     return { paused: ctx.setPause(req.paused === true, until, by) } satisfies MachineReplies["pause.set"];
+  }
+  if (req.op === "limits.set") {
+    if (!ctx.setTaskLimit)
+      throw new RunnerError("unsupported", "This runner's task limit can't be changed from the apps.");
+    if (req.maxTasks !== undefined && !inRange(req.maxTasks, TASK_LIMIT_BOUNDS)) {
+      throw new RunnerError("bad_request", `maxTasks must be a whole number from ${TASK_LIMIT_BOUNDS.join(" to ")}`);
+    }
+    if (req.pushHarder !== undefined && typeof req.pushHarder !== "boolean") {
+      throw new RunnerError("bad_request", "pushHarder must be true or false");
+    }
+    if (req.maxTasks === undefined && req.pushHarder === undefined) {
+      throw new RunnerError("bad_request", "Nothing to change: send maxTasks or pushHarder");
+    }
+    return ctx.setTaskLimit({
+      ...(req.maxTasks !== undefined ? { maxTasks: req.maxTasks } : {}),
+      ...(req.pushHarder !== undefined ? { pushHarder: req.pushHarder } : {}),
+    });
   }
   // Protocol 49: an agent's (or a profile's) live view socket, this process's in every mode (ADR 0040 §7.1).
   if (req.op === "browser.view.open") return openBrowserView(ctx, req);
@@ -637,6 +964,10 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     }
     if (hosted?.onSharedLogin(req) && req.agent) {
       const { agent } = req;
+      if (req.op === "brain.warm") {
+        requireTool(ctx, "claude");
+        return hosted.prewarm(req, agent, scope);
+      }
       if (req.op === "brain.route") {
         requireTool(ctx, "claude");
         return hosted.route(req, agent, scope);
@@ -648,6 +979,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
           agent,
           () => workers.run(req, scope),
           (final) => signedOut(ctx, req, final),
+          scope.signal,
         );
       }
     }
@@ -656,7 +988,14 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     if (req.op === "brain.turn") signedOut(ctx, req, (out as Partial<MachineReplies["brain.turn"]> | null)?.final);
     return out;
   }
-  if (req.op === "access.request" || req.op === "access.reduce") return handleAccess(ctx, req);
+  if (
+    req.op === "access.request" ||
+    req.op === "access.reduce" ||
+    req.op === "access.allow" ||
+    req.op === "access.pick"
+  ) {
+    return handleAccess(ctx, req);
+  }
   if (req.op === "keep.start" || req.op === "keep.end") {
     if (!ctx.keep) throw new RunnerError("unsupported", KEEP_UNSUPPORTED);
     if (req.op === "keep.end") return ctx.keep.end(req);
@@ -671,6 +1010,24 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     return handleDesktop(ctx, req);
   }
   if (req.op === "stream.open") return handleStream(ctx, req, scope);
+  if (req.op === "terminal.list" || req.op === "terminal.end") return handleTerminalGroup(ctx, req);
+  if (req.op === "egress.dial") {
+    const { egressShare, streams } = ctx;
+    if (!egressShare || !streams) throw new RunnerError("bad_request", "This runner lends no connection");
+    return egressShare.dial(req, (streamId) => streams.dial(streamId, "egress", scope.signal));
+  }
+  if (req.op === "proxy.set") {
+    if (!ctx.chooseProxy) throw new RunnerError("bad_request", "This runner takes no proxy");
+    return { on: await ctx.chooseProxy(typeof req.url === "string" ? req.url : null) };
+  }
+  if (req.op === "egress.proxy") {
+    if (!ctx.egressProxy) throw new RunnerError("bad_request", "This runner borrows no connection");
+    return { on: await ctx.egressProxy(req.on === true) };
+  }
+  if (req.op === "egress.only") {
+    if (!ctx.egressOnly) throw new RunnerError("bad_request", "This runner borrows no connection");
+    return { on: await ctx.egressOnly(req.on === true) };
+  }
   if (req.op === "secret" && ctx.systemMode?.()) {
     if (!ctx.workers?.secret) throw new RunnerError("not_allowed", "The root secret broker is unavailable");
     return ctx.workers.secret(req, scope);
@@ -695,9 +1052,41 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     if (!ctx.phones) throw new RunnerError("phone_missing", "This computer doesn't reach phones.");
     return ctx.phones.pair(req);
   }
-  if (req.op === "phone.look") return { looking: ctx.phones?.look() ?? false } satisfies MachineReplies["phone.look"];
+  if (req.op === "phone.look")
+    return { looking: (await ctx.phones?.look()) ?? false } satisfies MachineReplies["phone.look"];
+  if (req.op === "xcode.open") return (await ctx.xcodeOpen?.()) ?? { opened: false };
+  if (req.op === "phone.repair") {
+    if (!ctx.phones) throw new RunnerError("phone_missing", "This computer doesn't reach phones.");
+    return ctx.phones.repair(req);
+  }
+  if (req.op === "phone.power") {
+    if (!ctx.phones) throw new RunnerError("phone_missing", "This computer doesn't reach phones.");
+    return ctx.phones.power(req);
+  }
   if (req.op === "phone.wifi")
     return ctx.phones ? ctx.phones.wifi(req) : ({ available: [] } satisfies MachineReplies["phone.wifi"]);
+  if (req.op === "xcode.fix") {
+    return (
+      ctx.xcodeFix?.(req) ?? {
+        fix: { kind: req.kind === "update" ? "update" : "select", state: "unsupported", step: 0 },
+      }
+    );
+  }
+  if (req.op === "report.collect") {
+    if (!ctx.reportParts) throw new RunnerError("bad_request", "This runner doesn't add to problem reports");
+    return ctx.reportParts();
+  }
+  if (req.op === "clis.check") {
+    if (!ctx.clisCheck) throw new RunnerError("bad_request", "This runner doesn't look up its programs on request");
+    return ctx.clisCheck();
+  }
+  if (req.op === "cli.fetch") {
+    if (!ctx.cliFetch) return { fetch: null };
+    return ctx.cliFetch(req.cli);
+  }
+  if (req.op === "cli.install") {
+    return ctx.cliInstall?.(req) ?? { install: req.tool ? { tool: req.tool, state: "unsupported" } : null };
+  }
   if (isPhoneOp(req)) return handlePhone(ctx, req, scope);
   // Each agent works in its own folder: that folder is its workspace.
   if (req.agent) ctx = { ...ctx, workspaceReal: await agentWorkspace(ctx.workspaceReal, req.agent) };
@@ -710,6 +1099,11 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     req.op === "browser.batch" ||
     req.op === "browser.capture" ||
     req.op === "browser.warm" ||
+    req.op === "browser.layout" ||
+    req.op === "browser.snapshot" ||
+    req.op === "browser.picture" ||
+    req.op === "browser.captcha.detect" ||
+    req.op === "browser.captcha.apply" ||
     req.op === "browser.stop" ||
     req.op === "browser.stream.start" ||
     req.op === "browser.stream.stop" ||
@@ -726,10 +1120,29 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
   ) {
     return handleDesktopUse(ctx, req);
   }
+  if (req.op === "apps.run") {
+    if (!ctx.apps) throw new RunnerError("unsupported", "Agents can't use the person's apps on this computer");
+    if (!req.agent) throw new RunnerError("bad_request", "Using apps belongs to an agent");
+    return ctx.apps.run(req.agent, req, scope.signal);
+  }
   const secrets = await agentSecrets(ctx.secretsDir, req.agent);
   switch (req.op) {
     case "brain.turn":
       return doBrainTurn(ctx, req, scope, secrets);
+    case "brain.warm": {
+      if (req.kind !== "claude_code" || !ctx.brains || !req.agent) return { open: false, started: false };
+      requireTool(ctx, "claude");
+      const chat = req.permissions?.mode === "chat";
+      const shell = !chat && req.permissions?.mode !== "files";
+      return ctx.brains.prewarm(req, {
+        agent: req.agent,
+        folder: ctx.workspaceReal,
+        secrets: secrets && shell ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
+        emit: () => {},
+        ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
+        ...(ctx.grant ? { grant: ctx.grant } : {}),
+      });
+    }
     case "brain.route":
       // Never the agent's secrets: the route reads other people's messages.
       requireTool(ctx, req.kind === "codex" ? "codex" : "claude");
@@ -751,6 +1164,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
         {
           folder: ctx.workspaceReal,
           gitDir: ctx.gitDir,
+          ...(ctx.server ? { server: ctx.server } : {}),
           agent: req.agent,
           signal: scope.signal,
           ...(req.stream === true ? { output: scope.output } : {}),
@@ -762,12 +1176,13 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
         req,
       );
     case "mission.worktree":
-      // The runner's own git in the agent's folder (like `git.sync`). Making a folder is new work; removing one isn't.
+      // The runner's own git in the agent's folder (like `git.sync`). Making a folder is new work; removing one isn't,
+      // nor is keeping what wasn't committed there first (`save`, ADR 0215 §17, by the agent where git names no one).
       if (!req.agent) throw new RunnerError("bad_request", "A mission's folder belongs to an agent");
       if (req.action === "ensure" && ctx.paused?.()) {
         throw new RunnerError("paused", PAUSED);
       }
-      return missionWorktree(ctx.workspaceReal, req);
+      return missionWorktree(ctx.workspaceReal, req, req.agent);
     case "exec":
       return doExec(ctx, req, scope, secrets);
     case "read":
@@ -777,6 +1192,8 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
       return doWrite(ctx, req);
     case "list":
       return doList(ctx, req);
+    case "search":
+      return doSearch(ctx, req, secrets);
     case "push":
       await refuseSecretFile(ctx, secrets, requireString(req.path, "path"));
       return pushPath({
@@ -887,6 +1304,9 @@ function handleDesktopUse(
   }
 }
 
+/** The longest folder a terminal is asked to start in (`TERMINAL_CWD_PROTOCOL`): a worktree's is a few dozen. */
+const TERMINAL_CWD_MAX = 1024;
+
 /**
  * Protocol 18: one viewer of the agent's desktop or one terminal as the agent
  * (ADR 0058 §11), each behind its machine switch; answered once its data
@@ -905,7 +1325,7 @@ async function handleStream(
   // A phone's screen (bring your own devices) is no agent's: it goes with the phone, commands on or off.
   if (req.kind === "phone") {
     if (!ctx.phones) throw new RunnerError("phone_missing", "This computer doesn't reach phones.");
-    await ctx.phones.view(req.phone, req.mode, dial);
+    await ctx.phones.view(req.phone, req.mode, dial, { start: req.start === true });
     return { opened: true };
   }
   if (!agent) throw new RunnerError("bad_request", "A stream needs an agent");
@@ -916,6 +1336,7 @@ async function handleStream(
     // One that isn't running starts when the server says so, and stays on; never on a paused computer.
     if (req.start === true && !ctx.desktops.status(agent).running) {
       if (ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+      ctx.streamStarting?.(streamId);
       await ctx.desktops.ensure(agent);
     }
     if (req.mode === "control") ctx.desktopTaken?.(agent.id);
@@ -931,11 +1352,41 @@ async function handleStream(
     if (!ctx.terminals) throw new RunnerError("terminal_unavailable", "This runner opens no terminals");
     if (!isTerminalSize(req.cols, req.rows))
       throw new RunnerError("bad_request", "The terminal's size is out of bounds");
-    await ctx.terminals.open(agent, { cols: req.cols, rows: req.rows }, dial);
+    // A code session's terminal (ADR 0215): a folder inside the agent's own, checked where the shell starts.
+    if (req.cwd !== undefined && (typeof req.cwd !== "string" || req.cwd.length > TERMINAL_CWD_MAX))
+      throw new RunnerError("bad_request", "The terminal's folder must be a path inside the agent's folder");
+    if (req.keep !== undefined && !isTerminalKeep(req.keep))
+      throw new RunnerError("bad_request", "The terminal's name isn't one");
+    // The terminals it counts among (ADR 0215 §4): the agent's own folder's or a code session's.
+    if (req.group !== undefined && !isTerminalGroup(req.group))
+      throw new RunnerError("bad_request", "The terminal's group isn't one");
+    await ctx.terminals.open(agent, { cols: req.cols, rows: req.rows }, dial, req.cwd, req.keep, req.group);
   } else {
     throw new RunnerError("bad_request", "A stream shows a desktop, a terminal or a phone");
   }
   return { opened: true };
+}
+
+/**
+ * `TERMINAL_GROUP_PROTOCOL` (ADR 0215 §4): an agent's terminals in a group, listed, or one of them ended, in the
+ * process whose `stream.open` opened them. With the machine's terminal switch off the list is empty (the switch
+ * closed them all); ending one always goes, as stopping does.
+ */
+function handleTerminalGroup(
+  ctx: HandlerContext,
+  req: Extract<MachineRequest, { op: "terminal.list" | "terminal.end" }>,
+): MachineReplies["terminal.list"] | MachineReplies["terminal.end"] {
+  const terminals = ctx.terminals;
+  if (!terminals) throw new RunnerError("terminal_unavailable", "This runner opens no terminals");
+  const agentId = req.agent?.id;
+  if (typeof agentId !== "string" || !agentId) throw new RunnerError("bad_request", "A terminal belongs to an agent");
+  if (!isTerminalGroup(req.group)) throw new RunnerError("bad_request", "The terminals' group isn't one");
+  if (req.op === "terminal.list") {
+    const listed = terminals.list(agentId, req.group);
+    return toolOn(ctx, "terminal") ? listed : { ...listed, terminals: [], computer: { ...listed.computer, open: 0 } };
+  }
+  if (!isTerminalId(req.terminalId)) throw new RunnerError("bad_request", "The terminal's id isn't one");
+  return terminals.end(agentId, req.group, req.terminalId);
 }
 
 /** Protocol 18: the agent's Chrome goes on its desktop only while the machine's desktop switch is on too. */
@@ -943,7 +1394,9 @@ const onDesktop = (ctx: HandlerContext, req: { desktop?: unknown }) => req.deskt
 
 /**
  * Protocol 12: the agent's browser (ADR 0040); `browser.batch` and
- * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27.
+ * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27,
+ * `browser.layout` and `browser.snapshot` from 106 (ADR 0276), `browser.picture` from 107 (ADR 0040 §22), and
+ * `browser.captcha.detect` / `browser.captcha.apply` from 114. CAPTCHA responses contain no solution text.
  * Needs the machine's browser switch on; stopping (the browser, its live view)
  * always goes, so Stop works even after the switch went off.
  */
@@ -957,6 +1410,11 @@ async function handleBrowser(
         | "browser.batch"
         | "browser.capture"
         | "browser.warm"
+        | "browser.layout"
+        | "browser.snapshot"
+        | "browser.picture"
+        | "browser.captcha.detect"
+        | "browser.captcha.apply"
         | "browser.stop"
         | "browser.stream.start"
         | "browser.stream.stop"
@@ -997,6 +1455,27 @@ async function handleBrowser(
     case "browser.warm":
       requireTool(ctx, "browser");
       return browser.warm(req.agent, ctx.workspaceReal, onDesktop(ctx, req));
+    case "browser.layout":
+      requireTool(ctx, "browser");
+      // The markup is the server's and the page reaches no network: nothing of the agent's to redact.
+      return browser.layout(req.agent, ctx.workspaceReal, req.request, onDesktop(ctx, req), scope.signal);
+    case "browser.snapshot":
+      requireTool(ctx, "browser");
+      // The tab's markup and address, redacted like any answer (ADR 0144).
+      return redacted(
+        ctx,
+        req.agent,
+        await browser.snapshot(req.agent, ctx.workspaceReal, req.allowedDomains, scope.signal),
+      );
+    case "browser.picture":
+      requireTool(ctx, "browser");
+      return { picture: await browser.picture(req.agent, req.allowedDomains, scope.signal) };
+    case "browser.captcha.detect":
+      requireTool(ctx, "browser");
+      return browser.captchaDetect(req.agent, req.allowedDomains, scope.signal, req.show === true);
+    case "browser.captcha.apply":
+      requireTool(ctx, "browser");
+      return browser.captchaApply(req.agent, req, scope.signal);
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(req.agent, req.mode);
@@ -1102,6 +1581,21 @@ async function handleProfileBrowser(ctx: HandlerContext, req: MachineRequest, sc
     case "browser.warm":
       requireTool(ctx, "browser");
       return browser.warm(agent, folder, false);
+    case "browser.snapshot":
+      requireTool(ctx, "browser");
+      // The profile's tab, captured like an agent's (ADR 0276 §4) and redacted like the session's other answers.
+      return profileRedacted(
+        ctx,
+        actor,
+        agent,
+        await browser.snapshot(agent, folder, req.allowedDomains, scope.signal),
+      );
+    case "browser.captcha.detect":
+      requireTool(ctx, "browser");
+      return browser.captchaDetect(agent, req.allowedDomains, scope.signal, req.show === true);
+    case "browser.captcha.apply":
+      requireTool(ctx, "browser");
+      return browser.captchaApply(agent, req, scope.signal);
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(agent, req.mode);
@@ -1149,7 +1643,13 @@ async function handleAccount(
       return {};
     case "list":
       // Protocol 19: usage looked up in the background; what it finds comes as `accounts.changed`.
-      if (Array.isArray(req.fresh)) accounts.probeUsage(req.fresh.filter((id) => typeof id === "string"));
+      if (Array.isArray(req.fresh)) {
+        const recheck = Array.isArray(req.recheck) ? req.recheck.filter((id) => typeof id === "string") : [];
+        accounts.probeUsage(
+          req.fresh.filter((id) => typeof id === "string"),
+          recheck,
+        );
+      }
       return { accounts: await accounts.list() };
     case "remove":
       await accounts.remove(req.kind, requireString(req.accountId, "accountId"));
@@ -1160,11 +1660,20 @@ async function handleAccount(
 }
 
 /** Protocol 10: the agent asks for a folder, or the site reduces what the machine allows. */
-async function handleAccess(ctx: HandlerContext, req: AccessRequestOp | AccessReduceOp) {
+async function handleAccess(ctx: HandlerContext, req: AccessRequestOp | AccessReduceOp | AccessAllowOp | AccessPickOp) {
   if (!ctx.accessOps) throw new RunnerError("bad_request", "This runner keeps no access settings");
   if (req.op === "access.request") {
     if (!req.agent) throw new RunnerError("bad_request", "A folder request belongs to an agent");
     return ctx.accessOps.request(req.agent, req);
+  }
+  if (req.op === "access.allow") {
+    if (!ctx.accessOps.allow) throw new RunnerError("bad_request", "This runner can't turn tools on from the apps");
+    return ctx.accessOps.allow(req);
+  }
+  if (req.op === "access.pick") {
+    if (!ctx.accessOps.pick)
+      throw new RunnerError("bad_request", "no_app: this computer has no agentes.chat app to pick a folder in");
+    return ctx.accessOps.pick(req);
   }
   return ctx.accessOps.reduce(req);
 }
@@ -1175,30 +1684,39 @@ async function handleAccess(ctx: HandlerContext, req: AccessRequestOp | AccessRe
  */
 async function doBrainTurn(
   ctx: HandlerContext,
-  req: Extract<MachineRequest, { op: "brain.turn" }>,
+  asked: Extract<MachineRequest, { op: "brain.turn" }>,
   scope: RequestScope,
   secrets: Secrets,
 ): Promise<MachineReplies["brain.turn"]> {
+  // Only Claude Code has a `files` profile: any other CLI would read it as `work`, so it gets the locked turn.
+  const req =
+    asked.kind !== "claude_code" && asked.permissions?.mode === "files"
+      ? { ...asked, permissions: { ...asked.permissions, mode: "chat" as const } }
+      : asked;
   const cli =
     req.kind === "codex" ||
     req.kind === "cursor" ||
     req.kind === "opencode" ||
     req.kind === "grok" ||
-    req.kind === "antigravity"
+    req.kind === "antigravity" ||
+    req.kind === "devin"
       ? req.kind
       : null;
   requireTool(ctx, cli ?? "claude");
   if (!req.agent) throw new RunnerError("bad_request", "A brain turn belongs to an agent");
   const runId = requireString(req.runId, "runId");
+  // Its CLI where the person's own is too old or missing: the runner's copy, fetched now if it must be (ADR 0228 §6).
+  await ctx.cliEnsure?.(req.kind);
   // A locked-down turn (protocol 41) gets neither the agent's secrets nor its folders, and stops at the first tool
-  // that isn't our bridge's.
+  // that isn't our bridge's. A `files` one (protocol 102) keeps its folders, never its secrets: it has no shell.
   const chat = req.permissions?.mode === "chat";
+  const shell = !chat && req.permissions?.mode !== "files";
   if (cli) return doCodexTurn(ctx, req, scope, runId, chat);
   if (!ctx.brains) throw new RunnerError("bad_request", "This runner runs no brain turns");
   const final = await ctx.brains.turn(req, {
     agent: req.agent,
     folder: ctx.workspaceReal,
-    secrets: secrets && !chat ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
+    secrets: secrets && shell ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
     signal: scope.signal,
     emit: (event) => scope.emit?.({ type: "brain.event", runId, event }),
     ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
@@ -1228,18 +1746,22 @@ async function doHostedTurn(
 }
 
 /**
- * Cursor, OpenCode, Grok and Antigravity turns in progress, by run: `brain.steer` answers `unsupported` for them
- * (`agent -p`, `opencode run`, `grok -p` and `agy -p` take nothing mid-turn).
+ * Cursor, Grok, Antigravity and Devin turns in progress, by run: `brain.steer` answers `unsupported` for them (`agent
+ * -p`, `grok -p` and `agy -p` take nothing mid-turn, and the Devin CLI's turns are read whole).
  */
-const turnOnlyRuns = new Map<string, "Cursor" | "OpenCode" | "Grok Build" | "Antigravity CLI">();
+const turnOnlyRuns = new Map<string, "Cursor" | "Grok Build" | "Antigravity CLI" | "Devin CLI">();
+
+/** OpenCode turns in progress, by run: `no_turn` until the turn can take messages (`steerOpencodeTurn`). */
+const opencodeRuns = new Set<string>();
 
 const STEER_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
  * `brain.steer` (protocol 15): messages for the request's agent's turn of
  * `runId` in progress (Claude Code reads them at its next tool boundary; a
- * Codex turn on its app-server at its next model request, `turn/steer`).
- * A Codex turn run by `codex exec` can't take any: `unsupported`.
+ * Codex turn on its app-server at its next model request, `turn/steer`; an
+ * OpenCode 2 turn at its next model step, `_session/steering`). A Codex turn
+ * run by `codex exec` and an OpenCode 1 turn can't take any: `unsupported`.
  */
 function doBrainSteer(
   ctx: HandlerContext,
@@ -1258,6 +1780,9 @@ function doBrainSteer(
   });
   const turnOnly = turnOnlyRuns.get(runId);
   if (turnOnly) return { status: "unsupported", reason: `${turnOnly} reads messages only between turns` };
+  if (opencodeRuns.has(runId)) {
+    return steerOpencodeTurn(String(req.agent.id), { runId, session, messages }) ?? { status: "no_turn" };
+  }
   if (ctx.codex?.runs.has(runId)) {
     return ctx.codex.app
       ? ctx.codex.app.steer(String(req.agent.id), { runId, session, messages })
@@ -1276,8 +1801,8 @@ function doBrainSteer(
  */
 function signedOut(
   ctx: HandlerContext,
-  req: { kind?: unknown; account?: unknown },
-  final: { type: string; code?: string } | undefined,
+  req: { op?: unknown; kind?: unknown; account?: unknown },
+  final: { type: string; code?: string; message?: string; cause?: string; httpStatus?: number } | undefined,
 ) {
   const accounts = ctx.accounts;
   if (!accounts || typeof req.account !== "string" || !req.account || final?.type !== "error") return;
@@ -1287,10 +1812,17 @@ function signedOut(
     req.kind === "cursor" ||
     req.kind === "opencode" ||
     req.kind === "grok" ||
-    req.kind === "antigravity"
+    req.kind === "antigravity" ||
+    req.kind === "devin"
       ? req.kind
       : "claude_code";
-  void (final.code === "not_logged_in" ? accounts.refused(kind, req.account) : Promise.resolve())
+  const seen: RefusalSeen = {
+    by: req.op === "task.start" ? "task" : "turn",
+    ...(final.message ? { message: final.message } : {}),
+    ...(isProviderFailureCause(final.cause) ? { cause: final.cause } : {}),
+    ...(final.httpStatus ? { httpStatus: final.httpStatus } : {}),
+  };
+  void (final.code === "not_logged_in" ? accounts.refused(kind, req.account, seen) : Promise.resolve())
     .catch(() => undefined)
     .then(() => {
       accounts.invalidate();
@@ -1318,11 +1850,22 @@ async function doCodexTurn(
   const opencode = req.kind === "opencode";
   const grok = req.kind === "grok";
   const agy = req.kind === "antigravity";
-  const name = cursor ? "Cursor" : opencode ? "OpenCode" : grok ? "Grok Build" : agy ? "Antigravity CLI" : "Codex";
+  const devin = req.kind === "devin";
+  const name = cursor
+    ? "Cursor"
+    : opencode
+      ? "OpenCode"
+      : grok
+        ? "Grok Build"
+        : agy
+          ? "Antigravity CLI"
+          : devin
+            ? "Devin CLI"
+            : "Codex";
   if (!codex) throw new RunnerError("bad_request", `This runner runs no ${name} brain turns`);
   let final: CodexBrainEvent = {
     type: "error",
-    code: `${cursor ? "cursor" : opencode ? "opencode" : grok ? "grok" : agy ? "antigravity" : "codex"}_failed`,
+    code: `${cursor ? "cursor" : opencode ? "opencode" : grok ? "grok" : agy ? "antigravity" : devin ? "devin" : "codex"}_failed`,
     message: `${name} ended without an answer.`,
   };
   let ended = false;
@@ -1340,19 +1883,46 @@ async function doCodexTurn(
       serverToken: token,
     });
   }
+  // A Codex turn's timings on its final event, as Claude Code turns give them: its first event, and whether a process
+  // already open took it (`warm`, an app-server's). Only Codex says `warm` here: another CLI's would read as a cold
+  // start (Antigravity times its own turns).
+  const timedHere = !cursor && !opencode && !grok && !agy && !devin;
+  const startedAt = Date.now();
+  let firstEventMs: number | undefined;
+  let warm = false;
   const emit = (event: CodexBrainEvent) => {
     if (ended) return;
     if (event.type === "done" || event.type === "error") {
+      if (timedHere && !event.timings)
+        event = { ...event, timings: { warm, ...(firstEventMs === undefined ? {} : { firstEventMs }) } };
       final = event;
       ended = true;
-    }
+    } else if (event.type !== "session_fresh") firstEventMs ??= Date.now() - startedAt;
     scope.emit?.({ type: "brain.event", runId, event });
   };
-  if (cursor || opencode || grok || agy) {
-    turnOnlyRuns.set(runId, cursor ? "Cursor" : opencode ? "OpenCode" : grok ? "Grok Build" : "Antigravity CLI");
-  }
+  if (opencode) opencodeRuns.add(runId);
+  else if (cursor || grok || agy || devin)
+    turnOnlyRuns.set(runId, cursor ? "Cursor" : grok ? "Grok Build" : agy ? "Antigravity CLI" : "Devin CLI");
   try {
-    if (agy) {
+    if (devin) {
+      const manager = ctx.accounts;
+      await handleDevinBrainTurn(
+        {
+          folder,
+          exec: toolOn(ctx, "devin"),
+          runnerHome: codex.runnerHome,
+          ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
+          ...(codex.mcp ? { mcp: codex.mcp } : {}),
+          ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
+          ...(ctx.accounts || codex.accounts ? { accounts: ctx.accounts ?? codex.accounts } : {}),
+          ...(manager ? { listed: () => manager.listedModels("devin") } : {}),
+          ...(codex.spawn ? { spawn: codex.spawn } : {}),
+          ...(ctx.grant ? { grant: ctx.grant } : {}),
+        },
+        req as unknown as DevinBrainTurnRequest,
+        { signal: scope.signal, emit },
+      );
+    } else if (agy) {
       await handleAntigravityBrainTurn(
         {
           folder,
@@ -1379,6 +1949,7 @@ async function doCodexTurn(
           ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
           ...(ctx.accounts || codex.accounts ? { accounts: ctx.accounts ?? codex.accounts } : {}),
           ...(codex.spawn ? { spawn: codex.spawn } : {}),
+          ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as GrokBrainTurnRequest,
         { signal: scope.signal, emit },
@@ -1394,6 +1965,7 @@ async function doCodexTurn(
           ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
           ...(ctx.accounts || codex.accounts ? { accounts: ctx.accounts ?? codex.accounts } : {}),
           ...(codex.spawn ? { spawn: codex.spawn } : {}),
+          ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as OpencodeBrainTurnRequest,
         { signal: scope.signal, emit },
@@ -1428,11 +2000,18 @@ async function doCodexTurn(
           ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as CodexBrainTurnRequest,
-        { signal: scope.signal, emit },
+        {
+          signal: scope.signal,
+          emit,
+          warm: (w) => {
+            warm = w;
+          },
+        },
       );
   } finally {
     codex.runs.delete(runId);
     turnOnlyRuns.delete(runId);
+    opencodeRuns.delete(runId);
   }
   signedOut(ctx, req, final);
   scope.emit?.({ type: "brain.done", runId });
@@ -1484,6 +2063,7 @@ function describeOp(req: MachineRequest): string {
     case "read":
     case "write":
     case "list":
+    case "search":
     case "push":
     case "pull":
       return `${req.op} ${String(req.path ?? "") || "."}`;
@@ -1506,6 +2086,8 @@ function describeOp(req: MachineRequest): string {
       return `task.output ${String(req.taskId ?? "")}`;
     case "brain.turn":
       return `brain.turn ${String(req.runId ?? "")} (${String(req.kind ?? "")}${req.model ? `, ${String(req.model)}` : ""})`;
+    case "brain.warm":
+      return `brain.warm ${String(req.session?.id ?? "").slice(0, 8)} (${String(req.kind ?? "")}${req.model ? `, ${String(req.model)}` : ""})`;
     case "brain.steer":
       // Never the text: how many messages, for which run.
       return `brain.steer ${String(req.runId ?? "")} (${Array.isArray(req.messages) ? req.messages.length : 0} messages)`;
@@ -1516,8 +2098,12 @@ function describeOp(req: MachineRequest): string {
       const repos = Array.isArray(req.repos) ? req.repos.map((r) => String(r?.repo ?? "")).join(", ") : "";
       return `git.sync ${repos || "(existing checkouts)"}`;
     }
-    case "mission.worktree":
-      return `mission.worktree ${String(req.action ?? "")} ${String(req.path ?? "")}`;
+    case "mission.worktree": {
+      // Where a new branch starts and whether what isn't committed is kept first; never the message it is kept with.
+      const keeps = req.action === "remove" && req.save ? " (keeping what isn't committed)" : "";
+      const from = req.action === "ensure" && req.startFrom ? ` (starting from the ${String(req.startFrom)})` : "";
+      return `mission.worktree ${String(req.action ?? "")} ${String(req.path ?? "")}${keeps}${from}`;
+    }
     case "access.request":
       return `access.request ${String(req.path ?? "")}`;
     case "browser.act": {
@@ -1534,6 +2120,16 @@ function describeOp(req: MachineRequest): string {
     }
     case "browser.warm":
       return `browser.warm${req.desktop === true ? " (desktop)" : ""}`;
+    case "browser.captcha.detect":
+      return "browser.captcha.detect";
+    case "browser.captcha.apply":
+      // Never the token, user agent, sitekey or fingerprint: only the attempt's bounded id.
+      return `browser.captcha.apply ${String(req.attemptId ?? "").slice(0, 64)}`;
+    case "browser.layout": {
+      // Its size only: never the markup.
+      const html: unknown = req.request?.html;
+      return `browser.layout ${String(req.request?.width ?? "?")}px, ${typeof html === "string" ? html.length : 0} chars`;
+    }
     case "browser.stream.start":
       return `browser.stream.start (${String(req.mode ?? "")})`;
     case "browser.input":
@@ -1544,6 +2140,10 @@ function describeOp(req: MachineRequest): string {
       return req.kind === "terminal"
         ? `stream.open terminal ${String(req.cols)}×${String(req.rows)}`
         : `stream.open ${req.kind === "phone" ? `phone ${String(req.phone?.platform)}/${String(req.phone?.serial)}` : "desktop"} (${String(req.mode)})`;
+    case "terminal.list":
+      return `terminal.list in ${String(req.group ?? "")}`;
+    case "terminal.end":
+      return `terminal.end ${String(req.terminalId ?? "")} in ${String(req.group ?? "")}`;
     case "desktop.act": {
       // The kind and where it lands, its key, app or path; never typed text.
       const a: Record<string, unknown> = isRecordLike(req.action) ? req.action : {};
@@ -1564,6 +2164,10 @@ function describeOp(req: MachineRequest): string {
     case "phone.logs":
       // The phone and the app; never the flow's text or its variables.
       return `${req.op} ${String(req.platform)}/${String(req.serial)}${"app" in req && req.app ? ` ${String(req.app)}` : ""}`;
+    case "access.allow":
+      return `access.allow tool ${String(req.tool)}`;
+    case "access.pick":
+      return `access.pick${req.requestId ? ` request ${String(req.requestId)}` : ""}`;
     case "access.reduce":
       return `access.reduce${req.removeFolder ? ` folder ${String(req.removeFolder.path ?? "")}` : ""}${req.disableTool ? ` tool ${String(req.disableTool)}` : ""}`;
     default:
@@ -1586,11 +2190,130 @@ export interface RequestObserver {
 
 /** Tests: what admission reads. */
 export interface Admission {
-  /** The memory available now (default: `/proc/meminfo`, as desktops read it; null: not known). */
+  /** The memory available now (default: `freeMemoryNow`, Linux, macOS and Windows; null: not known). */
   memAvailable?: () => number | null;
   now?: () => number;
   /** Tests: `RECLAIM_MS`. */
   reclaimMs?: number;
+  /** Tests: `ROOM_POLL_MS`. */
+  roomPollMs?: number;
+}
+
+/** How long a brain turn runs on after its link to the server dropped, for the next link to take it over. */
+export const HELD_TURN_MS = 2 * 60_000;
+/** The most frames a held turn keeps for the next link: past it the oldest go (its result carries the final event). */
+const HELD_TURN_FRAMES = 2_000;
+
+/** One brain turn, wherever its link is: `send` and `reply` are the link's while one has it, null while it is held. */
+class HeldTurn {
+  /** The link that has it: only that one's end holds it (a later link may have taken it over meanwhile). */
+  owner: unknown = null;
+  send: ((frame: RunnerFrame) => void) | null = null;
+  reply: ((outcome: RequestOutcome) => void) | null = null;
+  readonly frames: RunnerFrame[] = [];
+  outcome: RequestOutcome | undefined;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  constructor(
+    readonly controller: AbortController,
+    /** Its CLI's (agent, session), `brainKey`. */
+    readonly session: string,
+  ) {}
+
+  emit(frame: RunnerFrame) {
+    if (this.send) return this.send(frame);
+    this.frames.push(frame);
+    if (this.frames.length > HELD_TURN_FRAMES) this.frames.shift();
+  }
+}
+
+/**
+ * The brain turns of one runner by run (`HELD_TURN_PROTOCOL`), across its links to the server: a link that drops
+ * leaves them running for `HELD_TURN_MS`, and a `brain.turn` of the same run on a later link takes the turn over, the
+ * frames it sent meanwhile first. A turn the next link doesn't take by then is aborted, as every turn was on a drop.
+ */
+export class HeldTurns {
+  private readonly byRun = new Map<string, HeldTurn>();
+  constructor(private readonly holdMs = HELD_TURN_MS) {}
+
+  /** Turns running on this computer now, held or not. */
+  get size() {
+    let n = 0;
+    for (const t of this.byRun.values()) if (t.outcome === undefined) n++;
+    return n;
+  }
+
+  /** A canceled turn still unwinding is no longer one to take over: its run's next ask starts a turn of its own. */
+  has(runId: string) {
+    const turn = this.byRun.get(runId);
+    return turn !== undefined && !turn.controller.signal.aborted;
+  }
+
+  open(runId: string, controller: AbortController, session: string): HeldTurn {
+    // Another run's held turn on this CLI: that run moved on (canceled or failed while away), and both would share it.
+    for (const [id, other] of this.byRun) {
+      if (id === runId || other.session !== session || other.owner !== null) continue;
+      clearTimeout(other.timer);
+      this.byRun.delete(id);
+      other.controller.abort();
+    }
+    const turn = new HeldTurn(controller, session);
+    this.byRun.set(runId, turn);
+    return turn;
+  }
+
+  /** The turn ended: its link gets the result, or it waits for one with its frames. */
+  finish(runId: string, turn: HeldTurn, outcome: RequestOutcome) {
+    if (turn.reply) {
+      if (this.byRun.get(runId) === turn) this.byRun.delete(runId);
+      turn.reply(outcome);
+    } else turn.outcome = outcome;
+  }
+
+  /** Its link dropped: it runs on, its frames kept, until a link takes it or `holdMs` ends it. */
+  hold(runId: string, turn: HeldTurn, owner: unknown) {
+    if (turn.owner !== owner) return;
+    turn.owner = null;
+    turn.send = null;
+    turn.reply = null;
+    clearTimeout(turn.timer);
+    turn.timer = setTimeout(() => {
+      if (this.byRun.get(runId) === turn) this.byRun.delete(runId);
+      turn.controller.abort();
+    }, this.holdMs);
+    turn.timer.unref?.();
+  }
+
+  /** A link takes the run's turn: what it sent meanwhile goes first, then its result if it already ended. */
+  take(
+    runId: string,
+    owner: unknown,
+    send: (frame: RunnerFrame) => void,
+    reply: (outcome: RequestOutcome) => void,
+  ): HeldTurn | null {
+    const turn = this.byRun.get(runId);
+    if (!turn || turn.controller.signal.aborted) return null;
+    clearTimeout(turn.timer);
+    turn.timer = undefined;
+    for (const frame of turn.frames.splice(0)) send(frame);
+    if (turn.outcome !== undefined) {
+      this.byRun.delete(runId);
+      reply(turn.outcome);
+      return turn;
+    }
+    turn.owner = owner;
+    turn.send = send;
+    turn.reply = reply;
+    return turn;
+  }
+
+  /** The runner stops for good: nothing will take them. */
+  abortAll() {
+    for (const turn of this.byRun.values()) {
+      clearTimeout(turn.timer);
+      turn.controller.abort();
+    }
+    this.byRun.clear();
+  }
 }
 
 /**
@@ -1601,6 +2324,8 @@ export interface Admission {
  */
 export class RequestRunner {
   private readonly inflight = new Map<string, AbortController>();
+  /** The brain turns this link has (`held`), by request id. */
+  private readonly turnsHere = new Map<string, { runId: string; turn: HeldTurn }>();
   private closed = false;
   /** Brain turns running now. */
   private turns = 0;
@@ -1610,6 +2335,13 @@ export class RequestRunner {
   private lastPersonTurn = Number.NEGATIVE_INFINITY;
   /** The request in the slot held for a person's turn (`reserve`). */
   private reserved: string | null = null;
+  /** The turn let in under the floor (`pastFloor`). */
+  private pastFloorTurn: string | null = null;
+  /** Runs refused for room: since when, and when they last asked. */
+  private readonly waiting = new Map<string, { since: number; asked: number }>();
+  /** When a turn was last refused for room, until `room.freed` was sent. */
+  private refusedAt: number | null = null;
+  private roomWatch: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly ctx: HandlerContext,
@@ -1618,6 +2350,8 @@ export class RequestRunner {
     private readonly handler: typeof handleRequest = handleRequest,
     private readonly admission: Admission = {},
     private readonly observer?: RequestObserver,
+    /** The runner's turns across its links: a turn here outlives this link's end (`HELD_TURN_PROTOCOL`). */
+    private readonly held?: HeldTurns,
   ) {}
 
   /**
@@ -1661,17 +2395,37 @@ export class RequestRunner {
     return true;
   }
 
-  private floorHolds(locked: boolean) {
+  /**
+   * Every floor turned this turn away: it runs anyway, one such turn at a time, when no turn runs on the computer or
+   * its run has asked for `ROOM_WAIT_MAX_MS`. Idle CLIs were closed for it first.
+   */
+  private pastFloor(id: string, runId: string): boolean {
+    const now = (this.admission.now ?? Date.now)();
+    // A run that stopped asking (canceled, or it went to another computer) is no longer waiting.
+    for (const [run, w] of this.waiting) if (now - w.asked > ROOM_WATCH_MS) this.waiting.delete(run);
+    const since = this.waiting.get(runId)?.since ?? now;
+    const running = Math.max(this.turns, this.held?.size ?? 0);
+    if (this.pastFloorTurn !== null || (running > 0 && now - since < ROOM_WAIT_MAX_MS)) {
+      this.waiting.set(runId, { since, asked: now });
+      return false;
+    }
+    this.admitted.push(now);
+    this.pastFloorTurn = id;
+    return true;
+  }
+
+  /** A turn on its session's open CLI starts no process: it goes down to the person's floor (lower still when locked). */
+  private warmFloorHolds(locked: boolean) {
     const free = this.memAvailable();
-    return free !== null && free >= (locked ? LOCKED_TURN_MIN_FREE_BYTES : MIN_FREE_BYTES);
+    return free !== null && free >= (locked ? LOCKED_TURN_MIN_FREE_BYTES : PERSON_TURN_MIN_FREE_BYTES);
   }
 
   private memAvailable() {
-    return (this.admission.memAvailable ?? hostMemAvailable)();
+    return (this.admission.memAvailable ?? freeMemoryNow)();
   }
 
   /**
-   * No room for a turn: idle warm CLIs close, one at a time, until there is, for up to `RECLAIM_MS`. Not where
+   * No room for a turn: idle warm CLIs, then idle browsers, close one at a time until there is, for up to `RECLAIM_MS`. Not where
    * memory isn't known: room there is a count of turns, which closing idle CLIs doesn't change.
    */
   private async reclaim(
@@ -1699,18 +2453,44 @@ export class RequestRunner {
       this.reply(id, { ok: false, error: { code: "bad_request", message: "Duplicate request id" } });
       return Promise.resolve();
     }
+    // Its run's turn still runs here (its link dropped, or the server lost track of it): taken over, never run twice.
+    if (req.op === "brain.turn" && this.held && (this.held.has(req.runId) || req.reattach)) {
+      return this.takeOver(id, req.runId, req.reattach === "stop");
+    }
     if (this.inflight.size >= MAX_IN_FLIGHT && !PEOPLE_OPS.has(req.op)) {
       this.reply(id, { ok: false, error: { code: "internal", message: "busy" } });
       return Promise.resolve();
     }
     const controller = new AbortController();
-    const locked = req.op === "brain.turn" && req.permissions?.mode === "chat";
+    // A warm start takes a CLI's memory like a turn, but never closes anything for it: no room, no start.
+    if (req.op === "brain.warm" && !this.ctx.paused?.()) {
+      this.inflight.set(id, controller);
+      const key = brainKey(req.agent?.id ?? "", String((req as { session?: { id?: unknown } }).session?.id ?? ""));
+      const open = this.ctx.warmBrain ? this.ctx.warmBrain(key).catch(() => false) : Promise.resolve(false);
+      return open.then((warm) => {
+        this.inflight.delete(id);
+        if (this.closed) return;
+        if (warm) return this.run(id, req, controller);
+        if (!this.admit(false, false)) {
+          this.reply(id, { ok: true, data: { open: false, started: false } satisfies MachineReplies["brain.warm"] });
+          return;
+        }
+        const at = this.admitted.at(-1);
+        // Declined (nothing to start it with, the agent's cap): no CLI of its grows, so other turns' room comes back.
+        return this.run(id, req, controller, (outcome) => {
+          if (outcome.ok && (outcome.data as MachineReplies["brain.warm"] | undefined)?.started) return;
+          const i = at === undefined ? -1 : this.admitted.lastIndexOf(at);
+          if (i >= 0) this.admitted.splice(i, 1);
+        });
+      });
+    }
+    const locked = req.op === "brain.turn" && (req.permissions?.mode === "chat" || req.permissions?.mode === "files");
     const person = req.op === "brain.turn" && req.personWaiting === true;
     // A paused computer says so (the handler refuses new work), never that it is full.
     if (req.op === "brain.turn" && !this.ctx.paused?.() && !this.admit(locked, person)) {
       const close = this.ctx.reclaimBrains;
       if (!close || this.memAvailable() === null) {
-        if (this.reserve(id, person)) return this.run(id, req, controller);
+        if (this.reserve(id, person) || this.pastFloor(id, req.runId)) return this.run(id, req, controller);
         this.full(id);
         return Promise.resolve();
       }
@@ -1718,15 +2498,19 @@ export class RequestRunner {
       this.inflight.set(id, controller);
       const session = (req as { session?: { id?: unknown } }).session?.id;
       const spare = brainKey(req.agent?.id ?? "", String(session ?? ""));
-      // A turn on its session's open CLI starts no process: the turns still settling don't count against it, the floor does.
+      // The turns still settling don't count against a turn on its session's open CLI, its floor does.
       const warm = this.ctx.warmBrain ? this.ctx.warmBrain(spare).catch(() => false) : Promise.resolve(false);
       return warm
         .then(
           (open) =>
-            (open && this.floorHolds(locked)) || this.reclaim(() => close(spare), controller.signal, locked, person),
+            (open && this.warmFloorHolds(locked)) ||
+            this.reclaim(() => close(spare), controller.signal, locked, person),
         )
         .then((room) => {
-          if (!this.closed && (room || (!controller.signal.aborted && this.reserve(id, person))))
+          if (
+            !this.closed &&
+            (room || (!controller.signal.aborted && (this.reserve(id, person) || this.pastFloor(id, req.runId))))
+          )
             return this.run(id, req, controller);
           this.inflight.delete(id);
           if (controller.signal.aborted)
@@ -1737,15 +2521,90 @@ export class RequestRunner {
     return this.run(id, req, controller);
   }
 
+  /** `stop`: its run was canceled while the link was down; the turn ends now, its result to this ask. */
+  private takeOver(id: string, runId: string, stop: boolean): Promise<void> {
+    return new Promise((resolve) => {
+      const turn = this.held?.take(runId, this, this.emitFrame, (outcome) => {
+        this.inflight.delete(id);
+        this.turnsHere.delete(id);
+        this.reply(id, outcome);
+        resolve();
+      });
+      if (!turn) {
+        const message = "The turn stopped on the computer while it was away from the server";
+        this.reply(id, { ok: false, error: { code: "not_found", message } });
+        return resolve();
+      }
+      this.log(stop ? "held brain.turn stopped: its run was canceled" : "brain.turn taken over on the new link");
+      if (turn.owner === this) {
+        this.inflight.set(id, turn.controller);
+        this.turnsHere.set(id, { runId, turn });
+      }
+      if (stop) turn.controller.abort();
+    });
+  }
+
+  private readonly emitFrame = (frame: RunnerFrame) => {
+    if (this.closed) return;
+    try {
+      this.send(frame);
+    } catch {
+      // socket gone
+    }
+  };
+
   private full(id: string) {
     const message = "This computer is short of memory for more work right now";
     this.reply(id, { ok: false, error: { code: "no_slot", message } });
+    this.refusedAt = (this.admission.now ?? Date.now)();
+    if (this.roomWatch || this.memAvailable() === null) return;
+    this.roomWatch = setInterval(() => {
+      const now = (this.admission.now ?? Date.now)();
+      if (this.closed || this.refusedAt === null || now - this.refusedAt > ROOM_WATCH_MS) return this.stopRoomWatch();
+      const free = this.memAvailable();
+      const settling = this.admitted.filter((at) => now - at < TURN_SETTLE_MS).length;
+      if (free !== null && free - settling * TURN_BYTES >= MIN_FREE_BYTES) this.roomFreed();
+    }, this.admission.roomPollMs ?? ROOM_POLL_MS);
+    this.roomWatch.unref?.();
   }
 
-  private run(id: string, req: MachineRequest, controller: AbortController): Promise<void> {
+  private stopRoomWatch() {
+    if (this.roomWatch) clearInterval(this.roomWatch);
+    this.roomWatch = null;
+  }
+
+  /** `ROOM_FREED_PROTOCOL`: the line waiting on this computer asks again now. An older server drops the frame. */
+  private roomFreed() {
+    this.refusedAt = null;
+    this.stopRoomWatch();
+    if (this.closed) return;
+    try {
+      this.send({ type: "room.freed" });
+    } catch {
+      // socket gone
+    }
+  }
+
+  private run(
+    id: string,
+    req: MachineRequest,
+    controller: AbortController,
+    settled?: (outcome: RequestOutcome) => void,
+  ): Promise<void> {
     const turn = req.op === "brain.turn";
     if (turn) this.turns++;
+    if (req.op === "brain.turn") this.waiting.delete(req.runId);
     this.inflight.set(id, controller);
+    const held =
+      req.op === "brain.turn" && this.held
+        ? this.held.open(req.runId, controller, brainKey(req.agent?.id ?? "", req.session?.id ?? ""))
+        : null;
+    if (held && req.op === "brain.turn") {
+      held.owner = this;
+      held.send = this.emitFrame;
+      held.reply = (outcome) => this.reply(id, outcome);
+      this.turnsHere.set(id, { runId: req.runId, turn: held });
+    }
     // A browser or desktop command is logged when it ends, with how long it took (`browser.act snapshot 812ms`) and
     // what it waited on first (`(install 28.1 s, launch 1.4 s)`).
     const timed =
@@ -1753,6 +2612,11 @@ export class RequestRunner {
       req.op === "browser.batch" ||
       req.op === "browser.capture" ||
       req.op === "browser.warm" ||
+      req.op === "browser.layout" ||
+      req.op === "browser.snapshot" ||
+      req.op === "browser.picture" ||
+      req.op === "browser.captcha.detect" ||
+      req.op === "browser.captcha.apply" ||
       req.op === "browser.input" ||
       req.op === "desktop.look" ||
       req.op === "desktop.act" ||
@@ -1766,15 +2630,10 @@ export class RequestRunner {
       output: (stream, chunk) => {
         if (!this.closed && chunk) this.send({ type: "output", id, stream, chunk });
       },
-      emit: (frame) => {
-        if (this.closed) return;
-        try {
-          this.send(frame);
-        } catch {
-          // socket gone
-        }
-      },
+      emit: (frame) => (held ? held.emit(frame) : this.emitFrame(frame)),
     };
+    if (req.op === "brain.turn" && this.pastFloorTurn === id)
+      scope.emit?.({ type: "brain.event", runId: req.runId, event: { type: "note", text: PAST_FLOOR_NOTE } });
     return this.handler(this.ctx, req, scope)
       .then((data): RequestOutcome => {
         if (controller.signal.aborted && req.op !== "exec") {
@@ -1784,7 +2643,9 @@ export class RequestRunner {
       })
       .catch((err: unknown): RequestOutcome => {
         const error = toMachineError(err);
+        // A refused turn ends its run with only these words on the server: every code of one is kept here too.
         if (error.code === "internal" && error.message !== "Canceled") this.log(`${req.op} failed: ${error.message}`);
+        else if (turn && error.code !== "internal") this.log(`${req.op} failed (${error.code}): ${error.message}`);
         return { ok: false, error };
       })
       .then((outcome) => {
@@ -1801,13 +2662,19 @@ export class RequestRunner {
           const note = notes.length > 0 ? ` (${notes.join(", ")})` : "";
           this.log(`${describeRequest(req)} ${Date.now() - startedAt}ms${note}`);
         }
+        settled?.(outcome);
         this.observe(() => this.observer?.finished(id, req, outcome));
-        this.reply(id, outcome);
+        if (held && this.held && req.op === "brain.turn") this.held.finish(req.runId, held, outcome);
+        else this.reply(id, outcome);
       })
       .finally(() => {
         this.inflight.delete(id);
+        this.turnsHere.delete(id);
         if (turn) this.turns--;
         if (this.reserved === id) this.reserved = null;
+        if (this.pastFloorTurn === id) this.pastFloorTurn = null;
+        // Its CLI is idle now, so a refused turn's ask can close it for room.
+        if (turn && this.refusedAt !== null) this.roomFreed();
       });
   }
 
@@ -1826,7 +2693,12 @@ export class RequestRunner {
   /** The connection ended: stop everything, send nothing more. */
   close() {
     this.closed = true;
-    for (const c of this.inflight.values()) c.abort();
+    this.stopRoomWatch();
+    for (const [id, c] of this.inflight) {
+      const here = this.turnsHere.get(id);
+      if (here && this.held) this.held.hold(here.runId, here.turn, this);
+      else c.abort();
+    }
   }
 
   private reply(id: string, r: RequestOutcome) {

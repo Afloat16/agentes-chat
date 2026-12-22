@@ -4,7 +4,8 @@ import { parseRunnerFrame } from "@agenteschat/adapters/machine-protocol";
 import { EgressObservation, parseEgress, probeEgress, publicAddress } from "../../runner/egress";
 
 test("egress accepts only public IPv4 and IPv6, including mapped forms", () => {
-  for (const ip of ["8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8"]) expect(publicAddress(ip)).toBe(true);
+  for (const ip of ["8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"])
+    expect(publicAddress(ip)).toBe(true);
   for (const ip of [
     "no",
     "999.1.1.1",
@@ -25,6 +26,12 @@ test("egress accepts only public IPv4 and IPv6, including mapped forms", () => {
     "::ffff:127.0.0.1",
     "::ffff:7f00:1",
     "0:0:0:0:0:ffff:7f00:1",
+    "64:ff9b::a9fe:a9fe",
+    "64:ff9b:1::a00:1",
+    "2002:7f00:1::",
+    "2002:c0a8:101::1",
+    "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+    "192.88.99.1",
   ])
     expect(publicAddress(ip)).toBe(false);
   expect(parseEgress({ ip: "8.8.8.8", country: "US", secret: "ignored" })).toEqual({ ip: "8.8.8.8", country: "US" });
@@ -84,8 +91,17 @@ test("system probe ignores user curl settings and inherited proxy or loader vari
   const user = { id: "agent1", user: "ag-a1b2c3d4", uid: 21000 };
   expect(await probeEgress("https://example.test", user, fetch, run, false)).toEqual({ ip: "8.8.8.8" });
   expect(captured?.options.env?.AGENTES_NETWORK_OBSERVATION).toBe("1");
-  expect(captured?.file).toBe("/usr/sbin/runuser");
-  expect(captured?.args.slice(0, 7)).toEqual(["-u", user.user, "--", "/usr/bin/curl", "-q", "--noproxy", "*"]);
+  expect(captured?.file).toBe("/usr/bin/setpriv");
+  expect(captured?.args.slice(0, 8)).toEqual([
+    "--reuid=ag-a1b2c3d4",
+    "--regid=ag-a1b2c3d4",
+    "--init-groups",
+    "--",
+    "/usr/bin/curl",
+    "-q",
+    "--noproxy",
+    "*",
+  ]);
   await probeEgress("https://example.test", user, fetch, run, true);
   expect(captured?.file).toBe("/usr/bin/systemd-run");
   expect(captured?.args).toContain("--slice=agents-21000.slice");

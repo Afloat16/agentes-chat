@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
+import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
+import { embeddedIpv4, ipv6Groups, opaqueTranslation } from "@agenteschat/adapters/ip-address";
 import type { MachineEgress } from "@agenteschat/adapters/machine-protocol";
 import { type AgentUser, systemLauncher } from "./agent-users";
 
@@ -7,17 +9,13 @@ export function publicAddress(ip: string): boolean {
   const family = isIP(ip);
   if (!family || ip.includes("%")) return false;
   if (family === 6) {
-    const value = new URL(`http://[${ip}]/`).hostname.slice(1, -1).toLowerCase();
-    if (value.startsWith("::ffff:")) {
-      const tail = value.slice(7);
-      if (tail.includes(".")) return publicAddress(tail);
-      const [hi, lo] = tail.split(":").map((n) => Number.parseInt(n, 16));
-      if (hi === undefined || lo === undefined) return false;
-      return publicAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-    }
-    return /^[23]/.test(value);
+    const g = ipv6Groups(ip.toLowerCase());
+    if (!g) return false;
+    const v4 = embeddedIpv4(g);
+    if (v4) return publicAddress(v4);
+    return !opaqueTranslation(g) && (g[0] & 0xe000) === 0x2000;
   }
-  const [a = 0, b = 0] = ip.split(".").map(Number);
+  const [a = 0, b = 0, c = 0] = ip.split(".").map(Number);
   return (
     a !== 0 &&
     a !== 10 &&
@@ -26,9 +24,34 @@ export function publicAddress(ip: string): boolean {
     !(a === 169 && b === 254) &&
     !(a === 172 && b >= 16 && b <= 31) &&
     !(a === 192 && b === 168) &&
+    !(a === 192 && b === 88 && c === 99) &&
     !(a === 198 && (b === 18 || b === 19)) &&
     !(a === 100 && b >= 64 && b <= 127)
   );
+}
+
+/**
+ * Whether `ip` is on one of this computer's own networks (an interface's subnet). `publicAddress` lets a global IPv6
+ * address through, yet devices at home have those too (the router is often the prefix's `::1`), as can a LAN with
+ * public IPv4 addresses: a connection lent to others never reaches those.
+ */
+export function onOwnNetwork(
+  ip: string,
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
+): boolean {
+  const family = isIP(ip);
+  if (!family) return false;
+  const own = new BlockList();
+  for (const a of Object.values(interfaces).flat()) {
+    const [net, prefix] = a?.cidr?.split("/") ?? [];
+    if (!net || !prefix) continue;
+    try {
+      own.addSubnet(net, Number(prefix), net.includes(":") ? "ipv6" : "ipv4");
+    } catch {
+      // An address the list can't hold is no network to keep out.
+    }
+  }
+  return own.check(ip, family === 6 ? "ipv6" : "ipv4");
 }
 
 export function parseEgress(value: unknown): MachineEgress | null {

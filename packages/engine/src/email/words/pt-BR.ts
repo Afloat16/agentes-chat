@@ -1,9 +1,14 @@
 import { plural } from "@agenteschat/i18n/format";
-import { atHost, type Words } from "./en";
+import { atHost, sentences, type Words } from "./en";
 
 export const ptBR: Words = {
   sentBy: (host) => (host ? atHost("Enviado pelo servidor do agentes.chat", "em", host) : "Enviado pelo agentes.chat."),
   fallback: "O botão não funcionou? Copie e cole este endereço no navegador:",
+  help: {
+    replyOrApp: ["Dúvidas? Responda a este e-mail ou use ", { b: "Fale conosco" }, " no app."],
+    app: ["Dúvidas? Use ", { b: "Fale conosco" }, " no app."],
+    write: (email) => ["Dúvidas? Escreva para ", { mail: email }, "."],
+  },
   role: { owner: "dono", member: "membro" },
   anAgent: "Um agente",
   someone: "Alguém",
@@ -14,7 +19,10 @@ export const ptBR: Words = {
     body: "Falta um passo: confirmar que este endereço é seu.",
     button: "Confirmar e-mail",
     small: "O link vale por uma hora. Se não foi você que se cadastrou, pode ignorar este e-mail.",
-    why: "Você recebeu este e-mail porque este endereço foi usado para criar uma conta no agentes.chat.",
+    why: (host) =>
+      host
+        ? atHost("Você recebeu este e-mail porque este endereço foi usado para criar uma conta", "em", host)
+        : "Você recebeu este e-mail porque este endereço foi usado para criar uma conta no agentes.chat.",
   },
   reset: {
     subject: "Redefina sua senha do agentes.chat",
@@ -22,9 +30,11 @@ export const ptBR: Words = {
     headline: "Escolha uma senha nova",
     body: "Recebemos um pedido para redefinir a senha deste endereço.",
     button: "Escolher senha nova",
-    note: "Não pediu isso? Ignore este e-mail. Sua senha continua a mesma.",
-    small: "O link vale por uma hora.",
-    why: "Você recebeu este e-mail porque alguém pediu para redefinir a senha deste endereço no agentes.chat.",
+    small: "O link vale por uma hora. Não pediu isso? Ignore este e-mail.",
+    why: (host) =>
+      host
+        ? atHost("Você recebeu este e-mail porque alguém pediu para redefinir a senha deste endereço", "em", host)
+        : "Você recebeu este e-mail porque alguém pediu para redefinir a senha deste endereço no agentes.chat.",
   },
   invitation: {
     subject: "Você recebeu um convite para um workspace no agentes.chat",
@@ -33,20 +43,21 @@ export const ptBR: Words = {
     body: (inviter, email, org, role) =>
       inviter
         ? [{ b: inviter }, `${email ? ` (${email})` : ""} convidou você para entrar na `, { b: org }, ` como ${role}.`]
-        : ["Você recebeu um convite para entrar na ", { b: org }, ` como ${role}.`],
-    what: "O agentes.chat é onde pessoas e agentes de IA trabalham juntos.",
+        : [{ b: org }, ` convidou você para entrar como ${role}.`],
+    starts: (channels, agents) =>
+      sentences(channels && ["Você já entra em ", ...channels, "."], agents && ["Vai trabalhar com ", ...agents, "."]),
+    more: (n) => `mais ${n}`,
+    arrive: "Ao entrar, a sua IA acha a tarefa que mais toma o seu tempo e propõe um agente para ela.",
     noteFrom: (inviter, note) => [{ b: inviter ? `${inviter}: ` : "Recado: " }, `“${note}”`],
     button: "Aceitar convite",
     small: "O convite vale por 7 dias. Aceite com este endereço de e-mail.",
-    why: (org) =>
-      `Você recebeu este e-mail porque alguém da ${org} convidou este endereço. Se não conhece essa pessoa, ignore. Nada acontece até você aceitar.`,
+    why: (org) => `Você recebeu este e-mail porque alguém da ${org} convidou este endereço.`,
     personal: {
       body: (inviter, email) =>
         inviter
           ? [{ b: inviter }, `${email ? ` (${email})` : ""} convidou você para um workspace pessoal no agentes.chat.`]
           : "Você recebeu um convite para um workspace pessoal no agentes.chat.",
-      why: () =>
-        "Você recebeu este e-mail porque alguém convidou este endereço para um workspace pessoal. Se não conhece essa pessoa, ignore. Nada acontece até você aceitar.",
+      why: () => "Você recebeu este e-mail porque alguém convidou este endereço para um workspace pessoal.",
     },
   },
   inviteRequest: {
@@ -57,7 +68,7 @@ export const ptBR: Words = {
       email
         ? [{ b: email }, " abriu um convite vencido da ", { b: org }, " e pediu um novo."]
         : ["Alguém com um link de convite vencido da ", { b: org }, " pediu um novo."],
-    next: "Se você espera essa pessoa, mande um novo convite em Membros. Se não, não precisa fazer nada.",
+    next: "Se você espera essa pessoa, mande um novo convite em Membros.",
     button: "Abrir Membros",
     why: (org) => `Você recebeu este e-mail porque criou este convite, ou cuida dos membros da ${org}.`,
     personal: {
@@ -88,9 +99,8 @@ export const ptBR: Words = {
       email
         ? ["Recebemos um pedido para colocar ", { b: email }, " na lista de espera do agentes.chat."]
         : "Recebemos um pedido para colocar este endereço na lista de espera do agentes.chat.",
-    approve: "Aqui, nada importante acontece sem uma pessoa aprovar. Isso vale para este pedido também.",
     button: "Confirmar meu e-mail",
-    small: "O link vale por 48 horas. Não foi você? Ignore este e-mail. Sem o clique, o endereço não entra na lista.",
+    small: "O link vale por 48 horas. Não foi você? Ignore este e-mail.",
     why: "Você recebeu este e-mail porque este endereço foi informado na lista de espera do agentes.chat.",
   },
   earlyAccess: {
@@ -98,21 +108,15 @@ export const ptBR: Words = {
     preheader: (days) => `Crie sua conta em até ${days} dias, com este endereço de e-mail.`,
     headline: "Seu acesso está pronto",
     body: (email) => [{ b: email }, " já pode criar uma conta e um workspace no agentes.chat."],
-    what: "O agentes.chat é onde pessoas e agentes de IA trabalham juntos.",
     button: "Criar minha conta",
-    small: (days) =>
-      `O link vale por ${days} dias, só para este endereço. Cadastre-se com uma senha, ou com Google, GitHub ou Apple neste mesmo endereço.`,
-    why: "Você recebeu este e-mail porque este endereço está na lista de espera do agentes.chat, ou foi convidado para o agentes.chat. Nada acontece até você se cadastrar.",
+    small: (days) => `O link vale por ${days} dias, só para este endereço.`,
+    why: "Você recebeu este e-mail porque este endereço está na lista de espera do agentes.chat, ou foi convidado para o agentes.chat.",
   },
   earlyAccessAllowed: {
     subject: "Agora você pode criar o seu workspace",
     preheader: "Entre com a conta que você já tem e monte o seu.",
     headline: "Crie o seu workspace",
-    body: (email) => [
-      "Agora você pode criar o seu workspace no agentes.chat com ",
-      { b: email },
-      ", a conta que você já tem.",
-    ],
+    body: (email) => ["Sua conta ", { b: email }, " agora pode criar o próprio workspace."],
     button: "Criar meu workspace",
     why: "Você recebeu este e-mail porque esta conta ganhou acesso antecipado ao agentes.chat.",
   },
@@ -130,13 +134,23 @@ export const ptBR: Words = {
     warning: "Em 100%, ele para e avisa no canal. Um admin pode mudar o limite na página do agente.",
     exhausted: "Ele não responde até o mês virar, ou até um admin subir o limite.",
     button: "Ver o orçamento",
-    why: (org) =>
-      `Você recebeu este e-mail porque é dono deste agente, ou admin da ${org}. É enviado em 80% e em 100%, uma vez por mês cada.`,
+    why: (org) => `Você recebeu este e-mail porque é dono deste agente, ou admin da ${org}.`,
     personal: {
       warning: "Em 100%, ele para e avisa você. Você pode mudar o limite na página do agente.",
       exhausted: "Ele não responde até o mês virar, ou até você subir o limite na página do agente.",
-      why: () => "Você recebeu este e-mail porque este agente é seu. É enviado em 80% e em 100%, uma vez por mês cada.",
+      why: () => "Você recebeu este e-mail porque este agente é seu.",
     },
+  },
+  diskFull: {
+    subject: { warning: "O disco de um computador está 85% cheio", last: "O disco de um computador está quase cheio" },
+    preheader: "Peça a um agente para apagar o que ninguém usa mais.",
+    used: (used, size, computer, org) =>
+      `${used} de ${size} em uso em ${computer} (${org}). Quando enche, os agentes não conseguem salvar mais nada.`,
+    fills:
+      "O que costuma encher: arquivos e projetos dos agentes, caches de gerenciadores de pacotes, navegadores e ferramentas de build, pastas node_modules e imagens de contêiner. Peça a um agente para limpar caches e arquivos temporários e apagar o que ninguém usa mais.",
+    bigger: (gb) => `Outro plano vem com ${gb} de armazenamento.`,
+    button: "Ver o que ocupa o espaço",
+    why: (org) => `Você recebeu este e-mail porque é dono ou admin da ${org}.`,
   },
   digest: {
     subject: (n) =>
@@ -154,16 +168,14 @@ export const ptBR: Words = {
     age: (h) => `há\u00a0${h}\u00a0h`,
     more: (k) => `E mais ${k}.`,
     button: (n) => plural("pt-BR", n, { one: "Ver o pedido", other: "Abrir aprovações" }),
-    why: (org, hours) =>
-      `Você recebeu este e-mail porque pode aprovar estes pedidos na ${org}.${hours ? ` É enviado quando um pedido espera mais de ${hours} horas, uma vez por pedido.` : ""}`,
+    why: (org) => `Você recebeu este e-mail porque pode aprovar estes pedidos na ${org}.`,
     personal: {
       body: (n) =>
         plural("pt-BR", n, {
           one: "Um dos seus agentes pediu para fazer algo que precisa da sua aprovação.",
           other: "Seus agentes pediram para fazer coisas que precisam da sua aprovação.",
         }),
-      why: (_org, hours) =>
-        `Você recebeu este e-mail porque pode aprovar estes pedidos.${hours ? ` É enviado quando um pedido espera mais de ${hours} horas, uma vez por pedido.` : ""}`,
+      why: (_org) => `Você recebeu este e-mail porque pode aprovar estes pedidos.`,
     },
   },
   ready: {
@@ -175,12 +187,7 @@ export const ptBR: Words = {
     },
     headline: "O computador dos seus agentes está pronto",
     computer: "O computador dos seus agentes",
-    body: (org) => [
-      "Obrigado por esperar. O computador da ",
-      { b: org },
-      " está ligado e configurado, com um usuário só para cada agente. Ele fica ligado dia e noite, para os agentes trabalharem a qualquer hora.",
-    ],
-    facts: { cpus: "CPUs", memory: "Memória", disk: "Disco" },
+    body: (org) => ["O computador da ", { b: org }, " está ligado e configurado, com um usuário só para cada agente."],
     next: "Próximos passos",
     steps: {
       ai: [
@@ -190,21 +197,18 @@ export const ptBR: Words = {
       task: ["Passe a primeira tarefa.", "No #general, chame um agente com @ e diga do que precisa."],
       watch: [
         "Veja os agentes trabalhando.",
-        "Na página de um agente, clique em Abrir para ver o computador dele ao vivo. Assuma o controle quando quiser e devolva quando terminar.",
+        "Na página de um agente, clique em Abrir para ver o computador dele ao vivo.",
       ],
       create: ["Crie um agente.", "Ele trabalha neste computador desde o começo."],
     },
     button: { ai: "Conectar sua IA", task: "Passar a primeira tarefa", create: "Criar um agente" },
-    why: (org) =>
-      `Você recebeu este e-mail porque é dono da ${org} no agentes.chat. É o único e-mail sobre este computador.`,
+    why: (org) => `Você recebeu este e-mail porque é dono da ${org} no agentes.chat.`,
     personal: {
-      body: () =>
-        "Obrigado por esperar. O computador dos seus agentes está ligado e configurado, com um usuário só para cada agente. Ele fica ligado dia e noite, para os agentes trabalharem a qualquer hora.",
+      body: () => "O computador dos seus agentes está ligado e configurado, com um usuário só para cada agente.",
       steps: {
         task: ["Passe a primeira tarefa.", "Abra uma conversa com um dos seus agentes e diga do que precisa."],
       },
-      why: () =>
-        "Você recebeu este e-mail porque este workspace no agentes.chat é seu. É o único e-mail sobre este computador.",
+      why: () => "Você recebeu este e-mail porque este workspace no agentes.chat é seu.",
     },
   },
   joinRequest: {
@@ -212,15 +216,18 @@ export const ptBR: Words = {
     preheader: "Aprove ou recuse em Membros. Nada acontece até você responder.",
     headline: "Um pedido para entrar espera por você",
     body: (org) => ["Essa pessoa abriu o link de convite da ", { b: org }, " e pediu para entrar."],
-    note: "Aprove só quem você espera. A pessoa entra como membro, a não ser que você escolha outro papel na página.",
+    outside: (by) => [
+      "Essa pessoa trabalha para ",
+      { b: by },
+      " e pede para entrar como colaborador externo. Não ocupa vaga no seu plano.",
+    ],
+    note: "Aprove só quem você espera.",
     approve: "Aprovar",
     deny: "Recusar",
-    more: ["Todos os pedidos ", { nobr: "em espera estão em Membros." }],
-    why: (org) => `Você recebeu este e-mail porque é dono ou admin da ${org}. É enviado no máximo uma vez por hora.`,
+    why: (org) => `Você recebeu este e-mail porque é dono ou admin da ${org}.`,
     personal: {
       body: () => "Essa pessoa abriu o link de convite do seu workspace e pediu para entrar.",
-      why: () =>
-        "Você recebeu este e-mail porque cuida de quem entra no seu workspace. É enviado no máximo uma vez por hora.",
+      why: () => "Você recebeu este e-mail porque cuida de quem entra no seu workspace.",
     },
   },
   joinAnswer: {
@@ -278,6 +285,13 @@ export const ptBR: Words = {
   deletionCode: {
     subjectWorkspace: (code) => `${code} é seu código para apagar um workspace`,
     subjectAccount: (code) => `${code} é seu código para apagar sua conta inteira`,
+    subjectReset: (code) => `${code} é seu código para recomeçar um workspace`,
+    reset: (org) => [
+      "Digite este código para recomeçar o workspace ",
+      { b: org },
+      ". Os agentes, as conversas, os arquivos e a memória dele são apagados na hora, sem volta, e ele começa de novo como um workspace novo.",
+    ],
+    whyReset: (org) => `Você recebeu este e-mail porque sua conta pediu para recomeçar ${org} no agentes.chat.`,
     preheader: "Digite no agentes.chat para confirmar. Vale por 10 minutos.",
     headline: "Seu código",
     workspace: (org) => [
@@ -290,13 +304,6 @@ export const ptBR: Words = {
       { b: email },
       ", não só um workspace. Ela sai de todos os aparelhos na hora e é apagada de vez 7 dias depois, e os workspaces em que só você está fecham com ela.",
     ],
-    support: (address) => [
-      "Vale por 10 minutos, e nada é apagado sem ele. Se não foi você, não passe para ninguém e escreva para ",
-      { mail: address },
-      ".",
-    ],
-    noSupport:
-      "Vale por 10 minutos, e nada é apagado sem ele. Se não foi você, não passe para ninguém e avise quem cuida deste servidor.",
     whyWorkspace: (org) =>
       `Você recebeu este e-mail porque sua conta pediu para apagar o workspace ${org} no agentes.chat.`,
     whyAccount: "Você recebeu este e-mail porque sua conta pediu para ser apagada no agentes.chat.",
@@ -306,6 +313,52 @@ export const ptBR: Words = {
         { b: org },
         ". Ele fica só para leitura na hora e é apagado de vez 7 dias depois.",
       ],
+    },
+  },
+  signInCode: {
+    subject: (code) => `${code} é seu código para entrar no agentes.chat`,
+    preheader: "Digite na página de entrada. Vale por 10 minutos.",
+    headline: "Seu código para entrar",
+    body: (email) => ["Digite este código na página de entrada para entrar na conta ", { b: email }, "."],
+    support: (address) => [
+      "Vale por 10 minutos. Se não foi você, não passe para ninguém e escreva para ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "Vale por 10 minutos. Se não foi você, não passe para ninguém e avise quem cuida deste servidor.",
+    why: "Você recebeu este e-mail porque alguém pediu um código para entrar na sua conta do agentes.chat.",
+  },
+  emailChange: {
+    code: {
+      subject: (code) => `${code} é seu código para mudar seu e-mail`,
+      preheader: "Digite no agentes.chat para confirmar. Vale por 10 minutos.",
+      headline: "Seu código",
+      body: (email, newEmail) => [
+        "Digite este código para mudar o e-mail da conta ",
+        { b: email },
+        " para ",
+        { b: newEmail },
+        ".",
+      ],
+      why: "Você recebeu este e-mail porque sua conta pediu para mudar o e-mail no agentes.chat.",
+    },
+    link: {
+      subject: "Confirme seu novo e-mail no agentes.chat",
+      preheader: "Um clique para entrar com este endereço daqui em diante. O link vale por uma hora.",
+      headline: "Confirme seu novo e-mail",
+      body: "Falta um passo: confirmar que este endereço é seu. Daí em diante, sua conta entra com ele.",
+      button: "Confirmar novo e-mail",
+      small: "O link vale por uma hora. Se não foi você que pediu, pode ignorar este e-mail.",
+      why: "Você recebeu este e-mail porque alguém pediu para usar este endereço numa conta do agentes.chat.",
+    },
+    changed: {
+      subject: "O e-mail da sua conta do agentes.chat mudou",
+      preheader: "Se não foi você, dá para trazer este endereço de volta por 7 dias.",
+      headline: "Seu e-mail mudou",
+      body: (email, newEmail) => ["A conta ", { b: email }, " agora entra com ", { b: newEmail }, "."],
+      notYou: "Não foi você? Aperte o botão em até 7 dias.",
+      button: "Não fui eu",
+      why: "Você recebeu este e-mail porque este endereço era o e-mail de uma conta do agentes.chat.",
     },
   },
   deleting: {
@@ -318,7 +371,6 @@ export const ptBR: Words = {
       { b: org },
       `. Ele está só para leitura agora e some de vez em ${day} às ${time}.`,
     ],
-    owner: "Mudou de ideia? Restaure antes disso.",
     button: "Restaurar o workspace",
     member: "Se foi um engano, peça para um dono restaurar.",
     why: (org) => `Você recebeu este e-mail porque está na ${org} no agentes.chat.`,
@@ -331,7 +383,7 @@ export const ptBR: Words = {
     subject: "Um workspace em que você está voltou",
     preheader: "Um dono restaurou. Ele voltou a funcionar.",
     headline: "O workspace voltou",
-    body: (by, org) => [{ b: by }, " restaurou ", { b: org }, ". Ele voltou a funcionar."],
+    body: (by, org) => [{ b: by }, " restaurou ", { b: org }, "."],
     button: "Abrir o workspace",
     why: (org) => `Você recebeu este e-mail porque está na ${org} no agentes.chat.`,
     personal: {
@@ -413,12 +465,37 @@ export const ptBR: Words = {
       noiseTokens: "Os tokens delas",
       noiseCostNanoUsd: "O custo delas",
     },
-    value: (today, average) => `${today} · média de 7 dias ${average}`,
+    average: (average) => `média de 7 dias ${average}`,
     topStalls: "Mais travas",
     topNoise: "Mais execuções à toa, com o custo",
-    none: "Nenhum workspace.",
-    table: (day) => `A tabela inteira: bun run report:autonomy --day ${day}`,
-    why: "Você recebeu este e-mail porque este endereço está em OPS_REPORT_EMAIL neste servidor. Ele sai uma vez por dia.",
+    table: (command) => ["A tabela inteira: ", command],
+    why: "Você recebeu este e-mail porque este endereço está em OPS_REPORT_EMAIL neste servidor.",
+  },
+  accountOpened: {
+    subject: (plan) => `Mais pessoas podem usar a sua conta do ${plan}`,
+    preheader: (plan) => `O que fizerem com ela usa o seu plano do ${plan} e os limites dele.`,
+    headline: "Alguém mudou quem pode usar a sua conta de IA",
+    body: (by, account, plan) => [
+      { b: by },
+      ` mudou quem pode usar a sua conta do ${plan} `,
+      { b: account },
+      `. O que fizerem com ela usa o seu plano e os limites dele.`,
+    ],
+    setting: "Permissão",
+    use: "Usar em agentes",
+    reply: "Atender todos",
+    was: "Antes",
+    now: "Agora",
+    everyone: "Todo mundo no workspace",
+    admins: "Você e administradores",
+    onlyYou: "Só você",
+    agentOwner: "Só o dono do agente",
+    button: "Abrir Contas de IA",
+    why: (org) =>
+      `Você recebeu este e-mail porque conectou esta conta de IA na ${org} e outra pessoa mudou quem pode usá-la.`,
+    personal: {
+      why: () => "Você recebeu este e-mail porque conectou esta conta de IA e outra pessoa mudou quem pode usá-la.",
+    },
   },
   planOpened: {
     subject: (plan) => `Mais pessoas podem falar com seu agente pelo seu plano do ${plan}`,
@@ -430,40 +507,17 @@ export const ptBR: Words = {
       { b: agent },
       `. As conversas delas usam o seu plano do ${plan} e os limites dele.`,
     ],
-    agent: "Agente",
-    by: "Mudado por",
     was: "Antes",
     now: "Agora",
     everyone: "Todo mundo no workspace",
     onlyYou: "Só você",
     you: "Você",
-    note: "Para desfazer, mude Quem pode falar na página do agente.",
     button: "Ver quem pode falar",
     why: (org) =>
       `Você recebeu este e-mail porque um agente seu na ${org} pensa com o seu plano e outra pessoa mudou quem pode falar com ele.`,
     personal: {
       why: () =>
         "Você recebeu este e-mail porque um agente seu pensa com o seu plano e outra pessoa mudou quem pode falar com ele.",
-    },
-  },
-  planLent: {
-    subject: (plan) => `Seu plano do ${plan} agora pensa por outro agente`,
-    preheader: (plan) => `As conversas dele usam o seu plano do ${plan} e os limites dele. Você pode tirar de volta.`,
-    headline: "Alguém conectou o seu plano a um agente",
-    body: (by, agent, plan) => [
-      { b: by },
-      ` conectou o seu plano do ${plan} ao agente `,
-      { b: agent },
-      ". As conversas dele usam o seu plano e os limites dele.",
-    ],
-    agent: "Agente",
-    by: "Conectado por",
-    plan: "Plano",
-    note: "Tire de volta com um clique nas suas notificações, e o agente para de pensar com o seu plano.",
-    button: "Abrir notificações",
-    why: (org) => `Você recebeu este e-mail porque alguém na ${org} conectou o seu plano a um agente.`,
-    personal: {
-      why: () => "Você recebeu este e-mail porque alguém do seu workspace conectou o seu plano a um agente.",
     },
   },
   planWaiting: {
@@ -479,7 +533,7 @@ export const ptBR: Words = {
         : `${a} e ${c} estão prontos. Falta um plano do agentes.chat para eles começarem.`;
     },
     button: "Ver planos do agentes.chat",
-    why: (org) => `Você recebeu este e-mail porque administra ${org} no agentes.chat. São só dois avisos como este.`,
+    why: (org) => `Você recebeu este e-mail porque administra ${org} no agentes.chat.`,
     personal: {
       subject: "Seus agentes estão esperando",
       headline: "Seus agentes estão esperando",
@@ -488,7 +542,185 @@ export const ptBR: Words = {
         const r = plural("pt-BR", routines, { one: `1 rotina`, other: `${routines} rotinas` });
         return `Tudo pronto: ${routines > 0 ? `${a} e ${r}` : a}. Só falta um plano do agentes.chat.`;
       },
-      why: () => "Você recebeu este e-mail porque este workspace no agentes.chat é seu. São só dois avisos como este.",
+      why: () => "Você recebeu este e-mail porque este workspace no agentes.chat é seu.",
     },
+    picked: {
+      first: {
+        subject: "O seu primeiro agente está pronto, esperando vocês",
+        preheader: "A sua IA achou por onde começar. Só falta contratar.",
+        headline: "O seu primeiro agente está pronto",
+        body: (ai, agent, feminine, role, today) => {
+          const ready = plural("pt-BR", today, {
+            one: ", com 1 entrega pronta para hoje",
+            other: `, com ${today} entregas prontas para hoje`,
+          });
+          return [
+            ai ? `O seu ${ai} achou por onde começar: ` : "A sua IA achou por onde começar: ",
+            feminine ? "a " : "o ",
+            { b: agent },
+            ...(role ? [`, para ${role}`] : []),
+            ...(today > 0 ? [ready] : []),
+            ". Só falta contratar.",
+          ];
+        },
+        button: "Contratar o time",
+        personal: {
+          subject: "O seu primeiro agente está pronto, esperando você",
+          button: "Contratar os agentes",
+        },
+      },
+      later: {
+        subject: (today) =>
+          today > 1
+            ? `As ${today} primeiras entregas ainda não começaram`
+            : today === 1
+              ? "A primeira entrega ainda não começou"
+              : "O seu primeiro agente ainda não começou",
+        preheader: "Contratando hoje, o trabalho começa hoje.",
+        headline: (today) =>
+          today > 1
+            ? `As ${today} primeiras entregas ainda não começaram`
+            : today === 1
+              ? "A primeira entrega ainda não começou"
+              : "O seu primeiro agente ainda não começou",
+        body: (agent, feminine, today, org) =>
+          today > 0
+            ? [`O que ${feminine ? "a" : "o"} `, { b: agent }, " entrega no primeiro dia na ", { b: org }, ":"]
+            : [feminine ? "A " : "O ", { b: agent }, " ainda espera o plano da ", { b: org }, " para começar."],
+        button: "Contratar o time",
+        personal: {
+          body: (agent, feminine, today) =>
+            today > 0
+              ? [`O que ${feminine ? "a" : "o"} `, { b: agent }, " entrega no primeiro dia:"]
+              : [feminine ? "A " : "O ", { b: agent }, " ainda espera o seu plano para começar."],
+          button: "Contratar os agentes",
+        },
+      },
+    },
+  },
+  githubLinked: {
+    subject: "Uma conta do GitHub foi vinculada à sua conta do agentes.chat",
+    preheader: "Se não foi você, dá para desvincular por 7 dias.",
+    headline: "Uma conta do GitHub foi vinculada",
+    body: (login, day, time) => [
+      "A conta do GitHub ",
+      { b: login },
+      ` foi vinculada à sua conta em ${day} às ${time}. Os comentários dela no GitHub agora acordam agentes como se fossem seus.`,
+    ],
+    notYou:
+      "Não foi você? Aperte o botão em até 7 dias. A conta do GitHub é desvinculada e todas as sessões da sua conta são encerradas.",
+    button: "Não fui eu",
+    why: "Você recebeu este e-mail porque uma conta do GitHub foi vinculada à sua conta do agentes.chat.",
+  },
+  surface: {
+    linked: {
+      subject: (surface) => `${surface} foi vinculado à sua conta do agentes.chat`,
+      preheader: "Seu assistente responde você por lá agora. Se não foi você, desvincule.",
+      headline: (surface) => `${surface} foi vinculado`,
+      body: (surface, display, org) => [
+        { b: display },
+        ` no ${surface} agora fala com seu assistente em `,
+        { b: org },
+        ".",
+      ],
+      notYou: "Não foi você? Desvincule. As mensagens de lá param de chegar à sua conta na hora.",
+      button: "Desvincular",
+      why: (surface) => `Você recebeu este e-mail porque ${surface} foi vinculado à sua conta do agentes.chat.`,
+      picture: "Seu assistente, agora também no seu celular",
+    },
+    unlinked: {
+      subject: (surface) => `${surface} foi desvinculado da sua conta do agentes.chat`,
+      preheader: "A identidade mudou. Vincule de novo em Configurações se foi você.",
+      headline: (surface) => `${surface} foi desvinculado`,
+      body: (surface, display) => [{ b: display }, ` no ${surface} foi desvinculado porque a identidade mudou.`],
+      small: "Vincule de novo em Configurações se foi você.",
+      why: (surface) => `Você recebeu este e-mail porque ${surface} estava vinculado à sua conta do agentes.chat.`,
+      picture: "Seu assistente, não mais no seu celular",
+    },
+    request: {
+      subject: (surface) => `Alguém pediu para vincular o ${surface} à sua conta do agentes.chat`,
+      preheader: "Confirme no app só se foi você que pediu agora há pouco.",
+      headline: (surface) => `Vincular o ${surface} à sua conta?`,
+      body: (surface, display) => [{ b: display }, ` no ${surface} pediu para falar com seu assistente como você.`],
+      onlyYou: (surface) =>
+        `Confirme só se for você e se você estiver no ${surface} agora. A conversa de lá mostra dois dígitos. Digite os dois no app para vincular.`,
+      button: "Abrir o app para confirmar",
+      small: "O pedido vale por 10 minutos, com uma tentativa. Se não foi você, ignore este e-mail.",
+      why: (surface) =>
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+    },
+    shared: {
+      subject: (surface) => `Outra conta foi vinculada ao seu ${surface}`,
+      preheader: "Seu vínculo continua como antes. Se não foi você, desvincule o seu.",
+      headline: (surface) => `Outra conta no seu ${surface}`,
+      body: (surface, display) => [
+        { b: display },
+        ` no ${surface} fala com seu assistente e acaba de ser vinculado a outra conta do agentes.chat também. Quem escreve de lá escolhe com qual conta fala.`,
+      ],
+      notYou: "Não foi você? Desvincule o seu. As mensagens de lá param de chegar à sua conta na hora.",
+      button: "Desvincular o meu",
+      why: (surface) => `Você recebeu este e-mail porque ${surface} está vinculado à sua conta do agentes.chat.`,
+    },
+    code: {
+      preheader: "Digite na conversa para criar sua conta. Vale por 10 minutos.",
+      body: (surface, display) => [
+        { b: display },
+        ` no ${surface} pediu para criar uma conta do agentes.chat com este endereço. Se é você, digite este código na conversa de lá.`,
+      ],
+      small: "Vale por 10 minutos. Não passe para ninguém. Se não foi você, ignore este e-mail.",
+      why: (surface) =>
+        `Você recebeu este e-mail porque alguém no ${surface} digitou este endereço para criar uma conta do agentes.chat.`,
+    },
+    codeAccount: {
+      preheader: "Digite na conversa para vincular sua conta. Vale por 10 minutos.",
+      body: (surface, display) => [
+        { b: display },
+        ` no ${surface} pediu para falar com seu assistente como você. Se é você, digite este código na conversa de lá.`,
+      ],
+      small: "Vale por 10 minutos. Não passe para ninguém. Se não foi você, ignore este e-mail.",
+      why: (surface) =>
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+    },
+    unavailable: {
+      subject: (surface) => `Seu assistente ainda não pode falar com você no ${surface}`,
+      preheader: "Nada foi vinculado. Um admin do seu workspace pode mudar isso.",
+      headline: (surface) => `O ${surface} não foi vinculado`,
+      body: (surface, display) => [
+        { b: display },
+        ` no ${surface} pediu para falar com seu assistente como você. Nos seus workspaces, o assistente não está liberado para você, então nada foi vinculado.`,
+      ],
+      askAdmin:
+        "Para usar, peça a um admin do seu workspace para deixar o assistente falar com você. Depois peça de novo na conversa.",
+      button: "Abrir o agentes.chat",
+      small: "Se não foi você, ignore este e-mail.",
+      why: (surface) =>
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+      picture: "Seu assistente, ainda não no seu celular",
+    },
+  },
+  supportReply: {
+    subject: "Uma resposta ao seu pedido de ajuda",
+    preheader: "Sobre a ajuda que você pediu no agentes.chat.",
+    headline: "Uma resposta ao seu pedido de ajuda",
+    answers: {
+      received: "Recebemos seu pedido e já estamos vendo.",
+      need_more: "Precisamos saber mais para ajudar: o que você estava fazendo, o que esperava e o que aconteceu.",
+      resolved: "O que você relatou foi corrigido.",
+      handed_over: "Uma pessoa já está com o seu pedido e vai responder a você.",
+    },
+    from: (host, ai) =>
+      host
+        ? atHost(
+            ai
+              ? "Um assistente de IA escreveu esta resposta para quem cuida do servidor do agentes.chat"
+              : "Respondido por quem cuida do servidor do agentes.chat",
+            "em",
+            host,
+          )
+        : ai
+          ? "Um assistente de IA do agentes.chat escreveu esta resposta."
+          : "Respondido pelo agentes.chat.",
+    reply: (address) => ["Para responder, escreva para ", { mail: address }, "."],
+    why: "Você recebeu este e-mail porque pediu ajuda no agentes.chat.",
   },
 };

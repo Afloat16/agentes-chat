@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  agentOutputTokens,
   boundedFetch,
   costNanoUsd,
   createCustomProvider,
   createModelProviders,
   customModelId,
   customModelOf,
+  endpointModelId,
+  endpointOutputLimit,
   isOpenRouterModel,
   listEndpointModels,
   maxCostNanoUsd,
@@ -34,6 +37,27 @@ const unpriced = {
 };
 
 describe("ids and the registry", () => {
+  test("the endpoint model picked when none is named: the best last test, the admin's order among equals", () => {
+    const pick = (models: { id: string; check?: "ok" | "no_tools" | "failed" }[]) => endpointModelId(CRED, models);
+    expect(pick([])).toBeNull();
+    expect(pick([{ id: "a" }, { id: "b" }])).toBe(customModelId(CRED, "a"));
+    expect(
+      pick([
+        { id: "a", check: "no_tools" },
+        { id: "b", check: "ok" },
+        { id: "c", check: "ok" },
+      ]),
+    ).toBe(customModelId(CRED, "b"));
+    expect(pick([{ id: "a", check: "failed" }, { id: "b" }])).toBe(customModelId(CRED, "b"));
+    expect(
+      pick([
+        { id: "a", check: "failed" },
+        { id: "b", check: "no_tools" },
+      ]),
+    ).toBe(customModelId(CRED, "b"));
+    expect(pick([{ id: "a", check: "failed" }])).toBe(customModelId(CRED, "a"));
+  });
+
   test("a custom id keeps its credential and the endpoint's own id, slashes and colons included", () => {
     expect(parseCustomModel(id)).toEqual({ credentialId: CRED, model: "meta-llama/llama-4:70b" });
     expect(parseCustomModel("claude-sonnet-5-5")).toBeNull();
@@ -64,6 +88,54 @@ describe("ids and the registry", () => {
 });
 
 describe("model lists", () => {
+  test("Go's nested limits belong to its id, with only recognized efforts and the advertised replay field", () => {
+    const raw = {
+      id: "deepseek-v4.1-flash",
+      name: "DeepSeek V4.1 Flash 1214",
+      limit: { context: 1_000_000, output: 384_000 },
+      capabilities: { reasoning: { supported: true, effort: ["max", "unknown", "low", "high", "high"] } },
+      api: { "chat-completions": { compatibility: { reasoning_field: "reasoning_content" } } },
+      prices: { input: 1 },
+    };
+    const body = { data: [raw] };
+    expect(parseEndpointModels(body)).toEqual([
+      {
+        id: raw.id,
+        label: raw.name,
+        contextWindow: 1_000_000,
+        maxOutputTokens: 384_000,
+        efforts: ["low", "high", "max"],
+        reasoningContent: true,
+      },
+    ]);
+    expect(endpointOutputLimit(body, raw.id)).toBe(384_000);
+  });
+
+  test("unsafe or unknown metadata is ignored and a tiny local model has room left for input", () => {
+    const models = parseEndpointModels({
+      data: [
+        { id: "bad", limit: { context: 20_000_000, output: -1 }, context_length: 1.5, reasoning_efforts: ["invented"] },
+        {
+          id: "local",
+          max_model_len: 8192,
+          max_output_tokens: 32_000,
+          capabilities: { reasoning: { supported: false } },
+        },
+        { id: "messages", max_input_tokens: 128_000, max_tokens: 4096, reasoning: { supported_efforts: ["high"] } },
+        { id: "fixed", capabilities: { reasoning: { supported: true, effort: [] } } },
+      ],
+    });
+    expect(models).toEqual([
+      { id: "bad" },
+      { id: "local", contextWindow: 8192, maxOutputTokens: 8192, efforts: [] },
+      { id: "messages", contextWindow: 128_000, maxOutputTokens: 4096, efforts: ["high"] },
+      { id: "fixed", efforts: [] },
+    ]);
+    const local = customModelId(CRED, "local");
+    setCustomModels(ORG, { [local]: { ...unpriced, ...models[1] } });
+    expect(agentOutputTokens(local)).toBe(2048);
+  });
+
   test("OpenAI's and Anthropic's shape, Ollama's own, junk and repeats dropped", () => {
     expect(
       parseEndpointModels({
@@ -75,6 +147,30 @@ describe("model lists", () => {
       { id: "qwen3" },
     ]);
     expect(parseEndpointModels("nope")).toEqual([]);
+  });
+
+  test("a model's output limit as its list tells it: its own field, else a quarter of its window, else none", async () => {
+    const body = {
+      data: [
+        { id: "router/m", top_provider: { max_completion_tokens: 32_768 }, context_length: 131_072 },
+        { id: "groq-m", max_completion_tokens: 8192, context_window: 131_072 },
+        { id: "claude-y", max_tokens: 64_000, max_input_tokens: 200_000 },
+        { id: "vllm-m", max_model_len: 32_768 },
+        { id: "bare" },
+      ],
+    };
+    expect(endpointOutputLimit(body, "router/m")).toBe(32_768);
+    expect(endpointOutputLimit(body, "groq-m")).toBe(8192);
+    expect(endpointOutputLimit(body, "claude-y")).toBe(64_000);
+    expect(endpointOutputLimit(body, "vllm-m")).toBe(8192);
+    expect(endpointOutputLimit(body, "bare")).toBeNull();
+    expect(endpointOutputLimit(body, "absent")).toBeNull();
+    expect(endpointOutputLimit({ models: [{ name: "qwen3", max_output_tokens: 4096 }] }, "qwen3")).toBe(4096);
+
+    const fetcher = (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
+    const provider = createCustomProvider({ fetch: fetcher });
+    const endpoint = { style: "openai" as const, baseURL: "https://gw.example/v1" };
+    expect(await provider.outputLimit?.(customModelId(CRED, "groq-m"), { apiKey: "k-123456789", endpoint })).toBe(8192);
   });
 
   test("the list's address and key by style; a refusal and an oversized list fail with words", async () => {
@@ -106,6 +202,122 @@ const chat = (chunks: Record<string, unknown>[]) =>
   `${chunks.map((c) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, ...c })}\n\n`).join("")}data: [DONE]\n\n`;
 
 describe("calls", () => {
+  test("listed levels reach Chat Completions and reasoning_content stays private to a model and key during tool use", async () => {
+    const flash = customModelId(CRED, "flash");
+    const pro = customModelId(CRED, "pro");
+    const other = customModelId("0b9c8a52-4c1f-4f7e-9a11-7d0f2b6c3e11", "flash");
+    const info = { ...unpriced, efforts: ["low", "high", "max"], reasoningContent: true as const };
+    setCustomModels(ORG, { [flash]: info, [pro]: { ...info, efforts: [] }, [other]: info });
+    const { fetcher, requests } = scripted(
+      chat([
+        { choices: [{ delta: { reasoning_content: "first " } }] },
+        {
+          choices: [
+            {
+              delta: {
+                reasoning_content: "second",
+                tool_calls: [{ index: 0, id: "c", function: { name: "read", arguments: "{}" } }],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        },
+      ]),
+    );
+    const provider = createCustomProvider({ fetch: fetcher, maxRetries: 0 });
+    const text: string[] = [];
+    const opts = {
+      apiKey: "test",
+      endpoint: { style: "openai" as const, baseURL: "https://gw.example/v1" },
+      onDelta: (s: string) => text.push(s),
+    };
+    const first = { role: "user" as const, content: "read" };
+    const request = {
+      model: flash,
+      system: "s",
+      messages: [first],
+      maxTokens: 4000,
+      effort: "max" as const,
+      tools: [{ name: "read", description: "read", inputSchema: { type: "object" } }],
+    };
+    const reply = await provider.stream(request, opts);
+    expect(text).toEqual([]);
+    expect(reply.text).toBe("");
+    expect(requests[0]?.body.reasoning_effort).toBe("max");
+    expect(reply.content[0]).toEqual({ type: "opaque", provider: flash, data: { reasoning_content: "first second" } });
+    const messages = [
+      first,
+      { role: "assistant" as const, content: reply.content },
+      { role: "user" as const, content: [{ type: "tool_result" as const, toolUseId: "c", content: "ok" }] },
+    ];
+    await provider.stream({ ...request, messages, effort: "medium" }, opts);
+    expect(requests[1]?.body.reasoning_effort).toBe("high");
+    expect(requests[1]?.body.messages).toContainEqual(
+      expect.objectContaining({ role: "assistant", reasoning_content: "first second" }),
+    );
+    await provider.stream({ ...request, messages, model: pro }, opts);
+    await provider.stream({ ...request, messages, model: other, effort: "low" }, opts);
+    await provider.stream({ ...request, messages, tools: [], effort: "xhigh" }, opts);
+    expect(requests.slice(2).map((r) => r.body.reasoning_effort)).toEqual([undefined, "low", "high"]);
+    for (const r of requests.slice(2)) expect(JSON.stringify(r.body)).not.toContain("first second");
+  });
+
+  test("streams emitting reasoning_content replay it during tool use even without model-list compatibility metadata", async () => {
+    const deepseek = customModelId(CRED, "deepseek-reasoner");
+    setCustomModels(ORG, { [deepseek]: unpriced });
+    const { fetcher, requests } = scripted(
+      chat([
+        { choices: [{ delta: { reasoning_content: "step one " } }] },
+        {
+          choices: [
+            {
+              delta: {
+                reasoning_content: "step two",
+                tool_calls: [{ index: 0, id: "c1", function: { name: "read", arguments: "{}" } }],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        },
+        { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } },
+      ]),
+    );
+    const provider = createCustomProvider({ fetch: fetcher, maxRetries: 0 });
+    const opts = {
+      apiKey: "k-123456789",
+      endpoint: { style: "openai" as const, baseURL: "https://api.deepseek.example/v1" },
+      onDelta: () => {},
+    };
+    const first = { role: "user" as const, content: "check" };
+    const req = {
+      model: deepseek,
+      system: "s",
+      messages: [first],
+      tools: [{ name: "read", description: "read", inputSchema: { type: "object" } }],
+      maxTokens: 100,
+    };
+    const reply = await provider.stream(req, opts);
+    expect(reply.content[0]).toEqual({
+      type: "opaque",
+      provider: deepseek,
+      data: { reasoning_content: "step one step two" },
+    });
+    await provider.stream(
+      {
+        ...req,
+        messages: [
+          first,
+          { role: "assistant", content: reply.content },
+          { role: "user", content: [{ type: "tool_result", toolUseId: "c1", content: "ok" }] },
+        ],
+      },
+      opts,
+    );
+    expect(requests[1]?.body.messages).toContainEqual(
+      expect.objectContaining({ role: "assistant", reasoning_content: "step one step two" }),
+    );
+  });
+
   test("Chat Completions: the endpoint's address and model id, no OpenRouter extras, usage asked, its cost ignored", async () => {
     const { fetcher, requests } = scripted(
       chat([
@@ -122,6 +334,8 @@ describe("calls", () => {
     expect(req?.headers.get("http-referer")).toBeNull();
     expect(req?.body).toMatchObject({ model: "meta-llama/llama-4:70b", stream_options: { include_usage: true } });
     expect(req?.body.reasoning).toBeUndefined();
+    // The agent's effort goes as Chat Completions' own field (#432).
+    expect(req?.body.reasoning_effort).toBe("high");
     expect(req?.body.provider).toBeUndefined();
     // The endpoint said a catalog id answered: the full id comes back, so the catalog's prices never apply.
     expect(result.model).toBe(id);
@@ -130,6 +344,89 @@ describe("calls", () => {
     // Any other endpoint: no session of ours, the SDK's own User-Agent.
     expect(req?.headers.get("x-opencode-session")).toBeNull();
     expect(req?.headers.get("user-agent")).not.toStartWith("agentes.chat/");
+  });
+
+  test("Chat Completions: an effort the endpoint refuses goes again with the nearest it takes, then stays mapped", async () => {
+    // Mistral's own words for a model without `medium` (deepseek-v4-1-flash-1017, seen 2026-11-19).
+    const refusal = JSON.stringify({
+      object: "error",
+      message:
+        "reasoning_effort 'medium' is not supported for this model; supported values: ['none', 'low', 'high', 'xhigh', 'max']",
+      type: "invalid_request_invalid_args",
+      code: "3051",
+    });
+    const stream = chat([
+      { choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } },
+    ]);
+    const seen: { body: Record<string, unknown>; status: number }[] = [];
+    const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      // The model takes no `medium`: only that request is refused, so the second attempt answers.
+      const refused = body.reasoning_effort === "medium";
+      seen.push({ body, status: refused ? 400 : 200 });
+      return refused
+        ? new Response(refusal, { status: 400, headers: { "content-type": "application/json" } })
+        : new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as unknown as typeof fetch;
+    const provider = createCustomProvider({ fetch: fetcher, maxRetries: 0 });
+    const call = () =>
+      provider.stream(
+        {
+          model: customModelId(CRED, "deepseek-v4.1-flash"),
+          system: "s",
+          messages: [{ role: "user", content: "hi" }],
+          maxTokens: 100,
+          effort: "medium",
+        },
+        { apiKey: "k-123456789", endpoint: { style: "openai", baseURL: "https://gw.example/v1" }, onDelta: () => {} },
+      );
+    const result = await call();
+    expect(result.text).toBe("ok");
+    // `medium` sits between `low` and `high`: the tie goes to the stronger one, never to less thinking.
+    expect(seen.map((r) => [r.body.reasoning_effort, r.status])).toEqual([
+      ["medium", 400],
+      ["high", 200],
+    ]);
+    // The endpoint's list is remembered: the next turn asks for `high` once, with no wasted call.
+    seen.length = 0;
+    await call();
+    expect(seen.map((r) => [r.body.reasoning_effort, r.status])).toEqual([["high", 200]]);
+  });
+
+  test("Chat Completions: a 400 that isn't about the effort is the turn's own failure", async () => {
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ object: "error", message: "Model not found" }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    const refused = createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      { model: id, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100, effort: "medium" },
+      { apiKey: "k-123456789", endpoint: { style: "openai", baseURL: "https://gw.example/v1" }, onDelta: () => {} },
+    );
+    await expect(refused).rejects.toThrow("Model not found");
+  });
+
+  test("Chat Completions: no effort, or none, sends no reasoning_effort", async () => {
+    for (const effort of [undefined, "none"] as const) {
+      const { fetcher, requests } = scripted(
+        chat([
+          { choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] },
+          { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } },
+        ]),
+      );
+      await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+        {
+          model: id,
+          system: "s",
+          messages: [{ role: "user", content: "hi" }],
+          maxTokens: 100,
+          ...(effort ? { effort } : {}),
+        },
+        { apiKey: "k-123456789", endpoint: { style: "openai", baseURL: "https://gw.example/v1" }, onDelta: () => {} },
+      );
+      expect(requests[0]?.body.reasoning_effort).toBeUndefined();
+    }
   });
 
   test("OpenCode (its Go plan): our User-Agent and the conversation's session on every call, both APIs", async () => {
@@ -211,15 +508,30 @@ describe("calls", () => {
             model: "x",
             content: [],
             stop_reason: null,
-            usage: { input_tokens: 5, output_tokens: 1 },
+            usage: { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 900, cache_creation_input_tokens: 40 },
           },
         },
         { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
         { type: "message_stop" },
       ]),
     );
-    await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
-      { model: id, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+    const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      {
+        model: id,
+        system: "s",
+        messages: [
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "hello" },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "and now?", cache: true },
+              { type: "text", text: "a note for this turn" },
+            ],
+          },
+        ],
+        maxTokens: 100,
+      },
       {
         apiKey: "k-123456789",
         endpoint: { style: "anthropic", baseURL: "https://gw.example/anthropic" },
@@ -229,6 +541,13 @@ describe("calls", () => {
     expect(requests[0]?.url).toStartWith("https://gw.example/anthropic/v1/messages");
     expect(requests[0]?.body.model).toBe("meta-llama/llama-4:70b");
     expect(requests[0]?.body.cache_control).toBeUndefined();
+    // Explicit cache points: after the system and after the conversation's end, none on what follows it.
+    expect(requests[0]?.body.system).toEqual([{ type: "text", text: "s", cache_control: { type: "ephemeral" } }]);
+    expect((requests[0]?.body.messages as { content: unknown }[] | undefined)?.at(-1)?.content).toEqual([
+      { type: "text", text: "and now?", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "a note for this turn" },
+    ]);
+    expect(result.usage).toMatchObject({ inputTokens: 5, cacheReadTokens: 900, cacheWriteTokens: 40 });
 
     const refused = scripted(JSON.stringify({ error: { message: "model llama-9 not found" } }), 404);
     const error = await createCustomProvider({ fetch: refused.fetcher, maxRetries: 0 })
@@ -239,6 +558,61 @@ describe("calls", () => {
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProviderError);
     expect((error as ProviderError).message).toContain("model llama-9 not found");
+  });
+
+  test("a tool result's image goes to Claude on an Anthropic-compatible endpoint, never to another company's model", async () => {
+    const reply = sse([
+      {
+        type: "message_start",
+        message: {
+          id: "m",
+          type: "message",
+          role: "assistant",
+          model: "x",
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 5, output_tokens: 1 },
+        },
+      },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+      { type: "message_stop" },
+    ]);
+    const messages = [
+      { role: "user" as const, content: "what is in the file?" },
+      { role: "assistant" as const, content: [{ type: "tool_use" as const, id: "t1", name: "read_file", input: {} }] },
+      {
+        role: "user" as const,
+        content: [
+          {
+            type: "tool_result" as const,
+            toolUseId: "t1",
+            content: "shot.png",
+            images: [{ mediaType: "image/png", data: "UE5H" }],
+          },
+        ],
+      },
+    ];
+    const send = async (model: string) => {
+      const { fetcher, requests } = scripted(reply);
+      const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+        { model: customModelId(CRED, model), system: "s", messages, maxTokens: 100 },
+        {
+          apiKey: "k-123456789",
+          endpoint: { style: "anthropic", baseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic" },
+          onDelta() {},
+        },
+      );
+      return { body: JSON.stringify(requests[0]?.body.messages), leftOut: result.imagesLeftOut };
+    };
+    const claude = await send("global.anthropic.claude-sonnet-5-5");
+    expect(claude.body).toContain('"type":"image"');
+    expect(claude.leftOut).toBeUndefined();
+    const other = await send("moonshotai.kimi-k2.5");
+    expect(other.leftOut).toBe(true);
+    expect(other.body).not.toContain('"type":"image"');
+    expect(other.body).toContain(
+      "The picture is not shown to you: this agent's AI (moonshotai.kimi-k2.5) reads text only",
+    );
   });
 
   test("tool calls without an index, or with object arguments, stay apart and readable", async () => {

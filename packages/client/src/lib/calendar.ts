@@ -1,5 +1,9 @@
-import type { Actor, CalendarEvent, CalendarRange, RoutineTarget } from "../api/types";
-import { formatTime, uses12h } from "./format";
+import { offsetMinutes } from "@agenteschat/ui/timezones";
+import type { TFunction } from "i18next";
+import type { Actor, CalendarEvent, CalendarProposal, CalendarRange, RoutineTarget } from "../api/types";
+import { formatTime, joinNames, toYmd, uses12h } from "./format";
+import { can } from "./permissions";
+import { timezoneName } from "./routines";
 
 export { uses12h };
 
@@ -14,11 +18,70 @@ export const shortDay = (locale: string, d: Date) =>
 export const slotText = (locale: string, start: string, end: string) =>
   `${shortDay(locale, new Date(start))}, ${formatTime(locale, start)}–${formatTime(locale, end)}`;
 
+type ProposalParts = Pick<CalendarProposal, "start" | "end" | "participants">;
+
+/** "ter, 20 out, 15:00–15:30 · Ana e Bruno": when an agent's event proposal is and who goes, its time alone with nobody. */
+export function proposalDetail(t: TFunction, locale: string, p: ProposalParts, nameOf: (a: Actor) => string) {
+  const when = slotText(locale, p.start, p.end);
+  if (p.participants.length === 0) return when;
+  return t("calendar.proposalDetail", { when, people: joinNames(p.participants.map(nameOf), t) });
+}
+
+/**
+ * Whether confirming a proposal as `userId` invites anyone: someone it names other than the one who confirms, who makes
+ * the event and is never invited to it (`createCalendarEvent`). Nobody, and confirming only puts it on their calendar.
+ */
+const invitesOthers = (p: Pick<ProposalParts, "participants">, userId: string | null | undefined) =>
+  p.participants.some((a) => !(a.type === "person" && a.id === userId));
+
+/** A proposal's main button for `userId`: "Confirmar e convidar" only when it invites someone, else "Confirmar". */
+export const proposalConfirmText = (
+  t: TFunction,
+  p: Pick<ProposalParts, "participants">,
+  userId: string | null | undefined,
+) => (invitesOthers(p, userId) ? t("calendar.confirm") : t("calendar.confirmAlone"));
+
+/** What `userId` confirming it did: "Evento criado e convites enviados." only when someone was invited. */
+export const proposalConfirmedText = (
+  t: TFunction,
+  p: Pick<ProposalParts, "participants">,
+  userId: string | null | undefined,
+) => (invitesOthers(p, userId) ? t("calendar.confirmed") : t("calendar.confirmedAlone"));
+
 export type RsvpStatus = CalendarEvent["rsvp"][number]["status"];
 
 /** The viewer's answer to an event they're invited to; null when they aren't. */
 export const myRsvp = (event: Pick<CalendarEvent, "rsvp"> | undefined, userId: string) =>
   event?.rsvp.find((r) => r.type === "person" && r.id === userId)?.status ?? null;
+
+/** Mirrors the calendar's requireEventEditor for both the editor and the drag handles. */
+export const canEditEvent = (org: Parameters<typeof can>[0], creator: Actor | undefined, meId: string | null) =>
+  (creator?.type === "person" && creator.id === meId) || can(org, "configure");
+
+/** Keep long meeting tokens out of the event summary. A room name stays plain text. */
+export function eventLink(location?: string | null) {
+  if (!location || !/^https?:\/\//i.test(location)) return null;
+  try {
+    const url = new URL(location);
+    return { href: location, label: location.length > 42 || url.username ? url.host : location };
+  } catch {
+    return null;
+  }
+}
+
+/** The card uses the calendar's clock and the editor uses the event's. Label the former when they differ. */
+export function eventZoneNote(
+  event: Pick<CalendarEvent, "allDay" | "timezone" | "start" | "end">,
+  viewZone: string,
+  locale: string,
+) {
+  if (event.allDay || !event.timezone || event.timezone === viewZone) return "";
+  const different = [event.start, event.end].some((iso) => {
+    const at = new Date(iso);
+    return offsetMinutes(viewZone, at) !== offsetMinutes(event.timezone, at);
+  });
+  return different ? ` · ${timezoneName(viewZone, locale)}` : "";
+}
 
 /** Pixels per hour in the day/week grid. */
 export const HOUR_PX = 44;
@@ -27,28 +90,29 @@ export const SNAP_MIN = 15;
 
 export type CalendarView = "day" | "week" | "month" | "agenda";
 /** Where an item comes from (its left color). */
-export type ItemSource = "person" | "agent" | "routine" | "reminder" | "deadline";
+export type ItemSource = "person" | "agent" | "reminder" | "deadline";
 
 export interface CalItem {
   key: string;
-  kind: "event" | "routine" | "reminder" | "deadline";
+  kind: "event" | "reminder" | "deadline";
   source: ItemSource;
   title: string;
   start: Date;
   end: Date;
   allDay: boolean;
   recurring: boolean;
-  /** The agent behind it (agent events, routines): its avatar and color. */
+  /** The agent behind it (agent events, reminders): its avatar and color. */
   agentId?: string;
   /**
-   * Whose it is: who made an event, the agent of a routine run or a reminder, who has a task due. The calendar opens
+   * Whose it is: who made an event, the agent of a reminder, who has a task due. The calendar opens
    * the item with their face.
    */
   owner?: Actor;
+  /** A task due that several have: all of them, `owner` being the first. */
+  owners?: Actor[];
   eventId?: string;
   seriesId?: string | null;
   occurrenceStart?: string | null;
-  routineId?: string;
   /** A reminder: its id, who set it and whether this person may cancel it. */
   reminderId?: string;
   setBy?: string | null;
@@ -58,19 +122,9 @@ export interface CalItem {
   people: Actor[];
   description?: string;
   location?: string | null;
+  /** A reminder: the conversation it is posted in. */
   target?: RoutineTarget;
-  /** A routine band: every run it stands for, and their spacing in minutes when regular. */
-  runs?: Date[];
-  every?: number | null;
-  /** A band's recent runs as they went (from the routine), and whether one is running now. */
-  pastRuns?: { at: Date; status: RunStatus; weight?: number }[];
-  running?: boolean;
-  /** A single run: how it went (when it already ran), else how the routine's last run went. */
-  result?: RunStatus;
-  lastResult?: RunStatus;
 }
-
-export type RunStatus = "ok" | "silent" | "failed" | "skipped";
 
 // ── Dates (local days) ──────────────────────────────────────────────────────
 
@@ -138,7 +192,41 @@ export function rangeLabel(locale: string, view: CalendarView, days: Date[], foc
 
 // ── Items ───────────────────────────────────────────────────────────────────
 
-/** Range data → items (events, routine runs, reminders, issue due dates). */
+/** One forecast per routine for a single day's range. Show its next slot or, after the last one, its last slot.
+ * The server caps slots per routine per range, so a week or month's data can miss later days entirely. */
+export function dayRoutines(slots: CalendarRange["routines"], now: Date) {
+  const instant = now.toISOString();
+  const byId = new Map<string, (typeof slots)[number]>();
+  for (const slot of slots) {
+    const { target, routineId } = slot;
+    if (target.type === "widget" || (target.type === "conversation" && target.reminder)) continue;
+    const previous = byId.get(routineId);
+    if (!previous || (previous.at < instant ? slot.at > previous.at : slot.at >= instant && slot.at < previous.at)) {
+      byId.set(routineId, slot);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Keep the next three in sight. Towards the end of the day, fill the remaining places with the most recent. */
+export function routinePreview(slots: CalendarRange["routines"], now: Date) {
+  const sorted = dayRoutines(slots, now);
+  const instant = now.toISOString();
+  const next = sorted.findIndex((slot) => slot.at >= instant);
+  const start = Math.max(0, Math.min(next < 0 ? sorted.length : next, sorted.length - 3));
+  return { total: sorted.length, preview: sorted.slice(start, start + 3) };
+}
+
+/** The date filter uses the very same forecast as the preview, in time order. Keep the full rows' permissions. */
+export function scheduledRoutines<T extends { id: string }>(list: T[], slots: CalendarRange["routines"], now: Date) {
+  const byId = new Map(list.map((routine) => [routine.id, routine]));
+  return dayRoutines(slots, now).flatMap(({ routineId, at }) => {
+    const routine = byId.get(routineId);
+    return routine ? [{ routine, at }] : [];
+  });
+}
+
+/** Only events, reminders and due dates occupy the calendar. Routine forecasts stay separate (ADR 0053). */
 export function toItems(range: CalendarRange | undefined): CalItem[] {
   if (!range) return [];
   return [
@@ -164,7 +252,11 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
         start,
         end: end > start ? end : addMinutes(start, 30),
         allDay: e.allDay,
-        recurring: Boolean(e.rule && e.rule.freq !== "once") || e.recurrence !== "none" || Boolean(e.seriesId),
+        // Single events also carry their own id in seriesId. A detached occurrence has a different one.
+        recurring:
+          Boolean(e.rule && e.rule.freq !== "once") ||
+          e.recurrence !== "none" ||
+          Boolean(e.seriesId && e.seriesId !== e.id),
         agentId: agentAuthor ? e.createdBy.id : undefined,
         owner: e.createdBy,
         eventId: e.id,
@@ -175,31 +267,13 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
         location: e.location ?? null,
       };
     }),
-    ...range.routines.map(
-      (r): CalItem => ({
-        key: `${r.routineId}@${r.at}`,
-        kind: "routine",
-        source: "routine",
-        title: r.name,
-        // A run is a moment, not a meeting: drawn small at its time.
-        start: new Date(r.at),
-        end: addMinutes(new Date(r.at), 15),
-        allDay: false,
-        recurring: true,
-        agentId: r.agentId,
-        owner: { type: "agent", id: r.agentId },
-        routineId: r.routineId,
-        people: [{ type: "agent", id: r.agentId }],
-        target: r.target,
-      }),
-    ),
     ...(range.reminders ?? []).map(
       (r): CalItem => ({
         key: `reminder-${r.id}`,
         kind: "reminder",
         source: "reminder",
         title: r.message,
-        // A moment too: a minute long, so one at 23:50 stays on its day; `layoutDay` draws it tall enough to read.
+        // A moment, not a meeting: a minute long, so one at 23:50 stays on its day; `layoutDay` draws it tall enough to read.
         start: new Date(r.at),
         end: addMinutes(new Date(r.at), 1),
         allDay: false,
@@ -227,12 +301,16 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
         recurring: false,
         issueId: d.issueId,
         issueNumber: d.number,
-        owner: d.assignee ?? undefined,
+        owner: d.assignees?.[0],
+        owners: d.assignees?.length ? d.assignees : undefined,
         people: [],
       };
     }),
   ];
 }
+
+/** Everyone an item counts for: a due task's assignees, else its one owner. */
+export const itemOwners = (it: Pick<CalItem, "owner" | "owners">): Actor[] => it.owners ?? (it.owner ? [it.owner] : []);
 
 /** All-day, or crossing midnight: drawn as a bar above the hour grid. */
 export const isBarItem = (it: CalItem) =>
@@ -241,150 +319,126 @@ export const isBarItem = (it: CalItem) =>
 /** Whether an item touches a day. */
 export const onDay = (it: CalItem, d: Date) => it.start < addDays(startOfDay(d), 1) && it.end > startOfDay(d);
 
-/** From this many runs on a day, a routine is one band with its runs as ticks, not a chip per run. */
-export const DENSE_RUNS = 4;
-
-/**
- * Routines that run often (≥ DENSE_RUNS on a day) become one band per routine
- * over consecutive days, carrying the runs; sparser runs stay as they are.
- */
-export function collapseRoutines(items: CalItem[], days: Date[]): CalItem[] {
-  const out: CalItem[] = [];
-  const byRoutine = new Map<string, Map<number, CalItem[]>>();
-  for (const it of items) {
-    const i = it.kind === "routine" && it.routineId && !it.runs ? days.findIndex((d) => sameDay(d, it.start)) : -1;
-    if (i < 0 || !it.routineId) {
-      out.push(it);
-      continue;
-    }
-    const perDay = byRoutine.get(it.routineId) ?? new Map<number, CalItem[]>();
-    byRoutine.set(it.routineId, perDay);
-    perDay.set(i, [...(perDay.get(i) ?? []), it]);
-  }
-  for (const perDay of byRoutine.values()) {
-    let segment: number[] = [];
-    const flush = () => {
-      const first = segment[0];
-      const last = segment[segment.length - 1];
-      segment = [];
-      if (first === undefined || last === undefined) return;
-      const runs = Array.from({ length: last - first + 1 }, (_, k) => perDay.get(first + k) ?? [])
-        .flat()
-        .sort((a, b) => a.start.getTime() - b.start.getTime());
-      const head = runs[0] as CalItem;
-      const start = startOfDay(days[first] as Date);
-      out.push({
-        ...head,
-        key: `${head.routineId}~${start.getTime()}`,
-        start,
-        end: addDays(days[last] as Date, 1),
-        allDay: true,
-        runs: runs.map((r) => r.start),
-        every: spacing((perDay.get(first) ?? []).map((r) => r.start)),
-      });
-    };
-    for (const i of [...perDay.keys()].sort((a, b) => a - b)) {
-      const list = perDay.get(i) ?? [];
-      if (list.length < DENSE_RUNS) {
-        flush();
-        out.push(...list);
-        continue;
-      }
-      const prev = segment[segment.length - 1];
-      // One band only over days that sit side by side and follow each other.
-      if (prev !== undefined && (prev !== i - 1 || !sameDay(addDays(days[prev] as Date, 1), days[i] as Date))) flush();
-      segment.push(i);
-    }
-    flush();
-  }
-  return out;
-}
-
-/** The gap between runs in minutes when it never changes, else null. */
-function spacing(runs: Date[]): number | null {
-  const sorted = [...runs].sort((a, b) => a.getTime() - b.getTime());
-  const gaps = sorted.slice(1).map((d, i) => Math.round((d.getTime() - (sorted[i] as Date).getTime()) / 60_000));
-  const g = gaps[0];
-  return g !== undefined && g > 0 && gaps.every((x) => x === g) ? g : null;
-}
-
 // ── Layout ──────────────────────────────────────────────────────────────────
 
 export interface Placed {
-  item: CalItem | RunStack;
+  item: CalItem;
   /** Minutes from midnight (clipped to the day). */
   top: number;
-  /** How long it is in minutes (a stack: how tall it is drawn). */
+  /** How long it is in minutes. */
   height: number;
   /** Side by side when overlapping: column and how many share the cluster. */
   col: number;
   cols: number;
-  /**
-   * A column of routine runs alone beside a meeting is narrow, so the meeting keeps room for its name (the runs are
-   * faces at the least): how many such columns the cluster has (0: every column as wide), how many come before this
-   * one, and whether this one is.
-   */
-  thins: number;
-  thinBefore: number;
-  thin: boolean;
 }
 
-/** Pixels in the day/week grid → minutes, and back. */
-const toPx = (minutes: number) => (minutes / 60) * HOUR_PX;
+/** Pixels in the day/week grid → minutes. */
 const toMinutes = (px: number) => (px / HOUR_PX) * 60;
 
 /**
- * Timed items of one day, and its stacks of routine runs, laid out side by
- * side when they overlap: each cluster of overlapping items splits the width
- * into as many columns as it needs (greedy, by start). `heights` (px, by key)
- * are what the page measured: a block whose title wraps past its slot reaches
- * as far as it is drawn, and whatever starts under it goes beside it.
+ * The grid's measured heights (px, by key) after a new measure: each only grows, by more than half a pixel; the same
+ * map when none did. The layout follows these heights and they follow the layout (`layoutDay`), and it isn't
+ * monotonic: a block pushed beside another is drawn narrower, so its title wraps and it grows taller, which can push
+ * the next one aside too. With heights allowed to shrink, such a layout flips back and forth on every render, forever.
  */
-export function layoutDay(
-  items: CalItem[],
-  day: Date,
-  stacks: RunStack[] = [],
-  heights: ReadonlyMap<string, number> = new Map(),
-): Placed[] {
+export function grownHeights(
+  heights: ReadonlyMap<string, number>,
+  drawn: ReadonlyMap<string, number>,
+): ReadonlyMap<string, number> {
+  let grown: Map<string, number> | null = null;
+  for (const [key, height] of drawn)
+    if (height > (heights.get(key) ?? 0) + 0.5) {
+      grown ??= new Map(heights);
+      grown.set(key, height);
+    }
+  return grown ?? heights;
+}
+
+/** An item as `dayItemsKey` holds it. */
+type HeldItem = [key: string, start: number, end: number, title: string];
+
+/**
+ * What a day's column holds, as far as its measured heights go: each timed item's key, times and title
+ * (`keptHeights`). From what is shown alone, never from what is measured: a key that followed the layout would measure
+ * again on every render, and a layout that changes how tall it is drawn would flip forever (`grownHeights`).
+ */
+export const dayItemsKey = (items: CalItem[], day: Date) =>
+  JSON.stringify(
+    items
+      .filter((it) => !isBarItem(it) && onDay(it, day))
+      .map((it): HeldItem => [it.key, it.start.getTime(), it.end.getTime(), it.title]),
+  );
+
+/**
+ * A day's measured heights once what it holds went from `was` to `now` (`dayItemsKey`). Heights that only grow would
+ * keep an item made shorter or renamed as tall as it was, and what it pushed aside beside it, so each cluster with an
+ * item that came, went, or has other times or another title, as the day was and as it is, is measured again from
+ * nothing. A cluster as `layoutDay` makes one: what starts before the end of what came before, by its times or by how
+ * tall it was drawn. Every other item keeps its height, and so its place and its elements: details open on an item
+ * elsewhere on the day stay open.
+ */
+export function keptHeights(
+  heights: ReadonlyMap<string, number>,
+  was: string,
+  now: string,
+): ReadonlyMap<string, number> {
+  if (was === now) return heights;
+  const before = JSON.parse(was) as HeldItem[];
+  const after = JSON.parse(now) as HeldItem[];
+  const wasIds = new Set(before.map((it) => JSON.stringify(it)));
+  const nowIds = new Set(after.map((it) => JSON.stringify(it)));
+  // Each item as it was and as it is: the same span twice when it didn't change.
+  const spans = [...before, ...after]
+    .map((it) => {
+      const [key, start, end] = it;
+      const id = JSON.stringify(it);
+      // Half an hour at the least, as a reminder (`layoutDay`).
+      const drawn = Math.max(toMinutes(heights.get(key) ?? 0), 30);
+      return { key, start, reach: Math.max(end, start + drawn * 60_000), changed: !wasIds.has(id) || !nowIds.has(id) };
+    })
+    .sort((a, b) => a.start - b.start);
+  const dropped = new Set<string>();
+  let cluster: typeof spans = [];
+  let reach = Number.NEGATIVE_INFINITY;
+  const flush = () => {
+    if (cluster.some((span) => span.changed)) for (const { key } of cluster) dropped.add(key);
+    cluster = [];
+  };
+  for (const span of spans) {
+    if (span.start >= reach) flush();
+    cluster.push(span);
+    reach = Math.max(reach, span.reach);
+  }
+  flush();
+  return new Map([...heights].filter(([key]) => !dropped.has(key)));
+}
+
+/**
+ * Timed items of one day laid out side by side when they overlap: each
+ * cluster of overlapping items splits the width into as many columns as it
+ * needs (greedy, by start). `heights` (px, by key) are what the page
+ * measured: a block whose title wraps past its slot reaches as far as it is
+ * drawn, and whatever starts under it goes beside it.
+ */
+export function layoutDay(items: CalItem[], day: Date, heights: ReadonlyMap<string, number> = new Map()): Placed[] {
   const dayStart = startOfDay(day).getTime();
   const dayEnd = dayStart + 86_400_000;
-  const timed = [
-    ...items
-      .filter((it) => !isBarItem(it) && onDay(it, day))
-      .map((item) => {
-        const s = Math.max(item.start.getTime(), dayStart);
-        const e = Math.min(Math.max(item.end.getTime(), s + (item.kind === "reminder" ? 30 : 15) * 60_000), dayEnd);
-        const drawn = s + toMinutes(heights.get(item.key) ?? 0) * 60_000;
-        return { item: item as CalItem | RunStack, s, e, reach: Math.min(Math.max(e, drawn), dayEnd) };
-      }),
-    ...stacks.map((stack) => {
-      const s = dayStart + stack.top * 60_000;
-      const e = Math.min(s + stack.height * 60_000, dayEnd);
-      return { item: stack as CalItem | RunStack, s, e, reach: e };
-    }),
-  ].sort((a, b) => a.s - b.s || b.reach - a.reach);
+  const timed = items
+    .filter((it) => !isBarItem(it) && onDay(it, day))
+    .map((item) => {
+      const s = Math.max(item.start.getTime(), dayStart);
+      const e = Math.min(Math.max(item.end.getTime(), s + (item.kind === "reminder" ? 30 : 15) * 60_000), dayEnd);
+      const drawn = s + toMinutes(heights.get(item.key) ?? 0) * 60_000;
+      return { item, s, e, reach: Math.min(Math.max(e, drawn), dayEnd) };
+    })
+    .sort((a, b) => a.s - b.s || b.reach - a.reach);
   const out: Placed[] = [];
   let cluster: ((typeof timed)[number] & { col: number })[] = [];
   let clusterEnd = -1;
   const flush = () => {
     const cols = Math.max(1, ...cluster.map((c) => c.col + 1));
-    const runsOnly = Array.from({ length: cols }, (_, i) =>
-      cluster.filter((c) => c.col === i).every((c) => c.item.kind === "runs"),
-    );
-    const thins = runsOnly.filter(Boolean).length;
-    // Narrow only beside something else: runs side by side with runs share the width evenly.
-    const mixed = thins > 0 && thins < cols;
     for (const c of cluster)
-      out.push({
-        item: c.item,
-        top: (c.s - dayStart) / 60_000,
-        height: (c.e - c.s) / 60_000,
-        col: c.col,
-        cols,
-        thins: mixed ? thins : 0,
-        thinBefore: mixed ? runsOnly.slice(0, c.col).filter(Boolean).length : 0,
-        thin: mixed && Boolean(runsOnly[c.col]),
-      });
+      out.push({ item: c.item, top: (c.s - dayStart) / 60_000, height: (c.e - c.s) / 60_000, col: c.col, cols });
     cluster = [];
   };
   for (const t of timed) {
@@ -400,138 +454,72 @@ export function layoutDay(
   return out;
 }
 
-/** A single routine run (not a band): a one-line row in the grid, stacked with the runs around it. */
-export const isRunMark = (it: CalItem) => it.kind === "routine" && !it.runs && !isBarItem(it);
-
-/**
- * A routine's entry: one single run, or (in the month and agenda views) a
- * frequent routine's runs on one day, as one entry with their count.
- */
-export interface RunEntry {
-  key: string;
-  item: CalItem;
-  /** When it runs (the first of the day's runs for a frequent routine). */
-  at: Date;
-  /** How many runs it stands for (1 for a single run). */
-  count: number;
-  /** How it went, when it already ran (a frequent routine: failed if any run that day failed). */
-  status?: RunStatus;
-}
-
-const byTime = (a: RunEntry, b: RunEntry) =>
-  a.at.getTime() - b.at.getTime() || a.item.title.localeCompare(b.item.title);
-const single = (it: CalItem): RunEntry => ({ key: it.key, item: it, at: it.start, count: 1, status: it.result });
-
-/** A run's row in the day/week grid (px, its least: a name that wraps makes it taller), and the room between rows. */
-const RUN_ROW_PX = 20;
-const ROW_GAP_PX = 2;
-/** The "+N rotinas" line under a stack's rows (px). */
-const MORE_LINE_PX = 18;
-
-/** How tall a stack is drawn (px) with `shown` rows, and the "+N" line under them when it holds more. */
-const stackPx = (shown: number, more: number) =>
-  shown * (RUN_ROW_PX + ROW_GAP_PX) - ROW_GAP_PX + (more > 0 ? ROW_GAP_PX + MORE_LINE_PX : 0);
-
-/** Routine runs at one place in a day's column: a row each, up to `shown`, then "+N rotinas" for the `more` others. */
-export interface RunStack {
-  kind: "runs";
-  key: string;
-  /** Minutes from midnight of its first run. */
-  top: number;
-  /** How tall it is drawn, in minutes. */
-  height: number;
-  runs: RunEntry[];
-  shown: number;
-  more: number;
-}
-
-/**
- * One day's single routine runs as stacks of one-line rows at their time:
- * a run that would start inside the stack above joins it. A stack shows two
- * rows at most, and only as many as fit before the next item under it (at
- * least one); the others go behind "+N rotinas". `heights` (px, by key) are
- * what the page measured: a name that wraps makes a row taller than a line.
- */
-export function runStacks(items: CalItem[], day: Date, heights: ReadonlyMap<string, number> = new Map()): RunStack[] {
-  const runs = items
-    .filter((it) => isRunMark(it) && sameDay(it.start, day))
-    .map(single)
-    .sort(byTime);
-  const groups: { key: string; top: number; runs: RunEntry[] }[] = [];
-  for (const r of runs) {
-    const top = toPx(minutesOfDay(r.at));
-    const open = groups[groups.length - 1];
-    // The least it takes: its first row, and "+N" under it once it holds two.
-    const least = open && stackPx(1, open.runs.length - 1);
-    if (open && top < open.top + Math.max(least ?? 0, heights.get(open.key) ?? 0)) open.runs.push(r);
-    else groups.push({ key: `runs-${r.key}`, top, runs: [r] });
-  }
-  // Where each stack's room ends: the next stack, or a block (an event, a reminder) that starts under it.
-  const dayStart = startOfDay(day);
-  const starts = items
-    .filter((it) => !isRunMark(it) && !isBarItem(it) && onDay(it, day))
-    .map((it) => toPx(Math.max(0, (it.start.getTime() - dayStart.getTime()) / 60_000)));
-  return groups.map((g, i): RunStack => {
-    const below = starts.filter((s) => s > g.top);
-    const room = Math.min(groups[i + 1]?.top ?? Number.POSITIVE_INFINITY, ...below, toPx(24 * 60)) - g.top;
-    // Two rows where they fit before the next item (with "+N" under them when there are more), else one.
-    const shown = g.runs.length > 1 && stackPx(2, g.runs.length - 2) <= room ? 2 : 1;
-    const more = g.runs.length - shown;
-    const px = Math.max(stackPx(shown, more), heights.get(g.key) ?? 0);
-    return { kind: "runs", key: g.key, top: toMinutes(g.top), height: toMinutes(px), runs: g.runs, shown, more };
-  });
-}
-
-/**
- * Everything routines do on one day (month and agenda views), time-ordered:
- * a mark per single run, and one per frequent routine (a band) carrying how
- * many times it runs that day, not a mark per run.
- */
-export function dayRuns(items: CalItem[], day: Date): RunEntry[] {
-  const out: RunEntry[] = [];
-  for (const it of items) {
-    if (it.kind !== "routine") continue;
-    if (!it.runs) {
-      if (sameDay(it.start, day)) out.push(single(it));
-      continue;
-    }
-    const runs = it.runs.filter((r) => sameDay(r, day));
-    const first = runs[0];
-    if (!first) continue;
-    const past = (it.pastRuns ?? []).filter((r) => sameDay(r.at, day)).sort((a, b) => b.at.getTime() - a.at.getTime());
-    const status = past.some((r) => r.status === "failed") ? "failed" : past[0]?.status;
-    out.push({ key: `${it.key}@${toYmdLocal(day)}`, item: it, at: first, count: runs.length, status });
-  }
-  return out.sort(byTime);
-}
-
-const toYmdLocal = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-
-/** A row of a day in the month and the agenda: an item, or a routine's runs that day. */
+/** A row of a day in the month and the agenda. */
 export interface DayEntry {
   key: string;
   item: CalItem;
   at: Date;
-  /** A routine that runs often: its first run that day, and how many. */
-  day?: { at: Date; count: number };
 }
 
-/** One day's items and routine runs as one list of rows: all day first, then by time. */
+/** One day's items as one list of rows: all day first, then by time. */
 export function dayEntries(items: CalItem[], day: Date): DayEntry[] {
-  const allDay = (it: CalItem) => it.allDay && !it.runs;
-  return [
-    ...items
-      .filter((it) => it.kind !== "routine" && onDay(it, day))
-      .map((item): DayEntry => ({ key: item.key, item, at: item.start })),
-    ...dayRuns(items, day).map(
-      (r): DayEntry => ({
-        key: r.key,
-        item: r.item,
-        at: r.at,
-        day: r.item.runs ? { at: r.at, count: r.count } : undefined,
-      }),
-    ),
-  ].sort((a, b) => Number(allDay(b.item)) - Number(allDay(a.item)) || a.at.getTime() - b.at.getTime());
+  return items
+    .filter((it) => onDay(it, day))
+    .map((item): DayEntry => ({ key: item.key, item, at: item.start }))
+    .sort((a, b) => Number(b.item.allDay) - Number(a.item.allDay) || a.at.getTime() - b.at.getTime());
+}
+
+/** An all-day row of a day (a task due, an all-day event): first in its day, with no time of its own. */
+export const isAllDayEntry = (e: DayEntry) => e.item.allDay;
+
+/** The agents' proposals still waiting for an answer that fall on `day`, by their start. */
+export const proposalsOn = (proposals: readonly CalendarProposal[], day: Date) =>
+  proposals
+    .filter((p) => p.status === "pending" && sameDay(new Date(p.start), day))
+    .sort((a, b) => a.start.localeCompare(b.start));
+
+/** One row of a day in the order it shows: an item, or an agent's proposed time placed at its start. */
+export type DayRow = { kind: "entry"; entry: DayEntry } | { kind: "proposal"; proposal: CalendarProposal };
+
+/** A day's rows with its proposals among them, by time (all day first). */
+export function dayRows(entries: readonly DayEntry[], proposals: readonly CalendarProposal[]): DayRow[] {
+  const rows: (DayRow & { at: number; allDay: boolean })[] = [
+    ...entries.map((entry) => ({
+      kind: "entry" as const,
+      entry,
+      at: entry.at.getTime(),
+      allDay: isAllDayEntry(entry),
+    })),
+    ...proposals.map((proposal) => ({
+      kind: "proposal" as const,
+      proposal,
+      at: new Date(proposal.start).getTime(),
+      allDay: false,
+    })),
+  ];
+  return rows
+    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.at - b.at)
+    .map(({ at: _at, allDay: _allDay, ...row }) => row as DayRow);
+}
+
+/** The rows of one day of a range. */
+export const rowsOn = (items: CalItem[], proposals: readonly CalendarProposal[], day: Date) =>
+  dayRows(dayEntries(items, day), proposalsOn(proposals, day));
+
+/**
+ * The days of a range that have something (an item that falls on them, all its days for one that spans several, or a
+ * proposal waiting), by `YYYY-MM-DD`: one quiet dot each on the grid and the strip.
+ */
+export function busyDays(
+  items: readonly CalItem[],
+  proposals: readonly CalendarProposal[],
+  from: Date,
+  to: Date,
+): Set<string> {
+  const out = new Set<string>();
+  for (let d = startOfDay(from); d < to; d = addDays(d, 1)) if (items.some((it) => onDay(it, d))) out.add(toYmd(d));
+  for (const p of proposals) if (p.status === "pending") out.add(toYmd(new Date(p.start)));
+  return out;
 }
 
 export interface Bar {
@@ -589,18 +577,11 @@ export function initialScrollMinutes(items: CalItem[], days: Date[]) {
   return Math.max(0, Math.min(7 * 60, Math.min(...firsts) - 30));
 }
 
-/** The next `n` items from `now` (for "Próximos"); a routine only by its next run. */
+/** The next `n` items from `now` (for "Próximos"). */
 export function upcomingItems(items: CalItem[], now: Date, n = 5) {
-  const seen = new Set<string>();
   return items
     .filter((it) => it.kind !== "deadline" && it.end > now)
     .sort((a, b) => a.start.getTime() - b.start.getTime())
-    .filter((it) => {
-      if (!it.routineId) return true;
-      if (seen.has(it.routineId)) return false;
-      seen.add(it.routineId);
-      return true;
-    })
     .slice(0, n);
 }
 

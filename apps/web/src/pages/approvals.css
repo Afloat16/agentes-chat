@@ -1,23 +1,9 @@
 /*
  * Aprovações: the agents waiting on you, one card per
- * request (exact action, why, risk chips, a pixel fuse to the deadline), the
- * history, and a request's details (the centered DetailsDialog). Pixel pieces: ExpiryFuse, WorkSweep and
- * CriteriaPixels from @agenteschat/ui (their holders are `position: relative`).
+ * request (exact action, why, risk chips; nothing counts down, ADR 0273), the
+ * history, and a request's details (the centered DetailsDialog). Pixel pieces: CriteriaPixels from @agenteschat/ui
+ * (its holder is `position: relative`).
  */
-.ap {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-}
-.ap__main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.ap-grow {
-  flex: 1;
-}
 .ap-muted {
   margin: 0;
   font-size: 12.5px;
@@ -55,11 +41,6 @@
 }
 
 /* ── Request cards ──────────────────────────────────────────────────────── */
-.ap-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
 .ap-card {
   position: relative;
   display: grid;
@@ -171,6 +152,29 @@ html:not([data-pointer]) .ap-card:focus-visible {
   gap: 8px;
   min-width: 0;
 }
+/* An agent's own request: its words as the why over them reads, at the text's size, keeping their lines. */
+.ap-exact__words {
+  margin: 0;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+/* The tool's exact name: one long word, so it breaks anywhere. */
+.ap-exact__via > code {
+  min-width: 0;
+}
+/* The command a request runs: its language over it, then the code as written, in the code font. */
+.ap-exact__command {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ap-exact__command > span {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--faint);
+}
 .ap-conn {
   display: flex;
   align-items: center;
@@ -239,9 +243,12 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   flex-wrap: wrap;
   gap: 10px 20px;
   margin: 0;
+  font-size: 13.5px;
+}
+/* A hairline only between the service it goes through and its values. */
+.ap-exact__via + .ap-exact__rows {
   padding-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: 13.5px;
 }
 .ap-exact__rows > div {
   display: flex;
@@ -273,22 +280,14 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   max-height: none;
   overflow-y: visible;
 }
-.ap-exact__tech summary {
-  width: fit-content;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-}
-.ap-exact__tech summary:hover {
-  color: var(--ink2);
-}
+.ap-exact__command > pre,
 .ap-exact__tech pre {
-  margin: 8px 0 0;
+  margin: 0;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--sunken);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 1.55;
   color: var(--ink2);
@@ -350,11 +349,14 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   font: inherit;
   font-size: 14px;
   line-height: 1.5;
-  resize: vertical;
+  resize: none;
 }
 .ap-refuse textarea:focus {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.ap-refuse textarea[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
 }
 .ap-refuse textarea:disabled {
   background: var(--sunken);
@@ -373,7 +375,7 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   padding: 0 var(--control-px-sm);
   border: 0;
   border-radius: var(--control-r-sm);
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--muted);
   font: inherit;
   font-size: 12.5px;
@@ -428,13 +430,13 @@ html:not([data-pointer]) .ap-refuse__suggest button:focus-visible {
   border-top: 0;
 }
 .ap-row:hover {
-  background: color-mix(in srgb, var(--sunken) 45%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, transparent);
 }
 html:not([data-pointer]) .ap-row:focus-visible {
   box-shadow: var(--focus-ring-inset);
 }
 .ap-row.is-selected {
-  background: color-mix(in srgb, var(--sunken) 80%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 80%, transparent);
 }
 .ap-row.is-fresh {
   animation: ap-in 0.6s var(--spring) both;
@@ -498,18 +500,23 @@ html:not([data-pointer]) .ap-mi__mission:focus-visible {
   color: var(--ink);
 }
 
+/* A text-only action: the words alone, darker on hover, never a plate behind them. */
 .ap-link {
   align-self: flex-start;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ink2);
+  line-height: inherit;
   text-decoration: none;
-  border-radius: 8px;
-  padding: 2px 4px;
-  margin: -2px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-cut);
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
 }
 .ap-link:hover {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
 }
 html:not([data-pointer]) .ap-link:focus-visible {
   outline: none;
@@ -535,10 +542,6 @@ html:not([data-pointer]) .ap-link:focus-visible {
     gap: 4px 10px;
     padding: 14px 14px 16px;
   }
-  .ap-card__actions > .ac-btn {
-    flex: 1;
-  }
-  .ap-card__actions .ap-grow,
   .ap-card__hint {
     display: none;
   }
@@ -621,28 +624,7 @@ html:not([data-pointer]) .ap-link:focus-visible {
   color: var(--muted);
 }
 
-/* ── The list and the open request beside it ───────────────────────────────
-   Rows on the page (no card), a hairline between the list and the request; the request reads as a document:
-   its head, a strip of facts, one level of cards, the decision bar floating at the bottom. */
-.ap-split {
-  display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-  align-items: start;
-  border-top: 1px solid var(--line);
-}
-.ap-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  /* It scrolls: 4 of room on its left for the ring of a button on the list's edge. */
-  margin-left: -4px;
-  padding: 12px 16px 24px 4px;
-}
-/* A group of requests: 24 from what is above it in the list (whose rows stand 2 apart). */
-.ap-list__section:not(:first-child) {
-  margin-top: 22px;
-}
+/* The inbox's history rows, for decided requests and agent improvements. */
 .ap-list__rows {
   display: flex;
   flex-direction: column;
@@ -667,20 +649,6 @@ html:not([data-pointer]) .ap-link:focus-visible {
 }
 .ap-li:hover {
   background: color-mix(in srgb, var(--ink) 4%, transparent);
-}
-/* A request coming in while the list is on screen rises in (the kit's `.ac-list` rows do the same). */
-@media (prefers-reduced-motion: no-preference) {
-  .ap-li {
-    transition:
-      opacity var(--dur-base) var(--out),
-      transform var(--dur-base) var(--out);
-  }
-  @starting-style {
-    .ap-li {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-  }
 }
 /* The list scrolls with no room on its left (the rows' plates start on the page's edge): the ring goes inside. */
 html:not([data-pointer]) .ap-li:focus-visible {
@@ -725,9 +693,6 @@ html:not([data-pointer]) .ap-li:focus-visible {
   font-weight: 600;
   color: var(--muted);
 }
-.ap-li__left.is-urgent {
-  color: var(--attention);
-}
 .ap-li .ac-chip {
   flex: none;
 }
@@ -745,62 +710,19 @@ html:not([data-pointer]) .ap-li:focus-visible {
   flex-wrap: wrap;
   gap: 8px;
 }
-/* "Ver cada um" unfolds the run: on a line of its own under its buttons, its words on their start edge. */
-.ap-run__more {
-  align-self: flex-start;
+/* "Ver cada um" unfolds the run and "Mudar quando perguntar" opens its agent's choices: one line under its buttons,
+   their words on its start edge. */
+.ap-run__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
 }
 .ap-run .ap-run__items {
   margin: 0 -12px;
 }
 
-/* The open request. In the page's scroll (a narrow or short window) tall enough that its decision bar floats at the
-   window's bottom. */
-.ap-review {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  min-height: calc(100vh - 220px);
-  padding: 0 0 16px 28px;
-  border-left: 1px solid var(--line);
-}
-/* Its own column (`.page-split`): out over the page's side room to the work area's right edge, where its scrollbar
-   runs. Its decision bar floats 16px over the column's bottom, the column's padding (Chrome sets a sticky box's offset
-   inside the padding). */
-@media (min-width: 941px) and (min-height: 560px) {
-  .page-split > .ap-review {
-    margin-right: calc(-1 * var(--page-x));
-    padding-right: var(--page-x);
-  }
-  .page-split > .ap-review > .ap-bar--float {
-    bottom: 0;
-  }
-}
-/* A MediaRow: the agent and who asked from where on the face's line, the action under them. */
-.ap-review__head {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  padding: 18px 0 12px;
-  background: var(--bg);
-}
-.ap-review__by,
-.ap-review__title {
-  margin: 0;
-  min-width: 0;
-}
-.ap-review__title {
-  font-size: 22px;
-  line-height: 28px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-/* Whether it can be undone, after the title's last word (on the page and in the dialog's title), wrapping with it: a
-   space parts them, so the words read as two, and the chip's margin makes the rest of the gap. */
-.ap-review__titleline > .ap-review__title {
-  display: inline;
-}
+/* Whether it can be undone, after the title's last word in the details dialog. */
 .ap-review__undo.ac-chip {
   margin-inline-start: 4px;
   vertical-align: middle;
@@ -810,38 +732,68 @@ html:not([data-pointer]) .ap-li:focus-visible {
 .ap-review__body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-3);
   min-width: 0;
 }
-.ap-review__facts .connector-icon,
-.ap-review__facts .ap-conn__own {
+/* Where it acts, the first line under the title: the service's mark on the words' capitals, the place after it. */
+.ap-review__where {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 22px;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.ap-review__where > .connector-icon,
+.ap-review__where > .ap-conn__own {
   width: 16px;
   height: 16px;
   box-shadow: none;
   background: none;
 }
+/* Bare at the line's icon size, the plug of a service without a mark fills its box as a mark does. */
+.ap-review__where > .connector-icon--initial > svg {
+  width: 100%;
+  height: 100%;
+}
+/* Over `.rq__warning`'s own margin, whichever sheet loads last: the body's gap spaces it. */
+.rq__warning.ap-review__warning {
+  margin: 0;
+}
+/* Everything technical, folded under one "Detalhes", set apart by space. */
+.ap-review__more {
+  margin-top: var(--space-2);
+}
+/* The request's sections on one surface: a list heading, then what it says, 8 apart. */
+.ap-review__sect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ap-review__sect > .ac-grouphead {
+  margin: 0;
+}
 .ap-review__why {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--text-md);
+  line-height: 22px;
   color: var(--ink);
 }
-.ap-review__text {
-  position: relative;
+/* Two lines until "Ver mais": the why is context, the decision is what the dialog is for. */
+.ap-review__why.is-folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
 }
+/* A long text to publish, folded until "Ver mais": a mask, not a plate, so the fade ends on whatever is behind it in
+   either theme. */
 .ap-review__text.is-folded {
   max-height: 120px;
-}
-.ap-review__text.is-folded::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 48px;
-  background: linear-gradient(to bottom, transparent, var(--surface-raised));
-  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
 }
 .ap-review__track {
   margin-top: 4px;
@@ -863,17 +815,8 @@ html:not([data-pointer]) .ap-li:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
-}
-.ap-review__foot button.ap-link {
-  all: unset;
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--ink2);
-}
-.ap-review__foot button.ap-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
 }
 
 /* The decision: a bar floating at the bottom of the request (the selection bar's look); the dialog's footer
@@ -913,10 +856,7 @@ html:not([data-pointer]) .ap-li:focus-visible {
   flex: 0 1 auto;
   min-width: 0;
 }
-/* The buttons alone: at the bar's end, the same room on every side of them. */
-.ap-bar--acts {
-  justify-content: flex-end;
-}
+/* The buttons alone at the bar's end, the same room on every side of them. */
 .ap-bar--acts.ap-bar--float {
   padding: 10px;
 }
@@ -929,17 +869,6 @@ html:not([data-pointer]) .ap-li:focus-visible {
 }
 
 @media (max-width: 940px) {
-  .ap-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ap-list {
-    padding-right: 0;
-  }
-  .ap-review {
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
   .ap-bar {
     flex-wrap: wrap;
   }
@@ -949,13 +878,14 @@ html:not([data-pointer]) .ap-li:focus-visible {
   }
 }
 
-/* A decided request's state at the end of its row: the icon only, in its color. */
+/* The outcome at the end of a request or improvement row is an icon on its own. */
 .ap-li__state {
   display: inline-flex;
   flex: none;
   margin-right: 2px;
   color: var(--muted);
 }
+.ap-li__state--applied,
 .ap-li__state.is-done,
 .ap-li__state.is-scheduled {
   color: var(--success);
@@ -967,7 +897,7 @@ html:not([data-pointer]) .ap-li:focus-visible {
   min-width: 0;
 }
 
-/* What became of it: one card among the review's, its state's color on the head's key. */
+/* An improvement's outcome (`InboxImprovements`): one card, its state's color on the head's key. */
 .ap-outcome--done .ac-card__key,
 .ap-outcome--scheduled .ac-card__key {
   color: var(--success);
@@ -975,8 +905,83 @@ html:not([data-pointer]) .ap-li:focus-visible {
 .ap-outcome--failed .ac-card__key {
   color: var(--attention);
 }
-.ap-outcome__lesson {
+/* What became of a request, in its details: one line, its mark in its state's color, who decided and when quiet after
+   the state. */
+.ap-ended {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ap-ended__line {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 22px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ap-ended__line > svg {
+  color: var(--muted);
+}
+.ap-ended__line b {
+  font-weight: 600;
+}
+.ap-ended__sub {
+  color: var(--muted);
+}
+.ap-ended--done .ap-ended__line > svg,
+.ap-ended--scheduled .ap-ended__line > svg {
+  color: var(--success);
+}
+.ap-ended--failed .ap-ended__line > svg {
+  color: var(--attention);
+}
+.ap-ended__lesson {
   margin: 0;
   font-size: 13.5px;
   color: var(--muted);
+}
+
+/* An approved request waiting for one asked before it (`HeldLine`): what it waits for, then what moves it. The buttons
+   go under the words on a narrow card. */
+.ap-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-1);
+}
+.ap-held__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ap-held__acts {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+/* "Aprovar todos" / "Recusar todos" per agent, over the waiting list (`ApproveAllByAgent`): who and how many at the
+   start, the buttons at the end, under the words on a narrow list. */
+/* On the inbox rows' own side padding, so its face starts where theirs do. */
+.ap-agents {
+  display: grid;
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-3);
+  list-style: none;
+}
+.ap-agents__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
+}
+.ap-agents__row + .ap-agents__row {
+  border-top: 1px solid var(--line);
+}
+.ap-agents__who {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

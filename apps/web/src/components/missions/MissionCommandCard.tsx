@@ -4,12 +4,13 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { executorName } from "@agenteschat/client/lib/missions";
 import { Button, Checkbox, Chip, DetailsDialog, DetailsSection, Icon, Skeleton, Tip } from "@agenteschat/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { AgentSpinner } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useReveal } from "@/hooks/useReveal";
 import { useToast } from "@/lib/toast";
 import "./missions.css";
 
@@ -36,7 +37,7 @@ export function MissionCommandCard({ command: meta }: { command: MissionCommandM
   const c = commands.data?.commands.find((x) => x.id === meta.id);
   if (!m || !c) {
     return mission.isPending || commands.isPending ? (
-      <div className="mi-card mi-cmd" aria-hidden="true">
+      <div className="mi-card ac-msgcard mi-cmd" aria-hidden="true">
         <Skeleton width="60%" height={18} />
       </div>
     ) : null;
@@ -47,7 +48,7 @@ export function MissionCommandCard({ command: meta }: { command: MissionCommandM
   const by = c.decidedBy ? (dir.memberById.get(c.decidedBy)?.name ?? t("missions.someone")) : "";
   const time = c.decidedAt ? formatTime(i18n.language, c.decidedAt) : "";
   return (
-    <section className="mi-card mi-cmd" aria-label={t("missions.command.label", { executor: who })}>
+    <section className="mi-card ac-msgcard mi-cmd" aria-label={t("missions.command.label", { executor: who })}>
       <div className="mi-tags">
         <Chip icon="code">{t("missions.command.cap", { executor: who })}</Chip>
         {c.state !== "pending" && (
@@ -209,7 +210,7 @@ export function BlockedCommands({
   if (released) {
     return (
       <span className="mi-cmd-blocked" role="status">
-        {released.delivered ? <AgentSpinner agentId={m?.agentId} /> : <Icon name="check" size={14} />}
+        {released.delivered ? <WorkingFace agentId={m?.agentId} /> : <Icon name="check" size={14} />}
         <span>
           {released.delivered
             ? t("missions.command.releasedResuming", { count: released.count })
@@ -300,6 +301,8 @@ function BlockedRow({
 }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
+  const code = useRef<HTMLElement>(null);
+  const reveal = useReveal(code, all);
   const long = text.length > 140 || text.includes("\n");
   return (
     <li className="mi-cmd-item">
@@ -310,12 +313,19 @@ function BlockedRow({
         aria-label={t("missions.command.pick", { command: text.slice(0, 80) })}
       />
       <span className="mi-cmd-item__t">
-        <code className="mi-cmd-item__code" data-all={all || undefined}>
+        <code ref={code} className="mi-cmd-item__code" data-all={all || undefined}>
           {text}
         </code>
-        {long && (
-          <button type="button" className="mi-link" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-            {all ? t("missions.sessions.less") : t("missions.command.showAll")}
+        {long && !all && (
+          <button
+            type="button"
+            className="mi-link"
+            onClick={() => {
+              reveal();
+              setAll(true);
+            }}
+          >
+            {t("channel.long.more")}
           </button>
         )}
       </span>

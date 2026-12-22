@@ -13,6 +13,7 @@ import {
   memberRoleIds,
   OFFER_APPROVALS_TOOL,
   OFFER_OPEN_PAGE_TOOL,
+  OFFER_VOICE_SETUP_TOOL,
   openPersonAgentDm,
   PROPOSE_MEMBER_CHANGES_TOOL,
   postPersonMessage,
@@ -295,6 +296,28 @@ describe("propose_member_changes", () => {
   });
 });
 
+describe("offer_voice_setup", () => {
+  test("one card for turning voice into text: the server's owner does it from it, anyone else asks them", async () => {
+    f = await setup({ rightHand: true });
+    await f.db.insert(schema.instanceTelemetry).values({ ownerUserId: f.owner.id });
+    const nina = await addMember(f.db, f.org.id, "member", "Nina");
+    const mine = await call(f, await lodiRun(f, f.owner.id, "por que não tem microfone?"), OFFER_VOICE_SETUP_TOOL, {
+      why: "Baixar o modelo de voz para este computador.",
+    });
+    expect(mine.isError).toBeFalsy();
+    expect(mine.content).toContain("nothing is downloaded until they press it");
+    const { card } = await lastCard(f, "voice_setup");
+    expect(card).toMatchObject({
+      forUserId: f.owner.id,
+      params: { why: "Baixar o modelo de voz para este computador." },
+    });
+    const theirs = await call(f, await lodiRun(f, nina.id, "meu áudio não chegou"), OFFER_VOICE_SETUP_TOOL, {
+      why: "Pedir para ligar a voz.",
+    });
+    expect(theirs.content).toContain(`Only ${f.owner.name} can choose`);
+  });
+});
+
 describe("offer_open_page", () => {
   test("billing, deleting the workspace, an agent's page: a card that opens the screen, which asks what it always asks", async () => {
     f = await setup({ rightHand: true });
@@ -319,8 +342,28 @@ describe("offer_open_page", () => {
     const bad = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "nowhere", why: "x" });
     expect(bad.isError).toBe(true);
     expect(Object.keys(APP_PAGES)).toContain("ai_accounts");
+    // Linking WhatsApp or another outside app is its own page, not Notifications.
+    expect(Object.keys(APP_PAGES)).toContain("linked_accounts");
+    const sectors = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, {
+      page: "sectors",
+      why: "Junte os dois setores Financeiro.",
+    });
+    expect(sectors.isError).toBeFalsy();
+    expect((await lastCard(f, "open_page")).card.params).toMatchObject({ page: "sectors" });
     const tasks = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "task_manager", why: "O que está rodando." });
     expect(tasks.content).toContain("Task manager");
+  });
+
+  test("its why is the step the person takes on that screen, said to them: the card leads with it", async () => {
+    f = await setup({ rightHand: true });
+    const tools = await gatewayOf(f).granted(await lodiRun(f, f.owner.id, "oi"));
+    const schema = tools.find((t) => t.name === OFFER_OPEN_PAGE_TOOL)?.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
+    const why = schema.properties.why?.description ?? "";
+    expect(why).toContain("the step this person takes there");
+    expect(why).toContain("one sentence addressed to them");
+    expect(why).toContain("never the screen's name alone");
   });
 
   test("the right hand's card cap holds across every kind", async () => {

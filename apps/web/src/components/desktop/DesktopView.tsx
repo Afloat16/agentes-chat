@@ -1,35 +1,41 @@
-import type { DesktopMode, DesktopViewState, Edition, Machine } from "@agenteschat/client";
+import type { DesktopMode, DesktopOpenWhy, DesktopViewState, Edition, Machine } from "@agenteschat/client";
 import {
   ApiError,
   askControlWords,
+  captchaSolvingSince,
   DESKTOP_CLOSE,
+  DESKTOP_SLOW_MS,
   desktopCloseState,
   desktopMode,
+  desktopOpenFailed,
   desktopRetryMs,
   desktopSocketUrl,
   desktopStatusState,
   desktopSwitch,
-  handoffWantsWords,
   useBrowserHandoffMutations,
+  useCaptchaFor,
   useDesktopStatus,
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { quoteExcerpt } from "@agenteschat/client/lib/reply";
-import { Button, cx, Icon, InfoHint } from "@agenteschat/ui";
+import { useSeat } from "@agenteschat/client/lib/seat-context";
+import { Button, cx, Icon } from "@agenteschat/ui";
 import type RFB from "@novnc/novnc";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import { matchesNow, TOUCH, useMatchMedia } from "@/hooks/useMatchMedia";
+import { holdReload } from "@/lib/app-version";
 import { heldPicture, holdImage, holdPicture, liveCanvas, pictureOf, showsPicture } from "@/lib/canvas";
 import { useSaid } from "@/lib/toast";
-import { SocketFactoryContext } from "@/realtime/context";
+import { SocketFactoryContext, useDesktopPointer } from "@/realtime/context";
 import { withAgentFace } from "../AgentAvatar";
+import { AgentCursor } from "../browser/AgentCursor";
 import { Cover } from "../browser/Cover";
-import { AskActions, HandBackFoot, useAskControl } from "../computer/control";
+import { AskActions, HandBackFoot, TakeOnPicture, useAskControl } from "../computer/control";
 import { CantShowCover, ScreenNotice } from "../computer/covers";
 import { Egress } from "../computer/Egress";
-import { DialogHead, FullButton, useDialogHead, useSayFailed } from "../computer/head";
+import { DialogFoot, DialogHead, FullButton, useDialogHead, useSayFailed } from "../computer/head";
 import { useOrg } from "../org-context";
 import { colorOf } from "../Sky";
 import { DesktopLink } from "./link";
@@ -61,6 +67,17 @@ const PICTURE_WAIT_MS = 10_000;
 const SWITCH_WAIT_MS = 3_000;
 /** A browser card's screen (`preview`) opens again this many times after drops, then the card shows frames. */
 const PREVIEW_RETRIES = 3;
+/**
+ * A browser card's screen as it last showed, per agent: the card moves under the run's newest message as the run
+ * waits, writes and replies, each move a new card, and the next one opens over this picture (as a hand back does)
+ * instead of the cold "Abrindo…" cover. Only this recent: an older picture would show a page long gone.
+ */
+const cardScreens = new Map<string, { src: string; at: number }>();
+const CARD_SCREEN_KEPT_MS = 60_000;
+const keptCardScreen = (agentId: string) => {
+  const kept = cardScreens.get(agentId);
+  return kept && Date.now() - kept.at < CARD_SCREEN_KEPT_MS ? kept.src : null;
+};
 
 /**
  * An agent's screen, live (ADR 0058), as the computer dialog's stage: noVNC on a socket of its own, which
@@ -85,6 +102,7 @@ export function DesktopView({
   onSettled,
   onHeld,
   preview = false,
+  wake = !preview,
   onView,
 }: {
   agentId: string;
@@ -105,6 +123,11 @@ export function DesktopView({
   onHeld?: (held: boolean) => void;
   /** A browser card's view: watch only, never started by it (ADR 0058 §7). */
   preview?: boolean;
+  /**
+   * It opens the computer, waking one in standby (a preview never does by default): an agent showing its screen in a
+   * call, where nobody else would wake it.
+   */
+  wake?: boolean;
   /** What it shows, on every change (the card goes back to frames on one it can't show). */
   onView?: (state: DesktopViewState) => void;
 }) {
@@ -117,9 +140,21 @@ export function DesktopView({
   const actions = useBrowserHandoffMutations(org.id);
   const g = agentGrammar(name);
   const color = colorOf(dir.agentById.get(agentId));
-  const [view, setView] = useState<DesktopViewState>("connecting");
+  const [view, setView] = useState<DesktopViewState>(() =>
+    preview && keptCardScreen(agentId) ? "live" : "connecting",
+  );
+  // A card's screen opening over the picture the card before it left (`cardScreens`): no hand back is going on.
+  const resumed = useRef(false);
+  const pointer = useDesktopPointer(agentId);
+  // The agent's automatic verification: its cursor says so while it solves (on the card, the dialog and in a call).
+  const solving = captchaSolvingSince(useCaptchaFor({ agentId }));
   const [round, setRound] = useState(0);
   const [gaveUp, setGaveUp] = useState(false);
+  // Why it hasn't opened yet (the last failed try), whether it took long, since when it opens, and Tentar de novo's count.
+  const [why, setWhy] = useState<DesktopOpenWhy | null>(null);
+  const [slow, setSlow] = useState(false);
+  const since = useRef(Date.now());
+  const [fresh, setFresh] = useState(0);
   // Control opening over the last picture it watched, or watching again over the last one in control.
   const [taking, setTaking] = useState(false);
   const [returning, setReturning] = useState(false);
@@ -132,7 +167,9 @@ export function DesktopView({
   const attempts = useRef(0);
   // Nothing says when a screen is handed back: asked often while it may change any moment.
   const [poll, setPoll] = useState(5_000);
-  const status = useDesktopStatus(org.id, agentId, { poll: preview ? 30_000 : poll });
+  // The right hand's shared place when the view is inside one of it (the dialog opened for it).
+  const seat = useSeat(agentId);
+  const status = useDesktopStatus(org.id, agentId, { poll: preview && !wake ? 30_000 : poll, wake });
   // Access lost: React Query keeps the last good status, which would still say who may watch.
   const lost = status.error instanceof ApiError && status.error.status === 403;
   const s = lost ? undefined : status.data;
@@ -188,7 +225,11 @@ export function DesktopView({
     if (!inControl) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
+    const release = holdReload();
+    return () => {
+      window.removeEventListener("beforeunload", ask);
+      release();
+    };
   }, [inControl]);
 
   // A changed state may let it open again (a screen switched on, a computer back).
@@ -213,7 +254,8 @@ export function DesktopView({
     const el = screenRef.current;
     if (!el) return;
     if (!connect) {
-      heldPicture(el)?.remove();
+      // A card's picture from the card before it waits out the status's first answer.
+      if (!resumed.current) heldPicture(el)?.remove();
       setTaking(false);
       setReturning(false);
       return;
@@ -222,7 +264,7 @@ export function DesktopView({
     // over control opening under "Assumindo o controle…"; anything else is a fresh start.
     const holding = heldPicture(el) !== null;
     setTaking(holding && modeNow.current === "control");
-    setReturning(holding && modeNow.current !== "control");
+    setReturning(holding && modeNow.current !== "control" && !resumed.current);
     setView((v) => (holding || v === "offline" || v === "busy" || v === "paused" || v === "held" ? v : "connecting"));
     let cancelled = false;
     let closed = false;
@@ -248,8 +290,8 @@ export function DesktopView({
           desktopSocketUrl(
             window.location,
             preview
-              ? { orgId: org.id, agentId, mode: "watch", preview: true }
-              : { orgId: org.id, agentId, mode: opening, switches: true },
+              ? { orgId: org.id, agentId, mode: "watch", preview: true, seat }
+              : { orgId: org.id, agentId, mode: opening, switches: true, seat },
           ),
         ) as unknown as WebSocket;
         const opened = new DesktopLink(socket);
@@ -267,15 +309,19 @@ export function DesktopView({
           const next = desktopCloseState(e.code, e.reason, { preview });
           // A card's screen that keeps dropping says so, and the card shows the frames.
           const spent = preview && next.retry !== "never" && attempts.current >= PREVIEW_RETRIES;
+          // The full screen says why under its cover, and stops trying by itself once it has opened for long.
+          const failed = preview ? null : desktopOpenFailed(e.code, e.reason, since.current);
+          if (failed) setWhy(failed.why);
           // Control ended (handed back): it opens again as a watcher over the picture it had; any other close says why.
           if (e.code !== DESKTOP_CLOSE.controlEnded || !holdPicture(el)) {
             heldPicture(el)?.remove();
+            resumed.current = false;
             setReturning(false);
             setView(spent ? "offline" : next.state);
           }
           // What changed shows at once (someone took control); a state that blocks it stops the retry.
           void refetch();
-          if (next.retry === "never" || spent) return setGaveUp(true);
+          if (next.retry === "never" || spent || failed?.gaveUp) return setGaveUp(true);
           // "now" still waits a moment: the new state (control handed back) usually changes the mode first.
           const delay = next.retry === "now" ? 250 : desktopRetryMs(attempts.current);
           attempts.current++;
@@ -288,8 +334,6 @@ export function DesktopView({
           setScreenMode(m);
           const next = new Rfb(el, opened.channel(), { shared: true });
           next.viewOnly = !control;
-          // In control, a screen that draws no pointer of its own shows noVNC's dot, never none (watching, desktop.css).
-          next.showDotCursor = control;
           const encoding = desktopEncoding(control, network);
           next.qualityLevel = encoding.quality;
           next.compressionLevel = encoding.compression;
@@ -310,6 +354,7 @@ export function DesktopView({
               if (canvas && !showsPicture(canvas) && Date.now() - since < PICTURE_WAIT_MS) return;
               clearInterval(looking);
               heldPicture(el)?.remove();
+              resumed.current = false;
               if (cancelled) return;
               setReturning(false);
               setView("live");
@@ -368,7 +413,26 @@ export function DesktopView({
       window.removeEventListener("pagehide", leave);
       end();
     };
-  }, [connect, round, org.id, agentId, createSocket, refetch, copiedThere, preview]);
+  }, [connect, round, org.id, agentId, seat, createSocket, refetch, copiedThere, preview]);
+  // A card's screen opens over the one the agent's card before it left, and leaves its own for the next. A layout
+  // effect: the picture is in place before the opening effect looks for one, and before anything paints.
+  useLayoutEffect(() => {
+    const el = screenRef.current;
+    if (!el || !preview) return;
+    const src = keptCardScreen(agentId);
+    if (src) {
+      holdImage(el, src);
+      resumed.current = true;
+    }
+    return () => {
+      // Still under the one it opened over: that one stays as it was kept.
+      const last = heldPicture(el) ? null : pictureOf(el);
+      if (!last) return;
+      // Pictures past their minute go: one per agent ever watched would otherwise stay for the tab's whole life.
+      for (const [id, kept] of cardScreens) if (Date.now() - kept.at >= CARD_SCREEN_KEPT_MS) cardScreens.delete(id);
+      cardScreens.set(agentId, { src: last, at: Date.now() });
+    };
+  }, [preview, agentId]);
   // The page's last picture, when the dialog switches from it to the screen, waits here dimmed for the screen's
   // first one; going, the screen leaves its own for the page. Layout effects: the one leaving writes it before the one
   // coming reads it, and nothing paints in between.
@@ -409,6 +473,22 @@ export function DesktopView({
 
   const shown: DesktopViewState = blocked ?? view;
   const live = shown === "live";
+  // Each stretch without the screen starts its clock: what it says, and when it gives up, count from there.
+  useEffect(() => {
+    if (live) setWhy(null);
+    else since.current = Date.now();
+  }, [live]);
+  const opening = !preview && !gaveUp && (shown === "connecting" || shown === "offline");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Tentar de novo (`fresh`) starts the wait again
+  useEffect(() => {
+    setSlow(false);
+    if (!opening) return;
+    const timer = setTimeout(() => setSlow(true), DESKTOP_SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [opening, fresh]);
+  // What the opening cover says under its words: the last try's cause, or that it takes long (a computer the status
+  // says isn't answering says that).
+  const cause: DesktopOpenWhy | null = why ?? (slow ? (shown === "offline" ? "offline" : "slow") : null);
   // Handing back or taking, the last picture stays in sight under what is happening: never a cold cover.
   const switching = actions.done.isPending || actions.takeover.isPending || taking || returning;
   const offer = !preview && live && !inControl && !switching && !head?.full && !s?.controllerUserId && canTakeOver;
@@ -423,7 +503,10 @@ export function DesktopView({
     mode,
     session: screenMode,
   });
-  const ask = useAskControl(offer);
+  // Idle: Take control is on the picture, and a click there takes it.
+  const take = () => (s?.canControl ? takeover() : onTakeBrowser?.());
+  const onPicture = offer && mayTake && !working;
+  const ask = useAskControl(offer, onPicture && take);
   const settled = SETTLED.includes(shown);
   // A cover only a person's own step changes (`SETTLED`): the window's foot keeps no line under it.
   const final = settled && !live;
@@ -441,6 +524,9 @@ export function DesktopView({
   // One new socket: no longer given up opens it; otherwise a new round does.
   const retry = () => {
     attempts.current = 0;
+    since.current = Date.now();
+    setWhy(null);
+    setFresh((n) => n + 1);
     setView("connecting");
     if (gaveUp) setGaveUp(false);
     else setRound((r) => r + 1);
@@ -495,23 +581,6 @@ export function DesktopView({
         ? (head?.watching ?? t("agentComputer.sub.watching"))
         : "";
   const retrying = <span>{t("desktop.state.retrying")}</span>;
-  const notice = <span className="muted">{t("desktop.control.notice", g)}</span>;
-  // What programs there can see, kept to one line in the window (desktop.css). agentes.chat Cloud may screen the
-  // session (ADR 0076): said behind an ⓘ after it.
-  const controlLine = (
-    <span className="dsk-words">
-      {edition === "cloud" ? (
-        <span className="ac-hintline">
-          {notice}
-          <InfoHint name={t("common.about", { label: t("desktop.session.check") })}>
-            {t("desktop.session.screening")}
-          </InfoHint>
-        </span>
-      ) : (
-        notice
-      )}
-    </span>
-  );
   const again = (
     <Button size="sm" icon="refresh" onClick={retry}>
       {t("desktop.retry")}
@@ -529,10 +598,25 @@ export function DesktopView({
       onRetry={retry}
     />
   );
+  const openLine = cause ? <span>{t(`desktop.open.${cause}` as const, { computer })}</span> : null;
+  // Opening, then the cause and Tentar de novo once a try failed or it took long; stopped, the cause stays.
+  const openingCover = (help?: ReactNode) =>
+    gaveUp ? (
+      <Cover color={color} icon="alert" text={t("desktop.open.gaveUp", g)} help={openLine} action={again} />
+    ) : (
+      <Cover
+        color={color}
+        sky
+        spinner
+        text={t("agentComputer.state.opening", g)}
+        help={openLine ?? help}
+        action={cause ? again : undefined}
+      />
+    );
   const cover: Record<Exclude<DesktopViewState, "live">, ReactNode> = {
-    connecting: <Cover color={color} sky spinner text={t("agentComputer.state.opening", g)} />,
+    connecting: openingCover(),
     hidden: <Cover color={color} icon="eyeOff" text={t("browser.inCard.hiddenHelp", g)} />,
-    offline: <Cover color={color} sky spinner text={t("agentComputer.state.opening", g)} help={retrying} />,
+    offline: openingCover(retrying),
     busy: <Cover color={color} spinner text={t("desktop.state.busy")} help={retrying} />,
     noRoom: <Cover color={color} icon="alert" text={t("agentComputer.state.noRoom", { computer })} action={again} />,
     paused: (
@@ -559,13 +643,13 @@ export function DesktopView({
 
   const watchActs = (
     <>
-      {live && !s?.controllerUserId && canTakeOver && (s?.canControl || onTakeBrowser) && (
+      {live && !s?.controllerUserId && canTakeOver && (s?.canControl || onTakeBrowser) && !onPicture && (
         <Button
           size="sm"
           icon="person"
           className="cmp-take"
           loading={actions.takeover.isPending}
-          onClick={s?.canControl ? takeover : onTakeBrowser}
+          onClick={take}
           title={whyBrowser}
         >
           <span className="cmp-act-label">{takeLabel}</span>
@@ -578,10 +662,12 @@ export function DesktopView({
     <div
       className={cx("dsk", preview && "dsk--card", inControl && "is-control", final && "is-final")}
       data-state={shown}
+      data-control={inControl || undefined}
     >
       {!preview && (
         <DialogHead
-          sub={withAgentFace(sub, name, agentId)}
+          // The dock's line is the dialog's, without a second face beside the one it shows (ADR 0058 §19).
+          sub={head?.full ? head.watching : withAgentFace(sub, name, agentId)}
           actions={
             <>
               {!inControl && watchActs}
@@ -605,7 +691,12 @@ export function DesktopView({
           className={inControl ? "dsk-screen is-control" : "dsk-screen"}
           role="img"
           aria-label={t("agentComputer.screen", g)}
-        />
+        >
+          {/* Watching the agent work: its cursor shows where it goes (noVNC's picture has no pointer in it). */}
+          {!inControl && view === "live" && (
+            <AgentCursor agentId={agentId} name={name} color={color} pointer={pointer} solving={solving} />
+          )}
+        </div>
         {inControl && (
           <textarea
             ref={keysRef}
@@ -632,37 +723,36 @@ export function DesktopView({
             spinner
             text={t(switchingTo === "taking" ? "desktop.taking" : "desktop.returning", g)}
           />
+        ) : ask.asking ? (
+          <Cover
+            className="dsk-ask"
+            clear
+            color={color}
+            icon={mayTake ? "person" : "eye"}
+            text={t(words.title)}
+            help={words.help ? t(words.help, g) : undefined}
+            action={
+              <AskActions
+                onCancel={ask.cancel}
+                take={
+                  mayTake && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon="person"
+                      loading={actions.takeover.isPending}
+                      onClick={take}
+                    >
+                      {takeLabel}
+                    </Button>
+                  )
+                }
+              />
+            }
+          />
         ) : (
-          ask.asking && (
-            <Cover
-              className="dsk-ask"
-              clear
-              color={color}
-              icon={mayTake ? "person" : "eye"}
-              text={t(words.title)}
-              help={words.help ? t(words.help, g) : undefined}
-              action={
-                <AskActions
-                  onCancel={ask.cancel}
-                  take={
-                    mayTake && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon="person"
-                        loading={actions.takeover.isPending}
-                        onClick={() => {
-                          if (s?.canControl) takeover();
-                          else onTakeBrowser?.();
-                        }}
-                      >
-                        {takeLabel}
-                      </Button>
-                    )
-                  }
-                />
-              }
-            />
+          onPicture && (
+            <TakeOnPicture label={takeLabel} title={whyBrowser} pending={actions.takeover.isPending} onTake={take} />
           )
         )}
       </div>
@@ -689,9 +779,7 @@ export function DesktopView({
               <Icon name={said.error ? "alert" : "check"} size={14} />
               <span>{said.text}</span>
             </span>
-          ) : got === null ? (
-            controlLine
-          ) : (
+          ) : got !== null ? (
             <span className="dsk-got" role="status">
               <span className="muted">{t("desktop.clipboard.got", g)}</span>
               <q>{quoteExcerpt(got, 120)}</q>
@@ -705,29 +793,28 @@ export function DesktopView({
                 {t("desktop.clipboard.copy")}
               </button>
             </span>
-          )}
+          ) : null}
           <Egress machine={machine} compact />
         </div>
       )}
       {inControl && (
-        <HandBackFoot
-          title={t("browser.inCard.backTitle", g)}
-          label={handBackLabel}
-          grammar={g}
-          note={backNote}
-          onNote={setBackNote}
-          noteFirst={handoffWantsWords(handoff)}
-          pending={actions.done.isPending}
-          locked={actions.failed.isPending}
-          onBack={finish}
-          other={
-            asked && (
-              <Button size="sm" variant="ghost" loading={actions.failed.isPending} onClick={giveUp}>
-                {t("browser.inCard.couldnt")}
-              </Button>
-            )
-          }
-        />
+        <DialogFoot>
+          <HandBackFoot
+            title={t("browser.inCard.backTitle", g)}
+            label={handBackLabel}
+            grammar={g}
+            note={backNote}
+            onNote={setBackNote}
+            pending={actions.done.isPending}
+            locked={actions.failed.isPending}
+            onBack={finish}
+            other={
+              asked
+                ? { label: t("browser.inCard.couldnt"), loading: actions.failed.isPending, onClick: giveUp }
+                : undefined
+            }
+          />
+        </DialogFoot>
       )}
       {/* Watching, under the screen and the covers it opens from by itself, so the window's foot is as deep as its
           sides and the screen opens in place. The ⓘ (what may be checked in control) comes with control;

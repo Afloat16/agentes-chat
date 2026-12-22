@@ -39,8 +39,16 @@ export interface PushTextInput {
   suggestedBy?: string | null;
   /** Snippet of what was said. */
   text?: string | null;
+  /** `dm`: the person an agent's message was sent for (`latest.onBehalfOf`), leading its body. */
+  onBehalfOf?: string | null;
+  /** No words of its own (`pushStandIn`): a reply cut before it wrote any (`cut`), work moved on its own (`moved`). */
+  standIn?: "cut" | "moved" | null;
+  /** A body the server wrote, in English: the snippet on an English device, where `text` is null. */
+  serverText?: string | null;
   /** A GIF or a sticker with no words (ADR 0091), or a voice message (ADR 0100): the push says so in place of the snippet. */
   media?: "gif" | "sticker" | "voice" | null;
+  /** An approval's title in a device's language, as the apps' cards word it (`approvalTitleIn`). */
+  titleIn?: ((locale: PushLocale) => string) | null;
   /** An approval of a production, irreversible or external action. */
   highRisk?: boolean;
   /** The routine that asked for an approval while nobody watched (ADR 0053 §8): the push says so. */
@@ -49,6 +57,8 @@ export interface PushTextInput {
   screen?: string | null;
   /** `browser_handoff` still unanswered an hour later: the title says the agent still needs them. */
   reminder?: boolean;
+  /** One reminder for all the person left unread: how many things still wait, this one included (`latest.still`). */
+  still?: number | null;
   /** `usage_limit`: what happened (`latest.statusTo`) and the share of the limit used. */
   status?: string | null;
   percent?: number | null;
@@ -56,6 +66,10 @@ export interface PushTextInput {
   reason?: string | null;
   /** The workspace is personal (ADR 0159): the words for one person and their agents, where a team's would differ. */
   personal?: boolean;
+  /** `routine_stalled`: how many of the person's routines wait for this computer now, this one included. */
+  routines?: number | null;
+  /** `routine_stalled`: the computer's name in a device's language (`machineNameIn`), over the one in `text`. */
+  computerIn?: ((locale: PushLocale) => string) | null;
 }
 
 const clip = (s: string, max: number) => {
@@ -63,13 +77,23 @@ const clip = (s: string, max: number) => {
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
 };
 
-/** Title and body of one push, in the device's language. */
+/**
+ * Title and body of one push, in the device's language. A reminder of everything left unread says how many things
+ * wait, over the line of the one it opens.
+ */
 export function renderPush(locale: PushLocale, input: PushTextInput): { title: string; body: string } {
+  const one = renderOne(locale, input);
+  if (!input.still || input.still < 1) return one;
+  return { title: clip(pushStrings(locale).teamWatchStill(input.still), PUSH_TITLE_MAX), body: one.title };
+}
+
+function renderOne(locale: PushLocale, input: PushTextInput): { title: string; body: string } {
   const s = pushStrings(locale);
   const actor = input.actorName?.trim() || (input.actorType === "agent" ? s.anAgent : s.someone);
   // A GIF or a sticker alone (ADR 0091) says what it was where its words would go.
   const sent = input.media ? { gif: s.sentGif, sticker: s.sentSticker, voice: s.sentVoice }[input.media] : "";
-  const text = input.text?.trim() || sent;
+  const stood = input.standIn ? { cut: s.cutBody, moved: s.movedBody }[input.standIn] : "";
+  const text = input.text?.trim() || sent || stood || (locale === "en" ? input.serverText?.trim() : "") || "";
   const what = input.title?.trim() || input.label?.trim() || "";
   const out = (title: string, body: string) => ({
     title: clip(title, PUSH_TITLE_MAX),
@@ -80,8 +104,8 @@ export function renderPush(locale: PushLocale, input: PushTextInput): { title: s
       // Asked by a routine while nobody watched: its name leads, so the person knows where it comes from.
       const routine = input.routine?.trim();
       const from = (body: string) => (routine ? `${s.approvalFromRoutine(routine)}: ${body}` : body);
-      // Its title is the tool's, in English: the apps word it (`approvalTitle`), a push in another language can't.
-      const asked = locale === "en" ? what : "";
+      // Its stored title is the tool's, in English: without the apps' words for it, only an English device reads it.
+      const asked = input.titleIn?.(locale).trim() || (locale === "en" ? what : "");
       // High risk and no title to show: the warning alone.
       if (input.highRisk)
         return out(s.approvalTitle(actor), from(asked ? s.approvalHighRisk(clip(asked, 120)) : s.approvalHighRiskBody));
@@ -91,8 +115,15 @@ export function renderPush(locale: PushLocale, input: PushTextInput): { title: s
       return out(s.questionTitle(actor), text || s.questionBody);
     case "mention":
       return out(s.mentionTitle(actor), text || s.openBody);
-    case "dm":
-      return out(actor, text || s.openBody);
+    case "dm": {
+      const body = text || s.openBody;
+      const by = input.onBehalfOf?.trim();
+      return out(actor, by ? `${s.onBehalfOf(by)}: ${body}` : body);
+    }
+    case "call_incoming":
+      return out(s.callIncomingTitle(actor), s.callIncomingBody);
+    case "call_missed":
+      return out(s.callMissedTitle(actor), s.callMissedBody);
     case "agent_reply":
       // What it answered, from its first words: the person asked and closed the tab.
       return out(s.replyTitle(actor), text || s.openBody);
@@ -114,9 +145,13 @@ export function renderPush(locale: PushLocale, input: PushTextInput): { title: s
         s.agentUnreachedTitle(actor),
         what || (input.personal ? s.agentUnreachedBodyPersonal : s.agentUnreachedBody),
       );
-    case "routine_stalled":
+    case "routine_stalled": {
       // The computer's name (what the person calls it), else the routine's.
-      return out(s.routineStalledTitle, text ? s.routineStalledBody(text) : what || s.openBody);
+      const computer = input.computerIn?.(locale).trim() || text;
+      if (input.routines && input.routines > 1)
+        return out(s.routinesStalledTitle(input.routines), computer ? s.routinesStalledBody(computer) : s.openBody);
+      return out(s.routineStalledTitle, computer ? s.routineStalledBody(computer) : what || s.openBody);
+    }
     case "routine_waiting_plan":
       // The routine's name, then when it runs (the push has no time zone to say the hour in).
       return out(s.routineWaitingPlanTitle, [what, s.routineWaitingPlanBody].filter(Boolean).join(" · "));
@@ -134,6 +169,19 @@ export function renderPush(locale: PushLocale, input: PushTextInput): { title: s
       );
     case "computer_ready":
       return out(input.personal ? s.computerReadyTitlePersonal : s.computerReadyTitle, s.computerReadyBody);
+    case "agents_no_internet": {
+      // `title`: the computer cut off; `reason`: why (`agentsReach`'s cause).
+      const c = what || s.someone;
+      const body =
+        input.reason === "lent_offline"
+          ? s.noInternetLentOffline(c)
+          : input.reason === "lent_stalled"
+            ? s.noInternetLentStalled(c)
+            : s.noInternetOwn(c);
+      return out(s.noInternetTitle, body);
+    }
+    case "computer_disk_full":
+      return out(s.diskFullTitle(what || s.someone), s.diskFullBody);
     case "browser_handoff":
       // What the agent asked for, in its words ("Entrar no Stripe com a conta de teste"). A desktop doesn't
       // open on the phone: its body says where it does.
@@ -187,6 +235,25 @@ export function renderPush(locale: PushLocale, input: PushTextInput): { title: s
       );
     case "device.access_request":
       return out(s.deviceAccessTitle(actor, input.title?.trim() ?? "", input.label?.trim() ?? ""), s.deviceAccessBody);
+    case "device.tool_request":
+      return out(s.deviceToolTitle(actor, input.label?.trim() ?? ""), s.deviceToolBody);
+    case "device.cli_request":
+      return out(s.deviceCliTitle(actor, input.label?.trim() ?? ""), s.deviceCliBody);
+    case "device.folder_request":
+      // The folder (`title`) and the computer (`label`): it is allowed there, never from the notification.
+      return out(s.deviceFolderTitle(actor, input.title?.trim() ?? "", input.label?.trim() ?? ""), s.deviceFolderBody);
+    // The person (`actor`) and the agent's name (`label`): decided in the app, where the message is in view.
+    case "talk_request":
+      return out(s.talkRequestTitle(actor, input.label?.trim() || s.anAgent), s.talkRequestBody);
+    case "admin_ask":
+      return out(
+        s.adminAskTitle(
+          actor,
+          input.reason ?? "",
+          (input.reason === "webhook" ? input.title : input.label)?.trim() ?? "",
+        ),
+        s.openBody,
+      );
     case "device.waiting":
       return out(s.deviceWaitingTitle(input.title?.trim() || actor, input.label?.trim() ?? ""), s.deviceWaitingBody);
     case "usage_limit":
@@ -205,6 +272,13 @@ export function renderPush(locale: PushLocale, input: PushTextInput): { title: s
         default:
           return out(s.usageRefusedTitle(actor), s.openBody);
       }
+    case "team_watch":
+      // The right hand's name, then its whole sentence: what is wrong and the one way out, in the person's language.
+      // A computer's own sign-in is told with no right hand too: then nobody's name heads it.
+      return out(input.actorName?.trim() ? actor : s.waitingTitle, text || s.openBody);
+    case "budget_paused":
+      // The agent's name, then its pause line in the person's language.
+      return out(actor, text || s.openBody);
     default:
       return out(input.waiting ? s.waitingTitle : actor, text || what || s.openBody);
   }

@@ -36,12 +36,14 @@ import {
   type TaskDenial,
   type TaskDone,
   type TaskExecutor,
+  type TaskRoomReport,
   type TaskStart,
 } from "@agenteschat/adapters/machine-protocol";
 import { claudeCodeModel, planForTurn, planOf } from "@agenteschat/providers/plans";
 import {
   ACCOUNT_MISSING_MESSAGE,
   ACCOUNT_SIGNED_OUT,
+  ACCOUNT_TRANSCRIPT_DAYS,
   type AccountFolders,
   type AccountGrant,
   accountEnv,
@@ -54,10 +56,14 @@ import {
   yieldRoute,
 } from "./accounts";
 import { codexThreadKey, unwrapShell } from "./brain-codex";
+import { coAuthorLines } from "./co-authors";
 import { commandApproval, ownBranches } from "./command-gate";
+import { gb } from "./computer-now";
+import { consoleText } from "./console-text";
+import { MIN_FREE_BYTES } from "./desktop-session";
 import { RunnerError } from "./errors";
 import { shellCommand, windowsTaskkill } from "./exec";
-import { envValue, findOnWindowsPath, NO_CWD_LOOKUP, winQuote } from "./executors";
+import { envValue, findOnWindowsPath, NO_CWD_LOOKUP, pickedCodex, winQuote } from "./executors";
 import { readJson, writeJson } from "./json-file";
 import {
   CODEX_MCP_ENV,
@@ -68,6 +74,7 @@ import {
   type McpTaskInfo,
   missionBranchPrefix,
   missionExecutorArgs,
+  NO_MCP_RESULT_FILES_ENV,
   newMcpToken,
   shellArg,
 } from "./mcp";
@@ -115,6 +122,46 @@ export { excludeLocally };
  */
 
 export const DEFAULT_MAX_CONCURRENT_TASKS = 3;
+/**
+ * Where free memory is read, tasks start on room, not on a count (`TaskManager.noRoom`): what a task grows into (a
+ * coding CLI, as a turn), how long a started one takes to show in the reading, and the floor kept for the person's own
+ * apps (`MIN_FREE_BYTES`, as turns), lowered while the person pushes harder.
+ */
+export const TASK_BYTES = 0.6e9;
+export const TASK_SETTLE_MS = 30_000;
+export const PUSH_HARDER_FREE_BYTES = 0.5 * 1024 ** 3;
+/** Only against a runaway loop: never shown, never the room check. */
+export const TASK_CEILING = 64;
+/** How long a task without room waits while idle CLIs and browsers close for it, before `no_slot`. */
+export const TASK_RECLAIM_MS = 5_000;
+
+/**
+ * The room a task start reads: free memory now (null: unknown here) and whether the processor stays near full, which
+ * is only shown: a busy processor makes a task slower, never holds it.
+ */
+export interface TaskRoomReading {
+  free: number | null;
+  cpuBusy: boolean;
+}
+
+/** How long a room that changed only in its numbers waits before it is told again (`roomNews`). */
+export const TASK_ROOM_QUIET_MS = 120_000;
+
+/**
+ * Whether a new room is worth telling the server: on it every member's apps read the devices list again. At once when
+ * the computer fills or frees up, or the processor or Push harder flips; free memory moving a little waits.
+ */
+export function roomNews(said: TaskRoomReport | null, now: TaskRoomReport, sinceMs: number) {
+  if (!said) return true;
+  const turn = (r: TaskRoomReport) => `${r.more === 0}|${r.cpuBusy}|${r.pushHarder}`;
+  if (turn(said) !== turn(now)) return true;
+  return sinceMs >= TASK_ROOM_QUIET_MS && JSON.stringify(said) !== JSON.stringify(now);
+}
+
+/** What a task with the agent's tools reads first (ADR 0032 addendum 2026-12-21). */
+export const AGENT_TOOLS_LINE =
+  "You can use the agent's connections (Notion, GitHub and the others it has) and its other agentes.chat tools through the `agentes` MCP server, with the agent's own access. Nobody can be asked from inside this task: when a call needs a person's approval, finish without it and say in your result what is needed.";
+
 export const DEFAULT_TASK_MAX_SECONDS = 4 * 3600;
 /** Hard cap on `maxSeconds` (a day). */
 export const TASK_MAX_SECONDS_CAP = 24 * 3600;
@@ -175,7 +222,7 @@ interface Entry {
   files: string[];
   /** Protocol 6: the first pull request URL seen in its output. */
   prUrl?: string;
-  /** Protocol 5: the mission this task works for, and its token for the local `agentes` MCP server. */
+  /** Protocol 5: the mission this task works for; its token (or an agent-tools task's) for the local `agentes` MCP server. */
   missionId?: string;
   mcpToken?: string;
   /** Protocol 8: the server's token for its tools (ADR 0032), sent with each relayed call. */
@@ -188,6 +235,8 @@ interface Entry {
   /** Protocol 14: commit what changed at the end with this message; `HEAD` when it started. */
   commit?: string;
   startSha?: string;
+  /** Protocol 63: the lines its commits end with (`AgentScope.coAuthors`), for that commit and a start again. */
+  coAuthors?: string[];
   /** Protocol 31: the agent's account its CLI signs in with (absent: the computer's own sign-in). */
   account?: string;
   /** Its CLI is root's: there is no wrapper, and `pid` is this worker's own, never one to signal. */
@@ -197,6 +246,13 @@ interface Entry {
   /** Why the runner canceled it: what its agent reads first in the result. */
   canceledWhy?: string;
 }
+
+/** The task's agent as its start named it, for what its commits get (`agentSecrets`). */
+const scopeOf = (t: Entry): AgentScope => ({
+  id: t.agentId,
+  handle: t.agentHandle,
+  ...(t.coAuthors ? { coAuthors: t.coAuthors } : {}),
+});
 
 interface Journal {
   tasks: Entry[];
@@ -295,6 +351,12 @@ export interface TaskManagerOptions {
   /** System mode, in a worker: root stops the CLI of a task it hosts. */
   hostedStop?: (taskId: string) => void;
   now?: () => number;
+  /** Free memory and processor now; without it (or reading null) the count `maxConcurrent` decides. */
+  room?: () => TaskRoomReading;
+  /** Closes one idle CLI or browser for a task without room; false when none was left. */
+  reclaim?: () => Promise<boolean>;
+  /** The computer's owner turned Push harder on: the floor drops to `PUSH_HARDER_FREE_BYTES`, the processor is ignored. */
+  pushHarder?: boolean;
 }
 
 /**
@@ -447,8 +509,13 @@ export function claudeSessionExists(claudeHome: string, cwd: string, session: st
   return false;
 }
 
-/** Claude Code's answer when the session flag was the wrong one (exits at once). */
-export const WRONG_SESSION_FLAG = /already in use|no conversation found|session .* not found/i;
+/**
+ * Claude Code's answer when the session flag was the wrong one (exits at once). A line is read on from its first
+ * `session ` alone: a later one finds no ` not found` the first doesn't, and a line of many is read once, not once from
+ * each. The first is told by looking back to the one before: a loop over the line up to it runs out of stack (Node) or
+ * gives up (Bun) on a line of millions of characters.
+ */
+export const WRONG_SESSION_FLAG = /already in use|no conversation found|session (?<!session .*?session ).* not found/i;
 /** A start that ends within this long with that answer is retried once with the other flag. */
 export const FAST_FAIL_SECONDS = 30;
 
@@ -495,7 +562,7 @@ export function executorCommand(
     extra?: string[];
     /** Claude Code's permission mode (default `acceptEdits`; a mission's plan turn runs `dontAsk`). */
     permissionMode?: "acceptEdits" | "dontAsk";
-    /** Claude Code as the line starts it (default `claude`; on Windows its full path, quoted). */
+    /** The CLI as the line starts it, quoted (default `claude` / `codex`; Claude Code on Windows by its full path). */
     program?: string;
     /** Codex: where it works (`-C`), its sandbox, the file for its last message, the thread to resume. */
     codex?: { cwd: string; sandbox: "read-only" | "workspace-write"; lastFile: string; thread?: string };
@@ -522,7 +589,7 @@ export function executorCommand(
     const q = (v: string) => shellArg(v, options.platform);
     const c = options.codex;
     return [
-      "codex",
+      options.program ?? "codex",
       "exec",
       "--json",
       "--skip-git-repo-check",
@@ -780,7 +847,7 @@ function readTail(file: string, max: number): { text: string; truncated: boolean
     const buf = Buffer.alloc(size - start);
     fd = openSync(file, "r");
     const n = readSync(fd, buf, 0, buf.length, start);
-    let text = buf.subarray(0, n).toString("utf8");
+    let text = consoleText(buf.subarray(0, n), { cut: start > 0 });
     // Cut where a line was split by the window.
     if (start > 0) text = text.slice(text.indexOf("\n") + 1);
     return { text, truncated: start > 0 };
@@ -801,7 +868,7 @@ function readFrom(file: string, offset: number): { text: string; next: number } 
     const buf = Buffer.alloc(length);
     fd = openSync(file, "r");
     const n = readSync(fd, buf, 0, length, offset);
-    return { text: buf.subarray(0, n).toString("utf8"), next: offset + n };
+    return { text: consoleText(buf.subarray(0, n), { cut: true }), next: offset + n };
   } catch {
     return { text: "", next: offset };
   } finally {
@@ -842,6 +909,8 @@ export class TaskManager {
   private readonly launches = new Map<string, { env: NodeJS.ProcessEnv; token?: string }>();
   /** Tasks whose CLI root runs for this very process: one it doesn't know began before a restart and has ended. */
   private readonly hostedRuns = new Set<string>();
+  /** When tasks were admitted, over the last `TASK_SETTLE_MS`. */
+  private startedAt: number[] = [];
   private send: ((frame: RunnerFrame) => void) | null = null;
   private caffeinate: ChildProcess | null = null;
   private readonly log: (line: string) => void;
@@ -996,9 +1065,64 @@ export class TaskManager {
   }
 
   /** New limits from the config (the app's Preferences, or an edit): they apply to the next start. */
-  setLimits(limits: { maxConcurrent?: number; defaultMaxSeconds?: number }) {
+  setLimits(limits: { maxConcurrent?: number; defaultMaxSeconds?: number; pushHarder?: boolean }) {
     if (limits.maxConcurrent !== undefined) this.opts.maxConcurrent = limits.maxConcurrent;
     if (limits.defaultMaxSeconds !== undefined) this.opts.defaultMaxSeconds = limits.defaultMaxSeconds;
+    if (limits.pushHarder !== undefined) this.opts.pushHarder = limits.pushHarder;
+  }
+
+  /** Tasks started in the last `TASK_SETTLE_MS`: not in the memory reading yet. */
+  private settling() {
+    const now = (this.opts.now ?? Date.now)();
+    this.startedAt = this.startedAt.filter((at) => now - at < TASK_SETTLE_MS);
+    return this.startedAt.length;
+  }
+
+  /** Why one more task can't start now, or null when it can. */
+  private noRoom(push: boolean): string | null {
+    const free = this.opts.room?.().free ?? null;
+    if (free === null) {
+      const max = this.opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_TASKS;
+      return this.running >= max
+        ? `This computer already runs ${max} background tasks (its limit). Wait for one to finish or cancel one.`
+        : null;
+    }
+    if (this.running >= TASK_CEILING) {
+      return `This computer already runs ${TASK_CEILING} background tasks, the most at once. Wait for one to finish.`;
+    }
+    const floor = push ? PUSH_HARDER_FREE_BYTES : MIN_FREE_BYTES;
+    if (free - this.settling() * TASK_BYTES < floor) {
+      return `Not enough free memory on this computer for another task: ${gb(free)} free, and ${gb(floor)} stays free for the person's own apps. Start it again once a running task ends, or cancel one that isn't needed.`;
+    }
+    return null;
+  }
+
+  /** About how many more tasks fit now; null where memory isn't read (the count decides there). */
+  room(): TaskRoomReport | null {
+    const { free, cpuBusy } = this.opts.room?.() ?? { free: null, cpuBusy: false };
+    if (free === null) return null;
+    const pushHarder = this.opts.pushHarder === true;
+    const left = free - this.settling() * TASK_BYTES - (pushHarder ? PUSH_HARDER_FREE_BYTES : MIN_FREE_BYTES);
+    const fit = left < 0 ? 0 : Math.floor(left / TASK_BYTES) + 1;
+    return {
+      more: Math.min(fit, Math.max(0, TASK_CEILING - this.running)),
+      freeGb: Math.round((free / 1024 ** 3) * 10) / 10,
+      cpuBusy,
+      pushHarder,
+    };
+  }
+
+  /** Room for one more task, closing idle CLIs and browsers for it for up to `TASK_RECLAIM_MS`; else `no_slot`. */
+  private async admit(push: boolean) {
+    let why = this.noRoom(push);
+    const reclaim = this.opts.reclaim;
+    // Closing idle CLIs and browsers frees memory, so only a memory refusal waits on it.
+    if (why && reclaim && this.opts.room?.().free != null && this.running < TASK_CEILING) {
+      const until = Date.now() + TASK_RECLAIM_MS;
+      while (why && Date.now() < until && (await reclaim().catch(() => false))) why = this.noRoom(push);
+    }
+    if (why) throw new RunnerError("no_slot", why);
+    this.startedAt.push((this.opts.now ?? Date.now)());
   }
 
   /** Starts the wrapper for a task folder, detached (it outlives this runner); a token goes on its descriptor 3. */
@@ -1054,13 +1178,7 @@ export class TaskManager {
     const taskId = String(req.taskId ?? "");
     const dir = this.dirOf(taskId);
     if (this.journal.tasks.some((t) => t.taskId === taskId)) throw new RunnerError("bad_request", "Duplicate task id");
-    const max = this.opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_TASKS;
-    if (this.running >= max) {
-      throw new RunnerError(
-        "no_slot",
-        `This computer already runs ${max} background tasks (its limit). Wait for one to finish or cancel one.`,
-      );
-    }
+    await this.admit(this.opts.pushHarder === true || req.pushHarder === true);
     const executor: TaskExecutor = req.executor === "claude" || req.executor === "codex" ? req.executor : "shell";
     // A Codex task is `codex exec` with the network for its work, on a line cmd.exe would read: none of the Windows
     // sandbox its turns run in (`codex-windows.ts`, ADR 0053 §3) holds it yet.
@@ -1083,6 +1201,9 @@ export class TaskManager {
       if (!found) throw new RunnerError("not_found", "Claude Code is not installed on this computer.");
       program = winQuote(found);
     }
+    // The copy whose version the runner reported, not whichever the task's shell finds first.
+    const codexBin = executor === "codex" ? pickedCodex() : undefined;
+    if (codexBin) program = shellArg(codexBin);
     const signIn = executor === "shell" || hosted ? null : await this.signIn(executor, req.account, grant);
     if (signIn?.release) this.releases.set(taskId, signIn.release);
     const keyPlan = executor === "claude" && signIn?.planKey ? planOf(signIn.planKey.provider) : undefined;
@@ -1168,12 +1289,20 @@ export class TaskManager {
         : undefined;
     // Protocol 14: a read item (ADR 0044) can't edit, whatever its prompt says.
     const readOnly = Boolean(missionId) && req.mission?.mode === "plan";
+    // The server's token for the task's tools: a mission's, else the agent's own (ADR 0032 addendum 2026-12-21).
+    const sentToken = missionId ? req.mission?.mcpToken : executor !== "shell" ? req.mcpToken : undefined;
+    const serverToken = isRunToolToken(sentToken) ? sentToken : undefined;
+    // A task outside a mission with that token: the agent's tools through our MCP server, its prompt answered here.
+    const agentTools = !missionId && !hosted && Boolean(serverToken && this.opts.mcp);
     let extra: string[] = [];
     let mcpToken: string | undefined;
-    const input = where ? `${where}\n\n${prompt}` : prompt;
+    const input = [where, agentTools ? AGENT_TOOLS_LINE : "", prompt].filter(Boolean).join("\n\n");
     // On an account, Claude Code's endpoint and proxies are pinned in its own `--settings`, as a turn's: a project's
     // settings never send its sign-in elsewhere.
-    const accountSettings = executor === "claude" && signIn ? { env: accountSettingsEnv(plan, planModel) } : {};
+    const accountSettings =
+      executor === "claude" && signIn
+        ? { cleanupPeriodDays: ACCOUNT_TRANSCRIPT_DAYS, env: accountSettingsEnv(plan, planModel) }
+        : {};
     if (hosted) {
       // Its CLI's files and tools are root's and this worker's bridge's.
     } else if (missionId && this.opts.mcp) {
@@ -1210,6 +1339,7 @@ export class TaskManager {
               away ? path.resolve(missionRoot) : undefined,
               {
                 runnerHome: path.dirname(this.opts.root),
+                home: os.homedir(),
               },
             ),
             ...accountSettings,
@@ -1235,21 +1365,37 @@ export class TaskManager {
       });
     } else if (missionId) {
       this.log(`task ${taskId} works for a mission, but this runner has no MCP endpoint`);
+    } else if (executor === "codex" && agentTools && this.opts.mcp) {
+      mcpToken = newMcpToken();
+      writeFileSync(path.join(dir, MCP_TOKEN_FILE), mcpToken, { mode: 0o600 });
+      extra = missionExecutorArgs("codex", {
+        configFile: path.join(dir, "mcp.json"),
+        command: this.opts.mcp.command,
+        taskId,
+        socketPath: this.opts.mcp.socketPath,
+        rules: "",
+        resumed: Boolean(codexThread),
+      });
     } else if (executor === "claude" && this.opts.mcp) {
       // Outside a mission, Claude Code keeps the computer owner's own settings, plus the deny list, and every
-      // push asks our prompt tool, which answers on this computer alone (ADR 0053 §3).
+      // push asks our prompt tool, which answers on this computer alone (ADR 0053 §3). With the server's token it
+      // also gets the agent's own tools through the bridge.
+      if (agentTools) {
+        mcpToken = newMcpToken();
+        writeFileSync(path.join(dir, MCP_TOKEN_FILE), mcpToken, { mode: 0o600 });
+      }
       const configFile = path.join(dir, "mcp.json");
       const settingsFile = path.join(dir, "settings.json");
       const config = claudeMcpConfig({
         command: this.opts.mcp.command,
         taskId,
         socketPath: this.opts.mcp.socketPath,
-        token: newMcpToken(),
+        token: mcpToken ?? newMcpToken(),
         cwd,
         folders: [cwd],
         runnerHome: path.dirname(this.opts.root),
         branches: own,
-        task: "local",
+        task: agentTools ? "agent" : "local",
       });
       writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
       writeFileSync(
@@ -1277,6 +1423,10 @@ export class TaskManager {
     }
     // A coding plan serves only its own models: Claude Code asks for one by the alias the plan maps (as a turn).
     if (planModel) extra.push("--model", planModel);
+    const taskDirs = [
+      ...(executor === "codex" && cwd !== folder ? [folder] : []),
+      ...(allowed?.grants ?? []).filter((g) => !isInside(g, cwd)),
+    ];
     const command = hosted
       ? "claude"
       : executorCommand(executor, {
@@ -1286,7 +1436,9 @@ export class TaskManager {
           session,
           resume,
           extra,
-          ...(allowed?.grants?.length ? { addDirs: allowed.grants.filter((g) => !isInside(g, cwd)) } : {}),
+          // Codex starting in a subfolder of the agent's own (a checkout, a code session's worktree, ADR 0215) keeps
+          // the whole folder writable, as its turns do (`brain-codex.ts`): a worktree's git data is in its checkout.
+          ...(taskDirs.length ? { addDirs: taskDirs } : {}),
           ...(executor === "codex"
             ? {
                 codex: {
@@ -1319,7 +1471,12 @@ export class TaskManager {
       if (executor !== "shell") writeFileSync(path.join(dir, "stdin.txt"), input, { mode: 0o600 });
       // A Codex task's sandbox is what holds it: no way out through the agent's containers service (ADR 0169).
       const own = executor === "codex" ? withoutContainers(process.env) : process.env;
-      const base: NodeJS.ProcessEnv = { ...own, ...(secrets?.env ?? {}) };
+      // No Claude Code auto memory, as on a turn: the workspace's memory is the agent's.
+      const base: NodeJS.ProcessEnv = {
+        ...own,
+        ...(secrets?.env ?? {}),
+        ...(executor === "claude" ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...NO_MCP_RESULT_FILES_ENV } : {}),
+      };
       // As a turn's (ADR 0041 §5): the account's folder is the CLI's home and nothing else signs it in; a plan's key
       // goes in the env under the plan's name, a token only on descriptor 3 (`spawnWrapper`).
       const env = signIn ? accountEnv(signIn.kind, signIn.home, base) : base;
@@ -1360,6 +1517,7 @@ export class TaskManager {
     }
     // An allowed folder outside the agent's own (protocol 10) is reported by its absolute path.
     const rel = isInside(folder, cwd) ? path.relative(folder, cwd).split(path.sep).join("/") : cwd;
+    const coAuthors = coAuthorLines(agent);
     const entry: Entry = {
       taskId,
       agentId: String(agent.id),
@@ -1374,8 +1532,9 @@ export class TaskManager {
       ...(session ? { session } : {}),
       ...(missionId ? { missionId } : {}),
       ...(mcpToken ? { mcpToken } : {}),
-      ...(mcpToken && isRunToolToken(req.mission?.mcpToken) ? { serverToken: req.mission.mcpToken } : {}),
+      ...(mcpToken && serverToken ? { serverToken } : {}),
       ...(commitMessage && startSha ? { commit: commitMessage, startSha } : {}),
+      ...(coAuthors.length > 0 ? { coAuthors } : {}),
       ...(signIn ? { account: signIn.account } : {}),
       ...(hosted ? { account: String(req.account), hosted: true as const } : {}),
       ...(plan && signIn?.planKey ? { planKey: true } : {}),
@@ -1427,13 +1586,13 @@ export class TaskManager {
     if (w && denial) addDenial(w, { ...denial, command: w.redact(denial.command) });
   }
 
-  /** For the MCP bridge: a mission task's token and whether it still runs. */
+  /** For the MCP bridge: a task's token (a mission's, or one with the agent's tools) and whether it still runs. */
   mcpTask(taskId: string): McpTaskInfo | null {
     const t = this.journal.tasks.find((x) => x.taskId === taskId);
-    if (!t?.missionId || !t.mcpToken) return null;
+    if (!t?.mcpToken || !(t.missionId || t.serverToken)) return null;
     return {
       token: t.mcpToken,
-      missionId: t.missionId,
+      missionId: t.missionId ?? "",
       running: t.status === "running",
       cwd: t.cwd,
       ...(t.serverToken ? { serverToken: t.serverToken } : {}),
@@ -1706,7 +1865,7 @@ export class TaskManager {
       });
       for (const f of ["exit.json", "alive", "child.pid", "cancel"]) rmSync(path.join(dir, f), { force: true });
       for (const f of ["stdout.log", "stderr.log"]) writeFileSync(path.join(dir, f), "", { mode: 0o600 });
-      const secrets = (await this.opts.secrets?.({ id: t.agentId, handle: t.agentHandle }).catch(() => null)) ?? null;
+      const secrets = (await this.opts.secrets?.(scopeOf(t)).catch(() => null)) ?? null;
       const env = launch?.env ?? (secrets ? { ...process.env, ...secrets.env } : process.env);
       const child = this.spawnWrapper(dir, env, t.executor, launch?.token);
       (child as unknown as EventEmitter).on("error", () => {});
@@ -1740,7 +1899,7 @@ export class TaskManager {
     const ok = exit !== null && exit.exitCode === 0 && !exit.reason;
     const message = ok ? t.commit : `${t.commit} (stopped)`;
     void (async () => {
-      const secrets = await this.opts.secrets?.({ id: t.agentId, handle: t.agentHandle }).catch(() => null);
+      const secrets = await this.opts.secrets?.(scopeOf(t)).catch(() => null);
       let commit: { startSha: string; endSha: string; error?: string };
       try {
         commit = await commitChanges(t.cwd, message, {
@@ -1957,10 +2116,11 @@ export function isGitRepo(cwd: string): boolean {
  */
 export function itemFolder(repo: string, branch: string, taskId: string): string {
   const last = branch.trim().split("/").filter(Boolean).pop() ?? "";
+  // Trailing dashes from a run's first `-` only: without the lookbehind each `-` of a long run reads it to its end.
   const slug =
     last
       .replace(/[^A-Za-z0-9._-]+/g, "-")
-      .replace(/^[-.]+|-+$/g, "")
+      .replace(/^[-.]+|(?<!-)-+$/g, "")
       .slice(0, 60) || "item";
   let target = path.join(repo, "work", slug);
   if (existsSync(target)) target = path.join(repo, "work", `${slug}-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(-8)}`);

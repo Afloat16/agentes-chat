@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ARTIFACT_LIMITS, IMPORT_LIMITS } from "@agenteschat/engine";
-import { API_BODY_BYTES, apiBodyMax } from "../src/http/body-limit";
+import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
+import { Hono } from "hono";
+import { API_BODY_BYTES, apiBodyMax, uploadRoom } from "../src/http/body-limit";
 import { createTestServer, ORIGIN, type TestServer } from "./harness";
 
 let t: TestServer | undefined;
@@ -71,12 +73,59 @@ describe("a request body past its path's limit is refused before any route reads
       "/api/git/org_1/conn_1/acme/site.git/git-receive-pack",
     ])
       expect(apiBodyMax(path)).toBeNull();
-    // Raised for the JSON that carries a whole folder.
+    // Raised for the JSON that carries a whole folder, past the zip its schema takes.
     expect(apiBodyMax(`${org}/skills/import`)).toBeGreaterThan(IMPORT_LIMITS.bodyBytes);
+    expect(apiBodyMax(`${org}/skills/import`)).toBeGreaterThan(SKILL_ZIP_BASE64_CHARS);
     // The web app's batch is 8 Mi characters, each up to 3 bytes.
     expect(apiBodyMax(`${org}/wiki/import`)).toBeGreaterThanOrEqual(3 * 8 * 1024 * 1024);
     // Signing in keeps its limit whatever the path ends with.
     expect(apiBodyMax("/api/auth/x/feedback/files")).toBe(256 * 1024);
     expect(apiBodyMax("/api/auth/x/organizations/y/imports")).toBe(256 * 1024);
   });
+});
+
+test("uploads wait for room past the process's budget, then get 503 with a retry-after; one alone may be larger", async () => {
+  /** A budget of 100 bytes whose requests stay in their route until released; an upload waits `waitMs` for room. */
+  const room = (waitMs: number) => {
+    const release: (() => void)[] = [];
+    const app = new Hono().use("*", uploadRoom(100, waitMs)).post("*", async (c) => {
+      await new Promise<void>((resolve) => release.push(resolve));
+      return c.text("stored");
+    });
+    const send = (bytes: number, path = "/api/app/organizations/o1/artifacts/a1/files") =>
+      app.request(path, { method: "POST", headers: { "content-length": String(bytes) } });
+    /** Until `n` requests are in their route: a busy machine takes longer than any fixed pause. */
+    const inRoute = async (n: number) => {
+      for (let i = 0; i < 400 && release.length < n; i++) await Bun.sleep(5);
+      expect(release).toHaveLength(n);
+    };
+    return { release, send, inRoute };
+  };
+  // Alone, an upload larger than the whole budget goes through.
+  const brief = room(50);
+  const big = brief.send(500);
+  await brief.inRoute(1);
+  // Another meanwhile waits for room, and past its wait is told to come back.
+  const refused = await brief.send(10);
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get("retry-after")).toBe("10");
+  expect(await refused.json()).toMatchObject({ error: { code: "server_busy" } });
+  brief.release.shift()?.();
+  expect((await big).status).toBe(200);
+  // One that finds room once the first ends goes on, with a wait no busy machine runs out; what isn't an upload
+  // never waits, even with the room full.
+  const patient = room(10_000);
+  const first = patient.send(500);
+  await patient.inRoute(1);
+  const next = patient.send(10);
+  const other = patient.send(999, "/api/app/organizations/o1/channels");
+  await patient.inRoute(2);
+  patient.release.pop()?.();
+  expect((await other).status).toBe(200);
+  expect(patient.release).toHaveLength(1);
+  patient.release.shift()?.();
+  expect((await first).status).toBe(200);
+  await patient.inRoute(1);
+  patient.release.shift()?.();
+  expect((await next).status).toBe(200);
 });

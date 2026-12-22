@@ -1,3 +1,5 @@
+import { AUTO_MODEL } from "./catalog";
+import { type ModelLimits, readModelLimits } from "./model-limits";
 /**
  * Coding plans that think through Claude Code on a computer with the key their
  * owner pastes ("key accounts", ADR 0059). Pure data, read by the runner (where
@@ -37,7 +39,7 @@ export type PlanModelTag = "cheap" | "fast" | "smart";
  */
 export type PlanModelNeed = "globalRegion" | "paidTraining" | "freeTraining";
 
-export interface PlanModel {
+export interface PlanModel extends Omit<ModelLimits, "reasoningContent"> {
   /** What Claude Code sends (`--model`, or `ANTHROPIC_DEFAULT_SONNET_MODEL` for its alias); `[1m]`: a 1M-token window. */
   id: string;
   label: string;
@@ -51,6 +53,8 @@ export interface PlanModel {
   needs?: PlanModelNeed;
   /** It costs nothing on the plan (its maker's list prices it at 0): the pickers mark it "Free". */
   free?: true;
+  /** It reads text only (no images or PDFs): the pickers say so, and an agent that must see screenshots needs another. */
+  images?: false;
   /**
    * Who makes it, on a plan that sells several makers' models (the picker groups them): an API provider's id
    * (`@agenteschat/providers`: its name and logo), else the maker's name.
@@ -146,7 +150,12 @@ export const CODING_PLANS = {
     claudeCode: {
       baseUrl: "https://api.minimax.io/anthropic",
       tokenEnv: "ANTHROPIC_AUTH_TOKEN",
-      models: [{ id: "MiniMax-M3.1-Flash[1m]", label: "MiniMax M3.1 Flash", alias: "sonnet" }],
+      // Every M Plan tier has M4 (platform.minimax.io/docs/coding-plan/intro, read 2026-12-16). Its list
+      // (`/v1/models`) needs the key, which only the computer holds, so this table is the plan's whole list.
+      models: [
+        { id: "MiniMax-M3.1-Flash[1m]", label: "MiniMax M3.1 Flash", alias: "sonnet" },
+        { id: "MiniMax-M4[1m]", label: "MiniMax M4", alias: "opus", tag: "smart" },
+      ],
     },
   },
   opencode: {
@@ -164,7 +173,7 @@ export const CODING_PLANS = {
       // models answer only once the OpenCode workspace allows the Global region, the ones that train on what
       // they're sent only once it allows that (paid and free are separate switches); none has an alias, so
       // "Automático" never picks one.
-      // The fallback for `modelsUrl` (31 on 2026-11-09, all of them here), and what only we know of each model:
+      // The fallback for `modelsUrl` (32 on 2026-11-17, all of them here), and what only we know of each model:
       // its alias and tag. Zen's own free models (`deepseek-v4.1-flash-free`, `glm-5.3-flash-free`, `big-pickle`…)
       // aren't Go's: OpenCode serves its free tier only to the OpenCode CLI ("Free-tier chat models require
       // OpenCode", opencode.ai/v2/docs/console/models, read 2026-11-06), so they can't answer through Claude Code.
@@ -178,16 +187,18 @@ export const CODING_PLANS = {
         { id: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", tag: "smart", maker: "moonshot" },
         { id: "kimi-k3", label: "Kimi K3", maker: "moonshot" },
         { id: "kimi-k2.7-code", label: "Kimi K2.7 Code", maker: "moonshot" },
+        { id: "qwen4-max", label: "Qwen4 Max", maker: "Alibaba" },
         { id: "qwen3.8-max", label: "Qwen3.8 Max", tag: "smart", maker: "Alibaba" },
         { id: "qwen3.8-flash", label: "Qwen3.8 Flash", tag: "cheap", maker: "Alibaba" },
         { id: "qwen3.7-plus", label: "Qwen3.7 Plus", tag: "cheap", maker: "Alibaba" },
-        { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", needs: "globalRegion", maker: "deepseek" },
+        { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", needs: "globalRegion", maker: "deepseek", images: false },
         {
           id: "deepseek-v4.1-flash",
           label: "DeepSeek V4.1 Flash",
           tag: "cheap",
           needs: "globalRegion",
           maker: "deepseek",
+          images: false,
         },
         { id: "mimo-v2.6-pro", label: "MiMo V2.6 Pro", maker: "Xiaomi" },
         { id: "mimo-v2.6-flash", label: "MiMo V2.6 Flash", tag: "cheap", maker: "Xiaomi" },
@@ -200,6 +211,7 @@ export const CODING_PLANS = {
         { id: "hy3", label: "Hy3", tag: "cheap", maker: "Tencent" },
         { id: "hy4", label: "Hy4", maker: "Tencent" },
         { id: "hy4-preview", label: "Hy4 Preview", maker: "Tencent" },
+        { id: "hy4-flash-free", label: "Hy4 Flash Free", free: true, maker: "Tencent" },
         { id: "step-5-preview", label: "Step 5 Preview", maker: "StepFun" },
         {
           id: "muse-spark-1.3-contributor",
@@ -214,7 +226,6 @@ export const CODING_PLANS = {
           maker: "Meta",
         },
         { id: "beam-free", label: "Beam Free", free: true, maker: "Reflection" },
-        { id: "crouton-alpha-free", label: "Crouton Alpha Free", free: true, maker: "OpenCode" },
         {
           id: "iceman-contributor-free",
           label: "Iceman Contributor Free",
@@ -236,9 +247,13 @@ export const CODING_PLANS = {
 
 /**
  * The models ChatGPT's Fast mode serves (developers.openai.com/api/docs/guides/fast-mode, ids as Codex lists them in
- * its `service_tiers`, codex-cli 0.166.0). Codex drops the tier without a word for any other model.
+ * its `service_tiers`, codex-cli 0.166.0; GPT-6.2 Sol and Astra from the guide and the pricing page's Fast table,
+ * 2026-11-17). Codex drops the tier without a word for any other model.
  */
 export const FAST_MODE_MODELS: readonly string[] = [
+  "gpt-6.3-astra",
+  "gpt-6.2-sol",
+  "gpt-6.2-astra",
   "gpt-6.1-sol",
   "gpt-6.1-terra",
   "gpt-6-astra",
@@ -254,11 +269,24 @@ export const FAST_MODE_MODELS: readonly string[] = [
  * of a coding plan), with a model on the list. None: Codex's default; `auto`: every model "Automático" picks is on it.
  */
 export const speedFits = (o: { kind: string; provider?: string | null; model?: string | null }) =>
-  o.kind === "codex" && !o.provider && (!o.model || o.model === "auto" || FAST_MODE_MODELS.includes(o.model));
+  (o.kind === "codex" && !o.provider && (!o.model || o.model === "auto" || FAST_MODE_MODELS.includes(o.model))) ||
+  // The Devin CLI (ADR 0253): a model's faster variant (`-fast`, `-priority`, `-lightning`) where its listing has one,
+  // else its standard one (`devinVariant`).
+  o.kind === "devin";
 
 export type PlanId = keyof typeof CODING_PLANS;
 export const PLAN_IDS = Object.keys(CODING_PLANS) as PlanId[];
 export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && Object.hasOwn(CODING_PLANS, v);
+
+/** A subscription plan as people read it: "max" → "Max". */
+export const planName = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1);
+
+/**
+ * An AI account's name with its plan once, as every app and the server's own lines show it ("ana@example.com · Team",
+ * "Trabalho · Max"). A name that already says its plan stays as it is: older automatic names did ("Claude Max 2").
+ */
+export const withPlan = (name: string, plan: string | null | undefined) =>
+  plan && !name.toLowerCase().split(/\s+/).includes(plan.toLowerCase()) ? `${name} · ${planName(plan)}` : name;
 
 /** Each plan as its `modelsUrl` last said: per process, and empty until the list is read (always on a computer). */
 const learned = new Map<PlanId, CodingPlan>();
@@ -331,15 +359,19 @@ export function readPlanModels(plan: CodingPlan, body: unknown): PlanModel[] {
     const free = raw.cost?.text?.input?.price === 0 && raw.cost.text.output?.price === 0;
     const trains = /contributor/i.test(id) ? (free ? "freeTraining" : "paidTraining") : undefined;
     const needs = known?.needs ?? (maker === "deepseek" ? "globalRegion" : trains);
+    const textOnly = known ? known.images === false : maker === "deepseek";
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    const { reasoningContent: _chatOnly, ...limits } = readModelLimits(raw);
     listed.set(id, {
       id,
+      ...limits,
       label: name && !/\p{C}/u.test(name) ? name.slice(0, 80) : id,
       maker,
       ...(known?.alias ? { alias: known.alias } : {}),
       ...(known?.tag ? { tag: known.tag } : {}),
       ...(needs ? { needs } : {}),
       ...(free ? { free } : {}),
+      ...(textOnly ? { images: false as const } : {}),
     });
   }
   if (listed.size === 0) return [];
@@ -372,6 +404,8 @@ export function planForTurn(plan: CodingPlan, value: unknown): CodingPlan {
 }
 
 const isAlias = (v: unknown): v is PlanAlias => PLAN_ALIASES.some((a) => a === v);
+/** Claude Code's aliases no plan maps (`fable`): Claude's own sign-in runs them as they are, a plan's runs `sonnet`. */
+const isClaudeOnlyAlias = (v: unknown) => v === "fable";
 
 /**
  * The model a stored value runs on a plan: one of its models by id, the model of an alias, else (`auto`, an alias
@@ -400,14 +434,15 @@ export function ownLimitsModel(provider: unknown, value: string | null | undefin
   return plan?.limitsPerModel && value ? planModel(plan, value) : null;
 }
 
-/** How long a model's own limit with no known reset (or the region it needs, or its refusal) holds once seen: then a turn asks again. */
+/** How long a model's own limit with no known reset (or no subscription) holds once seen: then a turn asks again. */
 export const MODEL_LIMIT_HOLD_MS = 30 * 60_000;
 
 /**
  * The model's own limit in `models` (`PlanUsage.models`, kept by the server) that still holds: until its reset, else
  * `MODEL_LIMIT_HOLD_MS` after it was seen. `region`: it needs the account's Global region; `off`: the plan refused it
- * for this key (the model or the account turned off there); `inactive`: the key's workspace has no active
- * subscription, which every model of the plan answers the same way.
+ * for this key (the model or the account turned off there); both hold until something changes (a new key, someone
+ * choosing the model again, a turn on it going through), since asking again only gets the same refusal. `inactive`:
+ * the key's workspace has no active subscription, which every model of the plan answers the same way.
  */
 export function modelLimitOf(
   models:
@@ -420,7 +455,9 @@ export function modelLimitOf(
   if (!l) return null;
   const until = l.until ? Date.parse(l.until) : Number.NaN;
   if (until > now) return { until, region: false, off: false, inactive: false };
-  return !l.until && now - Date.parse(l.at) < MODEL_LIMIT_HOLD_MS
+  if (l.until) return null;
+  const fixed = l.region === true || l.off === true;
+  return fixed || now - Date.parse(l.at) < MODEL_LIMIT_HOLD_MS
     ? { until: null, region: l.region === true, off: l.off === true, inactive: l.inactive === true }
     : null;
 }
@@ -440,8 +477,9 @@ export const PLAN_INACTIVE_TEXT = /Account\.Disabled|active (?:OpenCode )?Go sub
 
 /**
  * What "Automático" runs for `value` (an alias, or `auto`) on a plan whose models have limits of their own: the model
- * it maps to, unless that one is held now (`modelLimitOf`), then the model that last answered with this key
- * (`answered`, kept by the server) while that one isn't. Anything else stays as it is.
+ * it maps to, unless that one is held now (`modelLimitOf`); then the model that last answered with this key
+ * (`answered`, kept by the server) while that one isn't; else the plan's first model tagged cheap or smart that needs
+ * nothing from the account and isn't held. Anything else stays as it is.
  */
 export function autoPlanModel(
   provider: unknown,
@@ -450,31 +488,60 @@ export function autoPlanModel(
   now = Date.now(),
 ): string | undefined {
   const own = ownLimitsModel(provider, value);
-  const answered = usage?.answered;
   const held = own ? modelLimitOf(usage?.models, own.id, now) : null;
   // No active subscription refuses every model alike: another one would only be refused too.
-  if (!own || !answered || answered === own.id || !held || held.inactive) return value;
-  const known = planOf(provider)?.claudeCode.models.some((m) => m.id === answered);
-  return known && !modelLimitOf(usage?.models, answered, now) ? answered : value;
+  if (!own || !held || held.inactive) return value;
+  const models = planOf(provider)?.claudeCode.models ?? [];
+  const free = (id: string) => id !== own.id && !modelLimitOf(usage?.models, id, now);
+  const answered = usage?.answered;
+  if (answered && models.some((m) => m.id === answered) && free(answered)) return answered;
+  return models.find((m) => (m.tag === "cheap" || m.tag === "smart") && !m.needs && !m.free && free(m.id))?.id ?? value;
 }
 
 /** A coding plan's model by its id, whichever plan has it. */
 export const planModelById = (id: string): PlanModel | undefined =>
   PLAN_IDS.flatMap((p) => planOf(p)?.claudeCode.models ?? []).find((m) => m.id === id);
 
+/**
+ * Who makes a coding plan's model, for its logo (`markOf` ids): its own maker on a plan that sells several, else the
+ * plan's id. A usage row's provider is the account's kind (`claude_code` for MiniMax M3 through Claude Code), never it.
+ */
+export function planModelMaker(id: string): string | undefined {
+  for (const plan of PLAN_IDS) {
+    const model = planOf(plan)?.claudeCode.models.find((m) => m.id === id);
+    if (model) return model.maker ?? plan;
+  }
+  return undefined;
+}
+
 /** Every coding plan's model ids: what an agent on Claude Code may store besides Claude's own. */
 export const isPlanModelId = (v: string) => planModelById(v) !== undefined;
 
 /**
+ * A one-word name Claude Code may list before our aliases know it (a new alias): never "auto", "default" (its own
+ * default, never listed as a choice) nor any plan's model, one its live list dropped included.
+ */
+export const isClaudeListedName = (v: string) =>
+  /^[a-z][a-z0-9.-]{0,40}$/.test(v) &&
+  v !== AUTO_MODEL &&
+  v !== "default" &&
+  !isPlanModelId(v) &&
+  !PLAN_IDS.some((p) => CODING_PLANS[p].claudeCode.models.some((m) => m.id === v));
+
+/**
  * The `--model` of a Claude Code turn for a stored value: an alias as is (on a plan, the plan names its model);
- * with a plan, one of its models by id; without one, a Claude id. Anything else (another plan's model, none) runs
- * `sonnet`.
+ * with a plan, one of its models by id; without one, `fable`, a Claude id or a one-word name its CLI listed that our
+ * aliases don't know yet, each also with a context variant (`opus[1m]`), kept whole. Anything else (another plan's
+ * model, none) runs `sonnet`.
  */
 export function claudeCodeModel(plan: CodingPlan | undefined, value: unknown): string {
   if (isAlias(value)) return value;
   if (typeof value !== "string") return "sonnet";
   if (plan) return plan.claudeCode.models.some((m) => m.id === value) ? value : "sonnet";
-  return /^claude-/.test(value) ? value : "sonnet";
+  const name = value.replace(/\[\w+\]$/, "");
+  return isAlias(name) || isClaudeOnlyAlias(name) || /^claude-/.test(name) || isClaudeListedName(name)
+    ? value
+    : "sonnet";
 }
 
 /**
@@ -486,7 +553,7 @@ export function claudeCodeModel(plan: CodingPlan | undefined, value: unknown): s
 export function droppedPlanModel(provider: unknown, value: unknown): PlanModel | null {
   const plan = isPlanId(provider) ? learned.get(provider) : undefined;
   if (!isPlanId(provider) || !plan?.modelsUrl) return null;
-  if (typeof value !== "string" || isAlias(value) || /^claude-/.test(value)) return null;
+  if (typeof value !== "string" || isAlias(value) || isClaudeOnlyAlias(value) || /^claude-/.test(value)) return null;
   if (plan.claudeCode.models.some((m) => m.id === value) || planModelById(value)) return null;
   const table: readonly PlanModel[] = CODING_PLANS[provider].claudeCode.models;
   return table.find((m) => m.id === value) ?? { id: value, label: value };
@@ -527,23 +594,75 @@ export const loginPerAgent = (kind: string, provider?: string | null) =>
  * owner on that computer (ADR 0059 §2, amended 2026-10-30, protocol 29): root keeps it and hands each turn what
  * its CLI needs. For Claude that is the token `claude setup-token` makes, which the runner then keeps; for ChatGPT
  * (protocol 38) a copy of the `auth.json` root signed in to, whose refreshed copies come back to root; for Gemini
- * (protocol 58) a copy of the Google sign-in root's Antigravity CLI keeps. Set a kind to false to go back to one
- * login per agent there. Where every agent is the runner's own user, any sign-in thinks for all of them, as the
- * computer's own always has. Accounts made for all agents keep thinking when a kind is switched off, until signed in
- * again or removed.
+ * (protocol 58) a copy of the Google sign-in root's Antigravity CLI keeps; for Grok Build (protocol 67, amended
+ * 2026-11-12) a copy of the `auth.json` in root's `GROK_HOME`, whose refreshed copies come back to root too (its
+ * sign-in is a grok.com session token with a refresh token, and `GROK_HOME` is its whole store); for OpenCode
+ * (protocol 104, amended 2026-12-04) its key, as a coding plan's. Set a kind to false to go back to one login per
+ * agent there. Where every agent is the runner's own user, any sign-in thinks for all of them, as the computer's own
+ * always has. Accounts made for all agents keep thinking when a kind is switched off, until signed in again or
+ * removed.
  */
-export const SHARED_SIGN_INS: Readonly<Record<"claude_code" | "codex" | "antigravity" | "key", boolean>> = {
+export const SHARED_SIGN_INS: Readonly<
+  Record<"claude_code" | "codex" | "antigravity" | "grok" | "opencode" | "key", boolean>
+> = {
   claude_code: true,
   codex: true,
   antigravity: true,
+  grok: true,
+  opencode: true,
   key: true,
 };
 
-/** Whether a new sign-in of an account (its CLI's kind, and a coding plan's `provider`) is made for all agents. */
+/**
+ * Computer brains whose CLI never thinks with the computer's own sign-in, only a connected account (ADR 0142, ADR 0143
+ * §3, ADR 0253 §3).
+ */
+export const ACCOUNT_ONLY_BRAINS = ["antigravity", "grok", "devin"] as const;
+export const accountOnlyBrain = (kind: string) => (ACCOUNT_ONLY_BRAINS as readonly string[]).includes(kind);
+
+/**
+ * The kinds whose subscriptions a run may go on with at a plan's limit, each within its own kind (ADR 0041 §6). Never
+ * Antigravity: Google forbids automating account rotation (ADR 0143). Not Grok, Cursor or OpenCode.
+ */
+export const NEXT_ACCOUNT_KINDS: readonly string[] = ["claude_code", "codex"];
+
+/**
+ * The computer's own sign-in where a run's accounts and sign-ins go by id (a move's `from`, the accounts it tried, a
+ * switch's `from`, a sign-in's slot and wait keys): it has no account row, so it is never compared with an account's id
+ * in SQL. A run moves onto it only back, where it started (`nextAccountPlan`'s `own`).
+ */
+export const OWN_SIGN_IN = "own";
+
+/** What an account's place in the order of use is read from (`compareInOrder`). */
+export interface OrderKey {
+  ownerId: string | null;
+  /** Its place among its computer's accounts of its kind, 0 first; null or absent: after the placed ones. */
+  useOrder?: number | null;
+}
+
+const placeOf = (a: OrderKey) => a.useOrder ?? Number.MAX_SAFE_INTEGER;
+
+/**
+ * The one order of use (ADR 0041 §6), the engine's `accountOrderSql` in SQL: `person`'s own accounts first, then by
+ * place, the unplaced after. A stable sort keeps the rest as given, which is oldest first everywhere.
+ */
+export const compareInOrder =
+  (person: string | null) =>
+  (a: OrderKey, b: OrderKey): number =>
+    Number(person !== null && b.ownerId === person) - Number(person !== null && a.ownerId === person) ||
+    placeOf(a) - placeOf(b);
+
+/**
+ * Whether a new sign-in of an account (its CLI's kind, and a coding plan's `provider`, `zen` for an OpenCode key) is
+ * made for all agents.
+ */
 export const sharedSignIn = (kind: string, provider?: string | null) =>
   isPlanId(provider)
     ? SHARED_SIGN_INS.key
-    : (kind === "claude_code" || kind === "codex" || kind === "antigravity") && SHARED_SIGN_INS[kind];
+    : kind === "opencode"
+      ? provider === "zen" && SHARED_SIGN_INS.opencode
+      : (kind === "claude_code" || kind === "codex" || kind === "antigravity" || kind === "grok") &&
+        SHARED_SIGN_INS[kind];
 
 /**
  * OpenCode's free tier (ADR 0132): models OpenCode serves at no cost and only to its own CLI ("Free-tier chat models
@@ -587,18 +706,70 @@ export const GROK_BUILD_MODELS: readonly { id: string; label: string }[] = [
 
 /**
  * The Antigravity CLI's models (ADR 0143) where the agent's computer listed none (`agy models` asks Google: none
- * offline), each slug a model at one thinking level, and the plans that include it (antigravity.google/docs/models,
- * read 2026-11-04): Gemini 4 Argon on paid Google AI Pro, Ultra and Enterprise, Gemini 3.8 Flash on every plan, the
- * older Flash and 3.1 Pro on Enterprise only. What the CLI lists comes first; with none chosen its own default runs.
+ * offline, none before an account here signed in), each slug a model at one thinking level, `xhigh` being the
+ * "Extra" one, and the plans that include it (antigravity.google/docs/models, read 2026-11-20): Gemini 4 Neon, the
+ * CLI's own default, and Argon on paid Google AI Pro, Ultra and Enterprise, Hydrogen on Pro (not its trial), Ultra
+ * and Enterprise, Gemini 3.8 Flash on every plan; Carbon on Ultra and Enterprise only, and the older Flash and 3.1
+ * Pro on Enterprise only, are left to the CLI's own listing. What the CLI lists comes first; with none chosen its own
+ * default runs.
  * ponytail: hand-copied list, the CLI's own listing replaces it wherever the runner reports one.
  */
 export const ANTIGRAVITY_MODELS: readonly { id: string; label: string }[] = [
+  { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
+  { id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" },
+  { id: "gemini-4-neon-medium", label: "Gemini 4 Neon (Medium)" },
+  { id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)" },
+  { id: "gemini-4-hydrogen-high", label: "Gemini 4 Hydrogen (High)" },
+  { id: "gemini-4-hydrogen-xhigh", label: "Gemini 4 Hydrogen (XHigh)" },
+  { id: "gemini-4-hydrogen-medium", label: "Gemini 4 Hydrogen (Medium)" },
+  { id: "gemini-4-hydrogen-low", label: "Gemini 4 Hydrogen (Low)" },
   { id: "gemini-4-argon-high", label: "Gemini 4 Argon (High)" },
   { id: "gemini-4-argon-medium", label: "Gemini 4 Argon (Medium)" },
+  { id: "gemini-4-argon-low", label: "Gemini 4 Argon (Low)" },
   { id: "gemini-3.8-flash-high", label: "Gemini 3.8 Flash (High)" },
   { id: "gemini-3.8-flash-medium", label: "Gemini 3.8 Flash (Medium)" },
   { id: "gemini-3.8-flash-low", label: "Gemini 3.8 Flash (Low)" },
 ];
+
+/**
+ * The Antigravity CLI's own catalog decides which models it lists and runs: 1.5.0 has Gemini 4 Argon and 3.8 Flash
+ * only, Gemini 4 Neon and Hydrogen came with 1.5.12 (on a Gemini API key) and 1.5.13 (Google AI Pro and Ultra, with
+ * the app's 2.34.0; changelog read 2026-11-21). An older CLI never lists them, whatever the account's plan.
+ */
+export const ANTIGRAVITY_NEON_CLI = "1.5.13";
+
+/** The reserve's models an older CLI (before `ANTIGRAVITY_NEON_CLI`) doesn't know. */
+export const ANTIGRAVITY_NEW_MODEL = /^gemini-4-(?:neon|hydrogen)-/;
+
+/**
+ * Gemini 4 Argon comes with exactly the plans that have Neon and Hydrogen (paid Google AI Pro, Ultra and Enterprise;
+ * antigravity.google/docs/models): a listing with Argon and neither of them was taken by an older CLI.
+ */
+export const ANTIGRAVITY_PAID_MODEL = /^gemini-4-argon-/;
+
+/** The Antigravity CLI also lists other makers' models (Claude, GPT-OSS): the Gemini plan offers Gemini only. */
+export const isAntigravityGemini = (id: string) => id.startsWith("gemini-");
+
+/** An Antigravity model's name from the reserve (`gemini-4-argon-high` → "Gemini 4 Argon (High)"); else the slug. */
+export const antigravityLabel = (id: string) => ANTIGRAVITY_MODELS.find((m) => m.id === id)?.label ?? id;
+
+/**
+ * A CLI's version as numbers, read anywhere in its `--version` line (`agy 1.5.0`, `1.5.14`); null without one. Each
+ * part at most nine digits: the line comes from the computer, and an unbounded run of digits would be slow to search.
+ */
+export function cliVersionOf(line: string | null | undefined): [number, number, number] | null {
+  const m = /(\d{1,9})\.(\d{1,9})\.(\d{1,9})/.exec(line ?? "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Whether a `--version` line is at least `min` (`1.5.13`); null when the line has no version. */
+export function cliVersionAtLeast(line: string | null | undefined, min: string): boolean | null {
+  const have = cliVersionOf(line);
+  const want = cliVersionOf(min);
+  if (!have || !want) return null;
+  for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return (have[i] ?? 0) > (want[i] ?? 0);
+  return true;
+}
 
 /**
  * An Antigravity CLI account's `provider` when it signs in to Gemini Enterprise (`oauth-business`, ADR 0143); none:
@@ -617,5 +788,100 @@ export const signInProviderOf = (provider: string | null | undefined): string | 
 export const providerFitsChoice = (provider: string | null | undefined, choice: string, coding: boolean) =>
   coding ? provider === choice : !provider || provider === GEMINI_ENTERPRISE_PROVIDER;
 
-/** An Antigravity model slug's model in the catalog: `gemini-4-argon-high` → `gemini-4-argon`. */
-export const antigravityBaseModel = (slug: string) => slug.replace(/-(?:low|medium|high)$/, "");
+/**
+ * An Antigravity model slug's thinking level, the slug's last word (`gemini-4-neon-xhigh` → `xhigh`): a slug that
+ * names one takes no `--effort`.
+ */
+export const ANTIGRAVITY_LEVEL = /-(?:low|medium|high|xhigh)$/;
+
+/**
+ * Whether an Antigravity model takes `--effort`: not a slug that names its level, a Neon model, nor an Orchestrator
+ * (plan-and-execute: its planner and executor keep their own effort; `gemini-pro-orchestrator-argon`, `-g1`, `-neon`).
+ * The CLI refuses `--effort` for each. No model: the CLI's own default, which keeps it.
+ */
+export const antigravityTakesEffort = (model?: string | null) =>
+  !model || !(ANTIGRAVITY_LEVEL.test(model) || /-(?:neon|orchestrator)(?:-|$)/.test(model));
+
+/** An Antigravity model slug's model in the catalog: `gemini-4-argon-high` → `gemini-4-argon`, `…-neon-xhigh` too. */
+export const antigravityBaseModel = (slug: string) => slug.replace(ANTIGRAVITY_LEVEL, "");
+
+/**
+ * The Devin CLI's models (ADR 0253) where no account on the agent's computer listed any yet (`devin models list` asks
+ * Cognition: none before a sign-in). Each is a model family (its `family_uid`), run at the level the agent's effort names
+ * (`devinVariant`); with none chosen the CLI's own default runs. What the accounts list comes first.
+ * ponytail: hand-copied from `devin models list --format json` on a Devin Pro account (CLI 3000.14.30821, 2026-11-22);
+ * the CLI's own listing replaces it wherever the runner reports one.
+ */
+export const DEVIN_MODELS: readonly { id: string; label: string; free?: boolean }[] = [
+  { id: "adaptive", label: "Adaptive" },
+  { id: "swe-2", label: "SWE-2", free: true },
+  { id: "swe-2-flash", label: "SWE-2 Flash", free: true },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "gpt-6-2-sol", label: "GPT-6.2 Sol" },
+  { id: "gemini-4-neon", label: "Gemini 4 Neon" },
+];
+
+/** The levels a Devin model variant's id ends with, least thinking first (`claude-opus-5-5-xhigh`). */
+export const DEVIN_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type DevinLevel = (typeof DEVIN_LEVELS)[number];
+
+/** A Devin variant's faster serving: Anthropic's Fast mode, OpenAI's priority tier, SWE-2's Lightning. */
+const DEVIN_FAST_WORD = /-(?:fast|priority|lightning)$/;
+
+/**
+ * A Devin variant id read as its level and whether it is a faster serving of it: `gpt-6-sol-high-priority` → high,
+ * fast; `claude-opus-4-6-thinking` → no level. A Fusion variant (`fusion-<main>-sidekick-<helper>`) is read by its
+ * main model.
+ */
+export function devinVariantOf(uid: string): { level?: DevinLevel; fast: boolean } {
+  const bare = uid.replace(/^fusion-/, "");
+  const sidekick = bare.indexOf("-sidekick-");
+  const main = sidekick < 0 ? bare : bare.slice(0, sidekick);
+  const fast = DEVIN_FAST_WORD.test(main);
+  const word = /-([a-z]+)$/.exec(main.replace(DEVIN_FAST_WORD, ""))?.[1];
+  const level = (DEVIN_LEVELS as readonly string[]).includes(word ?? "") ? (word as DevinLevel) : undefined;
+  return { ...(level ? { level } : {}), fast };
+}
+
+/** What an agent's effort asks of a Devin model: `xhigh` and `max` as they are; none, the model's own default. */
+const devinWant = (effort: string | undefined): DevinLevel | undefined =>
+  (DEVIN_LEVELS as readonly string[]).includes(effort ?? "") ? (effort as DevinLevel) : undefined;
+
+/**
+ * The variant a Devin turn runs (ADR 0253): of the family's variants (`variants`, in the CLI's order, its default
+ * first), the one at the agent's effort, else the nearest level below it, else the nearest above; the faster serving of
+ * that level when the agent answers fast and one exists. A family whose variants name no level runs its first. Null
+ * when the family has no variants.
+ */
+export function devinVariant(variants: readonly string[], effort?: string, fast = false): string | null {
+  if (variants.length === 0) return null;
+  const read = variants.map((uid) => ({ uid, ...devinVariantOf(uid) }));
+  const standard = read.filter((v) => !v.fast);
+  const pool = standard.length ? standard : read;
+  const want = devinWant(effort);
+  let pick = pool[0];
+  if (want) {
+    const rank = (l?: DevinLevel) => (l ? DEVIN_LEVELS.indexOf(l) : -1);
+    const at = DEVIN_LEVELS.indexOf(want);
+    const leveled = pool.filter((v) => v.level);
+    const exact = leveled.find((v) => v.level === want);
+    const below = leveled.filter((v) => rank(v.level) < at).sort((a, b) => rank(b.level) - rank(a.level))[0];
+    const above = leveled.filter((v) => rank(v.level) > at).sort((a, b) => rank(a.level) - rank(b.level))[0];
+    pick = exact ?? below ?? above ?? pool[0];
+  }
+  if (!pick) return null;
+  if (fast) {
+    const quicker = read.find((v) => v.fast && v.level === pick?.level && v.uid.startsWith(pick?.uid ?? ""));
+    if (quicker) return quicker.uid;
+  }
+  return pick.uid;
+}
+
+/**
+ * The Fusion family's variants the Devin plan offers (ADR 0253): each main model with SWE-2 Medium as its helper, the
+ * helper Cognition serves at no cost, as one model per main family (`fusion-claude-opus-5.5`). The other helpers are
+ * left out: hundreds of pairs no picker could show.
+ */
+export const DEVIN_FUSION_HELPER = "-sidekick-swe-2-medium";

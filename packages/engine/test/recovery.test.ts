@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   activeRunsIn,
@@ -13,6 +13,7 @@ import {
   insertMessage,
   type JobHandler,
   listMessages,
+  moveToBackground,
   postPersonMessage,
   processOutbox,
   RESUME_MAX_AGE_MS,
@@ -502,11 +503,13 @@ describe("server restarts", () => {
     const old = await jobOf(run.id);
     await f.db
       .update(schema.outbox)
-      .set({ attempts: old?.maxAttempts ?? 4 })
+      .set({ attempts: old?.maxAttempts ?? 4, lastError: "an earlier attempt's refusal (503)", lastErrorStatus: 503 })
       .where(eq(schema.outbox.id, old?.id ?? ""));
     expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).resumed).toEqual([run.id]);
     const jobs = (await f.db.select().from(schema.outbox)).filter((j) => j.kind === "agent_run.execute");
     expect(jobs.map((j) => j.status).sort()).toEqual(["failed", "pending"]);
+    // The status was that earlier error's: the words that replace it carry none.
+    expect(jobs.find((j) => j.id === old?.id)).toMatchObject({ status: "failed", lastErrorStatus: null });
     await drainOutbox(f.db, f.handlers);
     expect((await runRow(run.id))?.status).toBe("done");
   });
@@ -535,14 +538,85 @@ describe("server restarts", () => {
       .update(schema.agentRuns)
       .set({ heartbeatAt: new Date(Date.now() - RESUME_MAX_AGE_MS - 60_000) })
       .where(eq(schema.agentRuns.id, run.id));
+    await f.db
+      .update(schema.outbox)
+      .set({ lastError: "an earlier attempt's refusal (503)", lastErrorStatus: 503 })
+      .where(eq(schema.outbox.id, (await jobOf(run.id))?.id ?? ""));
 
     expect(await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).toEqual({
       resumed: [],
       failed: [run.id],
       requeued: [],
     });
+    // Its job ends with the interruption's words, and the status an earlier error left goes with that error.
+    expect(await jobOf(run.id)).toMatchObject({
+      status: "failed",
+      lastError: INTERRUPTED_BY_RESTART,
+      lastErrorStatus: null,
+    });
     await drainOutbox(f.db, f.handlers);
     expect(f.provider.calls).toHaveLength(1);
+  });
+
+  test("a lost background worker leaves one failure at home and never publishes its unfinished draft", async () => {
+    const { run } = await interruptedRun();
+    const job = await moveToBackground({ db: f.db, pubsub: f.pubsub }, run.id, {
+      how: "agent",
+      title: "A campanha",
+      say: "Vou preparar a campanha.",
+    });
+    if (!job) throw new Error("no work");
+    await orphan(run.id);
+    await f.db
+      .update(schema.agentRuns)
+      .set({
+        heartbeatAt: new Date(Date.now() - RESUME_MAX_AGE_MS - 60_000),
+        transcript: sql`${schema.agentRuns.transcript} || '{"workDraft":"An unfinished report"}'::jsonb`,
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).failed).toEqual([run.id]);
+    const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    const ends = timeline.filter((m) => m.meta?.workEnd || m.meta?.interrupted);
+    expect(ends).toHaveLength(1);
+    expect(ends[0]?.threadId).toBeNull();
+    expect(ends[0]?.meta?.workEnd).toMatchObject({ id: job.work.id, status: "failed" });
+    expect(ends[0]?.body).not.toContain("An unfinished report");
+    expect(await f.db.select().from(schema.threads)).toHaveLength(0);
+  });
+
+  test("an orphan cut while it wrote again a reply held for its wording posts that reply with the notice", async () => {
+    const { run } = await interruptedRun();
+    await orphan(run.id);
+    await f.db
+      .update(schema.agentRuns)
+      .set({
+        heartbeatAt: new Date(Date.now() - RESUME_MAX_AGE_MS - 60_000),
+        transcript: sql`jsonb_set(${schema.agentRuns.transcript}, '{postedUpTo}', to_jsonb(jsonb_array_length(${schema.agentRuns.transcript} -> 'messages'))) || '{"heldWording": "O relatório está pronto."}'::jsonb`,
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).failed).toEqual([run.id]);
+    const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(timeline.at(-1)?.body).toStartWith("O relatório está pronto.\n\n");
+    expect(timeline.at(-1)?.body).toContain(INTERRUPTED_BY_RESTART);
+  });
+
+  test("a reply held for its wording wins over the working text its rewrite wrote with a tool call since", async () => {
+    // Its first step wrote "Trabalhando nisso." with a tool call, after the held reply, and was never posted.
+    const { run } = await interruptedRun();
+    await orphan(run.id);
+    await f.db
+      .update(schema.agentRuns)
+      .set({
+        heartbeatAt: new Date(Date.now() - RESUME_MAX_AGE_MS - 60_000),
+        transcript: sql`${schema.agentRuns.transcript} || '{"heldWording": "O relatório está pronto."}'::jsonb`,
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).failed).toEqual([run.id]);
+    const last = (await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).at(-1)?.body ?? "";
+    expect(last).toStartWith("O relatório está pronto.\n\n");
+    expect(last).not.toContain("Trabalhando nisso.");
   });
 
   test("an orphan cut in the middle of a tool call fails with the notice, keeps its text, and the app hears it", async () => {
@@ -578,4 +652,49 @@ describe("server restarts", () => {
     await drainOutbox(f.db, f.handlers);
     expect(f.provider.calls).toHaveLength(1);
   });
+});
+
+test("a run parked on a busy computer whose retry job was lost is woken once; live jobs, fresh waits and ended runs aren't", async () => {
+  f = await setup();
+  const old = new Date(Date.now() - 10 * 60_000);
+  const parked = async (status: "waiting_input" | "canceled" | "done", updatedAt = old) => {
+    const id = Bun.randomUUIDv7();
+    const waitId = Bun.randomUUIDv7();
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: id,
+        triggerMessageId: id,
+        trigger: "mention",
+        hop: 1,
+        status,
+        updatedAt,
+        transcript: { waitingForBrain: { kind: "claude_code", machineId: "m", code: "busy", waitId } },
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return { id: run.id, waitId };
+  };
+  const lost = await parked("waiting_input");
+  const fresh = await parked("waiting_input", new Date());
+  await parked("canceled");
+  await parked("done");
+  const withJob = await parked("waiting_input");
+  await enqueue(f.db, {
+    orgId: f.org.id,
+    kind: "agent_run.execute",
+    payload: { runId: withJob.id, wait: withJob.waitId },
+    dedupeKey: `agent_run.execute:${withJob.id}:room:${withJob.waitId}`,
+    runAt: new Date(Date.now() + 15_000),
+    maxAttempts: 4,
+  });
+
+  expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).requeued).toEqual([lost.id]);
+  expect((await jobOf(lost.id))?.payload).toEqual({ runId: lost.id, wait: lost.waitId });
+  expect(await jobOf(fresh.id)).toBeUndefined();
+  // The job it got is live: the next sweep adds none.
+  expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).requeued).toEqual([]);
 });

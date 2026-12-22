@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Channel, DirectMessage, OrgSummary } from "@agenteschat/client";
 import { previewBody, serverBody } from "@agenteschat/client/lib/message-body";
 import { resources } from "@agenteschat/i18n";
@@ -6,20 +8,29 @@ import i18next from "i18next";
 import {
   appBadgeCount,
   buildConversations,
+  closedUnread,
+  favoritesFirst,
   hiddenAgentIds,
-  homeSections,
+  homeViewChoiceOf,
+  homeViewChoices,
+  homeViewOf,
   isListedThread,
   isListKind,
   isQuietGeneral,
+  keptWhenClosed,
+  listedSectors,
   missionState,
   missionsWaiting,
   missionWaitingItems,
   openQuestions,
   parseCollapsed,
+  pickHomeView,
+  recentRows,
   rowBadge,
   rowName,
   rowPlace,
   rowsOfKind,
+  sectorSections,
   THREAD_SECTIONS,
   threadRowLines,
   threadRows,
@@ -36,7 +47,6 @@ import {
   waitingCount,
   waitingInThreads,
   waitingItems,
-  waitingMinutes,
   waitingStack,
   waitingVerbKey,
 } from "../../src/features/chats/waiting";
@@ -126,6 +136,42 @@ describe("the list", () => {
     expect(rowsOfKind(rows, "channels").map((r) => r.key)).toEqual(["c:c1", "c:c2"]);
     expect(rowsOfKind(rows, "people")).toEqual([]);
     expect(unreadConversations(rows)).toBe(1);
+  });
+});
+
+describe("a channel's face: who is in it (ADR 0159, amendments of 2026-11-26 and 2026-11-29)", () => {
+  const rows = (personal: boolean, c: Partial<Channel>) =>
+    buildConversations({ channels: [{ ...channel("c1", "Viagem pra Lisboa"), ...c }], dms: [], threads: [], personal });
+  const face = (personal: boolean, c: Partial<Channel>) => {
+    const row = rows(personal, c)[0];
+    return row?.kind === "channel" ? row.face : "not a channel";
+  };
+
+  test("a server that lists the channel's agents: they are its face, with how many it has", () => {
+    expect(face(true, { agentIds: ["a1", "a2"], agentCount: 5 })).toEqual({
+      agentIds: ["a1", "a2"],
+      personIds: [],
+      count: 5,
+    });
+    expect(face(true, { agentIds: [], agentCount: 0 })).toEqual({ agentIds: [], personIds: [], count: 0 });
+  });
+
+  test("a team's channel too, its people after its agents: never a #", () => {
+    expect(face(false, { agentIds: ["a1"], agentCount: 1, personIds: ["p1", "p2"], personCount: 3 })).toEqual({
+      agentIds: ["a1"],
+      personIds: ["p1", "p2"],
+      count: 4,
+    });
+    expect(face(false, { agentIds: [], agentCount: 0, personIds: ["p1"], personCount: 1 })).toEqual({
+      agentIds: [],
+      personIds: ["p1"],
+      count: 1,
+    });
+  });
+
+  test("an older server (no agentIds): no face, the quiet tile", () => {
+    expect(face(true, {})).toBeUndefined();
+    expect(face(false, {})).toBeUndefined();
   });
 });
 
@@ -296,7 +342,7 @@ describe("Esperando você", () => {
   });
 });
 
-describe("the home by kind", () => {
+describe("the home's Recentes", () => {
   const person = (channelId: string, name: string, minutesAgo: number): DirectMessage => ({
     ...dm(channelId, name, 0, minutesAgo),
     with: { type: "person", id: `u-${name}`, name, handle: null },
@@ -317,50 +363,61 @@ describe("the home by kind", () => {
     ],
   });
 
-  test("Agentes, Canais, Pessoas: the first five by latest activity and how many in all; threads stay out", () => {
-    const s = homeSections(rows);
-    expect(s.map((x) => [x.key, x.total, x.more])).toEqual([
-      ["agents", 7, true],
-      ["channels", 1, false],
-      ["people", 1, false],
+  test("agents, people and channels in one list by latest activity, with no grouping; threads stay out", () => {
+    // A channel with no message yet goes last; threads and missions have their own tab.
+    expect(recentRows(rows).map((r) => r.key)).toEqual([
+      "d:d0",
+      "d:p1",
+      "d:d1",
+      "d:d2",
+      "d:d3",
+      "d:d4",
+      "d:d5",
+      "d:d6",
+      "c:c1",
     ]);
-    expect(s[0]?.rows.map((r) => r.key)).toEqual(["d:d0", "d:d1", "d:d2", "d:d3", "d:d4"]);
-    expect(s.flatMap((x) => x.rows).some((r) => r.kind === "thread" || r.kind === "mission")).toBe(false);
+    expect(recentRows([])).toEqual([]);
   });
 
-  test("empty sections are left out", () => {
-    const only = buildConversations({ channels: [], dms: [person("p1", "Ana", 1)], threads: [] });
-    expect(homeSections(only).map((x) => x.key)).toEqual(["people"]);
-    expect(homeSections([])).toEqual([]);
-  });
-
-  test("Agentes leaves out the agents that don't answer me, and who manages agents sees all", () => {
-    const agents = [
+  test("Recentes leaves out an empty DM whose agent wouldn't open for me; one it wrote me lists and counts", () => {
+    // The server's flags are each viewer's own: A answers neither of them, and only the manager manages it.
+    const forMember = [
       { id: "a-A", canTalk: false },
       { id: "a-B", canTalk: true },
     ];
+    const forManager = [
+      { id: "a-A", canTalk: false, canManage: true },
+      { id: "a-B", canTalk: true },
+    ];
     const dms = [dm("d0", "A", 1, 5), dm("d1", "B", 0, 9), person("p1", "Ana", 1)];
-    const member: OrgSummary = { id: "o1", name: "Acme", role: "member", permissions: ["read", "talk_to_agents"] };
-    const manager: OrgSummary = { ...member, permissions: ["read", "talk_to_agents", "manage_agents"] };
-    expect([...hiddenAgentIds(member, agents)]).toEqual(["a-A"]);
-    expect([...hiddenAgentIds(manager, agents)]).toEqual([]);
-    const hiddenAgents = (org: OrgSummary) => hiddenAgentIds(org, agents);
-    const agentRows = (org: OrgSummary) =>
-      homeSections(buildConversations({ channels: [], dms, threads: [], hiddenAgents: hiddenAgents(org) })).map((x) => [
-        x.key,
-        x.rows.map((r) => r.key),
-      ]);
-    expect(agentRows(member)).toEqual([
-      ["agents", ["d:d1"]],
-      ["people", ["d:p1"]],
-    ]);
-    expect(agentRows(manager)).toEqual([
-      ["agents", ["d:d0", "d:d1"]],
-      ["people", ["d:p1"]],
-    ]);
-    // The tab's badge counts what the home lists: A's unread stays out for the member.
-    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenAgents(member) })).toBe(0);
-    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenAgents(manager) })).toBe(1);
+    const member: OrgSummary = {
+      id: "o1",
+      name: "Acme",
+      role: "member",
+      permissions: ["read", "talk_to_agents", "dm_agents"],
+    };
+    const manager: OrgSummary = { ...member, permissions: ["read", "talk_to_agents", "dm_agents", "manage_agents"] };
+    const hiddenOf = { member: hiddenAgentIds(member, forMember), manager: hiddenAgentIds(manager, forManager) };
+    expect([...hiddenOf.member]).toEqual(["a-A"]);
+    expect([...hiddenOf.manager]).toEqual([]);
+    // "Edit agents" alone doesn't reach someone's private agent, and being among its editors opens no DM either (ADR
+    // 0085 addendum of 2026-11-17): its DM stays off the lists.
+    const editedOnly = { id: "a-A", canTalk: false, canManage: false, canEdit: true };
+    expect([...hiddenAgentIds(manager, [editedOnly])]).toEqual(["a-A"]);
+    const recentOf = (hidden: ReadonlySet<string>, list = dms) =>
+      buildConversations({ channels: [], dms: list, threads: [], hiddenAgents: hidden }).map((r) => r.key);
+    // A wrote them (ADR 0085 addendum of 2026-11-29): listed and counted for both, whoever it answers.
+    expect(
+      recentRows(buildConversations({ channels: [], dms, threads: [], hiddenAgents: hiddenOf.member })).map(
+        (r) => r.key,
+      ),
+    ).toEqual(["d:p1", "d:d0", "d:d1"]);
+    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.member })).toBe(1);
+    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.manager })).toBe(1);
+    // An empty DM with A: off the member's list, the manager's still.
+    const empty = [dm("d0", "A", 0, null)];
+    expect(recentOf(hiddenOf.member, empty)).toEqual([]);
+    expect(recentOf(hiddenOf.manager, empty)).toEqual(["d:d0"]);
   });
 
   test("the Threads tab: threads and missions by latest activity", () => {
@@ -388,20 +445,21 @@ describe("the home by kind", () => {
     expect(unreadThreadCount(built)).toBe(1);
   });
 
-  test("the pushed lists are the sections' Ver todos; threads are a tab", () => {
-    expect(["agents", "channels", "people"].every(isListKind)).toBe(true);
-    expect(isListKind("threads")).toBe(false);
-    expect(isListKind("nope")).toBe(false);
+  test("the pushed list is Recentes' See all; threads are a tab, and the kinds the home no longer has land home", () => {
+    expect(isListKind("recent")).toBe(true);
+    for (const kind of ["agents", "channels", "people", "category-mkt", "threads", "nope"])
+      expect({ kind, list: isListKind(kind) }).toEqual({ kind, list: false });
   });
 
   test("collapsed sections are remembered as a list; anything unreadable is none", () => {
     expect(parseCollapsed(null)).toEqual([]);
     expect(parseCollapsed("{oops")).toEqual([]);
     expect(parseCollapsed('{"a":1}')).toEqual([]);
-    expect(parseCollapsed('["people","x","agents"]')).toEqual(["agents", "people"]);
-    expect(toggleCollapsed([], "people")).toEqual(["people"]);
-    expect(toggleCollapsed(["people"], "agents")).toEqual(["agents", "people"]);
-    expect(toggleCollapsed(["agents", "people"], "agents")).toEqual(["people"]);
+    // The home's own keys, in its order; the sections it no longer has (Agentes, a category) are dropped.
+    expect(parseCollapsed('["recent","x","agents","category:mkt","widgets"]')).toEqual(["widgets", "recent"]);
+    expect(toggleCollapsed([], "pinned")).toEqual(["pinned"]);
+    expect(toggleCollapsed(["recent"], "widgets")).toEqual(["widgets", "recent"]);
+    expect(toggleCollapsed(["widgets", "recent"], "widgets")).toEqual(["recent"]);
   });
 
   test("collapsed groups of agents take any ids: one workspace's stay when another's change", () => {
@@ -411,6 +469,14 @@ describe("the home by kind", () => {
     expect(parseCollapsed(raw, null)).toEqual(["a1", "b1"]);
     expect(toggleCollapsed(parseCollapsed(raw, null), "b1", null)).toEqual(["a1"]);
     expect(parseCollapsed('["a1",2,null]', null)).toEqual(["a1"]);
+  });
+
+  test("with Favoritos' strip hidden, the favorites lead Recentes in their order by activity, then the rest", () => {
+    const recent = recentRows(rows);
+    // Ana (a person), the channel and E are favorites; a key for a conversation that isn't listed changes nothing.
+    const keys = favoritesFirst(recent, ["channel:c1", "agent:a-E", "person:u-Ana", "agent:a-Z"]).map((r) => r.key);
+    expect(keys).toEqual(["d:p1", "d:d4", "c:c1", "d:d0", "d:d1", "d:d2", "d:d3", "d:d5", "d:d6"]);
+    expect(favoritesFirst(recent, []).map((r) => r.key)).toEqual(recent.map((r) => r.key));
   });
 });
 
@@ -462,10 +528,6 @@ describe("the Esperando você strip", () => {
       "mobile.chats.wait.verb.question",
     ]);
     expect(waitingChipKey("question")).toBe("mobile.chats.wait.chip.question");
-  });
-
-  test("'expira em' only for a request, in minutes", () => {
-    expect(items.map((i) => waitingMinutes(i, now))).toEqual([46, null, null]);
   });
 
   test("the copies behind show only while more waits; 'e mais N' and the next agents' faces", () => {
@@ -678,11 +740,11 @@ describe("unread marks, as on the web", () => {
     });
   });
 
-  test("the app icon's number: DM messages and mentions of me, DMs the home hides left out", () => {
+  test("the app icon's number: DM messages and mentions of me, an agent's that won't answer me included", () => {
     const channels = [channel("c1", "geral", true, { unreadCount: 30, mentionCount: 2 })];
-    const dms = [dm("d1", "Atlas", 3, 1), dm("d2", "Hidden", 5, 1)];
+    const dms = [dm("d1", "Atlas", 3, 1), dm("d2", "Private", 5, 1)];
     expect(appBadgeCount({ channels, dms })).toBe(10);
-    expect(appBadgeCount({ channels, dms, hiddenAgents: new Set(["a-Hidden"]) })).toBe(5);
+    expect(appBadgeCount({ channels, dms, hiddenAgents: new Set(["a-Private"]) })).toBe(10);
   });
 });
 
@@ -691,5 +753,178 @@ describe("the app icon's number", () => {
     const src = await Bun.file(new URL("../../src/features/shared/queries.ts", import.meta.url)).text();
     const hook = src.slice(src.indexOf("export function useAppIconBadge"));
     expect(hook).toContain("() => () => void Notifications.setBadgeCountAsync(0)");
+  });
+});
+
+describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
+  const dm = (id: string, type: "agent" | "person", at: string, over: { unread?: number; working?: boolean } = {}) =>
+    ({
+      kind: "dm",
+      key: `dm:${id}`,
+      channelId: `c-${id}`,
+      with: { type, id, name: id, handle: id },
+      last: null,
+      at,
+      unread: over.unread ?? 0,
+      working: over.working ?? false,
+    }) as const;
+  const channel = (id: string, at: string, over: { unread?: number; mentions?: number } = {}) =>
+    ({
+      kind: "channel",
+      key: `ch:${id}`,
+      channelId: id,
+      name: id,
+      topic: "",
+      groupId: null,
+      last: null,
+      at,
+      unread: over.unread ?? 0,
+      mentions: over.mentions ?? 0,
+    }) as const;
+
+  test("each of my sections with its channels in their order, then the channels in none, then every DM; no sector", () => {
+    const rows = [
+      dm("atlas", "agent", "3"),
+      dm("bruno", "person", "2"),
+      channel("seo", "5"),
+      channel("marketing", "1"),
+      channel("geral", "4"),
+    ];
+    const sections = sectorSections(rows, [
+      { id: "s1", name: "Go-to-market", channelIds: ["marketing", "seo", "gone"] },
+      { id: "s2", name: "Vazia", channelIds: ["gone"] },
+    ]);
+    expect(sections.map((s) => [s.key, s.rows.map((r) => r.key)])).toEqual([
+      ["section:s1", ["ch:marketing", "ch:seo"]],
+      ["channels", ["ch:geral"]],
+      ["dms", ["dm:atlas", "dm:bruno"]],
+    ]);
+    expect(sections[0]?.group).toEqual({ id: "s1", name: "Go-to-market" });
+    expect(homeViewOf("sectors")).toBe("sectors");
+    expect(homeViewOf(null)).toBe("recent");
+    expect(homeViewOf("anything")).toBe("recent");
+  });
+
+  test("closed, a section keeps its unread channels in sight and counts them as one", () => {
+    const rows = [
+      channel("seo", "2", { unread: 3 }),
+      channel("ads", "1"),
+      dm("clara", "agent", "3", { working: true }),
+    ];
+    const [section] = sectorSections(rows, [{ id: "s1", name: "Marketing", channelIds: ["seo", "ads"] }]);
+    expect(section?.rows.filter(keptWhenClosed).map((r) => r.key)).toEqual(["ch:seo"]);
+    expect(closedUnread(section?.rows ?? [])).toBe(3);
+    expect(closedUnread([channel("muted", "1", { mentions: 1 })])).toBe(1);
+  });
+
+  test("with the agents apart, as the web's sidebar: Agentes, then each sector's agents, then the people", () => {
+    const rows = [
+      dm("atlas", "agent", "6"),
+      dm("bruno", "person", "5"),
+      dm("clara", "agent", "4"),
+      channel("seo", "3"),
+      dm("dora", "agent", "2"),
+      channel("geral", "1"),
+    ];
+    const sections = sectorSections(
+      rows,
+      [{ id: "s1", name: "Marketing", channelIds: ["seo"] }],
+      [
+        { id: "g-vendas", name: "Vendas", agentIds: ["dora", "clara"] },
+        { id: "g-vazio", name: "Sem conversa", agentIds: ["gone"] },
+        // An agent is in one sector at most: listed again, the first sector holds it.
+        { id: "g-dev", name: "Dev", agentIds: ["clara"] },
+      ],
+    );
+    expect(sections.map((s) => [s.key, s.kind, s.rows.map((r) => r.key)])).toEqual([
+      ["section:s1", "section", ["ch:seo"]],
+      ["channels", "channels", ["ch:geral"]],
+      ["agents", "agents", ["dm:atlas"]],
+      // The sector's own order is its conversations' latest activity, as Mensagens diretas'.
+      ["sector:g-vendas", "sector", ["dm:clara", "dm:dora"]],
+      ["dms", "dms", ["dm:bruno"]],
+    ]);
+    expect(sections.find((s) => s.kind === "sector")?.group).toEqual({ id: "g-vendas", name: "Vendas" });
+    // Not apart (no sectors given), every DM stays in Mensagens diretas.
+    expect(sectorSections(rows, [], null).map((s) => s.key)).toEqual(["channels", "dms"]);
+  });
+
+  test("apart, with no sector yet every agent is in Agentes; a closed sector keeps its live agents and counts them", () => {
+    const rows = [dm("atlas", "agent", "3", { unread: 2 }), dm("clara", "agent", "2", { working: true })];
+    expect(sectorSections(rows, [], []).map((s) => [s.key, s.rows.map((r) => r.key)])).toEqual([
+      ["agents", ["dm:atlas", "dm:clara"]],
+    ]);
+    const [sector] = sectorSections(rows, [], [{ id: "g-1", name: "Produto", agentIds: ["atlas", "clara"] }]);
+    expect(sector?.key).toBe("sector:g-1");
+    expect(sector?.rows.filter(keptWhenClosed).map((r) => r.key)).toEqual(["dm:atlas", "dm:clara"]);
+    expect(closedUnread(sector?.rows ?? [])).toBe(2);
+  });
+
+  test("the view menu offers Setores once there is a sector: Seções with the agents apart, picked right there", () => {
+    expect(homeViewChoices(false)).toEqual(["recent", "sections"]);
+    expect(homeViewChoices(true)).toEqual(["recent", "sections", "bySector"]);
+    // The check: Setores is Seções with the agents apart, while there is a sector to show.
+    expect(homeViewChoiceOf("recent", true, true)).toBe("recent");
+    expect(homeViewChoiceOf("sectors", false, true)).toBe("sections");
+    expect(homeViewChoiceOf("sectors", true, true)).toBe("bySector");
+    expect(homeViewChoiceOf("sectors", true, false)).toBe("sections");
+    // Setores lists the agents apart for the web too; Seções puts them back with the people.
+    expect(pickHomeView("bySector", false, true)).toEqual({ view: "sectors", agentList: "sections" });
+    expect(pickHomeView("bySector", true, true)).toEqual({ view: "sectors", agentList: null });
+    expect(pickHomeView("sections", true, true)).toEqual({ view: "sectors", agentList: "dms" });
+    expect(pickHomeView("sections", false, true)).toEqual({ view: "sectors", agentList: null });
+    // Recentes, and Seções with no Setores offered, leave the agents where the person put them.
+    expect(pickHomeView("recent", true, true)).toEqual({ view: "recent", agentList: null });
+    expect(pickHomeView("sections", true, false)).toEqual({ view: "sectors", agentList: null });
+    // Only Setores lists the agents apart: with no sector, Seções keeps them with the people, as its check says, even
+    // where the web lists them apart.
+    const eng = { id: "s-eng", name: "Engineering", agentIds: ["a-ada"] };
+    expect(listedSectors(true, [eng])).toEqual([eng]);
+    expect(listedSectors(true, [])).toBeNull();
+    expect(listedSectors(true, undefined)).toBeNull();
+    expect(listedSectors(false, [eng])).toBeNull();
+  });
+
+  test("the view is a bar button with the system's menu, only in a team; an agent's row says its role", () => {
+    const home = readFileSync(join(import.meta.dir, "../../src/features/chats/ChatsScreen.tsx"), "utf8");
+    expect(home).toContain('return [personal ? "recent" : view, choose];');
+    expect(home).toContain("return { ...tabHeader, actions: [viewAction, ...tabHeader.actions] };");
+    expect(home).toContain("checked: current === key");
+    const row = readFileSync(join(import.meta.dir, "../../src/features/chats/ConversationRowView.tsx"), "utf8");
+    expect(row).toContain("const role = facts.role;");
+    expect(readFileSync(join(import.meta.dir, "../../src/features/chats/rowFacts.ts"), "utf8")).toContain(
+      "role: (id) => ctx.roleName?.(id),",
+    );
+    // Beside the name as a tag, as the web's lists show it (not a line of its own).
+    expect(row).toContain("{...(role ? { titleAside: <Tag label={role} /> } : {})}");
+    expect(row).not.toContain("{facts.place ?? role}");
+    const bar = readFileSync(join(import.meta.dir, "../../src/ui/headerActions.tsx"), "utf8");
+    expect(bar).toContain('state: m.checked ? ("on" as const) : ("off" as const)');
+  });
+});
+
+describe("an agent's role as the web's tag", () => {
+  test("quiet words in the time's tone, no plate, whole or not shown, never ending in an ellipsis", () => {
+    const tag = readFileSync(join(import.meta.dir, "../../src/ui/Tag.tsx"), "utf8");
+    expect(tag).toContain('variant="footnote"');
+    expect(tag).toContain('tone="faint"');
+    expect(tag).not.toContain("plateSoft");
+    expect(tag).toContain("style={{ flexShrink: 0 }}");
+    // Beside the title on its line; short of room it wraps onto a line the row's height hides.
+    const row = readFileSync(join(import.meta.dir, "../../src/ui/ListRow.tsx"), "utf8");
+    expect(row).toContain(
+      'titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, overflow: "hidden" },',
+    );
+    expect(row).toContain("styles.titleRow, { height: titleLine }");
+  });
+});
+
+describe("a handed work's bubble", () => {
+  test("Stop is the kit's icon button on the bubble's row, and the bubble grows with its words", () => {
+    const line = readFileSync(join(import.meta.dir, "../../src/features/chat/WorkLine.tsx"), "utf8");
+    expect(line).toContain(
+      '<IconButton icon="stop" small label={halt.label} disabled={halt.disabled} onPress={halt.onPress} />',
+    );
+    expect(line).toContain("handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: SPACE[1] },");
   });
 });

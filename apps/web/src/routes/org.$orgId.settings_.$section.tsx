@@ -28,12 +28,39 @@ function RightHandRedirect() {
 export const Route = createFileRoute("/org/$orgId/settings_/$section")({
   validateSearch: settingsSearch,
   beforeLoad: ({ params, search }) => {
-    const moved = MOVED_SETTINGS_SECTIONS[params.section];
+    // Skills is a page of its own now: its old address (notices, cards, the phone's links) opens it, at the skill.
+    if (params.section === "skills")
+      throw search.skill
+        ? redirect({
+            to: "/org/$orgId/skills/$skillId",
+            params: { orgId: params.orgId, skillId: search.skill },
+            replace: true,
+          })
+        : redirect({
+            to: "/org/$orgId/skills",
+            params: { orgId: params.orgId },
+            search: { install: search.install, connected: search.connected, agent: search.agent },
+            replace: true,
+          });
+    // Linking an outside app was a part of Notificações: its emailed links (`?link=asked`) open Contas vinculadas.
+    if (params.section === "notifications" && search.link !== undefined)
+      throw redirect({
+        to: "/org/$orgId/settings/$section",
+        params: { ...params, section: "links" },
+        search,
+        replace: true,
+      });
+    // The admins' e-mail about a request (`?request=…&do=…`) names Members: requests are answered in Convites now.
+    const moved =
+      params.section === "members" && search.request !== undefined
+        ? "invites"
+        : MOVED_SETTINGS_SECTIONS[params.section];
     if (moved)
       throw redirect({
         to: "/org/$orgId/settings/$section",
         params: { ...params, section: moved },
-        search,
+        // The old address of the AI accounts opens them, not Uso (ADR 0296).
+        search: params.section === "keys" ? { ...search, tab: "accounts" as const } : search,
         replace: true,
       });
     if (params.section !== RIGHT_HAND_SECTION && !isSettingsSection(params.section)) {
@@ -42,7 +69,7 @@ export const Route = createFileRoute("/org/$orgId/settings_/$section")({
   },
   component: function SettingsSectionRoute() {
     const { section } = Route.useParams();
-    const { connected, outcome, review, mail, account, install, skill, agent, person } = Route.useSearch();
+    const { connected, outcome, review, mail, account, agent, person, tab, create, service } = Route.useSearch();
     if (section === RIGHT_HAND_SECTION) return <RightHandRedirect />;
     return (
       <Main>
@@ -53,10 +80,11 @@ export const Route = createFileRoute("/org/$orgId/settings_/$section")({
           review={review !== undefined}
           mail={mail}
           account={account}
-          install={install}
-          skill={skill}
           agent={agent}
           person={person}
+          usageTab={tab}
+          create={create !== undefined}
+          service={service}
         />
       </Main>
     );

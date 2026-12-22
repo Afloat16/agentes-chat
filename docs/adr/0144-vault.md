@@ -1,8 +1,13 @@
 # 0144. The Vault: logins, keys and contacts agents use, personal or the team's, from any source
 
 - Status: Accepted (built: the server, the runner, the web and the phone app)
+- Amended 2026-11-12: §2, a routine's own run uses the keys its creator allowed for it
+- Amended 2026-11-16: §2, a run a routine's work or report woke uses the keys listed for that routine
 - Addendum, 2026-11-10: §9, logins agents save in a connected password manager (sources may write)
 - Addendum, 2026-11-11: §11, keys from a .env file, and moving an item between Personal and Team
+- Addendum, 2026-12-10: a key's owner approves one command with it; refusals say the real reason
+- Amended 2026-12-08: §6, the card asks at once, takes a username, and shares what the person already keeps; §7, the
+  Vault is a line of Settings of its own
 - Date: 2026-11-03
 - Amends: ADR 0027 (§7: a site's password is kept in the runner's memory only, never in `store.json`; a request may
   carry a username and ask for a code; the card can save the value to the Vault), ADR 0040 and 0054 (the browser
@@ -68,6 +73,35 @@ Two narrower rules:
   report or work woke) never sends a credential, and a command holding a key could send it anywhere, so `run_code`
   with `keys` is refused there ("A routine can't use Vault keys in commands…"). A saved login it may still type in
   the browser: that value never reaches the model or a command.
+
+  *Amended 2026-11-12:* a routine's own run may put a key in a command when its creator allowed that key for it, the
+  same way its connected-app actions are its own (ADR 0053 §2 addendum of 2026-11-03). The allowed keys are kept with
+  its own actions as `vault:NAME` (`routines.own_actions`, no migration): set by `create_routine`/`update_routine`'s
+  `keys` (who decides the agent's approvals, as for `own_actions`), or kept from a card by "Sempre nesta rotina". A
+  key it wasn't given asks a person first: the Tool Gateway opens the card for that command (`routineKeysAllowed`,
+  `routineKeysKind`), the run waits, "Permitir" runs that one command with the keys and "Sempre nesta rotina" adds them
+  to the routine. At "Nunca perguntar" (ADR 0173) any key its creator may use goes without a card; at "Sempre
+  perguntar" every key asks. `vaultKeysFor` checks again (the last line): the creator still decides the agent's
+  approvals and every key is listed, or a person approved this command. Values go as before: released for the
+  routine's creator, sealed to one command, redacted, its use recorded. A run that what a routine read woke (an
+  inbound email, a webhook, a report) still gets none, now with one way out ("Ask for it in the routine's
+  conversation"). The routine's page lists its keys ("Chaves do Vault que usa", web and phone), each taken out with
+  its ×.
+
+  *Amended 2026-11-16:* a run that a routine's work or report woke may put a key in a command when that key is listed
+  for the routine (`vault:NAME`), whichever agent runs the command: the routine's own, in the conversation its report
+  woke, or a teammate its run handed a step to (`tell_agent`, `ask_agent`, a message). A routine that splits its job
+  between agents (one plans, another runs the script that calls an API) otherwise stopped at that step every run,
+  whatever its creator had set up, and the refusal's words ("Ask for it in the routine's conversation") made the
+  agent ask for a go-ahead in the chat that no message could give. The conditions (`routineKeysLent`, checked in
+  `vaultKeysFor`): every key of the command is listed for the routine the run's chain roots in (`authority.brief`,
+  followed through the server's links, never text) and its creator still decides its agent's approvals. The Vault's
+  own rule stays on top: the key is released for the routine's creator and only to an agent it is shared with.
+  "Nunca perguntar" opens no other key there, and a key off the list is refused with what a person sets up once
+  (`ROUTINE_KEYS_NOT_LENT`); an agent at "Sempre perguntar" asks a person for the command as for any other, and the
+  one a person approves runs with its keys. What this accepts: text from outside that reached the routine's work can now reach a
+  command holding a listed key in a teammate's run, as it already could in the routine's own run; the list is the
+  creator's choice of which keys carry that risk, per routine.
 - **A shared browser profile (ADR 0110) takes only what all its agents may use, for anyone.** A session signed in
   there is every granted agent's, whoever each one works for, so a personal login is never typed in one, nor a team
   login open only to some people or roles; a team login open to everyone, only when it is shared with all agents or
@@ -129,14 +163,20 @@ A saved login is typed without a person's yes each time. The guards are elsewher
    the fill waits until Chrome acknowledged that on every page and frame, those opened since an earlier fill too
    (unconfirmed, or refused by one still open: nothing is typed); for 2 minutes then, a request whose URL carries
    the value (raw or encoded) is stopped, and the agent is told. A fill that was refused takes the guard back.
-   A dedicated worker has no `Fetch` of its own and its requests pause on its page's session, so it isn't asked.
+   A dedicated worker has no `Fetch` of its own and its requests pause on its page's session, so it isn't asked;
+   an audio or paint worklet neither. A session Chrome dropped without a detach ("Session with given id not found")
+   is forgotten (a tab or a browser-level worker is attached again). A DevTools connection that closed while Chrome
+   runs is made again before the guard is armed, with the guards, page size and passkey refusal it held; when it
+   can't be made within the guard's 3 s, Chrome restarts on its page and the agent is told to read the page and type
+   again (`browser_restarted`), with no person needed. The runner logs once why a connection closed (its code) and
+   why a guard wasn't ready (which kind of target and Chrome's error, never an address).
 5. **Replies are redacted.** For 10 minutes the value is removed from every browser reply and error, browser
    profiles' included.
 6. **Chrome keeps nothing.** Its own password manager, sign-in and form autofill are off in every agent profile.
 7. **Every use is recorded** on the item (who, where, for whom) and in the audit log.
 
 Keys follow the same path to step 2, then go into the environment of one command only (`run_code` with `keys`,
-`exec.vault`), with its output redacted, and are kept nowhere; never in a run a routine feeds (§2). Computer brains,
+`exec.vault`), with its output redacted, and are kept nowhere; in a run a routine feeds, only on §2's terms. Computer brains,
 whose own shells can't take a value for one command, reach the same path through a tool. A key's use is recorded
 once the computer took the command with it: an answer came back (any exit code), or none did (the link dropped, no
 answer in time). Not when the command never reached the computer or the runner refused it before opening the keys
@@ -175,6 +215,21 @@ shows.
   one the apps derive from the kind and site, on the card, in notifications, the Vault, the audit and Atividade.
 - A **code** mode (`digits`), with one box per digit, typed by the runner into one field or one field per digit.
 
+*Amended 2026-12-08:* what an agent needs from a person is one ready card, never steps. An agent that lacks a login or
+a key calls `request_secret` in the same turn, and every refusal of the Vault's says so instead of "save it in
+Settings". A site's login asked with no username takes the username on the card too, beside the password: it goes to
+the agent with the delivery and to the saved login (`typed_username`), never into the card others read. When the person
+already keeps a login for that site (of that username, when given) or a key of that name, which they manage and the
+agent can't use yet, the card lists it first: one press shares it with that agent and answers the request
+(`vault_item_id`, nothing sent to the computer), and "Type another one" opens the fields. One the Vault already shares
+with the agent opens no card at all: the agent hears to use it, once per run, and a second ask opens the card.
+
+*Amended 2026-12-08:* a value now gets in a third way, besides Settings, Vault and the request card: a page opened
+from a link in an outside chat (ADR 0187 §12, the `secret` view). For the Vault, the right hand names what is saved
+(a login or a key, its site or variable name, personal or the team's, the agents) and the person types only the value
+there; for an agent's request, the page delivers and saves as this card does. Either way it is the same single TLS
+send, sealed on arrival, and never in the chat.
+
 A site's password from a request is no longer written to `store.json`: the runner keeps it in memory for 15
 minutes (`SITE_SECRET_TTL_MS`, the protocol's), and drops any site entry left in the file when it loads. The server
 counts it gone after the same 15 minutes: the agent isn't told it still holds it, the agent's page doesn't list it,
@@ -186,7 +241,8 @@ unchanged.
 
 In Portuguese the feature is called **Cofre**; every other language keeps **Vault** as its name.
 
-Settings › Vault, on the web and the phone: Team, Personal and Connections, each item with who may use it and its
+Settings › Vault, on the web and the phone, a line of its own in the main list (*amended 2026-12-08*: it was a tab of
+Connectors, and people looking for it didn't find it there; its address is the same): Team, Personal and Connections, each item with who may use it and its
 last use (a contact by its title and description: the list carries no contact's details, so it opens no contact's
 seal); an item's page with its fields (a password or a key always behind its dots, §2; a contact whose saved
 details don't open on this server says so, and is never changed on top of nothing, for a person to save them again),
@@ -374,6 +430,24 @@ Team from its page (`POST /vault/items/{id}/move`, `moveVaultItem`):
 Left out: moving several items at once, moving a password manager's item, renaming keys on import, importing a
 `.env` into a password manager, and other file formats (YAML, TOML, a shell script's logic).
 
+### 12. An import's access, and many items at once
+
+A passwords file of a thousand logins imported into the team used to come in open to everyone (the default of §2),
+with no way to narrow them but one page at a time. Two changes close that:
+
+- **The passwords import asks for the access** of its new logins, with the control a single item has (the web's
+  review step; `access` on `POST /vault/import`, absent meaning the scope's default). A login already saved keeps
+  its own, as a replaced `.env` key does (§11).
+- **Select** in a tab of items (web and phone) turns the rows into choices, with "Select all" over what the search
+  and kind filter show. "Change access" gives every chosen item one access (`PUT /vault/items/bulk/access`,
+  `setVaultItemsAccess`); "Delete" deletes them after one confirmation (`POST /vault/items/bulk/delete`,
+  `deleteVaultItems`). Each item is checked as a single one is: a personal item takes only the agents, an external
+  one stops following its connection's access, and a password manager's item still in it isn't deleted. What the
+  person doesn't manage is left and counted in `kept`, never refused as a whole. One audit line per call
+  (`vault.items_changed`, `vault.items_deleted`: the count and the first 50 ids) and an edit on each changed item.
+
+Left out: undoing an import as one step (rows carry no import id; selecting and deleting them does the same).
+
 ## Consequences
 
 - Agents find what they need before asking (`vault_list`), and a password typed once in a card can serve the next
@@ -383,3 +457,56 @@ Left out: moving several items at once, moving a password manager's item, renami
   so.
 - Left for later: the browser under its own system user, usage alerts to an item's owner (first use on a new site,
   bursts), Bitwarden organization collections, 1Password's desktop app as a source.
+
+## Addendum (2026-12-02): keys for a local MCP server, through the runner
+
+An MCP server that runs as a program on the agent's computer (stdio, picked per agent: ADR 0032, addendum 2026-12-02) often needs a token. Until now it got one only from the owner's inline `env` in `~/.claude.json`, or from files and wrapper scripts the agent's shell could read.
+
+- **What can be given.** Per picked stdio server, Vault keys by variable name (`agents.own_mcp_servers[].keys`, at most 10). Only whoever connected the computer adds one, only to an agent that may see the Vault (`vault:read`), and only a key shared with that agent that the person may hand on (the team's or their own); anyone who manages the agent takes one away. The page suggests the server's `needs`.
+- **Released per turn** (`ownMcpFields`): for the person behind the run, as a command's keys are (`releaseVaultKeys`); each use recorded (`recordVaultUse`, action `key`). A run a routine feeds gets only the keys the routine lends (`routineKeysAllowed`, `routineKeysLent`). A server whose keys aren't released is left out of that turn. A warm start releases nothing and isn't sent when a server has keys.
+- **Sealed to its use.** One `vault.key` per turn; each box is bound to the server and the variable (`VaultUse` kind `mcp`, `vaultAad` `mcp:<server>:<name>`), so it never opens as a command's `env`, for another server, another agent or another key.
+- **Opened on the runner, given to that server only.** The runner opens the boxes when the turn arrives (`openLocalKeys`, in memory) and writes the server into the turn's config as `agentes-runner mcp --relay-local <name> --task <process>` with the bridge's token. That relay dials the runner's socket; the runner checks the token and starts the real server in the agent's folder with the keys in its environment only (`serveLocal`): never in Claude Code's environment, the config file, an argument list or a log. A `${VAR}` in the server's command or arguments is filled from the computer's own environment only, never from a key, as any local user can read a process's arguments; the page suggests keys for the env's variables alone. Each line it answers goes back with the opened values hidden (`[secret:NAME]`), also as JSON escapes them. Its stderr goes nowhere. The values stay in that runner's memory for the life of the Claude Code process; another value of a key starts a new process.
+- **The stated weakness.** Where agents don't work as their own OS users (single-user mode), the server runs as the same user as the agent's shell, so a determined command can still read its environment or memory (`ps eww`, `/proc`). The key picker's ⓘ says so. Real isolation needs system mode, which has no local servers yet, or an agent with no shell. Hiding the values misses one the server rewrote (encoded, split across lines).
+
+## Addendum (2026-12-02): a webhook's run uses nobody's Vault
+
+§2's "else the routine's creator" no longer holds for a run that a plain webhook's calls feed (ADR 0106): anyone who holds the address writes what that run reads, so it can't stand in for the creator.
+
+- **Which runs.** The routine run whose event is the calls to its address, and a run its report or work woke (`fedByWebhook`, set on the brief as `webhook` when it fires). A connector's event (ADR 0130) reaches a routine through an address too, but keeps its creator, since its routine uses the creator's own connection. Scheduled, manual and email routines are unchanged.
+- **What it changes.** `vaultPersonOfRun` names nobody, so no personal item is listed, checked or released, for the right hand or any agent. Items shared with the agent for the team still work, and a key still goes to a command only as the routine lends it. A personal mailbox and a person's own connection serve nobody either (`personOfRun`, the mail tools' `nobody`), and the creator's memory and rules stay out of its prompt (ADR 0137 §13 addendum).
+- **The web asks.** `web_search`, `web_fetch` and `image_search` ask a person in such a run (`toolPolicy`), unless its agent never asks (ADR 0173), since an address it opens can carry out what it read.
+- **Said where it shows.** The routine's page says under Webhook that its runs work without the creator's mail, Vault and memory. The run's prompt says so too, and that the web asks first.
+
+## Addendum (2026-12-05): a webhook's run still loads the agent's own MCP servers
+
+The addendum above also emptied the agent's own MCP servers in a webhook's run: a server's picked keys are released through `vaultPersonOfRun`, which named nobody, so the server was left out of the turn without a word and the model found none of its tools.
+
+- **The exception.** Keys for the agent's own MCP servers (`ownMcpFields`, the addendum of 2026-12-02 on local servers) were released for the routine's creator in any run a routine feeds, a webhook's included, while that creator was a member who may manage routines. They go sealed to the server, never to the model or a command, and only as the routine lends them, as before. Everything else in the Vault stays nobody's in such a run. Since 2026-12-09 a run a webhook's calls feed loads none of the owner's servers (ADR 0252, addendum of 2026-12-09), so this exception no longer reaches it: a routine's other runs keep it.
+- **The outside-app rule stays.** A run an integration app's message starts on its own (ADR 0252) loads none of them. A routine's run is never such a run, whatever fired it.
+- **Said in the run.** A turn that loads fewer of these servers than the agent has gets a line in its prompt naming each and why (`ownMcpMissingNote`), and the run's trail keeps them as a `context` step (`ownMcpMissing`).
+
+## Addendum (2026-12-10): a key's owner approves one command with it; refusals say the real reason
+
+A personal key works only in runs its owner is behind. A run nobody is behind (a webhook's, an agent's own message) or that someone else started refused it with "No key named X is shared with you… call request_secret now", even when its owner had shared it with that agent, and even in a run where `request_secret` is held back. The agent then sent the owner to share a key that was already shared.
+
+- **The owner's approval releases it for that call.** When a person approves a call on its card (`runApproved`, `ToolContext.approvedBy`), and the run may not use a key that call names, that person's own personal key by that name, shared with the agent, goes with that one command (`releaseVaultKeys`). Only the approver's keys, only while they are an active member, only that call: the next command asks again. The card says so before anyone decides: its title names the keys, and its text says approving puts the approver's own personal key in the command, above the code shown whole. Code longer than the card shows whole (`VAULT_APPROVED_CODE_MAX`) releases nothing of the approver's. Its use is recorded for them (`vault_uses.on_behalf_of_user_id`, the audit line's `releasedBy: "owner_approval"`). A call a saved rule, a held command run the approved way, or an agent that never asks let through releases nothing of anyone's, and an agent's own MCP servers never get a key this way.
+- **The real reason.** A personal key of someone other than the person behind the run, whose owner picked this agent for it (`agentIds`, not the all-agents default), is named with its owner: it works in their runs, they may make it a team key, and, only when the call came through a card, in a command they approve. A key shared only through the all-agents default, or not with this agent, stays as if it did not exist: a refusal never lists every member's key names and owners. A right hand's run away from the asker's DM (ADR 0137) tells the asker to ask in their DM, where their own key works, never to make it a team key (`refuse.ownAway`).
+- **No card a run can't open.** A run whose policy holds `request_secret` back (a routine's run, one a routine feeds) is never told to call it: a refusal says which key is needed and that someone adds it in the Vault (`VaultRunPerson.mayAsk`, read from `toolPolicy`).
+- **Keys stay with their command.** A Vault key is opened by the runner into that one command's environment, never into the runner's own or a file, as before. Whatever that command leaves running in its process group is ended when it exits (`ExecOptions.endGroup`): a background process would keep the key in its environment past the redaction window. Out of reach: a process that started a session of its own (`setsid`), and on Windows anything left once the command ended. A secret a person typed into a `request_secret` card for an environment variable is a different thing (ADR 0027): it is kept on the agent's computer and set in every command of that agent, whether or not the card also saved a copy to the Vault.
+
+## Addendum (2026-12-20): a Bitwarden folder's organization logins
+
+A login a Bitwarden organization owns can sit in the agents' folder (folders are per account, so the account files a
+shared login there itself), and the Bitwarden source used to drop every one of them without a word, so agents saw
+only the account's own logins there and asked people for the rest. Such a login is encrypted with its organization's key, not the account's. The account gets that key
+from its membership: the sync's `Profile.Organizations[].Key`, an EncString of type 4 (RSA-2048-OAEP-SHA1; type 3,
+OAEP-SHA256, is read too) under the account's public key, opened with `Profile.PrivateKey` (PKCS#8, under the user
+key). The source now opens those logins (listed and revealed like the account's own) and keeps the organization keys
+on the session, so they leave memory with the user key.
+
+A login that still can't be read is counted, never dropped silently: `list` may answer `{ items, leftOut }`
+(`leftOut: { count, reason }`), each sync keeps it on the connection's config (`leftOut`, `leftOutReason`, merged in
+SQL so a read-only mark written meanwhile stays), and the connection shows it (`VaultConnection.leftOut`) on the web
+and the phone with a way out: `organization` (a membership not confirmed yet, so no key: an organization admin
+confirms the account, then sync) or `unreadable` (encryption this client doesn't read: save a copy in the password
+manager, then sync). Choosing a collection instead of a folder is still left for later.

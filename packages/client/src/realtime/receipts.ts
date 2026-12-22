@@ -15,7 +15,7 @@ import type { RunSteeredEvent } from "./streams";
  * / the list receipts; only an unknown run falls back to the event's `threadId`.
  */
 /**
- * `outage`: its run is parked because its AI provider is down, and retries by itself. `queued`: in line for room on
+ * `outage`: its run is parked because its AI isn't answering (its provider down, or its computer refusing while online), and retries by itself. `queued`: in line for room on
  * its computer; `away`: waiting for its computer to come back. `plan` / `budget`: waiting for its plan's limit or its
  * budget to renew. `asking`: it asked the person something. `passed`: its run ended without answering (it passed and
  * posted nothing, or was canceled before it started); `canceled`: a person stopped it once it had started.
@@ -29,6 +29,9 @@ export type ReceiptPhase =
   | "outage"
   | "queued"
   | "away"
+  /** Its computer has no internet (`agentsReach`); `reconnecting` while our side reconnects it. */
+  | "offline"
+  | "reconnecting"
   | "plan"
   | "budget"
   /** Long work waiting in the agent's line of work (ADR 0121): nobody is asked anything. */
@@ -84,7 +87,7 @@ export type ReceiptsState = Record<string, MessageReceipt>;
 const phaseOf = (
   status: RunStatus | "done" | "failed" | "waiting_approval" | "waiting_input" | "canceled",
   outage?: boolean,
-  computer?: "queued" | "away" | "line",
+  computer?: "queued" | "away" | "line" | "offline" | "reconnecting",
   passed?: boolean,
   usage?: "plan" | "budget",
 ): ReceiptPhase =>
@@ -119,6 +122,8 @@ const RANK: Record<ReceiptPhase, number> = {
   outage: 2,
   queued: 2,
   away: 2,
+  offline: 2,
+  reconnecting: 2,
   plan: 2,
   budget: 2,
   line: 2,
@@ -389,9 +394,25 @@ export function applyReceiptEvent(
       // Went into the agent's task in progress: that agent is on it (a "stop" ends it). A task other than the run the
       // receipt follows (Tentar de novo after a failure joins one) is the news, as `message.claimed`'s is.
       const linked = linkRun(state, event.messageId, event.runId, event.agentId);
-      const phase = event.stop ? "handled" : (event.computer ?? event.usage ?? "claimed");
+      const phase = event.stop ? "handled" : (event.computer ?? event.usage ?? (event.outage ? "outage" : "claimed"));
       const moved = Boolean(event.agentId && state[event.messageId]?.runOf?.[event.agentId] !== event.runId);
       return event.agentId ? set(linked, event.messageId, event.agentId, phase, moved) : linked;
+    }
+    case "agent.run.released": {
+      // Not for that agent after all (the triage): it saw it, and its run's news is no longer this message's.
+      const base = state[event.messageId];
+      if (!base) return state;
+      const runOf = base.runOf?.[event.agentId] === event.runId ? { ...base.runOf } : base.runOf;
+      if (runOf && runOf !== base.runOf) delete runOf[event.agentId];
+      const unlinked = {
+        ...state,
+        [event.messageId]: {
+          ...base,
+          ...(base.runs ? { runs: base.runs.filter((r) => r !== event.runId) } : {}),
+          ...(runOf ? { runOf } : {}),
+        },
+      };
+      return set(unlinked, event.messageId, event.agentId, "seen", true);
     }
     case "agent.run":
       return setForRun(
@@ -425,8 +446,12 @@ export function applyReceiptEvent(
       return setForRun(state, event.question.runId, event.threadId, event.question.agentId, "claimed", true);
     case "message.created": {
       const m = event.message;
+      // An answer its run goes on from (`goesOn`, ADR 0112), or its line changed in place (`changed`): the run still
+      // works on what it was asked, and the server's receipts read so until it ends.
+      if (event.goesOn || event.changed) return state;
       // An agent's sticker after its reply (ADR 0091) answers nobody: a newer message's receipt stays. Neither does its
-      // note that it still waits for its computer, or for its plan or budget, or why it didn't answer.
+      // note that it still waits for its computer, or for its plan or budget, or why it didn't answer, nor the line it
+      // says before slow work (`meta.sayNow`, ADR 0207): its reply comes after it.
       if (
         m?.author?.type === "agent" &&
         m.author.id &&
@@ -434,6 +459,7 @@ export function applyReceiptEvent(
         !m.meta?.approvalId &&
         !m.meta?.brainUnavailable &&
         !m.meta?.usageWait &&
+        !m.meta?.sayNow &&
         !isMediaAfterReply(m.meta)
       ) {
         return setForRun(state, m.agentRunId, m.threadId, m.author.id, "handled");
@@ -458,6 +484,8 @@ export interface ReceiptView {
           | "asking"
           | "outage"
           | "away"
+          | "offline"
+          | "reconnecting"
           | "queued"
           | "plan"
           | "budget"
@@ -492,6 +520,20 @@ export function steerWords(steer: SteerState, receipt: MessageReceipt | undefine
   return steer.state === "waiting" && computer ? "computer" : steer.state;
 }
 
+/**
+ * Whether a failed run's failure is said on the line under the person's message it answers: that message's receipt
+ * follows this run for its agent, and the agent is the only one that failed there (the line names it and says why).
+ * The run's own row then says nothing of it.
+ */
+export function failureSaidUnder(state: ReceiptsState, run: { runId: string; agentId: string }): boolean {
+  for (const receipt of Object.values(state)) {
+    if (receipt.byAgent || receipt.runOf?.[run.agentId] !== run.runId) continue;
+    const status = receiptView(receipt).status;
+    return status?.kind === "failed" && status.agents.length === 1 && status.agents[0] === run.agentId;
+  }
+  return false;
+}
+
 export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
   if (receipt?.picking && !receipt.routed)
     return { seen: [], status: null, done: false, referenced: [], picking: true };
@@ -509,6 +551,8 @@ export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
     "failed",
     "outage",
     "away",
+    "offline",
+    "reconnecting",
     "queued",
     "plan",
     "budget",

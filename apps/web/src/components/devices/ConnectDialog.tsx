@@ -1,17 +1,18 @@
 import { type DeviceJoinRequest, useMe } from "@agenteschat/client";
-import { joinFacts, linkPhase, newComputerOf } from "@agenteschat/client/lib/devices";
-import { computerKind, isHandheld, platformOf } from "@agenteschat/client/lib/machines";
+import { LINK_POLL_MS, linkPhase, newComputerOf } from "@agenteschat/client/lib/devices";
+import { isHandheld, platformOf } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { appPairsWith, pairLink, plainHttpServer } from "@agenteschat/client/lib/server";
 import {
   Button,
-  ComputerPortrait,
   Dialog,
   DialogBody,
   DialogFooter,
   GroupHeading,
   Icon,
   InfoHint,
+  type OptionLinkItem,
+  OptionLinks,
   PixelSpinner,
   ProviderLogo,
   Segmented,
@@ -26,28 +27,22 @@ import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { ThisMacButton, useAgentsHere } from "@/components/ThisMac";
 import { inDesktopApp } from "@/lib/desktop";
+import { publicOrigin } from "@/lib/public-origin";
+import { BrowserFlow } from "./BrowserDevice";
 import { AndroidFlow, IphoneFlow } from "./ConnectPhone";
-import { JoinRequestForm } from "./dialogs";
+import { Joined, JoinRequestForm } from "./dialogs";
 import { FlowFooter, type FlowProps } from "./flow";
-import { StatusPill } from "./parts";
 import { useConnectLink, useDevices, useLinkState } from "./queries";
+import { ComputerShareSwitch } from "./ShareSwitch";
 
-export type ConnectStep = "choose" | "this" | "server" | "computer" | "link" | "android" | "iphone";
+export type ConnectStep = "choose" | "this" | "server" | "computer" | "link" | "android" | "iphone" | "browser";
 /** Which flow the dialog opens on, and the computer a phone flow starts with. */
 export interface ConnectStart {
   step: ConnectStep;
   hostId?: string | null;
+  /** A service that needs a computer can supply its prerequisites and skip unrelated device types. */
+  computerSetup?: string;
 }
-
-const WIDTH: Record<ConnectStep, number> = {
-  choose: 560,
-  this: 560,
-  server: 560,
-  computer: 560,
-  link: 560,
-  android: 720,
-  iphone: 720,
-};
 
 /**
  * "Connect a device": a chooser (this computer, another computer, a server, an Android phone, an iPhone), then each
@@ -62,6 +57,7 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
   useEffect(() => {
     if (start) setStep(start.step);
   }, [start]);
+  const computerSetup = start?.computerSetup;
   const fromChooser = start?.step === "choose";
   const back = fromChooser ? () => setStep("choose") : undefined;
   const flowProps = { onClose, onBack: back, setTitle };
@@ -73,14 +69,18 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
     <Dialog
       open={start !== null}
       onOpenChange={(o) => !o && onClose()}
-      title={step === "choose" ? t("devices.connect") : (title ?? t("devices.connect"))}
+      title={
+        step === "choose"
+          ? t(computerSetup ? "devices.connectComputer" : "devices.connect")
+          : (title ?? t("devices.connect"))
+      }
+      description={step === "choose" ? computerSetup : undefined}
       leading={step === "choose" ? undefined : <FlowMark step={step} />}
       closeLabel={t("common.close")}
-      width={WIDTH[step]}
     >
       {start !== null &&
         (step === "choose" ? (
-          <Chooser onPick={setStep} onClose={onClose} />
+          <Chooser onPick={setStep} onClose={onClose} computersOnly={!!computerSetup} />
         ) : step === "this" ? (
           <LinkFlow
             key={step}
@@ -95,6 +95,8 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
           <LinkFlow key={step} kind={step === "server" ? "server" : "computer"} shell={lineShell} {...flowProps} />
         ) : step === "computer" ? (
           <ComputerFlow {...flowProps} onLine={toLine} />
+        ) : step === "browser" ? (
+          <BrowserFlow {...flowProps} />
         ) : step === "android" ? (
           <AndroidFlow {...flowProps} hostId={start.hostId ?? null} onConnectComputer={() => setStep("choose")} />
         ) : (
@@ -109,10 +111,10 @@ const systemMark = (platform: ReturnType<typeof platformOf>) => (platform === "m
 function FlowMark({ step }: { step: ConnectStep }) {
   if (step === "this")
     return <ProviderLogo id={systemMark(platformOf(navigator.userAgent))} size="sm" className="dv-tile" />;
-  if (step === "computer" || step === "link")
+  if (step === "computer" || step === "link" || step === "browser")
     return (
       <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
-        <Icon name="computer" size={16} />
+        <Icon name={step === "browser" ? "globe" : "computer"} size={16} />
       </span>
     );
   const id = step === "android" ? "android" : step === "iphone" ? "apple" : "linux";
@@ -127,43 +129,27 @@ const thisLabel = (platform: ReturnType<typeof platformOf>) =>
       ? "devices.choose.thisPc"
       : "devices.choose.thisComputer";
 
-function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onClose: () => void }) {
+function Chooser({
+  onPick,
+  onClose,
+  computersOnly,
+}: {
+  onPick: (step: ConnectStep) => void;
+  onClose: () => void;
+  computersOnly: boolean;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const platform = platformOf(navigator.userAgent);
   const agentsHere = useAgentsHere();
-  const option = (step: ConnectStep, mark: ReactNode, title: string, line: ReactNode, how?: ReactNode) =>
-    how ? (
-      // A link can't sit inside a button: the title is the button, stretched over the row, and the link sits above it.
-      <div className="dv-option dv-option--stretch">
-        {mark}
-        <span className="dv-option__text">
-          <button
-            type="button"
-            className="dv-option__title dv-option__hit ac-captop"
-            aria-describedby={`dv-line-${step}`}
-            onClick={() => onPick(step)}
-          >
-            {title}
-          </button>
-          <span className="dv-option__line" id={`dv-line-${step}`}>
-            <span>
-              {line} {how}
-            </span>
-          </span>
-        </span>
-        <Icon name="chevronRight" size={16} className="dv-option__arrow" />
-      </div>
-    ) : (
-      <button type="button" className="dv-option" onClick={() => onPick(step)}>
-        {mark}
-        <span className="dv-option__text">
-          <span className="dv-option__title ac-captop">{title}</span>
-          <span className="dv-option__line">{line}</span>
-        </span>
-        <Icon name="chevronRight" size={16} className="dv-option__arrow" />
-      </button>
-    );
+  const supportsBrowsers = useDevices(org.id).data?.browsers !== undefined;
+  const option = (step: ConnectStep, mark: ReactNode, title: string, line: ReactNode): OptionLinkItem => ({
+    value: step,
+    leading: mark,
+    title,
+    description: line,
+    onSelect: () => onPick(step),
+  });
   const thisMark = <ProviderLogo id={systemMark(platform)} size="sm" className="dv-tile" />;
   // Inside the desktop app that may host agents, one click (below). In a browser, the app on this computer through
   // a link, where the app takes one; a phone's browser has no computer to connect. Elsewhere (an app that runs this
@@ -172,7 +158,7 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
     ? "link"
     : isHandheld(navigator.userAgent)
       ? null
-      : appPairsWith(window.location.origin)
+      : appPairsWith(publicOrigin())
         ? "this"
         : "link";
   return (
@@ -180,77 +166,101 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
       <DialogBody>
         <section aria-labelledby="dv-ch-computers">
           <GroupHeading level={3} id="dv-ch-computers" title={t("devices.choose.computers")} />
-          <div className="dv-options">
-            {inDesktopApp() && agentsHere ? (
-              <div className="dv-option dv-wide">
-                {thisMark}
-                <span className="dv-option__text">
-                  <span className="dv-option__title ac-captop">{t(thisLabel(platform))}</span>
-                  <span className="dv-option__line">{t("devices.choose.thisLine")}</span>
+          <div className="ac-optlist">
+            {inDesktopApp() && agentsHere && (
+              <div className="ac-optrow ac-optrow--lead dv-wide">
+                <span className="ac-optrow__lead">{thisMark}</span>
+                <span className="ac-optrow__text">
+                  <span className="ac-optrow__title">{t(thisLabel(platform))}</span>
+                  <span className="ac-optrow__desc">{t("devices.choose.thisLine")}</span>
                 </span>
-                <span className="dv-option__acts">
-                  <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />
-                </span>
+                <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />
               </div>
-            ) : thisStep === "link" && plainHttpServer(window.location.origin) ? (
-              option(
-                thisStep,
-                thisMark,
-                t(thisLabel(platform)),
-                t("devices.choose.httpLine"),
-                <HelpLink slug="install-on-a-server" section="reach">
-                  {t("devices.choose.httpHow")}
-                </HelpLink>,
-              )
-            ) : (
-              thisStep &&
-              option(
-                thisStep,
-                thisMark,
-                t(thisLabel(platform)),
-                t(thisStep === "this" ? "devices.choose.thisLine" : "devices.choose.serverLine"),
-              )
             )}
-            {option(
-              "computer",
-              <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
-                <Icon name="computer" size={16} />
-              </span>,
-              t("devices.choose.other"),
-              <>
-                <span className="dv-option__logos" aria-hidden="true">
-                  <ProviderLogo id="apple" size="xs" />
-                  <ProviderLogo id="windows" size="xs" />
-                  <ProviderLogo id="linux" size="xs" />
-                </span>
-                {t("devices.choose.otherLine")}
-              </>,
-            )}
-            {option(
-              "server",
-              <ProviderLogo id="linux" size="sm" className="dv-tile" />,
-              t("devices.choose.server"),
-              t("devices.choose.serverLine"),
-            )}
+            <OptionLinks
+              options={[
+                ...(inDesktopApp() && agentsHere
+                  ? []
+                  : thisStep === "link" && plainHttpServer(publicOrigin())
+                    ? [
+                        option(
+                          thisStep,
+                          thisMark,
+                          t(thisLabel(platform)),
+                          <>
+                            {t("devices.choose.httpLine")}{" "}
+                            <HelpLink slug="install-on-a-server" section="reach">
+                              {t("devices.choose.httpHow")}
+                            </HelpLink>
+                          </>,
+                        ),
+                      ]
+                    : thisStep
+                      ? [
+                          option(
+                            thisStep,
+                            thisMark,
+                            t(thisLabel(platform)),
+                            t(thisStep === "this" ? "devices.choose.thisLine" : "devices.choose.serverLine"),
+                          ),
+                        ]
+                      : []),
+                option(
+                  "computer",
+                  <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
+                    <Icon name="computer" size={16} />
+                  </span>,
+                  t("devices.choose.other"),
+                  <>
+                    <span className="dv-option__logos" aria-hidden="true">
+                      <ProviderLogo id="apple" size="xs" />
+                      <ProviderLogo id="windows" size="xs" />
+                      <ProviderLogo id="linux" size="xs" />
+                    </span>{" "}
+                    {t("devices.choose.otherLine")}
+                  </>,
+                ),
+                option(
+                  "server",
+                  <ProviderLogo id="linux" size="sm" className="dv-tile" />,
+                  t("devices.choose.server"),
+                  t("devices.choose.serverLine"),
+                ),
+                ...(supportsBrowsers && !computersOnly
+                  ? [
+                      option(
+                        "browser",
+                        <FlowMark step="browser" />,
+                        t("devices.browser.title"),
+                        t("devices.browser.line"),
+                      ),
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         </section>
-        <section aria-labelledby="dv-ch-phones">
-          <GroupHeading level={3} id="dv-ch-phones" title={t("devices.choose.phones")} />
-          <div className="dv-options">
-            {option(
-              "android",
-              <ProviderLogo id="android" size="sm" className="dv-tile" />,
-              t("devices.choose.android"),
-              t("devices.choose.androidLine"),
-            )}
-            {option(
-              "iphone",
-              <ProviderLogo id="apple" size="sm" className="dv-tile" />,
-              t("devices.choose.iphone"),
-              t("devices.choose.iphoneLine"),
-            )}
-          </div>
-        </section>
+        {!computersOnly && (
+          <section aria-labelledby="dv-ch-phones">
+            <GroupHeading level={3} id="dv-ch-phones" title={t("devices.choose.phones")} />
+            <OptionLinks
+              options={[
+                option(
+                  "android",
+                  <ProviderLogo id="android" size="sm" className="dv-tile" />,
+                  t("devices.choose.android"),
+                  t("devices.choose.androidLine"),
+                ),
+                option(
+                  "iphone",
+                  <ProviderLogo id="apple" size="sm" className="dv-tile" />,
+                  t("devices.choose.iphone"),
+                  t("devices.choose.iphoneLine"),
+                ),
+              ]}
+            />
+          </section>
+        )}
       </DialogBody>
       <DialogFooter note={<HelpLink slug="computers">{t("devices.how")}</HelpLink>}>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -261,7 +271,8 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
 
 /**
  * Another computer: the desktop app on it, signed in as the person, asks before it connects, and the computer shows
- * up here as theirs by itself (the devices list, refreshed by the computer events). Or one line for its terminal.
+ * up here as theirs by itself (the devices list, read again while this waits: the onboarding opens no socket for the
+ * computer events). Or one line for its terminal.
  */
 function ComputerFlow({
   onClose,
@@ -272,7 +283,7 @@ function ComputerFlow({
   const { t } = useTranslation();
   const { org } = useOrg();
   const myId = useMe().data?.user.id;
-  const devices = useDevices(org.id);
+  const devices = useDevices(org.id, LINK_POLL_MS);
   const known = useRef<Set<string> | null>(null);
   // From a list read now, not the cache: a computer that joined while nothing watched isn't the new one.
   if (!known.current && devices.data && !devices.isFetching)
@@ -286,7 +297,7 @@ function ComputerFlow({
           <li>
             <span className="apps-step">
               <span>{t("devices.computer.step1")}</span>
-              <DownloadWithGuide primary onLine={onLine} />
+              <DownloadWithGuide primary />
             </span>
           </li>
           <li>
@@ -300,7 +311,6 @@ function ComputerFlow({
             </span>
           </li>
         </ol>
-        <p className="small muted">{t("devices.computer.shows")}</p>
         {found ? (
           <p className="setup-progress setup-progress--line ac-iconline" role="status">
             <Icon name="check" size={14} />
@@ -322,6 +332,7 @@ function ComputerFlow({
             <span>{t("devices.computer.waiting")}</span>
           </p>
         )}
+        {found && <ComputerShareSwitch machineId={found.id} />}
       </DialogBody>
       <FlowFooter
         onClose={onClose}
@@ -381,7 +392,7 @@ function LinkFlow({
     else setTitle(t(kind === "server" ? "devices.link.serverTitle" : "devices.link.computerTitle"));
   }, [joined, phase, request, kind, viaApp, org.name, setTitle, t]);
 
-  if (joined) return <Joined joined={joined} onClose={onClose} />;
+  if (joined) return <Joined joined={joined} server={kind === "server"} onClose={onClose} />;
   if (phase === "asking" && request)
     return (
       <JoinRequestForm
@@ -391,7 +402,7 @@ function LinkFlow({
         onDenied={() => void link.refetch()}
       />
     );
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const origin = publicOrigin();
   return (
     <>
       <DialogBody>
@@ -543,7 +554,7 @@ function OpenInApp({
       </div>
       <section className="dv-app dv-app--get" aria-labelledby="dv-app-get">
         <GroupHeading level={3} id="dv-app-get" title={t("devices.thisApp.noApp")} />
-        <DownloadWithGuide onLine={onLine} />
+        <DownloadWithGuide />
         <p className="small muted">{t("devices.thisApp.afterInstall")}</p>
         <p className="small muted">
           <button type="button" className="ac-link" onClick={() => onLine?.()}>
@@ -551,58 +562,6 @@ function OpenInApp({
           </button>
         </p>
       </section>
-    </>
-  );
-}
-
-/** The computer joined: its portrait, name and state, what it is, and Done. */
-function Joined({
-  joined,
-  onClose,
-}: {
-  joined: { machineId: string; name: string; request: DeviceJoinRequest };
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const devices = useDevices(org.id);
-  const device = devices.data?.devices.find((d) => d.id === joined.machineId);
-  return (
-    <>
-      <DialogBody>
-        <div className="ac-faceline" role="status">
-          <span className="dv-pic">
-            <ComputerPortrait kind={computerKind(joined.request.os)} state="online" />
-          </span>
-          <span className="dv-connected__text">
-            <span className="dv-connected__name ac-captop">
-              {joined.name}
-              {/* Just joined and not running yet: its service is starting, not a computer gone away. */}
-              {device && (
-                <StatusPill
-                  status={device.status.kind === "offline" ? { kind: "preparing", reason: "starting" } : device.status}
-                />
-              )}
-            </span>
-            <span className="dv-connected__facts">{joinFacts(t, joined.request)}</span>
-          </span>
-        </div>
-        <p className="small muted">
-          <Link
-            to="/org/$orgId/settings/devices/$deviceId"
-            params={{ orgId: org.id, deviceId: joined.machineId }}
-            className="ac-link"
-            onClick={onClose}
-          >
-            {t("devices.link.openPage")}
-          </Link>
-        </p>
-      </DialogBody>
-      <DialogFooter>
-        <Button variant="primary" onClick={onClose}>
-          {t("devices.done")}
-        </Button>
-      </DialogFooter>
     </>
   );
 }

@@ -26,9 +26,13 @@ import {
   AccountManager,
   type AccountManagerOptions,
   accountEnv,
+  accountSignIn,
   agentAccountHome,
+  CODEX_REFRESH_AFTER_MS,
   codexAuthOf,
+  codexProbeSafe,
   grantOf,
+  grokAuthOf,
   lentAccounts,
   parseClaudeLoginUrl,
   parseClaudeStatus,
@@ -36,15 +40,18 @@ import {
   parseCodexStatus,
   parseSetupToken,
   placeCodexAuth,
+  placeGrokAuth,
   planKeyOf,
   Screen,
   stripAnsi,
   tokenOf,
   watchCodexAuth,
+  watchGrokAuth,
   withoutContainers,
 } from "../../runner/accounts";
 import { claudePlan } from "../../runner/executors";
 import { describeRequest, type HandlerContext, handleRequest } from "../../runner/handlers";
+import { probeClaudeUsage } from "../../runner/plan-usage";
 import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
 
 const FAKE_ENV = [
@@ -54,7 +61,11 @@ const FAKE_ENV = [
   "FAKE_CODEX_DELAY",
   "FAKE_CODEX_REFRESHED",
   "FAKE_ACCOUNT_STATUS",
+  "FAKE_ACCOUNT_USAGE",
   "FAKE_ACCOUNT_STATUS_DELAY",
+  "FAKE_ACCOUNT_USAGE_DELAY",
+  "FAKE_ACCOUNT_LINGER",
+  "BROWSER",
 ];
 const dirs: string[] = [];
 const managers: AccountManager[] = [];
@@ -134,6 +145,8 @@ test("status commands: signed in through claude.ai with email and plan (short wo
   });
   expect(parseClaudeStatus(1, JSON.stringify({ loggedIn: false }))).toEqual({ loggedIn: false });
   expect(parseCodexStatus(0, `${ESC}[32mLogged in using ChatGPT${ESC}[0m\n`)).toEqual({ loggedIn: true });
+  // A key in its `auth.json` is a sign-in too.
+  expect(parseCodexStatus(0, "API key configured - sk-***abcd\n")).toEqual({ loggedIn: true });
   expect(parseCodexStatus(1, "Not logged in\n")).toEqual({ loggedIn: false });
   expect(parseCodexStatus(0, "Not logged in\n")).toEqual({ loggedIn: false });
 });
@@ -168,7 +181,11 @@ function setup(over: Partial<AccountManagerOptions> = {}) {
   const m = new AccountManager({
     root: path.join(home, "accounts"),
     orgId: () => ORG,
-    commands: { claude_code: [process.execPath, FAKE], codex: [process.execPath, FAKE] },
+    commands: {
+      claude_code: [process.execPath, FAKE],
+      codex: [process.execPath, FAKE],
+      grok: [process.execPath, FAKE],
+    },
     onChange: () => {
       changes++;
     },
@@ -182,7 +199,17 @@ function setup(over: Partial<AccountManagerOptions> = {}) {
         .split("\n")
         .filter(Boolean)
         .map(
-          (l) => JSON.parse(l) as { args: string; home: string; terminal?: boolean; authGroup?: true; asUser?: true },
+          (l) =>
+            JSON.parse(l) as {
+              args: string;
+              home: string;
+              terminal?: boolean;
+              authGroup?: true;
+              asUser?: true;
+              browser?: string;
+              usage?: "start" | "end";
+              sigterm?: true;
+            },
         );
     } catch {
       return [];
@@ -209,8 +236,8 @@ test.if(posix)(
     const dir = path.join(root, "claude_code", id);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(statSync(path.join(root, "claude_code")).mode & 0o777).toBe(0o700);
-    // The CLI ran in that folder as its Claude Code home.
-    expect(runs()[0]).toEqual({ args: "auth login", home: dir });
+    // The CLI ran in that folder as its Claude Code home, with no browser of this computer's to open.
+    expect(runs()[0]).toEqual({ args: "auth login", home: dir, browser: "none" });
     expect(m.status(id)).toEqual({ state: "waiting" });
     // Not usable while it signs in, and not listed.
     expect(m.accountDir("claude_code", id)).toBeNull();
@@ -256,6 +283,25 @@ test.if(posix)(
     // The same id can't start again.
     expect(await errorCode(() => m.begin("claude_code", id))).toBe("bad_request");
     expect(await errorCode(() => m.code(id, aad, box))).toBe("bad_request");
+  },
+  15_000,
+);
+
+test.if(posix)(
+  "Claude Code: the code typed in this computer's own app (control account.code) signs in with no seal; a key sign-in takes none",
+  async () => {
+    const { m } = setup();
+    const id = LOGIN(40);
+    await m.begin("claude_code", id);
+    expect(await errorCode(() => m.localCode(id, "   "))).toBe("bad_request");
+    await m.localCode(id, "  good-code \n");
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    expect(m.status(id).state).toBe("done");
+    expect(await errorCode(() => m.localCode(id, "good-code"))).toBe("bad_request");
+    expect(await errorCode(() => m.localCode(LOGIN(41), "good-code"))).toBe("not_found");
+    const codex = LOGIN(42);
+    await m.begin("codex", codex);
+    expect(await errorCode(() => m.localCode(codex, "good-code"))).toBe("bad_request");
   },
   15_000,
 );
@@ -367,7 +413,7 @@ test.if(posix)(
     const begun = await m.begin("codex", id);
     expect(begun).toEqual({ url: "https://auth.openai.com/codex/device", userCode: "7HYC-J6JGM" });
     const dir = path.join(root, "codex", id);
-    expect(runs()[0]).toEqual({ args: "login --device-auth", home: dir });
+    expect(runs()[0]).toEqual({ args: "login --device-auth", home: dir, browser: "none" });
     // Codex takes no pasted code.
     expect(await errorCode(() => m.code(id, accountCodeAad(id, ORG), { v: 1, epk: "", iv: "", ct: "" }))).toBe(
       "bad_request",
@@ -391,6 +437,7 @@ test.if(posix)(
     expect(runs()[0]).toEqual({
       args: "auth login --email ana.silva+work@acme.com.br",
       home: path.join(root, "claude_code", LOGIN(31)),
+      browser: "none",
     });
     // On Windows the CLI starts through the shell: nothing it would read as a command gets that far.
     for (const [kind, email] of [
@@ -644,7 +691,10 @@ test.if(posix)(
     // OpenCode Go's keys start with oc_sk_.
     const oc = await m.begin("claude_code", LOGIN(44), false, undefined, "opencode");
     const notOc = await sealed(oc.publicKey as string, LOGIN(44), GLM_KEY);
-    expect(await errorCode(() => m.code(LOGIN(44), notOc.aad, notOc.box))).toBe("bad_request");
+    await expect(m.code(LOGIN(44), notOc.aad, notOc.box)).rejects.toMatchObject({
+      code: "bad_request",
+      message: "That doesn't look like a key for OpenCode Go. Copy the whole key.",
+    });
   },
 );
 
@@ -655,6 +705,43 @@ test.if(posix)("a key sign-in nobody finishes expires and leaves no folder", asy
   await waitFor(() => m.status(id).state === "expired", 3000);
   await waitFor(() => !existsSync(path.join(root, "claude_code", id)));
 });
+
+test.if(posix)(
+  "a terminal as the agent gets its own sign-in's folder; never one kept for several agents, a plan's key, or another CLI's",
+  async () => {
+    const lent: number[] = [];
+    const chown = async (_file: string, uid: number) => {
+      lent.push(uid);
+    };
+    // One user for every agent: the folder itself.
+    const single = setup();
+    const own = LOGIN(61);
+    mkdirSync(path.join(single.root, "claude_code", own), { recursive: true });
+    expect(await single.m.terminalEnv(own)).toEqual({ CLAUDE_CONFIG_DIR: path.join(single.root, "claude_code", own) });
+    const codex = LOGIN(62);
+    mkdirSync(path.join(single.root, "codex", codex), { recursive: true });
+    expect(await single.m.terminalEnv(codex)).toEqual({ CODEX_HOME: path.join(single.root, "codex", codex) });
+    const other = LOGIN(63);
+    mkdirSync(path.join(single.root, "opencode", other), { recursive: true });
+    expect(await single.m.terminalEnv(other)).toEqual({});
+    expect(await single.m.terminalEnv(LOGIN(64))).toEqual({});
+
+    // System mode: lent to the agent's user first, as for a turn; one root keeps for several agents stays root's.
+    const { m, root } = setup({ lending: { chown } });
+    const id = LOGIN(65);
+    const dir = path.join(root, "claude_code", id);
+    mkdirSync(dir, { recursive: true });
+    expect(await m.terminalEnv(id)).toEqual({});
+    expect(await m.terminalEnv(id, 21001)).toEqual({ CLAUDE_CONFIG_DIR: dir });
+    expect(lent.at(-1)).toBe(21001);
+    const shared = LOGIN(66);
+    mkdirSync(path.join(root, "claude_code", shared), { recursive: true });
+    writeFileSync(path.join(root, "claude_code", `${shared}.shared`), "");
+    const before = lent.length;
+    expect(await m.terminalEnv(shared, 21001)).toEqual({});
+    expect(lent.length).toBe(before);
+  },
+);
 
 // ── System mode: folders lent to agents' users ───────────────────────────────
 
@@ -859,6 +946,12 @@ test("a terminal's screen: words apart by cursor moves, a line drawn in pieces, 
   u.write("one\r\ntwo\r\n");
   u.write(`${ESC}[2A${ESC}[2K${ESC}[1Gthree`);
   expect(u.text()).toBe("three\ntwo");
+  // A piece that ends the token's screen and clears it: the screen is seen just before each erase.
+  const seen: string[] = [];
+  const v = new Screen(undefined, () => seen.push(v.text()));
+  v.write(`Your OAuth token:\r\n${TOKEN}\r\nStore this token${ESC}[2J${ESC}[H`);
+  expect(v.text()).toBe("");
+  expect(seen.map((t) => parseSetupToken(t))).toEqual([TOKEN]);
   // Only a token after "OAuth token"; once the CLI ended, without the line under it.
   expect(parseSetupToken(`${TOKEN}\nYour OAuth token:\nStore this token`)).toBeNull();
   expect(parseSetupToken(`Your OAuth token:\n${TOKEN}`, true)).toBe(TOKEN);
@@ -940,6 +1033,20 @@ test.if(posix)("system mode without the auth egress group: the CLIs run as befor
 });
 
 test.if(posix)(
+  "a sign-in's CLI never opens a browser on this computer, whatever the runner's own BROWSER says",
+  async () => {
+    process.env.BROWSER = "safari";
+    const { m, runs } = setup({ lending: { chown: async () => {} } });
+    await m.begin("claude_code", LOGIN(90));
+    await m.begin("claude_code", LOGIN(91), false, undefined, undefined, true);
+    expect(runs().map((r) => [r.args, r.browser])).toEqual([
+      ["auth login", "none"],
+      ["setup-token", "none"],
+    ]);
+  },
+);
+
+test.if(posix)(
   "system mode, Claude for all agents: setup-token signs in in a terminal, root keeps only its token (600), never lent",
   async () => {
     const lines: string[] = [];
@@ -950,7 +1057,7 @@ test.if(posix)(
     expect(begun.url).toContain("scope=user%3Ainference");
     expect(typeof begun.publicKey).toBe("string");
     const dir = path.join(root, "claude_code", id);
-    expect(runs()[0]).toEqual({ args: "setup-token", home: dir, terminal: true });
+    expect(runs()[0]).toEqual({ args: "setup-token", home: dir, terminal: true, browser: "none" });
     const { aad, box } = await sealed(begun.publicKey as string, id, "good-code");
     await m.code(id, aad, box);
     await waitFor(() => m.status(id).state !== "waiting", 8000);
@@ -976,6 +1083,13 @@ test.if(posix)(
     m.probeUsage([id]);
     await new Promise((r) => setTimeout(r, 100));
     expect(runs().map((r) => r.args)).toEqual(["setup-token"]);
+    // Stuck at its limit, the server asks for a check (`list.recheck`): one turn on the cheapest model, once.
+    m.probeUsage([id], [id]);
+    await waitFor(() => runs().length > 1, 8000);
+    expect(runs()[1]?.args).toContain("--model haiku");
+    m.probeUsage([id], [id]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(runs()).toHaveLength(2);
     // A turn's endpoint refused it: signed out for every agent, nothing to hand over, until it signs in again.
     await m.refused("claude_code", id);
     m.invalidate();
@@ -991,7 +1105,11 @@ test.if(posix)(
     expect(lines.join("\n")).not.toContain("oat01");
     // Removed: nothing runs as root (only Claude's settings end a token), the folder and its markers go.
     expect(await m.remove("claude_code", id)).toBe(true);
-    expect(runs().map((r) => r.args)).toEqual(["setup-token", "setup-token"]);
+    expect(
+      runs()
+        .map((r) => r.args)
+        .filter((a) => a === "setup-token"),
+    ).toEqual(["setup-token", "setup-token"]);
     expect(existsSync(dir)).toBe(false);
     expect(existsSync(`${dir}.shared`)).toBe(false);
     expect(existsSync(`${dir}.invalid`)).toBe(false);
@@ -1139,6 +1257,16 @@ test.if(posix)(
   },
   20_000,
 );
+
+test("root reads a ChatGPT sign-in for all agents' limits only while Codex won't refresh it", () => {
+  const home = tempDir("codex-probe-");
+  dirs.push(home);
+  expect(codexProbeSafe(home, Date.now())).toBe(false);
+  const at = Date.parse("2030-01-01T00:00:00.000Z");
+  writeFileSync(path.join(home, "auth.json"), codexAuth("r1", at));
+  expect(codexProbeSafe(home, at + 24 * 3600_000)).toBe(true);
+  expect(codexProbeSafe(home, at + CODEX_REFRESH_AFTER_MS - 30 * 60_000)).toBe(false);
+});
 
 test("in an agent's worker: root's copy goes in unless the agent's is newer, and a refreshed one goes back", async () => {
   const home = tempDir("codex-home-");
@@ -1599,23 +1727,29 @@ function sharedLoginSetup(ready = true, over: Partial<AccountManagerOptions> = {
   const store = tempDir("accounts-store-");
   dirs.push(store);
   const removed: string[] = [];
-  const state = { ready };
+  const state = { ready, turns: true, settling: false, broken: "" };
   const made = setup({
     lending: { chown: async () => {} },
     authEgress: () => ["/usr/bin/env", "FAKE_AUTH_GROUP=1"],
     sharedLogin: {
       ready: () => state.ready,
-      launcher: () => ({
-        // Stands in for the mount view and `setpriv`.
-        prefix: ["/usr/bin/env", "FAKE_ACCOUNT_USER=1"],
-        env: {
-          PATH: process.env.PATH,
-          CLAUDE_CONFIG_DIR: store,
-          FAKE_ACCOUNT_LOG: process.env.FAKE_ACCOUNT_LOG,
-          ...(process.env.FAKE_ACCOUNT_MODE ? { FAKE_ACCOUNT_MODE: process.env.FAKE_ACCOUNT_MODE } : {}),
-        } as Record<string, string>,
-        home: store,
-      }),
+      turnsReady: () => state.ready && state.turns,
+      settling: () => state.settling,
+      launcher: (id: string) => {
+        if (id === state.broken) throw new Error("useradd failed");
+        return {
+          // Stands in for the mount view and `setpriv`.
+          prefix: ["/usr/bin/env", "FAKE_ACCOUNT_USER=1"],
+          env: {
+            PATH: process.env.PATH,
+            CLAUDE_CONFIG_DIR: store,
+            FAKE_ACCOUNT_LOG: process.env.FAKE_ACCOUNT_LOG,
+            ...(process.env.FAKE_ACCOUNT_MODE ? { FAKE_ACCOUNT_MODE: process.env.FAKE_ACCOUNT_MODE } : {}),
+            ...(process.env.FAKE_ACCOUNT_USAGE ? { FAKE_ACCOUNT_USAGE: process.env.FAKE_ACCOUNT_USAGE } : {}),
+          } as Record<string, string>,
+          home: store,
+        };
+      },
       remove: (id) => void removed.push(id),
     },
     ...over,
@@ -1633,6 +1767,18 @@ test.if(posix)("whether a turn may run on a shared CLI login, from root's marker
   expect(m.isCliShared("claude_code", ACCOUNT_ID)).toBe(true);
   expect(m.isCliShared("claude_code", "../../etc/passwd")).toBe(false);
   expect(m.cliSharedState(ACCOUNT_ID)).toBe("ready");
+  // The self-check waits for an agent's user to try the network with: a sign-in may begin, a turn waits.
+  state.turns = false;
+  expect(m.cliSharedState(ACCOUNT_ID)).toBe("deferred");
+  expect(m.claudeLoginMethods()).toEqual(["setup_token", "cli_login"]);
+  // Just after the runner or its switch started, a check not passed yet tells a turn to come back.
+  state.settling = true;
+  expect(m.cliSharedState(ACCOUNT_ID)).toBe("starting");
+  state.ready = false;
+  expect(m.cliSharedState(ACCOUNT_ID)).toBe("starting");
+  state.ready = true;
+  state.settling = false;
+  state.turns = true;
   writeFileSync(marker("shared"), "");
   // A worker gets only the word that its task's CLI is root's: no token, no folder.
   expect(await m.grant("claude_code", ACCOUNT_ID)).toEqual({ kind: "hosted" });
@@ -1666,7 +1812,7 @@ test.if(posix)(
     };
     expect(m.status(id)).toEqual({ state: "done", account } as never);
     expect(runs()).toEqual([
-      { args: "auth login --email ada@example.com", home: store, asUser: true },
+      { args: "auth login --email ada@example.com", home: store, asUser: true, browser: "none" },
       { args: "auth status --json", home: store, asUser: true },
     ] as never);
     const dir = path.join(root, "claude_code");
@@ -1693,7 +1839,7 @@ test.if(posix)("Claude's own login: its usage is looked up as the sign-in's user
 });
 
 test.if(posix)(
-  "Claude's own login signing in again: same store, same marker; another method is refused, an older server's stays",
+  "Claude's own login signing in again: same store, same marker; an older server's stays",
   async () => {
     const { m, root, runs, removed } = sharedLoginSetup();
     const id = LOGIN(202);
@@ -1701,11 +1847,6 @@ test.if(posix)(
     await m.refused("claude_code", id);
     m.invalidate();
     expect((await m.list())[0]).toMatchObject({ loggedIn: false, authMethod: "cli_login" });
-    const looks = runs().length;
-    expect(await errorCode(() => m.begin("claude_code", id, true, undefined, undefined, true, "setup_token"))).toBe(
-      "bad_request",
-    );
-    expect(runs()).toHaveLength(looks);
 
     expect((await signInClaude(m, id, true, true, "cli_login")).state).toBe("done");
     expect((await signInClaude(m, id, true, true)).state).toBe("done");
@@ -1716,6 +1857,116 @@ test.if(posix)(
     expect(removed).toEqual([]);
   },
   30_000,
+);
+
+test.if(posix)(
+  "Claude's own login the computer can't run now signs in again with a token: its user and store go, the folder starts over",
+  async () => {
+    const { m, root, runs, removed, state } = sharedLoginSetup();
+    const id = LOGIN(210);
+    await signInClaude(m, id, false, true, "cli_login");
+    await m.refused("claude_code", id);
+    state.ready = false;
+    // While the computer's check settles the login may still come back: its store stays, and the person waits.
+    state.settling = true;
+    expect(await errorCode(() => m.begin("claude_code", id, true, undefined, undefined, true, "setup_token"))).toBe(
+      "unsupported",
+    );
+    expect(removed).toEqual([]);
+    expect(readFileSync(path.join(root, "claude_code", `${id}.method`), "utf8")).toBe("cli_shared");
+    state.settling = false;
+    expect((await signInClaude(m, id, true, true, "setup_token")).state).toBe("done");
+    expect(removed).toEqual([id]);
+    const dir = path.join(root, "claude_code");
+    expect(readFileSync(path.join(dir, `${id}.method`), "utf8")).toBe("setup_token");
+    expect(existsSync(path.join(dir, `${id}.shared`))).toBe(true);
+    expect(existsSync(path.join(dir, `${id}.invalid`))).toBe(false);
+    expect(runs().at(-1)?.args).toContain("setup-token");
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a sign-in that comes while the computer's check settles waits for it instead of refusing",
+  async () => {
+    const { m, state } = sharedLoginSetup(false, { sharedLoginWaitMs: 5000 });
+    state.settling = true;
+    setTimeout(() => {
+      state.ready = true;
+    }, 300);
+    expect((await signInClaude(m, LOGIN(211), false, true, "cli_login")).state).toBe("done");
+    // Not settling: refused at once, as before.
+    state.ready = false;
+    state.settling = false;
+    const started = Date.now();
+    expect(
+      await errorCode(() => m.begin("claude_code", LOGIN(212), false, undefined, undefined, true, "cli_login")),
+    ).toBe("unsupported");
+    expect(Date.now() - started).toBeLessThan(1000);
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "a turn's refusal while no CLI may check Claude's own login keeps it signed in; one after the check passed is asked",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const { m, root, store, state } = sharedLoginSetup(true, { sharedLoginWaitMs: 2000 });
+    const id = LOGIN(213);
+    await signInClaude(m, id, false, true, "cli_login");
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // Just after a wake: the check hasn't passed, and every CLI refreshes at once.
+    state.ready = false;
+    state.settling = true;
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    // It passes while the refusal waits: the login is asked, and answers.
+    setTimeout(() => {
+      state.ready = true;
+    }, 300);
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    // Signed out for real, asked once the check passed: marked.
+    rmSync(path.join(store, "signed-in"), { force: true });
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ httpStatus: 401, retried: true });
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "Claude's own logins read as signed out are asked again after the check passes: one that answers comes back",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const { m, root, store, state } = sharedLoginSetup();
+    const id = LOGIN(214);
+    await signInClaude(m, id, false, true, "cli_login");
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // As an older runner marked it while its check couldn't pass.
+    writeFileSync(
+      invalid,
+      JSON.stringify({ at: "2026-12-01T10:00:00.000Z", by: "turn", httpStatus: 401, retried: false }),
+    );
+    state.ready = false;
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(true);
+    state.ready = true;
+    // Another sign-in whose user can't be made doesn't keep this one from its check.
+    const broken = LOGIN(209);
+    await signInClaude(m, broken, false, true, "cli_login");
+    writeFileSync(path.join(root, "claude_code", `${broken}.invalid`), "");
+    state.broken = broken;
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(false);
+    m.invalidate();
+    expect((await m.list()).find((a) => a.id === id)).toMatchObject({ loggedIn: true, authMethod: "cli_login" });
+    // One the provider ended stays signed out.
+    rmSync(path.join(store, "signed-in"), { force: true });
+    writeFileSync(invalid, "");
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(true);
+  },
+  20_000,
 );
 
 test.if(posix)(
@@ -1773,6 +2024,32 @@ test.if(posix)("a new sign-in of this kind that fails or is canceled leaves no u
 });
 
 test.if(posix)(
+  "Claude's own login: a turn's refusal ends when its provider answers the usage call; one it doesn't answer stays out",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const { m, root, store } = sharedLoginSetup(true, { usageTtlMs: 0 });
+    const id = LOGIN(209);
+    await signInClaude(m, id, false, true, "cli_login");
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // A refresh another process had just rotated failed one turn: the login itself still works.
+    await m.refused("claude_code", id);
+    m.invalidate();
+    expect((await m.list())[0]).toMatchObject({ loggedIn: false });
+    m.probeUsage([id]);
+    await waitFor(() => !existsSync(invalid), 5000);
+    m.invalidate();
+    expect((await m.list())[0]).toMatchObject({ loggedIn: true, authMethod: "cli_login" });
+    // Ended for real (the store has no sign-in): the provider refuses the call too, and it stays signed out.
+    rmSync(path.join(store, "signed-in"), { force: true });
+    await m.refused("claude_code", id);
+    m.probeUsage([id]);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(existsSync(invalid)).toBe(true);
+  },
+  20_000,
+);
+
+test.if(posix)(
   "switched off or failing its check: the sign-in stays as known, no CLI touches its store, and only removing ends it",
   async () => {
     const { m, root, runs, removed, state } = sharedLoginSetup();
@@ -1821,3 +2098,509 @@ test("a computer without the feature stays as it was: no shared login option, no
   ) as { claudeLoginBlocked?: string };
   expect(hello.claudeLoginBlocked).toHaveLength(300);
 });
+
+// ── Grok Build: one sign-in for all agents (protocol 67) ────────────────────
+
+const grokAuth = (refresh: string, expires: number, user = "grok-user-fake") =>
+  JSON.stringify({
+    "https://accounts.x.ai/sign-in": {
+      key: `access-${refresh}`,
+      auth_mode: "oidc",
+      create_time: new Date(expires - 3600_000).toISOString(),
+      user_id: user,
+      email: "grok@acme.test",
+      coding_data_retention_opt_out: true,
+      refresh_token: refresh,
+      expires_at: new Date(expires).toISOString(),
+    },
+  });
+
+test.if(posix)(
+  "system mode: a Grok sign-in for all agents is a copy each agent gets, never its folder; one per agent stays lent",
+  async () => {
+    const { m, root, runs } = setup({ lending: { chown: async () => {} } });
+    const id = LOGIN(90);
+    await m.begin("grok", id, false, undefined, undefined, true);
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    expect(m.status(id)).toEqual({
+      state: "done",
+      account: { id, kind: "grok", loggedIn: true, shared: true, authMethod: "cli_login" },
+    });
+    const granted = await m.grant("grok", id);
+    expect(granted?.kind).toBe("grok_auth");
+    expect(grantOf(granted)).toEqual(granted);
+    // Root keeps it: never lent to an agent's user.
+    expect(await m.lendTo("grok", id, 21001)).toBe(false);
+
+    // Two agents, each its own folder: both get the copy, and the CLI signs in only once.
+    const homes = [tempDir("grok-agent-"), tempDir("grok-agent-")];
+    dirs.push(...homes);
+    for (const home of homes) {
+      const signIn = await accountSignIn(
+        { ...lentAccounts(), agentHome: () => home },
+        "grok",
+        id,
+        grantOf(granted) ?? undefined,
+      );
+      expect(signIn).not.toBe("signed_out");
+      expect(signIn).not.toBe("missing");
+      if (signIn === "signed_out" || signIn === "missing") return;
+      expect(signIn.home).toBe(home);
+      const copy = JSON.parse(readFileSync(path.join(home, "auth.json"), "utf8"))["https://accounts.x.ai/sign-in"];
+      expect(copy.refresh_token).toBe("fake-grok-refresh-1");
+      expect(statSync(path.join(home, "auth.json")).mode & 0o777).toBe(0o600);
+      signIn.release?.();
+    }
+    expect(runs().filter((r) => r.args === "login --device-auth")).toHaveLength(1);
+
+    // One for one agent: its folder is lent per turn, and there is no grant.
+    const single = LOGIN(91);
+    await m.begin("grok", single);
+    await waitFor(() => m.status(single).state !== "waiting", 5000);
+    expect(m.status(single).account?.shared).toBeUndefined();
+    expect(await m.grant("grok", single)).toBeNull();
+    expect(await m.lendTo("grok", single, 21001)).toBe(true);
+    expect(existsSync(path.join(root, "grok", `${single}.shared`))).toBe(false);
+  },
+  20_000,
+);
+
+test("in an agent's worker: Grok's copy goes in unless the agent's own is newer, and a refreshed one goes back", async () => {
+  const home = tempDir("grok-home-");
+  dirs.push(home);
+  const file = path.join(home, "auth.json");
+  const entry = () => JSON.parse(readFileSync(file, "utf8"))["https://accounts.x.ai/sign-in"];
+  placeGrokAuth(home, grokAuth("r1", 1000_000));
+  expect(entry().refresh_token).toBe("r1");
+  // This agent's Grok refreshed it already: root's older copy doesn't overwrite it.
+  writeFileSync(file, grokAuth("r2", 2000_000));
+  placeGrokAuth(home, grokAuth("r1", 1000_000));
+  expect(entry().refresh_token).toBe("r2");
+  placeGrokAuth(home, grokAuth("r3", 3000_000));
+  expect(entry().refresh_token).toBe("r3");
+  // What isn't a sign-in store never goes in, and other entries in it are kept.
+  expect(grokAuthOf("{}")).toBeNull();
+  expect(
+    grokAuthOf(JSON.stringify({ "https://accounts.x.ai/sign-in": { auth_mode: "api_key", key: "xai-1" } })),
+  ).toBeNull();
+  placeGrokAuth(home, "{not json");
+  placeGrokAuth(home, JSON.stringify({ "https://accounts.x.ai/sign-in": { auth_mode: "api_key", key: "xai-1" } }));
+  expect(entry().refresh_token).toBe("r3");
+  const store = JSON.parse(readFileSync(file, "utf8"));
+  store["https://example.test/other"] = { key: "other" };
+  writeFileSync(file, JSON.stringify(store));
+  placeGrokAuth(home, grokAuth("r4", 4000_000));
+  expect(JSON.parse(readFileSync(file, "utf8"))["https://example.test/other"]).toEqual({ key: "other" });
+
+  // A copy this agent's Grok refreshed goes back to root.
+  const sent: string[] = [];
+  const watch = watchGrokAuth(home, grokAuth("r4", 4000_000), (a) => sent.push(a), 10);
+  await Bun.sleep(30);
+  expect(sent).toEqual([]);
+  writeFileSync(file, grokAuth("r5", 5000_000));
+  await waitFor(() => sent.length > 0, 2000);
+  watch.stop();
+  expect(JSON.parse(sent[0] ?? "{}")["https://accounts.x.ai/sign-in"].refresh_token).toBe("r5");
+});
+
+test("system mode: root keeps a Grok copy back only from the account it lent, newer and rotated", async () => {
+  let clock = Date.now();
+  const { m, root } = setup({ lending: { chown: async () => {} }, now: () => clock });
+  const id = LOGIN(92);
+  await m.begin("grok", id, false, undefined, undefined, true);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  // An hour past the token root keeps: a refresh this agent's Grok made.
+  const keptFile = path.join(root, "grok", id, "auth.json");
+  const kept = JSON.parse(readFileSync(keptFile, "utf8"))["https://accounts.x.ai/sign-in"];
+  clock = Date.parse(kept.expires_at) + 3600_000;
+  const at = clock;
+  // Hand-written in an agent's folder: another account's, older, or far ahead is never a refresh.
+  expect(m.keepGrokAuth(id, grokAuth("x", at, "someone-else"))).toBe(false);
+  expect(m.keepGrokAuth(id, grokAuth("fake-grok-refresh-1", at))).toBe(false);
+  expect(m.keepGrokAuth(id, grokAuth("x", Date.parse("2099-01-01T00:00:00Z")))).toBe(false);
+  expect(m.keepGrokAuth(id, "not json")).toBe(false);
+  expect(m.keepGrokAuth(id, grokAuth("refreshed", at))).toBe(true);
+  const after = JSON.parse(readFileSync(keptFile, "utf8"));
+  expect(after["https://accounts.x.ai/sign-in"].refresh_token).toBe("refreshed");
+  expect(statSync(path.join(root, "grok", id, "auth.json")).mode & 0o777).toBe(0o600);
+  // A copy for an account made for one agent is never taken.
+  expect(m.keepGrokAuth(LOGIN(93), grokAuth("y", at))).toBe(false);
+});
+
+test.if(posix)(
+  "Grok Build's status look: an expired access token refreshed in the background looks once more; a transient failure keeps statusUnknown and retries on its own",
+  async () => {
+    const home = tempDir("grok-probe-");
+    dirs.push(home);
+    const root = path.join(home, "accounts");
+    const stateFile = path.join(home, "probe-state.json");
+    const cli = path.join(home, "fake-grok-probe.mjs");
+    writeFileSync(
+      cli,
+      [
+        'import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";',
+        'import path from "node:path";',
+        "const authFile = path.join(process.env.GROK_HOME, 'auth.json');",
+        `const { mode } = JSON.parse(readFileSync(${JSON.stringify(stateFile)}, "utf8"));`,
+        'if (mode === "cli_crash") { process.stderr.write("Error: connection reset by peer\\n"); process.exit(1); }',
+        'if (mode === "revoked") { rmSync(authFile, { force: true }); process.stdout.write("You are not authenticated.\\n"); process.exit(0); }',
+        'const store = existsSync(authFile) ? JSON.parse(readFileSync(authFile, "utf8")) : {};',
+        'const entry = store["https://accounts.x.ai/sign-in"];',
+        "const expired = entry && Date.parse(entry.expires_at) <= Date.now();",
+        'if (mode === "refresh_race" && expired) {',
+        '  store["https://accounts.x.ai/sign-in"] = { ...entry, key: "access-r2", refresh_token: "r2", expires_at: new Date(Date.now() + 6 * 3600_000).toISOString() };',
+        "  writeFileSync(authFile, JSON.stringify(store));",
+        '  process.stdout.write("You are not authenticated.\\n\\nDefault model: grok-4.6\\n\\nAvailable models:\\n  * grok-4.6 (default)\\n  - grok-4.5\\n");',
+        "  process.exit(0);",
+        "}",
+        'if (mode === "transient_503" && expired) {',
+        '  process.stdout.write("You are not authenticated.\\n\\nDefault model: grok-4.6\\n\\nAvailable models:\\n  * grok-4.6 (default)\\n  - grok-4.5\\n");',
+        "  process.exit(0);",
+        "}",
+        'process.stdout.write("You are logged in with grok.com.\\n\\nDefault model: grok-4.7\\n\\nAvailable models:\\n  * grok-4.7 (default)\\n  - grok-4.6\\n  - grok-4.5\\n");',
+        "process.exit(0);",
+      ].join("\n"),
+    );
+    const id = LOGIN(94);
+    const dir = path.join(root, "grok", id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "auth.json"), grokAuth("r1", Date.now() - 60_000));
+    writeFileSync(stateFile, JSON.stringify({ mode: "refresh_race" }));
+    let changed = 0;
+    const m = new AccountManager({
+      root,
+      commands: { grok: [process.execPath, cli] },
+      statusRetryMs: 40,
+      onChange: () => {
+        changed++;
+      },
+    });
+    managers.push(m);
+
+    // 1. First look hits Grok 1.0.73's expired-token startup race: retries once immediately, stays signed in, keeps full models.
+    expect(await m.list()).toEqual([{ id, kind: "grok", loggedIn: true, shared: true, authMethod: "cli_login" }]);
+    expect(m.listedModels("grok")).toEqual([{ id: "grok-4.7" }, { id: "grok-4.6" }, { id: "grok-4.5" }]);
+
+    // 2. Non-zero CLI failure without sign-out text keeps the last known sign-in with statusUnknown.
+    writeFileSync(stateFile, JSON.stringify({ mode: "cli_crash" }));
+    m.invalidate();
+    expect(await m.list()).toEqual([
+      { id, kind: "grok", loggedIn: true, statusUnknown: true, shared: true, authMethod: "cli_login" },
+    ]);
+
+    // 3. Transient OIDC refresh failure (expired access token still kept on disk) also sets statusUnknown, then recovers automatically.
+    writeFileSync(path.join(dir, "auth.json"), grokAuth("r2", Date.now() - 60_000));
+    writeFileSync(stateFile, JSON.stringify({ mode: "transient_503" }));
+    m.invalidate();
+    expect(await m.list()).toEqual([
+      { id, kind: "grok", loggedIn: true, statusUnknown: true, shared: true, authMethod: "cli_login" },
+    ]);
+    const beforeRecovery = changed;
+    writeFileSync(stateFile, JSON.stringify({ mode: "ok" }));
+    await waitFor(() => m.snapshot()?.[0]?.statusUnknown === undefined, 3000);
+    expect(await m.list()).toEqual([{ id, kind: "grok", loggedIn: true, shared: true, authMethod: "cli_login" }]);
+    expect(changed).toBeGreaterThan(beforeRecovery);
+
+    // 4. Permanent refresh rejection (auth.json cleared by Grok CLI) signs the account out conclusively.
+    writeFileSync(stateFile, JSON.stringify({ mode: "revoked" }));
+    m.invalidate();
+    expect(await m.list()).toEqual([{ id, kind: "grok", loggedIn: false, shared: true, authMethod: "cli_login" }]);
+  },
+  15_000,
+);
+
+test.if(posix)(
+  "an inconclusive status look is looked at again at doubling waits, and no more once the wait reaches the list's TTL",
+  async () => {
+    const home = tempDir("grok-retry-");
+    dirs.push(home);
+    const root = path.join(home, "accounts");
+    const looked = path.join(home, "looks.log");
+    const cli = path.join(home, "fake-grok-down.mjs");
+    // Signed in on disk, but every status look fails without saying why: never conclusive.
+    writeFileSync(
+      cli,
+      [
+        'import { appendFileSync } from "node:fs";',
+        `if (process.argv.includes("models")) appendFileSync(${JSON.stringify(looked)}, "x");`,
+        'process.stderr.write("Error: connection reset by peer\\n");',
+        "process.exit(1);",
+      ].join("\n"),
+    );
+    const id = LOGIN(195);
+    const dir = path.join(root, "grok", id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "auth.json"), grokAuth("r1", Date.now() + 6 * 3600_000));
+    const m = new AccountManager({
+      root,
+      commands: { grok: [process.execPath, cli] },
+      statusRetryMs: 20,
+      listTtlMs: 100,
+    });
+    managers.push(m);
+    const looks = () => (existsSync(looked) ? readFileSync(looked, "utf8").length : 0);
+
+    expect(await m.list()).toEqual([
+      { id, kind: "grok", loggedIn: true, statusUnknown: true, shared: true, authMethod: "cli_login" },
+    ]);
+    // Again after 20, 40 and 80 ms; the next wait (160 ms) passes the 100 ms TTL, so no timer is set.
+    await waitFor(() => looks() >= 4, 5000);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(looks()).toBe(4);
+  },
+  15_000,
+);
+
+test.if(posix)(
+  "Cursor's models: each account's own `agent models`, its sign-in's or its key's, at most hourly, never in a lent folder",
+  async () => {
+    const home = tempDir("cursor-models-");
+    dirs.push(home);
+    const root = path.join(home, "accounts");
+    const log = path.join(home, "calls.log");
+    const cli = path.join(home, "fake-agent.mjs");
+    writeFileSync(
+      cli,
+      [
+        'import { appendFileSync } from "node:fs";',
+        "const [cmd] = process.argv.slice(2);",
+        `appendFileSync(${JSON.stringify(log)}, \`\${cmd} \${process.env.CURSOR_API_KEY ? "key" : "folder"}\\n\`);`,
+        'if (cmd === "status") { process.stdout.write("Logged in as ada@example.com\\n"); process.exit(0); }',
+        'if (cmd === "models" && process.env.CURSOR_API_KEY) { process.stdout.write("Available models\\n\\nauto - Auto\\nfast-model-2 - Fast Model 2\\n"); process.exit(0); }',
+        'if (cmd === "models") { process.stdout.write("Available models\\n\\nauto - Auto (current)\\nsmart-model-5 - Smart Model 5 (included)\\nfast-model-2 - Fast Model 2\\n"); process.exit(0); }',
+        "process.exit(1);",
+      ].join("\n"),
+    );
+    const folder = (id: string, files: Record<string, string> = {}) => {
+      const dir = path.join(root, "cursor", id);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
+    };
+    const signedIn = LOGIN(110);
+    const keyed = LOGIN(111);
+    const lent = LOGIN(112);
+    folder(signedIn);
+    folder(keyed, { "cursor-key.json": JSON.stringify({ key: "crsr_fake_0000000000000000000000000000" }) });
+    folder(lent);
+    writeFileSync(path.join(root, "cursor", `${lent}.lent`), "1234");
+    let clock = Date.parse("2030-01-01T00:00:00Z");
+    const m = new AccountManager({ root, commands: { cursor: [process.execPath, cli] }, now: () => clock });
+    managers.push(m);
+    const calls = () => readFileSync(log, "utf8").trim().split("\n").sort();
+
+    await m.list();
+    // The sign-in's list first (it lists the most), then what only the key's adds; the plan's own marked. "auto" is the
+    // picker's own Automático.
+    expect(m.listedModels("cursor")).toEqual([
+      { id: "smart-model-5", label: "Smart Model 5", inPlan: true },
+      { id: "fast-model-2", label: "Fast Model 2" },
+    ]);
+    // The lent folder is never run on: its agent's user holds it.
+    expect(calls()).toEqual(["models folder", "models key", "status folder"]);
+
+    // Looked again within the hour: the status only.
+    m.invalidate();
+    await m.list();
+    expect(calls()).toEqual(["models folder", "models key", "status folder", "status folder"]);
+    clock += 3600_000;
+    m.invalidate();
+    await m.list();
+    expect(calls().filter((c) => c.startsWith("models"))).toHaveLength(4);
+
+    // Kept across a restart, as Grok's and Gemini's are.
+    const again = new AccountManager({ root, commands: { cursor: [process.execPath, cli] } });
+    managers.push(again);
+    expect(again.listedModels("cursor")?.map((x) => x.id)).toEqual(["smart-model-5", "fast-model-2"]);
+
+    // A sign-in whose first turn comes before any look: listed as its folder is lent, never after.
+    const early = LOGIN(113);
+    folder(early);
+    const lending = new AccountManager({
+      root,
+      commands: { cursor: [process.execPath, cli] },
+      lending: { chown: async () => {} },
+    });
+    managers.push(lending);
+    const listings = () => calls().filter((c) => c === "models folder").length;
+    const before = listings();
+    expect(await lending.lendTo("cursor", early, 21003)).toBe(true);
+    expect(listings()).toBe(before + 1);
+    expect(await lending.lendTo("cursor", early, 21004)).toBe(true);
+    expect(listings()).toBe(before + 1);
+  },
+  20_000,
+);
+
+// ── A refusal is tried once more before the account is signed out ────────────
+
+const REFUSED_TURN = {
+  by: "turn" as const,
+  httpStatus: 401,
+  cause: "auth_rejected" as const,
+  message: "Failed to authenticate. API Error: 401 OAuth token has expired (sk-ant-oat01-fake-token-for-tests-only)",
+};
+
+test.if(posix)(
+  "a turn's refusal: a login that answers again stays signed in, a connection error keeps it, a refused check signs it out with why",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const lines: string[] = [];
+    const { m, root } = setup({ now: () => Date.parse("2026-12-04T10:00:00Z"), log: (l) => void lines.push(l) });
+    const id = LOGIN(300);
+    await signInClaude(m, id);
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // Another process's refresh had rotated the token this turn sent: the folder's sign-in still answers.
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    m.invalidate();
+    expect((await m.list())[0]).toMatchObject({ loggedIn: true });
+    process.env.FAKE_ACCOUNT_USAGE = "network";
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    // Ended for real: the check is refused too.
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    rmSync(path.join(root, "claude_code", id, "signed-in"));
+    await m.refused("claude_code", id, REFUSED_TURN);
+    m.invalidate();
+    const [info] = await m.list();
+    expect(info).toMatchObject({
+      loggedIn: false,
+      signedOut: { at: "2026-12-04T10:00:00.000Z", by: "turn", httpStatus: 401, cause: "auth_rejected", retried: true },
+    });
+    expect(info?.signedOut?.said).toBe("OAuth token has been revoked");
+    // A later refusal (the turns that find it signed out) keeps the first reason.
+    await m.refused("claude_code", id, { by: "task", message: "This account is signed out on this computer." });
+    m.invalidate();
+    expect((await m.list())[0]?.signedOut).toEqual(info?.signedOut);
+    expect([...lines, readFileSync(invalid, "utf8")].join("\n")).not.toContain("sk-ant-oat01-fake");
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a check with no answer at all keeps the login, unless the turn's own words say its sign-in ended",
+  async () => {
+    const { m, root } = setup();
+    const id = LOGIN(301);
+    await signInClaude(m, id);
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // No usage answer from this CLI: the check says nothing.
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    await m.refused("claude_code", id, { by: "turn", httpStatus: 400, message: "OAuth error: invalid_grant" });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ httpStatus: 400, retried: true });
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "a ChatGPT login for all agents: a refusal is checked with its usage call; a refreshed copy or a later check signs it in again",
+  async () => {
+    const DAY = 24 * 3600_000;
+    let clock = Date.now();
+    const { m, root } = setup({ lending: { chown: async () => {} }, now: () => clock });
+    const id = LOGIN(310);
+    await m.begin("codex", id, false, undefined, undefined, true);
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    const invalid = path.join(root, "codex", `${id}.invalid`);
+    const signedIn = path.join(root, "codex", id, "signed-in");
+    // Another agent's refresh had rotated the token this turn sent: root's copy still answers.
+    await m.refused("codex", id, { by: "turn", httpStatus: 401, message: "refresh_token_reused" });
+    expect(existsSync(invalid)).toBe(false);
+    // Ended for real: the check is refused too.
+    rmSync(signedIn);
+    await m.refused("codex", id, { by: "turn", httpStatus: 401, message: "401 Unauthorized" });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ httpStatus: 401, retried: true });
+    // A check that answers later, at the runner's start or after a self-check, signs it in again.
+    writeFileSync(signedIn, "");
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(false);
+    // Due for its refresh, root never reads it (that would rotate every agent's copy): marked as before.
+    clock += 9 * DAY;
+    await m.refused("codex", id, { by: "turn", httpStatus: 401, message: "401 Unauthorized" });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ retried: false });
+    // An agent's refreshed copy coming back proves ChatGPT takes the sign-in.
+    expect(m.keepCodexAuth(id, codexAuth("fake-refresh-2", clock))).toBe(true);
+    await waitFor(() => !existsSync(invalid));
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a Grok Build login for all agents: a refusal is checked with its status look; a refreshed copy or a later check signs it in again",
+  async () => {
+    let clock = Date.now();
+    const { m, root, runs } = setup({ lending: { chown: async () => {} }, now: () => clock });
+    const id = LOGIN(311);
+    await m.begin("grok", id, false, undefined, undefined, true);
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    const invalid = path.join(root, "grok", `${id}.invalid`);
+    const auth = path.join(root, "grok", id, "auth.json");
+    const kept = readFileSync(auth, "utf8");
+    await m.refused("grok", id, { by: "turn", message: "You are not authenticated." });
+    expect(existsSync(invalid)).toBe(false);
+    rmSync(auth);
+    await m.refused("grok", id, { by: "turn", message: "You are not authenticated." });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ retried: true });
+    writeFileSync(auth, kept);
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(false);
+    // An agent's refreshed copy coming back proves grok.com takes the sign-in.
+    writeFileSync(invalid, "");
+    clock = Date.parse(JSON.parse(kept)["https://accounts.x.ai/sign-in"].expires_at) + 3600_000;
+    expect(m.keepGrokAuth(id, grokAuth("refreshed", clock))).toBe(true);
+    await waitFor(() => !existsSync(invalid));
+    // Due for its refresh, an agent's turn may be rotating it now: root never runs its CLI on that copy.
+    const refreshed = readFileSync(auth, "utf8");
+    clock = Date.parse(JSON.parse(refreshed)["https://accounts.x.ai/sign-in"].expires_at) - 60_000;
+    const before = runs().length;
+    await m.refused("grok", id, { by: "turn", message: "You are not authenticated." });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ retried: false });
+    // The runner's start and its first passing self-check share one run.
+    const once = m.recheckSignedOut();
+    expect(m.recheckSignedOut()).toBe(once);
+    await once;
+    expect(existsSync(invalid)).toBe(true);
+    expect(runs().length).toBe(before);
+    // Its refreshed copy coming back signs it in again.
+    expect(m.keepGrokAuth(id, grokAuth("refreshed-2", clock + 3600_000))).toBe(true);
+    await waitFor(() => !existsSync(invalid));
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "refusals that come together run one check, after the account's usage probe and never beside it",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    process.env.FAKE_ACCOUNT_USAGE_DELAY = "300";
+    const { m, runs } = setup({ usageTtlMs: 0 });
+    const id = LOGIN(302);
+    await signInClaude(m, id);
+    m.probeUsage([id]);
+    await Promise.all([m.refused("claude_code", id, REFUSED_TURN), m.refused("claude_code", id, REFUSED_TURN)]);
+    const usage = runs().flatMap((r) => (r.usage ? [r.usage] : []));
+    expect(usage).toEqual(["start", "end", "start", "end"]);
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "a usage probe asks Claude Code to end once it answered, so a refresh it started is saved, instead of killing it",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    process.env.FAKE_ACCOUNT_LINGER = "1";
+    const { m, root, runs } = setup();
+    const id = LOGIN(303);
+    await signInClaude(m, id);
+    const dir = path.join(root, "claude_code", id);
+    const found = await probeClaudeUsage({
+      command: [process.execPath, FAKE],
+      cwd: dir,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: dir },
+    });
+    expect(found?.windows[0]).toMatchObject({ kind: "five_hour", usedPercent: 12 });
+    await waitFor(() => runs().some((r) => r.sigterm), 5000);
+  },
+  20_000,
+);

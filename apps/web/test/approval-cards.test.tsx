@@ -4,23 +4,42 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { notification } from "./fakes/notifications";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
+
+/* Requests are decided in the inbox, on the conversation's own card open beside the list (ADR 0218). */
 
 const click = async (el: Element) => {
   await act(async () => fireEvent.click(el));
   await settle(4);
 };
-const row = (id: string) => document.querySelector(`.ap-li[data-id="${id}"]`) as HTMLElement;
-const review = () => document.querySelector(".ap-review") as HTMLElement;
-const title = () => review().querySelector(".ap-review__title")?.textContent;
-const ids = (el: Element) => [...el.querySelectorAll(".ap-li")].map((li) => li.getAttribute("data-id"));
+/** A request waiting on me: its notification, the inbox's row. */
+const asked = (approvalId: string, agentId = ADA_ID) =>
+  notification({
+    id: `n-${approvalId}`,
+    kind: "approval",
+    waiting: true,
+    actors: [{ type: "agent", id: agentId }],
+    source: { approvalId, channelId: ENG_ID },
+  });
+/** The fake backend's state with these requests waiting in my inbox, and no proposal among them. */
+const inbox = (...items: ReturnType<typeof asked>[]) => seedState({ notifications: items, proposals: [] });
+const row = (approvalId: string) => document.querySelector(`.ib-row[data-n="n-${approvalId}"]`) as HTMLElement;
+/** Requests sharing a card open beside the list as that card. */
+const card = () => document.querySelector(".ib-read .rq") as HTMLElement;
+const title = () => card().querySelector(".rq__heading b")?.textContent;
+/** One request open beside the list: the inbox's own read of it (ADR 0273). */
+const read = () => document.querySelector(".ib-read .rqp") as HTMLElement;
+/** The request the read is about: its Approve button says which. */
+const readId = () => read()?.querySelector("[data-approve]")?.getAttribute("data-approve") ?? null;
+const ids = (el: Element) => [...el.querySelectorAll("[data-approve]")].map((b) => b.getAttribute("data-approve"));
 
-describe("Aprovações: requests sharing a card", () => {
-  test("come together under one head with 'Approve all', which decides exactly them", async () => {
-    const state = seedState();
+describe("The inbox: requests sharing a card", () => {
+  test("come together on one card with 'Approve all', which decides exactly them", async () => {
+    const state = inbox(asked("ap-g1"), asked("ap-deploy", ATLAS_ID));
     const [merge] = state.approvals;
     if (!merge) throw new Error("no approval");
     const goal = (id: string, month: string, minutes: number) => ({
@@ -33,23 +52,31 @@ describe("Aprovações: requests sharing a card", () => {
       createdAt: new Date(Date.now() - minutes * 60_000).toISOString(),
     });
     state.approvals.splice(0, 1, goal("ap-g1", "2026-11", 3), goal("ap-g2", "2026-12", 2));
-    await renderApp(`/org/${ORG_ID}/approvals`, { api: createFakeApi(state) });
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
-    const group = document.querySelector(".ap-group") as HTMLElement;
-    expect(group.textContent).toContain("Ada pediu 2 coisas de uma vez");
-    expect(ids(group)).toEqual(["ap-g1", "ap-g2"]);
-    // The request without a card stands alone.
-    expect(row("ap-deploy").closest(".ap-group")).toBeNull();
-    // Its two buttons are one group: at the head's end, or together under its words, never one under the other.
-    const acts = group.querySelector(".ap-group__head > .ap-group__acts") as HTMLElement;
-    expect(within(acts).getByRole("button", { name: "Aprovar tudo" })).toBeTruthy();
-    expect(within(acts).getByRole("button", { name: "Agora não para todos" })).toBeTruthy();
-    // Each request a MediaRow: what it wants on the face's line, where and when under them.
-    const first = row("ap-g1");
-    expect(first.classList.contains("ac-mediarow")).toBe(true);
-    expect(first.querySelector(":scope > .ac-mediarow__head .ap-li__line")).toBeTruthy();
-    expect(first.querySelector(":scope > .ac-mediarow__body .ap-li__meta")).toBeTruthy();
-    await click(within(group).getByRole("button", { name: "Aprovar tudo" }));
+    // The request without a card stands alone, read on its own.
+    await click(row("ap-deploy"));
+    expect(readId()).toBe("ap-deploy");
+    expect(card()).toBeNull();
+    await click(row("ap-g1"));
+    const group = card();
+    expect(title()).toBe("Ada pede 2 aprovações");
+    // Each request one line of the card, never with the values it runs with (its call's own line,
+    // "panel.goal_upsert · month=2026-11", kept after its connection went): its details show them, with its own
+    // decision.
+    const items = [...group.querySelectorAll(".rq__items > .rq__item")];
+    expect(items.map((li) => ids(li))).toEqual([[], []]);
+    expect(items.map((li) => li.querySelector(".rq__wt small")?.textContent ?? null)).toEqual([null, null]);
+    expect(group.textContent).not.toContain("month=");
+    await click(within(items[0] as HTMLElement).getByRole("button", { name: "Ver detalhes" }));
+    expect(ids(card().querySelector(".rq__items > .rq__item") as HTMLElement)).toEqual(["ap-g1"]);
+    // Its two buttons over them all are one group, in the card's footer.
+    const foot = group.querySelector(".rq__foot") as HTMLElement;
+    expect([...foot.querySelectorAll(":scope > button")].map((b) => b.textContent)).toEqual([
+      "Aprovar tudo",
+      "Recusar todos",
+    ]);
+    await click(within(foot).getByRole("button", { name: "Aprovar tudo" }));
     expect(state.calls.find((c) => c.method === "approvals.decideMany")?.args).toEqual([
       ORG_ID,
       ["ap-g1", "ap-g2"],
@@ -61,8 +88,8 @@ describe("Aprovações: requests sharing a card", () => {
     ]);
   });
 
-  test("waiting requests of one kind in a row: one row, 'Approve all', unfolding into each", async () => {
-    const state = seedState();
+  test("waiting requests of one kind: one line each, 'Approve all' over them", async () => {
+    const state = inbox(asked("ap-s1"));
     const [merge] = state.approvals;
     if (!merge) throw new Error("no approval");
     const sql = (id: string, query: string, minutes: number) => ({
@@ -75,38 +102,27 @@ describe("Aprovações: requests sharing a card", () => {
       createdAt: new Date(Date.now() - minutes * 60_000).toISOString(),
     });
     state.approvals.splice(0, 1, sql("ap-s1", "select 1", 4), sql("ap-s2", "select 2", 3), sql("ap-s3", "select 3", 2));
-    await renderApp(`/org/${ORG_ID}/approvals`, { api: createFakeApi(state) });
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
-    const run = document.querySelector(".ap-run") as HTMLElement;
-    expect(run.getAttribute("aria-label")).toMatch(/^3 pedidos de Ada para /);
-    // The row is the run: no group head over it, and its requests folded.
-    expect(run.closest(".ap-group")).toBeNull();
-    expect(ids(run)).toEqual([]);
-    // The run is no one request (no `data-id`); "See each one" unfolds it.
-    expect(run.dataset.id).toBeUndefined();
-    await click(within(run).getByRole("button", { name: "Ver cada um" }));
-    expect(within(run).getByRole("button", { name: "Ver cada um" }).getAttribute("aria-expanded")).toBe("true");
-    expect(ids(run)).toEqual(["ap-s1", "ap-s2", "ap-s3"]);
-    // Deciding its first request beside the list keeps the rest unfolded.
     await click(row("ap-s1"));
-    expect(review().getAttribute("aria-label")).toBe("Fazer um merge");
-    await click(review().querySelector('[data-approve="ap-s1"]') as HTMLElement);
-    expect(state.calls.find((c) => c.method === "approvals.approve")?.args.slice(0, 2)).toEqual([ORG_ID, "ap-s1"]);
-    const rest = document.querySelector(".ap-run") as HTMLElement;
-    expect(ids(rest)).toEqual(["ap-s2", "ap-s3"]);
-    await click(within(rest).getAllByRole("button", { name: "Aprovar todos" })[0] as HTMLElement);
+    const group = card();
+    expect(title()).toBe("Ada pede 3 aprovações");
+    // One line each, the decision for all of them at the foot: no request a button of its own on the face.
+    expect(group.querySelectorAll(".rq__items > .rq__item")).toHaveLength(3);
+    expect(ids(group)).toEqual(["all-ap-s1"]);
+    await click(within(group).getByRole("button", { name: "Aprovar tudo" }));
     expect(state.calls.find((c) => c.method === "approvals.decideMany")?.args).toEqual([
       ORG_ID,
-      ["ap-s2", "ap-s3"],
+      ["ap-s1", "ap-s2", "ap-s3"],
       "approve",
     ]);
   });
 });
 
-describe("Approvals: the request beside the list", () => {
+describe("The inbox: the request beside the list", () => {
   /** The seed's first request as a GitHub comment whose server title is only the tool's name. */
   function withComment() {
-    const state = seedState();
+    const state = inbox(asked("ap-merge"), asked("ap-deploy", ATLAS_ID));
     const merge = state.approvals.find((a) => a.id === "ap-merge");
     if (!merge) throw new Error("no approval");
     Object.assign(merge, {
@@ -120,79 +136,125 @@ describe("Approvals: the request beside the list", () => {
     return state;
   }
 
-  test("one row per request; the selected one opens beside it with its facts, its text and the decision bar", async () => {
+  test("one row per request; the selected one opens beside it with its action in words and the decision", async () => {
     const state = withComment();
-    await renderApp(`/org/${ORG_ID}/approvals`, { api: createFakeApi(state) });
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(6);
-    const list = screen().getByRole("navigation", { name: "Pedidos" });
+    const list = screen().getByRole("region", { name: "Precisa da sua atenção" });
     expect(list.contains(row("ap-merge"))).toBe(true);
-    expect(row("ap-merge").querySelector(".ap-li__line")?.textContent).toBe("Ada quer comentar numa issue");
-    expect(row("ap-merge").querySelector(".ap-li__where")?.textContent).toBe("acme/loja #45");
-    // Nothing chosen: the first row (closest to expiring) is open.
-    expect(row("ap-deploy").getAttribute("aria-current")).toBe("true");
-    expect(title()).toBe("Fazer um deploy");
-
+    expect(list.contains(row("ap-deploy"))).toBe(true);
     await click(row("ap-merge"));
     expect(row("ap-merge").getAttribute("aria-current")).toBe("true");
     expect(row("ap-deploy").getAttribute("aria-current")).toBeNull();
-    // The server's title was only the tool's name: the tool in words.
-    expect(title()).toBe("Comentar numa issue");
-    const facts = review().querySelector(".ac-facts") as HTMLElement;
-    expect([...facts.querySelectorAll(".ac-facts__label")].map((d) => d.textContent)).toEqual([
-      "Onde",
-      "Efeito",
-      "Prazo",
-    ]);
-    const values = [...facts.querySelectorAll(".ac-facts__value")].map((d) => d.textContent ?? "");
-    expect(values[0]).toContain("acme/loja #45");
-    expect(values[1]).toBe("Sai da empresa");
-    // The comment it will publish, as it will read.
-    expect(review().textContent).toContain("O que vai ser publicado");
-    expect(review().querySelector(".ap-review__text")?.textContent).toContain("Os testes passaram. Pode revisar?");
-    const bar = review().querySelector(".ap-bar") as HTMLElement;
-    expect(bar.querySelector("p")).toBeNull();
-    expect(bar.querySelector('[data-approve="ap-merge"]')?.getAttribute("aria-description")).toBe(
-      "Ada vai comentar numa issue, só desta vez e com estes valores.",
-    );
-    await click(bar.querySelector('[data-approve="ap-merge"]') as HTMLElement);
+    expect(readId()).toBe("ap-merge");
+    expect(read().querySelector(".ib-read__who")?.textContent).toStartWith("Ada pede sua aprovação");
+    // The server's title was only the tool's name: the action with its object, and the comment it will publish.
+    expect(read().querySelector(".ib-read__title")?.textContent).toBe("Comentar na issue #45");
+    expect(read().textContent).toContain("Os testes passaram. Pode revisar?");
+    // The decision alone at its foot: Approve and Refuse, nothing counting down (ADR 0273).
+    const acts = read().querySelector(".rqp__acts") as HTMLElement;
+    expect(within(acts).getByRole("button", { name: "Recusar" })).toBeTruthy();
+    expect(read().textContent).not.toContain("para decidir");
+    await click(acts.querySelector('[data-approve="ap-merge"]') as HTMLElement);
     expect(state.calls.find((c) => c.method === "approvals.approve")?.args).toEqual([ORG_ID, "ap-merge", undefined]);
   });
 
-  test("J and K walk the requests; R opens the reason and Escape backs out of it", async () => {
-    const { router } = await renderApp(`/org/${ORG_ID}/approvals`, { api: createFakeApi(withComment()) });
+  test("public access, the file, duration and replacement are visible before approval, ids stay in technical details", async () => {
+    const state = inbox(asked("ap-merge"));
+    const item = state.approvals.find((a) => a.id === "ap-merge");
+    if (!item) throw new Error("missing approval");
+    Object.assign(item, {
+      tool: "request_public_link",
+      scope: "drive:write",
+      title: "Create a temporary public Drive link",
+      connector: null,
+      params: {
+        file_id: "file-private-id",
+        minutes: 90,
+        snapshot: { title: "reel.mp4", count: 1, digest: "private-digest", replaces: true },
+      },
+      why: "Compartilhar o vídeo com o cliente.",
+    });
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
+    await settle(6);
+    await click(row("ap-merge"));
+    expect(read().textContent).toContain("reel.mp4");
+    expect(read().textContent).toContain("sem login por 90 min");
+    expect(read().textContent).toContain("substitui");
+    expect(read().textContent).not.toContain("file-private-id");
+    expect(read().textContent).not.toContain("private-digest");
+    expect(state.calls.some((c) => c.method === "approvals.approve")).toBe(false);
+  });
+
+  test("a move to the Drive's trash says what goes, warns of nothing, takes one click, and names its files", async () => {
+    const state = inbox(asked("ap-merge"));
+    const merge = state.approvals.find((a) => a.id === "ap-merge");
+    if (!merge) throw new Error("no approval");
+    Object.assign(merge, {
+      tool: "delete_files",
+      scope: "drive:write",
+      title: "Move 2 files and the folder Rascunhos antigos to the Drive's trash",
+      detail: "Rascunho do 3º trimestre, relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada.png",
+      connector: null,
+      params: {
+        artifact_ids: ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"],
+        folders: ["Rascunhos antigos"],
+      },
+      why: "O Walter pediu para limpar os rascunhos antigos.",
+    });
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
+    await settle(6);
+    await click(row("ap-merge"));
+    expect(read().querySelector(".ib-read__title")?.textContent).toBe("Mover 3 itens para a lixeira do Drive");
+    // The trash keeps them 30 days: no "can't be undone", and a click approves (no hold).
+    expect(read().querySelector(".rqp__warning")).toBeNull();
+    expect(read().querySelector(".ap-hold")).toBeNull();
+    await click(within(read()).getByRole("button", { name: "Ver detalhes" }));
+    // Its files by title, never by id (the technical details keep the call as it was sent).
+    expect(read().querySelector(".ap-exact__rows")?.textContent).toBe(
+      "FilesRascunho do 3º trimestre, relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada.pngFoldersRascunhos antigos",
+    );
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+    const acts = read().querySelector(".rqp__acts") as HTMLElement;
+    await click(acts.querySelector('[data-approve="ap-merge"]') as HTMLElement);
+    expect(state.calls.find((c) => c.method === "approvals.approve")?.args).toEqual([ORG_ID, "ap-merge", undefined]);
+  });
+
+  test("a request that names no place it acts has no line with the service's mark alone under its title", async () => {
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(inbox(asked("ap-deploy", ATLAS_ID))) });
+    await settle(6);
+    await click(row("ap-deploy"));
+    expect(readId()).toBe("ap-deploy");
+    expect(read().querySelector(".ap-conn-mark")).toBeNull();
+    expect(read().querySelector(".rqp__target")).toBeNull();
+  });
+
+  test("J and K walk the requests; Escape in the reason backs out of refusing", async () => {
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(withComment()) });
     await settle(6);
     const key = async (target: Element, k: string) => {
       await act(async () => fireEvent.keyDown(target, { key: k }));
       await settle(4);
     };
-    expect(title()).toBe("Fazer um deploy");
+    const rows = [...document.querySelectorAll<HTMLElement>(".ib-list .ib-row")];
+    const [first, second] = rows.map((r) => (r.dataset.n ?? "").replace(/^n-/, ""));
+    if (!first || !second) throw new Error("two requests");
+    // From the summary, J opens the first request.
+    expect(readId()).toBeNull();
     await key(document.body, "j");
-    expect(title()).toBe("Comentar numa issue");
-    expect(router.state.location.search).toMatchObject({ open: "ap-merge" });
-    expect(document.activeElement).toBe(row("ap-merge"));
+    expect(readId()).toBe(first);
+    await key(document.body, "j");
+    expect(readId()).toBe(second);
+    expect(document.activeElement).toBe(row(second));
+    expect(row(second).getAttribute("aria-current")).toBe("true");
     await key(document.body, "k");
-    expect(title()).toBe("Fazer um deploy");
-    await key(document.body, "j");
-    await key(document.body, "r");
-    const reason = within(review()).getByLabelText("Por que não?");
+    expect(readId()).toBe(first);
+    await click(row("ap-merge"));
+    await click(within(read()).getByRole("button", { name: "Recusar" }));
+    const reason = within(read()).getByLabelText("Por que não?");
     // Escape inside the reason backs out of refusing.
     await key(reason, "Escape");
-    expect(within(review()).queryByLabelText("Por que não?")).toBeNull();
-    expect(review().querySelector('[data-approve="ap-merge"]')).not.toBeNull();
-  });
-});
-
-describe("Aprovações: the open request's column", () => {
-  test("another request opens at its top, not where the last one was scrolled to", async () => {
-    await renderApp(`/org/${ORG_ID}/approvals`, { api: createFakeApi(seedState()) });
-    await settle(4);
-    const [first, second] = [...document.querySelectorAll<HTMLElement>(".ap-li")];
-    if (!first || !second) throw new Error("two requests");
-    const before = title();
-    review().scrollTop = 400;
-    expect(review().scrollTop).toBe(400);
-    await click(second);
-    expect(title()).not.toBe(before);
-    expect(review().scrollTop).toBe(0);
+    expect(within(read()).queryByLabelText("Por que não?")).toBeNull();
+    expect(read().querySelector('[data-approve="ap-merge"]')).not.toBeNull();
   });
 });

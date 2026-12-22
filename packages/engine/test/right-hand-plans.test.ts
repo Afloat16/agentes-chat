@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { ACCOUNTS_PROTOCOL, LOCKED_BRAIN_PROTOCOL, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  addRunStep,
+  answerNow,
   type Brain,
   BrainFailure,
   type BrainTurn,
@@ -11,9 +13,9 @@ import {
   drainOutbox,
   getAgentBrain,
   insertMessage,
+  listMessages,
   type MachineStatus,
   machineAgents,
-  mayFallBack,
   OpencodeBrain,
   openPersonAgentDm,
   PLAN_OPENED_JOB,
@@ -23,17 +25,20 @@ import {
   RIGHT_HAND_TURN,
   resolveBrain,
   rightHandNoAiReason,
+  setAccountServes,
   setAgentBrain,
   UNAVAILABLE_CODES,
 } from "../src";
 import { agentAiState } from "../src/ai-status";
+import { paysExtraUsage } from "../src/usage-pause";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 /*
  * ADR 0137 §1, §4 and §7, amended 2026-11-04: the team's right hand thinks with a person's Claude plan, as that plan's
  * CLI on the computer where it is signed in, locked down to its own tools; the plan's owner pays; "Atende outras
- * pessoas" decides whether other people's DMs think with it; with its computer away it says why, never on a key.
+ * pessoas" decides whether other people's DMs think with it. Amended 2026-11-15: when that plan can't think, another
+ * plan or the workspace's key stands in (right-hand-stand-in.test.ts); with nothing to stand in, it says why.
  */
 
 let f: Fixture | undefined;
@@ -86,7 +91,15 @@ async function world() {
     if (!row) throw new Error("no right hand");
     return row;
   };
-  return { fx, deps: { db: fx.db }, machineId, bia, caio, lodi, account };
+  /** Nothing can stand in for Lodi's plan (ADR 0137 §7, amended): no API key, and Caio's plan serves only him. */
+  const noStandIn = async () => {
+    await fx.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    await fx.db
+      .update(schema.machineAccounts)
+      .set({ serves: "owner", useMode: "owner" })
+      .where(eq(schema.machineAccounts.id, CAIOS));
+  };
+  return { fx, deps: { db: fx.db }, machineId, bia, caio, lodi, account, noStandIn };
 }
 
 const codeOf = (p: Promise<unknown>) => p.then(() => null).catch((e: { code?: string }) => e.code);
@@ -128,21 +141,21 @@ test("Lodi takes a Claude plan signed in as an account, never a computer's own s
   expect(await lodi()).toMatchObject({ brainAccountId: CAIOS, planForOthers: false });
 });
 
-test("a plan given to Lodi starts with its switches off, whatever was set before it", async () => {
+test("a plan given to Lodi starts with its switch off, whatever was set before it", async () => {
   const { fx, deps, caio, lodi } = await world();
   const id = (await lodi()).id;
-  // An admin arms paid extra usage while it is on a key: it doesn't carry over to Ana's plan.
-  await setAgentBrain(deps, caio.id, fx.org.id, id, { extraUsage: true });
   await setAgentBrain(deps, fx.owner.id, fx.org.id, id, { brain: "claude_code", account: ANAS });
-  expect(await lodi()).toMatchObject({ brainAccountId: ANAS, brainExtraUsage: false, planForOthers: false });
+  expect(await lodi()).toMatchObject({ brainAccountId: ANAS, planForOthers: false });
   // Ana opens hers to others; moved straight onto Caio's plan, his starts closed.
-  await setAgentBrain(deps, fx.owner.id, fx.org.id, id, { onlyOwner: false, extraUsage: true });
+  await setAgentBrain(deps, fx.owner.id, fx.org.id, id, { onlyOwner: false });
   await setAgentBrain(deps, caio.id, fx.org.id, id, { account: CAIOS });
-  expect(await lodi()).toMatchObject({ brainAccountId: CAIOS, brainExtraUsage: false, planForOthers: false });
+  expect(await lodi()).toMatchObject({ brainAccountId: CAIOS, planForOthers: false });
+  // Its long work never spends a plan's paid extra usage.
+  expect(paysExtraUsage(await lodi())).toBe(false);
 });
 
-test("its turns think on the plan's computer and owner; another person's DM only once the plan answers others", async () => {
-  const { fx, deps, machineId, bia, lodi } = await world();
+test("its turns think on the plan's computer and owner; another person's DM while a plan serves them", async () => {
+  const { fx, deps, machineId, bia, caio, lodi } = await world();
   await setAgentBrain(deps, fx.owner.id, fx.org.id, (await lodi()).id, { brain: "claude_code", account: ANAS });
   const agent = await lodi();
   const runIn = async (userId: string) => {
@@ -157,27 +170,48 @@ test("its turns think on the plan's computer and owner; another person's DM only
   const plan = await resolveBrain({ db: fx.db, machines }, agent, ana.run, ana.dm.id);
   expect(plan).toMatchObject({ kind: "claude_code", account: { id: ANAS }, session: { machineId } });
   expect(plan.unavailable).toBeUndefined();
-  // Bia's DM: Ana's plan answers only Ana.
+  // Bia's DM: Ana's plan serves the whole workspace (ADR 0059 §3), so it thinks for Bia too.
   const theirs = await runIn(bia.id);
-  expect((await resolveBrain({ db: fx.db, machines }, agent, theirs.run, theirs.dm.id)).unavailable).toMatchObject({
+  const open = await lodi();
+  expect(await resolveBrain({ db: fx.db, machines }, open, theirs.run, theirs.dm.id)).toMatchObject({
+    account: { id: ANAS },
+  });
+  expect((await resolveBrain({ db: fx.db, machines }, open, theirs.run, theirs.dm.id)).unavailable).toBeUndefined();
+  // Ana keeps hers to herself: Bia's DM thinks with Caio's, which still serves everyone.
+  await setAccountServes({ db: fx.db }, fx.owner.id, fx.org.id, ANAS, "owner");
+  const onCaios = await resolveBrain({ db: fx.db, machines }, open, theirs.run, theirs.dm.id);
+  expect(onCaios).toMatchObject({ account: { id: CAIOS } });
+  expect(onCaios.unavailable).toBeUndefined();
+  // Caio too: no plan serves Bia, so the workspace's key answers her, its reply saying why (ADR 0137 §7, amended).
+  await setAccountServes({ db: fx.db }, caio.id, fx.org.id, CAIOS, "owner");
+  expect((await resolveBrain({ db: fx.db, machines }, open, theirs.run, theirs.dm.id)).unavailable).toMatchObject({
     code: "plan_not_shared",
   });
-  await setAgentBrain(deps, fx.owner.id, fx.org.id, agent.id, { onlyOwner: false });
-  const open = await lodi();
-  expect((await resolveBrain({ db: fx.db, machines }, open, theirs.run, theirs.dm.id)).unavailable).toBeUndefined();
+  expect(await agentAiState({ db: fx.db, gateway: fx.gateway, machines }, open, undefined, bia.id)).toMatchObject({
+    state: "ready",
+    standIn: { via: "main", code: "plan_not_shared" },
+  });
+  // With no key either, her line names whose the plans are, with no plan of hers to connect yet.
+  await fx.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  expect(await agentAiState({ db: fx.db, gateway: fx.gateway, machines }, open, undefined, bia.id)).toMatchObject({
+    state: "no_ai",
+    reason: "plans_not_yours",
+    plan: "Claude",
+  });
+  await setAccountServes({ db: fx.db }, fx.owner.id, fx.org.id, ANAS, "everyone");
   // A runner that can't lock Claude Code down never gets its turn.
   const old = { status: async (id: string) => statusOf(id, { protocol: LOCKED_BRAIN_PROTOCOL - 1 }) };
   expect((await resolveBrain({ db: fx.db, machines: old }, open, ana.run, ana.dm.id)).unavailable).toMatchObject({
     code: "runner_outdated",
   });
-  // It never stands in on the API, and its state says the computer is away, not "no AI".
-  expect(mayFallBack(open, { background: false })).toBe(false);
+  // With nothing to stand in, its state says the computer is away, not "no AI".
   const away = { status: async (id: string) => statusOf(id, { online: false }) };
   expect(await agentAiState({ db: fx.db, gateway: fx.gateway, machines: away }, open)).toEqual({ state: "waiting" });
 });
 
-test("its computer asleep: one line says why, the run fails at once, no wait and never a key", async () => {
-  const { fx, deps, lodi } = await world();
+test("its computer asleep and nothing to stand in: one line says why, the run fails at once, no wait", async () => {
+  const { fx, deps, lodi, noStandIn } = await world();
+  await noStandIn();
   await setAgentBrain(deps, fx.owner.id, fx.org.id, (await lodi()).id, { brain: "claude_code", account: ANAS });
   const agent = await lodi();
   let turns = 0;
@@ -210,8 +244,51 @@ test("its computer asleep: one line says why, the run fails at once, no wait and
   expect(usage.filter((u) => u.billedTo !== "plan")).toEqual([]);
 });
 
-test("its plan's CLI failing: its line says what the CLI said, the card keeps the way to a key", async () => {
-  const { fx, deps, lodi } = await world();
+test("its computer away for what we do to it and nothing to stand in: the run waits for it, saying so, never 'no AI'", async () => {
+  const { fx, deps, lodi, noStandIn } = await world();
+  await noStandIn();
+  await setAgentBrain(deps, fx.owner.id, fx.org.id, (await lodi()).id, { brain: "claude_code", account: ANAS });
+  const agent = await lodi();
+  let turns = 0;
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run() {
+      turns++;
+      yield { type: "done", text: "nope" };
+    },
+  };
+  const maintenance = {
+    kind: "host_maintenance" as const,
+    since: new Date().toISOString(),
+    eta: new Date(Date.now() + 20 * 60_000).toISOString(),
+    detail: null,
+    away: true,
+  };
+  const handlers = createJobHandlers({
+    ...fx.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: {
+      status: async (id) =>
+        statusOf(id, { online: false, lastSeenAt: new Date(0).toISOString(), moving: true, maintenance }),
+    },
+  });
+  const dm = await openPersonAgentDm(fx.db, fx.org.id, fx.owner.id, agent.id);
+  await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, { body: "oi" });
+  await drainOutbox(fx.db, handlers);
+  const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, agent.id));
+  expect(run?.status).toBe("waiting_input");
+  expect(turns).toBe(0);
+  const posted = await fx.db.select().from(schema.messages).where(eq(schema.messages.channelId, dm.id));
+  expect(posted.filter((m) => m.meta.bodyCode === "no_ai")).toEqual([]);
+  // Its line says the server is under maintenance and when it is back, and that it answers then.
+  const waiting = posted.find((m) => m.meta.bodyCode === "brain_unavailable");
+  expect(waiting?.body).toContain("on a server under maintenance");
+  expect(waiting?.body).toContain("I'll answer when it's back.");
+});
+
+test("its plan's CLI failing and nothing to stand in: its line says what the CLI said", async () => {
+  const { fx, deps, lodi, noStandIn } = await world();
+  await noStandIn();
   await setAgentBrain(deps, fx.owner.id, fx.org.id, (await lodi()).id, { brain: "claude_code", account: ANAS });
   const agent = await lodi();
   const brain: Brain = {
@@ -247,7 +324,8 @@ test("its plan's CLI failing: its line says what the CLI said, the card keeps th
 });
 
 test("a request no person made, on a plan that answers only its owner: its line never says to connect a plan", async () => {
-  const { fx, deps, lodi: helper } = await world();
+  const { fx, deps, lodi: helper, noStandIn } = await world();
+  await noStandIn();
   await setAgentBrain(deps, fx.owner.id, fx.org.id, (await helper()).id, { brain: "claude_code", account: ANAS });
   const agent = await helper();
   let turns = 0;
@@ -269,6 +347,8 @@ test("a request no person made, on a plan that answers only its owner: its line 
   });
   const [run] = await createAgentRuns(fx.db, asked, [agent.id], "mention");
   if (!run) throw new Error("no run");
+  // A plan that serves only its owner.
+  await setAccountServes({ db: fx.db }, fx.owner.id, fx.org.id, ANAS, "owner");
   expect((await resolveBrain({ db: fx.db, machines }, agent, run, fx.general.id)).unavailable).toMatchObject({
     code: "plan_unattended",
   });
@@ -312,7 +392,53 @@ test("its CLI killed at a tool of its own after a bridge call: nothing of the tu
   );
   expect(said.map((m) => m.meta.bodyCode)).toEqual(["no_ai"]);
   expect(said[0]?.meta.noAi).toMatchObject({ reason: "plan_tools" });
+  expect(said[0]?.body).toBe("I stopped: my plan's AI tried to use a tool outside agentes.chat.");
   expect(said.some((m) => m.body.includes("Looking it up"))).toBe(false);
+  const steps = await fx.db
+    .select()
+    .from(schema.agentRunSteps)
+    .where(eq(schema.agentRunSteps.runId, run?.id ?? ""));
+  // What the CLI reached for stays in the run, for whoever looks into the stop.
+  expect(steps.map((s) => s.data)).toContainEqual({
+    reason: "brain_unavailable",
+    code: "tools_not_locked",
+    message: "Codex used a tool of its own",
+  });
+  // Whom it worked for and whose plan it took, for another agent's conversation.
+  expect(steps.map((s) => s.data.thoughtWith).find(Boolean)).toEqual({
+    person: fx.owner.id,
+    brain: "claude_code",
+    account: ANAS,
+  });
+  // The turn was thrown away whole: "Tentar de novo" starts it over though it had looked things up.
+  const card = said[0];
+  if (!card || !run) throw new Error("no card");
+  const answer = () =>
+    answerNow(
+      { db: fx.db, pubsub: fx.pubsub, gateway: fx.gateway, machines: { status: async (id) => statusOf(id) } },
+      fx.owner.id,
+      fx.org.id,
+      card.id,
+    );
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "l1", name: "web_fetch", input: {}, builtIn: true });
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "l2", name: "find_tools", input: {}, builtIn: true });
+  // What may have changed something would happen twice.
+  const wrote: [Parameters<typeof addRunStep>[2], Record<string, unknown>][] = [
+    ["message", { messageId: "m1" }],
+    ["approval", { approvalId: "a1" }],
+    ["tool_call", { toolUseId: "w1", name: "create_issue", input: {}, builtIn: true }],
+    ["tool_call", { toolUseId: "w2", name: "list_issues", input: {}, connector: "Linear" }],
+  ];
+  for (const [kind, data] of wrote) {
+    await addRunStep(fx.db, run, kind, data);
+    expect(await answer().catch((e) => e)).toMatchObject({ code: "run.not_restartable" });
+    await fx.db
+      .delete(schema.agentRunSteps)
+      .where(and(eq(schema.agentRunSteps.runId, run.id), eq(schema.agentRunSteps.kind, kind)));
+    if (kind === "tool_call")
+      await addRunStep(fx.db, run, "tool_call", { toolUseId: "l1", name: "web_fetch", input: {}, builtIn: true });
+  }
+  expect((await answer()).runs).toHaveLength(1);
 });
 
 test("its locked turn is never told of a computer's own tools: it has only ours, and no computer", async () => {
@@ -336,7 +462,7 @@ test("its locked turn is never told of a computer's own tools: it has only ours,
   await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, { body: "oi" });
   await drainOutbox(fx.db, handlers);
   expect(systems).toHaveLength(1);
-  expect(systems[0]).toContain("You have no computer yet");
+  expect(systems[0]).toContain("You have no computer here");
   expect(systems[0]).not.toContain("# Your computer's tools");
   expect(systems[0]).not.toContain("your computer's own tools");
   // What changes per turn still reaches it in its messages, as for any computer brain.
@@ -344,7 +470,8 @@ test("its locked turn is never told of a computer's own tools: it has only ours,
 });
 
 test("its plan's CLI failing: its line says so, and what the CLI said stays in the run's steps and is reported", async () => {
-  const { fx, deps, lodi } = await world();
+  const { fx, deps, lodi, noStandIn } = await world();
+  await noStandIn();
   await setAgentBrain(deps, fx.owner.id, fx.org.id, (await lodi()).id, { brain: "claude_code", account: ANAS });
   const agent = await lodi();
   // A CLI that refuses to start on that computer fails every turn the same way, in a few seconds.
@@ -361,7 +488,10 @@ test("its plan's CLI failing: its line says so, and what the CLI said stays in t
     machines: { status: async (id) => statusOf(id) },
   });
   const dm = await openPersonAgentDm(fx.db, fx.org.id, fx.owner.id, agent.id);
-  await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, { body: "oi" });
+  const asked = await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, {
+    body: "oi",
+  });
+  const events = fx.listen(dm.id);
   const reported: { code: string; message: string }[] = [];
   await drainOutbox(fx.db, handlers, {
     onError: (_job, error, outcome) => {
@@ -385,6 +515,18 @@ test("its plan's CLI failing: its line says so, and what the CLI said stays in t
     message: words,
   });
   expect(reported).toEqual([{ code: "claude_failed", message: words }]);
+  // The receipt under the person's message says the same, live and on a reload, never only "no AI": another account
+  // of that plan wouldn't make the CLI start there.
+  const handled = {
+    agentId: agent.id,
+    runId: run?.id ?? "",
+    status: "failed",
+    reason: "no_ai",
+    errorCode: "cli_failed",
+  } as const;
+  expect(events).toContainEqual(expect.objectContaining({ type: "message.handled", messageId: asked.id, ...handled }));
+  const listed = (await listMessages(fx.db, fx.owner.id, fx.org.id, dm.id)).find((m) => m.id === asked.id);
+  expect(listed?.receipts?.handled).toEqual([handled]);
 });
 
 test("its turn goes to the runner as the locked-down chat profile, with no checkout and none of the owner's servers", async () => {
@@ -402,7 +544,8 @@ test("its turn goes to the runner as the locked-down chat profile, with no check
     pubsub: { publish: async () => {}, subscribe: () => () => {} } as never,
     agentScope: async () => ({ id: "a", handle: "lodi" }),
     permissions: () => RIGHT_HAND_TURN,
-    personalMcp: () => true,
+    // What `agentOwnMcp` gives the right hand (sandbox.test.ts): its chat turn asks, like any chat turn.
+    ownMcp: async () => ({}),
     prepare: async () => {
       prepared++;
       return { cwd: "repos/acme/app", prompt: "# Your code", start: "" } as never;

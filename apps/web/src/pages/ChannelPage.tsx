@@ -5,10 +5,11 @@
 import type {
   Agent,
   AgentQuestion,
-  Approval,
-  ArtifactRef,
   Channel,
+  CodingRoot,
+  DirectMessage,
   HeldPlace,
+  LiveSelection,
   Member,
   MemoryUpdate,
   MessageMedia,
@@ -22,36 +23,54 @@ import type {
 import {
   ApiError,
   agentStateOfRun,
+  browserCardAt,
   browserHandoffOf,
+  browserShownAt,
   browserTrailOf,
-  type ConnectionStatus,
+  cardsInto,
+  codeSessionNoticeOf,
+  codeSuggestionOf,
+  codingAcknowledged,
+  codingRoot,
+  codingTaskId,
+  codingUpdateLabel,
   consultsIn,
   desktopTrailOf,
+  dropLocalVoice,
+  failureSaidUnder,
+  fileConversationOf,
   heldRowsIn,
   inMainTimeline,
-  isQuiet,
   isScreenTool,
   keys,
   type LiveRun,
+  liveDrawsBrowser,
   MESSAGES_PAGE,
+  messageLiveRef,
+  newestCodeSessionNotices,
   OPEN_THREAD,
-  QUIET_AFTER_MS,
+  PAGE_AHEAD_SCREENS,
+  retryVoice,
   runsInChannel,
   type StreamsState,
   sendHelpers,
+  TYPING_LINGER_MS,
   typingIn,
   useAddChannelMember,
+  useAgentGroups,
   useAiStatus,
-  useApproval,
-  useApprovals,
-  useCardApprovals,
-  useChannelCategories,
+  useArtifact,
+  useCachedMessages,
+  useCaptchaPlaces,
   useChannelMembers,
   useChannels,
   useChannelThreads,
+  useChatApprovalCard,
+  useConsultations,
   useCreateMission,
   useDmReads,
   useDms,
+  useFollowUps,
   useHeldPlaces,
   useJoinChannel,
   useMarkChannelRead,
@@ -66,24 +85,36 @@ import {
   useSettings,
   usesBrowser,
   useTaskManager,
+  useThreadActivity,
   useThreadInfo,
   useThreadMessages,
   useThreadMission,
   useThreadRange,
   useUpdateChannel,
   useWaiting,
-  useWaitingOnMe,
   useWikiTree,
   type WaitingItem,
 } from "@agenteschat/client";
-import { actionCardOf } from "@agenteschat/client/lib/action-cards";
-import { barElapsed, barEntries, entriesOffScreen, runElapsed, waitsForWords } from "@agenteschat/client/lib/activity";
+import { actionCardOf, cardKeepsWords } from "@agenteschat/client/lib/action-cards";
+import {
+  barConsultTime,
+  barEntries,
+  barFaces,
+  bothAtIt,
+  consultDetails,
+  lineStep,
+  runElapsed,
+  someoneTypes,
+  waitsForWords,
+} from "@agenteschat/client/lib/activity";
 import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
 import { foldTalk, TALK_LINE_CHARS, talksToAgent } from "@agenteschat/client/lib/agent-talk";
-import { looksLikeApiKey } from "@agenteschat/client/lib/api-key-text";
-import { approvalCardItems, asOfNow, cardDeadline } from "@agenteschat/client/lib/approval-card";
-import { artifactRefs } from "@agenteschat/client/lib/artifacts";
-import { canTalk, unavailableNotice } from "@agenteschat/client/lib/audience";
+import { returnsHere } from "@agenteschat/client/lib/agent-work";
+import { type FoundKey, looksLikeApiKey } from "@agenteschat/client/lib/api-key-text";
+import { asOfNow, cardDeadline } from "@agenteschat/client/lib/approval-card";
+import { artifactRefs, talkFileOf } from "@agenteschat/client/lib/artifacts";
+import { canTalk, planKeepsOut, unavailableNotice } from "@agenteschat/client/lib/audience";
+import { callRecapOf, callRecordingOf } from "@agenteschat/client/lib/call-card";
 import { accessInput, accessOf, accessValid, type ChannelAccess } from "@agenteschat/client/lib/channel-access";
 import { channelRefsOf } from "@agenteschat/client/lib/channel-refs";
 import {
@@ -97,35 +128,49 @@ import {
   screenAboveEnd,
   usageLine,
 } from "@agenteschat/client/lib/chat";
-import { firstUnreadId, opensAtLastRead, unreadThreadRootId } from "@agenteschat/client/lib/chat-look";
-import { choiceReplyLine } from "@agenteschat/client/lib/choices";
+import { dockRequestsOf, firstUnreadId, opensAtLastRead, unreadThreadRootId } from "@agenteschat/client/lib/chat-look";
+import { choiceReplyLine, choiceReplyRows } from "@agenteschat/client/lib/choices";
 import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
-import { consultsForLine } from "@agenteschat/client/lib/consult-group";
+import { type ConsultPairItem, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
-import { deviceWaitOf } from "@agenteschat/client/lib/devices";
+import { useConversationWaits } from "@agenteschat/client/lib/conversation-waits";
+import { deviceWaitOf, spilledText } from "@agenteschat/client/lib/devices";
 import { clearDraft, peekDraft } from "@agenteschat/client/lib/drafts";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import {
   errorCode,
   errorText,
+  filesTextOnlyOf,
   restrictionLine,
   runErrorText,
+  runErrorWords,
   runFailureLine,
   sendFailureText,
   sendNeedsEdit,
 } from "@agenteschat/client/lib/errors";
 import { everyoneWord, isEveryoneMention, mentionsReader, offersEveryone } from "@agenteschat/client/lib/everyone";
-import { fileIcon, fitsUpload, formatBytes, MAX_UPLOAD_MB, previewKind } from "@agenteschat/client/lib/files";
+import { contactOfferFor, feedbackOfferFor } from "@agenteschat/client/lib/feedback-offer";
 import { dayLabel, formatFullDate, formatTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { issueTakenOf, issueWorkOf, taskConversationOf } from "@agenteschat/client/lib/issues";
-import { workAnchorBody, workContinuable, workIsOver } from "@agenteschat/client/lib/long-work";
-import { supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
-import { hasWideBlock, plainLine } from "@agenteschat/client/lib/markdown";
-import { isMediaAfterReply, isMediaAlone, messageMediaOf, quoteText, textOrMedia } from "@agenteschat/client/lib/media";
+import {
+  handedReportsShown,
+  inWorkThread,
+  questionWorkTitle,
+  replyToWorkHere,
+  visibleRequestIds,
+  withoutMovedRequests,
+  workAnchorBody,
+  workContinuable,
+  workFailuresShown,
+  workIsOver,
+} from "@agenteschat/client/lib/long-work";
+import { messageToolOff, supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
+import { hasWideBlock } from "@agenteschat/client/lib/markdown";
+import { isMediaAfterReply, isMediaAlone, messageMediaOf, quoteText } from "@agenteschat/client/lib/media";
 import { serverBody } from "@agenteschat/client/lib/message-body";
-import { joinDrafts, tooLongToSend } from "@agenteschat/client/lib/message-length";
+import { answerIds, joinDrafts, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import {
   isOpenMission,
   missionCommandOf,
@@ -139,30 +184,54 @@ import {
   taskNoticeOf,
 } from "@agenteschat/client/lib/missions";
 import { noAiCardOf } from "@agenteschat/client/lib/no-ai";
-import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@agenteschat/client/lib/notices";
+import {
+  isSystemLine,
+  isTalkerReply,
+  noticeOf,
+  routineReportText,
+  talkerWaited,
+} from "@agenteschat/client/lib/notices";
 import { brainUnavailableOf, isOfflineNotice } from "@agenteschat/client/lib/outages";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
-import { reachHandoffs } from "@agenteschat/client/lib/reach";
-import { localMeta, replyOf } from "@agenteschat/client/lib/reply";
-import { isReminderMessage, reminderBody, routineReplyOf } from "@agenteschat/client/lib/routines";
-import { picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
+import { modelStandInText } from "@agenteschat/client/lib/plan-usage";
+import { draftQuotes, forgetQuotes, insertQuote, MAX_QUOTES, rememberQuote } from "@agenteschat/client/lib/quotes";
+import { reachOf } from "@agenteschat/client/lib/reach";
+import { localMeta, outsideQuotesOf, replyOf } from "@agenteschat/client/lib/reply";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import {
+  isReminderMessage,
+  leadingMention,
+  reminderBody,
+  reminderOf,
+  reminderWords,
+  routineReplyOf,
+} from "@agenteschat/client/lib/routines";
+import { leadTakesRoom, picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
+import { ConversationSeat } from "@agenteschat/client/lib/seat-context";
 import { seenMessageId } from "@agenteschat/client/lib/seen";
+import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
+import { type TalkNotice, talkFolds, talkSides } from "@agenteschat/client/lib/talk-line";
 import { hiddenCount, tasksOf, todayStart } from "@agenteschat/client/lib/task-manager";
-import { contextMarks, hiddenByThreads, rangeCandidates, threadStartOf } from "@agenteschat/client/lib/threads";
+import { closedByItself, hiddenByThreads, rangeCandidates, threadStartOf } from "@agenteschat/client/lib/threads";
 import { buildTimeline, lastPostedId, mergeTimeline, type TimelineItem } from "@agenteschat/client/lib/timeline";
 import { usageWaitOf } from "@agenteschat/client/lib/usage-pause";
-import { appVia } from "@agenteschat/client/lib/via";
-import { voiceOf } from "@agenteschat/client/lib/voice";
-import { waitingAway, waitingNotification } from "@agenteschat/client/lib/waiting";
-import { barStep, makingImage, showsActivity, splitCanceled } from "@agenteschat/client/lib/work";
+import { appAuthor, appVia, askedBy, surfaceVia } from "@agenteschat/client/lib/via";
+import { listedText, micShown, voiceOf } from "@agenteschat/client/lib/voice";
+import { type ConversationWait, waitingOpen } from "@agenteschat/client/lib/waiting";
+import { barApp, barStep, makingImage, splitCanceled, type ToolLine } from "@agenteschat/client/lib/work";
+import { CodeConversation, useShowsWork } from "@agenteschat/client/lib/work-context";
+import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   AffixInput,
+  AppMark,
   Avatar,
+  AvatarStack,
   Button,
+  CloseButton,
   Composer,
   type ComposerCommand,
-  ComposerFile,
   type ComposerFormatLabels,
+  type ComposerProps,
   type ComposerVoice,
   cx,
   DayDivider,
@@ -175,22 +244,29 @@ import {
   Field,
   FORMAT_KINDS,
   type FormatKind,
+  focusAtEnd,
   Icon,
-  type IconName,
   Input,
   isIdHandle,
-  Kbd,
   Locked,
   Mention,
-  Menu,
+  MenuCheckboxItem,
   MenuItem,
   MenuRadioGroup,
   MenuSeparator,
   Message,
+  MessageBubbleEnd,
   MessageLookContext,
   MessageText,
+  MoreMenu,
+  mayTakeFocus,
+  OPEN_LAYER,
   PixelSpinner,
+  pastedFiles,
   SavedNote,
+  Segmented,
+  SettingRow,
+  SettingRows,
   Skeleton,
   SkeletonConversationRows,
   SkeletonGroup,
@@ -207,6 +283,8 @@ import {
   memo,
   type ReactElement,
   type ReactNode,
+  Suspense,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -218,16 +296,30 @@ import {
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { anchorShift, anchorsScroll, type RowResize } from "@/chat/anchor";
+import { useInCall } from "@/calls/CallProvider";
+import { ConversationCall } from "@/calls/ConversationCall";
+import { RecapCard } from "@/calls/RecapCard";
+import { RecordingCard } from "@/calls/RecordingCard";
+import {
+  anchorOnScreen,
+  anchorShift,
+  anchorsScroll,
+  centerChatItem,
+  listMover,
+  markDrawn,
+  markNewest,
+  type RowResize,
+  topInList,
+} from "@/chat/anchor";
 import { tokenizeBody } from "@/chat/body";
 import { ChatMedia } from "@/chat/ChatMedia";
-import { ChatVoice } from "@/chat/ChatVoice";
+import { ChatVoice, voicePlays } from "@/chat/ChatVoice";
 import { ClippedBody } from "@/chat/ClippedBody";
+import { LinkPreviews } from "@/chat/LinkPreviews";
 import { LongDraftNotice } from "@/chat/LongDraftNotice";
-import { useConversationLook } from "@/chat/look";
+import { useConversationLook, useConversationWallpaper } from "@/chat/look";
 import { MessageBody } from "@/chat/MessageBody";
-import { useBrowserOffline } from "@/chat/offline";
-import { readingLanding } from "@/chat/reading";
+import { firstTimelineRow, READING_TOP_PAD, readingLanding } from "@/chat/reading";
 import {
   blockRowByRun,
   nextSlots,
@@ -239,41 +331,51 @@ import {
 } from "@/chat/run-slots";
 import { dividerIsFar, earlierKey, firstNewKey, landedKey, pillParts, unseenOf } from "@/chat/unseen";
 import { ActionCard } from "@/components/ActionCard";
+import { AskAdminButton } from "@/components/AdminAsk";
 import { AgentActionReceipts } from "@/components/AgentActions";
 import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { AgentPanel } from "@/components/AgentPanel";
 import { ApprovalAsk, ApprovalGroupAsk } from "@/components/ApprovalAsk";
 import { AgentPanelContext, AgentPanelShownContext, useOpenAgentPanel } from "@/components/agent-panel-context";
 import { AgentSidebar } from "@/components/agents/AgentSidebar";
-import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
-import { ImageSet } from "@/components/artifacts/ArtifactViewer";
-import { objectUrls } from "@/components/artifacts/FileView";
+import { ModelStandInLine } from "@/components/ai/ModelPicker";
+import { hasMediaCaption } from "@/components/artifacts/album";
 import { ImageMaking } from "@/components/artifacts/ImageMaking";
-import { MessageWorkLine } from "@/components/BackgroundWork";
-import { HeldBrowserCard, RunBrowserCard, useHeldTakeover } from "@/components/browser/BrowserCard";
+import { MessageFileCards } from "@/components/artifacts/MessageFileCards";
+import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
+import { HandedWorkLines, MessageWorkLine, RoutineRunLines } from "@/components/BackgroundWork";
+import { usePlanToast } from "@/components/BillingLinkButton";
+import { HeldBrowserCard, RunBrowserCard, useHeldCaptcha, useHeldTakeover } from "@/components/browser/BrowserCard";
 import { BrowserHandoffCard } from "@/components/browser/BrowserHandoffCard";
 import { BrowserTrailCard } from "@/components/browser/BrowserTrailCard";
 import { requestBrowserCard } from "@/components/browser/open";
-import { CategorySelect } from "@/components/ChannelCategoryDialogs";
+import { ScreenPanelContext } from "@/components/browser/screen-panel";
 import { ChannelHeader } from "@/components/ChannelHeader";
 import { ChannelPermissions } from "@/components/ChannelPermissions";
 import { ChannelPinnedBar } from "@/components/ChannelPins";
 import { InlineProposal, MemoryChangeCard, QuestionCard, SecretCard } from "@/components/ChatCards";
 import {
-  AppViaTag,
+  AppAuthorTags,
+  AppViaMark,
+  AskedByTag,
   NoticeLine,
+  ReminderVia,
   RoutineReport,
-  RoutineTag,
+  RoutineVia,
   SpeedFallbackLine,
+  SpilledLine,
   StopPill,
   StopsProvider,
+  SurfaceViaMark,
+  SystemLine,
   stopsOf,
   UnshownLine,
   useStopMovedOn,
   useStopNotice,
 } from "@/components/ChatNotices";
+import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { QueueWaitTurns, useAgentsMachineId } from "@/components/ComputerQueue";
-import { ConsultationPanel } from "@/components/ConsultationPanel";
+import { ConsultationDialog } from "@/components/ConsultationDialog";
 import {
   ConsultAnswerLine,
   type ConsultGroups,
@@ -281,24 +383,44 @@ import {
   ConsultHelpingTag,
   ConsultPairRow,
   useConsultGroups,
+  useEarlierTalks,
+  useHandedWorks,
   useReplyConsults,
 } from "@/components/ConsultGroup";
 import { CorrectionAsk } from "@/components/CorrectionAsk";
 import { type ChannelActions, ChannelActionsContext, useChannelActions } from "@/components/channel-actions";
+import { CodeSessionLinkCard } from "@/components/code/CodeSessionLinkCard";
+import { CodeSuggestionCard } from "@/components/code/CodeSuggestionCard";
+import { CodingDetailsButton } from "@/components/code/CodingSideSection";
+import { CodingTaskCard } from "@/components/code/CodingTaskCard";
+import { CodingNextAction, CodingOrigin, CodingSessionIdentity } from "@/components/code/CodingThread";
+import {
+  isPhoneCapture,
+  PhoneMediaLine,
+  RunPhoneLine,
+  SavedPhoneLines,
+  showsPhoneLine,
+} from "@/components/code/PhoneScreenLine";
 import { DatePill, type DatePillHandle } from "@/components/DatePill";
 import { DeleteChannelDialog } from "@/components/DeleteChannelDialog";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { DeviceWaitCard } from "@/components/devices/DeviceWaitCard";
+import { WaitToolOffAction } from "@/components/devices/ToolOneClick";
 import { useArchiveChannelWithUndo } from "@/components/entity-menus";
-import { FeedbackOfferRow } from "@/components/FeedbackOffer";
+import { ContactOfferRow, FeedbackOfferRow } from "@/components/FeedbackOffer";
+import { GroupCover, groupWho } from "@/components/GroupCover";
 import { InPlaceProvider } from "@/components/InPlace";
-import { HandedTaskChips, IssueTakenLine, IssueWorkCard } from "@/components/IssueWork";
+import { HandedTaskChips, IssueTakenLine, IssueWorkCard, ViewChips } from "@/components/IssueWork";
 import { ArrivalCard, useArrival } from "@/components/invite/Arrival";
 import { InviteOfferRow, useInviteDialog, useInviteOffer } from "@/components/invite/InviteDialog";
 import { useLeaveChannelWithUndo } from "@/components/LeaveChannelDialog";
-import { useUploadFailed } from "@/components/Limits";
-import { LiveCodeToggle, type SteerNote } from "@/components/LiveCode";
+import { CodePanel, lastCodeCall } from "@/components/LiveCode";
 import { ErrorState, LoadingConversation } from "@/components/Loading";
+import { LivePresenceScope } from "@/components/live/LiveCover";
+import { ResolveButton, ResolvedLine } from "@/components/live/media/ResolveBits";
+import { FilePanelContext } from "@/components/live/open";
+import { LiveQuoteBar, LiveRefLine } from "@/components/live/TalkBits";
+import { useFileTalk } from "@/components/live/talk";
 import { AwayPill, WaitingCard } from "@/components/MachineOutages";
 import { useMediaTabs } from "@/components/MediaPicker";
 import { MemberPickerRows, memberOf, type PickKey, useMemberRows } from "@/components/MemberPicker";
@@ -326,34 +448,47 @@ import {
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
-import { CHANNEL_NAME, ChannelAccessChoice, toChannelName } from "@/components/NewChannelDialog";
+import { ChannelAccessChoice, channelNameError, toChannelName, toGroupName } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
-import { useNotificationOpener } from "@/components/NotificationOpen";
-import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
+import { NoInternetFoot } from "@/components/NoInternet";
+import { JUMP_TO_MESSAGE, useNotificationOpener } from "@/components/NotificationOpen";
+import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { AuthorStatus } from "@/components/Presence";
 import { ProfileTrigger } from "@/components/ProfileCard";
+import { QuoteSelection } from "@/components/QuoteSelection";
 import { ReachLines } from "@/components/ReachLines";
-import { MessageReactions, useEmojiLabels } from "@/components/Reactions";
+import { ConversationEmojiLabels, MessageReactions, useEmojiLabels, useMessageReactions } from "@/components/Reactions";
+import { ReportProblem } from "@/components/ReportProblem";
 import {
   type AskRegistry,
   AskRegistryProvider,
+  askOf,
   createAskRegistry,
   type PendingAsk,
+  RequestAloneContext,
   sameAsk,
   showRequest,
   useExpired,
+  usePendingAsks,
   WaitMark,
 } from "@/components/RequestCard";
+import { createRequestDock, type RequestDock, RequestDockHost, RequestDockProvider } from "@/components/RequestDock";
+import { ReturnLine } from "@/components/ReturnLine";
+import { SecretItemsCard } from "@/components/SecretItemsCard";
+import { SectorSelect } from "@/components/SectorSelect";
+import { SideSheet } from "@/components/SideColumn";
 import { SidePanel } from "@/components/SidePanel";
-import { ActivitySky, ChannelWelcome, colorOf } from "@/components/Sky";
+import { ChannelWelcome, colorOf } from "@/components/Sky";
 import { isStoppable, StopButton, useContinueRun, useStopRun, useWasContinued } from "@/components/StopRun";
 import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
+import { TalkAskLines, TalkComposerHint, useLockedMentions } from "@/components/TalkAsks";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
+import { TeamStalledBanner } from "@/components/TeamStalled";
 import { ToLatest } from "@/components/ToLatest";
-import { LiveTools, SavedTools } from "@/components/ToolCalls";
+import { LiveSubagents, LiveTools, SavedTools, useCallLogo } from "@/components/ToolCalls";
 import { AgentTasksPanel } from "@/components/tasks/AgentTasksPanel";
 import { AgentTasksContext } from "@/components/tasks/agent-tasks-context";
 import { RangeBar, RangeRows, useRangeAdjust } from "@/components/threads/RangeSelect";
@@ -362,44 +497,88 @@ import {
   ChannelThreadsContext,
   type ChannelThreadsView,
   ClosedThreadLine,
+  OpenThreadContext,
+  ThreadReplyingLine,
   ThreadReplyLine,
   ThreadStartLine,
+  useChannelThread,
   useChannelThreadsView,
 } from "@/components/threads/ThreadLines";
+import type { ThreadSession } from "@/components/threads/ThreadView";
 import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
+import { useVoiceSetup } from "@/components/VoiceSetupDialog";
+import { ApprovalSource, WaitingLine } from "@/components/WaitingLine";
 import { PushAskContext, PushAskInline, usePushAsk } from "@/components/WebPush";
-import { useWikiLinkRenderer } from "@/components/WikiLinks";
-import { BarAlsoTyping, BarPhrase, BarStep, ConsultClock, WorkingStack } from "@/components/WorkingLine";
+import { renderWikiLink } from "@/components/WikiLinks";
+import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
+import { ReplyWidgets } from "@/components/widgets/ReplyWidgets";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
-import { useComposerDraft } from "@/hooks/useComposerDraft";
+import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
+import { MAX_ATTACHMENTS, type PendingFile, useComposerFiles } from "@/hooks/useComposerFiles";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
 import { useMentionSearch } from "@/hooks/useMentionSearch";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { useAgentLines } from "@/hooks/usePresence";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
-import { useHeaderSearch } from "@/hooks/useWorkspaceSearch";
+import { useSearchCarry } from "@/hooks/useWorkspaceSearch";
 import { TYPED_VALUES } from "@/i18n";
+import { queryVisible } from "@/lib/activity-dom";
 import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
-import { selectingIn } from "@/lib/context-menu";
-import { desktopPlatform, useDocumentTitle } from "@/lib/desktop";
+import { inTextField, selectingIn } from "@/lib/context-menu";
+import { desktopPlatform, thisMac } from "@/lib/desktop";
+import { reportError } from "@/lib/error-reports";
 import { holdOnScreen } from "@/lib/island";
-import { typingInField } from "@/lib/keys";
+import { composes, typingInField } from "@/lib/keys";
+import { lazyDialog } from "@/lib/lazy-dialog";
 import { lookOf } from "@/lib/look";
-import { threadSearch, useThreadPanel } from "@/lib/open-param";
-import { reportPainted } from "@/lib/perf";
-import { useToast } from "@/lib/toast";
 import {
-  reconcileChannelRuns,
+  type AgentPanelPlace,
+  agentPanelSearch,
+  filePanelSearch,
+  threadSearch,
+  useAgentPanel,
+  useFilePanel,
+  useThreadPanel,
+} from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
+import { reportPainted } from "@/lib/perf";
+import { hydrateSavedChat } from "@/lib/snapshot-store";
+import { useToast } from "@/lib/toast";
+import { useValueStore, type ValueStore } from "@/lib/value-store";
+import {
   useChannelRealtime,
-  useConnectionStatus,
   useDismissRun,
+  useIntentSender,
   useLive,
   useLiveStore,
+  useOpenedConversation,
   useStreams,
   useTypingSender,
 } from "@/realtime/context";
 import { ThreadPage } from "./ThreadPage";
+
+/** A live file beside the conversation: its editors come when one first opens (or in the background before). */
+const FilePanel = lazyDialog(() => import("@/components/live/FilePanel").then((m) => m.FilePanel));
+
+/** A conversation's threads, and where a live file clicked in it opens (`FilePanelContext`). */
+function ThreadsAndFiles({
+  threads,
+  openFile,
+  children,
+}: {
+  threads: ValueStore<ChannelThreadsView | null>;
+  openFile: ((fileId: string, version?: number) => void) | null;
+  children: ReactNode;
+}) {
+  return (
+    <ChannelThreadsContext.Provider value={threads}>
+      <FilePanelContext.Provider value={openFile}>{children}</FilePanelContext.Provider>
+    </ChannelThreadsContext.Provider>
+  );
+}
 
 /** One clock for every "· 12 s" on screen: the block and the card above the box never differ by a second. */
 const secondClock = (() => {
@@ -444,8 +623,17 @@ export interface DmSideControl {
 
 /** Header and empty state of a channel, or of a DM (same layout). */
 export interface ChannelChrome {
+  /** A panel can reveal the original chat without opening a second copy of it. */
+  onSeeInChannel?: (messageId: string, channelId: string) => boolean;
   /** A page's own header; a function gets the header search's way into its results and the sidebar (a DM's). */
-  header?: ReactNode | ((h: { onSearch: () => void; side: DmSideControl | null }) => ReactNode);
+  header?:
+    | ReactNode
+    | ((h: {
+        onSearch: () => void;
+        side: DmSideControl | null;
+        searching: boolean;
+        session?: ThreadSession | undefined;
+      }) => ReactNode);
   emptyText?: string;
   /** Composer label/placeholder target, e.g. "Ada" instead of "#eng". */
   composerTarget?: string;
@@ -464,16 +652,20 @@ export interface ChannelChrome {
   /** Above the messages (a thread's origin and context block). */
   top?: ReactNode;
   /**
-   * Always at the conversation's top, in place of its empty state and of the no-AI banner (the right hand's greeting
-   * and first cards, ADR 0137, which say it themselves).
+   * At the conversation's top, above its first message once that is loaded, in place of its empty state and of the
+   * no-AI banner (the right hand's greeting and first cards, ADR 0137, which say it themselves).
    */
   intro?: ReactNode;
+  /** What the intro draws from (or who it is) is still loading: the conversation waits as its skeleton, then shows whole. */
+  introPending?: boolean;
   /** The composer's label and placeholder ("Responder na thread"). */
   composerLabel?: string;
   /** In place of the composer (an archived thread's read-only note). */
   composerReplacement?: ReactNode;
   /** Under the composer (a mission someone only reads: "para pedir algo, peça para participar"). */
   composerNote?: ReactNode;
+  /** Behind the composer and what sits on it, from the conversation's floor (a code session's light sky). */
+  composerSky?: ReactNode;
   /** A thread in the panel beside its channel: a section, not the page's main. */
   panel?: boolean;
   /** A thread view where a person's reply makes it a "Responder" thread (`openThread` on the post). */
@@ -483,13 +675,17 @@ export interface ChannelChrome {
    * it when mentioned), and the root, which stands for the task, isn't drawn.
    */
   task?: boolean;
+  /**
+   * Mounted but not on screen (a code session's other conversation, behind its tab, ADR 0215 §16): it marks nothing
+   * read and still lets its notices show on the island.
+   */
+  away?: boolean;
 }
 
 const sameRuns = (a: LiveRun[], b: LiveRun[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 
-/** Going to a message: how many older pages to look through (the server's largest), and how long it stays lit. */
-const FOCUS_MAX_PAGES = 25;
+/** Going to a message: the page read around it (the server's largest), and how long it stays lit. */
 const FOCUS_PAGE = 200;
 const HIGHLIGHT_MS = 2400;
 /** A scroll within this long after a wheel/touch/key/pointer counts as the person's. */
@@ -501,36 +697,79 @@ const GESTURE_MS = 1500;
 const IDLE_CATCH_UP_MS = 20_000;
 /** Older messages per scroll-up page. */
 const OLDER_PAGE = 50;
-/** Older pages a channel already loaded, and whether there are no more. */
-type OlderPages = { pages: MessageType[]; done: boolean };
-/** Same limit as the server (`MAX_MESSAGE_ATTACHMENTS`). */
-const MAX_ATTACHMENTS = 10;
-
-/** A file picked for the next message: uploading, uploaded (with its Drive ref) or failed. */
-interface PendingFile {
-  key: string;
-  name: string;
-  icon: IconName;
-  size: number;
-  /** An image's local thumbnail (an object URL, revoked when the file leaves the composer). */
-  preview?: string;
-  status: "uploading" | "done" | "failed";
-  ref?: ArtifactRef;
-}
-
+/** Rows drawn above the ones on screen each time the person nears them (`revealAbove`). */
+const REVEAL_ROWS = 25;
+/** Messages a conversation pinned to its end keeps (`trimNow`): older ones come back as pages on scrolling up. */
+export const MESSAGES_KEPT = 300;
+/** Trimmed once this many more came, not at each one: every trim draws the conversation again. */
+const TRIM_SLACK = 50;
+/** Pinned this long, it lets go of what is far above. Returns how to call the wait off; a test ends it by hand. */
+export const trimming = {
+  wait(run: () => void): () => void {
+    const timer = setTimeout(run, 10_000);
+    return () => clearTimeout(timer);
+  },
+};
+/** Older pages a channel already loaded, whether there are no more, and the message they lead into (`joins`). */
+type OlderPages = { pages: MessageType[]; done: boolean; joins?: string };
 /** Scrolls to a message on screen and gives it the soft highlight; false when it isn't there. */
 function highlightMessage(scroller: HTMLElement | null, messageId: string) {
   const el = scroller?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
-  if (!el) return false;
-  el.scrollIntoView?.({ block: "center" });
-  // Rows off screen are laid out at an estimated height until drawn (`content-visibility`): once the
-  // ones around it are drawn, center it again. They are drawn by the next frame's rendering, which runs
-  // after its animation callbacks, so the second centering waits for a task after that frame.
-  requestAnimationFrame(() => setTimeout(() => el.scrollIntoView?.({ block: "center" }), 0));
-  // A soft plate that fades (CSS; static with reduced motion).
-  el.classList.add("ac-msg--focus");
-  setTimeout(() => el.classList.remove("ac-msg--focus"), HIGHLIGHT_MS);
+  if (!scroller || !el) return false;
+  centerChatItem(scroller, el);
+  // A soft plate that fades (CSS; static with reduced motion), one at a time: a thread's root the conversation opened
+  // at loses it when the thread sends the person on to a message of the conversation.
+  // The unread divider can regroup a row after it lands. React replaces its class list then, so the
+  // temporary highlight lives on a separate attribute, independent of the layout.
+  for (const lit of scroller?.querySelectorAll("[data-message-focus]") ?? []) lit.removeAttribute("data-message-focus");
+  el.setAttribute("data-message-focus", "");
+  // Its time counts from the first frame that draws it, where its fade starts: counted from here, it also took what runs
+  // before that frame (a page of rows just landed), and a tab in the background lost it before it was ever seen.
+  requestAnimationFrame(() => setTimeout(() => el.removeAttribute("data-message-focus"), HIGHLIGHT_MS));
   return true;
+}
+
+/**
+ * The composer with its text (`DraftStore`): a key typed draws this box and what depends on the text (the hint to
+ * finish a handed task, the too-long notice, the send button's hold), never the conversation around it.
+ */
+function DraftComposer({
+  draft,
+  handed,
+  uploading,
+  finishingHint,
+  longNotice,
+  onTyped,
+  header,
+  ...props
+}: Omit<ComposerProps, "value" | "onChange" | "sendBlocked" | "notice"> & {
+  draft: DraftStore;
+  /** Text handed here to finish ("…para este cliente:"): `finishingHint` shows until the first key. */
+  handed: string | undefined;
+  uploading: boolean;
+  finishingHint: ReactNode;
+  longNotice: (text: string) => ReactNode;
+  onTyped: (text: string) => void;
+}) {
+  const text = useDraftText(draft);
+  const finishing = handed !== undefined && /:\s*$/.test(handed) && text === handed;
+  const tooLong = tooLongToSend(text);
+  const locked = useLockedMentions(text);
+  return (
+    <Composer
+      {...props}
+      header={
+        header || (finishing ? finishingHint : locked.length > 0 ? <TalkComposerHint agents={locked} /> : undefined)
+      }
+      value={text}
+      onChange={(v) => {
+        draft.set(v);
+        onTyped(v);
+      }}
+      sendBlocked={uploading || tooLong}
+      notice={tooLong ? longNotice(text) : undefined}
+    />
+  );
 }
 
 /** "Respondendo a Ana" on top of the composer; its × or Esc drops it. Marked so Esc goes here before the panel. */
@@ -562,6 +801,29 @@ function QuotedMessage({ reply }: { reply: ReplyRef }) {
   // A quoted GIF or sticker has no words: its word stands for it (ADR 0091).
   const excerpt = quoteText(t, reply);
   if (reply.deleted) return <span className="msg-quote msg-quote--gone">{t("channel.quoteGone")}</span>;
+  // Someone else's post from an outside surface (`outsideQuotesOf`): no message of ours, but the post and its author's
+  // profile on the surface when the service gave the post's address.
+  if (!reply.messageId) {
+    const away = { target: "_blank", rel: "noopener noreferrer" } as const;
+    return (
+      <span className="msg-quote msg-quote--outside">
+        {reply.authorUrl ? (
+          <a className="msg-quote__who" href={reply.authorUrl} {...away}>
+            @{name}
+          </a>
+        ) : (
+          <span className="msg-quote__who">@{name}</span>
+        )}
+        {reply.url ? (
+          <a className="msg-quote__excerpt" href={reply.url} {...away}>
+            {excerpt}
+          </a>
+        ) : (
+          <span className="msg-quote__excerpt">{excerpt}</span>
+        )}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
@@ -573,7 +835,7 @@ function QuotedMessage({ reply }: { reply: ReplyRef }) {
         else actions?.jumpTo?.(reply.messageId);
       }}
     >
-      {reply.author.id ? (
+      {reply.author.id && reply.author.type !== "app" ? (
         <ActorAvatar actor={{ type: reply.author.type, id: reply.author.id }} name={name} size="xs" />
       ) : null}
       <span className="msg-quote__who" aria-hidden="true">
@@ -614,13 +876,16 @@ export function ChannelPage({
   // A DM's link (a message link copied there) names its channel: the DM's own page opens it, at the message.
   const dms = useDms(org.id);
   const dm = channel ? undefined : dms.data?.find((d) => d.channelId === channelId);
-  // "#loja · Acme": the window's name in the app (Window menu, Mission Control), the tab's in a browser.
-  useDocumentTitle(channel && !fallback && !thread ? `#${channel.name} · ${org.name}` : undefined);
+  // "#loja · Acme": the tab's title, the window's name in the app (Window menu, Mission Control). A personal
+  // workspace's group conversation goes by its name as written (ADR 0159). A DM's and a thread's pages name their own.
+  usePageTitle(channel && !fallback && !thread ? [`${isPersonal(org) ? "" : "#"}${channel.name}`] : null);
 
   if (channels.isPending && !fallback) return <ChannelSkeleton />;
   if (dm) {
     const search = {
       ...threadSearch(router.state.location.search as Record<string, unknown>),
+      ...agentPanelSearch(router.state.location.search as Record<string, unknown>),
+      ...filePanelSearch(router.state.location.search as Record<string, unknown>),
       ...(focusMessageId ? { m: focusMessageId } : {}),
     };
     return dm.with.type === "agent" ? (
@@ -644,7 +909,17 @@ export function ChannelPage({
     return (
       <main className="shell__main">
         <div className="page page--mid">
-          <EmptyState icon="channel">{t("channel.notFound")}</EmptyState>
+          <EmptyState
+            icon="channel"
+            size="page"
+            actions={
+              <Button asChild>
+                <Link to="/">{t("empty.goHome")}</Link>
+              </Button>
+            }
+          >
+            {t("channel.notFound")}
+          </EmptyState>
         </div>
       </main>
     );
@@ -668,8 +943,9 @@ export function ChannelPage({
 
 /**
  * The whole conversation loading (header, messages, composer) with the real layout, so nothing jumps when it
- * arrives: the header's one row (a thread's in the panel), the same message rows the conversation shows while its
- * messages load, and the composer's box at its resting height (its text line and its toolbar, no bar in it).
+ * arrives: the header (a thread's two rows, as a page or in the panel), the same message rows the conversation shows
+ * while its messages load, and the composer's box at its resting height (its text line and its toolbar, no bar in
+ * it).
  */
 export function ChannelSkeleton({
   thread,
@@ -701,29 +977,29 @@ export function ChannelSkeleton({
             {dm === "agent" && <Skeleton shape="block" width={88} height={28} />}
           </header>
         ) : thread ? (
-          // `ThreadHeader`: back to the channel (as a page), who, the title and its line, ⋯ (and, in the panel,
-          // full screen and close).
-          <header className={cx("channel__header thread-head", panel && "thread-head--panel")}>
-            {!panel && (
-              <>
-                <NavToggle />
-                <Skeleton shape="block" width={28} height={28} />
-              </>
-            )}
-            <span className="thread-head__who">
-              <Skeleton shape="circle" width={24} height={24} />
-            </span>
-            <div className="thread-head__text">
-              <span className="channel__skeleton-title">
-                <Skeleton width={180} height={14} />
+          // `ThreadHeader`'s two rows: the bar (back to the channel as a page, who, where, ⋯ and, in the panel, full
+          // screen and close), then the title.
+          <header className={cx("channel__header thread-head thread-head--rows", panel && "thread-head--panel")}>
+            <div className="thread-head__bar">
+              {!panel && (
+                <>
+                  <NavToggle />
+                  <Skeleton shape="block" width={28} height={28} />
+                </>
+              )}
+              <span className="thread-head__who">
+                <Skeleton shape="square" width={24} height={24} />
               </span>
-              <span className="channel__skeleton-meta">
-                <Skeleton width={140} height={10} />
+              <span className="thread-head__place">
+                <Skeleton width={72} height={10} />
               </span>
+              {(panel ? [0, 1, 2] : [0]).map((i) => (
+                <Skeleton key={i} shape="block" width={28} height={28} />
+              ))}
             </div>
-            {(panel ? [0, 1, 2] : [0]).map((i) => (
-              <Skeleton key={i} shape="block" width={28} height={28} />
-            ))}
+            <span className="channel__skeleton-title thread-head__skeleton-title">
+              <Skeleton width={220} height={12} />
+            </span>
           </header>
         ) : (
           // `ChannelHeader`'s rows: the # and the name on its line, the glyphs after them.
@@ -782,9 +1058,12 @@ function ChannelView({
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const rightHandLook = useRightHandLook();
+  const rightHandId = useMemo(() => dir.agents.find(isRightHand)?.id, [dir.agents]);
   const isMember = channel.isMember;
   // An administrator reads every channel without joining it (ADR 0151): only what needs being in it waits for Entrar.
   const readable = isMember || (!chrome && can(org, "administrator"));
+  // Hydrate tier-2 per-chat snapshot synchronously (<1ms from Rust RAM / IndexedDB mirror) before query hooks mount.
+  if (readable) hydrateSavedChat(org.id, channel.id);
   const members = useChannelMembers(org.id, channel.id, readable);
   const channelMessages = useMessages(org.id, channel.id, readable);
   // A DM with a person: their face on my latest message once they read it (live: `channel.read`).
@@ -796,11 +1075,24 @@ function ChannelView({
   // Thread view: the thread's root and replies (the channel's page still holds my unsent replies).
   const threadMessages = useThreadMessages(org.id, thread && readable ? channel.id : undefined, thread?.id ?? "");
   const messages = thread ? threadMessages : channelMessages;
+  // A coding task enriches its own thread in the normal panel. A task posted as a reply
+  // in an existing discussion must leave that discussion's header and root alone.
+  const session = useMemo(
+    () =>
+      thread && chrome?.openThread && readable ? codingRoot(threadMessages.data ?? [], channel.id, thread.id) : null,
+    [thread, chrome?.openThread, readable, threadMessages.data, channel.id],
+  );
   // Our notifications ask, under the message it follows in the channel's own list (never a thread's, never read only).
   const topLevel = useMemo(() => channelMessages.data?.filter((m) => !m.threadId), [channelMessages.data]);
   const pushAsk = usePushAsk(thread || !isMember ? undefined : topLevel);
   // Read from the server (a thread's root the channel held stands in until then: its replies are still unknown).
   const serverRead = messages.isSuccess && !messages.isPlaceholderData;
+  // A thread whose replies are still loading: only their skeleton shows, never the root the channel holds above it,
+  // which the replies would push out of view. It opens on them, at its end, in one paint.
+  const repliesPending = Boolean(thread && messages.isPlaceholderData && thread.replyCount > 0);
+  // An agent's DM whose setup checklist still reads its data, or whose first page is still loading: the intro shows with
+  // the messages, never alone over their skeleton (the rows would then land under it and push it out of view).
+  const introPending = Boolean(!thread && (chrome?.introPending || (chrome?.intro && messages.isLoading)));
   // The channel's threads: closed lines, context marks, markers (not in a thread view or while adjusting).
   const listsThreads = readable && !thread;
   const openThreads = useChannelThreads(org.id, channel.id, "all", listsThreads);
@@ -825,17 +1117,21 @@ function ChannelView({
   const arrival = useArrival(channel);
   const arriving = arrival.show && !thread;
   const sendTyping = useTypingSender(channel.id, thread?.id);
+  useOpenedConversation(channel.id, thread?.id);
+  const sendIntent = useIntentSender(channel.id, thread?.id);
   // ⌘K "Pedir a um agente" leaves the text for this DM's composer.
   const draftKey = chrome?.dmAgentId ? `agent:${chrome.dmAgentId}` : null;
-  // What I typed and didn't send stays in this browser: switching conversations or reloading keeps it.
-  const [draft, setDraft] = useComposerDraft(
+  // What I typed and didn't send stays in this browser: switching conversations or reloading keeps it. Only the box
+  // reads it as it changes (`DraftComposer`): a key typed never draws this view.
+  const draft = useComposerDraft(
     me.user.id,
     draftKeyOf(channel.id, thread?.id),
     draftKey ? peekDraft(draftKey) : undefined,
   );
+  const setDraft = draft.set;
+  const quoteKey = draftKeyOf(channel.id, thread?.id);
   // A first task handed with a blank at its end ("…para este cliente:"): a hint to finish it, gone at the first key.
-  const [handed] = useState(() => (draftKey ? peekDraft(draftKey) : undefined));
-  const finishing = handed !== undefined && /:\s*$/.test(handed) && draft === handed;
+  const [handed, setHanded] = useState(() => (draftKey ? peekDraft(draftKey) : undefined));
   // Stopping is immediate, nothing asked (what it did stays, "Continuar" picks it up): the composer's
   // button when the box is empty, or Esc anywhere on the page (composer empty, nothing open).
   const { canStop: mayStop, stop: stopRun } = useStopRun();
@@ -857,26 +1153,28 @@ function ChannelView({
         .filter((r) => isStoppable(r) && !r.stopping && mayStop(r))
         .at(-1)
     : undefined;
-  const draftRef = useRef("");
+  const escStopRef = useRef({ stopTarget, stopRun, panel: Boolean(chrome?.panel) });
+  escStopRef.current = { stopTarget, stopRun, panel: Boolean(chrome?.panel) };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || draftRef.current.trim()) return;
-      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (e.key !== "Escape" || e.defaultPrevented || draft.get().trim()) return;
+      if (document.querySelector(OPEN_LAYER)) return;
       // An Esc in another field (the search, a card's answer) is that field's: the composer stops agents on its own.
       if (typingInField(e.target)) return;
       // An Esc from a panel is that panel's, and one from the conversation beside a thread isn't the thread's.
       const inPanel = e.target instanceof Element && Boolean(e.target.closest(".thread-panel"));
-      if (!stopTarget || inPanel !== Boolean(chrome?.panel)) return;
+      const { stopTarget: target, stopRun: stop, panel: isPanel } = escStopRef.current;
+      if (!target || inPanel !== isPanel) return;
       e.preventDefault();
-      stopRun(stopTarget);
+      stop(target);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [draft]);
   // "Ir para" from another conversation's results: they stay open here.
-  const headerSearch = useHeaderSearch();
+  const carry = useSearchCarry();
   const [carried] = useState(() => {
-    const search = headerSearch?.carry.current;
+    const search = carry?.current;
     return search?.channelId === channel.id && !thread ? search : null;
   });
   // The thread open in the panel beside the channel ("Responder", a thread's line); `reply`: to its composer.
@@ -889,7 +1187,7 @@ function ChannelView({
     if (!quote) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (document.querySelector(OPEN_LAYER)) return;
       // The composer's Esc lets go of the reply first; another field's (the search, a card's answer) is that field's.
       if (typingInField(e.target) && !(e.target as Element).closest('[id^="composer-"]')) return;
       e.preventDefault();
@@ -902,7 +1200,18 @@ function ChannelView({
   const [searchOpen, setSearchOpen] = useState(Boolean(carried));
   // The thread a hit opened: it goes over the results, where any other thread takes their place.
   const hitThread = useRef(carried?.thread);
-  const carry = headerSearch?.carry;
+  // Sync carried search results when a pooled `<Activity>` conversation re-activates (or clear stale ones on return).
+  useEffect(() => {
+    if (thread || !carry) return;
+    const next = carry.current;
+    if (next?.channelId === channel.id) {
+      hitThread.current = next.thread;
+      setSearchOpen(true);
+    } else {
+      hitThread.current = undefined;
+      setSearchOpen(false);
+    }
+  }, [carry, channel.id, thread]);
   useEffect(() => {
     if (!searchOpen || !carry) return;
     return () => {
@@ -910,69 +1219,100 @@ function ChannelView({
     };
   }, [searchOpen, carry, channel.id]);
   // "Ver perfil" (a DM's header, the profile card): the agent's page in the same place, at a tab when a card asks
-  // (its memory, at the item it names); one panel at a time. Its opener again closes it (`close`, counted, so unsaved
-  // edits ask first).
-  const [profile, setProfile] = useState<{ agentId: string; tab?: AgentTab; item?: string; close?: number } | null>(
-    null,
+  // (its memory, at the item it names); one panel at a time. The agent and its tab are the URL's, so Back, Forward and
+  // a reload keep it; the item and the opener asking again to close it (`close`, counted, so unsaved edits ask first)
+  // are this page's.
+  const [agentPlace, setAgentPlace] = useAgentPanel(!chrome?.panel);
+  const [profileAsk, setProfileAsk] = useState<{ agentId: string; item?: string; close?: number } | null>(null);
+  const profile = useMemo<(AgentPanelPlace & { item?: string; close?: number }) | null>(
+    () =>
+      agentPlace && {
+        ...agentPlace,
+        ...(profileAsk?.agentId === agentPlace.agentId ? { item: profileAsk.item, close: profileAsk.close } : {}),
+      },
+    [agentPlace, profileAsk],
   );
+  const profileNow = useRef(profile);
+  profileNow.current = profile;
+  // Closed by the URL (Back, a thread taking its place): a close asked before would close it again on Forward.
+  const profileShown = agentPlace?.agentId;
+  useEffect(() => {
+    if (!profileShown) setProfileAsk(null);
+  }, [profileShown]);
+  const askProfileClose = useCallback(() => {
+    const agentId = profileNow.current?.agentId;
+    if (!agentId) return;
+    setProfileAsk((ask) =>
+      ask?.agentId === agentId ? { ...ask, close: (ask.close ?? 0) + 1 } : { agentId, close: 1 },
+    );
+  }, []);
   // What had the focus when the profile opened: it gets it back when the panel closes.
   const profileOpener = useRef<HTMLElement | null>(null);
   const closeProfile = useCallback(() => {
-    setProfile(null);
+    setAgentPlace(null);
+    setProfileAsk(null);
     const opener = profileOpener.current;
     profileOpener.current = null;
     // After the frame: a closing "Descartar e sair" dialog hands focus back when it unmounts, to a page that's gone.
     requestAnimationFrame(() => {
       if (opener?.isConnected) opener.focus();
     });
-  }, []);
+  }, [setAgentPlace]);
   // The conversation stays in use beside the page: what would take the panel's place asks first over unsaved edits.
   const profileKeeps = useCallback(() => {
-    if (!document.querySelector(".thread-panel [data-dirty]")) return false;
-    setProfile((open) => open && { ...open, close: (open.close ?? 0) + 1 });
+    if (!queryVisible(".thread-panel [data-dirty]")) return false;
+    askProfileClose();
     return true;
-  }, []);
-  // A thread the URL brings back (Back, Forward) takes the panel's place like one opened from here, unless unsaved
-  // edits hold it.
+  }, [askProfileClose]);
+  // A thread the URL brings back (Back, Forward) takes the search's place like one opened from here (the URL holds one
+  // panel: a thread or an agent's page).
   const panelId = panel?.id;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new thread; the rest close around it
   useEffect(() => {
-    if (!panelId || profileKeeps()) return;
-    setProfile(null);
-    setConsultId(null);
-    if (panelId !== hitThread.current) setSearchOpen(false);
+    if (panelId && panelId !== hitThread.current) setSearchOpen(false);
   }, [panelId]);
-  // A question an agent asked another from here, opened from its line in the reply ("Theo ⇄ Iris"): one panel too.
-  const [consultId, setConsultId] = useState<string | null>(null);
+  // A question an agent asked another from here, opened from its line in the reply ("Theo ⇄ Iris"): a dialog over
+  // the conversation, whatever pane is open beside it.
+  const [consult, setConsult] = useState<{ id: string; group?: readonly ConsultPairItem[] } | null>(null);
+  const consultId = consult?.id ?? null;
   // A DM with an agent: its tasks (ADR 0128), from the pill in the header; one panel too, any other one closes it.
   const [tasksOpen, setTasksOpen] = useState(false);
+  // A live file opened from a preview here (a thread's over it too): docked beside the conversation, one panel too.
+  const [filePlace, setFilePlace] = useFilePanel(!thread);
+  const outerFile = useContext(FilePanelContext);
+  const openFilePanel = useCallback(
+    (fileId: string, version?: number) => {
+      if (profileKeeps()) return;
+      setSearchOpen(false);
+      setFilePlace({ fileId, ...(version ? { version } : {}) });
+    },
+    [profileKeeps, setFilePlace],
+  );
+  const closeFilePanel = useCallback(() => setFilePlace(null), [setFilePlace]);
   useEffect(() => {
-    if (panel || profile || consultId || searchOpen) setTasksOpen(false);
-  }, [panel, profile, consultId, searchOpen]);
+    if (panel || profile || searchOpen || filePlace) setTasksOpen(false);
+  }, [panel, profile, searchOpen, filePlace]);
   const toggleTasks = useCallback(() => {
     if (profileKeeps()) return;
     setPanel(null);
-    setProfile(null);
-    setConsultId(null);
+    setAgentPlace(null);
+    setFilePlace(null);
     setSearchOpen(false);
     setTasksOpen((open) => !open);
-  }, [profileKeeps, setPanel]);
+  }, [profileKeeps, setPanel, setAgentPlace, setFilePlace]);
   const outerPanel = useOpenAgentPanel();
   const openAgentPanel = useCallback(
     (agentId: string, tab?: AgentTab, item?: string) => {
       if (profileKeeps()) return;
-      setPanel(null);
       setSearchOpen(false);
-      setConsultId(null);
-      const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setProfile((open) => {
-        if (open?.agentId === agentId && open.tab === tab && open.item === item)
-          return { ...open, close: (open.close ?? 0) + 1 };
-        profileOpener.current = from;
-        return { agentId, tab, item };
-      });
+      const open = profileNow.current;
+      // Its opener again (no tab, or the tab it is on) closes it.
+      if (open?.agentId === agentId && (!tab || tab === (open.tab ?? "overview")) && open.item === item)
+        return askProfileClose();
+      profileOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setProfileAsk({ agentId, item });
+      setAgentPlace({ agentId, tab });
     },
-    [profileKeeps, setPanel],
+    [profileKeeps, askProfileClose, setAgentPlace],
   );
   // A sidebar row's settings button, an agent's picture: its page beside this conversation, or beside its own once it
   // shows.
@@ -992,20 +1332,54 @@ function ChannelView({
   const [ephemeral, setEphemeral] = useState<{ kind: "summary" | "plan"; missionId: string } | null>(null);
   // `/mission` with several agents and none named: "Nova missão" with the goal filled in.
   const [missionDraft, setMissionDraft] = useState<string | null>(null);
-  draftRef.current = draft;
+  // Once per conversation (and whenever a pooled `<Activity>` conversation re-activates, or a newly created agent's
+  // directory entry arrives): apply any pending handed draft (`setDraftFor`) and place the cursor at the end.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only on opening / re-activation; a thread takes focus
   useEffect(() => {
-    if (!draftKey) return;
-    // Text left here is for the person to finish: the caret waits at its end.
     const box = composer.current;
-    if (peekDraft(draftKey) && box) {
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
+    const nextHanded = draftKey ? peekDraft(draftKey) : undefined;
+    if (nextHanded) {
+      // Text handed here is for the person to finish, whatever else holds the focus.
+      setDraft(nextHanded);
+      setHanded(nextHanded);
+      if (box) focusAtEnd(box);
+    } else if (box && !panel && mayTakeFocus()) {
+      focusAtEnd(box);
     }
-    clearDraft(draftKey);
+    if (draftKey) clearDraft(draftKey);
   }, [draftKey]);
+  // A printable key typed on the conversation, outside any field, goes into its box. Space, Enter, the arrows and the
+  // page keys stay the list's, and a key with ⌘, Ctrl or Alt is a shortcut.
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const box = composer.current;
+      if (!box || box.disabled || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || composes(e)) return;
+      if (!/^\S$/u.test(e.key) || typingInField(e.target) || box.closest("[data-voice]")) return;
+      // The innermost conversation the key landed in (a thread's panel sits inside its channel); none: the page's.
+      const at = e.target instanceof Element ? e.target.closest(".shell__main--chat") : null;
+      if (at ? at !== root.current : chrome?.panel || e.target !== document.body) return;
+      // A side panel over it (an agent's page, the search's results, its tasks) is not the conversation.
+      const side = at && (e.target as Element).closest(".thread-panel");
+      if (side && at.contains(side)) return;
+      if (mayTakeFocus()) focusAtEnd(box);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chrome?.panel]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const membersColumn = useMembersColumn();
   const dmSidebar = useDmSidebar();
+  // The conversation's page: the docked right column stands beside it, a sheet of its own on the work's (`SideSheet`).
+  const [page, setPage] = useState<HTMLElement | null>(null);
+  // When the person last opened or closed the column by hand.
+  const columnMoved = useRef(0);
+  const pageRef = useCallback((el: HTMLElement | null) => {
+    root.current = el;
+    // Activity detaches refs while hidden, including the docked portal's. Keep its host so revealing
+    // a conversation restores both sheets in one commit, with the details still scrolled into place.
+    if (el) setPage(el);
+  }, []);
   // Opened from a sidebar row's "Adicionar pessoas ou agentes": straight to adding, and closing that closes it all.
   const [addFirst, setAddFirst] = useState(false);
   // The members column's "Adicionar pessoa ou agente": the details' add flow alone, as from a sidebar row.
@@ -1035,6 +1409,45 @@ function ChannelView({
   );
   const channelSearch = useChannelSearch();
   const composer = useRef<HTMLTextAreaElement>(null);
+  // The live file beside its own conversation (ADR 0199): what is selected there rides on the next message, and its
+  // buttons ("Pedir ao Atlas") put their words in this composer.
+  const fileTalk = useFileTalk();
+  const fileHere = fileTalk && thread && fileTalk.rootId === thread.id ? fileTalk : null;
+  const prefill = fileHere?.prefill ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per request (its key); the draft is read as it is then
+  useEffect(() => {
+    if (!prefill || !fileHere) return;
+    const words = prefill.text;
+    // What was typed stays after the agent's @; the same request twice doesn't write it twice.
+    setDraft((now) => (now.trim() ? (now.startsWith(words.trim()) ? now : `${words}${now}`) : words));
+    fileHere.tookPrefill();
+    requestAnimationFrame(() => {
+      const box = composer.current;
+      if (!box) return;
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+  }, [prefill?.key]);
+  // "Citar" in the file (a document's words): a quote of it in this composer, once per request (its key).
+  const fileQuote = fileHere?.quoted ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per request (its key)
+  useEffect(() => {
+    if (!fileQuote || !fileHere) return;
+    fileHere.tookQuote?.();
+    latestActions.current.quote(fileQuote.text, { kind: "file", artifactId: fileHere.artifactId });
+  }, [fileQuote?.key]);
+  // "Sobre C2:D6 em Custos" over the composer, as "Respondendo a" shows; × drops it.
+  const aboutBar = fileHere?.about ? (
+    <LiveQuoteBar
+      kind={fileHere.kind}
+      selection={fileHere.about}
+      thumb={fileHere.aboutThumb}
+      onDrop={() => {
+        fileHere.dropAbout();
+        composer.current?.focus();
+      }}
+    />
+  ) : null;
   const emojiPicker = useEmojiLabels();
   const emojiLabels = useMemo(() => ({ ...emojiPicker, button: t("channel.emoji") }), [emojiPicker, t]);
   const formatLabels: ComposerFormatLabels = useMemo(
@@ -1046,7 +1459,7 @@ function ChannelView({
     [t],
   );
   useChannelRealtime(org.id, channel.id, readable);
-  useNoAiAutoOpen(channel.id, isMember);
+  useNoAiAutoOpen(channel.id, isMember, chrome?.panel ? outerPanel : openAgentPanel);
 
   const channelAgents = useMemo(
     () =>
@@ -1069,6 +1482,10 @@ function ChannelView({
         .filter((p): p is Member => Boolean(p)),
     [members.data, dir.memberById],
   );
+  // A personal workspace's group conversation (ADR 0159, amendment of 2026-11-26): a cover at its start, its name as
+  // written where a channel says "#nome".
+  const groupConversation = isPersonal(org) && !chrome;
+  const composerTarget = chrome?.composerTarget ?? (groupConversation ? channel.name : undefined);
 
   /** Agents of this channel the text mentions (instant "pensando…" before the server answers). */
   const mentioned = (body: string) =>
@@ -1078,7 +1495,9 @@ function ChannelView({
       .map((a) => a.id);
 
   const toast = useToast();
+  const planToast = usePlanToast();
   const qc = useQueryClient();
+  const viewer = useMaybeArtifactViewer();
   const post = usePostMessage(org.id, channel.id, {
     me: { id: me.user.id },
     mentioned,
@@ -1121,52 +1540,52 @@ function ChannelView({
   const { send, retry } = sendHelpers(post);
   const sendVoice = useSendVoice(org.id, channel.id, {
     me: { id: me.user.id },
-    onRefused: (error) =>
-      toast.show(errorCode(error) === "voice_limit" ? t("voice.limit") : errorText(t, error), "error"),
+    // The recording stays on its "Não enviada" row, which says why and sends it again: only the plan's way out shows
+    // here. A failure on our side goes to the error reports (the server's own report has the request).
+    onRefused: (error) => {
+      if (errorCode(error) === "voice.plan") planToast(t("voice.plan"));
+      if (error instanceof ApiError && error.status >= 500) reportError(error);
+    },
   });
-  const status = useConnectionStatus();
 
   const api = useApi();
   // Reading the channel marks it read: the sidebar's badges (channel and DM) clear at once. Only while the tab is
   // in view: an answer arriving in a tab left in the background is unread, and its notification pushes (ADR 0071).
   const markChannelRead = useMarkChannelRead(org.id).mutate;
+  // Behind another of its session's conversations (ADR 0215 §16): not on screen, so it is neither read nor held.
+  const away = Boolean(chrome?.away);
   // On screen, this conversation raises no notice on the island (ADR 0071 §9): its messages already show here.
   const screenThread = thread?.id ?? null;
-  useEffect(() => holdOnScreen({ channelId: channel.id, threadId: screenThread }), [channel.id, screenThread]);
+  useEffect(
+    () => (away ? undefined : holdOnScreen({ channelId: channel.id, threadId: screenThread })),
+    [channel.id, screenThread, away],
+  );
   const lastId = lastPostedId(channelMessages.data);
+  // A reply in one of its threads counts in the channel's mark and is no message of this timeline: read again on it.
+  const threadReplies = useThreadActivity(org.id, channel.id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a thread's reply marks the channel read again
   useEffect(() => {
-    if (!isMember || !lastId) return;
+    if (away || !isMember || !lastId) return;
     const mark = () => {
       if (document.visibilityState === "visible") markChannelRead(channel.id);
     };
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [markChannelRead, channel.id, isMember, lastId]);
+  }, [markChannelRead, channel.id, isMember, lastId, threadReplies, away]);
   // A thread open in view: its replies are read (its unread and the Threads mark clear, on every device).
   const markThreadRead = useMarkThreadRead(org.id).mutate;
   const threadId = thread?.id;
   const lastReplyId = threadId && !threadMessages.isPlaceholderData ? lastPostedId(threadMessages.data) : undefined;
   useEffect(() => {
-    if (!threadId || !isMember || !lastReplyId) return;
+    if (away || !threadId || !isMember || !lastReplyId) return;
     const mark = () => {
       if (document.visibilityState === "visible") markThreadRead(threadId);
     };
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [markThreadRead, threadId, isMember, lastReplyId]);
-
-  // The skeleton was on screen: the real messages fade in (once).
-  const hadSkeleton = useRef(messages.isLoading);
-  const [fresh, setFresh] = useState(false);
-  useEffect(() => {
-    if (!serverRead || !hadSkeleton.current) return;
-    hadSkeleton.current = false;
-    setFresh(true);
-    const timer = setTimeout(() => setFresh(false), 400);
-    return () => clearTimeout(timer);
-  }, [serverRead]);
+  }, [markThreadRead, threadId, isMember, lastReplyId, away]);
 
   // Person messages loaded over HTTP start their receipts.
   useEffect(() => {
@@ -1180,96 +1599,219 @@ function ChannelView({
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">(() =>
     qc.getQueryData<OlderPages>(olderKey)?.done ? "done" : "idle",
   );
-  const anchor = useRef<{ height: number; top: number } | null>(null);
+  // The time of the latest page's first message when the older pages were read against it: they hold every message
+  // before it, back to their own first. A latest page read whole since can start past it.
+  const [joins, setJoins] = useState(() => qc.getQueryData<OlderPages>(olderKey)?.joins);
+  // Counts the times the pages above were replaced (the round button, a trim, the page around a message): a page asked
+  // for before then is dropped as it lands, as nothing there joins it.
+  const olderEpoch = useRef(0);
+  // A page asked for, until it answers: a wheel and the scroll it brings, in one frame, both read the state still idle.
+  const olderAsked = useRef(false);
+  // Going to a message shows the page around it (`older`, with the newer pages read below it): joined to the latest
+  // page where they meet, else on its own (`gap`), newer pages coming as the person scrolls down until they reach it.
+  // Decided against the latest page as it is now: a saved copy that showed first gives way to the server's page, which
+  // can start before the page around the message or after its end.
+  const [aroundPage, setAroundPage] = useState(false);
+  const latestStart = channelMessages.data?.find((m) => !m.local)?.createdAt;
+  const aroundEnd = aroundPage ? older.at(-1)?.createdAt : undefined;
+  const gap = aroundEnd !== undefined && latestStart !== undefined && aroundEnd < latestStart;
+  // What stands above the latest page: older pages, or the page around a message up to where the latest page starts.
+  const above = useMemo(
+    () => (gap || latestStart === undefined ? older : older.filter((m) => m.createdAt < latestStart)),
+    [gap, older, latestStart],
+  );
+  const [newerLoading, setNewerLoading] = useState(false);
+  const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  /** Keeps what's on screen where it is as older rows land: the list moves down by what lands above its first row. */
+  const keepPlace = () => {
+    const el = scroller.current;
+    const row = el?.querySelector<HTMLElement>(".ac-msg");
+    if (el && row) anchor.current = { row, top: topInList(el, row) };
+  };
+  // An older page's rows on their way (`loadOlder`'s transition): a commit before theirs keeps the anchor for them.
+  const olderComing = useRef(false);
+  // Opening at its end, a conversation draws its last rows, and those above as the person scrolls up to them
+  // (`revealAbove`). Every row at once: going to a message among those not drawn yet (`jumpTo`), older pages, or a list
+  // with no layout to read.
+  const [drawAll, setDrawAll] = useState(false);
+  // The first row drawn, by its key, once the person scrolled up or rows above came: new messages below move nothing
+  // above what they read. Until then, the last rows (`firstTimelineRow`), which move down as new messages come.
+  const [drawnTop, setDrawnTop] = useState<string | null>(null);
+  // Rows above on their way (`revealAbove`'s transition), by the key they start at: a commit before theirs keeps the
+  // anchor for them.
+  const revealTo = useRef<string | null>(null);
   const loadOlder = (limit = OLDER_PAGE) => {
     // A thread view loads its whole conversation at once.
-    if (thread || olderState !== "idle" || !messages.data) return;
-    const oldest = older[0] ?? messages.data[0];
-    if (!oldest || messages.data.length < MESSAGES_PAGE) {
-      setOlderState("done");
-      return;
-    }
+    if (thread || olderState !== "idle" || olderAsked.current || !messages.data) return;
+    const oldest = above[0] ?? messages.data[0];
+    // A latest page shorter than a page starts the conversation (`startLoaded`), or is a saved copy's newest messages:
+    // nothing to read above it either way, and the server's full page, once in, reads on.
+    if (!oldest || (above.length === 0 && messages.data.length < MESSAGES_PAGE)) return;
+    const epoch = olderEpoch.current;
+    const joined = older.length === 0 ? oldest.createdAt : joins;
+    if (opensAtEnd && !drawAll) setDrawAll(true);
+    olderAsked.current = true;
     setOlderState("loading");
     api.chat
-      .messages(org.id, channel.id, { before: oldest.createdAt, limit })
+      .messages(org.id, channel.id, { before: oldest.createdAt, limit, onCards: cardsInto(qc, org.id) })
+      .finally(() => {
+        if (epoch === olderEpoch.current) olderAsked.current = false;
+      })
       .then((page) => {
-        // Keep what's on screen where it is: remember the distance from the bottom.
-        const el = scroller.current;
-        if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
+        if (epoch !== olderEpoch.current) return;
+        keepPlace();
+        olderComing.current = true;
+        // Drawn in slices: fifty rows in one task would hold the page still while the person scrolls on.
+        startTransition(() => {
+          setOlder((prev) => {
+            const known = new Set(prev.map((m) => m.id));
+            const next = [...page.filter((m) => !known.has(m.id)), ...prev];
+            if (!aroundPage)
+              qc.setQueryData<OlderPages>(olderKey, { pages: next, done: page.length < limit, joins: joined });
+            return next;
+          });
+          setJoins(joined);
+          setOlderState(page.length < limit ? "done" : "idle");
+        });
+      })
+      .catch(() => {
+        if (epoch === olderEpoch.current) setOlderState("idle");
+      });
+  };
+  /** The pages above leave (back to the latest page, a trim): a page on its way for them is dropped (`olderEpoch`). */
+  const dropOlder = () => {
+    olderEpoch.current += 1;
+    olderAsked.current = false;
+    setOlder([]);
+    setJoins(undefined);
+    setAroundPage(false);
+    setOlderState("idle");
+    qc.removeQueries({ queryKey: olderKey, exact: true });
+  };
+  /**
+   * Shows the page around a message (`aroundPage`). Kept out of the older pages' cache: where it meets the latest page
+   * can still change.
+   */
+  const showAround = (page: MessageType[]) => {
+    // Asked before the latest page landed, it can land after that page brought the message on screen: above it.
+    keepPlace();
+    dropOlder();
+    setOlder(page);
+    setAroundPage(true);
+  };
+  const loadNewer = () => {
+    const newest = older.at(-1);
+    if (!gap || newerLoading || !newest) return;
+    const epoch = olderEpoch.current;
+    setNewerLoading(true);
+    api.chat
+      .messages(org.id, channel.id, { after: newest.createdAt, limit: OLDER_PAGE, onCards: cardsInto(qc, org.id) })
+      .then((page) => {
+        if (epoch !== olderEpoch.current) return;
         setOlder((prev) => {
           const known = new Set(prev.map((m) => m.id));
-          const next = [...page.filter((m) => !known.has(m.id)), ...prev];
-          qc.setQueryData<OlderPages>(olderKey, { pages: next, done: page.length < limit });
-          return next;
+          return [...prev, ...page.filter((m) => !known.has(m.id))];
         });
-        setOlderState(page.length < limit ? "done" : "idle");
+        // The conversation's end reached: one list with the latest page, whatever that page holds.
+        if (page.length < OLDER_PAGE) setAroundPage(false);
       })
-      .catch(() => setOlderState("idle"));
+      .catch(() => undefined)
+      .finally(() => setNewerLoading(false));
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when older rows were prepended
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when older rows were prepended, or more rows drawn above
   useLayoutEffect(() => {
     const el = scroller.current;
     const a = anchor.current;
+    // `loadOlder`'s transition ends the loading as its rows land, and `revealAbove`'s as its rows do.
+    if (olderState !== "loading") olderComing.current = false;
+    if (revealTo.current === drawnTop) revealTo.current = null;
+    // Rows that came above a list pinned to its end: it stays there (Safari doesn't anchor).
+    if (stick.current && !a) {
+      if (el && drawnTop !== null) followRef.current();
+      return;
+    }
     if (!el || !a) return;
     anchor.current = null;
-    el.scrollTop = el.scrollHeight - a.height + a.top;
-  }, [older]);
+    // Other rows drawn first (every row at once): theirs are held from the row's place now.
+    if ((olderComing.current || revealTo.current !== null) && a.row.isConnected)
+      anchor.current = { row: a.row, top: topInList(el, a.row) };
+    // Scroll anchoring already moved a list that isn't at its very top (Chromium, measured: also when only read here),
+    // where a row on screen let it: rows drawn above right as the list reached them have none (`anchorOnScreen`).
+    if (anchorsScroll() && el.scrollTop > 0 && anchorOnScreen(el)) return;
+    // By what came above, not back to where the list was: the person may have scrolled on since the page was asked for.
+    if (a.row.isConnected) listMover(el).by(topInList(el, a.row) - a.top);
+  }, [older, drawAll, drawnTop]);
+  // Older pages reached the conversation's first message (or it has no older ones): what stands above that message, a
+  // group's cover or a DM's intro, shows only then. Shown sooner, older messages would land under it, and the list,
+  // holding it in place, would push what the person reads down by a page.
+  const startLoaded =
+    olderState === "done" ||
+    (messages.data !== undefined && messages.data.length < MESSAGES_PAGE && above.length === 0 && !gap);
 
-  // The channel's messages: only what was said in the channel (agents asked there answer there).
   // Every thread with replies is one line under its root; its replies live in the panel.
+  const threadLines = useMemo(() => {
+    const lines = new Map<string, { thread: ThreadInfo; count: number }>();
+    for (const x of threadList) {
+      // A range thread has its marker, a mission its card, a closed thread its own line (under its root when it
+      // closed by itself).
+      if ((x.state !== "open" && !closedByItself(x)) || x.context || x.mission || x.replyCount === 0) continue;
+      lines.set(x.id, { thread: x, count: x.replyCount });
+    }
+    return lines;
+  }, [threadList]);
+  // The channel's messages: only what was said in the channel (agents asked there answer there).
   const channelList = useMemo(() => {
     if (thread) return null;
-    const top = [...older, ...(channelMessages.data ?? [])];
+    const top = withoutMovedRequests(gap ? older : mergeTimeline([...above, ...(channelMessages.data ?? [])], []));
     const hidden = hiddenByThreads(threadList, top);
     // My replies from the panel wait in the channel's page until sent: they belong to the thread.
     const visible = top.filter((m) => !m.threadId && !hidden(m));
-    const lines = new Map<string, { thread: ThreadInfo; count: number }>();
-    for (const x of threadList) {
-      // A range thread has its marker, a mission its card, a closed thread its own line.
-      if (x.state !== "open" || x.context || x.mission || x.replyCount === 0) continue;
-      lines.set(x.id, { thread: x, count: x.replyCount });
-    }
-    return { visible, lines };
-  }, [thread, older, channelMessages.data, threadList]);
-  // The channel's threads as the timeline draws them (none in a thread view).
+    return { visible, lines: threadLines };
+  }, [thread, older, above, gap, channelMessages.data, threadList, threadLines]);
+  // The channel's threads as the timeline draws them (none in a thread view). Every row reads this context, so it
+  // must not change with the messages: a new message or an older page would draw every row again.
   const threadsView = useMemo<ChannelThreadsView | null>(() => {
-    if (thread || !channelList) return null;
+    if (thread) return null;
     return {
       byId: new Map(threadList.filter((x) => x.state !== "archived").map((x) => [x.id, x])),
-      marks: contextMarks(threadList, [...older, ...(channelMessages.data ?? [])], channel.id),
-      open: panel?.id ?? null,
-      lines: channelList.lines,
+      lines: threadLines,
     };
-  }, [thread, channelList, threadList, older, channelMessages.data, channel.id, panel?.id]);
-  // The agents at work here: a follow-up's line that woke one stays while its turn runs (`settledNotices`).
-  const workingKey = useStreams((s) => [...new Set(scopedRuns(s).map((r) => r.agentId))].sort().join(" "));
-  const agentsAtWork = useMemo(() => new Set(workingKey ? workingKey.split(" ") : []), [workingKey]);
+  }, [thread, threadList, threadLines]);
+  const threadsStore = useValueStore(threadsView);
   const timeline = useMemo(() => {
     if (thread) {
       // The thread's conversation. One made from a range: not its root (the channel's marker) nor the
       // moved messages (written before the root; the context block lists them).
       const mine = (channelMessages.data ?? []).filter((m) => m.local && m.threadId === thread.id);
-      // A task's conversation: not its root, which stands for the task beside it (ADR 0145).
+      // A task's conversation: not its root, which stands for the task beside it (ADR 0145); a live file's and a code
+      // session's the same (ADR 0199, 0215).
       const list = mergeTimeline(threadMessages.data ?? [], [mine]).filter(
         (m) =>
           !taskConversationOf(m.meta) &&
-          (!thread.context || m.local || (m.id !== thread.id && m.createdAt > thread.createdAt)),
+          !fileConversationOf(m.meta) &&
+          // A code session's root stands for the session, whose page is around it (ADR 0215).
+          !(m.meta && "codeSession" in m.meta) &&
+          // A code session's range only points at where it came from (ADR 0215 §11): nothing was moved in.
+          (!thread.context ||
+            thread.channelKind === "code" ||
+            m.local ||
+            (m.id !== thread.id && m.createdAt > thread.createdAt)),
       );
       const passed = supersededBrainNotices(list);
+      const told = handedReportsShown(list);
       return buildTimeline(
-        list.filter((m) => !passed.has(m.id)),
+        list.filter((m) => !passed.has(m.id) && !told.has(m.id)),
         [],
         [],
-        agentsAtWork,
       );
     }
     const visible = channelList?.visible ?? [];
     const passed = supersededBrainNotices(visible);
+    const told = handedReportsShown(visible);
     const items = buildTimeline(
-      visible.filter((m) => !passed.has(m.id)),
+      visible.filter((m) => !passed.has(m.id) && !told.has(m.id)),
       [],
       [],
-      agentsAtWork,
     );
     // A marker, a closed line or a thread's line is not a message: nothing groups under it.
     const special = (m: MessageType) =>
@@ -1277,7 +1819,18 @@ function ChannelView({
       threadsView?.byId.get(m.id)?.state === "closed" ||
       Boolean(channelList?.lines.has(m.id));
     return ungroupAfter(items, special);
-  }, [thread, channelList, channelMessages.data, threadMessages.data, threadsView, agentsAtWork]);
+  }, [thread, channelList, channelMessages.data, threadMessages.data, threadsView]);
+
+  const liveFileIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of timeline) {
+      if (item.kind !== "message") continue;
+      for (const ref of artifactRefs(item.message.meta)) {
+        if (!ref.deleted) ids.add(ref.id);
+      }
+    }
+    return [...ids];
+  }, [timeline]);
 
   // The agents' blocks (one per run, from "pensando" to its final message: `chat/run-slots.ts`), at the end. They
   // change when runs start or end, never on another of a run's events.
@@ -1337,24 +1890,55 @@ function ChannelView({
   // Newest at the bottom: follow new messages and streaming text while the person is at the
   // bottom; if they scrolled up, the round button at the top right leads back instead of jumping.
   const scroller = useRef<HTMLElement>(null);
+  // Before measuring a scroll destination, including the first reveal of a pooled list.
+  useLayoutEffect(() => {
+    if (scroller.current) markNewest(scroller.current);
+  });
   // More than a screen above the end: the round button shows even with nothing new below. Never while pinned to
   // the end, so it stays gone while its own click glides down.
   const [far, setFar] = useState(false);
-  const measureFar = (el: HTMLElement) =>
-    setFar(!stick.current && screenAboveEnd(el.scrollHeight - el.scrollTop - el.clientHeight, el.clientHeight));
+  // Once a frame, however many scroll events or changes ask: reading the list's heights lays it out. Pinned as of
+  // the last ask, as a scroll handler sees it before it unpins.
+  const farFrame = useRef(0);
+  const farPinned = useRef(false);
+  const measureFar = (el: HTMLElement) => {
+    farPinned.current = stick.current;
+    if (farFrame.current) return;
+    farFrame.current = requestAnimationFrame(() => {
+      farFrame.current = 0;
+      setFar(!farPinned.current && screenAboveEnd(el.scrollHeight - el.scrollTop - el.clientHeight, el.clientHeight));
+    });
+  };
+  useLayoutEffect(
+    () => () => {
+      cancelAnimationFrame(farFrame.current);
+      farFrame.current = 0;
+    },
+    [],
+  );
   const datePill = useRef<DatePillHandle>(null);
   // "Última mensagem lida" with something unread: it opens at the "Novas" line, kept as it was on opening because
-  // reading moves it. Threads open at their end.
+  // reading moves it. Threads open at their end. Re-evaluated when a pooled `<Activity>` conversation re-activates.
   const dmRead = useDms(org.id).data?.find((d) => d.channelId === channel.id);
-  const [readFrom] = useState(() => {
-    const unread = channel.unreadCount ?? dmRead?.unread ?? 0;
-    return !thread && !focusMessageId && !adjustThreadId && opensAtLastRead(org.chatPrefs, unread)
-      ? { at: channel.lastReadAt ?? dmRead?.lastReadAt }
-      : null;
-  });
+  const computeReadFrom = () => {
+    if (thread || focusMessageId || adjustThreadId) return null;
+    // Activity reconnects layout effects before a sleeping query observer catches up. Use the latest
+    // unread boundary from the sidebar's cache before this visit marks the conversation read.
+    const current = qc.getQueryData<Channel[]>(keys.channels(org.id))?.find((c) => c.id === channel.id) ?? channel;
+    const dm = qc.getQueryData<DirectMessage[]>(keys.dms(org.id))?.find((d) => d.channelId === channel.id) ?? dmRead;
+    const unread = current.unreadCount ?? dm?.unread ?? 0;
+    return opensAtLastRead(org.chatPrefs, unread) ? { at: current.lastReadAt ?? dm?.lastReadAt } : null;
+  };
+  const [readFrom, setReadFrom] = useState(computeReadFrom);
+  const computeReadFromRef = useRef(computeReadFrom);
+  computeReadFromRef.current = computeReadFrom;
   // Otherwise every conversation opens at its last message (coming back to one included).
   // Opened at a message: not pinned to the bottom until the person scrolls down.
-  const stick = useRef(!focusMessageId && !readFrom);
+  const [opensAtEnd] = useState(() => !focusMessageId && !readFrom);
+  const stick = useRef(opensAtEnd);
+  // The person moved the list away from its end themselves since it last reached there (a wheel, a finger, the
+  // scrollbar, a key; up, or down through what they had not read yet).
+  const movedByPerson = useRef(false);
   const lastScrollTop = useRef<number | null>(null);
   // A smooth scroll in progress: its intermediate positions don't mean "the person scrolled up".
   const autoScrollUntil = useRef(0);
@@ -1378,10 +1962,62 @@ function ChannelView({
   const markScrollGesture = () => {
     lastScrollGesture.current = Date.now();
   };
+  // Pinned to the end a while, the conversation keeps only its newest messages: the pages loaded above leave and the
+  // latest list keeps `MESSAGES_KEPT`, so a long session on a busy channel stops growing (rows, memory, the work of
+  // every new message). Scrolling up loads them again, as pages.
+  // A trim on its way: how to call it off.
+  const trimPending = useRef<(() => void) | null>(null);
+  const trimNow = useRef(() => {});
+  trimNow.current = () => {
+    const el = scroller.current;
+    // Off its end, the browser scrolled the list for the person before the page heard of it. Hidden, nobody scrolls,
+    // and a glide down waits for frames: a pinned list stays short of its end there.
+    if (thread || gap || olderState === "loading" || !stick.current || (el && !document.hidden && !nearBottom(el)))
+      return;
+    // The rows drawn above go too: the last ones are drawn again, the others as the person scrolls up to them.
+    revealTo.current = null;
+    anchor.current = null;
+    setDrawnTop(null);
+    if (older.length > 0) dropOlder();
+    qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
+      list && list.length > MESSAGES_KEPT ? list.slice(-MESSAGES_KEPT) : list,
+    );
+  };
+  const trimSoon = () => {
+    if (trimPending.current) return;
+    let frame = 0;
+    const run = () => {
+      trimPending.current = null;
+      trimNow.current();
+    };
+    const stopWait = trimming.wait(() => {
+      // A browser scrolls on its own while the page is busy, and tells the page at the start of its next frame: there
+      // the trim sees where the person scrolled before it decides. Hidden, nobody scrolls, and frames don't come.
+      if (document.hidden) run();
+      else frame = requestAnimationFrame(run);
+    });
+    trimPending.current = () => {
+      stopWait();
+      cancelAnimationFrame(frame);
+      trimPending.current = null;
+    };
+  };
+  useEffect(() => () => trimPending.current?.(), []);
+  // A conversation pinned to its end that holds more than it keeps (pages from before, a busy channel's new messages).
+  const holdsMore = older.length > 0 || (channelMessages.data?.length ?? 0) > MESSAGES_KEPT + TRIM_SLACK;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checked again as the lists change
+  useEffect(() => {
+    if (holdsMore && stick.current) trimSoon();
+  }, [holdsMore, older.length, channelMessages.data]);
   // Scrolling up always lets go at once: no waiting to leave the "near bottom" band or for a glide to end.
   const letGo = () => {
     stick.current = false;
+    movedByPerson.current = true;
     autoScrollUntil.current = 0;
+    trimPending.current?.();
+    // The rows drawn stay while the person reads up there: new messages below take none away above.
+    const top = lazyRows ? timeline[firstRow]?.key : undefined;
+    if (top !== undefined && drawnTop === null) setDrawnTop((now) => now ?? top);
   };
   // Long answers open at their start: rows by someone else (`data-read-id`; an agent's is the run's
   // id, shared by the live row and its final message) that already landed, and whether one is held
@@ -1482,7 +2118,9 @@ function ChannelView({
     // Rows there while the conversation opens were already read: it opens at the end.
     const opening = !readyAt.current || Date.now() - readyAt.current < 1500;
     if (row && id && opening) landed.current.add(id);
-    else if (row && id && !landed.current.has(id)) {
+    // Short replies always land at the end. Only a tall one needs its position in the list. Include
+    // the boundary since offsetHeight rounds a fractional line height to the nearest pixel.
+    else if (row && id && !landed.current.has(id) && row.offsetHeight + READING_TOP_PAD >= el.clientHeight) {
       const box = el.getBoundingClientRect();
       const rect = row.getBoundingClientRect();
       const land = readingLanding({
@@ -1513,13 +2151,54 @@ function ChannelView({
   };
   const followRef = useRef(follow);
   followRef.current = follow;
-  // Pinned to the bottom: anything that grows (an agent's words, images, cards, the skeleton turning
-  // into messages, fonts) keeps the latest message in view until the person scrolls. A ResizeObserver
-  // on the rows does it (at most once a frame, after layout), not a loop per streaming delta.
+  /** The newest line of this conversation the client knows of, the sidebar's included (it hears every message). */
+  const newestLine = () =>
+    (
+      qc.getQueryData<Channel[]>(keys.channels(org.id))?.find((c) => c.id === channel.id) ??
+      qc.getQueryData<DirectMessage[]>(keys.dms(org.id))?.find((d) => d.channelId === channel.id)
+    )?.lastMessage?.id ?? qc.getQueryData<MessageType[]>(keys.messages(org.id, channel.id))?.at(-1)?.id;
+  // Back in a conversation the pool kept (`<Activity>`, whose `display: none` resets `scrollTop` to 0): where the
+  // person left it only when they scrolled there themselves (or a long answer is held at its start) and nothing came
+  // since. A place a landing chose (the "Novas" line, a thread's root) was read, and all above it: back at the end
+  // then, or at the new "Novas" line. `null` on mounting. Kept a microtask after the cleanup: StrictMode's second run
+  // of a mount comes in the same task, and isn't a return.
+  const savedActivityScroll = useRef<{ top: number; newest: string | undefined } | "end" | null>(null);
+  const toBottomRef = useRef<() => void>(() => {});
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mounting and on every reveal, with what refs hold then
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const saved = savedActivityScroll.current;
+    savedActivityScroll.current = null;
+    // The rows' layout effect below pins the end on every reveal of a list pinned to it.
+    if (el && saved && !stick.current) {
+      if (saved !== "end" && saved.newest === newestLine()) el.scrollTop = saved.top;
+      else {
+        movedByPerson.current = false;
+        toBottomRef.current();
+      }
+    }
+    return () => {
+      const left =
+        el && (movedByPerson.current || holdingRef.current) && !stick.current
+          ? { top: el.scrollTop, newest: newestLine() }
+          : "end";
+      autoScrollUntil.current = 0;
+      queueMicrotask(() => {
+        savedActivityScroll.current = left;
+      });
+    };
+  }, []);
+  // Listening before the first paint: it draws the rows then on screen.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list only exists for members; re-attach when it appears
-  useEffect(() => {
+  useLayoutEffect(() => (scroller.current && anchorsScroll() ? markDrawn(scroller.current) : undefined), [isMember]);
+  // Pinned to the bottom: anything that grows (an agent's words, images, cards, the skeleton turning
+  // into messages, fonts, or `content-visibility: auto` rows expanding on first layout) keeps the latest
+  // message in view before the first paint (`useLayoutEffect`, not passive `useEffect`).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list only exists for members; re-attach when it appears
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || typeof ResizeObserver === "undefined") return;
+    const move = listMover(el);
     // What grew during a glide down (the activity bar opening as the message goes out, the first words) is
     // followed once the glide ends: the glide stops at the end it was given. It glides on to the new end, never
     // jumps there; what grows during that second glide (words streaming in) is caught up at once after it.
@@ -1547,21 +2226,41 @@ function ChannelView({
     const heights = anchorsScroll() ? null : new WeakMap<Element, number>();
     const hold = (entries: ResizeObserverEntry[]) => {
       if (!heights) return;
+      const holding = !stick.current && Date.now() >= autoScrollUntil.current;
+      const scrollTop = holding ? el.scrollTop : 0;
+      const listTop = holding ? el.getBoundingClientRect().top - scrollTop : 0;
       const resized: RowResize[] = [];
-      const listTop = el.getBoundingClientRect().top - el.scrollTop;
-      for (const { target } of entries) {
+      const first: HTMLElement[] = [];
+      for (const entry of entries) {
+        const { target } = entry;
         if (!(target instanceof HTMLElement) || target === el) continue;
         const before = heights.get(target);
-        const after = target.offsetHeight;
+        // Prefer the ResizeObserver's own measured block size to avoid forcing a synchronous offsetHeight layout pass
+        // across every mounted row on WebKit; fall back to offsetHeight in minimal DOMs without borderBoxSize.
+        const boxSize = entry.borderBoxSize?.[0]?.blockSize;
+        const after = typeof boxSize === "number" && boxSize > 0 ? Math.round(boxSize) : target.offsetHeight;
         heights.set(target, after);
-        if (before !== undefined && before !== after)
+        if (before === undefined) first.push(target);
+        else if (holding && before !== after)
           resized.push({ top: target.getBoundingClientRect().top - listTop, before, after });
       }
-      if (stick.current || Date.now() < autoScrollUntil.current) return;
-      const shift = anchorShift(resized, el.scrollTop);
-      if (shift !== 0) el.scrollTop += shift;
+      // Marking a row enables content-visibility on WebKit. Finish measuring the batch before any style changes.
+      for (const row of first) if (row.dataset.sized === undefined) row.dataset.sized = "";
+      if (resized.length) move.by(anchorShift(resized, scrollTop));
+    };
+    // What stands above the list folding away (the day's greeting, a bar) moves its top edge up: read further up, the
+    // words on screen stay where they are. Only up: what appears above it as the conversation opens is where the
+    // opening lands it. Pinned to the end, `pin` keeps the newest message in place.
+    // In the page's own terms: the window moving (Safari pushing the page up for the keyboard) folds nothing.
+    let top: number | undefined;
+    const keep = () => {
+      const now = el.getBoundingClientRect().top + window.scrollY;
+      if (top !== undefined && now < top && !stick.current && Date.now() >= autoScrollUntil.current) move.by(now - top);
+      top = now;
     };
     const ro = new ResizeObserver((entries) => {
+      // The first delivery includes the list. A message growing inside it does not move its top edge.
+      if (!entries.length || entries.some((entry) => entry.target === el)) keep();
       hold(entries);
       pin();
     });
@@ -1572,7 +2271,12 @@ function ChannelView({
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver((records) => {
-            for (const r of records) for (const n of Array.from(r.addedNodes)) if (n instanceof Element) ro.observe(n);
+            // A live block can draw a row without rendering the page.
+            markNewest(el);
+            for (const r of records) {
+              for (const n of Array.from(r.addedNodes)) if (n instanceof Element) ro.observe(n);
+              for (const n of Array.from(r.removedNodes)) if (n instanceof Element) ro.unobserve(n);
+            }
           });
     mo?.observe(el, { childList: true });
     return () => {
@@ -1581,10 +2285,14 @@ function ChannelView({
       mo?.disconnect();
     };
   }, [isMember]);
-  const lastKey = timeline.at(-1)?.key;
+  // Keep `lastKey` undefined while rows are held (`NO_ROWS`) so `useLayoutEffect` scrolls to the end synchronously
+  // in the exact commit they first mount (e.g., when `messages` arrives before `chrome.introPending` clears).
+  const lastKey = repliesPending || introPending ? undefined : timeline.at(-1)?.key;
   const previousLastKey = useRef(lastKey);
   /** The person asked for the end (the round button, "Fim da resposta", a correction sent). */
   const toBottom = (smooth = false) => {
+    // Away from the latest page: back to it.
+    if (gap) dropOlder();
     markRead();
     setFar(false);
     const el = scroller.current;
@@ -1596,9 +2304,11 @@ function ChannelView({
       } else el.scrollTop = el.scrollHeight;
     }
     stick.current = true;
+    movedByPerson.current = false;
     setHold(false);
     clearUnseen();
   };
+  toBottomRef.current = toBottom;
   const previousSlots = useRef(slotsKey);
   const previousKeys = useRef<ReadonlySet<string>>(new Set());
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll whenever rows or agents' blocks come
@@ -1620,7 +2330,11 @@ function ChannelView({
     );
     previousSlots.current = slotsKey;
     if (scroller.current) measureFar(scroller.current);
-    if (stick.current) follow((newRow || newBlock) && settled);
+    if (stick.current) {
+      if ((newRow || newBlock) && settled) follow(true);
+      // A cache refresh or a page arriving also needs to pin, but only once per commit, and never mid-glide.
+      else if (Date.now() >= autoScrollUntil.current) follow();
+    }
     // Holding a long answer at its start: "Fim da resposta" already leads to what comes after it.
     else if (!holdingRef.current) {
       const landed = gone.size > 0 ? landedKey(timeline, blockRowByRun(timeline, new Set()), gone, keysBefore) : null;
@@ -1639,56 +2353,58 @@ function ChannelView({
       }
       if (newBlock) setUnseenRun(true);
     }
-  }, [lastKey, slotsKey]);
+  }, [lastKey, slotsKey, messages.dataUpdatedAt, timeline.length]);
 
-  // Which agents' blocks are on screen: the line above the composer speaks only for those out of view.
-  // By run: a "pensando…" hands its block (same key) to the real run, and that run must count as in view.
-  // A block's row draws only once it has something to show (`RunBlock`, `rowShows`): then it is measured again.
+  // A block's row draws only once it has something to show (`RunBlock`, `rowShows`): then what is on screen is measured
+  // again.
   const [rowsDrawn, setRowsDrawn] = useState(0);
   const rowDrawn = useCallback(() => setRowsDrawn((n) => n + 1), []);
-  const inView = useBlocksInView(scroller, `${slots.map((x) => x.runId).join(" ")} ${rowsDrawn}`);
-  const outOfView = useMemo(() => (runId: string) => !inView.has(runId), [inView]);
+  // Hand-offs whose line under the reply that handed them is on screen (`HandedWorkLine`): the bar leaves those out.
+  const handoffsKey = [...consultGroups.works].flatMap(([id, works]) => works.map((w) => `${id}:${w.id}`)).join(" ");
+  const handoffsInView = useBlocksInView(scroller, `${handoffsKey} ${rowsDrawn}`, "data-handoff");
   // Requests waiting for you that scrolled out of view: the same line says so first (waiting beats working).
   // Their cards register with this view's scroller (`RowsProvider` around it, not around the panels).
   const [askRegistry] = useState(createAskRegistry);
+  // The requests waiting for the viewer here, docked over the composer (`RequestDock`).
+  const [requestDock] = useState(createRequestDock);
+  const dockOn = dockRequestsOf(org.chatPrefs);
   const asksOut = useAsksOutOfView(scroller, askRegistry, isMember);
-  const seeAsk = (id: string) => showRequest(scroller.current, id, !reducedMotion);
-  // …and what waits on me here with its card not loaded (older, or in a thread): the line counts it and goes to the
-  // oldest (ADR 0172).
-  const waitingOnMe = useWaitingOnMe(org.id).data?.items;
-  const loadedIds = useMemo(
-    () => new Set(timeline.flatMap((i) => (i.kind === "message" ? [i.message.id] : []))),
-    [timeline],
+  const waitingTitle = useMemo(
+    () => questionWorkTitle(consultRows, asksOut[0], thread?.id),
+    [consultRows, asksOut, thread?.id],
   );
-  const waitingHere = useMemo(
-    () => (isMember ? waitingAway(waitingOnMe, channel.id, thread?.id ?? null, loadedIds) : []),
-    [isMember, waitingOnMe, channel.id, thread?.id, loadedIds],
-  );
+  // …and all of them, in view or not: the bar says a hand-off waits on me from them.
+  const pendingAsks = usePendingAsks(askRegistry);
+  // "See" on the bar: the view stops following the end first (as `jumpTo` does), or the next row that grows while an
+  // agent writes pins it back down before it ever reaches the card.
+  const seeAsk = (id: string) => {
+    letGo();
+    showRequest(scroller.current, id, !reducedMotion);
+  };
   const openNotification = useNotificationOpener();
   const seeWaiting = (item: WaitingItem) => {
-    const { messageId, threadId } = item.source;
-    if (messageId && (!threadId || threadId === thread?.id)) jumpTo(messageId);
-    else openNotification(waitingNotification(item), org.id);
+    const { messageId, threadId, channelId } = item.source;
+    if (messageId && channelId === channel.id && threadId === thread?.id) jumpTo(messageId);
+    // In one of this conversation's threads: that thread beside it, at the request, as a reply's "Ver" opens it.
+    else if (messageId && threadId && !thread && channelId === channel.id) {
+      setSearchOpen(false);
+      setPanel({ id: threadId, reply: false, focus: messageId });
+    } else openNotification(waitingOpen(item), org.id);
   };
   // A DM with an agent: its tasks (ADR 0128), a pill in the header while it has any, opening them in the side panel.
   const tasksAgentId = chrome?.dmAgentId && !thread ? chrome.dmAgentId : null;
-  // Asked every 5 s: a pill beside the conversation, not the page that follows every task (3 s).
+  // Run events here update the pill live. Poll every 15 s for changes elsewhere: each read covers the
+  // workspace's tasks, and an agent's DM is the screen most often left open.
   const taskView = useTaskManager(org.id, {
     since: todayStart(),
     enabled: Boolean(tasksAgentId) && isMember,
-    pollMs: 5_000,
+    pollMs: 15_000,
+    staleTime: 15_000,
   });
   const agentTasks = useMemo(
     () => (tasksAgentId ? tasksOf(taskView.data?.tasks ?? [], tasksAgentId) : []),
     [taskView.data, tasksAgentId],
   );
-  /** "Ver" on that line: back to the agent's block. */
-  const seeRun = (runId: string) => {
-    const row = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-run-id]") ?? []).find(
-      (el) => el.dataset.runId === runId,
-    );
-    row?.scrollIntoView?.({ block: "end", behavior: reducedMotion ? "auto" : "smooth" });
-  };
 
   // Dev only: "click → first paint of messages".
   const fromCache = useRef(messages.data !== undefined);
@@ -1699,52 +2415,41 @@ function ChannelView({
 
   // `[[` in the composer links wiki pages.
   const wikiPages = useWikiTree(org.id);
-  // Composer context: who it goes to (the DM agent, or the agents @mentioned in the draft).
   const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
-  const look = useConversationLook(
+  const conversationLook = useConversationLook(
     Boolean(chrome?.dmAgentId || chrome?.dmPersonId || thread?.channelKind === "dm"),
     dmAgent ? colorOf(dmAgent) : undefined,
   );
-  const namedLook = useMemo(() => ({ ...look, names: true, faces: true }), [look]);
-  const draftAgents = useMemo(
-    () =>
-      [
-        ...new Set(
-          tokenizeBody(draft).flatMap((tok) =>
-            tok.type === "mention" ? [dir.agentByHandle.get(tok.handle.toLowerCase())?.id] : [],
-          ),
-        ),
-      ]
-        .map((id) => (id ? dir.agentById.get(id) : undefined))
-        .filter((a): a is Agent => Boolean(a)),
-    [draft, dir.agentByHandle, dir.agentById],
+  const namedLook = useMemo(() => ({ ...conversationLook, names: true, faces: true }), [conversationLook]);
+  const look = session ? namedLook : conversationLook;
+  // A search hit is a card of its own, never a bubble inside one: "Ir para" ends its name's line.
+  const searchLook = useMemo(
+    () => (namedLook.style === "bubbles" ? { ...namedLook, style: "left" as const } : namedLook),
+    [namedLook],
   );
-  const pillAgents = dmAgent ? [dmAgent] : draftAgents;
-  const composerPills =
-    pillAgents.length > 0 || missionReply ? (
-      <>
-        {missionReply && (
-          <span className="ac-composer__pill composer-reply">
-            <Icon name="message" size={14} />
-            <span className="ac-composer__pill-text">{t("missions.reply.pill", { label: missionReply.label })}</span>
-            <button
-              type="button"
-              className="composer-reply__close"
-              aria-label={t("missions.reply.cancel")}
-              onClick={() => setMissionReply(null)}
-            >
-              <Icon name="close" size={14} />
-            </button>
-          </span>
-        )}
-        {pillAgents.map((a) => (
-          <span key={a.id} className="ac-composer__agent">
-            <AgentAvatar agentId={a.id} channelId={channel.id} name={a.name} size="xs" />
-            <span className="ac-composer__pill-text">{a.name}</span>
-          </span>
-        ))}
-      </>
-    ) : undefined;
+  // The background behind the column (none in the side panel): "auto" takes the color of the agent a DM is with,
+  // in a thread of that DM too.
+  const dmWithAgent = dmAgent ?? (dmRead?.with.type === "agent" ? dir.agentById.get(dmRead.with.id) : undefined);
+  const wallpaper = useConversationWallpaper(
+    Boolean(chrome?.dmAgentId || chrome?.dmPersonId || thread?.channelKind === "dm"),
+    chrome?.panel ? null : channel.id,
+    dmWithAgent ? colorOf(dmWithAgent) : undefined,
+  );
+  // The composer's one pill: the mission this message answers, which can be called off.
+  const composerPills = missionReply ? (
+    <span className="ac-composer__pill composer-reply">
+      <Icon name="message" size={14} />
+      <span className="ac-composer__pill-text">{t("missions.reply.pill", { label: missionReply.label })}</span>
+      <button
+        type="button"
+        className="composer-reply__close"
+        aria-label={t("missions.reply.cancel")}
+        onClick={() => setMissionReply(null)}
+      >
+        <Icon name="close" size={14} />
+      </button>
+    </span>
+  ) : undefined;
   // "/" commands, for the DM agent or the channel's suggested agent.
   const commandAgent = dmAgent ?? suggestedAgent;
   const navigateTo = useNavigate();
@@ -1865,23 +2570,82 @@ function ChannelView({
     return true;
   }
 
-  // Any new page of data (first load, refetch, cache → server) re-pins while at the bottom,
-  // without waiting for observers (some environments have none).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the data changes
-  useLayoutEffect(() => {
-    if (stick.current && Date.now() >= autoScrollUntil.current) follow();
-  }, [messages.dataUpdatedAt, timeline.length]);
-
-  // `?m=` (or a quote clicked): find the message (paging back up to FOCUS_MAX_PAGES), scroll to it,
-  // highlight it once.
+  // `?m=` (or a quote clicked): the message on screen, or the page around it read from the server at any distance;
+  // scrolled to and lit once.
   const [focusTarget, setFocusTarget] = useState(focusMessageId);
   const [focusDone, setFocusDone] = useState(!focusMessageId);
-  const focusPages = useRef(0);
+  // The target whose page was asked for, and whether it came.
+  const [around, setAround] = useState<{ id: string; done: boolean } | null>(null);
   const jumping = useRef(false);
+  // A jump the app made on its own (to an unread thread's root): its target may be a row the conversation never draws
+  // (an agent-only notice is a thread's root), so not finding it is no news to the person.
+  const quietJump = useRef(false);
   const found = focusTarget ? timeline.some((i) => i.kind === "message" && i.message.id === focusTarget) : false;
+  // Opened at a message the rows don't hold yet (a saved copy's newest 50, a latest page short of it): they wait as the
+  // skeleton, then show landed at it, never first somewhere else to jump from. A jump from here keeps them.
+  const seeking = serverRead && !focusDone && !found && !jumping.current;
+  const rowsReady = serverRead && !repliesPending && !introPending && !seeking;
+  // Requests without a loaded card, here or from an agent in this conversation (ADR 0172).
+  const loadedIds = useMemo(
+    () => new Set(timeline.flatMap((i) => (i.kind === "message" ? visibleRequestIds(i.message, !!thread) : []))),
+    [timeline, thread],
+  );
+  const { waitingHere, waitingOnMe, approvalsAway } = useConversationWaits(org.id, {
+    channelId: channel.id,
+    threadId: thread?.id ?? null,
+    thread,
+    members: members.data,
+    dmAgentId: chrome?.dmAgentId ?? (dmRead?.with.type === "agent" ? dmRead.with.id : undefined),
+    loaded: loadedIds,
+    loading: !rowsReady && !messages.isError,
+  });
+  // A conversation opening at its end draws its last rows (`firstTimelineRow`), and those above only as the person
+  // scrolls up to them, `REVEAL_ROWS` at a time (`revealAbove`): a hundred rows drawn at once held the page still, and a
+  // conversation kept in the background (`ConversationOutlet`) runs the effects of every row it drew each time it shows
+  // again. A request waiting on the viewer stays drawn, with every row below it: its card is what the bar over the
+  // composer and the dock read.
+  const lazyRows = opensAtEnd && !drawAll && older.length === 0;
+  const waitingRow = useMemo(() => {
+    const ids = new Set(
+      (waitingOnMe ?? []).flatMap((w) =>
+        w.source.channelId === channel.id && w.source.messageId ? [w.source.messageId] : [],
+      ),
+    );
+    const at = ids.size === 0 ? -1 : timeline.findIndex((i) => i.kind === "message" && ids.has(i.message.id));
+    return at === -1 ? timeline.length : at;
+  }, [waitingOnMe, channel.id, timeline]);
+  // The first row drawn gone (deleted, or trimmed away): every row left.
+  const drawnAt = drawnTop === null ? firstTimelineRow(timeline) : timeline.findIndex((i) => i.key === drawnTop);
+  const firstRow = lazyRows ? Math.min(Math.max(drawnAt, 0), waitingRow) : 0;
+  /**
+   * `REVEAL_ROWS` more rows above the drawn ones, drawn in the background and held in place as they land (`hold`; a list
+   * pinned to its end stays there instead). False when every row is drawn: the page before is next.
+   */
+  const revealAbove = (hold = true) => {
+    if (firstRow === 0) return false;
+    if (revealTo.current !== null) return true;
+    const top = timeline[Math.max(0, firstRow - REVEAL_ROWS)]?.key;
+    if (top === undefined) return false;
+    if (hold) keepPlace();
+    revealTo.current = top;
+    startTransition(() => setDrawnTop(top));
+    return true;
+  };
+  // Rows too short to fill the screen above the newest get more at once: nothing would scroll to bring them, and the
+  // conversation would look as if it began there. A list with no layout to read (a test's page) gets every row.
+  const rowsAbove = firstRow > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checked as the rows drawn change, and once there are rows above them
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !rowsReady || !rowsAbove) return;
+    if (el.clientHeight === 0) setDrawAll(true);
+    else if (stick.current && el.scrollHeight - el.clientHeight < el.clientHeight) revealAbove(false);
+  }, [rowsReady, drawnTop, rowsAbove]);
+  // Before paint: the rows show at the message in the frame they first draw.
   // biome-ignore lint/correctness/useExhaustiveDependencies: steps while the timeline grows
-  useEffect(() => {
-    if (focusDone || !focusTarget || !serverRead) return;
+  useLayoutEffect(() => {
+    // Lands once the rows are drawn (a new agent's DM holds them under its intro until its checklist's data is in).
+    if (focusDone || !focusTarget || !serverRead || introPending) return;
     if (found) {
       setFocusDone(true);
       // A search hit's Ir para: the message is there, so the panel over it goes (the header's field keeps the words).
@@ -1889,43 +2653,88 @@ function ChannelView({
       jumping.current = false;
       stick.current = false;
       highlightMessage(scroller.current, focusTarget);
+      // Found in a saved copy that the server's page is on its way to replace: its rows stay as the page around the
+      // message, or the message would leave with them when that page starts after it.
+      if (!thread && channelMessages.isFetching && !older.some((m) => m.id === focusTarget)) {
+        setOlder(mergeTimeline([...older, ...(channelMessages.data ?? []).filter((m) => !m.local)], []));
+        setAroundPage(true);
+      }
       return;
     }
-    // A thread view holds all it can show: nothing to page in.
-    if (thread || olderState === "done" || focusPages.current >= FOCUS_MAX_PAGES) {
-      // A cached page refreshing may still bring it.
-      if (messages.isFetching) return;
+    const missing = (error?: unknown) => {
       setFocusDone(true);
+      const text =
+        error === undefined || (error instanceof ApiError && error.status === 404)
+          ? t("channel.jumpMissing")
+          : errorText(t, error);
+      const pressed = jumping.current && !quietJump.current;
+      const quiet = jumping.current && quietJump.current;
+      jumping.current = false;
+      quietJump.current = false;
       // Pressed from here: the person stays where they were.
-      if (jumping.current) {
-        jumping.current = false;
-        // A quote's original that's gone already says so: only a search hit may be gone by now.
-        if (searchOpen) toast.show(t("channel.jumpMissing"), "error");
-        else toast.show(t("channel.jumpTooFar"));
+      if (pressed) {
+        toast.show(text, "error");
         return;
       }
-      // Not here (or too far back): said, and at the bottom as usual.
+      // Opened at it, or the app's own landing: back at the end, out of the page read around it.
       stick.current = true;
       toBottom();
-      toast.show(t("channel.jumpMissing"), "error");
+      if (!quiet) toast.show(text, "error");
+    };
+    // A page read around it that still doesn't show it: deleted or not visible.
+    if (around?.id === focusTarget && around.done) {
+      // A cached page refreshing may still bring it.
+      if (!messages.isFetching) missing();
       return;
     }
-    if (olderState === "idle") {
-      focusPages.current += 1;
-      loadOlder(FOCUS_PAGE);
+    if (around?.id === focusTarget) return;
+    // A thread view holds all of its thread: a message of the conversation outside it (a long work's report, posted
+    // where it was asked) opens in the conversation, at it, and only one there is nowhere says it is gone.
+    if (thread) {
+      if (messages.isFetching) return;
+      setAround({ id: focusTarget, done: false });
+      api.chat
+        .messages(org.id, channel.id, { around: focusTarget, limit: 1 })
+        .then((page) => {
+          setAround({ id: focusTarget, done: true });
+          if (!page.some((m) => m.id === focusTarget)) return missing();
+          setFocusDone(true);
+          // From a link (`?tm=` in the panel): Back would open the thread at it again and come right back here.
+          const replace = !jumping.current;
+          jumping.current = false;
+          void navigateTo({
+            to: "/org/$orgId/c/$channelId",
+            params: { orgId: org.id, channelId: channel.id },
+            search: { m: focusTarget },
+            replace,
+          });
+        })
+        .catch(missing);
+      return;
     }
-  }, [found, focusDone, focusTarget, serverRead, olderState, older.length, messages.isFetching]);
+    setAround({ id: focusTarget, done: false });
+    api.chat
+      .messages(org.id, channel.id, { around: focusTarget, limit: FOCUS_PAGE, onCards: cardsInto(qc, org.id) })
+      .then((page) => {
+        showAround(page);
+        setAround({ id: focusTarget, done: true });
+      })
+      .catch(missing);
+  }, [found, focusDone, focusTarget, serverRead, introPending, around, messages.isFetching]);
   /** A quote was clicked: the original on screen, or paged in like `?m=`. */
-  const jumpTo = (messageId: string) => {
+  const jumpTo = (messageId: string, quiet = false) => {
+    quietJump.current = quiet;
     if (highlightMessage(scroller.current, messageId)) {
       stick.current = false;
       if (!panel) setSearchOpen(false);
       return;
     }
-    focusPages.current = 0;
     jumping.current = true;
+    setAround(null);
     setFocusTarget(messageId);
     setFocusDone(false);
+    // One of the rows above the ones drawn (`revealAbove`): all of them, and the focus below lights it once they are.
+    setDrawAll(true);
   };
   // Opened with something unread that isn't at its end: a reply in a thread, one line under its root, maybe far
   // above. That root comes into view, highlighted, instead of an end with nothing new. Once, with what was unread
@@ -1943,7 +2752,7 @@ function ChannelView({
     // A thread made from a range has no root in the conversation (its marker stands there).
     const threads = (openThreads.data?.threads ?? []).filter((x) => !x.context);
     const root = unreadThreadRootId(channelList.visible, threads, openedUnread.at, me.user.id);
-    if (root) jumpTo(root);
+    if (root) jumpTo(root, true);
   }, [serverRead, openThreads.isSuccess, openThreads.isFetching, channelList]);
   // A message link to this same conversation (a pill) changes only `?m=`: the page stays, so jump to it.
   const linked = useRef(focusMessageId);
@@ -1953,69 +2762,79 @@ function ChannelView({
     linked.current = focusMessageId;
     jumpTo(focusMessageId);
   }, [focusMessageId]);
+  // A notification of this conversation opened while it is on screen (`JUMP_TO_MESSAGE`): to its message.
+  const jumpLatest = useRef(jumpTo);
+  jumpLatest.current = jumpTo;
+  const inPanel = Boolean(chrome?.panel);
+  useEffect(() => {
+    if (inPanel) return;
+    const jump = (e: Event) => {
+      const id = (e as CustomEvent<unknown>).detail;
+      if (typeof id === "string") jumpLatest.current(id);
+    };
+    window.addEventListener(JUMP_TO_MESSAGE, jump);
+    return () => window.removeEventListener(JUMP_TO_MESSAGE, jump);
+  }, [inPanel]);
 
   // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them.
-  const [files, setFiles] = useState<PendingFile[]>([]);
-  const uploadFailed = useUploadFailed();
-  // Thumbnails are object URLs: freed when a file leaves the composer and when the page goes.
-  const previews = useRef(new Set<string>());
-  const dropFiles = (keep: (f: PendingFile) => boolean) => {
-    for (const f of files) {
-      if (keep(f) || !f.preview) continue;
-      objectUrls.revoke(f.preview);
-      previews.current.delete(f.preview);
-    }
-    setFiles((prev) => prev.filter(keep));
-  };
+  const composerFiles = useComposerFiles(channel.id, () => composer.current?.focus());
+  const files = composerFiles.items;
+  const addFiles = composerFiles.onFiles;
+  const dropFiles = composerFiles.drop;
+  // The box's files a voice take carried, by their uploaded ids: "Apagar gravação" puts them back.
+  const sentWithVoice = useRef(new Map<string, PendingFile>());
+  const canAttach =
+    isMember &&
+    !adjustThreadId &&
+    !org.deletion &&
+    !chrome?.composerReplacement &&
+    !chrome?.locked &&
+    channel.can?.post !== false;
+  const fileDrop = useFileDrop(addFiles, canAttach);
+  // The composer's "+": its tip names what its menu holds here ("Anexar, emoji, agente ou comando").
+  const addTip = useMemo(() => {
+    const words = [
+      canAttach && t("composer.add.tipAttach"),
+      t("composer.add.tipEmoji"),
+      t("composer.add.tipAgent"),
+      commands.length > 0 && t("composer.add.tipCommand"),
+    ].filter((w): w is string => Boolean(w));
+    const list = new Intl.ListFormat(i18n.language, { type: "disjunction" }).format(words);
+    return list.charAt(0).toLocaleUpperCase(i18n.language) + list.slice(1);
+  }, [canAttach, commands.length, t, i18n.language]);
+  const column = useRef<HTMLDivElement>(null);
+  const addFilesNow = useRef(addFiles);
+  addFilesNow.current = addFiles;
+  // A picture pasted after a click in the history (focus on the page, not the box) still joins the draft. The
+  // composer's own paste runs first and takes its files.
   useEffect(() => {
-    const urls = previews.current;
-    return () => {
-      for (const url of urls) objectUrls.revoke(url);
-      urls.clear();
+    if (!canAttach) return;
+    const paste = (e: globalThis.ClipboardEvent) => {
+      const target = e.target;
+      if (e.defaultPrevented || !(target instanceof Element) || inTextField(target)) return;
+      if (target !== document.body && !column.current?.contains(target)) return;
+      const pasted = pastedFiles(e.clipboardData);
+      if (pasted.length === 0) return;
+      e.preventDefault();
+      addFilesNow.current(pasted);
     };
-  }, []);
-  const addFiles = (list: File[]) => {
-    const room = MAX_ATTACHMENTS - files.length;
-    if (list.length > room) toast.show(t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }), "error");
-    for (const file of list.slice(0, Math.max(0, room))) {
-      if (!fitsUpload(file)) {
-        toast.show(t("files.tooLarge", { name: file.name, max: MAX_UPLOAD_MB }), "error");
-        continue;
-      }
-      const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const update = (patch: Partial<PendingFile>) =>
-        setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
-      const preview = previewKind(file.type) === "image" ? (objectUrls.create(file) ?? undefined) : undefined;
-      if (preview) previews.current.add(preview);
-      setFiles((prev) => [
-        ...prev,
-        { key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, preview, status: "uploading" },
-      ]);
-      api.artifacts
-        .upload(org.id, file, { channelId: channel.id })
-        .then((saved) => update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } }))
-        .catch((error) => {
-          update({ status: "failed" });
-          uploadFailed(error);
-        });
-    }
-    composer.current?.focus();
-  };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [canAttach]);
   // A draft past the length limit goes as a text file instead, which agents open like any other.
   const draftAsFile = () => {
-    addFiles([new File([draft], t("channel.tooLong.fileName"), { type: "text/plain" })]);
+    addFiles([new File([draft.get()], t("channel.tooLong.fileName"), { type: "text/plain" })]);
     setDraft("");
   };
-  const attached = files.flatMap((f) => (f.status === "done" && f.ref ? [f.ref] : []));
-  const uploading = files.some((f) => f.status === "uploading");
+  const { attached, uploading } = composerFiles;
 
   // A key pasted in the message: nothing goes out until the person chooses (`KeyGuardDialog`).
-  const [keyAsk, setKeyAsk] = useState<{ text: string; key: string; interrupt?: boolean } | null>(null);
+  const [keyAsk, setKeyAsk] = useState<{ text: string; found: FoundKey; interrupt?: boolean } | null>(null);
   const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
     if (uploading || (!text && attached.length === 0)) return;
-    const key = opts?.keyChecked ? null : looksLikeApiKey(text);
-    if (key) {
-      setKeyAsk({ text, key, interrupt: opts?.interrupt });
+    const found = opts?.keyChecked ? null : looksLikeApiKey(text);
+    if (found) {
+      setKeyAsk({ text, found, interrupt: opts?.interrupt });
       return;
     }
     if (attached.length === 0 && parseMissionCommand(text)) {
@@ -2037,56 +2856,123 @@ function ChannelView({
     }
     toBottom(true);
     setDraft("");
-    const meta = localMeta(quote, quote ? dir.authorName(quote.author) : "", attached);
+    const meta = localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", attached);
     setQuote(null);
-    // From the thread panel or page: the reply makes it a "Responder" thread (out of the channel's timeline).
-    if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
-    // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.
-    send(text, thread ? thread.id : null, meta, opts?.interrupt ? { steer: "now" } : undefined);
+    // "Citar": the passages still quoted in the words, each with where it came from.
+    const quotes = draftQuotes(quoteKey, text);
+    if (quotes.length > 0) meta.quotes = quotes;
+    forgetQuotes(quoteKey);
+    withAbout((liveRef) => {
+      if (liveRef) meta.liveRef = liveRef;
+      // From the thread panel or page: the reply makes it a "Responder" thread (out of the channel's timeline).
+      if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
+      // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.
+      send(text, thread ? thread.id : null, meta, opts?.interrupt ? { steer: "now" } : undefined);
+    });
     dropFiles(() => false);
+  };
+  // About what is selected in the file beside it (ADR 0199): whatever is sent next carries it (text, a recording, a
+  // GIF), then the chip goes. A comment on a picture, a video or a PDF uploads its pictures of the place first
+  // (ADR 0208), so only a sent one keeps them.
+  const withAbout = (
+    go: (liveRef: { artifactId: string; kind: string; title: string; selection: LiveSelection } | null) => void,
+  ) => {
+    const file = fileHere?.about ? fileHere : null;
+    const about = file?.about ?? null;
+    const prepared = about && file?.prepareAbout ? file.prepareAbout(about) : null;
+    file?.dropAbout();
+    const carry = (selection: LiveSelection | null) =>
+      go(file && selection ? { artifactId: file.artifactId, kind: file.kind, title: file.title, selection } : null);
+    if (prepared) void prepared.then(carry, () => carry(about));
+    else carry(about);
   };
   // A GIF or a sticker from the picker (ADR 0091): one click sends it here, as a message of its own (no text), shown
   // at once like any message I send. The tabs read the latest handler, so they stay the same across keystrokes.
   const sendMediaNow = useRef<(media: MessageMedia) => void>(() => {});
   sendMediaNow.current = (media) => {
     toBottom(true);
-    const meta: Record<string, unknown> = { ...localMeta(quote, quote ? dir.authorName(quote.author) : "", []), media };
+    const meta: Record<string, unknown> = {
+      ...localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", []),
+      media,
+    };
     setQuote(null);
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
-    send("", thread ? thread.id : null, meta);
+    withAbout((liveRef) => {
+      if (liveRef) meta.liveRef = liveRef;
+      send("", thread ? thread.id : null, meta);
+    });
   };
   const sendMedia = useCallback((media: MessageMedia) => sendMediaNow.current(media), []);
   const mediaTabs = useMediaTabs(sendMedia);
   // Voice messages (ADR 0100), where this person can write and the workspace has them; a reply to a mission goes in
-  // text, to the mission. The recording goes in the box's thread, and the box stays as it was.
+  // text, to the mission. The recording goes in the box's thread with what was typed and the finished files, in one
+  // message. A key pasted in the text stays in the box for the person to choose (`KeyGuardDialog`).
+  // The microphone follows the workspace's switch; where voice doesn't become text yet, the first press asks first
+  // (`useVoiceSetup`). A server older than `speechState` shows it only with an engine.
   const voiceSettings = useSettings(org.id);
-  const voiceOn = Boolean(voiceSettings.data?.voiceAvailable && voiceSettings.data.voiceMessages);
+  const voiceOn = micShown(voiceSettings.data);
+  const voiceSetup = useVoiceSetup(voiceSettings.data);
+  // One owner of the microphone: no voice notes while this tab is in a call.
+  const inCall = useInCall();
   const voice: ComposerVoice | undefined =
-    voiceOn && !chrome?.locked && !missionReply
+    voiceOn && !chrome?.locked && !missionReply && !inCall
       ? {
           scope: `${channel.id}:${thread?.id ?? ""}`,
           allowed: async () => {
-            const { allowed } = await api.voice.allowed(org.id).catch(() => ({ allowed: true }));
-            if (!allowed) toast.show(t("voice.limit"));
+            const asked = await voiceSetup.ask();
+            if (!asked) return false;
+            const { allowed, reason } = await api.voice
+              .allowed(org.id)
+              .catch(() => ({ allowed: true, reason: undefined }));
+            if (reason === "plan") planToast(t("voice.plan"));
+            else if (!allowed) toast.show(t("voice.limit"));
             return allowed;
           },
+          // "gravando áudio…" for the others while it records and while it uploads (then the server keeps it until the
+          // message comes); the throttle makes it one frame every 3 s, and holds the upload's while they write.
+          onRecording: () => sendTyping(undefined, "voice"),
           onTake: ({ blob, durationMs, peaks }) => {
+            const typed = draft.get().trim();
+            const found = looksLikeApiKey(typed);
+            const text = found ? "" : typed;
             toBottom(true);
             setQuote(null);
-            void sendVoice({
-              blob,
-              durationMs,
-              peaks,
-              threadId: thread ? thread.id : null,
-              replyTo: quote?.id ?? null,
-              language: i18n.language.split("-")[0] ?? null,
+            if (found) setKeyAsk({ text: typed, found });
+            else if (text) setDraft("");
+            const sentFiles = files.filter((f) => f.status === "done" && f.ref);
+            const uploading = setInterval(() => sendTyping(undefined, "voice", true), 1000);
+            const meta = localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", attached);
+            const openThread = Boolean(thread && chrome?.openThread);
+            // A failed send keeps the recording, with what was typed and attached, on its own "Não enviada" row.
+            withAbout((liveRef) => {
+              if (liveRef) meta.liveRef = liveRef;
+              void sendVoice({
+                blob,
+                durationMs,
+                peaks,
+                threadId: thread ? thread.id : null,
+                replyTo: quote?.id ?? null,
+                language: i18n.language.split("-")[0] ?? null,
+                text,
+                meta,
+                liveRef: liveRef ? { artifactId: liveRef.artifactId, selection: liveRef.selection } : null,
+                openThread,
+              }).finally(() => clearInterval(uploading));
             });
+            for (const f of sentFiles) if (f.ref) sentWithVoice.current.set(f.ref.id, f);
+            if (sentFiles.length > 0) dropFiles((f) => !sentFiles.includes(f));
           },
           onNotice: (notice: VoiceNotice) => {
             if (notice === "blocked") {
-              toast.show(t(desktopPlatform() === "mac" ? "voice.blockedMac" : "voice.blockedWeb"), "error");
+              // In the Mac app the way out opens right there: System Settings on the microphone's list.
+              if (desktopPlatform() === "mac")
+                toast.show(t("voice.blockedMac"), "error", {
+                  label: t("voice.openMacSettings"),
+                  run: () => void thisMac.openMicrophoneSettings().catch(() => {}),
+                });
+              else toast.show(t("voice.blockedWeb"), "error");
             } else {
-              toast.show(t(`voice.${notice}`), notice === "deleted" ? undefined : "error");
+              toast.show(t(`voice.${notice}`), "error");
             }
           },
           labels: {
@@ -2102,11 +2988,14 @@ function ChannelView({
             keysHold: t("voice.keysHold"),
             keysPaused: t("voice.keysPaused"),
             left: (seconds) => t("voice.left", { seconds }),
+            askDiscard: t("voice.askDiscard"),
+            askDelete: t("voice.askDelete"),
+            askKeep: t("voice.askKeep"),
           },
         }
       : undefined;
-  // While an agent works here: the send button turns into stop (box empty), and typing offers
-  // "Juntar ao que ele faz" (↵) or "Parar e mandar" (⌘↵).
+  // While an agent works here: the send button turns into stop (box empty); a message sent with ↵ joins what it does,
+  // with ⌘↵ stops it to be read now (anyone who writes, the stop button only for who may stop it).
   const stopName = stopTarget ? (dir.agentById.get(stopTarget.agentId)?.name ?? t("channel.unknownAgent")) : "";
   const stopGrammar = agentGrammar(stopName);
   const working = stopTarget
@@ -2116,23 +3005,6 @@ function ChannelView({
         onStop: () => stopRun(stopTarget),
       }
     : null;
-  // The choice is for anyone who writes while an agent works (the stop button only for who may stop it).
-  const busyGrammar = agentGrammar(
-    busyTarget ? (dir.agentById.get(busyTarget.agentId)?.name ?? t("channel.unknownAgent")) : "",
-  );
-  const choice = busyTarget
-    ? {
-        label: t("run.choice.label", busyGrammar),
-        joinLabel: t("run.choice.join", busyGrammar),
-        interruptLabel: t("run.choice.interrupt"),
-        hint: (c: "join" | "interrupt", mod: string) => (
-          <>
-            <Kbd>↵</Kbd> {c === "join" ? t("run.choice.joins") : t("run.choice.interrupts")} · <Kbd>{mod}↵</Kbd>{" "}
-            {c === "join" ? t("run.choice.interrupts") : t("run.choice.joins")}
-          </>
-        ),
-      }
-    : undefined;
   // The round button's count (red for a mention of me), and its label: how many, who spoke, who is writing now.
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const unseenSummary = useMemo(
@@ -2190,9 +3062,21 @@ function ChannelView({
   }, [unseenFrom]);
   // Opening at the last read message: the line goes before the first unread one, once the messages are in.
   const atReadDone = useRef(!readFrom);
+  const activityWasHidden = useRef(false);
+  useLayoutEffect(() => {
+    if (activityWasHidden.current) {
+      activityWasHidden.current = false;
+      const next = computeReadFromRef.current();
+      atReadDone.current = !next;
+      setReadFrom(next);
+    }
+    return () => {
+      activityWasHidden.current = true;
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page with them arrives
   useLayoutEffect(() => {
-    if (atReadDone.current || !serverRead) return;
+    if (atReadDone.current || !readFrom || !serverRead) return;
     const items = timeline.flatMap((i) => (i.kind === "message" ? [i] : []));
     const id = firstUnreadId(
       items.map((i) => i.message),
@@ -2212,7 +3096,31 @@ function ChannelView({
     landingAtRead.current = true;
     catchUp.current = true;
     markUnseen(key);
-  }, [serverRead, messages.isFetching]);
+  }, [serverRead, messages.isFetching, readFrom]);
+  // The latest page read whole (back in the conversation, a while away, a change to its threads) can start past the
+  // message the older pages lead into: what came between them shows in neither. Read up there, they stay, apart, as
+  // the page around a message does (the round button, newer pages as the person scrolls down); else they leave, as in
+  // a trim, the person kept where they read. After the landings above: a message gone to is where the person reads.
+  // Never in a thread view: it holds the conversation's older pages without showing them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the latest page or what the older pages reach moves
+  useLayoutEffect(() => {
+    const end = older.at(-1)?.createdAt;
+    const reach = joins !== undefined && (end === undefined || joins > end) ? joins : end;
+    if (thread || aroundPage || reach === undefined || latestStart === undefined || latestStart <= reach) return;
+    const el = scroller.current;
+    const kept = new Set(older.map((m) => m.id));
+    const first = [...(el?.querySelectorAll<HTMLElement>(".ac-msg[data-message-id]") ?? [])].find(
+      (row) => !kept.has(row.dataset.messageId ?? ""),
+    );
+    if (el && first && older.length > 0 && !stick.current && topInList(el, first) > el.scrollTop + listMover(el).held) {
+      setAroundPage(true);
+      setJoins(undefined);
+      qc.removeQueries({ queryKey: olderKey, exact: true });
+      return;
+    }
+    if (el && first) anchor.current = { row: first, top: topInList(el, first) };
+    dropOlder();
+  }, [latestStart, joins]);
   const emptySuggestions = useMemo(() => {
     if (chrome?.suggestions) return chrome.suggestions.map((text) => ({ label: text, text }));
     const a = suggestedAgent;
@@ -2249,34 +3157,71 @@ function ChannelView({
     loadOlder();
   }, [adjustFirst, adjustFound, serverRead, olderState, older.length]);
   // Esc leaves the selection (back to the thread).
+  const adjustCancelRef = useRef(adjust.cancel);
+  adjustCancelRef.current = adjust.cancel;
   useEffect(() => {
     if (!adjusting) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
-      adjust.cancel();
+      if (document.querySelector(OPEN_LAYER)) return;
+      adjustCancelRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [adjusting]);
 
   // The rows read these through context: the value stays the same object across renders (a keystroke
   // in the composer must not redraw every message); each call reaches this render's handlers.
   const latestActions = useRef<Required<ChannelActions>>(null as never);
   latestActions.current = {
+    canMoveWork: canAttach,
     insertMention: (handle) => {
       setDraft((d) => `${d.trim() ? `${d.trim()} ` : ""}@${handle} `);
       composer.current?.focus();
     },
+    quote: (passage, source) => {
+      const box = composer.current;
+      if (!box) return;
+      const now = draft.get();
+      if (draftQuotes(quoteKey, now).length >= MAX_QUOTES) {
+        toast.show(t("channel.quoteFull", { max: MAX_QUOTES }), "error");
+        return;
+      }
+      // At the caret the box kept; a box never typed in (its caret at 0 with words) takes it at the end.
+      const caret = box.selectionEnd === 0 && now ? now.length : box.selectionEnd;
+      const next = insertQuote(now, caret, passage);
+      rememberQuote(quoteKey, passage, source);
+      setDraft(next.text);
+      requestAnimationFrame(() => {
+        box.focus({ preventScroll: true });
+        box.setSelectionRange(next.caret, next.caret);
+      });
+    },
     retry: (local) => {
       stick.current = true;
+      // A recording goes again from this tab's copy of it, never as text.
+      if (voiceOf(local.meta)) {
+        if (!retryVoice(local.clientId)) dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
+        return;
+      }
       retry(local);
     },
     editUnsent: (local) => {
+      if (voiceOf(local.meta)) {
+        dropLocalVoice(qc, org.id, channel.id, local.clientId ?? "");
+        // What was attached to the take comes back to the box too.
+        composerFiles.putBack(
+          artifactRefs(local.meta).flatMap((ref) => {
+            const f = sentWithVoice.current.get(ref.id);
+            sentWithVoice.current.delete(ref.id);
+            return f ? [f] : [];
+          }),
+        );
+      }
       qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
         list?.filter((m) => m.id !== local.id),
       );
-      setDraft(joinDrafts(local.body, draft));
+      setDraft((now) => joinDrafts(local.body, now));
       composer.current?.focus();
     },
     resend: (body) => send(body),
@@ -2288,43 +3233,47 @@ function ChannelView({
     followBottom: () => {
       if (stick.current && Date.now() >= autoScrollUntil.current) follow();
     },
+    letGo,
     channelAgents,
-    // "Responder": in a thread view the next message answers this one (there are no threads in a thread); in a
-    // channel, the message's thread opens in the panel (a reply there starts it).
-    reply: thread
-      ? (message) => {
-          setMissionReply(null);
-          setQuote(message);
-          composer.current?.focus();
-        }
-      : (message) => {
-          if (profileKeeps()) return;
-          setProfile(null);
-          setConsultId(null);
-          setSearchOpen(false);
-          setPanel({ id: message.threadId ?? message.id, reply: true });
-        },
+    channelName: channel.name,
+    // Reply in place inside a thread and on a work card or report. Opening a separate thread is explicit.
+    reply: (message, mode) => {
+      if (thread || (mode !== "thread" && replyToWorkHere(message))) {
+        setMissionReply(null);
+        setQuote(message);
+        composer.current?.focus();
+        return;
+      }
+      if (profileKeeps()) return;
+      setSearchOpen(false);
+      const file = message.threadId
+        ? null
+        : talkFileOf(artifactRefs(message.meta), (id) => qc.getQueryData(keys.artifact(org.id, id)));
+      if (file && viewer) viewer.open(file, undefined, undefined, {});
+      else setPanel({ id: message.threadId ?? message.id, reply: true });
+    },
     openThread: (id, focus) => {
       if (profileKeeps()) return;
-      setProfile(null);
-      setConsultId(null);
       setSearchOpen(false);
       setPanel({ id, reply: false, focus });
     },
-    openConsultation: (id) => {
-      if (profileKeeps()) return;
-      setProfile(null);
-      setPanel(null);
-      setSearchOpen(false);
-      setConsultId(id);
+    openMain: (messageId) => {
+      if (chrome?.onSeeInChannel?.(messageId, channel.id)) return;
+      void navigateTo({
+        to: "/org/$orgId/c/$channelId",
+        params: { orgId: org.id, channelId: channel.id },
+        search: { m: messageId },
+      });
     },
+    openConsultation: (id, group) => setConsult({ id, group }),
+    seeRequest: (id) => seeAsk(id),
     requestCorrection: (message, text) => {
       const handle = message.author.type === "agent" ? dir.agentById.get(message.author.id ?? "")?.handle : undefined;
       toBottom(true);
       send(
         handle ? `@${handle} ${text}` : text,
         thread ? thread.id : (message.threadId ?? null),
-        localMeta(message, dir.authorName(message.author), []),
+        localMeta(message, dir.authorName(message.author, message.meta), []),
       );
     },
     jumpTo,
@@ -2342,25 +3291,30 @@ function ChannelView({
     const now = () => latestActions.current;
     return {
       insertMention: (handle) => now().insertMention(handle),
+      quote: canAttach ? (text, source) => now().quote(text, source) : undefined,
       retry: (local) => now().retry(local),
       editUnsent: (local) => now().editUnsent(local),
       resend: (body) => now().resend(body),
       focusComposer: () => now().focusComposer(),
       fillComposer: (text) => now().fillComposer(text),
       followBottom: () => now().followBottom(),
+      letGo: () => now().letGo(),
       channelAgents,
-      reply: replies ? (message) => now().reply(message) : undefined,
+      channelName: channel.name,
+      reply: replies ? (message, mode) => now().reply(message, mode) : undefined,
       // A thread view has no panel: its links go to the thread's page.
       openThread: inThread ? undefined : (id, focus) => now().openThread(id, focus),
-      // In a thread view the question opens in place, inside the reply's block.
-      openConsultation: inThread ? undefined : (id) => now().openConsultation(id),
+      canMoveWork: now().canMoveWork,
+      openMain: inThread ? (id) => now().openMain(id) : undefined,
+      openConsultation: (id, group) => now().openConsultation(id, group),
+      seeRequest: (id) => now().seeRequest(id),
       requestCorrection: (message, text) => now().requestCorrection(message, text),
       jumpTo: (messageId) => now().jumpTo(messageId),
       replyToMission: (missionId, label) => now().replyToMission(missionId, label),
     };
-  }, [channelAgents, inThread, replies]);
+  }, [channelAgents, channel.name, inThread, replies, canAttach]);
 
-  // A DM with an agent: the agent's chip sits in the composer's toolbar row.
+  // A DM with an agent (not one of its threads): its side column.
   const agentDm = Boolean(chrome?.dmAgentId) && !thread;
   const tasksControl = useMemo(
     () => (tasksAgentId ? { tasks: agentTasks, open: tasksOpen, toggle: toggleTasks } : null),
@@ -2371,19 +3325,21 @@ function ChannelView({
   const openSearch = () => {
     if (profileKeeps()) return;
     setPanel(null);
-    setProfile(null);
-    setConsultId(null);
+    setAgentPlace(null);
+    setFilePlace(null);
     setSearchOpen(true);
   };
   // Anything open in the column's place: its toggle closes that and shows the column.
-  const paneOpen = Boolean(panel || profile || searchOpen || consultId || tasksOpen);
+  const paneOpen = Boolean(panel || profile || searchOpen || tasksOpen || filePlace);
   const toggleColumn = (column: { open: boolean; toggle: () => void }) => {
+    // The column opens or closes by hand: it glides in or out (`SideSheet`), never on a page's first paint.
+    columnMoved.current = performance.now();
     if (!paneOpen) return column.toggle();
     if (profileKeeps()) return;
     setPanel(null);
-    setProfile(null);
+    setAgentPlace(null);
+    setFilePlace(null);
     setSearchOpen(false);
-    setConsultId(null);
     setTasksOpen(false);
     if (!column.open) column.toggle();
   };
@@ -2398,6 +3354,49 @@ function ChannelView({
       : null;
   // It takes over from the conversation's skeleton (`ChannelSkeleton`): no second entrance of the whole view.
   const [continues] = useState(skeletonOnScreen);
+  // Beside the conversation: a DM's details, else a channel's members, unless a file docked there takes the room.
+  const dmDocked = Boolean(side && dmAgent && side.docked && !dmSidebar.sheet);
+  const membersDocked = !chrome && membersColumn.column;
+  const columnDocked = !filePlace && (dmDocked || membersDocked);
+  const codeReadOnly = Boolean(chrome?.composerReplacement || !isMember || channel.can?.post === false || org.deletion);
+  // Attach the next action to the update that prompted it. With no update yet, keep it available below the history.
+  const codingAction = useMemo(() => {
+    if (!session || repliesPending) return null;
+    const messages = threadMessages.data;
+    const last = messages?.at(-1);
+    const attached =
+      last?.author.type === "agent" && (last.meta?.codingUpdate as { id?: unknown } | undefined)?.id === session.id;
+    return {
+      messageId: attached ? last.id : null,
+      content: <CodingNextAction reference={session} messages={messages} readOnly={codeReadOnly} />,
+    };
+  }, [session, repliesPending, threadMessages.data, codeReadOnly]);
+  // The work's sheet the page stands on, where the docked column goes beside it.
+  const pages = page?.parentElement?.classList.contains("shell__pages") ? page.parentElement : null;
+  // The column needs `page`, so it comes one commit after the mount: re-pin in the commit that narrows the list, not a
+  // resize later.
+  const columnShown = columnDocked && Boolean(page);
+  const lastColumnShown = useRef(columnShown);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pins only when the column beside the list changes
+  useLayoutEffect(() => {
+    if (lastColumnShown.current === columnShown) return;
+    lastColumnShown.current = columnShown;
+    if (stick.current && Date.now() >= autoScrollUntil.current) follow();
+  }, [columnShown]);
+  const sideColumn =
+    dmDocked && dmAgent ? (
+      <AgentSidebar agent={dmAgent} channelId={channel.id} onClose={side?.toggle} />
+    ) : (
+      <MembersColumn
+        channel={channel}
+        isMember={readable}
+        people={channelPeople}
+        agents={channelAgents}
+        pending={!members.data || dir.loading}
+        onClose={() => toggleColumn(membersColumn)}
+        {...(addsMembers ? { onAdd: addMembers } : {})}
+      />
+    );
 
   return (
     <PushAskContext.Provider value={pushAsk}>
@@ -2405,10 +3404,12 @@ function ChannelView({
       <AgentPanelContext.Provider value={chrome?.panel ? outerPanel : openAgentPanel}>
         <MessageLookContext.Provider value={look}>
           <ChannelActionsContext.Provider value={actions}>
-            <ChannelThreadsContext.Provider value={threadsView}>
+            {/* A thread's previews open their file beside its conversation, not inside the thread. */}
+            <ThreadsAndFiles threads={threadsStore} openFile={thread ? outerFile : openFilePanel}>
               {/* A DM with an agent reads as one centered column; channels, threads and DMs between people
             are a left-aligned team chat. */}
               <Tag
+                ref={pageRef}
                 className={cx("shell__main shell__main--chat", chrome?.panel && "thread-panel__chat")}
                 data-continues={continues || undefined}
               >
@@ -2417,7 +3418,17 @@ function ChannelView({
                   <AgentTasksContext.Provider value={tasksControl}>
                     <AgentPanelShownContext.Provider value={profile?.agentId ?? null}>
                       {typeof chrome.header === "function"
-                        ? chrome.header({ onSearch: openSearch, side })
+                        ? chrome.header({
+                            onSearch: openSearch,
+                            side,
+                            searching: searchOpen,
+                            session: session
+                              ? {
+                                  identity: <CodingSessionIdentity reference={session} readOnly={codeReadOnly} />,
+                                  details: <CodingDetailsButton reference={session} readOnly={codeReadOnly} />,
+                                }
+                              : undefined,
+                          })
                         : chrome.header}
                     </AgentPanelShownContext.Provider>
                   </AgentTasksContext.Provider>
@@ -2428,15 +3439,34 @@ function ChannelView({
                     queueMachine={queueMachine}
                     people={channelPeople}
                     agents={channelAgents}
-                    membersOpen={!paneOpen && membersColumn.open}
-                    onMembers={() => toggleColumn(membersColumn)}
-                    onDetails={() => setDetailsOpen(true)}
+                    columnOpen={!paneOpen && membersColumn.open}
+                    onColumn={() => toggleColumn(membersColumn)}
                     onSearch={openSearch}
+                    searching={searchOpen}
                   />
                 )}
-                {/* Under the header: the conversation, and the members beside it (the header spans both, as Discord's). */}
+                {/* Under the header: the conversation. */}
                 <div className="channel__body">
-                  <div className="channel__col">
+                  <div
+                    ref={column}
+                    className="channel__col"
+                    data-wallpaper={wallpaper?.wallpaper.kind}
+                    style={wallpaper?.vars}
+                    {...fileDrop.props}
+                  >
+                    {fileDrop.over && (
+                      <div className="channel__file-drop" role="status">
+                        <div className="channel__file-drop-card">
+                          <span className="channel__file-drop-icon" aria-hidden="true">
+                            <Icon name="upload" size={20} />
+                          </span>
+                          <strong>{t("channel.dropFileTitle")}</strong>
+                          <span>{t("channel.dropFileNote")}</span>
+                        </div>
+                      </div>
+                    )}
+                    {wallpaper && <ChatWallpaper wallpaper={wallpaper.wallpaper} strength={wallpaper.strength} />}
+                    {isMember && !chrome?.panel && <ConversationCall channelId={channel.id} />}
                     {isMember && (
                       <ChannelPinnedBar
                         channelId={channel.id}
@@ -2450,9 +3480,6 @@ function ChannelView({
                         onSayHi={() => composer.current?.focus()}
                         onClose={arrival.close}
                       />
-                    )}
-                    {!chrome && isMember && !arriving && (
-                      <ChannelWelcome channelId={channel.id} messages={messages.data} agents={channelAgents} />
                     )}
 
                     {!readable ? (
@@ -2485,13 +3512,29 @@ function ChannelView({
                           </div>
                         )}
                         {olderState !== "loading" && <DatePill scroller={scroller} ref={datePill} />}
-                        <RowsProvider asks={askRegistry} stop={stopTarget?.runId} drawn={rowDrawn}>
+                        <RowsProvider
+                          asks={askRegistry}
+                          emoji={emojiPicker}
+                          dock={dockOn ? requestDock : null}
+                          stop={stopTarget?.runId}
+                          drawn={rowDrawn}
+                          seat={{
+                            orgId: org.id,
+                            channelId: channel.id,
+                            rightHandId,
+                            dm: Boolean(chrome?.dmAgentId || chrome?.dmPersonId || thread?.channelKind === "dm"),
+                          }}
+                          code={thread?.channelKind === "code"}
+                        >
                           <section
                             ref={scroller}
                             className="channel__messages"
                             data-look={look.style}
                             data-faces={look.faces ? undefined : "false"}
-                            data-fresh={fresh || undefined}
+                            data-wallpaper={wallpaper?.wallpaper.kind}
+                            data-manual-anchor={
+                              anchorsScroll() ? undefined : timeline.length <= MESSAGES_PAGE + OLDER_PAGE ? "page" : ""
+                            }
                             aria-label={t("channel.messages")}
                             aria-live="polite"
                             aria-relevant="additions"
@@ -2500,6 +3543,11 @@ function ChannelView({
                               if (e.deltaY < 0) {
                                 markUpGesture();
                                 letGo();
+                                // A list that can't scroll further up sends no scroll: too short to scroll, or already
+                                // where the wheel takes it when the rows above land without moving it. The wheel brings
+                                // the rows above itself, and once every row is drawn, the page before.
+                                const el = e.currentTarget;
+                                if (el.scrollTop <= el.clientHeight * PAGE_AHEAD_SCREENS && !revealAbove()) loadOlder();
                               } else markGesture();
                             }}
                             onTouchMove={() => {
@@ -2520,9 +3568,18 @@ function ChannelView({
                                 Date.now() - lastUpGesture.current < GESTURE_MS ||
                                 (byPerson && selectingIn(e.currentTarget));
                               if (byPerson) datePill.current?.poke();
-                              if (byPerson && e.currentTarget.scrollTop < 240) loadOlder();
+                              const ahead = e.currentTarget.clientHeight * PAGE_AHEAD_SCREENS;
+                              // Where the person reads, a shift held during a fling included: else each page landing asks for the next.
+                              const readTop = e.currentTarget.scrollTop + listMover(e.currentTarget).held;
+                              if (byPerson && readTop <= ahead && !revealAbove()) loadOlder();
                               if (upByPerson && previousTop !== null && e.currentTarget.scrollTop < previousTop) {
                                 letGo();
+                                return;
+                              }
+                              // Away from the latest page, its end is not the conversation's: newer pages, never pinned.
+                              if (gap) {
+                                const below = e.currentTarget.scrollHeight - e.currentTarget.scrollTop;
+                                if (byPerson && below - e.currentTarget.clientHeight <= ahead) loadNewer();
                                 return;
                               }
                               const near = nearBottom(e.currentTarget);
@@ -2531,19 +3588,37 @@ function ChannelView({
                               const movedDown = previousTop !== null && e.currentTarget.scrollTop > previousTop;
                               if (near && !stick.current && !(byPerson && movedDown)) return;
                               stick.current = near;
-                              if (near) clearUnseen();
+                              if (near) {
+                                movedByPerson.current = false;
+                                clearUnseen();
+                              } else movedByPerson.current = true;
                               // The person reached the end by themselves: the answer was read, the hold is over.
                               if (near && byPerson) {
                                 markRead();
                                 if (holdingRef.current) setHold(false);
+                                trimSoon();
                               }
                             }}
                           >
+                            {/* A personal workspace's group conversation opens with its cover (ADR 0159), above its
+                                first message: shown once the conversation's start is loaded. */}
+                            {groupConversation && readable && !thread && startLoaded && (
+                              <GroupCover
+                                name={channel.name}
+                                agentIds={channelAgents.map((a) => a.id)}
+                                who={groupWho(t, me.user.id, channelPeople, channelAgents)}
+                                hint={
+                                  serverRead && timeline.length === 0 && channel.can?.post !== false
+                                    ? t("chat.sayHiText")
+                                    : undefined
+                                }
+                              />
+                            )}
                             {/* Pushes short channels down, next to the composer. */}
                             <div className="channel__spacer" aria-hidden="true" />
                             {chrome?.top}
-                            {chrome?.intro}
-                            {messages.isLoading && <LoadingConversation />}
+                            {!introPending && startLoaded && chrome?.intro}
+                            {(messages.isLoading || introPending || seeking) && <LoadingConversation />}
                             {messages.isError && !messages.data && (
                               <ErrorState error={messages.error} onRetry={() => void messages.refetch()} />
                             )}
@@ -2552,7 +3627,8 @@ function ChannelView({
                               slots.length === 0 &&
                               !thread &&
                               !adjusting &&
-                              !chrome?.intro && (
+                              !chrome?.intro &&
+                              !groupConversation && (
                                 <div className="channel__empty">
                                   <EmptyState
                                     size="panel"
@@ -2610,11 +3686,12 @@ function ChannelView({
                                 )}
                               />
                             ) : (
-                              <>
+                              <LivePresenceScope ids={liveFileIds}>
                                 <Timeline
-                                  items={timeline}
-                                  ready={serverRead}
-                                  slots={slots}
+                                  items={repliesPending || introPending || seeking ? NO_ROWS : timeline}
+                                  // Held rows aren't its first load: counted then, they would all enter as new ones.
+                                  ready={serverRead && !repliesPending && !introPending && !seeking}
+                                  slots={gap ? NO_SLOTS : slots}
                                   runKeys={runKeys.current}
                                   divider={divider}
                                   channelId={channel.id}
@@ -2622,10 +3699,14 @@ function ChannelView({
                                   dmPersonId={thread ? undefined : chrome?.dmPersonId}
                                   consultGroups={consultGroups}
                                   seenId={thread ? null : seenId}
+                                  from={repliesPending || introPending || seeking ? 0 : firstRow}
+                                  codingRoot={session}
+                                  codingAction={codingAction}
+                                  openThreadId={panel?.id ?? null}
                                 />
-                                {/* A thread's root is on screen from the channel: only its replies are loading. */}
-                                {thread && messages.isPlaceholderData && thread.replyCount > 0 && (
-                                  <LoadingConversation count={Math.min(thread.replyCount, 6)} />
+                                {codingAction && !codingAction.messageId && codingAction.content}
+                                {repliesPending && (
+                                  <LoadingConversation count={Math.min((thread?.replyCount ?? 0) + 1, 6)} />
                                 )}
                                 {!thread && (
                                   <ArchivedThreadsNote
@@ -2633,7 +3714,7 @@ function ChannelView({
                                     count={archivedThreads.data?.threads.length ?? 0}
                                   />
                                 )}
-                              </>
+                              </LivePresenceScope>
                             )}
                             {ephemeral && (
                               <MissionEphemeral
@@ -2644,45 +3725,84 @@ function ChannelView({
                             )}
                             <LiveMemoryCards channelId={channel.id} />
                             <LiveNotices channelId={channel.id} />
+                            {!adjustThreadId && (
+                              <WorkingTail
+                                channelId={channel.id}
+                                threadId={thread?.id ?? null}
+                                visible={runVisible}
+                                pendingAsks={pendingAsks}
+                                onSeeAsk={seeAsk}
+                                consultBlocks={consultGroups.nearEnd}
+                                handoffsInView={handoffsInView}
+                              />
+                            )}
                           </section>
                         </RowsProvider>
-                        <ToLatest
-                          shown={!adjustThreadId && (far || pillOn)}
-                          count={unseenSummary.count}
-                          mentionsMe={unseenSummary.mentionsMe}
-                          label={
-                            pillText.length > 0
-                              ? t("channel.newPill.label", { text: pillText.join(" · ") })
-                              : t("channel.toLatest")
-                          }
-                          onClick={() => toBottom(true)}
-                        />
-                        {holding && (
-                          <div className="channel__pill">
-                            <Button size="sm" className="ac-new-messages" onClick={() => toBottom(true)}>
-                              <Icon name="chevronDown" size={16} />
-                              {t("channel.endOfReply")}
-                            </Button>
-                          </div>
-                        )}
                         <div className="channel__composer">
-                          <ConnectionBanner status={status} />
+                          {/* Over its top edge, stacked up from there and taking no room in the conversation: the
+                              day's greeting stands on it, the ways down to the latest messages float over that. */}
+                          <div className="channel__floor">
+                            <ToLatest
+                              shown={!adjustThreadId && (far || pillOn || gap)}
+                              count={unseenSummary.count}
+                              mentionsMe={unseenSummary.mentionsMe}
+                              label={
+                                pillText.length > 0
+                                  ? t("channel.newPill.label", { text: pillText.join(" · ") })
+                                  : t("channel.toLatest")
+                              }
+                              onClick={() => toBottom(true)}
+                            />
+                            {holding && (
+                              <div className="channel__pill">
+                                <Button size="sm" className="ac-new-messages" onClick={() => toBottom(true)}>
+                                  <Icon name="chevronDown" size={16} />
+                                  {t("channel.endOfReply")}
+                                </Button>
+                              </div>
+                            )}
+                            {!chrome && isMember && !arriving && (
+                              <ChannelWelcome channelId={channel.id} messages={messages.data} onRead={jumpTo} />
+                            )}
+                          </div>
+                          {chrome?.composerSky}
                           {!chrome?.intro && !org.deletion && (
                             <NoAiBanner agentIds={channelAgents.map((a) => a.id)} dmAgentId={chrome?.dmAgentId} />
+                          )}
+                          {channel.name === "general" && !thread && !chrome?.dmAgentId && !org.deletion && (
+                            <TeamStalledBanner />
                           )}
                           <ActivityBar
                             channelId={channel.id}
                             threadId={thread?.id ?? null}
                             visible={runVisible}
-                            outOfView={outOfView}
-                            onSee={seeRun}
                             asks={asksOut}
+                            waitingTitle={waitingTitle}
+                            pendingAsks={pendingAsks}
                             onSeeAsk={seeAsk}
                             waiting={waitingHere}
                             onSeeWaiting={seeWaiting}
-                            stoppable={stopTarget?.runId}
                             consultBlocks={consultGroups.nearEnd}
+                            handoffsInView={handoffsInView}
+                            member={isMember}
                           />
+                          {/* Requests from elsewhere have no row to leave a stub in. They share the local dock. */}
+                          <RequestDockProvider value={requestDock}>
+                            {isMember &&
+                              approvalsAway.map((item) => (
+                                <ApprovalAsk
+                                  key={item.review.id}
+                                  approval={item.review}
+                                  agent={dir.anyAgent(item.review.agentId)}
+                                  members={dir.memberById}
+                                  neutral={item.neutral}
+                                  origin={<ApprovalSource item={item} onSee={seeWaiting} />}
+                                />
+                              ))}
+                          </RequestDockProvider>
+                          {dockOn || (isMember && approvalsAway.length > 0) ? (
+                            <RequestDockHost dock={requestDock} />
+                          ) : null}
                           {adjustThreadId ? (
                             <RangeBar adjust={adjust} />
                           ) : org.deletion ? (
@@ -2717,123 +3837,119 @@ function ChannelView({
                             </p>
                           ) : (
                             <>
-                              <Composer
-                                header={
-                                  quote ? (
-                                    <QuoteBar
-                                      name={dir.authorName(quote.author)}
-                                      onCancel={() => {
-                                        setQuote(null);
-                                        composer.current?.focus();
-                                      }}
-                                    />
-                                  ) : finishing ? (
+                              {actions.quote && (
+                                <QuoteSelection
+                                  scope={scroller}
+                                  onQuote={(text, source) => actions.quote?.(text, source)}
+                                />
+                              )}
+                              <div data-docked-field="">
+                                <DraftComposer
+                                  draft={draft}
+                                  handed={handed}
+                                  uploading={uploading}
+                                  finishingHint={
                                     <div className="composer-quote" role="note">
                                       <Icon name="edit" size={16} />
                                       <span className="composer-quote__who">{t("teamPlan.firstTask.finish")}</span>
                                     </div>
-                                  ) : undefined
-                                }
-                                attachments={
-                                  files.length > 0
-                                    ? files.map((f) => (
-                                        <ComposerFile
-                                          key={f.key}
-                                          name={f.name}
-                                          icon={f.icon}
-                                          preview={f.preview}
-                                          detail={formatBytes(i18n.language, f.size)}
-                                          status={f.status}
-                                          statusLabel={
-                                            f.status === "uploading"
-                                              ? t("channel.uploading")
-                                              : f.status === "failed"
-                                                ? t("channel.uploadFailed")
-                                                : undefined
-                                          }
-                                          removeLabel={t("channel.removeFile", { name: f.name })}
-                                          onRemove={() => dropFiles((x) => x.key !== f.key)}
-                                        />
-                                      ))
-                                    : undefined
-                                }
-                                onFiles={chrome?.locked ? undefined : addFiles}
-                                canSendEmpty={attached.length > 0}
-                                sendBlocked={uploading || tooLongToSend(draft)}
-                                notice={
-                                  tooLongToSend(draft) ? (
+                                  }
+                                  longNotice={(text) => (
                                     <LongDraftNotice
-                                      length={draft.trim().length}
+                                      length={text.trim().length}
                                       onAsFile={
                                         chrome?.locked || files.length >= MAX_ATTACHMENTS ? undefined : draftAsFile
                                       }
                                     />
-                                  ) : undefined
-                                }
-                                format={formatLabels}
-                                emoji={mediaTabs ? { ...emojiLabels, button: mediaTabs.button } : emojiLabels}
-                                pickerTabs={mediaTabs?.tabs}
-                                pickerLabels={mediaTabs?.labels}
-                                id={`composer-${thread?.id ?? channel.id}`}
-                                textareaRef={composer}
-                                keepsEsc={Boolean(stopTarget) && !chrome?.panel}
-                                value={draft}
-                                onChange={(v) => {
-                                  setDraft(v);
-                                  if (v.trim()) sendTyping(v);
-                                }}
-                                onSend={onSend}
-                                working={chrome?.locked ? null : working}
-                                choice={choice}
-                                voice={voice}
-                                disabled={Boolean(chrome?.locked)}
-                                label={
-                                  chrome?.composerLabel ??
-                                  (chrome?.composerTarget
-                                    ? t("channel.composerDm", { name: chrome.composerTarget })
-                                    : t("channel.composerLabel", { channel: channel.name }))
-                                }
-                                placeholder={
-                                  // DMs name the person or agent ("Mensagem para Theo"); channels keep "#nome".
-                                  chrome?.composerLabel ??
-                                  (chrome?.composerTarget
-                                    ? t("channel.composerDm", { name: chrome.composerTarget })
-                                    : t("channel.composerPlaceholder", { channel: channel.name }))
-                                }
-                                sendLabel={t("channel.send")}
-                                sendText={t("channel.send")}
-                                attachLabel={t("channel.attach")}
-                                pills={composerPills}
-                                inlinePills={agentDm}
-                                links={{
-                                  listLabel: t("wiki.editor.suggest"),
-                                  search: (q) =>
-                                    (wikiPages.data ?? [])
-                                      .filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()))
-                                      .slice(0, 8)
-                                      .map((p) => ({
-                                        key: `wiki:${p.slug}`,
-                                        insert: p.title,
-                                        label: p.title,
-                                        description: p.folder || undefined,
-                                        leading: <Icon name="book" size={16} />,
-                                      })),
-                                }}
-                                commands={
-                                  commands.length > 0
-                                    ? { listLabel: t("composer.commands"), list: commands }
-                                    : undefined
-                                }
-                                channels={{ search: channelSearch, listLabel: t("channelRefs.list") }}
-                                mentions={{
-                                  search: mentionSearch,
-                                  listLabel: t("mentions.list"),
-                                  onPick: (item) => {
-                                    // Only a channel's list carries the note (a DM takes no new member).
-                                    if (item.note && item.key.startsWith("agent:")) setOffer(item.key.slice(6));
-                                  },
-                                }}
-                              />
+                                  )}
+                                  onTyped={(v) => {
+                                    if (v.trim()) sendTyping(v);
+                                  }}
+                                  onFocus={() => sendIntent("focus")}
+                                  header={
+                                    quote ? (
+                                      <>
+                                        <QuoteBar
+                                          name={dir.authorName(quote.author, quote.meta)}
+                                          onCancel={() => {
+                                            setQuote(null);
+                                            composer.current?.focus();
+                                          }}
+                                        />
+                                        {aboutBar}
+                                      </>
+                                    ) : (
+                                      aboutBar
+                                    )
+                                  }
+                                  attachments={composerFiles.attachments}
+                                  onFiles={canAttach ? addFiles : undefined}
+                                  canSendEmpty={attached.length > 0}
+                                  format={formatLabels}
+                                  emoji={mediaTabs ? { ...emojiLabels, button: mediaTabs.button } : emojiLabels}
+                                  pickerTabs={mediaTabs?.tabs}
+                                  pickerLabels={mediaTabs?.labels}
+                                  id={`composer-${thread?.id ?? channel.id}`}
+                                  textareaRef={composer}
+                                  keepsEsc={Boolean(stopTarget) && !chrome?.panel}
+                                  onSend={onSend}
+                                  working={chrome?.locked ? null : working}
+                                  agentBusy={Boolean(busyTarget)}
+                                  voice={voice}
+                                  disabled={Boolean(chrome?.locked)}
+                                  label={
+                                    chrome?.composerLabel ??
+                                    (composerTarget
+                                      ? t("channel.composerDm", { name: composerTarget })
+                                      : t("channel.composerLabel", { channel: channel.name }))
+                                  }
+                                  placeholder={
+                                    // Who or where, alone: the @ menu teaches itself when the person types @.
+                                    chrome?.composerLabel ??
+                                    (composerTarget
+                                      ? t("channel.composerDm", { name: composerTarget })
+                                      : t("channel.composerLabel", { channel: channel.name }))
+                                  }
+                                  sendLabel={t("channel.send")}
+                                  sendText={t("channel.send")}
+                                  attachLabel={t("channel.attach")}
+                                  add={{
+                                    button: t("composer.add.button"),
+                                    tip: addTip,
+                                    mention: t("composer.add.mention"),
+                                  }}
+                                  pills={composerPills}
+                                  links={{
+                                    listLabel: t("wiki.editor.suggest"),
+                                    search: (q) =>
+                                      (wikiPages.data ?? [])
+                                        .filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()))
+                                        .slice(0, 8)
+                                        .map((p) => ({
+                                          key: `wiki:${p.slug}`,
+                                          insert: p.title,
+                                          label: p.title,
+                                          description: p.folder || undefined,
+                                          leading: <Icon name="book" size={16} />,
+                                        })),
+                                  }}
+                                  commands={
+                                    commands.length > 0
+                                      ? { listLabel: t("composer.commands"), list: commands }
+                                      : undefined
+                                  }
+                                  channels={{ search: channelSearch, listLabel: t("channelRefs.list") }}
+                                  mentions={{
+                                    search: mentionSearch,
+                                    listLabel: t("mentions.list"),
+                                    onPick: (item) => {
+                                      if (item.key.startsWith("agent:")) sendIntent("mention", item.key.slice(6));
+                                      // Only a channel's list carries the note (a DM takes no new member).
+                                      if (item.note && item.key.startsWith("agent:")) setOffer(item.key.slice(6));
+                                    },
+                                  }}
+                                />
+                              </div>
                               {offer && (
                                 <AddToChannelOffer
                                   channelId={channel.id}
@@ -2841,6 +3957,7 @@ function ChannelView({
                                   onDone={() => setOffer(null)}
                                 />
                               )}
+                              {voiceSetup.dialog}
                               <KeyGuardDialog
                                 ask={keyAsk}
                                 onClose={() => setKeyAsk(null)}
@@ -2893,54 +4010,25 @@ function ChannelView({
                   at a time; the members column stays under it. */}
                   {profile ? (
                     <AgentPanel
-                      key={`${profile.agentId}:${profile.tab ?? ""}:${profile.item ?? ""}`}
+                      key={`${profile.agentId}:${profile.item ?? ""}`}
                       agentId={profile.agentId}
                       tab={profile.tab}
                       item={profile.item}
                       closeRequest={profile.close}
+                      onTab={(tab) => setAgentPlace({ agentId: profile.agentId, tab }, { replace: true })}
                       onClose={closeProfile}
                     />
-                  ) : consultId ? (
-                    /* Rows from more than the two people of a DM: they keep their names there too. */
-                    <MessageLookContext.Provider value={namedLook}>
-                      <ConsultationPanel
-                        key={consultId}
-                        channelId={channel.id}
-                        channelName={chrome?.composerTarget ? null : channel.name}
-                        consultationId={consultId}
-                        onClose={() => setConsultId(null)}
-                        onTalk={(handle) => {
-                          setConsultId(null);
-                          actions.insertMention(handle);
-                        }}
-                        onAnswer={() => {
-                          setConsultId(null);
-                          actions.focusComposer();
-                        }}
-                        renderMessage={(m, grouped) => (
-                          <ErrorBoundary resetKey={m} fallback={unshownLine}>
-                            <TimelineMessage
-                              message={m}
-                              grouped={grouped}
-                              entering={false}
-                              modelLabels={NO_LABELS}
-                              readOnly
-                            />
-                          </ErrorBoundary>
-                        )}
-                      />
-                    </MessageLookContext.Provider>
                   ) : tasksOpen && tasksAgentId ? (
                     <AgentTasksPanel
                       agentId={tasksAgentId}
                       channelId={channel.id}
                       tasks={agentTasks}
-                      ended={taskView.data?.ended ?? []}
                       hidden={hiddenCount(taskView.data?.hidden, tasksAgentId)}
                       onClose={() => setTasksOpen(false)}
                     />
                   ) : panel || searchOpen ? (
                     <SidePanel
+                      inAddress={Boolean(panel)}
                       label={t(panel ? "threads.side.label" : "searchPage.panel.label")}
                       onClose={() => {
                         setPanel(null);
@@ -2948,7 +4036,7 @@ function ChannelView({
                       }}
                     >
                       {searchOpen && (
-                        <MessageLookContext.Provider value={namedLook}>
+                        <MessageLookContext.Provider value={searchLook}>
                           <SearchResultsPanel
                             channelId={channel.id}
                             hidden={Boolean(panel)}
@@ -2991,33 +4079,63 @@ function ChannelView({
                   ) : (
                     side &&
                     dmAgent &&
-                    dmSidebar.sheet && <AgentSidebar agent={dmAgent} onClose={dmSidebar.closeSheet} />
-                  )}
-                  {side && dmAgent && side.docked && !dmSidebar.sheet ? (
-                    <AgentSidebar agent={dmAgent} />
-                  ) : (
-                    !chrome &&
-                    membersColumn.column && (
-                      <MembersColumn
-                        channel={channel}
-                        people={channelPeople}
-                        agents={channelAgents}
-                        {...(addsMembers ? { onAdd: addMembers } : {})}
-                      />
+                    dmSidebar.sheet && (
+                      <AgentSidebar agent={dmAgent} channelId={channel.id} floating onClose={dmSidebar.closeSheet} />
                     )
                   )}
+                  {/* A file docked beside the conversation takes the column's room. Docked, the column is a sheet
+                  beside the page's (`SideSheet`); where the page has no sheet around it, it stays in the body. */}
+                  {columnDocked && page && !pages && sideColumn}
                 </div>
               </Tag>
+              {columnDocked && pages && (
+                <SideSheet pages={pages} moved={columnMoved}>
+                  {sideColumn}
+                </SideSheet>
+              )}
+              {consultId && (
+                /* Rows from more than the two people of a DM: they keep their names there too. */
+                <MessageLookContext.Provider value={namedLook}>
+                  <ConsultationDialog
+                    key={consultId}
+                    channelId={channel.id}
+                    // The same header from a DM and from a thread of it.
+                    channelName={
+                      chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
+                    }
+                    consultationId={consultId}
+                    group={consult?.group}
+                    onClose={() => setConsult(null)}
+                    // The composer takes the focus once the dialog is gone: its trap would hold it while open.
+                    onTalk={(handle) => {
+                      setConsult(null);
+                      actions.insertMention(handle);
+                      requestAnimationFrame(() => actions.focusComposer());
+                    }}
+                    onAnswer={() => {
+                      setConsult(null);
+                      requestAnimationFrame(() => actions.focusComposer());
+                    }}
+                    renderMessage={(m, grouped) => (
+                      <ErrorBoundary resetKey={m} fallback={unshownLine}>
+                        <TimelineMessage
+                          message={m}
+                          grouped={grouped}
+                          entering={false}
+                          modelLabels={NO_LABELS}
+                          readOnly
+                        />
+                      </ErrorBoundary>
+                    )}
+                  />
+                </MessageLookContext.Provider>
+              )}
               {!chrome && !profile && membersColumn.sheet && (
                 <MembersSheet
                   channel={channel}
                   isMember={readable}
                   people={channelPeople}
                   agents={channelAgents}
-                  onDetails={() => {
-                    membersColumn.closeSheet();
-                    setDetailsOpen(true);
-                  }}
                   {...(addsMembers
                     ? {
                         onAdd: () => {
@@ -3029,7 +4147,12 @@ function ChannelView({
                   onClose={membersColumn.closeSheet}
                 />
               )}
-            </ChannelThreadsContext.Provider>
+              {filePlace && (
+                <Suspense fallback={null}>
+                  <FilePanel key={filePlace.fileId} place={filePlace} onClose={closeFilePanel} />
+                </Suspense>
+              )}
+            </ThreadsAndFiles>
           </ChannelActionsContext.Provider>
         </MessageLookContext.Provider>
       </AgentPanelContext.Provider>
@@ -3071,8 +4194,9 @@ function Parts({ resetKey, children }: { resetKey: unknown; children: ReactNode 
 
 /**
  * Persisted rows, then the agents' live blocks at the end (their replies are posted there, after what people sent
- * meanwhile). One flat keyed list: an answer seen live is drawn under its block's key, so the final message takes a
- * drawn block's place without a remount. Memoized: a run's events don't re-render it.
+ * meanwhile), except a block showing its browser card: it stays where the card showed (`browserCardAt`). One flat
+ * keyed list: an answer seen live is drawn under its block's key, so the final message takes a drawn block's place
+ * without a remount. Memoized: a run's events don't re-render it.
  */
 const Timeline = memo(function Timeline({
   items,
@@ -3085,6 +4209,10 @@ const Timeline = memo(function Timeline({
   dmPersonId,
   consultGroups,
   seenId = null,
+  from = 0,
+  codingRoot,
+  codingAction,
+  openThreadId = null,
 }: {
   items: ReturnType<typeof buildTimeline>;
   /** The first page loaded: rows from then on slide in. */
@@ -3104,6 +4232,12 @@ const Timeline = memo(function Timeline({
   consultGroups: ConsultGroups;
   /** My message they read last: their face is its receipt. */
   seenId?: string | null;
+  /** The first row drawn: a conversation opening at its end draws the rows above its last ones as the person nears them. */
+  from?: number;
+  codingRoot?: CodingRoot | null;
+  codingAction?: { messageId: string | null; content: ReactNode } | null;
+  /** The thread open in the panel beside the channel: only its line reads it (`OpenThreadContext`). */
+  openThreadId?: string | null;
 }) {
   const { t, i18n } = useTranslation();
   const models = useModels();
@@ -3135,13 +4269,20 @@ const Timeline = memo(function Timeline({
       ),
     [items],
   );
+  const rowMessages = useMemo(() => items.flatMap((i) => (i.kind === "message" ? [i.message] : [])), [items]);
+  const reported = useMemo(() => workFailuresShown(rowMessages), [rowMessages]);
   // Commands allowed without a card, a minute apart: one line for the run of them.
-  const autoApproved = useMemo(
-    () => groupAutoApproved(items.flatMap((i) => (i.kind === "message" ? [i.message] : []))),
-    [items],
-  );
+  const autoApproved = useMemo(() => groupAutoApproved(rowMessages), [rowMessages]);
+  // The milestones the code sessions opened from here told it (ADR 0215 §8, §11): each session's newest is its card,
+  // the older ones stay lines.
+  const sessionCards = useMemo(() => newestCodeSessionNotices(rowMessages), [rowMessages]);
   /** A closed thread is one line; the root of a thread made from a range is its marker (or stub). */
   const threadRow = (key: string, m: MessageType) => {
+    // A code session's newest milestone told here: the session's card.
+    const sessionNotice = sessionCards.has(m.id) ? codeSessionNoticeOf(m.meta) : null;
+    if (sessionNotice) {
+      return <CodeSessionLinkCard key={key} message={m} notice={{ ...sessionNotice, messageId: m.id }} />;
+    }
     // What reached an agent's conversation (a routine's report nobody answered yet, another agent's
     // answer): quiet lines, never a person's or the agent's own voice.
     if (noticeOf(m.meta)) {
@@ -3149,9 +4290,11 @@ const Timeline = memo(function Timeline({
       // one line leading to it when it is farther up.
       const fold = consultGroups.folds.get(m.id);
       if (fold?.fold === "hide") return <Fragment key={key} />;
-      if (fold?.fold === "line") return <ConsultAnswerLine key={key} message={m} fold={fold} />;
+      if (fold?.fold === "line") return <ConsultAnswerLine key={key} message={m} consultation={fold.consultation} />;
       return <NoticeLine key={key} message={m} />;
     }
+    // What the workspace posts itself (a call's recap, the voice time used up): no sender, whoever it is stored as.
+    if (isSystemLine(m.meta)) return <SystemLine key={key} message={m} />;
     // A mission's automatic lines (the plan changed, the computer went offline, a task ended): not a voice.
     if (missionPlanChangeOf(m.meta)) return <MissionPlanChangeLine key={key} message={m} />;
     if (taskNoticeOf(m.meta)) return <TaskNoticeLine key={key} message={m} />;
@@ -3162,7 +4305,7 @@ const Timeline = memo(function Timeline({
     if (autoGroup) return <AutoApprovedLine key={key} messages={autoGroup} />;
     if (!threadsView) return null;
     const info = threadsView.byId.get(m.id);
-    if (info?.state === "closed") return <ClosedThreadLine key={key} thread={info} />;
+    if (info?.state === "closed" && !closedByItself(info)) return <ClosedThreadLine key={key} thread={info} />;
     const start = threadStartOf(m.meta);
     if (start && !start.moved && linked.has(m.id)) return <Fragment key={key} />;
     // A thread that has a mission (also ones proposed before the link card existed): the same mission card.
@@ -3201,21 +4344,89 @@ const Timeline = memo(function Timeline({
     const waiting = new Set(waitingKey.split(" "));
     return waitingLast(slots, (runId) => waiting.has(runId));
   }, [slots, waitingKey]);
+  // A block showing its browser card stays where the card showed: what people send while it browses goes under it.
+  const cardShown = useStreams((s) =>
+    slots
+      .flatMap((x) => {
+        const r = s.runs[x.runId];
+        const at = r ? browserShownAt(r.work) : undefined;
+        return at === undefined ? [] : [`${x.runId}\t${at}\t${r?.triggerMessageId ?? ""}`];
+      })
+      .join("\n"),
+  );
+  const blocksBefore = useMemo(() => {
+    const out = new Map<number, RunSlot[]>();
+    const shown = new Map(
+      cardShown
+        ? cardShown.split("\n").map((line) => {
+            const [runId = "", at = "", trigger = ""] = line.split("\t");
+            return [runId, { shownAt: Number(at), triggerMessageId: trigger || null }] as const;
+          })
+        : [],
+    );
+    const messageOf = (i: (typeof items)[number]) => (i.kind === "message" ? i.message : null);
+    for (const slot of drawn) {
+      const run = shown.get(slot.runId);
+      const at = run ? browserCardAt(items, run, messageOf) : items.length;
+      if (at === items.length) continue;
+      const row = Math.max(at, from);
+      out.set(row, [...(out.get(row) ?? []), slot]);
+    }
+    return out;
+  }, [cardShown, drawn, items, from]);
   // A take over whose run has no live block and no message here: its card at the end (`HeldBrowserRow`).
   const heldPlaces = useHeldPlaces();
-  const held = useMemo(
-    () =>
-      heldRowsIn(heldPlaces, {
-        channelId,
-        visible: (threadId) => runVisible.current({ threadId: threadId ?? null }),
-        live: new Set(slots.map((x) => x.runId)),
-        landed: new Set(lastByRun.keys()),
-      }),
-    [heldPlaces, channelId, runVisible, slots, lastByRun],
+  // An automatic verification holds its run's card the same way while the run waits on it.
+  const captchaPlaces = useCaptchaPlaces();
+  // Live runs whose block draws no browser card for their solving attempt: its held row stays meanwhile.
+  const bare = useStreams((s) =>
+    captchaPlaces
+      .filter((c) => {
+        const r = s.runs[c.runId];
+        return r && !liveDrawsBrowser(r.work, c);
+      })
+      .map((c) => c.runId)
+      .join(" "),
   );
+  const held = useMemo(() => {
+    const undrawn = new Set(bare.split(" "));
+    const captchas = captchaPlaces.filter((c) => !heldPlaces.some((h) => h.runId === c.runId));
+    const view = {
+      channelId,
+      visible: (threadId: string | null) => runVisible.current({ threadId: threadId ?? null }),
+      live: new Set(slots.map((x) => x.runId)),
+      landed: new Set(lastByRun.keys()),
+    };
+    return [
+      ...heldRowsIn(heldPlaces, view),
+      ...heldRowsIn(captchas, { ...view, live: new Set([...view.live].filter((id) => !undrawn.has(id))) }),
+    ];
+  }, [heldPlaces, captchaPlaces, channelId, runVisible, slots, lastByRun, bare]);
   const shownMessages = useMemo(() => items.flatMap((i) => (i.kind === "message" ? [i.message] : [])), [items]);
+  const myId = useOrg().me.user.id;
+  const answers = useMemo(
+    () => answerIds(shownMessages.map((m) => ({ id: m.id, mine: m.author.type === "person" && m.author.id === myId }))),
+    [shownMessages, myId],
+  );
   // One stop, one pill: a stopped task's notice goes into its reply's pill while that reply (or its block) is here.
   const stops = useMemo(() => stopsOf(shownMessages, slots), [shownMessages, slots]);
+  // Agents asking one another, row after row with an agent in common: one line ("Theo and Iris ⇄ Atlas"). A day
+  // between them, or a row that draws, breaks the run; rows that draw nothing don't.
+  const talks = useMemo(
+    () =>
+      talkFolds(
+        items.flatMap((i) =>
+          i.kind === "day"
+            ? [{ id: i.key }]
+            : i.kind !== "message" ||
+                consultGroups.relayed.has(i.message.id) ||
+                consultGroups.folds.get(i.message.id)?.fold === "hide"
+              ? []
+              : [i.message],
+        ),
+      ),
+    [items, consultGroups.relayed, consultGroups.folds],
+  );
   const rows: ReactElement<{ message?: MessageType }>[] = [];
   const afterUnshown = () => unshown.has(rows.at(-1)?.key ?? "");
   const blockRow = (slot: RunSlot) => {
@@ -3230,11 +4441,44 @@ const Timeline = memo(function Timeline({
       />
     );
   };
+  // A row after a consulted agent's words folded into its asker's quote doesn't group under them.
+  let afterRelayed = false;
   for (const [at, item] of items.entries()) {
-    const grouped = item.kind === "message" && item.grouped && !afterUnshown();
+    if (at < from) continue;
+    const blocks = blocksBefore.get(at);
+    for (const slot of blocks ?? []) rows.push(blockRow(slot));
+    // A consulted agent's words: the quote at the top of its asker's message right below, else its question's pair
+    // row in their place (agents' talk never takes a row of its own here).
+    if (item.kind === "message" && consultGroups.relayed.has(item.message.id)) {
+      const standIn = consultGroups.standIns.get(item.message.id);
+      if (standIn) rows.push(<ConsultAnswerLine key={item.key} message={item.message} consultation={standIn} />);
+      afterRelayed = true;
+      continue;
+    }
+    // A relay uses the agent's identity but has its own byline. Never join it to the agent's words.
+    const relayed = item.kind === "message" && codingUpdateLabel(item.message) !== null;
+    const grouped =
+      item.kind === "message" &&
+      !relayed &&
+      item.grouped &&
+      divider?.key !== item.key &&
+      !afterUnshown() &&
+      !afterRelayed &&
+      !blocks;
+    afterRelayed = relayed;
     const after = items[at + 1];
-    // Where it sits in its author's run: my own rows' bubbles square the corners they share.
-    const run = runPosition(grouped, after?.kind === "message" && after.grouped && !unshown.has(item.key));
+    // A divider, a live block or a quoted reply in place of a message ends both halves of a join.
+    const run = runPosition(
+      grouped,
+      !relayed &&
+        after?.kind === "message" &&
+        after.grouped &&
+        codingUpdateLabel(after.message) === null &&
+        divider?.key !== after.key &&
+        !consultGroups.relayed.has(after.message.id) &&
+        !unshown.has(item.key) &&
+        !blocksBefore.has(at + 1),
+    );
     if (divider?.key === item.key) {
       rows.push(
         <div key="unread-divider" className="channel__unread" data-fade={divider.fading || undefined}>
@@ -3252,6 +4496,28 @@ const Timeline = memo(function Timeline({
     }
     if (item.kind !== "message") continue;
     const m = item.message;
+    if (talks.folded.has(m.id)) continue;
+    const talk = talks.groups.get(m.id);
+    if (talk) {
+      const first = talk[0] as TalkNotice;
+      rows.push(
+        <ConsultPairRow
+          key={item.key}
+          askerId={first.askerId}
+          askers={talkSides(talk).askers}
+          items={talk.map((x) => x.item)}
+          handed={first.handed}
+          messageId={m.id}
+        />,
+      );
+      continue;
+    }
+    // Keep the agent's acknowledgement in the conversation. Legacy roots only restate the header.
+    if (m.id === codingRoot?.threadId) {
+      rows.push(<CodingOrigin key={`request-${item.key}`} root={m} requestId={codingRoot.requestId} />);
+      afterRelayed = true;
+      if (!codingAcknowledged(m)) continue;
+    }
     const special = threadRow(item.key, m);
     if (special) {
       rows.push(special);
@@ -3269,10 +4535,11 @@ const Timeline = memo(function Timeline({
           grouped={grouped}
           entering={false}
           modelLabels={modelLabels}
-          contextMark={threadsView?.marks.has(m.id)}
           replyContext={item.context}
+          answeredChoiceId={item.answeredChoiceId}
           lastOfRun={lastByRun.get(m.agentRunId) === item.key}
           run={run}
+          answer={answers.has(m.id)}
         />
       ) : (
         <TimelineMessage
@@ -3281,52 +4548,59 @@ const Timeline = memo(function Timeline({
           grouped={grouped}
           entering={entering}
           modelLabels={modelLabels}
-          contextMark={threadsView?.marks.has(m.id)}
           replyContext={item.context}
+          answeredChoiceId={item.answeredChoiceId}
+          reportedFailures={m.author.type === "person" ? reported : undefined}
           lastOfRun={Boolean(m.agentRunId && lastByRun.get(m.agentRunId) === item.key)}
           dmPersonId={dmPersonId}
           seen={m.id === seenId}
+          codingAction={codingAction?.messageId === m.id ? codingAction.content : null}
           helping={m.agentRunId && !isMediaAfterReply(m.meta) ? consultGroups.helping.get(m.agentRunId) : undefined}
           run={run}
+          answer={answers.has(m.id)}
         />
       ),
     );
   }
   rows.push(<QueueWaitTurns key="queue-waits" channelId={channelId} messages={shownMessages} />);
-  for (const slot of drawn) rows.push(blockRow(slot));
+  const placed = new Set([...blocksBefore.values()].flat());
+  for (const slot of drawn) if (!placed.has(slot)) rows.push(blockRow(slot));
   for (const place of held) rows.push(<HeldBrowserRow key={`held-${place.runId}`} place={place} />);
   // A row that fails to draw (data this build doesn't expect) is one quiet line: the rest of the conversation, the
   // sidebar and the composer keep working. Its message changing draws it again: a live block that broke has none,
   // so streaming never retries it, and its final message landing does.
   return (
-    <ConsultGroupsProvider value={consultGroups}>
-      <StopsProvider value={stops}>
-        {rows.map((row) => (
-          <ErrorBoundary
-            key={row.key}
-            resetKey={row.props.message}
-            onError={() => markUnshown(row.key)}
-            fallback={unshownLine}
-          >
-            {row}
-          </ErrorBoundary>
-        ))}
-      </StopsProvider>
-    </ConsultGroupsProvider>
+    <OpenThreadContext.Provider value={openThreadId}>
+      <ConsultGroupsProvider value={consultGroups}>
+        <StopsProvider value={stops}>
+          {rows.map((row) => (
+            <ErrorBoundary
+              key={row.key}
+              resetKey={row.props.message}
+              onError={() => markUnshown(row.key)}
+              fallback={unshownLine}
+            >
+              {row}
+            </ErrorBoundary>
+          ))}
+        </StopsProvider>
+      </ConsultGroupsProvider>
+    </OpenThreadContext.Provider>
   );
 });
 
 /**
- * A person holds the agent's browser (Assumir) for a run that has no live block and posted nothing
- * here (it paused without a word, or ended): the card stays at the end of its conversation, as the
- * agent's row, until the browser is handed back.
+ * A person holds the agent's browser (Assumir), or an automatic verification runs in it, for a run that has no live
+ * block and posted nothing here (it paused without a word, or ended): the card stays at the end of its conversation,
+ * as the agent's row, until the browser is handed back or the verification has ended.
  */
 function HeldBrowserRow({ place }: { place: HeldPlace }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const held = useHeldTakeover(place.agentId, place.runId);
-  if (!held) return null;
+  const captcha = useHeldCaptcha(place.agentId, place.runId);
+  if (!held && !captcha) return null;
   const name = dir.agentById.get(place.agentId)?.name ?? t("channel.unknownAgent");
   return (
     <Message
@@ -3347,6 +4621,8 @@ const HELD_RECENT_MS = 12 * 60 * 60_000;
 
 /** Model names for the rows of "Ajustar trecho" (no usage line is shown there). */
 const NO_LABELS = new Map<string, string>();
+const NO_SLOTS: RunSlot[] = [];
+const NO_ROWS: ReturnType<typeof buildTimeline> = [];
 
 /** The live run as a message, while it has none (the block's header comes from the run): from when it started. */
 function liveMessageOf(r: LiveRun): MessageType {
@@ -3380,10 +4656,11 @@ function RunBlock({
   grouped: boolean;
   entering: boolean;
   modelLabels: Map<string, string>;
-  contextMark?: boolean;
   replyContext?: ReplyRef;
+  answeredChoiceId?: string;
   lastOfRun?: boolean;
   run?: RunPosition;
+  answer?: boolean;
 }) {
   const run = useStreams((s) => (message ? undefined : s.runs[runId]));
   const last = useRef<LiveRun | undefined>(undefined);
@@ -3399,11 +4676,17 @@ function RunBlock({
     () => (live ? liveMessageOf(live) : null),
     [liveId, liveAgent, liveChannel, liveThread, liveStart],
   );
-  // At work the bar above the composer speaks for it, and the block draws only for something to show (`rowShows`).
-  // A run gone quiet meanwhile draws for "sem notícias · Atualizar": wake when that moment comes.
-  const waits = Boolean(live && !message && waitsForWords(live));
-  useDue(live?.lastEventAt ?? liveStart ?? null, QUIET_AFTER_MS, waits);
-  const hidden = Boolean(live && !message && !rowShows(live, Date.now()));
+  // At work the bar above the composer speaks for it, and the block draws only for something to show (`rowShows`): in
+  // a code session also its phone's line, which leads to that phone on the session's Screen (ADR 0215 §18).
+  const screenPanel = useContext(ScreenPanelContext);
+  const phoneLine = Boolean(live && screenPanel && showsPhoneLine(live));
+  // Failed while answering a person's message: the line under that message says it (`failureSaidUnder`), so the row
+  // stays only for the work it got to.
+  const failureSaid = useLive((s) =>
+    live?.status === "failed" && !message ? failureSaidUnder(s.receipts, live) : false,
+  );
+  const nothingElse = failureSaid && (live?.work ?? []).length === 0;
+  const hidden = Boolean(live && !message && !phoneLine && (!rowShows(live) || nothingElse));
   const shown = message ?? placeholder;
   // Its live row on the page: the view measures which blocks are in view again (the bar speaks for those out of it).
   const rowDrawn = useContext(RowDrawnContext);
@@ -3421,6 +4704,7 @@ function RunBlock({
     <TimelineMessage
       message={shown}
       live={live ?? null}
+      failureSaid={failureSaid}
       seenLive={message ? last.current : undefined}
       grouped={together}
       {...rest}
@@ -3438,10 +4722,14 @@ function LiveNotices({ channelId }: { channelId: string }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const notices = useLive((s) => s.notices[channelId]);
-  if (!notices?.length) return null;
+  // Its plan's: the line under my message says it, with the way out (`TalkAskLines`).
+  const shown = notices?.filter(
+    (n) => n.code !== "audience.plan_owner_only" || !planKeepsOut(dir.agentById.get(n.agentId)),
+  );
+  if (!shown?.length) return null;
   return (
     <>
-      {notices.map((n) => (
+      {shown.map((n) => (
         <p key={n.key} className="channel__notice ac-iconline" role="status">
           <Icon name="lock" size={16} />
           <span>
@@ -3496,37 +4784,59 @@ const RowStopContext = createContext<string | undefined>(undefined);
 /** Told when a run's live row is drawn, so the view measures which blocks are in view again. */
 const RowDrawnContext = createContext<(() => void) | undefined>(undefined);
 
-/** What the conversation's rows read from their view: the requests' registry, which row stops, and "a row drew". */
+/**
+ * Rows share the request registry and dock, emoji labels, the run they can stop and a callback to report a draw.
+ * The seat tells the right hand's cards where it works in this conversation. In code sessions, the agents' work
+ * always shows (ADR 0215).
+ */
 function RowsProvider({
   asks,
+  emoji,
+  dock,
   stop,
   drawn,
+  seat,
+  code,
   children,
 }: {
   asks: AskRegistry;
+  emoji: ReturnType<typeof useEmojiLabels>;
+  /** Null: the person keeps requests in their messages (`chatPrefs.dockRequests`). */
+  dock: RequestDock | null;
   stop: string | undefined;
   drawn: () => void;
+  seat: Omit<Parameters<typeof ConversationSeat>[0], "children">;
+  code: boolean;
   children: ReactNode;
 }) {
   return (
-    <AskRegistryProvider value={asks}>
-      <RowDrawnContext.Provider value={drawn}>
-        <RowStopContext.Provider value={stop}>{children}</RowStopContext.Provider>
-      </RowDrawnContext.Provider>
-    </AskRegistryProvider>
+    <ConversationSeat {...seat}>
+      <CodeConversation.Provider value={code}>
+        <AskRegistryProvider value={asks}>
+          <RequestDockProvider value={dock}>
+            <RowDrawnContext.Provider value={drawn}>
+              <RowStopContext.Provider value={stop}>
+                <ConversationEmojiLabels.Provider value={emoji}>{children}</ConversationEmojiLabels.Provider>
+              </RowStopContext.Provider>
+            </RowDrawnContext.Provider>
+          </RequestDockProvider>
+        </AskRegistryProvider>
+      </CodeConversation.Provider>
+    </ConversationSeat>
   );
 }
 
 /**
- * The end of an agent's live row: "· 12 s" (the bar's clock) and its stop. The bar says neither while the row is on
- * screen, so they sit where the eye already is. The clock keeps its room from the start, so the stop never shifts
- * when the seconds appear.
+ * The end of an agent's live row: "· 2 min" (the bar's clock, from a minute on) and its stop. The bar says neither
+ * while the row is on screen, so they sit where the eye already is. `canStop` false: the clock alone (the working row,
+ * which only says what the agent does; the composer's stop is there).
  */
-function RunTail({ run }: { run: LiveRun }) {
+function RunTail({ run, canStop = true }: { run: LiveRun; canStop?: boolean }) {
   const { t } = useTranslation();
   const atWork = run.status === "thinking" || run.status === "queued" || run.status === "running";
   const now = useSecond(atWork);
-  const stoppable = useContext(RowStopContext) === run.runId;
+  const rowStop = useContext(RowStopContext);
+  const stoppable = canStop && rowStop === run.runId;
   const { stop } = useStopRun();
   if (!atWork && !stoppable) return null;
   return (
@@ -3537,46 +4847,27 @@ function RunTail({ run }: { run: LiveRun }) {
   );
 }
 
-/** Under a live block: "sem notícias há 4 min · Atualizar" (what it does now is the bar's to say). */
-function LiveRunStatus({ run }: { run: LiveRun }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const qc = useQueryClient();
-  const liveStore = useLiveStore();
-  // A run with no news for minutes (orphaned by a restart?): say so and offer to check.
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const again = () => tick((n) => n + 1);
-    const timer = setInterval(again, 15_000);
-    // Back to the tab after a while: check right away.
-    window.addEventListener("focus", again);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", again);
-    };
-  }, []);
-  const [checking, setChecking] = useState(false);
-  if (!isQuiet(run)) return null;
-  const recheck = () => {
-    setChecking(true);
-    void reconcileChannelRuns(api, liveStore, org.id, run.channelId, [run.runId])
-      .then((dropped) => {
-        if (dropped) void qc.invalidateQueries({ queryKey: keys.messages(org.id, run.channelId) });
-      })
-      .finally(() => setChecking(false));
-  };
+/**
+ * The person's picks on a choice card (ADR 0124), sent as their message: the check on the first line, then a line per
+ * question, the question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
+ */
+function ChoiceReply({ body, meta }: { body: string; meta: Record<string, unknown> | undefined }) {
+  const rows = choiceReplyRows(body, meta);
   return (
-    <div className="run-status">
-      <p className="ac-msg__activity run-quiet">
-        {t("run.quiet", {
-          minutes: Math.max(3, Math.floor((Date.now() - (run.lastEventAt ?? run.startedAt ?? 0)) / 60_000)),
-        })}
-        {" · "}
-        <Button variant="ghost" size="sm" loading={checking} onClick={recheck}>
-          {t("run.refresh")}
-        </Button>
-      </p>
+    <div className="choice-reply ac-iconline">
+      <Icon name="check" size={14} />
+      {rows ? (
+        <span className="choice-reply__rows">
+          {rows.map((r, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the card's questions in their order, never reordered
+            <span key={i} className="choice-reply__row">
+              <span className="choice-reply__asked">{r.question}</span> <b>{r.answer}</b>
+            </span>
+          ))}
+        </span>
+      ) : (
+        <b>{choiceReplyLine(body)}</b>
+      )}
     </div>
   );
 }
@@ -3589,15 +4880,18 @@ function LiveRunStatus({ run }: { run: LiveRun }) {
 function StoppedLine({
   runId,
   byUserId,
-  note,
+  byAgentId,
+  code,
   limit,
   owner,
   message,
 }: {
   runId: string | null | undefined;
   byUserId: string | null | undefined;
-  /** The server's line, for older messages without a person in the meta. */
-  note?: string | null;
+  /** The agent that stopped it at that person's word (the right hand). */
+  byAgentId?: string | null;
+  /** Nobody stopped it: why (`run.agent_archived`…), said in the person's language. */
+  code?: string | null;
   /**
    * The run ended at its step limit, or because it got stuck (`meta.stepLimit`), or its long work failed on its AI
    * provider (`meta.workEnd`, whose text already says so): nobody stopped it.
@@ -3612,25 +4906,43 @@ function StoppedLine({
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const { canStop } = useStopRun();
-  const cont = useContinueRun();
+  const cont = useContinueRun(message);
   const continued = useWasContinued(runId, message);
   const stop = useStopNotice(runId);
   // The agent works here again, or wrote after the stop: it went on, so the stop is over and offers nothing.
   const movedOn = useStopMovedOn(runId);
-  // Its words when no person stopped it: the step limit, stuck; long work its provider cut off says it in its text.
-  const fallback = limit ? (limit === "failed" ? null : t(limit === "stuck" ? "run.stuck" : "run.stepLimit")) : note;
+  // Its words when no person stopped it: the step limit, stuck, or its cause (an archived agent, a closed workspace);
+  // long work its provider cut off says it in its text.
+  const fallback = limit
+    ? limit === "failed"
+      ? null
+      : t(limit === "stuck" ? "run.stuck" : "run.stepLimit")
+    : !byUserId && !stop
+      ? (runErrorText(t, code) ?? t("run.stopped"))
+      : null;
   const said = Boolean(stop || byUserId || fallback);
   // Only a run a person stopped, one at its step limit, or long work its provider cut off, picks up again.
-  const can = Boolean(runId && (byUserId || stop || limit) && owner && !continued && !movedOn && canStop(owner));
-  if (!said && !can) return null;
-  // Nothing to say (its text already says why): Continuar alone.
+  const can = Boolean(
+    runId && (byUserId || stop || limit) && owner && !continued && !movedOn && canStop(owner, message),
+  );
+  if (!said && (continued || !runId || limit !== "failed")) return null;
+  // The report owns the recovery controls, including a key or model change when one is needed.
   if (!said && runId)
     return (
       <p className="ac-msg__activity run-canceled">
-        <button type="button" className="run-continue" disabled={cont.isPending} onClick={() => cont.mutate(runId)}>
-          <Icon name="play" size={14} />
-          {t("run.continueRun")}
-        </button>
+        {can && (
+          <Button size="sm" icon="play" loading={cont.isPending} onClick={() => cont.mutate(runId)}>
+            {t("run.continueRun")}
+          </Button>
+        )}
+        {owner && (
+          <FailedRunFix
+            code={workContinuable(message?.meta)?.code}
+            agentId={owner.agentId}
+            className="ac-receipt__action"
+          />
+        )}
+        <ReportProblem place="run" context={{ runId }} className="ac-receipt__action" />
       </p>
     );
   const go =
@@ -3647,34 +4959,12 @@ function StoppedLine({
   return (
     <StopPill
       agent={agent}
-      who={{ notice: stop?.notice, at: stop?.at, byUserId }}
+      who={{ notice: stop?.notice, at: stop?.at, byUserId, byAgentId }}
       fallback={fallback}
       cont={go}
-      channelId={owner?.channelId ?? message?.channelId ?? ""}
       className="run-canceled"
     />
   );
-}
-
-/** Shows only after `ms` while `on` ("enviando" waits half a second: most sends never show it). */
-/** True from `from + ms` on (now when `from` is unknown, i.e. counted from the mount), while `on`. */
-function useDue(from: number | null, ms: number, on: boolean) {
-  const [start] = useState(() => Date.now());
-  const at = (from ?? start) + ms;
-  const [, tick] = useState(0);
-  const wait = at - Date.now();
-  useEffect(() => {
-    if (!on || wait <= 0) return;
-    const again = () => tick((n) => n + 1);
-    const timer = setTimeout(again, wait);
-    // Back to the tab after a while: look again at once (a sleeping computer's timers run late).
-    window.addEventListener("focus", again);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("focus", again);
-    };
-  }, [on, wait]);
-  return !on || wait <= 0;
 }
 
 function useAfter(ms: number, on: boolean) {
@@ -3690,75 +4980,38 @@ function useAfter(ms: number, on: boolean) {
   return on && late;
 }
 
-/**
- * Above the composer when the connection drops: "Sem conexão. O que você mandar sai sozinho quando
- * voltar." (what is sent meanwhile waits and goes out on its own), then "Conectado de novo" for 1.6 s.
- * A socket that only reconnects for a moment says nothing.
- */
-function ConnectionBanner({ status }: { status: ConnectionStatus }) {
-  const { t } = useTranslation();
-  const offline = useBrowserOffline();
-  const reconnecting = status === "reconnecting";
-  const [longReconnect, setLongReconnect] = useState(false);
-  useEffect(() => {
-    if (!reconnecting) {
-      setLongReconnect(false);
-      return;
-    }
-    const timer = setTimeout(() => setLongReconnect(true), 1500);
-    return () => clearTimeout(timer);
-  }, [reconnecting]);
-  const down = offline || (reconnecting && longReconnect);
-  const [back, setBack] = useState(false);
-  const wasDown = useRef(false);
-  useEffect(() => {
-    if (down) {
-      wasDown.current = true;
-      setBack(false);
-      return;
-    }
-    if (!wasDown.current) return;
-    wasDown.current = false;
-    setBack(true);
-    const timer = setTimeout(() => setBack(false), 1600);
-    return () => clearTimeout(timer);
-  }, [down]);
-  if (!down && !back) return null;
-  return (
-    <p className="channel__conn ac-iconline" data-back={!down || undefined} role="status">
-      <Icon name={down ? "cloud" : "check"} size={16} />
-      {down ? t("channel.offline") : t("channel.backOnline")}
-    </p>
-  );
-}
-
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 /**
- * The live blocks (`data-run-id`) at least partly inside the scroller: measured once when they come
- * (no frame of the line above the composer for a block in plain sight), then by an IntersectionObserver.
+ * The live blocks (`data-run-id`, or another `data-*` attribute's values) at least partly inside the scroller: measured
+ * once when they come (no frame of the line above the composer for a block in plain sight), then by an
+ * IntersectionObserver.
  */
-function useBlocksInView(scroller: { current: HTMLElement | null }, key: string) {
+function useBlocksInView(scroller: { current: HTMLElement | null }, key: string, attr = "data-run-id") {
   const [inView, setInView] = useState<Set<string>>(() => new Set());
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when blocks come or go
   useLayoutEffect(() => {
     const root = scroller.current;
     if (!root) return;
-    const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-run-id]"));
+    const rows = Array.from(root.querySelectorAll<HTMLElement>(`[${attr}]`));
+    if (rows.length === 0) {
+      setInView((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
     const box = root.getBoundingClientRect();
     const now = new Set<string>();
     for (const row of rows) {
       const r = row.getBoundingClientRect();
-      if (r.height > 0 && r.bottom > box.top && r.top < box.bottom) now.add(row.dataset.runId ?? "");
+      if (r.height > 0 && r.bottom > box.top && r.top < box.bottom) now.add(row.getAttribute(attr) ?? "");
     }
     setInView((prev) => (sameSet(prev, now) ? prev : now));
-    if (typeof IntersectionObserver === "undefined" || rows.length === 0) return;
+    if (typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver(
       (entries) =>
         setInView((prev) => {
           const next = new Set(prev);
           for (const e of entries) {
-            const id = (e.target as HTMLElement).dataset.runId ?? "";
+            const id = (e.target as HTMLElement).getAttribute(attr) ?? "";
             if (e.isIntersecting) next.add(id);
             else next.delete(id);
           }
@@ -3835,49 +5088,28 @@ function useAsksOutOfView(scroller: { current: HTMLElement | null }, registry: A
   return out;
 }
 
-/**
- * The bar right above the composer, one for everyone at work here and always one width: a glass pill (in
- * the first agent's color while agents work), their small faces (the typing dots first when only people type)
- * and one line that says it all. An agent whose live row is on screen is left out: the row says its step, its
- * time and its stop. Its row out of view, or no words of its own yet (there is no thinking row in the conversation),
- * the bar speaks for it: its face, its step, its time, "Ver" once its row is there, and its stop.
- */
-function ActivityBar({
-  channelId,
-  threadId,
-  visible,
-  outOfView,
-  onSee,
-  asks,
-  onSeeAsk,
-  waiting,
-  onSeeWaiting,
-  stoppable,
-  consultBlocks,
-}: {
+/** Where the people and agents at work here are read from: the conversation's view, for the tail and the bar alike. */
+interface WorkHere {
   channelId: string;
   /** A thread view: who types there (null: who types in the conversation itself). */
   threadId: string | null;
   /** Which runs belong here (a thread view shows only its own). */
   visible?: { current: (r: { threadId: string | null; provisional?: boolean }) => boolean };
-  /** The run's block is not on screen ("Ver" brings it back). */
-  outOfView: (runId: string) => boolean;
-  /** "Ver": back to that block. */
-  onSee: (runId: string) => void;
-  /** Requests waiting for the viewer out of view: the bar says the first one instead of who works. */
-  asks: PendingAsk[];
-  /** "Ver" on a request: scrolls to it and lights it up. */
-  onSeeAsk: (id: string) => void;
-  /** What waits on the viewer here with no card loaded, oldest first: counted when no request above speaks. */
-  waiting: WaitingItem[];
-  /** "Ver" on that count: goes to the oldest one. */
-  onSeeWaiting: (item: WaitingItem) => void;
-  /** The run Esc stops (the pill shows its stop). */
-  stoppable?: string;
+  /** Every request waiting for the viewer here, in view or not: a hand-off whose agent asks them says so. */
+  pendingAsks: readonly PendingAsk[];
   /** Runs whose questions a block near the end shows (`ConsultGroup`): the line doesn't say them again. */
   consultBlocks: ReadonlySet<string>;
-}) {
-  const { t, i18n } = useTranslation();
+  /** Hand-offs whose line under the reply that handed them is on screen: it says them, with its own Ver. */
+  handoffsInView: ReadonlySet<string>;
+}
+
+/**
+ * Who is at work here: the agents, in the order the working row says them (`barEntries`: agents asking another one,
+ * then agents at work), and apart from them the people typing or recording, for the line above the composer. A person
+ * stays there `TYPING_LINGER_MS` past their last frame. Ticks each second while someone is.
+ */
+function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks, handoffsInView }: WorkHere) {
+  const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const all = useStreams((s) => runsInChannel(s, channelId).filter((r) => visible?.current(r) ?? true), sameRuns);
@@ -3891,181 +5123,286 @@ function ActivityBar({
     (s) => consultsIn(s.consults, channelId, now).filter((c) => visible?.current(c) ?? true),
     sameList,
   );
-  // A reply near the end shows its questions with where each is and its clock: the asker's own work stays here.
-  const consults = consultsForLine(heard, consultBlocks);
-  asking.current = consults.length > 0;
-  const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now, me.user.id, threadId);
-  // At work, its row shows only what it has to show meanwhile (its browser card): the bar says what it does, for how
-  // long, and stops it. A row that says all that (none at work now) leaves the agent out while it is in view.
-  const rowInView = (r: LiveRun) => !waitsForWords(r) && !outOfView(r.runId);
-  const entries = entriesOffScreen(
-    barEntries(
-      runs,
-      ids,
-      (id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent"),
-      (id) => dir.memberById.get(id)?.name,
-      consults,
+  // A reply near the end shows its questions with where each is and its clock: the asker's own work stays here. Work
+  // handed off (ADR 0095 addendum) stays for as long as it is out, wherever its divider is. Neither shows here while
+  // its work's line under the reply that handed it is on screen: that line says the same with its own Ver. One whose card waits on the reader
+  // stays, since its Ver goes to that card.
+  const consultList = useConsultations(org.id, channelId).data;
+  const agentLines = useAgentLines();
+  const consults = [
+    ...consultsForLine(
+      heard.filter((c) => c.kind !== "note"),
+      consultBlocks,
     ),
-    runs,
-    rowInView,
-  );
-  const { stop } = useStopRun();
-  const active = entries.length > 0;
-  const agents = entries.filter((e) => e.type === "agent");
-  // The strip behind the bar (and the orbit) take the color of the first agent at work.
-  const firstAgent = agents[0];
-  // The time, "Ver" and the stop are one agent's: with several, the line can't say whose (the composer still stops).
-  const soloRun = agents.length === 1 && firstAgent ? runs.find((r) => r.agentId === firstAgent.id) : undefined;
-  // Only while its row is out of view (a question it asks keeps its phrase here, its row in view or not).
-  const soloAway = soloRun && !rowInView(soloRun) ? soloRun : undefined;
-  const took = soloAway ? barElapsed(t, entries, runs, now) : null;
-  // The row's own words for what it does now, after its name; a question out keeps its own phrase.
-  const step = soloAway && firstAgent && !firstAgent.consult ? barStep(t, soloAway, i18n.language, now) : null;
-  // Agents running code: "Ver código" with the live code and output.
-  const coding = runs.filter(
-    (r) => !rowInView(r) && r.code && (r.work ?? []).some((w) => w.kind === "call" && w.running),
-  );
-  // An agent working in its browser: the bar says so, and a click opens its browser card in the conversation.
-  // Its row in view draws its browser card itself.
-  const browsing = runs.find((r) => usesBrowser(r) && !rowInView(r));
-  const openBrowser = browsing ? () => requestBrowserCard({ agentId: browsing.agentId }) : undefined;
+    ...heard.filter((c) => c.kind === "note"),
+  ]
+    .map((c) => ({
+      ...c,
+      ...consultDetails(
+        c,
+        consultList ?? [],
+        (id, run) => askOf(pendingAsks, id, run)?.on ?? null,
+        (id) => lineStep(t, agentLines.get(id)),
+      ),
+    }))
+    .filter((c) => c.yours || !c.id || !handoffsInView.has(c.id));
+  asking.current = consults.length > 0;
+  const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now - TYPING_LINGER_MS, me.user.id, threadId);
+  const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const personName = (id: string) => dir.memberById.get(id)?.name;
+  const entries = barEntries(runs, [], agentName, personName, consults);
+  const people = barEntries([], ids, agentName, personName);
+  return { runs, entries, people, now };
+}
+
+/**
+ * The bar right above the composer: what waits on the reader (a request out of view, what waits on them here with no
+ * card loaded) and, while nobody works, the soonest return (ADR 0037 addendum). Who works and what they do is the
+ * conversation's last row (`WorkingTail`), as a reply on its way, with the code it runs.
+ */
+function ActivityBar({
+  asks,
+  waitingTitle,
+  onSeeAsk,
+  waiting,
+  onSeeWaiting,
+  member,
+  ...here
+}: WorkHere & {
+  /** Requests waiting for the viewer out of view: the bar says the first one. */
+  asks: PendingAsk[];
+  waitingTitle: string | null;
+  /** "Ver" on a request: scrolls to it and lights it up. */
+  onSeeAsk: (id: string) => void;
+  /** Requests whose card is outside the loaded messages. */
+  waiting: ConversationWait[];
+  /** Open the selected card in its own conversation. */
+  onSeeWaiting: (item: WaitingItem) => void;
+  /** The reader is in this conversation (may answer here). */
+  member: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const { channelId, threadId } = here;
+  // The returns agents set here (a thread's own, else the main timeline's): the bar holds them while nobody works.
+  const returns = returnsHere(useFollowUps(org.id, channelId).data, threadId);
+  const { entries, people } = useWorkHere(here);
   // A request waiting for you, out of view: the bar says that instead (waiting beats working).
   const ask = asks[0];
   const askName = ask ? (dir.anyAgent(ask.agentId)?.name ?? t("channel.unknownAgent")) : "";
-  const away = ask ? undefined : waiting[0];
-  const awayAgent = away?.asker?.type === "agent" ? dir.anyAgent(away.asker.id) : undefined;
-  const pill = !ask && !away && active;
+  if (member && !ask && waiting.length) return <WaitingLine items={waiting} onSee={onSeeWaiting} />;
+  // People typing or recording: their words and marks, no faces (the agents' working row is the agents' own).
+  const typing = !ask && people.length > 0;
+  // Nobody at work and nothing waiting on the reader: the soonest return rests in the same box (ADR 0037 addendum).
+  const rest = !ask && !typing && entries.length === 0 && returns.length > 0;
   return (
-    <>
-      {coding.map((r) =>
-        r.code ? (
-          <LiveCodeToggle
-            key={r.runId}
-            name={dir.agentById.get(r.agentId)?.name ?? t("channel.unknownAgent")}
-            code={r.code}
-            output={r.output ?? []}
-          />
-        ) : null,
-      )}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the "No navegador" button inside is the keyboard way; the pill is a bigger target */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: same */}
-      <div
-        className="ac-typing"
-        aria-live="polite"
-        data-active={active || Boolean(ask) || Boolean(away)}
-        data-ask={ask || away ? true : undefined}
-        data-browser={pill && openBrowser ? true : undefined}
-        onClick={
-          pill && openBrowser
-            ? (e) => {
-                // Its own buttons (Ver) keep their job.
-                if ((e.target as HTMLElement).closest("button, [role=dialog]")) return;
-                openBrowser();
-              }
-            : undefined
-        }
-      >
-        {ask && (
-          <>
-            <ActivitySky color={colorOf(dir.anyAgent(ask.agentId))} />
-            <span className="ac-typing__avatars" aria-hidden="true">
-              <span className="ac-typing__tok">
-                <AgentAvatar agentId={ask.agentId} size="xs" name={askName} state="waiting" />
-              </span>
+    <div
+      className="ac-typing"
+      aria-live="polite"
+      data-active={Boolean(ask)}
+      data-typing={typing || undefined}
+      data-rest={rest || undefined}
+      data-ask={ask ? true : undefined}
+    >
+      {ask && (
+        <>
+          <span className="ac-typing__avatars" aria-hidden="true">
+            <span className="ac-typing__tok">
+              <AgentAvatar agentId={ask.agentId} size="xs" name={askName} state="waiting" />
             </span>
-            <WaitMark />
-            <span className="ac-typing__text">
-              {/* What it asks is the agent's or a person's own text: shown as written, never read as markup. */}
+          </span>
+          <WaitMark />
+          <span className="ac-typing__text">
+            {waitingTitle ? (
+              <>
+                <b>{askName}</b> · {waitingTitle}
+              </>
+            ) : (
               <Trans
                 i18nKey={`ask.bar.${ask.kind}` as const}
                 values={{ name: askName, what: ask.what }}
                 components={{ b: <b /> }}
                 {...TYPED_VALUES}
               />
-            </span>
-            {asks.length > 1 && (
-              <span className="ac-typing__more">{t("ask.bar.more", { count: asks.length - 1 })}</span>
             )}
-            <span className="ac-typing__sep" aria-hidden="true" />
-            <button type="button" className="ac-typing__see" onClick={() => onSeeAsk(ask.id)}>
-              {t("ask.bar.see")}
-            </button>
-            {/* An agent still at work keeps its stop at the end; the line stays the request. */}
-            {soloAway && stoppable === soloAway.runId && <StopButton run={soloAway} onStop={stop} place="bar" />}
-          </>
+          </span>
+          {asks.length + waiting.length > 1 && (
+            <span className="ac-typing__more">{t("ask.bar.more", { count: asks.length + waiting.length - 1 })}</span>
+          )}
+          <span className="ac-typing__sep" aria-hidden="true" />
+          <Button variant="bare" className="ac-typing__see" onClick={() => onSeeAsk(ask.id)}>
+            {waitingTitle ? t("work.viewQuestion") : t("ask.bar.see")}
+          </Button>
+        </>
+      )}
+      {typing && (
+        <>
+          {someoneTypes(people) && !bothAtIt(people) && <TypingMark />}
+          <span className="ac-typing__text">
+            <BarPhrase entries={people} />
+          </span>
+        </>
+      )}
+      {rest && <ReturnLine returns={returns} channelId={channelId} canAnswer={member} />}
+    </div>
+  );
+}
+
+/**
+ * The conversation's last row while an agent works here, as a reply on its way (the phone's working line is the same):
+ * the agent at work in its face's column, in its aura, with the app it is in now as a mark on the face's corner
+ * (`barApp`), then one line that says only what it does now ("Nina consultando o Email · 12 s"), a light running
+ * across its words. No stop (the composer's is there) and no trail of what it did: its reply's block shows that once
+ * it posts. With several at work the line says them all and each face wears its own aura, all in the same tile. Only
+ * agents: people typing are the line above the composer (`ActivityBar`). A question or hand-off out keeps its own
+ * phrase, time and "Ver".
+ */
+function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const look = useContext(MessageLookContext);
+  const { runs, entries, now } = useWorkHere(here);
+  const agents = entries.filter((e) => e.type === "agent");
+  const lead = agents[0];
+  // The time, the step and the app are one agent's: with several, the line can't say whose.
+  const solo = agents.length === 1 && lead ? runs.find((r) => r.agentId === lead.id) : undefined;
+  const step = solo && lead && !lead.consult ? barStep(t, solo, i18n.language, now) : null;
+  const app = solo && step !== null ? barApp(solo, now) : null;
+  // One agent's question or hand-off still out (ADR 0095 addendum): the consulted agent's state, its time, and "Ver",
+  // which opens their talk (or, when its card waits on me, goes to the card). No stop: that is theirs.
+  const consult = agents.length === 1 && lead?.consult?.status === "asking" ? lead.consult : undefined;
+  const consultAsk = consult?.yours ? askOf(here.pendingAsks, consult.to, consult.toRun) : null;
+  const consultTime = barConsultTime(i18n.language, consult, now);
+  const openTalk = useChannelActions()?.openConsultation;
+  const seeConsult = consultAsk
+    ? () => onSeeAsk(consultAsk.ask.id)
+    : consult?.id && openTalk
+      ? () => openTalk(consult.id as string)
+      : undefined;
+  const consultTip =
+    consult?.kind === "note" && lead
+      ? t("chat.consult.handedOff", { to: consult.toName, from: lead.name, context: agentGrammar(lead.name).context })
+      : undefined;
+  // An agent working in its browser: the row says so, and a click opens its browser card in the conversation.
+  const browsing = runs.find((r) => usesBrowser(r) && waitsForWords(r));
+  const openBrowser = browsing ? () => requestBrowserCard({ agentId: browsing.agentId }) : undefined;
+  // Its last code and that code's output, from its first command until its reply: "See code" stays between two
+  // commands (and the code stays open, showing the last one), or the row would change under the pointer each time.
+  const code = solo && step !== null ? lastCodeCall(solo) : undefined;
+  const [codeOpenFor, setCodeOpenFor] = useState<string | null>(null);
+  const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
+  if (entries.length === 0) return null;
+  // The face's column holds whoever does the work, in its aura while it works: the agent at work, or the one a
+  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: its
+  // small faces are the others at it.
+  const worker = consult ? { id: consult.to, name: consult.toName } : lead;
+  const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
+  const faces = barFaces(entries).filter((e) => e !== lead);
+  // Compacta's rows have small faces (18): its faces take that size, on the rows' columns (`chat/looks.css`).
+  const small = look?.style === "compact";
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the globe button inside is the keyboard way; the row is a bigger target
+    // biome-ignore lint/a11y/useKeyWithClickEvents: same
+    <div
+      className="working-tail"
+      data-browser={openBrowser ? true : undefined}
+      onClick={
+        openBrowser
+          ? (e) => {
+              // Its own buttons keep their job.
+              if ((e.target as HTMLElement).closest("button, [role=dialog]")) return;
+              openBrowser();
+            }
+          : undefined
+      }
+    >
+      <div className="working-tail__face" aria-hidden="true">
+        {worker && (
+          <span className="working-tail__who">
+            <AgentAvatar
+              agentId={worker.id}
+              name={worker.name}
+              size={small ? "xs" : undefined}
+              state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
+            />
+            {app && <WorkingApp key={app.service ?? app.app} app={app} />}
+          </span>
         )}
-        {away && (
-          <>
-            {awayAgent && (
-              <>
-                <ActivitySky color={colorOf(awayAgent)} />
-                <span className="ac-typing__avatars" aria-hidden="true">
-                  <span className="ac-typing__tok">
-                    <AgentAvatar agentId={awayAgent.id} size="xs" name={awayAgent.name} state="waiting" />
-                  </span>
-                </span>
-              </>
-            )}
-            <WaitMark />
-            <span className="ac-typing__text">
-              <b>{t("ask.bar.here", { count: waiting.length })}</b>
-            </span>
-            <span className="ac-typing__sep" aria-hidden="true" />
-            <button type="button" className="ac-typing__see" onClick={() => onSeeWaiting(away)}>
-              {t("ask.bar.see")}
-            </button>
-          </>
-        )}
-        {pill && (
-          <>
-            {firstAgent && <ActivitySky color={colorOf(dir.agentById.get(firstAgent.id))} />}
-            {/* Agents at work: their faces open the pill (their rows are out of view); people only typing: the dots
-                first. */}
-            {!firstAgent && (
-              <span className="ac-typing__dots" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
-            )}
-            <WorkingStack entries={entries} />
+      </div>
+      <div className="working-tail__body">
+        <div
+          className="ac-typing working-tail__line"
+          aria-live="polite"
+          data-active="true"
+          data-consult={consult ? (consult.yours ? "you" : consult.wait ? "wait" : "work") : undefined}
+        >
+          {/* What it says, wrapping whole pieces when short of room; its globe and "Ver" end the line, never wrapped
+              away alone. */}
+          <span className="working-tail__words">
+            <WorkingStack entries={entries} faces={faces} small={small} />
             {/* The phrase turns: the old one leaves upward, the new one comes from below. Names in ink. */}
-            <span className="ac-typing__text">
-              {step !== null && firstAgent ? (
-                <BarStep name={firstAgent.name} step={step} />
-              ) : (
-                <BarPhrase entries={entries} />
-              )}
+            <span className="ac-typing__text" title={consultTip}>
+              {step !== null && lead ? <BarStep name={lead.name} step={step} /> : <BarPhrase entries={entries} />}
             </span>
-            <ConsultClock entries={entries} now={now} />
-            {took && <span className="ac-typing__elapsed ac-num">{took}</span>}
-            {step !== null && <BarAlsoTyping entries={entries} />}
-            {openBrowser && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon="globe"
-                iconOnly
-                className="ac-typing__browser"
-                aria-label={t("browser.watch.title")}
-                title={t("browser.watch.open")}
-                onClick={openBrowser}
-              />
-            )}
-            {/* "Ver" once its row is in the conversation (before that, there is nothing to go back to). */}
-            {soloAway && rowShows(soloAway, now) && (
+            {/* Its time right after its words. */}
+            {solo && step !== null && <RunTail run={solo} canStop={false} />}
+            {solo && code && (
               <>
                 <span className="ac-typing__sep" aria-hidden="true" />
-                <button type="button" className="ac-typing__see" onClick={() => onSee(soloAway.runId)}>
-                  {t("run.strip.see")}
+                <button
+                  type="button"
+                  className="ac-typing__see"
+                  aria-expanded={codeOpen}
+                  onClick={() => setCodeOpenFor(codeOpen ? null : solo.runId)}
+                >
+                  {t(codeOpen ? "code.hide" : "code.see")}
                 </button>
               </>
             )}
-            {soloAway && stoppable === soloAway.runId && <StopButton run={soloAway} onStop={stop} place="bar" />}
-          </>
+            <ConsultClock entries={entries} now={now} />
+            {consultTime && <span className="ac-typing__elapsed ac-num">{consultTime}</span>}
+          </span>
+          {openBrowser && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="globe"
+              iconOnly
+              className="ac-typing__browser"
+              aria-label={t("browser.watch.title")}
+              title={t("browser.watch.open")}
+              onClick={openBrowser}
+            />
+          )}
+          {seeConsult && (
+            <>
+              <span className="ac-typing__sep" aria-hidden="true" />
+              <button type="button" className="ac-typing__see" onClick={seeConsult}>
+                {t("run.strip.see")}
+              </button>
+            </>
+          )}
+        </div>
+        {code && codeOpen && (
+          <div className="working-tail__code">
+            <CodePanel code={code.code} output={code.output} live={code.running} header={code.code.language} />
+          </div>
         )}
       </div>
-    </>
+    </div>
+  );
+}
+
+/**
+ * The app an agent is in now (`barApp`), as a mark on its face's corner: the app's logo on a small tile, popping in
+ * when the app changes and staying through a burst of calls. Its name is in the line beside it.
+ */
+function WorkingApp({ app }: { app: ToolLine }) {
+  const logoOf = useCallLogo();
+  return (
+    <span className="working-tail__app" title={app.app}>
+      {logoOf(app)}
+    </span>
   );
 }
 
@@ -4079,27 +5416,33 @@ export const TimelineMessage = memo(function TimelineMessage({
   grouped,
   entering,
   modelLabels,
-  contextMark,
   replyContext,
+  answeredChoiceId,
+  reportedFailures,
   live = null,
+  failureSaid = false,
   seenLive,
   lastOfRun = false,
   dmPersonId,
   seen = false,
+  codingAction,
   helping,
   readOnly = false,
   run = "solo",
+  answer = false,
 }: {
   message: MessageType;
   grouped: boolean;
   entering: boolean;
   modelLabels: Map<string, string>;
-  /** Part of a thread's context (still in the channel): the quiet mark in the gutter. */
-  contextMark?: boolean;
   /** Shown away from the message it answers: that message, quoted above (`buildTimeline`). */
   replyContext?: ReplyRef;
+  answeredChoiceId?: string;
+  reportedFailures?: ReadonlySet<string> | undefined;
   /** The run still at work (the row is its live block; `message` is a placeholder). */
   live?: LiveRun | null;
+  /** Its run failed and the line under the message it answers says so (`failureSaidUnder`): the row doesn't. */
+  failureSaid?: boolean;
   /** This answer was watched live here: its last live state (the steps fold into "3 passos"). */
   seenLive?: LiveRun;
   /** The last message of its run here: it carries the run's browser card while a take over holds it. */
@@ -4108,16 +5451,18 @@ export const TimelineMessage = memo(function TimelineMessage({
   dmPersonId?: string;
   /** My latest message, which they read: their face in that slot. */
   seen?: boolean;
+  codingAction?: ReactNode;
   /** Posted by a run answering another agent's question from here: "ajudando o Theo · Ver conversa". */
   helping?: RunConsultation;
   /** Shown where the person can't act on it (a question opened in the panel): no feedback, reactions or menu. */
   readOnly?: boolean;
-  /** Its place in its author's run (`runPosition`): on my own rows, which bubble corners square off. */
+  /** Its place in its author’s run (`runPosition`), for the corners on the speaker’s side. */
   run?: RunPosition;
+  /** The newest message, or one after my latest (`answerIds`): it shows whole however long. */
+  answer?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
-  const qc = useQueryClient();
   const dismissRun = useDismissRun();
   const liveFailed = live?.status === "failed";
   const failedWhy = liveFailed ? runErrorText(t, live?.errorCode, live?.errorParams) : null;
@@ -4134,8 +5479,10 @@ export const TimelineMessage = memo(function TimelineMessage({
   const dir = useDirectory(org.id);
   const actions = useChannelActions();
   const pushAsk = useContext(PushAskContext);
-  const threadsView = useChannelThreadsView();
-  const threadLine = threadsView?.lines.get(m.id);
+  // Its own thread only: a reply landing in another thread doesn't draw this row again.
+  const threadLine = useChannelThread((view) => view?.lines.get(m.id));
+  const inChannel = useChannelThread((view) => view !== null);
+  const ownThread = useChannelThread((view) => view?.byId.get(m.id));
   const [active, setActive] = useState(false);
   const agent = m.author.type === "agent" ? dir.agentById.get(m.author.id ?? "") : undefined;
   const person = m.author.type === "person" ? dir.memberById.get(m.author.id ?? "") : undefined;
@@ -4144,72 +5491,58 @@ export const TimelineMessage = memo(function TimelineMessage({
   // Mine in a DM between people: the slot of their face, from the moment it is sent, so it never rewraps a line.
   const own = m.author.type === "person" && m.author.id === me.user.id;
   const seenSlot = dmPersonId !== undefined && own;
-  const name = dir.authorName(m.author);
+  const name = dir.authorName(m.author, m.meta);
+  // An integration app's message (ADR 0251): its mark and an "App" tag, never a person's or an agent's card.
+  const app = m.author.type === "app" ? appAuthor(m.meta) : null;
   // What a routine found, told by its agent (`meta.routine`): a tag that opens the routine, and the report
   // it answers on demand (that report's own line folds into this message).
   const routine = routineReplyOf(m);
   const [reportOpen, setReportOpen] = useState(false);
-  const report = routine?.noticeId
-    ? routineReportText(
-        [
-          ...(qc.getQueryData<MessageType[]>(keys.messages(org.id, m.channelId)) ?? []),
-          ...((m.threadId && qc.getQueryData<MessageType[]>(keys.thread(org.id, m.channelId, m.threadId))) || []),
-        ],
-        routine.noticeId,
-      )
-    : null;
+  // The other message it shows a piece of: its routine's report.
+  const shownIds = useMemo(() => (routine?.noticeId ? [routine.noticeId] : []), [routine?.noticeId]);
+  const shown = useCachedMessages(org.id, m.channelId, m.threadId, shownIds);
+  const report = routine?.noticeId ? routineReportText(shown, routine.noticeId) : null;
   // A short reply it gave while its task kept working (the talker): its message, "enquanto trabalha".
   const talker = m.author.type === "agent" && isTalkerReply(m.meta);
-  const wikiLink = useWikiLinkRenderer();
-  /** A message that went into this run's work, as the well inside it shows it. */
-  const steerNote = (messageId: string): SteerNote | undefined => {
-    const lists = [
-      qc.getQueryData<MessageType[]>(keys.messages(org.id, m.channelId)),
-      m.threadId ? qc.getQueryData<MessageType[]>(keys.thread(org.id, m.channelId, m.threadId)) : undefined,
-    ];
-    const found = lists.flatMap((l) => l ?? []).find((x) => x.id === messageId);
-    if (!found) return undefined;
-    return {
-      author: dir.authorName(found.author),
-      mine: found.author.type === "person" && found.author.id === me.user.id,
-      text: plainLine(textOrMedia(t, found.body, found.meta)),
-    };
-  };
   // A stopped run's message (`meta.canceled`): the text so far, and "Interrompido por Walter" as a note.
   // A text the server wrote (`meta.bodyCode`, a deploy's notice) is shown in the person's language.
   const stopped = useMemo(
     () => splitCanceled(serverBody(t, m.body, m.meta, i18n.language), m.meta),
     [t, m.body, m.meta, i18n.language],
   );
-  const said = reminderBody(stopped.body, m.meta);
+  // A voice message's own text is what was typed beside its recording: its words are in the player.
+  const said = reminderBody(listedText(stopped.body, m.meta), m.meta);
   // A long work's anchor once it's over: no promise left, and dimmed (its line says how it ended).
-  const body = m.longWork ? workAnchorBody(t, said, m.meta, m.longWork) : said;
+  const body = m.longWork ? workAnchorBody(said, m.longWork) : said;
   const workOver = Boolean(m.longWork && workIsOver(m.longWork));
   // The person's pick on a choice card (ADR 0124): one compact line.
   const choiceReply = Boolean(m.meta?.choiceReply);
   // My own message with a code block or a table: the bubble takes the row's whole width.
   const wide = useMemo(() => own && hasWideBlock(body), [own, body]);
-  // A long message from one agent to another (ADR 0034): its first paragraph here and "Ler tudo", which opens it
-  // whole in its thread, beside the chat. In a thread view (no panel), where it is already read, it stays whole.
-  const openThread = !live && !m.local && !readOnly ? actions?.openThread : undefined;
+  // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
+  // place. In a thread view (no panel), where it is already read, it stays whole.
+  const foldsTalk = !live && !m.local && !readOnly && Boolean(actions?.openThread);
   const talk = useMemo(
     () =>
-      openThread && talksToAgent(m, (handle) => dir.agentByHandle.get(handle)?.id)
+      foldsTalk && talksToAgent(m, (handle) => dir.agentByHandle.get(handle)?.id)
         ? foldTalk(body, TALK_LINE_CHARS.web)
         : null,
-    [openThread, m, body, dir.agentByHandle],
+    [foldsTalk, m, body, dir.agentByHandle],
   );
-  const talkThread = m.threadId ?? m.id;
   // The reply of a run that reached its step limit, or that stopped because it got stuck: Continuar under it too.
   const ended = stopped.canceled ? undefined : (m.meta?.stepLimit as { stuck?: unknown } | undefined);
   const atLimit = ended ? (ended.stuck === true ? "stuck" : "steps") : undefined;
   // A long work's end after its AI provider failed: Continuar under it as well.
   const providerCut = m.author.type === "agent" && Boolean(workContinuable(m.meta));
 
-  const channelName = useChannels(org.id).data?.find((c) => c.id === m.channelId)?.name;
-  // A plain reminder: the agent's own message, with a small "Reminder" label.
+  // From the conversation: a row that read the channels list would draw again at every unread count that moves.
+  const channelName = actions?.channelName;
+  // A plain reminder: the agent's own message, "Reminder" and whom it is for on its name's line (`ReminderVia`).
   const reminder = isReminderMessage(m.meta);
   const via = m.author.type === "person" ? appVia(m.meta) : null;
+  const viaSurface = m.author.type === "person" ? surfaceVia(m.meta) : null;
+  const askerId = m.author.type === "agent" ? askedBy(m.meta) : null;
+  const asker = askerId ? dir.memberById.get(askerId)?.name : undefined;
   const myHandle = dir.memberById.get(me.user.id)?.handle?.toLowerCase();
   const mentionsMe =
     !(m.author.type === "person" && m.author.id === me.user.id) && mentionsReader({ body, meta: m.meta }, myHandle);
@@ -4241,6 +5574,8 @@ export const TimelineMessage = memo(function TimelineMessage({
     );
   };
   const meta = m.meta ?? {};
+  const standIn = modelStandInText(t, meta);
+  const spilled = m.author.type === "agent" ? spilledText(t, meta, org) : null;
   const approvalId = typeof meta.approvalId === "string" ? meta.approvalId : null;
   const proposalId = typeof meta.proposalId === "string" ? meta.proposalId : null;
   const memoryUpdates = Array.isArray(meta.memoryUpdates)
@@ -4253,7 +5588,10 @@ export const TimelineMessage = memo(function TimelineMessage({
   // Where it browsed (`meta.browser`) and what it did on its desktop (`meta.desktop`): each card stays
   // after the run, and its steps leave the work list.
   // Step summaries, no picture: activity, so the person's setting hides them like the tool block.
-  const trailsShown = m.author.type === "agent" && showsActivity(org);
+  // A code session's screen line (ADR 0215) is its way to the panel's screen: shown whatever that setting says.
+  const screenPanel = useContext(ScreenPanelContext);
+  const shows = useShowsWork(org);
+  const trailsShown = m.author.type === "agent" && (shows || screenPanel !== null);
   const browserTrail = useMemo(() => (trailsShown ? browserTrailOf(m.meta) : []), [trailsShown, m.meta]);
   const desktopTrail = useMemo(() => (trailsShown ? desktopTrailOf(m.meta) : []), [trailsShown, m.meta]);
   const onCards = useMemo(
@@ -4264,17 +5602,30 @@ export const TimelineMessage = memo(function TimelineMessage({
     [browserTrail, desktopTrail],
   );
   // Files an agent made, or a person attached.
-  const artifacts = artifactRefs(meta);
+  const refs = artifactRefs(meta);
+  const artifacts = answeredChoiceId ? refs.filter((r) => r.id !== answeredChoiceId) : refs;
+  // In a code session a phone's recording or screenshot is a line that opens its tab (ADR 0215 §18), not a card.
+  const captures = screenPanel ? artifacts.filter(isPhoneCapture) : [];
+  const fileCards = captures.length > 0 ? artifacts.filter((r) => !isPhoneCapture(r)) : artifacts;
+  // One picture, video, PDF or page: its comments are the message's talk, the only line under it.
+  const one = fileCards.length === 1 && !fileCards[0]?.deleted ? fileCards[0] : undefined;
+  const oneFile = useArtifact(org.id, one?.id ?? null).data;
+  const talkFile = talkFileOf(fileCards, () => oneFile);
   // A GIF or a sticker (ADR 0091); with no words, the message is the picture alone.
   const media = useMemo(() => messageMediaOf(m.meta), [m.meta]);
-  // A voice message is its recording: the player, and no text (ADR 0100).
+  // A voice message is its recording: the player, under the text typed beside it if any (ADR 0100).
   const voice = useMemo(() => voiceOf(m.meta), [m.meta]);
+  const callRecap = useMemo(() => callRecapOf(m.meta), [m.meta]);
+  const callRecording = useMemo(() => callRecordingOf(m.meta), [m.meta]);
   // The one an agent adds after its own reply: a message of its own, not a reply (no feedback, no run's cards).
   const mediaAfter = isMediaAfterReply(m.meta);
   // The run this message answers for (its steps, its browser, the questions it asked): none for that one.
   const replyRun = mediaAfter ? null : m.agentRunId;
   // "Responder": the message this one quotes.
   const quoted = useMemo(() => replyOf(m.meta) ?? replyContext ?? null, [m.meta, replyContext]);
+  const outside = useMemo(() => outsideQuotesOf(m.meta), [m.meta]);
+  // About part of a live file (ADR 0199): its line in the same place, opening that part in the file.
+  const liveRef = useMemo(() => messageLiveRef(m), [m]);
   // A mission's cards (ADR 0029): the plan, a decision, a review; a report says where it ran.
   const missionPlan = m.author.type === "agent" ? missionPlanOf(meta) : null;
   const missionDecision = m.author.type === "agent" && meta.missionDecision ? m : null;
@@ -4287,6 +5638,23 @@ export const TimelineMessage = memo(function TimelineMessage({
   const missionSuggestion = m.author.type === "person" ? missionSuggestionOf(meta) : null;
   // A mission proposed from here whose thread lives elsewhere: its link card under the reply.
   const missionLink = m.author.type === "agent" ? missionLinkOf(meta) : null;
+  // New tasks run in a connected app. Old session suggestions still show their history.
+  const forwarded = codingUpdateLabel(m);
+  const coding = m.author.type === "agent" && !m.local ? codingTaskId(meta) : null;
+  const acknowledgement = codingAcknowledged(m);
+  const codingCard = coding && !acknowledgement;
+  const codingEntry = coding && (
+    <CodingTaskCard
+      agent={name}
+      key={coding}
+      id={coding}
+      message={m}
+      fallback={body}
+      readOnly={readOnly}
+      thread={ownThread}
+    />
+  );
+  const codeSuggestion = m.author.type === "agent" && !m.local ? codeSuggestionOf(meta) : null;
   // Preparing the mission's copy of the project failed (ADR 0044): the card with "Tentar de novo".
   const missionSetup = missionSetupOf(meta);
   const missionCard = Boolean(
@@ -4298,22 +5666,42 @@ export const TimelineMessage = memo(function TimelineMessage({
   // message here; a run at work shows them on none until its reply comes, the working line says them) and the ones
   // its `meta.consulted` names.
   const consulted = useMemo(() => (m.author.type === "agent" ? consultationsOf(m.meta) : []), [m.author.type, m.meta]);
-  const reached = useMemo(() => reachHandoffs(m.meta), [m.meta]);
+  // One that ended badly has no reply to come: its block shows them.
+  const showsAsked = live ? live.status === "failed" : lastOfRun;
   const consults = useReplyConsults(
-    m.author.type !== "agent" || m.local ? null : live ? m.agentRunId : lastOfRun ? replyRun : null,
+    m.author.type !== "agent" || m.local || !showsAsked ? null : live ? m.agentRunId : replyRun,
     consulted,
     !live,
-    reached,
   );
+  // Work it handed over that reports here: its line under this reply says what the pair row would.
+  const handedWorks = useHandedWorks(m.id);
+  const earlierTalks = useEarlierTalks(handedWorks[0]?.id);
   const pair =
     m.author.type === "agent" && m.author.id && consults.length > 0 ? (
       <ConsultPairRow askerId={m.author.id} items={consults} />
     ) : null;
+  // Another agent's message in an agent's DM (it helps that agent): its name on its first line, the DM names only one.
+  const look = useContext(MessageLookContext);
+  const helpingLook = useMemo(
+    () => ((helping || forwarded !== null) && look && !look.names ? { ...look, names: true } : null),
+    [helping, forwarded, look],
+  );
   // Nobody called it: it joined the conversation on its own (`meta.joined`).
   const joined = m.author.type === "agent" && meta.joined === true;
   const joinedTip = joined ? t("chat.joined.tip", agentGrammar(name)) : null;
   // The root of an issue's work thread (the person asked the agent to implement it): the issue card, no text.
   const issueWork = issueWorkOf(meta);
+  // Mount the actions and their channel, account and machine queries only on replies that carry them.
+  const savedAgent = m.author.type === "agent" && !m.local;
+  const changes = savedAgent && !live && m.actions?.length ? shownReceipts(m, me.user.id) : [];
+  // The face follows the last bubble, above files and reactions. A request or work update comes after the changes.
+  const laterBubble = Boolean(
+    !live && (approvalId || question || secretRequest || codingCard || m.longWork || m.meta?.routineRuns),
+  );
+  const reach = savedAgent ? reachOf(meta) : [];
+  const offer = savedAgent ? feedbackOfferFor(meta, me.user.id) : null;
+  const contact = savedAgent && contactOfferFor(meta, me.user.id);
+  const toolOff = m.author.type === "agent" ? messageToolOff(meta) : null;
   // "O Claude Code não está disponível agora": its computer is offline; one card that waits, then says it's back.
   const brainNotice = m.author.type === "agent" ? brainUnavailableOf(meta) : null;
   const waitNotice = brainNotice && isOfflineNotice(brainNotice) ? brainNotice : null;
@@ -4323,10 +5711,13 @@ export const TimelineMessage = memo(function TimelineMessage({
   const noAi = m.author.type === "agent" && noAiCardOf(meta) !== null;
   // An agent's card whose button opens the app's own dialog, filled in ("Conectar uma IA para Ada").
   const actionCard = m.author.type === "agent" && actionCardOf(meta) !== null;
-  // Lodi's weekly card opens with its week in words: the message's text, in a bubble where words go, the card under it.
-  const weekCard = actionCard && actionCardOf(meta)?.kind === "team_week";
+  // A card whose message's words carry what it means (Lodi's week, why an agent gave no answer): the text in a
+  // bubble where words go, the card under it.
+  const cardWords = actionCard && cardKeepsWords(actionCardOf(meta));
   // "I'll answer when the plan resets": "Don't run it" while that run still waits.
   const usageWait = m.author.type === "agent" ? usageWaitOf(meta) : null;
+  // A picture or PDF it opened reached its AI as text only: "Trocar modelo" under the reply that says so.
+  const filesFix = m.author.type === "agent" ? filesTextOnlyOf(meta) : null;
   const card =
     approvalId ||
     waitNotice ||
@@ -4337,16 +5728,22 @@ export const TimelineMessage = memo(function TimelineMessage({
     memoryUpdates.length > 0 ||
     question ||
     secretRequest ||
+    codingCard ||
     missionCard ||
     issueWork;
-  const feedback = !readOnly && m.author.type === "agent" && !card && !m.local && !live && !mediaAfter;
+  const feedback =
+    forwarded === null && !readOnly && m.author.type === "agent" && !card && !m.local && !live && !mediaAfter;
+  const reactions = useMessageReactions(m.id, m.reactions, { feedback, load: feedback && active });
   const menu = useMessageMenu(m, channelName ?? "", {
+    reactions,
+    replyInThread: !readOnly && inChannel && !talkFile && replyToWorkHere(m),
     feedback,
     readOnly,
     agentName: agent?.name ?? t("channel.unknownAgent"),
   });
-  // A row with a bar has the same actions in a menu that a tap opens on touch (an agent's sticker gets a person's).
+  // A row with a bar has the same actions in a menu a long press opens on touch (an agent's sticker gets a person's).
   const personBar = (m.author.type === "person" || mediaAfter) && !m.local;
+  const clockWords = formatTime(i18n.language, m.createdAt);
   const barred = !readOnly && (feedback || personBar);
   // Watched live here: the steps it took stay in the block, folded ("3 passos"), instead of the summary.
   const keptAll = seenLive?.work?.length ? seenLive.work : null;
@@ -4354,24 +5751,42 @@ export const TimelineMessage = memo(function TimelineMessage({
     keptAll && onCards.length > 0
       ? keptAll.filter((w) => !(w.kind === "call" && onCards.some((s) => isScreenTool(w.tool, s))))
       : keptAll;
-  // What's in a `MessageText`, for the bubbles: the name opens the first, the time ends the last (a row with none keeps
-  // them above its cards). At work, nothing: its words show whole once posted.
+  // A bubble needs words. A reply in progress shows them all at once when it lands.
   const bodyShown = live
     ? false
     : !missionCard &&
       // A request says its action itself ("Pedido de aprovação: …" would repeat it).
       !approvalId &&
+      // A call's recap card is titled with the call: "Call recap: Standup" above it would say it twice.
+      !callRecap &&
+      !callRecording &&
       // A secret request's card names the key itself: its fallback text ("Theo asked for a key") is for pushes.
       !secretRequest &&
+      !codingCard &&
       !issueWork &&
       !waitNotice &&
       !noAi &&
-      !(actionCard && !weekCard) &&
+      !(actionCard && !cardWords) &&
       // A question's card already says it: its own text isn't repeated above.
       !(question && body.trim() === question.text.trim()) &&
-      !voice &&
+      !(voice && !body.trim()) &&
       !choiceReply &&
       Boolean(body.trim() || (!card && !stopped.canceled && artifacts.length === 0 && !media));
+  // A routine's or a reminder's message says so on its name's line, in every look (ADR 0273, addendum of 2026-12-14,
+  // second round): its words stay the message's alone.
+  const reminding = reminder ? reminderOf(m.meta) : null;
+  const headLook = (helpingLook ?? look)?.style;
+  // A voice in a bubble (every one in Bolhas, mine in Confortável, where my row is a bubble): its player and its words
+  // are the bubble's own, under the words typed beside it, never a card inside it (ADR 0100, addendum of 2026-12-14).
+  const voiceInBubble =
+    voice !== null &&
+    voicePlays(m) &&
+    (headLook === "bubbles" || (own && (headLook ?? "comfortable") === "comfortable"));
+  // Whom a reminder is for: me, or someone the workspace names (else the handle its words opened with). Its words lose
+  // the mentions they open with: its name's line says it.
+  const remindsMe = reminding?.forUserId ? reminding.forUserId === me.user.id : mentionsMe;
+  const reminds = reminding?.forUserId ? dir.memberById.get(reminding.forUserId)?.name : undefined;
+  const shownBody = reminding ? reminderWords(body) : body;
   // People see name, time and text; the date, model and tokens wait behind the time. An agent's sticker after its
   // reply carries the reply's run: its model and tokens are the reply's, never said twice.
   const usage = m.author.type === "agent" && !mediaAfter ? messageUsage(m) : null;
@@ -4381,7 +5796,97 @@ export const TimelineMessage = memo(function TimelineMessage({
   ]
     .filter(Boolean)
     .join(" · ");
-  return (
+  const authorNode =
+    m.author.type === "app" ? (
+      <AppAuthorTags name={name} sender={app?.sender ?? null} />
+    ) : m.author.id ? (
+      <>
+        <ProfileTrigger
+          actor={{ type: m.author.type, id: m.author.id }}
+          label={t("profile.of", { name })}
+          className="profile-trigger--name ac-msg__name"
+        >
+          {name}
+        </ProfileTrigger>
+        {/* The author's written status: its emoji, its words on hover (ADR 0084). */}
+        <AuthorStatus actor={{ type: m.author.type, id: m.author.id }} />
+      </>
+    ) : (
+      name
+    );
+  const authorTags =
+    m.author.type !== "app" && m.author.id && (reminding || routine || asker || talker || helping) ? (
+      <>
+        {reminding && (
+          <ReminderVia
+            routineId={reminding.routineId}
+            forName={remindsMe ? null : reminds || leadingMention(body) || t("channel.unknownPerson")}
+          />
+        )}
+        {routine && (
+          <RoutineVia routine={routine} report={report} open={reportOpen} onToggle={() => setReportOpen((o) => !o)} />
+        )}
+        {asker && <AskedByTag person={asker} agent={name} mine={askerId === me.user.id} />}
+        {talker && (
+          <span
+            className="msg-reminder msg-talker"
+            title={t(talkerWaited(m.meta) ? "chat.notice.talkerWaitingTip" : "chat.notice.talkerTip")}
+          >
+            {t(talkerWaited(m.meta) ? "chat.notice.talkerWaiting" : "chat.notice.talker")}
+          </span>
+        )}
+        {helping && <ConsultHelpingTag consultation={helping} />}
+      </>
+    ) : null;
+  // A message that is only a request (an approval, a question, a secret) says one time at most, never two (ADR 0273,
+  // addendum of 2026-12-03): its name line keeps the asked time until the card ends with its own (request-card.css).
+  // In bubbles it is a bubble of its own, named over it as any. A grouped row and Compact keep their own times.
+  const rowLook = helpingLook ?? look;
+  const captioned =
+    headLook === "bubbles" && bodyShown && !quoted && !media && !voice && !choiceReply && hasMediaCaption(fileCards);
+  const caption = captioned ? (own ? "end" : "start") : undefined;
+  const attachments = fileCards.length > 0 && <MessageFileCards refs={fileCards} caption={caption} />;
+  // A run of rows shares its app (`sameByline`): its "via" line stands once, where the run's time is seen. Under the
+  // last bubble, or my last row in Confortável, else on the first row's head.
+  const footsRun = rowLook?.style === "bubbles" || (own && (rowLook?.style ?? "comfortable") === "comfortable");
+  const viaHere = footsRun ? run !== "start" && run !== "mid" : !(grouped && !waiting && !pair);
+  const askOnly =
+    !live &&
+    !own &&
+    !(grouped && !waiting && !pair) &&
+    rowLook?.style !== "compact" &&
+    !bodyShown &&
+    !media &&
+    !voice &&
+    [approvalId, question, secretRequest].filter(Boolean).length === 1;
+  // What it did to get there (with the workspace's "show the agents' work"): before its words, as the work that led to
+  // them, the same place live, kept and saved, never between its words and what it asks after them, where it would
+  // break the reading. Compact keeps its words on the name's line: there it comes after them and their cards.
+  const workFirst = rowLook?.style !== "compact";
+  const keptWork =
+    keptSteps?.length && seenLive ? (
+      <LiveTools work={keptSteps} agentName={name} color={colorOf(agent)} done stopped={stopped.canceled} />
+    ) : null;
+  // A question to another agent (in their DM) carries the asking run: its work shows on that run's reply. A work's
+  // updates are steps of one work: the trace stays on its report.
+  const savedWork =
+    m.author.type === "agent" &&
+    replyRun &&
+    !card &&
+    !m.local &&
+    !keptAll &&
+    !m.meta?.consultation &&
+    !m.meta?.workUpdate ? (
+      <SavedTools
+        runId={replyRun}
+        messageId={m.id}
+        meta={m.meta}
+        agentName={agent?.name ?? name}
+        color={colorOf(agent)}
+        skipScreens={onCards}
+      />
+    ) : null;
+  const row = (
     <>
       {pair}
       <Message
@@ -4403,23 +5908,37 @@ export const TimelineMessage = memo(function TimelineMessage({
         grouped={grouped && !waiting && !pair}
         own={own}
         run={run}
-        bare={waiting || !bodyShown}
-        quote={quoted ? <QuotedMessage reply={quoted} /> : undefined}
+        bare={waiting || (!bodyShown && !voiceInBubble)}
+        bubbleTail={changes.length > 0 || laterBubble}
+        quote={
+          quoted || liveRef || outside.length > 0 ? (
+            <>
+              {quoted && <QuotedMessage reply={quoted} />}
+              {outside.map((post, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the posts are fixed with the message, in order
+                <QuotedMessage key={i} reply={post} />
+              ))}
+              {liveRef && <LiveRefLine liveRef={liveRef} />}
+            </>
+          ) : undefined
+        }
         nameColor={dir.nameColorOf(m.author)}
         waiting={waiting}
         entering={entering}
         streaming={Boolean(live) && !liveFailed && !liveWaiting}
         className={cx(
           local && `ac-msg--local ac-msg--${local}`,
-          contextMark && "msg--context",
-          mentionsMe && "ac-msg--mentions-me",
+          // The mention's tint: never on a reminder, whose name's line ("For you") already says it.
+          mentionsMe && !reminder && "ac-msg--mentions-me",
           wide && "ac-msg--wide",
         )}
         onMouseEnter={feedback ? () => setActive(true) : undefined}
         onFocus={feedback ? () => setActive(true) : undefined}
         onContextMenu={live || readOnly ? undefined : menu.onContextMenu}
         avatar={
-          m.author.id ? (
+          m.author.type === "app" ? (
+            <AppMark color={app?.color ?? "graphite"} name={name} />
+          ) : m.author.id ? (
             <ProfileTrigger
               actor={{ type: m.author.type, id: m.author.id }}
               label={t("profile.of", { name })}
@@ -4448,52 +5967,20 @@ export const TimelineMessage = memo(function TimelineMessage({
             <Avatar kind="person" name={name} imageUrl={person?.image} />
           )
         }
-        author={
-          m.author.id ? (
-            <>
-              <ProfileTrigger
-                actor={{ type: m.author.type, id: m.author.id }}
-                label={t("profile.of", { name })}
-                className="profile-trigger--name"
-              >
-                {name}
-              </ProfileTrigger>
-              {/* The author's written status: its emoji, its words on hover (ADR 0084). */}
-              <AuthorStatus actor={{ type: m.author.type, id: m.author.id }} />
-              {reminder && (
-                <span className="msg-reminder">
-                  <Icon name="bell" size={14} />
-                  {t("channel.reminder")}
-                </span>
-              )}
-              {routine && (
-                <RoutineTag
-                  routine={routine}
-                  report={report}
-                  open={reportOpen}
-                  onToggle={() => setReportOpen((o) => !o)}
-                />
-              )}
-              {via && <AppViaTag via={via} person={name} />}
-              {talker && (
-                <span
-                  className="msg-reminder msg-talker"
-                  title={t(talkerWaited(m.meta) ? "chat.notice.talkerWaitingTip" : "chat.notice.talkerTip")}
-                >
-                  {t(talkerWaited(m.meta) ? "chat.notice.talkerWaiting" : "chat.notice.talker")}
-                </span>
-              )}
-              {helping && <ConsultHelpingTag consultation={helping} />}
-            </>
-          ) : (
-            name
-          )
-        }
-        time={
-          live ? <RunClock run={live} /> : <time dateTime={m.createdAt}>{formatTime(i18n.language, m.createdAt)}</time>
-        }
+        author={authorNode}
+        authorLabel={name}
+        tags={authorTags}
+        time={live ? <RunClock run={live} /> : <time dateTime={m.createdAt}>{clockWords}</time>}
+        timeText={live ? undefined : clockWords}
         meta={m.local || live ? undefined : details}
         note={joinedTip ? { label: t("chat.joined.label"), tip: joinedTip } : undefined}
+        mark={
+          via && viaHere ? (
+            <AppViaMark via={via} person={name} />
+          ) : viaSurface ? (
+            <SurfaceViaMark via={viaSurface} person={name} />
+          ) : undefined
+        }
         // Its words arriving: its time and its stop after the time it started (the bar no longer says them).
         status={
           liveWaiting
@@ -4517,14 +6004,21 @@ export const TimelineMessage = memo(function TimelineMessage({
         aside={
           receipted || seenSlot ? (
             <>
-              {receipted && <MessageReceipts message={m} part="check" />}
+              {receipted && <MessageReceipts message={m} part="check" reportedFailures={reportedFailures} />}
               {seenSlot && <SeenMark personId={seen ? dmPersonId : undefined} />}
             </>
           ) : undefined
         }
-        foot={receipted ? <MessageReceipts message={m} part="line" /> : undefined}
+        foot={
+          receipted ? (
+            <>
+              <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />
+              {m.author.type === "person" && m.mentionedAgentIds.length > 0 && <TalkAskLines message={m} />}
+            </>
+          ) : undefined
+        }
         menu={
-          barred && menu.touch.length > 0
+          barred && menu.touch
             ? { label: t("channel.actions", { name }), items: <MenuEntries entries={menu.touch} /> }
             : undefined
         }
@@ -4532,15 +6026,18 @@ export const TimelineMessage = memo(function TimelineMessage({
       >
         {live && waiting ? (
           <Parts resetKey={m}>
-            <LiveRunStatus run={live} />
             {makingImage(live) && <ImageMaking color={colorOf(agent)} />}
+            {/* Its subagents and workflows at work, in a code session (ADR 0215). */}
+            <LiveSubagents work={live.work ?? []} agentName={name} color={colorOf(agent)} />
             <RunBrowserCard run={live} name={name} />
+            {/* In a code session, the phone it works on (ADR 0215 §18). */}
+            <RunPhoneLine run={live} />
             <span className="ac-visually-hidden">{t("channel.writing")}</span>
           </Parts>
         ) : live ? (
           // Ended badly while at work: what went wrong, how to fix it, and its tools as far as they got.
           <Parts resetKey={m}>
-            {liveFailed && (
+            {liveFailed && !failureSaid && (
               <div className="ac-msg__error-row" role="alert">
                 <p className="ac-msg__error ac-iconline">
                   <Icon name="alert" size={16} />
@@ -4548,239 +6045,269 @@ export const TimelineMessage = memo(function TimelineMessage({
                       words already say what it said. */}
                   <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
                     {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
-                      (live.error
+                      (runErrorWords(live.error)
                         ? t("channel.runFailed", { agent: name, reason: live.error })
                         : t("channel.runFailedNoReason", { agent: name }))}
                   </span>
                 </p>
                 {live.agentId && <FailedRunFix code={live.errorCode} agentId={live.agentId} />}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  icon="close"
-                  aria-label={t("common.close")}
-                  onClick={() => dismissRun(live.runId)}
-                />
+                <CloseButton onClick={() => dismissRun(live.runId)} />
               </div>
             )}
-            <LiveTools work={live.work ?? []} agentName={name} color={colorOf(agent)} steerNote={steerNote} stopped />
+            <LiveTools work={live.work ?? []} agentName={name} color={colorOf(agent)} stopped />
             {/* Last, after its tools: for the person still in control of its browser (they hand back from it). */}
             <RunBrowserCard run={live} name={name} />
+            <RunPhoneLine run={live} />
           </Parts>
         ) : (
-          <Parts resetKey={m}>
-            {routine && report && reportOpen && <RoutineReport text={report} />}
-            {bodyShown && (
-              <MessageText key="body" style={workOver ? { opacity: 0.6 } : undefined}>
-                <ClippedBody name={name} text={talk ? talk.lead : body}>
-                  {(clip) => (
-                    <MessageBody
-                      className={clip}
-                      body={talk ? talk.lead : body}
-                      resolveMention={dir.mentionName}
-                      mentionTone={dir.mentionTone}
-                      renderMention={renderMention}
-                      wikiLink={wikiLink}
-                      channelRefs={channelRefsOf(m.meta)}
-                      accent={colorOf(agent)}
-                      pinFrom={
-                        m.author.type === "agent" && m.author.id && !m.local && !readOnly
-                          ? { messageId: m.id, agentId: m.author.id }
-                          : null
-                      }
-                    />
+          <RequestAloneContext.Provider value={askOnly}>
+            <Parts resetKey={m}>
+              {workFirst && keptWork}
+              {workFirst && savedWork}
+              {routine && report && reportOpen && <RoutineReport text={report} />}
+              {captioned && attachments}
+              {(bodyShown || voiceInBubble) && (
+                <MessageText
+                  key="body"
+                  style={{
+                    opacity: workOver ? 0.6 : undefined,
+                    borderStartStartRadius: caption === "start" ? "var(--bubble-r-joined)" : undefined,
+                    borderStartEndRadius: caption === "end" ? "var(--bubble-r-joined)" : undefined,
+                  }}
+                >
+                  {forwarded !== null && (
+                    <span className="coding-forwarded">
+                      <Icon name="redo" size={14} />
+                      {forwarded ? t("coding.relayed", { app: forwarded }) : t("coding.update")}
+                    </span>
                   )}
-                </ClippedBody>
-                {talk && openThread && (
+                  {bodyShown && (
+                    <ClippedBody id={m.id} addressed={answer || mentionsMe} lead={talk?.lead}>
+                      {(clip, lead) => (
+                        <MessageBody
+                          className={clip}
+                          body={lead ?? shownBody}
+                          resolveMention={dir.mentionName}
+                          mentionTone={dir.mentionTone}
+                          renderMention={renderMention}
+                          wikiLink={renderWikiLink}
+                          channelRefs={channelRefsOf(m.meta)}
+                          accent={colorOf(agent)}
+                          pinFrom={
+                            m.author.type === "agent" && m.author.id && !m.local && !readOnly
+                              ? { messageId: m.id, agentId: m.author.id }
+                              : null
+                          }
+                        />
+                      )}
+                    </ClippedBody>
+                  )}
+                  {codingAction}
+                  {voiceInBubble && <ChatVoice message={m} voice={voice} bubble />}
+                </MessageText>
+              )}
+              {choiceReply && <ChoiceReply body={body} meta={m.meta} />}
+              {media && <ChatMedia media={media} />}
+              {bodyShown && !m.local && <LinkPreviews body={shownBody} messageId={m.id} />}
+              {voice && !voiceInBubble && <ChatVoice message={m} voice={voice} />}
+              {callRecap && <RecapCard message={m} card={callRecap} />}
+              {callRecording && <RecordingCard message={m} card={callRecording} />}
+              {m.author.type === "agent" && meta.speedFallback === true && <SpeedFallbackLine agent={agent} />}
+              {m.author.type === "agent" && standIn && <ModelStandInLine text={standIn} agent={agent} meta={meta} />}
+              {spilled && <SpilledLine text={spilled} />}
+              {(stopped.canceled || atLimit || providerCut) && (
+                <StoppedLine
+                  runId={m.agentRunId}
+                  byUserId={stopped.byUserId}
+                  byAgentId={stopped.byAgentId}
+                  code={stopped.code}
+                  limit={providerCut ? "failed" : atLimit}
+                  owner={
+                    m.author.type === "agent" && m.author.id
+                      ? { agentId: m.author.id, channelId: m.channelId, threadId: m.threadId ?? m.id }
+                      : null
+                  }
+                  message={m}
+                />
+              )}
+              {local === "failed" && (
+                // Why it didn't go, then the one way out: the same text again, or back in the field when only a change
+                // to it can make it go.
+                <div className="ac-msg__unsent" role="alert">
+                  <p className="ac-msg__error ac-iconline">
+                    <Icon name="alert" size={16} />
+                    <span>{sendFailureText(t, m.sendFailure, i18n.language)}</span>
+                  </p>
                   <button
                     type="button"
-                    className="msg-talk__more"
-                    aria-pressed={threadsView?.open === talkThread}
-                    onClick={() => openThread(talkThread)}
+                    className="ac-link"
+                    onClick={() => (sendNeedsEdit(m.sendFailure) ? actions?.editUnsent(m) : actions?.retry(m))}
                   >
-                    {t("chat.talk.readAll")}
-                    <span className="msg-talk__count">{t("chat.talk.more", { count: talk.more })}</span>
-                    <Icon name="chevronRight" size={14} />
+                    {t(sendNeedsEdit(m.sendFailure) ? "channel.editSend" : "channel.retrySend")}
                   </button>
-                )}
-              </MessageText>
-            )}
-            {choiceReply && (
-              <p className="choice-reply">
-                <Icon name="check" size={14} />
-                <b>{choiceReplyLine(body)}</b>
-              </p>
-            )}
-            {media && <ChatMedia media={media} />}
-            {voice && <ChatVoice message={m} voice={voice} />}
-            {m.author.type === "agent" && meta.speedFallback === true && <SpeedFallbackLine agent={agent} />}
-            {(stopped.canceled || atLimit || providerCut) && (
-              <StoppedLine
-                runId={m.agentRunId}
-                byUserId={stopped.byUserId}
-                note={stopped.note}
-                limit={providerCut ? "failed" : atLimit}
-                owner={
-                  m.author.type === "agent" && m.author.id
-                    ? { agentId: m.author.id, channelId: m.channelId, threadId: m.threadId ?? m.id }
-                    : null
-                }
-                message={m}
-              />
-            )}
-            {local === "failed" && (
-              // Why it didn't go, then the one way out: the same text again, or back in the field when only a change
-              // to it can make it go.
-              <div className="ac-msg__unsent" role="alert">
-                <p className="ac-msg__error ac-iconline">
-                  <Icon name="alert" size={16} />
-                  <span>{sendFailureText(t, m.sendFailure, i18n.language)}</span>
-                </p>
-                <button
-                  type="button"
-                  className="ac-link"
-                  onClick={() => (sendNeedsEdit(m.sendFailure) ? actions?.editUnsent(m) : actions?.retry(m))}
-                >
-                  {t(sendNeedsEdit(m.sendFailure) ? "channel.editSend" : "channel.retrySend")}
-                </button>
-              </div>
-            )}
-            {m.author.type === "agent" && !m.local && <AgentActionReceipts message={m} />}
-            {m.author.type === "agent" && !m.local && <HandedTaskChips message={m} />}
-            {m.author.type === "agent" && !m.local && <TeamChecks message={m} />}
-            {m.author.type === "agent" && !m.local && <ReachLines message={m} />}
-            {m.author.type === "agent" && !m.local && <FeedbackOfferRow message={m} />}
-            {agent &&
-              memoryUpdates
-                .filter((u) => u.action !== "proposed")
-                .map((u) => <MemoryChangeCard key={`${u.action}-${u.itemId}`} update={u} agentId={agent.id} />)}
-            {browserTrail.length > 0 && m.author.id && !m.local && (
-              <BrowserTrailCard
-                agentId={m.author.id}
-                runId={m.agentRunId ?? null}
-                name={name}
-                steps={browserTrail}
-                stopped={stopped.canceled ? { byUserId: stopped.byUserId } : null}
-                recent={Date.now() - Date.parse(m.createdAt) < HELD_RECENT_MS}
-              />
-            )}
-            {desktopTrail.length > 0 && m.author.id && !m.local && (
-              <BrowserTrailCard
-                agentId={m.author.id}
-                runId={m.agentRunId ?? null}
-                name={name}
-                steps={desktopTrail}
-                stopped={stopped.canceled ? { byUserId: stopped.byUserId } : null}
-                screen="desktop"
-              />
-            )}
-            {lastOfRun && m.author.type === "agent" && m.author.id && replyRun && !m.local && (
-              <HeldBrowserCard
-                agentId={m.author.id}
-                runId={replyRun}
-                name={name}
-                enabled={Date.now() - Date.parse(m.createdAt) < HELD_RECENT_MS}
-              />
-            )}
-            {missionPlan && <MissionPlanCard plan={missionPlan} />}
-            {missionReview && <MissionReviewCard message={missionReview} />}
-            {missionSetup && <MissionSetupCard setup={missionSetup} threadId={m.threadId ?? null} />}
-            {missionReport && <MissionReportExtras report={missionReport} message={m} />}
-            {missionStart && <MissionStartLink message={m} />}
-            {missionLink && <MissionLinkCard link={missionLink} />}
-            {issueWork && (
-              <IssueWorkCard work={issueWork} authorId={m.author.type === "person" ? (m.author.id ?? null) : null} />
-            )}
-            {artifacts.length > 0 && (
-              <ImageSet refs={artifacts}>
-                <div className="artifact-cards">
-                  {artifacts.map((r) => (
-                    <ArtifactCard key={`${r.id}@${r.version}`} artifact={r} />
-                  ))}
+                  {/* A recording that didn't go stays until it goes or the person lets it go. */}
+                  {voice && !sendNeedsEdit(m.sendFailure) && (
+                    <button type="button" className="ac-link" onClick={() => actions?.editUnsent(m)}>
+                      {t("voice.discard")}
+                    </button>
+                  )}
                 </div>
-              </ImageSet>
-            )}
-            {/* Its tools after its words and what it changed: the same place live, kept and saved. */}
-            {keptSteps?.length && seenLive ? (
-              <LiveTools
-                work={keptSteps}
-                agentName={name}
-                color={colorOf(agent)}
-                steerNote={steerNote}
-                done
-                stopped={stopped.canceled}
-              />
-            ) : null}
-            {/* A question to another agent (in their DM) carries the asking run: its work shows on that run's reply. */}
-            {m.author.type === "agent" && replyRun && !card && !m.local && !keptAll && !m.meta?.consultation && (
-              <SavedTools
-                runId={replyRun}
-                meta={m.meta}
-                agentName={agent?.name ?? name}
-                color={colorOf(agent)}
-                skipScreens={onCards}
-              />
-            )}
-            {/* What waits for a person's click comes last, after the words and the tools. */}
-            {approvalId && (
-              <MessageApproval messageId={m.id} approvalId={approvalId} agent={agent} members={dir.memberById} />
-            )}
-            {proposalId && <InlineProposal proposalId={proposalId} />}
-            {agent &&
-              memoryUpdates
-                .filter((u) => u.action === "proposed")
-                .map((u) => <MemoryChangeCard key={`${u.action}-${u.itemId}`} update={u} agentId={agent.id} />)}
-            {waitNotice && <WaitingCard notice={waitNotice} agentId={m.author.id ?? null} />}
-            {deviceWait && <DeviceWaitCard wait={deviceWait} message={m} />}
-            {noAi && <NoAiCard message={m} />}
-            {actionCard && <ActionCard message={m} />}
-            {m.author.type === "agent" && !m.local && m.meta?.replyChips ? <ReplyChips message={m} /> : null}
-            {pushAsk?.messageId === m.id && !readOnly && <PushAskInline agent={agent} onClose={pushAsk.close} />}
-            {usageWait?.closed ? (
-              <UsageWaitClosed message={m} wait={{ ...usageWait, closed: usageWait.closed }} />
-            ) : (
-              usageWait && !usageWait.canceled && !usageWait.ended && <UsageWaitCancel message={m} wait={usageWait} />
-            )}
-            {question && <QuestionCard question={question} />}
-            {secretRequest && <SecretCard request={secretRequest} />}
-            {browserHandoff && <BrowserHandoffCard handoff={browserHandoff} />}
-            {missionDecision && <MissionDecisionCard message={missionDecision} />}
-            {missionDelivery && <MissionDeliveryCard message={missionDelivery} />}
-            {missionCommand && <MissionCommandCard command={missionCommand} />}
-            {missionSuggestion && <MissionSuggestionBar message={m} suggestion={missionSuggestion} />}
-            {/* Everyone's reactions (👍/👎 on an agent's reply are its feedback, in the same pills). */}
-            {!m.local && !readOnly && <MessageReactions messageId={m.id} initial={m.reactions} feedback={feedback} />}
-            {/* Long work (ADR 0121): how it stands, under the agent's "Vou cuidar disso". */}
-            {m.longWork && !m.local && (
-              <MessageWorkLine
-                message={m}
-                threaded={Boolean(threadLine)}
-                inThread={!threadsView && (m.threadId ?? m.id) === (m.longWork.threadId ?? m.longWork.anchorMessageId)}
-              />
-            )}
-            {/* A "Responder" thread went on from here: its line (opens the panel). */}
-            {threadLine && <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />}
-            {feedback && (
-              <MessageFeedback
-                messageId={m.id}
-                agentName={agent?.name ?? t("channel.unknownAgent")}
-                active={active}
-                initial={m.reactions}
-                quick={<ReplyButton message={m} />}
-                more={<MessageMoreMenu entries={menu.more} />}
-              />
-            )}
-            {feedback && <CorrectionAsk message={m} agentName={agent?.name ?? t("channel.unknownAgent")} />}
-            {personBar && !(mediaAfter && readOnly) && (
-              <PersonMessageActions message={m} authorName={name} more={menu.more} />
-            )}
-            {menu.dialog}
-          </Parts>
+              )}
+              {changes.length > 0 && <AgentActionReceipts message={m} list={changes} />}
+              {changes.length > 0 && !laterBubble && <MessageBubbleEnd />}
+              {m.author.type === "agent" && !m.local && <HandedTaskChips message={m} />}
+              {m.author.type === "agent" && !m.local && <ViewChips message={m} />}
+              {m.author.type === "agent" && !m.local && <TeamChecks message={m} />}
+              {reach.length > 0 && <ReachLines message={m} list={reach} />}
+              {offer && <FeedbackOfferRow message={m} offer={offer} />}
+              {contact && <ContactOfferRow />}
+              {agent &&
+                memoryUpdates
+                  .filter((u) => u.action !== "proposed")
+                  .map((u) => <MemoryChangeCard key={`${u.action}-${u.itemId}`} update={u} agentId={agent.id} />)}
+              {browserTrail.length > 0 && m.author.id && !m.local && (
+                <BrowserTrailCard
+                  agentId={m.author.id}
+                  runId={m.agentRunId ?? null}
+                  name={name}
+                  steps={browserTrail}
+                  stopped={stopped.canceled ? stopped : null}
+                  recent={Date.now() - Date.parse(m.createdAt) < HELD_RECENT_MS}
+                />
+              )}
+              {desktopTrail.length > 0 && m.author.id && !m.local && (
+                <BrowserTrailCard
+                  agentId={m.author.id}
+                  runId={m.agentRunId ?? null}
+                  name={name}
+                  steps={desktopTrail}
+                  stopped={stopped.canceled ? stopped : null}
+                  screen="desktop"
+                />
+              )}
+              {/* In a code session, the phones its run used and what it recorded on them (ADR 0215 §18). */}
+              {m.author.type === "agent" && !m.local && <SavedPhoneLines meta={m.meta} />}
+              {captures.length > 0 && <PhoneMediaLine refs={captures} />}
+              {lastOfRun && m.author.type === "agent" && m.author.id && replyRun && !m.local && (
+                <HeldBrowserCard
+                  agentId={m.author.id}
+                  runId={replyRun}
+                  name={name}
+                  enabled={Date.now() - Date.parse(m.createdAt) < HELD_RECENT_MS}
+                />
+              )}
+              {missionPlan && <MissionPlanCard plan={missionPlan} />}
+              {missionReview && <MissionReviewCard message={missionReview} />}
+              {missionSetup && <MissionSetupCard setup={missionSetup} threadId={m.threadId ?? null} />}
+              {missionReport && <MissionReportExtras report={missionReport} message={m} />}
+              {missionStart && <MissionStartLink message={m} />}
+              {missionLink && <MissionLinkCard link={missionLink} />}
+              {!acknowledgement && codingEntry}
+              {codeSuggestion && <CodeSuggestionCard message={m} suggestion={codeSuggestion} />}
+              {issueWork && (
+                <IssueWorkCard work={issueWork} authorId={m.author.type === "person" ? (m.author.id ?? null) : null} />
+              )}
+              {m.author.type === "agent" && !m.local && <ReplyWidgets meta={m.meta} />}
+              {!captioned && attachments}
+              {/* What waits for a person's click comes last, after the words. */}
+              {approvalId && (
+                <MessageApproval messageId={m.id} approvalId={approvalId} agent={agent} members={dir.memberById} />
+              )}
+              {proposalId && <InlineProposal proposalId={proposalId} />}
+              {agent &&
+                memoryUpdates
+                  .filter((u) => u.action === "proposed")
+                  .map((u) => <MemoryChangeCard key={`${u.action}-${u.itemId}`} update={u} agentId={agent.id} />)}
+              {waitNotice && <WaitingCard notice={waitNotice} agentId={m.author.id ?? null} />}
+              {m.author.type === "agent" && meta.bodyCode === "no_internet" && <NoInternetFoot meta={meta} />}
+              {toolOff && <WaitToolOffAction {...toolOff} />}
+              {deviceWait && <DeviceWaitCard wait={deviceWait} message={m} />}
+              {noAi && <NoAiCard message={m} />}
+              {actionCard && <ActionCard message={m} />}
+              {filesFix && m.author.id && <FailedRunFix code={filesFix} agentId={m.author.id} />}
+              {m.author.type === "agent" && !m.local && m.meta?.replyChips ? <ReplyChips message={m} /> : null}
+              {pushAsk?.messageId === m.id && !readOnly && <PushAskInline agent={agent} onClose={pushAsk.close} />}
+              {usageWait?.closed ? (
+                <UsageWaitClosed message={m} wait={{ ...usageWait, closed: usageWait.closed }} />
+              ) : (
+                usageWait && !usageWait.canceled && !usageWait.ended && <UsageWaitCancel message={m} wait={usageWait} />
+              )}
+              {question && (
+                <QuestionCard
+                  question={question}
+                  asker={helping ? name : undefined}
+                  why={typeof meta.why === "string" ? meta.why : undefined}
+                />
+              )}
+              {secretRequest &&
+                (secretRequest.items ? (
+                  <SecretItemsCard request={secretRequest} runId={m.agentRunId} />
+                ) : (
+                  <SecretCard request={secretRequest} runId={m.agentRunId} />
+                ))}
+              {browserHandoff && <BrowserHandoffCard handoff={browserHandoff} />}
+              {missionDecision && <MissionDecisionCard message={missionDecision} />}
+              {missionDelivery && <MissionDeliveryCard message={missionDelivery} />}
+              {missionCommand && <MissionCommandCard command={missionCommand} />}
+              {missionSuggestion && <MissionSuggestionBar message={m} suggestion={missionSuggestion} />}
+              {!workFirst && keptWork}
+              {!workFirst && savedWork}
+              {/* Long work (ADR 0121): how it stands, under the agent's "Vou cuidar disso". */}
+              {m.longWork && !m.local && (
+                <MessageWorkLine
+                  message={m}
+                  threaded={Boolean(threadLine)}
+                  readOnly={readOnly}
+                  inThread={!inChannel && (m.threadId ?? m.id) === m.longWork.threadId}
+                />
+              )}
+              {/* A routine the agent started from here (`meta.routineRuns`): it works in its own room, its card here. */}
+              {m.author.type === "agent" && !m.local && m.meta?.routineRuns ? <RoutineRunLines message={m} /> : null}
+              {laterBubble && <MessageBubbleEnd />}
+              {/* Everyone's reactions (👍/👎 on an agent's reply are its feedback, in the same pills). */}
+              {!m.local && !readOnly && <MessageReactions reactions={reactions} />}
+              {/* A "Responder" thread went on from here: its line (opens the panel). */}
+              {acknowledgement && inChannel && codingEntry}
+              {threadLine && !talkFile && !coding && (!inWorkThread(m.longWork) || workOver) && (
+                <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
+              )}
+              {/* Its agents answer in its thread (ADR 0214) and no reply is there yet: who is replying. */}
+              {inChannel && !coding && !threadLine && !talkFile && !m.threadId && !m.local && !ownThread && (
+                <ThreadReplyingLine messageId={m.id} channelId={m.channelId} />
+              )}
+              {/* A comment on a picture, a video or a PDF that was resolved (ADR 0208): by whom, when. */}
+              {liveRef && <ResolvedLine message={m} />}
+              {feedback && (
+                <MessageFeedback
+                  messageId={m.id}
+                  agentName={agent?.name ?? t("channel.unknownAgent")}
+                  reactions={reactions}
+                  quick={
+                    <>
+                      <ReplyButton message={m} />
+                      <ResolveButton message={m} />
+                    </>
+                  }
+                  more={<MessageMoreMenu entries={menu.more} />}
+                />
+              )}
+              {feedback && <CorrectionAsk message={m} agentName={agent?.name ?? t("channel.unknownAgent")} />}
+              {personBar && !(mediaAfter && readOnly) && (
+                <PersonMessageActions message={m} authorName={name} reactions={reactions} more={menu.more} />
+              )}
+              {menu.dialog}
+            </Parts>
+          </RequestAloneContext.Provider>
         )}
       </Message>
+      {/* Work this run handed over, reporting here: its talk lines right under the reply that handed it, across the
+          conversation as the line before a reply is (a message's own column is only as wide as what it holds). */}
+      {handedWorks.length > 0 && m.author.id && (
+        <HandedWorkLines works={handedWorks} askerId={m.author.id} before={earlierTalks} />
+      )}
     </>
   );
+  return helpingLook ? <MessageLookContext.Provider value={helpingLook}>{row}</MessageLookContext.Provider> : row;
 });
 
 function isSecretRequest(v: unknown): v is SecretRequest {
@@ -4817,20 +6344,12 @@ function MessageApproval({
   members: Map<string, Member>;
 }) {
   const { org } = useOrg();
-  const approvals = useApprovals(org.id);
-  const listed: Approval | undefined = approvals.data?.find((a) => a.id === approvalId);
-  const one = useApproval(org.id, approvalId, !listed && approvals.isSuccess);
-  // Older than the list reaches: its card's requests by the card (the list holds everything newer than the first).
-  const card = useCardApprovals(org.id, messageId, !listed && approvals.isSuccess);
-  const approval = listed ?? one.data;
-  const items = approvalCardItems([...(approvals.data ?? []), ...(card.data ?? [])], messageId, approval);
-  // Drawn again when the card's earliest deadline passes.
-  useExpired(cardDeadline(items));
+  const { approval, items } = useChatApprovalCard(org.id, approvalId, messageId);
+  const current = items.map((item) => asOfNow(item));
+  useExpired(cardDeadline(current));
   if (!approval) return null;
-  // One card, waiting or decided: several requests list on it, each row with how it ended.
-  if (items.length > 1)
-    return <ApprovalGroupAsk items={items.map((a) => asOfNow(a))} agent={agent} members={members} />;
-  return <ApprovalAsk approval={approval} agent={agent} members={members} />;
+  if (current.length > 1) return <ApprovalGroupAsk items={current} agent={agent} members={members} />;
+  return <ApprovalAsk approval={asOfNow(approval)} agent={agent} members={members} />;
 }
 
 /** Above this many members the channel details list gets a search field. */
@@ -4842,18 +6361,18 @@ const ACCESS_LABEL = {
   roles: "newChannel.roles",
 } as const;
 
-/** The channel settings' sections, for who manages it (ADR 0134). */
-const SETTINGS_SECTIONS = [
-  { id: "overview", icon: "settings" },
-  { id: "permissions", icon: "shield" },
-  { id: "members", icon: "members" },
-] as const;
-type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
+/** The pages a channel's settings open to from their rows (ADR 0134), each with a way back: its title's words. */
+type SettingsPage = "main" | "permissions" | "members";
+
+/** Faces before the members' count on their row. */
+const SETTINGS_FACES = 3;
 
 /**
- * "Detalhes do canal": the description edited in place under the name
- * (saves on blur, Enter or close), members grouped as agents and people, one "⋯" per row with how an
- * agent replies and "Tirar do canal".
+ * A channel's settings, for who manages it: one page, its name (not #general's, which never changes) and its
+ * description edited in place (saved on blur, Enter or close), then the app's settings rows: where agents answer, its
+ * department, and its permissions and members, each a row that opens its own page in the dialog with a way back.
+ * Members are grouped as agents and people, one "⋯" per row with how an agent replies and "Tirar do canal". Who
+ * doesn't manage it sees its members alone.
  */
 function ChannelDetails({
   open,
@@ -4877,22 +6396,27 @@ function ChannelDetails({
   const routing = useAiStatus(org.id, open).data?.routing;
   const update = useUpdateChannel(org.id, channel.id);
   const editable = managesChannel(channel, me.user.id, org);
+  // A personal workspace's group conversation (ADR 0159): its name as written, with no #.
+  const groupName = isPersonal(org);
   const toast = useToast();
-  const categories = useChannelCategories(org.id);
+  const sectors = useAgentGroups(org.id).data ?? [];
   const place = usePlaceChannel(org.id);
   const archive = useArchiveChannelWithUndo();
   const leaving = useLeaveChannelWithUndo();
   // Name: saved on blur or Enter, like the description.
   const [name, setName] = useState(channel.name);
   const [nameError, setNameError] = useState<string | undefined>();
-  const categoryName =
-    categories.data?.find((c) => c.id === channel.categoryId)?.name ?? t("channelCategories.noCategory");
+  const sectorName = sectors.find((g) => g.id === channel.groupId)?.name;
   const [q, setQ] = useState("");
   const [topic, setTopic] = useState(channel.topic);
   const [saved, setSaved] = useState(false);
   const [addingHere, setAdding] = useState(false);
   const adding = addingHere || (startAdding && editable);
-  const [section, setSection] = useState<SettingsSection>("overview");
+  const [page, setPage] = useState<SettingsPage>("main");
+  // Each opening starts on the main page.
+  useEffect(() => {
+    if (open) setPage("main");
+  }, [open]);
   // Who can join (ADR 0125): saved on each change once it means something (a role picked under "Departamentos").
   const [access, setAccess] = useState<ChannelAccess>(() => accessOf(channel));
   const accessKey = `${channel.visibility}:${(channel.audienceRoleIds ?? []).join(",")}`;
@@ -4948,24 +6472,30 @@ function ChannelDetails({
     );
   };
   const saveName = () => {
-    if (!editable || name === channel.name) return;
-    if (!name) {
+    // A personal workspace's group conversation keeps its name as written (ADR 0159); a team's channel, lower case.
+    const next = groupName ? name.trim() : name;
+    if (!editable || next === channel.name) return;
+    if (!next) {
       setName(channel.name);
       return;
     }
-    if (!CHANNEL_NAME.test(name)) {
-      setNameError(t("newChannel.nameInvalid"));
+    if (channelNameError(next, new Set(), groupName) === "invalid") {
+      setNameError(t(modeKey(org, "newChannel.nameInvalid")));
       return;
     }
     update.mutate(
-      { name },
+      { name: next },
       {
         onSuccess: () => {
           setNameError(undefined);
           setSaved(true);
         },
         onError: (e) =>
-          setNameError(e instanceof ApiError && e.status === 409 ? t("channel.nameTaken", { name }) : errorText(t, e)),
+          setNameError(
+            e instanceof ApiError && e.status === 409
+              ? t(modeKey(org, "channel.nameTaken"), { name: next })
+              : errorText(t, e),
+          ),
       },
     );
   };
@@ -4977,15 +6507,17 @@ function ChannelDetails({
     setAdding(false);
     onOpenChange(false);
   };
-  const moveTo = (categoryId: string | null) =>
+  const moveTo = (groupId: string | null) =>
     place.mutate(
-      { channelId: channel.id, categoryId },
+      { channelId: channel.id, groupId },
       {
         onSuccess: () => setSaved(true),
         onError: (e) => toast.show(errorText(t, e), "error"),
       },
     );
   const archiveIt = () => archive.run(channel, () => onOpenChange(false));
+  // While one of them runs, none of them can be pressed.
+  const busy = leaving.pending || archive.pending;
   // Deleting is for owners and admins, never #general; archiving is also for whoever made the channel.
   const deletable = can(org, "manage_channels") && channel.name !== "general";
   const [deleting, setDeleting] = useState(false);
@@ -5020,7 +6552,8 @@ function ChannelDetails({
     handle: m.handle ?? "",
     email: m.type === "person" ? (dir.memberById.get(m.id)?.email ?? "") : "",
     autoReply: Boolean(m.autoReply),
-    setsReply: m.type === "agent" && setsAutoReply(channel, dir.agentById.get(m.id), me.user.id, org),
+    setsReply:
+      m.type === "agent" && setsAutoReply(channel, dir.agentById.get(m.id), me.user.id, org, dir.rolesOf(me.user.id)),
   }));
   const shown = all.filter((r) => !needle || `${r.name} ${r.handle} ${r.email}`.toLowerCase().includes(needle));
   const agents = shown.filter((r) => r.kind === "agent");
@@ -5033,6 +6566,18 @@ function ChannelDetails({
       <span className="member-group__count">{count}</span>
     </p>
   );
+  // How an agent answers my messages; the responsible agent's line says that first, alone when it answers on its own
+  // and something picks for me.
+  const agentLine = (r: (typeof all)[number]) => {
+    const line = !r.autoReply
+      ? t("channelMembers.mentionLine", { handle: r.handle })
+      : !picksForMe(routing)
+        ? t(replyAloneKey(routing), agentGrammar(r.name))
+        : t("channelMembers.aloneLine", agentGrammar(r.name));
+    if (r.id !== channel.leadAgentId) return line;
+    const lead = t("channelMembers.lead");
+    return r.autoReply && leadTakesRoom(routing) ? lead : [lead, line].join(" · ");
+  };
   const membersList = (
     <DialogSearchList
       query={q}
@@ -5049,33 +6594,21 @@ function ChannelDetails({
       {agents.length > 0 && group(t("channelMembers.agents"), agentCount)}
       {agents.map((r) => (
         <div key={r.key} className="member-row">
-          <OpensAgent agentId={r.id} onOpen={leave}>
-            <ActorAvatar actor={{ type: "agent", id: r.id }} size="sm" name={r.name} />
-          </OpensAgent>
+          <span className="member-row__face">
+            <OpensAgent agentId={r.id} onOpen={leave}>
+              <ActorAvatar actor={{ type: "agent", id: r.id }} size="fill" name={r.name} />
+            </OpensAgent>
+          </span>
           <span className="list-col">
-            <span style={{ fontWeight: 600 }}>{r.name}</span>
-            <span className="small muted">
-              {!r.autoReply
-                ? t("channelMembers.mentionLine", { handle: r.handle })
-                : !picksForMe(routing)
-                  ? t(replyAloneKey(routing), agentGrammar(r.name))
-                  : t("channelMembers.aloneLine", agentGrammar(r.name))}
+            <span className="ac-captop" style={{ fontWeight: 600 }}>
+              {r.name}
             </span>
+            <span className="small muted">{agentLine(r)}</span>
           </span>
           {r.setsReply && (
-            <Menu
-              align="end"
+            <MoreMenu
               label={t("channelMembers.actions", { name: r.name })}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  icon="more"
-                  aria-label={t("channelMembers.actions", { name: r.name })}
-                  disabled={autoReply.isPending && autoReply.variables?.agentId === r.id}
-                />
-              }
+              disabled={autoReply.isPending && autoReply.variables?.agentId === r.id}
             >
               <MenuRadioGroup
                 label={t("channelMembers.replyHeading", agentGrammar(r.name))}
@@ -5107,21 +6640,37 @@ function ChannelDetails({
               {editable && (
                 <>
                   <MenuSeparator />
+                  <MenuCheckboxItem
+                    checked={r.id === channel.leadAgentId}
+                    disabled={update.isPending}
+                    description={t("channelMembers.leadHelp")}
+                    onCheckedChange={(on) =>
+                      update.mutate(
+                        { leadAgentId: on ? r.id : null },
+                        { onError: (e) => toast.show(errorText(t, e), "error") },
+                      )
+                    }
+                  >
+                    {t("channelMembers.lead")}
+                  </MenuCheckboxItem>
+                  <MenuSeparator />
                   <MenuItem icon="close" danger onSelect={() => setRemoving({ kind: "agent", id: r.id, name: r.name })}>
                     {t("channelMembers.remove")}
                   </MenuItem>
                 </>
               )}
-            </Menu>
+            </MoreMenu>
           )}
         </div>
       ))}
       {people.length > 0 && group(t("channelMembers.people"), all.length - agentCount)}
       {people.map((r) => (
         <div key={r.key} className="member-row">
-          <ActorAvatar actor={{ type: "person", id: r.id }} size="sm" name={r.name} />
+          <span className="member-row__face">
+            <ActorAvatar actor={{ type: "person", id: r.id }} size="fill" name={r.name} />
+          </span>
           <span className="list-col">
-            <span style={{ fontWeight: 600 }}>
+            <span className="ac-captop" style={{ fontWeight: 600 }}>
               {r.name}
               {r.id === me.user.id && <span className="member-row__you">{t("common.you")}</span>}
             </span>
@@ -5129,23 +6678,11 @@ function ChannelDetails({
           </span>
           {/* Not on my own row: removing myself from my own list reads as a mistake. */}
           {editable && r.id !== me.user.id && (
-            <Menu
-              align="end"
-              label={t("channelMembers.actions", { name: r.name })}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  icon="more"
-                  aria-label={t("channelMembers.actions", { name: r.name })}
-                />
-              }
-            >
+            <MoreMenu label={t("channelMembers.actions", { name: r.name })}>
               <MenuItem icon="close" danger onSelect={() => setRemoving({ kind: "person", id: r.id, name: r.name })}>
                 {t("channelMembers.remove")}
               </MenuItem>
-            </Menu>
+            </MoreMenu>
           )}
         </div>
       ))}
@@ -5163,135 +6700,184 @@ function ChannelDetails({
     <>
       <Dialog
         open={open && !adding && !removing && !goingPublic && !deleting}
-        width={editable ? 760 : 600}
         onOpenChange={(o) => (o ? onOpenChange(o) : leave())}
-        subtitle={t("channel.detailsSub", {
-          category: categoryName,
-          visibility: t(ACCESS_LABEL[accessOf(channel).mode]),
-        })}
+        // A page opened from a row: its title, the channel under it, the way back before them; Esc goes back too.
+        leading={
+          editable && page !== "main" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              icon="chevronLeft"
+              aria-label={t("common.back")}
+              onClick={() => setPage("main")}
+            />
+          ) : undefined
+        }
+        onEscapeKeyDown={(e) => {
+          if (!editable || page === "main") return;
+          e.preventDefault();
+          setPage("main");
+        }}
+        subtitle={
+          editable && page !== "main"
+            ? t(modeKey(org, "channel.detailsTitle"), { channel: channel.name })
+            : // Its department only when it has one, and how many are in it once that is known.
+              [
+                sectorName,
+                t(ACCESS_LABEL[accessOf(channel).mode]),
+                roster.isSuccess ? t("channel.memberCount", { count: all.length }) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+        }
         title={
           <>
-            {t("channel.detailsTitle", { channel: channel.name })}
+            {editable && page !== "main"
+              ? t(`channel.settingsNav.${page}`)
+              : t(modeKey(org, "channel.detailsTitle"), { channel: channel.name })}
             {editable && <SavedNote shown={saved} label={t("common.saved")} className="channel-topic__saved" />}
           </>
         }
         description={editable ? undefined : channel.topic || t("channel.noTopic")}
         closeLabel={t("common.close")}
+        actions={
+          // Leave, archive and delete in one ⋯ by the close: only deleting is red, archiving is undone any time.
+          editable && page === "main" && channel.name !== "general" ? (
+            <MoreMenu disabled={busy} loading={leaving.pending || archive.pending}>
+              {channel.isMember && (
+                <MenuItem icon="arrowRight" onSelect={() => leaving.run(channel, () => onOpenChange(false))}>
+                  {t("channel.leave")}
+                </MenuItem>
+              )}
+              <MenuItem icon="archive" onSelect={archiveIt}>
+                {t("channel.archive")}
+              </MenuItem>
+              {deletable && (
+                <MenuItem
+                  icon="trash"
+                  danger
+                  onSelect={() => {
+                    saveTopic();
+                    saveName();
+                    setDeleting(true);
+                  }}
+                >
+                  {t("channel.delete")}
+                </MenuItem>
+              )}
+            </MoreMenu>
+          ) : undefined
+        }
       >
         {editable ? (
-          // Discord's channel settings in our words (ADR 0134): a nav on the left, one section at a time.
-          <div className="channel-settings">
-            <nav className="channel-settings__nav" aria-label={t("channel.settingsNav.label")}>
-              <ul>
-                {SETTINGS_SECTIONS.map((s) => (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      className="settings__link"
-                      aria-current={section === s.id ? "page" : undefined}
-                      onClick={() => setSection(s.id)}
-                    >
-                      <Icon name={s.icon} size={18} />
-                      {t(`channel.settingsNav.${s.id}`)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          page === "main" ? (
+            <DialogBody>
+              {/* #general keeps its name: the title says which channel this is. */}
               {channel.name !== "general" && (
-                <div className="channel-settings__danger">
-                  {channel.isMember && (
-                    <Button
-                      variant="ghost"
-                      icon="arrowRight"
-                      className="channel-details__archive"
-                      loading={leaving.pending}
-                      onClick={() => leaving.run(channel, () => onOpenChange(false))}
-                    >
-                      {t("channel.leave")}
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    icon="archive"
-                    className="channel-details__archive"
-                    loading={archive.pending}
-                    onClick={archiveIt}
-                  >
-                    {t("channel.archive")}
-                  </Button>
-                  {deletable && (
-                    <Button
-                      variant="ghost"
-                      icon="trash"
-                      className="channel-details__archive"
-                      disabled={archive.pending}
-                      onClick={() => {
-                        saveTopic();
-                        saveName();
-                        setDeleting(true);
-                      }}
-                    >
-                      {t("channel.delete")}
-                    </Button>
-                  )}
-                </div>
-              )}
-            </nav>
-            <div className="channel-settings__pane">
-              {section === "overview" && (
-                <DialogBody className="channel-category__fields">
-                  <Field
-                    label={t("channel.nameLabel")}
-                    id="channel-edit-name"
-                    hint={{
-                      name: t("common.about", { label: t("channel.nameLabel") }),
-                      text: channel.name === "general" ? t("channel.generalName") : t("channel.nameHelp"),
+                <Field label={t("channel.nameLabel")} id="channel-edit-name" error={nameError}>
+                  <AffixInput
+                    prefix={groupName ? undefined : "#"}
+                    value={name}
+                    maxLength={groupName ? 80 : undefined}
+                    onChange={(e) => {
+                      setName(groupName ? toGroupName(e.target.value) : toChannelName(e.target.value));
+                      setNameError(undefined);
                     }}
-                    error={nameError}
+                    onBlur={saveName}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    autoComplete="off"
+                  />
+                </Field>
+              )}
+              <Field label={t("newChannel.topic")} id="channel-edit-topic">
+                <Input
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  onBlur={saveTopic}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  placeholder={t("channel.topicPlaceholder")}
+                  maxLength={250}
+                />
+              </Field>
+              {/* The rows after the fields, from edge to edge of the dialog, the last on its bottom edge. */}
+              <SettingRows dialog>
+                {/* Both choices on screen, what the second does behind the title's ⓘ. */}
+                <SettingRow
+                  className="channel-settings__row"
+                  title={t("channel.agentsReply")}
+                  hint={t("channel.agentsReplySub")}
+                >
+                  <Segmented
+                    size="sm"
+                    label={t("channel.agentsReply")}
+                    value={channel.replyInThreads ? "thread" : "channel"}
+                    options={[
+                      { value: "channel", label: t("channel.replyWhere.channel") },
+                      { value: "thread", label: t("channel.replyWhere.thread") },
+                    ]}
+                    onValueChange={(where) =>
+                      update.mutate(
+                        { replyInThreads: where === "thread" },
+                        {
+                          onSuccess: () => setSaved(true),
+                          onError: (e) => toast.show(errorText(t, e), "error"),
+                        },
+                      )
+                    }
+                    disabled={update.isPending}
+                  />
+                </SettingRow>
+                {sectors.length > 0 && (
+                  <SettingRow
+                    className="channel-settings__row"
+                    title={t("agentGroups.group")}
+                    htmlFor="channel-edit-sector"
                   >
-                    <AffixInput
-                      prefix="#"
-                      value={name}
-                      disabled={channel.name === "general"}
-                      onChange={(e) => {
-                        setName(toChannelName(e.target.value));
-                        setNameError(undefined);
-                      }}
-                      onBlur={saveName}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") e.currentTarget.blur();
-                      }}
-                      autoComplete="off"
-                    />
-                  </Field>
-                  <Field label={t("newChannel.topic")} id="channel-edit-topic">
-                    <Input
-                      value={topic}
-                      onChange={(e) => setTopic(e.target.value)}
-                      onBlur={saveTopic}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") e.currentTarget.blur();
-                      }}
-                      placeholder={t("channel.topicPlaceholder")}
-                      maxLength={250}
-                    />
-                  </Field>
-                  <Field label={t("channelCategories.category")} id="channel-edit-category">
-                    <CategorySelect value={channel.categoryId ?? null} onChange={moveTo} canCreate={editable} />
-                  </Field>
-                </DialogBody>
+                    <SectorSelect id="channel-edit-sector" value={channel.groupId ?? null} onChange={moveTo} />
+                  </SettingRow>
+                )}
+                <SettingRow
+                  className="channel-settings__row"
+                  title={t("channel.settingsNav.permissions")}
+                  value={t(ACCESS_LABEL[accessOf(channel).mode])}
+                  onOpen={() => setPage("permissions")}
+                />
+                <SettingRow
+                  className="channel-settings__row"
+                  title={t("channel.settingsNav.members")}
+                  value={
+                    roster.isSuccess && all.length > 0 ? (
+                      <>
+                        <AvatarStack>
+                          {[...all.filter((r) => r.kind === "agent"), ...all.filter((r) => r.kind === "person")]
+                            .slice(0, SETTINGS_FACES)
+                            .map((r) => (
+                              <ActorAvatar key={r.key} actor={{ type: r.kind, id: r.id }} size="xs" name={r.name} />
+                            ))}
+                        </AvatarStack>
+                        {all.length}
+                      </>
+                    ) : undefined
+                  }
+                  onOpen={() => setPage("members")}
+                />
+              </SettingRows>
+            </DialogBody>
+          ) : page === "permissions" ? (
+            <DialogBody className="channel-category__fields">
+              {channel.name !== "general" && (
+                <ChannelAccessChoice value={access} onChange={changeAccess} idPrefix="channel-edit" showError />
               )}
-              {section === "permissions" && (
-                <DialogBody className="channel-category__fields">
-                  {channel.name !== "general" && (
-                    <ChannelAccessChoice value={access} onChange={changeAccess} idPrefix="channel-edit" showError />
-                  )}
-                  <ChannelPermissions channelId={channel.id} />
-                </DialogBody>
-              )}
-              {section === "members" && membersList}
-            </div>
-          </div>
+              <ChannelPermissions channelId={channel.id} />
+            </DialogBody>
+          ) : (
+            membersList
+          )
         ) : (
           <>
             {membersList}
@@ -5318,13 +6904,13 @@ function ChannelDetails({
       <Dialog
         open={open && Boolean(removing)}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={t("channelMembers.removeTitle", { name: removing?.name ?? "", channel: channel.name })}
+        title={t(modeKey(org, "channelMembers.removeTitle"), { name: removing?.name ?? "", channel: channel.name })}
         description={t(
           removing?.kind === "agent" ? "channelMembers.removeAgentBody" : "channelMembers.removePersonBody",
           agentGrammar(removing?.name ?? ""),
         )}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
@@ -5339,7 +6925,7 @@ function ChannelDetails({
         title={t("newChannel.publicTitle", { channel: channel.name })}
         description={t("newChannel.publicBody")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setGoingPublic(false)}>{t("common.cancel")}</Button>
@@ -5418,7 +7004,7 @@ function AddMembersDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title={t("channelMembers.addTitle", { channel: channel.name })}
+      title={t(modeKey(org, "channelMembers.addTitle"), { channel: channel.name })}
       closeLabel={t("common.close")}
     >
       <Locked when={add.isPending}>
@@ -5504,25 +7090,12 @@ function AddMembersDialog({
   );
 }
 
-/** Link to an agent profile (DM header). */
-export function AgentProfileLink({ agentId, label }: { agentId: string; label: string }) {
-  const { org } = useOrg();
-  return (
-    <Button asChild size="sm">
-      <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId }}>
-        {label}
-      </Link>
-    </Button>
-  );
-}
-
 /** After "@" picks an agent that isn't in the channel: add it, or say who can. */
 function AddToChannelOffer({ channelId, agentId, onDone }: { channelId: string; agentId: string; onDone: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const add = useAddChannelMember(org.id);
-  const toast = useToast();
   const name = dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent");
   const admin = can(org, "manage_channels");
   return (
@@ -5536,19 +7109,15 @@ function AddToChannelOffer({ channelId, agentId, onDone }: { channelId: string; 
           onClick={() =>
             add.mutate(
               { channelId, member: { agentId } },
-              {
-                onSuccess: () => {
-                  toast.show(t("mentions.added", { name }));
-                  onDone();
-                },
-              },
+              // No toast: the conversation's own line says who joined, for everyone.
+              { onSuccess: onDone },
             )
           }
         >
           {t("mentions.add")}
         </Button>
       ) : (
-        <span className="small muted">{t("mentions.askAdmin")}</span>
+        <AskAdminButton ask={{ what: "channel_agent", channelId, agentId }} />
       )}
       <Button size="sm" variant="ghost" onClick={onDone}>
         {t("mentions.dismiss")}

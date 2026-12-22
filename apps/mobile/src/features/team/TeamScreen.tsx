@@ -1,4 +1,13 @@
-import { type TeamAgent, useAgentGroups, useChannels, useMembers, useTeam } from "@agenteschat/client";
+import {
+  type Agent,
+  type OrgRole,
+  type TeamAgent,
+  useAgentGroups,
+  useChannels,
+  useMembers,
+  useRoles,
+  useTeam,
+} from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
@@ -10,10 +19,28 @@ import {
   supervisorOf,
 } from "@agenteschat/client/lib/team-views";
 import { useTranslation } from "react-i18next";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { EmptyState, Icon, IconButton, ListRow, SCREEN_X, SectionHeader, Text, weights } from "@/ui";
+import {
+  Button,
+  Disclosure,
+  EmptyState,
+  FacePile,
+  LIST_AVATAR,
+  ListRow,
+  PressScale,
+  RefreshControl,
+  RoleMark,
+  RowPressable,
+  SCREEN_X,
+  SectionHeader,
+  SideScroll,
+  SkeletonList,
+  Text,
+  weights,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { useContentWidth, useReadableSide } from "@/ui/pane";
 import { chatHref } from "../links/logic";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -21,7 +48,7 @@ import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hoo
 import { agentLook } from "../shared/logic";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { Tile, useSurface } from "../shared/parts";
-import { chartRows, teamSections } from "./logic";
+import { type ChartColumn, chartRows, rolesFirst, teamSections } from "./logic";
 
 /** The org chart's faces: the right hand and the people at 40, their agents at 28; a thin stem joins them. */
 const LEAD = 40;
@@ -33,6 +60,7 @@ const SCROLL_COLUMN = 156;
 const INDENT = 16;
 /** Faces on a channel's card before "+N". */
 const CHANNEL_FACES = 4;
+const ANDROID = Platform.OS === "android";
 
 /**
  * Equipe on the phone (ADR 0148), one page with each thing said once: the org chart (the right hand on top, out of the
@@ -51,13 +79,15 @@ export function TeamScreen() {
   const groups = useAgentGroups(orgId);
   const channels = useChannels(orgId);
   const members = useMembers(orgId);
+  const roles = useRoles(orgId);
   const pull = usePullRefresh(() =>
-    Promise.allSettled([team.refetch(), groups.refetch(), channels.refetch(), members.refetch()]),
+    Promise.allSettled([team.refetch(), groups.refetch(), channels.refetch(), members.refetch(), roles.refetch()]),
   );
   const lodi = rightHandOf(dir.agents);
   const agents = (team.data?.agents ?? []).filter((a) => a.id !== lodi?.id);
   const people = new Set((members.data ?? []).map((m) => m.userId));
-  const chart = chartByPerson(agents, groups.data ?? [], people);
+  // A role that answers for agents heads a column of its own, before the people's (ADR 0085, addendum of 2026-11-21).
+  const chart = rolesFirst(chartByPerson(agents, groups.data ?? [], people));
   const places = mapColumns(
     agents,
     (channels.data ?? []).map((c) => c.id),
@@ -86,19 +116,85 @@ export function TeamScreen() {
       title={t("team.title")}
       {...(arranges
         ? {
-            right: (
-              <IconButton icon="plus" label={t("agentGroups.create")} onPress={() => router.push("/sector-new")} />
-            ),
+            actions: [
+              { icon: "plus", sf: "plus", label: t("agentGroups.create"), onPress: () => router.push("/sector-new") },
+            ],
           }
         : {})}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
-      <Text variant="subhead" tone="muted" style={styles.summary}>
-        {summary}
-      </Text>
+      {team.isPending ? (
+        // The rows' own shape while the team loads, never an empty chart counting nobody.
+        <SkeletonList rows={4} />
+      ) : team.isError && !team.data ? (
+        // A team that didn't load is not an empty one: what happened, and the way to ask again.
+        <LoadFailed onRetry={() => void team.refetch()} size="page" />
+      ) : (
+        <TeamBody
+          lodi={lodi}
+          summary={summary}
+          chart={chart}
+          rooms={rooms}
+          outside={outside}
+          agents={agents}
+          channelName={channelName}
+          sectors={sectors}
+          groups={groups}
+          noSectors={noSectors}
+          arranges={arranges}
+          roles={roles.data?.roles}
+        />
+      )}
+    </PushedLargeTitle>
+  );
+}
 
-      <SectionHeader title={t("team.view.chart")} />
-      <OrgChart lodi={lodi ? { id: lodi.id, name: lodi.name } : null} columns={chart} />
+/** What Equipe shows once the team is in: the summary, the chart, the channels and the setores. */
+function TeamBody({
+  lodi,
+  summary,
+  chart,
+  rooms,
+  outside,
+  agents,
+  channelName,
+  sectors,
+  groups,
+  noSectors,
+  arranges,
+  roles,
+}: {
+  lodi: Agent | undefined;
+  summary: string;
+  chart: ChartColumn[];
+  rooms: ReturnType<typeof mapColumns>;
+  outside: TeamAgent[];
+  agents: TeamAgent[];
+  channelName: (id: string) => string;
+  sectors: ReturnType<typeof teamSections>;
+  groups: ReturnType<typeof useAgentGroups>;
+  noSectors: ReturnType<typeof noSectorsCopy>;
+  arranges: boolean;
+  roles: OrgRole[] | undefined;
+}) {
+  const { t } = useTranslation();
+  const c = useColors();
+  // Nobody to chart yet: no heading over nothing, no count of nobody.
+  const charts = lodi !== undefined || chart.length > 0;
+  return (
+    <>
+      {agents.length > 0 ? (
+        <Text variant="subhead" tone="muted" style={styles.summary}>
+          {summary}
+        </Text>
+      ) : null}
+
+      {charts ? (
+        <>
+          <SectionHeader title={t("team.view.chart")} />
+          <OrgChart lodi={lodi ? { id: lodi.id, name: lodi.name } : null} columns={chart} roles={roles} />
+        </>
+      ) : null}
 
       {rooms.length > 0 || outside.length > 0 ? (
         <>
@@ -111,18 +207,17 @@ export function TeamScreen() {
                 name={channelName(r.channelId ?? "")}
                 agents={r.agents}
                 team={agents}
+                alone={rooms.length === 1}
               />
             ))}
           </View>
           {outside.length > 0 ? (
             <View style={styles.outside}>
-              <View style={styles.faces}>
-                {outside.slice(0, CHANNEL_FACES).map((a, i) => (
-                  <View key={a.id} style={i > 0 ? styles.overlap : undefined}>
-                    <AgentFace agentId={a.id} size={24} live={false} />
-                  </View>
+              <FacePile size={24} ground={c.bg}>
+                {outside.slice(0, CHANNEL_FACES).map((a) => (
+                  <AgentFace key={a.id} agentId={a.id} size={24} live={false} />
                 ))}
-              </View>
+              </FacePile>
               <Text variant="small" tone="muted" numberOfLines={1} style={styles.grow}>
                 {`${t("team.list.noChannel")}: ${outside.map((a) => a.name).join(", ")}`}
               </Text>
@@ -131,16 +226,31 @@ export function TeamScreen() {
         </>
       ) : null}
 
-      <SectionHeader title={t("team.view.sectors")} {...(sectors.length > 0 ? { count: sectors.length } : {})} />
+      {/* With none yet the empty state's title stands in for the heading. */}
+      {sectors.length > 0 || (groups.isError && !groups.data) ? (
+        <SectionHeader title={t("team.view.sectors")} {...(sectors.length > 0 ? { count: sectors.length } : {})} />
+      ) : null}
       {groups.isError && !groups.data ? (
         <LoadFailed onRetry={() => void groups.refetch()} />
       ) : !groups.data ? null : sectors.length === 0 ? (
-        // The bar's "+" makes the first one: the words say what setores give.
+        // What setores give, and the first one for who may make it (the bar's "+" too).
         <EmptyState
           size="panel"
           agent={lodi ? agentLook(lodi) : true}
           title={t(noSectors.title)}
           subtitle={t(noSectors.text)}
+          {...(arranges
+            ? {
+                action: (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    label={t("agentGroups.create")}
+                    onPress={() => router.push("/sector-new")}
+                  />
+                ),
+              }
+            : {})}
         />
       ) : (
         sectors.map((s, i) => {
@@ -158,7 +268,7 @@ export function TeamScreen() {
             <ListRow
               key={s.key}
               divider={i > 0}
-              leading={<Tile icon="members" size={52} />}
+              leading={<Tile icon="members" size={LIST_AVATAR} />}
               title={s.title ?? ""}
               sub={who || t("team.sectors.nobody")}
               subLines={1}
@@ -175,39 +285,53 @@ export function TeamScreen() {
           );
         })
       )}
-    </PushedLargeTitle>
+    </>
   );
 }
 
 /**
  * The org chart as faces and thin stems, no boxes: the right hand on its own row (it opens its profile), a stem, then
- * a column per person (face, first name, how many agents) with a stem down to the agents that report to them, each a
- * 44-point row with a hairline between them and a chevron (it opens the profile); a supervisor's reports sit one
- * step in. More than two people scroll sideways.
+ * a column per role that answers for agents (its mark, its name, how many people hold it: ADR 0085, addendum of
+ * 2026-11-21) and per person (face, first name, how many agents) with a stem down to the agents that report to them,
+ * each a 44-point row with a hairline between them and a chevron (it opens the profile); a supervisor's reports sit
+ * one step in. More than two columns scroll sideways.
  */
 function OrgChart({
   lodi,
   columns,
+  roles,
 }: {
   lodi: { id: string; name: string } | null;
-  columns: { personId: string | null; agents: TeamAgent[]; nodes: ChartNode[] }[];
+  columns: { personId: string | null; roleId: string | null; agents: TeamAgent[]; nodes: ChartNode[] }[];
+  roles: readonly OrgRole[] | undefined;
 }) {
   const { t } = useTranslation();
   const c = useColors();
-  const dir = useDirectory();
-  const { width } = useWindowDimensions();
+  // The width they lay out in: the readable column on a large screen (ADR 0212), the pane's in a split.
+  const width = useContentWidth() - 2 * useReadableSide();
   const wide = columns.length > 2;
-  const column = wide ? SCROLL_COLUMN : Math.floor((width - SCREEN_X * 2 - COLUMN_GAP) / 2);
+  // One person's column is the page's whole width, its head a row as the right hand's: a tree down one rail (the
+  // faces' middle), never a half-width column with its head centred over rows that start at its left.
+  const single = columns.length === 1;
+  const column = wide
+    ? SCROLL_COLUMN
+    : single
+      ? width - SCREEN_X * 2
+      : Math.floor((width - SCREEN_X * 2 - COLUMN_GAP) / 2);
+  // In one column the agents' faces hang centred under the rail.
+  const rail = single ? (LEAD - AGENT) / 2 : 0;
   const stem = { backgroundColor: c.line2 };
   return (
     <View>
       {lodi ? (
         <View style={styles.page}>
-          <Pressable
+          <RowPressable
+            hold
             onPress={() => router.push(`/agent/${lodi.id}`)}
             accessibilityRole="button"
             accessibilityLabel={[lodi.name, t("team.chart.lodi")].join(", ")}
-            style={({ pressed }) => [styles.lead, pressed && styles.pressed]}
+            // A row of the chart: it lights under the finger as the agents' rows under it do.
+            style={styles.lead}
           >
             <AgentFace agentId={lodi.id} size={LEAD} live={false} />
             <View style={styles.grow}>
@@ -218,47 +342,34 @@ function OrgChart({
                 {t("team.chart.lodi")}
               </Text>
             </View>
-            <Icon name="right" size={15} color={c.faint} />
-          </Pressable>
+            <Disclosure />
+          </RowPressable>
           <View style={[styles.stem, stem, { marginLeft: LEAD / 2 }]} />
         </View>
       ) : null}
-      <ScrollView
-        horizontal
-        scrollEnabled={wide}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.columns}
-      >
+      <SideScroll scrollEnabled={wide} contentContainerStyle={styles.columns}>
         {columns.map((col) => (
-          <View key={col.personId ?? "none"} style={[styles.column, { width: column }]}>
-            <View style={styles.person}>
-              {col.personId ? (
-                <Face who={{ type: "person", id: col.personId }} size={LEAD} />
-              ) : (
-                <Tile icon="person" size={LEAD} />
-              )}
-              <Text variant="footnote" tone="ink" style={styles.semibold} numberOfLines={1}>
-                {col.personId ? firstName(dir.nameOf({ type: "person", id: col.personId })) : t("team.noOwner")}
-              </Text>
-              <Text variant="footnote" tone="faint" numberOfLines={1}>
-                {t("team.agents", { count: col.agents.length })}
-              </Text>
-            </View>
-            <View style={[styles.stem, stem, styles.personStem]} />
+          <View
+            key={col.roleId ? `role:${col.roleId}` : (col.personId ?? "none")}
+            style={[styles.column, { width: column }]}
+          >
+            <ColumnHead
+              col={col}
+              role={col.roleId ? roles?.find((r) => r.id === col.roleId) : undefined}
+              inline={single}
+            />
+            <View style={[styles.stem, stem, single ? styles.railStem : styles.personStem]} />
             <View>
               {chartRows(col.nodes).map(({ agent: a, depth }, i) => (
-                <Pressable
+                <RowPressable
+                  hold
                   key={a.id}
                   onPress={() => router.push(`/agent/${a.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={[a.name, a.role].filter(Boolean).join(", ")}
-                  style={({ pressed }) => [
-                    styles.node,
-                    { paddingLeft: depth * INDENT },
-                    pressed && { backgroundColor: c.sunken },
-                  ]}
+                  style={[styles.node, { paddingLeft: rail + depth * INDENT }]}
                 >
-                  {i > 0 ? <View style={[styles.nodeLine, stem, { left: depth * INDENT + AGENT + 8 }]} /> : null}
+                  {i > 0 ? <View style={[styles.nodeLine, stem, { left: rail + depth * INDENT + AGENT + 8 }]} /> : null}
                   <AgentFace agentId={a.id} size={AGENT} mode={a.busy ? "run" : "idle"} live={false} />
                   <View style={styles.grow}>
                     <Text variant="footnote" tone="ink" style={styles.semibold} numberOfLines={1}>
@@ -270,13 +381,77 @@ function OrgChart({
                       </Text>
                     ) : null}
                   </View>
-                  <Icon name="right" size={13} color={c.faint} />
-                </Pressable>
+                  {/* The system's mark, as the right hand's row above: a chevron on iOS, none on Android. */}
+                  <Disclosure />
+                </RowPressable>
               ))}
             </View>
           </View>
         ))}
-      </ScrollView>
+      </SideScroll>
+    </View>
+  );
+}
+
+/**
+ * A column's head: a role that answers for agents as its mark, its name and how many people hold it (ADR 0085,
+ * addendum of 2026-11-21); a person as their face, first name and how many agents; nobody as "Admins".
+ */
+function ColumnHead({
+  col,
+  role,
+  inline,
+}: {
+  col: Pick<ChartColumn, "personId" | "roleId" | "agents">;
+  role: OrgRole | undefined;
+  /** The only column: the mark beside the words, as the right hand's row, on the page's left edge. */
+  inline: boolean;
+}) {
+  const { t } = useTranslation();
+  const dir = useDirectory();
+  const mark = col.roleId ? (
+    role ? (
+      <RoleMark color={role.color} icon={role.icon} size={LEAD} />
+    ) : (
+      <Tile icon="members" size={LEAD} />
+    )
+  ) : col.personId ? (
+    <Face who={{ type: "person", id: col.personId }} size={LEAD} />
+  ) : (
+    <Tile icon="person" size={LEAD} />
+  );
+  const name = col.roleId
+    ? (role?.name ?? "")
+    : col.personId
+      ? firstName(dir.nameOf({ type: "person", id: col.personId }))
+      : t("team.noOwner");
+  const count = col.roleId
+    ? role
+      ? t("rolesPage.people", { count: role.people })
+      : ""
+    : t("team.agents", { count: col.agents.length });
+  return inline ? (
+    // In the words of the right hand's row above it: one tree, one type.
+    <View style={styles.headRow}>
+      {mark}
+      <View style={styles.grow}>
+        <Text variant="title" numberOfLines={2}>
+          {name}
+        </Text>
+        <Text variant="footnote" tone="muted" numberOfLines={1}>
+          {count}
+        </Text>
+      </View>
+    </View>
+  ) : (
+    <View style={styles.person}>
+      {mark}
+      <Text variant="footnote" tone="ink" style={styles.semibold} numberOfLines={1}>
+        {name}
+      </Text>
+      <Text variant="footnote" tone="faint" numberOfLines={1}>
+        {count}
+      </Text>
     </View>
   );
 }
@@ -293,44 +468,44 @@ function ChannelCard({
   name,
   agents,
   team,
+  alone,
 }: {
   channelId: string;
   name: string;
   agents: TeamAgent[];
   team: TeamAgent[];
+  /** The only channel: the page's whole width, never half of it beside nothing. */
+  alone: boolean;
 }) {
   const { t } = useTranslation();
   const c = useColors();
   const surface = useSurface();
-  const { width } = useWindowDimensions();
+  // The width they lay out in: the readable column on a large screen (ADR 0212), the pane's in a split.
+  const width = useContentWidth() - 2 * useReadableSide();
   const more = agents.length - CHANNEL_FACES;
   return (
-    <Pressable
+    // A card answers a press as every card of the app: it eases down under the finger (`PressScale`).
+    <PressScale
       onPress={() => router.push(chatHref(channelId))}
       accessibilityRole="button"
       accessibilityLabel={`#${name}, ${agents.map((a) => a.name).join(", ")}`}
-      style={({ pressed }) => [
+      fill={false}
+      style={[
         styles.card,
-        surface,
-        { width: Math.floor((width - SCREEN_X * 2 - COLUMN_GAP) / 2) },
-        pressed && styles.pressed,
+        // Android: Material's outlined card, whose edge shows on the white page (a shadow alone was white on white).
+        ANDROID ? { backgroundColor: c.raised, borderWidth: 1, borderColor: c.separator } : surface,
+        { width: alone ? width - SCREEN_X * 2 : Math.floor((width - SCREEN_X * 2 - COLUMN_GAP) / 2) },
       ]}
+      contentStyle={styles.cardIn}
     >
       <Text variant="title" numberOfLines={1}>
         {`#${name}`}
       </Text>
-      <View style={styles.faces}>
-        {agents.slice(0, CHANNEL_FACES).map((a, i) => (
-          <View key={a.id} style={i > 0 ? styles.overlap : undefined}>
-            <AgentFace agentId={a.id} size={AGENT} mode={a.busy ? "run" : "idle"} live={false} ring={c.raised} />
-          </View>
+      <FacePile size={AGENT} ground={c.raised} more={more}>
+        {agents.slice(0, CHANNEL_FACES).map((a) => (
+          <AgentFace key={a.id} agentId={a.id} size={AGENT} mode={a.busy ? "run" : "idle"} live={false} />
         ))}
-        {more > 0 ? (
-          <Text variant="footnote" tone="faint" style={styles.more}>
-            {`+${more}`}
-          </Text>
-        ) : null}
-      </View>
+      </FacePile>
       <Text variant="footnote" tone="faint" numberOfLines={1}>
         {agents.map((a) => a.name).join(", ")}
       </Text>
@@ -344,7 +519,7 @@ function ChannelCard({
             ]
           : [];
       })}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -356,6 +531,9 @@ const styles = StyleSheet.create({
   // The thin stem between a face and what hangs from it.
   stem: { width: 1, height: 12 },
   personStem: { alignSelf: "center", marginVertical: 4 },
+  // Down the faces' middle when the chart is one column.
+  railStem: { marginLeft: LEAD / 2, marginVertical: 4 },
+  headRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   columns: { paddingHorizontal: SCREEN_X, gap: COLUMN_GAP },
   column: { paddingTop: 4 },
   person: { alignItems: "center", gap: 4 },
@@ -363,12 +541,9 @@ const styles = StyleSheet.create({
   node: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingVertical: 4, paddingRight: 4 },
   nodeLine: { position: "absolute", right: 0, top: 0, height: StyleSheet.hairlineWidth },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: COLUMN_GAP, paddingHorizontal: SCREEN_X },
-  card: { padding: 16, gap: 8, borderRadius: 20, borderBottomLeftRadius: 6 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  overlap: { marginLeft: -8 },
-  more: { marginLeft: 6 },
+  card: { borderRadius: 20, borderBottomLeftRadius: 6 },
+  cardIn: { padding: 16, gap: 8 },
   outside: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: SCREEN_X, paddingTop: 14 },
   grow: { flex: 1, minWidth: 0 },
   semibold: { fontWeight: weights.semibold },
-  pressed: { opacity: 0.7 },
 });

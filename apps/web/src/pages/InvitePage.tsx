@@ -14,6 +14,7 @@ import {
   typedCode,
 } from "@agenteschat/client/lib/join-requests";
 import {
+  around,
   emailTypoFix,
   isEmail,
   looksLikePassword,
@@ -22,9 +23,21 @@ import {
   webmailOf,
 } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Button, cx, type Expression, Field, Icon, Input, Locked, PixelSpinner, Textarea } from "@agenteschat/ui";
+import {
+  AvatarStack,
+  Button,
+  cx,
+  type Expression,
+  Field,
+  Icon,
+  Input,
+  Locked,
+  overLimit,
+  PixelSpinner,
+  Textarea,
+} from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
@@ -35,12 +48,16 @@ import { OrgMark } from "@/components/ProfilePhoto";
 import { prepareBurst } from "@/components/Sky";
 import { rememberSignIn, SocialButtons, useSocialProviders } from "@/components/SocialButtons";
 import { useNow } from "@/hooks/useNow";
+import { useTextLimit } from "@/hooks/useTextLimit";
 import { TYPED_VALUES } from "@/i18n";
 import { inDesktopApp } from "@/lib/desktop";
 import { useHumanCheck } from "@/lib/human-check";
 import { lookOf } from "@/lib/look";
+import { useOpenJoined } from "@/lib/member-welcome";
+import { publicOrigin } from "@/lib/public-origin";
+import { softBreaks } from "@/lib/soft-breaks";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
-import { NameHint, PasswordHelp, passwordHelp } from "@/pages/AuthPage";
+import { NameHint, PasswordHelp, passwordHelp, TermsLine } from "@/pages/AuthPage";
 import "./invite.css";
 
 /**
@@ -76,8 +93,12 @@ interface OrgFacts {
   by?: string | null;
   agents?: Agentish[];
   more?: number;
+  /** How many of `agents`, from the first, the invitation starts the person with (ADR 0184). */
+  yours?: number;
   /** A personal workspace (ADR 0159): its name ("Personal") says nothing to who is invited, whose space it is does. */
   personal?: boolean;
+  /** An invitation link: its first questions never name who shared it, so this line does. */
+  link?: boolean;
 }
 
 const orgOf = (preview: InvitationPreview): OrgFacts => ({
@@ -86,7 +107,9 @@ const orgOf = (preview: InvitationPreview): OrgFacts => ({
   by: preview.invitedBy,
   agents: preview.agents ?? [],
   more: preview.moreAgents ?? 0,
+  yours: preview.yours ?? 0,
   personal: isPersonal(preview),
+  link: preview.kind === "link",
 });
 
 /** "Ana" from "Ana Souza": the host names whoever invited as a person would. */
@@ -172,41 +195,56 @@ function Host({ agent, expression, busy }: { agent?: Agentish | null; expression
   return <AgentAvatar name={agent.name} appearance={lookOf(agent)} size="lg" expression={expression} state={state} />;
 }
 
-/** The workspace: its logo (else its initial), its name, who invited, and the faces and names of who works there. */
+/**
+ * The workspace: its logo (else its initial), its name, who shared a link, and the faces and names of who works there.
+ * An email invitation's card names who invited, so this line doesn't too.
+ */
 function OrgLine({ org }: { org: OrgFacts }) {
   const { t } = useTranslation();
   const agents = org.agents ?? [];
   const more = org.more ?? 0;
+  // The agents the invitation starts the person with, by name ("Max vai trabalhar com você"); else who works there.
+  const yours = agents.slice(0, org.yours ?? 0);
   const crew =
-    agents.length > 0
-      ? t("invite.crew", {
-          count: agents.length + more,
+    yours.length > 0
+      ? t("invite.crewYours", {
+          count: yours.length,
           names: joinNames(
-            [...agents.map((a) => a.name), ...(more ? [t("invite.ask.moreAgents", { count: more })] : [])],
+            yours.map((a) => a.name),
             t,
           ),
         })
-      : null;
+      : agents.length > 0
+        ? t("invite.crew", {
+            count: agents.length + more,
+            names: joinNames(
+              [...agents.map((a) => a.name), ...(more ? [t("invite.ask.moreAgents", { count: more })] : [])],
+              t,
+            ),
+          })
+        : null;
   // A personal workspace goes by whose it is (ADR 0159), which already says who invited.
   const name = !org.personal
     ? org.name
     : org.by
       ? t("invite.personalName", { name: org.by })
       : t("invite.personalNameNoName");
-  const from = org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
+  const from = org.link && org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
   return (
     <div className="invite__org ac-faceline">
       <OrgMark logo={org.logo} size={32} />
       <div className="invite__org-text">
-        <b className={cx("invite__org-name", (from || crew) && "ac-captop")}>{name}</b>
-        {from && <span>{from}</span>}
+        <span className={cx("invite__org-head", crew && "ac-captop")}>
+          <b className="invite__org-name">{name}</b>
+          {from && <span> · {from}</span>}
+        </span>
         {crew && (
           <span className="invite__crew">
-            <span className="invite__faces" aria-hidden="true">
+            <AvatarStack className="invite__faces" aria-hidden="true">
               {agents.map((a) => (
                 <AgentAvatar key={a.id} name={a.name} appearance={lookOf(a)} size="xs" />
               ))}
-            </span>
+            </AvatarStack>
             <span>{crew}</span>
           </span>
         )}
@@ -250,9 +288,12 @@ function Who({
 }) {
   const { t } = useTranslation();
   return (
-    <span className={cx("auth__who", ok && "auth__who--ok")} title={locked ? t("invite.emailHelp") : undefined}>
+    <span
+      className={cx("auth__who ac-iconline", ok && "auth__who--ok")}
+      title={locked ? t("invite.emailHelp") : undefined}
+    >
       <Icon name={ok ? "check" : locked ? "lock" : "mail"} size={14} />
-      <span className="auth__who-email">{email}</span>
+      <span className="auth__who-email">{softBreaks(email, "@")}</span>
       {onChange && (
         <button type="button" className="auth__who-change" onClick={onChange}>
           {t("auth.flow.change")}
@@ -274,18 +315,8 @@ function ErrorLine({ error }: { error: string | null }) {
 
 /** The Terms and the Privacy policy, where the server has both. */
 function Terms() {
-  const { t } = useTranslation();
   const config = useAuthConfig().data;
-  if (!config?.termsUrl || !config.privacyUrl) return null;
-  return (
-    <p className="auth__fine">
-      {t("auth.termsBefore")}
-      <a href={config.termsUrl}>{t("auth.terms")}</a>
-      {t("auth.termsMiddle")}
-      <a href={config.privacyUrl}>{t("auth.privacy")}</a>
-      {t("auth.termsAfter")}
-    </p>
-  );
+  return <TermsLine terms={config?.termsUrl} privacy={config?.privacyUrl} />;
 }
 
 /** Something under way: the pixel orbit, in the host's own tones, beside what for and whose, in a well. */
@@ -354,6 +385,7 @@ function usePasswordField(
           className="auth__big"
           type={show ? "text" : "password"}
           aria-label={fresh ? t("invite.createPassword") : t("auth.password")}
+          placeholder={fresh ? t("invite.createPassword") : t("auth.password")}
           autoComplete={fresh ? "new-password" : "current-password"}
           value={value}
           onChange={(e) => change(e.target.value)}
@@ -450,7 +482,7 @@ function EmailInvitation({
   const api = useApi();
   const auth = useAuth();
   const qc = useQueryClient();
-  const navigate = useNavigate();
+  const openJoined = useOpenJoined();
   const user = useMe().data?.user ?? null;
   const config = useAuthConfig().data;
   const signOutHere = useSignOutHere(token);
@@ -513,14 +545,17 @@ function EmailInvitation({
     }
   };
 
-  /** Accepts as the account signed in now, then opens the workspace from the host. */
+  /**
+   * Accepts as the account signed in now, then opens the workspace from the host: their own onboarding first when they
+   * may create agents there and have none yet (`useOpenJoined`).
+   */
   const accept = async (signedInNow = false): Promise<boolean> => {
     try {
       const { orgId } = await api.orgs.acceptInvitation(token, proof);
       const burst = prepareBurst(header.current ?? document.body);
       await qc.invalidateQueries({ queryKey: keys.me });
       burst();
-      await navigate({ to: "/org/$orgId", params: { orgId } });
+      await openJoined(orgId);
       return true;
     } catch (e) {
       // A known code in the invited person's words (a full workspace says whom to tell), never the server's English.
@@ -569,7 +604,7 @@ function EmailInvitation({
   const sendReset = () =>
     run(async () => {
       const result = await withHumanCheck(human.check, (check) =>
-        auth.requestPasswordReset({ email: invited, redirectTo: `${window.location.origin}/reset-password` }, check),
+        auth.requestPasswordReset({ email: invited, redirectTo: `${publicOrigin()}/reset-password` }, check),
       );
       if (result.ok) go("sent");
       else setError(authErrorText(t, result));
@@ -614,39 +649,42 @@ function EmailInvitation({
   };
 
   const first = name.trim().split(/\s+/)[0] ?? "";
-  const calledYou = by
-    ? t(modeKey(preview, "invite.calledYou"), { name: by, org })
-    : t(modeKey(preview, "invite.calledYouNoName"), { org });
+  // A team's invitation that gives cargos says them (ADR 0184): "…para a Acme, como Suporte."
+  const cargos =
+    !isPersonal(preview) && preview.roles?.length
+      ? joinNames(
+          preview.roles.map((r) => r.name),
+          t,
+        )
+      : null;
+  const calledYou = cargos
+    ? by
+      ? t("invite.calledYouAs", { name: by, org, roles: cargos })
+      : t("invite.calledYouAsNoName", { org, roles: cargos })
+    : by
+      ? t(modeKey(preview, "invite.calledYou"), { name: by, org })
+      : t(modeKey(preview, "invite.calledYouNoName"), { org });
+  const hello = cargos
+    ? by
+      ? t("invite.helloAs", { name: by, org, roles: cargos })
+      : t("invite.helloAsNoName", { org, roles: cargos })
+    : by
+      ? t(modeKey(preview, "invite.hello"), { name: by, org })
+      : t(modeKey(preview, "invite.helloNoName"), { org });
   const providerNames = providers.map((p) => t(`auth.provider.${p}`)).join(" · ");
   const signInStep = account.password ? "password" : "social";
   const mail = webmailOf(invited);
   const bubble: Record<EmailStep, [string, string?]> = {
     accept: [calledYou, t("invite.signedInLead", { email: invited })],
-    other: [
-      t("invite.otherTitle", { email: invited }),
-      t(modeKey(preview, "invite.otherLead"), { other: otherEmail, org }),
-    ],
-    name: [
-      by ? t(modeKey(preview, "invite.hello"), { name: by, org }) : t(modeKey(preview, "invite.helloNoName"), { org }),
-      t(modeKey(preview, "invite.nameLead")),
-    ],
+    other: [t("invite.otherTitle"), t("invite.signedInLead", { email: otherEmail })],
+    name: [hello, t(modeKey(preview, "invite.nameLead"))],
     newPassword: [
       first ? t("auth.flow.newPasswordNamed", { name: first }) : t("auth.flow.newPassword"),
       t(modeKey(preview, "invite.newPasswordLead"), { org }),
     ],
-    password: wrong
-      ? [t("auth.flow.wrong")]
-      : [
-          t("auth.flow.password"),
-          by
-            ? t(modeKey(preview, "invite.passwordLead"), { name: by, org })
-            : t(modeKey(preview, "invite.passwordLeadNoName"), { org }),
-        ],
-    social: [
-      calledYou,
-      providers.length > 0 ? t("invite.socialLead", { providers: providerNames }) : t("auth.flow.socialLead"),
-    ],
-    forgot: [t("auth.flow.forgot"), t("auth.flow.forgotLead")],
+    password: wrong ? [t("auth.flow.wrong")] : [t("auth.flow.password"), t("invite.passwordLead")],
+    social: providers.length > 0 ? [calledYou, t("invite.socialLead", { providers: providerNames })] : [calledYou],
+    forgot: [t("auth.flow.forgot")],
     sent: [t("auth.flow.sent", { email: invited }), t("auth.flow.sentLead")],
   };
   const [title, lead] = bubble[step];
@@ -670,17 +708,28 @@ function EmailInvitation({
         </>
       );
       break;
-    case "other":
+    case "other": {
+      // A long address wraps after its "@", never inside its domain.
+      const label = t("invite.switch", { email: invited });
+      const at = around(label, invited);
       body = (
         <>
-          <Who email={otherEmail} />
           <ErrorLine error={error} />
-          <Button variant="primary" size="lg" block loading={pending} onClick={() => void switchAccount()}>
-            {t("invite.switch", { email: invited })}
+          <Button variant="primary" size="lg" block wrap loading={pending} onClick={() => void switchAccount()}>
+            {at ? (
+              <>
+                {at[0]}
+                {softBreaks(invited, "@")}
+                {at[1]}
+              </>
+            ) : (
+              label
+            )}
           </Button>
         </>
       );
       break;
+    }
     case "name":
       body = (
         <>
@@ -817,6 +866,17 @@ function EmailInvitation({
   );
 }
 
+/** The way out of an invitation that takes nobody: the app for who is signed in, the sign-in for who isn't. */
+function WayOut() {
+  const { t } = useTranslation();
+  const signedIn = Boolean(useMe().data?.user);
+  return (
+    <Button asChild variant="primary" size="lg" block>
+      <Link to={signedIn ? "/" : "/login"}>{t(signedIn ? "linkErrors.action.open" : "linkErrors.action.signIn")}</Link>
+    </Button>
+  );
+}
+
 /** Closed (a link turned off or run out, a paused or deleting workspace): only that, and whom to ask (ADR 0068). */
 function ClosedInvitation({ preview }: { preview: InvitationPreview }) {
   const { t } = useTranslation();
@@ -827,7 +887,26 @@ function ClosedInvitation({ preview }: { preview: InvitationPreview }) {
       title={t("invite.ask.closedTitle")}
       lead={t("invite.ask.closedText")}
       step="closed"
-    />
+    >
+      <WayOut />
+    </InviteScreen>
+  );
+}
+
+/** A link that took all its people (ADR 0184): only that, and whom to ask for a new one. */
+function FullLink({ preview }: { preview: InvitationPreview }) {
+  const { t } = useTranslation();
+  const by = preview.invitedBy ? firstName(preview.invitedBy) : null;
+  return (
+    <InviteScreen
+      org={orgOf(preview)}
+      expression="closed"
+      title={t("invite.ask.fullTitle")}
+      lead={by ? t("invite.ask.fullLead", { name: by }) : t("invite.ask.fullLeadNoName")}
+      step="link-full"
+    >
+      <WayOut />
+    </InviteScreen>
   );
 }
 
@@ -842,7 +921,7 @@ function FullWorkspace({ preview }: { preview: InvitationPreview }) {
       lead={t("invite.fullLead")}
       step="full"
     >
-      <p className="auth__fine">{t("invite.fullFine")}</p>
+      <WayOut />
     </InviteScreen>
   );
 }
@@ -865,7 +944,12 @@ function GoneInvitation({ token }: { token: string }) {
   if (state.isPending) return <Loading />;
   if (state.isError) return <LoadFailed retrying={state.isFetching} retry={() => void state.refetch()} />;
   const dead = state.data;
-  if (!dead) return <InviteScreen title={t("invite.goneTitle")} lead={t("invite.goneLead")} step="gone" />;
+  if (!dead)
+    return (
+      <InviteScreen title={t("invite.goneTitle")} lead={t("invite.goneLead")} step="gone">
+        <WayOut />
+      </InviteScreen>
+    );
   const date = formatShortDate(i18n.language, dead.at);
 
   if (dead.state === "accepted") {
@@ -879,7 +963,6 @@ function GoneInvitation({ token }: { token: string }) {
         : navigate({ to: "/login", search: { redirect: `/org/${orgId}` } });
     return (
       <InviteScreen
-        org={{ name: orgName, personal: isPersonal(mine) }}
         expression="happy"
         title={t(modeKey(mine, "invite.usedTitle"), { org: orgName })}
         lead={t("invite.usedLead", { date })}
@@ -926,6 +1009,7 @@ function GoneInvitation({ token }: { token: string }) {
       lead={lead}
       step={asked ? "asked" : "expired"}
     >
+      {!emails && <WayOut />}
       {emails && (
         <>
           <ErrorLine error={error} />
@@ -975,6 +1059,8 @@ function LinkInvitation({ token, preview }: { token: string; preview: Invitation
   const [asked, setAsked] = useState<Asked | null>(() => readAsked(token));
   // Waiting goes on while it signs in, so the page never flashes the account's own form on the way in.
   if (asked) return <Waiting token={token} preview={preview} asked={asked} />;
+  // A link that took all the people it may (ADR 0184): said before anyone asks, with whom to ask for another.
+  if (preview.full) return <FullLink preview={preview} />;
   if (user) return <AskAsAccount token={token} preview={preview} />;
   if (preview.closed) return <ClosedInvitation preview={preview} />;
   if (!emails) return <AskForm token={token} preview={preview} />;
@@ -1174,6 +1260,7 @@ function AskSteps({
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [note, setNote] = useState("");
+  const noteLimit = useTextLimit(JOIN_NOTE_MAX);
   // A code proves one address: another address starts over.
   const [proof, setProof] = useState<{ email: string; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1388,7 +1475,7 @@ function AskSteps({
             className="auth__big"
             aria-label={t("invite.ask.noteField")}
             rows={3}
-            maxLength={JOIN_NOTE_MAX}
+            limit={noteLimit}
             placeholder={t("invite.ask.notePlaceholder")}
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -1452,9 +1539,9 @@ const transient = (error: unknown) =>
 
 /**
  * Asked: the page waits for an admin, checking every 15 s with the key the ask answered (ADR 0090). Approved, it
- * signs in with the one-time sign-in the answer carries and opens the workspace; turned down, the admin's note;
- * ended (run out, its link turned off, approved for an account that was already there, or a key the server no
- * longer knows), signing in as always. A check that fails for a moment (no connection, a deploy) never ends it: the
+ * signs in with the one-time sign-in the answer carries and opens the workspace; approved for an account that was
+ * already there, the invitation the approval sent; turned down, the admin's note; ended (run out, its link turned
+ * off, or a key the server no longer knows), signing in as always. A check that fails for a moment (no connection, a deploy) never ends it: the
  * key stays and the next check tries again.
  */
 function Waiting({ token, preview, asked }: { token: string; preview: InvitationPreview; asked: Asked }) {
@@ -1463,6 +1550,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
   const auth = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const openJoined = useOpenJoined();
   const header = useRef<HTMLElement>(null);
   const started = useRef(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -1484,7 +1572,10 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
   });
   const got = claim.data;
 
-  /** Approved: "Aprovado" for a moment while the one-time sign-in goes through, then the workspace. */
+  /**
+   * Approved: "Aprovado" for a moment while the one-time sign-in goes through, then the workspace, or their own
+   * onboarding first (`useOpenJoined`).
+   */
   const enter = async (orgId: string, signIn: string) => {
     if (started.current) return;
     started.current = true;
@@ -1493,7 +1584,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
     const burst = prepareBurst(header.current ?? document.body);
     await qc.invalidateQueries({ queryKey: keys.me });
     burst();
-    await navigate({ to: "/org/$orgId", params: { orgId } });
+    await openJoined(orgId);
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: each answer once; signing in starts on the first
@@ -1505,6 +1596,9 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
     if (got?.status === "in") {
       setAnswer({ state: "in", orgId: got.orgId });
       void enter(got.orgId, got.signIn);
+    } else if (got?.status === "invited") {
+      // An account that was already there: its invitation, as its email opens it, where it signs in and joins.
+      void navigate({ to: "/invite/$token", params: { token: got.token }, search: { mail: got.mail }, replace: true });
     } else if (got?.status === "denied") setAnswer({ state: "denied", reason: got.reason });
     else setAnswer({ state: "ended" });
   }, [got]);
@@ -1556,6 +1650,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
         header={header}
       >
         {answer.reason && <Reason text={answer.reason} />}
+        <WayOut />
       </InviteScreen>
     );
   if (answer?.state === "ended")
@@ -1606,6 +1701,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
   const api = useApi();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const openJoined = useOpenJoined();
   const user = useMe().data?.user ?? null;
   const config = useAuthConfig();
   const signOutHere = useSignOutHere(token);
@@ -1617,6 +1713,8 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
   });
   const [step, setStep] = useState<"form" | "code">("form");
   const [note, setNote] = useState("");
+  const noteLimit = useTextLimit(JOIN_NOTE_MAX);
+  const noteTooLong = overLimit(note, noteLimit);
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const [pending, setPending] = useState(false);
@@ -1668,14 +1766,17 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (step !== "form" || pending || codes.pending || capped) return;
+    if (step !== "form" || pending || codes.pending || capped || noteTooLong) return;
     if (proofNeeded) void toCode();
     else void ask(proof);
   };
 
+  // Approved now: their own onboarding first, as on accepting (`useOpenJoined`). Someone who was already a member opens
+  // the workspace, as before.
   const open = async (orgId: string) => {
     await qc.invalidateQueries({ queryKey: keys.me });
-    await navigate({ to: "/org/$orgId", params: { orgId } });
+    if (view.state === "in" && !view.already) await openJoined(orgId);
+    else await navigate({ to: "/org/$orgId", params: { orgId } });
   };
 
   switch (view.state) {
@@ -1704,6 +1805,8 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
       );
     }
     case "approvedEmail":
+      // The invitation the approval sent, to this very account: it opens here, one press from joining.
+      if (view.invitation) return <Navigate to="/invite/$token" params={{ token: view.invitation }} replace />;
       return (
         <InviteScreen
           org={facts}
@@ -1725,6 +1828,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           step="denied"
         >
           {view.reason && <Reason text={view.reason} />}
+          <WayOut />
         </InviteScreen>
       );
     case "sent":
@@ -1742,13 +1846,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
                 : t("invite.ask.sentNoEmail")
           }
           step="sent"
-        >
-          <WaitCard
-            host={host}
-            title={t(modeKey(preview, "invite.ask.waitCard"), { org })}
-            sub={t("invite.ask.waitBy", { name: user?.name ?? "", email: address })}
-          />
-        </InviteScreen>
+        />
       );
   }
 
@@ -1805,14 +1903,21 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
         className="auth__big"
         aria-label={t("invite.ask.note")}
         rows={3}
-        maxLength={JOIN_NOTE_MAX}
+        limit={noteLimit}
         placeholder={t("invite.ask.noteHelp")}
         value={note}
         onChange={(e) => setNote(e.target.value)}
       />
       {proofNeeded && human.slot}
       <ErrorLine error={error ?? (capped ? t("errors.code.limit") : null)} />
-      <Button type="submit" variant="primary" size="lg" block loading={pending || codes.pending} disabled={capped}>
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        block
+        loading={pending || codes.pending}
+        disabled={capped || noteTooLong}
+      >
         {proofNeeded ? t("auth.flow.continue") : t("invite.ask.send")}
       </Button>
       <button type="button" className="auth__quiet" onClick={() => void signOutHere()}>
@@ -1832,11 +1937,12 @@ function AskForm({ token, preview }: { token: string; preview: InvitationPreview
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
+  const noteLimit = useTextLimit(JOIN_NOTE_MAX);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState<AskToJoinResult | null>(null);
   const fix = emailTypoFix(email);
-  const ready = name.trim() !== "" && isEmail(email);
+  const ready = name.trim() !== "" && isEmail(email) && !overLimit(note, noteLimit);
 
   const ask = async () => {
     setPending(true);
@@ -1905,7 +2011,7 @@ function AskForm({ token, preview }: { token: string; preview: InvitationPreview
         <Textarea
           className="auth__big"
           rows={3}
-          maxLength={JOIN_NOTE_MAX}
+          limit={noteLimit}
           placeholder={t("invite.ask.noteHelp")}
           value={note}
           onChange={(e) => setNote(e.target.value)}

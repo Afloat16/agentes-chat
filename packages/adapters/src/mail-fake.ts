@@ -75,6 +75,7 @@ export function createFakeMailConnector(
       id: m.id,
       threadId: m.threadId,
       folder: m.folder ?? "INBOX",
+      ...(m.folders ? { folders: m.folders } : {}),
       from: m.from === undefined ? { address: "someone@example.com" } : m.from,
       to: m.to ?? [{ address: "me@example.com" }],
       cc: m.cc ?? [],
@@ -126,7 +127,7 @@ export function createFakeMailConnector(
       guard();
       const folder = q.folder ?? "INBOX";
       const matches = [...messages.values()].filter((m) => {
-        if (m.folder !== folder) return false;
+        if (!(m.folders ?? [m.folder]).includes(folder)) return false;
         const from = lower(m.from?.address);
         if (q.from && !(q.from.startsWith("@") ? from.endsWith(lower(q.from)) : from === lower(q.from))) return false;
         if (q.to && !m.to.some((a) => a.address === lower(q.to))) return false;
@@ -294,7 +295,7 @@ export function createFakeComposioClient(
     profileReads: [] as string[],
     triggers: new Map<
       string,
-      { toolkit: ComposioMailToolkit; connectedAccountId: string; userId: string; query: string | null }
+      { toolkit: ComposioMailToolkit; connectedAccountId: string; userId: string; query: string | null; folder: string }
     >(),
     deletedTriggers: [] as string[],
     /** Tools by `toolkit@version`. */
@@ -308,6 +309,8 @@ export function createFakeComposioClient(
     /** Files tools link to, by URL; `fetched`: the URLs downloaded. */
     files: new Map<string, Uint8Array>(),
     fetched: [] as string[],
+    /** Files put where an action reads them (`uploadFile`), in order. */
+    uploads: [] as { toolkit: string; slug: string; name: string; mimetype: string; data: Uint8Array }[],
     failWith: null as Error | null,
   };
   let seq = 0;
@@ -357,6 +360,11 @@ export function createFakeComposioClient(
       const answer = state.answers.get(slug);
       if (answer instanceof Error) throw answer;
       return typeof answer === "function" ? answer(args) : (answer ?? {});
+    },
+    async uploadFile(input) {
+      if (state.failWith) throw state.failWith;
+      state.uploads.push(input);
+      return { name: input.name, mimetype: input.mimetype, s3key: `uploads/${state.uploads.length}/${input.name}` };
     },
     async fetchFile(url) {
       const file = state.files.get(url);

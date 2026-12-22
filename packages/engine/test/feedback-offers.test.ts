@@ -55,6 +55,9 @@ const limiter = () => {
       used.set(key, count);
       return { allowed: count <= rule.limit, remaining: Math.max(0, rule.limit - count), resetAt: new Date(0) };
     },
+    async release(key: string) {
+      used.set(key, Math.max(0, (used.get(key) ?? 0) - 1));
+    },
   };
 };
 
@@ -219,6 +222,20 @@ test("the person sends it: one email in their name with the agent's text, the ro
   );
   expect(feedbackOfferOf((await getMessage(f.db, f.org.id, message.id))?.meta)?.state).toBe("sent");
   expect(events.filter((e) => e.type === "feedback_offer.updated")).toHaveLength(1);
+  // Their own send is their request for help, about the reply it rode on; its words only where the server keeps them.
+  const requests = await f.db.select().from(schema.supportRequests);
+  expect(requests.map(({ id: _, createdAt: __, ...row }) => row)).toEqual([
+    {
+      orgId: f.org.id,
+      userId: bia.id,
+      source: "offer",
+      ref: view.id,
+      aboutKind: "agent_message",
+      messageId: message.id,
+      text: null,
+      about: null,
+    },
+  ]);
 });
 
 test("only the person it is for decides it, and putting it away sends nothing", async () => {
@@ -234,6 +251,7 @@ test("only the person it is for decides it, and putting it away sends nothing", 
   await expect(decide(bia.id, "send", crypto.randomUUID())).rejects.toBeInstanceOf(NotFoundError);
   expect((await decide(bia.id, "dismiss")).state).toBe("dismissed");
   expect(await queued()).toEqual([]);
+  expect(await f.db.select().from(schema.supportRequests)).toEqual([]);
 });
 
 test("sending counts toward the person's hour, the form's own", async () => {
@@ -277,4 +295,24 @@ test("only an error nobody wrote for the model reads as the app's own fault", ()
   expect(isUnexpectedError("boom")).toBe(true);
   expect(isUnexpectedError(new Error("No issue with that number"))).toBe(false);
   expect(isUnexpectedError(new NotFoundError("Not found"))).toBe(false);
+});
+
+test("offer_contact_us: listed only with a support chat, a button for the person behind the run on the next reply", async () => {
+  f = await setup();
+  const { bia, run } = await askedByBia();
+  expect((await source().tools({} as ToolContext)).map((t) => t.name)).not.toContain("offer_contact_us");
+  expect((await source({ to: undefined, contact: true }).tools({} as ToolContext)).map((t) => t.name)).toEqual([
+    "offer_contact_us",
+  ]);
+  const [tool] = await source({ to: undefined, contact: true }).tools({} as ToolContext);
+  if (!tool) throw new Error("no tool");
+  expect(tool.sensitive).toBeUndefined();
+  expect(toolKind(tool)).toEqual({ kind: "here" });
+  const out = await tool.execute({}, ctxOf(run));
+  expect(out.isError).toBeUndefined();
+  const effects: ToolSideEffects = {};
+  absorbToolData(effects, out.data ?? {});
+  expect(effects.contactOffer).toEqual({ forUserId: bia.id });
+  const nobody = { ...ctxOf(run), runId: "", triggerMessageId: "" } as ToolContext;
+  expect((await tool.execute({}, nobody)).isError).toBe(true);
 });

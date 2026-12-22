@@ -81,12 +81,13 @@ scenario(
       setup: { toolSources: [openPullRequestTool()] },
       judge: { triage: (state) => (/conhecido/.test(String(state.message)) ? "noise" : "work") },
       script: {
+        // The routine posts each alert where it reports: a note told with tell_agent is a hand-off and never noise.
         sentinela: ({ n }) =>
           n === 1
             ? {
                 calls: [...fresh, ...old, ...again].map((message) => ({
-                  name: "tell_agent",
-                  input: { agent: "@lia", message },
+                  name: "post_message",
+                  input: { channel: "produto", text: `@lia ${message}` },
                 })),
               }
             : n === 2
@@ -126,6 +127,36 @@ scenario(
     // It is for a person: nobody is routed to it.
     await w.settle();
     expect((await w.runs()).filter((r) => r.triggerMessageId === digest?.id)).toEqual([]);
+    await assertInvariants(w);
+  },
+);
+
+scenario(
+  "S75",
+  "a routine's post naming the agent who acts wakes it, even when its item looks like noise",
+  async () => {
+    const w = await world({
+      agents: ["sentinela", "lia"],
+      judge: { triage: () => "noise" },
+      script: {
+        sentinela: ({ n }) =>
+          n === 1
+            ? {
+                calls: [
+                  {
+                    name: "hand_off",
+                    input: { message: "Fila de e-mails atrasada 20 min.\n• @lia: reinicie o worker da fila." },
+                  },
+                ],
+              }
+            : { text: "Feito." },
+        lia: () => ({ text: "Reiniciei o worker." }),
+      },
+    });
+    await fireRoutine(w, "sentinela", "Em cada alerta, marque quem resolve.", "act");
+    expect((await w.runs()).filter((r) => r.agentId === w.agents.lia?.id)).toHaveLength(1);
+    const signals = await w.db.select().from(schema.autonomySignals);
+    expect(signals.filter((x) => x.kind === "digest")).toEqual([]);
     await assertInvariants(w);
   },
 );

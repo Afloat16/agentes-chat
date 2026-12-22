@@ -3,14 +3,14 @@ import { createSpeechEngine } from "../src/speech";
 
 test.each([
   ["audio/ogg; codecs=opus", "ogg"],
-  ["audio/aac", "aac"],
-  ["audio/flac", "flac"],
-  ["audio/x-flac", "flac"],
+  ["Application/Ogg; codecs=opus", "ogg"],
+  ["audio/aac", "m4a"],
+  ["audio/flac", "m4a"],
   ["Audio/WebM; codecs=opus", "webm"],
   ["audio/mpeg", "mp3"],
   ["audio/wav", "wav"],
   ["audio/mp4", "m4a"],
-])("speech uploads preserve the format of %s", async (contentType, extension) => {
+])("speech uploads use the provider extension for %s", async (contentType, extension) => {
   let uploaded: File | undefined;
   const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
     const form = init?.body;

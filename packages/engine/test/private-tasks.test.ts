@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { channelTopic, orgTopic, type RealtimeEvent } from "@agenteschat/adapters";
-import { and, eq, inArray, schema, sql } from "@agenteschat/db";
+import { eq, inArray, schema } from "@agenteschat/db";
 import {
   addChannelMember,
   buildTeamWeek,
@@ -139,12 +139,12 @@ describe("a task made in a private conversation stays there", () => {
 
   test("someone outside can't be assigned, by an agent or a person, so nothing reaches them", async () => {
     const { other, call } = await inDm();
-    const refused = await call("create_issue", { title: "Folha", assignee: "ada" });
+    const refused = await call("create_issue", { title: "Folha", assignees: ["ada"] });
     expect(refused).toMatchObject({ output: { isError: true, content: expect.stringContaining("can't see") } });
 
     const task = await made(call, "Fechar a folha");
     await expect(
-      updateIssue(deps(), person(f.owner.id), f.org.id, task.id, { assignee: { type: "person", id: other.id } }),
+      updateIssue(deps(), person(f.owner.id), f.org.id, task.id, { assignees: [{ type: "person", id: other.id }] }),
     ).rejects.toBeInstanceOf(ValidationError);
     await updateIssue(deps(), person(f.owner.id), f.org.id, task.id, { status: "done" });
     await drainOutbox(f.db, f.handlers);
@@ -227,7 +227,9 @@ describe("what still reads a private task", () => {
     );
     const task = await made(call, "Folha");
     await made(call, "Férias");
-    await updateIssue(deps(), person(f.owner.id), f.org.id, task.id, { assignee: { type: "agent", id: outsider.id } });
+    await updateIssue(deps(), person(f.owner.id), f.org.id, task.id, {
+      assignees: [{ type: "agent", id: outsider.id }],
+    });
     const at = await openTaskConversation(f.db, person(f.owner.id), f.org.id, task.id);
     const seen = await listIssues(f.db, { type: "agent", agentId: outsider.id, channelId: at.channelId }, f.org.id);
     expect(seen.map((i) => i.id)).toEqual([task.id]);
@@ -240,7 +242,7 @@ describe("what still reads a private task", () => {
     const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "secret", visibility: "private" });
     await addChannelMember(f.db, f.owner.id, f.org.id, secret.id, { agentId: f.agent.id });
     await addChannelMember(f.db, f.owner.id, f.org.id, secret.id, { userId: bia.id });
-    const task = await made(await toolsIn(secret.id), "Fusão", { assignee: "bia" });
+    const task = await made(await toolsIn(secret.id), "Fusão", { assignees: ["bia"] });
     const at = await openTaskConversation(f.db, person(bia.id), f.org.id, task.id);
     await drainOutbox(f.db, f.handlers);
     expect((await listNotifications({ db: f.db }, bia.id, f.org.id)).items).toHaveLength(1);
@@ -314,10 +316,21 @@ describe("what still reads a private task", () => {
       });
     for (const title of ["Folha", "Férias"]) {
       const task = await made(call, title);
+      await f.db.update(schema.issues).set({ status: "done" }).where(eq(schema.issues.id, task.id));
       await f.db
-        .update(schema.issues)
-        .set({ status: "done", assigneeType: "agent", assigneeId: f.agent.id })
-        .where(eq(schema.issues.id, task.id));
+        .insert(schema.issueAssignees)
+        .values({ orgId: f.org.id, issueId: task.id, assigneeType: "agent", assigneeId: f.agent.id });
+      // The card counts a task an agent closed, by the task's own history.
+      await f.db.insert(schema.issueActivity).values({
+        orgId: f.org.id,
+        issueId: task.id,
+        kind: "event",
+        authorType: "agent",
+        authorId: f.agent.id,
+        text: "changed the status to Done",
+        event: "status_changed",
+        data: { from: "todo", to: "done" },
+      });
     }
     const parent = await createIssue(deps(), person(f.owner.id), f.org.id, { title: "Aberta" });
     const steps = [];
@@ -345,9 +358,10 @@ describe("what still reads a private task", () => {
 
     const inside = await week(f.owner.id);
     const outside = await week(other.id);
-    expect(inside?.worked.filter((h) => h.kind === "tasks")).toHaveLength(1);
+    // Closed tasks are counted for nobody (a count of work done asks nothing of the reader).
+    expect(inside?.worked).toEqual([]);
     expect(inside?.rows.filter((r) => r.kind === "stalled")).toHaveLength(1);
-    expect(outside?.worked.filter((h) => h.kind === "tasks") ?? []).toEqual([]);
+    expect(outside?.worked ?? []).toEqual([]);
     expect(outside?.rows.filter((r) => r.kind === "stalled") ?? []).toEqual([]);
   });
 });
@@ -381,115 +395,5 @@ describe("Mostrar para todos", () => {
     expect(task.audience).toMatchObject({ mode: "people", channelId: secret.id });
     const open = await setIssueAudience(deps(), person(f.owner.id), f.org.id, task.id, everyone);
     expect(open).toMatchObject({ channelId: null, audience: { mode: "everyone" } });
-  });
-});
-
-describe("the data migrations", () => {
-  const run = async (name: string) =>
-    f.db.execute(sql.raw(await Bun.file(new URL(`../../db/migrations/${name}.sql`, import.meta.url)).text()));
-  const write = (agentId: string) =>
-    f.db
-      .select({ scope: schema.agentScopes.scope })
-      .from(schema.agentScopes)
-      .where(and(eq(schema.agentScopes.agentId, agentId), eq(schema.agentScopes.scope, "issues:write")));
-  const agent = (handle: string) =>
-    createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, NEW_AGENT_DEFAULTS);
-  const drop = (ids: string[]) =>
-    f.db
-      .delete(schema.agentScopes)
-      .where(and(inArray(schema.agentScopes.agentId, ids), eq(schema.agentScopes.scope, "issues:write")));
-
-  test("every agent gets task writing: archived too; not one a person took it from or refused it to, nor the right hand", async () => {
-    f = await setup();
-    const plain = await agent("plain");
-    const archived = await agent("arquivado");
-    const turnedOff = await agent("desligado");
-    const cardRefused = await agent("recusado");
-    const cardRemoved = await agent("devolvido");
-    const saved = await agent("salvo");
-    const gone = await agent("apagado");
-    const all = [plain, archived, turnedOff, cardRefused, cardRemoved, saved, gone].map((a) => a.id);
-    await drop(all);
-    await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, archived.id));
-    await f.db.update(schema.agents).set({ deletedAt: new Date() }).where(eq(schema.agents.id, gone.id));
-    const audited = (agentId: string, scopes: string[]) =>
-      f.db.insert(schema.auditLog).values({
-        orgId: f.org.id,
-        actorType: "person",
-        actorId: f.owner.id,
-        action: "agent.access_changed",
-        targetType: "agent",
-        targetId: agentId,
-        details: { scopes },
-      });
-    // Held it, then a later save left it out.
-    await audited(turnedOff.id, ["issues:read", "issues:write"]);
-    await audited(turnedOff.id, ["issues:read"]);
-    // Saved with it off all along: never held it, so that says nothing.
-    await audited(saved.id, ["issues:read"]);
-    const card = (agentId: string, status: "approved" | "refused") =>
-      f.db.insert(schema.approvals).values({
-        orgId: f.org.id,
-        agentId,
-        channelId: f.general.id,
-        threadRootId: crypto.randomUUID(),
-        toolUseId: crypto.randomUUID(),
-        tool: "request_permission",
-        scope: "",
-        params: { permission: "issues:write" },
-        actionHash: crypto.randomUUID(),
-        title: "Turn on: Issues",
-        status,
-        expiresAt: new Date(Date.now() + 60_000),
-      });
-    await card(cardRefused.id, "refused");
-    await card(cardRemoved.id, "approved");
-    const [rightHand] = await f.db
-      .select({ id: schema.agents.id })
-      .from(schema.agents)
-      .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.builtin, "right_hand")));
-
-    await run("0228_agents_write_tasks");
-    await run("0228_agents_write_tasks");
-
-    for (const yes of [plain, archived, saved]) expect(await write(yes.id)).toHaveLength(1);
-    for (const no of [turnedOff, cardRefused, cardRemoved, gone]) expect(await write(no.id)).toEqual([]);
-    if (rightHand) expect(await write(rightHand.id)).toEqual([]);
-  });
-
-  test("an agent's task from a private conversation goes back to it, search included; one someone outside works on stays", async () => {
-    const { other, call, dm } = await inDm();
-    const tied = await made(call, "Fechar a folha");
-    const assigned = await made(call, "Com alguém de fora");
-    const commented = await made(call, "Comentada de fora");
-    const noReceipt = await made(call, "Sem recibo");
-    const fromPublic = await made(await toolsIn(f.general.id), "Do canal aberto");
-    const ids = [tied, assigned, commented, noReceipt].map((t) => t.id);
-    await drainOutbox(f.db, f.handlers);
-    // As they were before: made for the whole workspace.
-    await f.db.update(schema.issues).set({ channelId: null }).where(inArray(schema.issues.id, ids));
-    await f.db
-      .update(schema.searchDocuments)
-      .set({ channelIds: [] })
-      .where(inArray(schema.searchDocuments.sourceId, ids));
-    await f.db
-      .update(schema.issues)
-      .set({ assigneeType: "person", assigneeId: other.id })
-      .where(eq(schema.issues.id, assigned.id));
-    await commentIssue(deps(), person(other.id), f.org.id, commented.id, "Vi aqui");
-    await drainOutbox(f.db, f.handlers);
-    await f.db.delete(schema.agentActions).where(eq(schema.agentActions.targetId, noReceipt.id));
-
-    await run("0229_private_tasks");
-
-    const channelOf = async (id: string) =>
-      (await f.db.select().from(schema.issues).where(eq(schema.issues.id, id)))[0]?.channelId;
-    expect(await channelOf(tied.id)).toBe(dm.id);
-    expect(await channelOf(assigned.id)).toBeNull();
-    expect(await channelOf(commented.id)).toBeNull();
-    expect(await channelOf(noReceipt.id)).toBeNull();
-    expect(await channelOf(fromPublic.id)).toBeNull();
-    const [doc] = await f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, tied.id));
-    expect(doc?.channelIds).toEqual([dm.id]);
   });
 });

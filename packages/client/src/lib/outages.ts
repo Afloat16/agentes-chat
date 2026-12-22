@@ -19,7 +19,9 @@ export const brainName = (brain: string | null | undefined) =>
           ? "Grok Build"
           : brain === "antigravity"
             ? "Antigravity CLI"
-            : "Claude Code";
+            : brain === "devin"
+              ? "Devin CLI"
+              : "Claude Code";
 
 /** `meta.brainUnavailable` of an agent's notice ("the computer brain can't answer; I'll answer when it's back"). */
 export interface BrainUnavailable {
@@ -52,7 +54,9 @@ export function brainUnavailableOf(meta: Record<string, unknown> | null | undefi
             ? "grok"
             : o.brain === "antigravity" || params.brain === "Antigravity CLI"
               ? "antigravity"
-              : "claude_code";
+              : o.brain === "devin" || params.brain === "Devin CLI"
+                ? "devin"
+                : "claude_code";
   return {
     brain,
     code: str(o.code),
@@ -83,6 +87,23 @@ export function waitingAgents(data: MachineOutages | undefined): Map<string, str
   for (const o of data?.outages ?? []) for (const a of o.agents) if (!out.has(a.agentId)) out.set(a.agentId, o.name);
   return out;
 }
+
+/**
+ * Agents (ids) waiting for their computer's internet (`MachineOutages.noInternet`) → `reconnecting` while our side
+ * reconnects, else `offline`. Never an outage: no banner, no "waiting for the computer".
+ */
+export function noInternetAgents(
+  data: Pick<MachineOutages, "noInternet"> | undefined,
+): Map<string, "offline" | "reconnecting"> {
+  const out = new Map<string, "offline" | "reconnecting">();
+  for (const n of data?.noInternet ?? [])
+    for (const id of n.agentIds) if (!out.has(id)) out.set(id, n.cause === "ours" ? "reconnecting" : "offline");
+  return out;
+}
+
+/** The presence tip of an agent with no internet (`noInternetAgents`). */
+export const noInternetTip = (t: TFunction, state: "offline" | "reconnecting") =>
+  t(state === "reconnecting" ? "outage.sidebar.reconnecting" : "outage.sidebar.noInternet");
 
 /** The brains an outage's agents need (a target must have all the chosen agents' ones). */
 export const brainsOf = (agents: Pick<OutageAgent, "brain">[]) => [...new Set(agents.map((a) => a.brain))];

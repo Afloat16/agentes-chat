@@ -13,16 +13,18 @@ import {
   useUpdateAgentBrowserSettings,
 } from "@agenteschat/client";
 import { saveLevels } from "@agenteschat/client/lib/access-levels";
-import type { BrainScreen } from "@agenteschat/client/lib/agent-edit";
+import type { BrainLink } from "@agenteschat/client/lib/agent-edit";
 import { ownSignInName } from "@agenteschat/client/lib/ai-accounts";
-import { effortLevel } from "@agenteschat/client/lib/brain-advanced";
+import { effortOf } from "@agenteschat/client/lib/brain-advanced";
 import { computerNameOf, setupPortrait, WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
+import { maintenanceLine, maintenanceNamed, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import {
   allowsInApp,
   commandInReason,
   computerKind,
   computerState,
   machineReasonText,
+  screensLack,
   toolOnCommand,
 } from "@agenteschat/client/lib/machines";
 import {
@@ -44,34 +46,27 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
-  GroupHeading,
   Icon,
   type IconName,
   Input,
   Locked,
   LogoMark,
   OptionList,
-  ProviderLogo,
   SettingNote,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NO_COMPUTER, useNoComputer } from "@/components/AgentComputer";
-import { usePlanHold } from "@/components/ai/ConnectAiSteps";
-import { useConnectAi } from "@/components/ConnectAi";
+import { usePlanHold } from "@/components/ai/plan-hold";
+import { SiteIcon } from "@/components/browser/SiteIcon";
+import { ToolOffWayOut, useToolOneClick } from "@/components/devices/ToolOneClick";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import {
-  OpenPrefsButton,
-  ReconnectThisMacButton,
-  ThisMacButton,
-  useAgentsHere,
-  useIsThisMac,
-  useThisMac,
-} from "@/components/ThisMac";
+import { ReconnectThisMacButton, ThisMacButton, useAgentsHere, useIsThisMac, useThisMac } from "@/components/ThisMac";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
+import { ownsOrManages } from "@/lib/agent-edit";
 import { inDesktopApp } from "@/lib/desktop";
 import { planWord } from "@/lib/plan-usage";
 import { useToast } from "@/lib/toast";
@@ -81,101 +76,25 @@ import { useAgentEdit } from "./context";
 import "@/components/browser/browser.css";
 
 /*
- * What the agent works with, under its name: where it works, who thinks and the browser, each opening its dialog. A
- * choice brings what it depends on along and says so before; "Usar" saves at once. Who thinks has a dialog of its own
- * (`brain/`), each of its screens saving its own change.
+ * What the agent works with: where it works, who thinks and the browser, rows of the overview's How it works
+ * (`HowItWorks.tsx`) that open their dialogs here. A choice brings what it depends on along and says so before; "Usar"
+ * saves at once. Who thinks has a dialog of its own (`brain/`), each of its screens saving its own change.
  */
 
 export type WorkDialog = "brain" | "computer" | "browser";
 
 /**
- * A cell of the memory's counts, or (`row`) a row of the overview's fact sheet (Ficha.tsx): its icon, what it is, the value; a button
- * for who may change it, which opens its dialog (`open`: that dialog is open now).
+ * Who thinks, in words: "Pensa com Claude" (or "Pensa com" on an API key), the model with its effort and speed, and the
+ * account with its usage (or "Pela API"). With no AI it thinks with nothing, whatever it is set to (`noAi`); on a
+ * billing hold an AI comes after the plan (`held`). Members read the agent list's words: its view is private.
  */
-export function Cell({
-  icon,
-  label,
-  value,
-  more,
-  sub,
-  muted,
-  openLabel,
-  onOpen,
-  row,
-  open,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: ReactNode;
-  more?: string | null;
-  sub?: string | null;
-  muted?: boolean;
-  openLabel?: string;
-  onOpen?: () => void;
-  row?: boolean;
-  open?: boolean;
-}) {
-  const body = (
-    <>
-      <span className="agp-cell__key">{icon}</span>
-      <span className="agp-cell__text">
-        <small>{label}</small>
-        <span
-          className="agp-cell__value"
-          data-muted={muted || undefined}
-          data-name={(typeof value === "string" && /^[#@]/.test(value)) || undefined}
-        >
-          {value}
-          {more && <span className="agp-cell__more"> · {more}</span>}
-          {/* A row of the fact sheet says its note on the value's line. */}
-          {row && sub && <span className="agp-cell__sub">{sub}</span>}
-        </span>
-        {!row && sub && <span className="agp-cell__sub">{sub}</span>}
-      </span>
-    </>
-  );
-  if (!onOpen) return <div className={row ? "agp-cell agp-cell--ro agp-frow" : "agp-cell agp-cell--ro"}>{body}</div>;
-  return (
-    <button
-      type="button"
-      className={row ? "agp-cell agp-frow" : "agp-cell"}
-      data-open={open || undefined}
-      aria-haspopup="dialog"
-      aria-label={openLabel}
-      onClick={onOpen}
-    >
-      {body}
-      <Icon name={row ? "chevronRight" : "chevronDown"} size={14} className="agp-cell__chev" />
-    </button>
-  );
-}
-
-/**
- * How it works, the first group of the overview's fact sheet (Ficha.tsx): the computer's entry (`before`), where it works, who thinks
- * (with the effort) and the browser, one row each opening its dialog, then what it may use and its usage (`after`).
- * Where comes first: who thinks depends on it. `open`: the row whose dialog is open.
- */
-export function WorkCard({
-  onOpen,
-  open,
-  before,
-  after,
-}: {
-  onOpen: (dialog: WorkDialog) => void;
-  open?: string | null;
-  before?: ReactNode;
-  after?: ReactNode;
-}) {
+export function useBrainLine() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const { agent, viewer, saved, can, g } = useAgentEdit();
-  const noComputer = useNoComputer();
-  const edition = useComputerEdition(org.id);
+  const { agent, saved } = useAgentEdit();
   const models = useModels();
   const work = useWork();
-  const connect = useConnectAi();
   const aiStatus = useAiStatus(org.id);
-  // With no AI it thinks with nothing, whatever it is set to: the cell says so, as the badge by its name does.
   const noAi = aiStateOf(aiStatus.data, agent.id) === "no_ai";
   const held = usePlanHold() !== null;
   const view = work.brain.data;
@@ -217,6 +136,19 @@ export function WorkCard({
             computerNameOf(t, org.name, view?.computer?.name ?? "", isPersonal(org)),
             kind === "model" ? undefined : kind,
           );
+  // The account by its name whatever the count, on the API what pays: the overview's Conta row while the AI choice's
+  // list loads, or lists it nowhere.
+  const account =
+    ai === "key"
+      ? t("brain.foot.api")
+      : view?.account
+        ? (view.accounts.find((a) => a.id === view.account)?.label ?? null)
+        : ownSignInName(
+            t,
+            view?.ownSignIn === true && view.canUsePlans,
+            computerNameOf(t, org.name, view?.computer?.name ?? "", isPersonal(org)),
+            kind === "model" ? undefined : kind,
+          );
   // Near or at its plan's limit: said where the account is.
   const usage =
     !view || kind === "model"
@@ -224,135 +156,109 @@ export function WorkCard({
       : view.account
         ? view.accounts.find((a) => a.id === view.account)?.usage
         : view.ownUsage[kind];
-  // On a plan the label names it ("Pensa com Claude"), so the line under it is the account and its usage alone.
-  const sub =
-    ai === "key"
-      ? t("brain.foot.api")
-      : [accountWord, planWord(t, i18n.language, usage)].filter(Boolean).join(" · ") || null;
-  // Automático picks the effort with the model: only a fixed model says its effort.
+  // Automático picks the effort with the model: only a fixed model says its effort. On a key, only one chosen (none
+  // leaves it to the provider).
+  const level = view ? effortOf(kind, view.effort) : null;
   const effort =
-    kind !== "model" && view && !isAuto(shownPlanModel)
-      ? t("agentPage.work.cell.effort", {
-          level: t(`agentPage.work.brain.effortsLower.${effortLevel(view.effort)}`),
-        })
+    level && !isAuto(kind !== "model" ? shownPlanModel : saved.model)
+      ? t("agentPage.work.cell.effort", { level: t(`agentPage.work.brain.effortsLower.${level}`) })
       : null;
   const speed = agent.brain?.speed ? t("agentPage.work.brain.speeds.fast") : null;
+  const limit = ai === "key" ? null : planWord(t, i18n.language, usage);
+  return {
+    noAi,
+    held,
+    /** "Pensa com Claude": on a plan the title names it. */
+    label:
+      ai === "key" ? t("agentPage.work.cell.brain") : t("agentPage.work.cell.brainWith", { plan: planLabel(t, ai) }),
+    /** The maker's mark: the plan's, or on a key the model's maker. */
+    mark: ai === "key" ? (keyProvider ?? undefined) : planMark(ai),
+    model: ai === "key" ? orgModel : planModel,
+    /** Its effort, and its speed on a plan ("esforço máximo · Rápida"). */
+    more: (ai === "key" ? [effort] : [effort, speed]).filter(Boolean).join(" · ") || null,
+    account,
+    /** Near or at its plan's limit ("No limite até 15:00"), said beside the account; null otherwise. */
+    limit,
+    /** On a plan the account and its usage alone, on a key "Pela API". */
+    sub: ai === "key" ? t("brain.foot.api") : [accountWord, limit].filter(Boolean).join(" · ") || null,
+  };
+}
+
+/**
+ * Where it works: the computer it is set to (and its row in the list), or with none what stands in its place (no
+ * computer, the workspace's own on its way), read once the server says.
+ */
+export function useWhere() {
+  const noComputer = useNoComputer();
+  const work = useWork();
   const target = work.target;
   const machine = target?.kind === "machine" ? target : null;
   // Read once the server says where it works: "no computer" never shows while that loads.
   const choice = target && !machine ? noComputer.choice(true) : null;
-  // No computer yet where the workspace's own is on its way: it works there once it's ready.
-  const waiting = choice === "workspace" ? noComputer.setup : null;
-  const member = viewer === "member";
+  return {
+    machine,
+    machineRow: machine ? work.machines.data?.find((m) => m.id === machine.machineId) : undefined,
+    choice,
+    /** No computer yet where the workspace's own is on its way: it works there once it's ready. */
+    waiting: choice === "workspace" ? noComputer.setup : null,
+    name: machine ? machine.name : choice ? noComputer.label(choice) : null,
+  };
+}
+
+/**
+ * Under How it works: its computer offline (with "Reconectar" when that is this very Mac), the steps that turn the
+ * browser on there, and what desktop use still lacks on it.
+ */
+export function WorkNotes() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const { agent, viewer, g } = useAgentEdit();
+  const edition = useComputerEdition(org.id);
+  const work = useWork();
+  const { machine, machineRow } = useWhere();
+  const kind: BrainKind = work.brain.data?.brain ?? agent.brain?.kind ?? "model";
+  const member = !ownsOrManages(viewer);
   const reason = work.browser.data?.reason;
-  const machineRow = machine ? work.machines.data?.find((m) => m.id === machine.machineId) : undefined;
   // Only a switch that is off has a step there: `not_reported` and `not_installed` are on, `outdated` has none.
   const steps = !member && work.browserWord === "waiting" && machine && reason === "switched_off";
   const desktopGranted = (work.scopes.data ?? []).some(
     (s) => s.connectionId === null && s.scope === DESKTOP_TOOL_SCOPE,
   );
   return (
-    <div className="agp-work">
-      <GroupHeading id="agp-ficha-work" title={t("agentPage.work.cell.label", g)} />
-      <section className="agp-workcard agp-ficha__card" aria-labelledby="agp-ficha-work">
-        {before}
-        {/* The Cloud's agents all work on the workspace's own computer, whose state the page's computer entry says:
-              nothing to pick, so no cell. */}
-        {!member && edition === "selfhost" && (
-          <Cell
-            row
-            icon={<Icon name={choice === "none" ? "dash" : "computer"} size={16} />}
-            label={choice === "none" ? t("computer.target.label") : t("agentPage.work.cell.computer")}
-            value={machine ? machine.name : choice ? noComputer.label(choice) : null}
-            sub={waiting ? t(waiting.chipKey) : choice === "none" ? t("computer.target.noneText") : null}
-            open={open === "computer"}
-            openLabel={t("agentPage.work.open.computer", g)}
-            onOpen={can("machine") ? () => onOpen("computer") : undefined}
-          />
-        )}
-        {/* On a billing hold an AI comes after the plan: no "Sem IA" or Connect here, as on its chip. */}
-        {noAi && held ? null : noAi ? (
-          <Cell
-            row
-            icon={<Icon name="plug" size={16} />}
-            label={t("agentPage.work.cell.brain")}
-            value={t("noAi.chip")}
-            sub={t("connectAi.title.any")}
-            muted
-            openLabel={t("connectAi.title.any")}
-            onOpen={connect ? () => connect.open({ agentId: agent.id }) : undefined}
-          />
-        ) : (
-          <Cell
-            row
-            icon={
-              ai !== "key" ? (
-                <ProviderLogo id={planMark(ai)} size="sm" />
-              ) : keyProvider ? (
-                <ProviderLogo id={keyProvider} size="sm" />
-              ) : (
-                <Icon name="brainAgent" size={16} />
-              )
-            }
-            label={
-              ai === "key"
-                ? t("agentPage.work.cell.brain")
-                : t("agentPage.work.cell.brainWith", { plan: planLabel(t, ai) })
-            }
-            value={ai === "key" ? orgModel : planModel}
-            more={ai === "key" ? null : [effort, speed].filter(Boolean).join(" · ")}
-            sub={sub}
-            open={open === "brain"}
-            openLabel={t("agentPage.work.open.brain")}
-            onOpen={can("brain") || can("model") ? () => onOpen("brain") : undefined}
-          />
-        )}
-        {!member && (
-          <Cell
-            row
-            icon={<Icon name={work.browserWord === "off" ? "block" : "globe"} size={16} />}
-            label={t("agentPage.work.cell.browser")}
-            value={t(`agentPage.work.browser.${work.browserWord}`)}
-            muted={work.browserWord === "off"}
-            open={open === "browser"}
-            openLabel={t("agentPage.work.open.browser")}
-            onOpen={() => onOpen("browser")}
-          />
-        )}
-        {after}
-      </section>
+    <>
       {machine && !machine.online && kind !== "model" && (
         <SettingNote icon="pause">
-          {edition === "cloud"
-            ? t("agentPage.work.offlineCloud", {
-                ...g,
-                computer: computerNameOf(t, org.name, machine.name, isPersonal(org)),
-              })
-            : t("agentPage.work.offline", {
-                ...g,
-                computer: computerNameOf(t, org.name, machine.name, isPersonal(org)),
-              })}
+          {machineRow?.maintenance
+            ? maintenanceNamed(t, machineRow.maintenance, computerNameOf(t, org.name, machine.name, isPersonal(org)))
+            : edition === "cloud"
+              ? t("agentPage.work.offlineCloud", {
+                  ...g,
+                  computer: computerNameOf(t, org.name, machine.name, isPersonal(org)),
+                })
+              : t("agentPage.work.offline", {
+                  ...g,
+                  computer: computerNameOf(t, org.name, machine.name, isPersonal(org)),
+                })}
           <ThisMacReconnect machineId={machine.machineId} />
         </SettingNote>
       )}
       {steps && <BrowserSteps computer={machine.name} machineId={machine.machineId} />}
       {!member && desktopGranted && machineRow && <DesktopUseNote machine={machineRow} />}
-    </div>
+    </>
   );
 }
 
 /**
- * The agent may use apps on its desktop, and its Linux computer says what that still lacks there (ADR 0062):
- * the computer's own words, with the command in them to copy. Mac and Windows computers never have it, which
- * their own page says.
+ * The agent may use apps on its desktop, and its Linux computer says what that still lacks there (ADR 0062), its
+ * desktops' packages first: the computer's own words, with the command in them to copy. Mac and Windows computers never have it.
  */
 function DesktopUseNote({ machine: m }: { machine: Machine }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { g } = useAgentEdit();
-  const use = m.desktopUse;
-  if (m.os !== "linux" || !use || use.available || !use.reason) return null;
-  const command = commandInReason(use.reason);
+  const lack = m.os === "linux" ? screensLack(m) : null;
+  if (!lack?.info.reason) return null;
+  const command = commandInReason(lack.info.reason);
   return (
     <div className="brw-note ac-iconline">
       <Icon name="computer" size={16} />
@@ -360,7 +266,7 @@ function DesktopUseNote({ machine: m }: { machine: Machine }) {
         <span style={{ display: "block" }}>
           {t("desktop.use.agent", { ...g, computer: computerNameOf(t, org.name, m.name, isPersonal(org)) })}
         </span>
-        <span className="small muted">{machineReasonText(t, use, "desktop_use_install")}</span>
+        <span className="small muted">{machineReasonText(t, lack.info, lack.install)}</span>
         {command && <CommandBlock command={command} />}
       </div>
     </div>
@@ -399,27 +305,23 @@ function StepsHead({ title }: { title: string }) {
 }
 
 /**
- * What turns the computer's browser on, there; the page notices by itself. The app's three clicks, drawn small; on a
- * Linux computer, which may be a server without the app, the command too. In agentes for Mac on this very Mac: one
- * button to Preferences → Ferramentas instead (ADR 0036). Nothing once its switch is on, or on the workspace's own
- * computer, which nobody here reaches.
+ * What turns the computer's browser on, there; the page notices by itself: its way out (`ToolOffWayOut`) for whoever
+ * connected it, anyone else, an app too old, and this very computer. With nobody behind it, the app's three clicks
+ * drawn small, or on a Linux computer, which may be a server without the app, the command. Nothing once its switch is
+ * on, or on the workspace's own computer, which nobody here reaches.
  */
 export function BrowserSteps({ computer, machineId }: { computer: string; machineId?: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const here = useIsThisMac(org.id, machineId ?? "");
   const row = useMachines(org.id).data?.find((m) => m.id === machineId);
+  const oneClick = useToolOneClick(row);
   if (row?.kind === "managed" || row?.access?.tools.browser) return null;
-  if (here) {
+  if (row && (oneClick || here)) {
     return (
-      <section className="brw-steps" aria-label={t("machines.thisMac.browserTitle")}>
-        <StepsHead title={t("machines.thisMac.browserTitle")} />
-        <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <span className="small muted" style={{ flex: 1, minWidth: 200 }}>
-            {t("machines.thisMac.browserText")}
-          </span>
-          <OpenPrefsButton tab="tools">{t("machines.thisMac.openTools")}</OpenPrefsButton>
-        </div>
+      <section className="brw-steps" aria-label={t("agentPage.work.steps.title", { computer })}>
+        <StepsHead title={t("agentPage.work.steps.title", { computer })} />
+        <ToolOffWayOut machine={row} tool="browser" />
       </section>
     );
   }
@@ -434,6 +336,8 @@ export function BrowserSteps({ computer, machineId }: { computer: string; machin
       </p>
     </div>
   );
+  // The app's menu item on that computer names it by its kind: "This Mac settings", "This PC settings" (ADR 0265).
+  const device = row ? { device: t(`machines.thisMac.device.${computerKind(row.os)}`) } : {};
   const bar = (hit?: boolean) => (
     <div className="brw-mbar">
       <span />
@@ -449,7 +353,6 @@ export function BrowserSteps({ computer, machineId }: { computer: string; machin
       <StepsHead title={t("agentPage.work.steps.title", { computer })} />
       {row && !allowsInApp(row.os) ? (
         <div className="stack-4" style={{ gap: 6 }}>
-          <span className="small">{t("browser.machine.offHelp")}</span>
           <span className="small muted">{t("machines.access.grantTerminal")}</span>
           <CommandBlock command={toolOnCommand(row, "browser")} />
         </div>
@@ -463,13 +366,13 @@ export function BrowserSteps({ computer, machineId }: { computer: string; machin
               <div className="brw-mmenu">
                 <span>{t("agentPage.work.steps.menuOpen")}</span>
                 <hr />
-                <span data-hl>{t("agentPage.work.steps.menuPrefs")}</span>
+                <span data-hl>{t("agentPage.work.steps.menuPrefs", device)}</span>
                 <span>{t("agentPage.work.steps.menuPause")}</span>
                 <hr />
                 <span>{t("agentPage.work.steps.menuQuit")}</span>
               </div>
             </>,
-            t("agentPage.work.steps.two"),
+            t("agentPage.work.steps.two", device),
           )}
           {step(
             3,
@@ -505,7 +408,7 @@ export function WorkDialogs({
 }: {
   open: WorkDialog | null;
   /** The screen "Quem pensa" opens on, from a link; its first one otherwise. */
-  brainAt?: BrainScreen;
+  brainAt?: BrainLink;
   onClose: () => void;
 }) {
   // Who thinks has its own dialog, under the sky like Connect's (ADR 0032 §5, addendum 2026-11-10).
@@ -609,11 +512,17 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
       ...(brain !== "model" && !has(id, brain)
         ? [t("agentPage.work.computer.alsoBrain", { brain: t(`brain.card.${brain}`) })]
         : []),
-      ...(m && !m.online ? [t("agentPage.work.computer.alsoOffline", g)] : []),
+      ...(m && !m.online
+        ? [m.maintenance ? maintenanceLine(t, m.maintenance) : t("agentPage.work.computer.alsoOffline", g)]
+        : []),
     ];
   };
   const status = (m: Machine) =>
-    m.online ? t("agentPage.work.computer.online") : t("agentPage.work.computer.offline");
+    m.online
+      ? t("agentPage.work.computer.online")
+      : m.maintenance
+        ? maintenanceShort(t, m.maintenance)
+        : t("agentPage.work.computer.offline");
   const chosen = pickable.find((m) => m.id === choice);
   const use = async () => {
     setBusy(true);
@@ -658,7 +567,6 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
       title={t("agentPage.work.computer.title", g)}
       description={t("agentPage.work.computer.sub", g)}
       closeLabel={t("common.close")}
-      width={640}
       className="agp-wdlg"
     >
       <Locked when={busy}>
@@ -847,7 +755,6 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
       title={t("agentPage.work.browserDialog.title", g)}
       description={t("agentPage.work.browserDialog.sub")}
       closeLabel={t("common.close")}
-      width={720}
       className="agp-wdlg"
     >
       <Locked when={busy}>
@@ -886,7 +793,7 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
               <div className="brw-sites">
                 {sites.map((d) => (
                   <span key={d} className="brw-site">
-                    <Icon name="globe" size={14} />
+                    <SiteIcon host={d.replace(/^\*\./, "")} fallback={<Icon name="globe" size={14} />} />
                     {d}
                     <button
                       type="button"

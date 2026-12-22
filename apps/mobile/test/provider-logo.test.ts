@@ -25,6 +25,14 @@ async function translator(lng: "pt-BR" | "en"): Promise<TFunction> {
 /** What the phone's ProviderLogo draws for a brain line: the mark's id, or null (no logo). */
 const drawn = (line: { mark: string | null }) => (line.mark ? markOf(line.mark) : null);
 
+test("the coding card and setup use the official app marks in both themes", () => {
+  for (const id of ["t3", "orca"] as const) {
+    expect(markOf(id)).toBe(id);
+    for (const scheme of ["light", "dark"] as const)
+      expect(markShapes(id, scheme, "ink")?.shapes).toEqual([{ d: PROVIDER_MARKS[id].path, fill: "ink" }]);
+  }
+});
+
 describe("Outro provedor", () => {
   test("a workspace's own endpoint draws the generic server mark, never a letter", () => {
     expect(markOf("custom")).toBe("custom");
@@ -40,7 +48,12 @@ describe("Pensa com: the brain by its maker's mark", () => {
     expect(drawn(line({ kind: "codex", model: "GPT-6 Sol" }))).toBe("openai");
     expect(drawn(line({ kind: "claude_code", model: "GLM-5.3", provider: "zai" }))).toBe("zai");
     expect(drawn(line({ kind: "claude_code", model: "Kimi K3", provider: "kimi" }))).toBe("kimi");
-    expect(line({ kind: "model", model: null })).toEqual({ text: "Claude Sonnet 5.5", kind: "agent", mark: null });
+    expect(line({ kind: "model", model: null })).toEqual({
+      text: "Claude Sonnet 5.5",
+      short: null,
+      kind: "agent",
+      mark: null,
+    });
     // A plan this phone has no mark for yet still shows (its initial), never another maker's mark.
     expect(line({ kind: "claude_code", model: "x", provider: "newplan" }).mark).toBe("newplan");
     expect(markOf("newplan")).toBeNull();
@@ -114,11 +127,11 @@ describe("the marks as the phone draws them", () => {
     expect(hint).toBe("connectAi.key.privacy");
     const pt = await translator("pt-BR");
     const en = await translator("en");
-    expect(pt(hint ?? "")).toBe(
-      "As configurações de privacidade da OpenRouter decidem quais provedores podem guardar o que seus agentes enviam.",
+    expect(pt(hint ?? "", { provider: "OpenRouter" })).toBe(
+      "O que seus agentes enviam é repassado por OpenRouter à empresa que faz ou hospeda o modelo, sob os termos e as configurações de privacidade de OpenRouter.",
     );
-    expect(en(hint ?? "")).toBe(
-      "Your OpenRouter privacy settings decide which providers may keep what your agents send.",
+    expect(en(hint ?? "", { provider: "OpenRouter" })).toBe(
+      "OpenRouter passes what your agents send to the company that makes or hosts the model, under OpenRouter's privacy terms and settings.",
     );
     expect(pt("onboarding.keyInvalid.openrouter")).toBe(
       "As chaves da OpenRouter começam com sk-or-v1-. Confira e cole de novo.",
@@ -126,11 +139,22 @@ describe("the marks as the phone draws them", () => {
     expect(pt("connectAi.key.create", { provider: "OpenRouter" })).toBe("Crie a sua chave de API OpenRouter");
   });
 
+  test("Command Code's key step carries the same line, naming Command Code", async () => {
+    const cc = PROVIDERS.find((p) => p.id === "commandcode");
+    const hint = cc && keyStepHint(cc);
+    expect(hint).toBe("connectAi.key.privacy");
+    const en = await translator("en");
+    expect(en(hint ?? "", { provider: cc?.label })).toBe(
+      "Command Code passes what your agents send to the company that makes or hosts the model, under Command Code's privacy terms and settings.",
+    );
+  });
+
   test("an image mark has no shapes: ProviderLogo draws the phone's own copy of the web's file", async () => {
     const images = Object.entries(PROVIDER_MARKS).flatMap(([id, mark]) =>
       "image" in mark ? [{ id, image: mark.image }] : [],
     );
     expect(images).toEqual([
+      { id: "maestri", image: "/brands/maestri.png" },
       { id: "soniox", image: "/brands/soniox.png" },
       { id: "gemini", image: "/brands/gemini.png" },
       { id: "vscode", image: "/brands/vscode.png" },

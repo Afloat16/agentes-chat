@@ -3,15 +3,25 @@ import type { TFunction } from "i18next";
 import type { ManagedTask, TaskWait } from "../src/api/types";
 import {
   agentCardLine,
+  agentSummary,
+  CAUSES_SHOWN,
+  causeWords,
+  computerRoomText,
+  computersBesides,
   delegationText,
   groupTasks,
   hiddenCount,
+  shownCauses,
   taskPlace,
   taskTime,
+  taskTitle,
   taskWaitGroups,
   taskWaitGroupText,
   taskWaitWords,
   taskWhere,
+  waitCauses,
+  waitLeadOf,
+  waitsOnYou,
 } from "../src/lib/task-manager";
 
 /** Says the key and its values, so a test reads which words were picked. */
@@ -40,6 +50,23 @@ const words = (x: ManagedTask, at = now) => taskWaitWords(t, "en", x, at);
 
 test("not waiting: nothing to say", () => {
   expect(words(task(null, null, { status: "running" }))).toBeNull();
+});
+
+test("someone else's ok isn't yours: it waits for approval, and no count says it waits on you", () => {
+  type State = NonNullable<ManagedTask["work"]>["state"];
+  const work = (state: State) => ({ state, since: "2026-11-05T09:00:00.000Z", card: null });
+  const yours = task(null, null, { status: "waiting_approval", work: work("you") });
+  const theirs = task(null, null, { runId: "r2", status: "waiting_approval", work: work("approval") });
+  const asked = task(null, null, { runId: "r3", status: "waiting_input", work: work("answer") });
+  expect(words(yours)?.state).toBe("taskManager.state.ok");
+  expect(words(theirs)?.state).toBe("taskManager.state.okOther");
+  expect(words(theirs)?.next).toBeNull();
+  expect([yours, theirs, asked].map(waitsOnYou)).toEqual([true, false, false]);
+  expect(agentSummary([yours, theirs, asked])).toEqual({ tasks: 3, working: 0, waiting: 1 });
+  // An older server sends no `work`: its wait on a person reads as before.
+  const older = task(null, null, { runId: "r4", status: "waiting_approval" });
+  expect(waitsOnYou(older)).toBe(true);
+  expect(words(older)?.state).toBe("taskManager.state.ok");
 });
 
 test("a pause says how far along and when it's back; past the reset, a moment; unknown, when it renews", () => {
@@ -83,8 +110,9 @@ test("a wait on no limit: the agent's line of work, a computer gone, one not rea
   expect(on("machine_dropped")?.next).toBe("taskManager.wait.computerOfflineNext");
   expect(on("not_logged_in")?.state).toBe("taskManager.wait.computerWait");
   expect(on("no_computer")?.state).toBe("taskManager.wait.computerWait");
-  expect(words(task(null, null))?.next).toBe("taskManager.wait.answerNext");
-  expect(words(task(null, null, { status: "waiting_approval" }))?.next).toBe("taskManager.wait.okNext");
+  // What comes after an ok or an answer goes without saying.
+  expect(words(task(null, null))?.next).toBeNull();
+  expect(words(task(null, null, { status: "waiting_approval" }))?.next).toBeNull();
 });
 
 test("Tempo: a clock at work or in the queue; waiting, how long since it paused, else since it started", () => {
@@ -196,4 +224,123 @@ test("a task with no title of its own is called by its place, said once", () => 
   const base = { routine: null, channelKind: "channel" as const, channelName: "eng", betweenAgents: false };
   expect(taskPlace(t, { ...base, label: null })).toBeNull();
   expect(taskPlace(t, { ...base, label: "Release 8 na loja" })).toBe("#eng");
+});
+
+test("what holds the waiting work: one cause per sign-in, computer away or the people asked; a turn in line is none", () => {
+  const limit = { code: "plan_limit", percent: null, window: null };
+  const codex = wait({ ...limit, key: "plan:m1:codex:a2", plan: "ChatGPT" });
+  const busy = (runId: string, machineId: string) =>
+    task("computer_busy", wait({ code: "busy" }), {
+      runId,
+      machine: { id: machineId, name: "MacBook" },
+      line: { machineId, position: 1, of: 2, people: false, estimatedStartAt: null },
+    });
+  const causes = waitCauses([
+    task("plan", wait(limit), { runId: "a" }),
+    task("plan", codex, { runId: "b" }),
+    task("plan", wait(), { runId: "c" }),
+    busy("d", "m1"),
+    busy("e", "m1"),
+    busy("f", "m1"),
+    task("computer_offline", wait({ code: "machine_offline" }), { runId: "g", machine: { id: "m2", name: "PC" } }),
+    task("computer_offline", wait({ code: "work_queue" }), { runId: "h", machine: { id: "m2", name: "PC" } }),
+    task(null, null, { runId: "i", status: "waiting_approval" }),
+    task(null, null, { runId: "j", status: "running" }),
+  ]);
+  expect(causes.map((c) => [c.kind, c.tasks.map((x) => x.runId).join("")])).toEqual([
+    ["limit", "ac"],
+    ["limit", "b"],
+    ["computer", "g"],
+    ["person", "i"],
+  ]);
+  expect(causes[2]).toMatchObject({ machineId: "m2" });
+});
+
+test("a cause's row: a limit in its tasks' own words and return time; a computer with a line stays under Computadores", () => {
+  const limit = wait({ code: "plan_limit", percent: null, window: null });
+  const busy = (runId: string, machineId: string) =>
+    task("computer_busy", wait({ code: "busy" }), {
+      runId,
+      machine: { id: machineId, name: "Fallback" },
+      line: { machineId, position: 1, of: 2, people: false, estimatedStartAt: null },
+    });
+  const computers = [
+    { id: "m1", name: "PC", working: 2, inLine: 4 },
+    { id: "m2", name: "Servidor", working: 1, inLine: 0 },
+  ];
+  const causes = waitCauses([
+    task("plan", limit, { runId: "a" }),
+    task("plan", limit, { runId: "b" }),
+    busy("c", "m1"),
+  ]);
+  const [plan] = causes;
+  expect(causes).toHaveLength(1);
+  // The wait's own words and time, the one the work goes on at: never a usage meter's.
+  const said = causeWords(t, "en", plan as never, computers, now);
+  expect(said.name).toBe(words(task("plan", limit))?.state as string);
+  expect(said.fact).toBe(`${words(task("plan", limit))?.next} · taskManager.tasks {"count":2}`);
+  expect(said.fact).toContain("chat.usageWhen.on");
+  expect(computersBesides(computers, causes).map((c) => c.id)).toEqual(["m1", "m2"]);
+  expect(computerRoomText(t, computers[0] as never)).toBe(
+    'taskManager.queue.inLine {"count":4} · taskManager.working {"count":2}',
+  );
+});
+
+test("the strip shows the three causes holding the most; a fourth stays only in the count", () => {
+  const limitOn = (key: string) => wait({ code: "plan_limit", percent: null, window: null, key });
+  const tasks = ["k1", "k1", "k2", "k2", "k3", "k3", "k4"].map((key, i) =>
+    task("plan", limitOn(key), { runId: `r${i}` }),
+  );
+  expect(CAUSES_SHOWN).toBe(3);
+  expect(shownCauses(tasks).map((c) => c.key)).toEqual(["limit:k1", "limit:k2", "limit:k3"]);
+});
+
+test("a task in another agent's conversation is called by what it was asked, ahead of the thread it came from", () => {
+  const from = {
+    channelId: "c1",
+    channelKind: "channel" as const,
+    channelName: "eng",
+    threadId: "t1",
+    messageId: null,
+    label: "Release 8",
+  };
+  const asked = {
+    label: null,
+    routine: null,
+    channelKind: "dm" as const,
+    channelName: null,
+    betweenAgents: true,
+    delegation: { agentId: "ada", origin: { kind: "agent" as const }, from },
+    subject: "Investigate duplicate notifications.",
+  };
+  expect(taskTitle(t, asked)).toBe("Investigate duplicate notifications.");
+  expect(taskPlace(t, asked)).toBe("#eng");
+  // No subject (not sent to who doesn't read #eng, or an older server): the thread's title, then the place.
+  expect(taskTitle(t, { ...asked, subject: null })).toBe("Release 8");
+  expect(taskTitle(t, { ...asked, subject: undefined, delegation: null })).toBe("chat.consultPanel.whereDm");
+  expect(taskPlace(t, { ...asked, subject: null, delegation: null })).toBeNull();
+});
+
+test("a wait leads to what it waits on: the card, the usage page, the computer's line or page, or the task's own place", () => {
+  const work = { state: "you" as const, since: "2026-11-05T09:00:00.000Z", card: "m1" };
+  const mine = { background: false, routine: null, machine: { id: "c1", name: "Mac" } };
+  expect(waitLeadOf(task(null, null, { status: "waiting_approval", work, ...mine }))).toEqual({
+    to: "card",
+    messageId: "m1",
+  });
+  expect(waitLeadOf(task("plan", wait(), mine))).toEqual({ to: "usage" });
+  expect(waitLeadOf(task("budget", wait({ code: "budget" }), mine))).toEqual({ to: "usage" });
+  expect(waitLeadOf(task("computer_offline", wait({ code: "machine_offline" }), mine))).toEqual({
+    to: "computer",
+    machineId: "c1",
+  });
+  // In line for its computer: that computer's line, as "Ver fila" opens it.
+  expect(waitLeadOf(task("computer_busy", wait({ code: "busy" }), mine))).toEqual({ to: "queue", machineId: "c1" });
+  // Behind its own long work, and a routine's run: the task's own place.
+  expect(waitLeadOf(task("computer_offline", wait({ code: "work_queue" }), mine))).toEqual({ to: "task" });
+  const routine = { background: true, routine: { id: "rt1", name: "Backups" }, machine: null };
+  expect(waitLeadOf(task(null, null, { status: "waiting_input", ...routine }))).toEqual({ to: "task" });
+  // Work between agents the reader can't open, waiting on an answer with no card here: nowhere to go.
+  expect(waitLeadOf(task(null, null, { status: "waiting_input", background: false, betweenAgents: true }))).toBeNull();
+  expect(waitLeadOf(task(null, null, { status: "running", ...mine }))).toBeNull();
 });

@@ -18,6 +18,7 @@ import {
   denyDeviceCode,
   devicesText,
   drainOutbox,
+  expireFolderRequests,
   ForbiddenError,
   formatUserCode,
   fullMachinePath,
@@ -38,6 +39,7 @@ import {
   postPersonMessage,
   publishMachineAgentsChanged,
   reduceMachineAccess,
+  refuseFolderRequest,
   setAgentComputerTarget,
   sharedFolderText,
   sharingText,
@@ -377,7 +379,7 @@ describe("pause (protocol 9)", () => {
     expect(listed?.find((t) => t.name === "run_code")?.description).toContain("The owner paused the computer MacBook");
   });
 
-  test("a computer brain treats a paused computer like an offline one; with fallback on, the API answers", async () => {
+  test("a computer brain treats a paused computer like an offline one, and the API never answers for it", async () => {
     const until = new Date(Date.now() + 3600_000).toISOString();
     const status = (over: Partial<MachineStatus> = {}): MachineStatus => ({
       id: "m1",
@@ -421,24 +423,17 @@ describe("pause (protocol 9)", () => {
       brains: { claude_code: () => brain },
       machines: { status: async (id) => status({ id, orgId: f.org.id }) },
     });
-    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    // Though the workspace has a key: the agent says the computer is paused and waits (until the pause ends, or it
+    // resumes).
+    const asked = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
       body: "@dev oi",
     });
     await drainOutbox(f.db, handlers);
     expect(seen).toEqual([]);
-    const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
-    expect(timeline.at(-1)?.body).toBe("Respondi pela API.");
-    expect(timeline.at(-1)?.meta.brainFallback).toMatchObject({ from: "claude_code", code: "machine_paused" });
-
-    // Fallback off: the agent says the computer is paused and waits (until the pause ends, or it resumes).
-    await f.db.update(schema.agents).set({ brainFallback: false }).where(eq(schema.agents.id, f.agent.id));
-    const again = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
-      body: "@dev e agora?",
-    });
-    await drainOutbox(f.db, handlers);
-    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, again.id));
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, asked.id));
     expect(run).toMatchObject({ status: "waiting_input", waitingMachineId: paired.machineId });
     const waiting = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(waiting.map((m) => m.body)).not.toContain("Respondi pela API.");
     expect(waiting.at(-1)?.meta).toMatchObject({ brainUnavailable: { code: "machine_paused", resetsAt: until } });
     expect(waiting.at(-1)?.body).toContain("paused");
   });
@@ -456,7 +451,9 @@ describe("the agents frame (protocol 9)", () => {
     const runner = fakeRunner(hub);
     await runner.hello(paired.token);
     expect(runner.sent[0]).toMatchObject({ type: "welcome" });
-    expect(runner.sent[1]).toEqual({ type: "agents", agents: [] });
+    // The coding CLIs' pins come right after it (ADR 0228 §6), then the agents.
+    expect(runner.sent[1]).toMatchObject({ type: "clis.pins" });
+    expect(runner.sent[2]).toEqual({ type: "agents", agents: [] });
 
     await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
     await Bun.sleep(20);
@@ -700,6 +697,133 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(later.some((m) => m.meta.bodyCode === "machine_access_expired")).toBe(true);
   });
 
+  test("a folder an agent waits for waits in the computer owner's inbox, and the answer ends it", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
+    const hub = f.machineHub as MachineHub;
+    const paired = await pairMachine(deps(), f.owner.id, f.org.id, COMPUTER);
+    const carl = await addMember(f.db, f.org.id, "member", "carl");
+    await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    const runner = fakeRunner(hub, (req) => {
+      if (req.op !== "access.request") return undefined;
+      const status = req.path === "/Users/ana/Projects" ? "granted" : "pending";
+      return { ok: true, data: { requestId: req.requestId, status } };
+    });
+    await runner.hello(paired.token, {
+      access: { folders: [{ path: "/Users/ana/Projects", agents: [f.agent.id] }], tools: ACCESS.tools },
+    });
+    const ctx = await runCtx();
+    const folderRows = () =>
+      f.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "device.folder_request"));
+
+    // Already allowed: nothing waits, so nobody's inbox gets a row.
+    await invoke(ctx, "request_folder_access", { path: "/Users/ana/Projects", reason: "o site" });
+    expect(await folderRows()).toEqual([]);
+
+    await invoke(ctx, "request_folder_access", { path: "/Users/ana/Documents", reason: "ler os contratos" });
+    const [asked] = await f.db
+      .select()
+      .from(schema.machineAccessRequests)
+      .where(eq(schema.machineAccessRequests.path, "/Users/ana/Documents"));
+    expect(asked?.status).toBe("pending");
+    const rows = await folderRows();
+    // The person who connected the computer, once, waiting: nobody else (the member is not its owner).
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      orgId: f.org.id,
+      userId: f.owner.id,
+      kind: "device.folder_request",
+      waiting: true,
+      readAt: null,
+      doneAt: null,
+      actors: [{ type: "agent", id: f.agent.id }],
+      source: {
+        machineId: paired.machineId,
+        label: "MacBook",
+        agentId: f.agent.id,
+        requestId: asked?.id,
+        channelId: f.general.id,
+        userId: f.owner.id,
+      },
+      latest: { title: "/Users/ana/Documents", text: "ler os contratos" },
+    });
+    expect(rows.some((r) => r.userId === carl.id)).toBe(false);
+
+    // Answered on the computer: the row stops waiting, and a second decision changes nothing (one row, done).
+    await runner.send({ type: "access.decided", requestId: asked?.id, decision: "denied" });
+    const [settled] = await folderRows();
+    expect(settled?.doneAt).not.toBeNull();
+    await runner.send({ type: "access.decided", requestId: asked?.id, decision: "granted", scope: "agent" });
+    expect(await folderRows()).toHaveLength(1);
+    expect((await folderRows())[0]?.doneAt).not.toBeNull();
+  });
+
+  test("the computer's owner says no from the apps: the agent hears it, the inbox row ends, the machine can't undo it", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
+    const hub = f.machineHub as MachineHub;
+    const paired = await pairMachine(deps(), f.owner.id, f.org.id, COMPUTER);
+    const carl = await addMember(f.db, f.org.id, "member", "carl");
+    await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    const runner = fakeRunner(hub, (req) =>
+      req.op === "access.request" ? { ok: true, data: { requestId: req.requestId, status: "pending" } } : undefined,
+    );
+    await runner.hello(paired.token, { access: ACCESS });
+    await invoke(await runCtx(), "request_folder_access", { path: "/Users/ana/Documents", reason: "ler os contratos" });
+    const [asked] = await f.db.select().from(schema.machineAccessRequests);
+    const id = asked?.id ?? "";
+
+    // Only an admin or whoever connected the computer.
+    await expect(refuseFolderRequest(deps(), carl.id, f.org.id, paired.machineId, id)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    await expect(
+      refuseFolderRequest(deps(), f.owner.id, f.org.id, paired.machineId, crypto.randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    expect(await refuseFolderRequest(deps(), f.owner.id, f.org.id, paired.machineId, id)).toEqual({ status: "denied" });
+    const [row] = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.kind, "device.folder_request"));
+    expect(row?.doneAt).not.toBeNull();
+    // A yes from the computer afterwards, or a second no, changes nothing.
+    await runner.send({ type: "access.decided", requestId: id, decision: "granted", scope: "all" });
+    expect(await refuseFolderRequest(deps(), f.owner.id, f.org.id, paired.machineId, id)).toEqual({ status: "denied" });
+    await drainOutbox(f.db, f.handlers);
+    const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(timeline.filter((m) => m.meta.bodyCode === "machine_access_denied")).toHaveLength(1);
+  });
+
+  test("a request the computer never answers (offline, removed) expires on the server after its day", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
+    const hub = f.machineHub as MachineHub;
+    const paired = await pairMachine(deps(), f.owner.id, f.org.id, COMPUTER);
+    await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    const runner = fakeRunner(hub, (req) =>
+      req.op === "access.request" ? { ok: true, data: { requestId: req.requestId, status: "pending" } } : undefined,
+    );
+    await runner.hello(paired.token, { access: ACCESS });
+    await invoke(await runCtx(), "request_folder_access", { path: "/Users/ana/Documents", reason: "ler os contratos" });
+    const [asked] = await f.db.select().from(schema.machineAccessRequests);
+
+    expect(await expireFolderRequests(deps())).toBe(0);
+    const later = new Date((asked?.expiresAt ?? new Date()).getTime() + 60_000);
+    expect(await expireFolderRequests(deps(), later)).toBe(1);
+    expect(await expireFolderRequests(deps(), later)).toBe(0);
+    const [settled] = await f.db.select().from(schema.machineAccessRequests);
+    expect(settled?.status).toBe("expired");
+    const [row] = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.kind, "device.folder_request"));
+    expect(row?.doneAt).not.toBeNull();
+    await drainOutbox(f.db, f.handlers);
+    const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(timeline.filter((m) => m.meta.bodyCode === "machine_access_expired")).toHaveLength(1);
+  });
+
   test("the workspace's own computer: nobody to ask, and every refusal says what the agent can do", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
     const hub = f.machineHub as MachineHub;
@@ -720,7 +844,7 @@ describe("folders and tools on the machine (protocol 10)", () => {
         code: "not_found",
         message: "/home/ag-x/clips/take.mp4 doesn't exist. Your folder has clips/take.mp4: use that path.",
       },
-      "big.mp4": { ok: false, code: "too_large", message: "The file has 90000000 bytes (max 52428800)" },
+      "big.mp4": { ok: false, code: "too_large", message: "The file has 300000000 bytes (max 268435456)" },
       "gone.mp4": { ok: false, code: "upload_failed", message: "The upload failed: socket closed" },
     };
     const runner = fakeRunner(hub, (req) =>
@@ -754,8 +878,8 @@ describe("folders and tools on the machine (protocol 10)", () => {
 
     const big = await invoke(ctx, "upload_file", { path: "big.mp4" });
     expect(big.isError).toBe(true);
-    expect(big.content).toContain("big.mp4 is over the 50 MB the Drive takes per file");
-    expect(big.content).toContain("in parts under 50 MB");
+    expect(big.content).toContain("big.mp4 is over the 256 MB the Drive takes per file");
+    expect(big.content).toContain("in parts under 256 MB");
     expect(big.content).not.toContain("use upload_file");
     const gone = await invoke(ctx, "upload_file", { path: "gone.mp4" });
     expect(gone.content).toBe("Failed: gone.mp4 didn't reach the Drive. The upload failed: socket closed");
@@ -803,11 +927,15 @@ describe("folders and tools on the machine (protocol 10)", () => {
     );
   });
 
-  test("a person's Mac among the devices: a screenshot is screencapture through commands, Screen Recording in the app", () => {
+  test("a person's Mac among the devices: a screenshot is screencapture through commands, a permission wait is never asked again in chat", () => {
     const phones: { name: string; platform: string }[] = [];
     const mac = devicesText({ computers: [{ name: "Sam's Mac", os: "darwin" }], phones });
     expect(mac).toContain("`screencapture -x screen.png`");
-    expect(mac).toContain("Screen Recording in the agentes.chat app there (Preferences › General › Permissions)");
+    expect(mac).toContain(
+      "the agentes.chat app there is already asking the person and you will be told once it is allowed",
+    );
+    expect(mac).toContain("don't ask them again and don't retry");
+    expect(mac).toContain("System Events needs another permission (Automation)");
     // macOS refuses a protected folder with EPERM: a shell says "Operation not permitted", the runner's file tools
     // "Permission denied".
     expect(mac).toContain('refused with "Operation not permitted" or "Permission denied" needs Full Disk Access');
@@ -828,6 +956,16 @@ describe("folders and tools on the machine (protocol 10)", () => {
     const cloud = machineAccessText({ ...own, tools: { claude: true, codex: true, commands: true } });
     expect(cloud).toContain("read and upload from your home");
     expect(cloud).not.toContain("request_folder_access");
+    expect(cloud).toContain("sudo doesn't work on this computer.");
+    const connected = machineAccessText({
+      ...own,
+      managed: false,
+      tools: { claude: true, codex: true, commands: true },
+    });
+    expect(connected).toContain(
+      "sudo and changes to the system (services, /etc, system packages) follow your approvals",
+    );
+    expect(text).not.toContain("sudo");
     expect(cloud.length).toBeLessThan(
       machineAccessText({ ...own, managed: false, tools: { claude: true, codex: true, commands: true } }).length,
     );
@@ -882,7 +1020,10 @@ describe("folders and tools on the machine (protocol 10)", () => {
 
   test("the containers block: Docker's commands, the agent's own containers, ports above 1024 (ADR 0169)", () => {
     const text = containersText("Build box");
-    expect(text).toStartWith('# Containers on "Build box"\ndocker, docker compose and podman work there');
+    expect(text).toStartWith(
+      '# Containers on "Build box"\ndocker, docker compose, docker buildx and podman work there, rootless',
+    );
+    expect(text).toContain("Root inside a container is yours");
     expect(text).toContain("never another agent's containers or files");
     expect(text).toContain("-p 8080:80");
     expect(text).toContain("restart: always come back");
@@ -899,6 +1040,9 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(text).toContain('exit code 137, "Killed"');
     // A finished build's daemons hold their memory for hours unless stopped.
     expect(text).toContain("./gradlew --stop");
+    // Each agent's home is private there: a path handed to another agent leads nowhere.
+    expect(text).toContain("as a git branch or pull request");
+    expect(text).toContain("never as a path in your own home");
     // A size the runner never reported: no numbers.
     expect(sharingText("Build box", null)).toContain("share its CPUs and memory, with no part");
   });

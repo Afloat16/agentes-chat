@@ -1,14 +1,27 @@
 import type { ErrorReporter, KeyWrapper, PlatformCredentials, PubSub, SearchKind } from "@agenteschat/adapters";
-import { and, type Database, desc, type Executor, eq, gte, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gt, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   costNanoUsd,
+  customModelId,
   customModelOf,
+  customModelsOf,
   type EmbeddingProvider,
   type EmbeddingResult,
   type Endpoint,
   embeddingCostNanoUsd,
+  endpointKeyCheck,
   ensureOpenRouterModels,
+  estimatedModelOf,
   estimateTokens,
+  IMAGE_CATALOG,
+  IMAGE_MODEL_IDS,
+  type ImageModelInfo,
+  type ImageRequest,
+  type ImageResult,
+  type ImageUsage,
+  imageCostNanoUsd,
+  imageModelInfo,
+  imageReferencesAtMost,
   isCustomModel,
   isKnownModel,
   isOpenRouterModel,
@@ -16,6 +29,11 @@ import {
   keyCheckRequest,
   keyFailureWords,
   keyRefusalOf,
+  listedProviderOf,
+  looksLikeImageModel,
+  MAX_IMAGE_PROMPT_CHARS,
+  MAX_VIDEO_PROMPT_CHARS,
+  type MadeImage,
   type ModelInfo,
   type ModelMessage,
   type ModelProvider,
@@ -23,28 +41,42 @@ import {
   type ModelResult,
   type ModelUsage,
   maxCostNanoUsd,
+  maxImageCostNanoUsd,
+  maxVideoCostNanoUsd,
   modelInfo,
   modelProvider,
   openRouterListed,
+  outputCapRefusal,
   outputTokensWithin,
   PROVIDERS,
   ProviderError,
   parseCustomModel,
   promptChars,
   type SystemPrompt,
+  type TokenPrices,
   type ToolSpec,
+  tokensCost,
+  VIDEO_CATALOG,
+  VIDEO_MODEL_IDS,
+  type VideoCheck,
+  type VideoModelInfo,
+  type VideoRequest,
+  videoCostNanoUsd,
+  videoModelInfo,
 } from "@agenteschat/providers";
 import { type Agent, getAgent } from "./agents";
+import { agentOwnerIds } from "./audience";
 import { caches } from "./cache";
-import { decryptCredential, usableCredentialRow } from "./credentials";
+import { decryptCredential, loadListedModels, modelInfoFor, usableCredentialRow } from "./credentials";
 import { loadEndpointModels } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
+import { getOrMake } from "./format";
 import { maySql, type RolePermission } from "./permissions";
 import { addPersonSpend, assertPersonUnderLimit, personSpendAdded } from "./person-usage";
 import { assertCanWork, standingRefusal } from "./standing";
-import { redactCredentials } from "./tool-detail";
-import { budgetPercent, monthStartUtc, withEffectiveBudget } from "./usage";
+import { maskValues, redactCredentials } from "./tool-detail";
+import { budgetPercent, monthStartUtc, budgetPeriodOf as periodOf, withEffectiveBudget } from "./usage";
 
 const {
   usageRecords,
@@ -54,6 +86,7 @@ const {
   organizationSettings,
   organizationMembers,
   personUsageMonths,
+  modelOutputLimits,
 } = schema;
 
 export interface ModelGatewayDeps {
@@ -86,6 +119,27 @@ export interface GatewayEmbeddings {
 }
 
 export const EMBED_QUERY_TIMEOUT_MS = 1500;
+/**
+ * A query's call itself goes on this many times its wait: one past its first asker's wait is kept for the next search
+ * of the same words (`gateway.embed`). The hosted model's slow spells last seconds, and every call in one is slow.
+ */
+export const EMBED_QUERY_CALL_WAITS = 4;
+/**
+ * A query that waited its whole wait starts a slow spell: for this long the next queries wait only
+ * `EMBED_SLOW_SPELL_WAIT_MS` before searching with words, until one is answered within the whole wait again. In a
+ * spell nearly every wait ran out (production, 2026-11: 1 context in 10 sat at the 1.5 s wait, hour after hour).
+ */
+export const EMBED_SLOW_SPELL_MS = 60_000;
+export const EMBED_SLOW_SPELL_WAIT_MS = 400;
+/**
+ * A query's call still unanswered after this sends the same request again, and the first answer of the two is the
+ * vector. The hosted model's slow answers are mostly one call's, not a spell's (production, 2026-11: a query after a
+ * slow one was slow 1 time in 4, after a quick one 1 in 9), so a second call is nearly always quick.
+ */
+export const EMBED_QUERY_HEDGE_MS = 500;
+/** How long a query's vector is kept for the same words, and how many are kept. */
+export const QUERY_VECTOR_TTL_MS = 10 * 60_000;
+const QUERY_VECTORS_KEPT = 256;
 /** Only stops a hung server from holding an indexing job: a CPU server takes minutes over a long batch. */
 export const EMBED_DOCUMENT_TIMEOUT_MS = 5 * 60_000;
 /** Embedding calls failed in a row before the outage is reported, once until one succeeds again. */
@@ -122,6 +176,8 @@ export interface GatewayCall {
   /** The agent's conversation, the same on each of its calls (`StreamOptions.session`). */
   session?: string;
   onDelta(text: string): void;
+  /** A note the model wrote between its calls, apart from its text (`StreamOptions.onNote`). */
+  onNote?(text: string): void;
   signal?: AbortSignal;
 }
 
@@ -132,7 +188,8 @@ export interface GatewayCall {
  */
 export interface OrgCall {
   orgId: string;
-  kind: "router" | "summary";
+  /** `voice`: an agent's spoken answer in a call (ADR 0298), recorded with the agent and never held to its budget. */
+  kind: "router" | "summary" | "voice";
   model: string;
   system: SystemPrompt;
   messages: ModelMessage[];
@@ -145,7 +202,26 @@ export interface OrgCall {
   agentId?: string | null;
   runId?: string;
   signal?: AbortSignal;
+  /** The text as it streams (a call's spoken answer starts speaking before it ends). */
+  onDelta?: (text: string) => void;
+  /** Call this server's own endpoint instead of `model` (calls' model calls, ADR 0298). */
+  server?: ServerModel;
 }
+
+/**
+ * A model on an endpoint this server is configured with (`VOICE_REPLY_*`), not a workspace's: only callers handed one
+ * reach it, at its own prices, its key never stored or shown.
+ */
+export interface ServerModel {
+  endpoint: Endpoint;
+  apiKey: string;
+  /** The endpoint's own model id. */
+  model: string;
+  prices: TokenPrices;
+}
+
+/** The credential part of a server model's `custom:` id: no workspace's key has it. */
+const SERVER_CREDENTIAL = "00000000-0000-0000-0000-000000000000";
 
 export interface GatewayResult extends ModelResult {
   usageRecordId: string;
@@ -154,10 +230,74 @@ export interface GatewayResult extends ModelResult {
   maxTokens: number;
 }
 
+/**
+ * Pictures asked for (ADR 0197): by an agent (billed to its budget, with the person behind its run) or by a person
+ * from a canvas (`agentId` null: their own monthly limit, ADR 0141).
+ */
+export interface ImageCall {
+  orgId: string;
+  agentId: string | null;
+  /** The agent row, when the caller already has it (saves a lookup). */
+  agent?: Agent;
+  /** Who asked: recorded on the usage row, added to their month and checked against their limit before the call. */
+  personId: string | null;
+  runId?: string | null;
+  /** `model` is an id of `IMAGE_CATALOG` or a workspace endpoint's `custom:` id; the provider gets its own. */
+  request: Omit<ImageRequest, "signal">;
+  signal?: AbortSignal;
+}
+
+export interface ImageGatewayResult {
+  images: MadeImage[];
+  /** The catalog's id it was made and recorded with. */
+  model: string;
+  provider: string;
+  usage?: ImageUsage;
+  usageRecordId: string;
+  costNanoUsd: number;
+  /** Some pictures were made, then the provider failed: why the rest weren't (masked like every failure). */
+  error?: ProviderError;
+}
+
+/**
+ * A clip an agent asks for (ADR 0293): billed to its budget, with the person behind its run. The gateway hands it to
+ * the provider (`startVideo`); the `video.check` job asks after it (`checkVideo`) and settles it (`settleVideo`).
+ */
+export interface VideoCall {
+  orgId: string;
+  agentId: string;
+  /** The agent row, when the caller already has it (saves a lookup). */
+  agent?: Agent;
+  /** Who asked: checked against their limit before the call, billed with the agent when it is made. */
+  personId: string | null;
+  runId?: string | null;
+  /** `model` is an id of `VIDEO_CATALOG`; the provider gets its own. */
+  request: Omit<VideoRequest, "signal">;
+  signal?: AbortSignal;
+}
+
+/** A clip its provider took: the job to ask about, and what holds the agent's budget until it ends. */
+export interface VideoStarted {
+  jobId: string;
+  model: string;
+  provider: string;
+  /** The key it went with (null: the platform's): asked about with the same one. */
+  credentialId: string | null;
+  reservationId: string | null;
+  /** What it was sent with, within what the model takes (sound only where it can be left out). */
+  request: Omit<VideoRequest, "signal">;
+}
+
 /** Reservations older than this are considered abandoned (a worker died mid-call) and released. */
 export const RESERVATION_TTL_MS = 15 * 60_000;
+/** A clip's reservation lasts as long as the job may (`VIDEO_TIMEOUT_MS` in videos.ts), with room. */
+export const VIDEO_RESERVATION_TTL_MS = 45 * 60_000;
 /** Below this many output tokens a call isn't worth making: the budget counts as exhausted. */
 export const MIN_OUTPUT_TOKENS = 256;
+/** How many times a call the provider refused for its output cap is sent again, each time lower (`outputCapRefusal`). */
+const OUTPUT_CAP_RETRIES = 3;
+/** A key's output limit learned longer ago is learned again: a provider may raise it. */
+export const LEARNED_LIMIT_TTL_MS = 30 * 24 * 3600_000;
 /** A test call that takes longer says the key couldn't be checked: it never holds a person's save up for long. */
 export const KEY_CHECK_TIMEOUT_MS = 15_000;
 
@@ -174,10 +314,8 @@ export type KeyCheck =
   | { state: "unchecked" }
   | { state: "refused"; refusal: KeyRefusal; said: string };
 
-const periodOf = (now: Date) => monthStartUtc(now).toISOString().slice(0, 10);
-
 /** The call's own key first: a key of an unusual shape is one no pattern knows. */
-const withoutKey = (text: string, apiKey: string) => redactCredentials(apiKey ? text.replaceAll(apiKey, "••••") : text);
+const withoutKey = (text: string, apiKey: string) => redactCredentials(maskValues(text, [apiKey]));
 
 /**
  * A provider failure as it leaves the gateway: its words (a refused request keeps the API's) with credentials masked,
@@ -225,6 +363,56 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   const now = deps.now ?? (() => new Date());
   const { db } = deps;
   let embedFailures = 0;
+  /** Query vectors by organization and words, while their call runs and for `QUERY_VECTOR_TTL_MS` after. */
+  const queryVectors = new Map<string, { at: number; result: Promise<EmbeddingResult> }>();
+  /** Until when the embeddings server is in a slow spell (`EMBED_SLOW_SPELL_MS`). */
+  let slowSpellUntil = 0;
+  /** One call to the embeddings provider, its usage recorded; its failures in a row counted and reported. */
+  const embedCall = async (
+    embeddings: GatewayEmbeddings,
+    call: { orgId: string; texts: string[]; inputType: "document" | "query" },
+    timeoutMs: number,
+  ): Promise<EmbeddingResult> => {
+    const { provider, apiKey } = embeddings;
+    let result: EmbeddingResult;
+    try {
+      result = await provider.embed(call.texts, {
+        apiKey,
+        inputType: call.inputType,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (++embedFailures === EMBED_FAILURES_REPORTED) {
+        try {
+          deps.errors?.capture(error, {
+            cause: "embeddings",
+            provider: provider.id,
+            model: provider.model,
+            input_type: call.inputType,
+          });
+        } catch {
+          // A report that can't be made never fails a search.
+        }
+      }
+      throw error;
+    }
+    embedFailures = 0;
+    const cost = embeddingCostNanoUsd(result.model, result.tokens);
+    await db.insert(usageRecords).values({
+      orgId: call.orgId,
+      agentId: null,
+      kind: "embedding",
+      credentialId: null,
+      provider: provider.id,
+      model: result.model,
+      requestedModel: provider.model,
+      inputTokens: result.tokens,
+      outputTokens: 0,
+      costNanoUsd: cost,
+      createdAt: now(),
+    });
+    return result;
+  };
 
   const providerFor = (provider: string) => {
     const p = deps.providers[provider];
@@ -330,14 +518,34 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     resolveKey(agent.orgId, provider, pinnedKey(agent.model) ?? agent.credentialId);
   const orgKey = (orgId: string, provider: string, model: string) => resolveKey(orgId, provider, pinnedKey(model));
 
+  /** A model's provider; one only the workspace's keys list (estimated) is looked up in their lists first. */
+  async function providerOf(orgId: string, model: string) {
+    const known = modelProvider(model);
+    if (known) return known;
+    await loadListedModels(db, orgId);
+    return estimatedModelOf(orgId, model)?.provider;
+  }
+
   /**
-   * A model's entry from the catalog or OpenRouter's list (read first when due), or why there is none. Called once
-   * its key resolved: no key, no read of OpenRouter's list.
+   * Why a model can't run: one named like a listing provider's (its key stopped listing it) fails as that provider's
+   * missing model, so the run says to choose another.
    */
-  async function infoFor(orgId: string, model: string): Promise<ModelInfo> {
+  function unknownModel(model: string) {
+    const gone = listedProviderOf(model);
+    if (!gone) return new ValidationError(`Model ${model} is not in the catalog`);
+    const error = new ProviderError(`${model} is not in the catalog or in what this workspace's keys list`, false, 404);
+    error.provider = label(gone);
+    return error;
+  }
+
+  /**
+   * A model's entry from the catalog, OpenRouter's list (read first when due) or the workspace's keys' lists, or why
+   * there is none. Called once its key resolved: no key, no read of OpenRouter's list. A model priced by estimate runs
+   * only on the workspace's own key: the platform's is never billed on a guess.
+   */
+  async function infoFor(orgId: string, model: string, key: Key): Promise<ModelInfo> {
     if (isCustomModel(model)) {
-      await loadEndpointModels(db, orgId);
-      const own = customModelOf(orgId, model);
+      const own = await modelInfoFor(db, model, orgId);
       if (own) return own;
       throw new ValidationError(
         "This model was removed from its endpoint. Pick another model in the agent's settings.",
@@ -345,8 +553,17 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     }
     if (isOpenRouterModel(model)) await ensureOpenRouterModels(model);
     const info = modelInfo(model);
-    if (info) return info;
-    if (!isOpenRouterModel(model)) throw new ValidationError(`Model ${model} is not in the catalog`);
+    if (info && !info.estimated) return info;
+    if (!isOpenRouterModel(model)) {
+      await loadListedModels(db, orgId);
+      const listed = estimatedModelOf(orgId, model);
+      if (!listed) throw unknownModel(model);
+      if (key.credentialId === null)
+        throw new MissingCredentialError(
+          `${listed.label} isn't priced here yet, so it runs only on the workspace's own ${label(listed.provider)} key.`,
+        );
+      return listed;
+    }
     // Without its list no call can be priced: like an outage, the run tries again later.
     if (!openRouterListed()) {
       const outage = new ProviderError("could not reach provider", true);
@@ -356,8 +573,89 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     throw new ValidationError(`OpenRouter doesn't list ${model} anymore. Pick another model in the agent's settings.`);
   }
 
-  /** The output cap sent: the call's, within the most the model may write. */
-  const capOf = (maxTokens: number, info: ModelInfo) => Math.min(maxTokens, info.maxOutputTokens ?? maxTokens);
+  /**
+   * The most each key and model may write (`${credentialId ?? "platform"}|${model}`), for what its row doesn't say or
+   * says wrong: as its provider's list tells it (`ModelProvider.outputLimit`), or as a refusal did (`outputCapRefusal`).
+   * Null: its provider was asked and told nothing.
+   */
+  // A workspace key's are kept (`model_output_limits`) and read once per process; the platform key's stay in the
+  // process (ponytail: one list read or refused call per start and model, a row of their own if that ever shows).
+  const learnedLimits = new Map<string, number | null>();
+  const storedLimits = new Map<string, Promise<void>>();
+  const limitKey = (key: Key, model: string) => `${key.credentialId ?? "platform"}|${model}`;
+
+  /** What an earlier process learned for a workspace key and model, read the first time this one needs it. */
+  const loadLimit = (at: string, key: Key, model: string) =>
+    key.credentialId === null || learnedLimits.has(at)
+      ? undefined
+      : getOrMake(storedLimits, at, async () => {
+          const [row] = await db
+            .select({ max: modelOutputLimits.maxOutputTokens })
+            .from(modelOutputLimits)
+            .where(
+              and(
+                eq(modelOutputLimits.credentialId, key.credentialId as string),
+                eq(modelOutputLimits.model, model),
+                gt(modelOutputLimits.learnedAt, new Date(Date.now() - LEARNED_LIMIT_TTL_MS)),
+              ),
+            )
+            .catch(() => []);
+          if (row && !learnedLimits.has(at)) learnedLimits.set(at, row.max);
+        });
+
+  /** Learned now: kept for this process, and a workspace key's for the next ones. */
+  async function learnLimit(at: string, key: Key, model: string, max: number | null) {
+    learnedLimits.set(at, max);
+    if (key.credentialId === null) return;
+    await db
+      .execute(sql`insert into ${modelOutputLimits} (org_id, credential_id, model, max_output_tokens, learned_at)
+        select c.org_id, c.id, ${model}, ${max}::integer, now() from ${providerCredentials} c where c.id = ${key.credentialId}::uuid
+        on conflict (credential_id, model) do update set max_output_tokens = excluded.max_output_tokens, learned_at = now()`)
+      .catch(() => {});
+  }
+
+  /** The output cap sent: the call's, within the most the model may write (its row's, else what was learned). */
+  async function capOf(maxTokens: number, info: ModelInfo, provider: ModelProvider, model: string, key: Key) {
+    const at = limitKey(key, model);
+    // Also for a model its row knows: a refusal may have said the row is wrong for this key.
+    await loadLimit(at, key, model);
+    if (!info.endpointListed && !info.maxOutputTokens && !learnedLimits.has(at) && provider.outputLimit) {
+      const told = await provider
+        .outputLimit(model, { apiKey: key.apiKey, ...(key.endpoint ? { endpoint: key.endpoint } : {}) })
+        .catch(() => null);
+      await learnLimit(at, key, model, told);
+    }
+    const fallback =
+      info.endpointListed && info.contextWindow ? Math.max(1, Math.floor(info.contextWindow / 4)) : maxTokens;
+    return Math.min(maxTokens, info.maxOutputTokens ?? fallback, learnedLimits.get(at) ?? maxTokens);
+  }
+
+  /**
+   * `provider.stream`, sent again lower when the provider refuses the output cap before anything streamed
+   * (`outputCapRefusal`): a lower cap only shrinks what the budget reserved. `request.maxTokens` ends as the cap sent.
+   */
+  async function streamWithinCap(
+    provider: ModelProvider,
+    request: ModelRequest,
+    options: Parameters<ModelProvider["stream"]>[1],
+    key: Key,
+  ): Promise<ModelResult> {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await provider.stream(request, options);
+      } catch (error) {
+        const cut =
+          tries < OUTPUT_CAP_RETRIES && error instanceof ProviderError
+            ? outputCapRefusal(error, request.maxTokens)
+            : null;
+        if (!cut || cut.retry < MIN_OUTPUT_TOKENS) throw error;
+        const at = limitKey(key, request.model);
+        if (cut.learn)
+          await learnLimit(at, key, request.model, Math.min(cut.learn, learnedLimits.get(at) ?? cut.learn));
+        request.maxTokens = cut.retry;
+      }
+    }
+  }
 
   /** Usage of a stream that failed midway: what the provider reported, else counted or estimated. */
   async function partialUsage(
@@ -391,8 +689,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     input: {
       orgId: string;
       agentId: string | null;
-      kind: "agent" | "router" | "summary";
-      runId?: string;
+      kind: "agent" | "router" | "summary" | "image" | "video" | "voice";
+      runId?: string | null;
       personId?: string | null;
       credentialId: string | null;
       provider: string;
@@ -407,6 +705,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     // Price by the model that answered (a server-side fallback may differ), if we know it.
     const pricedModel = isKnownModel(input.model) ? input.model : input.requestedModel;
     const cost = input.reportedCost ?? costNanoUsd(pricedModel, input.usage, now());
+    const costEstimated = input.reportedCost === undefined && modelInfo(pricedModel)?.estimated === true;
     const [record] = await tx
       .insert(usageRecords)
       .values({
@@ -424,6 +723,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         cacheReadTokens: input.usage.cacheReadTokens,
         cacheWriteTokens: input.usage.cacheWriteTokens,
         costNanoUsd: cost,
+        costEstimated,
         partial: input.partial,
         createdAt: now(),
       })
@@ -433,16 +733,31 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   }
 
   /**
-   * Reserves the worst-case cost of a call against the agent's counter for
-   * this month, under a row lock. Returns the reservation and the output cap
-   * that fits. Throws BudgetExceededError when nothing useful fits.
+   * Reserves the worst-case cost of a model call against the agent's counter for this month (`reserveBudget`),
+   * shrinking the output cap to what fits. Throws BudgetExceededError when nothing useful fits.
    */
-  async function reserve(
+  async function reserve(agent: Agent, model: string, promptTokens: number, maxTokens: number, longCache = false) {
+    const fit = (left: number) => {
+      const cap = Math.min(maxTokens, outputTokensWithin(model, promptTokens, left, longCache));
+      return cap < Math.min(MIN_OUTPUT_TOKENS, maxTokens)
+        ? null
+        : { amount: maxCostNanoUsd(model, promptTokens, cap, longCache), maxTokens: cap };
+    };
+    return reserveBudget(agent, { amount: maxCostNanoUsd(model, promptTokens, maxTokens, longCache), fit }, maxTokens);
+  }
+
+  /**
+   * Reserves `ask.amount` (a call's worst case, computed by the caller) against the agent's counter for this month,
+   * under a row lock. When less is left, `ask.fit` says what smaller call fits (a model call's lower output cap) or
+   * that none does. Returns the reservation and the output cap that fits. Throws BudgetExceededError when nothing
+   * useful fits.
+   */
+  async function reserveBudget(
     agent: Agent,
-    model: string,
-    promptTokens: number,
+    ask: { amount: number; fit(left: number): { amount: number; maxTokens: number } | null },
     maxTokens: number,
-    longCache = false,
+    /** How long it holds before it counts as abandoned: a clip's job runs for minutes. */
+    ttlMs = RESERVATION_TTL_MS,
   ): Promise<{
     reservation: Pick<typeof budgetReservations.$inferSelect, "id" | "agentId" | "periodStart"> | null;
     maxTokens: number;
@@ -452,7 +767,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     const at = now();
     const period = periodOf(at);
     // Fast path, one statement: the worst case fits under the budget → reserve it atomically.
-    const amount = maxCostNanoUsd(model, promptTokens, maxTokens, longCache);
+    const amount = ask.amount;
     const id = Bun.randomUUIDv7();
     const fast = rowsOf<{ ok: number }>(
       await db.execute(sql`with upd as (
@@ -464,7 +779,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         ), res as (
           insert into ${budgetReservations} (id, org_id, agent_id, period_start, amount_nano_usd, expires_at, created_at)
           select ${id}::uuid, ${agent.orgId}::uuid, ${agent.id}::uuid, ${period}::date, ${amount},
-                 ${new Date(at.getTime() + RESERVATION_TTL_MS).toISOString()}::timestamptz, now()
+                 ${new Date(at.getTime() + ttlMs).toISOString()}::timestamptz, now()
           from upd
           returning id
         )
@@ -479,11 +794,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           orgId: agent.orgId,
           agentId: agent.id,
           periodStart: period,
-          // First call of the month (or first since budgets existed): start from the agent's own recorded calls
-          // (`agentSpendThisMonth`).
+          // First call of the month (or first since budgets existed): start from the agent's own recorded calls and
+          // pictures (`agentSpendThisMonth`).
           spentNanoUsd: sql`(select coalesce(sum(${usageRecords.costNanoUsd}), 0) from ${usageRecords}
             where ${usageRecords.orgId} = ${agent.orgId} and ${usageRecords.agentId} = ${agent.id}
-            and ${usageRecords.kind} = 'agent'
+            and ${usageRecords.kind} in ('agent', 'image', 'video')
             and ${usageRecords.createdAt} >= ${monthStartUtc(at).toISOString()}::timestamptz)`,
         })
         .onConflictDoNothing();
@@ -507,37 +822,36 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const reserved = row.reservedNanoUsd - expired.reduce((n, e) => n + e.amount, 0);
 
       let cap = maxTokens;
+      let held = amount;
       if (agent.monthlyBudgetNanoUsd !== null) {
         const left = agent.monthlyBudgetNanoUsd - row.spentNanoUsd - reserved;
-        cap = Math.min(maxTokens, outputTokensWithin(model, promptTokens, left, longCache));
-        if (left <= 0 || cap < Math.min(MIN_OUTPUT_TOKENS, maxTokens)) {
+        const fits = left > 0 ? ask.fit(left) : null;
+        if (!fits) {
           if (expired.length > 0)
             await tx
               .update(agentBudgetPeriods)
               .set({ reservedNanoUsd: Math.max(0, reserved) })
               .where(and(eq(agentBudgetPeriods.agentId, agent.id), eq(agentBudgetPeriods.periodStart, period)));
           const room = agent.monthlyBudgetNanoUsd - row.spentNanoUsd;
-          const byReservations =
-            reserved > 0 &&
-            room > 0 &&
-            outputTokensWithin(model, promptTokens, room, longCache) >= Math.min(MIN_OUTPUT_TOKENS, maxTokens);
+          const byReservations = reserved > 0 && room > 0 && ask.fit(room) !== null;
           throw new BudgetExceededError(agent.id, row.spentNanoUsd, agent.monthlyBudgetNanoUsd, byReservations);
         }
+        cap = fits.maxTokens;
+        held = fits.amount;
       }
-      const amount = maxCostNanoUsd(model, promptTokens, cap, longCache);
       const [reservation] = await tx
         .insert(budgetReservations)
         .values({
           orgId: agent.orgId,
           agentId: agent.id,
           periodStart: period,
-          amountNanoUsd: amount,
-          expiresAt: new Date(at.getTime() + RESERVATION_TTL_MS),
+          amountNanoUsd: held,
+          expiresAt: new Date(at.getTime() + ttlMs),
         })
         .returning();
       await tx
         .update(agentBudgetPeriods)
-        .set({ reservedNanoUsd: Math.max(0, reserved) + amount, updatedAt: at })
+        .set({ reservedNanoUsd: Math.max(0, reserved) + held, updatedAt: at })
         .where(and(eq(agentBudgetPeriods.agentId, agent.id), eq(agentBudgetPeriods.periodStart, period)));
       if (!reservation) throw new Error("reservation insert returned nothing");
       return { reservation, maxTokens: cap };
@@ -593,19 +907,27 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   async function settleCall(input: {
     agent: Agent;
     reservation: Pick<typeof budgetReservations.$inferSelect, "id" | "agentId" | "periodStart"> | null;
-    runId?: string;
+    runId?: string | null;
     personId?: string | null;
     credentialId: string | null;
     provider: string;
     model: string;
     usage: ModelUsage;
     reportedCost?: number;
+    /**
+     * `image`: pictures (ADR 0197) and `video`: clips (ADR 0293), recorded at the model asked for; absent: a model call
+     * (`agent`).
+     */
+    kind?: "agent" | "image" | "video";
+    requestedModel?: string;
   }) {
     const { agent, usage } = input;
+    const kind = input.kind ?? "agent";
     const pricedModel = isKnownModel(input.model) ? input.model : agent.model;
     // ponytail: OpenRouter may route to an upstream dearer than its listed price, so a call can spend past what it
     // reserved; the counter takes the reported cost. Its `provider.max_price` would cap the route.
     const cost = input.reportedCost ?? costNanoUsd(pricedModel, usage, now());
+    const estimated = input.reportedCost === undefined && modelInfo(pricedModel)?.estimated === true;
     const id = Bun.randomUUIDv7();
     const period = input.reservation?.periodStart ?? periodOf(now());
     const at = now().toISOString();
@@ -614,11 +936,13 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           delete from ${budgetReservations} where id = ${input.reservation?.id ?? null}::uuid returning amount_nano_usd
         ), u as (
           insert into ${usageRecords} (id, org_id, agent_id, kind, run_id, credential_id, provider, model, requested_model,
-            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nano_usd, partial, person_id, created_at)
-          values (${id}::uuid, ${agent.orgId}::uuid, ${agent.id}::uuid, 'agent', ${input.runId ?? null}::uuid,
-            ${input.credentialId}::uuid, ${input.provider}, ${input.model}, ${agent.model}, ${usage.inputTokens},
-            ${usage.outputTokens}, ${usage.cacheReadTokens}, ${usage.cacheWriteTokens}, ${cost}, false,
-            ${input.personId ?? null}, ${at}::timestamptz)
+            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nano_usd, cost_estimated, partial,
+            person_id, created_at)
+          values (${id}::uuid, ${agent.orgId}::uuid, ${agent.id}::uuid, ${kind}::usage_kind,
+            ${input.runId ?? null}::uuid, ${input.credentialId}::uuid, ${input.provider}, ${input.model},
+            ${input.requestedModel ?? agent.model}, ${usage.inputTokens}, ${usage.outputTokens},
+            ${usage.cacheReadTokens}, ${usage.cacheWriteTokens}, ${cost}, ${estimated}, false, ${input.personId ?? null},
+            ${at}::timestamptz)
           returning id
         ), p as (
           insert into ${agentBudgetPeriods} (org_id, agent_id, period_start, spent_nano_usd, reserved_nano_usd, updated_at)
@@ -687,6 +1011,81 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     if (first) await deps.onBudgetThreshold({ agent, level: "exhausted", spentNanoUsd: spent, budgetNanoUsd: budget });
   }
 
+  /**
+   * The key for an image model's provider (ADR 0197): a workspace endpoint's own, else the agent's credential when it
+   * is of that provider (never another provider's: an agent on Claude makes pictures on the workspace's Gemini key),
+   * else the workspace's default for it, else the platform's.
+   */
+  async function imageKey(orgId: string, provider: string, model: string, agent: Agent | null): Promise<Key> {
+    const pinned = pinnedKey(model);
+    if (pinned) return resolveKey(orgId, provider, pinned);
+    const own = agent?.credentialId ? await usableCredentialRow(db, orgId, agent.credentialId) : null;
+    return resolveKey(orgId, provider, own?.provider === provider ? agent?.credentialId : null);
+  }
+
+  /** Whether a call to `provider` would find a key (the workspace's default, else the platform's), none decrypted. */
+  async function providerHasKey(orgId: string, provider: string): Promise<boolean> {
+    try {
+      const defaultId = await orgDefaultCredentialId(orgId, provider);
+      if (defaultId && (await usableCredentialRow(db, orgId, defaultId))?.provider === provider) return true;
+      const platform = deps.platformCredentials;
+      return platform.available
+        ? await platform.available(orgId, provider)
+        : (await platform.resolve(orgId, provider)) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A request within what the model takes: 1 to its most pictures, its aspect and size, references where taken. */
+  function checkedImageRequest(info: ImageModelInfo, request: ImageCall["request"]): ImageCall["request"] {
+    const prompt = request.prompt.trim();
+    if (!prompt) throw new ValidationError("Say what the picture should show");
+    if (prompt.length > MAX_IMAGE_PROMPT_CHARS)
+      throw new ValidationError(`The prompt is over ${MAX_IMAGE_PROMPT_CHARS} characters`);
+    const count = Math.floor(request.count);
+    if (!Number.isFinite(count) || count < 1 || count > info.maxCount)
+      throw new ValidationError(`Ask for 1 to ${info.maxCount} pictures`);
+    if (!info.aspects.includes(request.aspect))
+      throw new ValidationError(`${info.label} doesn't make ${request.aspect} pictures`);
+    const size = request.size ?? "1K";
+    if (!info.sizes.includes(size)) throw new ValidationError(`${info.label} doesn't make ${size} pictures`);
+    const references = request.references ?? [];
+    const most = imageReferencesAtMost(info);
+    if (references.length > most)
+      throw new ValidationError(
+        most > 0
+          ? `${info.label} starts from at most ${most} pictures`
+          : `${info.label} takes no pictures to start from`,
+        "images.reference",
+      );
+    return { ...request, prompt, count, size, ...(references.length ? { references } : { references: undefined }) };
+  }
+
+  /** A clip within what the model takes: its lengths, shapes and resolutions, frames where taken, sound where it is. */
+  function checkedVideoRequest(info: VideoModelInfo, request: VideoCall["request"]): VideoCall["request"] {
+    const prompt = request.prompt.trim();
+    if (!prompt) throw new ValidationError("Say what the video should show");
+    if (prompt.length > MAX_VIDEO_PROMPT_CHARS)
+      throw new ValidationError(`The prompt is over ${MAX_VIDEO_PROMPT_CHARS} characters`);
+    if (!info.seconds.includes(request.seconds))
+      throw new ValidationError(`${info.label} makes clips of ${info.seconds.join(", ")} seconds`);
+    if (!info.aspects.includes(request.aspect))
+      throw new ValidationError(`${info.label} doesn't make ${request.aspect} videos`);
+    if (!info.resolutions.includes(request.resolution))
+      throw new ValidationError(`${info.label} doesn't make ${request.resolution} videos`);
+    if ((request.firstFrame && !info.firstFrame) || (request.lastFrame && !info.lastFrame))
+      throw new ValidationError(`${info.label} doesn't start or end on a picture`, "videos.frame");
+    if (request.lastFrame && !request.firstFrame)
+      throw new ValidationError("A clip ends on a picture only when it starts on one too", "videos.frame");
+    if (request.firstFrame && request.lastFrame && info.framedSecondsMax && request.seconds > info.framedSecondsMax)
+      throw new ValidationError(
+        `${info.label} goes from one picture to another in at most ${info.framedSecondsMax} seconds`,
+        "videos.frame",
+      );
+    return { ...request, prompt, audio: info.audioOptional ? request.audio : info.audio };
+  }
+
   return {
     /**
      * Whether the agent's model brain can be called at all: its model is in
@@ -700,7 +1099,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * key (a network call per key with a KMS wrapper).
      */
     async hasModelCredential(agent: Pick<Agent, "orgId" | "model" | "credentialId">): Promise<boolean> {
-      const provider = modelProvider(agent.model);
+      const provider = await providerOf(agent.orgId, agent.model).catch(() => undefined);
       if (!provider || !deps.providers[provider]) return false;
       const usable = async (id: string) => (await usableCredentialRow(db, agent.orgId, id))?.provider === provider;
       try {
@@ -708,6 +1107,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         if (own) return await usable(own);
         const defaultId = await orgDefaultCredentialId(agent.orgId, provider);
         if (defaultId && (await usable(defaultId))) return true;
+        // An estimated model never runs on the platform's key (`infoFor`).
+        if (!isKnownModel(agent.model) && !isOpenRouterModel(agent.model)) return false;
         const platform = deps.platformCredentials;
         return platform.available
           ? await platform.available(agent.orgId, provider)
@@ -727,17 +1128,17 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
       // Every agent has a budget: its own, else the organization's default.
       const agent = await withEffectiveBudget(db, row);
-      const providerId = modelProvider(agent.model);
-      if (!providerId) throw new ValidationError(`Model ${agent.model} is not in the catalog`);
+      const providerId = await providerOf(agent.orgId, agent.model);
+      if (!providerId) throw unknownModel(agent.model);
       const provider = providerFor(providerId);
       const key = await agentKey(agent, providerId);
-      const info = await infoFor(agent.orgId, agent.model);
+      const info = await infoFor(agent.orgId, agent.model, key);
 
       const request: ModelRequest = {
         model: agent.model,
         system: call.system,
         messages: call.messages,
-        maxTokens: capOf(call.maxTokens, info),
+        maxTokens: await capOf(call.maxTokens, info, provider, agent.model, key),
         tools: call.tools,
         ...(call.effort ? { effort: call.effort } : {}),
         ...(call.cacheTtl ? { cacheTtl: call.cacheTtl } : {}),
@@ -768,15 +1169,21 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
       let result: ModelResult;
       try {
-        result = await provider.stream(request, {
-          apiKey: key.apiKey,
-          workspaceId: key.workspaceId,
-          organization: key.organization,
-          project: key.project,
-          endpoint: key.endpoint,
-          ...(call.session ? { session: call.session } : {}),
-          onDelta: call.onDelta,
-        });
+        result = await streamWithinCap(
+          provider,
+          request,
+          {
+            apiKey: key.apiKey,
+            workspaceId: key.workspaceId,
+            organization: key.organization,
+            project: key.project,
+            endpoint: key.endpoint,
+            ...(call.session ? { session: call.session } : {}),
+            onDelta: call.onDelta,
+            ...(call.onNote ? { onNote: call.onNote } : {}),
+          },
+          key,
+        );
       } catch (error) {
         const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
         let actual = 0;
@@ -829,8 +1236,342 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         ...(refused ? { thinking: { ...result.thinking, refused: withoutKey(refused, key.apiKey) } } : {}),
         usageRecordId: record.id,
         costNanoUsd: record.cost,
-        maxTokens,
+        maxTokens: request.maxTokens,
       };
+    },
+
+    /**
+     * Pictures (ADR 0197), mirroring `stream`: the workspace's standing (and the agent's hold), the model checked
+     * against the image catalog (or the workspace's endpoint), the key for the image model's provider (`imageKey`),
+     * the person's limit when someone is behind the call, the agent's budget reserved at the request's worst case
+     * (`maxImageCostNanoUsd`) before the call, then the call, and one `usage_records` row of kind `image` with the
+     * cost the provider reported or the catalog's, the run, the agent and the person. A failed call is settled at what
+     * the provider billed: nothing, as none reports a charge for a picture it didn't make. A call that made some
+     * pictures before failing is recorded for those, with the failure in `error`.
+     */
+    async generateImages(call: ImageCall): Promise<ImageGatewayResult> {
+      await assertCanWork(db, call.orgId, call.agentId);
+      const model = call.request.model;
+      const info = imageModelInfo(model);
+      if (!info) throw new ValidationError(`Image model ${model} is not in the catalog`, "images.model_unavailable");
+      let endpointPrices: { input: number; output: number } | undefined;
+      if (info.provider === "custom") {
+        await loadEndpointModels(db, call.orgId);
+        const own = customModelOf(call.orgId, model);
+        if (!own)
+          throw new ValidationError("This image model was removed from its endpoint", "images.model_unavailable");
+        if (own.prices.input > 0 || own.prices.output > 0)
+          endpointPrices = { input: own.prices.input, output: own.prices.output };
+      }
+      const request = checkedImageRequest(info, call.request);
+      const provider = providerFor(info.provider);
+      if (!provider.generateImage)
+        throw new ValidationError(`${label(info.provider)} makes no pictures here`, "images.model_unavailable");
+      let agent: Agent | null = null;
+      if (call.agentId) {
+        const row =
+          call.agent && call.agent.id === call.agentId && call.agent.orgId === call.orgId
+            ? call.agent
+            : await getAgent(db, call.orgId, call.agentId);
+        if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
+        agent = await withEffectiveBudget(db, row);
+      }
+      const key = await imageKey(call.orgId, info.provider, model, agent);
+      if (key.endpoint && key.endpoint.style !== "openai")
+        throw new ValidationError("This endpoint makes no pictures", "images.model_unavailable");
+      const personId = call.personId ?? null;
+      if (personId) await assertPersonUnderLimit(db, call.orgId, personId, now());
+      const worst = maxImageCostNanoUsd(model, request, endpointPrices);
+      const { reservation } = agent
+        ? await reserveBudget(
+            agent,
+            { amount: worst, fit: (left) => (left >= worst ? { amount: worst, maxTokens: 0 } : null) },
+            0,
+          ).catch(async (error: unknown) => {
+            if (error instanceof BudgetExceededError && !error.byReservations && agent)
+              await budgetExhausted(agent, error.spentNanoUsd).catch(() => {});
+            throw error;
+          })
+        : { reservation: null };
+
+      let result: ImageResult;
+      try {
+        // A model whose API takes no resolution gets none (`noSize`).
+        const { size, ...sized } = request;
+        result = await provider.generateImage(
+          {
+            ...sized,
+            ...(info.noSize ? {} : { size }),
+            model: info.apiModel,
+            perCall: info.perCall,
+            ...(call.signal ? { signal: call.signal } : {}),
+          },
+          {
+            apiKey: key.apiKey,
+            workspaceId: key.workspaceId,
+            organization: key.organization,
+            project: key.project,
+            endpoint: key.endpoint,
+          },
+        );
+        if (result.images.length === 0) throw result.error ?? new ProviderError("the provider sent no picture", true);
+      } catch (error) {
+        if (agent) {
+          const settled = agent;
+          await db.transaction((tx) => settle(tx, reservation, 0, settled));
+        }
+        throw masked(error, label(info.provider), key);
+      }
+
+      const cost = imageCostNanoUsd(model, request, result, endpointPrices);
+      const usage: ModelUsage = {
+        inputTokens: (result.usage?.textInputTokens ?? 0) + (result.usage?.imageInputTokens ?? 0),
+        outputTokens: result.usage?.outputTokens ?? 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      };
+      let usageRecordId: string;
+      if (agent) {
+        const { record, spent, personSpent } = await settleCall({
+          agent,
+          reservation,
+          runId: call.runId,
+          personId,
+          credentialId: key.credentialId,
+          provider: info.provider,
+          model,
+          requestedModel: model,
+          usage,
+          reportedCost: cost,
+          kind: "image",
+        });
+        usageRecordId = record.id;
+        await checkThresholds(agent, spent, record.cost);
+        if (personId && personSpent !== null)
+          await personSpendAdded(
+            db,
+            { orgId: call.orgId, personId, amountNanoUsd: record.cost, at: now() },
+            personSpent,
+          );
+      } else {
+        const record = await recordUsage(db, {
+          orgId: call.orgId,
+          agentId: null,
+          kind: "image",
+          runId: call.runId,
+          personId,
+          credentialId: key.credentialId,
+          provider: info.provider,
+          model,
+          requestedModel: model,
+          usage,
+          reportedCost: cost,
+          partial: false,
+        });
+        usageRecordId = record.id;
+        if (personId) await addPersonSpend(db, { orgId: call.orgId, personId, amountNanoUsd: record.cost, at: now() });
+      }
+      const failed = result.error ? masked(result.error, label(info.provider), key) : undefined;
+      return {
+        images: result.images,
+        model,
+        provider: info.provider,
+        ...(result.usage ? { usage: result.usage } : {}),
+        usageRecordId,
+        costNanoUsd: cost,
+        ...(failed instanceof ProviderError ? { error: failed } : {}),
+      };
+    },
+
+    /**
+     * The image models a workspace can use now (ADR 0197), in the catalog's order (its default first), then its own
+     * endpoints' image models: those whose provider has a key it would call with (its own or the platform's) and an
+     * adapter that makes pictures. No key is decrypted.
+     */
+    async availableImageModels(orgId: string): Promise<string[]> {
+      const providers = new Map<string, boolean>();
+      const out: string[] = [];
+      for (const id of IMAGE_MODEL_IDS) {
+        const provider = IMAGE_CATALOG[id]?.provider;
+        if (!provider || !deps.providers[provider]?.generateImage) continue;
+        if (!providers.has(provider)) providers.set(provider, await providerHasKey(orgId, provider));
+        if (providers.get(provider)) out.push(id);
+      }
+      if (deps.providers.custom?.generateImage) {
+        await loadEndpointModels(db, orgId).catch(() => undefined);
+        for (const [id] of customModelsOf(orgId)) {
+          const parsed = parseCustomModel(id);
+          if (!parsed || !looksLikeImageModel(parsed.model)) continue;
+          const row = await usableCredentialRow(db, orgId, parsed.credentialId);
+          if (row?.provider === "custom" && row.options?.endpoint?.style === "openai") out.push(id);
+        }
+      }
+      return out;
+    },
+
+    /**
+     * A clip handed to its provider (ADR 0293), mirroring `generateImages`: the workspace's standing (and the agent's
+     * hold), the model checked against the video catalog, the key for its provider (`imageKey`: a workspace's own
+     * endpoint makes none), the person's limit, the agent's budget reserved at the clip's worst case for as long as a
+     * job may run (`VIDEO_RESERVATION_TTL_MS`), then the call. Nothing is recorded yet: `settleVideo` does when the
+     * job ends. A call the provider refuses releases the reservation and throws, masked like every failure.
+     */
+    async startVideo(call: VideoCall): Promise<VideoStarted> {
+      await assertCanWork(db, call.orgId, call.agentId);
+      const model = call.request.model;
+      const info = videoModelInfo(model);
+      if (!info) throw new ValidationError(`Video model ${model} is not in the catalog`, "videos.model_unavailable");
+      const request = checkedVideoRequest(info, call.request);
+      const provider = providerFor(info.provider);
+      if (!provider.startVideo || !provider.checkVideo)
+        throw new ValidationError(`${label(info.provider)} makes no videos here`, "videos.model_unavailable");
+      const row =
+        call.agent && call.agent.id === call.agentId && call.agent.orgId === call.orgId
+          ? call.agent
+          : await getAgent(db, call.orgId, call.agentId);
+      if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
+      const agent = await withEffectiveBudget(db, row);
+      const key = await imageKey(call.orgId, info.provider, model, agent);
+      if (key.endpoint) throw new ValidationError("This endpoint makes no videos", "videos.model_unavailable");
+      const personId = call.personId ?? null;
+      if (personId) await assertPersonUnderLimit(db, call.orgId, personId, now());
+      const worst = maxVideoCostNanoUsd(model, request);
+      const { reservation } = await reserveBudget(
+        agent,
+        { amount: worst, fit: (left) => (left >= worst ? { amount: worst, maxTokens: 0 } : null) },
+        0,
+        VIDEO_RESERVATION_TTL_MS,
+      ).catch(async (error: unknown) => {
+        if (error instanceof BudgetExceededError && !error.byReservations)
+          await budgetExhausted(agent, error.spentNanoUsd).catch(() => {});
+        throw error;
+      });
+      try {
+        const job = await provider.startVideo(
+          { ...request, model: info.apiModel, ...(call.signal ? { signal: call.signal } : {}) },
+          { apiKey: key.apiKey },
+        );
+        return {
+          jobId: job.jobId,
+          model,
+          provider: info.provider,
+          credentialId: key.credentialId,
+          reservationId: reservation?.id ?? null,
+          request,
+        };
+      } catch (error) {
+        await db.transaction((tx) => settle(tx, reservation, 0, agent));
+        throw masked(error, label(info.provider), key);
+      }
+    },
+
+    /**
+     * Where a clip's job stands (ADR 0293), asked with the key it was made with (the same rule as `startVideo` picks
+     * it again). A failure the provider reports comes back masked like one it throws.
+     */
+    async checkVideo(call: {
+      orgId: string;
+      agentId: string;
+      model: string;
+      jobId: string;
+      signal?: AbortSignal;
+    }): Promise<VideoCheck> {
+      const info = videoModelInfo(call.model);
+      if (!info)
+        throw new ValidationError(`Video model ${call.model} is not in the catalog`, "videos.model_unavailable");
+      const provider = providerFor(info.provider);
+      if (!provider.checkVideo)
+        throw new ValidationError(`${label(info.provider)} makes no videos here`, "videos.model_unavailable");
+      const agent = await getAgent(db, call.orgId, call.agentId);
+      const key = await imageKey(call.orgId, info.provider, call.model, agent ?? null);
+      let check: VideoCheck;
+      try {
+        check = await provider.checkVideo(call.jobId, {
+          apiKey: key.apiKey,
+          ...(call.signal ? { signal: call.signal } : {}),
+        });
+      } catch (error) {
+        throw masked(error, label(info.provider), key);
+      }
+      if (check.state !== "failed") return check;
+      const failure = masked(check.error, label(info.provider), key);
+      return { state: "failed", error: failure instanceof ProviderError ? failure : check.error };
+    },
+
+    /**
+     * A clip's job ended (ADR 0293): its reservation released, and when the clip was made, one `usage_records` row of
+     * kind `video` with the cost the provider reported (where it reports one) or the catalog's price of its seconds,
+     * the run, the agent and the person. A clip that wasn't made costs nothing.
+     */
+    async settleVideo(input: {
+      orgId: string;
+      agentId: string;
+      personId: string | null;
+      runId: string | null;
+      model: string;
+      credentialId: string | null;
+      reservationId: string | null;
+      request: Pick<VideoRequest, "seconds" | "resolution" | "audio">;
+      made: boolean;
+      reportedCost?: number;
+    }): Promise<{ usageRecordId: string | null; costNanoUsd: number }> {
+      const info = videoModelInfo(input.model);
+      const [held] = input.reservationId
+        ? await db
+            .select({
+              id: budgetReservations.id,
+              agentId: budgetReservations.agentId,
+              periodStart: budgetReservations.periodStart,
+            })
+            .from(budgetReservations)
+            .where(and(eq(budgetReservations.orgId, input.orgId), eq(budgetReservations.id, input.reservationId)))
+        : [];
+      const row = await getAgent(db, input.orgId, input.agentId);
+      if (!row) return { usageRecordId: null, costNanoUsd: 0 };
+      const agent = await withEffectiveBudget(db, row);
+      if (!input.made || !info) {
+        if (held) await db.transaction((tx) => settle(tx, held, 0, agent));
+        return { usageRecordId: null, costNanoUsd: 0 };
+      }
+      const cost = videoCostNanoUsd(input.model, input.request, info.reportsCost ? input.reportedCost : undefined);
+      const { record, spent, personSpent } = await settleCall({
+        agent,
+        reservation: held ?? null,
+        runId: input.runId,
+        personId: input.personId,
+        credentialId: input.credentialId,
+        provider: info.provider,
+        model: input.model,
+        requestedModel: input.model,
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        reportedCost: cost,
+        kind: "video",
+      });
+      await checkThresholds(agent, spent, record.cost);
+      if (input.personId && personSpent !== null)
+        await personSpendAdded(
+          db,
+          { orgId: input.orgId, personId: input.personId, amountNanoUsd: record.cost, at: now() },
+          personSpent,
+        );
+      return { usageRecordId: record.id, costNanoUsd: record.cost };
+    },
+
+    /**
+     * The video models a workspace can use now (ADR 0293), in the catalog's order (its default first): those whose
+     * provider has a key it would call with (its own or the platform's) and an adapter that makes clips. No key is
+     * decrypted.
+     */
+    async availableVideoModels(orgId: string): Promise<string[]> {
+      const providers = new Map<string, boolean>();
+      const out: string[] = [];
+      for (const id of VIDEO_MODEL_IDS) {
+        const provider = VIDEO_CATALOG[id]?.provider;
+        if (!provider || !deps.providers[provider]?.startVideo) continue;
+        if (!providers.has(provider)) providers.set(provider, await providerHasKey(orgId, provider));
+        if (providers.get(provider)) out.push(id);
+      }
+      return out;
     },
 
     /**
@@ -838,14 +1579,22 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * recorded like every call, with its kind and provider, billed to the server's own key (`platform`).
      */
     async recordExternalUsage(input: {
+      /** The row's own id, given by a caller that may report the same usage twice: the second is a no-op. */
+      id?: string;
       orgId: string;
       /** The agent and run the call was for (recorded, not billed to its budget). */
       agentId?: string | null;
       runId?: string;
-      /** `agent`: a tool's own service for an agent's run (web search), never billed to its budget. */
-      kind: "router" | "agent";
+      /**
+       * `agent`: a tool's own service for an agent's run (web search), never billed to its budget. `voice`: a call's
+       * hosted voice, billed to the workspace like its spoken answers and counted by the voice service's own cap,
+       * never by the platform AI's.
+       */
+      kind: "router" | "agent" | "voice";
       provider: string;
       model: string;
+      /** What was asked for, when it isn't the model: a Jev call's judgment (`auto_model`), so spend per judgment shows. */
+      requestedModel?: string;
       inputTokens: number;
       outputTokens: number;
       costNanoUsd: number;
@@ -853,6 +1602,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const [row] = await db
         .insert(usageRecords)
         .values({
+          ...(input.id ? { id: input.id } : {}),
           orgId: input.orgId,
           agentId: input.agentId ?? null,
           runId: input.runId,
@@ -860,13 +1610,14 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           credentialId: null,
           provider: input.provider,
           model: input.model,
-          requestedModel: input.model,
+          requestedModel: input.requestedModel ?? input.model,
           inputTokens: input.inputTokens,
           outputTokens: input.outputTokens,
           costNanoUsd: input.costNanoUsd,
-          billedTo: "platform",
+          billedTo: input.kind === "voice" ? "org" : "platform",
           createdAt: now(),
         })
+        .onConflictDoNothing({ target: usageRecords.id })
         .returning({ id: usageRecords.id });
       return row?.id ?? null;
     },
@@ -878,8 +1629,9 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * Embeds texts for the organization's search index (kind `embedding`, no agent), within a timeout: a query's is
      * short, a run waits on it. Null when no embedding provider is configured, when none of `kinds` gets vectors (the
      * kinds the texts are, or that a query searches; absent: any), or on a workspace that may not work. Throws when
-     * the provider fails, and callers go on with words alone; the failure that makes `EMBED_FAILURES_REPORTED` in a
-     * row is reported.
+     * the provider fails or a query's wait ends first, and callers go on with words alone; the failure that makes
+     * `EMBED_FAILURES_REPORTED` in a row is reported. The same words of a query share one call: asked early (a run
+     * asks when it reads its trigger), its vector is often there when memory and the wiki search.
      */
     async embed(call: {
       orgId: string;
@@ -894,47 +1646,63 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       if (embedded && !wanted?.some((k) => embedded.includes(k))) return null;
       // Null, not a refusal: people on a hold still read and search, with full text alone.
       if (await standingRefusal(db, call.orgId)) return null;
-      const { provider, apiKey } = embeddings;
-      const timeoutMs =
-        call.inputType === "query" ? (embeddings.queryTimeoutMs ?? EMBED_QUERY_TIMEOUT_MS) : EMBED_DOCUMENT_TIMEOUT_MS;
-      let result: EmbeddingResult;
-      try {
-        result = await provider.embed(call.texts, {
-          apiKey,
-          inputType: call.inputType,
-          signal: AbortSignal.timeout(timeoutMs),
+      if (call.inputType === "document") return embedCall(embeddings, call, EMBED_DOCUMENT_TIMEOUT_MS);
+      const waitMs = embeddings.queryTimeoutMs ?? EMBED_QUERY_TIMEOUT_MS;
+      const key = `${call.orgId}\0${call.texts.join("\0")}`;
+      let kept = queryVectors.get(key);
+      const askedAt = Date.now();
+      const wait = askedAt < slowSpellUntil ? Math.min(waitMs, EMBED_SLOW_SPELL_WAIT_MS) : waitMs;
+      if (!kept || Date.now() - kept.at > QUERY_VECTOR_TTL_MS) {
+        const once = () => embedCall(embeddings, call, waitMs * EMBED_QUERY_CALL_WAITS);
+        const first = once();
+        const result =
+          EMBED_QUERY_HEDGE_MS >= waitMs
+            ? first
+            : Promise.any([
+                first,
+                new Promise<EmbeddingResult>((resolve, reject) => {
+                  let sent = false;
+                  const hedge = setTimeout(() => {
+                    sent = true;
+                    once().then(resolve, reject);
+                  }, EMBED_QUERY_HEDGE_MS);
+                  // Answered, or failed before the hedge: no second call (a failure is the query's at once).
+                  first.then(
+                    () => clearTimeout(hedge),
+                    (error) => {
+                      if (sent) return;
+                      clearTimeout(hedge);
+                      reject(error);
+                    },
+                  );
+                }),
+              ]).catch((error) => {
+                throw error instanceof AggregateError ? error.errors[0] : error;
+              });
+        // Answered within the whole wait: the spell, if any, is over.
+        result.then(
+          () => {
+            if (Date.now() - askedAt < waitMs) slowSpellUntil = 0;
+          },
+          () => {},
+        );
+        const entry = { at: Date.now(), result };
+        kept = entry;
+        queryVectors.delete(key);
+        queryVectors.set(key, entry);
+        if (queryVectors.size > QUERY_VECTORS_KEPT) queryVectors.delete(queryVectors.keys().next().value as string);
+        result.catch(() => {
+          if (queryVectors.get(key) === entry) queryVectors.delete(key);
         });
-      } catch (error) {
-        if (++embedFailures === EMBED_FAILURES_REPORTED) {
-          try {
-            deps.errors?.capture(error, {
-              cause: "embeddings",
-              provider: provider.id,
-              model: provider.model,
-              input_type: call.inputType,
-            });
-          } catch {
-            // A report that can't be made never fails a search.
-          }
-        }
-        throw error;
       }
-      embedFailures = 0;
-      const cost = embeddingCostNanoUsd(result.model, result.tokens);
-      await db.insert(usageRecords).values({
-        orgId: call.orgId,
-        agentId: null,
-        kind: "embedding",
-        credentialId: null,
-        provider: provider.id,
-        model: result.model,
-        requestedModel: provider.model,
-        inputTokens: result.tokens,
-        outputTokens: 0,
-        costNanoUsd: cost,
-        createdAt: now(),
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          if (wait === waitMs) slowSpellUntil = Date.now() + EMBED_SLOW_SPELL_MS;
+          reject(new ProviderError(`the embeddings server took more than ${wait} ms`, true));
+        }, wait);
       });
-      return result;
+      return Promise.race([kept.result, waited]).finally(() => clearTimeout(timer));
     },
 
     /**
@@ -979,7 +1747,14 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const credential = await decryptCredential(db, deps.keyWrappers, orgId, credentialId);
       if (!credential) return null;
       const { provider, apiKey, workspaceId, options } = credential;
-      if (provider === "custom") return { provider, result: { state: "unchecked" } as KeyCheck };
+      // A workspace endpoint has no cheap catalog model to test its key with (`keyCheckRequest`): what its own models'
+      // last tests said of it is the answer (`endpointKeyCheck`), so a saved endpoint key isn't reported as unchecked.
+      if (provider === "custom") {
+        const checked = endpointKeyCheck((options?.endpoint?.models ?? []).map((m) => m.check)) === "ok";
+        // No call is made here, so there is no usage to record.
+        const result: KeyCheck = checked ? { state: "ok", record: async () => {} } : { state: "unchecked" };
+        return { provider, result };
+      }
       const key = {
         apiKey,
         ...(workspaceId ? { workspaceId } : {}),
@@ -992,19 +1767,27 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     /** A call for the organization (router, summaries). Not streamed to anyone; no agent budget. */
     async complete(call: OrgCall): Promise<GatewayResult> {
       await assertCanWork(db, call.orgId);
-      const providerId = modelProvider(call.model);
-      if (!providerId) throw new ValidationError(`Model ${call.model} is not in the catalog`);
+      const { server } = call;
+      const model = server ? customModelId(SERVER_CREDENTIAL, server.model) : call.model;
+      const providerId = server ? "custom" : await providerOf(call.orgId, model);
+      if (!providerId) throw unknownModel(model);
       const provider = providerFor(providerId);
-      const key = await orgKey(call.orgId, providerId, call.model);
-      const info = await infoFor(call.orgId, call.model);
+      const key: Key = server
+        ? { apiKey: server.apiKey, endpoint: server.endpoint, credentialId: null }
+        : await orgKey(call.orgId, providerId, model);
+      const priced = (usage: ModelUsage) => (server ? tokensCost(server.prices, usage) : undefined);
       const request: ModelRequest = {
-        model: call.model,
+        model,
         system: call.system,
         messages: call.messages,
-        maxTokens: capOf(call.maxTokens, info),
+        // The server's endpoint takes the call's cap as is: reading its model list first would hold a spoken answer.
+        maxTokens: server
+          ? call.maxTokens
+          : await capOf(call.maxTokens, await infoFor(call.orgId, model, key), provider, model, key),
         ...(call.tools ? { tools: call.tools } : {}),
         outputSchema: call.outputSchema,
         effort: call.effort,
+        ...(call.kind === "summary" ? { promptCache: false as const } : {}),
         signal: call.signal,
       };
       const base = {
@@ -1014,26 +1797,31 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         runId: call.runId,
         credentialId: key.credentialId,
         provider: providerId,
-        requestedModel: call.model,
+        requestedModel: model,
       };
       let result: ModelResult;
       try {
-        result = await provider.stream(request, {
-          apiKey: key.apiKey,
-          workspaceId: key.workspaceId,
-          endpoint: key.endpoint,
-          onDelta: () => {},
-        });
+        result = await streamWithinCap(
+          provider,
+          request,
+          {
+            apiKey: key.apiKey,
+            workspaceId: key.workspaceId,
+            endpoint: key.endpoint,
+            onDelta: call.onDelta ?? (() => {}),
+          },
+          key,
+        );
       } catch (error) {
         const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
-        if (usage) await recordUsage(db, { ...base, model: call.model, usage, partial: true });
+        if (usage) await recordUsage(db, { ...base, model, usage, reportedCost: priced(usage), partial: true });
         throw masked(error, label(providerId), key);
       }
       const record = await recordUsage(db, {
         ...base,
         model: result.model,
         usage: result.usage,
-        reportedCost: result.costNanoUsd,
+        reportedCost: priced(result.usage) ?? result.costNanoUsd,
         partial: false,
       });
       return { ...result, usageRecordId: record.id, costNanoUsd: record.cost, maxTokens: request.maxTokens };
@@ -1043,29 +1831,15 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
 export type ModelGateway = ReturnType<typeof createModelGateway>;
 
-/** Reserved and spent amounts of an agent this month (from the gateway's counter). */
-export async function agentBudgetState(db: Database, orgId: string, agentId: string, at = new Date()) {
-  const [row] = await db
-    .select()
-    .from(agentBudgetPeriods)
-    .where(
-      and(
-        eq(agentBudgetPeriods.orgId, orgId),
-        eq(agentBudgetPeriods.agentId, agentId),
-        gte(agentBudgetPeriods.periodStart, periodOf(at)),
-      ),
-    );
-  return { spentNanoUsd: row?.spentNanoUsd ?? 0, reservedNanoUsd: row?.reservedNanoUsd ?? 0 };
-}
-
 /**
  * Budget hook that tells the agent's owner over the WebSocket
- * (`budget.warning` / `budget.exhausted`); an agent without an owner tells
+ * (`budget.warning` / `budget.exhausted`), or everyone holding its owner role; an agent with neither tells
  * the organization's admins.
  */
 export function notifyOwnerOnBudget(pubsub: PubSub, db?: Database): NonNullable<ModelGatewayDeps["onBudgetThreshold"]> {
   return async ({ agent, level, spentNanoUsd, budgetNanoUsd }) => {
-    const recipients = agent.ownerUserId ? [agent.ownerUserId] : db ? await adminIds(db, agent.orgId) : [];
+    const owners = db ? await agentOwnerIds(db, agent.orgId, agent) : agent.ownerUserId ? [agent.ownerUserId] : [];
+    const recipients = owners.length > 0 ? owners : db ? await adminIds(db, agent.orgId) : [];
     for (const userId of recipients) {
       // A percentage only: owners who aren't admins never see money.
       await publishUserEvent(pubsub, agent.orgId, userId, {

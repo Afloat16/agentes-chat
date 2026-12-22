@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ControlEvent, ControlStatus } from "@agenteschat/adapters/runner-control";
 import { filesFolder } from "../src/control/local-server";
 import { DesktopStore, type Home } from "../src/control/store";
-import { answerThisMac, connect, toolsHere, whenHostHomeReady } from "../src/control/this-mac";
+import { answerThisMac, connect, type PrefsTab, toolsHere, whenHostHomeReady } from "../src/control/this-mac";
 import type { Host } from "../src/host/types";
 
 /**
@@ -76,7 +76,7 @@ function setup(statuses: Record<string, ControlStatus>, others = false) {
   const revealed: string[] = [];
   const deps = {
     store,
-    openPrefs: async (tab: "folders" | "tools" | "updates") => void prefs.push(tab),
+    openPrefs: async (tab: PrefsTab) => void prefs.push(tab),
     showRequests: async () => void prefs.push("requests"),
     localDir: async () => "/Users/ana/.agentes",
     revealFolder: async (path: string) => {
@@ -89,6 +89,41 @@ function setup(statuses: Record<string, ControlStatus>, others = false) {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 10));
+
+test("privacy: the page opens the microphone's, the camera's or Local Network's list in System Settings; another pane, or an app without it, is refused", async () => {
+  const { deps } = setup({ h1: paired("o1") });
+  const opened: string[] = [];
+  const withPanes = {
+    ...deps,
+    openPrivacy: async (pane: "microphone" | "camera" | "network") => void opened.push(pane),
+  };
+  expect(await answerThisMac(withPanes, { kind: "privacy", pane: "microphone" })).toEqual({});
+  expect(await answerThisMac(withPanes, { kind: "privacy", pane: "camera" })).toEqual({});
+  expect(await answerThisMac(withPanes, { kind: "privacy", pane: "network" })).toEqual({});
+  expect(opened).toEqual(["microphone", "camera", "network"]);
+  await expect(answerThisMac(withPanes, { kind: "privacy", pane: "disk" as never })).rejects.toThrow("not_here");
+  await expect(answerThisMac(deps, { kind: "privacy", pane: "microphone" })).rejects.toThrow("not_here");
+});
+
+test("localNetwork: an Android phone over Wi-Fi asks for Local Network just in time; an app without the ask refuses", async () => {
+  const { deps } = setup({ h1: paired("o1") });
+  let asked = 0;
+  const withAsk = { ...deps, localNetwork: async () => void asked++ };
+  expect(await answerThisMac(withAsk, { kind: "localNetwork" })).toEqual({});
+  expect(asked).toBe(1);
+  await expect(answerThisMac(deps, { kind: "localNetwork" })).rejects.toThrow("not_here");
+});
+
+test("locale: the site's language, one of the app's, is kept for its windows; another, or an app without it, is refused", async () => {
+  const { deps } = setup({ h1: paired("o1") });
+  const kept: string[] = [];
+  const withLocale = { ...deps, siteLocale: (locale: string) => void kept.push(locale) };
+  expect(await answerThisMac(withLocale, { kind: "locale", locale: "pt-BR" })).toEqual({});
+  expect(kept).toEqual(["pt-BR"]);
+  await expect(answerThisMac(withLocale, { kind: "locale", locale: "pt-PT" })).rejects.toThrow("not_here");
+  await expect(answerThisMac(deps, { kind: "locale", locale: "de" })).rejects.toThrow("not_here");
+  expect(kept).toEqual(["pt-BR"]);
+});
 
 test("status: only the asking server's organizations, and whether agents may work here for it", async () => {
   const { store, deps } = setup({ h1: paired("o1"), h2: unpaired, h3: paired("o3", "online", OTHER) });
@@ -287,8 +322,9 @@ test("connect: a refused organization comes back on its own home; a failure reje
 test("prefs and requests: Preferences on the asked tab, the popover", async () => {
   const { deps, prefs } = setup({});
   expect(await answerThisMac(deps, { kind: "prefs", tab: "updates" })).toEqual({});
+  expect(await answerThisMac(deps, { kind: "prefs", tab: "servers" })).toEqual({});
   expect(await answerThisMac(deps, { kind: "requests" })).toEqual({});
-  expect(prefs).toEqual(["updates", "requests"]);
+  expect(prefs).toEqual(["updates", "servers", "requests"]);
 });
 
 test("reconnect: the organization's own runner on that server; anywhere else rejects", async () => {

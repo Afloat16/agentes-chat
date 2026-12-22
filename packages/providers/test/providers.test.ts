@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  agentOutputTokens,
   cheapModelOf,
   contextWindowOf,
   costNanoUsd,
+  effortWithin,
   isKnownModel,
   listedModels,
   MODEL_CATALOG,
   MODEL_TIERS,
   maxCostNanoUsd,
   modelForTier,
+  outputCapRefusal,
   outputTokensWithin,
   PROVIDER_IDS,
   PROVIDERS,
@@ -17,6 +20,7 @@ import {
   pricesAt,
   providerCause,
   routerModelOf,
+  setListedModels,
   setOpenRouterModels,
   summedCostNanoUsd,
   usdToNanoUsd,
@@ -50,6 +54,61 @@ describe("pricing", () => {
     expect(MODEL_CATALOG["claude-fable-5-1"]?.tier).toBeUndefined();
   });
 
+  test("Fable 5.2: $8 / $0.20 / $10 / $40 across its whole 1M window, chosen only by people", () => {
+    const perMTok = [usage(1e6, 0), usage(0, 0, 1e6), usage(0, 0, 0, 1e6), usage(0, 1e6)].map(
+      (u) => costNanoUsd("claude-fable-5-2", u) / 1e9,
+    );
+    expect(perMTok).toEqual([8, 0.2, 10, 40]);
+    expect(MODEL_CATALOG["claude-fable-5-2"]).toMatchObject({ provider: "anthropic", serverSideFallback: true });
+    // Like 5.1: no tier, not suggested, and Claude Code's aliases stay on Opus, Sonnet and Haiku.
+    const fable = MODEL_CATALOG["claude-fable-5-2"];
+    expect([fable?.tier, fable?.recommended, fable?.cheap, fable?.router]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("Opus 5.6: Opus 5.5's prices and limits, chosen only by people", () => {
+    const perMTok = [usage(1e6, 0), usage(0, 0, 1e6), usage(0, 0, 0, 1e6), usage(0, 1e6)].map(
+      (u) => costNanoUsd("claude-opus-5-6", u) / 1e9,
+    );
+    expect(perMTok).toEqual([4, 0.2, 5, 20]);
+    const written = { ...usage(0, 0, 0, 1_000_000), cacheWriteLongTokens: 1_000_000 };
+    expect(costNanoUsd("claude-opus-5-6", written)).toBe(usdToNanoUsd(8));
+    const opus = MODEL_CATALOG["claude-opus-5-6"];
+    expect(opus).toMatchObject({
+      provider: "anthropic",
+      contextWindow: 1_000_000,
+      maxOutputTokens: 128_000,
+      serverSideFallback: true,
+    });
+    expect([opus?.tier, opus?.recommended, opus?.cheap, opus?.router]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("Sonnet 5.6: Sonnet 5.5's prices and limits, chosen only by people", () => {
+    const perMTok = [usage(1e6, 0), usage(0, 0, 1e6), usage(0, 0, 0, 1e6), usage(0, 1e6)].map(
+      (u) => costNanoUsd("claude-sonnet-5-6", u) / 1e9,
+    );
+    expect(perMTok).toEqual([2, 0.1, 2.5, 10]);
+    const written = { ...usage(0, 0, 0, 1_000_000), cacheWriteLongTokens: 1_000_000 };
+    expect(costNanoUsd("claude-sonnet-5-6", written)).toBe(usdToNanoUsd(4));
+    const sonnet = MODEL_CATALOG["claude-sonnet-5-6"];
+    expect(sonnet).toMatchObject({ contextWindow: 1_000_000, maxOutputTokens: 128_000, serverSideFallback: true });
+    expect([sonnet?.tier, sonnet?.recommended, sonnet?.cheap, sonnet?.router]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("1-hour cache writes cost twice the input price, and reservations allow for them", () => {
     // Opus 5.5: $4 input, $5 per million for 5-minute writes, $8 for 1-hour ones.
     const written = { ...usage(0, 0, 0, 1_000_000), cacheWriteLongTokens: 800_000 };
@@ -76,6 +135,42 @@ describe("pricing", () => {
     expect(costNanoUsd("gpt-6.1-sol", usage(100_001, 1000, 100_000, 72_000))).toBe(
       100_001 * 4000 + 1000 * 15000 + 100_000 * 200 + 72_000 * 5000,
     );
+  });
+
+  test("GPT-6.2 Sol and Astra: $2 / $0.10 / $2.50 / $10 and $8 / $0.40 / $10 / $40, 2× and 1.5× above 272K", () => {
+    expect(costNanoUsd("gpt-6.2-sol", usage(100_000, 1000, 100_000, 72_000))).toBe(
+      100_000 * 2000 + 1000 * 10000 + 100_000 * 100 + 72_000 * 2500,
+    );
+    expect(costNanoUsd("gpt-6.2-sol", usage(100_001, 1000, 100_000, 72_000))).toBe(
+      100_001 * 4000 + 1000 * 15000 + 100_000 * 200 + 72_000 * 5000,
+    );
+    expect(costNanoUsd("gpt-6.2-astra", usage(100_000, 1000, 100_000, 72_000))).toBe(
+      100_000 * 8000 + 1000 * 40000 + 100_000 * 400 + 72_000 * 10000,
+    );
+    expect(costNanoUsd("gpt-6.2-astra", usage(100_001, 1000, 100_000, 72_000))).toBe(
+      100_001 * 16000 + 1000 * 60000 + 100_000 * 800 + 72_000 * 20000,
+    );
+    // GPT-6.2 Sol takes 6.1 Sol's tier and suggestion; GPT-6.2 Astra, like GPT-6 Astra, none.
+    expect(MODEL_CATALOG["gpt-6.2-sol"]).toMatchObject({ tier: "medium", recommended: true, reasoning: true });
+    expect(MODEL_CATALOG["gpt-6.1-sol"]?.tier).toBeUndefined();
+    expect(MODEL_CATALOG["gpt-6.2-astra"]?.tier).toBeUndefined();
+  });
+
+  test("GPT-6.3 Astra: $8 / $0.40 / $10 / $40, 2× and 1.5× above 272K; no tier, GPT-6.2 Sol stays suggested", () => {
+    expect(costNanoUsd("gpt-6.3-astra", usage(100_000, 1000, 100_000, 72_000))).toBe(
+      100_000 * 8000 + 1000 * 40000 + 100_000 * 400 + 72_000 * 10000,
+    );
+    expect(costNanoUsd("gpt-6.3-astra", usage(100_001, 1000, 100_000, 72_000))).toBe(
+      100_001 * 16000 + 1000 * 60000 + 100_000 * 800 + 72_000 * 20000,
+    );
+    expect(MODEL_CATALOG["gpt-6.3-astra"]).toMatchObject({
+      provider: "openai",
+      label: "GPT-6.3 Astra",
+      reasoning: true,
+    });
+    expect(contextWindowOf("gpt-6.3-astra")).toBe(1_050_000);
+    expect(MODEL_CATALOG["gpt-6.3-astra"]?.tier).toBeUndefined();
+    expect(MODEL_CATALOG["gpt-6.3-astra"]?.recommended).toBeUndefined();
   });
 
   test("GPT-6.1 Terra: $1 / $0.05 / $1.25 / $5, and $2 / $0.10 / $2.50 / $7.50 above 272K prompt tokens", () => {
@@ -121,14 +216,15 @@ describe("pricing", () => {
       );
     expect(recommended).toEqual([
       ["claude-sonnet-5-5"],
-      ["gpt-6.1-sol"],
-      ["gemini-3.8-flash"],
+      ["gpt-6.2-sol"],
+      ["gemini-4-hydrogen"],
       ["deepseek-flash"],
       ["kimi-k3.1-pro"],
       ["glm-5.3"],
       ["MiniMax-M3"],
       // OpenRouter's come from its list.
       [],
+      ["commandcode:zai-org/GLM-5.3"],
     ]);
   });
 
@@ -158,14 +254,20 @@ describe("pricing", () => {
       "glm-5.3-flash",
       "MiniMax-M3.1-Flash",
       null,
+      "commandcode:deepseek/deepseek-v4.1-flash",
       null,
     ]);
     const line = (provider: string) => MODEL_TIERS.map((tier) => modelForTier(provider, tier));
-    expect(line("gemini")).toEqual(["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon"]);
+    expect(line("gemini")).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-argon"]);
     expect(line("deepseek")).toEqual(["deepseek-flash", "deepseek-flash", "deepseek-v4-pro"]);
     expect(line("moonshot")).toEqual(["kimi-k3.1-pro", "kimi-k3.1-pro", "kimi-k3.1-pro"]);
     expect(line("zai")).toEqual(["glm-5.3-flash", "glm-5.3", "glm-5.3"]);
     expect(line("minimax")).toEqual(["MiniMax-M3.1-Flash", "MiniMax-M3", "MiniMax-M3"]);
+    expect(line("commandcode")).toEqual([
+      "commandcode:deepseek/deepseek-v4.1-flash",
+      "commandcode:zai-org/GLM-5.3",
+      "commandcode:claude-sonnet-5-5",
+    ]);
   });
 
   test("routing picks one model per provider, never Kimi's (its cheapest always thinks)", () => {
@@ -178,6 +280,7 @@ describe("pricing", () => {
       "glm-5.3-flash",
       "MiniMax-M3",
       null,
+      "commandcode:claude-haiku-5-5",
       null,
     ]);
     for (const provider of PROVIDER_IDS) {
@@ -200,6 +303,13 @@ describe("pricing", () => {
     expect(perMTok("gemini-4-argon", "2026-12-01T00:00:00Z")).toEqual([4, 20, 0.2, 4]);
     expect(perMTok("gemini-3.8-flash", "2026-12-31T23:59:59Z")).toEqual([0.75, 3.75, 0.075, 0.75]);
     expect(perMTok("gemini-3.8-flash", "2027-01-01T00:00:00Z")).toEqual([1.5, 7.5, 0.15, 1.5]);
+    // Carbon: Argon's prices and day; Neon and Hydrogen: one price, no introduction.
+    expect(perMTok("gemini-4-carbon", "2026-11-30T23:59:59Z")).toEqual([2, 10, 0.1, 2]);
+    expect(perMTok("gemini-4-carbon", "2026-12-01T00:00:00Z")).toEqual([4, 20, 0.2, 4]);
+    expect(perMTok("gemini-4-neon", "2026-11-20T12:00:00Z")).toEqual([3, 15, 0.15, 3]);
+    expect(perMTok("gemini-4-neon", "2027-06-01T00:00:00Z")).toEqual([3, 15, 0.15, 3]);
+    expect(perMTok("gemini-4-hydrogen", "2026-11-17T12:00:00Z")).toEqual([1.5, 7.5, 0.075, 1.5]);
+    expect(perMTok("gemini-4-hydrogen", "2027-06-01T00:00:00Z")).toEqual([1.5, 7.5, 0.075, 1.5]);
     expect(perMTok("gemini-3.5-flash-lite", "2026-10-27T12:00:00Z")).toEqual([0.3, 2.5, 0.03, 0.3]);
     expect(perMTok("gemini-3.5-flash-lite", "2027-06-01T00:00:00Z")).toEqual([0.3, 2.5, 0.03, 0.3]);
     const argon = MODEL_CATALOG["gemini-4-argon"];
@@ -224,6 +334,100 @@ describe("pricing", () => {
     expect(isKnownModel("claude-sonnet-5-5")).toBe(true);
     expect(isKnownModel("claude-haiku-5-5")).toBe(true);
   });
+});
+
+test("effortWithin and agentOutputTokens: a model gets the effort and the output room it takes", () => {
+  expect(effortWithin("max", MODEL_CATALOG["claude-opus-5-5"])).toBe("max");
+  expect(effortWithin("xhigh", MODEL_CATALOG["claude-sonnet-5-5"])).toBe("xhigh");
+  expect(effortWithin("max", MODEL_CATALOG["gpt-6.2-sol"])).toBe("high");
+  expect(effortWithin("xhigh")).toBe("high");
+  expect(effortWithin("medium")).toBe("medium");
+  expect(agentOutputTokens("claude-opus-5-5")).toBe(64_000);
+  expect(agentOutputTokens("claude-opus-5-5", "high")).toBe(64_000);
+  expect(agentOutputTokens("claude-opus-5-5", "max")).toBe(128_000);
+  // No known limit: the same room, within a quarter of the window (the gateway learns the real limit).
+  expect(agentOutputTokens("deepseek-v4-pro", "max")).toBe(64_000);
+  expect(agentOutputTokens("gpt-6.2-sol")).toBe(64_000);
+  expect(agentOutputTokens("not-a-model")).toBe(50_000);
+  // A listed row whose output limit is its whole window: a quarter of it, so the input keeps room.
+  setListedModels({
+    "test/small-window": {
+      provider: "openrouter",
+      label: "Small window",
+      prices: { input: 100, output: 500, cacheRead: 10, cacheWrite: 125 },
+      contextWindow: 65_536,
+      maxOutputTokens: 65_536,
+      serverSideFallback: false,
+    },
+  });
+  expect(agentOutputTokens("test/small-window", "max")).toBe(16_384);
+  setListedModels({});
+});
+
+test("outputCapRefusal: the limit a refusal names, across providers' words; any other refusal is none", () => {
+  const refused = (said: string, status = 400) =>
+    new ProviderError(`provider rejected the request (${status}): ${said}`, false, status, undefined, said);
+  // One number: the model's limit, remembered.
+  expect(
+    outputCapRefusal(
+      refused(
+        "max_tokens is too large: 64000. This model supports at most 16384 completion tokens, whereas you provided 64000.",
+      ),
+      64_000,
+    ),
+  ).toEqual({ retry: 16_384, learn: 16_384 });
+  expect(
+    outputCapRefusal(
+      refused(
+        "max_tokens: 128000 > 64000, which is the maximum allowed number of output tokens for claude-opus-4-20250514",
+      ),
+      128_000,
+    ),
+  ).toEqual({ retry: 64_000, learn: 64_000 });
+  expect(
+    outputCapRefusal(refused("Invalid max_tokens value, the valid range of max_tokens is [1, 8192]"), 64_000),
+  ).toEqual({ retry: 8192, learn: 8192 });
+  expect(
+    outputCapRefusal(
+      refused(
+        "Unable to submit request because it has a maxOutputTokens value of 100000 but the supported range is from 1 (inclusive) to 65537 (exclusive).",
+      ),
+      100_000,
+    ),
+  ).toEqual({ retry: 65_536, learn: 65_536 });
+  expect(
+    outputCapRefusal(
+      refused("`max_tokens` must be less than or equal to `32,768`, the maximum value for `max_tokens`", 422),
+      64_000,
+    ),
+  ).toEqual({ retry: 32_768, learn: 32_768 });
+  // A window and the prompt in it: the room left now, at least a quarter of the window remembered.
+  expect(
+    outputCapRefusal(
+      refused(
+        "This model's maximum context length is 32768 tokens. However, you requested 70000 tokens (6000 in the messages, 64000 in the completion). Please reduce the length of the messages or completion.",
+      ),
+      64_000,
+    ),
+  ).toEqual({ retry: 26_768, learn: 26_768 });
+  expect(
+    outputCapRefusal(
+      refused(
+        "Input validation error: `inputs` tokens + `max_new_tokens` must be <= 32769. Given: 30000 `inputs` tokens and 64000 `max_new_tokens`",
+      ),
+      64_000,
+    ),
+  ).toEqual({ retry: 2769, learn: 8192 });
+  // About the cap but no number below it: half, never remembered.
+  expect(
+    outputCapRefusal(refused("input length and `max_tokens` exceed context limit: 190000 + 64000 > 200000"), 64_000),
+  ).toEqual({ retry: 32_000, learn: null });
+  // Anything else is no output-cap refusal: another words, another status, or a stream that had begun.
+  expect(outputCapRefusal(refused("messages: at least one message is required"), 64_000)).toBeNull();
+  expect(outputCapRefusal(new ProviderError("rate limited by provider", true, 429), 64_000)).toBeNull();
+  const midStream = refused("max_tokens is too large: 64000. at most 16384");
+  midStream.partial = { inputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 5, outputChars: 20 };
+  expect(outputCapRefusal(midStream, 64_000)).toBeNull();
 });
 
 describe("models listed at run time (OpenRouter's)", () => {

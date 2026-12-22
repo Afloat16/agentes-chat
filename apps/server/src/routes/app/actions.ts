@@ -1,4 +1,5 @@
 import {
+  type ActionDeps,
   agentWorkForViewer,
   askWorkspaceAction,
   decideWorkspaceAction,
@@ -8,7 +9,17 @@ import {
   undoMessageActions,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
-import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
+import {
+  type AppDeps,
+  actionServices,
+  body,
+  createAppRouter,
+  errors,
+  json,
+  OrgParams,
+  requireSession,
+  security,
+} from "./context";
 import { AgentAction } from "./schemas";
 
 const tags = ["Chat"];
@@ -21,7 +32,20 @@ const ForYouItem = z
       at: z.string(),
       file: z.object({
         id: z.uuid(),
-        kind: z.enum(["document", "table", "diff", "html", "diagram", "file", "block", "poll", "choices"]),
+        kind: z.enum([
+          "document",
+          "table",
+          "diff",
+          "html",
+          "diagram",
+          "file",
+          "block",
+          "poll",
+          "choices",
+          "spreadsheet",
+          "slides",
+          "canvas",
+        ]),
         title: z.string(),
         channelId: z.string().nullable(),
         threadId: z.string().nullable(),
@@ -60,6 +84,10 @@ const WorkspaceActionCard = z
         .boolean()
         .optional()
         .openapi({ description: "It changes whoever applies it (their status…): only the person it was for may." }),
+      stale: z.boolean().optional().openapi({
+        description:
+          "Dismissed because what it changes already was that way when someone applied it: nothing was done.",
+      }),
     }),
     state: z.enum(["pending", "applied", "dismissed"]),
     decidedByUserId: z.string().nullable(),
@@ -80,7 +108,7 @@ export function actionRoutes(deps: AppDeps) {
   const { db } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const undoDeps = { db, pubsub: deps.adapters.pubsub };
+  const undoDeps = { db, pubsub: deps.adapters.pubsub, services: actionServices(deps) };
   const ActionParams = OrgParams.extend({ actionId: z.uuid() });
 
   app.openapi(
@@ -143,13 +171,7 @@ export function actionRoutes(deps: AppDeps) {
 
   const CardParams = OrgParams.extend({ messageId: z.uuid() });
   // What the screens' own routes pass: a channel deleted from a card stops its missions and mail triggers too.
-  const cardDeps = {
-    db,
-    pubsub: deps.adapters.pubsub,
-    server: { publicUrl: deps.config.PUBLIC_URL, secret: deps.config.AGENTES_SECRET },
-    hub: deps.extras?.sandbox?.machines?.hub ?? null,
-    mail: deps.adapters.mail,
-  };
+  const cardDeps = actionCardDeps(deps);
 
   app.openapi(
     createRoute({
@@ -188,20 +210,37 @@ export function actionRoutes(deps: AppDeps) {
       description:
         "`apply` makes the change as you, with the permissions its screen checks, and puts its receipt (with Undo) on " +
         "the card; `dismiss` is for the person it was for or anyone who may; `ask` sends it to whoever may (the person " +
-        "it was for, when they can't). 409 `action_card.decided` once decided.",
+        "it was for, when they can't). 409 `action_card.decided` once decided. A card that must be read before it is " +
+        "applied (an invitation's addresses and roles, an API key's removal) takes `apply` only with `knows`: 409 " +
+        "`action_card.update_app` without it.",
       request: {
         params: CardParams.extend({ decision: z.enum(["apply", "dismiss", "ask"]) }),
-        body: body(z.object({})),
+        body: body(
+          z.object({
+            knows: z
+              .string()
+              .max(64)
+              .optional()
+              .openapi({
+                description:
+                  "With `apply`: the card's catalog action, sent by an app that shows what that action does in its " +
+                  "own words. An app that would show only a plain sentence sends nothing.",
+              }),
+          }),
+        ),
       },
       responses: { 200: json(z.object({ card: WorkspaceActionCard })), ...errors },
     }),
     async (c) => {
       const { orgId, messageId, decision } = c.req.valid("param");
+      const { knows } = c.req.valid("json");
       const userId = c.get("user").id;
       const card =
         decision === "ask"
           ? await askWorkspaceAction(cardDeps, userId, orgId, messageId)
-          : await decideWorkspaceAction(cardDeps, userId, orgId, messageId, decision);
+          : await decideWorkspaceAction(cardDeps, userId, orgId, messageId, decision, knows);
+      // What an applied card queued (an invitation's email) goes out now, not at the workers' next look.
+      if (decision === "apply") deps.wakeWorkers?.();
       return c.json({ card }, 200);
     },
   );
@@ -239,3 +278,13 @@ export function actionRoutes(deps: AppDeps) {
 
   return app;
 }
+
+/** What deciding an action card needs from the server: its route's and the MCP tools' (`approvals`). */
+export const actionCardDeps = (deps: AppDeps): ActionDeps => ({
+  db: deps.db,
+  pubsub: deps.adapters.pubsub,
+  server: { publicUrl: deps.config.PUBLIC_URL, secret: deps.config.AGENTES_SECRET },
+  hub: deps.extras?.sandbox?.machines?.hub ?? null,
+  mail: deps.adapters.mail,
+  services: actionServices(deps),
+});

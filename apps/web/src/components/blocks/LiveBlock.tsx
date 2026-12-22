@@ -1,4 +1,11 @@
-import { type BlockChange, useArtifact, useBlockReply, useKeepBlock, useSharedBlock } from "@agenteschat/client";
+import {
+  type BlockChange,
+  newClientId,
+  useArtifact,
+  useBlockReply,
+  useKeepBlock,
+  useSharedBlock,
+} from "@agenteschat/client";
 import {
   type BlockEvent,
   type BlockHost,
@@ -6,16 +13,19 @@ import {
   blockPage,
   DRAFT_SETTLE_MS,
 } from "@agenteschat/client/lib/blocks";
+import { formatTime } from "@agenteschat/client/lib/format";
 import { PAGE_SANDBOX } from "@agenteschat/client/lib/isolated-page";
-import { Button, Menu, MenuItem, Spinner } from "@agenteschat/ui";
+import { BoundedMap, Button, MenuItem, MoreMenu, Spinner } from "@agenteschat/ui";
 import { chartRamp } from "@agenteschat/ui/sky/chart";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useArtifactViewer } from "@/components/artifacts/ArtifactViewer";
 import { usePageUrl } from "@/components/artifacts/HtmlFrame";
+import { useArtifactViewer } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
+import { QUOTE_FILE } from "@/components/QuoteSelection";
 import { CardSky, colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useReveal } from "@/hooks/useReveal";
 import { useDarkTheme } from "@/lib/grow";
 import { useToast } from "@/lib/toast";
 import { SpecBlock } from "./SpecBlock";
@@ -32,7 +42,7 @@ type Kept = { height?: number; open?: boolean; sent?: { text: string; at: string
  * What stays when a frame goes away (scrolled out, opened big). Its state is everyone's and lives on the server
  * (`useSharedBlock`); this is only how tall it was, whether it was shown whole and what this person sent from it.
  */
-const kept = new Map<string, Kept>();
+const kept = new BoundedMap<string, Kept>(500);
 const keptOf = (key: string): Kept => {
   const found = kept.get(key);
   if (found) return found;
@@ -201,7 +211,7 @@ export function LiveBlock({
   agentId: string;
   big?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const agent = dir.anyAgent(agentId);
@@ -212,13 +222,16 @@ export function LiveBlock({
   const [sent, setSent] = useState(keptOf(blockKey).sent ?? null);
   const [height, setHeight] = useState(keptOf(blockKey).height ?? 0);
   const [open, setOpen] = useState(keptOf(blockKey).open ?? false);
+  const shown = useRef<HTMLDivElement>(null);
+  const reveal = useReveal(shown, open);
   const [run, setRun] = useState(big || (keptOf(blockKey).run ?? false));
   const changedAt = useRef(0);
-  // Taller than the card: cut with a fade, "Show all" under it.
+  // Taller than the card: cut with a fade, "Ver mais" under it, which opens it whole for good.
   const tall = !big && height > INLINE_HEIGHT;
-  const toggleOpen = () => {
-    keptOf(blockKey).open = !open;
-    setOpen(!open);
+  const openWhole = () => {
+    reveal();
+    keptOf(blockKey).open = true;
+    setOpen(true);
   };
   const reply = useBlockReply(org.id, id);
   const shared = useSharedBlock(org.id, id, version);
@@ -226,7 +239,7 @@ export function LiveBlock({
 
   const say = (text: string, then?: () => void) =>
     reply.mutate(
-      { text, clientId: crypto.randomUUID() },
+      { text, clientId: newClientId() },
       { onSuccess: then, onError: () => toast.show(t("blocks.sendFailed"), "error") },
     );
 
@@ -291,6 +304,7 @@ export function LiveBlock({
   return (
     <div ref={ref}>
       <div
+        ref={shown}
         className="live-block__view"
         data-cut={(tall && !open) || undefined}
         style={big ? undefined : { height: tall && open ? height : INLINE_HEIGHT }}
@@ -311,16 +325,10 @@ export function LiveBlock({
           <div className="live-block__room" style={{ height: big ? (keptOf(blockKey).height ?? 120) : "100%" }} />
         )}
       </div>
-      {tall && (
+      {tall && !open && (
         <div className="live-block__more">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={open ? "chevronUp" : "chevronDown"}
-            aria-expanded={open}
-            onClick={toggleOpen}
-          >
-            {open ? t("blocks.showLess") : t("blocks.showAll")}
+          <Button variant="ghost" size="sm" icon="chevronDown" onClick={openWhole}>
+            {t("channel.long.more")}
           </Button>
         </div>
       )}
@@ -328,7 +336,7 @@ export function LiveBlock({
         <div className="live-block__foot">
           <span className="live-block__sent">
             <span className="live-block__mark" aria-hidden="true" />
-            {t("blocks.sentAt", { time: new Date(sent.at).toLocaleTimeString([], { timeStyle: "short" }) })}
+            {t("blocks.sentAt", { time: formatTime(i18n.language, sent.at) })}
           </span>
         </div>
       ) : draft ? (
@@ -363,7 +371,7 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
   const a = query.data;
   if (a?.content.kind !== "block") {
     return (
-      <div className="live-block live-block--loading" aria-busy="true">
+      <div className="live-block ac-msgcard live-block--loading" aria-busy="true">
         <Spinner />
         <span>{t("blocks.building")}</span>
       </div>
@@ -372,7 +380,7 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
   const agentId = a.createdBy.id;
   const subtitle = a.inDrive ? t("blocks.inDrive") : a.content.subtitle;
   return (
-    <section className="live-block" aria-label={a.title}>
+    <section className="live-block ac-msgcard" aria-label={a.title} {...{ [QUOTE_FILE]: a.id }}>
       <CardSky color={colorOf(dir.anyAgent(agentId))} />
       <header className="live-block__head ac-actline">
         <span className="live-block__titles">
@@ -389,11 +397,7 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
             title={t("blocks.openBig")}
             onClick={() => viewer.open(a.id)}
           />
-          <Menu
-            align="end"
-            label={t("blocks.more")}
-            trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={t("blocks.more")} />}
-          >
+          <MoreMenu label={t("blocks.more")}>
             <MenuItem
               icon="drive"
               disabled={a.inDrive || keep.isPending}
@@ -401,7 +405,7 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
             >
               {a.inDrive ? t("blocks.inDrive") : t("blocks.keep")}
             </MenuItem>
-          </Menu>
+          </MoreMenu>
         </span>
       </header>
       {a.content.spec ? (

@@ -1,6 +1,8 @@
-import type { Message, ThreadInfo, ThreadStartMeta } from "../api/types";
+import type { ApiClient } from "../api/client";
+import type { ActiveRun, Message, ThreadInfo, ThreadStartMeta } from "../api/types";
+import type { CodingTask } from "../code/coding";
 import { clockHour } from "./format";
-import { plainLine } from "./markdown";
+import { namedMentions, plainLine } from "./markdown";
 
 /**
  * Threads in the web (ADR 0029): the range suggested by "Criar thread a partir daqui", the
@@ -86,9 +88,17 @@ export function timeSpan(locale: string, fromIso: string, toIso: string): string
   return `${full.format(from)} – ${full.format(to)}`;
 }
 
-/** The name a thread shows: its title, else its root's text. */
-/** A thread's name: its title, else its first message in plain words. */
-export const threadTitle = (t: Pick<ThreadInfo, "title" | "rootText">) => t.title?.trim() || plainLine(t.rootText);
+/**
+ * A thread's name: its title, else its first message in plain words. With `nameOf`, its mentions by the names they
+ * stand for, as the message shows them ("@Ada", not "@ada").
+ */
+export const threadTitle = (
+  t: Pick<ThreadInfo, "title" | "rootText">,
+  nameOf?: (handle: string) => string | null | undefined,
+) => {
+  const title = t.title?.trim() || plainLine(t.rootText);
+  return nameOf ? namedMentions(title, nameOf) : title;
+};
 
 // ── "Ajustar trecho": the selection on the channel ───────────────────────────
 
@@ -219,24 +229,6 @@ export function selectionOf(list: Message[], ctx: ThreadInfo["context"]): RangeS
 // ── What the channel shows ─────────────────────────────────────────────────
 
 /**
- * Messages of this channel that are the context of a thread (still in the
- * channel): they get the quiet mark in the gutter. `list` is the channel's
- * top-level timeline, oldest first.
- */
-export function contextMarks(threads: ThreadInfo[], list: Message[], channelId: string): Set<string> {
-  const marks = new Set<string>();
-  const top = rangeCandidates(list);
-  for (const t of threads) {
-    const ctx = t.context;
-    if (!ctx || ctx.moved || ctx.channelId !== channelId || t.state === "archived") continue;
-    const sel = selectionOf(top, ctx);
-    if (!sel) continue;
-    for (const m of selectionInfo(top, sel).included) marks.add(m.id);
-  }
-  return marks;
-}
-
-/**
  * What the channel hides because of threads: the replies of closed and
  * archived threads (a closed one is one line; an archived one isn't shown),
  * archived roots, and the replies of threads made from a range (those live in
@@ -249,6 +241,12 @@ export function hiddenByThreads(threads: ThreadInfo[], list: Message[]) {
   return (m: Message) =>
     archived.has(m.id) || Boolean(m.threadId && (collapsed.has(m.threadId) || fromRange.has(m.threadId)));
 }
+
+/**
+ * Closed by itself when the run that answered there ended with nothing waiting (ADR 0261 addendum of 2026-12-02), not
+ * by a person: its first message stays in the channel with the closed line under it, and any reply reopens it.
+ */
+export const closedByItself = (t: Pick<ThreadInfo, "state" | "closedBy">) => t.state === "closed" && !t.closedBy;
 
 /** The chip a thread shows: what it waits on or how it is, never a colored dot. */
 export type ThreadStatus = "needsYou" | "working" | "open" | "closed" | "archived";
@@ -267,3 +265,86 @@ export function threadStatus(t: Pick<ThreadInfo, "state" | "working" | "needsYou
  */
 export const threadMessageCount = (t: Pick<ThreadInfo, "replyCount" | "context">) =>
   !t.context ? t.replyCount + 1 : t.context.moved ? t.replyCount : t.context.count + t.replyCount;
+
+/**
+ * Where a thread opens: a channel's or a DM's in its conversation, at its root, with the thread in the panel beside
+ * it; a mission's (its plan on top), a task's and a file's on a screen of their own.
+ */
+export const opensInConversation = (t: Pick<ThreadInfo, "channelKind" | "mission">) =>
+  (t.channelKind === "channel" || t.channelKind === "dm") && !t.mission;
+
+/**
+ * The message a thread's conversation opens at, beside the thread: its root, or the first message of its range while
+ * the range is still there; none for an archived one, which the conversation no longer shows.
+ */
+export function threadAnchor(t: Pick<ThreadInfo, "id" | "channelId" | "state" | "context">): string | null {
+  if (t.state === "archived") return null;
+  const ctx = t.context;
+  return ctx && !ctx.moved && ctx.channelId === t.channelId ? ctx.firstMessageId : t.id;
+}
+
+/**
+ * Work still on in a thread: a run at it, or one waiting on an approval, an answer, its computer or a place in line.
+ * The same runs the task manager lists, so closing or archiving asks about all of them: a thread never closes while
+ * its task stays on there unless the person chose that.
+ */
+export const hasThreadWork = (t: Pick<ThreadInfo, "working" | "wait">) => t.working || Boolean(t.wait);
+
+/**
+ * The active-run list carries the root even for a channel reply (ADR 0214). Only an ask at the root can
+ * answer in the channel. An ask inside an existing thread stays there regardless of the channel setting.
+ */
+export const activeRunThreadId = (run: ActiveRun) =>
+  run.replyInThread === false && run.threadId === run.triggerMessageId ? null : run.threadId;
+
+const finished = (state: CodingTask["state"] | undefined) =>
+  state === "completed" || state === "failed" || state === "stopped";
+
+/** Only for an explicit stop. A coding session can outlive its agent run. Close or archive only after both ended. */
+export async function stopThreadWork(
+  api: {
+    agents: Pick<ApiClient["agents"], "activeRuns" | "cancelRun">;
+    code: Pick<ApiClient["code"], "conversationTasks" | "act">;
+  },
+  orgId: string,
+  threads: Pick<ThreadInfo, "id" | "channelId" | "working" | "wait">[],
+): Promise<boolean> {
+  const channels = new Map<string, Set<string>>();
+  for (const thread of threads.filter(hasThreadWork)) {
+    const selected = channels.get(thread.channelId) ?? new Set<string>();
+    selected.add(thread.id);
+    channels.set(thread.channelId, selected);
+  }
+  const runs = new Set<string>();
+  const tasks = new Map<string, string>();
+  try {
+    for (const [channelId, selected] of channels) {
+      const [active, coding] = await Promise.all([
+        api.agents.activeRuns(orgId, channelId),
+        api.code.conversationTasks(orgId, channelId),
+      ]);
+      if (!active) return false;
+      for (const run of active) {
+        const root = activeRunThreadId(run);
+        if (run.channelId === channelId && root && selected.has(root)) runs.add(run.runId);
+      }
+      for (const task of coding) {
+        if (!task.threadId || !selected.has(task.threadId) || finished(task.state)) continue;
+        // No remote handle yet, or an older server that cannot confirm its state.
+        if (!task.state || task.state === "starting") return false;
+        tasks.set(task.id, task.threadId);
+      }
+    }
+    const stops = await Promise.allSettled([
+      ...Array.from(runs, (id) => api.agents.cancelRun(orgId, id)),
+      ...Array.from(tasks, async ([id, threadId]) => {
+        const result = await api.code.act(orgId, id, { action: "stop" });
+        // An interrupt can be pending or race the final answer.
+        return result.id === id && result.threadId === threadId && finished(result.state);
+      }),
+    ]);
+    return stops.every((stop) => stop.status === "fulfilled" && stop.value !== false);
+  } catch {
+    return false;
+  }
+}

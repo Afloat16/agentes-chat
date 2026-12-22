@@ -1,30 +1,40 @@
-import type { PubSub } from "@agenteschat/adapters";
-import { type Database, ensureMessagePartitions, schema } from "@agenteschat/db";
+import type { ErrorReporter, PubSub, PushSender } from "@agenteschat/adapters";
+import { type Database, ensureMessagePartitions } from "@agenteschat/db";
 import {
   type ArtifactDeps,
   type BrowserLive,
+  CALL_SWEEP_JOB,
+  type CallsEngine,
+  type ConnectorDeps,
   type ContextDeps,
+  claimStuckPhoneSetups,
+  claimSweep,
   clearOldOutboxPayloads,
   createOutboxPump,
   type DesktopControl,
   enqueue,
   enqueueAccountContacts,
   enqueueAutonomyReport,
+  enqueueConsolidations,
+  enqueueFirstDeliveryChecks,
   enqueueIdleReflections,
   enqueueOverdueAccountDeletions,
   enqueueOverdueDeletions,
+  enqueueRightHandChecks,
   enqueueSkillUpdates,
-  enqueueTeamWeeks,
   enqueueVaultSyncs,
+  enqueueWaitingResets,
   enqueueWaitlistContacts,
   expireAgentProposalAsks,
   expireApprovals,
   expireBrowserHandoffs,
   expireConsultations,
+  expireFolderRequests,
   expireQuestions,
   expireSecretRequests,
   type FeedbackFileDeps,
   fireDueRoutines,
+  type GitHubPollDeps,
   isHandback,
   type JobHandlers,
   LANE_SLOW_FOR_MS,
@@ -33,32 +43,55 @@ import {
   type LaneLimits,
   LOOP_LATE_MS,
   listenForRunCancels,
+  type MachineCaller,
   type MailDeps,
   type OutboxJob,
+  onceOnDatabase,
+  type PluginDeps,
+  pollGitHub,
   pollMailWatches,
+  pollTelegramBots,
   postAutonomyDigests,
+  pruneAgentPictures,
+  pruneConfidential,
   pruneDeletionCodes,
+  pruneDoneJobs,
+  pruneEmailChanges,
   pruneJoinRequests,
   pruneMessageClientIds,
   pruneOperatorEvents,
   pruneRoutineHookCalls,
+  pruneSurfaceRows,
   purgeApps,
   purgeDeletedArtifacts,
   purgeDeletedWikiPages,
+  purgeTelegramUpdates,
   queueApprovalDigests,
+  queueSurfaceNudges,
   reapRoutineRuns,
+  recheckStuckPlans,
   reconcileComposioAccounts,
   reconcileComposioConnectors,
   reconcileWorks,
   recoverStaleRuns,
+  refreshNativeTokens,
   refreshPlanModels,
   releaseJobs,
+  runDueWikiGitSyncs,
+  type SiteIcons,
+  sweepBrowserDevices,
   sweepEndedInboxes,
   sweepExpiredVoice,
   sweepFeedbackFiles,
+  sweepLiveActivityChannels,
+  sweepPlugins,
+  sweepSupportRequests,
   sweepWidgetDrafts,
   type VoiceDeps,
+  type WikiGitSyncDeps,
+  wakeParkedWithRoom,
   wakeSnoozedNotifications,
+  workerLive,
 } from "@agenteschat/engine";
 import { isExpectedError } from "./http/errors";
 import type { Logger } from "./logger";
@@ -93,7 +126,9 @@ const idOf = (value: unknown) => (typeof value === "string" ? value : undefined)
  */
 export function logJobFailure(log: Logger, job: OutboxJob, error: unknown, outcome: "retry" | "failed") {
   const transient = (error as { retryable?: unknown } | null)?.retryable === true && outcome === "retry";
-  const quiet = isHandback(error) || isExpectedError(error) || transient;
+  // `reported`: its handler already sent it to the error reports, grouped by what failed (`runCaptchaJobOrGiveUp`).
+  const reported = (error as { reported?: unknown } | null)?.reported === true;
+  const quiet = isHandback(error) || isExpectedError(error) || transient || reported;
   (quiet ? log.warn : log.error)("outbox job failed", {
     kind: job.kind,
     jobId: job.id,
@@ -119,29 +154,112 @@ export interface WorkerDeps {
   feedbackFiles?: FeedbackFileDeps;
   /** Voice recordings (deleting them past their retention, ADR 0100). */
   voice?: VoiceDeps;
+  /** Calls with agents (ADR 0298): their idle end's sweep is queued every minute. */
+  calls?: CallsEngine;
+  /** Websites' icons (ADR 0278 §9), looked at again once a day, spread over it. */
+  siteIcons?: SiteIcons;
   /** Approval reminder emails. */
   approvalDigest?: { publicUrl: string; afterHours: number };
   /** People's mailboxes (ADR 0038): IMAP polling for routines, and Composio account checks. */
   mail?: { deps: MailDeps; pollSeconds: number };
+  /** Connectors of our own (ADR 0170): Telegram bots without a webhook are polled. */
+  connectors?: ConnectorDeps;
+  /** Connected Git repositories for wiki Markdown sync. */
+  wikiGitSync?: WikiGitSyncDeps;
+  /** The server's GitHub App: polled when GitHub's webhook doesn't reach the server (ADR 0156 addendum of 2026-12-02). */
+  github?: GitHubPollDeps;
   /** The agent browser's live view (ADR 0040): expired handoffs are told to its viewers. */
   browserLive?: BrowserLive;
+  /** Connected computers: plans stuck at their limit are read again there (`recheckStuckPlans`). */
+  machines?: Pick<MachineCaller, "call" | "status">;
+  /** Plugins on agents' computers (ADR 0280): installs left mid-way, invitations, and ready ones looked at again. */
+  plugins?: PluginDeps;
   /** Agents' desktops (ADR 0058): the ones with an open handoff stay up. */
   desktops?: Pick<DesktopControl, "keepAlive">;
   /** The daily stall-and-noise report (`OPS_REPORT_EMAIL`); absent: none. */
   opsReport?: { to: string[]; publicUrl: string };
   /**
    * Job slots (`OUTBOX_MAX_IN_FLIGHT`, `OUTBOX_QUICK_SLOTS`), how far they grow (`laneLimits`) and the kinds left to
-   * the app (a worker process: `APP_JOB_KINDS`); absent: the pump's own.
+   * the app (a worker process: `APP_JOB_KINDS`), and the ramp after a restart; absent: the pump's own.
    */
-  outbox?: { maxInFlight: number; quickSlots: number; limits?: LaneLimits; memoryBytes?: number; skipKinds?: string[] };
+  outbox?: {
+    maxInFlight: number;
+    quickSlots: number;
+    limits?: LaneLimits;
+    memoryBytes?: number;
+    skipKinds?: string[];
+    startupRamp?: { perSecond: number; forMs: number };
+    maxPerWorkspace?: number;
+  };
+  /** Error reports (ADR 0104): phones whose setup stays stuck on one step go there, one each. */
+  errors?: ErrorReporter;
+  /**
+   * Live Activities' broadcast channels (ADR 0210 addendum of 2026-12-01), closed when their time comes: this server's
+   * own through `push`, the ones its push relay opened for installations through `relay`.
+   */
+  liveActivityChannels?: { push?: PushSender | null; relay?: PushSender | null };
   /** The database is the built-in one (one process): the alarms advise what fits it. */
   builtInDatabase?: boolean;
+  /**
+   * `SERVER_ROLE`. A worker does the database's daily sweeps and boot work; an app process does them only while no
+   * worker runs on the database (a single process, as self-hosting has it).
+   */
+  role?: "all" | "worker";
+  /** Work each start has to do for the database (`BootTask`), done `BOOT_WORK_DELAY_MS` after it (the built-in one: at once). */
+  bootTasks?: BootTask[];
   log: Logger;
   workerId?: string;
 }
 
+/** Work a start does for the database, in the process that does its sweeps, once that process has been up a while. */
+export interface BootTask {
+  name: string;
+  /**
+   * A one-off left from an upgrade: recorded once done (`onceOnDatabase`), so it runs once per database, and again only
+   * after a start where it threw or resolved `false`. Without it, the task runs after every start.
+   */
+  once?: boolean;
+  run: () => Promise<unknown>;
+}
+
+/** How long after a start a process does the database's sweeps and boot work: out of a deploy's reconnects. */
+export const BOOT_WORK_DELAY_MS = 10 * 60_000;
+/** How often a process that sweeps looks whether a daily sweep's turn came. */
+const SWEEP_LOOK_MS = 3600_000;
+/** The gap a daily sweep's turn waits for: looked at hourly, each runs every 23 to 24 hours, so no day goes without. */
+const DAILY_SWEEP_GAP_MS = 23 * 3600_000;
+
+/** A worker does the database's sweeps and boot work; an app process does them only while no worker runs on it. */
+export async function sweepsHere(db: Database, role: WorkerDeps["role"] = "all") {
+  return role === "worker" || !(await workerLive(db));
+}
+
+/**
+ * The boot work, in a process that sweeps: each one-off once per database (`onceOnDatabase`), the rest at every start,
+ * one after another. One that fails is logged and goes again at the next start; the others still run.
+ */
+export async function runBootTasks(
+  deps: Pick<WorkerDeps, "db" | "role" | "log">,
+  tasks: BootTask[],
+  stopped: () => boolean = () => false,
+) {
+  if (!(await sweepsHere(deps.db, deps.role))) return;
+  for (const task of tasks) {
+    if (stopped()) return;
+    try {
+      if (task.once) await onceOnDatabase(deps.db, task.name, task.run);
+      else await task.run();
+    } catch (error) {
+      deps.log.warn("boot work failed, tried again at the next start", { task: task.name, error: String(error) });
+    }
+  }
+}
+
 /** Pub/sub topic that wakes every instance's outbox worker (cross-replica, over LISTEN/NOTIFY). */
 export const WAKE_TOPIC = "system:outbox-wake";
+
+/** Sites looked at at once by the daily look, which leaves room for the ones someone just named. */
+const SITE_ICON_SWEEP_RUNNING = 4;
 
 /** How often each background job runs. */
 export const WORKER_INTERVALS_MS = {
@@ -150,13 +268,17 @@ export const WORKER_INTERVALS_MS = {
   outboxTune: 30_000,
   /** The beat that counts how often the process's timers fire late (`OutboxPump.tune`'s `lateBeats`). */
   loopBeat: 100,
-  partitions: 24 * 3600_000,
   approvals: 60_000,
   approvalDigest: 15 * 60_000,
   reflections: 10 * 60_000,
-  consolidation: 24 * 3600_000,
+  /** Each workspace's next daily consolidation, queued ahead at its own time of day (`enqueueConsolidations`). */
+  consolidation: 3600_000,
   /** Often enough that the routines of one minute fire as the ramp their offsets make (`fireDueRoutines`). */
   routines: 5_000,
+  /** Websites' icons whose daily look is due: a few hundred at a time on a big server. */
+  siteIcons: 5 * 60_000,
+  /** Websites' icons past their row cap: hourly, so someone naming sites by the thousand can't grow the table for long. */
+  siteIconsPrune: 3600_000,
   /** Snoozed notifications whose time came back to the inbox. */
   notifications: 30_000,
   /** Runs whose worker died (deploy, crash): also once at boot. */
@@ -169,9 +291,23 @@ export const WORKER_INTERVALS_MS = {
   feedbackFiles: 6 * 3600_000,
   /** Wiki pages in the trash past 30 days are removed with their history. */
   wikiPurge: 6 * 3600_000,
-  voiceExpiry: 24 * 3600_000,
+  /** Connected Git repositories checked against their configured wiki sync cadence. */
+  wikiGitSync: 60_000,
+  /** Pictures of agents' browsers that no longer show (ADR 0040 §22). */
+  agentPictures: 3600_000,
+  browserDevices: 60_000,
   /** How often watched IMAP folders are looked at (each is checked every `MAIL_POLL_SECONDS`). */
   mailPoll: 30_000,
+  /** Telegram bots on a server the internet doesn't reach: `getUpdates` (ADR 0170 §5). */
+  telegramPoll: 30_000,
+  /** GitHub on a server its webhook doesn't reach (ADR 0156 addendum of 2026-12-02). */
+  githubPoll: 60_000,
+  /** Long-lived tokens of our own connectors renewed before they end (Threads). */
+  connectorTokens: 12 * 3600_000,
+  /** What Telegram bots heard past 30 days. */
+  telegramPurge: 6 * 3600_000,
+  /** Plugins (ADR 0280): each install's own cadence is in `sweepPlugins`. */
+  plugins: 60_000,
   /** Composio accounts' state: mailboxes (expired → "Reconnect") and connectors marked to reconnect (working again → active). */
   mailReconcile: 15 * 60_000,
   /** Workspaces past their deletion's date that nothing keeps any more (a hold lifted, a job lost): also at boot. */
@@ -180,6 +316,12 @@ export const WORKER_INTERVALS_MS = {
   opsReport: 3600_000,
   /** AI apps' expired requests, tokens and unused registrations (ADR 0119). */
   apps: 3600_000,
+  /** People due a nudge on the outside chat surface (ADR 0234): their delay is in whole hours. */
+  surfaceNudges: 15 * 60_000,
+  /** Live Activities' broadcast channels whose time came are closed at Apple (ADR 0210 addendum of 2026-12-01). */
+  liveActivityChannels: 5 * 60_000,
+  /** Live calls looked at for their idle end (ADR 0298): a minute is the precision of its five. */
+  calls: 60_000,
   /** Alerts the autonomy brakes held as noise, posted as one digest per agent and conversation (ADR 0131 §5). */
   autonomyDigest: 10 * 60_000,
   /** Widget tests nobody confirmed within a day go, with their routines (ADR 0135 §16). */
@@ -188,10 +330,25 @@ export const WORKER_INTERVALS_MS = {
   skillUpdates: 3600_000,
   /** Vault connections last read over 10 minutes ago, queued once per 10-minute window (ADR 0144). */
   vaultSyncs: 5 * 60_000,
-  /** Lodi's weekly card of admins whose slot just passed (ADR 0137 §9; one per person and week: its dedupe key). */
-  teamWeek: 10 * 60_000,
+  /**
+   * What the right hand does by itself: the day's and the week's cards of whoever's slot just passed (ADR 0137 §9; one
+   * per person and day or week: its dedupe key), then each of its lanes' sweeps.
+   */
+  rightHand: 10 * 60_000,
   /** The coding plans' public lists of models, each replica for itself: also at boot. */
   planModels: 3600_000,
+  /**
+   * Plans stuck at their limit, read again on their computers (each at most every 5 or 10 minutes); conversations parked
+   * on one sign-in's limit while their agent has room on another go on there (`wakeParkedWithRoom`).
+   */
+  planRechecks: 60_000,
+  /** Phones whose setup sat on one step for 10 minutes, each reported once (`claimStuckPhoneSetups`). */
+  phoneSetups: 60_000,
+  /**
+   * First deliveries still waiting for their plan, AI or computer (ADR 0264 addendum): each workspace's look is queued at
+   * most once per its window (`firstDeliveryWindowMs`), 15 s while a delivery is new.
+   */
+  firstDeliveries: 15_000,
 };
 
 /**
@@ -206,9 +363,12 @@ export function startWorkers(deps: WorkerDeps) {
   const timers: Timer[] = [];
   const ticks = new Map<string, () => Promise<void>>();
   let stopped = false;
+  // The built-in database's one process has no deploy's reconnects to stay out of, and may not stay up 10 minutes (the
+  // desktop app): its sweeps and boot work start at once.
+  const bootDelay = deps.builtInDatabase ? 0 : BOOT_WORK_DELAY_MS;
 
-  /** Runs `job` every `ms`, never overlapping with itself, logging failures. */
-  const every = (name: string, ms: number, job: () => Promise<void>) => {
+  /** Runs `job` every `ms`, never overlapping with itself, logging failures: first at once, or after `firstAfterMs`. */
+  const every = (name: string, ms: number, job: () => Promise<void>, firstAfterMs = 0) => {
     let running = false;
     let again = false;
     const tick = async () => {
@@ -232,8 +392,23 @@ export function startWorkers(deps: WorkerDeps) {
     };
     ticks.set(name, tick);
     timers.push(setInterval(tick, ms));
-    void tick();
+    if (firstAfterMs > 0) timers.push(setTimeout(tick, firstAfterMs));
+    else void tick();
   };
+
+  /**
+   * A daily sweep of the database: looked at hourly from `bootDelay` after the start, by the process that sweeps, and
+   * run by whichever takes its turn (`claimSweep`): once a day, however many processes and restarts.
+   */
+  const daily = (name: string, job: () => Promise<void>) =>
+    every(
+      name,
+      SWEEP_LOOK_MS,
+      async () => {
+        if ((await sweepsHere(db, deps.role)) && (await claimSweep(db, name, DAILY_SWEEP_GAP_MS))) await job();
+      },
+      bootDelay,
+    );
 
   // A pool, not batches: a slow job (a long agent run) doesn't hold back the ones claimed after it, and quick jobs
   // keep slots of their own.
@@ -274,21 +449,100 @@ export function startWorkers(deps: WorkerDeps) {
   });
 
   every("apps", WORKER_INTERVALS_MS.apps, () => purgeApps(db));
+  const errors = deps.errors;
+  if (errors) {
+    every("phoneSetups", WORKER_INTERVALS_MS.phoneSetups, async () => {
+      const now = Date.now();
+      for (const p of await claimStuckPhoneSetups(db)) {
+        // One issue per platform and step: never the phone's name or serial.
+        errors.capture(new Error(`Device setup stuck: ${p.platform} ${p.reason ?? p.state}`), {
+          org_id: p.orgId,
+          machine_id: p.machineId,
+          phone_state: p.state,
+          os_version: p.osVersion,
+          waited_s: Math.round((now - p.stateSince.getTime()) / 1000),
+        });
+      }
+    });
+  }
   every("planModels", WORKER_INTERVALS_MS.planModels, () => refreshPlanModels());
+  const machines = deps.machines;
+  if (machines)
+    every("planRechecks", WORKER_INTERVALS_MS.planRechecks, async () => {
+      await recheckStuckPlans({ db, hub: machines });
+      await wakeParkedWithRoom(db);
+    });
   every("skillUpdates", WORKER_INTERVALS_MS.skillUpdates, async () => {
     if ((await enqueueSkillUpdates(db)) > 0) void ticks.get("outbox")?.();
   });
   every("vaultSyncs", WORKER_INTERVALS_MS.vaultSyncs, async () => {
     if ((await enqueueVaultSyncs(db)) > 0) void ticks.get("outbox")?.();
   });
-  every("partitions", WORKER_INTERVALS_MS.partitions, async () => {
+  every(
+    "surfaceNudges",
+    WORKER_INTERVALS_MS.surfaceNudges,
+    async () => {
+      if (!(await sweepsHere(db, deps.role))) return;
+      const queued = await queueSurfaceNudges(db);
+      if (queued > 0) log.info("queued surface nudges", { queued });
+    },
+    bootDelay,
+  );
+  const icons = deps.siteIcons;
+  if (icons) {
+    every(
+      "siteIcons",
+      WORKER_INTERVALS_MS.siteIcons,
+      async () => {
+        if (await sweepsHere(db, deps.role)) await icons.runDue(SITE_ICON_SWEEP_RUNNING);
+      },
+      bootDelay,
+    );
+    every(
+      "siteIconsPrune",
+      WORKER_INTERVALS_MS.siteIconsPrune,
+      async () => {
+        if (!(await sweepsHere(db, deps.role))) return;
+        const pruned = await icons.prune();
+        if (pruned > 0) log.info("pruned site icons", { pruned });
+      },
+      bootDelay,
+    );
+  }
+  const channelSenders = deps.liveActivityChannels;
+  if (channelSenders) {
+    every(
+      "liveActivityChannels",
+      WORKER_INTERVALS_MS.liveActivityChannels,
+      async () => {
+        if (!(await sweepsHere(db, deps.role))) return;
+        const closed = await sweepLiveActivityChannels({ db, ...channelSenders });
+        if (closed > 0) log.info("closed Live Activity channels", { closed });
+      },
+      bootDelay,
+    );
+  }
+  const calls = deps.calls;
+  if (calls) {
+    // Every process may queue it: the minute in its key lets one through.
+    every("calls", WORKER_INTERVALS_MS.calls, async () => {
+      const minute = Math.floor(Date.now() / WORKER_INTERVALS_MS.calls);
+      await enqueue(db, { orgId: null, kind: CALL_SWEEP_JOB, payload: {}, dedupeKey: `${CALL_SWEEP_JOB}:${minute}` });
+    });
+  }
+  // Next months' message partitions (the boot made this one), and what the server keeps only a while.
+  daily("partitions", async () => {
     const created = await ensureMessagePartitions(db);
     if (created > 0) log.info("created message partitions", { created });
     // Old send ids (idempotent resends) are no longer needed.
     const pruned = await pruneMessageClientIds(db);
     if (pruned > 0) log.info("pruned message client ids", { pruned });
+    const surfaceRows = await pruneSurfaceRows(db);
+    if (surfaceRows > 0) log.info("pruned surface rows", { pruned: surfaceRows });
     const events = await pruneOperatorEvents(db);
     if (events > 0) log.info("pruned operator events", { pruned: events });
+    const doneJobs = await pruneDoneJobs(db);
+    if (doneJobs.jobs + doneJobs.keys > 0) log.info("pruned done jobs", doneJobs);
     const cleared = await clearOldOutboxPayloads(db);
     if (cleared > 0) log.info("cleared old job contents", { cleared });
     const calls = await pruneRoutineHookCalls(db);
@@ -300,10 +554,12 @@ export function startWorkers(deps: WorkerDeps) {
 
   every("deletions", WORKER_INTERVALS_MS.deletions, async () => {
     await pruneDeletionCodes(db);
+    await pruneEmailChanges(db);
     const accounts = await enqueueOverdueAccountDeletions(db);
     const due = await enqueueOverdueDeletions(db);
-    if (due + accounts > 0) {
-      log.info("workspace deletions due", { due, accounts });
+    const resets = await enqueueWaitingResets(db);
+    if (due + accounts + resets > 0) {
+      log.info("workspace deletions due", { due, accounts, resets });
       void ticks.get("outbox")?.();
     }
   });
@@ -327,10 +583,15 @@ export function startWorkers(deps: WorkerDeps) {
   });
 
   every("consultations", WORKER_INTERVALS_MS.approvals, async () => {
-    const expired = await expireConsultations({ db, pubsub: deps.pubsub });
+    const expired = await expireConsultations({ db, pubsub: deps.pubsub, judge: deps.context?.judge });
     if (expired > 0) log.info("agent consultations expired", { expired });
     const asks = await expireAgentProposalAsks({ db, pubsub: deps.pubsub });
     if (asks > 0) log.info("expired agent proposals left the inbox", { asks });
+  });
+
+  every("folderRequests", WORKER_INTERVALS_MS.approvals, async () => {
+    const expired = await expireFolderRequests({ db, pubsub: deps.pubsub });
+    if (expired > 0) log.info("folder requests expired", { expired });
   });
 
   every("secrets", WORKER_INTERVALS_MS.approvals, async () => {
@@ -340,7 +601,7 @@ export function startWorkers(deps: WorkerDeps) {
 
   every("recovery", WORKER_INTERVALS_MS.recovery, async () => {
     const r = await recoverStaleRuns(
-      { db, pubsub: deps.pubsub },
+      { db, pubsub: deps.pubsub, judge: deps.context?.judge },
       { onError: (runId, error) => log.warn("a stale run couldn't be recovered", { runId, error: String(error) }) },
     );
     if (r.resumed.length + r.failed.length + r.requeued.length > 0) log.info("stale runs recovered", r);
@@ -373,10 +634,55 @@ export function startWorkers(deps: WorkerDeps) {
     });
   }
 
+  const connectors = deps.connectors;
+  if (connectors) {
+    every("telegramPoll", WORKER_INTERVALS_MS.telegramPoll, async () => {
+      const fired = await pollTelegramBots(connectors);
+      if (fired > 0) void ticks.get("outbox")?.();
+    });
+  }
+  if (connectors) {
+    // Threads' 60-day tokens no call renewed in time (ADR 0170 §3).
+    every("connectorTokens", WORKER_INTERVALS_MS.connectorTokens, async () => {
+      const renewed = await refreshNativeTokens(connectors);
+      if (renewed > 0) log.info("connector tokens renewed", { renewed });
+    });
+  }
+  const github = deps.github;
+  if (github) {
+    every("githubPoll", WORKER_INTERVALS_MS.githubPoll, async () => {
+      if ((await pollGitHub(github)) > 0) void ticks.get("outbox")?.();
+    });
+  }
+  every("telegramPurge", WORKER_INTERVALS_MS.telegramPurge, () => purgeTelegramUpdates(db));
+  const plugins = deps.plugins;
+  if (plugins) {
+    every(
+      "plugins",
+      WORKER_INTERVALS_MS.plugins,
+      async () => {
+        if (!(await sweepsHere(db, deps.role))) return;
+        await sweepPlugins(plugins);
+      },
+      bootDelay,
+    );
+  }
+
+  every("agentPictures", WORKER_INTERVALS_MS.agentPictures, async () => void (await pruneAgentPictures(db)));
+  every("browserDevices", WORKER_INTERVALS_MS.browserDevices, () => sweepBrowserDevices(db));
+
   every("wikiPurge", WORKER_INTERVALS_MS.wikiPurge, async () => {
     const purged = await purgeDeletedWikiPages(db);
     if (purged > 0) log.info("wiki pages past the trash purged", { pages: purged });
   });
+
+  const wikiGitSync = deps.wikiGitSync;
+  if (wikiGitSync) {
+    every("wikiGitSync", WORKER_INTERVALS_MS.wikiGitSync, async () => {
+      const synced = await runDueWikiGitSyncs(wikiGitSync);
+      if (synced > 0) log.info("wiki Git repositories synchronized", { workspaces: synced });
+    });
+  }
 
   every("widgetDrafts", WORKER_INTERVALS_MS.widgetDrafts, async () => {
     const swept = await sweepWidgetDrafts({ db, pubsub: deps.pubsub });
@@ -390,19 +696,36 @@ export function startWorkers(deps: WorkerDeps) {
 
   const voice = deps.voice;
   if (voice) {
-    every("voiceExpiry", WORKER_INTERVALS_MS.voiceExpiry, async () => {
+    daily("voiceExpiry", async () => {
       const { swept, failed } = await sweepExpiredVoice(voice);
       if (swept + failed > 0) log.info("expired voice recordings deleted", { swept, failed });
     });
   }
+
+  // Support requests past 90 days lose their words, past a year their row.
+  daily("supportRequests", async () => {
+    const { blanked, deleted } = await sweepSupportRequests(db);
+    if (blanked + deleted > 0) log.info("old support requests swept", { blanked, deleted });
+  });
+
+  // Confidential threads past their time lose their words (ADR 0190).
+  daily("confidentialPrune", async () => {
+    const pruned = await pruneConfidential({ db, pubsub: deps.pubsub, blobs: voice?.blobs });
+    if (pruned.sealed + pruned.messages + pruned.runs > 0) log.info("confidential threads pruned", pruned);
+  });
 
   every("notifications", WORKER_INTERVALS_MS.notifications, async () => {
     const woke = await wakeSnoozedNotifications({ db, pubsub: deps.pubsub });
     if (woke > 0) log.info("snoozed notifications back", { woke });
   });
 
-  every("teamWeek", WORKER_INTERVALS_MS.teamWeek, async () => {
-    if ((await enqueueTeamWeeks(db)) > 0) void ticks.get("outbox")?.();
+  every("rightHand", WORKER_INTERVALS_MS.rightHand, async () => {
+    if ((await enqueueRightHandChecks(db)) > 0) void ticks.get("outbox")?.();
+  });
+
+  every("firstDeliveries", WORKER_INTERVALS_MS.firstDeliveries, async () => {
+    if (!(await sweepsHere(db, deps.role))) return;
+    if ((await enqueueFirstDeliveryChecks(db)) > 0) void ticks.get("outbox")?.();
   });
 
   every("routines", WORKER_INTERVALS_MS.routines, async () => {
@@ -448,27 +771,31 @@ export function startWorkers(deps: WorkerDeps) {
       const queued = await enqueueIdleReflections(context);
       if (queued > 0) log.info("idle threads queued for reflection", { queued });
     });
-    // One consolidation job per organization per day (dedupe key = org + date: replicas don't double it).
-    every("consolidation", WORKER_INTERVALS_MS.consolidation, async () => {
-      const day = new Date().toISOString().slice(0, 10);
-      for (const org of await db.select({ id: schema.organizations.id }).from(schema.organizations)) {
-        await enqueue(db, {
-          orgId: org.id,
-          kind: "context.consolidate",
-          payload: {},
-          dedupeKey: `context.consolidate:${org.id}:${day}`,
-        });
-      }
-    });
+    // Hourly, so each workspace's next slot is always queued; in the process that sweeps, out of a deploy's
+    // reconnects. The dedupe key keeps replicas and restarts from queuing a slot twice.
+    every(
+      "consolidation",
+      WORKER_INTERVALS_MS.consolidation,
+      async () => {
+        if (await sweepsHere(db, deps.role)) await enqueueConsolidations(db);
+      },
+      bootDelay,
+    );
   }
 
-  // Confirmed waiting list entries from before contacts were synced (no-op for the rest: dedupe key).
-  void enqueueWaitlistContacts(db).catch((error) =>
-    log.error("background job failed", { job: "waitlistContacts", error }),
-  );
-  // Accounts from before contacts were synced (no-op for the rest: dedupe key).
-  void enqueueAccountContacts(db).catch((error) =>
-    log.error("background job failed", { job: "accountContacts", error }),
+  const bootTasks: BootTask[] = [
+    ...(deps.bootTasks ?? []),
+    // Waiting list entries and accounts from before contacts were synced. None queued for accounts: this server syncs
+    // none (yet), so a later start that does still catches them up.
+    { name: "waitlist-contacts", once: true, run: () => enqueueWaitlistContacts(db) },
+    { name: "account-contacts", once: true, run: async () => (await enqueueAccountContacts(db)) > 0 },
+  ];
+  timers.push(
+    setTimeout(() => {
+      runBootTasks(deps, bootTasks, () => stopped).catch((error) =>
+        log.error("background job failed", { job: "bootTasks", error }),
+      );
+    }, bootDelay),
   );
 
   const offWake = deps.pubsub.subscribe(WAKE_TOPIC, () => void ticks.get("outbox")?.());

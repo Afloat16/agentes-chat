@@ -11,17 +11,20 @@ import {
 } from "@agenteschat/client";
 import { formatTime, lowerFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { stopperName, stopperOf } from "@agenteschat/client/lib/notices";
+import { siteName } from "@agenteschat/client/lib/sites";
 import { formatDuration } from "@agenteschat/client/lib/work";
 import { agentGradient, BrowserMark, BrowserStrip, Chip, Icon } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useOrg } from "../org-context";
 import { colorOf } from "../Sky";
-import { stepText, useHeldTakeover } from "./BrowserCard";
+import { stepText, useHeldCaptcha, useHeldTakeover } from "./BrowserCard";
 import { SiteIcon } from "./SiteIcon";
 import { screenIcon, screenT } from "./screen";
+import { ScreenLine, ScreenPanelContext } from "./screen-panel";
 import "./browser.css";
 
 /** A step in the person's words, from the saved trail. */
@@ -50,38 +53,50 @@ export function BrowserTrailCard({
   name: string;
   /** `meta.browser.steps` (`browserTrailOf`), or the desktop's (`desktopTrailOf`). */
   steps: BrowserTrailStep[];
-  /** The run was stopped (`meta.canceled`): who pressed Parar, when known. */
-  stopped?: { byUserId: string | null } | null;
+  /** The run was stopped (`meta.canceled`): who pressed Parar, or the agent that did at their word, when known. */
+  stopped?: { byUserId: string | null; byAgentId?: string | null } | null;
   /** A recent message: ask the server about a take over (otherwise only what the realtime events said). */
   recent?: boolean;
   screen?: ScreenKind;
 }) {
   const { t, i18n } = useTranslation();
+  const panel = useContext(ScreenPanelContext);
   const tt = screenT(t, screen);
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const [open, setOpen] = useState(false);
   // A take over that holds the browser has its live card on the chat; the desktop's has its panel.
   const held = useHeldTakeover(agentId, runId ?? "", recent && runId !== null && screen === "browser");
+  // So does its automatic verification, for the moment its card still says how it ended.
+  const captcha = useHeldCaptcha(agentId, runId ?? "");
   const g = agentGrammar(name);
   const color = colorOf(dir.agentById.get(agentId));
   const last = steps.at(-1);
-  if (!last || held) return null;
+  if (!last || held || (captcha && screen === "browser")) return null;
+  // Where the screen has a panel of its own, the trail is its last step and the way there.
+  if (panel)
+    return (
+      <ScreenLine icon={screenIcon(screen)} text={said(t, last, screen)} detail={last.detail} onShow={panel.show} />
+    );
   const time = formatTime(i18n.language, last.at);
-  const by = stopped?.byUserId ?? null;
+  const by = stopped ? stopperOf(stopped, me.user.id) : null;
+  const person = stopperName(by, {
+    agent: (id) => dir.anyAgent(id)?.name,
+    person: (id) => dir.memberById.get(id)?.name,
+  });
   // Done needs no line (the message has its time); stopped says who and when.
   const ended = !stopped
     ? null
-    : by === me.user.id
+    : by?.kind === "you"
       ? tt("after.stoppedByYou", { time })
-      : by && dir.memberById.get(by)
-        ? tt("after.stoppedBy", { person: dir.memberById.get(by)?.name, time })
+      : person
+        ? tt("after.stoppedBy", { person, time })
         : tt("after.stoppedAt", { time });
   const hosts = browserTrailHosts(steps);
   // A shared profile (ADR 0110): its name then, before the site; the agent's own browser has none.
   const profile = screen === "browser" ? trailProfile(steps) : null;
   // The site alone, short ("web.whatsapp.com" → "whatsapp.com"): the drawn page already says it browsed.
-  const site = screen === "browser" ? hosts[0]?.replace(/^(www|web|m)\./, "") : hosts[0];
+  const site = screen === "browser" && hosts[0] ? siteName(hosts[0]) : hosts[0];
   const title = !site
     ? tt("after.titleNoSite")
     : hosts.length > 1
@@ -97,7 +112,7 @@ export function BrowserTrailCard({
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
     <div
-      className={open ? "brw-ac brw-trail brw-mf-end is-open" : "brw-ac brw-trail brw-mf-end"}
+      className={open ? "brw-ac ac-msgcard brw-trail brw-mf-end is-open" : "brw-ac ac-msgcard brw-trail brw-mf-end"}
       role="group"
       aria-label={group}
       style={{ "--mf-a": top, "--mf-b": bottom } as CSSProperties}
@@ -111,11 +126,7 @@ export function BrowserTrailCard({
         onClick={() => setOpen((o) => !o)}
       >
         {profile && <Chip>{profile}</Chip>}
-        {hosts[0] ? (
-          <SiteIcon host={hosts[0]} letterOnly={screen !== "browser"} />
-        ) : (
-          <Icon name={screenIcon(screen)} size={14} />
-        )}
+        {hosts[0] ? <SiteIcon host={hosts[0]} /> : <Icon name={screenIcon(screen)} size={14} />}
         <b>{title}</b>
         <span className="brw-grow" />
         <BrowserStrip kinds={steps.map(browserTrailKind)} color={color} rows={7} />

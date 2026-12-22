@@ -1,31 +1,45 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createMemoryRateLimiter } from "@agenteschat/adapters";
-import { eq, schema, sql } from "@agenteschat/db";
+import { createMemoryRateLimiter, envPlatformCredentials } from "@agenteschat/adapters";
+import { and, eq, schema, sql } from "@agenteschat/db";
+import { ProviderError } from "@agenteschat/providers";
 import {
   acceptInvitation,
   approveJoinRequest,
   askToJoin,
   assertMemberRoom,
+  createAgent,
   createFakeJudge,
   createFileArtifact,
   createInvitation,
+  createLlmJudge,
   deleteArtifact,
   enableOperatorEvents,
   getOrgLimits,
+  insertMessage,
   inviteLink,
   inviteMany,
+  isPlatformCapError,
   listMessages,
   messageRouter,
+  notifyPlatformAiRefused,
   type OrgLimits,
+  operatorListOrgs,
   operatorOrg,
+  orgLimitsView,
+  orgOverview,
   PLATFORM_CAP,
+  PlatformCapRefusedError,
   parseSkillMarkdown,
+  platformCapFallback,
   platformCapJudge,
   platformCapReached,
+  platformCapRouter,
   postPersonMessage,
   type RouterStrategy,
+  requestOutsideAccess,
   resendInvitation,
   restoreArtifact,
+  routeChain,
   routeMessage,
   SKILL_LIMITS,
   saveSkill,
@@ -54,6 +68,10 @@ const NONE: OrgLimits = {
   storageBytes: null,
   uploadBytesPerDay: null,
   platformUsdPerMonth: null,
+  connectorUsdPerMonth: null,
+  biggerComputer: null,
+  biggerDisk: null,
+  mcpCallsPer10Min: null,
 };
 const limit = (over: Partial<OrgLimits>) => setOrgLimits(f.db, f.org.id, { ...NONE, ...over });
 const owner = () => ({ type: "person" as const, userId: f.owner.id });
@@ -92,6 +110,10 @@ describe("limits", () => {
       storageBytes: 50 * 1024 ** 3,
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
+      connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
+      mcpCallsPer10Min: 1000,
     });
     expect(set).toEqual({
       members: 10,
@@ -100,6 +122,10 @@ describe("limits", () => {
       storageBytes: 50 * 1024 ** 3,
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
+      connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
+      mcpCallsPer10Min: 1000,
       updatedAt: expect.any(Date),
     });
     const [row] = await f.db
@@ -118,8 +144,14 @@ describe("limits", () => {
       storageBytes: 50 * 1024 ** 3,
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
+      connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
+      mcpCallsPer10Min: 1000,
     });
     expect(again?.updatedAt).toEqual(new Date("2026-01-01T00:00:00Z"));
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerComputer).toEqual({ cpus: 16, memoryGb: 32 });
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerDisk).toEqual({ gb: 1000 });
     const cleared = await limit({});
     expect(cleared).toEqual({ ...NONE, updatedAt: expect.any(Date) });
     expect(cleared?.updatedAt?.getTime()).toBeGreaterThan(Date.parse("2026-01-02"));
@@ -185,6 +217,45 @@ describe("members", () => {
       (await createInvitation(f.db, f.owner.id, f.org.id, { email: "x@example.com", role: "member" })).token,
     ).toBeString();
   });
+
+  test("an outside collaborator takes no seat: a full workspace lets them in and stays exactly full (ADR 0191)", async () => {
+    f = await setup();
+    await limit({ members: 1 });
+    const full = { code: "org.members_full", params: { members: 1, limit: 1 } };
+    await expect(assertMemberRoom(f.db, f.org.id)).rejects.toMatchObject(full);
+
+    const cai = await person("cai@example.com");
+    const request = await requestOutsideAccess(
+      { db: f.db, publicUrl: "https://agentes.test" },
+      { orgId: f.org.id, userId: cai.id, outsideOf: "Example Consulting" },
+    );
+    expect(await approveJoinRequest({ db: f.db }, "https://agentes.test", f.owner.id, f.org.id, request.id)).toEqual({
+      outcome: "joined",
+    });
+    const [member] = await f.db
+      .select({ outsideOf: schema.organizationMembers.outsideOf })
+      .from(schema.organizationMembers)
+      .where(eq(schema.organizationMembers.userId, cai.id));
+    expect(member).toEqual({ outsideOf: "Example Consulting" });
+
+    // Two people are in. What the limit and the operator's counts read is still one; the sidebar counts both.
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).members).toMatchObject({ used: 1, limit: 1 });
+    expect((await operatorOrg(f.db, f.org.id))?.counts.members).toBe(1);
+    expect((await operatorListOrgs(f.db, { limit: 10 })).orgs.find((o) => o.id === f.org.id)?.members).toBe(1);
+    expect((await orgOverview(f.db, f.owner.id, f.org.id)).people).toBe(2);
+
+    // Still exactly full for an ordinary person, and one more seat takes exactly one more.
+    await expect(
+      createInvitation(f.db, f.owner.id, f.org.id, { email: "dan@example.com", role: "member" }),
+    ).rejects.toMatchObject(full);
+    await limit({ members: 2 });
+    const { token } = await createInvitation(f.db, f.owner.id, f.org.id, { email: "dan@example.com", role: "member" });
+    expect(await acceptInvitation(f.db, await person("dan@example.com"), token)).toMatchObject({ orgId: f.org.id });
+    await expect(assertMemberRoom(f.db, f.org.id)).rejects.toMatchObject({
+      code: "org.members_full",
+      params: { members: 2, limit: 2 },
+    });
+  });
 });
 
 describe("storage", () => {
@@ -234,6 +305,7 @@ describe("storage", () => {
       uploadBytes24h: 170,
       ownStorage: true,
       platformUsdThisMonth: 0,
+      connectorUsdThisMonth: 0,
     });
   });
 
@@ -333,10 +405,133 @@ describe("the platform's AI", () => {
     // A higher cap applies at once.
     await limit({ platformUsdPerMonth: 4 });
     expect((await ask()).stop?.noul).toBe(0.9);
+    // With no small model of its own either, the refusal is what the question fails with: the turn end's self-check
+    // (`uncheckedNudge`) tells it from a server with no judge at all.
+    await limit({ platformUsdPerMonth: 3 });
+    const noModel = withJudgeFallback(
+      platformCapJudge(f.db, jev),
+      createLlmJudge({ gateway: f.gateway, resolveModel: async () => null }),
+    );
+    await expect(
+      noModel.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question }),
+    ).rejects.toThrow(PLATFORM_CAP);
   });
 
-  test("the router starts nobody past the cap and says so; @mentions still start their agents", async () => {
+  test("past the cap, the workspace's own key refusing the small model is the cap, said plainly, and its admins hear it once a month", async () => {
+    const said = "Model blocked by guardrail";
+    f = await setup({
+      reply: () => new ProviderError(`provider rejected the request (404): ${said}`, false, 404, undefined, said),
+    });
+    const answers = createFakeJudge(() => 0.9);
+    let jevDown = false;
+    const jev: typeof answers = {
+      ...answers,
+      ask: (request) => (jevDown ? Promise.reject(new Error("jev: down")) : answers.ask(request)),
+    };
+    const month = new Date().toISOString().slice(0, 7);
+    const told: string[] = [];
+    const judge = platformCapFallback(
+      f.db,
+      withJudgeFallback(
+        platformCapJudge(f.db, jev),
+        createLlmJudge({ gateway: f.gateway, resolveModel: async () => "claude-haiku-5-5" }),
+      ),
+      async (orgId, model, reason) => {
+        told.push(`${model}: ${reason}`);
+        await notifyPlatformAiRefused({ db: f.db }, orgId, month, { model, reason });
+      },
+    );
+    const ask = (calibrated?: boolean) =>
+      judge.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question, calibrated });
+    const notices = () =>
+      f.db
+        .select()
+        .from(schema.notifications)
+        .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "platform_ai_refused")));
+
+    // Under the cap, Jev answers and the key isn't asked.
+    expect((await ask()).stop?.noul).toBe(0.9);
+    await limit({ platformUsdPerMonth: 3 });
+    await spend(3);
+    const refused = await ask().catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(PlatformCapRefusedError);
+    expect(isPlatformCapError(refused)).toBe(true);
+    expect((refused as Error).message).toContain("used up its platform AI for the month");
+    expect((refused as Error).message).toContain(`(claude-haiku-5-5): ${said}`);
+    expect(told).toEqual([`claude-haiku-5-5: ${said}`]);
+    // A calibrated question never reaches the key: the month's refusal is still why nothing answers.
+    expect(await ask(true).catch((e: unknown) => e)).toBeInstanceOf(PlatformCapRefusedError);
+    // The owner hears it once this month, with the model, the reason and the month.
+    await ask().catch(() => {});
+    const rows = await notices();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: f.owner.id,
+      groupKey: `platform_ai_refused:${month}`,
+      count: 1,
+      source: { label: "claude-haiku-5-5" },
+      latest: { title: month, text: said },
+    });
+    expect(await notifyPlatformAiRefused({ db: f.db }, f.org.id, month, { model: "m", reason: "r" })).toBe(false);
+    // Under the cap again, with Jev down, the key's refusal is the failure it is, not the cap.
+    await limit({ platformUsdPerMonth: 30 });
+    jevDown = true;
+    const raw = await ask().catch((e: unknown) => e);
+    expect(raw).toBeInstanceOf(ProviderError);
+    expect(isPlatformCapError(raw)).toBe(false);
+  });
+
+  test("past the cap, a refusal on the server's own key stays the failure it was: nobody in the workspace is told", async () => {
+    const said = "Model blocked by guardrail";
+    f = await setup({
+      reply: () => new ProviderError(`provider rejected the request (404): ${said}`, false, 404, undefined, said),
+      platform: envPlatformCredentials({ anthropic: { apiKey: "sk-ant-platform-test" } }),
+    });
+    // No key of its own: the small model runs on the platform's, which is ours to fix.
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const told: string[] = [];
+    const judge = platformCapFallback(
+      f.db,
+      withJudgeFallback(
+        platformCapJudge(
+          f.db,
+          createFakeJudge(() => 0.9),
+        ),
+        createLlmJudge({ gateway: f.gateway, resolveModel: async () => "claude-haiku-5-5" }),
+      ),
+      async (_orgId, model) => {
+        told.push(model);
+      },
+    );
+    const ask = (calibrated?: boolean) =>
+      judge.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question, calibrated });
+    await limit({ platformUsdPerMonth: 3 });
+    await spend(3);
+    const failed = await ask().catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProviderError);
+    expect(failed).toMatchObject({ platformKey: true, status: 404 });
+    expect(isPlatformCapError(failed)).toBe(false);
+    // A calibrated question carries no refusal of the workspace's: the cap as it was.
+    expect(await ask(true).catch((e: unknown) => e)).toMatchObject({ message: PLATFORM_CAP });
+    expect(told).toEqual([]);
+    const rows = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "platform_ai_refused")));
+    expect(rows).toEqual([]);
+  });
+
+  test("past the cap no step reads a message: nobody is picked and it says so, but @mentions and the conversation with an agent go on", async () => {
     f = await setup();
+    // A second agent here, so the rule for a channel's only agent doesn't answer for the cap.
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "ops", handle: "ops" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
     const decided: string[] = [];
     const strategy: RouterStrategy = {
       name: "jev",
@@ -351,8 +546,8 @@ describe("the platform's AI", () => {
       policy: { minScore: 0.5, maxAgents: 2, maxHops: 3 },
       platformCapReached: (orgId: string) => platformCapReached(f.db, orgId),
     };
-    const post = (body: string) =>
-      postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+    const post = (body: string, threadId?: string) =>
+      postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body, threadId });
     await limit({ platformUsdPerMonth: 3 });
     await spend(3);
 
@@ -368,8 +563,23 @@ describe("the platform's AI", () => {
     const listed = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
     expect(listed.find((m) => m.id === plain.id)?.receipts).toMatchObject({ platformCap: true, seenBy: [] });
 
-    await post("@dev are you there?");
+    const asked = await post("@dev are you there?");
     expect(await f.db.select().from(schema.agentRuns)).toHaveLength(1);
+
+    // The agent answered in the thread under it: the person's reply there, with no @, is for it.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: asked.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "Here. The report is half done.",
+    });
+    const reply = await post("send me the first half now", asked.id);
+    expect((await routeMessage(deps, { orgId: f.org.id, messageId: reply.id })).selected).toEqual([f.agent.id]);
+    // Only an emoji, nothing to read without a step: it stays as it was.
+    const emoji = await post("👍", asked.id);
+    expect(await routeMessage(deps, { orgId: f.org.id, messageId: emoji.id })).toMatchObject({ reason: PLATFORM_CAP });
+    expect(decided).toEqual([]);
 
     // Only Jev bills the platform: the router checks the cap only with Jev in its chain.
     const router = (jev: boolean) =>
@@ -379,6 +589,47 @@ describe("the platform's AI", () => {
       });
     expect(router(true)?.platformCapReached).toBeFunction();
     expect(router(false)?.platformCapReached).toBeUndefined();
+  });
+
+  test("past the cap the workspace's own small model still picks who answers: only Jev is skipped", async () => {
+    f = await setup();
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "ops", handle: "ops" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
+    const asked: string[] = [];
+    const step = (name: string): RouterStrategy => ({
+      name,
+      decide: async () => {
+        asked.push(name);
+        return { agents: [{ agentId: f.agent.id, score: 0.9 }] };
+      },
+    });
+    const deps = (smallModel: string | null) => ({
+      db: f.db,
+      strategy: routeChain([platformCapRouter(f.db, step("jev")), step("llm")]),
+      policy: { minScore: 0.5, maxAgents: 2, maxHops: 3 },
+      platformCapReached: (orgId: string) => platformCapReached(f.db, orgId),
+      routing: { jev: async () => true, smallModel: async () => smallModel, plans: null },
+    });
+    const post = (body: string) =>
+      postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+    await limit({ platformUsdPerMonth: 3 });
+    await spend(3);
+
+    const own = await post("anyone around?");
+    expect((await routeMessage(deps("claude-haiku-5-5"), { orgId: f.org.id, messageId: own.id })).selected).toEqual([
+      f.agent.id,
+    ]);
+    expect(asked).toEqual(["llm"]);
+    // With no model of its own no step reads it, but the talk with that agent goes on in code.
+    const none = await post("still there?");
+    expect((await routeMessage(deps(null), { orgId: f.org.id, messageId: none.id })).selected).toEqual([f.agent.id]);
+    expect(asked).toEqual(["llm"]);
   });
 
   test("the operator's feed hears 50% and 100% once per month", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AppNotification, NotificationPage } from "@agenteschat/client";
+import { briefQuestion, inboxBrief, waitingBadge } from "@agenteschat/client/lib/inbox-brief";
 import {
   dayGroupOf,
   groupByDay,
@@ -36,6 +37,56 @@ const page = (items: AppNotification[], counts: Partial<NotificationPage["counts
   pageParams: [""],
 });
 
+describe("the inbox summary", () => {
+  const ask = (id: string, channelId: string) =>
+    notification({
+      id,
+      kind: "agent_question",
+      waiting: true,
+      source: { channelId, label: "Launch" },
+      updatedAt: at(1440),
+    });
+
+  test("older requests carry over, grouped by channel id, with only today's latest updates", () => {
+    const waiting = [ask("first", "one"), ask("second", "two"), ask("third", "one")];
+    const updates = [3, 1, 2, 4, 1440].map((minutes) =>
+      notification({ id: String(minutes), kind: "mention", updatedAt: at(minutes) }),
+    );
+    const brief = inboxBrief(waiting, groupByDay(updates, NOW), 3, false);
+    expect(brief.first?.id).toBe("first");
+    expect([...brief.groups].map(([key, rows]) => [key, rows.map((r) => r.id)])).toEqual([
+      ["one", ["first", "third"]],
+      ["two", ["second"]],
+    ]);
+    expect(brief.updates.map((n) => n.id)).toEqual(["1", "2", "3"]);
+    expect(brief.updateCount).toBe(4);
+    expect(waiting.map((n) => n.id)).toEqual(["first", "second", "third"]);
+  });
+
+  test("a partial list uses the full waiting count and never invents a total for today's updates", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ask(String(i), "one"));
+    const brief = inboxBrief(rows, [], 32, true);
+    expect(brief.pending).toBe(32);
+    expect(brief.groups.get("one")).toHaveLength(5);
+    expect(brief.hasMoreWaiting).toBe(true);
+    expect(brief.updateCount).toBeNull();
+    const yesterday = groupByDay(rows, NOW);
+    expect(inboxBrief([], yesterday, 0, true).updateCount).toBe(0);
+    expect(inboxBrief([], [], 1, false).pending).toBe(0);
+  });
+
+  test("question text, choices and request categories stay distinct from raw approval titles", () => {
+    const q = ask("q", "one");
+    q.latest = { text: "**Qual** lista?", suggestions: ["Clientes", "Parceiros"] };
+    expect(briefQuestion(q, "pt-BR")).toEqual({ title: "Qual lista?", detail: "Clientes ou Parceiros" });
+    expect(briefQuestion(q, "en")?.detail).toBe("Clientes or Parceiros");
+    expect(briefQuestion({ ...q, kind: "approval", latest: { title: "internal_tool" } }, "en")).toBeNull();
+    expect(waitingBadge("agent_question")).toBe("notifications.brief.reply");
+    expect(waitingBadge("approval")).toBe("notifications.source.approval");
+    expect(waitingBadge("join_request")).toBe("notifications.brief.access");
+  });
+});
+
 describe("filters", () => {
   test("mentions are mentions, DMs and agents' questions; done and snoozed ones are hidden everywhere", () => {
     const now = NOW.getTime();
@@ -62,6 +113,16 @@ describe("live changes on a loaded list", () => {
     const next = upsertInPages(data, "all", w, undefined, NOW.getTime());
     expect(next.pages[0]?.items.map((n) => n.id)).toEqual(["w", "b", "a"]);
     expect(next.pages[0]?.counts).toMatchObject({ all: 3, waiting: 1, unread: 2, mentions: 2 });
+  });
+
+  test("reading the first of two simultaneous requests keeps the next one after it", () => {
+    const first = notification({ id: "one", kind: "approval", waiting: true, updatedAt: at(10) });
+    const second = { ...first, id: "two" };
+    const data = page([first, second], { all: 2, unread: 2, waiting: 2 });
+    const read = { ...first, readAt: at(0) };
+    const next = upsertInPages(data, "all", read, undefined, NOW.getTime());
+    expect(next.pages[0]?.items).toEqual([read, second]);
+    expect(next.pages[0]?.counts).toMatchObject({ all: 2, unread: 1, waiting: 2 });
   });
 
   test("done leaves the list and every count it was in; read only moves unread", () => {
@@ -181,8 +242,19 @@ describe("answering and opening", () => {
     });
     expect(
       openTarget(notification({ id: "3", kind: "dm", actors: [{ type: "agent", id: "ada" }], source: { dmId: "d" } })),
-    ).toEqual({ to: "/org/$orgId/dm/agent/$agentId", params: { agentId: "ada" } });
-    // An agent's request in my DM with it: that DM (the web has no channel page for a DM).
+    ).toEqual({ to: "/org/$orgId/c/$channelId", params: { channelId: "d" } });
+    // A delegated agent's report posted in the right hand's DM: that DM, by its channel, never the writer's own DM.
+    expect(
+      openTarget(
+        notification({
+          id: "3r",
+          kind: "agent_reply",
+          actors: [{ type: "agent", id: "nova" }],
+          source: { channelId: "lodi-dm", dmId: "lodi-dm", messageId: "r" },
+        }),
+      ),
+    ).toEqual({ to: "/org/$orgId/c/$channelId", params: { channelId: "lodi-dm" }, search: { m: "r" } });
+    // An agent's request in my DM with it: that DM, by its channel (whose page opens the DM's own).
     const asked = notification({
       id: "3h",
       kind: "browser_handoff",
@@ -190,8 +262,8 @@ describe("answering and opening", () => {
       source: { channelId: "d", dmId: "d", messageId: "h", handoffId: "h", agentId: "ada" },
     });
     expect(openTarget(asked)).toEqual({
-      to: "/org/$orgId/dm/agent/$agentId",
-      params: { agentId: "ada" },
+      to: "/org/$orgId/c/$channelId",
+      params: { channelId: "d" },
       search: { m: "h" },
     });
     expect(opensOnComputer(asked)).toBeNull();
@@ -321,8 +393,12 @@ describe("a board's notices (ADR 0135)", () => {
     expect(openTarget(notification({ id: "b", kind: "dashboard_proposal" }))).toEqual({ to: "/org/$orgId/dashboards" });
   });
 
-  test("proposals waiting open their tab in Aprovações", () => {
-    expect(openTarget(notification({ id: "p", kind: "proposal_waiting" }))).toEqual({ to: "/org/$orgId/proposals" });
+  test("current and older improvement notices open the inbox history", () => {
+    for (const kind of ["proposal_applied", "proposal_waiting"] as const) {
+      const target = openTarget(notification({ id: "p", kind }));
+      expect(target).toEqual({ to: "/org/$orgId/notifications", search: { filter: "proposals" } });
+      if (target) expect(targetPath("o", target)).toBe("/org/o/notifications?filter=proposals");
+    }
   });
 
   test("what each says and offers: an alert's words, a failure's reason, a request's audience", () => {

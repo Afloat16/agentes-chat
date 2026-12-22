@@ -30,10 +30,18 @@ export function safeRedirect(value: unknown): string | undefined {
 
 /** `value` when it is an http(s) address, the only links the apps open from data agents or people wrote. */
 export function webUrl(value: unknown): string | undefined {
+  return protocolOf(value, ["https:", "http:"]);
+}
+
+/** `value` when it is an https address: a surface's post or profile link (ADR 0322) is https only. */
+export function httpsUrl(value: unknown): string | undefined {
+  return protocolOf(value, ["https:"]);
+}
+
+function protocolOf(value: unknown, allowed: string[]): string | undefined {
   if (typeof value !== "string") return undefined;
   try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:" ? value : undefined;
+    return allowed.includes(new URL(value).protocol) ? value : undefined;
   } catch {
     return undefined;
   }
@@ -100,13 +108,27 @@ export const settingUp = <O extends { role?: string; onboarding?: unknown }>(org
   org.role === "owner" && org.onboarding !== undefined;
 
 /**
- * Where `/` sends a signed-in person: the last organization, or the first one, of those set up; with none, the
- * onboarding (which resumes the one they are setting up).
+ * The invitation a person with no workspace set up opens instead of making one: the newest waiting for their
+ * address. Null once one is set up, or with none waiting.
  */
-export function landingFor(me: Me, lastOrgId: string | null): { to: "/onboarding" } | { orgId: string } {
+export function joinInstead(me: Me): string | null {
+  if (me.organizations.some((o) => !settingUp(o))) return null;
+  return me.invitations?.[0]?.token ?? null;
+}
+
+/**
+ * Where `/` sends a signed-in person: the last organization, or the first one, of those set up; with none, an
+ * invitation waiting for them (`joinInstead`), else the onboarding (which resumes the one they are setting up).
+ */
+export function landingFor(
+  me: Me,
+  lastOrgId: string | null,
+): { to: "/onboarding" } | { invitation: string } | { orgId: string } {
   const ready = me.organizations.filter((o) => !settingUp(o));
   const org = ready.find((o) => o.id === lastOrgId) ?? ready[0];
-  return org ? { orgId: org.id } : { to: "/onboarding" };
+  if (org) return { orgId: org.id };
+  const invitation = joinInstead(me);
+  return invitation ? { invitation } : { to: "/onboarding" };
 }
 
 /** The membership for an org route, or null when the person isn't a member. */

@@ -1,10 +1,16 @@
-import { planState, planWindows } from "@agenteschat/ui/plan-state";
-import { ago, zoneOf } from "./context";
+import type { PubSub } from "@agenteschat/adapters";
+import { and, eq, schema } from "@agenteschat/db";
+import { planState, planWindows, windowReadAt } from "@agenteschat/ui/plan-state";
+import { zoneOf } from "./context";
+import { ago } from "./format";
 import { defaultAccountLabel } from "./machine-accounts";
+import { place } from "./places";
 import { type AgentPlanUsageView, type ApiAgentUsage, agentUsageFor, type PlanAccountUsage } from "./plan-usage";
 import { personBehindCall } from "./requester";
+import { thinkingAgent } from "./right-hand";
 import { describeWhen } from "./schedule";
 import type { ToolDefinition, ToolSource } from "./tools/types";
+import { grantUsageOverride, IGNORE_LIMIT_TOOL } from "./usage-pause";
 
 export const USAGE_TOOL = "get_my_usage";
 
@@ -27,7 +33,7 @@ function planName(a: PlanAccountUsage) {
 
 /** The plan it thinks with: its windows as the apps draw them (tightest first, a reset one empty), with its part. */
 function planText(a: PlanAccountUsage, agentId: string, zone: string, now: Date) {
-  const head = `You think with ${planName(a)}${a.signedOut ? ", signed out on its computer" : ""}.`;
+  const head = `In this conversation you think with ${planName(a)}${a.signedOut ? ", signed out on its computer" : ""}: what you use here counts against that plan's limits, not against an API budget.`;
   const usage = a.usage;
   if (!usage || (usage.windows.length === 0 && !usage.limited)) {
     return `${head} Its limits aren't known yet: its computer reports them while you think.`;
@@ -39,9 +45,12 @@ function planText(a: PlanAccountUsage, agentId: string, zone: string, now: Date)
     const resets = w.resetsAt && Date.parse(w.resetsAt) > at ? `, resets ${when(w.resetsAt)}` : "";
     // Null: a window of unknown length has no estimate.
     const part = w.used > 0 && w.agents ? (w.agents.find((p) => p.agentId === agentId)?.percent ?? 0) : null;
+    // Read too long ago it may have reset early (the apps show only its age): never a number to plan on.
+    if (w.stale)
+      return `- ${name}: ${w.used}% used when last read ${ago(new Date(windowReadAt(usage, w) ?? usage.at), at)}; it may have reset since.`;
     return `- ${name}: ${w.used}% used${resets}.${part === null ? "" : ` Your part: about ${part}%.`}`;
   });
-  const { state, until } = planState(usage, at);
+  const { state, until, paid } = planState(usage, at);
   return [
     head,
     lines.length > 0
@@ -49,9 +58,11 @@ function planText(a: PlanAccountUsage, agentId: string, zone: string, now: Date)
       : "",
     state === "limited"
       ? `At the limit${until ? ` until ${when(until)}` : " now"}.`
-      : state === "almost"
-        ? "Almost at the limit."
-        : "",
+      : paid
+        ? `At the limit of its windows. Its owner's own agents go on into ${paid === "credits" ? "its credits" : "its paid extra usage"}; on a plan lent to you, you wait for the reset.`
+        : state === "almost"
+          ? "Almost at the limit."
+          : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -69,12 +80,34 @@ function tokensText(view: AgentPlanUsageView) {
         : api > 0
           ? " (all through the API)"
           : "";
-  return `Tokens this month (UTC): ${view.tokens.toLocaleString("en-US")}${split}.`;
+  return `Tokens this month (UTC), in all your conversations: ${view.tokens.toLocaleString("en-US")}${split}.`;
 }
 
 function budgetText(api: ApiAgentUsage, zone: string, now: Date) {
   const resets = describeWhen(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)), zone, now);
-  return `API budget this month: ${api.budgetPercent}% used. It resets ${resets}.`;
+  return `API budget this month: ${api.budgetPercent}% used (only use through the API counts, never a plan's). It resets ${resets}.`;
+}
+
+/**
+ * Which account answers this conversation, said once: what thinks for this run (`ToolContext.thinksWith`, a stand-in
+ * key or plan included) over the agent's stored brain, and for the right hand the AI of the person it answers.
+ */
+function thinkerText(
+  view: AgentPlanUsageView,
+  agentId: string,
+  runBrain: string | null,
+  onApi: boolean,
+  zone: string,
+  now: Date,
+) {
+  if (runBrain === "model" && view.current)
+    return `In this conversation you think through the API: a key stands in for ${planName(view.current)}, which can't think for you now. What you use here counts against your monthly API budget, not against the plan's limits.`;
+  if (view.current) return planText(view.current, agentId, zone, now);
+  if (runBrain && runBrain !== "model")
+    return "In this conversation a plan of the workspace thinks for you, standing in for your key: what you use here counts against that plan's limits, not against your API budget.";
+  return onApi
+    ? "In this conversation you think through the API (a key, not a plan): what you use here counts against your monthly API budget, with no plan limits."
+    : "No plan thinks for you right now.";
 }
 
 /**
@@ -84,7 +117,7 @@ function budgetText(api: ApiAgentUsage, zone: string, now: Date) {
  * agent's numbers, an account's email or money, whoever asks: the result stays in the run, whose steps the agent's
  * owner reads without `view_usage`, and the answer may go to a channel where not everyone may see costs.
  */
-export function createUsageToolSource(): ToolSource {
+export function createUsageToolSource(deps: { pubsub?: PubSub } = {}): ToolSource {
   const tool: ToolDefinition = {
     name: USAGE_TOOL,
     description:
@@ -94,23 +127,56 @@ export function createUsageToolSource(): ToolSource {
     async execute(_input, ctx) {
       const now = new Date();
       const person = await personBehindCall(ctx);
+      const [agent] = await ctx.db
+        .select()
+        .from(schema.agents)
+        .where(and(eq(schema.agents.orgId, ctx.orgId), eq(schema.agents.id, ctx.agentId)));
+      // The right hand thinks with the AI of the person it answers, while its row keeps the workspace's.
+      const thinker = agent ? await thinkingAgent(ctx.db, agent, person) : undefined;
       const [{ view, brain, api }, zone] = await Promise.all([
-        agentUsageFor(ctx.db, null, ctx.orgId, ctx.agentId, now),
+        agentUsageFor(ctx.db, null, ctx.orgId, ctx.agentId, now, thinker),
         zoneOf(ctx.db, ctx.orgId, person),
       ]);
-      const onApi = brain === "model";
+      // `model:<provider>` or a computer brain's kind, once the run took its first turn.
+      const runBrain = ctx.thinksWith?.split(":")[0] || null;
+      const onApi = (runBrain ?? brain) === "model";
       const parts = [
-        view.current
-          ? planText(view.current, ctx.agentId, zone, now)
-          : onApi
-            ? "You think through the API (a key, not a plan): no plan limits, only your monthly budget."
-            : "No plan thinks for you right now.",
+        thinkerText(view, ctx.agentId, runBrain, onApi, zone, now),
         tokensText(view),
         api && (onApi || view.sources.some((s) => s.type === "api")) ? budgetText(api, zone, now) : "",
-        "People see the same on your page's Usage tab and in Settings › Budget and usage (in Portuguese, Uso and Configurações › Orçamento e uso). Amounts in US$ are there too, for people allowed to see the workspace's costs, never here.",
+        `People see the same on your page, in ${place("agent_usage")}, and in ${place("ai")}. Amounts in US$ are there too, for people allowed to see the workspace's costs, never here.`,
       ];
       return { content: parts.filter(Boolean).join("\n\n") };
     },
   };
-  return { name: "usage", tools: async () => [tool] };
+  /**
+   * `ignore_usage_limit`: a person in the chat told the agent to ignore its usage limit, so its long work goes on past
+   * the pause line up to the plan's own allowance, for this run and its paused ones (`grantUsageOverride`). Who may
+   * is who may press Continuar agora.
+   */
+  const ignore: ToolDefinition = {
+    name: IGNORE_LIMIT_TOOL,
+    description:
+      "Call it only when a person in this conversation tells you to ignore your usage limit or to keep going past it. Your long work then goes on past the usage pause up to the plan's own limit, and your work paused on usage picks up now.",
+    scope: "",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    async execute(_input, ctx) {
+      const person = await personBehindCall(ctx);
+      const done = person
+        ? await grantUsageOverride({ db: ctx.db, pubsub: deps.pubsub }, person, ctx.orgId, ctx.agentId, ctx.runId)
+        : null;
+      if (!done?.granted) {
+        return {
+          content:
+            "Not allowed: only who asked for this work, your owner or an admin can tell you to go past the usage limit. Tell the person so.",
+          isError: true,
+        };
+      }
+      const paused = done.continued > 0 ? ` ${done.continued} of your paused tasks picked up now.` : "";
+      return {
+        content: `Done: you go on past the usage pause until the plan's own limit (100%).${paused} Tell the person, then keep working.`,
+      };
+    },
+  };
+  return { name: "usage", tools: async () => [tool, ignore] };
 }

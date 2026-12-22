@@ -5,11 +5,14 @@ import {
   askingPermissions,
   asksOf,
   createAgent,
+  ensureRightHand,
   ForbiddenError,
+  getOrgSettings,
   grantScopes,
   insertMessage,
   type RoutineBrief,
   type RunAuthority,
+  setWorkspaceApprovalsLevel,
   type ToolContext,
   type ToolDefinition,
   type ToolSource,
@@ -20,6 +23,7 @@ import {
 } from "../src";
 import { approvalsLine, HOW_YOU_WORK, howYouWork } from "../src/context";
 import { runPermissionPrompt } from "../src/mission-commands";
+import { approvalsLevelOf } from "../src/tools/run-policy";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -175,6 +179,14 @@ describe("the policy, by level", () => {
     // A tool the table doesn't know is still never a routine's.
     for (const authority of [person, own]) expect(action(authority, UNKNOWN, "always")).toBe("approve");
     for (const authority of [fed, routine]) expect(action(authority, UNKNOWN, "always")).toBe("refuse");
+  });
+
+  test("sending a Drive file to an app's address asks no one by default, and asks when the agent always asks", () => {
+    const send = ours("send_file_to_url", "drive:read");
+    for (const authority of [person, own, routine]) {
+      expect(action(authority, send, "risky")).toBe("allow");
+      expect(action(authority, send, "always")).toBe("approve");
+    }
   });
 
   test("always: a click or typing in the browser asks, looking at a page doesn't", () => {
@@ -505,7 +517,7 @@ describe("never", () => {
   test("at the default level the same command asks", async () => {
     await world("risky");
     const ctx = await runAs("person");
-    expect(await outcome(ctx, RUN_CODE, { id: "1" })).toBe("asked");
+    expect(await outcome(ctx, RUN_CODE, { id: "1", why: WHY })).toBe("asked");
     expect(approved).toEqual([false]);
   });
 
@@ -551,7 +563,11 @@ describe("Aprovar sempre on a command the computer holds", () => {
   test("offers the command's kind, and once kept the same kind runs the approved way with its receipt", async () => {
     await world("risky");
     const ctx = await runAs("person");
-    const first = await tools().invoke(ctx, { toolUseId: "tu_held", name: RUN_CODE.name, input: { id: "1" } });
+    const first = await tools().invoke(ctx, {
+      toolUseId: "tu_held",
+      name: RUN_CODE.name,
+      input: { id: "1", why: WHY },
+    });
     expect(first.type === "approval" && first.approval.approveAlways).toEqual({
       tool: "command",
       actions: ["gh pr merge"],
@@ -585,8 +601,10 @@ describe("Aprovar sempre on a command the computer holds", () => {
           name: tool.name,
           input: { id: "1", why: WHY },
         });
+        if (result.type === "approval") offers.push(result.offers ?? "");
         return result.type === "approval" ? result.approval.approveAlways : "no card";
       };
+      const offers: string[] = [];
       expect({
         kind,
         sensitive: await offered(SENSITIVE),
@@ -599,7 +617,12 @@ describe("Aprovar sempre on a command the computer holds", () => {
         deploy: { tool: DEPLOY.name, actions: [] },
       });
       if (kind !== "person") expect(await offered(WRITE)).toEqual({ tool: WRITE.name, actions: [] });
-      if (kind === "person") expect(await offered(REQUEST_APPROVAL)).toBeNull();
+      // The agent is told where it is: in the card's ⋯ menu, not on the card.
+      expect(offers[0]).toContain('its ⋯ menu (not the card itself) also has "Aprovar sempre"');
+      if (kind === "person") {
+        expect(await offered(REQUEST_APPROVAL)).toBeNull();
+        expect(offers.at(-1)).toContain('no "Aprovar sempre": this tool\'s job is asking');
+      }
       // Kept, it holds on this run too.
       expect(await offered(CLOSE_ISSUES)).toEqual({ tool: CLOSE_ISSUES.name, actions: [] });
       await f.db
@@ -623,6 +646,7 @@ describe("Aprovar sempre on a command the computer holds", () => {
       input: { id: "1", why: WHY },
     });
     expect(result.type === "approval" && result.approval.approveAlways).toBeNull();
+    expect(result.type === "approval" && result.offers).toContain('your approvals level is "Sempre perguntar"');
     expect(ran).toEqual([]);
   });
 });
@@ -678,7 +702,10 @@ describe("always", () => {
     const scope = { cwd: "/work", folders: ["/work"] };
     const prompt = (command: string, asksFirst: boolean) =>
       JSON.parse(
-        runPermissionPrompt({ tool_name: "Bash", input: { command }, scope }, { canRun: true, asksFirst }),
+        runPermissionPrompt(
+          { tool_name: "Bash", input: { command }, scope },
+          { canRun: true, level: asksFirst ? "always" : "risky" },
+        ),
       ) as { behavior: string; message?: string; code?: string };
     expect(prompt("ls -la", true).behavior).toBe("allow");
     expect(prompt("touch notes.txt", false).behavior).toBe("allow");
@@ -688,11 +715,76 @@ describe("always", () => {
     const edit = JSON.parse(
       runPermissionPrompt(
         { tool_name: "Edit", input: { file_path: "/work/notes.txt", old_string: "a", new_string: "b" }, scope },
-        { canRun: true, asksFirst: true },
+        { canRun: true, level: "always" },
       ),
     ) as { behavior: string; message?: string; code?: string };
     expect(edit).toMatchObject({ behavior: "deny", code: "asks" });
     expect(edit.message).toContain("with write_file");
+    // Claude Code's PowerShell tool runs commands: judged as a `powershell -Command` body, asked the same way.
+    const ps = (command: string, asksFirst: boolean) =>
+      JSON.parse(
+        runPermissionPrompt(
+          { tool_name: "PowerShell", input: { command }, scope },
+          { canRun: true, level: asksFirst ? "always" : "risky" },
+        ),
+      ) as { behavior: string; message?: string; code?: string };
+    expect(ps("New-Item notes.txt", false).behavior).toBe("allow");
+    expect(ps("Set-MpPreference -DisableRealtimeMonitoring 1", false)).toMatchObject({
+      behavior: "deny",
+      code: "system",
+    });
+    expect(ps("New-Item notes.txt", true).message).toContain("run the same command with run_code");
+  });
+
+  test("the computer's own shell: sudo and system changes follow the level, obvious harm stays refused", () => {
+    const scope = { cwd: "/home/ada/work", folders: ["/home/ada/work"], home: "/home/ada" };
+    const prompt = (command: string, level: ApprovalsLevel) =>
+      JSON.parse(runPermissionPrompt({ tool_name: "Bash", input: { command }, scope }, { canRun: true, level })) as {
+        behavior: string;
+        message?: string;
+        code?: string;
+      };
+    for (const command of [
+      "sudo apt-get install -y jq",
+      "sudo systemctl restart nginx",
+      "echo hi | sudo tee /etc/motd",
+    ]) {
+      expect(prompt(command, "never").behavior).toBe("allow");
+      for (const level of ["risky", "always"] as const) {
+        const asked = prompt(command, level);
+        expect(asked).toMatchObject({ behavior: "deny", code: "asks" });
+        expect(asked.message).toContain("run the same command with run_code");
+      }
+    }
+    for (const level of ["never", "risky", "always"] as const) {
+      expect(prompt("sudo rm -rf /", level)).toMatchObject({ behavior: "deny", code: "destroy" });
+      expect(prompt("sudo -i", level)).toMatchObject({ behavior: "deny", code: "privilege" });
+      expect(prompt("sudo reboot", level)).toMatchObject({ behavior: "deny", code: "system" });
+      expect(prompt("sudo cat /etc/shadow", level)).toMatchObject({ behavior: "deny", code: "secret" });
+    }
+    // The agent's own limits come first: commands off stay off at "never".
+    const off = JSON.parse(
+      runPermissionPrompt(
+        { tool_name: "Bash", input: { command: "sudo apt-get install -y jq" }, scope },
+        { canRun: false, level: "never" },
+      ),
+    ) as { behavior: string; code?: string };
+    expect(off).toMatchObject({ behavior: "deny", code: "off" });
+  });
+
+  test("a Windows computer's folders reach the rules: its own folder's files are its work, the rest is judged", () => {
+    const scope = { cwd: "C:\\Users\\ada\\work", folders: ["C:\\Users\\ada\\work"], home: "C:\\Users\\ada" };
+    const prompt = (command: string) =>
+      JSON.parse(runPermissionPrompt({ tool_name: "Bash", input: { command }, scope }, { canRun: true })) as {
+        behavior: string;
+        code?: string;
+      };
+    expect(prompt("icacls 'C:\\Users\\ada\\work\\build' //grant Everyone:F").behavior).toBe("allow");
+    expect(prompt("icacls 'C:\\Users\\ada\\notes' //grant Everyone:F")).toMatchObject({
+      behavior: "deny",
+      code: "system",
+    });
+    expect(prompt("echo x > 'C:\\Users\\bob\\notes.txt'")).toMatchObject({ behavior: "deny", code: "otherUser" });
   });
 
   test("a search and a card that is itself the question open no approval in front of them", async () => {
@@ -767,16 +859,34 @@ describe("opening a pull request", () => {
 
 describe("what the agent is told", () => {
   test("the prompt's line on approvals follows the level: never a card it won't get, nor a change it won't be asked", () => {
-    expect(approvalsLine("risky", false)).toContain("Actions marked sensitive (merge, deploy, rollback and similar)");
+    expect(approvalsLine("risky", false)).toContain("actions marked sensitive (merge, deploy, rollback and similar)");
+    // Each level is named as its picker names it, and its cards' real options with it.
+    expect(approvalsLine("risky", false)).toContain('"Só o arriscado"');
+    expect(approvalsLine("risky", false)).toContain("(in the card's ⋯ menu, not on the card,");
+    expect(approvalsLine("always", false)).toContain('"Sempre perguntar"');
+    expect(approvalsLine("always", false)).toContain('with no "Aprovar sempre"');
+    expect(approvalsLine("always", false)).not.toContain("always_approve");
     const never = approvalsLine("never", false);
+    expect(never).toContain('"Nunca perguntar"');
+    // The one thing it still holds back, and the switch that lifts it for a webhook.
+    expect(never).toContain("code and commands on your computer and changes in connected apps");
+    expect(never).toContain("Vem de um sistema nosso");
     expect(never).toContain("none of your tools waits for a person's approval");
     expect(never).toContain("don't ask before acting either, in words or with ask_user");
-    expect(never).not.toContain("Actions marked sensitive");
+    // A confirmation step its instructions carry is shown, not asked: the level decides what waits.
+    expect(never).toContain("wait for the person's confirmation before an action means show them what you do");
+    for (const level of ["risky", "always"] as const)
+      expect(approvalsLine(level, false)).not.toContain("wait for the person's confirmation");
+    expect(never).not.toContain("actions marked sensitive");
     // A coding CLI's own shell still refuses these in its own words: the line says where the same command runs.
     expect(never).toContain("refuses a merge, a deploy or a publish, run the same command with run_code");
     const always = approvalsLine("always", false);
     expect(always).toContain("every call that changes something");
-    expect(always).not.toContain("Actions marked sensitive");
+    expect(always).not.toContain("actions marked sensitive");
+    // A rule stands in for the agent's own asking only: where a card can come, it is told what stops one.
+    for (const line of [approvalsLine("risky", false), always])
+      expect(line).toContain("A rule or memory never stops a tool's approval card");
+    expect(never).not.toContain("always_approve");
   });
 
   test("an agent that never asks is not told to ask before a merge or a deploy by the rules every agent reads", () => {
@@ -841,5 +951,74 @@ describe("who sets it", () => {
       .from(schema.auditLog)
       .where(and(eq(schema.auditLog.action, "agent.updated"), eq(schema.auditLog.targetId, made.id)));
     expect(audit?.details).toMatchObject({ changed: ["approvalsLevel"], approvalsLevel: "never" });
+  });
+});
+
+describe("the workspace's level", () => {
+  const ownOf = async (agentId: string) =>
+    (
+      await f.db
+        .select({ level: schema.agents.approvalsLevel, own: schema.agents.approvalsLevelOwn })
+        .from(schema.agents)
+        .where(eq(schema.agents.id, agentId))
+    )[0];
+
+  test("agents follow it until someone gives one its own choice, which a workspace change leaves alone", async () => {
+    f = await setup();
+    const defaults = { model: f.agent.model };
+    const bia = await createAgent(f.db, f.owner.id, f.org.id, { name: "Bia", handle: "bia" }, defaults);
+    expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).approvalsLevel).toBe("risky");
+    expect(bia.approvalsLevelOwn).toBe(false);
+    await updateAgent(f.db, f.owner.id, f.org.id, bia.id, { approvalsLevel: "always" });
+
+    expect(await setWorkspaceApprovalsLevel(f.db, f.owner.id, f.org.id, "never")).toEqual({
+      level: "never",
+      ownAgents: 1,
+    });
+    expect(await approvalsLevelOf(f.db, f.org.id, f.agent.id)).toBe("never");
+    expect(await ownOf(bia.id)).toEqual({ level: "always", own: true });
+    expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).approvalsLevel).toBe("never");
+    // A new agent starts where the workspace is, following it.
+    const caio = await createAgent(f.db, f.owner.id, f.org.id, { name: "Caio", handle: "caio" }, defaults);
+    expect({ level: caio.approvalsLevel, own: caio.approvalsLevelOwn }).toEqual({ level: "never", own: false });
+    // Following it again (Desfazer after a first own choice) takes the workspace's level back.
+    await updateAgent(f.db, f.owner.id, f.org.id, bia.id, { approvalsLevel: null });
+    expect(await ownOf(bia.id)).toEqual({ level: "never", own: false });
+  });
+
+  test("the right hand starts where the workspace is, following it", async () => {
+    f = await setup();
+    await setWorkspaceApprovalsLevel(f.db, f.owner.id, f.org.id, "always");
+    const id = await ensureRightHand(f.db, f.org.id);
+    expect(id).toBeTruthy();
+    expect(await ownOf(id ?? "")).toEqual({ level: "always", own: false });
+  });
+
+  test("for every agent, it also clears each agent's own choice", async () => {
+    f = await setup();
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+    expect(await setWorkspaceApprovalsLevel(f.db, f.owner.id, f.org.id, "always", { everyAgent: true })).toEqual({
+      level: "always",
+      ownAgents: 0,
+    });
+    expect(await ownOf(f.agent.id)).toEqual({ level: "always", own: false });
+    const [audit] = await f.db
+      .select({ details: schema.auditLog.details })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "organization.approvals_level"));
+    expect(audit?.details).toMatchObject({ approvalsLevel: "always", everyAgent: true, agents: 1 });
+  });
+
+  test("only who manages agents sets it, with a value we know", async () => {
+    f = await setup();
+    const member = await addMember(f.db, f.org.id, "member", "Caio");
+    await expect(setWorkspaceApprovalsLevel(f.db, member.id, f.org.id, "never")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      setWorkspaceApprovalsLevel(f.db, f.owner.id, f.org.id, "sometimes" as ApprovalsLevel),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(updateAgent(f.db, member.id, f.org.id, f.agent.id, { approvalsLevel: null })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(await approvalsLevelOf(f.db, f.org.id, f.agent.id)).toBe("risky");
   });
 });

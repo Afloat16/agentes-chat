@@ -8,10 +8,10 @@ import {
   createJevKey,
   createLlmJudge,
   insertContextItem,
-  isStopRequest,
   itemLabel,
   type NewContextItem,
   smallModelFor,
+  steerHandling,
   withJudgeFallback,
 } from "../src";
 import {
@@ -84,6 +84,35 @@ describe("memory judgments: the judge's question", () => {
       ["same", 1],
       ["unrelated", 0],
     ]);
+  });
+
+  test("Jev answers memory relations on its own release (JEV_MEMORY_MODEL), apart from other judgments", async () => {
+    f = await setup();
+    const a = await insertContextItem(f.db, fact(f, "We host the app on Railway."));
+    const models: unknown[] = [];
+    const typesafe = (async (_url: string, init: RequestInit) => {
+      models.push((JSON.parse(String(init.body)) as { model: string }).model);
+      return Response.json({ answers: {} });
+    }) as unknown as typeof fetch;
+    const other = {
+      orgId: f.org.id,
+      kind: "stop_request",
+      state: {},
+      questions: { q: { type: "noul" as const, instructions: "?", criteria: { true: "y", false: "n" } } },
+    };
+    const pinned = createJevJudge({ key: "tk", gateway: f.gateway, fetch: typesafe });
+    await judgeRelations(pinned, fact(f, "Deploy is on Railway"), [a]);
+    await pinned.ask(other);
+    const set = createJevJudge({
+      key: "tk",
+      gateway: f.gateway,
+      fetch: typesafe,
+      model: "jev-9.0.0",
+      memoryModel: "jev-8.0.0",
+    });
+    await judgeRelations(set, fact(f, "Deploy is on Railway"), [a]);
+    await set.ask(other);
+    expect(models).toEqual(["jev-1.14.0", "jev-1.16.0", "jev-8.0.0", "jev-9.0.0"]);
   });
 
   test("when the judge fails, there is no plan (the caller falls back to words)", async () => {
@@ -271,13 +300,13 @@ test("memory never takes the LLM fallback's word: without Jev, words decide", as
 });
 
 test("without Jev the judge asks the workspace's small model with the least thinking it allows; with none it fails", async () => {
-  f = await setup({ reply: () => ({ chunks: ['{"stop":0.9}'] }) });
+  f = await setup({ reply: () => ({ chunks: ['{"handling":"stop"}'] }) });
   const judge = createLlmJudge({ gateway: f.gateway, resolveModel: (orgId) => smallModelFor(f, orgId) });
-  const stop = { orgId: f.org.id, text: "para", agentName: "Dev" };
-  expect(await isStopRequest(judge, stop)).toBe(true);
+  const stop = { orgId: f.org.id, text: "para", agentName: "Dev", task: "Compilar o projeto" };
+  expect(await steerHandling(judge, stop)).toBe("stop");
   expect(f.provider.calls[0]?.request).toMatchObject({ model: "claude-haiku-5-5", effort: "none", maxTokens: 512 });
   await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
-  await expect(isStopRequest(judge, stop)).rejects.toThrow("no small model");
+  await expect(steerHandling(judge, stop)).rejects.toThrow("no small model");
   expect(f.provider.calls).toHaveLength(1);
 });
 

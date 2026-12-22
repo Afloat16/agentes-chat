@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Routine, RoutineRun } from "@agenteschat/client";
+import type { Routine, RoutineRun, RoutineScript } from "@agenteschat/client";
 import {
+  byAgent,
   cleanFilter,
   draftChanges,
   draftInput,
   draftOf,
   draftTrigger,
   everyMinutes,
+  fixFor,
   futureRuns,
+  HORIZON_AGENTS,
   hasFired,
+  horizonAgents,
   horizonLanes,
   horizonPos,
   horizonRange,
@@ -23,13 +27,16 @@ import {
   laneTag,
   mailTrouble,
   nextLine,
-  routineAgents,
   routineSections,
   routineTitle,
   ruleOf,
   runCaption,
+  runScriptIcon,
+  SCRIPT_ICON,
+  scriptChoices,
   targetChoice,
   targetIcon,
+  tickHours,
   toastParts,
   whenIcon,
   zoneOf,
@@ -106,8 +113,9 @@ describe("what a routine is", () => {
     expect(routineTitle({ name: chat, prompt: chat })).toBe("Primeira linha curta");
     const words = (n: number) => Array.from({ length: n }, () => "abcdefghi").join(" ");
     expect(routineTitle({ name: words(7), prompt: words(7) })).toBe(`${words(6)}…`);
-    // A name over 80 characters is cut too, whatever the prompt.
+    // Long names stay short on rows and are shown in full on the routine's own screen.
     expect(routineTitle({ name: words(9), prompt: "x" })).toBe(`${words(6)}…`);
+    expect(routineTitle({ name: words(9), prompt: "x" }, "details")).toBe(words(9));
   });
 
   test("every N minutes, kept as a cron", () => {
@@ -142,6 +150,70 @@ describe("what a routine is", () => {
     expect(whenIcon(routine({ id: "a", trigger: once(later(HOUR)), target: reminder }))).toBe("bell");
     expect(whenIcon(routine({ id: "a", trigger: once(later(HOUR)) }))).toBe("clock");
     expect(whenIcon(routine({ id: "a" }))).toBe("clock");
+  });
+});
+
+describe("its script (ADR 0317)", () => {
+  const script = (over: Partial<RoutineScript> = {}): RoutineScript => ({
+    id: "s1",
+    status: "active",
+    summary: "Lista os erros do Sentry das últimas 24 horas",
+    agreements: 3,
+    needed: 3,
+    finished: 12,
+    escalated: 1,
+    createdAt: "2026-10-01T12:00:00.000Z",
+    promotedAt: "2026-10-04T12:00:00.000Z",
+    lastRunAt: null,
+    retired: null,
+    ...over,
+  });
+
+  test("its code for who reads the routine; the way back for who changes it, by what the script is doing", () => {
+    /** A routine whose people turned habits on (off by default). */
+    const choices = (over: Partial<Routine> = {}) => scriptChoices(routine({ id: "a", scriptsAllowed: true, ...over }));
+    expect(choices()).toBeNull();
+    expect(choices({ script: script() })).toMatchObject({ read: true, back: "undo" });
+    // While it is tested beside the agent, the way back stops the test.
+    expect(choices({ script: script({ status: "shadow", promotedAt: null }) })).toMatchObject({
+      read: true,
+      back: "stopTest",
+    });
+    // Back with the agent already: nothing to send back.
+    const retired = script({
+      status: "retired",
+      retired: { reason: "failing", at: NOW.toISOString(), byUserId: null },
+    });
+    expect(choices({ script: retired })).toMatchObject({ read: false, back: null });
+    // Who only reads the routine never sends it back; who may not read its instructions never sees the code.
+    expect(choices({ canManage: false, script: script() })).toMatchObject({ read: true, back: null });
+    expect(choices({ canSeeDetails: false, script: script({ summary: null }) })).toMatchObject({
+      read: false,
+      back: "undo",
+    });
+  });
+
+  test("Pode virar hábito, off by default: the switch where a habit fits; off, no habit and nothing to send back", () => {
+    const fits = { id: "a", scriptsAllowed: false, scriptable: true } as const;
+    const none = { script: null, read: false, back: null };
+    expect(scriptChoices(routine(fits))).toEqual({ ...none, toggle: true, allowed: false });
+    expect(scriptChoices(routine({ ...fits, scriptsAllowed: true }))).toEqual({ ...none, toggle: true, allowed: true });
+    // Turned off with a habit: none shown, nothing to send back.
+    expect(scriptChoices(routine({ ...fits, script: script() }))).toEqual({ ...none, toggle: true, allowed: false });
+    // Who only reads it sees nothing of habits off; where none fits, neither does anyone.
+    expect(scriptChoices(routine({ ...fits, canManage: false }))).toBeNull();
+    expect(scriptChoices(routine({ ...fits, scriptable: false }))).toBeNull();
+  });
+
+  test("icons: tested, doing the runs, back with the agent; a run done without AI apart from the rest", () => {
+    expect(SCRIPT_ICON).toEqual({ shadow: "code", active: "bolt", retired: "undo" });
+    expect(runScriptIcon({ mode: "active", outcome: "report" })).toBe("bolt");
+    expect(runScriptIcon({ mode: "active", outcome: "silent" })).toBe("bolt");
+    expect(runScriptIcon({ mode: "active", outcome: "silent", choices: 1 })).toBe("code");
+    expect(runScriptIcon({ mode: "active", outcome: "report", choices: 2 })).toBe("code");
+    expect(runScriptIcon({ mode: "active", outcome: "escalate" })).toBe("code");
+    expect(runScriptIcon({ mode: "shadow", outcome: "report", verdict: "agreed" })).toBe("code");
+    expect(runScriptIcon({ mode: "recheck", outcome: "error" })).toBe("code");
   });
 });
 
@@ -181,8 +253,18 @@ describe("the list", () => {
     expect(ids(routineSections(list, { status: "all", agentId: null, query: "email" }, whenOf).live)).toEqual(["e"]);
   });
 
-  test("the agents with routines, once each, in order", () => {
-    expect(routineAgents(list)).toEqual(["dev", "infra"]);
+  test("broken by agent as the web reads them: one section each, A to Z, live before paused in each", () => {
+    const names: Record<string, string> = { dev: "Theo", infra: "Ana" };
+    const s = routineSections(list, { status: "all", agentId: null, query: "" }, whenOf);
+    const groups = byAgent([...s.live, ...s.paused], (id) => names[id] ?? id, "pt-BR");
+    expect(groups.map((g) => [g.agentId, ids(g.routines)])).toEqual([
+      ["infra", ["e", "b"]],
+      ["dev", ["a", "c"]],
+    ]);
+    // Accents and case aside, as a phone's lists sort names.
+    const sorted = byAgent([a, b], (id) => (id === "dev" ? "álvaro" : "Bia"), "pt-BR");
+    expect(sorted.map((g) => g.agentId)).toEqual(["dev", "infra"]);
+    expect(byAgent([], () => "")).toEqual([]);
   });
 });
 
@@ -196,6 +278,15 @@ describe("the row's lines", () => {
     expect(at(3 * HOUR)).toEqual({ kind: "hours", h: 3, m: 0 });
     expect(at(25 * HOUR)).toEqual({ kind: "at", iso: later(25 * HOUR) });
     expect(nextLine(routine({ id: "r" }), NOW)).toEqual({ kind: "none" });
+  });
+
+  test("the detail skips a date it already lists but keeps countdowns and other dates", () => {
+    const far = later(25 * HOUR);
+    const r = routine({ id: "r", nextRunAt: far });
+    expect(nextLine(r, NOW, [far.replace("Z", "+00:00")])).toEqual({ kind: "none" });
+    expect(nextLine(r, NOW, [later(26 * HOUR)])).toEqual({ kind: "at", iso: far });
+    expect(nextLine({ ...r, nextRunAt: later(HOUR) }, NOW, [later(HOUR)])).toMatchObject({ kind: "hours" });
+    expect(nextLine({ ...r, active: false }, NOW, [far])).toEqual({ kind: "paused" });
   });
 
   test("working, a one-off that ran or was cancelled, paused, an event's week", () => {
@@ -306,6 +397,29 @@ describe("the form", () => {
     });
   });
 
+  test("editing the habit permission keeps the exact instructions and schedule, with no change for readers", () => {
+    const r = routine({
+      id: "r",
+      name: "  Status  ",
+      prompt: "  Conte as novidades.  ",
+      scriptable: true,
+      scriptsAllowed: false,
+    });
+    const saved = JSON.stringify(toApiRule(ruleOf(r, SP, today)));
+    const original = draftOf(r, SP, today);
+    expect(original.scriptsAllowed).toBe(false);
+    expect(draftChanges(r, original, saved)).toEqual({});
+    const changed = { ...original, scriptsAllowed: true };
+    expect(draftChanges(r, changed, saved)).toEqual({ scriptsAllowed: true });
+    for (const other of [
+      { ...r, canManage: false },
+      { ...r, scriptable: false },
+    ]) {
+      expect(draftOf(other, SP, today).scriptsAllowed).toBeUndefined();
+      expect(draftChanges(other, changed, saved)).toEqual({});
+    }
+  });
+
   test("editing sends only what changed", () => {
     const r = routine({ id: "r" });
     const saved = JSON.stringify(toApiRule(ruleOf(r, SP, today)));
@@ -323,6 +437,14 @@ describe("the form", () => {
     });
     expect(draftChanges(r, { ...d, kind: "event" }, saved)).toEqual({
       trigger: { type: "event", event: "sentry.issue_created" },
+    });
+    // A GitHub pull request routine sends its filters, and its filters alone count as a change of its trigger.
+    const pr = routine({ id: "pr", trigger: { type: "event", event: "github.pr_comment", github: d.github } });
+    const prDraft = draftOf(pr, SP, today);
+    expect(draftChanges(pr, prDraft, saved)).toEqual({});
+    const narrowed = { ...prDraft.github, repos: ["octo-org/app"], maxRunsPerPr: 2 };
+    expect(draftChanges(pr, { ...prDraft, github: narrowed }, saved)).toEqual({
+      trigger: { type: "event", event: "github.pr_comment", github: narrowed },
     });
     // A prompt the viewer can't see is never sent.
     const hidden = routine({ id: "h", prompt: null });
@@ -455,18 +577,67 @@ describe("the horizon", () => {
       expect(k.pos).toBeCloseTo(horizonPos(k.at, from, to), 10);
     }
     expect(horizonPos(NOW, from, to)).toBeCloseTo(4 / 24, 10);
+    // On a phone's track the labels need room: a 300-point track over a day steps every six hours, each label clear.
+    const every = tickHours(300, from, to, 56);
+    expect(every).toBe(6);
+    const wide = horizonTicks(from, to, NOW, every);
+    for (const [a, b] of wide.slice(1).map((k, i) => [wide[i], k] as const))
+      expect(((b?.pos ?? 0) - (a?.pos ?? 0)) * 300).toBeGreaterThanOrEqual(56);
+    for (const k of wide) expect(k.at.getHours() % 6).toBe(0);
+    expect(tickHours(1000, from, to, 56)).toBe(3);
   });
 
-  test("a lane's tag: minutes within the hour, else the time; hourly ones only within the hour", () => {
-    const r = routine({ id: "r" });
-    expect(laneTag(r, [later(30 * MIN)], NOW)).toEqual({ kind: "soon", minutes: 30, at: later(30 * MIN) });
-    expect(laneTag(r, [later(10_000)], NOW)).toEqual({ kind: "soon", minutes: 1, at: later(10_000) });
-    expect(laneTag(r, [later(3 * HOUR)], NOW)).toEqual({ kind: "at", at: later(3 * HOUR) });
-    expect(laneTag(r, [], NOW)).toBeNull();
-    expect(laneTag({ ...r, state: "running" }, [later(HOUR)], NOW)).toBeNull();
-    const hourly = routine({ id: "h", trigger: { ...daily, rule: { ...daily.rule, freq: "hourly" as const } } });
-    expect(laneTag(hourly, [later(3 * HOUR)], NOW)).toBeNull();
-    expect(laneTag(hourly, [later(20 * MIN)], NOW)).toEqual({ kind: "soon", minutes: 20, at: later(20 * MIN) });
+  test("full clock labels have room on compact phones at large text sizes", () => {
+    const from = new Date(NOW.getTime() - 4 * HOUR);
+    const to = new Date(NOW.getTime() + 20 * HOUR);
+    for (const width of [234, 280, 320, 600]) {
+      const ticks = horizonTicks(from, to, NOW, tickHours(width, from, to, 84), 84 / width);
+      expect(ticks.length).toBeGreaterThan(0);
+      let end = 0;
+      for (const tick of ticks) {
+        expect(tick.pos * width - 42).toBeGreaterThanOrEqual(end);
+        end = tick.pos * width + 42;
+        expect(end).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
+  test("a lane's tag: minutes within the hour, else the time; none while the agent works", () => {
+    expect(laneTag(later(30 * MIN), false, NOW)).toEqual({ kind: "soon", minutes: 30 });
+    expect(laneTag(later(10_000), false, NOW)).toEqual({ kind: "soon", minutes: 1 });
+    expect(laneTag(later(3 * HOUR), false, NOW)).toEqual({ kind: "at", at: later(3 * HOUR) });
+    expect(laneTag(undefined, false, NOW)).toBeNull();
+    expect(laneTag(later(HOUR), true, NOW)).toBeNull();
+  });
+
+  test("one lane per agent: at work first, then the soonest; the next run named, with what runs with it", () => {
+    const from = new Date(NOW.getTime() - 4 * HOUR);
+    const soon = routine({ id: "s", agentId: "infra", name: "Backup" });
+    const also = routine({ id: "t", agentId: "infra", name: "Limpeza" });
+    const late = routine({ id: "l", agentId: "dev", name: "Resumo" });
+    const busy = routine({ id: "b", agentId: "ops", state: "running" });
+    const quiet = routine({ id: "q", agentId: "quiet" });
+    const ran = routine({
+      id: "r",
+      agentId: "past",
+      recentRuns: [run({ id: "x", at: later(-HOUR), status: "reported" })],
+    });
+    const future: Record<string, string[]> = {
+      s: [later(HOUR), later(5 * HOUR)],
+      t: [later(HOUR + 10 * MIN)],
+      l: [later(3 * HOUR)],
+    };
+    const { agents, idle } = horizonAgents([late, soon, also, busy, quiet, ran], (r) => future[r.id] ?? [], from, NOW);
+    expect(agents.map((x) => x.agentId)).toEqual(["ops", "infra", "dev", "past"]);
+    // An agent with nothing in the window has no lane.
+    expect(idle).toBe(1);
+    const infra = agents[1];
+    expect(infra?.next?.routine.id).toBe("s");
+    expect(infra?.next?.together).toBe(1);
+    expect(infra?.future).toEqual([later(HOUR), later(HOUR + 10 * MIN), later(5 * HOUR)]);
+    expect(agents[3]?.past.map((x) => x.at)).toEqual([later(-HOUR)]);
+    expect(agents[0]?.running).toBe(true);
+    expect(HORIZON_AGENTS).toBeLessThanOrEqual(5);
   });
 });
 
@@ -493,8 +664,17 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
       "A cada 6 horas, a partir das 06:00",
     );
     expect(ruleSentence(t, "pt-BR", defaultRule(SP, new Date(2026, 9, 28, 15)), now, false)).toBe(
-      "Toda semana, qua, às 09:00",
+      "Toda quarta às 09:00",
     );
+  });
+
+  test("its times in the reader's language's clock, as the web's", async () => {
+    const t = await translator("en");
+    expect(ruleSentence(t, "en", base, now, false)).toBe("Every Monday at 9:00\u00a0AM");
+    const monthly: RecurrenceRule = { ...base, freq: "monthly", byMonthDay: [1], times: ["08:00", "17:30"] };
+    expect(ruleSentence(t, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00\u00a0AM and 5:30\u00a0PM");
+    const third: RecurrenceRule = { ...base, freq: "monthly", byWeekday: ["TU"], bySetPos: 3 };
+    expect(ruleSentence(t, "en", third, now, false)).toBe("Every month on the 3rd Tuesday, at 9:00\u00a0AM");
   });
 
   test("a proposed agent's routine: its rule in words, else the schedule as the agent wrote it", async () => {
@@ -546,13 +726,16 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
   });
 });
 
-test("a run's Abrir na conversa keeps off the Mostrar mais right above it: no slop on top", () => {
+test("a run's Abrir na conversa keeps off the Ver mais right above it: no slop on top", () => {
   const screen = readFileSync(join(import.meta.dir, "../../src/features/routines/RoutineScreen.tsx"), "utf8");
+  // A paused routine's Resume stays on its screen; only Pause goes in the bar's menu.
+  expect(screen).toContain('key="resume"');
+  expect(screen).toContain("r.canManage && r.active && !hasFired(r)");
   const open = screen.slice(0, screen.indexOf(`t("routines.openInChat")`));
   expect(open.slice(open.lastIndexOf("<Pressable"))).toContain("hitSlop={{ bottom: 13, left: 13, right: 13 }}");
 });
 
-test("Nova rotina's templates: one row opens the search, by area, and picking one fills the draft", async () => {
+test("Nova rotina's templates: one row pushes the search, by area, and picking one fills the draft", async () => {
   // The screens are components the tests can't render: what they wire in, as text.
   const read = (f: string) => Bun.file(new URL(`../../src/features/routines/${f}`, import.meta.url).pathname).text();
   const [form, picker] = await Promise.all([read("RoutineForm.tsx"), read("TemplatePicker.tsx")]);
@@ -564,19 +747,126 @@ test("Nova rotina's templates: one row opens the search, by area, and picking on
   expect(form).toContain("rule: templateRule(picked, x.rule)");
   expect(form).not.toContain("PRESETS");
   expect(picker).toContain("routineTemplateOptions(t, catalog)");
-  expect(picker).toContain("<PickList");
-  // An app not connected yet has its way there, as a mailbox does.
-  expect(picker).toContain('router.push("/connectors")');
+  // A screen pushed over the form, never a sheet: the app's picker, by area, with its search.
+  expect(picker).toContain("openOptionPick({");
+  expect(picker).toContain('router.push("/option-pick")');
+  expect(picker).toContain("group: o.group");
+  expect(picker).not.toContain("<Sheet");
+  // An app not connected yet has its way there, the app store, as a mailbox does.
+  expect(picker).toContain('router.push("/connectors/store")');
 });
 
-test('a routine\'s row and its runs line show their words whole: they wrap, never end in a "…" that hides them', async () => {
-  // The screens are components the tests can't render: what they hold back, as text.
-  const read = (f: string) => Bun.file(new URL(`../../src/features/routines/${f}`, import.meta.url).pathname).text();
-  const [parts, screen] = await Promise.all([read("parts.tsx"), read("RoutineScreen.tsx")]);
-  const row = parts.slice(parts.indexOf("export const RoutineRow"), parts.indexOf("const styles = StyleSheet.create"));
-  expect(row).toContain("{title}");
-  expect(row).not.toContain("numberOfLines");
-  // Where it delivers keeps its icon on its first line as it wraps.
-  expect(row).toContain('<LineIcon variant="footnote" name={targetIcon(r.target)}');
+test('a routine\'s runs line shows its words whole: it wraps, never ends in a "…" that hides them', async () => {
+  const screen = await Bun.file(
+    new URL("../../src/features/routines/RoutineScreen.tsx", import.meta.url).pathname,
+  ).text();
   expect(screen.slice(screen.indexOf("<RunStrip"))).not.toMatch(/numberOfLines=\{1\}[^>]*>\s*\{words\.caption/);
+});
+
+describe("Rotinas on the phone, as the web reads them", () => {
+  const read = (f: string) => readFileSync(join(import.meta.dir, "../../src/features/routines", f), "utf8");
+
+  test("the list is broken by agent: a section each, its face and name as the head, standard grouped rows", () => {
+    const list = read("RoutinesScreen.tsx");
+    expect(list).toContain("byAgent([...sections.live, ...sections.paused], nameOf, i18n.language)");
+    expect(list).toContain("<AgentSection");
+    expect(list).toContain("<MediaRow");
+    expect(list).toContain("size={MEDIA_ROW.row.face}");
+    expect(list).toContain("<GroupedRow");
+    // No oversized rows: no list face at 52 and no title of its own size.
+    expect(list).not.toContain("size={52}");
+    expect(list).not.toContain("<ListRow");
+    // Its one-offs that ran fold under "Concluídos", with the lists' own fold.
+    expect(list).toContain("<CollapsibleSection");
+    // A list that didn't load says so with Retry, not with its own words and button.
+    expect(list).toContain("<LoadFailed onRetry");
+  });
+
+  test("the horizon has one lane per agent, each tagged with its next run's time and routine", () => {
+    const horizon = read("RoutineHorizon.tsx");
+    expect(horizon).toContain("horizonAgents(scheduled, futureOf, from, at)");
+    expect(horizon).toContain('t("routines.horizon.showAll")');
+    expect(horizon).toContain("routineTitle(next.routine)");
+  });
+
+  test("the form picks on pushed screens, never a list opened in place in its card", () => {
+    const form = read("RoutineForm.tsx");
+    expect(form).toContain("openAgentPick({");
+    expect(form).toContain('router.push("/agent-pick")');
+    expect(form).toContain("everyone: true");
+    expect(form).toContain('router.push("/option-pick")');
+    expect(form).toContain("closeAgentPick();");
+    expect(form).toContain("closeOptionPick();");
+    for (const inPlace of ['open === "agent"', 'open === "target"', 'open === "mailbox"', 'open === "folder"'])
+      expect({ inPlace, found: form.includes(inPlace) }).toEqual({ inPlace, found: false });
+    // What starts it is a row of the "when" card picked in the app's picker: five segments ran off a phone.
+    expect(form).toContain("onPress={pickKind}");
+    expect(form).not.toContain("<Segmented");
+    // Labels over their fields are the kit's stacked field.
+    expect(form).toContain("<GroupedField stacked");
+    expect(form).not.toContain("function StackedField");
+  });
+
+  test("phone parity: a webhook run's calls on its line, and the service's own secret pasted", () => {
+    expect(read("RoutineScreen.tsx")).toContain("useRoutineRunCalls(orgId, r.id, open ? x.id : null)");
+    expect(read("RoutineScreen.tsx")).toContain("runCallText(c)");
+    const card = read("WebhookCard.tsx");
+    expect(card).toContain('t("routines.webhook.pasteSecret")');
+    expect(card).toContain("{ paste: value.trim() }");
+    expect(card).toContain("secureTextEntry");
+  });
+
+  test("phone parity: Vem de um sistema nosso, a switch only its creator turns on, with why for everyone else", async () => {
+    const card = read("WebhookCard.tsx");
+    expect(card).toContain('label={t("routines.webhook.trustedSwitch")}');
+    expect(card).toContain('text: t("routines.webhook.trustedSwitchHelp")');
+    expect(card).toContain("const trustable = canChangeHookTrust(r, meId);");
+    expect(card).toContain('{ status: t("routines.webhook.trustedCreatorOnly") }');
+    expect(card).toContain("disabled={save.isPending || !trustable}");
+    expect(card).toContain('patch: { trigger: { type: "webhook", trusted: !data.trusted } }');
+    const t = await translator("pt-BR");
+    expect(t("routines.webhook.trustedSwitch")).toBe("Vem de um sistema nosso");
+    expect(t("routines.webhook.trustedCreatorOnly")).toBe("Só quem criou a rotina pode ligar.");
+  });
+
+  test("a routine's screen: the system's menu in its bar, its actions as rows, its state in words", () => {
+    const screen = read("RoutineScreen.tsx");
+    expect(screen).toContain("{...(menu ? { actions: [menu] } : {})}");
+    expect(screen).not.toContain("SheetHostProvider");
+    expect(screen).not.toContain("<Chip");
+    expect(screen).not.toContain("ActivityIndicator");
+    expect(screen).toContain("<MissingScreen");
+    const menu = read("hooks.tsx");
+    expect(menu).toContain("menu: items,");
+    expect(menu).toContain("chooseAction(");
+    expect(menu).not.toContain("useSheet");
+  });
+
+  test("a new routine, a move to another agent and a copy: only for an agent that answers who sets up its routines", () => {
+    // A routine asks its agent on its creator's behalf: the server makes one, moves one or copies one only for who may
+    // make one for that agent (`createsRoutinesFor`, ADR 0085 addendum of 2026-11-17); editing keeps the routine's own.
+    const form = read("RoutineForm.tsx");
+    expect(form).toContain("dir.agents.filter((a) => createsRoutinesFor(a) || a.id === routine?.agentId)");
+    expect(form).not.toContain("managesRoutinesOf");
+    // "Duplicate" goes by the agent, not by the routine's own `canManage` (its creator still edits it).
+    expect(read("hooks.tsx")).toContain("if (!widget && createsRoutinesFor(dir.agentById.get(r.agentId)))");
+    // The routine an agent's proposal left to make, the same.
+    expect(readFileSync(join(import.meta.dir, "../../src/features/agents/ProposalCard.tsx"), "utf8")).toContain(
+      'createsRoutinesFor(dir.agentById.get(card.agentId ?? ""))',
+    );
+  });
+
+  test("a paused routine's Take over only for who may make one for its agent; its other fixes for who changes it", () => {
+    // Taking it over makes it mine: the server's create check (`takeOverRoutine`, ADR 0053 §6.2; ADR 0085 addendum of
+    // 2026-11-17). A named editor its agent doesn't answer still changes it, never takes it over.
+    const orphan = routine({ id: "r1", active: false, pausedReason: "creator_left" });
+    const editorOnly = { canManageRoutines: true, canTalk: false };
+    const answers = { canManageRoutines: true, canTalk: true };
+    expect(fixFor(orphan, answers)).toBe("take_over");
+    expect(fixFor(orphan, editorOnly)).toBeNull();
+    expect(fixFor(orphan, undefined)).toBeNull();
+    expect(fixFor(routine({ id: "r2", active: false, pausedReason: "failing" }), editorOnly)).toBe("resume");
+    expect(fixFor({ ...orphan, canManage: false }, answers)).toBeNull();
+    expect(read("RoutineScreen.tsx")).toContain("const fix = fixFor(r, dir.agentById.get(r.agentId));");
+  });
 });

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  type AgentPointer,
   type AgentScope,
   BROWSER_LIMITS,
   BROWSER_VIEW,
@@ -15,7 +16,8 @@ import { and, eq, inArray, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { type MachineHub, MachineRequestError } from "../machine-hub";
-import { getMachineById, machineOnline } from "../machines";
+import { getMachineById, shownOnline } from "../machines";
+import { isRightHand } from "../right-hand";
 import type { ClaimedStream, StreamSocket } from "../streams";
 import {
   agentBrowserLink,
@@ -180,6 +182,8 @@ export function createMemoryStreamRelay(): StreamRelay {
 /** What a viewer's socket receives (`/api/ws`, wrapped by the realtime layer). */
 export type BrowserLiveMessage =
   | BrowserFrameMessage
+  /** Where the agent's pointer goes on the page, as its gesture starts (ADR 0040 §7.2): the apps draw its cursor. */
+  | ({ type: "browser.pointer"; agentId: string; replay?: true } & AgentPointer)
   /**
    * Who is in control and the open handoff, on watch and whenever it changes.
    * `hidden`: someone else is in control, so this viewer gets no frames until
@@ -233,6 +237,11 @@ export interface LiveViewer {
    * next one only while some viewer could. Absent: always (an app that answers no frames).
    */
   room?(): boolean;
+  /**
+   * A person opened the agent's computer, not a card in a conversation: a closed browser opens for them (`openClosed`),
+   * so a Stop stays a Stop wherever the browser is only passed by.
+   */
+  open?(): boolean;
 }
 
 /** What `watch` gives back: its stop, and whether it joined a stream on this process (its frames come here). */
@@ -293,12 +302,16 @@ interface AgentLive {
    * is no longer hidden) sees the page at once, since a page that isn't repainting sends none.
    */
   frame: BrowserFrameMessage | null;
+  /** The agent's last pointer on the running stream's page, in memory only: sent once to a viewer who joins. */
+  pointer: Extract<BrowserLiveMessage, { type: "browser.pointer" }> | null;
   /** The person in control left: control ends when this fires, unless they come back. */
   grace: ReturnType<typeof setTimeout> | null;
   /** Stream changes run one after the other (a start never races a mode change or a stop). */
   syncing: Promise<void>;
   /** The last viewer left: the stream stops when this fires, unless someone watches again. */
   stopTimer: ReturnType<typeof setTimeout> | null;
+  /** Its closed browser was opened for a viewer (`openClosed`) since a watch began or a stream last ran. */
+  openTried: boolean;
 }
 
 /** Who is in control of what the view shows: of the browser, else of the desktop showing the same window. */
@@ -329,6 +342,8 @@ export interface BrowserLiveDeps extends Omit<HandoffDeps, "live"> {
   viewRetryMs?: readonly number[];
   /** Starts the agent's Chrome on that computer before its next command (ADR 0040 §11). Never waited on. */
   warm?(at: { orgId: string; agentId: string; machineId: string }): void;
+  /** The last viewer left: the page's picture for the agent's card (ADR 0040 §22). Never waited on. */
+  keepPicture?(at: { orgId: string; agentId: string; machineId: string }): void;
 }
 
 /**
@@ -354,7 +369,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   const checked = new Map<string, number>();
   /** Last keep-alive per open handoff. */
   const touched = new Map<string, number>();
-  /** Agents whose browser `restart` closes and opens now: the runner's "stopped" for them isn't a Parar. */
+  /** Agents whose browser opens now (`restart`, `openClosed`): until it has, "stopped" and "closed" aren't told. */
   const restarting = new Set<string>();
 
   const broadcast = (state: AgentLive, message: BrowserLiveMessage) => {
@@ -590,6 +605,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     if (state.mode === null || mode === null) {
       state.page = null;
       state.frame = null;
+      state.pointer = null;
       state.viewSeq = null;
     }
     const fresh = state.mode === null;
@@ -598,6 +614,9 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       if (mode === null) {
         closeView(state);
         await deps.hub.call(state.machineId, { op: "browser.stream.stop", agent, ...profileOp(agentId) });
+        if (!profileIdOfKey(agentId)) {
+          deps.keepPicture?.({ orgId: state.orgId, agentId, machineId: state.machineId });
+        }
       } else {
         // Not waited on: the first frames come on the machine socket until the view's own socket is there.
         if (fresh) {
@@ -606,6 +625,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           openView(agentId, state, agent);
         }
         await deps.hub.call(state.machineId, { op: "browser.stream.start", mode, agent, ...profileOp(agentId) });
+        state.openTried = false;
         broadcastStatus(agentId, state);
       }
     } catch (error) {
@@ -615,8 +635,13 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       closeView(state);
       // An older runner says `bad_request` for a closed browser: still `unavailable`, with its message.
       const closed = error instanceof MachineRequestError && error.code === "browser_closed";
-      // Closed by a restart that is opening it again: its end starts the stream, the views keep waiting.
+      // Opening already: its end starts the stream, the views keep waiting.
       if (closed && restarting.has(agentId)) return;
+      if (closed && !state.openTried && [...state.viewers].some((v) => v.open?.())) {
+        state.openTried = true;
+        void openClosed(agentId, state);
+        return;
+      }
       broadcast(state, {
         type: "browser.unavailable",
         agentId,
@@ -639,12 +664,65 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           state.mode = null;
           state.page = null;
           state.frame = null;
+          state.pointer = null;
         }
         return syncNow(agentId, state, false);
       })
       .catch(() => {})
       .finally(() => forget(agentId, state));
     return state.syncing;
+  }
+
+  /**
+   * Opens the agent's browser for a person, on `page`, else on whatever it shows: its start page when it was closed.
+   * `tab` goes nowhere (it lists the tabs), but it connects `agent-browser` to Chrome, which `browser.warm` doesn't:
+   * a live view of a Chrome only warmed finds it closed.
+   */
+  const openBrowser = async (orgId: string, agentId: string, machineId: string, page: string | null) => {
+    const profileId = profileIdOfKey(agentId);
+    const agent = profileId ? null : await getAgentCached(deps.db, orgId, agentId);
+    if (!profileId && !agent) throw new NotFoundError("Agent not found");
+    const own = agent
+      ? {
+          agent: { id: agentId, handle: agent.handle, ...(agent.name ? { name: agent.name } : {}) },
+          ...(agent.browserAllowedDomains ? { allowedDomains: agent.browserAllowedDomains } : {}),
+          link: agentBrowserLink(orgId, agentId),
+          ...((await browserOnDesktop(deps.db, orgId, agentId, machineId)) ? { desktop: true } : {}),
+        }
+      : { agent: profileScope(profileId ?? ""), ...profileOp(agentId) };
+    await deps.hub.call<"browser.act">(
+      machineId,
+      {
+        op: "browser.act",
+        ...own,
+        ...(page ? { command: "open", args: [page] } : { command: "tab", args: [] }),
+        timeoutSeconds: 60,
+        // A person's own: it runs even while their live view is in control.
+        person: true,
+      },
+      { timeoutMs: 90_000 },
+    );
+  };
+
+  /**
+   * A browser (a profile's too) found closed while someone has the agent's computer open or drives it
+   * (`LiveViewer.open`): it opens, and the views, which heard nothing meanwhile, get their stream. No site loads.
+   */
+  async function openClosed(agentId: string, state: AgentLive) {
+    restarting.add(agentId);
+    try {
+      if (!profileIdOfKey(agentId) && !(await agentUsesScreen(deps.db, state.orgId, agentId)))
+        throw new ForbiddenError("This agent can't use its browser");
+      await openBrowser(state.orgId, agentId, state.machineId, null);
+    } catch (error) {
+      deps.log?.warn("browser didn't open for a viewer", { agentId, error: String(error) });
+      restarting.delete(agentId);
+      const message = error instanceof Error ? error.message : String(error);
+      broadcast(state, { type: "browser.unavailable", agentId, reason: "unavailable", message });
+      return;
+    }
+    restarting.delete(agentId);
+    if (live.get(agentId) === state) await restartStream(agentId, state);
   }
 
   /** The address the agent's browser shows, as its computer says (short: a person waits on it); null when it can't. */
@@ -678,6 +756,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     if (state.mode === null || !state.frame || hiddenFrom(state, viewer.userId)) return;
     try {
       viewer.send(state.frame);
+      // Where the agent's pointer rests, said as one from before: the apps place it there, never replay it.
+      if (state.pointer) viewer.send({ ...state.pointer, replay: true });
     } catch {}
   };
 
@@ -867,6 +947,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     refused: boolean;
     failed?: number;
     nowhere?: boolean;
+    /** The page's selection, read as the person's copy or cut keys reached it. */
+    copied?: string;
   }
   interface InputBatch {
     userId: string;
@@ -934,10 +1016,13 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           machineId = row.machineId;
         }
       } else {
-        [agent] = await deps.db
-          .select({ handle: agents.handle })
+        const [row] = await deps.db
+          .select({ handle: agents.handle, builtin: agents.builtin })
           .from(agents)
           .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+        // One view per agent goes to everyone watching it, and the right hand's browser is a different one for each
+        // person (ADR 0175): it has no live view. Its desktop shows each person their own.
+        agent = isRightHand(row) ? undefined : row;
         // The computer the browser runs on now (an open handoff's, a mission's, else the agent's).
         machineId = agent ? await browserMachineOf(deps.db, orgId, agentId) : null;
       }
@@ -947,10 +1032,20 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       }
       // Someone opened the agent's computer: its browser gets ready for the agent's next command meanwhile.
       if (!profileId) deps.warm?.({ orgId, agentId, machineId });
+      // A profile's Chrome too, so a view opened again after a failed start starts it again (a no-op while it runs).
+      else {
+        void deps.hub
+          .call<"browser.warm">(
+            machineId,
+            { op: "browser.warm", agent: profileScope(profileId), ...profileOp(agentId) },
+            { timeoutMs: 90_000 },
+          )
+          .catch(() => {});
+      }
       if (!deps.hub.isLocal(machineId)) {
         // Held by another replica (or not connected): frames only flow where the socket is.
         const machine = await getMachineById(deps.db, machineId);
-        const online = machine && !machine.deletedAt && machineOnline(machine);
+        const online = machine && shownOnline(machine);
         viewer.send({ type: "browser.unavailable", agentId, reason: online ? "reconnecting" : "offline" });
         return { stop: () => {}, streaming: false };
       }
@@ -977,9 +1072,11 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           shared: null,
           page: null,
           frame: null,
+          pointer: null,
           grace: null,
           syncing: Promise.resolve(),
           stopTimer: null,
+          openTried: false,
         };
         live.set(agentId, state);
       }
@@ -988,6 +1085,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       const shared = profileId ? null : await openElsewhere(deps.db, orgId, agentId, "browser");
       current.shared = shared ? handoffView(shared) : null;
       current.viewers.add(viewer);
+      current.openTried = false;
       current.unsubscribe.set(
         viewer,
         relay.subscribe(agentId, {
@@ -1040,6 +1138,11 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         if (!current.viewers.delete(viewer)) return;
         current.unsubscribe.get(viewer)?.();
         current.unsubscribe.delete(viewer);
+        // Their last view of it: what was checked for them goes (one entry per person and agent ever watched, else).
+        if (![...current.viewers].some((v) => v.userId === viewer.userId)) {
+          checked.delete(`${viewer.userId}:${agentId}`);
+          checked.delete(`control:${viewer.userId}:${agentId}`);
+        }
         const controller = current.controllerUserId;
         if (controller === viewer.userId && ![...current.viewers].some((v) => v.userId === controller)) {
           startGrace(agentId, current, controller);
@@ -1136,13 +1239,13 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         refused: false,
         ...(reply.failed ? { failed: reply.failed } : {}),
         ...(reply.nowhere ? { nowhere: true } : {}),
+        ...(typeof reply.copied === "string" ? { copied: reply.copied } : {}),
       };
     },
 
     /**
      * Try again on a view whose page never came, by whoever may drive the agent's browser: it closes and opens
-     * again on the page it showed, else it just starts (ADR 0040 §11, not while a person's turn is open: it
-     * stays closed, and the views say so); its logins stay. Answers once it closed: opening again can take a
+     * again on the page it showed, else on its start page; its logins stay. Answers once it closed: opening again can take a
      * minute on a cold computer, longer than a request may wait behind a proxy. Every view of it then gets its
      * stream again, also when the close or the open failed. The person in control pressing it is there: their
      * control holds meanwhile.
@@ -1186,23 +1289,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       }
       void (async () => {
         try {
-          const desktop = (await browserOnDesktop(deps.db, orgId, agentId, machineId)) ? { desktop: true } : {};
-          if (page) {
-            await deps.hub.call<"browser.act">(
-              machineId,
-              {
-                op: "browser.act",
-                agent: scope,
-                command: "open",
-                args: [page],
-                timeoutSeconds: 60,
-                ...(agent.browserAllowedDomains ? { allowedDomains: agent.browserAllowedDomains } : {}),
-                link: agentBrowserLink(orgId, agentId),
-                ...desktop,
-              },
-              { timeoutMs: 90_000 },
-            );
-          } else await deps.hub.call<"browser.warm">(machineId, { op: "browser.warm", agent: scope, ...desktop });
+          await openBrowser(orgId, agentId, machineId, page);
         } catch (error) {
           // Not opened again (a site no longer allowed, an older computer): it stays closed, and the views say so.
           deps.log?.warn("browser restart didn't open it again", { agentId, error: String(error) });
@@ -1279,11 +1366,25 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         }
         received(state, { agentId: frame.agentId, seq: frame.seq, data: frame.data, metadata: frame.metadata });
       },
+      pointer(machineId: string, frame: Extract<RunnerFrame, { type: "browser.pointer" }>) {
+        const state = live.get(frame.agentId);
+        // Only from the agent's own computer, while its page shows.
+        if (!state || state.machineId !== machineId || state.mode === null) return;
+        state.pointer = frame;
+        for (const v of state.viewers) {
+          // A page hidden from a viewer says nothing of what happens on it.
+          if (hiddenFrom(state, v.userId)) continue;
+          try {
+            v.send(frame);
+          } catch {}
+        }
+      },
       streamEnded(machineId: string, frame: Extract<RunnerFrame, { type: "browser.stream.ended" }>) {
         const state = live.get(frame.agentId);
         if (!state || state.machineId !== machineId) return;
         cancelStop(state);
         state.mode = null;
+        state.pointer = null;
         closeView(state);
         // A restart's own stop: its views keep waiting for the page, it isn't a Parar.
         if (frame.reason === "stopped" && restarting.has(frame.agentId)) return;
@@ -1317,6 +1418,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           if (state.machineId !== machineId) continue;
           cancelStop(state);
           state.mode = null;
+          state.pointer = null;
           closeView(state);
           broadcast(state, { type: "browser.unavailable", agentId, reason: "reconnecting" });
         }
@@ -1341,9 +1443,14 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         .where(and(eq(browserHandoffs.screen, "browser"), inArray(browserHandoffs.status, ["pending", "active"])));
       const ids = new Set(open.map((h) => h.id));
       for (const id of touched.keys()) if (!ids.has(id)) touched.delete(id);
-      // Only computers held here (each replica pings its own), a few at a time.
+      // Only computers held here (each replica pings its own), a few at a time. Not a browser a person drives from
+      // here: the runner never closes one with a stream open, and a read there would queue in front of their clicks
+      // (the runner answers it from the live view while they drive, but nothing need be asked at all).
       const due = open.filter(
-        (h) => deps.hub.isLocal(h.machineId) && now - (touched.get(h.id) ?? 0) >= HANDOFF_KEEPALIVE_MS,
+        (h) =>
+          deps.hub.isLocal(h.machineId) &&
+          now - (touched.get(h.id) ?? 0) >= HANDOFF_KEEPALIVE_MS &&
+          live.get(h.agentId)?.mode !== "control",
       );
       for (const h of due) touched.set(h.id, now);
       for (let i = 0; i < due.length; i += KEEPALIVE_PARALLEL) {

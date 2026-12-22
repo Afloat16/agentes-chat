@@ -1,49 +1,62 @@
 import {
   type Approval,
   type ApprovalEmail,
+  useApprovals,
   useCancelApproval,
   useCatalog,
   useCustomServers,
   useDecideApproval,
+  useDecideApprovals,
+  useRoutineZone,
+  useRunApprovalNow,
 } from "@agenteschat/client";
+import { approveAllByAgent } from "@agenteschat/client/lib/approval-card";
 import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
-import { approvalOriginShort, approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
-import { approvalEffects } from "@agenteschat/client/lib/approval-review";
-import { alwaysRoutineName, approvalDoing, approvalTitle } from "@agenteschat/client/lib/approval-words";
+import {
+  type ApprovalChangeKind,
+  type ApprovalWarning,
+  approvalDetail,
+  approvalPlace,
+  approvalWarning,
+  whereOnCard,
+} from "@agenteschat/client/lib/approval-review";
+import {
+  alwaysRoutineName,
+  approvalDoing,
+  approvalLetter,
+  approvalLetterTo,
+  approvalTitle,
+} from "@agenteschat/client/lib/approval-words";
 import { fromServer, itemName } from "@agenteschat/client/lib/connected";
 import { nextLabel } from "@agenteschat/client/lib/format";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { TFunction } from "i18next";
-import { type ReactNode, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
-import { Button, Chip, Fuse, haptics, Text, useToast } from "@/ui";
-import { useInfoHint } from "@/ui/InfoHint";
+import { Button, haptics, type IconName, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { REVEAL } from "../chat/ClippedMessage";
 import { parseInline } from "../chat/logic";
 import { Spans } from "../chat/MessageSpans";
+import { MessageText } from "../chat/MessageText";
 import { ConnectorIcon, IconTile } from "../connectors/ConnectorIcon";
+import { hasOwnMark } from "../connectors/logic";
 import { AgentFace } from "../shared/Face";
-import { useColors, useDirectory, useNow, useOrgId } from "../shared/hooks";
-import { fuseRemaining, genderOf, minutesLeft } from "../shared/logic";
+import { useColors, useDirectory, useOrgId } from "../shared/hooks";
+import { genderOf } from "../shared/logic";
 import { successHaptic } from "../shared/parts";
-import {
-  approvalRisk,
-  approvalSaid,
-  approvalTable,
-  approvalTraits,
-  approveAlwaysHint,
-  approveAlwaysLabel,
-  approveAlwaysOffered,
-  approveAlwaysToast,
-} from "./logic";
+import { ApprovalDecision } from "./ApprovalDecision";
+import { approvalRisk, approvalTable, approveAlwaysToast } from "./logic";
 
 /**
  * The exact request, in reading order: the action in words, the action itself (an email as it will be,
  * else the details table: Por onde, then the values it runs with), what the agent said, what it affects
- * as chips, and the amber fuse until it expires. The chat's question and the sheet draw the same pieces.
+ * as chips, and its one warning. Nothing counts down on an approval. The chat's card and the request's screen draw
+ * the same pieces.
  */
 
 const TRAIT_ICON = {
@@ -73,15 +86,6 @@ export function approvalTitleText(
   return approvalTitle(t, a);
 }
 
-/** "rotina «X»" / "sem ninguém acompanhando", for the card's top line; null when a person was there. */
-export function useOriginShort(a: Pick<Approval, "origin">) {
-  const { t } = useTranslation();
-  const origin = approvalOriginShort(a);
-  if (!origin) return null;
-  const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-  return tt(origin.key, origin.values);
-}
-
 /**
  * The action as a card's title, in words and in the person's language: an email's and the app's own titles as
  * `approvalTitle` says them; a connector's tool by what it does ("Gerar imagem", never the server's
@@ -95,28 +99,43 @@ export function approvalHeadline(t: TFunction, a: Approval, locale: string) {
 
 /**
  * The app a request goes through: the connector (a server connected by address goes by its preset's mark and its
- * own name), a mailbox for an email, our own tools otherwise. Its name heads the request's source line.
+ * own name), a mailbox for an email, our own tools otherwise. Its name heads the request's source line. `logo`: a
+ * connector with a mark of its own (`hasOwnMark`), which a line of words may carry in place of its name.
  */
 export function useApprovalSource(a: Approval) {
+  return useApprovalSources([a])(a);
+}
+
+/**
+ * Each request's app as `useApprovalSource` says it, for a list read at once (a digest's rows): the servers connected
+ * by address are asked for only when one of the requests goes through one.
+ */
+export function useApprovalSources(list: readonly Pick<Approval, "connector">[]) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const catalog = useCatalog();
-  const customId = a.connector?.startsWith("custom:") ? a.connector.slice("custom:".length) : null;
-  const servers = useCustomServers(orgId, customId !== null);
-  if (a.email) return { kind: "mail" as const, name: a.email.mailbox, def: null, image: undefined };
-  if (!a.connector)
-    return { kind: "builtin" as const, name: t("approvals.panel.builtIn"), def: null, image: undefined };
-  const server = customId ? servers.data?.find((s) => s.id === customId) : undefined;
-  const custom = server ? fromServer(server, catalog.data?.connectors ?? []) : null;
-  const def = custom ? custom.def : (catalog.data?.connectors.find((d) => d.id === a.connector) ?? null);
-  const name = custom
-    ? itemName(t, custom)
-    : customId
-      ? t("approvals.panel.orgConnector")
-      : def
-        ? connectorName(t, def)
-        : a.connector;
-  return { kind: "connector" as const, name, def, image: custom?.image };
+  const servers = useCustomServers(
+    orgId,
+    list.some((a) => a.connector?.startsWith("custom:")),
+  );
+  const defs = catalog.data?.connectors ?? [];
+  return (a: Approval) => {
+    if (a.email) return { kind: "mail" as const, name: a.email.mailbox, def: null, image: undefined, logo: false };
+    if (!a.connector)
+      return { kind: "builtin" as const, name: t("approvals.panel.builtIn"), def: null, image: undefined, logo: false };
+    const customId = a.connector.startsWith("custom:") ? a.connector.slice("custom:".length) : null;
+    const server = customId ? servers.data?.find((s) => s.id === customId) : undefined;
+    const custom = server ? fromServer(server, defs) : null;
+    const def = custom ? custom.def : (defs.find((d) => d.id === a.connector) ?? null);
+    const name = custom
+      ? itemName(t, custom)
+      : customId
+        ? t("approvals.panel.orgConnector")
+        : def
+          ? connectorName(t, def)
+          : a.connector;
+    return { kind: "connector" as const, name, def, image: custom?.image, logo: hasOwnMark(def, custom?.image) };
+  };
 }
 
 /**
@@ -130,6 +149,7 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
   const dir = useDirectory();
   const toast = useToast();
   const decide = useDecideApproval(orgId);
+  const zone = useRoutineZone(orgId, a.routineId);
   const name = dir.agentById.get(a.agentId)?.name ?? "";
   const g = genderOf(name);
   const high = approvalRisk(a) === "high";
@@ -146,7 +166,7 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
               : {
                   title: t("mobile.approval.approved"),
                   subtitle: a.runAt
-                    ? t("mobile.approval.approvedAhead", { when: nextLabel(i18n.language, a.runAt) })
+                    ? t("mobile.approval.approvedAhead", { when: nextLabel(i18n.language, a.runAt, zone) })
                     : t(`mobile.approval.approvedSub${g}`, { name }),
                 }),
             agentId: a.agentId,
@@ -156,6 +176,33 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
       },
     );
   return { approve, pending: decide.isPending, high };
+}
+
+/**
+ * "Aprovar sempre: <request>" on the ⋯ of a card of several (ADR 0273, addendum of 2026-12-16), as the web's: approves
+ * that request for good, then `also`, the card's others of its kind (`approveAlwaysKinds`), and says where to undo it.
+ * The card's other kinds keep waiting. `onApproved` with every id it approved, for the card's place.
+ */
+export function useApproveAlwaysWith(onApproved?: (ids: string[]) => void) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const dir = useDirectory();
+  const toast = useToast();
+  const decide = useDecideApproval(orgId);
+  const others = useDecideApprovals(orgId);
+  const failed = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const run = (a: Approval, also: string[]) => {
+    const name = dir.agentById.get(a.agentId)?.name ?? "";
+    // Not `mutate`'s own onSuccess: the decided event can take the card's foot away before the reply, and that
+    // callback would then never send `also`.
+    decide.mutateAsync({ id: a.id, decision: "approve", always: true }).then(() => {
+      successHaptic();
+      if (also.length > 0) others.mutate({ ids: also, decision: "approve" }, { onError: failed });
+      onApproved?.([a.id, ...also]);
+      toast({ ...approveAlwaysToast(t, name, alwaysRoutineName(t, a)), agentId: a.agentId });
+    }, failed);
+  };
+  return { run, pending: decide.isPending || others.isPending };
 }
 
 /**
@@ -193,17 +240,26 @@ export function useRefuseApproval(a: Approval, onRefused?: () => void) {
       router.push(`/approval/${a.id}?mode=refuse`);
       return;
     }
-    Alert.prompt(
-      t("mobile.approval.refuseAsk"),
-      t(`mobile.approval.refuseWhy${g}`, { name }),
-      [
-        { text: t("mobile.common.cancel"), style: "cancel" },
-        { text: t("mobile.approval.refuse"), style: "destructive", onPress: (reason) => send(reason ?? "") },
-      ],
-      "plain-text",
-    );
+    promptRefusal(t, name, send);
   };
   return { refuse, pending: decide.isPending };
+}
+
+/**
+ * iOS: the system's alert that asks before refusing, with the reason as an optional field and Recusar in red (the
+ * platform's alerts take text there). Cancelar leaves everything as it was; `send` gets what was typed. The cards and
+ * the request's sheet ask with this one alert.
+ */
+export function promptRefusal(t: TFunction, name: string, send: (reason: string) => void) {
+  Alert.prompt(
+    t("mobile.approval.refuseAsk"),
+    t(`mobile.approval.refuseWhy${genderOf(name)}`, { name }),
+    [
+      { text: t("mobile.common.cancel"), style: "cancel" },
+      { text: t("mobile.approval.refuse"), style: "destructive", onPress: (reason) => send(reason ?? "") },
+    ],
+    "plain-text",
+  );
 }
 
 /**
@@ -256,12 +312,85 @@ export function ApprovalMark({
 }
 
 /**
+ * Where a request acts and through what (ADR 0273). On its card (`card`), under `title`: only a connector's, only what
+ * the title doesn't already say, the service once (its mark when it has one, else its name: `whereOnCard`); the card
+ * of one request and each request on a card of several read it here, never from the values it runs with. On its screen
+ * (`target`), beside the service's mark: the place alone, else the service's name; an email, the mailbox it goes from.
+ */
+export function useApprovalWhere(a: Approval, title = ""): { card: string | null; marked: boolean; target: string } {
+  const { t } = useTranslation();
+  const source = useApprovalSource(a);
+  if (a.tool === "request_public_link" || (a.tool === "request_permission" && a.status === "pending")) {
+    const detail = approvalDetail(a, { t, title });
+    return { card: detail, marked: false, target: detail };
+  }
+  if (a.email) {
+    const from = t("mobile.approval.fromMailbox", { from: a.email.from || a.email.mailbox });
+    return { card: null, marked: false, target: from };
+  }
+  const place = approvalPlace(a);
+  return { ...whereOnCard(place, title, source), target: place ?? source.name };
+}
+
+/** Each warning's mark: a revert's undo, an arrow out, a computer for code, the rest a flag. */
+const WARNING_ICON: Record<ApprovalWarning, IconName> = {
+  production: "flag",
+  leaves: "out",
+  noUndo: "flag",
+  revert: "undo",
+  unsent: "archive",
+  computer: "laptop",
+};
+
+/**
+ * A request's warning (`approvalWarning`, ADR 0273) on its sheet, its mark before it; never on the card in chat.
+ * What leaves a personal workspace (ADR 0159) goes to someone else.
+ */
+export function ApprovalWarningLine({ approval: a }: { approval: Approval }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const personal = isPersonal(useOrg().org);
+  const found = approvalWarning(a);
+  if (!found) return null;
+  const key = found.warning === "leaves" && personal ? "leavesPersonal" : found.warning;
+  const color = found.tone === "warn" ? c.amberInk : c.muted;
+  const words = t(`approval.warning.${key}`);
+  return (
+    // Its mark on the words' first line, also when they wrap.
+    <View style={styles.warning}>
+      <LineIcon variant="subhead" name={WARNING_ICON[found.warning]} size={16} color={color} />
+      <Text variant="subhead" style={[styles.grow, { color }]}>
+        {words}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * The text a request will write, on its card (`approvalChange`): what it is in a small label ("New description"), then
+ * the text as the app draws a message (headings, lists), at the card's size. The card cuts it with its fade.
+ */
+export function ApprovalChangePreview({ change }: { change: { kind: ApprovalChangeKind; text: string } }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.change}>
+      <Text variant="caption" tone="faint" style={styles.medium}>
+        {t(`approval.change.${change.kind}`)}
+      </Text>
+      <MessageText body={change.text} card selectable={false} />
+    </View>
+  );
+}
+
+/**
  * What an approval will do, drawn on its card (its preview): an email as it goes, its subject in bold, to whom under
  * it, then its text. Only an email: an action's values stay on its line (their names are the tool's own, often
  * English), the whole call under "Ver detalhes". `hasApprovalPreview` says whether there is one.
  */
 export function ApprovalPreview({ approval: a }: { approval: Approval }) {
   const { t } = useTranslation();
+  const letter = approvalLetter(a);
+  if (letter) return <ApprovalLetter letter={letter} />;
   if (!a.email) return null;
   return (
     <View style={styles.previewMail}>
@@ -282,12 +411,39 @@ export function ApprovalPreview({ approval: a }: { approval: Approval }) {
   );
 }
 
-export const hasApprovalPreview = (a: Approval) => Boolean(a.email);
+export const hasApprovalPreview = (a: Approval) => Boolean(a.email || approvalLetter(a));
+
+/**
+ * A connector's message (`approvalLetter`): its subject, to whom, the first three lines of its text; the whole call
+ * under "Ver detalhes".
+ */
+export function ApprovalLetter({ letter }: { letter: NonNullable<ReturnType<typeof approvalLetter>> }) {
+  const { t } = useTranslation();
+  const to = approvalLetterTo(t, letter);
+  return (
+    <View style={styles.previewMail}>
+      {letter.subject ? (
+        <Text variant="subhead" tone="ink" style={styles.medium}>
+          {letter.subject}
+        </Text>
+      ) : null}
+      {to ? (
+        <Text variant="footnote" tone="muted">
+          {to}
+        </Text>
+      ) : null}
+      <Text variant="small" tone="ink2" style={[styles.said, styles.previewBody]} numberOfLines={3}>
+        {letter.body}
+      </Text>
+    </View>
+  );
+}
 
 /**
  * The email an approval writes, as it will be: its subject in bold, then De (the mailbox and its provider), Para,
- * Cc, Cco, each label above its value (never beside it), the text folded to four lines ("Ler tudo") unless `full`,
- * and the message it answers. `flat`: drawn on a request card, no frame of its own (never a box in a card).
+ * Cc, Cco, each label above its value (never beside it), the text folded to four lines until "Ver mais" opens it in
+ * place (unless `full`), and the message it answers. `flat`: drawn on a request card, no frame of its own (never a
+ * box in a card).
  */
 export function ApprovalEmailLetter({
   email,
@@ -300,6 +456,7 @@ export function ApprovalEmailLetter({
 }) {
   const { t } = useTranslation();
   const c = useColors();
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const long = email.body.length > 180 || email.body.split("\n").length > 4;
   const rows: { label: string; value: string; note?: string }[] = [
@@ -344,19 +501,21 @@ export function ApprovalEmailLetter({
       </View>
       {email.body ? (
         <View style={flat ? styles.letterBodyFlat : styles.letterBody}>
-          <Text variant="small" tone="ink2" style={styles.said} numberOfLines={full || open ? undefined : 4}>
-            {email.body}
-          </Text>
-          {!full && long ? (
+          <Animated.View layout={open && !reduced ? REVEAL : undefined} style={styles.clip}>
+            <Text variant="small" tone="ink2" style={styles.said} numberOfLines={full || open ? undefined : 4}>
+              {email.body}
+            </Text>
+          </Animated.View>
+          {!full && long && !open ? (
             // An 18-point line: 13 of slop around it gives the 44-point target.
             <Pressable
               accessibilityRole="button"
               hitSlop={13}
-              onPress={() => setOpen((o) => !o)}
+              onPress={() => setOpen(true)}
               style={({ pressed }) => (pressed ? styles.pressed : null)}
             >
               <Text variant="footnote" tone="ink2" style={[styles.medium, styles.underline]}>
-                {open ? t("approval.email.less") : t("approval.email.more")}
+                {t("channel.long.more")}
               </Text>
             </Pressable>
           ) : null}
@@ -377,52 +536,6 @@ export function ApprovalEmailLetter({
       ) : null}
     </View>
   );
-}
-
-/** What the agent said before asking, after the action: its face, "Lisa:" and its words. */
-export function ApprovalSaid({
-  approval: a,
-  name,
-}: {
-  approval: Pick<Approval, "agentId" | "why" | "trail">;
-  name: string;
-}) {
-  const { t } = useTranslation();
-  const said = approvalSaid(a);
-  if (!said) return null;
-  return (
-    <View style={styles.saidRow}>
-      <AgentFace agentId={a.agentId} size={20} />
-      <Text variant="small" tone="ink2" style={[styles.grow, styles.said]}>
-        <Text variant="small" tone="ink" style={styles.medium}>
-          {name}:{" "}
-        </Text>
-        {t("mobile.approval.saidText", { text: said })}
-      </Text>
-    </View>
-  );
-}
-
-/** "Para todos, em produção", "Dá para desfazer": only what the request itself says. */
-export function ApprovalTraits({ approval: a }: { approval: Approval }) {
-  const { t } = useTranslation();
-  const personal = isPersonal(useOrg().org);
-  const traits = approvalTraits(a);
-  if (traits.length === 0) return null;
-  return (
-    <View style={styles.chips}>
-      {traits.map((tr) => (
-        <Chip key={tr} icon={TRAIT_ICON[tr]} label={t(traitKey(tr, personal))} />
-      ))}
-    </View>
-  );
-}
-
-/** Whether the request can be undone, as a chip after its title ("Não dá para desfazer"); none when it doesn't say. */
-export function ApprovalUndoChip({ approval: a }: { approval: Approval }) {
-  const { t } = useTranslation();
-  const { undo } = approvalEffects(a);
-  return undo ? <Chip icon={TRAIT_ICON[undo]} label={t(`mobile.approval.trait.${undo}`)} /> : null;
 }
 
 /**
@@ -478,57 +591,150 @@ export function ApprovalDetails({
   );
 }
 
-/**
- * Why it asks, read before the action (ADR 0053 §8): "Pedido pela rotina «X» enquanto ninguém
- * acompanhava" when nobody was watching, then "Theo disse: “…”" (its reason, else its last words).
- * The request itself, or its notification (only its origin and why).
- */
-export function ApprovalWhy({
+/** A request for an action prepared ahead: that approving covers a later run, and when, as on the web. */
+export function ApprovalAheadLine({
   approval: a,
-  name,
 }: {
-  approval: Pick<Approval, "origin" | "why" | "trail">;
-  name: string;
+  approval: Pick<Approval, "runAt" | "routineId" | "status" | "executedAt" | "decidedAt">;
 }) {
-  const { t } = useTranslation();
-  const said = approvalSaid(a);
-  const origin = approvalOriginWords(a);
-  if (!said && !origin) return null;
-  const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
+  const { t, i18n } = useTranslation();
+  const zone = useRoutineZone(useOrgId(), a.routineId);
+  if (aheadPhase(a) !== "asking" || !a.runAt) return null;
+  // No icon before it: the sentence wraps, and an icon would set it in from the words around it.
   return (
-    <View style={styles.why}>
-      {/* No icon before it: these words wrap, and an icon would set them in from the title and the quote. */}
-      {origin ? (
-        <Text variant="footnote" tone="muted">
-          {tt(origin.key, origin.values)}
-        </Text>
+    <Text variant="small" tone="ink" style={styles.medium}>
+      {t("approval.ahead.line", { when: nextLabel(i18n.language, a.runAt, zone) })}
+    </Text>
+  );
+}
+
+/**
+ * An approved request still waiting for one asked before it (`approvalLine`), as the web's `HeldLine`: that request by
+ * name, which opens its screen, then what moves it: deciding that one where this person may, or "Rodar este agora" when
+ * it is another run's (`canRunNow`).
+ */
+export function HeldLine({ approval: a, waitsOn }: { approval: Approval; waitsOn: Approval }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const runNow = useRunApprovalNow(useOrgId());
+  const { approve, pending: approving, high } = useApproveNow(waitsOn);
+  const { refuse, pending: refusing } = useRefuseApproval(waitsOn);
+  // Its own run's request is decided where it stands, beside it: only another run's gets buttons here.
+  const other = waitsOn.runId !== a.runId;
+  const decidable = other && waitsOn.status === "pending" && waitsOn.canDecide === true;
+  const freeable = other && a.canRunNow === true;
+  const busy = approving || refusing || runNow.isPending;
+  return (
+    <View style={styles.held}>
+      <Text variant="footnote" tone="muted">
+        <Trans
+          i18nKey="approval.held.waiting"
+          components={{
+            link: (
+              <Text
+                variant="footnote"
+                tone="ink"
+                accessibilityRole="link"
+                style={styles.heldLink}
+                onPress={() => router.push(`/approval/${waitsOn.id}`)}
+              >
+                {approvalTitle(t, waitsOn)}
+              </Text>
+            ),
+          }}
+        />
+      </Text>
+      {decidable ? (
+        <ApprovalDecision
+          high={high}
+          label={high ? t("mobile.approval.hold") : t("mobile.approval.approve")}
+          refuseLabel={t("mobile.approval.refuse")}
+          onApprove={() => approve()}
+          onRefuse={refuse}
+          disabled={busy}
+        />
       ) : null}
-      {said ? (
-        <Text variant="small" tone="ink2" style={styles.said}>
-          {t("mobile.approval.why", { name, text: said })}
-        </Text>
+      {freeable ? (
+        <View style={styles.heldActs}>
+          <Button
+            variant="secondary"
+            size="card"
+            label={t("approval.held.runNow")}
+            disabled={busy}
+            loading={runNow.isPending}
+            onPress={() =>
+              runNow.mutate({ id: a.id }, { onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }) })
+            }
+          />
+        </View>
       ) : null}
     </View>
   );
 }
 
-/** A request for an action prepared ahead: that approving covers a later run, and when, as on the web. */
-export function ApprovalAheadLine({
-  approval: a,
-}: {
-  approval: Pick<Approval, "runAt" | "status" | "executedAt" | "decidedAt">;
-}) {
-  const { t, i18n } = useTranslation();
-  if (aheadPhase(a) !== "asking" || !a.runAt) return null;
-  // No icon before it: the sentence wraps, and an icon would set it in from the words around it.
+/**
+ * "Aprovar todos" / "Recusar todos" per agent over what waits on you, as the web's inbox: one row for each agent with
+ * two or more requests you may decide (`approveAllByAgent`), deciding exactly those. Held when any is high risk. The
+ * decision of a request's screen: Approve, the kit's ink, and Refuse beside it, each as wide as its words.
+ */
+export function ApproveAllByAgent() {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const dir = useDirectory();
+  const toast = useToast();
+  const c = useColors();
+  const decide = useDecideApprovals(orgId);
+  const groups = approveAllByAgent(useApprovals(orgId).data ?? []);
+  if (groups.length === 0) return null;
+  const go = (ids: string[], decision: "approve" | "refuse") =>
+    decide.mutate(
+      { ids, decision },
+      {
+        onSuccess: () => {
+          if (decision === "approve") successHaptic();
+          else haptics.medium();
+        },
+        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+      },
+    );
   return (
-    <Text variant="small" tone="ink" style={styles.medium}>
-      {t("approval.ahead.line", { when: nextLabel(i18n.language, a.runAt) })}
-    </Text>
+    <View style={styles.byAgent}>
+      {groups.map((g, i) => {
+        const name = dir.agentById.get(g.agentId)?.name ?? "";
+        const high = g.items.some((a) => g.ids.includes(a.id) && approvalRisk(a) === "high");
+        return (
+          <View
+            key={g.agentId}
+            style={[styles.byAgentRow, i > 0 && [styles.byAgentDivided, { borderTopColor: c.line2 }]]}
+          >
+            <View style={styles.byAgentWho}>
+              {/* On the words' first line when they wrap (a long name), not on their middle. */}
+              <LineIcon variant="subhead" size={20}>
+                <AgentFace agentId={g.agentId} size={20} />
+              </LineIcon>
+              <Text variant="subhead" tone="ink" style={styles.byAgentName}>
+                {t("approval.byAgent.head", { count: g.ids.length, name })}
+              </Text>
+            </View>
+            <ApprovalDecision
+              high={high}
+              label={t("approval.byAgent.approve")}
+              refuseLabel={t("approval.byAgent.refuse")}
+              onApprove={() => go(g.ids, "approve")}
+              onRefuse={() => go(g.ids, "refuse")}
+              disabled={decide.isPending}
+            />
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
-/** Withdraws an action approved ahead before its time (its routine's run won't do it), and says so. */
+/**
+ * Withdraws an action approved ahead before its time (its routine's run won't do it), and says so. Asked first, in the
+ * system's alert: once withdrawn it won't run at its time.
+ */
 export function useCancelAhead() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -536,78 +742,33 @@ export function useCancelAhead() {
   return {
     pending: cancel.isPending,
     cancel: (id: string, onDone?: () => void) =>
-      cancel.mutate(id, {
-        onSuccess: () => {
-          toast({ title: t("approval.ahead.canceled") });
-          onDone?.();
+      Alert.alert(t("mobile.approval.cancelAheadTitle"), t("mobile.approval.cancelAheadText"), [
+        { text: t("mobile.common.back"), style: "cancel" },
+        {
+          text: t("approval.ahead.cancel"),
+          style: "destructive",
+          onPress: () =>
+            cancel.mutate(id, {
+              onSuccess: () => {
+                toast({ title: t("approval.ahead.canceled") });
+                onDone?.();
+              },
+              onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+            }),
         },
-        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
-      }),
+      ]),
   };
 }
 
-/** "Aprovar sempre" in a request card's row of buttons, the same size as the others (its ⓘ: `ApproveAlwaysInfo`). */
-export function ApproveAlwaysButton({
-  approval: a,
-  disabled,
-  onPress,
-}: {
-  approval: Approval;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const { t } = useTranslation();
-  if (!approveAlwaysOffered(a)) return null;
-  return (
-    <Button variant="secondary" size="card" label={approveAlwaysLabel(t, a)} disabled={disabled} onPress={onPress} />
-  );
-}
-
-/**
- * What "Aprovar sempre" covers and where to undo it, behind an ⓘ (a touch screen has no tooltip): `children` puts the
- * ⓘ after the button, in the row that holds only buttons, and its words under the row (null while closed, so the row
- * keeps no room for them). Both null where the request doesn't offer it.
- */
-export function ApproveAlwaysInfo({
-  approval: a,
-  name,
-  children,
-}: {
-  approval: Approval | undefined;
-  name: string;
-  children: (info: { button: ReactNode; text: ReactNode }) => ReactNode;
-}) {
-  const { t } = useTranslation();
-  const offered = a ? approveAlwaysOffered(a) : false;
-  const info = useInfoHint({
-    name: t("common.about", { label: a ? approveAlwaysLabel(t, a) : "" }),
-    text: a && offered ? approveAlwaysHint(t, a, name || t("channel.unknownAgent")) : "",
-  });
-  return (
-    <>
-      {children(offered ? { button: info.button, text: info.open ? info.text : null } : { button: null, text: null })}
-    </>
-  );
-}
-
-/** The amber fuse burning to the expiry and "expira em N min" (amber: it waits on a person). */
-export function ApprovalFuse({ approval: a }: { approval: Pick<Approval, "createdAt" | "expiresAt"> }) {
-  const { t } = useTranslation();
-  const c = useColors();
-  const now = useNow();
-  return (
-    <View style={styles.fuse}>
-      <View style={styles.grow}>
-        <Fuse color="amber" remaining={fuseRemaining(a.createdAt, a.expiresAt, now)} />
-      </View>
-      <Text variant="footnote" style={[styles.expiry, { color: c.amber }]}>
-        {t("mobile.approval.expiresIn", { count: minutesLeft(a.expiresAt, now) })}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  held: { width: "100%", gap: 8, marginTop: 4 },
+  heldActs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  heldLink: { textDecorationLine: "underline" },
+  byAgent: { paddingHorizontal: 16, marginBottom: 8 },
+  byAgentRow: { gap: 8, paddingVertical: 12 },
+  byAgentDivided: { borderTopWidth: StyleSheet.hairlineWidth },
+  byAgentWho: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  byAgentName: { flexShrink: 1 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   facts: { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4 },
   // With the box's 4, the first and last fact sit 10 from its edge, as the letter's head and body do.
@@ -617,8 +778,8 @@ const styles = StyleSheet.create({
   factKey: { width: 92 },
   grow: { flex: 1, minWidth: 0 },
   said: { lineHeight: 20 },
+  clip: { overflow: "hidden" },
   why: { gap: 4 },
-  fuse: { flexDirection: "row", alignItems: "center", gap: 10 },
   letter: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, borderBottomLeftRadius: 6, overflow: "hidden" },
   letterHead: { gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   letterBody: { gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
@@ -649,5 +810,7 @@ const styles = StyleSheet.create({
   underline: { textDecorationLine: "underline" },
   pressed: { opacity: 0.6 },
   saidRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  expiry: { fontWeight: "500", fontVariant: ["tabular-nums"] },
+  // A warning: its mark on the words' first line, the words wrapping beside it.
+  warning: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  change: { gap: 4 },
 });

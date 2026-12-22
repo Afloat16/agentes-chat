@@ -3,8 +3,7 @@
  * agents look up while they wait), then the rest by day, grouped by
  * conversation. Inline actions float on hover / focus (a row on phones),
  * the mini composer opens in place. Pixel pieces from @agenteschat/ui:
- * ExpiryFuse (approvals), PlanStrip (mission and routine steps), SkyGlow
- * (all caught up).
+ * PlanStrip (mission and routine steps), SkyGlow (all caught up).
  */
 .nt {
   padding-bottom: 120px;
@@ -126,6 +125,12 @@ html:not([data-pointer]) .nt-item:focus-visible {
 .rq__end > .nt-tail.ac-acts {
   display: flex;
 }
+/* Its first plate reaches into the footer's gap (a ghost in `.ac-acts`): that room is given back here, so the plate
+   stands 8 from a button that grows up to it (a phone's Abrir). After a time left it is not the first, and the time
+   left keeps the footer's edge when it wraps under the buttons. */
+.rq__end:has(> .nt-tail:first-child) {
+  padding-inline-start: var(--ghost-plate);
+}
 
 /* ── What only points somewhere: a card of the requests' shape, opened by a click on it ── */
 .nt-wr__main {
@@ -169,13 +174,6 @@ html:not([data-pointer]) .nt-item:focus-visible {
   line-height: 1.5;
   min-width: 0;
 }
-.nt-quote::before {
-  content: "";
-  width: 3px;
-  border-radius: 3px;
-  background: var(--line2);
-  flex: none;
-}
 .nt-quote span {
   min-width: 0;
   display: -webkit-box;
@@ -183,10 +181,8 @@ html:not([data-pointer]) .nt-item:focus-visible {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Its spinner on the first line's capitals when the words wrap (`.ac-iconline`). */
 .nt-resolved {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink2);
@@ -231,17 +227,12 @@ html:not([data-pointer]) .nt-item:focus-visible {
   --nt-ground: color-mix(in srgb, var(--sunken) 75%, var(--raised));
   background: var(--nt-ground);
 }
-.nt-item > .ac-mediarow__head {
-  font-size: 13.5px;
-  color: var(--muted);
+/* Dark's sunken is darker than the card, where a hovered or current row read as a hole: a step of ink there. */
+[data-theme="dark"] .nt-item:hover {
+  --nt-ground: color-mix(in srgb, var(--ink) 4%, var(--raised));
 }
-/* A source chip ("Devices", "Routine") never touches the headline above it: 8 under it, like the snippet under them. */
-.nt-item:has(> .ac-mediarow__body > .nt-tags:first-child) {
-  row-gap: var(--space-2);
-}
-/* In the body its parts stand the body's gap apart. */
-.nt-item > .ac-mediarow__body > * {
-  margin-block: 0;
+[data-theme="dark"] .nt-item.is-cur {
+  --nt-ground: color-mix(in srgb, var(--ink) 7.5%, var(--raised));
 }
 .nt-what {
   min-width: 0;
@@ -269,20 +260,8 @@ html:not([data-pointer]) .nt-item:focus-visible {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* The kit's chips as they are: 22 high, their words 12. */
-.nt-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .nt-chip-ink {
   color: var(--ink2);
-}
-.nt-chip-ok .ac-icon {
-  color: var(--ok);
-}
-.nt-chip-warn .ac-icon {
-  color: var(--warn);
 }
 .nt-snip {
   margin: 0;
@@ -293,6 +272,10 @@ html:not([data-pointer]) .nt-item:focus-visible {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+/* Where it happened leads the snippet's line, quieter than the words after it. */
+.nt-where {
+  color: var(--muted);
 }
 /* A restriction's notice: its whole line, how to contest it included. */
 .nt-snip--whole {
@@ -332,7 +315,7 @@ html:not([data-pointer]) .nt-item:focus-visible {
   width: 24px;
   height: 24px;
   border-radius: 30%;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--ink2);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -373,17 +356,11 @@ html:not([data-pointer]) .nt-item:focus-visible {
   cursor: pointer;
 }
 .nt-more:hover {
-  background: rgba(127, 127, 127, 0.12);
+  color: var(--ink);
 }
 html:not([data-pointer]) .nt-more:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-.nt-more .ac-icon {
-  transition: transform 0.25s var(--spring);
-}
-.nt-more[aria-expanded="true"] .ac-icon {
-  transform: rotate(180deg);
 }
 .nt-reps {
   margin-top: 8px;
@@ -391,6 +368,7 @@ html:not([data-pointer]) .nt-more:focus-visible {
   flex-direction: column;
   border-radius: 14px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   animation: nt-fi 0.25s var(--out);
 }
 .nt-rep {
@@ -421,10 +399,6 @@ html:not([data-pointer]) .nt-more:focus-visible {
   font-size: 13.5px;
   color: var(--ink2);
   line-height: 1.5;
-}
-/* Reactions: quieter. */
-.nt-item--rx > .ac-mediarow__head {
-  font-size: 13px;
 }
 .nt-item--rx .nt-what b {
   font-weight: 550;
@@ -513,7 +487,8 @@ html:not([data-pointer]) .nt-more:focus-visible {
 /* The time ends every row at the card's edge, the same place on each, and the bar floats over it while it shows: no
    room kept per row for buttons that aren't there (it put each row's time somewhere else). */
 @media (min-width: 721px) {
-  .nt-item:is(:hover, :focus-within, .is-cur, :has([data-state="open"])):not(.is-replying) .nt-tm {
+  .nt-item:focus-within:not(.is-replying) .nt-tm,
+  .nt-item:is(:hover, .is-cur, :has([data-state="open"])):not(.is-replying) .nt-tm {
     visibility: hidden;
   }
 }
@@ -666,7 +641,7 @@ html:not([data-pointer]) .nt-nb:focus-visible {
 @keyframes nt-pulse {
   40% {
     transform: scale(1.01);
-    background: color-mix(in srgb, var(--sunken) 70%, transparent);
+    background: color-mix(in srgb, var(--tray, var(--sunken)) 70%, transparent);
   }
 }
 @keyframes nt-fi {
@@ -688,9 +663,6 @@ html:not([data-pointer]) .nt-nb:focus-visible {
 
 /* ── Phones ─────────────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
-  .nt .ac-pagehead__actions {
-    width: 100%;
-  }
   .nt-tb {
     margin-bottom: 14px;
   }
@@ -760,7 +732,6 @@ html:not([data-pointer]) .nt-nb:focus-visible {
   .nt-cmp,
   .nt-reps,
   .nt-resolved,
-  .nt-more .ac-icon,
   .nt-faces > * {
     animation: none;
     transition: none;
@@ -815,4 +786,620 @@ html:not([data-pointer]) .nt-fails .nt-rep:focus-visible {
 .nt-wr__card {
   min-width: 0;
   cursor: auto;
+}
+
+/*
+ * The inbox: one list of everything that involves me and, beside it, the open item. The list has no cards and no
+ * buttons (who, what they want, when); the open item is a page with the agent on its own sky, where the answer is given.
+ */
+/* The inbox fills the work area: its two columns scroll on their own, so the area itself doesn't. */
+.shell__main:has(> .ib) {
+  position: relative;
+  overflow: hidden;
+}
+.ib {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+/* The columns keep their own room at the foot: none under them. */
+.nt.ib {
+  padding-bottom: 0;
+}
+.ib-read__link {
+  align-self: flex-start;
+  margin-top: 20px;
+}
+.ib-list {
+  flex: 0 0 380px;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 0 12px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+}
+/* The summary stays at the head of the split list. It is not part of the notification selection or bulk actions. */
+.ib-pin {
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  margin-inline: calc(-1 * var(--space-3));
+  padding-inline: var(--space-3);
+  background: var(--pane);
+}
+.ib-pin:has(.ib-summary) {
+  padding-bottom: var(--space-2);
+}
+.ib-head {
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--page-top) var(--space-4) var(--space-3) var(--space-6);
+}
+.ib-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-btn);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ib-summary__label {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ib-summary__label strong {
+  font-weight: 650;
+  font-size: var(--text-base);
+  color: var(--ink);
+}
+.ib-summary__date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ib .ib-summary:hover,
+.ib .ib-brief__row:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.ib .ib-summary[aria-current] {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.ib-brief {
+  container: inbox-reader / inline-size;
+}
+.ib-brief__in {
+  --brief-inset: var(--space-8);
+  max-width: 696px;
+  margin-inline: auto;
+  padding-bottom: var(--space-8);
+  overflow-wrap: anywhere;
+}
+.ib-brief__cover {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-8) var(--brief-inset) var(--space-6);
+}
+.ib-brief__cover h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-h1);
+  font-weight: 650;
+  letter-spacing: var(--track-tight);
+  line-height: 1.2;
+  max-width: 70%;
+  text-wrap: balance;
+}
+.ib-brief__date {
+  font-size: var(--text-base);
+  color: var(--muted);
+  margin-block: var(--space-1) var(--space-4);
+  max-width: 75%;
+}
+.ib-brief__date::first-letter {
+  text-transform: uppercase;
+}
+.ib-brief__sky {
+  position: absolute;
+  inset: 0 0 auto auto;
+  overflow: hidden;
+  width: min(50%, 340px);
+  height: 100%;
+  pointer-events: none;
+  z-index: var(--z-under);
+  mask-image: linear-gradient(90deg, transparent, currentColor 40%);
+}
+.ib-brief__flight {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 90%;
+  height: 100%;
+  max-height: 150px;
+}
+.ib-brief__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-6);
+  padding-inline: var(--brief-inset);
+}
+.ib-brief__copy h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-h2);
+  font-weight: 650;
+  letter-spacing: var(--track-tight);
+  color: var(--ink);
+  line-height: 1.35;
+}
+.ib-brief__copy p {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-lg);
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.ib-brief__row {
+  display: grid;
+  width: calc(100% + var(--space-4));
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-2);
+  min-height: var(--touch-target);
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: var(--radius-md);
+  font-size: var(--text-lg);
+  line-height: 1.45;
+  color: var(--ink2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.ib-brief__row > svg {
+  translate: 0 calc(-1 * var(--cap-mid));
+}
+.ib-brief__request {
+  display: grid;
+  gap: var(--space-1);
+  color: color-mix(in srgb, var(--muted) 80%, var(--ink));
+  font-size: var(--text-base);
+}
+.ib-brief__request strong {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink);
+}
+.ib-brief__row b {
+  font-weight: inherit;
+}
+@container inbox-reader (width < 500px) {
+  .ib-brief__in {
+    --brief-inset: var(--space-4);
+  }
+  .ib-brief__cover {
+    padding-top: var(--space-6);
+  }
+  .ib-brief__cover h2 {
+    font-size: var(--text-h2);
+  }
+  .ib-brief__sky {
+    width: 39%;
+    max-height: 120px;
+  }
+  .ib-brief__copy h3 {
+    font-size: var(--text-h3);
+  }
+  .ib-brief__copy {
+    gap: var(--space-4);
+  }
+}
+@container inbox-reader (width < 340px) {
+  .ib-brief__sky {
+    display: none;
+  }
+  .ib-brief__cover h2,
+  .ib-brief__date {
+    max-width: 100%;
+  }
+}
+/* Mark all as read is one small icon: beside the title, on a phone too, where page buttons take a row of their own. The
+   filter ends the count's line under it, so the two controls share one end edge. */
+.ib-head .ac-pagehead__actions {
+  flex-basis: auto;
+}
+.ib-filter {
+  flex: none;
+  color: var(--muted);
+}
+.ib-readall {
+  flex: none;
+  color: var(--muted);
+}
+/* A filter and how many it holds, on one line. */
+.ib-menu__opt {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ib-menu__n {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.ib-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+/* 8 over the first row: the group's 2 between its rows is part of it. */
+.ib-group > .ac-grouphead {
+  margin-bottom: var(--space-1h);
+  padding: 0 12px;
+}
+.ib-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: start;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ib-row:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.ib-row.is-on {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+html:not([data-pointer]) .ib-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.ib-row.is-leaving {
+  opacity: 0;
+  transform: translateX(16px);
+  transition:
+    opacity 0.18s var(--out),
+    transform 0.18s var(--out);
+}
+.ib-row__face {
+  display: inline-flex;
+  margin-top: 1px;
+}
+.ib-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* What happened is meaning: it wraps whole. Only the excerpt under it (`.ib-row__sub`) is a one-line preview. */
+.ib-row__line {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* Unread is the weight of the name and a dot under the time (no bar on the side). */
+.ib-row__line.nt-what b {
+  font-weight: 500;
+}
+.ib-row.is-unread .ib-row__line {
+  color: var(--ink);
+}
+/* A read row whose headline names nobody is as quiet as any read row. */
+.ib-row:not(.is-unread) .ib-row__line.nt-what:not(:has(b)) {
+  color: var(--muted);
+  font-weight: 500;
+}
+.ib-row.is-unread .ib-row__line.nt-what b {
+  font-weight: 700;
+}
+.ib-row__sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ib-row__end {
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The unread dot: under the time, on the second line's middle. */
+.ib-row.is-unread .ib-row__end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ib-row.is-unread .ib-row__end::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.ib-row.ib-row--subject {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "subject subject subject"
+    "face detail time";
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-3);
+}
+.ib-row.ib-row--waiting {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+  grid-template-areas:
+    "subject subject badge badge"
+    "face detail detail time";
+}
+.ib-row--subject .ib-row__text {
+  display: contents;
+}
+.ib-row--subject .ib-row__face {
+  grid-area: face;
+  margin: 0;
+}
+.ib-row--subject .ib-row__line {
+  grid-area: subject;
+  line-height: 1.4;
+  font-weight: 500;
+  text-wrap: pretty;
+}
+.ib-row--subject:is(.ib-row--waiting, .is-unread) .ib-row__line.nt-what {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ib-row--subject .ib-row__sub {
+  grid-area: detail;
+  color: var(--muted);
+}
+.ib-row--subject .ib-row__end {
+  grid-area: time;
+  color: var(--muted);
+}
+.ib-row--subject.is-unread .ib-row__end {
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ib-row--subject.is-unread .ib-row__end::after {
+  margin: 0;
+  width: var(--space-1h);
+  height: var(--space-1h);
+}
+.ib-row--waiting.is-unread .ib-row__end::after {
+  content: none;
+}
+.ib-row__badge {
+  grid-area: badge;
+  display: flex;
+  justify-self: end;
+  align-self: start;
+  min-height: 1.4em;
+  align-items: center;
+}
+
+.ib-read {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+}
+.ib-read.is-leaving {
+  opacity: 0.4;
+  transition: opacity 0.18s var(--out);
+}
+/* The agent's sky, across the top of the open item. */
+.ib-read > .ac-approval__sky {
+  height: 132px;
+  border-radius: 0;
+}
+.ib-read__in {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 664px;
+  margin: 0 auto;
+  padding: 44px 32px 64px;
+  display: flex;
+  flex-direction: column;
+}
+.ib-read__top {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.ib-read__face {
+  display: inline-flex;
+  margin-inline-end: auto;
+}
+.ib-read__face .ac-avatar--lg {
+  width: 64px;
+  height: 64px;
+}
+.nt-av40 {
+  width: 40px;
+  height: 40px;
+}
+/* Back to the list: only where the screen shows one of the two. */
+.ib-read__back {
+  display: none;
+}
+.ib-read__who {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--faint);
+}
+.ib-read__title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.ib-read__title.nt-what b {
+  font-weight: 600;
+}
+.ib-read__say {
+  margin: 12px 0 0;
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.ib-read__warn {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.ib-decide {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ib-item > .nt-steprow,
+.ib-item > .nt-cmp,
+.ib-item > .nt-replied {
+  margin-top: 20px;
+}
+/* What an item groups, read flat: no plate behind the replies. */
+.ib-item > .nt-reps {
+  margin-top: 24px;
+  border-radius: 0;
+  background: none;
+}
+
+/* An approval and a question are the conversation's cards, drawn flat here: the page is their surface, their sky the
+   open item's own, their title the page's. The inbox's own class leads each rule, so the card's rules never tie with them
+   whichever sheet loads first. */
+.ib .ib-read .rq {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.ib .ib-read .rq > .ac-approval__sky {
+  display: none;
+}
+.ib .ib-read .rq__kind {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.ib .ib-read .rq__who {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ib .ib-read .rq__lead {
+  margin-top: 8px;
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink2);
+}
+.ib .ib-read .rq[data-ask-kind="question"] .rq__lead {
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.ib .ib-read .rq__well,
+.ib .ib-read .rq__preview,
+.ib .ib-read .rq__foot,
+.ib .ib-read .rq__items {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.ib .ib-read .rq__well {
+  margin-top: 20px;
+  padding-block: 16px;
+}
+.ib .ib-read .rq__wt b {
+  font-size: 20px;
+  line-height: 26px;
+}
+/* The mark stands on the larger title's line. */
+.ib .ib-read .rq__well > .rq__logo {
+  height: 25px;
+}
+.ib .ib-read .rq__wt small {
+  font-size: 15px;
+  line-height: 22px;
+}
+.ib .ib-read .rq__foot {
+  margin-top: 20px;
+  padding-block: 16px 0;
+}
+.ib .ib-read .rq__choices {
+  margin-top: 24px;
+}
+
+/* Keep the filters in reach even with no notifications. The empty state gets the whole work area. */
+.ib-calm .ib-list {
+  flex: 1;
+  border-right: 0;
+}
+
+/* One of the two at a time: the list, or the open item over it with its way back. */
+@media (max-width: 900px) {
+  .ib-list {
+    flex: 1 1 auto;
+    border-right: 0;
+  }
+  .ib-read {
+    display: none;
+  }
+  .ib--open > .ib-list {
+    display: none;
+  }
+  .ib--open > .ib-read {
+    display: block;
+  }
+  .ib-read__back {
+    display: inline-flex;
+  }
+  .ib-brief .ib-read__back {
+    margin: var(--space-3) var(--space-2) 0;
+  }
+  .ib-read__in {
+    padding: 32px 16px 48px;
+  }
+  /* A narrow page: the title a size down, so a long name keeps to its words. */
+  .ib-read__title,
+  .ib .ib-read .rq[data-ask-kind="question"] .rq__lead {
+    font-size: 20px;
+    line-height: 26px;
+  }
 }

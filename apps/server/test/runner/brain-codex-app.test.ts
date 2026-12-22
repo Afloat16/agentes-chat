@@ -1,15 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { ASK_IN_CHAT, approvalMessage, PLAN_MESSAGE } from "@agenteschat/adapters/command-policy";
 import { type MachineRequest, parseBrainEvent } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret, secretAad } from "@agenteschat/adapters/secret-box";
 import {
+  CODEX_LIVE_SEARCH,
   type CodexBrainEvent,
   CodexEventMapper,
   CodexThreads,
   codexThreadKey,
   codexThreadsFile,
+  codexUsageFile,
   handleCodexBrainTurn,
+  runCodexTurn,
 } from "../../runner/brain-codex";
 import {
   approvalCalls,
@@ -19,9 +23,9 @@ import {
   codexAppServerArgs,
   codexAtLeast,
   codexThreadPolicy,
+  DECLINED_PREFIX,
   decideApproval,
 } from "../../runner/brain-codex-app";
-import { CODEX_WINDOWS_CONFIG } from "../../runner/codex-windows";
 import { handleRequest } from "../../runner/handlers";
 import { CODEX_MCP_SERVER, type IpcReply, type McpTaskInfo } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
@@ -147,7 +151,10 @@ test("version gate and the app-server command line: our overrides, our bridge pe
   // Never the network, whatever the Codex home's own config says.
   expect(args[args.indexOf("sandbox_workspace_write.network_access=false") - 1]).toBe("-c");
   expect(args.join(" ")).not.toContain("network_access=true");
+  // Codex's approvals come to the runner's command policy, never to a reviewer model the Codex home turns on.
+  expect(args[args.indexOf('approvals_reviewer="user"') - 1]).toBe("-c");
   expect(args).toContain('sandbox_workspace_write.writable_roots=["/w/shared"]');
+  expect(args).toContain(`features.code_mode.direct_only_tool_namespaces=["mcp__${CODEX_MCP_SERVER}"]`);
   expect(args).toContain(`mcp_servers.${CODEX_MCP_SERVER}.args=["/r/runner.js","mcp","--run","proc-0001"]`);
   expect(args).toContain(`mcp_servers.${CODEX_MCP_SERVER}.default_tools_approval_mode="approve"`);
   expect(args.some((a) => a.startsWith("model_auto_compact_token_limit"))).toBe(false);
@@ -167,7 +174,17 @@ test.skipIf(!posix)(
     expect(deltas(first.events)).toBe("pong");
     // The same usage and answer exec gives for this turn (TURN1 of brain-codex.test.ts).
     expect(notDeltas(first.events)).toEqual([
-      { type: "usage", input: 17806, output: 5, source: "plan", cacheRead: 6912 },
+      // One model request: said twice by Codex, counted once.
+      {
+        type: "usage",
+        input: 17806,
+        output: 5,
+        source: "plan",
+        cacheRead: 6912,
+        calls: 1,
+        maxContext: 17806,
+        lastContext: 17806,
+      },
       { type: "done", text: "pong", session: { id: SESSION } },
     ]);
     const [threadStart] = t.rpcs("thread/start");
@@ -204,7 +221,19 @@ test.skipIf(!posix)(
       '{"type":"turn.completed","usage":{"input_tokens":200,"cached_input_tokens":50,"output_tokens":30}}',
     ].flatMap((l) => exec.line(l));
     const execAll = [...execEvents, ...exec.finish({ exitCode: 0, sessionId: SESSION })];
-    expect(notDeltas(second.events)).toEqual(notDeltas(execAll));
+    // Only the app-server says the turn's model requests and the biggest one.
+    const steps = (e: (typeof execAll)[number]) =>
+      e.type === "usage" ? { ...e, calls: 1, maxContext: 200, lastContext: 200 } : e;
+    // Only the app-server says a command as it starts and what it prints meanwhile (a code session's live lines).
+    const live = (e: CodexBrainEvent): boolean => e.type === "tool_started" || e.type === "tool_output";
+    expect(notDeltas(second.events).filter((e) => !live(e))).toEqual(notDeltas(execAll.map(steps)));
+    expect(second.events.filter(live)).toEqual([
+      { type: "tool_started", id: "c-1", name: "shell", input: { command: "npm test" } },
+      { type: "tool_output", id: "c-1", stream: "stdout", text: "2 passed\n" },
+    ]);
+    // Both before the command's end.
+    const order = second.events.map((e) => (e.type === "tool_call" ? `call:${e.id}` : e.type));
+    expect(order.indexOf("tool_output")).toBeLessThan(order.indexOf("call:c-1"));
     // Live text: the message that came whole, then the streamed one.
     expect(deltas(second.events)).toBe("I’ll check the folder now.\n\nDone: tests pass.");
     // One process, one thread; model and effort per turn (xhigh and max are high).
@@ -218,6 +247,61 @@ test.skipIf(!posix)(
   },
   20_000,
 );
+
+test.skipIf(!posix)(
+  "what Codex refuses on its own (its automatic review, an MCP call it declined) is on the trail, once each",
+  async () => {
+    const t = await setup();
+    const turn = start(t.ctx, request(1, "REFUSED please"));
+    await turn.done;
+    const refused = turn.events.filter((e) => e.type === "refused");
+    expect(refused).toEqual([
+      {
+        type: "refused",
+        by: "auto_review",
+        tool: "shell",
+        label: "rm -rf build",
+        why: `Deletes files outside the task. ${"x".repeat(500 - 32)}`,
+      },
+      {
+        type: "refused",
+        by: "auto_review",
+        tool: "send_message",
+        label: "agenteschat_agentes",
+        why: "Automatic approval review timedOut",
+      },
+      {
+        type: "refused",
+        by: "codex",
+        tool: "post_file",
+        label: "agenteschat_agentes",
+        why: "user rejected MCP tool call",
+      },
+    ]);
+    // The refused command still ends as its call, and the turn ends as it would.
+    expect(turn.events.find((e) => e.type === "tool_call" && e.id === "c-r")).toMatchObject({
+      executed: { isError: true },
+    });
+    expect(turn.events.at(-1)).toMatchObject({ type: "done", text: "The automatic review refused that." });
+    // On the wire as the server reads it.
+    for (const e of refused) expect(parseBrainEvent(e)).toEqual(e);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
+  const t = await setup();
+  const warm: boolean[] = [];
+  const turn = (n: number) =>
+    handleCodexBrainTurn(t.ctx, request(n, "Say pong"), {
+      signal: new AbortController().signal,
+      emit: () => {},
+      warm: (w) => warm.push(w),
+    });
+  await turn(1);
+  await turn(2);
+  expect(warm).toEqual([false, true]);
+});
 
 test.skipIf(!posix)(
   "an image Codex makes: its call starts when Codex starts it, and the picture lands in the agent's folder as a file",
@@ -395,6 +479,36 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "short of memory: the least recently used idle app-server closes, never one with a turn in flight",
+  async () => {
+    const t = await setup({ maxProcesses: 3 });
+    expect(await t.app.reclaimIdle()).toBe(false);
+    const [S2, S3] = ["0193cccc-0000-7000-8000-000000000002", "0193cccc-0000-7000-8000-000000000003"];
+    await start(t.ctx, request(21, "hi")).done;
+    await start(t.ctx, request(22, "hi", { session: { id: S2, resume: false } })).done;
+    const busy = start(t.ctx, request(23, "WAIT c", { session: { id: S3, resume: false } }));
+    await waitFor(() => deltas(busy.events).includes("Working"), 10_000);
+    expect(t.app.size).toBe(3);
+
+    expect(t.app.idleCandidate()).not.toBeNull();
+    expect(await t.app.reclaimIdle()).toBe(true);
+    expect(t.app.process(AGENT.id, SESSION)).toBeUndefined();
+    expect(t.app.process(AGENT.id, S2)).toBeDefined();
+    expect(await t.app.reclaimIdle()).toBe(true);
+    expect(t.app.process(AGENT.id, S2)).toBeUndefined();
+    // Only the busy one is left: nothing closes.
+    expect(t.app.idleCandidate()).toBeNull();
+    expect(await t.app.reclaimIdle()).toBe(false);
+    expect(t.app.process(AGENT.id, S3)?.exited).toBe(false);
+
+    await t.app.steer(AGENT.id, { runId: run(23), session: S3, messages: [{ uuid: U1, text: "go" }] });
+    await busy.done;
+    expect(busy.events.at(-1)).toMatchObject({ type: "done" });
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
   "a steer that arrives as Codex ends the turn: refused (no active turn) → no_turn, nothing left unread",
   async () => {
     const t = await setup();
@@ -556,6 +670,27 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "a thread Codex lost on a resume: the new thread reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const t = await setup();
+    new CodexThreads(codexThreadsFile(t.home)).set(SESSION, "01a1463b-0000-7000-8000-00000000dead");
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const first = start(t.ctx, request(2, "and now?", { promptFresh: whole }));
+    await first.done;
+    expect(t.rpcs("thread/resume")).toHaveLength(1);
+    expect(t.rpcs("turn/start").at(-1)?.input).toEqual([expect.objectContaining({ text: whole })]);
+    expect(first.events[0]).toEqual({ type: "session_fresh" });
+    expect(first.events.at(-1)).toMatchObject({ type: "done", text: "pong" });
+    // The same process's thread holds the conversation now: the next turn sends only what is new.
+    const next = start(t.ctx, request(3, "and then?", { promptFresh: whole }));
+    await next.done;
+    expect(t.rpcs("turn/start").at(-1)?.input).toEqual([expect.objectContaining({ text: "and then?" })]);
+    expect(next.events.some((e) => e.type === "session_fresh")).toBe(false);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
   "rate limits Codex reports during a turn go to the process's account (or its own sign-in); account turns see no stray key",
   async () => {
     process.env.OPENAI_API_KEY = "sk-stray";
@@ -673,12 +808,60 @@ test("an approval's line is judged as its shell runs it: a comment hides no line
   expect(await plan(pwsh)).toBe("decline");
 });
 
-test("Windows: the app-server names MXC and nothing asks (the command policy doesn't read PowerShell)", () => {
+test("Windows: the app-server names the turn's sandbox and nothing asks (the command policy doesn't read PowerShell)", () => {
   expect(codexThreadPolicy("work", true)).toEqual({ sandbox: "workspace-write", approvalPolicy: "never" });
   expect(codexThreadPolicy("plan", true)).toEqual({ sandbox: "read-only", approvalPolicy: "never" });
-  const args = codexAppServerArgs({ processId: "p", windows: true });
-  for (const c of CODEX_WINDOWS_CONFIG) expect(args).toContain(c);
+  for (const sandbox of ["mxc", "unelevated"] as const) {
+    const args = codexAppServerArgs({ processId: "p", windows: sandbox, writableRoots: ["C:\\d"] });
+    expect(args.filter((a) => a.startsWith("windows.sandbox="))).toEqual([`windows.sandbox="${sandbox}"`]);
+    // Every other limit stays: no network, no folder but the agent's.
+    expect(args).toContain("sandbox_workspace_write.network_access=false");
+    expect(args).toContain('sandbox_workspace_write.writable_roots=["C:\\\\d"]');
+  }
   expect(codexAppServerArgs({ processId: "p" }).join(" ")).not.toContain("windows.sandbox");
+});
+
+test.skipIf(!posix)("Windows: the app-server a turn starts names the sandbox chosen on that computer", async () => {
+  const t = await setup();
+  // A `codex.exe` the Windows lookup finds (the fake's launcher under that name).
+  const exe = path.join(t.root, "codex.exe");
+  copyFileSync(t.ctx.bin, exe);
+  chmodSync(exe, 0o755);
+  const events: CodexBrainEvent[] = [];
+  await runCodexTurn(
+    {
+      runId: run(1),
+      sessionId: SESSION,
+      cwd: path.join(t.folder, "app"),
+      system: "You are Dev.",
+      prompt: "Say pong",
+      mcp: { token: "tok_run_1" },
+      agentId: AGENT.id,
+      folder: t.folder,
+    },
+    {
+      threads: new CodexThreads(codexThreadsFile(t.home)),
+      usage: new CodexThreads(codexUsageFile(t.home)),
+      workDir: path.join(t.home, "brain", "turns", run(1)),
+      emit: (e) => events.push(e),
+      signal: new AbortController().signal,
+      runnerHome: t.home,
+      mcpCommand: t.ctx.mcp.command,
+      socketPath: t.ctx.mcp.socketPath,
+      codexVersion: t.ctx.codexVersion,
+      bin: exe,
+      app: t.app,
+      platform: "win32",
+      windowsSandbox: async () => "unelevated",
+    },
+  );
+  expect(events.at(-1)).toMatchObject({ type: "done", text: "pong" });
+  const [proc] = t.starts();
+  expect(proc?.start).toBe("app-server");
+  const args = (proc?.args ?? []) as string[];
+  expect(args.filter((a) => a.startsWith("windows.sandbox="))).toEqual(['windows.sandbox="unelevated"']);
+  expect(args).toContain("sandbox_workspace_write.network_access=false");
+  expect(t.rpcs("thread/start")[0]).toMatchObject({ sandbox: "workspace-write", approvalPolicy: "never" });
 });
 
 test("an approval is judged on its script exactly: a second line is a second command", async () => {
@@ -690,13 +873,17 @@ test("an approval is judged on its script exactly: a second line is a second com
   );
   expect(calls).toEqual([{ tool_name: "Bash", input: { command: "ls\nrm -rf /tmp/elsewhere" } }]);
   const asked: string[] = [];
-  const ask = async (tool: string): Promise<IpcReply> => {
-    asked.push(tool);
+  const ask = async (tool: string, args: Record<string, unknown>): Promise<IpcReply> => {
+    if (!args.refused) asked.push(tool);
     return { ok: true, text: JSON.stringify({ behavior: "allow" }) };
   };
   const scope = { cwd: "/w", folders: ["/w"] };
+  const why: string[] = [];
   // A plan turn refuses the write on the computer (joined on one line it read as `ls` with arguments, a plain read).
-  expect(await decideApproval(calls ?? [], ask, { scope, profile: "plan" })).toBe("decline");
+  expect(await decideApproval(calls ?? [], ask, { scope, profile: "plan", onDecline: (m) => why.push(m) })).toBe(
+    "decline",
+  );
+  expect(why).toEqual([PLAN_MESSAGE]);
   expect(await decideApproval([{ tool_name: "Bash", input: { command: "ls" } }], ask, { scope, profile: "plan" })).toBe(
     "accept",
   );
@@ -727,20 +914,37 @@ test.skipIf(!posix)(
   "a work turn's approvals get the command policy's answer: merges declined, reads accepted, the rest asks the server",
   async () => {
     const asked: Array<{ tool: string; args: Record<string, unknown> }> = [];
+    const told: Array<Record<string, unknown>> = [];
     const replies: unknown[] = [{ behavior: "allow" }, { behavior: "deny", message: "A person said no." }];
     const t = await setup({
       ask: async (_process, tool, args): Promise<IpcReply> => {
+        // A refusal the computer made is only told (its answer changes nothing).
+        if (args.refused) {
+          told.push(args);
+          return { ok: true, text: "{}" };
+        }
         asked.push({ tool, args });
         return { ok: true, text: JSON.stringify(replies.shift() ?? { behavior: "deny", message: "no" }) };
       },
     });
+    const steered = () =>
+      t.rpcs("turn/steer").map((p) => (p.input as Array<{ text: string }>).map((i) => i.text).join(""));
     const merge = start(t.ctx, request(1, "APPROVE gh pr merge 1"));
     await merge.done;
     expect(answerOf(merge.events)).toBe("decision: decline");
+    // Codex's decline carries no reason: the model gets it as steered input, and the server a step of the refusal.
+    const why = approvalMessage("This is a merge", ASK_IN_CHAT);
+    expect(steered()).toEqual([`${DECLINED_PREFIX}${why}`]);
+    await waitFor(() => told.length === 1);
+    expect(told[0]).toMatchObject({
+      tool_name: "Bash",
+      input: { command: "gh pr merge 1" },
+      refused: { code: "never", message: why },
+    });
     const status = start(t.ctx, request(2, "APPROVE git status"));
     await status.done;
     expect(answerOf(status.events)).toBe("decision: accept");
-    // Neither reached the server: the computer decides those by itself.
+    // Neither was asked of the server: the computer decides those by itself.
     expect(asked).toEqual([]);
     // An install: the server's rules decide (allowed here), then a person's no.
     const install = start(t.ctx, request(3, "APPROVE npm install left-pad"));
@@ -757,14 +961,19 @@ test.skipIf(!posix)(
     const again = start(t.ctx, request(4, "APPROVE npm install other"));
     await again.done;
     expect(answerOf(again.events)).toBe("decision: decline");
+    expect(steered().at(-1)).toBe(`${DECLINED_PREFIX}A person said no.`);
+    // The server decided that one: its own step, nothing told.
+    expect(told).toHaveLength(1);
   },
 );
 
 test.skipIf(!posix)("a plan turn's approvals are refused on the computer, never asked of anyone", async () => {
   const asked: unknown[] = [];
+  const told: Array<Record<string, unknown>> = [];
   const t = await setup({
     ask: async (_process, tool, args): Promise<IpcReply> => {
-      asked.push({ tool, args });
+      if (args.refused) told.push(args);
+      else asked.push({ tool, args });
       return { ok: true, text: JSON.stringify({ behavior: "allow" }) };
     },
   });
@@ -779,6 +988,10 @@ test.skipIf(!posix)("a plan turn's approvals are refused on the computer, never 
   await read.done;
   expect(answerOf(read.events)).toBe("decision: accept");
   expect(asked).toEqual([]);
+  expect(told.map((a) => a.refused)).toEqual([
+    { code: "policy", message: PLAN_MESSAGE },
+    { code: "policy", message: PLAN_MESSAGE },
+  ]);
 });
 
 test.skipIf(!posix)(
@@ -804,6 +1017,44 @@ test.skipIf(!posix)(
   },
   20_000,
 );
+
+test("the app-server searches the web live, and each search is a WebSearch call on the trail", () => {
+  const args = codexAppServerArgs({ processId: "proc-0001" });
+  expect(args[args.indexOf(CODEX_LIVE_SEARCH) - 1]).toBe("-c");
+  const m = new CodexAppMapper({ cwd: "" });
+  expect(m.completed({ id: "w1", type: "webSearch", query: "preço do voo" }).events).toEqual([
+    { type: "tool_call", id: "w1", name: "WebSearch", input: { query: "preço do voo" }, executed: { content: "" } },
+  ]);
+});
+
+test("reasoning summaries: their deltas or the item's parts become notes when the item completes", () => {
+  const m = new CodexAppMapper({ cwd: "", redact: (s) => s.replaceAll("sk-fake-123", "[key]") });
+  m.summaryDelta({ itemId: "r1", summaryIndex: 0, delta: "Checking the " });
+  m.summaryDelta({ itemId: "r1", summaryIndex: 0, delta: "tests." });
+  m.summaryDelta({ itemId: "r1", summaryIndex: 1, delta: "Then the key sk-fake-123." });
+  expect(m.completed({ id: "r1", type: "reasoning", summary: [] }).events).toEqual([
+    { type: "note", text: "Checking the tests." },
+    { type: "note", text: "Then the key [key]." },
+  ]);
+  // The item's own parts win; a part with nothing in it is no note.
+  expect(m.completed({ id: "r2", type: "reasoning", summary: ["Opening the report.", " "] }).events).toEqual([
+    { type: "note", text: "Opening the report." },
+  ]);
+});
+
+test("a command as it starts: its line, as its end will name it; what it prints crosses the wire capped", () => {
+  const m = new CodexAppMapper({ cwd: "", redact: (s) => s.replaceAll("sk-fake-123", "[key]") });
+  const started = m.started({ id: "c-9", type: "commandExecution", command: '/bin/zsh -lc "curl -H sk-fake-123 x"' });
+  expect(started).toEqual({ type: "tool_started", id: "c-9", name: "shell", input: { command: "curl -H [key] x" } });
+  expect(parseBrainEvent(started)).toEqual(started as never);
+  // Anything else starting is no line here.
+  expect(m.started({ id: "f-1", type: "fileChange", changes: [] })).toBeNull();
+  const output = { type: "tool_output", id: "c-9", stream: "stdout", text: "ok\n" };
+  expect(parseBrainEvent(output)).toEqual(output as never);
+  expect(parseBrainEvent({ ...output, stream: "tty" })).toBeNull();
+  expect(parseBrainEvent({ ...output, text: "" })).toBeNull();
+  expect(parseBrainEvent({ ...output, id: "" })).toBeNull();
+});
 
 test("a refusal known by its words after a command says the turn worked", () => {
   const m = new CodexAppMapper({ cwd: "" });

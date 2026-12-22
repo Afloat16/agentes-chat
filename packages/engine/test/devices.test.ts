@@ -1,17 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  IPHONE_DEV_MODE_PROTOCOL,
   IPHONE_WIFI_PROTOCOL,
   orgTopic,
   PHONE_PAIRING_PROTOCOL,
+  PHONE_REPAIR_PROTOCOL,
   PHONE_SCREEN_PROTOCOL,
   PHONES_PROTOCOL,
   type RunnerPhone,
+  SIMULATOR_POWER_PROTOCOL,
   STREAM_CLOSE,
+  XCODE_FIX_PROTOCOL,
 } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
   authorizePhoneStream,
   cancelWifiPairing,
+  claimStuckPhoneSetups,
   ForbiddenError,
   forgetPhone,
   isNewWork,
@@ -21,21 +26,28 @@ import {
   MachineOfflineError,
   type MachinePhoneRow,
   MachineRequestError,
+  openXcode,
+  PHONE_SETUP_STUCK_MS,
   phoneStoppedBy,
   pickIphoneOverWifi,
+  powerPhone,
   recheckPhoneStream,
   removeMember,
+  repairIphone,
   requestTimeoutMs,
   setAgentComputerTarget,
+  setDevicesHelp,
   setWorkspaceComputers,
   startWifiPairing,
   stopPhone,
   syncMachinePhones,
+  TASK_OFFLINE_GRACE_MS,
   updateComputerDevice,
   updatePhoneDevice,
   ValidationError,
   wifiIphones,
   wifiPairingState,
+  xcodeFix,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
@@ -61,6 +73,7 @@ const online = (id: string) =>
 const sync = async (machineId: string, phones: RunnerPhone[]) =>
   syncMachinePhones(f.db, await machineRow(machineId), phones);
 const phoneRows = () => f.db.select().from(schema.machinePhones).orderBy(schema.machinePhones.createdAt);
+const phoneRowsOf = async (platform: string) => (await phoneRows()).find((p) => p.platform === platform);
 
 const pixel: RunnerPhone = {
   platform: "android",
@@ -89,6 +102,31 @@ const emulator: RunnerPhone = {
   transport: "local",
 };
 
+test("the list reports command access only for a computer shared beyond a single request", async () => {
+  f = await setup();
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const machineId = await pair(f.owner.id, "Build computer");
+  const device = async (userId: string) =>
+    (await listDevices(f.db, f.org.id, userId)).devices.find((d) => d.id === machineId);
+  const machine = eq(schema.machines.id, machineId);
+  await f.db.update(schema.machines).set({ access: null, execAllowed: true }).where(machine);
+  expect(await device(f.owner.id)).toMatchObject({ mayUse: true, commandsAllowed: true });
+  expect(await device(rui.id)).toMatchObject({ mayUse: false, commandsAllowed: false });
+  await f.db.insert(schema.deviceAccessRequests).values({
+    orgId: f.org.id,
+    machineId,
+    requesterUserId: rui.id,
+    status: "once",
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  expect(await device(rui.id)).toMatchObject({ mayUse: true, commandsAllowed: false });
+  await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(machine);
+  expect(await device(rui.id)).toMatchObject({ mayUse: true, commandsAllowed: true });
+  const access = { folders: [], tools: { claude: false, codex: false, commands: false } };
+  await f.db.update(schema.machines).set({ access }).where(machine);
+  expect(await device(rui.id)).toMatchObject({ mayUse: true, commandsAllowed: false });
+});
+
 test("the list: the workspace's computer first, each computer's status, its phones, and who may use or change them", async () => {
   f = await setup();
   const rui = await addMember(f.db, f.org.id, "member", "rui");
@@ -102,6 +140,11 @@ test("the list: the workspace's computer first, each computer's status, its phon
     .update(schema.machines)
     .set({ paused: true, size: { cpus: 8, memoryGb: 16, diskGb: 512 } })
     .where(eq(schema.machines.id, lab));
+  // The workspace's computer names its processor; its system stays its own.
+  await f.db
+    .update(schema.machines)
+    .set({ size: { cpus: 4, memoryGb: 8, diskGb: 92, cpuModel: "AMD EPYC 7763", system: "Ubuntu 24.04" } })
+    .where(eq(schema.machines.id, managed?.machineId ?? ""));
   await f.db.insert(schema.machineTasks).values({
     orgId: f.org.id,
     agentId: f.agent.id,
@@ -125,7 +168,14 @@ test("the list: the workspace's computer first, each computer's status, its phon
     ["Lab box", "connected", "paused"],
   ]);
   const [workspace, macbook, , labBox] = seen.devices;
-  expect(workspace).toMatchObject({ id: managed?.machineId, hostname: "", mayUse: true, mayManage: false });
+  expect(workspace).toMatchObject({
+    id: managed?.machineId,
+    hostname: "",
+    cpuModel: "AMD EPYC 7763",
+    system: null,
+    mayUse: true,
+    mayManage: false,
+  });
   expect(macbook).toMatchObject({
     status: { kind: "busy", running: 1, max: 3 },
     ownerUserId: f.owner.id,
@@ -133,7 +183,38 @@ test("the list: the workspace's computer first, each computer's status, its phon
     mayUse: false,
     mayManage: false,
   });
-  expect(labBox).toMatchObject({ cpus: 8, memoryGb: 16, status: { kind: "paused", until: null } });
+  // An older runner names neither.
+  expect(labBox).toMatchObject({
+    cpus: 8,
+    cpuModel: null,
+    cores: null,
+    system: null,
+    memoryGb: 16,
+    status: { kind: "paused", until: null },
+  });
+  // A runner that says its limit (`TASK_LIMIT_PROTOCOL`): the busy pill counts against it, and the page shows it.
+  expect(macbook?.maxTasks).toBeNull();
+  await f.db
+    .update(schema.machines)
+    .set({
+      size: {
+        cpus: 12,
+        memoryGb: 32,
+        diskGb: 1000,
+        maxTasks: 6,
+        cpuModel: "Apple M4 Pro",
+        cores: 12,
+        system: "macOS 26.1",
+      },
+    })
+    .where(eq(schema.machines.id, mac));
+  expect((await listDevices(f.db, f.org.id, rui.id)).devices[1]).toMatchObject({
+    cpuModel: "Apple M4 Pro",
+    cores: 12,
+    system: "macOS 26.1",
+    maxTasks: 6,
+    status: { kind: "busy", running: 1, max: 6 },
+  });
   expect(macbook?.phones).toMatchObject([
     {
       name: "Pixel 8",
@@ -148,10 +229,34 @@ test("the list: the workspace's computer first, each computer's status, its phon
   expect(mine).toMatchObject({ mayUse: true, mayManage: true });
   expect(mine?.phones.every((p) => p.mayUse && p.mayManage)).toBe(true);
 
-  // Its computer gone quiet: its phones read offline with it.
+  // Its computer just gone quiet: it reads reconnecting, back by itself, and its phones offline with it.
   await f.db.update(schema.machines).set({ online: false }).where(eq(schema.machines.id, mac));
   const away = (await listDevices(f.db, f.org.id, rui.id)).devices[1]?.phones[0];
   expect(away?.status).toMatchObject({ kind: "offline", withHost: true });
+  expect((await listDevices(f.db, f.org.id, rui.id)).devices[1]?.status).toMatchObject({
+    kind: "moving",
+    maintenance: { kind: "reconnecting", away: true },
+  });
+  // Gone past the outage grace: offline.
+  await f.db
+    .update(schema.machines)
+    .set({ lastSeenAt: new Date(Date.now() - TASK_OFFLINE_GRACE_MS - 1000) })
+    .where(eq(schema.machines.id, mac));
+  expect((await listDevices(f.db, f.org.id, rui.id)).devices[1]?.status).toEqual({
+    kind: "offline",
+    lastSeenAt: expect.any(String),
+  });
+
+  // Its runner's last close says why it went: the computer's status carries it.
+  const lastSeenAt = new Date(Date.now() - TASK_OFFLINE_GRACE_MS - 60_000);
+  const disconnects = [
+    { connectedAt: lastSeenAt.toISOString(), at: new Date().toISOString(), code: 4408, reason: "no pong" },
+  ];
+  await f.db.update(schema.machines).set({ lastSeenAt, disconnects }).where(eq(schema.machines.id, mac));
+  expect((await listDevices(f.db, f.org.id, rui.id)).devices[1]?.status).toMatchObject({
+    kind: "offline",
+    cause: "unresponsive",
+  });
 });
 
 test("phones sync: a phone keeps its name and rule moving between its owner's computers, starts over on someone else's or once forgotten", async () => {
@@ -211,6 +316,10 @@ test("who can use it: the owner sets it; an admin renames, marks it the workspac
   await expect(updateComputerDevice(deps(), other.id, f.org.id, laptop, { name: "Mine" })).rejects.toThrow(
     ForbiddenError,
   );
+  // How many tasks it runs at once is its owner's: an admin can't, not even down.
+  await expect(updateComputerDevice(deps(), sam.id, f.org.id, laptop, { maxTasks: 1 })).rejects.toMatchObject({
+    code: "device.tasks_owner_only",
+  });
 
   expect(await updateComputerDevice(deps(), rui.id, f.org.id, laptop, { audience: everyone })).toMatchObject({
     audience: everyone,
@@ -250,6 +359,34 @@ test("who can use it: the owner sets it; an admin renames, marks it the workspac
   await expect(
     updateComputerDevice(deps(), f.owner.id, f.org.id, managed?.machineId as string, { name: "x" }),
   ).rejects.toMatchObject({ code: "machine.managed" });
+});
+
+test("help when the team's computer is full or away: on by default; only the owner turns it on, an admin only off", async () => {
+  f = await setup();
+  const sam = await addMember(f.db, f.org.id, "admin", "sam");
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const laptop = await pair(rui.id, "Rui's laptop");
+  expect((await updateComputerDevice(deps(), rui.id, f.org.id, laptop, {})).spill).toEqual({ own: true, first: false });
+  expect((await updateComputerDevice(deps(), sam.id, f.org.id, laptop, { spill: { own: false } })).spill).toEqual({
+    own: false,
+    first: false,
+  });
+  await expect(updateComputerDevice(deps(), sam.id, f.org.id, laptop, { spill: { own: true } })).rejects.toMatchObject({
+    code: "device.spill_owner_only",
+  });
+  expect((await updateComputerDevice(deps(), rui.id, f.org.id, laptop, { spill: { own: true } })).spill).toEqual({
+    own: true,
+    first: false,
+  });
+});
+
+test("the workspace's switch: on without a row, only an admin turns it off, and the list says so", async () => {
+  f = await setup();
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  expect((await listDevices(f.db, f.org.id, rui.id)).devicesHelp).toBe(true);
+  await expect(setDevicesHelp(deps(), rui.id, f.org.id, false)).rejects.toMatchObject({ code: "forbidden" });
+  expect(await setDevicesHelp(deps(), f.owner.id, f.org.id, false)).toBe(false);
+  expect((await listDevices(f.db, f.org.id, rui.id)).devicesHelp).toBe(false);
 });
 
 test("where workspaces have their own computer, a brought one is a target, never an agent's home", async () => {
@@ -605,4 +742,220 @@ test("iPhones over Wi-Fi: only who may manage the Mac sees the offer or picks on
   expect(await wifiIphones(d, f.owner.id, f.org.id, mac)).toEqual({ available: [] });
   expect(isNewWork({ op: "phone.wifi", action: "allow", serial: near.serial })).toBe(false);
   expect(IPHONE_WIFI_PROTOCOL).toBeGreaterThan(PHONE_PAIRING_PROTOCOL);
+});
+
+test("fixing a Mac's Xcode: its owner or an admin asks; an old app, an odd answer and an offline Mac", async () => {
+  f = await setup();
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const mac = await pair(f.owner.id, "MacBook");
+  await online(mac);
+  const calls: unknown[] = [];
+  let reply: unknown = { fix: { kind: "select", state: "asking", step: 0 } };
+  let fail: Error | null = null;
+  const hub = {
+    call: async (machineId: string, request: unknown) => {
+      calls.push({ machineId, request });
+      if (fail) throw fail;
+      return reply;
+    },
+  } as unknown as Parameters<typeof xcodeFix>[0]["hub"];
+  const d = { db: f.db, hub };
+
+  // A member who doesn't manage the Mac never opens a password window on it.
+  await expect(xcodeFix(d, rui.id, f.org.id, mac, "start")).rejects.toThrow(ForbiddenError);
+  // A Mac whose app predates the fix: the apps show the Terminal command.
+  await f.db
+    .update(schema.machines)
+    .set({ protocol: XCODE_FIX_PROTOCOL - 1 })
+    .where(eq(schema.machines.id, mac));
+  expect(await xcodeFix(d, f.owner.id, f.org.id, mac, "start")).toEqual({ fix: null, update: true });
+  expect(calls).toEqual([]);
+
+  await f.db.update(schema.machines).set({ protocol: XCODE_FIX_PROTOCOL }).where(eq(schema.machines.id, mac));
+  expect(await xcodeFix(d, f.owner.id, f.org.id, mac, "start")).toEqual({
+    fix: { kind: "select", state: "asking", step: 0 },
+  });
+  expect(calls.at(-1)).toEqual({ machineId: mac, request: { op: "xcode.fix", action: "start", kind: "select" } });
+  const audit = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "device.xcode_fix"));
+  expect(audit.map((a) => a.details)).toEqual([{ kind: "select" }]);
+  // The answer comes from the person's computer: an unknown state is a failure, the step stays in 0-3, text is cut.
+  reply = { fix: { kind: "rm", state: "pwned", step: 99, message: "x".repeat(400) } };
+  const odd = await xcodeFix(d, f.owner.id, f.org.id, mac, "status", "update");
+  expect(odd.fix).toMatchObject({ kind: "update", state: "failed", step: 3 });
+  expect(odd.fix?.message).toHaveLength(300);
+  reply = { fix: null };
+  expect(await xcodeFix(d, f.owner.id, f.org.id, mac, "cancel")).toEqual({ fix: null });
+  // A runner that doesn't know the op; an offline Mac: nothing to ask about, and starting says it's offline.
+  fail = new MachineRequestError("bad_request", "Unknown op");
+  expect(await xcodeFix(d, f.owner.id, f.org.id, mac, "start")).toEqual({ fix: null, update: true });
+  fail = new MachineOfflineError("MacBook", "personal");
+  expect(await xcodeFix(d, f.owner.id, f.org.id, mac, "status")).toEqual({ fix: null });
+  await expect(xcodeFix(d, f.owner.id, f.org.id, mac, "start")).rejects.toThrow(MachineOfflineError);
+  expect(isNewWork({ op: "xcode.fix", action: "start", kind: "select" })).toBe(false);
+});
+
+test("repairing an iPhone's test helper: who manages its Mac, a real iPhone only, an old app, logged", async () => {
+  f = await setup();
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const mac = await pair(f.owner.id, "MacBook");
+  await online(mac);
+  await sync(mac, [{ ...iphone, state: "needs_you", reason: "ui_not_authorized" }, pixel]);
+  const calls: unknown[] = [];
+  let fail: Error | null = null;
+  const hub = {
+    call: async (machineId: string, request: unknown) => {
+      calls.push({ machineId, request });
+      if (fail) throw fail;
+      return { repairing: true };
+    },
+  } as unknown as Parameters<typeof repairIphone>[0]["hub"];
+  const d = { db: f.db, hub };
+  const phoneId = (await phoneRowsOf("ios"))?.id ?? "";
+  const androidId = (await phoneRowsOf("android"))?.id ?? "";
+
+  await expect(repairIphone(d, rui.id, f.org.id, phoneId)).rejects.toThrow(ForbiddenError);
+  await expect(repairIphone(d, f.owner.id, f.org.id, androidId)).rejects.toThrow("Only a real iPhone");
+  await f.db
+    .update(schema.machines)
+    .set({ protocol: PHONE_REPAIR_PROTOCOL - 1 })
+    .where(eq(schema.machines.id, mac));
+  expect(await repairIphone(d, f.owner.id, f.org.id, phoneId)).toEqual({ repairing: false, update: true });
+  expect(calls).toEqual([]);
+  await f.db.update(schema.machines).set({ protocol: PHONE_REPAIR_PROTOCOL }).where(eq(schema.machines.id, mac));
+  expect(await repairIphone(d, f.owner.id, f.org.id, phoneId)).toEqual({ repairing: true });
+  expect(calls).toEqual([{ machineId: mac, request: { op: "phone.repair", serial: iphone.serial } }]);
+  const audit = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "device.iphone_repair"));
+  expect(audit.map((a) => [a.actorType, a.actorId, a.targetId, a.details])).toEqual([
+    ["person", f.owner.id, mac, { phoneId }],
+  ]);
+  fail = new MachineOfflineError("MacBook", "personal");
+  await expect(repairIphone(d, f.owner.id, f.org.id, phoneId)).rejects.toThrow(MachineOfflineError);
+  expect(isNewWork({ op: "phone.repair", serial: iphone.serial })).toBe(false);
+});
+
+test("Ligar and Desligar a simulator: who may use it, never a real phone, an old app, the Mac's refusal in words", async () => {
+  f = await setup();
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const mac = await pair(f.owner.id, "MacBook");
+  await online(mac);
+  const sim: RunnerPhone = {
+    ...iphone,
+    serial: "D54B1757-01C6",
+    kind: "simulator",
+    model: "iPhone 17 Pro",
+    state: "ready",
+  };
+  await sync(mac, [sim, pixel]);
+  await sync(mac, [pixel]);
+  const calls: unknown[] = [];
+  let fail: Error | null = null;
+  const hub = {
+    call: async (machineId: string, request: unknown) => {
+      calls.push({ machineId, request });
+      if (fail) throw fail;
+      return { on: true };
+    },
+  } as unknown as Parameters<typeof powerPhone>[0]["hub"];
+  const d = { db: f.db, hub };
+  const simId = (await phoneRows()).find((p) => p.kind === "simulator")?.id ?? "";
+  const pixelId = (await phoneRowsOf("android"))?.id ?? "";
+  expect(
+    (await listDevices(f.db, f.org.id, f.owner.id)).devices[0]?.phones.find((p) => p.id === simId)?.status.kind,
+  ).toBe("offline");
+
+  await expect(powerPhone(d, f.owner.id, f.org.id, pixelId, true)).rejects.toMatchObject({
+    code: "device.not_simulator",
+  });
+  // A Mac only its owner's agents use: Rui can't start its simulators; once it's everyone's, he can.
+  await f.db.update(schema.machines).set({ audienceMode: "owner" }).where(eq(schema.machines.id, mac));
+  await expect(powerPhone(d, rui.id, f.org.id, simId, true)).rejects.toThrow(ForbiddenError);
+  await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, mac));
+  await f.db
+    .update(schema.machines)
+    .set({ protocol: SIMULATOR_POWER_PROTOCOL - 1 })
+    .where(eq(schema.machines.id, mac));
+  await expect(powerPhone(d, rui.id, f.org.id, simId, true)).rejects.toMatchObject({ code: "machine.outdated" });
+  expect(calls).toEqual([]);
+  await f.db.update(schema.machines).set({ protocol: SIMULATOR_POWER_PROTOCOL }).where(eq(schema.machines.id, mac));
+  await powerPhone(d, rui.id, f.org.id, simId, true);
+  expect(calls).toEqual([
+    {
+      machineId: mac,
+      request: { op: "phone.power", platform: "ios", serial: sim.serial, model: "iPhone 17 Pro", on: true },
+    },
+  ]);
+  const audit = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "device.phone_started"));
+  expect(audit.map((a) => [a.actorType, a.actorId, a.targetId])).toEqual([["person", rui.id, simId]]);
+  // The Mac's own refusals: codes the apps word, with what it said.
+  fail = new MachineRequestError("internal", "No space left on device");
+  await expect(powerPhone(d, rui.id, f.org.id, simId, false)).rejects.toMatchObject({
+    code: "device.power_stop_failed",
+    params: { name: "Sam's iPhone", computer: "MacBook", platform: "ios", why: "No space left on device" },
+  });
+  fail = new MachineRequestError("phone_missing", "This simulator isn't on this Mac anymore.");
+  await expect(powerPhone(d, rui.id, f.org.id, simId, true)).rejects.toMatchObject({ code: "device.power_gone" });
+  fail = new MachineOfflineError("MacBook", "personal");
+  await expect(powerPhone(d, rui.id, f.org.id, simId, true)).rejects.toThrow(MachineOfflineError);
+  expect(isNewWork({ op: "phone.power", platform: "ios", serial: sim.serial, model: "", on: true })).toBe(false);
+});
+
+test("opening Xcode on a Mac: its owner or an admin, an app new enough, and the list says which Macs can", async () => {
+  f = await setup();
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const mac = await pair(f.owner.id, "MacBook");
+  await online(mac);
+  const calls: unknown[] = [];
+  let fail: Error | null = null;
+  const hub = {
+    call: async (_machineId: string, request: unknown) => {
+      calls.push(request);
+      if (fail) throw fail;
+      return { opened: true };
+    },
+  } as unknown as Parameters<typeof openXcode>[0]["hub"];
+  const d = { db: f.db, hub };
+  const listed = async () =>
+    (await listDevices(f.db, f.org.id, f.owner.id)).devices.find((m) => m.id === mac)?.opensXcode;
+
+  await expect(openXcode(d, rui.id, f.org.id, mac)).rejects.toThrow(ForbiddenError);
+  // A Mac whose app predates it: nothing is asked, and the list says so.
+  await f.db
+    .update(schema.machines)
+    .set({ protocol: IPHONE_DEV_MODE_PROTOCOL - 1, os: "darwin" })
+    .where(eq(schema.machines.id, mac));
+  expect(await openXcode(d, f.owner.id, f.org.id, mac)).toEqual({ opened: false });
+  expect(calls).toEqual([]);
+  expect(await listed()).toBe(false);
+  await f.db.update(schema.machines).set({ protocol: IPHONE_DEV_MODE_PROTOCOL }).where(eq(schema.machines.id, mac));
+  expect(await listed()).toBe(true);
+  expect(await openXcode(d, f.owner.id, f.org.id, mac)).toEqual({ opened: true });
+  expect(calls).toEqual([{ op: "xcode.open" }]);
+  fail = new MachineRequestError("bad_request", "Unknown op");
+  expect(await openXcode(d, f.owner.id, f.org.id, mac)).toEqual({ opened: false });
+  fail = new MachineOfflineError("MacBook", "personal");
+  await expect(openXcode(d, f.owner.id, f.org.id, mac)).rejects.toThrow(MachineOfflineError);
+  expect(isNewWork({ op: "xcode.open" })).toBe(false);
+});
+
+test("a phone's setup stuck on one step is claimed once, again only after its step moved", async () => {
+  f = await setup();
+  const mac = await pair(f.owner.id, "MacBook");
+  const t0 = new Date("2026-11-14T10:00:00Z");
+  const at = (ms: number) => new Date(t0.getTime() + ms);
+  const stuck = async (ms: number) => (await claimStuckPhoneSetups(f.db, at(ms))).map((p) => [p.platform, p.reason]);
+  await syncMachinePhones(f.db, await machineRow(mac), [iphone, pixel], t0);
+  // Every report bumps `updated_at`: the same step reported again doesn't restart the clock.
+  await syncMachinePhones(f.db, await machineRow(mac), [iphone, pixel], at(PHONE_SETUP_STUCK_MS - 60_000));
+  expect(await stuck(PHONE_SETUP_STUCK_MS - 1000)).toEqual([]);
+  expect(await stuck(PHONE_SETUP_STUCK_MS + 1000)).toEqual([["ios", "developer_mode_off"]]);
+  // Claimed: no sweep (on any replica) reports it again while it stays there.
+  await syncMachinePhones(f.db, await machineRow(mac), [iphone, pixel], at(PHONE_SETUP_STUCK_MS + 2000));
+  expect(await stuck(3 * PHONE_SETUP_STUCK_MS)).toEqual([]);
+  // It restarts (gone a moment) and comes back on the same step: a new wait, reported again once it lasts.
+  await syncMachinePhones(f.db, await machineRow(mac), [pixel], at(3 * PHONE_SETUP_STUCK_MS));
+  await syncMachinePhones(f.db, await machineRow(mac), [iphone, pixel], at(3 * PHONE_SETUP_STUCK_MS + 60_000));
+  expect(await stuck(3 * PHONE_SETUP_STUCK_MS + 120_000)).toEqual([]);
+  expect(await stuck(4 * PHONE_SETUP_STUCK_MS + 120_000)).toEqual([["ios", "developer_mode_off"]]);
+  // Ready phones never are.
+  expect((await phoneRows()).find((p) => p.platform === "android")?.stuckReportedAt).toBeNull();
 });

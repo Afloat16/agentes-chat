@@ -1,18 +1,32 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AuthConfig, ComputerSetup, Machine, StorageConfig } from "@agenteschat/client";
+import type { AuditRow, AuthConfig, ComputerSetup, Machine, StorageConfig } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
+import type { AccessResource } from "@agenteschat/client/lib/access-levels";
+import {
+  auditDetailEntries,
+  auditOutcome,
+  auditReason,
+  auditReasonLabel,
+  auditSentence,
+  auditSubLine,
+} from "@agenteschat/client/lib/audit";
 import { type SetupView, setupView } from "@agenteschat/client/lib/computer";
+import { proofToSend } from "@agenteschat/client/lib/deletion";
 import { changedByText, changesSinceLink, skillPendingViews, skillUpdateWords } from "@agenteschat/client/lib/skills";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
+import { showPlanReplies } from "../../src/features/ai/logic";
 import {
+  accessFacts,
+  advancedScreenParts,
   agentComputerPick,
   areaValues,
   exportFileName,
   GROUP_LABEL,
   grantCommand,
   isGithubSkillLink,
+  loneGroup,
   MODE_LINE_ICON,
   machineFacts,
   missingIdeas,
@@ -40,9 +54,10 @@ import {
   visibleSections,
   withIdea,
 } from "../../src/features/settings/logic";
+import { pushedByDefault } from "../main-stack";
 import { translator } from "./fixtures";
 
-const APP = join(import.meta.dir, "..", "..", "app", "(app)");
+const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
 const NOW = new Date(2026, 9, 28, 15, 0);
 
 const machine = (over: Partial<Machine> & { id: string }): Machine => ({
@@ -88,19 +103,24 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "org:general",
       "org:media",
       "people:members",
+      "people:invites",
       "people:roles",
       "ai:usage",
       "connectors:connectors",
       "connectors:skills",
-      "connectors:vault",
       "connectors:access",
       "connectors:apps",
+      "connectors:integrations",
+      "vault:vault",
+      "advanced:approvals",
       "advanced:computers",
       "advanced:storage",
       "advanced:import",
       "advanced:audit",
     ]);
-    expect(SETTINGS_GROUPS).toEqual(["org", "people", "ai", "connectors", "advanced"]);
+    expect(SETTINGS_GROUPS).toEqual(["org", "people", "ai", "connectors", "vault", "advanced"]);
+    // Apps wears the app store's icon, as the web's list and You › Work's row to the store (ADR 0016 addendum).
+    expect(SETTINGS_SECTIONS.find((s) => s.id === "connectors")?.icon).toBe("apps");
     // A group goes by the words the web's list shows for that entry.
     expect(GROUP_LABEL).toEqual({
       org: "mobile.settings.group.org",
@@ -123,26 +143,39 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "configure",
       "create_agents",
       "manage_roles",
+      "manage_connectors",
     ];
     expect(visibleSections(as("owner", all)).length).toBe(SETTINGS_SECTIONS.length);
+    // Integration apps (ADR 0251): only for who manages connectors.
+    expect(ids(["read", "manage_connectors"])).toContain("integrations");
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:
     // their own plans' meters, in percentages (ADR 0063).
-    // The Vault is every member's (ADR 0144): their own items, and the team's shared with them.
-    expect(ids(["read", "post"])).toEqual(["members", "usage", "connectors", "vault", "apps", "computers"]);
+    // The Vault and Skills are every member's (ADR 0144): their own items, and the team's shared with them.
+    expect(ids(["read", "post"])).toEqual([
+      "members",
+      "usage",
+      "connectors",
+      "skills",
+      "apps",
+      "vault",
+      "approvals",
+      "computers",
+    ]);
     expect(ids(["read", "manage_agents"])).toEqual([
       "members",
       "usage",
       "connectors",
       "skills",
-      "vault",
       "access",
       "apps",
+      "vault",
+      "approvals",
       "computers",
     ]);
     expect(ids(["read", "configure"])).toEqual(expect.arrayContaining(["general", "media", "storage"]));
     expect(ids(["read", "view_audit"])).toContain("audit");
     expect(ids(["read", "create_agents"])).toContain("import");
-    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps"]);
+    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps", "approvals"]);
   });
 
   test("each section opens a screen the app has", () => {
@@ -153,13 +186,13 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
   });
 
   test("every settings screen is in the stack, pushed", () => {
-    const layout = readFileSync(join(APP, "_layout.tsx"), "utf8");
     const routes = readdirSync(join(APP, "settings"), { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".tsx"))
       .map((f) => `settings/${f.replace(/\\/g, "/").replace(/\.tsx$/, "")}`);
     expect(routes.length).toBeGreaterThan(10);
-    // The workspace's settings page sits on the grouped gray like the screens it opens: all scroll under the bar.
-    for (const route of routes) expect(layout).toContain(`name="${route}" options={{ ...pushed, ...scrollUnder }}`);
+    // The workspace's settings page sits on the grouped gray like the screens it opens: all scroll under the bar (the
+    // stack's default for every screen it doesn't list).
+    for (const route of routes) expect({ route, pushed: pushedByDefault(route) }).toEqual({ route, pushed: true });
   });
 });
 
@@ -181,14 +214,20 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     expect(ids(advanced)).toEqual([
       "media",
       "members",
+      "invites",
       "roles",
       "skills",
       "access",
       "apps",
+      "approvals",
       "storage",
       "import",
       "audit",
     ]);
+    // The Advanced screen draws Approvals first, ahead of the groups that would otherwise put it after People.
+    const { lead, rest } = advancedScreenParts(advanced);
+    expect(ids(lead)).toEqual(["approvals"]);
+    expect(ids(rest)).toEqual(ids(advanced).filter((id) => id !== "approvals"));
     // Every section is in one list or the other: the AI accounts screen holds none.
     expect([...main, ...advanced].length).toBe(visibleSections(owner("personal")).length);
     expect(ids(personalAiParts(owner("personal")))).toEqual([]);
@@ -210,9 +249,9 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
   test("only where a section is listed changes: a family member opens the same sections as in a team's", () => {
     const member = { id: "o", name: "Pessoal", role: "member" as const, permissions: ["read", "post"] };
     const { main, advanced } = personalSections({ ...member, mode: "personal" }, 1);
-    // No About you (the workspace's context is who configures it), and Skills isn't theirs.
+    // No About you (the workspace's context is who configures it).
     expect(ids(main)).toEqual(["members", "usage", "connectors", "vault", "computers"]);
-    expect(ids(advanced)).toEqual(["apps"]);
+    expect(ids(advanced)).toEqual(["skills", "apps", "approvals"]);
     expect(new Set([...ids(main), ...ids(advanced)])).toEqual(
       new Set(ids(visibleSections({ ...member, mode: "personal" }))),
     );
@@ -221,15 +260,17 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
   test("the settings screen picks the short list in a personal workspace; a team's keeps its groups", () => {
     const screen = src("settings/WorkspaceScreen.tsx");
     expect(screen).toContain("return personal ? <PersonalSettingsList others={others} /> : <TeamSettingsList />;");
-    // Your account first (the person's own page), then the sections in a personal workspace's names, then Advanced.
-    expect(screen).toContain('onPress={() => router.push("/me/account")}');
+    // Your account first (the person's own page), then the sections in a personal workspace's names, then Advanced
+    // (pushed, or beside the list on a large screen: `useOpenPage`, ADR 0212).
+    expect(screen).toContain('onPress={() => open("/me/account")}');
     expect(screen).toContain("label={t(settingsSectionNameKey(org, s.id))}");
-    expect(screen).toContain('onPress={() => router.push("/settings/advanced")}');
+    expect(screen).toContain('onPress={() => open("/settings/advanced")}');
     const advanced = src("settings/AdvancedScreen.tsx");
     expect(advanced).toContain("<SectionGroups");
     // Its own group is the screen's title, never a header saying "Avançado" again under it.
     expect(advanced).toContain('untitled="advanced"');
-    expect(advanced).toContain('onPress={() => router.push("/me/approvals")}');
+    expect(advanced.indexOf("areas={lead}")).toBeGreaterThan(-1);
+    expect(advanced.indexOf("areas={lead}")).toBeLessThan(advanced.indexOf("areas={rest}"));
     expect(advanced).toContain("<DeleteWorkspaceRow />");
     // AI and apps ends with Connectors and Skills in a personal workspace.
     expect(src("ai/AiAccountsScreen.tsx")).toContain("<PersonalParts />");
@@ -252,11 +293,15 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
   test("alone, what has nobody else to be for waits until someone joins, unless it was set", () => {
     // Who approves for you: only the right hand's part while alone with no cover set.
     expect(src("me/ApprovalsPage.tsx")).toContain("{solo && !cover ? null : (");
-    // Answers other people on a plan: hidden while off, but on the agent's Advanced, where the switch always is.
-    expect(src("ai/parts.tsx")).toContain("if (solo && !on && !keep) return null;");
-    expect(src("ai/AgentAdvancedScreen.tsx")).toMatch(/disabled=\{busy\}\s+keep\s+\/>/);
-    // Delegated approvals move from You to Advanced in a personal workspace.
-    expect(src("me/MeScreen.tsx")).toMatch(/\{personal \? null : \(\s+<GroupedRow\s+key="approvals"/);
+    // Delegated approvals are Advanced's first row in either kind of workspace, never a row of You.
+    expect(src("me/MeScreen.tsx")).not.toContain("/me/approvals");
+  });
+
+  test("Advanced always shows the plan's reply switch, even when setup hides it for a solo owner", () => {
+    expect(showPlanReplies({ solo: true, on: false })).toBe(false);
+    expect(showPlanReplies({ solo: true, on: false, advanced: true })).toBe(true);
+    expect(showPlanReplies({ solo: true, on: true })).toBe(true);
+    expect(showPlanReplies({ solo: false, on: false })).toBe(true);
   });
 
   test("with family, an agent's Edit opens who talks to it, for whoever may change it", () => {
@@ -284,7 +329,7 @@ describe("the workspace's page: one short value per row", () => {
         skills: 0,
         computers: { count: 2, online: 1 },
       }),
-    ).toEqual({ members: "5", access: "4", usage: "40%", connectors: "2", computers: "1 de 2" });
+    ).toEqual({ members: "5", access: "4", usage: "40% usado", connectors: "2", computers: "1 de 2 online" });
     // On plans alone the budget says nothing; nothing connected, no computer: no value at all.
     expect(
       areaValues(t, "pt-BR", {
@@ -294,6 +339,82 @@ describe("the workspace's page: one short value per row", () => {
         computers: { count: 0, online: 0 },
       }),
     ).toEqual({ members: "1", access: "0" });
+  });
+
+  test("a group whose one row says its name takes the gap of a group without a header, never its name twice", () => {
+    expect(loneGroup("AI and usage", ["AI and usage"])).toBe(true);
+    // Two rows, another name, or no header at all: as it is.
+    expect(loneGroup("People", ["Members", "Roles"])).toBe(false);
+    expect(loneGroup("Connectors", ["Connectors", "Skills"])).toBe(false);
+    expect(loneGroup("People", ["Members"])).toBe(false);
+    expect(loneGroup(null, ["Vault"])).toBe(false);
+  });
+});
+
+describe("Agentes e acesso: what a row of an agent's access says under its name", () => {
+  const tool = (scope: string, sensitive = false): AccessResource["tools"][number] => ({
+    name: scope,
+    label: scope,
+    description: "",
+    readOnly: scope.endsWith(":read"),
+    connectionId: null,
+    scope,
+    sensitive,
+    state: "off",
+  });
+  const app = (over: Partial<AccessResource> = {}): AccessResource => ({
+    id: "connector:c1",
+    kind: "connector",
+    connectionId: "c1",
+    connector: "github",
+    area: null,
+    label: "GitHub",
+    custom: false,
+    levels: ["none", "read", "write"],
+    readScopes: ["github:read"],
+    writeScopes: [],
+    scopes: ["github:read", "github:write"],
+    tools: [tool("github:read"), tool("github:write"), tool("github:write", true)],
+    whole: false,
+    notInAll: false,
+    personal: false,
+    ...over,
+  });
+  const area = (name: string): AccessResource =>
+    app({ id: `area:${name}`, kind: "builtin", connectionId: null, connector: null, area: name });
+
+  test("that it asks for approval, only at a level that gives something sensitive", async () => {
+    const t = await translator("pt-BR");
+    const at = (level: Parameters<typeof accessFacts>[2]) => accessFacts(t, app(), level, "model", "pt-BR");
+    expect(at("write")).toEqual({ line: "Pede aprovação", hint: null });
+    expect(at("read")).toEqual({ line: "", hint: null });
+    expect(at("none")).toEqual({ line: "", hint: null });
+  });
+
+  test("an app of the person's own says so first, and when it works behind its ⓘ", async () => {
+    const t = await translator("pt-BR");
+    const mine = app({ personal: true });
+    expect(accessFacts(t, mine, "write", "model", "pt-BR")).toEqual({
+      line: "Pessoal · pede aprovação",
+      hint: "Só funciona quando você pede.",
+    });
+    expect(accessFacts(t, mine, "none", "model", "pt-BR").line).toBe("Pessoal");
+  });
+
+  test("picked tool by tool, the ⓘ says what that is", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, app(), "custom", "model", "en")).toEqual({
+      line: "",
+      hint: "Granted tool by tool. Pick a level to simplify it.",
+    });
+  });
+
+  test("running code says what it leaves an agent that thinks with a coding program, and no other area does", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, area("sandbox"), "none", "claude_code", "en").line).toBe(t("access.lockedShell"));
+    expect(accessFacts(t, area("sandbox"), "read", "claude_code", "en").line).toBe(t("access.filesOnlyShell"));
+    expect(accessFacts(t, area("sandbox"), "none", "model", "en").line).toBe("");
+    expect(accessFacts(t, area("drive"), "none", "claude_code", "en").line).toBe("");
   });
 });
 
@@ -339,15 +460,17 @@ describe("Skills", () => {
   test("its facts in the list", async () => {
     const t = await translator("pt-BR");
     const s = { source: "url" as const, sourceUrl: "https://github.com/acme/s", version: 3, defaultForNewAgents: true };
-    expect(skillLine(t, s, 2)).toBe("GitHub · Em agentes novos · v3 · 2 agentes usam");
-    expect(skillLine(t, { ...s, source: "manual", defaultForNewAgents: false }, null)).toBe("Criada aqui · v3");
-    expect(skillLine(t, { ...s, autoUpdate: true }, null)).toBe("GitHub · Em agentes novos · Atualiza sozinha · v3");
+    expect(skillLine(t, s, 2)).toBe("GitHub · Em agentes novos · 2 agentes usam");
+    // Made here, its version: its page says them.
+    expect(skillLine(t, { ...s, source: "manual", defaultForNewAgents: false }, 0)).toBe("Nenhum agente usa");
+    expect(skillLine(t, { ...s, source: "manual", defaultForNewAgents: false }, null)).toBe("");
+    expect(skillLine(t, { ...s, autoUpdate: true }, null)).toBe("GitHub · Em agentes novos · Atualiza sozinha");
     const waiting = { scripts: ["run.sh"], at: "2026-11-03T10:00:00Z", dismissed: false };
     expect(skillLine(t, { ...s, autoUpdate: true, pendingUpdate: waiting }, null)).toBe(
-      "GitHub · Em agentes novos · Atualização esperando · v3",
+      "GitHub · Em agentes novos · Atualização esperando",
     );
     expect(skillLine(t, { ...s, pendingUpdate: { ...waiting, edited: true } }, null)).toBe(
-      "GitHub · Em agentes novos · Link e agentes mudaram · v3",
+      "GitHub · Em agentes novos · Link e agentes mudaram",
     );
   });
 
@@ -461,6 +584,17 @@ describe("Computadores", () => {
       expect(pick.choices.map((m) => m.id)).toEqual(["mini", "box", "own"]);
     });
 
+    test("the right hand's row only says its computer: it always uses the workspace's own", () => {
+      const lodi = agentComputerPick({
+        agent: { id: "lodi", ownerUserId: "u9", builtin: "right_hand" },
+        meId: "u9",
+        admin: true,
+        machines,
+        setup: null,
+      });
+      expect(lodi.canPick).toBe(false);
+    });
+
     test("an agent's owner, the ones they connected (and the one it uses); anyone else only reads", () => {
       const owner = agentComputerPick({
         agent: { id: "infra", ownerUserId: "u2" },
@@ -511,7 +645,7 @@ describe("Computadores", () => {
     const t = await translator("pt-BR");
     expect(reduceTexts(t, { kind: "folder", path: "/Users/dev/Projects/loja/" })).toEqual({
       title: "Remover loja?",
-      text: "Nenhum agente usa mais esta pasta neste computador. Para liberar de novo, só no próprio computador.",
+      text: "Nenhum agente daqui pode mais usar esta pasta. Só o próprio computador pode liberar de novo.",
       action: "Remover",
       done: "loja foi removida.",
       input: { removeFolder: { path: "/Users/dev/Projects/loja/" } },
@@ -564,6 +698,8 @@ describe("Armazenamento", () => {
       "Os arquivos ficam em /var/lib/agentes.",
     );
     expect(platformText(t, { kind: "database", folder: null })).toBe("Os arquivos ficam no banco de dados dele.");
+    // A disk with no path: "Este servidor" already says it.
+    expect(platformText(t, { kind: "disk", folder: null })).toBeNull();
   });
 
   test("the option in use says what its files take, and on this server's disk what is free", async () => {
@@ -583,14 +719,14 @@ describe("Armazenamento", () => {
     // In this server's database or bucket, or on the Cloud: what the workspace keeps there.
     const held = (platformBytes: number) => ({ platformBytes, ownBucketBytes: 0, disk: null });
     expect(line(en, "en", { usage: held(300 * 1024 ** 2) })).toBe("300 MB of files");
-    expect(line(pt, "pt-BR", { usage: held(0) })).toBe("Nenhum arquivo");
+    expect(line(pt, "pt-BR", { usage: held(0) })).toBe("Nenhum arquivo ainda");
     expect(line(en, "en", { usage: { ...held(0), disk: { sizeBytes: 4096 * GB, freeBytes: 1536 * GB } } })).toBe(
-      "No files · 1.5 TB free on disk",
+      "No files yet · 1.5 TB free on disk",
     );
     // The Cloud keeps files on its own disk too, which every workspace there shares: its server sends no disk.
     const cloud = { platform: { kind: "disk" as const, folder: null } };
     expect(line(pt, "pt-BR", { ...cloud, usage: held(3.2 * GB) })).toBe("3,2 GB de arquivos");
-    expect(line(en, "en", { ...cloud, usage: held(0) })).toBe("No files");
+    expect(line(en, "en", { ...cloud, usage: held(0) })).toBe("No files yet");
     // A first short document: bytes, plural in both languages.
     expect(line(en, "en", { usage: held(7) })).toBe("7 bytes of files");
     expect(line(pt, "pt-BR", { usage: held(820) })).toBe("820 bytes de arquivos");
@@ -601,7 +737,7 @@ describe("Armazenamento", () => {
   test("VoiceOver reads the line with its option: it is part of the row's label", () => {
     const src = (path: string) => readFileSync(join(import.meta.dir, "..", "..", "src", path), "utf8");
     expect(src("ui/Grouped.tsx")).toContain(
-      'accessibilityLabel={[label, belowText, said, value, valueNote].filter(Boolean).join(", ")}',
+      'accessibilityLabel={[leadingSaid, label, sub, belowText, said, value, valueNote].filter(Boolean).join(", ")}',
     );
     expect(src("features/settings/StorageScreen.tsx")).toContain("belowText: usage ?? undefined");
   });
@@ -652,23 +788,133 @@ test("Sobre o agentes.chat in Você: on every self-hosted server, old ones too; 
   // Nor before the server says which it is: the Cloud never shows it for a moment.
   expect(showsAbout(undefined)).toBe(false);
   const me = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "me", "MeScreen.tsx"), "utf8");
-  expect(me).toContain("const about = showsAbout(useAuthConfig().data);");
+  expect(me).toContain("const server = useAuthConfig().data;");
+  expect(me).toContain("const about = showsAbout(server);");
   expect(me).toContain("{about ? (");
   expect(me).toContain('onPress={() => open("/me/about")}');
 });
 
 test("Auditoria's row screen: the call's title in words, and what the tool said only in the technical group", () => {
   const src = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "settings", "AuditScreen.tsx"), "utf8");
-  expect(src).toContain("title={auditHint(t, row) ?? auditPhrase(t, row)}");
+  expect(src).toContain("const hint = auditHint(t, row);");
+  expect(src).toContain("title={hint ?? auditPhrase(t, row, i18n.language)}");
+  // The sentence under the title only where the title is the call's own: otherwise it says the same.
+  expect(src).toContain("{hint ? (");
   const tech = src.slice(src.indexOf('t("audit.panel.tech")'));
   expect(tech).toContain('label={t("audit.panel.techSaid")} sub={said}');
+});
+
+test("Auditoria says an operator's read of the workspace in the words the web uses: the sentence, why under it and on the row's screen", () => {
+  const src = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "settings", "AuditScreen.tsx"), "utf8");
+  // The list's row: who read what, and under it at whose request or for which fault.
+  expect(src).toContain("const { name, text } = auditSentence(t, row, i18n.language);");
+  expect(src).toContain("const sub = auditSubLine(t, row, i18n.language);");
+  // The row's own screen says why in the reason's place.
+  expect(src).toContain("const reason = auditReason(t, row, i18n.language);");
+  expect(src).toContain("{reason ? (");
+});
+
+test("Auditoria says an operator's answer to a support request as the web does: who answered and how, whose request under it and on the row's screen", async () => {
+  const [pt, en] = [await translator("pt-BR"), await translator("en")];
+  const name = "Maria Aleksandra Wiśniewska-Kowalczyk de Vasconcelos";
+  const replied = (details: Record<string, unknown>, onBehalfOf: AuditRow["onBehalfOf"]): AuditRow => ({
+    id: "p1",
+    at: "2026-10-28T12:00:00Z",
+    actor: { type: "system", id: null, name: null },
+    action: "operator.support_replied",
+    target: { type: "support_request", id: "req-1" },
+    details,
+    runId: null,
+    channelId: null,
+    channel: null,
+    onBehalfOf,
+    outcome: null,
+    approval: null,
+    secret: null,
+  });
+  const assisted = replied({ template: "text", chars: 1840, assistedByAi: true }, { id: "u1", name });
+  // The list's row: no name before the sentence (the system's), so the label is the sentence alone.
+  expect(auditSentence(pt, assisted, "pt-BR")).toEqual({
+    name: null,
+    text: "Quem cuida deste servidor respondeu por e-mail",
+  });
+  expect(auditSubLine(pt, assisted)).toBe(`pedido de suporte de ${name} · com um assistente de IA`);
+  expect(auditSentence(en, assisted, "en").text).toBe("Whoever runs this server answered by email");
+  // The row's own screen says it whole in the reason's place: the list's line is one line there.
+  expect(auditReason(en, assisted)).toBe(`support request from ${name} · with an AI assistant`);
+  // On agentes.chat's own servers, with no AI assistant, of an account that is gone since.
+  const plain = replied({ template: "received", chars: 0, assistedByAi: false, cloud: true }, null);
+  expect(auditSentence(en, plain, "en").text).toBe("agentes.chat support answered by email");
+  expect(auditSubLine(en, plain)).toBe("support request from Removed");
+  expect(auditOutcome(en, plain)).toBeNull();
+});
+
+test("Auditoria says an operator's disclosure of a safety review as the web does: who reviewed, and under it how many items and which days", async () => {
+  const [pt, en, ru] = [await translator("pt-BR"), await translator("en"), await translator("ru")];
+  const year = new Date().getFullYear();
+  const disclosed = (details: Record<string, unknown>): AuditRow => ({
+    id: "d1",
+    at: "2026-10-28T12:00:00Z",
+    actor: { type: "system", id: null, name: null },
+    action: "operator.content_review_disclosed",
+    target: { type: "organization", id: null },
+    details,
+    runId: null,
+    channelId: null,
+    channel: null,
+    onBehalfOf: null,
+    outcome: null,
+    approval: null,
+    secret: null,
+  });
+  const week = { from: `${year}-03-03T12:00:00.000Z`, to: `${year}-03-09T12:00:00.000Z` };
+  const many = disclosed({ ...week, count: 10000 });
+  // The list's row: no name before the sentence (the system's), so the label is the sentence alone, with no number
+  // and no date. Under it the count first, then the days.
+  expect(auditSentence(pt, many, "pt-BR")).toEqual({
+    name: null,
+    text: "Quem cuida deste servidor analisou conteúdo por segurança",
+  });
+  expect(auditSubLine(pt, many, "pt-BR")).toBe("10.000 itens · 3 mar a 9 mar");
+  expect(auditSentence(en, many, "en").text).toBe("Whoever runs this server reviewed content for safety");
+  expect(auditSubLine(en, many, "en")).toBe("10,000 items · Mar 3 to Mar 9");
+  // One item, on one day, on agentes.chat's own servers.
+  const one = disclosed({
+    from: `${year}-03-09T10:00:00.000Z`,
+    to: `${year}-03-09T13:00:00.000Z`,
+    count: 1,
+    cloud: true,
+  });
+  expect(auditSentence(pt, one, "pt-BR").text).toBe("O suporte do agentes.chat analisou conteúdo por segurança");
+  expect(auditSubLine(pt, one, "pt-BR")).toBe("1 item · 9 mar");
+  expect(auditSentence(en, one, "en").text).toBe("agentes.chat support reviewed content for safety");
+  expect(auditSubLine(en, one, "en")).toBe("1 item · Mar 9");
+  // A date of another year says its year.
+  const years = disclosed({ from: `${year - 1}-12-28T12:00:00.000Z`, to: `${year}-01-03T12:00:00.000Z`, count: 12 });
+  expect(auditSubLine(en, years, "en")).toBe(`12 items · Dec 28, ${year - 1} to Jan 3, ${year}`);
+  // Each plural form of a language that has four, the count the line's first word.
+  const items = (count: number) => auditSubLine(ru, disclosed({ ...week, count }), "ru").split(" · ")[0];
+  expect([1, 2, 5, 21].map(items)).toEqual(["1 элемент", "2 элемента", "5 элементов", "21 элемент"]);
+  // The row's own screen says the same line where a reason goes, under no heading, and no outcome. The three values
+  // are not listed again under its details.
+  expect([auditReason(en, many, "en"), auditReasonLabel(en, many), auditOutcome(en, many)]).toEqual([
+    "10,000 items · Mar 3 to Mar 9",
+    null,
+    null,
+  ]);
+  expect(auditDetailEntries(many.details, many.action)).toEqual([]);
+  const src = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "settings", "AuditScreen.tsx"), "utf8");
+  expect(src).toContain("{...(sub ? { sub, subLines: 2 } : {})}");
+  expect(src).toMatch(/\{reasonLabel \? `[^`]+` : reason\}/);
+  expect(src).toContain("const changeDetails = isCall ? [] : auditDetailEntries(row.details, row.action);");
 });
 
 test("my photo on Você changes it with a tap, through Conta's own Alterar foto", () => {
   const read = (file: string) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", "me", file), "utf8");
   const me = read("MeScreen.tsx");
-  // One button around the photo and its presence badge, named as Conta's link, off while a photo uploads.
-  const button = me.slice(me.indexOf("onPress={changePhoto}"), me.indexOf("</Pressable>"));
+  // One button around the photo and its presence badge (the design system's press), named as Conta's link, off while
+  // a photo uploads.
+  const button = me.slice(me.indexOf("onPress={changePhoto}"), me.indexOf("</PressScale>"));
   expect(button).toContain("disabled={uploading}");
   expect(button).toContain('accessibilityRole="button"');
   expect(button).toContain('accessibilityLabel={t("mobile.me.account.changePhoto")}');
@@ -680,7 +926,7 @@ test("my photo on Você changes it with a tap, through Conta's own Alterar foto"
   expect(button).toContain('<Icon name="image" size={PHOTO_BADGE_ICON} color={c.onAction} />');
   expect(me).toContain("const PHOTO_BADGE_AT = ((PHOTO + 6) / 2) * (1 - Math.SQRT1_2) - PHOTO_BADGE / 2;");
   // My name and the @ under it wrap whole, never cut to a line or two.
-  const cover = me.slice(me.indexOf("</Pressable>"), me.indexOf("<View style={styles.groups}>"));
+  const cover = me.slice(me.indexOf("</PressScale>"), me.indexOf("<View style={styles.groups}>"));
   expect(cover).toContain('<Text variant="display2" style={styles.center}>');
   expect(cover).not.toContain("numberOfLines");
   // One flow: the sheet, the upload and the refresh live in `useChangePhoto`, which Conta's link opens too.
@@ -690,5 +936,33 @@ test("my photo on Você changes it with a tap, through Conta's own Alterar foto"
   expect(account).not.toContain("ImagePicker");
   const parts = read("parts.tsx");
   expect(parts).toContain("export function useChangePhoto()");
-  expect(parts).toContain('...(hasPhoto ? [t("mobile.me.account.removePhoto")] : [])');
+  // Removing it is offered only with a photo, and the choices open in the app's sheet, never the system's.
+  expect(parts).toContain("...(hasPhoto");
+  expect(parts).toContain('label: t("mobile.me.account.removePhoto")');
+  expect(parts).toContain("chooseAction(");
+  expect(parts).not.toContain("ActionSheetIOS");
+});
+
+test("the desktop app's owner with no password deletes on that computer: one line, the hold stays off", () => {
+  const src = (path: string) => readFileSync(join(import.meta.dir, "..", "..", "src", path), "utf8");
+  for (const file of ["features/settings/DeleteWorkspaceScreen.tsx", "features/me/DeleteAccountScreen.tsx"]) {
+    const screen = src(file);
+    // In place of adding a password on the website, which their server has no other way in for.
+    expect([file, screen.includes("me?.user.confirmsOnThisMac ? (")]).toEqual([file, true]);
+    expect([file, screen.includes('t("mobile.delete.onThisComputer")')]).toEqual([file, true]);
+    // The hold waits for a proof that's ready, which "addPassword" never is.
+    expect([file, /disabled=\{!(toSend\.)?ready \|\| busy\}/.test(screen)]).toEqual([file, true]);
+    expect([file, screen.includes("proofToSend(proof, { sent: sent !== null, code, password })")]).toEqual([
+      file,
+      true,
+    ]);
+  }
+  expect(proofToSend("addPassword", { sent: false, code: "", password: "" }).ready).toBe(false);
+  // Back from adding a password on the computer, the account screen asks again.
+  const account = src("features/me/DeleteAccountScreen.tsx");
+  const branch = account.slice(
+    account.indexOf('t("mobile.delete.onThisComputer")'),
+    account.indexOf('t("mobile.delete.addPasswordFirst")'),
+  );
+  expect(branch).toContain('t("mobile.common.retry")');
 });

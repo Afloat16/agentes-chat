@@ -1,15 +1,18 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
 import type { AgentBrowserSettings, BrowserHandoff, DesktopStatus, PageTarget, ScreenKind } from "../api/types";
-import { timeLeft } from "../lib/format";
+import { edit, optimistic } from "../lib/optimistic";
 import { can } from "../lib/permissions";
+import { screenId } from "../lib/seat";
+import { useSeat, useSeatFor } from "../lib/seat-context";
 import { isBlankPage } from "../lib/sites";
 import type { LiveWork } from "../realtime/streams";
 import { noteHandoffPlace } from "./held";
 
+export * from "./captcha";
+export * from "./cursor";
 export * from "./frame-bytes";
 export * from "./held";
 export * from "./input";
@@ -48,14 +51,17 @@ export const isOpenHandoff = (h: Pick<BrowserHandoff, "status">) => h.status ===
 export const handoffScreen = (h: Pick<BrowserHandoff, "screen">): ScreenKind => h.screen ?? "browser";
 
 /**
- * The agent's request asks the person something, or to tell it something: handing back opens with the note. A question
- * mark in any script, or "tell me", "let me know" and their like.
- * ponytail: a few cue phrases in the most used languages, a server-side flag on the request if this misses too often.
+ * A hand-back note that reads like a one-time code or a password: 4 to 8 digits (spaces or dashes between them), or
+ * one word of letters and digits. A note is never typed into the page, and it goes to the agent's conversation, so
+ * the apps ask before sending it and offer the page's field instead.
+ * ponytail: by shape only, so a password of letters alone passes; a check against the request's own secrets if needed.
  */
-const ASKS_WORDS =
-  /[?？؟]|\b(tell|let) me\b|\bme (diga|diz|fala|conta|avise|informe|passe|mande)\b|\b(dime|cu[eé]ntame|av[ií]same|dis-moi|sag mir)\b/i;
-export const handoffWantsWords = (h: Pick<BrowserHandoff, "kind" | "instructions"> | null | undefined): boolean =>
-  h?.kind === "ask" && ASKS_WORDS.test(h.instructions);
+export function noteLooksSecret(note: string): boolean {
+  const word = note.trim();
+  if (/^\d(?:[\s-]?\d){3,7}$/.test(word)) return true;
+  if (/\s/.test(word) || word.length < 6 || word.length > 64 || /^(https?:\/\/|www\.)|@.+\./i.test(word)) return false;
+  return /\p{L}/u.test(word) && /\d/.test(word);
+}
 
 /** Waiting for someone to open it, not yet expired. */
 export function isWaitingHandoff(h: Pick<BrowserHandoff, "status" | "expiresAt">, now = Date.now()): boolean {
@@ -83,20 +89,6 @@ export function handoffIsMine(
   return h.requestedForUserId
     ? h.requestedForUserId === meId
     : can(org, full ? "control_computers" : "control_browsers");
-}
-
-/** The time a waiting request has left ("24 h", "45 min"); null without a deadline or once it passed. */
-export function handoffTimeLeft(t: TFunction, h: Pick<BrowserHandoff, "expiresAt">, now = Date.now()): string | null {
-  return h.expiresAt ? timeLeft(t, h.expiresAt, new Date(now)) : null;
-}
-
-/** How much of a waiting request's time is left, 0–1 (the card's fuse). */
-export function handoffFuse(h: Pick<BrowserHandoff, "createdAt" | "expiresAt">, now = Date.now()): number {
-  if (!h.expiresAt) return 0;
-  const start = new Date(h.createdAt).getTime();
-  const end = new Date(h.expiresAt).getTime();
-  if (end <= start) return 0;
-  return Math.min(1, Math.max(0, (end - now) / (end - start)));
 }
 
 /** A tool of one of the agent's screens: its browser (`browser_open`, …) or its desktop (`desktop_do`, …). */
@@ -162,6 +154,46 @@ export function browserSteps(work: LiveWork[] | undefined): BrowserStep[] {
   );
 }
 
+/**
+ * Whether a run's live block draws its browser card for an attempt (`captcha`): with a browser step there, or once the
+ * attempt is no longer solving. A run that writes a line while its attempt solves has neither, so the card held for
+ * the attempt stays where it is (`HeldBrowserCard`) instead of leaving a gap.
+ */
+export const liveDrawsBrowser = (work: LiveWork[] | undefined, captcha: { phase: string } | null | undefined) =>
+  browserSteps(work).length > 0 || captcha?.phase !== "solving";
+
+/**
+ * Whether an attempt still heard as solving (`place`) ended unheard (a reconnect): its run went back to browser work,
+ * a step that began after the attempt was heard. A run only writing a line while it solves has none.
+ */
+export const captchaEndUnheard = (work: LiveWork[] | undefined, place: { phase: string; at: number } | null) =>
+  place?.phase === "solving" && browserSteps(work).some((s) => (s.since ?? 0) > place.at);
+
+/** When a run's browser card showed: its first browser step, by this device's clock. */
+export const browserShownAt = (work: LiveWork[] | undefined) =>
+  browserSteps(work).find((s) => s.since !== undefined)?.since;
+
+/**
+ * Where a run's browser card goes among a conversation's rows (oldest first): before the first message posted after
+ * the card showed (`browserShownAt`), so what people send while the agent browses reads under it. Never above the
+ * message that started the run: that time is the server's clock. The end (`rows.length`) when no step says when it
+ * showed, or nothing came after.
+ */
+export function browserCardAt<T>(
+  rows: readonly T[],
+  run: { shownAt: number | undefined; triggerMessageId?: string | null },
+  messageOf: (row: T) => { id: string; createdAt: string } | null | undefined,
+): number {
+  if (run.shownAt === undefined) return rows.length;
+  const trigger = run.triggerMessageId ? rows.findIndex((r) => messageOf(r)?.id === run.triggerMessageId) : -1;
+  for (let i = trigger + 1; i < rows.length; i++) {
+    const row = rows[i];
+    const m = row === undefined ? null : messageOf(row);
+    if (m && Date.parse(m.createdAt) > run.shownAt) return i;
+  }
+  return rows.length;
+}
+
 /** A step on either screen, with the screen it was on (the computer's step strip). */
 export interface ScreenStep extends BrowserStep {
   screen: ScreenKind;
@@ -210,15 +242,16 @@ export function applyBrowserHandoff(
 ) {
   if (place) noteHandoffPlace(handoff, place.channelId, place.threadId);
   qc.setQueryData(keys.browserHandoff(orgId, handoff.id), handoff);
-  qc.setQueryData<BrowserHandoff | null>(
-    keys.agentBrowserHandoff(orgId, handoff.agentId, handoffScreen(handoff)),
-    (old) => (isOpenHandoff(handoff) ? handoff : old?.id === handoff.id || old === undefined ? null : old),
+  // The right hand's shared place is another screen than a person's own: each keeps its own state.
+  const screen = screenId(handoff.agentId, handoff.seat);
+  qc.setQueryData<BrowserHandoff | null>(keys.agentBrowserHandoff(orgId, screen, handoffScreen(handoff)), (old) =>
+    isOpenHandoff(handoff) ? handoff : old?.id === handoff.id || old === undefined ? null : old,
   );
-  qc.setQueryData<DesktopStatus>(keys.agentDesktop(orgId, handoff.agentId), (old) =>
+  qc.setQueryData<DesktopStatus>(keys.agentDesktop(orgId, screen), (old) =>
     old ? desktopWithHandoff(old, handoff) : old,
   );
   // A request asked of someone lets them drive while it is open: who may control follows it.
-  void qc.invalidateQueries({ queryKey: keys.agentBrowserControl(orgId, handoff.agentId, handoffScreen(handoff)) });
+  void qc.invalidateQueries({ queryKey: keys.agentBrowserControl(orgId, screen, handoffScreen(handoff)) });
 }
 
 /**
@@ -249,6 +282,9 @@ export function useUpdateAgentBrowserSettings(orgId: string, agentId: string) {
   return useMutation({
     mutationFn: (allowedDomains: string[] | null) => api.browser.setDomains(orgId, agentId, allowedDomains),
     meta: { silent: true },
+    ...optimistic(qc, (allowedDomains: string[] | null) => [
+      edit<AgentBrowserSettings>(keys.agentBrowser(orgId, agentId), (settings) => ({ ...settings, allowedDomains })),
+    ]),
     onSuccess: (saved: AgentBrowserSettings) => qc.setQueryData(keys.agentBrowser(orgId, agentId), saved),
   });
 }
@@ -265,9 +301,10 @@ export const useAgentBrowserHandoff = (
   screen: ScreenKind = "browser",
 ) => {
   const api = useApi();
+  const seat = useSeat(agentId);
   return useQuery({
-    queryKey: keys.agentBrowserHandoff(orgId, agentId, screen),
-    queryFn: () => api.browser.agentHandoff(orgId, agentId, screen),
+    queryKey: keys.agentBrowserHandoff(orgId, screenId(agentId, seat), screen),
+    queryFn: () => api.browser.agentHandoff(orgId, agentId, screen, seat),
     enabled,
     retry: false,
     staleTime,
@@ -285,9 +322,10 @@ export const useAgentScreenControl = (
   screen: ScreenKind = "browser",
 ) => {
   const api = useApi();
+  const seat = useSeat(agentId);
   return useQuery({
-    queryKey: keys.agentBrowserControl(orgId, agentId, screen),
-    queryFn: () => api.browser.agentControl(orgId, agentId, screen),
+    queryKey: keys.agentBrowserControl(orgId, screenId(agentId, seat), screen),
+    queryFn: () => api.browser.agentControl(orgId, agentId, screen, seat),
     enabled,
     retry: false,
     staleTime: 60_000,
@@ -335,6 +373,8 @@ export const HANDOFF_OVER = "browser.handoff_over";
 export function useBrowserHandoffMutations(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
+  // A take over or a stop inside a view of the right hand's shared place acts on that place.
+  const seatOf = useSeatFor();
   const apply = (h: BrowserHandoff) => applyBrowserHandoff(qc, orgId, h);
   // It ended meanwhile: the card settles now, even if the event that said so never came.
   const settle = (error: unknown, handoffId: string) => {
@@ -376,13 +416,13 @@ export function useBrowserHandoffMutations(orgId: string) {
     takeover: useMutation({
       mutationFn: (v: string | TakeoverInput) =>
         typeof v === "string"
-          ? api.browser.takeover(orgId, v)
-          : api.browser.takeover(orgId, v.agentId, v.runId, v.screen),
+          ? api.browser.takeover(orgId, v, undefined, undefined, seatOf(v))
+          : api.browser.takeover(orgId, v.agentId, v.runId, v.screen, seatOf(v.agentId)),
       meta: { silent: true },
       onSuccess: apply,
     }),
     stop: useMutation({
-      mutationFn: (agentId: string) => api.browser.stop(orgId, agentId),
+      mutationFn: (agentId: string) => api.browser.stop(orgId, agentId, seatOf(agentId)),
       meta: { silent: true },
     }),
     /** "Tentar de novo" on a page that never came (who may drive it). */

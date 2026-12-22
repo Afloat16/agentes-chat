@@ -4,6 +4,7 @@ import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   type Agent,
   addChannelMember,
+  CHANNEL_JOINED_JOB,
   createAgent,
   createChannel,
   createJobHandlers,
@@ -61,7 +62,7 @@ export interface Route {
 }
 
 /** How the follow-through (or continuation) judgment reads a turn's end, in the controller's words. */
-export type Verdict = "done" | "continue" | "ask" | "untried" | "secret";
+export type Verdict = "done" | "continue" | "ask" | "untried" | "secret" | "unbacked" | "unposted";
 
 export interface JudgeTable {
   /**
@@ -76,21 +77,40 @@ export interface JudgeTable {
   mention?: Record<string, { handoff: number; needsNothing: number } | "fail">;
   /** `stuck_run`: probability the run goes in circles. */
   stuck?: number;
+  /** `return_pause`: probability the returns a turn ended with only pause work it could do now (default 0: a wait). */
+  returnPause?: (state: Record<string, unknown>) => number;
+  /** `return_pause`'s `meanwhile`: probability part of the request is left that needs nothing from the wait (default 0). */
+  meanwhile?: (state: Record<string, unknown>) => number;
   /** `note_reply`: whether a note's reply matters to its sender (default 0.9). */
   noteReply?: number;
+  /**
+   * `handed_back_next`: whether an agent in an agents' DM has a step left with what came back before its answer goes
+   * up (default 0: the parts roll up with its reply).
+   */
+  handedBack?: number;
   /** `ask_check`: what an `ask_user` question asks for (default: something only a person can give); "fail" errors. */
-  ask?: (state: Record<string, unknown>) => "findable" | "secret" | "person" | "none" | "fail";
+  ask?: (state: Record<string, unknown>) => "findable" | "secret" | "person" | "none" | "unposted" | "fail";
   /** `alert_triage` (ADR 0131 §5): whether an unrequested item is work now or noise for the digest (default work). */
   triage?: (state: Record<string, unknown>) => "work" | "noise";
   /** `held_reply`: what goes out after a reply held back as untried (default: the new words alone). */
   heldReply?: (state: Record<string, unknown>) => "reply" | "both" | "held";
+  /** `no_news`: whether a reply back on its own follow-up is news next to its chain's last reply (default news). */
+  noNews?: (state: Record<string, unknown>) => "news" | "same_wait";
+  /**
+   * `hand_off_next` (ADR 0095): whether an agent whose hand-offs all posted their results to the people still has a
+   * step of its own (default 0: a plain delegation wakes nobody).
+   */
+  handOffNext?: number;
+  /** `channel_lead_next` (ADR 0095): whether ended work leaves the channel's responsible agent a step (default 0). */
+  leadNext?: number;
 }
 
 /** Judgments the engine asks along the way that the scenarios leave at the fake's defaults. */
 const INCIDENTAL = new Set([
   "tool_groups",
-  "stop_request",
+  "steer_triage",
   "agent_status",
+  "ask_kind",
   "context_budget",
   "ai_intent",
   "status_fits",
@@ -163,7 +183,7 @@ export async function world(options: WorldOptions) {
 
   const judge = (
     kind: string,
-    _id: string,
+    id: string,
     state: Record<string, unknown>,
     q: JudgeQuestion,
     request: object,
@@ -189,6 +209,8 @@ export async function world(options: WorldOptions) {
       }
       case "stuck_run":
         return table.stuck ?? 0;
+      case "return_pause":
+        return id === "meanwhile" ? (table.meanwhile?.(state) ?? 0) : (table.returnPause?.(state) ?? 0);
       case "ask_check": {
         const v = table.ask?.(state) ?? "person";
         if (v === "fail") throw new Error("judge unavailable");
@@ -198,9 +220,17 @@ export async function world(options: WorldOptions) {
         return table.triage?.(state) ?? "work";
       case "held_reply":
         return table.heldReply?.(state) ?? "reply";
+      case "no_news":
+        return table.noNews?.(state) ?? "news";
       case "note_reply":
       case "note_reply_matters":
         return table.noteReply ?? 0.9;
+      case "handed_back_next":
+        return table.handedBack ?? 0;
+      case "hand_off_next":
+        return table.handOffNext ?? 0;
+      case "channel_lead_next":
+        return table.leadNext ?? 0;
       default:
         if (!INCIDENTAL.has(kind)) unknownJudgments.push(kind);
         return undefined;
@@ -247,6 +277,8 @@ export async function world(options: WorldOptions) {
       await addChannelMember(f.db, f.owner.id, f.org.id, channelId, { agentId: agent.id });
     for (const [name, p] of Object.entries(people))
       if (name !== "ana") await addChannelMember(f.db, f.owner.id, f.org.id, channelId, { userId: p.id });
+    // The scenario starts with everyone in the room: their joins aren't news.
+    await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, CHANNEL_JOINED_JOB));
   }
 
   // The router's step, from the scenario's table (by body; a burst of messages is one body per line).

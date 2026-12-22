@@ -122,6 +122,8 @@ export interface VaultConnection {
   /** A `VaultSourceErrorCode` when `status` is `error`. */
   errorCode: string | null;
   itemCount: number;
+  /** Items where it reads that its last sync left out, and why (`organization` or `unreadable`). */
+  leftOut?: { count: number; reason: "organization" | "unreadable" } | null;
   syncedAt: string | null;
   can: { edit: boolean };
 }
@@ -184,6 +186,14 @@ export interface VaultItemPatch {
   accessFromConnection?: boolean;
 }
 
+/** A passwords file to import, or with `dryRun` to count. `access`: the new logins' (absent: the scope's default). */
+export interface VaultImportInput {
+  csv: string;
+  scope: VaultScope;
+  dryRun: boolean;
+  access?: VaultAccess;
+}
+
 export interface VaultImportResult {
   added: number;
   updated: number;
@@ -218,6 +228,15 @@ export interface VaultConnectionPatch {
   access?: VaultAccess;
   /** New credentials (reconnect). */
   input?: Record<string, string>;
+}
+
+/** An item the person keeps in the Vault that answers an agent's request: what they know it by, never its value. */
+export interface SecretRequestSaved {
+  id: string;
+  title: string;
+  username: string | null;
+  /** On a card for several items: the one it answers. */
+  index?: number;
 }
 
 /** "Save to the Vault" on a secret request's card, sent after the box was delivered. */

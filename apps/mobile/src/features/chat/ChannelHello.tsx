@@ -3,7 +3,6 @@ import { greetingSuggestions } from "@agenteschat/client/lib/chat";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
   type SharedValue,
@@ -15,8 +14,11 @@ import Animated, {
 import { WorkspaceSky } from "@/sky/Sky";
 import { Button, Text, useReducedMotion } from "@/ui";
 import { AgentFace, Face } from "../shared/Face";
+import { GroupFace } from "../shared/GroupFace";
 import { useMeId } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
+import type { GroupConversation } from "./GroupCover";
+import { useKeyboardRoom } from "./keyboard-room";
 
 /** The channels whose greeting already played while the app runs: the crew rises once, then just stands there. */
 const GREETED = new Set<string>();
@@ -26,6 +28,8 @@ const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const CREW = 6;
 /** A framed face, the lists' smaller framed size. */
 const FACE = 36;
+/** A group conversation's face on the horizon (`group`): the web's cover's. */
+const GROUP_FACE = 88;
 /** The sky band the crew stands on. */
 const BAND = 136;
 
@@ -67,6 +71,9 @@ function play(value: SharedValue<number>, at: number, duration: number) {
  *
  * The first time a channel shows it while the app runs, the crew rises onto the horizon; later visits and reduced
  * motion draw it in place.
+ *
+ * A personal workspace's group conversation (`group`, ADR 0159) is its cover instead: its agents as one face on the
+ * horizon, its name as written and who is in it, then how to start.
  */
 export function ChannelHello({
   channelId,
@@ -74,18 +81,24 @@ export function ChannelHello({
   topic,
   agents,
   members,
+  topInset,
   bottomInset,
   keyboardLift,
   onAsk,
+  group,
 }: {
   channelId: string;
   channel: string;
+  /** A personal workspace's group conversation, from a server that lists its agents. */
+  group?: GroupConversation | null;
   /** What the channel is for, when someone wrote it. */
   topic?: string | null;
   /** Its agents one may talk to, the first to greet first. */
   agents: Agent[];
   /** Everyone in it (the roster): agents and people. */
   members: RosterMember[];
+  /** Room for the clear bar over the top: a greeting taller than the room above the keys scrolls out from under it. */
+  topInset: number;
   /** Room for the composer floating over the bottom. */
   bottomInset: number;
   /** How much of the composer's bottom padding hides behind the open keyboard. */
@@ -161,21 +174,22 @@ export function ChannelHello({
   const wordsIn = useRise(words, 6, moves);
   const startIn = [useRise(s0, 5, moves), useRise(s1, 4, moves), useRise(s2, 4, moves)];
 
-  // The composer rides the keyboard; the greeting gives way with it instead of staying under the keys.
-  const keyboard = useReanimatedKeyboardAnimation();
-  const above = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, -keyboard.height.get() - keyboardLift) }));
+  // The composer rides the keyboard; the greeting gives way with it instead of staying under the keys
+  // (`useKeyboardRoom`: a translate while it moves, its room once it settles).
+  const above = useKeyboardRoom(keyboardLift);
 
   const line = topic?.trim() ? topic.trim() : t("chat.sayHiText");
 
   return (
-    <Animated.View style={[styles.grow, above]}>
+    <Animated.View style={[styles.grow, ...above]}>
       <ScrollView
         style={styles.grow}
-        contentContainerStyle={[styles.content, { paddingBottom: bottomInset + 16 }]}
+        contentContainerStyle={[styles.content, { paddingTop: topInset + 8, paddingBottom: bottomInset + 16 }]}
+        scrollIndicatorInsets={{ top: topInset, bottom: bottomInset }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
-        {crew.length > 0 ? (
+        {crew.length > 0 || group ? (
           <View style={styles.band} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Animated.View style={[StyleSheet.absoluteFill, skyIn]}>
               {/* A band in the middle of the screen: it comes in from nothing over its top half and goes back to the
@@ -183,22 +197,33 @@ export function ChannelHello({
               <WorkspaceSky fadeTop={0.5} fade={0.6} style={styles.fill} />
             </Animated.View>
             <View style={styles.crew}>
-              {crew.map((m, i) => (
-                <Animated.View key={`${m.type}:${m.id}`} style={faceIn[i]}>
-                  {m.type === "agent" ? (
-                    <AgentFace agentId={m.id} size={FACE} framed />
-                  ) : (
-                    <Face who={{ type: m.type, id: m.id }} size={FACE} />
-                  )}
+              {group ? (
+                <Animated.View style={faceIn[0]}>
+                  <GroupFace agentIds={group.agentIds} count={group.count} size={GROUP_FACE} />
                 </Animated.View>
-              ))}
+              ) : (
+                crew.map((m, i) => (
+                  <Animated.View key={`${m.type}:${m.id}`} style={faceIn[i]}>
+                    {m.type === "agent" ? (
+                      <AgentFace agentId={m.id} size={FACE} framed />
+                    ) : (
+                      <Face who={{ type: m.type, id: m.id }} size={FACE} />
+                    )}
+                  </Animated.View>
+                ))
+              )}
             </View>
           </View>
         ) : null}
         <Animated.View style={[styles.words, wordsIn]}>
           <Text variant="title2" style={styles.center} accessibilityRole="header">
-            {t("chat.sayHiChannel", { channel })}
+            {group ? channel : t("chat.sayHiChannel", { channel })}
           </Text>
+          {group ? (
+            <Text variant="subhead" tone="muted" style={styles.center} numberOfLines={2}>
+              {group.who}
+            </Text>
+          ) : null}
           <Text variant="subhead" tone="muted" style={styles.center} numberOfLines={3}>
             {line}
           </Text>
@@ -240,7 +265,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   fill: { flex: 1 },
   // The greeting sits at the bottom, over the composer, where a conversation's latest message is.
-  content: { flexGrow: 1, justifyContent: "flex-end", paddingTop: 8 },
+  content: { flexGrow: 1, justifyContent: "flex-end" },
   band: { height: BAND, marginBottom: 16, justifyContent: "flex-end" },
   // The crew centered on the horizon, 8 apart, standing 16 above the band's foot.
   crew: { flexDirection: "row", justifyContent: "center", gap: 8, paddingHorizontal: 16, paddingBottom: 16 },

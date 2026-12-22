@@ -53,6 +53,19 @@ test("hello carries the phones and toolchains the host reports, each field check
   expect(frame.phones?.[2]).not.toHaveProperty("transport");
 });
 
+test("Orca discovery accepts only presence flags, never executable paths", () => {
+  const report = (toolchains: Record<string, string>) =>
+    parseRunnerFrame(JSON.stringify({ type: "toolchains.changed", toolchains }));
+  expect(report({ orca: "present", "orca-ide": "/bin/orca-ide" })).toEqual({
+    type: "toolchains.changed",
+    toolchains: { orca: "present" },
+  });
+  expect(report({ "orca-ide": "present", orca: "/bin/orca" })).toEqual({
+    type: "toolchains.changed",
+    toolchains: { "orca-ide": "present" },
+  });
+});
+
 test("toolchains.changed carries the whole list, each field checked like hello's", () => {
   expect(
     parseRunnerFrame(
@@ -73,6 +86,15 @@ test("toolchains.changed carries the whole list, each field checked like hello's
   });
   const odd = parseRunnerFrame(JSON.stringify({ type: "toolchains.changed", toolchains: { appleAccount: "maybe" } }));
   expect(odd).toEqual({ type: "toolchains.changed", toolchains: {} });
+  // Xcode installed but blocked: one of the known reasons, nothing else.
+  const blocked = (xcodeBlocked: string) =>
+    parseRunnerFrame(JSON.stringify({ type: "toolchains.changed", toolchains: { xcodeBlocked } }));
+  expect(blocked("command_line_tools")).toEqual({
+    type: "toolchains.changed",
+    toolchains: { xcodeBlocked: "command_line_tools" },
+  });
+  expect(blocked("license")).toEqual({ type: "toolchains.changed", toolchains: { xcodeBlocked: "license" } });
+  expect(blocked("rm -rf /")).toEqual({ type: "toolchains.changed", toolchains: {} });
   expect(parseRunnerFrame(JSON.stringify({ type: "toolchains.changed", toolchains: "nope" }))).toBeNull();
 });
 

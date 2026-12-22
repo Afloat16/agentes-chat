@@ -31,8 +31,8 @@ const posted = {
 
 const active = (over: Partial<ActiveRun> = {}): ActiveRun => ({ ...base, status: "running", ...over });
 const iso = (ms: number) => new Date(T0 + ms).toISOString();
-/** The translator's key and its seconds, so the count reads without a language. */
-const words = ((key: string, o: { n: number }) => `${key}:${o.n}`) as never;
+/** The translator's key and its number, so the count reads without a language. */
+const words = ((key: string, o: { n?: number; count?: number }) => `${key}:${o.n ?? o.count}`) as never;
 const since = (s: StreamsState) => {
   const run = s.runs.r1;
   return run ? (workingSinceOf(run) ?? 0) - T0 : undefined;
@@ -53,7 +53,8 @@ describe("a row already here keeps its count when the server is read again", () 
     expect(since(s)).toBe(0);
     // Where it started is still the server's, for the row's place in the timeline.
     expect(s.runs.r1?.startedAt).toBe(T0 - 120_000);
-    expect(runElapsed(words, s.runs.r1 ?? {}, T0 + 20_000)).toBe("run.elapsedSeconds:20");
+    // 20 s of work shows no time yet; counted from the first start it would read 2 minutes.
+    expect(runElapsed(words, s.runs.r1 ?? {}, T0 + 20_000)).toBeNull();
   });
 
   test("a longer count from the server (it counts from the message, this device from its first event) changes nothing", () => {
@@ -113,6 +114,16 @@ describe("live", () => {
     // Back from another screen 10 s later: the server counts from the post, this row from the event after it.
     s = reconcileRuns(s, "c1", [active({ startedAt: iso(0), workingMs: 11_000 })], T0 + 101_000);
     expect(since(s)).toBe(91_000);
+  });
+
+  test("an answer the server says it goes on from (`goesOn`): the row stays, counting from it, and a read keeps that", () => {
+    let s = seenAtT0();
+    at(90_000);
+    s = applyChannelEvent(s, { ...posted, goesOn: true } as Ev);
+    expect(since(s)).toBe(90_000);
+    // Back 10 s later, before the run's next save wrote its new count: the server still counts the stretch before.
+    s = reconcileRuns(s, "c1", [active({ startedAt: iso(0), workingMs: 100_000 })], T0 + 100_000);
+    expect(since(s)).toBe(90_000);
   });
 
   test("the row a message I sent opens counts from that message, and keeps counting once its run is known", () => {

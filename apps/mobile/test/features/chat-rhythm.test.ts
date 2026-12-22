@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CHAT_RHYTHM, CHAT_STYLES } from "@agenteschat/client/lib/chat-look";
-import { rowFrame } from "../../src/features/chat/logic";
+import { eventRowFrame, rowFrame } from "../../src/features/chat/logic";
 
 const read = (rel: string) => Bun.file(new URL(`../../src/features/${rel}`, import.meta.url).pathname).text();
 
@@ -34,10 +34,10 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
     const row = await read("chat/MessageRow.tsx");
     expect(row).toContain("rowFrame(rhythm.block, rowGap)");
     expect(row).toContain("quoteAbove && styles.replied");
-    expect(row).toContain("[styles.body, { gap: rhythm.part }]");
+    expect(row).toContain("bodyStyle={[styles.body, { gap: rhythm.part }]}");
     expect(row).toContain("[styles.meParts, { gap: rhythm.part }]");
     const parts: [string, string[]][] = [
-      ["chat/MessageRow.tsx", ["msg", "me", "status", "stopped", "talkMore", "reacts"]],
+      ["chat/MessageRow.tsx", ["msg", "me", "status", "stopped", "reacts"]],
       ["chat/look.ts", ["bubblesRow", "compactRow"]],
       ["chat/ToolCalls.tsx", ["block", "steps"]],
       ["chat/Receipts.tsx", ["one", "group"]],
@@ -50,9 +50,6 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
       ["voice/VoiceMessage.tsx", ["box"]],
       ["ai/UsagePauseCard.tsx", ["acts"]],
       ["chat/asks.tsx", ["done"]],
-      ["chat/EventLine.tsx", ["line"]],
-      ["chat/StoppedLine.tsx", ["line"]],
-      ["chat/issue-work.tsx", ["line"]],
       ["missions/cards.tsx", ["mcard", "askcard", "inv"]],
     ];
     expect(styleOf(row, "msg")).not.toContain("paddingVertical");
@@ -65,9 +62,12 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
 
   test("a card under a message stands the card gap off it, in its row or in one of its own", async () => {
     const row = await read("chat/MessageRow.tsx");
-    expect(row).toContain("cardRow ? rhythm.card : rhythm.part");
-    expect(row).toContain("const cardTop = body || media ? rhythm.card - rhythm.part : 0;");
-    expect(row.match(/<RowPartContext.Provider value=\{cardTop\}>/g)).toHaveLength(2);
+    // In bubbles the card gap is the parts' own (`cardGap`): every part one gap apart.
+    expect(row).toContain("const cardGap = rhythm.card;");
+    expect(row).toContain("cardRow ? cardGap : rhythm.part");
+    expect(row).toContain("const cardTop = body || media ? cardGap - rhythm.part : 0;");
+    // Both sides share the same frame for their parts.
+    expect(row).toContain("<RowParts top={cardTop} part={bubblePart}>");
     for (const file of [
       "chat/asks.tsx",
       "chat/issue-work.tsx",
@@ -94,8 +94,19 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
       expect(sheet).not.toMatch(/margin(Top|Bottom|Vertical)/);
     }
     expect(await read("chat/StoppedLine.tsx")).not.toContain("inRow");
-    for (const file of ["chat/EventLine.tsx", "chat/StoppedLine.tsx", "chat/issue-work.tsx"])
-      expect(await read(file)).toContain("[styles.line, { paddingLeft: inset, marginTop: gap }]");
+  });
+
+  test("a standalone event and its actions centre on the conversation, clear of both edges", () => {
+    for (const style of CHAT_STYLES) {
+      const { turn, part } = CHAT_RHYTHM[style];
+      for (const gap of [turn, part]) {
+        expect(eventRowFrame(gap)).toEqual({ paddingHorizontal: 16, marginTop: gap });
+      }
+      for (const kind of ["summary", "card"] as const) {
+        expect(eventRowFrame(turn, kind).marginTop).toBe(turn);
+        expect(eventRowFrame(part, kind)).toEqual({ paddingHorizontal: 16, marginTop: 8 });
+      }
+    }
   });
 
   test("what stacks inside a row's words takes the part gap too", async () => {
@@ -111,20 +122,15 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
     expect(styleOf(row, "replied")).toContain("marginTop: 0");
   });
 
-  test("the agents' line runs across the conversation, the pair on its middle, under the list's gap", async () => {
-    const group = await read("chat/ConsultGroup.tsx");
-    expect(group).toContain("marginTop: gap ?? rhythm.turn");
-    expect(group.match(/<View style=\{\[styles\.rule/g)).toHaveLength(2);
-    expect(styleOf(group, "rule")).toContain("flex: 1");
-    expect(group).not.toContain("marginBottom: -6");
-    // Inside a message, between turns too: the body's part gap and the line's own room make the turn's.
-    expect(group).toContain("marginTop: gap ?? rhythm.turn - rhythm.part,");
-    expect(group).toContain("marginBottom: rhythm.turn - rhythm.part,");
-    // Two in a row stack at the part gap, as the list's quiet lines: the room under the first, the list's gap and the
-    // second's margin add up to it.
+  test("the agents' row stands at the turn's gap across the conversation's width; on a reach line, the list's", async () => {
+    const row = await read("chat/MessageRow.tsx");
+    expect(row).toContain("<View style={{ marginTop: rhythm.turn }}>\n          <ConsultPairRow");
+    const event = await read("chat/EventLine.tsx");
+    expect(event).toContain("<View style={{ marginTop: gap }}>\n        <ConsultPairRow");
+    // Two on a reach line stack at the list's gap, as its other rows.
     const reach = await read("chat/ReachLines.tsx");
     expect(reach).toContain("list: { gap: LIST_GAP }");
-    expect(reach).toContain("gap={talkAbove ? rhythm.part - (rhythm.turn - rhythm.part) - LIST_GAP : undefined}");
+    expect(reach).not.toContain("talkAbove");
   });
 });
 

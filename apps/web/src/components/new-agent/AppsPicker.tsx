@@ -5,7 +5,8 @@ import { connectorDescription, connectorName } from "@agenteschat/client/lib/sco
 import { Button, Dialog, DialogBody, DialogFooter, GroupHeading, Icon, SearchField } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectorIcon, searchCatalog } from "@/components/ConnectorCatalog";
+import { searchCatalog } from "@/components/ConnectorCatalog";
+import { ConnectorIcon } from "@/components/ConnectorIcon";
 import "./new-agent-card.css";
 
 /**
@@ -36,8 +37,8 @@ export function AppsPickerDialog({
   onCard: Set<string>;
   /** Over a form that lists its apps (Criar agente's steps) instead of a card: the words say "list". */
   inList?: boolean;
-  /** Whoever opened it may connect apps for the workspace. */
-  canConnect: boolean;
+  /** Whoever opened it may connect this app: for the team, or as their own (`personalAllowed`). */
+  canConnect: (def: ConnectorDef) => boolean;
   onUse: (def: ConnectorDef) => void;
   onConnect: (def: ConnectorDef) => void;
   onClose: () => void;
@@ -49,8 +50,10 @@ export function AppsPickerDialog({
   const offered = connectors.filter(
     (d) => d.available && !d.soon && (!hiddenWithoutComposio(d) || connected.has(d.id)),
   );
-  const found = searchCatalog(offered, q, (d) => `${connectorName(t, d)} ${connectorDescription(t, d)}`);
-  const byName = (a: ConnectorDef, b: ConnectorDef) => connectorName(t, a).localeCompare(connectorName(t, b));
+  const found = searchCatalog(t, offered, q);
+  // Searching, the closest first (`searchCatalog`'s order); else by name.
+  const byName = (a: ConnectorDef, b: ConnectorDef) =>
+    q.trim() ? 0 : connectorName(t, a).localeCompare(connectorName(t, b));
   const top = suggested.flatMap((id) => found.filter((d) => d.id === id));
   const rest = found.filter((d) => !suggested.includes(d.id));
   // The rest: what is connected here first (one click away), then the catalog by name.
@@ -78,7 +81,7 @@ export function AppsPickerDialog({
       <Button size="sm" onClick={() => onUse(d)}>
         {t("newAgentCard.picker.use")}
       </Button>
-    ) : canConnect ? (
+    ) : canConnect(d) ? (
       <Button size="sm" onClick={() => onConnect(d)}>
         {t("agentSetup.firstRun.apps.connect")}
       </Button>
@@ -86,14 +89,16 @@ export function AppsPickerDialog({
   const row = (d: ConnectorDef) => {
     const name = connectorName(t, d);
     return (
-      // The icon beside two lines: the name's capitals at its top, the action on the name's line.
-      <li key={d.id} className="nac-pick__row ac-faceline">
-        <ConnectorIcon def={d} label={name} />
-        <span className="nac-pick__text">
-          <b className="ac-captop">{name}</b>
-          <small>{connectorDescription(t, d)}</small>
+      // The kit's MediaRow: the mark, the name and its action on one line, what the app reaches whole under them.
+      <li key={d.id} className="nac-pick__row ac-mediarow">
+        <span className="ac-mediarow__face">
+          <ConnectorIcon def={d} label={name} />
         </span>
-        <span className="ac-captail ac-captop">{action(d)}</span>
+        <span className="ac-mediarow__head">
+          <b>{name}</b>
+        </span>
+        <span className="ac-mediarow__end">{action(d)}</span>
+        <small className="ac-mediarow__body nac-pick__desc">{connectorDescription(t, d)}</small>
       </li>
     );
   };
@@ -103,9 +108,7 @@ export function AppsPickerDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={agentName ? t("newAgentCard.picker.title", g) : t("newAgentCard.picker.titleBlank")}
-      description={t(inList ? "newAgentCard.picker.leadList" : "newAgentCard.picker.lead")}
       closeLabel={t("common.close")}
-      width={560}
       className="nac-pick"
     >
       <DialogBody>
@@ -130,7 +133,8 @@ export function AppsPickerDialog({
           ))
         )}
       </DialogBody>
-      <DialogFooter>
+      {/* A list's footer on its line: the catalog scrolls under it, so a row cut there reads as more to come. */}
+      <DialogFooter bar>
         <Button variant="primary" onClick={onClose}>
           {t("newAgentCard.app.done")}
         </Button>

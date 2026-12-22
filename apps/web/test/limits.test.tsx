@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { ApiError, type WorkspaceLimits } from "@agenteschat/client";
+import { ApiError, type JoinRequest, type WorkspaceLimits } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
@@ -13,6 +13,7 @@ afterEach(() => cleanup());
 
 const GB = 1024 ** 3;
 const BILLING = "https://billing.example.com";
+const CHAT = { url: "https://chat.example.com", websiteToken: "site-token" };
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const limits = (over: Partial<WorkspaceLimits> = {}): WorkspaceLimits => ({
   members: { used: 2, limit: null },
@@ -20,33 +21,35 @@ const limits = (over: Partial<WorkspaceLimits> = {}): WorkspaceLimits => ({
   uploads: { usedBytes24h: 0, limitBytesPerDay: null },
   ...over,
 });
-/** Acme with these limits, where a billing service runs (`billing`), opened at `path`. */
+/** Acme with these limits, where a billing service and a support chat run (`billing`), opened at `path`. */
 async function go(path: string, over: Partial<WorkspaceLimits>, billing = true) {
   const state = seedState({ limits: limits(over) });
-  state.authConfig = { ...state.authConfig, billingUrl: billing ? BILLING : null };
+  state.authConfig = { ...state.authConfig, billingUrl: billing ? BILLING : null, supportChat: billing ? CHAT : null };
   const api = createFakeApi(state);
   const left: string[] = [];
   setNavigateAway((url) => left.push(url));
-  const { sockets } = await renderApp(`/org/${ORG_ID}/${path}`, { api });
+  const { sockets, router } = await renderApp(`/org/${ORG_ID}/${path}`, { api });
   await settle(6);
   const billingLinks = () => state.calls.filter((c) => c.method === "orgs.billingLink").map((c) => c.args[1]);
-  return { api, state, left, billingLinks, sockets };
+  return { api, state, left, billingLinks, sockets, router };
 }
 /**
- * Members' "Convidar pessoas" opens the invite dialog (ADR 0090); an address goes in, so the only thing that can keep
- * its first step's Continuar waiting is a full workspace.
+ * Members' "Convidar pessoas" opens the invite dialog (ADR 0090, 0184); an address goes in, so the only thing that can
+ * keep Convidar waiting is a full workspace.
  */
 async function inviteDialog() {
   const [open] = screen().getAllByRole("button", { name: "Convidar pessoas" });
   await click(open as HTMLElement);
   await settle(2);
   const dialog = () => screen().getByRole("dialog", { name: "Convidar para a Acme" });
-  const emails = within(dialog()).getByLabelText("E-mails");
-  await act(async () => fireEvent.change(emails, { target: { value: "nova@acme.com.br" } }));
-  await act(async () => fireEvent.keyDown(emails, { key: "Enter" }));
+  const to = within(dialog()).getByLabelText("Para");
+  await act(async () => fireEvent.change(to, { target: { value: "nova@acme.com.br" } }));
+  await act(async () => fireEvent.keyDown(to, { key: "Enter" }));
   return dialog;
 }
-const sendButton = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Continuar" });
+const sendButton = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Convidar 1 pessoa" });
+/** Plano e cobrança's card: its address opens IA e uso's page, where the part around the card has the same name. */
+const billingCard = () => screen().getAllByLabelText("Plano e cobrança").at(-1) as HTMLElement;
 
 describe("a workspace's limits (ADR 0079)", () => {
   test("Plano e cobrança: people and files against them, in plain numbers", async () => {
@@ -54,55 +57,80 @@ describe("a workspace's limits (ADR 0079)", () => {
       members: { used: 3, limit: 10 },
       storage: { usedBytes: 40 * GB, limitBytes: 50 * GB, ownStorage: false },
     });
-    const card = screen().getByLabelText("Plano e cobrança");
+    const card = billingCard();
     expect(card.textContent).toContain("Pessoas3 de 10");
-    expect(card.textContent).toContain("Arquivos40 GB de 50 GB");
+    expect(card.textContent).toContain("Armazenamento40 GB de 50 GB");
     expect(within(card).getAllByRole("meter")).toHaveLength(2);
     cleanup();
+    // X's month once it was used, as a share alone; nothing before.
+    await go("settings/billing", { connectors: { usedUsd: 1.3, limitUsd: 4.35 } });
+    const x = billingCard();
+    expect(x.textContent).toContain("X neste mês30% usado");
+    expect(x.textContent).not.toContain("US$");
+    cleanup();
+    await go("settings/billing", { connectors: { usedUsd: 0, limitUsd: 4.35 } });
+    expect(billingCard().textContent).not.toContain("X neste mês");
+    cleanup();
     await go("settings/billing", { storage: { usedBytes: GB, limitBytes: 50 * GB, ownStorage: true } });
-    const own = screen().getByLabelText("Plano e cobrança");
+    const own = billingCard();
     expect(own.textContent).toContain("PessoasSem limite");
-    expect(own.textContent).toContain("ArquivosNo seu próprio bucket, sem limite nosso");
+    expect(own.textContent).toContain("ArmazenamentoNo seu próprio bucket, sem limite nosso");
     expect(within(own).queryAllByRole("meter")).toHaveLength(0);
     cleanup();
     // Against the plan's top, with the seats paid for under it; no such line when they are the same.
     await go("settings/billing", { members: { used: 12, limit: 12, max: 15, canAddSeats: true } });
-    const top = screen().getByLabelText("Plano e cobrança");
+    const top = billingCard();
     expect(top.textContent).toContain("Pessoas12 de 15");
     expect(top.textContent).toContain("12 vagas pagas");
     cleanup();
     await go("settings/billing", { members: { used: 1, limit: 1, max: 1, canAddSeats: false } });
-    const one = screen().getByLabelText("Plano e cobrança");
+    const one = billingCard();
     expect(one.textContent).toContain("Pessoas1 de 1");
     expect(one.textContent).not.toContain("paga");
   });
 
-  test("a full workspace: inviting waits, and owners see the plan's options; without a billing service, who to ask", async () => {
-    const { billingLinks, left } = await go("settings/members", { members: { used: 2, limit: 2 } });
+  test("a full workspace: inviting waits; no one pays, so owners contact us; they pay, so they upgrade; without a billing service, who to ask", async () => {
+    const { billingLinks, router } = await go("settings/members", { members: { used: 2, limit: 2, payer: null } });
     const invite = await inviteDialog();
     expect(invite().textContent).toContain("Este workspace está com 2 de 2 pessoas.");
-    expect(invite().textContent).toContain("Para chamar mais gente, veja as opções do plano do agentes.chat.");
+    expect(invite().textContent).toContain(
+      "O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale conosco.",
+    );
     expect(sendButton(invite()).hasAttribute("disabled")).toBe(true);
-    await click(within(invite()).getByRole("button", { name: "Abrir plano e cobrança" }));
+    expect(within(invite()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    // The chat opens beside the page, and the dialog steps out of its way.
+    await click(within(invite()).getByRole("button", { name: "Fale conosco" }));
     await settle(4);
-    expect(billingLinks()).toEqual(["invite_full"]);
-    expect(left).toEqual([`${BILLING}/link?t=invite_full`]);
+    expect(screen().queryByRole("dialog", { name: "Convidar para a Acme" })).toBeNull();
+    expect((router.state.location.search as Record<string, unknown>).support).toBe("chat");
+    expect(billingLinks()).toEqual([]);
+    cleanup();
+
+    const paid = await go("settings/members", { members: { used: 2, limit: 2, payer: { you: true, name: null } } });
+    const upgrade = await inviteDialog();
+    expect(upgrade().textContent).toContain("Aumente o plano para trazer mais gente.");
+    await click(within(upgrade()).getByRole("button", { name: "Aumentar o plano" }));
+    await settle(4);
+    expect(paid.billingLinks()).toEqual(["invite_full"]);
+    expect(paid.left).toEqual([`${BILLING}/link?t=invite_full&theme=light`]);
     cleanup();
 
     await go("settings/members", { members: { used: 1, limit: 1 } }, false);
     const plain = await inviteDialog();
-    expect(plain().textContent).toContain("No plano do agentes.chat deste workspace cabe 1 pessoa.");
+    expect(plain().textContent).toContain("Neste workspace cabe 1 pessoa.");
     expect(plain().textContent).toContain("Peça a quem administra o workspace para abrir espaço.");
-    expect(within(plain()).queryByRole("button", { name: "Abrir plano e cobrança" })).toBeNull();
+    expect(within(plain()).queryByRole("button", { name: "Fale conosco" })).toBeNull();
+    expect(within(plain()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
     cleanup();
 
     // Below the plan's top: a seat to add; at it, another plan.
-    await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true } });
+    const you = { you: true, name: null };
+    await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: you } });
     expect((await inviteDialog())().textContent).toContain(
       "Todas as vagas pagas estão ocupadas. Adicione uma vaga em Plano e cobrança.",
     );
     cleanup();
-    await go("settings/members", { members: { used: 15, limit: 15, max: 15, canAddSeats: false } });
+    await go("settings/members", { members: { used: 15, limit: 15, max: 15, canAddSeats: false, payer: you } });
     expect((await inviteDialog())().textContent).toContain(
       "O plano chegou ao máximo de pessoas. Mude de plano em Plano e cobrança.",
     );
@@ -110,29 +138,91 @@ describe("a workspace's limits (ADR 0079)", () => {
     // Someone else pays: only they add seats, so an admin who doesn't pay asks them, by name when it is shown.
     const ana = { you: false, name: "Ana" };
     await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: ana } });
-    expect((await inviteDialog())().textContent).toContain(
-      "Peça a Ana, que paga este workspace, para adicionar uma vaga.",
-    );
+    const asks = await inviteDialog();
+    expect(asks().textContent).toContain("Peça a Ana, que paga este workspace, para adicionar uma vaga.");
+    expect(within(asks()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
     cleanup();
     const unseen = { you: false, name: null };
     await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: unseen } });
     expect((await inviteDialog())().textContent).toContain("Peça a quem paga este workspace para adicionar uma vaga.");
     cleanup();
-    const you = { you: true, name: null };
-    await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: you } });
-    expect((await inviteDialog())().textContent).toContain("Adicione uma vaga em Plano e cobrança.");
-    cleanup();
 
     await go("settings/members", { members: { used: 2, limit: 3 } });
     const room = await inviteDialog();
-    expect(room().textContent).not.toContain("pessoas.");
+    expect(room().textContent).not.toContain("Este workspace está com");
     expect(sendButton(room()).hasAttribute("disabled")).toBe(false);
+  });
+
+  test("a request to join a full workspace: why Aprovar is off, on its row and on the button, with the way to room", async () => {
+    const asked = {
+      id: "r1",
+      name: "Ana Souza",
+      email: "ana@example.com",
+      note: null,
+      verified: true,
+      createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    } satisfies JoinRequest;
+    const open = async (members: WorkspaceLimits["members"], billing = true) => {
+      const state = seedState({ limits: limits({ members }), joinRequests: [asked] });
+      state.authConfig = { ...state.authConfig, billingUrl: billing ? BILLING : null, supportChat: CHAT };
+      setNavigateAway(() => undefined);
+      const { router } = await renderApp(`/org/${ORG_ID}/settings/invites`, { api: createFakeApi(state) });
+      await settle(6);
+      const row = screen().getByRole("group", { name: "Ana Souza pede para entrar" });
+      const approve = within(row).getByRole("button", { name: "Aprovar" });
+      return { state, row, approve, router };
+    };
+    // No one pays: a plan the agentes.chat team set up, so the way is to ask us, in the chat.
+    const none = await open({ used: 1, limit: 1, payer: null });
+    expect(document.body.textContent).toContain(
+      "Neste workspace cabe 1 pessoa.O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale conosco.",
+    );
+    expect(none.approve.hasAttribute("disabled")).toBe(true);
+    expect(none.approve.getAttribute("aria-description")).toBe("Para aprovar, peça mais vagas para a gente.");
+    expect(none.row.textContent).toContain("Para aprovar, peça mais vagas para a gente.");
+    expect(screen().queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    await click(within(none.row).getByRole("button", { name: "Fale conosco" }));
+    await settle(4);
+    expect((none.router.state.location.search as Record<string, unknown>).support).toBe("chat");
+    expect(none.state.calls.some((c) => c.method === "orgs.billingLink")).toBe(false);
+    cleanup();
+    // They pay: the plan grows.
+    const paid = await open({ used: 10, limit: 10, payer: { you: true, name: null } });
+    expect(paid.approve.getAttribute("aria-description")).toBe("Para aprovar, aumente o plano.");
+    await click(within(paid.row).getByRole("button", { name: "Aumentar o plano" }));
+    await settle(4);
+    expect(paid.state.calls.filter((c) => c.method === "orgs.billingLink").map((c) => c.args[1])).toEqual([
+      "invite_full",
+    ]);
+    expect(screen().getAllByRole("button", { name: "Aumentar o plano" })).toHaveLength(2);
+    cleanup();
+    // Someone else pays: ask them, by name when it is shown; no way to a plan they can't change.
+    const other = await open({ used: 10, limit: 10, payer: { you: false, name: "Bia" } });
+    expect(other.approve.getAttribute("aria-description")).toBe("Para aprovar, peça a Bia, que paga este workspace.");
+    expect(screen().queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    expect(within(other.row).queryByRole("button", { name: "Fale conosco" })).toBeNull();
+    cleanup();
+    const unseen = await open({ used: 10, limit: 10, payer: { you: false, name: null } });
+    expect(unseen.row.textContent).toContain("Para aprovar, peça a quem paga este workspace.");
+    cleanup();
+    // No billing service here: whom to ask, and no way to a plan.
+    const plain = await open({ used: 1, limit: 1 }, false);
+    expect(plain.row.textContent).toContain("Para aprovar, peça a quem administra o workspace para abrir espaço.");
+    expect(within(plain.row).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    expect(within(plain.row).queryByRole("button", { name: "Fale conosco" })).toBeNull();
+    cleanup();
+    // Room left: nothing said, Aprovar on.
+    const room = await open({ used: 1, limit: 10 });
+    expect(room.approve.hasAttribute("disabled")).toBe(false);
+    expect(room.approve.hasAttribute("aria-description")).toBe(false);
+    expect(room.row.textContent).not.toContain("Para aprovar");
   });
 
   test("a new plan opens a full workspace by itself: inviting is back once the limits change, with no reload", async () => {
     const { state, sockets } = await go("settings/members", { members: { used: 1, limit: 1 } });
     const invite = await inviteDialog();
-    expect(invite().textContent).toContain("No plano do agentes.chat deste workspace cabe 1 pessoa.");
+    expect(invite().textContent).toContain("Neste workspace cabe 1 pessoa.");
     expect(sendButton(invite()).hasAttribute("disabled")).toBe(true);
     const socket = sockets.last();
     await act(async () => socket.open());
@@ -196,7 +286,7 @@ describe("a workspace's limits (ADR 0079)", () => {
   });
 
   test("an upload refused at a limit says so; at the storage limit owners get the plan's options", async () => {
-    const { api, billingLinks } = await go("drive", {});
+    const { api, billingLinks, router } = await go("drive", {});
     let refusal = new ApiError(409, "storage.full", "The workspace's file storage is full", {
       usedBytes: 50 * GB,
       limitBytes: 50 * GB,
@@ -223,6 +313,17 @@ describe("a workspace's limits (ADR 0079)", () => {
     expect(document.body.textContent).toContain(
       "Os envios de hoje chegaram a 10 GB. Dá para enviar de novo em algumas horas.",
     );
+    // Its own bucket is the other way to room: the toast's second button opens where it is connected.
+    refusal = new ApiError(409, "storage.full", "The workspace's file storage is full", {
+      usedBytes: 50 * GB,
+      limitBytes: 50 * GB,
+    });
+    await send();
+    const again = screen().getAllByRole("alert").at(-1) as HTMLElement;
+    expect(again.textContent).not.toContain("Configurações");
+    await click(within(again).getByRole("button", { name: "Conectar um bucket" }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/storage`);
   });
 
   test("an invitation to a full workspace: the person invited reads whom to tell", async () => {

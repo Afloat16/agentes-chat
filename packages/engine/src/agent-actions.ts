@@ -1,10 +1,10 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
+import { and, asc, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { publishChannelEvent } from "./events";
 import { personBehindCall } from "./requester";
 import type { ToolContext } from "./tools/types";
 
-const { agentActions, messages } = schema;
+const { agentActions, messages, users } = schema;
 
 /**
  * Act with undo (ADR 0037 round 2). Internal, reversible changes an agent
@@ -17,8 +17,8 @@ export const UNDO_WINDOW_MS = 5 * 60_000;
 /**
  * What an agent did. Covered: issues (created, fields changed, assigned),
  * memory (saved, changed, forgotten), routines (created, changed, deleted), an agent
- * added to a channel, a channel created, wiki pages (created, edited), threads
- * (renamed, closed). Merge, deploy, rollback, anything that leaves the organization
+ * added to a channel, a channel's responsible agent (ADR 0095), a channel created, wiki pages (created, edited),
+ * threads (renamed, closed). Merge, deploy, rollback, anything that leaves the organization
  * and deletes that can't be restored keep asking (approvals). A merge in a repository the agent merges in without
  * asking only has its receipt (`final`: nothing undoes it). The API's enum is this list. The apps keep their own
  * copy (`@agenteschat/client`'s `AGENT_ACTION_KINDS`), and a test keeps the two the same.
@@ -34,6 +34,8 @@ export const AGENT_ACTION_KINDS = [
   "routine.updated",
   "routine.deleted",
   "channel.agent_added",
+  /** The channel's responsible agent set, changed or cleared (`set_channel_lead`, ADR 0095). */
+  "channel.lead_changed",
   "channel.created",
   "wiki.page_created",
   "wiki.page_edited",
@@ -41,6 +43,7 @@ export const AGENT_ACTION_KINDS = [
   "thread.closed",
   "skill.created",
   "skill.updated",
+  "skill.scope_changed",
   /** A teammate's settings changed from the right hand's card (ADR 0137): by the person who clicked, not by an agent. */
   "agent.settings_changed",
   "pr.merged",
@@ -60,6 +63,7 @@ export const UNDOABLE_TOOLS = new Set([
   "update_routine",
   "delete_routine",
   "add_agent_to_channel",
+  "set_channel_lead",
   "create_channel",
   "create_wiki_page",
   "update_wiki_page",
@@ -67,6 +71,9 @@ export const UNDOABLE_TOOLS = new Set([
   "update_thread",
   "save_how_to",
   "update_skill",
+  "create_skill",
+  "delete_files",
+  "restore_files",
 ]);
 
 export type AgentActionTargetType =
@@ -131,6 +138,26 @@ export interface ActionRecord {
   /** Nothing undoes it: its receipt is plain history from the start. */
   final?: boolean;
 }
+
+/** The receipt of every catalog action (`workspace-actions.ts`, `params.action` says which): Undo runs the entry's own inverse. */
+export const WORKSPACE_ACTION_KIND = "workspace.changed";
+
+/**
+ * A catalog action's receipt, with its words for the sentence (`agentActions.workspace.changed_{action}`). An agent's
+ * own tool that makes the same change records it alike, so the conversation says it the same way and Undo is the
+ * entry's.
+ */
+export const catalogReceipt = (
+  action: string,
+  done: Pick<ActionRecord, "target" | "before" | "after" | "final"> & { words: Record<string, string> },
+): ActionRecord => ({
+  kind: WORKSPACE_ACTION_KIND,
+  target: done.target,
+  params: { action, ...done.words },
+  before: done.before ?? null,
+  after: done.after ?? null,
+  ...(done.final ? { final: true } : {}),
+});
 
 type Row = typeof agentActions.$inferSelect;
 
@@ -263,6 +290,19 @@ export async function publishMessageActions(deps: { db: Database; pubsub?: PubSu
   });
 }
 
+/** "Walter undid: created issue #23" on the agent's message, so its next turns know (`meta.actionNotes`). */
+export async function noteOnMessage(db: Database, a: Row, userId: string, direction: "undo" | "redo") {
+  if (!a.messageId) return;
+  const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+  const note = `${user?.name ?? "Someone"} ${direction === "undo" ? "undid" : "redid"}: ${describeAction(actionView(a))}`;
+  await db
+    .update(messages)
+    .set({
+      meta: sql`jsonb_set(${messages.meta}, '{actionNotes}', coalesce(${messages.meta}->'actionNotes', '[]'::jsonb) || ${JSON.stringify([note])}::jsonb)`,
+    })
+    .where(and(eq(messages.orgId, a.orgId), eq(messages.id, a.messageId)));
+}
+
 /** The receipt in English, for the agent's own history ("created issue #23 "Title""). */
 export function describeAction(a: Pick<AgentActionView, "kind" | "target" | "params">): string {
   const t = a.target;
@@ -290,6 +330,10 @@ export function describeAction(a: Pick<AgentActionView, "kind" | "target" | "par
       return `deleted the routine${title}`;
     case "channel.agent_added":
       return `added ${typeof p.agentName === "string" ? p.agentName : "an agent"} to #${t.title ?? "?"}`;
+    case "channel.lead_changed":
+      return typeof p.agentName === "string"
+        ? `made ${p.self === true ? "myself" : p.agentName} responsible for #${t.title ?? "?"}`
+        : `left #${t.title ?? "?"} with no responsible agent`;
     case "channel.created":
       return `created the channel #${t.title ?? "?"}`;
     case "wiki.page_created":
@@ -301,11 +345,13 @@ export function describeAction(a: Pick<AgentActionView, "kind" | "target" | "par
     case "thread.closed":
       return `closed the thread${title}`;
     case "skill.created":
-      return `made the skill${title} from its how-tos`;
+      return p.asked === true ? `made the skill${title} as asked` : `made the skill${title} from its how-tos`;
+    case "skill.scope_changed":
+      return `made the skill${title} ${p.scope === "team" ? "visible to everyone" : "personal"}`;
     case "skill.updated":
       return `changed the skill${title}`;
     case "agent.settings_changed":
-      return `changed ${Array.isArray(p.fields) ? p.fields.join(", ") : "settings"} of ${t.title ?? "an agent"} from your card`;
+      return `changed ${Array.isArray(p.fields) ? p.fields.join(", ") : "settings"} of ${t.title ?? "an agent"}`;
     case "pr.merged":
       return `merged ${p.number ? `PR #${p.number}` : `${String(p.ref ?? "a branch")}`} in ${String(p.repo ?? t.title ?? "a repository")}`;
     case "workspace.changed":

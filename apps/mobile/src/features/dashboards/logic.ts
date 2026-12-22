@@ -16,16 +16,31 @@ import {
   type WidgetKind,
   type WidgetSpec,
 } from "@agenteschat/client";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import type { AgentColorName, SkyPair } from "@agenteschat/ui/agent/engine";
 import { chartAreaTones, chartInk } from "@agenteschat/ui/sky/chart";
-import { bayerAt } from "@agenteschat/ui/sky/math";
+import { bayerAt, parseColor } from "@agenteschat/ui/sky/math";
+import type { CustomAction, CustomButton, CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
+import {
+  figurePieces,
+  type GroundTones,
+  groundTones,
+  isDarkGround,
+  restTone,
+  WIDGET_GROUNDS,
+  type WidgetGround,
+  type WidgetLook,
+  type WidgetVoice,
+} from "@agenteschat/ui/widgets/look";
 import {
   defaultSize,
   type ExampleWords,
   exampleWidgetSpec,
+  kpiText,
   phoneSpan,
   sizeToLayout,
+  type WidgetHeight,
   type WidgetSize,
+  type WidgetWidth,
 } from "@agenteschat/ui/widgets/spec";
 
 /**
@@ -72,13 +87,19 @@ export function dashboardWaitingCard(
  * A widget's two tones from its agent's color, the same as the web's widgets and the chat's charts: the clean stroke
  * in the deep tone (its light one on a dark page) and the dither fill in the area's near tone.
  */
-export function widgetTones(color: string, dark: boolean): { stroke: string; fill: string } {
-  const c = color as AgentColorName;
+export function widgetTones(color: WidgetTone | string, dark: boolean): { stroke: string; fill: string } {
+  const c = color as WidgetTone;
   return { stroke: chartInk(c, dark), fill: chartAreaTones(c, dark)[0] };
 }
 
-/** Points per dither cell in a widget's fill (the 2px Bayer tile). */
-export const WIDGET_CELL = 2;
+/**
+ * A widget's tone: its agent's color, or the pair a look gives its charts, drawn as is (ADR 0324: its ground's accent
+ * once lit, the tone it keeps at rest on a board).
+ */
+export type WidgetTone = AgentColorName | SkyPair;
+
+/** Points per dither cell in a widget's fill: the 1px Bayer tile, as the web's (ADR 0135 §22). */
+export const WIDGET_CELL = 1;
 
 /** A `cols` × `rows` field of dither cells: 1 where the 4×4 Bayer threshold is under `density`, else 0. */
 export function ditherCells(cols: number, rows: number, density: number): Uint8Array {
@@ -87,6 +108,32 @@ export function ditherCells(cols: number, rows: number, density: number): Uint8A
     for (let x = 0; x < cols; x++) {
       if (bayerAt(x, y) < density) out[y * cols + x] = 1;
     }
+  }
+  return out;
+}
+
+/**
+ * A field of cells as RGBA bytes, one pixel per cell (ADR 0135 §22): each cell in `tones[value]`, clear where that is
+ * missing (and below 0, as `cellPaths` skips them). The phone draws it as one image with nearest sampling
+ * (`CellImage`): at 1-point cells a path of rects took thousands of them per chart, the image is one texture.
+ */
+export function cellPixels(
+  cells: ArrayLike<number>,
+  cols: number,
+  rows: number,
+  tones: readonly (string | null | undefined)[],
+): Uint8Array {
+  const n = Math.max(0, cols * rows);
+  const out = new Uint8Array(n * 4);
+  const rgb = tones.map((t) => (t ? parseColor(t) : null));
+  for (let i = 0; i < n; i++) {
+    const v = cells[i] ?? -1;
+    const c = v >= 0 ? rgb[v] : null;
+    if (!c) continue;
+    out[i * 4] = c[0];
+    out[i * 4 + 1] = c[1];
+    out[i * 4 + 2] = c[2];
+    out[i * 4 + 3] = 255;
   }
   return out;
 }
@@ -130,8 +177,9 @@ export function roundRectPath(x: number, y: number, w: number, h: number, r: num
 // ── The board on the phone ───────────────────────────────────────────────────
 
 /**
- * The 2-column board: in order, a 2-wide widget takes a row of its own; 1-wide ones pair up, and one left alone
- * (its next is 2-wide, or it is the last) takes half a row. Heights follow the content.
+ * The 2-column board: in order, a widget half the board wide or more (`phoneSpan`) takes a row of its own; the ones a
+ * quarter wide pair up, and one left alone (its next is wider, or it is the last) takes half a row. Heights follow the
+ * content.
  */
 export function phoneRows<T extends { w: number }>(items: readonly T[]): T[][] {
   const rows: T[][] = [];
@@ -156,8 +204,8 @@ export const widgetsInOrder = <T extends { layout: { position: number } }>(widge
   [...widgets].sort((a, b) => a.layout.position - b.layout.position);
 
 /**
- * A board's thumbnail: its first widgets as small tiles on a 2-column grid (`w` 2 takes the row), rows `rowH` tall,
- * in a `width` × `height` box with `pad` around and `gap` between. Tiles past the box are left out.
+ * A board's thumbnail: its first widgets as small tiles on a 2-column grid (`w` 4 or more takes the row), rows `rowH`
+ * tall, in a `width` × `height` box with `pad` around and `gap` between. Tiles past the box are left out.
  */
 export function thumbRects<T extends { agentId: string; w: number }>(
   thumbs: readonly T[],
@@ -189,11 +237,29 @@ export function thumbRects<T extends { agentId: string; w: number }>(
   return out;
 }
 
+/**
+ * Number formatters by language and shape, made once: a chart writes a number per bar and tick, and building a
+ * formatter costs far more than using one.
+ */
+const numberFormats = new Map<string, Intl.NumberFormat>();
+function numberFormat(locale: string, digits: number, compact: boolean): Intl.NumberFormat {
+  const key = `${locale}|${digits}|${compact ? "c" : ""}`;
+  let format = numberFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(
+      locale,
+      compact ? { notation: "compact", maximumFractionDigits: digits } : { maximumFractionDigits: digits },
+    );
+    numberFormats.set(key, format);
+  }
+  return format;
+}
+
 /** A widget's number as people read it: "18,420", "4.5", "0.25" in English (more decimals the smaller it is). */
 export function formatWidgetNumber(value: number, locale: string): string {
   const abs = Math.abs(value);
   const digits = abs < 10 ? 2 : abs < 1000 ? 1 : 0;
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+  return numberFormat(locale, digits, false).format(value);
 }
 
 /** A value with its unit, as a chat chart writes it ("$9,200", "42%", "6 min"). */
@@ -203,6 +269,18 @@ export function formatWithUnit(value: number, unit: string | undefined, locale: 
   if (unit === "%") return `${n}%`;
   return ["R$", "US$", "$", "€", "£"].includes(unit) ? `${unit} ${n}` : `${n} ${unit}`;
 }
+
+/**
+ * What point `i` of a series says when tapped, as the chat's tapped points read: its label and the value with its
+ * unit ("Nov 12 · R$ 18,420"), the value alone when the point has no label.
+ */
+export const pointTip =
+  (labels: readonly string[] | undefined, values: readonly number[], text: (value: number) => string) =>
+  (i: number): string => {
+    const value = text(values[i] ?? 0);
+    const label = labels?.[i];
+    return label ? `${label} · ${value}` : value;
+  };
 
 /**
  * Which bars keep their words in a box `width` wide: every label while each bar has room for one (`minWidth`
@@ -258,8 +336,8 @@ export function layoutChanged(
   return key(before) !== key(after);
 }
 
-/** A tall (2-high, L) widget on the phone draws its data big, and stands taller. */
-export const isTall = (h: number) => h >= 2;
+/** A widget 4 rows tall on the board (ADR 0135 §23) draws its data big on the phone, and stands taller. */
+export const isTall = (h: number) => h >= 4;
 
 /** What a board's "…" offers (ADR 0135). */
 export type BoardMenuKey = "home" | "unhome" | "organize" | "share" | "edit" | "pin" | "unpin" | "delete";
@@ -302,6 +380,25 @@ export function exampleWordsOf(say: (key: string) => string): ExampleWords {
     rows: [say("widgets.example.row1"), say("widgets.example.row2"), say("widgets.example.row3")],
     rowMeta: [say("widgets.example.meta1"), say("widgets.example.meta2"), say("widgets.example.meta3")],
     items: [say("widgets.example.item1"), say("widgets.example.item2")],
+    // The newer kinds' names, the phone's own words (`mobile.dashboards.example.*`).
+    stats: [1, 2, 3].map((i) => say(`mobile.dashboards.example.stats${i}`)) as [string, string, string],
+    rank: [1, 2, 3, 4, 5].map((i) => say(`mobile.dashboards.example.rank${i}`)) as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ],
+    status: [1, 2, 3].map((i) => say(`mobile.dashboards.example.status${i}`)) as [string, string, string],
+    statusSlow: say("mobile.dashboards.example.statusSlow"),
+    funnel: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.funnel${i}`)) as [string, string, string, string],
+    share: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.share${i}`)) as [string, string, string, string],
+    // The custom kind's count: its unit, its caption (`{record}` is the spec's own, filled by the card) and its button.
+    custom: [
+      say("mobile.dashboards.example.customUnit"),
+      say("mobile.dashboards.example.customCaption"),
+      say("mobile.dashboards.example.customButton"),
+    ],
   };
 }
 
@@ -323,7 +420,7 @@ export function shownWidgetTitle(
   return kind && kind !== "auto" ? say(`widgets.kinds.${kind}`) : say("dashboards.newWidget.title");
 }
 
-/** A new widget's size: the one picked, else the web's default for its kind (S for a number or a goal, else M). */
+/** A new widget's size: the one picked, else the web's default for its kind (`defaultSize`). */
 export const sizeFor = (kind: WidgetKind, picked: WidgetSize | null): WidgetSize => picked ?? defaultSize(kind);
 
 /**
@@ -337,7 +434,7 @@ export function widgetPreview(
   suggested: WidgetKind | null,
   words: ExampleWords,
   size: WidgetSize | null = null,
-): { kind: WidgetKind; spec: WidgetSpec; size: WidgetSize; w: 1 | 2; h: 1 | 2 } | null {
+): { kind: WidgetKind; spec: WidgetSpec; size: WidgetSize; w: WidgetWidth; h: WidgetHeight } | null {
   if (!text.trim()) return null;
   const kind = previewKind(format, suggested);
   const picked = sizeFor(kind, size);
@@ -443,23 +540,20 @@ export function audienceDraftOf(
 export const withAudience = (draft: AudienceDraft, audience: DashboardAudience): AudienceDraft =>
   fitEditRoles({ ...draft, audience });
 
-/** A role chip tapped: in or out of who sees it (and, when out, out of who edits it). */
-export const toggleRole = (draft: AudienceDraft, roleId: string): AudienceDraft =>
-  fitEditRoles({
-    ...draft,
-    roleIds: draft.roleIds.includes(roleId) ? draft.roleIds.filter((r) => r !== roleId) : [...draft.roleIds, roleId],
-  });
+/** The roles that see it, picked on their screen (one taken out also leaves who edits it). */
+export const withRoles = (draft: AudienceDraft, roleIds: readonly string[]): AudienceDraft =>
+  fitEditRoles({ ...draft, roleIds: [...roleIds] });
 
-/** The "Who edits" menu: anyone who sees it, only you and admins, and (with roles to pick) "Some roles…". */
+/** The "Who edits" menu: anyone who sees it, only you and admins, and (with roles to pick) "Some roles". */
 export type EditorsChoice = "viewers" | "owner" | "roles";
 export const editorsChoices = (roleCount: number): EditorsChoice[] =>
   roleCount > 0 ? ["viewers", "owner", "roles"] : ["viewers", "owner"];
 
-/** A role checked or unchecked on the "Some roles…" screen. */
+/** A role checked or unchecked on the "Some roles" screen. */
 export const toggledEditRoles = (editRoleIds: readonly string[], roleId: string): string[] =>
   editRoleIds.includes(roleId) ? editRoleIds.filter((id) => id !== roleId) : [...editRoleIds, roleId];
 
-/** A choice of the "Who edits" menu other than "Some roles…" (which opens the roles' screen). */
+/** A choice of the "Who edits" menu other than "Some roles" (which opens the roles' screen). */
 export const withEditors = (draft: AudienceDraft, choice: "viewers" | "owner"): AudienceDraft => ({
   ...draft,
   editPolicy: choice,
@@ -551,14 +645,50 @@ export function mixHex(a: string, b: string, share: number): string {
     .join("")}`;
 }
 
+/** A refresh notice takes the agent's line. A new run or failure supersedes an older missed run. */
+export function widgetHasNotice(widget: Pick<Widget, "status" | "lastRun">, waits: boolean): boolean {
+  return waits || (widget.status === "ok" && Boolean(widget.lastRun));
+}
+
+/** Keep the agent by the board title. A refresh notice still needs room below the trend for its reason. */
+export function widgetAgentLayout({
+  showAgent,
+  byTitle,
+  hasLook,
+  waiting,
+  speaking,
+}: {
+  showAgent: boolean;
+  byTitle: boolean;
+  hasLook: boolean;
+  waiting: boolean;
+  speaking: boolean;
+}) {
+  const anchored = showAgent && byTitle;
+  return {
+    anchored,
+    rests: showAgent && !speaking && (waiting || (!anchored && !hasLook)),
+    trendLast: !showAgent || speaking || (anchored && !waiting),
+  };
+}
+
 /**
- * The series a card draws edge to edge along its bottom: a number's trend, or a line with no note on a board (no axis
- * to keep inside the padding). Null when it draws its chart inside (a big line with its labels, a line with a note).
+ * The series a card draws edge to edge along its bottom: a number's trend, a line on the home's strip (`compact`: its
+ * last value and note stand above it), or a line with no note on a board (no axis to keep inside the padding). Null
+ * when it draws its chart inside (a big line with its labels, a board's line with a note).
  */
-export function bleedSeries(spec: WidgetSpec | null | undefined, big: boolean): number[] | null {
+export function bleedSeries(spec: WidgetSpec | null | undefined, big: boolean, compact = false): number[] | null {
   if (!spec) return null;
   if (spec.kind === "kpi") return (spec.spark?.length ?? 0) > 1 ? (spec.spark ?? null) : null;
-  if (spec.kind === "line" && !big && !spec.note && spec.values.length > 1) return spec.values;
+  if (spec.kind === "line" && spec.values.length > 1 && (compact || (!big && !spec.note))) return spec.values;
+  return null;
+}
+
+/** What a tapped point of the trend along a card's foot (`bleedSeries`) says: a number's or a line's; null else. */
+export function bleedTip(spec: WidgetSpec | null | undefined, locale: string): ((i: number) => string) | null {
+  if (spec?.kind === "kpi")
+    return pointTip(spec.sparkLabels, spec.spark ?? [], (v) => kpiText(spec, formatWidgetNumber(v, locale)));
+  if (spec?.kind === "line") return pointTip(spec.labels, spec.values, (v) => formatWithUnit(v, spec.unit, locale));
   return null;
 }
 
@@ -589,8 +719,11 @@ export function barValueText(value: number, locale: string, slot: number): strin
   const full = formatWidgetNumber(value, locale);
   // About 7 points per character at the caption size, weight 700.
   if (full.length * 7 <= slot) return full;
-  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return shortNumber(value, locale);
 }
+
+/** A number in its short form, one decimal at most ("18K", "9,7 mil"). */
+export const shortNumber = (value: number, locale: string) => numberFormat(locale, 1, true).format(value);
 
 // ── New widget: the card is the form ─────────────────────────────────────────
 
@@ -626,4 +759,124 @@ export function agentsMatching<T extends { name: string; role?: string | null }>
   const q = foldWords(query);
   if (!q) return [...agents];
   return agents.filter((a) => foldWords(a.name).includes(q) || foldWords(a.role ?? "").includes(q));
+}
+
+// ── A widget's look (ADR 0324) ───────────────────────────────────────────────
+
+/**
+ * What a look gives the card now (ADR 0324 §3), as the web's card reads it: its ground's tones in the reader's theme,
+ * whether what is drawn on it draws as on a dark card, and its charts' tone, the ground's accent once lit and the tone
+ * it keeps on the standard card at rest.
+ */
+export function lookShade(
+  look: WidgetLook,
+  lit: boolean,
+  dark: boolean,
+): { tones: GroundTones; dark: boolean; chart: SkyPair } {
+  const tones = groundTones(look.ground, dark);
+  const chart = lit ? tones.accent : restTone(look.ground, dark);
+  return { tones, dark: lit ? isDarkGround(look.ground, dark) : dark, chart: [chart, chart] };
+}
+
+/**
+ * The app's colors on a lit ground (ADR 0324 §1), as the web's lit card remaps the kit's: the ground under everything,
+ * its ink and muted words, its lines, its plates, the status pair, and its main button's fill and words (`go`).
+ */
+export function lookColors<C extends object>(base: C, t: GroundTones): C {
+  return {
+    ...base,
+    bg: t.ground,
+    raised: t.ground,
+    raised2: t.ground,
+    surface: t.ground,
+    surfaceRaised: t.ground,
+    ink: t.ink,
+    ink2: t.ink,
+    muted: t.muted,
+    faint: t.muted,
+    inkMuted: t.muted,
+    label2: t.muted,
+    label3: t.muted,
+    line: t.line,
+    line2: t.line,
+    lineStrong: t.line,
+    separator: t.line,
+    outline: t.line,
+    plate: t.plate,
+    plateSoft: t.plate,
+    sunken: t.plate,
+    surfaceSunken: t.plate,
+    // Secondary actions share the speech bubble’s tint.
+    tonal: mixHex(t.ink, t.ground, 0.11),
+    chip: t.plate,
+    ok: t.good,
+    success: t.good,
+    warn: t.bad,
+    danger: t.bad,
+    action: t.go,
+    onAction: t.goInk,
+  };
+}
+
+/**
+ * A large number in the dots voice: Doto's own comma reads as a cross at its weight, so every separator is its round
+ * dot, as the web draws them (`figurePieces`); a screen reader still hears the number as written.
+ */
+export const dotsFigure = (text: string): string =>
+  figurePieces(text)
+    .map((piece) => (piece.sep ? "." : piece.text))
+    .join("");
+
+/** A look as the picker offers it: Standard (no look of its own) or a ground. */
+export type LookChoice = WidgetGround | "standard";
+
+/**
+ * The look picker's choices in rows of `columns` (ADR 0324 §1): Standard first, then the grounds, the last row filled
+ * with empty places so its swatches keep the others' width.
+ */
+export function lookChoices(columns: number): (LookChoice | null)[][] {
+  const all: LookChoice[] = ["standard", ...WIDGET_GROUNDS];
+  const rows: (LookChoice | null)[][] = [];
+  for (let i = 0; i < all.length; i += columns) {
+    const row: (LookChoice | null)[] = all.slice(i, i + columns);
+    while (row.length < columns) row.push(null);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * The picker's names of the types not taken step back to a quieter ink, but Doto's dots are sparse at a label's size:
+ * the dots name not taken stays in full ink, so its dots weigh what the other names' solid strokes do. The chosen one
+ * and a turned-off row keep the row's own colours.
+ */
+export const voiceNameInFullInk = (voice: WidgetVoice, chosen: WidgetVoice, disabled: boolean): boolean =>
+  voice === "dots" && voice !== chosen && !disabled;
+
+/** Whether a custom widget draws its warning tape along its card's foot (ADR 0324 §4). */
+export const hasTape = (spec: WidgetSpec | null | undefined): boolean =>
+  spec?.kind === "custom" && spec.parts.some((part) => part.type === "tape");
+
+/**
+ * A custom widget's buttons this person can carry out here, each with its place in the widget's own list (what a press
+ * names): one they can't (`can` says no) isn't drawn (ADR 0324 §5).
+ */
+export function shownButtons(
+  spec: CustomWidgetSpec,
+  can?: (action: CustomAction) => boolean,
+): { button: CustomButton; index: number }[] {
+  return (spec.buttons ?? [])
+    .map((button, index) => ({ button, index }))
+    .filter(({ button }) => can?.(button.action) !== false);
+}
+
+/** A tape's stripes, 7 wide every 14 and slanting as the web's, as SVG path data over a `width` × `height` band. */
+export function tapeStripes(width: number, height: number): string {
+  if (width <= 0 || height <= 0) return "";
+  const ink = 7 * Math.SQRT2;
+  const period = 14 * Math.SQRT2;
+  const d: string[] = [];
+  for (let x = -height; x < width; x += period)
+    d.push(`M${n2(x)} ${height}L${n2(x + ink)} ${height}L${n2(x + ink + height)} 0L${n2(x + height)} 0Z`);
+  return d.join("");
 }

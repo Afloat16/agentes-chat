@@ -1,11 +1,17 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { AGENT_STATUS_ICONS, type AgentStatusIcon } from "@agenteschat/ui/presence/status-icons";
+import { type AgentWork, agentWorkFor, bareWork } from "./agent-work";
+import { caches, forgetOrgReads } from "./cache";
 import { publishOrgEvent } from "./events";
-import { cutText } from "./format";
-import type { Judge } from "./judge";
+import { type PendingReturn, pendingReturns } from "./follow-through";
+import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
+import { queueLiveActivityRun } from "./live-activity-queue";
 import { requirePermission } from "./organizations";
-import { type OutOfOffice, type OutOfOfficeOptions, outOfOffice } from "./out-of-office";
+import { type OutOfOffice, officeOf } from "./out-of-office";
+import { rightHandId } from "./right-hand";
 import { routineSeer } from "./routines";
+import { runState } from "./run-state";
 import { outageParkedSql } from "./runs";
 import { toolGroupKey } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
@@ -63,7 +69,10 @@ export interface AgentStatusLine {
   text: string | null;
   kind: AgentStatusKind | null;
   subject: string | null;
+  /** Older apps read it: always null now (ADR 0084, addendum of 2026-12-13). */
   emoji: string | null;
+  /** The agent's own line's icon, one of `AGENT_STATUS_ICONS`; the apps draw a kind's icon themselves. */
+  icon?: string | null;
   until: string | null;
   /** Since when (a work's start). */
   since?: string;
@@ -86,12 +95,16 @@ export interface AgentStatusView {
    * its AI, which for the right hand is each viewer's own.
    */
   working: boolean;
+  /** For one viewer (`agentStatuses`): its most important work and where it shows (`agent-work.ts`); null: none. */
+  work?: AgentWork | null;
+  /** Work of its waits on its monthly budget (long work paused near it included): the team-stalled line names it. */
+  budgetPaused?: true;
 }
 
 /** A run going this long is heavy work: the agent reads as busy. */
 export const AGENT_HEAVY_AFTER_MS = 2 * 60_000;
-/** No run for this long: away. */
-export const AGENT_AWAY_AFTER_MS = 30 * 60_000;
+/** Nothing done for this long (no run, or one only waiting since its last change): away. */
+export const AGENT_AWAY_AFTER_MS = 10 * 60_000;
 /** A running run counts only with a heartbeat this recent: a dead worker's run stops counting at once (§11). */
 export const AGENT_HEARTBEAT_FRESH_MS = 90_000;
 /** A run waiting longer than this keeps the agent online but loses its line (§11). */
@@ -113,34 +126,86 @@ const ACTIVE = ["queued", "running"] as const;
 const WAITING = ["waiting_approval", "waiting_input"] as const;
 
 /**
- * Every agent's presence and written status, for a member of the organization. An agent hidden from them (the
- * agents list's rule, `routineSeer`) keeps its presence but not its line, which can name a routine, task or channel.
+ * Every agent's presence and written status, for a member of the organization, with its work as they may read it
+ * (`agentWorkFor`). An agent hidden from them (the agents list's rule, `routineSeer`) keeps its presence and its
+ * work's state, but not its line or where it works, which can name a routine, task or channel.
  */
 export async function agentStatuses(
   db: Database,
   actorId: string,
   orgId: string,
   now = new Date(),
-  options: Pick<OutOfOfficeOptions, "hasModel"> = {},
-) {
+): Promise<(AgentStatusView & { work: AgentWork | null })[]> {
   await requirePermission(db, actorId, orgId, "read");
-  const [list, sees] = await Promise.all([
-    loadAgentStatuses(db, orgId, now, undefined, options),
+  const [list, sees, work, rightHand, returns] = await Promise.all([
+    caches.orgReads.getOrLoad(`${orgId}:statuses`, () => loadAgentStatuses(db, orgId, now)) as Promise<
+      AgentStatusView[]
+    >,
     routineSeer(db, orgId, actorId),
+    agentWorkFor(db, actorId, orgId, new Date(now.getTime() - AGENT_HEARTBEAT_FRESH_MS)),
+    caches.orgReads.getOrLoad(`${orgId}:right-hand`, () => rightHandId(db, orgId)) as Promise<string | null>,
+    pendingReturns(db, actorId, orgId),
   ]);
-  return list.map((s) => (sees({ agentId: s.agentId, createdByUserId: null }) ? s : { ...s, status: null }));
+  const later = laterWork(returns);
+  return list.map((s) => {
+    const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
+    const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
+    return sees({ agentId: s.agentId, createdByUserId: null })
+      ? { ...seen, work: w }
+      : { ...seen, status: null, work: w && bareWork(w) };
+  });
 }
 
 /**
+ * An agent with nothing on and a return still ahead where the viewer reads (`pendingReturns`, soonest first): its work
+ * is `later`, the lists' "retorno às 00:32". A held one (past its time, waiting on an answer) says nothing there: the
+ * conversation's bar says it.
+ */
+function laterWork(returns: PendingReturn[]): Map<string, AgentWork> {
+  const out = new Map<string, AgentWork>();
+  for (const r of returns) {
+    if (r.held || out.has(r.agentId)) continue;
+    out.set(r.agentId, {
+      state: "later",
+      ask: null,
+      since: r.at,
+      runId: r.runId,
+      channelId: r.channelId,
+      channelKind: r.channelKind,
+      channelName: r.channelName,
+      threadId: r.threadId,
+      messageId: r.replyMessageId,
+      forAgentId: null,
+      routine: false,
+      count: 0,
+      at: r.at,
+    });
+  }
+  return out;
+}
+
+/**
+ * The right hand as one person sees it (ADR 0137: each person's own): at work and busy only on their work, never on
+ * someone else's talk with it. Its line is one for the whole agent, written by whichever run spoke last (its own words
+ * with `set_status` included), so it never shows: each person's own work shows through `work`. Out of office says so to
+ * everyone, and held stays held.
+ */
+const rightHandFor = (s: AgentStatusView, w: AgentWork | null): AgentStatusView => ({
+  ...s,
+  working: w?.state === "working",
+  presence: s.presence === "busy" && w?.state !== "working" ? "online" : s.presence,
+  status: s.status?.kind === "out_of_plan" || s.status?.kind === "out_of_budget" ? s.status : null,
+});
+
+/**
  * Every agent's presence and line in an organization, at `now` (no permission check), or only `ids`'. Checked on
- * read, no job. `hasModel` (the gateway's key check) tells whether a plan at its limit still falls back to a model.
+ * read, no job.
  */
 export async function loadAgentStatuses(
   db: Database,
   orgId: string,
   now = new Date(),
   ids?: string[],
-  options: Pick<OutOfOfficeOptions, "hasModel"> = {},
 ): Promise<AgentStatusView[]> {
   if (ids?.length === 0) return [];
   const ofAgents = ids ? [inArray(agents.id, ids)] : [];
@@ -153,8 +218,10 @@ export async function loadAgentStatuses(
         model: agents.model,
         credentialId: agents.credentialId,
         brain: agents.brain,
-        brainFallback: agents.brainFallback,
         brainAccountId: agents.brainAccountId,
+        brainAccountPinned: agents.brainAccountPinned,
+        brainAccountLentBy: agents.brainAccountLentBy,
+        ownerUserId: agents.ownerUserId,
         machineId: agents.machineId,
         monthlyBudgetNanoUsd: agents.monthlyBudgetNanoUsd,
         heldAt: agents.operatorHoldAt,
@@ -193,22 +260,20 @@ export async function loadAgentStatuses(
         waitingMachineId: agentRuns.waitingMachineId,
         outage: outageParkedSql,
         // A long-work pause (ADR 0118) reads as the wait on what it paused on.
-        waitCode: sql<string | null>`case when ${agentRuns.transcript}->'waitingForBrain'->>'code' = 'usage_pause'
-          then (case when ${agentRuns.transcript}->'waitingForBrain'->>'source' = 'budget' then 'budget' else 'plan_limit' end)
-          else ${agentRuns.transcript}->'waitingForBrain'->>'code' end`,
+        waitCode: sql<string | null>`case when ${runState}->'waitingForBrain'->>'code' = 'usage_pause'
+          then (case when ${runState}->'waitingForBrain'->>'source' = 'budget' then 'budget' else 'plan_limit' end)
+          else ${runState}->'waitingForBrain'->>'code' end`,
         /** A conversation's catch-up: waiting on its plan or budget itself (not long work paused near one). */
         catchUp: sql<"plan_limit" | "budget" | null>`case when ${agentRuns.status} = 'waiting_input'
-          and ${agentRuns.transcript}->'waitingForBrain'->>'code' in ('plan_limit', 'budget')
-          then ${agentRuns.transcript}->'waitingForBrain'->>'code' end`,
-        resetsAt: sql<string | null>`${agentRuns.transcript}->'waitingForBrain'->>'resetsAt'`,
+          and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'budget')
+          then ${runState}->'waitingForBrain'->>'code' end`,
+        resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+        waitKey: sql<string | null>`${runState}->'waitingForBrain'->>'waitKey'`,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.status, [...ACTIVE, ...WAITING]), ...ofRuns)),
   ]);
-  const [works, outs] = await Promise.all([
-    liveWorksByAgent(db, orgId, ids),
-    outOfOffice(db, orgId, list, { now, ...options }),
-  ]);
+  const [works, office] = await Promise.all([liveWorksByAgent(db, orgId, ids), officeOf(db, orgId, list, { now })]);
   const publicIds = await publicChannelIds(
     db,
     orgId,
@@ -225,7 +290,13 @@ export async function loadAgentStatuses(
     // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
     .map((r) =>
       r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
-    );
+    )
+    // Parked on a sign-in's limit while its agent has room on another: it goes on there (`wakeLimitWaitsElsewhere`), so
+    // it says nothing of the agent, which answers meanwhile.
+    .filter((r) => {
+      const room = office.roomOn.get(r.agentId);
+      return !(room && r.catchUp === "plan_limit" && r.waitKey !== room);
+    });
   const runById = new Map(alive.map((r) => [r.id, r]));
   return list.map((a) => {
     // Long work (ADR 0121) speaks through its own line below, never through the wait lines.
@@ -261,25 +332,38 @@ export async function loadAgentStatuses(
     // stay. A conversation waiting on its plan or budget says so too (nothing could stand in for it), with how many
     // wait: one story for its status, its queue and its notes.
     const catchUps = runs.filter((r) => r.catchUp !== null && !r.background);
-    const out = outs.get(a.id) ?? catchUpOut(catchUps, now);
+    const out = office.out.get(a.id) ?? catchUpOut(catchUps, now);
     const thinking =
       working.some((r) => r.status === "running") ||
       mine.some((w) => w.status === "live" && (w.state === null || w.state === "working"));
     const outNow = out && !thinking;
     if (outNow && stored?.line.by !== "self") status = outLine(out, catchUps.length);
-    // Away is for an agent idle a while since it last worked: one just made counts from its making, and the right hand,
-    // where the workspace's people come to talk, never idles away.
-    const fresh = activeAt ?? new Date(a.createdAt);
+    // Away is for an agent idle a while since it last worked: one just made counts from its making. A run parked on an
+    // approval or an answer counts only from its last change, so days of waiting don't keep it online.
+    const lastMove = Math.max(
+      new Date(a.lastRunAt ?? a.createdAt).getTime(),
+      ...runs.map((r) => r.updatedAt.getTime()),
+    );
     const presence: AgentPresence = a.heldAt
       ? "offline"
       : outNow
         ? "out"
         : heavy
           ? "busy"
-          : runs.length > 0 || a.builtin === "right_hand" || ms - fresh.getTime() < AGENT_AWAY_AFTER_MS
+          : working.length > 0 || mine.length > 0 || ms - lastMove < AGENT_AWAY_AFTER_MS
             ? "online"
             : "away";
-    return { agentId: a.id, presence, status, activeAt: activeAt?.toISOString() ?? null, working: thinking };
+    const budgetPaused =
+      out?.reason === "budget" ||
+      alive.some((r) => r.agentId === a.id && r.status === "waiting_input" && r.waitCode === "budget");
+    return {
+      agentId: a.id,
+      presence,
+      status,
+      activeAt: activeAt?.toISOString() ?? null,
+      working: thinking,
+      ...(budgetPaused ? { budgetPaused: true as const } : {}),
+    };
   });
 }
 
@@ -385,7 +469,8 @@ function storedLine(a: StoredStatus, aliveRuns: Map<string, unknown>, now: Date)
           text: a.statusText,
           kind: null,
           subject: null,
-          emoji: a.statusEmoji,
+          emoji: null,
+          icon: statusIconOf(a.statusEmoji),
           until: a.statusUntil?.toISOString() ?? null,
         };
   return { line, busy: a.statusBusy };
@@ -441,7 +526,7 @@ export function lineInEnglish(line: AgentStatusLine): string | null {
     queued_computer: "in line for its computer",
     waiting_plan: "waiting for its plan to reset",
     waiting_budget: "waiting for its budget to renew",
-    provider_down: "waiting for its AI provider to come back (it retries by itself)",
+    provider_down: "waiting for its AI to answer again (it retries by itself)",
     out_of_plan: `out of office: its AI plan hit its limit${line.until ? `, back at ${line.until}` : ""}; what you send waits until then${line.count ? ` (${line.count} conversation${line.count === 1 ? "" : "s"} already waiting)` : ""}`,
     out_of_budget: `out of office: its monthly budget is spent${line.until ? `, back at ${line.until}` : ""}; what you send waits until then`,
     work:
@@ -452,8 +537,12 @@ export function lineInEnglish(line: AgentStatusLine): string | null {
   return line.kind ? words[line.kind] : null;
 }
 
-/** Tells the apps an agent's presence or line moved (a run started or ended, a line changed): ids only. */
+/**
+ * Tells the apps an agent's presence or line moved (a run started or ended, a line changed): ids only. The workspace's
+ * kept statuses and work go first (`forgetOrgReads`), so the reads this event sets off see the change.
+ */
 export async function announceAgentStatus(pubsub: PubSub | undefined, orgId: string, agentId: string) {
+  await forgetOrgReads(pubsub, orgId);
   await publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event: { type: "agent.status", orgId, agentId } });
 }
 
@@ -467,10 +556,14 @@ export interface StatusCandidate {
   text: string;
 }
 
-/** What it is doing, by the group of the tool it uses; null = nothing worth a line (chat, memory, skills). */
+/**
+ * What it is doing, by the group of the tool it uses; null = nothing worth a line (chat, memory, skills). A person's
+ * own connection's tool says nothing: everyone who may talk to the agent reads the line.
+ */
 export function activityOf(
-  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "connectorLabel">,
+  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "connectorLabel" | "ownerUserId">,
 ): Omit<StatusCandidate, "key"> | null {
+  if (tool.ownerUserId) return null;
   const group = toolGroupKey(tool);
   const label = tool.connectorLabel?.trim();
   if (group === "browser") return { kind: "browsing", subject: null, text: "Browsing the web" };
@@ -618,6 +711,16 @@ export interface StatusPick {
 }
 
 /**
+ * A run whose only line says what its work is for (a task, a mission) shows it at once, as it would without Jev:
+ * asking first held it back by a model round trip. Any other sole line (where it answers, what a tool could do) still
+ * waits for Jev, who keeps a quick reply from saying anything (§8). Not weighed, so it doesn't make the agent busy.
+ */
+export const soleStatusPick = (candidates: StatusCandidate[]): StatusPick | null => {
+  const [only] = candidates;
+  return candidates.length === 1 && only && STICKY.has(only.kind) ? { line: only.key, heavy: 0, worth: 1 } : null;
+};
+
+/**
  * The run's line and whether it is busy, as it starts (§8–9): Jev's pick when it rated it worth showing, else no
  * line; without Jev, only what the work is for (task, mission, routine). Never replaces the agent's own words while
  * they hold.
@@ -635,9 +738,11 @@ export async function startRunStatus(
       : undefined
     : candidates.find((c) => STICKY.has(c.kind));
   const busy = (pick?.heavy ?? 0) >= AGENT_HEAVY_PROBABILITY;
-  await writeAutoLine(deps, run, chosen ?? null, { busy, now, keepOwn: true });
+  const wrote = await writeAutoLine(deps, run, chosen ?? null, { busy, now, keepOwn: true });
   // Its run started: the presence moved even when the line stays (the agent's own words, another run's).
   await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  // What it does now, on the phone of the person behind it (ADR 0210).
+  if (chosen && wrote) await queueLiveActivityRun(deps.db, run).catch(() => {});
 }
 
 /** Jev's pick for a run as it starts (§8–9): a request of its own, beside the run, never in its way. */
@@ -651,20 +756,22 @@ export async function askRunStatus(
     message: string;
     recent: string[];
     candidates: StatusCandidate[];
+    /** Asked with the run's other start judgments (`JudgeGroup`). */
+    group?: JudgeGroup;
   },
 ): Promise<StatusPick | null> {
-  if (input.candidates.length === 0) return null;
+  if (input.candidates.length === 0) {
+    input.group?.skip("agent_status");
+    return null;
+  }
   const answers = await judge.ask({
     orgId: input.orgId,
     agentId: input.agentId,
     runId: input.runId,
     kind: "agent_status",
     calibrated: true,
-    state: {
-      agent: { name: input.agent.name, role: input.agent.role, instructions: cutText(input.agent.instructions, 1500) },
-      message: cutText(input.message, 2000),
-      recent: input.recent.map((m) => cutText(m, 400)).join("\n"),
-    },
+    ...(input.group ? { group: input.group } : {}),
+    state: startJudgmentState(input),
     questions: statusQuestions(input.candidates),
   });
   const line = answers.status_line?.choice;
@@ -727,7 +834,7 @@ async function writeAutoLine(
 export async function followWork(
   deps: { db: Database; pubsub?: PubSub; judge?: Judge | null },
   ctx: Pick<ToolContext, "orgId" | "agentId" | "runId">,
-  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "connectorLabel">,
+  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "connectorLabel" | "ownerUserId">,
   now = new Date(),
 ): Promise<void> {
   if (!ctx.runId) return;
@@ -767,6 +874,7 @@ export async function followWork(
     const stale = still !== null && still < AGENT_LINE_STALE_BELOW;
     if (stale && (await writeAutoLine(deps, target, act, { now, keepOwn: false }))) {
       await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
+      await queueLiveActivityRun(deps.db, target).catch(() => {});
     }
     return;
   }
@@ -783,6 +891,7 @@ export async function followWork(
   if (a.at && now.getTime() - a.at.getTime() < AGENT_LINE_EVERY_MS) return;
   if (await writeAutoLine(deps, target, act, { now, keepOwn: true })) {
     await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
+    await queueLiveActivityRun(deps.db, { ...target, background: run?.background }).catch(() => {});
   }
 }
 
@@ -817,6 +926,11 @@ async function stillFits(
 
 export const SET_STATUS_TOOL = "set_status";
 
+const STATUS_ICONS: ReadonlySet<string> = new Set(AGENT_STATUS_ICONS);
+/** One of our icons by name, else none (a line written before the icons holds an emoji). */
+const statusIconOf = (name: string | null): AgentStatusIcon | null =>
+  name && STATUS_ICONS.has(name) ? (name as AgentStatusIcon) : null;
+
 /**
  * The built-in `set_status`: the agent says what it is doing ("Revisando o PR #12"), shown next to its
  * name everywhere, and may ask not to be interrupted (`busy`). It clears when the run ends, or at
@@ -833,7 +947,11 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
       type: "object",
       properties: {
         text: { type: "string", maxLength: AGENT_STATUS_TEXT_MAX },
-        emoji: { type: "string", maxLength: 16, description: "One emoji, optional." },
+        icon: {
+          type: "string",
+          enum: [...AGENT_STATUS_ICONS],
+          description: "Optional: the icon shown before the line, by name (issue, code, globe, mail, chart, pen…).",
+        },
         busy: { type: "boolean", description: "Heavy work: people see you as busy." },
         minutes: {
           type: "integer",
@@ -851,7 +969,7 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
         .trim()
         .replace(/\s+/g, " ")
         .slice(0, AGENT_STATUS_TEXT_MAX);
-      const emoji = typeof input.emoji === "string" && input.emoji.trim() ? input.emoji.trim().slice(0, 16) : null;
+      const icon = statusIconOf(typeof input.icon === "string" ? input.icon : null);
       const minutes = typeof input.minutes === "number" ? Math.min(input.minutes, AGENT_STATUS_MAX_MS / 60_000) : null;
       const now = new Date();
       await ctx.db
@@ -861,7 +979,8 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
             ? {
                 statusSource: "self",
                 statusText: text,
-                statusEmoji: emoji,
+                // The column predates the icons: it holds the icon's name (ADR 0084, addendum of 2026-12-13).
+                statusEmoji: icon,
                 statusBusy: input.busy === true,
                 statusRunId: ctx.runId || null,
                 statusUntil: minutes ? new Date(now.getTime() + minutes * 60_000) : null,
@@ -883,6 +1002,8 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
         )
         .where(and(eq(agents.orgId, ctx.orgId), eq(agents.id, ctx.agentId)));
       await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId);
+      // Its own words, on the phone of the person behind its run (ADR 0210).
+      if (ctx.runId) await queueLiveActivityRun(ctx.db, { id: ctx.runId, orgId: ctx.orgId }).catch(() => {});
       return { content: text ? "Status set." : "Status cleared." };
     },
   };

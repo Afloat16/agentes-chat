@@ -1,4 +1,5 @@
-import type { PushMessage, PushResult, PushSender } from "./push";
+import { type PushMessage, type PushResult, type PushSender, pushFromOf } from "./push";
+import { base64url, mapLimit } from "./push-util";
 
 /**
  * Android pushes straight through Firebase Cloud Messaging's HTTP v1 API (ADR 0152), with a service
@@ -27,6 +28,8 @@ export const FCM_URL = "https://fcm.googleapis.com";
 export const FCM_TTL_SECONDS = 86_400;
 /** The Android notification channel the app creates for its notifications (`ensureAndroidChannel`). */
 export const FCM_ANDROID_CHANNEL = "default";
+/** The app's channel for a call that rings (`CALLS_CHANNEL` in apps/mobile src/lib/push.ts): heads-up, vibrating. */
+export const FCM_CALLS_CHANNEL = "calls";
 /**
  * An FCM registration token as the Android app gets it from `getDevicePushTokenAsync` (ADR 0152): opaque,
  * about 150 to 200 characters of base64url and colons. Capped well under what a unique index takes. The
@@ -45,8 +48,14 @@ const REFRESH_BEFORE_MS = 5 * 60_000;
  * as the notification's data. `high` wakes the phone right away; otherwise FCM's normal priority, which
  * may wait for a good moment. No `collapse_key`: FCM keeps only four of them per phone, so a phone that was
  * away would lose pushes.
+ *
+ * A push from someone (`from`, ADR 0071, addendum of 2026-12-10) carries them as JSON in `sender`: the app presents it
+ * as a conversation with their face (modules/push-faces). Never a key FCM reserves (`from`, `notification`,
+ * `message_type`, `google.*`, `gcm.*`): FCM refuses the whole message with a 400. A call that rings (`ring`) goes on
+ * the app's calls channel.
  */
 export function fcmMessage(m: PushMessage) {
+  const from = m.from ? pushFromOf(m.from) : null;
   return {
     message: {
       token: m.to,
@@ -55,8 +64,9 @@ export function fcmMessage(m: PushMessage) {
         title: m.title,
         message: m.body,
         body: JSON.stringify(m.data),
-        channelId: FCM_ANDROID_CHANNEL,
+        channelId: m.ring ? FCM_CALLS_CHANNEL : FCM_ANDROID_CHANNEL,
         sound: "default",
+        ...(from ? { sender: JSON.stringify(from) } : {}),
       },
     },
   };
@@ -78,6 +88,7 @@ export function fcmResultOf(token: string, status: number, payload: FcmErrorBody
   const code = details.find((d) => d.errorCode)?.errorCode ?? payload.error?.status ?? "";
   const message = payload.error?.message ?? "";
   const error = `FCM answered ${status}${code ? ` ${code}` : ""}${message ? `: ${message.slice(0, 200)}` : ""}`;
+  const refused = { token, ok: false, unregistered: false, status, error };
   // Uninstalled, or a token of another Firebase project (a build of another app): never reachable with ours.
   // FCM says which (`UNREGISTERED` comes with its 404); a bare 404 is about the request (a project id that
   // isn't one), and taking it for the token would delete every Android phone.
@@ -86,11 +97,9 @@ export function fcmResultOf(token: string, status: number, payload: FcmErrorBody
     details.some((d) => d.fieldViolations?.some((v) => v.field === "message.token")) ||
     /registration token/i.test(message);
   if (status === 400 && aboutToken) return { token, ok: false, unregistered: true, error };
-  if (status === 429 || status >= 500) return { token, ok: false, unregistered: false, retryable: true, error };
-  return { token, ok: false, unregistered: false, retryable: false, error };
+  if (status === 429 || status >= 500) return { ...refused, retryable: true };
+  return { ...refused, retryable: false };
 }
-
-const base64url = (input: string | Uint8Array) => Buffer.from(input).toString("base64url");
 
 /** The DER bytes of a PEM private key (`-----BEGIN PRIVATE KEY-----`, PKCS #8). */
 export function pemToDer(pem: string): Uint8Array<ArrayBuffer> {
@@ -119,20 +128,6 @@ export async function fcmAssertion(account: FcmServiceAccount, key: CryptoKey, n
   )}`;
   const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(input));
   return `${input}.${base64url(new Uint8Array(signature))}`;
-}
-
-/** Runs `fn` over `items` with at most `limit` at once; results in order. */
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i] as T);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
-  return out;
 }
 
 class FcmAuthError extends Error {

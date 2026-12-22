@@ -1,5 +1,6 @@
 import { and, asc, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { getAgent } from "./agents";
+import { type AgentOwnerFields, ownsAgent } from "./audience";
 import { recordAudit } from "./audit";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { can, getMembership, requirePermission } from "./organizations";
@@ -70,14 +71,45 @@ export function rememberedKindOf(value: unknown): RememberedKind | null {
   return { tool: v.tool, actions: v.actions, ...(typeof v.routineId === "string" ? { routineId: v.routineId } : {}) };
 }
 
-/** Whether `userId` decides an agent's approvals: its owner, or who holds `approve_actions`. */
+/**
+ * Why the Tool Gateway offered no "Aprovar sempre" when it asked (`approvals.approve_always_off`, ADR 0273, addendum
+ * of 2026-12-16): the agent always asks, a mailbox's tool, a run a webhook or an integration app fed, a tool whose job
+ * is asking, anything else this time only.
+ */
+export const ALWAYS_OFF_AT_ASK = ["level", "mail", "outside", "asked", "once"] as const;
+export type AlwaysOffAtAsk = (typeof ALWAYS_OFF_AT_ASK)[number];
+
+/**
+ * Why "Aprovar sempre" is off on a card for the person who may decide it: what the gateway said when it asked, or what
+ * keeps this person from approving for good (`decideApproval` refuses the same): deciding while covering someone
+ * (`cover`), a card that names who decides it (`named`), an agent handed to someone else since it asked (`owner`).
+ */
+export const APPROVE_ALWAYS_OFF = [...ALWAYS_OFF_AT_ASK, "cover", "named", "owner"] as const;
+export type ApproveAlwaysOff = (typeof APPROVE_ALWAYS_OFF)[number];
+
+/** The stored reason, read safely; null when there is none (offered, or a request from before it was kept). */
+export const alwaysOffAtAskOf = (value: unknown): AlwaysOffAtAsk | null =>
+  ALWAYS_OFF_AT_ASK.find((reason) => reason === value) ?? null;
+
+/**
+ * Whether `userId` decides an agent's approvals: its owner (a person, or holding its owner role: `ownsAgent`), or who
+ * holds `approve_actions`.
+ */
 export async function decidesAgentApprovals(
   db: Executor,
   orgId: string,
   userId: string,
-  agentOwnerUserId: string | null,
+  owner: Pick<AgentOwnerFields, "ownerUserId"> & Partial<Pick<AgentOwnerFields, "ownerRoleId">>,
 ): Promise<boolean> {
-  return agentOwnerUserId === userId || can(await getMembership(db, userId, orgId), "approve_actions");
+  if (owner.ownerUserId === userId) return true;
+  const membership = await getMembership(db, userId, orgId);
+  return (
+    ownsAgent(
+      { ownerUserId: owner.ownerUserId, ownerRoleId: owner.ownerRoleId ?? null },
+      userId,
+      membership?.roleIds ?? [],
+    ) || can(membership, "approve_actions")
+  );
 }
 
 /** The ids of the rules that cover this call, or null when one is missing. Read fresh: a removed rule asks at once. */
@@ -99,12 +131,17 @@ export async function coveringRules(db: Executor, at: RuleScope, kind: Remembere
   return wanted.every((a) => have.has(a)) ? rows.map((r) => r.id) : null;
 }
 
-/** Keeps a kind for good (in the decision's transaction); rules already there stay as they are. */
+/**
+ * Keeps a kind for good (in the decision's transaction); rules already there stay as they are. The ids of the rules it
+ * added, the ones an Undo removes.
+ */
 export async function addApprovalRules(tx: Executor, at: RuleScope, kind: RememberedKind, createdByUserId: string) {
-  await tx
+  const added = await tx
     .insert(approvalRules)
     .values(actionsOf(kind).map((action) => ({ ...at, tool: kind.tool, action, createdByUserId })))
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: approvalRules.id });
+  return added.map((r) => r.id);
 }
 
 /**
@@ -172,13 +209,20 @@ export async function dropAgentRules(
     .delete(approvalRules)
     .where(and(eq(approvalRules.orgId, orgId), inArray(approvalRules.agentId, agentIds)))
     .returning();
+  const owners = await personalOwners(tx, gone);
   for (const rule of gone) {
     await recordAudit(tx, {
       orgId,
       actor,
       action: RULE_REMOVED_AUDIT,
       target: { type: "agent", id: rule.agentId },
-      details: { connectionId: rule.connectionId, tool: rule.tool, action: rule.action, reason: "owner_changed" },
+      details: {
+        connectionId: rule.connectionId,
+        tool: rule.tool,
+        action: rule.action,
+        reason: "owner_changed",
+        ...personalOf(owners, rule),
+      },
     });
   }
   // "Merge without asking" is the same kind of word, and goes with it.
@@ -233,6 +277,7 @@ export async function listApprovalRules(
       action: approvalRules.action,
       createdByUserId: approvalRules.createdByUserId,
       createdAt: approvalRules.createdAt,
+      ownerUserId: connectorConnections.ownerUserId,
     })
     .from(approvalRules)
     .leftJoin(connectorConnections, eq(connectorConnections.id, approvalRules.connectionId))
@@ -242,7 +287,14 @@ export async function listApprovalRules(
     )
     .where(and(eq(approvalRules.orgId, orgId), eq(approvalRules.agentId, agentId)))
     .orderBy(asc(approvalRules.createdAt), asc(approvalRules.id));
-  return rows.map((r) => ({ ...r, toolLabel: r.toolLabel || r.tool, createdAt: r.createdAt.toISOString() }));
+  // Someone else's personal connection: its tools are theirs to know of (ADR 0099 addendum).
+  return rows
+    .filter((r) => !r.ownerUserId || r.ownerUserId === actorId)
+    .map(({ ownerUserId: _, ...r }) => ({
+      ...r,
+      toolLabel: r.toolLabel || r.tool,
+      createdAt: r.createdAt.toISOString(),
+    }));
 }
 
 /** The audit row of a removed rule, `details` `{ connectionId, tool, action }`: the git proxy reads it too (`pushGrants`). */
@@ -259,7 +311,7 @@ export async function removeApprovalRule(
   const membership = await requirePermission(db, actorId, orgId, "read");
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
-  if (!can(membership, "approve_actions") && agent.ownerUserId !== actorId) {
+  if (!can(membership, "approve_actions") && !ownsAgent(agent, actorId, membership.roleIds)) {
     throw new ForbiddenError("Only the agent's owner or an admin can change this");
   }
   await db.transaction(async (tx) => {
@@ -273,7 +325,28 @@ export async function removeApprovalRule(
       actor: { type: "person", id: actorId },
       action: RULE_REMOVED_AUDIT,
       target: { type: "agent", id: agentId },
-      details: { connectionId: gone.connectionId, tool: gone.tool, action: gone.action },
+      details: {
+        connectionId: gone.connectionId,
+        tool: gone.tool,
+        action: gone.action,
+        ...personalOf(await personalOwners(tx, [gone]), gone),
+      },
     });
   });
 }
+
+/** The person each rule's own connection is of, for its audit line's `personalOf` (`listAudit`). */
+async function personalOwners(tx: Executor, rules: { connectionId: string | null }[]) {
+  const ids = [...new Set(rules.flatMap((r) => (r.connectionId ? [r.connectionId] : [])))];
+  if (ids.length === 0) return new Map<string, string>();
+  const rows = await tx
+    .select({ id: connectorConnections.id, owner: connectorConnections.ownerUserId })
+    .from(connectorConnections)
+    .where(inArray(connectorConnections.id, ids));
+  return new Map(rows.flatMap((r) => (r.owner ? [[r.id, r.owner] as const] : [])));
+}
+
+const personalOf = (owners: Map<string, string>, rule: { connectionId: string | null }) => {
+  const owner = rule.connectionId ? owners.get(rule.connectionId) : undefined;
+  return owner ? { personalOf: owner } : {};
+};

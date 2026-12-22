@@ -1,38 +1,60 @@
 import {
+  EGRESS_PROXY_PROTOCOL,
+  IPHONE_DEV_MODE_PROTOCOL,
   IPHONE_WIFI_PROTOCOL,
+  type PermissionNeed,
   PHONE_SCREEN_PROTOCOL,
   type PhoneHolder,
   type PhonePlatform,
   type PhoneReason,
   type PhoneTarget,
   type PubSub,
+  parsePermissionNeeds,
   type RateLimiter,
   type RunnerPhone,
   STREAM_CLOSE,
   STREAM_LIMITS,
+  TASK_LIMIT_PROTOCOL,
+  TASK_ROOM_PROTOCOL,
+  type TaskRoomReport,
 } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, gt, inArray, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
 import { AUDIENCE_MODES, type AudienceMode } from "./audience";
 import { recordAudit } from "./audit";
+import { announceCodeSessionById } from "./code-session-events";
+import { tellBorrowersOnly } from "./egress-share";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
-import type { MachineCaller, MachineHub } from "./machine-hub";
+import { type MachineCaller, type MachineHub, requireAwakeForPerson } from "./machine-hub";
 import {
+  borrowsInternet,
   cleanMachineName,
+  EGRESS_VIA_SHOWN_MS,
+  egressViaNow,
   getMachine,
   MachineOfflineError,
   type MachineRow,
   machineOnline,
   machinePause,
+  type OfflineCause,
+  offlineCause,
   publishMachineUpdated,
+  type ShownMaintenance,
+  serverLending,
+  shownMaintenance,
+  shownOnline,
+  withTaskLimit,
 } from "./machines";
+import { resolveNotifications } from "./notifications";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { resumeRunsWaitingForMachine } from "./run-resume";
 import { closedRefusal, OrgDeletingError, orgStanding } from "./standing";
 import type { Stream, StreamInput, StreamTarget } from "./streams";
 
 const { agents, deviceAccessRequests, machineConnectLinks, machineDeviceCodes, machinePhones, machines, users } =
   schema;
-const { organizationMembers, orgRoles } = schema;
+const { organizationMembers, organizationSettings, orgRoles } = schema;
+const { agentRuns, channelMembers, codeSessions } = schema;
 
 /**
  * Bring your own devices: computers people connect (`machines`) and the phones those reach (`machine_phones`), as
@@ -62,12 +84,21 @@ export type DeviceStatus =
       since: string;
     }
   /** A computer running background tasks: `running` of `max`. */
-  | { kind: "busy"; running: number; max: number }
+  /** `max` null: tasks start on room there (`taskRoom`), no count. */
+  | { kind: "busy"; running: number; max: number | null }
   | { kind: "needs_you"; reason: PhoneReason | string }
   | { kind: "preparing"; reason: PhoneReason | string }
   | { kind: "paused"; until: string | null }
-  /** `withHost`: a phone whose host is offline. */
-  | { kind: "offline"; lastSeenAt: string | null; withHost?: boolean }
+  /**
+   * The workspace's own computer, away for what we do to it (`shownMaintenance`: a move, a restart, an update…), or
+   * any computer reconnecting, since `since`. Named from when only moves were said: `maintenance` says which (absent from servers before ADR 0257).
+   */
+  | { kind: "moving"; since: string; maintenance?: ShownMaintenance }
+  /**
+   * `withHost`: a phone whose host is offline. `cause`: a computer's, as `offlineCause` reads it. `elsewhere`: the
+   * computer was connected to another workspace (`movedToMachineId`), never named.
+   */
+  | { kind: "offline"; lastSeenAt: string | null; withHost?: boolean; cause?: OfflineCause; elsewhere?: true }
   | { kind: "unsupported"; reason: PhoneReason | string };
 
 export interface PhoneDevice {
@@ -97,18 +128,55 @@ export interface ComputerDevice {
   arch: string;
   hostname: string;
   cpus: number | null;
+  /** The processor's name (`Apple M4 Pro`), as its runner said it; null: an older runner. */
+  cpuModel: string | null;
+  /** Its physical cores where its runner said them (`cpus` counts threads); null: an older runner, or Windows. */
+  cores: number | null;
+  /** The system and its version (`macOS 26.1`); null: an older runner, or the workspace's own computer. */
+  system: string | null;
   memoryGb: number | null;
   ownerUserId: string | null;
   belongsToWorkspace: boolean;
+  /**
+   * "Help when the team's computer is full or away" (`machines.spill_own`, ADR 0233): fresh turns of its owner's
+   * agents (anyone's, on one marked the workspace's) may think here while their own computer is full or away.
+   */
+  spill: {
+    own: boolean;
+    /**
+     * "Use this computer for my agents' work" (`machines.spill_first`): its owner's agents' asks, routines and long
+     * work start here first whenever it is free, a person's reply on their own computer as before.
+     */
+    first: boolean;
+  };
+  /**
+   * ADR 0237, a person's computer in a workspace that has its own computer: whether its owner lends it its internet
+   * (`on`), and whether the workspace's computer goes out through it now (`inUse`). `only` (amendment 2026-11-27 c):
+   * the workspace's agents use only its internet, AI calls included. Null: nothing to lend to.
+   */
+  shareInternet: { on: boolean; inUse: boolean; only: boolean; stalled: boolean } | null;
+  /** What we do to the workspace's own computer now (`shownMaintenance`), away or working slower; null: nothing. */
+  maintenance: ShownMaintenance | null;
   /** Each agent works as its own OS user there (a server install). */
   systemMode: boolean;
   audience: DeviceAudience;
   status: DeviceStatus;
-  /** Background tasks it runs at once. */
+  /** Background tasks it runs at once, as its runner says (`TASK_LIMIT_PROTOCOL`); null: an older one, which runs 3. */
   maxTasks: number | null;
+  /**
+   * `TASK_ROOM_PROTOCOL`: tasks start on room, not on `maxTasks`: about how many more fit now, the free memory, and
+   * the owner's Push harder. Null: the count decides (an older app, or memory it can't read).
+   */
+  taskRoom: TaskRoomReport | null;
   toolchains: Record<string, string>;
+  /** The OS permissions its agents' work waits on there, each asked in its agentes.chat app (`OS_PERMISSIONS_PROTOCOL`). */
+  permissions: PermissionNeed[];
+  /** A Mac whose app opens Xcode and looks at its iPhone again for the iPhone guide (`IPHONE_DEV_MODE_PROTOCOL`). */
+  opensXcode: boolean;
   lastSeenAt: string | null;
   mayUse: boolean;
+  /** Commands are enabled and the viewer has ongoing access. A one-time grant only affects mayUse. */
+  commandsAllowed?: boolean;
   mayManage: boolean;
   phones: PhoneDevice[];
 }
@@ -207,7 +275,9 @@ export function phoneRule(
 
 /**
  * Whether `userId`'s agents may use the device now: its rule, or an `Allow once` / `Always` answer to an access
- * request still in force (`device_access_requests`). `membership` saves a lookup when the caller has it.
+ * request still in force (`device_access_requests`). `membership` saves a lookup when the caller has it. Personal
+ * only: a request asked in a code session counts for that session alone (`sessionAllows`, ADR 0215 §18), and a
+ * phone's answer never counts for the computer it is on.
  */
 export async function mayUseDevice(
   db: Executor,
@@ -231,12 +301,85 @@ export async function mayUseDevice(
         eq(deviceAccessRequests.status, "once"),
         rule.phoneId
           ? eq(deviceAccessRequests.phoneId, rule.phoneId)
-          : eq(deviceAccessRequests.machineId, rule.machineId),
+          : and(eq(deviceAccessRequests.machineId, rule.machineId), isNull(deviceAccessRequests.phoneId)),
+        isNull(deviceAccessRequests.codeSessionId),
         gt(deviceAccessRequests.expiresAt, now),
       ),
     )
     .limit(1);
   return granted !== undefined;
+}
+
+/**
+ * Whether a code session's consent lets its agent use the device, for anyone in the session, and the session's people
+ * watch it (ADR 0215 §18): an `Allow for this session` or `Always` answer to a request asked in that session, while the
+ * session is open, whatever its `expires_at`. A computer counts only its own rows (`phone_id` null): a phone's answer
+ * never lends its host. Nothing else reads these rows.
+ */
+export async function sessionAllows(
+  db: Executor,
+  orgId: string,
+  codeSessionId: string,
+  rule: DeviceRule,
+): Promise<boolean> {
+  const [granted] = await db
+    .select({ id: deviceAccessRequests.id })
+    .from(deviceAccessRequests)
+    .innerJoin(
+      codeSessions,
+      and(
+        eq(codeSessions.id, deviceAccessRequests.codeSessionId),
+        eq(codeSessions.orgId, orgId),
+        isNull(codeSessions.archivedAt),
+      ),
+    )
+    .where(
+      and(
+        eq(deviceAccessRequests.orgId, orgId),
+        eq(deviceAccessRequests.codeSessionId, codeSessionId),
+        inArray(deviceAccessRequests.status, ["once", "always"]),
+        rule.phoneId
+          ? eq(deviceAccessRequests.phoneId, rule.phoneId)
+          : and(eq(deviceAccessRequests.machineId, rule.machineId), isNull(deviceAccessRequests.phoneId)),
+      ),
+    )
+    .limit(1);
+  return granted !== undefined;
+}
+
+/**
+ * Whether `userId` reads an open code session that shows the phone (ADR 0215 §18): a member of its conversation (code
+ * conversations are members only, as `requireCodeSession` reads them), with the phone in its `devices`, not taken out.
+ */
+export async function sessionShowsPhone(
+  db: Executor,
+  orgId: string,
+  userId: string,
+  codeSessionId: string,
+  phoneId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: codeSessions.id })
+    .from(codeSessions)
+    .innerJoin(
+      channelMembers,
+      and(
+        eq(channelMembers.orgId, codeSessions.orgId),
+        eq(channelMembers.channelId, codeSessions.channelId),
+        eq(channelMembers.userId, userId),
+      ),
+    )
+    .where(
+      and(
+        eq(codeSessions.orgId, orgId),
+        eq(codeSessions.id, codeSessionId),
+        isNull(codeSessions.archivedAt),
+        sql`exists (select 1 from jsonb_array_elements(${codeSessions.devices}) d
+          where d->>'phoneId' = ${phoneId} and d->'removed' is null)`,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /** Who may change a device: its owner, or an admin (`configure`), who may only narrow a personal device's rule. */
@@ -255,9 +398,18 @@ export const phoneHolder = (h: Omit<PhoneHolder, "since"> & { since?: string }):
 export interface DevicesList {
   devices: ComputerDevice[];
   requests: JoinRequest[];
+  /** People's computers may help when the workspace's is full or away (`organization_settings.devices_help`). */
+  devicesHelp: boolean;
+  /**
+   * ADR 0237: people's computers here lend their internet (the workspace has its own computer, or this server lends):
+   * the apps say so where a computer joins.
+   */
+  lendsInternet: boolean;
+  /** ADR 0237: this server lends, so a Linux Terminal install that joins borrows instead (`serverBox`). */
+  serverBoxesBorrow: boolean;
 }
 
-/** Background tasks a computer runs at once; its runner doesn't report its own limit, so the runner's default. */
+/** Background tasks a computer runs at once when its runner doesn't say (before `TASK_LIMIT_PROTOCOL`): its default. */
 export const DEFAULT_MAX_TASKS = 3;
 
 /** `devices.changed` to every member: a phone, a holder or a join request changed; the apps read `GET …/devices` again. */
@@ -284,14 +436,25 @@ export const phoneTargetOf = (
 ): PhoneTarget => ({ platform: row.platform, serial: runnerSerial(row), holder });
 
 /** A device only its owner may widen (admins only narrow it): one person's computer, not the workspace's. */
-const personalComputer = (m: Pick<MachineRow, "kind" | "pairedByUserId" | "executors" | "belongsToWorkspace">) =>
+export const personalComputer = (m: Pick<MachineRow, "kind" | "pairedByUserId" | "executors" | "belongsToWorkspace">) =>
   m.kind === "connected" && m.pairedByUserId !== null && m.executors?.mode !== "system" && !m.belongsToWorkspace;
 
 function computerStatus(m: MachineRow, running: number, now: Date): DeviceStatus {
-  if (!machineOnline(m, now)) return { kind: "offline", lastSeenAt: iso(m.lastSeenAt) };
+  const maintenance = shownMaintenance(m, now);
+  if (maintenance?.away) return { kind: "moving", since: maintenance.since, maintenance };
+  // Asleep in standby and waking as it should, it reads ready (ADR 0161).
+  if (!shownOnline(m, now)) {
+    const cause = offlineCause(m, false);
+    return {
+      kind: "offline",
+      lastSeenAt: iso(m.lastSeenAt),
+      ...(cause ? { cause } : {}),
+      ...(m.movedToMachineId ? { elsewhere: true as const } : {}),
+    };
+  }
   const pause = machinePause(m, now);
   if (pause) return { kind: "paused", until: pause.until };
-  if (running > 0) return { kind: "busy", running, max: DEFAULT_MAX_TASKS };
+  if (running > 0) return { kind: "busy", running, max: m.size?.room ? null : (m.size?.maxTasks ?? DEFAULT_MAX_TASKS) };
   return { kind: "ready" };
 }
 
@@ -369,6 +532,7 @@ export async function listDevices(
         )
         .groupBy(schema.machineTasks.machineId)
     : [];
+  // Personal grants only: one asked in a code session holds for that session alone (ADR 0215 §18).
   const grants = await db
     .select({ machineId: deviceAccessRequests.machineId, phoneId: deviceAccessRequests.phoneId })
     .from(deviceAccessRequests)
@@ -377,6 +541,7 @@ export async function listDevices(
         eq(deviceAccessRequests.orgId, orgId),
         eq(deviceAccessRequests.requesterUserId, viewerUserId),
         eq(deviceAccessRequests.status, "once"),
+        isNull(deviceAccessRequests.codeSessionId),
         gt(deviceAccessRequests.expiresAt, now),
       ),
     );
@@ -402,6 +567,11 @@ export async function listDevices(
     ),
   };
   const busy = new Map(running.map((r) => [r.machineId, Number(r.n)]));
+  const workspaceComputer = rows.find((m) => m.kind === "managed");
+  const lentNow = workspaceComputer ? egressViaNow(workspaceComputer.egressVia, now) : null;
+  const lendsInternet = Boolean(workspaceComputer) || serverLending();
+  const lentLately = (m: MachineRow) =>
+    lentNow === m.id || (m.egressLentAt !== null && now.getTime() - m.egressLentAt.getTime() < EGRESS_VIA_SHOWN_MS);
   const grantedMachines = new Set(grants.filter((g) => !g.phoneId).map((g) => g.machineId));
   const grantedPhones = new Set(grants.map((g) => g.phoneId).filter(Boolean));
 
@@ -409,8 +579,7 @@ export async function listDevices(
     const managed = m.kind === "managed";
     const online = machineOnline(m, now);
     const rule = machineRule(m);
-    const mayUse =
-      audienceAllows(rule.audience, rule.ownerUserId, person, rule.belongsToWorkspace) || grantedMachines.has(m.id);
+    const ongoing = audienceAllows(rule.audience, rule.ownerUserId, person, rule.belongsToWorkspace);
     return {
       id: m.id,
       machineKind: m.kind,
@@ -420,16 +589,36 @@ export async function listDevices(
       arch: managed ? "" : m.arch,
       hostname: managed ? "" : m.hostname,
       cpus: m.size?.cpus ?? null,
+      cpuModel: m.size?.cpuModel ?? null,
+      cores: m.size?.cores ?? null,
+      system: managed ? null : (m.size?.system ?? null),
       memoryGb: m.size?.memoryGb ?? null,
       ownerUserId: m.pairedByUserId,
       belongsToWorkspace: m.belongsToWorkspace,
+      spill: { own: m.spillOwn, first: m.spillFirst },
+      shareInternet:
+        lendsInternet && m.kind === "connected"
+          ? {
+              on: m.egressShare,
+              inUse: m.egressShare && lentLately(m),
+              only: m.egressShare && m.egressOnly,
+              /** Online, its lent connections failing: it carries nothing now (`egress_stalled_at`). */
+              stalled: m.egressShare && m.egressStalledAt !== null,
+            }
+          : null,
       systemMode: m.executors?.mode === "system",
       audience: rule.audience,
       status: computerStatus(m, busy.get(m.id) ?? 0, now),
-      maxTasks: null,
+      maintenance: shownMaintenance(m, now),
+      maxTasks: m.size?.maxTasks ?? null,
+      taskRoom: m.size?.room ?? null,
       toolchains: m.executors?.toolchains ?? {},
+      // Kept in the runner's memory: an offline computer's last list may be over, and nothing there asks now.
+      permissions: online ? parsePermissionNeeds(m.executors?.permissions) : [],
+      opensXcode: !managed && m.os === "darwin" && m.protocol >= IPHONE_DEV_MODE_PROTOCOL,
       lastSeenAt: iso(m.lastSeenAt),
-      mayUse,
+      mayUse: ongoing || grantedMachines.has(m.id),
+      commandsAllowed: ongoing && (m.access?.tools.commands ?? m.execAllowed),
       mayManage: !managed && mayManageDevice(membership, viewerUserId, m.pairedByUserId),
       phones: phones
         .filter((p) => p.machineId === m.id)
@@ -471,7 +660,13 @@ export async function listDevices(
     )
     .orderBy(machineDeviceCodes.createdAt);
   const requests = asking.filter((r) => admin || r.makerId === viewerUserId).map((r) => joinRequestOf(r.code));
-  return { devices, requests };
+  return {
+    devices,
+    requests,
+    devicesHelp: await devicesHelpOn(db, orgId),
+    lendsInternet,
+    serverBoxesBorrow: serverLending(),
+  };
 }
 
 /** A device code that came with a connect link, as the apps show it. */
@@ -530,18 +725,68 @@ async function deviceOf(db: Database, viewerUserId: string, orgId: string, machi
   return device;
 }
 
+/** The once-only inbox note that a computer paired before ADR 0237 lends its internet (`device.internet_shared`). */
+export const internetSharedGroup = (machineId: string) => `device-internet:${machineId}`;
+
+/**
+ * ADR 0237 on a self-hosted server, once at the start that turns lending on: the owner of each computer that lends
+ * hears it once in the inbox, as migration 0351 told those of workspaces with their own computer (it runs that
+ * insert without asking for one). A computer marked the workspace's, or whose owner left, tells who configures it.
+ */
+export async function noticeLendingComputers(db: Database): Promise<number> {
+  const rows = await db.execute(sql`
+    INSERT INTO "notifications" ("id", "org_id", "user_id", "kind", "group_key", "source", "latest")
+    SELECT gen_random_uuid(), d."org_id", m."user_id", 'device.internet_shared', 'device-internet:' || d."id",
+      jsonb_build_object('machineId', d."id", 'label', d."name"),
+      jsonb_build_object('title', d."name")
+    FROM "machines" d
+    JOIN "organization_members" m ON m."org_id" = d."org_id"
+    WHERE d."kind" = 'connected' AND d."deleted_at" IS NULL AND d."egress_share"
+      AND CASE
+        WHEN NOT d."belongs_to_workspace" AND EXISTS (
+          SELECT 1 FROM "organization_members" o WHERE o."org_id" = d."org_id" AND o."user_id" = d."paired_by_user_id"
+        ) THEN m."user_id" = d."paired_by_user_id"
+        ELSE m."role" = 'owner' OR EXISTS (
+          SELECT 1 FROM "org_roles" r
+          WHERE r."org_id" = m."org_id"
+            AND (r."kind" = 'everyone' OR r."id" IN (
+              SELECT mr."role_id" FROM "organization_member_roles" mr
+              WHERE mr."org_id" = m."org_id" AND mr."user_id" = m."user_id"))
+            AND r."permissions" && array['configure', 'administrator']::text[]
+        )
+      END
+    ON CONFLICT DO NOTHING
+    RETURNING "id"`);
+  return rowsOf(rows).length;
+}
+
 export interface ComputerDeviceInput {
   name?: string;
   audience?: DeviceAudience;
   belongsToWorkspace?: boolean;
+  spill?: { own?: boolean; first?: boolean };
+  /** Background tasks at once (`TASK_LIMIT_BOUNDS`): the computer applies it, so it must be online. */
+  maxTasks?: number;
+  /** `TASK_ROOM_PROTOCOL`: tasks may fill memory down to 0.5 GB free, whatever the processor. Online, its owner's. */
+  pushHarder?: boolean;
+  /** ADR 0237: lend its internet to the workspace's own computer; on again (or on once more) picks it first. */
+  shareInternet?: boolean;
+  /**
+   * ADR 0237 amendment 2026-11-27 c, with `shareInternet` on: the workspace's agents use only this computer's
+   * internet, never their usual way. Its owner's to turn on; off with `shareInternet` off.
+   */
+  internetOnly?: boolean;
 }
 
 /**
  * `PATCH …/devices/computers/{machineId}`: its owner changes anything; an admin renames it, marks it the workspace's,
- * and narrows its rule (widens it only on the workspace's own devices). Never the workspace's computer.
+ * and narrows its rule (widens it only on the workspace's own devices). Never the workspace's computer. "Help when the
+ * team's computer is full or away" is its owner's to turn on (agents would think on their computer); an admin only
+ * turns it off.
+ * How many tasks it runs at once is its owner's too (their computer's memory), an admin's only on one nobody connected.
  */
 export async function updateComputerDevice(
-  deps: { db: Database; pubsub?: PubSub },
+  deps: { db: Database; pubsub?: PubSub; hub?: Pick<MachineCaller, "call" | "status" | "agentsChanged"> },
   actorId: string,
   orgId: string,
   machineId: string,
@@ -569,6 +814,82 @@ export async function updateComputerDevice(
     Object.assign(set, { audienceMode: next.mode, audienceUserIds: next.userIds, audienceRoleIds: next.roleIds });
   }
   if (input.belongsToWorkspace !== undefined) set.belongsToWorkspace = input.belongsToWorkspace;
+  const help = input.spill?.own;
+  const first = input.spill?.first;
+  if ((help || first) && !owner) {
+    throw new ForbiddenError("Only the device's owner can turn this on", "device.spill_owner_only");
+  }
+  // Used first for its owner's agents is a kind of help: on turns help on, help off turns it off.
+  if (help !== undefined) set.spillOwn = help;
+  if (help === false) set.spillFirst = false;
+  if (first !== undefined) set.spillFirst = first;
+  if (first) set.spillOwn = true;
+  // Its owner's connection: only they lend it; an admin may stop it.
+  if (input.shareInternet !== undefined) {
+    if (machine.kind !== "connected") {
+      throw new ForbiddenError("Only a person's own computer lends its internet", "device.share_connected_only");
+    }
+    if (input.shareInternet && !owner) {
+      throw new ForbiddenError("Only the device's owner can lend its internet", "device.share_owner_only");
+    }
+    set.egressShare = input.shareInternet;
+    if (input.shareInternet) set.egressShareAt = new Date();
+    else set.egressOnly = false;
+  }
+  if (input.internetOnly !== undefined) {
+    if (machine.kind !== "connected") {
+      throw new ForbiddenError("Only a person's own computer lends its internet", "device.share_connected_only");
+    }
+    if (input.internetOnly && !owner) {
+      throw new ForbiddenError("Only the device's owner can lend its internet", "device.share_owner_only");
+    }
+    if (input.internetOnly && !(set.egressShare ?? machine.egressShare)) {
+      throw new ValidationError("Turn on lending this computer's internet first", "device.share_off");
+    }
+    if (input.shareInternet !== false) set.egressOnly = input.internetOnly;
+  }
+  if (input.maxTasks !== undefined || input.pushHarder !== undefined) {
+    if (!owner && machine.pairedByUserId !== null) {
+      throw new ForbiddenError(
+        "Only the person who connected this computer can change how many tasks it runs at once",
+        "device.tasks_owner_only",
+      );
+    }
+    const needs = input.pushHarder !== undefined ? TASK_ROOM_PROTOCOL : TASK_LIMIT_PROTOCOL;
+    // Push harder is a person's own computer's: the Cloud sizes its computers itself.
+    if (input.pushHarder !== undefined && machine.kind !== "connected") {
+      throw new ForbiddenError("This computer's room is set by the Cloud, not here", "device.tasks_cloud");
+    }
+    if (machine.protocol < needs) {
+      throw new ValidationError(
+        "This computer's app is too old to change this from here. Update it.",
+        "machine.outdated",
+      );
+    }
+    if (!deps.hub) throw new MachineOfflineError(machine.name, machine.kind);
+    await requireAwakeForPerson(deps.hub, machine);
+    const { maxTasks, room } = await deps.hub.call(machine.id, {
+      op: "limits.set",
+      ...(input.maxTasks !== undefined ? { maxTasks: input.maxTasks } : {}),
+      ...(input.pushHarder !== undefined ? { pushHarder: input.pushHarder } : {}),
+    });
+    // Its `runner.state` says the same soon after; the answer below reads the new one already.
+    await deps.db
+      .update(machines)
+      .set({ size: withTaskLimit(maxTasks, room), updatedAt: new Date() })
+      .where(eq(machines.id, machine.id));
+    await recordAudit(deps.db, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "device.updated",
+      target: { type: "machine", id: machine.id },
+      details: {
+        ...(input.maxTasks !== undefined ? { maxTasks } : {}),
+        ...(room ? { pushHarder: room.pushHarder } : {}),
+      },
+    });
+    await publishDevicesChanged(deps.pubsub, orgId);
+  }
   if (Object.keys(set).length > 0) {
     await deps.db
       .update(machines)
@@ -582,7 +903,29 @@ export async function updateComputerDevice(
       details: { ...set },
     });
     if (set.name) await publishMachineUpdated(deps.pubsub, orgId, machine.id, { name: set.name });
+    // Marked the workspace's and open to everyone, it may now be the right hand's computer (`workspaceHomeId`).
+    if (set.belongsToWorkspace !== undefined || set.audienceMode !== undefined)
+      await deps.hub?.agentsChanged?.(orgId).catch(() => undefined);
     await publishDevicesChanged(deps.pubsub, orgId);
+  }
+  // Its role changed (it lends now, or it is marked the workspace's): its agents' proxy goes on or off at once.
+  const borrows = borrowsInternet({ ...machine, ...set });
+  if (borrows !== borrowsInternet(machine) && machine.protocol >= EGRESS_PROXY_PROTOCOL) {
+    await deps.hub?.call(machine.id, { op: "egress.proxy", on: borrows }, { timeoutMs: 5_000 }).catch(() => undefined);
+  }
+  // The workspace's borrowing computers hear at once whether nothing of theirs goes the usual way now, without the
+  // answer waiting for them (one that misses it hears it in its next `welcome`).
+  const told =
+    (set.egressOnly ?? machine.egressOnly) !== machine.egressOnly && deps.hub
+      ? tellBorrowersOnly({ db: deps.db, hub: deps.hub }, orgId).catch(() => undefined)
+      : undefined;
+  if (input.shareInternet === false)
+    await resolveNotifications(deps, orgId, { groupKey: internetSharedGroup(machine.id) });
+  // Runs waiting on this computer's internet (`lent_*`) go the usual way now: they go on at once, not when it is back.
+  // Only once the borrowers heard it, or the resumed turn would still find nothing of theirs going the usual way.
+  if (machine.egressOnly && set.egressOnly === false) {
+    await told;
+    await resumeRunsWaitingForMachine(deps.db, machine.id, { pubsub: deps.pubsub }).catch(() => []);
   }
   return deviceOf(deps.db, actorId, orgId, machine.id);
 }
@@ -696,9 +1039,46 @@ export async function forgetPhone(
 const STOPPED = "stopped";
 
 /**
+ * A Stop by the phone's owner or an admin while a code session's own agent held it (ADR 0215 §18): that session's
+ * consent for the phone ends (its `Allow for this session` and `Always` rows expire), so its agent asks again and its
+ * people stop watching at the stream's next check. The session whose consent ended, or null.
+ */
+async function endHeldSessionConsent(db: Executor, orgId: string, runId: string, phoneId: string) {
+  const [session] = await db
+    .select({ id: codeSessions.id })
+    .from(agentRuns)
+    .innerJoin(
+      codeSessions,
+      and(
+        eq(codeSessions.orgId, agentRuns.orgId),
+        eq(codeSessions.channelId, agentRuns.channelId),
+        eq(codeSessions.agentId, agentRuns.agentId),
+        isNull(codeSessions.archivedAt),
+      ),
+    )
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)))
+    .limit(1);
+  if (!session) return null;
+  const ended = await db
+    .update(deviceAccessRequests)
+    .set({ status: "expired" })
+    .where(
+      and(
+        eq(deviceAccessRequests.orgId, orgId),
+        eq(deviceAccessRequests.codeSessionId, session.id),
+        eq(deviceAccessRequests.phoneId, phoneId),
+        inArray(deviceAccessRequests.status, ["once", "always"]),
+      ),
+    )
+    .returning({ id: deviceAccessRequests.id });
+  return ended.length > 0 ? session.id : null;
+}
+
+/**
  * `POST …/devices/phones/{phoneId}/stop`: takes the phone back from the agent holding it (its host releases the lock
  * for anyone). Its owner, an admin, or the person the agent works for. The run that held it is told on its next call
- * (`phoneStoppedBy`).
+ * (`phoneStoppedBy`). The owner's or an admin's Stop while a code session's agent holds it also ends that session's
+ * consent for it (ADR 0215 §18).
  */
 export async function stopPhone(
   deps: { db: Database; pubsub?: PubSub; hub: Pick<MachineCaller, "call"> },
@@ -744,6 +1124,11 @@ export async function stopPhone(
       expiresAt: new Date(now.getTime() + 24 * 3600_000),
     });
   }
+  const ruleOwner = phoneRule(phone, machineRule(host)).ownerUserId;
+  if (holder?.runId && (ruleOwner === actorId || can(membership, "configure"))) {
+    const session = await endHeldSessionConsent(deps.db, orgId, holder.runId, phone.id);
+    if (session) await announceCodeSessionById(deps, orgId, session).catch(() => undefined);
+  }
   await recordAudit(deps.db, {
     orgId,
     actor: { type: "person", id: actorId },
@@ -777,19 +1162,21 @@ export async function phoneStoppedBy(
   return row ?? null;
 }
 
-type PhoneStreamInput = Pick<StreamInput, "userId" | "orgId" | "request">;
+type PhoneStreamInput = Pick<StreamInput, "userId" | "orgId" | "request" | "codeSessionId">;
 
 /**
  * Whether a person may see a phone's screen live, or control it (`kind: "phone"` streams): seeing it is using it (its
  * rule, as for its screenshots); control also needs it free, already theirs, or held by an agent they may stop (its
  * owner, an admin, or whom the agent works for), which then waits until they give it back. Another person in
- * control keeps it. A refusal of control only (`controlEnded`) lets the viewer open again as a watcher.
+ * control keeps it. A refusal of control only (`controlEnded`) lets the viewer open again as a watcher. Watching in a
+ * code session (`codeSessionId`, ADR 0215 §18) also passes on the session's consent for a phone the session shows to
+ * this reader; control stays personal.
  */
 async function phoneStreamAccess(
   db: Database,
   input: PhoneStreamInput,
 ): Promise<{ refused: number; reason: string } | { phone: MachinePhoneRow; host: MachineRow }> {
-  const { userId, orgId, request } = input;
+  const { userId, orgId, request, codeSessionId } = input;
   if (request.kind !== "phone") return { refused: STREAM_CLOSE.badRequest, reason: "bad_request" };
   const closed = closedRefusal(await orgStanding(db, orgId));
   if (closed) {
@@ -805,7 +1192,15 @@ async function phoneStreamAccess(
   const { phone, host } = found;
   const rule = phoneRule(phone, machineRule(host));
   if (!(await mayUseDevice(db, orgId, userId, rule, { membership }))) {
-    return { refused: STREAM_CLOSE.forbidden, reason: "forbidden" };
+    // Only watching passes on a code session's consent, for a phone the session shows this reader.
+    const session = request.mode === "watch" ? codeSessionId : undefined;
+    if (
+      !session ||
+      !(await sessionShowsPhone(db, orgId, userId, session, phone.id)) ||
+      !(await sessionAllows(db, orgId, session, rule))
+    ) {
+      return { refused: STREAM_CLOSE.forbidden, reason: "forbidden" };
+    }
   }
   const h = phone.holder;
   if (request.mode === "control" && h && !(h.runId === null && h.agentId === null && h.userId === userId)) {
@@ -897,11 +1292,13 @@ export async function syncMachinePhones(
       ownerUserId: machine.pairedByUserId,
       followsHost: p.platform === "ios",
       lastSeenAt: now,
+      stateSince: now,
       updatedAt: now,
     });
   }
   if (seen.size > 0) {
     const fresh = sql`(${machinePhones.deletedAt} is not null or ${machinePhones.ownerUserId} is distinct from excluded.owner_user_id)`;
+    const same = sql`(${machinePhones.state} = excluded.state and ${machinePhones.reason} is not distinct from excluded.reason)`;
     // ponytail: two people's computers both reporting one phone (a cable on one, adb over Wi-Fi on the other) pass it
     // back and forth, each time as a new phone; a phone that is two places at once would need a host per phone.
     await db
@@ -921,6 +1318,8 @@ export async function syncMachinePhones(
           followsHost: sql`excluded.follows_host`,
           lastSeenAt: sql`excluded.last_seen_at`,
           updatedAt: sql`excluded.updated_at`,
+          stateSince: sql`case when ${same} then ${machinePhones.stateSince} else excluded.state_since end`,
+          stuckReportedAt: sql`case when ${same} then ${machinePhones.stuckReportedAt} else null end`,
           name: sql`case when ${fresh} then excluded.name else ${machinePhones.name} end`,
           audienceMode: sql`case when ${fresh} then 'owner' else ${machinePhones.audienceMode} end`,
           audienceUserIds: sql`case when ${fresh} then '{}'::text[] else ${machinePhones.audienceUserIds} end`,
@@ -945,7 +1344,7 @@ export async function syncMachinePhones(
   if (gone.length === 0) return current;
   await db
     .update(machinePhones)
-    .set({ state: "offline", reason: null, holder: null, updatedAt: now })
+    .set({ state: "offline", reason: null, holder: null, stateSince: now, stuckReportedAt: null, updatedAt: now })
     .where(
       inArray(
         machinePhones.id,
@@ -954,8 +1353,41 @@ export async function syncMachinePhones(
     );
   const off = new Set(gone.map((p) => p.id));
   return current.map((p) =>
-    off.has(p.id) ? { ...p, state: "offline", reason: null, holder: null, updatedAt: now } : p,
+    off.has(p.id)
+      ? { ...p, state: "offline", reason: null, holder: null, stateSince: now, stuckReportedAt: null, updatedAt: now }
+      : p,
   );
+}
+
+/** A phone's setup that sits on one step, the same reason, this long is reported (`claimStuckPhoneSetups`). */
+export const PHONE_SETUP_STUCK_MS = 10 * 60_000;
+
+/**
+ * Phones whose setup sits on one step (`needs_you` or `preparing`, its reason unchanged) for `PHONE_SETUP_STUCK_MS`,
+ * each marked reported by the same statement: a sweep on another replica never reports it again, and neither does
+ * this one until its state or reason moves (`syncMachinePhones` clears the mark).
+ */
+export async function claimStuckPhoneSetups(db: Executor, now = new Date()) {
+  return db
+    .update(machinePhones)
+    .set({ stuckReportedAt: now })
+    .where(
+      and(
+        isNull(machinePhones.deletedAt),
+        isNull(machinePhones.stuckReportedAt),
+        inArray(machinePhones.state, ["needs_you", "preparing"]),
+        lt(machinePhones.stateSince, new Date(now.getTime() - PHONE_SETUP_STUCK_MS)),
+      ),
+    )
+    .returning({
+      orgId: machinePhones.orgId,
+      machineId: machinePhones.machineId,
+      platform: machinePhones.platform,
+      state: machinePhones.state,
+      reason: machinePhones.reason,
+      osVersion: machinePhones.osVersion,
+      stateSince: machinePhones.stateSince,
+    });
 }
 
 /**
@@ -997,4 +1429,41 @@ export async function releaseLeaverDevices(tx: Executor, orgId: string, userId: 
       );
   }
   await tx.update(machinePhones).set({ deletedAt: now, holder: null, updatedAt: now }).where(theirs);
+}
+
+/** Whether the workspace lets devices help when its computer is full or away (`organization_settings.devices_help`). */
+export async function devicesHelpOn(db: Executor, orgId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ on: organizationSettings.devicesHelp })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.orgId, orgId));
+  return row?.on !== false;
+}
+
+/**
+ * `PUT …/devices/help` (admins, `configure`): turns devices' help off, or back on, for the whole workspace. Each
+ * computer's own switch stays as its owner set it. Audited as `devices.help`.
+ */
+export async function setDevicesHelp(
+  deps: { db: Executor; pubsub?: PubSub },
+  userId: string,
+  orgId: string,
+  on: boolean,
+): Promise<boolean> {
+  const { db } = deps;
+  await requirePermission(db, userId, orgId, "configure");
+  if ((await devicesHelpOn(db, orgId)) === on) return on;
+  await db
+    .insert(organizationSettings)
+    .values({ orgId, devicesHelp: on })
+    .onConflictDoUpdate({ target: organizationSettings.orgId, set: { devicesHelp: on } });
+  await recordAudit(db, {
+    orgId,
+    actor: { type: "person", id: userId },
+    action: "devices.help",
+    target: { type: "organization", id: orgId },
+    details: { on },
+  });
+  await publishDevicesChanged(deps.pubsub, orgId);
+  return on;
 }

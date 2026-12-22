@@ -14,6 +14,7 @@ import {
   auditQueryOf,
   auditReason,
   auditReasonKey,
+  auditReasonLabel,
   auditRoutine,
   auditSecretText,
   auditSentence,
@@ -30,11 +31,14 @@ import {
   Button,
   Chip,
   type ChipProps,
+  CloseButton,
+  Disclosure,
   EmptyState,
   GroupHeading,
   Icon,
-  Menu,
   MenuItem,
+  MoreMenu,
+  Refreshing,
   Segmented,
   Select,
   Toolbar,
@@ -45,6 +49,7 @@ import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { DetailsLink } from "@/components/details-link";
 import { ErrorState, LoadingList } from "@/components/Loading";
+import { MetaLine } from "@/components/MetaLine";
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -117,65 +122,67 @@ export function AuditSection({ agent }: { agent?: string }) {
         />
       </Toolbar>
 
-      {audit.isPending ? (
-        <LoadingList count={6} trailing />
-      ) : audit.isError ? (
-        <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
-      ) : rows.length === 0 ? (
-        show === "all" && agentId === ANY ? (
-          <EmptyState size="page" agent={look} mood="deal" title={t("audit.emptyTitle")}>
-            {t("audit.empty")}
-          </EmptyState>
+      <Refreshing busy={audit.isPlaceholderData} label={t("common.loading")}>
+        {audit.isPending ? (
+          <LoadingList count={6} trailing />
+        ) : audit.isError ? (
+          <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+        ) : rows.length === 0 ? (
+          show === "all" && agentId === ANY ? (
+            <EmptyState size="panel" agent={look} mood="deal" title={t("audit.emptyTitle")}>
+              {t("audit.empty")}
+            </EmptyState>
+          ) : (
+            <EmptyState
+              size="panel"
+              actions={
+                <Button
+                  onClick={() => {
+                    setShow("all");
+                    setAgentId(ANY);
+                  }}
+                >
+                  {t("filters.clearAll")}
+                </Button>
+              }
+            >
+              {t("audit.emptyFiltered")}
+            </EmptyState>
+          )
         ) : (
-          <EmptyState
-            size="panel"
-            actions={
-              <Button
-                onClick={() => {
-                  setShow("all");
-                  setAgentId(ANY);
-                }}
-              >
-                {t("filters.clearAll")}
-              </Button>
-            }
-          >
-            {t("audit.emptyFiltered")}
-          </EmptyState>
-        )
-      ) : (
-        <div className="ac-groups">
-          {days.map(([label, list]) => (
-            <div key={label}>
-              <GroupHeading level={3} title={label} />
-              <ul className="audit__list">
-                {list.map((row) => (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      className="audit-row"
-                      aria-pressed={row.id === openId}
-                      onClick={() => setOpenId(row.id)}
-                    >
-                      <Face row={row} />
-                      <span className="audit-row__text">
-                        <span className="audit-row__title">
-                          <Sentence row={row} />
+          <div className="ac-groups">
+            {days.map(([label, list]) => (
+              <div key={label}>
+                <GroupHeading level={3} title={label} />
+                <ul className="audit__list">
+                  {list.map((row) => (
+                    <li key={row.id}>
+                      <button
+                        type="button"
+                        className="audit-row"
+                        aria-pressed={row.id === openId}
+                        onClick={() => setOpenId(row.id)}
+                      >
+                        <Face row={row} />
+                        <span className="audit-row__text">
+                          <span className="audit-row__title">
+                            <Sentence row={row} />
+                          </span>
+                          <span className="audit-row__sub">{auditSubLine(t, row, i18n.language)}</span>
                         </span>
-                        <span className="audit-row__sub">{auditSubLine(t, row)}</span>
-                      </span>
-                      <OutcomeChip row={row} />
-                      <time className="audit-row__time" dateTime={row.at}>
-                        {formatTime(i18n.language, row.at)}
-                      </time>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
+                        <OutcomeChip row={row} />
+                        <time className="audit-row__time" dateTime={row.at}>
+                          {formatTime(i18n.language, row.at)}
+                        </time>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </Refreshing>
       {audit.hasNextPage && (
         <div className="audit__more">
           <Button loading={audit.isFetchingNextPage} onClick={() => void audit.fetchNextPage()}>
@@ -245,11 +252,13 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
   const toast = useToast();
   useEscClose(onClose);
   const name = auditActorName(t, row) ?? t("audit.system");
-  const reason = auditReason(t, row);
+  const reason = auditReason(t, row, i18n.language);
+  const reasonLabel = auditReasonLabel(t, row);
   const isCall = row.action === TOOL_CALL;
   const where = auditWhere(t, row);
   const connector = auditStr(row.details.connector);
   const look = auditOutcome(t, row);
+  const hint = auditHint(t, row);
 
   const facts: [string, ReactNode][] = [];
   if (isCall) {
@@ -290,10 +299,9 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
   else if (auditUnasked(row))
     facts.push([t("audit.panel.approval"), t("audit.panel.unasked", { level: t("approvalsLevel.never.title") })]);
   if (row.secret) facts.push([t("audit.panel.secret"), auditSecretText(t, row.secret)]);
-  facts.push([t("audit.panel.when"), whenAt(t, i18n.language, row.at)]);
 
   const input = isCall ? (row.details.input as Record<string, unknown> | undefined) : undefined;
-  const changeDetails = isCall ? undefined : auditDetailEntries(row.details);
+  const changeDetails = isCall ? undefined : auditDetailEntries(row.details, row.action);
   const reasonKey = auditReasonKey(row);
   const said = auditToolSaid(row);
 
@@ -305,19 +313,11 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
         </span>
         <div className="thread-head__text">
           <h1 className="channel__title thread-title">
-            <span className="thread-title__text">{auditHint(t, row) ?? auditPhrase(t, row)}</span>
+            <span className="thread-title__text">{hint ?? auditPhrase(t, row, i18n.language)}</span>
           </h1>
-          <span className="channel__topic thread-head__meta">
-            <span className="thread-head__where">{name}</span>
-            <span>·</span>
-            <span>{whenAt(t, i18n.language, row.at)}</span>
-          </span>
+          <MetaLine where={name} parts={[whenAt(t, i18n.language, row.at)]} />
         </div>
-        <Menu
-          align="end"
-          label={t("audit.panel.more")}
-          trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={t("audit.panel.more")} />}
-        >
+        <MoreMenu label={t("audit.panel.more")}>
           <MenuItem
             icon="copy"
             onSelect={async () => {
@@ -327,14 +327,17 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
           >
             {t("audit.panel.copyLink")}
           </MenuItem>
-        </Menu>
-        <Button size="sm" variant="ghost" iconOnly icon="close" aria-label={t("common.close")} onClick={onClose} />
+        </MoreMenu>
+        <CloseButton onClick={onClose} />
       </header>
 
       <div className="thread-panel__page audit-panel__body">
-        <p className="audit-panel__lead">
-          <Sentence row={row} />
-        </p>
+        {/* Under the call's own title, who did what; without one the title is that already. */}
+        {hint && (
+          <p className="audit-panel__lead">
+            <Sentence row={row} />
+          </p>
+        )}
         {look && (
           <div>
             <OutcomeChip row={row} />
@@ -344,7 +347,12 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
           <div className={`audit-panel__reason ac-iconline audit-panel__reason--${reasonKey}`}>
             <Icon name={reasonKey === "refused" ? "block" : reasonKey === "failed" ? "alert" : "info"} size={16} />
             <span>
-              <strong>{t(`audit.panel.reason.${reasonKey}`)}:</strong> {reason}
+              {reasonLabel && (
+                <>
+                  <strong>{reasonLabel}:</strong>{" "}
+                </>
+              )}
+              {reason}
             </span>
           </div>
         )}
@@ -360,7 +368,6 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
           <div className="audit-panel__sent">
             <h4>{t("audit.panel.sent")}</h4>
             <KeyValues entries={Object.entries(input)} />
-            <p className="audit-panel__hint">{t("audit.panel.sentHint")}</p>
           </div>
         )}
         {changeDetails && changeDetails.length > 0 && (
@@ -369,11 +376,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
             <KeyValues entries={changeDetails} />
           </div>
         )}
-        <details className="audit-panel__tech">
-          <summary>
-            <Icon name="chevronRight" size={14} />
-            {t("audit.panel.tech")}
-          </summary>
+        <Disclosure summary={t("audit.panel.tech")} className="audit-panel__tech">
           <dl>
             <dt>{t("audit.panel.techAction")}</dt>
             <dd>{row.action}</dd>
@@ -404,7 +407,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
             <dt>{t("audit.panel.techId")}</dt>
             <dd>{row.id}</dd>
           </dl>
-        </details>
+        </Disclosure>
       </div>
 
       {(row.channel || row.approval?.status === "pending") && (

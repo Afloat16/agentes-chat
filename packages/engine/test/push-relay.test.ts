@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   createFakePushSender,
   createMemoryRateLimiter,
+  createPhonePushSender,
   type KeyWrapper,
+  type LiveActivityMessage,
   PushError,
   type PushMessage,
   type PushSender,
@@ -17,11 +19,14 @@ import {
   type RelayInstance,
   RelayRateLimitError,
   registerRelayInstance,
+  relayCloseLiveActivityChannel,
+  relayLiveActivities,
+  relayOpenLiveActivityChannel,
   relaySend,
 } from "../src/push-relay";
 import { relayCredentials } from "../src/push-relay-client";
 
-const { pushRelayInstances, instancePush } = schema;
+const { pushRelayInstances, instancePush, liveActivityChannels } = schema;
 
 let db: Database;
 let close: () => Promise<void>;
@@ -38,6 +43,18 @@ const token = (n: number) => `phone-${String(n).padStart(4, "0")}:APA91b${"x".re
 const msg = (n: number, extra: Partial<PushMessage> = {}): PushMessage => ({
   to: token(n),
   platform: "android",
+  title: "Acme",
+  body: "Dev asked for your approval",
+  data: { orgId: "o", kind: "approval", notificationId: `n${n}` },
+  ...extra,
+});
+
+/** An iPhone's APNs device token. */
+const iphoneToken = (n: number) => String(n).padStart(64, "c");
+
+const iphone = (n: number, extra: Partial<PushMessage> = {}): PushMessage => ({
+  to: iphoneToken(n),
+  platform: "ios",
   title: "Acme",
   body: "Dev asked for your approval",
   data: { orgId: "o", kind: "approval", notificationId: `n${n}` },
@@ -101,13 +118,90 @@ describe("relay sending", () => {
     const extra = { ...msg(1, { priority: "high" }), sound: "loud", badge: 9 } as unknown as PushMessage;
     const results = await relaySend(deps, instance, [extra, msg(2), msg(3)]);
     expect(results).toEqual([
-      { token: token(1), ok: true, unregistered: false, ticketId: "fake-ticket-1" },
+      { token: token(1), ok: true, unregistered: false },
       { token: token(2), ok: false, unregistered: true, error: "DeviceNotRegistered" },
-      { token: token(3), ok: true, unregistered: false, ticketId: "fake-ticket-2" },
+      { token: token(3), ok: true, unregistered: false },
     ]);
     expect(sender.sent[0]).toEqual(msg(1, { priority: "high" }));
     const [row] = await db.select().from(pushRelayInstances).where(eq(pushRelayInstances.id, instance.id));
     expect(row?.sent).toBe(3);
+  });
+
+  test("an iPhone's message keeps its app, its environment, its buttons and how it rings and groups, nothing else", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const full = {
+      ...iphone(1, { apns: { topic: "chat.agentes.app.preview", sandbox: true }, category: "device.join" }),
+      badge: 9,
+    } as unknown as PushMessage;
+    const plain = { ...iphone(2), apns: { sandbox: false, extra: "x" } } as unknown as PushMessage;
+    // An Android message's `apns` and `category` are dropped: Firebase gets neither.
+    const android = msg(3, { apns: { topic: "chat.agentes.app" }, category: "device.join" });
+    // How it presents and groups on the iPhone (ADR 0071, addendum of 2026-12-07); Android takes none of it.
+    const grouped = iphone(5, { quiet: true, thread: "c:channel-1", collapseId: "reply:channel-1" });
+    const androidGrouped = msg(6, { quiet: true, thread: "c:channel-1", collapseId: "n6" });
+    const results = await relaySend(deps, instance, [full, plain, iphone(4), android, grouped, androidGrouped]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true, true]);
+    expect(sender.sent).toEqual([
+      iphone(1, { apns: { topic: "chat.agentes.app.preview", sandbox: true }, category: "device.join" }),
+      iphone(2, { apns: {} }),
+      iphone(4),
+      msg(3),
+      grouped,
+      msg(6),
+    ]);
+  });
+
+  test("a call that rings stays one on Android; an iPhone's ring is its category, not the flag", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const results = await relaySend(deps, instance, [msg(1, { ring: true }), iphone(2, { ring: true }), msg(3)]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(sender.sent).toEqual([msg(1, { ring: true }), iphone(2), msg(3)]);
+    await expect(
+      relaySend(deps, instance, [msg(4, { ring: "yes" } as unknown as Partial<PushMessage>)]),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+  });
+
+  test("who a push is from goes on to both phones; one that doesn't check out or doesn't fit is dropped, never the push", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const from = { id: "agent-1", kind: "agent" as const, name: "Dev", line: "Pediu sua aprovação" };
+    const person = { id: "user-1", kind: "person" as const, name: "Ana", photo: "https://photos.example.com/ana.png" };
+    const odd = { ...from, kind: "bot", extra: "x" } as unknown as PushMessage["from"];
+    const local = { ...person, photo: "http://photos.example.com/ana.png" };
+    // A message 20 bytes short of the whole: too little left for who it is from.
+    const body = "é".repeat(PUSH_RELAY_LIMITS.body);
+    const used = Buffer.byteLength(`Acme${body}`) + Buffer.byteLength(JSON.stringify({ ...msg(5).data, pad: "" }));
+    const data = { ...msg(5).data, pad: "x".repeat(PUSH_RELAY_LIMITS.totalBytes - used - 20) };
+    const full = msg(5, { body, data, from });
+    const results = await relaySend(deps, instance, [
+      msg(1, { from }),
+      iphone(2, { from: person }),
+      msg(3, { from: odd }),
+      iphone(4, { from: local }),
+      full,
+    ]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true]);
+    const sent = new Map(sender.sent.map((m) => [m.to, m]));
+    expect(sent.get(token(1))?.from).toEqual(from);
+    expect(sent.get(iphoneToken(2))?.from).toEqual(person);
+    expect(sent.get(token(3))).toEqual(msg(3));
+    expect(sent.get(iphoneToken(4))).toEqual(iphone(4));
+    expect(sent.get(token(5))).not.toHaveProperty("from");
+    expect(sent.get(token(5))?.data).toEqual(data);
+  });
+
+  test("a platform the relay sends nothing to comes back skipped", async () => {
+    const { instance } = await registered();
+    const sender = createPhonePushSender({ android: createFakePushSender(), ios: null });
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const results = await relaySend(deps, instance, [msg(1), iphone(2)]);
+    expect(results[0]).toEqual({ token: token(1), ok: true, unregistered: false });
+    expect(results[1]).toMatchObject({ token: iphoneToken(2), ok: false, unregistered: false, skipped: true });
   });
 
   test("a malformed message refuses the whole request", async () => {
@@ -117,7 +211,18 @@ describe("relay sending", () => {
     const bad: unknown[] = [
       msg(1, { to: "not-a-token" }),
       msg(1, { to: "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" }),
+      // An FCM token isn't an iPhone's.
       msg(1, { platform: "ios" }),
+      iphone(1, { to: "0".repeat(63) }),
+      iphone(1, { apns: { topic: "not a bundle id" } }),
+      iphone(1, { apns: { topic: 7 as never } }),
+      iphone(1, { apns: { sandbox: "yes" as never } }),
+      iphone(1, { apns: "chat.agentes.app" as never }),
+      iphone(1, { category: "has spaces" }),
+      iphone(1, { category: "x".repeat(65) }),
+      iphone(1, { quiet: "yes" as never }),
+      iphone(1, { thread: "has spaces" }),
+      iphone(1, { collapseId: "x".repeat(65) }),
       msg(1, { platform: "web" as never }),
       msg(1, { title: "x".repeat(PUSH_RELAY_LIMITS.title + 1) }),
       msg(1, { body: "x".repeat(PUSH_RELAY_LIMITS.body + 1) }),
@@ -200,6 +305,219 @@ describe("relay sending", () => {
     expect((error as PushError).retryable).toBe(true);
     const [row] = await db.select().from(pushRelayInstances).where(eq(pushRelayInstances.id, instance.id));
     expect(row?.sent).toBe(0);
+  });
+});
+
+/** A Live Activity's push token (ADR 0210). */
+const activityToken = (n: number) => String(n).padStart(160, "d");
+
+const activity = (n: number, extra: Partial<LiveActivityMessage> = {}): LiveActivityMessage => ({
+  to: activityToken(n),
+  event: "update",
+  contentState: { name: "AgentsActivity", props: '{"v":1,"tone":"working"}' },
+  timestamp: 1_800_000_000,
+  staleDate: 1_800_001_800,
+  priority: 5,
+  apns: { topic: "chat.agentes.app", sandbox: true },
+  ...extra,
+});
+
+describe("relay sending, Live Activities (ADR 0210)", () => {
+  test("forwards only the fields Apple gets, in order, counted with the installation's messages", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender({ unregistered: [activityToken(2)] });
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const start = activity(1, {
+      event: "start",
+      alert: { title: "Iris", body: "Programando" },
+      attributesType: "LiveActivityAttributes",
+      attributes: { url: "agenteschat://island?org=o&channel=c" },
+      inputPushToken: true,
+      priority: 10,
+    });
+    const extra = { ...start, sound: "loud", contentState: { ...start.contentState, x: 1 } } as unknown;
+    const results = await relayLiveActivities(deps, instance, [extra, activity(2)]);
+    expect(results).toEqual([
+      { token: activityToken(1), ok: true, unregistered: false },
+      { token: activityToken(2), ok: false, unregistered: true, error: "DeviceNotRegistered" },
+    ]);
+    expect(sender.liveActivities).toEqual([start]);
+    expect(sender.sent).toEqual([]);
+    const [row] = await db.select().from(pushRelayInstances).where(eq(pushRelayInstances.id, instance.id));
+    expect(row?.sent).toBe(2);
+  });
+
+  test("a malformed one refuses the whole request", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const bad: unknown[] = [
+      activity(1, { to: "not-a-token" }),
+      activity(1, { to: "0".repeat(63) }),
+      activity(1, { event: "pause" as never }),
+      activity(1, { contentState: { name: "has spaces", props: "{}" } }),
+      activity(1, { contentState: { name: "AgentsActivity", props: { v: 1 } as never } }),
+      activity(1, { contentState: null as never }),
+      activity(1, { timestamp: 1.5 }),
+      activity(1, { staleDate: -1 }),
+      activity(1, { dismissalDate: "soon" as never }),
+      activity(1, { priority: 7 as never }),
+      activity(1, { alert: { title: "x".repeat(PUSH_RELAY_LIMITS.title + 1), body: "" } }),
+      activity(1, { alert: { title: "Iris" } as never }),
+      activity(1, { attributesType: "Live Activity" }),
+      activity(1, { attributes: [1] as never }),
+      activity(1, { attributes: { blob: "x".repeat(PUSH_RELAY_LIMITS.attributesBytes) } }),
+      activity(1, { inputPushToken: 1 as never }),
+      activity(1, { apns: { topic: "not a bundle id" } }),
+      activity(1, { contentState: { name: "AgentsActivity", props: "x".repeat(PUSH_RELAY_LIMITS.activityBytes) } }),
+      "text",
+      null,
+    ];
+    for (const m of bad) {
+      await expect(relayLiveActivities(deps, instance, [activity(0), m])).rejects.toBeInstanceOf(ValidationError);
+    }
+    await expect(relayLiveActivities(deps, instance, [])).rejects.toBeInstanceOf(ValidationError);
+    expect(sender.liveActivities).toHaveLength(0);
+  });
+
+  test("one activity over its hourly share gets rate_limited; a relay with no APNs key answers skipped", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const rateLimiter = createMemoryRateLimiter();
+    for (let i = 0; i < PUSH_RELAY_LIMITS.perActivityToken.limit; i++) {
+      await rateLimiter.consume(`push-relay:la:${activityToken(7)}`, PUSH_RELAY_LIMITS.perActivityToken);
+    }
+    const results = await relayLiveActivities({ db, sender, rateLimiter }, instance, [activity(6), activity(7)]);
+    expect(results.map((r) => [r.token, r.ok, r.error ?? null])).toEqual([
+      [activityToken(6), true, null],
+      [activityToken(7), false, "rate_limited"],
+    ]);
+
+    const noKey = createPhonePushSender({ android: createFakePushSender(), ios: null });
+    const skipped = await relayLiveActivities({ db, sender: noKey, rateLimiter: createMemoryRateLimiter() }, instance, [
+      activity(8),
+    ]);
+    expect(skipped[0]).toMatchObject({ token: activityToken(8), ok: false, unregistered: false, skipped: true });
+  });
+});
+
+describe("relay broadcast channels, Live Activities (ADR 0210 addendum of 2026-12-01)", () => {
+  const APP = { apns: { topic: "chat.agentes.app", sandbox: true } };
+
+  test("opened at Apple for one installation, which alone may broadcast to, start on and close it", async () => {
+    const { instance } = await registered();
+    const { instance: other } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const now = new Date("2026-12-01T12:00:00Z");
+
+    const opened = await relayOpenLiveActivityChannel(deps, instance, APP, now);
+    expect(opened).toEqual({ ok: true, channel: btoa("channel-1") });
+    const channel = btoa("channel-1");
+    expect(await db.select().from(liveActivityChannels)).toMatchObject([
+      {
+        id: channel,
+        appId: "chat.agentes.app",
+        apnsSandbox: true,
+        relayInstanceId: instance.id,
+        closeAt: new Date(now.getTime() + 12 * 3600_000),
+      },
+    ]);
+
+    // Its own: a start listening on it and broadcasts go to Apple; another's channel is answered gone, never sent.
+    const start = activity(1, {
+      event: "start",
+      alert: { title: "Iris", body: "Programando" },
+      attributesType: "LiveActivityAttributes",
+      attributes: { url: "agenteschat://island?org=o&channel=c" },
+      inputPushChannel: channel,
+      priority: 10,
+    });
+    const broadcast = activity(0, { to: channel, channel: true });
+    expect(await relayLiveActivities(deps, instance, [start, broadcast])).toEqual([
+      { token: activityToken(1), ok: true, unregistered: false },
+      { token: channel, ok: true, unregistered: false },
+    ]);
+    expect(sender.liveActivities).toEqual([start, broadcast]);
+    expect(await relayLiveActivities(deps, other, [broadcast, start])).toEqual([
+      { token: channel, ok: false, unregistered: true, error: "not a channel of this installation" },
+      {
+        token: activityToken(1),
+        ok: false,
+        unregistered: false,
+        retryable: false,
+        error: "not a channel of this installation",
+      },
+    ]);
+    expect(sender.liveActivities).toHaveLength(2);
+
+    // Closing: another installation's attempt is answered gone and leaves it open; its own closes it at Apple.
+    expect(await relayCloseLiveActivityChannel(deps, other, { channel }, now)).toMatchObject({ unregistered: true });
+    expect(sender.closed).toEqual([]);
+    expect(await relayCloseLiveActivityChannel(deps, instance, { channel, ...APP }, now)).toEqual({
+      token: channel,
+      ok: true,
+      unregistered: false,
+    });
+    expect(sender.closed).toEqual([channel]);
+    expect(await db.select().from(liveActivityChannels)).toEqual([]);
+    expect(await relayLiveActivities(deps, instance, [broadcast])).toMatchObject([{ unregistered: true }]);
+  });
+
+  test("malformed ones refuse the request; a broadcast never starts; a start listens on a channel or a token", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const channel = btoa("channel-1");
+    const bad: unknown[] = [
+      activity(1, { to: channel }),
+      activity(1, { to: "not a channel!", channel: true }),
+      activity(1, { to: channel, channel: true, event: "start" }),
+      activity(1, { channel: "yes" as never }),
+      activity(1, { inputPushChannel: channel }),
+      activity(1, { event: "start", inputPushChannel: "not base64!" }),
+      activity(1, { event: "start", inputPushChannel: channel, inputPushToken: true }),
+    ];
+    for (const m of bad) {
+      await expect(relayLiveActivities(deps, instance, [m])).rejects.toBeInstanceOf(ValidationError);
+    }
+    const otherApp = relayOpenLiveActivityChannel(deps, instance, { apns: { topic: "not a bundle id" } });
+    await expect(otherApp).rejects.toBeInstanceOf(ValidationError);
+    const notAChannel = relayCloseLiveActivityChannel(deps, instance, { channel: "x" });
+    await expect(notAChannel).rejects.toBeInstanceOf(ValidationError);
+    expect(sender.liveActivities).toEqual([]);
+  });
+
+  test("within the installation's hourly opens and channels open at once; Apple's refusal comes back as is", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const rateLimiter = createMemoryRateLimiter();
+    const deps = { db, sender, rateLimiter };
+    const now = new Date();
+    await db.insert(liveActivityChannels).values(
+      Array.from({ length: PUSH_RELAY_LIMITS.openChannels }, (_, i) => ({
+        id: btoa(`held-${i}-channel`),
+        relayInstanceId: instance.id,
+        closeAt: new Date(now.getTime() + 3600_000),
+      })),
+    );
+    const full = relayOpenLiveActivityChannel(deps, instance, APP);
+    await expect(full).rejects.toBeInstanceOf(RelayRateLimitError);
+    await db.delete(liveActivityChannels);
+
+    sender.refuseChannels = { retryable: false, error: "APNs answered 403 to a new channel" };
+    expect(await relayOpenLiveActivityChannel(deps, instance, APP)).toEqual({
+      ok: false,
+      retryable: false,
+      error: "APNs answered 403 to a new channel",
+    });
+    expect(await db.select().from(liveActivityChannels)).toEqual([]);
+
+    for (let i = 2; i < PUSH_RELAY_LIMITS.channelOpens.limit; i++) {
+      await rateLimiter.consume(`push-relay:ch:${instance.id}`, PUSH_RELAY_LIMITS.channelOpens);
+    }
+    const tooMany = relayOpenLiveActivityChannel(deps, instance, APP);
+    await expect(tooMany).rejects.toBeInstanceOf(RelayRateLimitError);
   });
 });
 

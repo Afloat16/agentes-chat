@@ -1,26 +1,33 @@
 import type { AuthConfig, OrgSummary } from "@agenteschat/client";
 import { selfHosted, showsAbout } from "@agenteschat/client/lib/about";
 import { can } from "@agenteschat/client/lib/permissions";
-import { personalSettingsShort } from "@agenteschat/client/lib/personal-view";
-import { settingsEntry, teamSettings } from "@agenteschat/client/lib/settings-nav";
+import { personalSettingsShort, settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
+import { settingsEntry, settingsNav, teamSettings } from "@agenteschat/client/lib/settings-nav";
+import { isSurfaceLinkResult, type SurfaceLinkResult } from "@agenteschat/client/lib/surface-links";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { IconName } from "@agenteschat/ui";
+import type { TFunction } from "i18next";
 
 // Apart from the settings page so the shell (⌘K, the sidebar) and the settings routes' guards can read
 // the sections without loading the page itself.
 
 export type SettingsSection =
   | "account"
+  | "appearance"
   | "notifications"
+  | "links"
+  | "download"
   | "approvals"
   | "apps"
   | "general"
   | "members"
+  | "invites"
   | "roles"
   | "vault"
   | "audit"
   | "access"
   | "connectors"
+  | "integrations"
   | "skills"
   | "storage"
   | "devices"
@@ -33,7 +40,8 @@ export type SettingsSection =
 
 /**
  * Every settings section with who can open it on this server, in the order the list and each entry's tabs show them:
- * an entry, then the sections its page holds (`SETTINGS_PARTS`), then what goes under Advanced.
+ * an entry, then the sections its page holds (`SETTINGS_PARTS`), then what goes under Advanced (in this order, so a
+ * section no entry holds that sits among an entry's leads Advanced, as Approvals does).
  */
 export const SETTINGS_SECTIONS: {
   id: SettingsSection;
@@ -42,9 +50,18 @@ export const SETTINGS_SECTIONS: {
 }[] = [
   // Mine, not the workspace's: my profile here and what this device keeps (the nav shows my face for it).
   { id: "account", icon: "person", allowed: () => true },
+  // Mine too: how the app and conversations look to me, every choice of it in one place (ADR 0159 addendum of
+  // 2026-12-13), as the phone's Você › Aparência.
+  { id: "appearance", icon: "eye", allowed: () => true },
   // What reaches my devices as a notification here (ADR 0071 §8).
   { id: "notifications", icon: "bell", allowed: () => true },
-  // Who approves for me, and whom I approve for (ADR 0139).
+  // The outside apps linked to my account (ADR 0187, ADR 0322), where the server bridges any. The page also hides it
+  // from an account that may link none of them (`linksShown`).
+  { id: "links", icon: "link", allowed: (_o, server) => server?.surface === true },
+  // The desktop app for this computer and the phone apps, for everyone: a tab of Your account.
+  { id: "download", icon: "download", allowed: () => true },
+  // Who approves for me, and whom I approve for (ADR 0139): set once and rarely, so no tab of Your account. Its place
+  // here, ahead of every other section Advanced lists, makes it Advanced's first line.
   { id: "approvals", icon: "approve", allowed: () => true },
   // AI apps (ADR 0119): each person connects their own, in this workspace.
   { id: "apps", icon: "link", allowed: () => true },
@@ -57,15 +74,21 @@ export const SETTINGS_SECTIONS: {
   // own speech engine, so the section has nothing to offer there (product decision).
   { id: "voice", icon: "mic", allowed: (o, server) => selfHosted(server) && can(o, "configure") },
   { id: "members", icon: "members", allowed: () => true },
-  { id: "roles", icon: "audiencePeople", allowed: (o) => can(o, "manage_roles") },
+  // Convites (ADR 0184): People's second tab, for who may invite: the requests waiting, the links and the e-mails.
+  { id: "invites", icon: "mail", allowed: (o) => can(o, "invite_people") },
+  // Cargos (ADR 0085): an entry of its own, for who manages them.
+  { id: "roles", icon: "shield", allowed: (o) => can(o, "manage_roles") },
   // "IA e uso", for everyone (ADR 0063): the workspace's AI accounts with their meters, what each person does with
   // their own, and the agents whose details they see, in tokens and percentages. The workspace's API keys only for who
   // manages them, money and the workspace's report only for who has `view_usage`.
   { id: "usage", icon: "wallet", allowed: () => true },
   // Only where a billing service runs (ADR 0079), for who may open it.
   { id: "billing", icon: "coin", allowed: (o, server) => !!server?.billingUrl && can(o, "manage_billing") },
-  { id: "connectors", icon: "plug", allowed: () => true },
-  { id: "skills", icon: "bulb", allowed: (o) => can(o, "manage_agents") },
+  // Apps, what is connected: the app store's icon, as the sidebar draws the store, one icon for apps (ADR 0016 addendum
+  // of 2026-12-13).
+  { id: "connectors", icon: "apps", allowed: () => true },
+  // Integration apps (ADR 0251): a tab of Connectors, for who manages connectors.
+  { id: "integrations", icon: "bolt", allowed: (o) => can(o, "manage_connectors") },
   // Every member keeps their own logins, keys and contacts there; team items show to who they're shared with (ADR 0144).
   { id: "vault", icon: "lock", allowed: () => true },
   { id: "access", icon: "agent", allowed: (o) => can(o, "manage_agents") },
@@ -114,13 +137,52 @@ export function settingsNavEntry(
   return isSettingsSection(entry) ? entry : current;
 }
 
+/** One line of the settings list: its section, words, icon and address. */
+export interface SettingsNavItem {
+  id: SettingsSection;
+  label: string;
+  icon: IconName;
+  path: string;
+}
+
+/**
+ * The settings list as the page shows it, and as the desktop app's layer shows it above This {{device}} (ADR 0265 §2):
+ * the short list, then Advanced, each line with its words (a team's Workspace, People and Connectors hold more than the
+ * section they open on), icon and address. Pure: the same model in both places.
+ */
+export function settingsNavModel(
+  t: TFunction,
+  org: OrgSummary,
+  server: AuthConfig | undefined,
+  others?: number,
+): { main: SettingsNavItem[]; advanced: SettingsNavItem[] } {
+  const visible = SETTINGS_SECTIONS.filter((s) => s.allowed(org, server));
+  const nav = settingsNav(visible, settingsShort(org, server, others));
+  const personal = isPersonal(org);
+  const label = (id: SettingsSection) =>
+    !personal && id === "general"
+      ? t("settings.group.org")
+      : !personal && id === "members"
+        ? t("settings.section.membersPersonal")
+        : !personal && id === "connectors"
+          ? t("access.kind.connectors")
+          : t(settingsSectionNameKey(org, id));
+  const item = (s: (typeof SETTINGS_SECTIONS)[number]): SettingsNavItem => ({
+    id: s.id,
+    label: label(s.id),
+    icon: s.icon,
+    path: `/org/${org.id}/settings/${s.id}`,
+  });
+  return { main: nav.main.map(item), advanced: nav.advanced.map(item) };
+}
+
 /**
  * `?connected=github` (back from OAuth), `?review=1` (a custom MCP server to
  * classify), `?mail=connected|failed&account={id}` (back from Gmail/Outlook),
  * `?request={id}&do=approve|deny` (a request to join, from the admins' email),
- * `?delete=1` (Geral's dialog that deletes the workspace), `?install={link}` (Skills, back from connecting GitHub
+ * `?delete=1` (the dialog that deletes the workspace, from Geral or Sua conta), `?create=1` (Cargos' Criar cargo, from ⌘K), `?install={link}` (Skills, back from connecting GitHub
  * in Instalar skill: the link to read again, with `agent` when an agent's card opened it) and `?agent={id}`
- * (Auditoria filtered to that agent).
+ * (Auditoria filtered to that agent, Agentes e acesso with it open).
  */
 export const settingsSearch = (
   search: Record<string, unknown>,
@@ -138,6 +200,21 @@ export const settingsSearch = (
   agent?: string;
   /** Uso › Pessoas: the person whose month opens (ADR 0141). */
   person?: string;
+  /** IA e uso, on Contas de IA: a link about the accounts themselves (Uso opens first, ADR 0296). */
+  tab?: "accounts";
+  /** Cargos, with Criar cargo open (⌘K). */
+  create?: 1;
+  /**
+   * Contas vinculadas, with the outside chat app's link dialog open (ADR 0187); `asked` from the request's email. The
+   * same on Notificações, its old place, goes there.
+   */
+  link?: 1 | "asked";
+  /** Contas vinculadas, with that surface's link dialog open (its id): where its sign-in page sends the person back. */
+  surface?: string;
+  /** With `surface`: how that sign-in ended (ADR 0322 §6). */
+  result?: SurfaceLinkResult;
+  /** Conectores: the service whose page is open (a store entry's key, or a connection's). */
+  service?: string;
 } => ({
   connected: typeof search.connected === "string" ? search.connected : undefined,
   outcome: typeof search.outcome === "string" ? search.outcome : undefined,
@@ -151,4 +228,10 @@ export const settingsSearch = (
   skill: typeof search.skill === "string" ? search.skill : undefined,
   agent: typeof search.agent === "string" ? search.agent : undefined,
   person: typeof search.person === "string" ? search.person : undefined,
+  tab: search.tab === "accounts" ? "accounts" : undefined,
+  create: search.create === undefined ? undefined : 1,
+  link: search.link === "asked" ? "asked" : search.link === undefined ? undefined : 1,
+  surface: typeof search.surface === "string" && search.surface ? search.surface : undefined,
+  result: isSurfaceLinkResult(search.result) ? search.result : undefined,
+  service: typeof search.service === "string" ? search.service : undefined,
 });

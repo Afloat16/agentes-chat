@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  APP_FIRST_AGENT_TOOL_NAMES,
   APP_MANAGE_TOOL_NAMES,
   APP_TOOL_NAMES,
+  APP_WIKI_TOOL_NAMES,
   appAccessOf,
   appScopesFor,
+  areaToolNames,
   isPromotable,
   MACHINE_CONTROL_TOPIC,
   parseScopes,
@@ -63,7 +66,15 @@ describe("scopes", () => {
   test("the manage tools only for a connection given manage", async () => {
     const { b, orgId } = await setup();
     const write = await connectApp(t, b, orgId, { name: "Writer", scope: "read write manage", access: "write" });
-    expect(await toolNames(write.access)).toEqual([...APP_TOOL_NAMES]);
+    // The wiki's reads come with read access; its writes are managing. Proposing first agents comes with any access.
+    const reads = [
+      "list_skills",
+      "list_wiki_pages",
+      "read_wiki_page",
+      ...areaToolNames(["read", "write"]),
+      "propose_first_agents",
+    ];
+    expect(await toolNames(write.access)).toEqual([...APP_TOOL_NAMES, ...reads]);
     const refused = (await (
       await mcp(t, write.access, {
         jsonrpc: "2.0",
@@ -74,9 +85,15 @@ describe("scopes", () => {
     ).json()) as { error?: { message: string } };
     expect(refused.error?.message).toBe("Tool create_agent not found");
     const asked = await connectApp(t, b, orgId, { name: "Asker", access: "manage" });
-    expect(await toolNames(asked.access)).toEqual([...APP_TOOL_NAMES]);
+    expect(await toolNames(asked.access)).toEqual([...APP_TOOL_NAMES, ...reads]);
     const manage = await connectApp(t, b, orgId, MANAGE);
-    expect(await toolNames(manage.access)).toEqual([...APP_TOOL_NAMES, ...APP_MANAGE_TOOL_NAMES]);
+    expect(await toolNames(manage.access)).toEqual([
+      ...APP_TOOL_NAMES,
+      ...APP_MANAGE_TOOL_NAMES,
+      ...APP_WIKI_TOOL_NAMES,
+      ...areaToolNames(["read", "write", "manage"]),
+      ...APP_FIRST_AGENT_TOOL_NAMES,
+    ]);
     const [grant] = await t.db.select().from(schema.appGrants).where(eq(schema.appGrants.displayName, "Claude"));
     expect(grant?.scopes).toEqual(["read", "write", "manage"]);
   });
@@ -164,6 +181,31 @@ describe("create_agent", () => {
     expect(notice?.source).toEqual({ agentId: made.id });
   });
 
+  test("every setting update_agent takes, in the one call: who talks to it from its first moment", async () => {
+    const { b, orgId, ownerId } = await setup();
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const memberId = ((await (await member("/api/app/me")).json()) as { user: { id: string } }).user.id;
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const made = data(
+      await callTool(t, app.access, "create_agent", {
+        name: "Confidant",
+        audience_user_ids: [ownerId, memberId],
+        avatar_color: "teal",
+        avatar_eyes: "round",
+        learns_skills: false,
+        media_replies: false,
+      }),
+    );
+    const [agent] = await t.db
+      .select()
+      .from(schema.agents)
+      .where(eq(schema.agents.id, String(made.id)));
+    // The people named alone mean "only these people", set in its insert: never everyone first.
+    expect(agent).toMatchObject({ audienceMode: "people", learnsSkills: false, mediaReplies: false });
+    expect(agent?.audienceUserIds.sort()).toEqual([ownerId, memberId].sort());
+    expect(agent?.appearance).toMatchObject({ color: "teal", eyes: "round" });
+  });
+
   test("a taken handle gets the next free one", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);
@@ -171,10 +213,20 @@ describe("create_agent", () => {
     expect(made.handle).toBe("dev-2");
   });
 
-  test("a member without create_agents can't create one", async () => {
+  test("a member creates their own agent, until an admin takes Criar agentes off Todos", async () => {
     const { b, orgId } = await setup();
     const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const memberId = ((await (await member("/api/app/me")).json()) as { user: { id: string } }).user.id;
     const app = await connectApp(t, member, orgId, MANAGE);
+    expect(data(await callTool(t, app.access, "create_agent", { name: "Scout" }))).toMatchObject({ handle: "scout" });
+    const [scout] = await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Scout"));
+    expect(scout?.ownerUserId).toBe(memberId);
+
+    const off = await b(`/api/app/organizations/${orgId}/permissions/create_agents`, {
+      method: "PUT",
+      json: { everyone: 0, roles: [] },
+    });
+    expect(off.status).toBe(200);
     const res = await callTool(t, app.access, "create_agent", { name: "Sneaky" });
     expect(res.isError).toBe(true);
     const rows = await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Sneaky"));
@@ -312,6 +364,35 @@ describe("skills", () => {
     expect(bad.isError).toBe(true);
   });
 
+  // PGlite has one connection: a skill lookup on the shared handle inside the write transaction hung the database.
+  test("update_agent and create_agent turn skills on without hanging a one-connection database", async () => {
+    const { b, orgId, agentId } = await setup();
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const skill = data(
+      await callTool(t, app.access, "create_skill", {
+        markdown: "---\nname: release-notes\ndescription: Writes release notes\n---\nSteps.",
+      }),
+    );
+    const updated = data(
+      await callTool(t, app.access, "update_agent", { agent: "@dev", skills_on: ["release-notes"] }),
+    );
+    expect(updated.changed).toContain("skills");
+    const made = data(
+      await callTool(t, app.access, "create_agent", { name: "Notetaker", skills_on: ["release-notes"] }),
+    );
+    const on = await t.db
+      .select()
+      .from(schema.agentSkills)
+      .where(and(eq(schema.agentSkills.skillId, String(skill.id)), eq(schema.agentSkills.enabled, true)));
+    expect(on.map((r) => r.agentId).sort()).toEqual([agentId, String(made.id)].sort());
+    const unknown = await callTool(t, app.access, "update_agent", { agent: "@dev", skills_on: ["nope"] });
+    expect(unknown.isError).toBe(true);
+    const refused = await callTool(t, app.access, "create_agent", { name: "Ghostwriter", skills_on: ["nope"] });
+    expect(refused.isError).toBe(true);
+    const ghosts = await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Ghostwriter"));
+    expect(ghosts).toHaveLength(0);
+  }, 10_000);
+
   test("a member without manage_agents can't install one", async () => {
     const { b, orgId } = await setup();
     const member = await joinByInvitation(t, b, orgId, "member@example.com");
@@ -407,7 +488,9 @@ describe("rate limit", () => {
       key.startsWith("mcp:manage:") ? { allowed: false, remaining: 0, resetAt: new Date() } : real(key, rule);
     const res = await callTool(t, app.access, "create_agent", { name: "Overflow" });
     expect(res.isError).toBe(true);
-    expect((res.content as { text: string }[])[0]?.text).toContain("Too many items created from apps.");
+    expect((res.content as { text: string }[])[0]?.text).toContain(
+      "Too many items created from apps: at most 30 in 1 min.",
+    );
     expect(await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Overflow"))).toHaveLength(0);
   });
 });
@@ -470,9 +553,10 @@ describe("add_memory and create_channel", () => {
       .where(eq(schema.contextItems.id, made.id as string));
     expect(row?.evidence.map((e) => e.type)).toEqual(["app", "human"]);
     expect(row?.agentId).toBe(agentId);
-    expect(isPromotable({ ...(row as NonNullable<typeof row>), recurrence: 5, confidence: 1, relevance: 1 })).toBe(
-      true,
-    );
+    const strong = { ...(row as NonNullable<typeof row>), recurrence: 5, confidence: 1, relevance: 1 };
+    // Confirmed, it may be proposed as a rule; as an agent's fact it stays memory.
+    expect(isPromotable({ ...strong, kind: "preference" })).toBe(true);
+    expect(isPromotable(strong)).toBe(false);
   });
 
   test("a member can't write the memory of an agent they don't own", async () => {

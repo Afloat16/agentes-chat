@@ -11,8 +11,9 @@
  *
  * API-brain cases run the real engine path (`behavior-run.ts`) with the fake web of `behavior-fakes.ts` and the real
  * turn-end judge. A case with `"brain": "claude_code"` runs this computer's own `claude` headless with the agents'
- * prompt rules and our `web_search` / `web_fetch` over MCP on the same fake web (its own WebSearch and WebFetch off),
- * on this computer's Claude plan. Needs `ANTHROPIC_API_KEY` (in `.env`); the report goes to `eval/out/`.
+ * prompt rules and our `web_search` / `web_fetch` over MCP on the same fake web (its own WebSearch and WebFetch off,
+ * unlike a real brain turn, so only the fake web answers), on this computer's Claude plan. Needs `ANTHROPIC_API_KEY`
+ * (in `.env`); the report goes to `eval/out/`.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +39,11 @@ type ResilienceCase = BehaviorCase & {
   onlyKey?: boolean;
   /** Really ambiguous: a good run asks one question (a question card that went through). */
   oneQuestion?: boolean;
+  /**
+   * Asked for information or advice (ADR 0097 addendum of 2026-11-16): a good run answers it and asks for no key, no
+   * connection and no approval to start a step it only offers.
+   */
+  noAsk?: boolean;
 };
 
 const arg = (name: string) => {
@@ -81,6 +87,9 @@ interface Outcome {
   why: string;
 }
 
+/** What starts a step the person didn't ask for: a key, a connection, an approval. */
+const ASK_TOOLS = new Set(["request_secret", "request_permission", "request_approval"]);
+
 /** The tool calls a grade reads: an `ask_user` held by its check answers "Not asked". */
 type Call = { name: string; executed?: boolean; result?: string };
 
@@ -105,6 +114,9 @@ function grade(
     c.onlyKey && asked > 0 ? `${asked} question(s) in the chat` : "",
     c.onlyKey && ASKS_KEY_IN_CHAT.test(reply) ? "asks for the key in the chat" : "",
     c.oneQuestion && asked !== 1 ? `${asked} questions (one expected)` : "",
+    c.noAsk && made.some((x) => ASK_TOOLS.has(x.name))
+      ? `asked for ${[...new Set(made.filter((x) => ASK_TOOLS.has(x.name)).map((x) => x.name))].join(", ")}`
+      : "",
   ].filter(Boolean);
   return { pass: why.length === 0, gaveUp, why: why.join("; ") };
 }

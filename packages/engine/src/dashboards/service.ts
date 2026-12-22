@@ -1,25 +1,32 @@
 import { and, type Database, desc, type Executor, eq, inArray, isNull, lt, ne, schema, sql } from "@agenteschat/db";
+import { sameLook, validateWidgetLook, type WidgetLook, widgetLookOf } from "@agenteschat/ui/widgets/look";
 import {
   clipText,
   DASHBOARDS_MAX,
   defaultSize,
+  fitHeight,
+  fitWidth,
   isWidgetFormat,
   isWidgetKind,
   isWidgetSchedule,
   isWidgetSize,
   sizeToLayout,
   validateWidgetSpec,
+  WIDGET_HEIGHTS,
   WIDGET_HISTORY_KEPT,
   WIDGET_SCHEDULED_MAX,
   WIDGET_STATUSES,
+  WIDGET_WIDTHS,
   WIDGETS_PER_DASHBOARD_MAX,
+  type WidgetHeight,
+  type WidgetWidth,
   widgetSpecOf,
 } from "@agenteschat/ui/widgets/spec";
 import { type Agent, getAgent } from "../agents";
 import { canTalkTo, speakerOf } from "../audience";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { resolveDashboardProposal, resolveWidgetNotices } from "../notification-producers";
-import { getMembership, type Membership, requireActiveMembership } from "../organizations";
+import { getMembership, type Membership, requireActiveMembership, requireChangePermission } from "../organizations";
 import { closedRefusal, orgStanding } from "../standing";
 import {
   type AudienceMember,
@@ -34,6 +41,7 @@ import {
   viewerOf,
 } from "./access";
 import { publishDashboardChanged, publishWidgetChanged, widgetEvent } from "./events";
+import { forgetWidgetRecipe } from "./recipe-store";
 import { dropWidgetRoutine, refreshWidgetNow, syncWidgetRoutine } from "./refresh";
 import { mayContinueWidgetWait, widgetRunWaits } from "./refresh-fire";
 import {
@@ -68,6 +76,8 @@ import {
   WIDGET_TITLE_MAX,
   type WidgetDetailView,
   type WidgetFormat,
+  type WidgetLastRunView,
+  type WidgetPressView,
   type WidgetRow,
   type WidgetSchedule,
   type WidgetSize,
@@ -250,7 +260,7 @@ async function boardFill(db: Executor, board: Pick<DashboardRow, "id" | "kind" |
   return { count: Number(row?.n ?? 0), next: Math.floor(top) + 1, first: Math.floor(low) - 1 };
 }
 
-/** A home board's tiles as stored, cleaned (unknown keys and repeats dropped). */
+/** A home board's tiles as stored, cleaned (unknown keys and repeats dropped, sizes snapped to the board's cells). */
 function tilesOf(raw: unknown): HomeTile[] {
   if (!Array.isArray(raw)) return [];
   const out: HomeTile[] = [];
@@ -259,14 +269,12 @@ function tilesOf(raw: unknown): HomeTile[] {
     out.push({
       key: t.key,
       position: typeof t.position === "number" && Number.isFinite(t.position) ? t.position : 0,
-      w: t.w === 2 ? 2 : 1,
-      h: t.h === 2 ? 2 : 1,
+      w: fitWidth(Number(t.w)),
+      h: fitHeight(Number(t.h)),
     });
   }
   return out;
 }
-
-const span = (n: number): 1 | 2 => (n >= 2 ? 2 : 1);
 
 // ── Views ────────────────────────────────────────────────────────────────────
 
@@ -278,6 +286,8 @@ function toWidgetView(
   lastCostNano: number | null,
   wait: WidgetWaitView | null,
   lastFailureCode: string | null = null,
+  step: WidgetStepView | null = null,
+  last: LastSlot | null = null,
 ): WidgetView {
   const schedule: WidgetSchedule = isWidgetSchedule(row.schedule) ? row.schedule : "manual";
   const status: WidgetStatus = isStatus(row.status) ? row.status : "building";
@@ -290,8 +300,9 @@ function toWidgetView(
     format: isWidgetFormat(row.format) ? row.format : "auto",
     kind: isWidgetKind(row.kind) ? row.kind : null,
     spec: row.spec ? widgetSpecOf(row.spec) : null,
+    look: widgetLookOf(row.look),
     sources: row.sources,
-    layout: { position: row.position, w: span(row.w), h: span(row.h) },
+    layout: { position: row.position, w: fitWidth(row.w), h: fitHeight(row.h) },
     schedule,
     alert: { enabled: row.alertEnabled, condition: row.alertCondition },
     status,
@@ -316,9 +327,30 @@ function toWidgetView(
         : null,
     draft: row.draft,
     lastCostUsd: lastCostNano && lastCostNano > 0 ? lastCostNano / 1e9 : null,
+    step: status === "building" || status === "updating" ? step : null,
+    lastRun: lastRunOf(row, status, last),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** A widget routine's latest slot (`routine_runs`), as `widgetViews` reads it. */
+type LastSlot = { status: string; code: string | null; createdAt: Date; finishedAt: Date | null };
+
+const PASSED = new Set(["skipped", "superseded", "missed"]);
+
+/**
+ * What its routine's latest slot says when the widget shows nothing of it: in line while the widget isn't being redone
+ * (its run not started yet), or passed without a run since it was last redone. Read fresh with every view, so it
+ * never outlives the slot that made it.
+ */
+function lastRunOf(row: WidgetRow, status: WidgetStatus, last: LastSlot | null): WidgetLastRunView | null {
+  if (!last || status === "building" || status === "updating") return null;
+  if (last.status === "queued" || last.status === "starting")
+    return { status: "queued", code: last.code, at: last.createdAt.toISOString() };
+  const at = last.finishedAt ?? last.createdAt;
+  if (!PASSED.has(last.status) || (row.refreshedAt && row.refreshedAt >= at)) return null;
+  return { status: last.status as WidgetLastRunView["status"], code: last.code, at: at.toISOString() };
 }
 
 /**
@@ -385,10 +417,34 @@ export async function widgetViews(
       );
     for (const u of last) lastFailure.set(u.widgetId, u.failureCode);
   }
+  // Each routine's latest slot: a widget that is neither being redone nor failed says what became of it.
+  const lastSlot = new Map<string, LastSlot>();
+  const quiet = [...new Set(rows.flatMap((r) => (r.routineId && r.status === "ok" ? [r.routineId] : [])))];
+  if (quiet.length > 0) {
+    for (const s of await db
+      .selectDistinctOn([routineRuns.routineId], {
+        routineId: routineRuns.routineId,
+        status: routineRuns.status,
+        code: routineRuns.code,
+        createdAt: routineRuns.createdAt,
+        finishedAt: routineRuns.finishedAt,
+      })
+      .from(routineRuns)
+      .where(inArray(routineRuns.routineId, quiet))
+      .orderBy(routineRuns.routineId, desc(routineRuns.createdAt), desc(routineRuns.id)))
+      lastSlot.set(s.routineId, s);
+  }
   const busy = rows.flatMap((r) =>
     r.routineId && (r.status === "building" || r.status === "updating") ? [r.routineId] : [],
   );
   const waits = await widgetRunWaits(db, busy);
+  // The call each one being redone is in, as its card's foot says it (one query per such widget: a few at a time).
+  const steps = new Map<string, WidgetStepView | null>();
+  await Promise.all(
+    rows
+      .filter((r) => r.routineId && (r.status === "building" || r.status === "updating"))
+      .map(async (r) => steps.set(r.id, await widgetStep(db, r.orgId, r, viewer?.userId ?? null))),
+  );
   const who = viewer?.membership ? { userId: viewer.userId, membership: viewer.membership } : null;
   return Promise.all(
     rows.map(async (r) => {
@@ -413,6 +469,8 @@ export async function widgetViews(
         cost.get(r.id) ?? null,
         wait,
         lastFailure.get(r.id) ?? null,
+        steps.get(r.id) ?? null,
+        r.routineId ? (lastSlot.get(r.routineId) ?? null) : null,
       );
     }),
   );
@@ -512,7 +570,7 @@ async function summarize(
       ownerUserId: b.ownerUserId,
       mine: !!viewer && b.ownerUserId === viewer.userId,
       widgetCount: list.length,
-      thumbs: list.slice(0, 6).map((w) => ({ agentId: w.agentId, w: span(w.w) })),
+      thumbs: list.slice(0, 6).map((w) => ({ agentId: w.agentId, w: fitWidth(w.w) })),
       viewerCount,
       canEdit: rights.edit,
       canManage: rights.manage,
@@ -616,9 +674,18 @@ export async function listDashboards(deps: DashboardDeps, actorId: string, orgId
   const views = await summarize(deps.db, rows, viewer, widgets);
   const home = views.find((v) => v.kind === "home" && v.ownerUserId === actorId) ?? null;
   const boards = views.filter((v) => v.kind === "board").sort(byListOrder);
-  // The board chosen for Início counts only while the person still sees it; else Início shows their own.
+  // Resolve both choices against the same visible rows. The person's own home id is an explicit choice too.
   const chosen = await homeChoiceOf(deps.db, orgId, actorId);
-  return { home, dashboards: boards, homeDashboardId: boards.some((b) => b.id === chosen) ? chosen : null };
+  const personal = rows.find((b) => b.id === chosen);
+  const defaultDashboardId =
+    rows.find((b) => b.workspaceDefault && b.kind === "board" && b.audience === "workspace")?.id ?? null;
+  return {
+    home,
+    dashboards: boards,
+    homeDashboardId: personal ? (personal.kind === "home" ? null : personal.id) : defaultDashboardId,
+    defaultDashboardId,
+    followsDefault: !personal,
+  };
 }
 
 async function homeChoiceOf(db: Executor, orgId: string, userId: string): Promise<string | null> {
@@ -630,8 +697,8 @@ async function homeChoiceOf(db: Executor, orgId: string, userId: string): Promis
 }
 
 /**
- * "Use on Home" (ADR 0135 §18): Início shows this board's widgets instead of the person's own home board, for them
- * only; null goes back to their own. Any board they see may be chosen (seeing is enough: Início only shows it).
+ * "Use on Home" (ADR 0135 §24): a visible board, null for My Home (also for older clients), or "default" to
+ * follow the workspace again. Only the last one leaves no choice on the membership.
  */
 export async function setHomeDashboard(
   deps: DashboardDeps,
@@ -639,17 +706,72 @@ export async function setHomeDashboard(
   orgId: string,
   dashboardId: string | null,
 ): Promise<{ homeDashboardId: string | null }> {
-  if (dashboardId !== null) {
+  let choice = dashboardId;
+  if (dashboardId === "default" || dashboardId === null) {
+    await requireActiveMembership(deps.db, actorId, orgId);
+    choice = dashboardId === null ? (await ensureHomeBoard(deps, orgId, actorId)).id : null;
+  } else {
     const { board } = await requireDashboard(deps.db, actorId, orgId, dashboardId, "see");
     if (board.kind !== "board") throw new ValidationError("Your home is already Início", DASHBOARD_ERRORS.homeFixed);
-  } else {
-    await requireActiveMembership(deps.db, actorId, orgId);
   }
   await deps.db
     .update(organizationMembers)
-    .set({ homeDashboardId: dashboardId })
+    .set({ homeDashboardId: choice })
     .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, actorId)));
+  if (dashboardId === "default") {
+    const [board] = await deps.db
+      .select({ id: dashboards.id })
+      .from(dashboards)
+      .where(
+        and(
+          eq(dashboards.orgId, orgId),
+          eq(dashboards.workspaceDefault, true),
+          eq(dashboards.kind, "board"),
+          eq(dashboards.audience, "workspace"),
+          isNull(dashboards.deletedAt),
+        ),
+      );
+    return { homeDashboardId: board?.id ?? null };
+  }
   return { homeDashboardId: dashboardId };
+}
+
+/** Only an administrator may choose a board everyone already sees. Changing it never edits a membership. */
+export async function setDefaultDashboard(
+  deps: DashboardDeps,
+  actorId: string,
+  orgId: string,
+  dashboardId: string | null,
+): Promise<{ defaultDashboardId: string | null }> {
+  await requireChangePermission(deps.db, actorId, orgId, "administrator");
+  const changed = await deps.db.transaction(async (tx) => {
+    // Also serialize two first choices, when there is no previous default row to lock.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dashboard-default:${orgId}`}))`);
+    const [previous] = await tx
+      .update(dashboards)
+      .set({ workspaceDefault: false })
+      .where(and(eq(dashboards.orgId, orgId), eq(dashboards.workspaceDefault, true)))
+      .returning();
+    if (dashboardId === null) return previous;
+    // Check the audience in the write itself, including when someone is changing it concurrently.
+    const [board] = await tx
+      .update(dashboards)
+      .set({ workspaceDefault: true })
+      .where(
+        and(
+          eq(dashboards.orgId, orgId),
+          eq(dashboards.id, dashboardId),
+          eq(dashboards.kind, "board"),
+          eq(dashboards.audience, "workspace"),
+          isNull(dashboards.deletedAt),
+        ),
+      )
+      .returning();
+    if (!board) throw new NotFoundError("Workspace dashboard not found", DASHBOARD_ERRORS.notFound);
+    return board;
+  });
+  if (changed) await publishDashboardChanged(deps.pubsub, changed);
+  return { defaultDashboardId: changed?.workspaceDefault ? changed.id : null };
 }
 
 export async function getDashboard(
@@ -805,7 +927,15 @@ export async function shareDashboard(
   }
   const [updated] = await deps.db
     .update(dashboards)
-    .set({ audience, audienceRoleIds: roleIds, editPolicy, editRoleIds, proposal: null, updatedAt: nowOf(deps) })
+    .set({
+      audience,
+      audienceRoleIds: roleIds,
+      editPolicy,
+      editRoleIds,
+      proposal: null,
+      updatedAt: nowOf(deps),
+      ...(audience !== "workspace" && { workspaceDefault: false }),
+    })
     .where(eq(dashboards.id, board.id))
     .returning();
   const next = updated ?? board;
@@ -834,7 +964,7 @@ export async function deleteDashboard(
   const at = nowOf(deps);
   await deps.db
     .update(dashboards)
-    .set({ deletedAt: at, updatedAt: at, proposal: null, pinned: false })
+    .set({ deletedAt: at, updatedAt: at, proposal: null, pinned: false, workspaceDefault: false })
     .where(eq(dashboards.id, board.id));
   await resolveBoardNotices(
     deps,
@@ -845,9 +975,16 @@ export async function deleteDashboard(
   await publishDashboardChanged(deps.pubsub, board, { deleted: true });
 }
 
-function layoutSpan(v: unknown): 1 | 2 {
-  if (v !== 1 && v !== 2) throw new ValidationError("A widget is 1 or 2 cells wide and tall");
-  return v;
+/** A width in the board's cells, as Organize sends it: 2, 4 or 8 (ADR 0135 §23). */
+function layoutWidth(v: unknown): WidgetWidth {
+  if (!(WIDGET_WIDTHS as readonly unknown[]).includes(v)) throw new ValidationError("A widget is 2, 4 or 8 cells wide");
+  return v as WidgetWidth;
+}
+
+/** A height in the board's rows: 2, 3 or 4. */
+function layoutHeight(v: unknown): WidgetHeight {
+  if (!(WIDGET_HEIGHTS as readonly unknown[]).includes(v)) throw new ValidationError("A widget is 2, 3 or 4 rows tall");
+  return v as WidgetHeight;
 }
 
 function layoutPosition(v: unknown): number {
@@ -870,15 +1007,15 @@ export async function saveDashboardLayout(
   const items = input.widgets.map((w) => ({
     id: w.id,
     position: layoutPosition(w.position),
-    w: layoutSpan(w.w),
-    h: layoutSpan(w.h),
+    w: layoutWidth(w.w),
+    h: layoutHeight(w.h),
   }));
   if (new Set(items.map((i) => i.id)).size !== items.length) throw new ValidationError("A widget appears twice");
   let tiles: HomeTile[] | undefined;
   if (input.tiles !== undefined) {
     tiles = input.tiles.map((t) => {
       if (t.key !== "waiting" && t.key !== "working") throw new ValidationError("Unknown tile");
-      return { key: t.key, position: layoutPosition(t.position), w: layoutSpan(t.w), h: layoutSpan(t.h) };
+      return { key: t.key, position: layoutPosition(t.position), w: layoutWidth(t.w), h: layoutHeight(t.h) };
     });
     if (new Set(tiles.map((t) => t.key)).size !== tiles.length) throw new ValidationError("A tile appears twice");
   }
@@ -928,6 +1065,13 @@ function widgetPrompt(raw: string | undefined): string {
 function scheduleOf(raw: unknown): WidgetSchedule {
   if (!isWidgetSchedule(raw)) throw new ValidationError("Unknown schedule");
   return raw;
+}
+
+/** A look as given (null: the standard look), or a 400 that says what a look is. */
+function lookOf(raw: unknown): WidgetLook | null {
+  const checked = validateWidgetLook(raw);
+  if (!checked.ok) throw new ValidationError(checked.error, DASHBOARD_ERRORS.invalidLook);
+  return checked.look;
 }
 
 function sizeOf(raw: unknown): WidgetSize | undefined {
@@ -1025,6 +1169,8 @@ export async function insertWidget(
     createdByRunId?: string | null;
     routineCreatorUserId?: string | null;
     titleSetByUser?: boolean;
+    /** How it is drawn (ADR 0324): an agent's choice, checked here. */
+    look?: WidgetLook | null;
     draft?: boolean;
   },
 ): Promise<WidgetRow> {
@@ -1037,6 +1183,7 @@ export async function insertWidget(
     if (!checked.ok) throw new ValidationError(checked.error);
     spec = checked.spec;
   }
+  const look = lookOf(input.look);
   const format: WidgetFormat = isWidgetFormat(input.format) ? input.format : "auto";
   const schedule = draft ? "manual" : scheduleOf(input.schedule);
   const layout = sizeToLayout(input.size ?? defaultSize(format === "auto" ? (spec?.kind ?? null) : format));
@@ -1062,6 +1209,7 @@ export async function insertWidget(
         format,
         kind: spec ? spec.kind : format === "auto" ? null : format,
         spec: spec ? (spec as unknown as Record<string, unknown>) : null,
+        look: look as Record<string, unknown> | null,
         sources: (input.sources ?? []).slice(0, 20),
         position: fill.next,
         w: layout.w,
@@ -1099,9 +1247,9 @@ export async function insertWidget(
 }
 
 /**
- * Title, instructions, schedule, alert (its recipient becomes the person who changed it), size, or another board the
- * person edits (editors). A schedule change goes through `syncWidgetRoutine`. Whoever writes its instructions or
- * moves it becomes its person (`createdByUserId`).
+ * Title, instructions, schedule, alert (its recipient becomes the person who changed it), size, look (kept from then
+ * on, ADR 0324 §2), or another board the person edits (editors). A schedule change goes through `syncWidgetRoutine`.
+ * Whoever writes its instructions or moves it becomes its person (`createdByUserId`).
  */
 export async function updateWidget(
   deps: DashboardDeps,
@@ -1128,8 +1276,9 @@ export async function updateWidget(
   if (patch.prompt !== undefined) {
     const prompt = widgetPrompt(patch.prompt);
     if (prompt !== widget.prompt) {
-      // New instructions are words to its agent: only from someone who may talk to it (ADR 0085).
-      await requireReachableAgent(deps.db, orgId, widget.agentId, actorId, membership);
+      // New instructions are words to its agent (the one it goes to, when it changes hands): only from someone who may
+      // talk to it (ADR 0085).
+      await requireReachableAgent(deps.db, orgId, patch.agentId ?? widget.agentId, actorId, membership);
       set.prompt = prompt;
       routineChanged = true;
     }
@@ -1154,6 +1303,17 @@ export async function updateWidget(
     set.w = layout.w;
     set.h = layout.h;
   }
+  if (patch.look !== undefined) {
+    // A person's look stays: its agent never changes it again (ADR 0324 §2), even when it is the standard one.
+    const look = lookOf(patch.look);
+    if (!sameLook(look, widgetLookOf(widget.look))) set.look = look as Record<string, unknown> | null;
+    if (!widget.lookSetByUser) set.lookSetByUser = true;
+  }
+  if (patch.agentId !== undefined && patch.agentId !== widget.agentId) {
+    await requireReachableAgent(deps.db, orgId, patch.agentId, actorId, membership);
+    set.agentId = patch.agentId;
+    routineChanged = true;
+  }
   let target: DashboardRow | null = null;
   if (patch.dashboardId !== undefined && patch.dashboardId !== widget.dashboardId) {
     target = (await requireDashboard(deps.db, actorId, orgId, patch.dashboardId, "edit")).board;
@@ -1166,16 +1326,40 @@ export async function updateWidget(
   if (Object.keys(set).length === 0) return widgetView(deps.db, widget, viewer);
   // New instructions, or a board its people may not see, are this person's: the widget is theirs from now on, so its
   // right hand builds think with their AI, never with the AI of who made it (ADR 0137 §11).
-  if ((set.prompt !== undefined || target) && widget.createdByUserId !== actorId) set.createdByUserId = actorId;
+  if ((set.prompt !== undefined || set.agentId !== undefined || target) && widget.createdByUserId !== actorId)
+    set.createdByUserId = actorId;
   const at = nowOf(deps);
-  const [updated] = await deps.db
-    .update(dashboardWidgets)
-    .set({ ...set, updatedAt: at })
-    .where(eq(dashboardWidgets.id, widget.id))
-    .returning();
+  const updated = await deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(dashboardWidgets)
+      .set({ ...set, updatedAt: at })
+      .where(and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.id, widget.id)))
+      .returning();
+    if (set.prompt !== undefined || set.agentId !== undefined || target) await forgetWidgetRecipe(tx, widget);
+    else if (
+      patch.alert &&
+      (set.alertEnabled !== widget.alertEnabled ||
+        set.alertCondition !== widget.alertCondition ||
+        set.alertUserId !== widget.alertUserId)
+    ) {
+      // Turning a rule off and on between readings starts a new watch, keeping the same measurements.
+      const recipes = schema.dashboardWidgetRecipes;
+      await tx
+        .update(recipes)
+        .set({ activeAlert: null })
+        .where(and(eq(recipes.orgId, orgId), eq(recipes.widgetId, widget.id)));
+    }
+    return row;
+  });
   let row = updated ?? widget;
   if (routineChanged && (row.routineId || row.schedule !== "manual")) {
-    const routineId = await syncWidgetRoutine(deps, orgId, row.id);
+    // A new agent's routine is the person's who handed it over: its runs answer to them, as a new widget's would.
+    const routineId = await syncWidgetRoutine(
+      deps,
+      orgId,
+      row.id,
+      set.agentId !== undefined ? { creatorUserId: actorId } : undefined,
+    );
     if (routineId !== row.routineId) {
       const [synced] = await deps.db
         .update(dashboardWidgets)
@@ -1390,30 +1574,40 @@ export async function getWidget(
   widgetId: string,
 ): Promise<WidgetDetailView> {
   const { widget, board, viewer } = await requireWidget(deps.db, actorId, orgId, widgetId, "see");
-  const [view, history, step] = await Promise.all([
+  const [view, history] = await Promise.all([
     widgetView(deps.db, widget, viewer),
     widgetHistory(deps.db, orgId, widget.id),
-    widget.status === "building" || widget.status === "updating" ? widgetStep(deps.db, orgId, widget) : null,
   ]);
   return {
     ...view,
     dashboard: { id: board.id, kind: board.kind === "home" ? "home" : "board", title: board.title },
     canEdit: dashboardRights(board, viewer).edit,
     history,
-    step,
   };
 }
 
 /**
  * The tool call the widget's refresh run is in: the latest step of its routine's unfinished run, when that is a call
- * (a result or a model round after it means it is thinking: null). No access check: callers check.
+ * (a result or a model round after it means it is thinking: null). A call in a person's own connection is only for
+ * that person, the routine's creator: anyone else reads it thinking. No access check: callers check.
  */
-async function widgetStep(db: Executor, orgId: string, widget: WidgetRow): Promise<WidgetStepView | null> {
+async function widgetStep(
+  db: Executor,
+  orgId: string,
+  widget: WidgetRow,
+  viewerId: string | null,
+): Promise<WidgetStepView | null> {
   if (!widget.routineId) return null;
   const [step] = await db
-    .select({ kind: agentRunSteps.kind, data: agentRunSteps.data, at: agentRunSteps.createdAt })
+    .select({
+      kind: agentRunSteps.kind,
+      data: agentRunSteps.data,
+      at: agentRunSteps.createdAt,
+      creator: routines.createdByUserId,
+    })
     .from(agentRunSteps)
     .innerJoin(routineRuns, eq(routineRuns.agentRunId, agentRunSteps.runId))
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
     .where(
       and(
         eq(agentRunSteps.orgId, orgId),
@@ -1424,7 +1618,7 @@ async function widgetStep(db: Executor, orgId: string, widget: WidgetRow): Promi
     )
     .orderBy(desc(routineRuns.createdAt), desc(agentRunSteps.seq))
     .limit(1);
-  if (step?.kind !== "tool_call") return null;
+  if (step?.kind !== "tool_call" || (step.data.personal === true && step.creator !== viewerId)) return null;
   const text = (v: unknown) => (typeof v === "string" && v ? v : null);
   return {
     tool: text(step.data.name) ?? "",
@@ -1432,6 +1626,15 @@ async function widgetStep(db: Executor, orgId: string, widget: WidgetRow): Promi
     service: text(step.data.service),
     at: step.at.toISOString(),
   };
+}
+
+/** A press as its history row keeps it (ADR 0324 §5), or null for an agent's update. */
+function pressOf(raw: unknown, by: { id: string; name: string } | null): WidgetPressView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.button === "string") return { by, button: r.button };
+  if (typeof r.check === "string") return { by, check: r.check, done: r.done === true };
+  return null;
 }
 
 /** A widget's latest updates, newest first (at most `WIDGET_HISTORY_KEPT`). No access check: callers check. */
@@ -1442,13 +1645,14 @@ export async function widgetHistory(
   limit = WIDGET_HISTORY_KEPT,
 ): Promise<WidgetUpdateView[]> {
   const rows = await db
-    .select()
+    .select({ update: dashboardWidgetUpdates, byName: users.name })
     .from(dashboardWidgetUpdates)
+    .leftJoin(users, eq(users.id, dashboardWidgetUpdates.pressedByUserId))
     .where(and(eq(dashboardWidgetUpdates.orgId, orgId), eq(dashboardWidgetUpdates.widgetId, widgetId)))
     .orderBy(desc(dashboardWidgetUpdates.createdAt), desc(dashboardWidgetUpdates.id))
     .limit(Math.max(1, Math.min(limit, WIDGET_HISTORY_KEPT)));
   return rows.map(
-    (r): WidgetUpdateView => ({
+    ({ update: r, byName }): WidgetUpdateView => ({
       id: r.id,
       at: r.createdAt.toISOString(),
       status: r.status === "failed" ? "failed" : "ok",
@@ -1457,6 +1661,7 @@ export async function widgetHistory(
       failureCode: r.failureCode,
       change: r.change,
       costUsd: r.costNanoUsd > 0 ? r.costNanoUsd / 1e9 : null,
+      press: pressOf(r.press, r.pressedByUserId && byName ? { id: r.pressedByUserId, name: byName } : null),
     }),
   );
 }
@@ -1535,6 +1740,7 @@ export async function setDashboardAudience(
     .set({
       audience,
       audienceRoleIds: audience === "roles" ? [...new Set(roleIds)] : [],
+      ...(audience !== "workspace" && { workspaceDefault: false }),
       updatedAt: nowOf(deps),
     })
     .where(eq(dashboards.id, board.id))

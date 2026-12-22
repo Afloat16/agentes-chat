@@ -1,14 +1,22 @@
+import type { Message } from "@agenteschat/client";
 import { useSyncExternalStore } from "react";
 
 /**
- * Text another screen hands to a conversation's composer: "Falar com o Theo" in two agents' conversation goes
- * back to the conversation that asked with "@theo " in its field; empty text only focuses the field (an agent tapped in
- * "New" opens your conversation ready to type). One at a time; the conversation's screen in view takes it once
- * (`takeComposerRequest`), so the one the person went back to gets it.
+ * Text a tap hands to a conversation's composer, which takes it and the focus: "Falar com o Theo" in two agents'
+ * conversation goes back to the conversation that asked with "@theo " in its field, an ask from another screen arrives
+ * written ("Ask X" in Memória). Empty text only focuses the field, for a tap on the conversation already on screen
+ * ("Say hi" on a channel's welcome). Merely opening a conversation (a person or agent tapped in New) asks nothing: it
+ * opens with the keyboard down. One at a time; the conversation's screen in view takes it once (`takeComposerRequest`),
+ * so the one the person went back to gets it.
  */
 export interface ComposerRequest {
   channelId: string;
   text: string;
+  /**
+   * A message to answer, as "Responder" on it does (`onReply`): an album's or the picture viewer's Reply, which goes
+   * back to the conversation.
+   */
+  reply?: Message | undefined;
   /** When it was asked: tells two requests with the same text apart. */
   at: number;
 }
@@ -21,6 +29,12 @@ const changed = () => {
 
 export function requestComposerText(channelId: string, text: string): void {
   pending = { channelId, text, at: Date.now() };
+  changed();
+}
+
+/** Answer this message in its conversation once it is in view again: the reply's quote over the field, and the focus. */
+export function requestComposerReply(message: Message): void {
+  pending = { channelId: message.channelId, text: "", reply: message, at: Date.now() };
   changed();
 }
 

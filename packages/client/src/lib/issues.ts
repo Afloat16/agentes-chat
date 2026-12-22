@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { Issue, IssueActivity, IssuePriority, IssueStatus } from "../api/types";
-import { timeAgo } from "./format";
+import { joinNames, namesText, timeAgo } from "./format";
 import { blockedText } from "./long-work";
 import { can } from "./permissions";
 
@@ -10,6 +10,13 @@ export const PRIORITIES: IssuePriority[] = ["low", "normal", "high"];
 
 /** Columns a stage of the board holds at most (mirror of packages/engine/src/issue-columns.ts). */
 export const STAGE_COLUMNS_MAX = 10;
+
+/**
+ * A handed work that finished the task: its run ended done with every criterion met. A turn that ends with criteria
+ * open ended, nothing more (the server leaves the task in review, mirror of `setWorkIssueState`).
+ */
+export const handedFinished = (i: Pick<Issue, "criteria" | "backgroundWork">) =>
+  i.backgroundWork?.how === "handed" && i.backgroundWork.status === "done" && i.criteria.every((c) => c.done);
 
 /** A circle that fills as the work goes. */
 export const STATUS_ICON: Record<IssueStatus, "stageTodo" | "stageProgress" | "stageReview" | "stageDone" | "close"> = {
@@ -54,8 +61,16 @@ export function heldBack(i: Pick<Issue, "channelId">, channels: { id: string; vi
 }
 
 /** An event of a task in the person's language from its code (`issues.event.*`); the server's words as the fallback. */
-export function issueEventText(t: TFunction, a: Pick<IssueActivity, "text" | "textCode" | "textParams">) {
+export function issueEventText(
+  t: TFunction,
+  a: Pick<IssueActivity, "text" | "textCode" | "textParams" | "assignee">,
+  /** Names who an `assigned` event put on the task or took off it; without it, the event says only what happened. */
+  nameOf?: (who: NonNullable<IssueActivity["assignee"]>) => string,
+) {
   if (!a.textCode) return a.text;
+  const who = a.assignee && nameOf ? nameOf(a.assignee) : "";
+  if (who && (a.textCode === "assigned" || a.textCode === "unassigned"))
+    return t(`issues.event.${a.textCode}_named`, { name: who, defaultValue: a.text });
   const p = a.textParams ?? {};
   const extra = {
     ...(p.status ? { status: t(`issues.status.${p.status}`, { defaultValue: p.status }) } : {}),
@@ -75,6 +90,18 @@ export function splitCriteria(text: string) {
   }
   return { description: rest.join("\n").trim(), criteria };
 }
+
+/** The agent whose work the task shows: the one its run is (`work.agentId`), else the first agent among who has it. */
+export const taskAgentId = (i: Pick<Issue, "assignees" | "work">): string | null =>
+  i.work?.agentId ?? i.assignees.find((a) => a.type === "agent")?.id ?? null;
+
+/** Whether this person or agent is one of who has the task. */
+export const isAssignee = (i: Pick<Issue, "assignees">, type: "person" | "agent", id: string | null | undefined) =>
+  i.assignees.some((a) => a.type === type && a.id === id);
+
+/** Who has a task, as words: "Ada", "Ada, João e Atlas"; past three, "João, Ada e mais 3". */
+export const assigneeNames = (t: TFunction, names: string[]) =>
+  names.length <= 3 ? joinNames(names, t) : namesText(t, names, 2);
 
 /** An agent working on the issue now (a live run), not a stalled one. */
 export const isWorking = (i: Pick<Issue, "work">) => Boolean(i.work && i.work.state !== "stalled");
@@ -108,6 +135,23 @@ export function cardState(i: Pick<Issue, "status" | "work" | "blocked">, live = 
 
 /** A waiting state calls on a person: the card wears its agent's sky. */
 export const cardWaits = (s: CardState | null) => s?.kind === "approval" || s?.kind === "question";
+
+/**
+ * Which facts a board card keeps, on the web and the phone alike: a high priority (a low one is no news), a checklist
+ * someone started, a conversation with something new for me. The rest stays on the task's page and in the list.
+ */
+export const cardKeeps = (i: Pick<Issue, "priority" | "criteria">, unread: number, mentions: number) => ({
+  priority: i.priority === "high",
+  criteria: i.criteria.some((c) => c.done),
+  talk: unread > 0 || mentions > 0,
+});
+
+/**
+ * A task's own step without the task's own number, on the web and the phone alike: "Updated a task · #86" on #86
+ * says nothing the task doesn't. Another task's number stays.
+ */
+export const withoutOwnNumber = <S extends { detail?: string | null }>(step: S, number: number): S =>
+  step.detail?.trim() === `#${number}` ? { ...step, detail: undefined } : step;
 
 /** The state in words: "Pede aprovação", "Pergunta algo", "Trabalhando", "Parado há 2 dias", the blocked reason. */
 export function cardStateText(t: TFunction, s: CardState, now = new Date()): string {
@@ -165,6 +209,28 @@ export function handedTasksOf(meta: Record<string, unknown> | null | undefined):
     const { rootId, channelId } = v as { rootId?: unknown; channelId?: unknown };
     return ref && typeof rootId === "string" && typeof channelId === "string" ? [{ ...ref, channelId, rootId }] : [];
   });
+}
+
+/**
+ * The tasks a conversation's hand-off lines follow (`ConsultPlaces.works`: every line drawn here), by issue id. A task
+ * handed over is the taking agent's work (ADR 0121, addendum of 2026-11-15): its line says how the task stands.
+ */
+export function linedTasksOf(
+  works: ReadonlyMap<string, readonly { issue: { id: string } | null }[]>,
+): ReadonlySet<string> {
+  return new Set([...works.values()].flatMap((list) => list.flatMap((w) => (w.issue ? [w.issue.id] : []))));
+}
+
+/**
+ * A reply's task chips: `meta.tasks` but the tasks a hand-off line here follows (`linedTasksOf`). A chip beside that
+ * line would say the same task twice, on whichever message of the run each lands.
+ */
+export function chippedTasksOf(
+  meta: Record<string, unknown> | null | undefined,
+  lined: ReadonlySet<string>,
+): HandedTask[] {
+  const tasks = handedTasksOf(meta);
+  return lined.size === 0 ? tasks : tasks.filter((task) => !lined.has(task.issueId));
 }
 
 /**

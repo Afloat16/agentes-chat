@@ -98,6 +98,8 @@ export class ControlServer {
         return d.orgLogo();
       case "diagnostics":
         return { text: d.diagnostics() };
+      case "report":
+        return d.reportParts();
       case "access.get":
         return d.access();
       case "folders.add":
@@ -118,10 +120,16 @@ export class ControlServer {
         return d.reconnect();
       case "browser.stop":
         return d.browserStop(str(m.agentId));
+      case "apps.stop":
+        return d.appsStop(str(m.agentId));
+      case "permission.clear":
+        return d.permissionClear(m.permission);
       case "accounts.list":
         return d.accountsList();
       case "account.begin":
         return d.accountBegin(m.kind);
+      case "account.code":
+        return d.accountCode(str(m.loginId), str(m.code));
       case "account.status":
         return d.accountStatus(str(m.loginId));
       case "account.cancel":
@@ -134,6 +142,16 @@ export class ControlServer {
         return d.iphoneSetup().start();
       case "iphone.open":
         return d.iphoneSetup().open(m.app === "xcode" ? "xcode" : "appStore");
+      case "iphone.fixXcode":
+        return d
+          .iphoneSetup()
+          .fixXcode(m.action === "cancel" ? "cancel" : "start", m.kind === "update" ? "update" : "select");
+      case "cli.install":
+        return d.cliInstaller().handle(m);
+      case "iphone.look":
+        return d.iphoneLook();
+      case "iphone.repair":
+        return d.iphoneRepair(str(m.serial));
       case "shutdown":
         return { stopping: true };
       default:

@@ -6,6 +6,7 @@ import {
   useUpdateWidget,
   useWidget,
   widgetCardStatus,
+  widgetPressText,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { upcomingAt, whenAt } from "@agenteschat/client/lib/format";
@@ -16,68 +17,69 @@ import {
   Dialog,
   DialogBody,
   Icon,
+  InlineName,
   Input,
   Locked,
+  MenuItem,
+  MenuSeparator,
+  MoreMenu,
   Select,
   Spinner,
   Switch,
   WidgetCard,
 } from "@agenteschat/ui";
+import { widgetBoardGround } from "@agenteschat/ui/widgets/look";
 import { WIDGET_SCHEDULES } from "@agenteschat/ui/widgets/spec";
 import type { TFunction } from "i18next";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { useFocusAtEnd, useSent } from "@/components/EditInPlace";
+import { useSent } from "@/components/EditInPlace";
 import { useOrg } from "@/components/org-context";
 import { useNow } from "@/hooks/useNow";
 import { useToast } from "@/lib/toast";
-import { failureText, useWidgetAgent, WidgetFace, WidgetFoot, widgetBodyText, widgetTitle } from "./parts";
+import { EditWidgetDialog } from "./EditWidgetDialog";
+import { failureText, OPEN_WIDGET_SIZE, useWidgetAgent, useWidgetCardParts, widgetTitle } from "./parts";
 import { RemoveWidgetDialog } from "./RemoveWidgetDialog";
+import { useWidgetMode, WidgetModePicker } from "./WidgetMode";
 import "./widgets.css";
 
 /**
  * A widget's side panel (ADR 0135): the widget big, how it updates (its schedule and next run, its alert, what its
- * agent reads), its latest updates, Update now, Remove, and "Ask for a change" to its agent. Whoever edits it renames
- * it in place: a press on the title (or its pencil) opens the field, Enter saves, Esc cancels. Opened from a board
- * (`?widget=<id>`), a notification or a push.
+ * agent reads), Ask for a change and its latest updates. The title bar keeps Edit and the menu in reach while
+ * the history scrolls. Opened from a board (`?widget=<id>`), a notification or a push.
  */
 export function WidgetPanel({
   orgId,
   widgetId,
   onClose,
+  onArrange,
 }: {
   orgId: string;
   widgetId: string | null;
+  onArrange?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const query = useWidget(orgId, widgetId);
-  const widget = widgetId ? query.data : undefined;
+  const { org } = useOrg();
+  const data = widgetId ? query.data : undefined;
+  const widget = data?.canEdit && (org.deletion || data.draft) ? { ...data, canEdit: false } : data;
   const { name } = useWidgetAgent(widget?.agentId ?? "");
-  const refresh = useRefreshWidget(orgId);
   const toast = useToast();
   const update = useUpdateWidget(orgId);
-  const cardStatus = widget ? widgetCardStatus(widget) : null;
-  const busy = cardStatus === "building" || cardStatus === "updating" || refresh.isPending;
   const gone = query.isError && widgetId !== null;
   // Renaming: the field's text while it is open, then what was sent until the widget comes back with it.
   const [naming, setNaming] = useState<string | null>(null);
   const sent = useSent<string>(widget?.title ?? "");
-  const field = useFocusAtEnd<HTMLInputElement>(naming !== null);
-  const cancelled = useRef(false);
   const shown = widget ? (sent.pending ?? widgetTitle(t, widget)) : gone ? t("dashboards.errors.widgetNotFound") : "";
   const startNaming = () => {
     if (!widget?.canEdit) return;
-    cancelled.current = false;
     // A widget its agent hasn't named yet starts empty, not with the name it shows meanwhile.
     setNaming(sent.pending ?? (widgetTitle(t, widget) === widget.title ? widget.title : ""));
   };
-  const saveName = () => {
-    if (naming === null || !widget) return;
-    const next = naming.trim();
-    setNaming(null);
-    if (cancelled.current || !next || next === widget.title) return;
+  const saveName = (next: string) => {
+    if (!widget || next === widget.title) return;
     sent.send(next);
     update.mutate(
       { widgetId: widget.id, title: next },
@@ -91,23 +93,16 @@ export function WidgetPanel({
   };
   const title: ReactNode =
     naming !== null ? (
-      <input
-        ref={field}
+      <InlineName
         className="wd__title-input"
         value={naming}
         maxLength={80}
         aria-label={t("widgets.panel.titleLabel")}
-        onChange={(e) => setNaming(e.target.value)}
-        onBlur={saveName}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" && e.key !== "Escape") return;
-          e.preventDefault();
-          cancelled.current = e.key === "Escape";
-          e.currentTarget.blur();
-        }}
+        onSave={saveName}
+        onDone={() => setNaming(null)}
       />
     ) : widget?.canEdit ? (
-      // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a pointer shortcut; the pencil is the keyboard way
+      // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a pointer shortcut; the menu also offers Rename by keyboard
       <span className="wd__title" onClick={startNaming}>
         {shown}
       </span>
@@ -131,42 +126,24 @@ export function WidgetPanel({
           : undefined
       }
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       className="wd"
       actions={
-        widget?.canEdit ? (
-          <>
-            {naming === null && (
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                icon="edit"
-                className="wd__pen"
-                aria-label={t("widgets.panel.rename")}
-                title={t("widgets.panel.rename")}
-                onClick={startNaming}
-              />
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              icon="refresh"
-              aria-label={t("widgets.menu.refresh")}
-              title={t("widgets.menu.refresh")}
-              disabled={busy}
-              onClick={() =>
-                refresh.mutate(widget.id, { onError: (e) => toast.show(errorText(t, e, i18n.language), "error") })
-              }
-            />
-          </>
+        widget?.canEdit && naming === null ? (
+          <WidgetPanelActions
+            key={widget.id}
+            orgId={orgId}
+            widget={widget}
+            onRename={startNaming}
+            onClose={onClose}
+            onArrange={onArrange}
+          />
         ) : undefined
       }
     >
       <DialogBody className="wd__body">
         {widget ? (
-          <PanelBody orgId={orgId} widget={widget} onClose={onClose} />
+          <PanelBody orgId={orgId} widget={widget} />
         ) : gone ? (
           <p className="wd__none">{t("dashboards.errors.widgetNotFound")}</p>
         ) : (
@@ -179,41 +156,108 @@ export function WidgetPanel({
   );
 }
 
-function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDetail; onClose: () => void }) {
+/** The reading needs no footer. Only a form or a confirmation has a decision to make. */
+function WidgetPanelActions({
+  orgId,
+  widget,
+  onRename,
+  onClose,
+  onArrange,
+}: {
+  orgId: string;
+  widget: WidgetDetail;
+  onRename: () => void;
+  onClose: () => void;
+  onArrange?: (() => void) | undefined;
+}) {
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
+  const refresh = useRefreshWidget(orgId);
+  const status = widgetCardStatus(widget);
+  const busy = status === "building" || status === "updating" || refresh.isPending;
+  const [removing, setRemoving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="edit"
+        aria-label={t("widgets.panel.edit")}
+        onClick={() => setEditing(true)}
+      >
+        {t("widgets.panel.editShort")}
+      </Button>
+      <MoreMenu label={t("widgets.menu.label")}>
+        <MenuItem
+          icon="refresh"
+          disabled={busy}
+          onSelect={() =>
+            refresh.mutate(widget.id, { onError: (e) => toast.show(errorText(t, e, i18n.language), "error") })
+          }
+        >
+          {t("widgets.menu.refresh")}
+        </MenuItem>
+        <MenuItem icon="edit" onSelect={onRename}>
+          {t("widgets.panel.rename")}
+        </MenuItem>
+        {onArrange && (
+          <MenuItem
+            icon="grid"
+            onSelect={() => {
+              onClose();
+              onArrange();
+            }}
+          >
+            {t("widgets.organize.start")}
+          </MenuItem>
+        )}
+        <MenuSeparator />
+        <MenuItem icon="trash" danger onSelect={() => setRemoving(true)}>
+          {t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard")}
+        </MenuItem>
+      </MoreMenu>
+      {editing && <EditWidgetDialog orgId={orgId} widget={widget} onClose={() => setEditing(false)} />}
+      <RemoveWidgetDialog
+        orgId={orgId}
+        widget={removing ? widget : null}
+        boardKind={widget.dashboard.kind}
+        onClose={() => setRemoving(false)}
+        onRemoved={onClose}
+      />
+    </>
+  );
+}
+
+function PanelBody({ orgId, widget }: { orgId: string; widget: WidgetDetail }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const now = useNow(60_000);
-  const { name, color } = useWidgetAgent(widget.agentId);
+  const mode = useWidgetMode(widget.id);
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, widget.canEdit);
-  const [removing, setRemoving] = useState(false);
   const say = (e: unknown) => toast.show(errorText(t, e, i18n.language), "error");
-  const removeLabel = t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard");
-  const status = widgetCardStatus(widget, now);
+  const { name, color, status, ...parts } = useWidgetCardParts(widget, {
+    now,
+    resolving: refresh.isPending,
+    onResolve: widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined,
+  });
   return (
     <>
       <WidgetCard
         className="wd__big"
+        inPanel
         title={widgetTitle(t, widget)}
         spec={widget.spec}
         status={status}
         color={color}
-        size={{ w: 2, h: 2 }}
+        size={OPEN_WIDGET_SIZE}
         locale={i18n.language}
-        buildingText={status === widget.status ? widgetBodyText(t, widget, name) : undefined}
-        face={<WidgetFace agentId={widget.agentId} name={name} />}
-        footer={
-          <WidgetFoot
-            widget={widget}
-            name={name}
-            color={color}
-            now={now}
-            resolving={refresh.isPending}
-            onResolve={widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined}
-          />
-        }
+        {...parts}
       />
+      <WidgetModePicker {...mode} ground={widgetBoardGround(widget.spec, widget.look)} />
       <HowItUpdates orgId={orgId} widget={widget} name={name} now={now} />
+      {widget.canEdit && <AskChange orgId={orgId} widget={widget} name={name} />}
       <section className="wd__sec" aria-label={t("widgets.panel.history")}>
         <h3>{t("widgets.panel.history")}</h3>
         {widget.history.length === 0 ? (
@@ -226,21 +270,6 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
           </ul>
         )}
       </section>
-      {widget.canEdit && <AskChange orgId={orgId} widget={widget} name={name} />}
-      {widget.canEdit && (
-        <div className="wd__end">
-          <Button variant="ghost" size="sm" icon="trash" className="wd__remove" onClick={() => setRemoving(true)}>
-            {removeLabel}
-          </Button>
-        </div>
-      )}
-      <RemoveWidgetDialog
-        orgId={orgId}
-        widget={removing ? widget : null}
-        boardKind={widget.dashboard.kind}
-        onClose={() => setRemoving(false)}
-        onRemoved={onClose}
-      />
     </>
   );
 }
@@ -270,10 +299,10 @@ function HowItUpdates({
       <ul className="wd__rows">
         <PanelRow
           icon="routines"
-          title={t(`widgets.schedules.${widget.schedule}`)}
+          title={widget.canEdit ? t("routines.form.frequency") : t(`widgets.schedules.${widget.schedule}`)}
           sub={
             widget.schedule === "manual"
-              ? t("widgets.panel.askAnytime")
+              ? null
               : next
                 ? t("widgets.panel.next", { name, when: next })
                 : t("widgets.panel.noRoutine")
@@ -285,7 +314,6 @@ function HowItUpdates({
                 align="end"
                 aria-label={t("widgets.menu.schedule")}
                 value={widget.schedule}
-                disabled={update.isPending}
                 options={WIDGET_SCHEDULES.map((s) => ({ value: s, label: t(`widgets.schedulesShort.${s}`) }))}
                 onValueChange={(schedule) =>
                   schedule !== widget.schedule && update.mutate({ widgetId: widget.id, schedule }, { onError: say })
@@ -317,12 +345,11 @@ function HowItUpdates({
               initial={alert}
               saving={update.isPending}
               onCancel={() => setAlerting(false)}
-              onSave={(next) =>
-                update.mutate(
-                  { widgetId: widget.id, alert: next },
-                  { onSuccess: () => setAlerting(false), onError: say },
-                )
-              }
+              onSave={(next) => {
+                // The new alert shows at once; a refusal puts the old one back and says why.
+                setAlerting(false);
+                update.mutate({ widgetId: widget.id, alert: next }, { onError: say });
+              }}
             />
           )}
         </PanelRow>
@@ -350,12 +377,14 @@ function PanelRow({
   return (
     <li>
       <div className="wd__row">
-        <Icon name={icon} size={18} />
-        <span className="wd__grow">
-          {title}
-          {sub && <small>{sub}</small>}
+        <span className="wd__key">
+          <span className="wd__mark">
+            <Icon name={icon} size={16} />
+          </span>
+          <span className="wd__grow">{title}</span>
         </span>
         {action}
+        {sub && <small className="wd__hint">{sub}</small>}
       </div>
       {children}
     </li>
@@ -415,7 +444,10 @@ function AlertEdit({
   );
 }
 
-/** One update in the history: when, and what it showed, alerted, changed, or why it failed. */
+/**
+ * One update in the history: when, and what it showed, alerted, changed, or why it failed; a person's press on a
+ * custom widget says who pressed what (ADR 0324 §5).
+ */
 function HistoryRow({ update, name, now }: { update: WidgetUpdate; name: string; now: number }) {
   const { t, i18n } = useTranslation();
   const failed = update.status === "failed";
@@ -424,7 +456,11 @@ function HistoryRow({ update, name, now }: { update: WidgetUpdate; name: string;
       <div className="wd__row">
         <time dateTime={update.at}>{whenAt(t, i18n.language, update.at, new Date(now))}</time>
         <span className="wd__grow" data-tone={failed ? "warn" : undefined}>
-          {failed ? historyFailure(t, update, name) : plainInline(update.summary ?? "") || t("widgets.panel.updated")}
+          {failed
+            ? historyFailure(t, update, name)
+            : update.press
+              ? widgetPressText(t, update.press)
+              : plainInline(update.summary ?? "") || t("widgets.panel.updated")}
           {update.alert && <small>{t("widgets.panel.alerted", { text: update.alert })}</small>}
           {update.change && <small>{t("widgets.panel.changed", { text: update.change })}</small>}
         </span>
@@ -483,9 +519,10 @@ function AskChange({ orgId, widget, name }: { orgId: string; widget: WidgetDetai
           );
         }}
         pills={
-          <span className="wd__to">
-            <AgentAvatar agentId={widget.agentId} name={name} size="xs" />
-            {t("widgets.panel.askTo", { name })}
+          // Who the change goes to, in the field's own chip (as in a conversation), the face in its tile as on Home.
+          <span className="ac-composer__pill">
+            <AgentAvatar agentId={widget.agentId} name={name} size="xs" framed />
+            <span className="ac-composer__pill-text">{t("widgets.panel.askTo", { name })}</span>
           </span>
         }
       />

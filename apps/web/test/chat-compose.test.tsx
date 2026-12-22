@@ -7,7 +7,7 @@ import { localMeta, quoteExcerpt, replyOf } from "@agenteschat/client/lib/reply"
 import { installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { objectUrls } from "@/components/artifacts/FileView";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -45,24 +45,51 @@ const rowOf = (box: HTMLElement) =>
   );
 
 describe("composer row and formatting", () => {
-  test("a channel, a thread and a DM: attach, emoji, the text and send, and no formatting bar at rest", async () => {
+  test("a channel, a thread and a DM: the +, the text and send, and no formatting bar at rest", async () => {
     await open();
-    expect(rowOf(composer())).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Mensagem para #eng", "Enviar"]);
+    expect(rowOf(composer())).toEqual(["Adicionar", "Mensagem para #eng", "Enviar"]);
     expect(screen().queryByRole("toolbar", { name: "Formatação" })).toBeNull();
+    // A draft that calls an agent grows no chip over the text: the @ picker and the sent message say who.
+    await act(async () => fireEvent.change(composer(), { target: { value: "@ada olha isso" } }));
+    expect(composer().closest(".ac-composer")?.querySelector(".ac-composer__pills")).toBeNull();
+    await act(async () => fireEvent.change(composer(), { target: { value: "" } }));
     const bar = within(article("o login está devolvendo 401")).getByRole("toolbar");
     await act(async () => fireEvent.click(within(bar).getByRole("button", { name: "Responder" })));
     await settle(6);
     const reply = screen().getByRole("combobox", { name: "Responder na thread" });
-    expect(rowOf(reply)).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Responder na thread", "Enviar"]);
+    expect(rowOf(reply)).toEqual(["Adicionar", "Responder na thread", "Enviar"]);
     cleanup();
     await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
     const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" });
-    expect(rowOf(dm)).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Mensagem para Ada", "Enviar"]);
-    // Who answers stays: the agent's chip opens the row.
-    const row = dm.closest(".ac-composer__row") as HTMLElement;
-    expect(row.firstElementChild?.querySelector(".ac-composer__agent")?.textContent).toContain("Ada");
+    expect(rowOf(dm)).toEqual(["Adicionar", "Mensagem para Ada", "Enviar"]);
+    // No chip for the DM's agent: the header and the placeholder already say who.
+    expect(dm.closest(".ac-composer")?.querySelector(".ac-composer__pills")).toBeNull();
     expect(screen().queryByRole("toolbar", { name: "Formatação" })).toBeNull();
+  });
+
+  test("the + menu: what goes in the message, each item told in a line; calling an agent opens the list", async () => {
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    const plus = screen().getByRole("button", { name: "Adicionar" });
+    expect(plus.getAttribute("title")).toBe("Anexar, emoji, agente ou comando");
+    plus.focus();
+    await act(async () => {
+      fireEvent.keyDown(plus, { key: "Enter" });
+      fireEvent.keyUp(plus, { key: "Enter" });
+    });
+    await settle(1);
+    const menu = screen().getByRole("menu", { name: "Adicionar" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas:", "Chamar um agente@", "Comandos/"]);
+    await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: /Chamar um agente/ })));
+    await settle(2);
+    const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" }) as HTMLTextAreaElement;
+    expect(dm.value).toBe("@");
+    expect(screen().getByRole("listbox", { name: "Pessoas e agentes" })).toBeTruthy();
   });
 
   test("Negrito wraps the selection in the channel composer; ⌘K makes a link, not the palette", async () => {
@@ -80,10 +107,39 @@ describe("composer row and formatting", () => {
     await settle(1);
     expect(composer().value).toBe("[olha](https://) o **deploy**");
     expect(screen().queryByRole("dialog")).toBeNull();
+    // Nothing selected (the box holds the cursor whenever a conversation is open): ⌘K is the palette.
+    const linked = composer();
+    linked.setSelectionRange(linked.value.length, linked.value.length);
+    await act(async () => fireEvent.keyDown(linked, { key: "k", metaKey: true }));
+    await settle(1);
+    expect(linked.value).toBe("[olha](https://) o **deploy**");
+    expect(screen().queryByRole("dialog")).not.toBeNull();
   });
 });
 
 describe("reactions on any message", () => {
+  test("returning to a conversation keeps its request above the composer and its reactions on the right message", async () => {
+    const { state } = await open(withChatPrefs(seedState(), { dockRequests: true }));
+    const visit = async (name: RegExp) => {
+      const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
+      await act(async () => fireEvent.click(within(nav).getByRole("link", { name })));
+      await settle(4);
+    };
+    const request = () => screen().queryByRole("group", { name: "Pedido de aprovação" });
+    const message = article("o login está devolvendo 401");
+    expect(request()?.closest(".rq-dock")).toBeTruthy();
+    await visit(/general/);
+    expect(request()).toBeNull();
+    await visit(/eng/);
+    expect(article("o login está devolvendo 401")).toBe(message);
+    expect(request()?.closest(".rq-dock")).toBeTruthy();
+    await pickEmoji(within(message).getByRole("button", { name: "Reagir" }), "party popper");
+    expect(state.calls.filter((call) => call.method === "chat.react").map((call) => call.args)).toEqual([
+      [ORG_ID, "m-1", "🎉"],
+    ]);
+    expect(within(message).getByRole("button", { name: "você reagiu com 🎉" })).toBeTruthy();
+  });
+
   test("a person's message: Reagir picks an emoji, the pill shows who, a click takes it back", async () => {
     const { state } = await open();
     const msg = article("o login está devolvendo 401");
@@ -239,6 +295,97 @@ describe("quotes", () => {
 });
 
 describe("attachments", () => {
+  test("a file dropped on the agent DM history joins that conversation and waits to send", async () => {
+    const state = seedState();
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const box = screen().getByRole("combobox", { name: "Mensagem para Ada" });
+    const history = box.closest(".channel__col")?.querySelector(".channel__messages");
+    if (!history) throw new Error("No conversation history");
+    const channelId = state.dms.find((dm) => dm.with.id === ADA_ID)?.channelId;
+    if (!channelId) throw new Error("No direct conversation");
+    const file = new File(["teste"], "proposta.pdf", { type: "application/pdf" });
+    const dataTransfer = { types: ["Files"], files: [file] };
+    await act(async () => fireEvent.drop(history, { dataTransfer }));
+    await settle(4);
+    expect(state.calls.filter((call) => call.method === "artifacts.upload").map((call) => call.args.slice(1))).toEqual([
+      ["proposta.pdf", { channelId }],
+    ]);
+    expect(screen().getByRole("button", { name: "Remover proposta.pdf" })).toBeTruthy();
+    expect(state.calls.some((call) => call.method === "chat.post")).toBe(false);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar" })));
+    await settle(4);
+    const post = state.calls.find((call) => call.method === "chat.post");
+    expect(post?.args[1]).toBe(channelId);
+    expect(post?.args[2]).toMatchObject({ attachments: [expect.any(String)] });
+  });
+
+  test("the chat hints only for files, clears on leave and takes a compositor drop once", async () => {
+    const { state } = await open();
+    const box = composer();
+    const history = box.closest(".channel__col")?.querySelector(".channel__messages");
+    const child = history?.firstElementChild;
+    if (!history || !child) throw new Error("No message area");
+    const hint = () => screen().queryByText("Solte para anexar");
+    const file = new File(["draft"], "notas.txt", { type: "text/plain" });
+    const dataTransfer = { types: ["Files"], files: [file] };
+    await act(async () => fireEvent.dragEnter(history, { dataTransfer: { types: ["text/plain"] } }));
+    expect(hint()).toBeNull();
+    await act(async () => fireEvent.dragEnter(history, { dataTransfer }));
+    expect(hint()).toBeTruthy();
+    await act(async () => {
+      fireEvent.dragEnter(child, { dataTransfer });
+      fireEvent.dragLeave(history, { dataTransfer });
+    });
+    expect(hint()).toBeTruthy();
+    await act(async () => fireEvent.dragLeave(child, { dataTransfer }));
+    expect(hint()).toBeNull();
+    await act(async () => fireEvent.dragEnter(box, { dataTransfer }));
+    expect(hint()).toBeTruthy();
+    await act(async () => fireEvent.drop(box, { dataTransfer }));
+    await settle(4);
+    expect(hint()).toBeNull();
+    expect(state.calls.filter((call) => call.method === "artifacts.upload")).toHaveLength(1);
+    expect(screen().getByRole("button", { name: "Remover notas.txt" })).toBeTruthy();
+  });
+
+  test("a picture pasted with the focus on the history, or in the box, joins the draft once", async () => {
+    const { state } = await open();
+    const uploads = () => state.calls.filter((call) => call.method === "artifacts.upload");
+    const shot = new File(["png"], "image.png", { type: "image/png" });
+    await act(async () => fireEvent.paste(document.body, { clipboardData: { files: [shot] } }));
+    await settle(4);
+    expect(uploads()).toHaveLength(1);
+    expect(screen().getByRole("button", { name: "Remover image.png" })).toBeTruthy();
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [shot] } }));
+    await settle(4);
+    expect(uploads()).toHaveLength(2);
+    // Text pasted on the page is left alone.
+    await act(async () => fireEvent.paste(document.body, { clipboardData: { files: [] } }));
+    await settle(2);
+    expect(uploads()).toHaveLength(2);
+    expect(state.calls.some((call) => call.method === "chat.post")).toBe(false);
+  });
+
+  test("a picture the engine lists only among the items joins the draft; cells from a sheet stay text", async () => {
+    const { state } = await open();
+    const uploads = () => state.calls.filter((call) => call.method === "artifacts.upload");
+    const shot = new File(["png"], "image.png", { type: "image/png" });
+    const items = [{ kind: "file", type: "image/png", getAsFile: () => shot }];
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [], items, getData: () => "" } }));
+    await settle(4);
+    expect(uploads()).toHaveLength(1);
+    const cells = {
+      files: [shot],
+      items: [],
+      getData: (kind: string) => (kind === "text/plain" ? "Q1\t120" : kind === "text/html" ? "<table></table>" : ""),
+    };
+    await act(async () => fireEvent.paste(document.body, { clipboardData: cells }));
+    await act(async () => fireEvent.paste(composer(), { clipboardData: cells }));
+    await settle(4);
+    expect(uploads()).toHaveLength(1);
+  });
+
   test("a picked file uploads to this channel, shows as a chip, and goes with the message", async () => {
     const { state } = await open();
     const input = document.querySelector('.channel__composer input[type="file"]') as HTMLInputElement;
@@ -259,7 +406,7 @@ describe("attachments", () => {
     expect(screen().queryByRole("button", { name: "Remover notas.txt" })).toBeNull();
   });
 
-  test("files sit side by side: an image shows its thumbnail, others their size; the thumbnail is freed on remove", async () => {
+  test("files sit side by side: an image shows its thumbnail, others their type and size; the thumbnail is freed on remove", async () => {
     const realCreate = objectUrls.create;
     const realRevoke = objectUrls.revoke;
     const revoked: string[] = [];
@@ -277,16 +424,43 @@ describe("attachments", () => {
       Object.defineProperty(input, "files", { configurable: true, value: files });
       await act(async () => fireEvent.change(input));
       await settle(4);
-      const tiles = document.querySelectorAll(".ac-composer__attachments > .ac-composer__file");
+      const tiles = document.querySelectorAll(".ac-composer__attachments .ac-composer__file");
       expect(tiles).toHaveLength(2);
       expect(tiles[0]?.querySelector("img")?.getAttribute("src")).toBe("blob:local-1");
       expect(tiles[1]?.querySelector("img")).toBeNull();
-      expect(tiles[1]?.textContent).toMatch(/notas\.txt2\s?(byte|B)/);
+      expect(tiles[1]?.textContent).toMatch(/notas\.txt\s*TXT\s·\s2\s?(byte|B)/);
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover foto.png" })));
       expect(revoked).toEqual(["blob:local-1"]);
     } finally {
       objectUrls.create = realCreate;
       objectUrls.revoke = realRevoke;
     }
+  });
+
+  test("a file that didn't go says so on its card, and goes again from there", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const upload = api.artifacts.upload;
+    let tries = 0;
+    api.artifacts.upload = (...args) => (++tries === 1 ? Promise.reject(new Error("offline")) : upload(...args));
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    await act(async () => r.sockets.last().open());
+    await settle(2);
+    const input = document.querySelector('.channel__composer input[type="file"]') as HTMLInputElement;
+    const file = new File(["oi"], "notas.txt", { type: "text/plain" });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => fireEvent.change(input));
+    await settle(4);
+    const card = () => document.querySelector(".ac-composer__file") as HTMLElement;
+    expect(card().dataset.status).toBe("failed");
+    expect(card().textContent).toContain("Não enviado");
+    await act(async () => fireEvent.click(within(card()).getByRole("button", { name: "Tentar de novo" })));
+    await settle(4);
+    expect(tries).toBe(2);
+    expect(state.calls.filter((c) => c.method === "artifacts.upload").map((c) => c.args[1])).toEqual(["notas.txt"]);
+    expect(card().dataset.status).toBe("done");
+    expect(within(card()).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+    expect(card().textContent).toMatch(/TXT\s·\s2\s?(byte|B)/);
   });
 });

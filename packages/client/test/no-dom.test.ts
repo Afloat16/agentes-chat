@@ -30,8 +30,11 @@ const FORBIDDEN: [RegExp, string][] = [
   [/\bimport\.meta\.env\b/, "import.meta.env (Vite)"],
   [/\b(HTMLElement|HTMLCanvasElement|HTMLInputElement|FileList|MutationObserver|IntersectionObserver)\b/, "DOM type"],
   [/from\s+["']react-dom(\/[^"']*)?["']/, "react-dom"],
-  // `@agenteschat/ui/markdown` is the one shared parser, plain TypeScript the engine reads too (held below).
-  [/from\s+["']@agenteschat\/ui(?!\/markdown["'])(\/[^"']*)?["']/, "@agenteschat/ui"],
+  // Only the plain TypeScript entry points checked below can be shared with the client.
+  [
+    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|camera\/catalog|chart-block|plan-state|presence\/status-icons|recurrence|search|timezones|widgets\/(?:custom|look|spec))["'])(\/[^"']*)?["']/,
+    "@agenteschat/ui",
+  ],
   [/from\s+["']@tanstack\/react-router["']/, "@tanstack/react-router (web routing)"],
   [/from\s+["']react-i18next["']/, "react-i18next (each app sets up i18n)"],
   [/from\s+["']@\//, "the web app's @/ alias"],
@@ -54,10 +57,26 @@ describe("@agenteschat/client stays platform-neutral", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the Markdown parser it shares with @agenteschat/ui holds to the same rules", () => {
-    const source = code(readFileSync(join(SRC, "..", "..", "ui", "src", "markdown.ts"), "utf8"));
+  test.each([
+    ["markdown.ts", ["@agenteschat/i18n/everyone"]],
+    ["agent-talk.ts", ["./markdown", "./widgets/spec"]],
+    ["widgets/spec.ts", ["./custom", "./custom"]],
+    ["widgets/custom.ts", []],
+    ["widgets/look.ts", ["../sky/bayer", "./spec"]],
+    ["sky/bayer.ts", []], // Transitive dependency of widgets/look, not a client entry point.
+    ["bounded-map.ts", []],
+    ["camera/catalog.ts", []],
+    ["chart-block.ts", []],
+    ["plan-state.ts", []],
+    ["presence/status-icons.ts", []],
+    ["recurrence.ts", []],
+    ["timezones.ts", ["./search"]],
+    // Folds case and accents for every search: the store's ranking (`lib/store-search.ts`) and timezones read it.
+    ["search.ts", []],
+  ])("@agenteschat/ui's %s, shared with it, holds to the same rules", (file, imports) => {
+    const source = code(readFileSync(join(SRC, "..", "..", "ui", "src", file), "utf8"));
     expect(FORBIDDEN.filter(([re]) => re.test(source)).map(([, what]) => what)).toEqual([]);
-    expect([...source.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])).toEqual(["@agenteschat/i18n/everyone"]);
+    expect([...source.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])).toEqual(imports);
   });
 
   test("no .tsx: shared code builds elements without JSX", () => {

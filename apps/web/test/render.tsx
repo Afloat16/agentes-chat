@@ -1,5 +1,6 @@
 import type { ApiClient, SocketFactory } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { shownWhole } from "@agenteschat/client/lib/message-length";
 import { domWindow } from "@agenteschat/ui/testing/dom";
 import {
   createMemoryHistory,
@@ -9,21 +10,25 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, fireEvent, render, within } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { type ReactNode, StrictMode } from "react";
 import { AppProviders, type AppServices } from "@/app/providers";
 import { createQueryClient } from "@/app/query-client";
 import type { RouterContext } from "@/app/router-context";
+import { backToSignIn } from "@/app/unauthorized";
 import type { AuthClient } from "@/auth/client";
 import { OrgProvider } from "@/components/org-context";
 import { forgetComposerDrafts } from "@/hooks/useComposerDraft";
 import { createI18n, type LocaleCode, setLocale } from "@/i18n";
+import { queryVisible } from "@/lib/activity-dom";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { createToastStore } from "@/lib/toast";
 import { RealtimeProvider } from "@/realtime/context";
 import { routeTree } from "@/routeTree.gen";
+import { fakeLiveOf } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { fakeSockets } from "./fake-socket";
+import { fakeCallMedia } from "./fakes/calls";
 
 // Screen tests check end states: with reduced motion, streamed text shows whole at once and scrolls
 // jump instead of gliding. The reveal pace itself is unit-tested in `chat-motion.test.ts`.
@@ -33,17 +38,18 @@ export function makeServices(
   api: ApiClient,
   auth: AuthClient = createFakeAuth().auth,
   createSocket: SocketFactory = fakeSockets().factory,
+  onUnauthorized: () => void = () => {},
 ): AppServices {
   const toasts = createToastStore();
   const i18n = createI18n("pt-BR");
   const queryClient = createQueryClient({
-    onUnauthorized: () => {},
+    onUnauthorized,
     onMutationError: (m) => toasts.show(m, "error"),
     describeError: (error) => errorText(i18n.t, error, i18n.language),
   });
   // A query that retries by itself (an invitation that got no answer) does so at once.
   queryClient.setDefaultOptions({ queries: { retry: false, retryDelay: 0, refetchOnWindowFocus: false } });
-  return { api, auth, queryClient, i18n, toasts, createSocket };
+  return { api, auth, queryClient, i18n, toasts, createSocket, connectCall: fakeCallMedia(api) };
 }
 
 /** Lets pending promises and React updates settle. */
@@ -51,7 +57,81 @@ export async function settle(times = 3) {
   for (let i = 0; i < times; i++) await act(() => new Promise((r) => setTimeout(r, 0)));
 }
 
+/**
+ * Waits for what a secret's send led to. The value is sealed first (WebCrypto, off the JS thread), which on a loaded
+ * machine outlasts any number of `settle` ticks.
+ */
+export const afterSealing = (check: () => void) => waitFor(check, { timeout: 10_000 });
+
 export const screen = () => within(document.body);
+
+/** Opens the ⋯ ("Mais opções") inside `scope` from the keyboard, as Radix menus open in a test, and returns the menu. */
+export async function openMore(scope: HTMLElement) {
+  const trigger = within(scope).getByRole("button", { name: "Mais opções" });
+  trigger.focus();
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await settle(4);
+  return within(screen().getByRole("menu"));
+}
+
+/** A menu entry's own name, without its description or the value at its end. */
+const entryName = (item: HTMLElement) => {
+  const label = item.querySelector(".ac-menu__label");
+  return label?.querySelector(":scope > span:not(.ac-menu__desc)")?.textContent ?? label?.textContent ?? "";
+};
+
+/**
+ * The entries of the ⋯ inside `scope`, by name, with what each says under it and at its end, and `faint` on one that
+ * shows but can't be picked; then it closes.
+ */
+export async function moreItems(scope: HTMLElement) {
+  const menu = await openMore(scope);
+  const items = menu.getAllByRole("menuitem").map((i) => ({
+    name: entryName(i),
+    description: i.querySelector(".ac-menu__desc")?.textContent ?? null,
+    hint: i.querySelector(".ac-menu__hint")?.textContent ?? null,
+    ...(i.hasAttribute("data-disabled") ? { faint: true } : {}),
+  }));
+  await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+  await settle(2);
+  return items;
+}
+
+/** Picks the entry named `name` in the ⋯ inside `scope`. */
+export async function pickMore(scope: HTMLElement, name: string) {
+  const menu = await openMore(scope);
+  const item = menu.getAllByRole("menuitem").find((i) => entryName(i) === name);
+  if (!item) throw new Error(`no "${name}" in the menu`);
+  await act(async () => fireEvent.click(item));
+  await settle(4);
+}
+
+/**
+ * A channel's settings, opened as a person does: the channel's name in its header opens the channel's menu, and
+ * "Editar canal" ("Detalhes" for one who doesn't manage it) opens them. Returns the dialog.
+ */
+export async function openChannelSettings(scope: HTMLElement = screen().getByRole("main")) {
+  const trigger = scope.querySelector<HTMLElement>(".channel__header .channel__name-menu");
+  if (!trigger) throw new Error("no channel name in the header");
+  trigger.focus();
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await settle(4);
+  const item = within(screen().getByRole("menu"))
+    .getAllByRole("menuitem")
+    .find((i) => ["Editar canal", "Detalhes do canal"].includes(entryName(i)));
+  if (!item) throw new Error("no Editar canal in the channel's menu");
+  await act(async () => fireEvent.click(item));
+  await settle(4);
+  return screen().getByRole("dialog");
+}
+
+/** A conversation header's search field, opened from its icon when it is still closed. */
+export function headerSearchBox(header = queryVisible(".channel__header")) {
+  if (!header) throw new Error("no visible conversation header");
+  const field = () => within(header).queryByRole("combobox", { name: "Buscar" }) as HTMLInputElement | null;
+  if (!field()) fireEvent.click(within(header).getByRole("button", { name: "Buscar" }));
+  return field() as HTMLInputElement;
+}
 
 /**
  * The app in another language, as a person's pick shows it, the page's `lang` too: CI's geometry capture keeps a
@@ -64,12 +144,36 @@ export async function showIn(services: { i18n: AppServices["i18n"] }, lang: Loca
   (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
 }
 
+/** A talk line's words ("Ada ⇄ Atlas"), its arrows icon read as "⇄". */
+export function talkWords(line: Element | null | undefined) {
+  const text = line?.querySelector(".ac-eventpill__text")?.cloneNode(true) as HTMLElement | undefined;
+  for (const arrows of text?.querySelectorAll(".talk-line__arrows") ?? []) arrows.replaceWith(" ⇄ ");
+  return text?.textContent;
+}
+
+/** A talk line's state as its arrows carry it: their tone, and the words their label ends with. Null once done. */
+export function talkState(line: Element | null | undefined) {
+  const arrows = line?.querySelector(".talk-line__arrows");
+  const tone = arrows?.getAttribute("class")?.match(/talk-line__arrows--(\w+)/)?.[1];
+  if (!arrows || !tone) return null;
+  const label = arrows.getAttribute("aria-label") ?? "";
+  return { tone, words: label.slice(label.lastIndexOf(", ") + 2) };
+}
+
 /**
  * Elements matching `selector` are on screen once observed, as a browser's IntersectionObserver says (happy-dom's
  * never answers): what streams only while on screen, like the browser card in the conversation, streams. Returns
  * the undo.
  */
-export function onScreen(selector: string) {
+export const onScreen = (selector: string) => observedAs(selector, true);
+
+/**
+ * Elements matching `selector` are out of view once observed: a request waiting for you (`[data-ask-id]`) is then
+ * one the activity bar speaks for. Returns the undo.
+ */
+export const offScreen = (selector: string) => observedAs(selector, false);
+
+function observedAs(selector: string, isIntersecting: boolean) {
   const native = globalThis.IntersectionObserver;
   globalThis.IntersectionObserver = class {
     answer: IntersectionObserverCallback;
@@ -78,7 +182,7 @@ export function onScreen(selector: string) {
     }
     observe(target: Element) {
       if (target.matches(selector))
-        this.answer([{ isIntersecting: true, target } as IntersectionObserverEntry], this as never);
+        this.answer([{ isIntersecting, target } as IntersectionObserverEntry], this as never);
     }
     unobserve() {}
     disconnect() {}
@@ -125,7 +229,8 @@ export async function renderPage(
   },
 ) {
   forgetExits();
-  const sockets = fakeSockets();
+  // A live file's socket reaches the fake API's live server (ADR 0196); the rest are the test's to drive.
+  const sockets = fakeSockets({ live: fakeLiveOf.get(options.api)?.server });
   const createSocket = options.createSocket ?? sockets.factory;
   const services = makeServices(options.api, options.auth, createSocket);
   const me = await options.api.account.me();
@@ -176,11 +281,16 @@ export async function renderApp(
     forgetComposerDrafts();
     sessionStore.remove(STORAGE_KEYS.flowReturn);
   }
+  // Messages shown whole live as long as the app does: a reload, or the next test, starts with none.
+  shownWhole.clear();
   // Each app starts in its own language (pt-BR), whatever page language a test before it showed (`showIn`).
   document.documentElement.lang = "";
   forgetExits();
-  const sockets = fakeSockets();
-  const services = makeServices(options.api, options.auth, options.createSocket ?? sockets.factory);
+  const sockets = fakeSockets({ live: fakeLiveOf.get(options.api)?.server });
+  // An ended session is answered as the app answers it (`main.tsx`).
+  const services: AppServices = makeServices(options.api, options.auth, options.createSocket ?? sockets.factory, () =>
+    backToSignIn({ router, ...services }),
+  );
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),

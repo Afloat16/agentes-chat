@@ -67,6 +67,8 @@ describe("command approvals", () => {
     );
     await settle(6);
     const card = screen().getByRole("region", { name: "Claude Code pede para rodar um comando" });
+    // A card in the message cards' one frame (their width, corners and face), not words loose under the message.
+    expect(card.classList.contains("ac-msgcard")).toBe(true);
     expect(card.textContent).toContain("swift build -c release");
     // What it covers is the button's tip: no line of its own under the buttons.
     expect(card.textContent).not.toContain("Aprovar sempre libera");
@@ -136,8 +138,12 @@ describe("command approvals", () => {
     expect(within(dialog).getByRole("region", { name: "Read" }).textContent).toContain(
       "Read /Users/w/app/.agentes/notes.md",
     );
-    // Long and multi-line commands are cut to two lines with "Mostrar tudo".
-    expect(within(python).getAllByRole("button", { name: "Mostrar tudo" })).toHaveLength(1);
+    // Long and multi-line commands are cut to two lines with "Ver mais", which opens the command in place for good.
+    const more = within(python).getAllByRole("button", { name: "Ver mais" });
+    expect(more).toHaveLength(1);
+    await act(async () => fireEvent.click(more[0] as HTMLElement));
+    expect(python.querySelector(".mi-cmd-item__code[data-all]")).not.toBeNull();
+    expect(within(python).queryByRole("button", { name: /^Ver (mais|menos)$/ })).toBeNull();
     expect(within(dialog).getAllByRole("checkbox")).toHaveLength(4);
   });
 

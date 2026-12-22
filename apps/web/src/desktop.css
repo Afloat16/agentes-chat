@@ -1,29 +1,79 @@
 /*
- * agentes for Mac (ADR 0036): the site in the app's window. `html[data-desktop]` is set
- * by main.tsx when the app loaded it. The window has no title bar of its own: its three buttons float over
- * the top-left corner (main_window.rs puts them in the middle of these 48px).
+ * The desktop app (ADR 0036): the site in the app's window. `html[data-desktop]` is set by main.tsx when the app loaded
+ * it. On a Mac the window has no title bar of its own: its three buttons float over the top-left corner (main_window.rs
+ * puts them in the middle of these 48px). On Windows it has none either, and the site draws the window's minimize,
+ * maximize and close in the top-right corner (ADR 0306: `DesktopWindowButtons`, `html[data-window-buttons]`), unless
+ * the app brought the system's title bar back (`data-system-bar`). Linux keeps the system's title bar.
  */
 :root {
   /*
    * The app sets --app-zoom with ⌘+/⌘− (main_window.rs `fit_page`): the bar stays 48pt and the room for the
-   * window's buttons stays theirs, which don't zoom. 48: the ⌘K field (32) with 8 over it and 8 under it.
+   * window's buttons stays theirs, which don't zoom. 48: a 32px button with 8 over it and 8 under it.
    */
   --titlebar-h: calc(48px / var(--app-zoom, 1));
   /* The window's close, minimize and zoom buttons. */
   --titlebar-lights: calc(78px / var(--app-zoom, 1));
+  /* Windows' minimize, maximize and close at the bar's other end, which the site draws: the kit's `WindowButtons`,
+     three of 46pt. */
+  --titlebar-buttons: calc(3 * 46px / var(--app-zoom, 1));
 }
-/* Full screen: the buttons hide, so does their room. Windows and Linux keep the system's own title bar. */
+/* Painted in software (main.tsx `data-desktop-renderer`): every blur and endless loop is a repaint on the CPU, many
+   times a second. Glass turns solid, and a loop runs once. */
+html[data-desktop-renderer="cpu"],
+html[data-desktop-renderer="cpu"] [data-theme] {
+  --glass: var(--glass-solid);
+}
+html[data-desktop-renderer="cpu"] *,
+html[data-desktop-renderer="cpu"] *::before,
+html[data-desktop-renderer="cpu"] *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: painting on the CPU must beat every component's own blur */
+  -webkit-backdrop-filter: none !important;
+  /* biome-ignore lint/complexity/noImportantStyles: painting on the CPU must beat every component's own blur */
+  backdrop-filter: none !important;
+  /* biome-ignore lint/complexity/noImportantStyles: painting on the CPU must beat every component's own loop */
+  animation-iteration-count: 1 !important;
+}
+/* Nobody can see the app (`data-sight`, packages/ui/src/sight.ts, ADR 0228): an endless loop (typing dots, pulses,
+   shimmers) ends its round and waits, here and in a browser tab. The desktop window keeps running its page out of
+   sight, where each loop kept the GPU drawing for nobody. Only loops: what plays once (a message fading in) still
+   plays. Not when merely `idle` or `away`: someone reading, or with the window beside the one they type in, still sees
+   an agent working, and a loader that stands still reads as a hung app. */
+html[data-sight="hidden"] *,
+html[data-sight="hidden"] *::before,
+html[data-sight="hidden"] *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: out of sight, no component's loop may keep going */
+  animation-iteration-count: 1 !important;
+}
+/* Another window in front: the light over the words at work is a repaint a frame, so it takes 24 steps a second. */
+html[data-sight="away"] {
+  --shine-ease: steps(48);
+}
+/* Full screen: the buttons hide, so does their room. Windows' stand at the bar's other end and Linux keeps the system's
+   title bar: the bar's first button then stands over the tool column's icons (64 wide, their middle 32 in). */
 html[data-fullscreen],
 html[data-desktop="windows"],
 html[data-desktop="linux"] {
-  --titlebar-lights: 12px;
+  --titlebar-lights: 16px;
+}
+/* The kit's `--window-top` (layers.css): where the window shows its buttons over the page (a Mac's, Windows' that the
+   site draws), dialogs, sheets and full-window overlays start under the bar they are drawn over, never with their head
+   or their × behind them. An element the engine put in full screen has the screen to itself. */
+html[data-desktop="mac"]:not([data-fullscreen], :fullscreen),
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen], :fullscreen) {
+  --window-top: var(--titlebar-h);
+}
+/* The workspace's shell starts under the app's bar on every system, full screen included: a floating panel's top line
+   (threads.css `.thread-panel`) is measured from the window's top. */
+html[data-desktop] {
+  --shell-top: var(--titlebar-h);
+}
+:fullscreen {
+  --window-top: 0px;
 }
 
 .titlebar {
   position: relative;
   isolation: isolate;
-  /* Its width, for the search field's centring (below). */
-  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -36,14 +86,43 @@ html[data-desktop="linux"] {
 }
 /* With the work as a sheet on the sidebar's paper (layout.css `.shell__work`), the bar and that paper are one
    surface: no hairline under the bar. A narrow window keeps it, its work being flat under the bar. The bar is the
-   sheet's room on top, so the sheet's own 8px there goes: the ⌘K field stands 8px under the window's edge and 8px
+   sheet's room on top, so the sheet's own 8px there goes: the bar's buttons stand 8px under the window's edge and 8px
    over the sheet, as far from both. */
 @media (min-width: 761px) {
   html[data-desktop] .titlebar {
     border-bottom: 0;
   }
-  html[data-desktop] .shell__work {
+  html[data-desktop] {
+    --sheet-top: 0px;
+  }
+  /* The bar is the sidebar's room on top too: its workspace header starts on the sheet's top line, beside the page's
+     head, not 16px under it. */
+  html[data-desktop] .shell .sidebar {
     padding-top: 0;
+  }
+  /* A team's sidebar has no padding of its own: its tool column and its list carry it (ADR 0260). */
+  html[data-desktop] .shell .sidebar :is(.sidebar__col, .sidebar__main) {
+    padding-top: 0;
+  }
+  /* Nothing starts or stops under the window's buttons: the sidebar's sky goes on from the bar's over the sidebar's
+     whole width, the tool column included, and fades out past the workspace's name. The tool column has no hairline
+     (its tiles' plates and the room around them set it apart) and stays over the sky. A collapsed team sidebar is the
+     column alone, with no sky under the bar: the bar's own fades out instead. */
+  html[data-desktop] .shell .workspace-sky--side {
+    top: 0;
+    height: 64px;
+  }
+  html[data-desktop] .shell .workspace-sky--side > .ac-sky,
+  .titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail > .ac-sky {
+    -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+    mask-image: linear-gradient(to bottom, #000, transparent);
+  }
+  html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side {
+    left: calc(-12px - var(--sidebar-tool-width));
+  }
+  html[data-desktop] .shell .sidebar[data-layout="column"] > .sidebar__col {
+    z-index: 2;
+    border-right: 0;
   }
 }
 /* The workspace's sky over the sidebar's width, its hairline included: one sky with the header below. */
@@ -55,108 +134,64 @@ html[data-desktop="linux"] {
 }
 /* Over the icon rail (68px, its hairline left free). */
 .workspace-sky--bar.workspace-sky--rail {
-  width: 67px;
+  width: calc(var(--sidebar-rail-width) - 1px);
+}
+/* A team's sidebar is its tool column and its list (ADR 0260): 320px, the column's 64 alone when collapsed. */
+.titlebar[data-layout="column"] .workspace-sky--bar {
+  width: 320px;
+}
+.titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail {
+  width: calc(var(--sidebar-tool-width) - 1px);
 }
 .titlebar__nav {
   display: flex;
   gap: var(--space-2);
 }
-/*
- * The sidebar's ⌘K field (.sidebar__jump): a small field of the ruler (32, r10), centred in the bar. Centred on the
- * window, not on what's left after the buttons: it moves back by half the room the window's buttons and the nav take
- * (`--titlebar-nav`: three 32px buttons and their two 8px gaps, two where a tablet has no sidebar button), but never
- * past the free room on its left, so in a narrow window it stops beside the nav instead of sliding over it.
- */
-.titlebar__search {
-  --titlebar-nav: calc(2 * var(--control-h-sm) + var(--space-2));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 1 460px;
-  min-width: 0;
-  height: var(--control-h-sm);
-  margin: 0 auto;
-  --titlebar-half: calc((var(--titlebar-lights) + var(--titlebar-nav)) / 2);
-  --titlebar-room: max(0px, (100cqw - var(--titlebar-nav) - 12px - 460px) / 2);
-  transform: translateX(calc(-1 * min(var(--titlebar-half), var(--titlebar-room))));
-  padding: 0 8px 0 10px;
-  border: 0;
-  border-radius: var(--control-r-sm);
-  background: var(--field-bg);
-  box-shadow: inset 0 0 0 1px var(--field-line);
-  font: inherit;
-  font-size: var(--control-fs-sm);
-  line-height: normal;
-  color: var(--faint);
-  cursor: pointer;
-}
-.titlebar:has(> .titlebar__nav > :nth-child(3)) .titlebar__search {
-  --titlebar-nav: calc(3 * var(--control-h-sm) + 2 * var(--space-2));
-}
-.titlebar__search > .ac-icon {
-  width: var(--control-icon-sm);
-  height: var(--control-icon-sm);
-}
-.titlebar__search-label {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.titlebar__search .ac-kbd {
-  min-width: 20px;
-  height: 20px;
-  border-radius: 6px;
-}
-.titlebar__search:hover {
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--muted);
-}
-html:not([data-pointer]) .titlebar__search:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .titlebar-strip {
   position: fixed;
   inset: 0 0 auto;
   height: var(--titlebar-h);
   z-index: 50;
 }
-/* No strip where the page doesn't drag the window: a full-screen window doesn't move, and Windows and Linux move it by
-   the system's own title bar. There it would only take the clicks meant for what is under it (the onboarding's Back,
-   its step bar). */
-html:is([data-fullscreen], [data-desktop="windows"], [data-desktop="linux"]) .titlebar-strip {
+/* No strip where the page doesn't drag the window: a full-screen window doesn't move, and Linux moves it by the
+   system's own title bar, as Windows does when the site draws no buttons there (an older app) or the system's bar is
+   back. There it would only take the clicks meant for what is under it (the onboarding's Back, its step bar). */
+html:is([data-fullscreen], [data-desktop="linux"], [data-system-bar]) .titlebar-strip,
+html[data-desktop="windows"]:not([data-window-buttons]) .titlebar-strip {
   display: none;
 }
 
-/* The workspace sits under the bar; ⌘K and the sidebar toggle live in the bar, so the sidebar's row goes, and in a
-   personal workspace (ADR 0159) its Go to… row and the collapse beside the person. */
+/* The workspace sits under the bar. The sidebar toggle lives in the bar, so the sidebar's own collapse goes (beside ⌘K,
+   and beside the person in a personal workspace, ADR 0159); ⌘K and Agora stay in the sidebar, as on the web. */
 html[data-desktop] .shell {
   height: calc(100vh - var(--titlebar-h));
   /* biome-ignore lint/suspicious/noDuplicateProperties: dvh with a vh fallback for older browsers */
   height: calc(100dvh - var(--titlebar-h));
 }
-html[data-desktop] :is(.sidebar__jump-row, .sidebar__head-collapse) {
+html[data-desktop] :is(.sidebar__collapse, .sidebar__head-collapse) {
   display: none;
 }
-/* Sign-in: the logo clears the window's buttons. */
-html[data-desktop] .auth__logo {
-  top: calc(var(--titlebar-h) + 16px);
+/* What floats at the window's top middle (the notice island, the reconnect pill) stays in the bar's middle, as on a
+   Mac, and centred, as far from the window's left edge as from Windows' buttons: a small window zoomed in narrows it
+   before its end would go under them. */
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .ni-wrap {
+  padding-inline: calc(var(--titlebar-buttons) + var(--space-2));
 }
-/* Onboarding and a new agent: the rail's logo starts under the Mac's buttons (Windows and Linux keep the
-   system's title bar above the page). */
-html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail {
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .reconnect-pill {
+  max-width: calc(100vw - 2 * (var(--titlebar-buttons) + var(--space-2)));
+}
+/* A new agent: the rail's logo starts under the window's bar, out of the strip that drags it (Linux keeps the system's
+   title bar above the page). */
+html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail,
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .onb__rail {
   padding-top: calc(var(--titlebar-h) + 8px);
 }
-/* The onboarding's step stays on the wordmark's line, 16px under the rail's padding (onboarding.css). A window
-   narrow enough for the step bar keeps the phone's: the bar on top clears the buttons. */
-@media (min-width: 761px) {
-  html[data-desktop="mac"]:not([data-fullscreen]) .onb__body {
-    padding-top: calc(var(--titlebar-h) + 8px + 16px);
-  }
+/* The onboarding: its top bar (the logo and the account) sits under the window's bar, its account menu out from under
+   Windows' buttons. */
+html[data-desktop="mac"]:not([data-fullscreen]) .onbw__top,
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .onbw__top {
+  height: calc(56px + var(--titlebar-h));
+  padding-top: var(--titlebar-h);
 }
 
 /* The sidebar's drawer (a window zoomed in with ⌘+ narrows to it) hangs from the window's top-left corner, over the
@@ -166,14 +201,6 @@ html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail {
   html[data-desktop="mac"]:not([data-fullscreen]) .shell .sidebar {
     padding-top: calc(var(--titlebar-h) + 8px);
   }
-}
-
-/* The agent's computer at full size fills the window, title bar included, with the window's buttons drawn over its
-   head. Unless the page really went full screen (the engine's, or the system's), it fills the room under the bar,
-   as the computer's window already centres in it. */
-html[data-desktop="mac"]:not([data-fullscreen], :fullscreen) .ac-dialog.cmp-dialog.is-full {
-  top: var(--titlebar-h);
-  height: auto;
 }
 
 /*

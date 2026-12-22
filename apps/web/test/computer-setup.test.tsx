@@ -10,6 +10,12 @@ import { ADA_ID, createFakeApi, ENG_ID, fakeMachinesOf, ORG_ID, seedState } from
 import { hintOf, shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
+/** The "Computador" row of an agent's overview, in Como trabalha, or null. */
+const computerRow = () =>
+  ([...document.querySelectorAll(".ac-setrow")].find(
+    (r) => r.querySelector(":scope > .ac-setrow__text > .ac-setrow__title")?.textContent === "Computador",
+  ) as HTMLElement | undefined) ?? null;
+
 afterEach(() => {
   setSystemTime();
   cleanup();
@@ -347,10 +353,6 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(screen().queryByRole("region", { name: "Computador da Acme" })).toBeNull();
     const first = document.querySelector(".dv-row") as HTMLElement;
     expect(first.querySelector(".dv-row__name")?.textContent).toBe("Computador da Acme");
-    const words = document.body.textContent ?? "";
-    expect(words).toContain(
-      "Onde seus agentes trabalham: o computador do workspace e os dispositivos que as pessoas conectam.",
-    );
     expect(screen().queryByRole("region", { name: "Qual computador cada agente usa" })).toBeNull();
 
     // Its page: its name, size and agents, Open beside each; no system, folder, Remove or "Para liberar mais".
@@ -406,7 +408,7 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     const links = [...document.querySelectorAll("main a, .settings__body a")];
     expect(links.at(-1)).toBe(about);
     // Not the cards of a computer someone connected: folders, tools, browser, apps.
-    for (const name of ["Pastas liberadas", "Ferramentas", "Navegador", "Apps nas telas dos agentes"])
+    for (const name of ["Pastas liberadas", "Ferramentas", "Navegador", "Tela própria de cada agente"])
       expect(screen().queryByRole("region", { name })).toBeNull();
     expect(screen().queryAllByRole("button", { name: /^Desligar/ })).toEqual([]);
     expect(screen().queryByRole("button", { name: "Ações de shared" })).toBeNull();
@@ -439,10 +441,10 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     cleanup();
 
     await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}`);
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
-    // Nothing to pick, so no cell for it: the page's computer entry says how the computer is.
+    const work = screen().getByRole("region", { name: "Como trabalha" });
+    // Nothing to pick, so no row for it: the computer's own row says how the computer is.
     expect(work.textContent).not.toContain("Trabalha no");
-    expect(screen().queryByRole("button", { name: "Mudar onde trabalha" })).toBeNull();
+    expect(within(work).queryByRole("button", { name: /^Trabalha no/ })).toBeNull();
     expect(work.textContent).not.toMatch(/nuvem/i);
   });
 
@@ -538,21 +540,21 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
 });
 
 describe("an agent's computer while the workspace's is on its way", () => {
-  test("the page's computer entry says why it waits: Como trabalha has no cell for it", async () => {
+  test("the computer's row says why it waits: Como trabalha has no Trabalha no for it", async () => {
     await open(`/org/${ORG_ID}/agents/${ADA_ID}`, { state: "waiting", reason: "capacity" });
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
+    const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.textContent).not.toContain("Trabalha no");
-    const entry = screen().getByRole("region", { name: "Computador da Ada" });
-    expect(entry.querySelector(".cmp-entry__line")?.textContent).toContain("Esperando um computador disponível");
+    const entry = computerRow();
+    expect(entry?.querySelector(".cmp-entry__line")?.textContent).toContain("Esperando um computador disponível");
     // No line under the card saying the agent waits.
     expect(document.body.textContent).not.toContain("começa a usar assim que ele ficar pronto");
   });
 
-  test("once ready, the page's computer entry is the agent's: no cell to change, no line saying it waits", async () => {
+  test("once ready, the computer's row is the agent's: nothing to change, no line saying it waits", async () => {
     await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}`);
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
+    const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.textContent).not.toContain("Trabalha no");
-    expect(screen().getByRole("region", { name: "Computador da Ada" })).toBeTruthy();
+    expect(computerRow()).toBeTruthy();
     expect(document.body.textContent).not.toContain("A Ada começa a usar");
     expect(screen().queryByRole("region", { name: NOTICE })).toBeNull();
   });
@@ -608,8 +610,10 @@ describe("a computer connected in system mode (each agent its own user)", () => 
 
     // A Mac keeps the app first, the terminal as the way without it.
     const onMac = await page(mac.id);
-    expect(onMac).toContain("abra o app do agentes.chat nele (Preferências → Pastas).");
-    expect(onMac).toContain("Sem o app? No terminal do computador:");
+    expect(onMac).toContain(
+      "abra o app do agentes.chat nele (Configurações\u00a0›\u00a0Este Mac\u00a0›\u00a0Pastas e ferramentas).",
+    );
+    expect(onMac).toContain("Sem o app lá? Use o Terminal");
   });
 });
 
@@ -647,16 +651,9 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     for (const line of led) expect((line.firstElementChild as HTMLElement).style.width).toBe("14px");
   });
 
-  test("the steps' bar ends as far from the right as it starts from the left: setup's well and Settings' card", async () => {
+  test("the steps' bar ends as far from the right as it starts from the left: the AI panel's well and Settings' card", async () => {
     const layout = await sheet("../src/layout.css");
-    // Setup's well: its icons hang in its 14 px, the bar and the words start 22 px further in, and end as far from its
-    // right edge; the AI panel's well is as far in on both sides.
-    const well = layout
-      .split("\n.onb__wait {")
-      .slice(1)
-      .map((block) => block.split("}")[0] ?? "")
-      .find((block) => block.includes("padding"));
-    expect(well).toContain("padding: 12px 36px 12px 14px");
+    // The AI panel's well is as far in on both sides.
     expect(rule(layout, ".ai-panel__wait")).toContain("padding: 12px 14px");
     // Settings' card: its padding on both sides, and the 22 px after the wait's lines too.
     expect(rule(layout, ".setup-card > :is(.setup-progress, .setup-eta, .setup-line)")).toContain("margin-right: 22px");

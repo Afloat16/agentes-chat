@@ -1,7 +1,6 @@
 import { and, asc, desc, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import type { ReleasedAsks } from "./catch-up-triage";
-import { ago } from "./context";
-import { andList, cutText, possessive } from "./format";
+import { ago, andList, cutText, possessive } from "./format";
 import { landedAfterSql } from "./message-place";
 import { stripSentinel } from "./reply-policy";
 import { type AgentRun, replyThreadOf } from "./runs";
@@ -37,7 +36,10 @@ export const isCatchUp = (
  */
 export async function catchUpText(
   db: Executor,
-  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "pendingMessageIds"> &
+  run: Pick<
+    AgentRun,
+    "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread" | "pendingMessageIds"
+  > &
     Partial<Pick<AgentRun, "transcript">>,
   trigger: { createdAt: Date },
   w: {

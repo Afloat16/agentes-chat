@@ -1,5 +1,6 @@
 import type { Agent, ComputerTarget, Machine } from "@agenteschat/client";
 import { useAgents, useComputer, useComputerSetup, useMachines, useSetComputerTarget } from "@agenteschat/client";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import {
   type NoComputer,
   noComputerChoice,
@@ -9,16 +10,19 @@ import {
   setupView,
   WORKSPACE_COMPUTER_KIND,
 } from "@agenteschat/client/lib/computer";
+import { maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   computerKind,
   computerState,
+  computerStateText,
   folderName,
   foldersOfAgent,
   machineTitle,
 } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   Card,
@@ -27,10 +31,12 @@ import {
   ComputerPortrait,
   Icon,
   InfoHint,
-  List,
   Select,
   type SelectOption,
+  SettingRow,
+  SettingRows,
 } from "@agenteschat/ui";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -39,6 +45,7 @@ import { MachineChip } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { ReconnectThisMacButton, useIsThisMac } from "@/components/ThisMac";
 import { SetupProgress } from "@/components/WorkspaceComputer";
+import { useMyRoleIds } from "@/hooks/useMyRoleIds";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -51,19 +58,18 @@ function MachineTargetView({ target }: { target: Extract<ComputerTarget, { kind:
   // In agentes for Mac, offline on this very Mac: reconnect from here (ADR 0036).
   const here = useIsThisMac(org.id, target.machineId);
   // The workspace's own computer: nobody connected it, nobody turns it on or off.
-  const managed = useMachines(org.id).data?.find((m) => m.id === target.machineId)?.kind === "managed";
+  const row = useMachines(org.id).data?.find((m) => m.id === target.machineId);
+  const managed = row?.kind === "managed";
+  const away = maintenanceOf(row);
   return (
     <span className="stack-4" style={{ gap: 4 }}>
-      <span className="row" style={{ gap: 8, alignItems: "center" }}>
-        <span className="ac-hintline">
-          <span className="computer-machine__name">{target.name}</span>
-          <InfoHint name={t("common.about", { label: target.name })}>
-            {managed ? t("computerSetup.managedHint") : t("computer.machineHint")}
-          </InfoHint>
-        </span>
-        <MachineChip online={target.online} />
+      <span className="ac-hintline ac-captop">
+        <span className="computer-machine__name">{target.name}</span>
+        <InfoHint name={t("common.about", { label: target.name })}>
+          {managed ? t("computerSetup.managedHint") : t("computer.machineHint")}
+        </InfoHint>
       </span>
-      {!managed && !target.online && (
+      {!managed && !target.online && !away?.away && (
         <span className="small muted">{here ? t("machines.thisMac.offline") : t("computer.machineOffline")}</span>
       )}
       {!target.online && here && (
@@ -103,6 +109,13 @@ export function NoComputerIcon({ choice }: { choice: NoComputer }) {
   return <ComputerIcon kind={WORKSPACE_COMPUTER_KIND} size={16} />;
 }
 
+/** Whether that computer is on, or away for our work on it. */
+function TargetChip({ target }: { target: Extract<ComputerTarget, { kind: "machine" }> }) {
+  const { org } = useOrg();
+  const row = useMachines(org.id).data?.find((m) => m.id === target.machineId);
+  return <MachineChip online={target.online} maintenance={maintenanceOf(row)} />;
+}
+
 /** The connected computer the agent uses, as its portrait: its kind and pause from the computers list. */
 function TargetPortrait({ target }: { target: Extract<ComputerTarget, { kind: "machine" }> }) {
   const { org } = useOrg();
@@ -121,7 +134,7 @@ function TargetPortrait({ target }: { target: Extract<ComputerTarget, { kind: "m
 function WaitingForComputer({ view, title }: { view: SetupView; title: string }) {
   return (
     <span className="stack-4" style={{ gap: 6 }}>
-      <span className="computer-machine__name">{title}</span>
+      <span className="computer-machine__name ac-captop">{title}</span>
       <SetupProgress view={view} />
     </span>
   );
@@ -144,7 +157,7 @@ export function AgentComputerPanel({ agent, machineNote }: { agent: Agent; machi
   const waiting = choice === "workspace" ? noComputer.setup : null;
   return (
     <div className="agp-pc">
-      <div className="agp-pc__now">
+      <div className="agp-pc__now ac-faceline">
         {waiting ? (
           <ComputerPortrait
             className="agp-pc__logo"
@@ -166,6 +179,12 @@ export function AgentComputerPanel({ agent, machineNote }: { agent: Agent; machi
             </span>
           )}
         </span>
+        {/* At the row's end, on its first line. */}
+        {!waiting && target.kind === "machine" && (
+          <span className="ac-captail ac-captop">
+            <TargetChip target={target} />
+          </span>
+        )}
       </div>
       {machineNote && (
         <div className="stack-4" style={{ gap: 6 }}>
@@ -240,15 +259,18 @@ export function AgentComputersCard() {
   const machines = useMachines(org.id);
   const noComputer = useNoComputer();
   const list = agents.data ?? [];
+  // With no computer at all there is nothing to choose: every agent would read "No computer" under the page's own
+  // "No devices yet".
+  if (machines.isSuccess && machines.data.length === 0) return null;
   return (
     <Card aria-labelledby="sec-agent-computers">
-      <CardHeader id="sec-agent-computers" icon="agent" title={t("computers.agents.title")} />
+      <CardHeader id="sec-agent-computers" title={t("computers.agents.title")} />
       {agents.isLoading || machines.isLoading ? (
         <LoadingLine width={240} />
       ) : list.length === 0 ? (
         <p className="small muted">{t("computers.agents.empty")}</p>
       ) : (
-        <List aria-label={t("computers.agents.title")}>
+        <SettingRows>
           {list.map((a) => (
             <AgentComputerRow
               key={a.id}
@@ -258,7 +280,7 @@ export function AgentComputersCard() {
               noComputer={noComputer}
             />
           ))}
-        </List>
+        </SettingRows>
       )}
     </Card>
   );
@@ -277,6 +299,7 @@ function AgentComputerRow({
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
+  const myRoleIds = useMyRoleIds();
   const toast = useToast();
   const setTarget = useSetComputerTarget(org.id);
   const machines = noComputer.pending ? all.filter((m) => m.kind !== "managed") : all;
@@ -284,7 +307,9 @@ function AgentComputerRow({
   const value = current?.id ?? NO_COMPUTER;
   const none = noComputer.choice(value === NO_COMPUTER);
   const choices = machines.filter((m) => admin || m.pairedBy?.id === me.user.id || m.id === value);
-  const canPick = (admin || agent.ownerUserId === me.user.id) && choices.length > 0;
+  // Each person picks where their own right hand works on its page (ADR 0175): its row here says which, and links there.
+  const rightHand = isRightHand(agent);
+  const canPick = !rightHand && (admin || ownsAgentAs(agent, me.user.id, myRoleIds)) && choices.length > 0;
   const iconOf = (id: string) =>
     id === NO_COMPUTER && none ? (
       <NoComputerIcon choice={none} />
@@ -310,15 +335,29 @@ function AgentComputerRow({
     ...choices.map((m) => ({
       value: m.id,
       label: machineTitle(m, host),
-      description: t(`computers.agents.state.${computerState(m)}`),
+      description: computerStateText(t, m),
     })),
   ].map((o) => ({ ...o, leading: iconOf(o.value) }));
   return (
-    <div className="ac-list__row computers-agent">
-      <AgentAvatar agentId={agent.id} size="sm" name={agent.name} />
-      <span className="list-col computers-agent__main">
-        <span style={{ fontWeight: 600 }}>{agent.name}</span>
-      </span>
+    <SettingRow
+      lead={<AgentAvatar agentId={agent.id} size="sm" name={agent.name} />}
+      title={agent.name}
+      status={
+        rightHand ? (
+          <>
+            {t("computers.agents.rightHandHint")}{" "}
+            <Link
+              className="ac-link"
+              to="/org/$orgId/agents/$agentId"
+              params={{ orgId: org.id, agentId: agent.id }}
+              search={{ tab: "settings", sec: "computer" }}
+            >
+              {t("computers.agents.rightHandPick")}
+            </Link>
+          </>
+        ) : undefined
+      }
+    >
       {canPick ? (
         <Select
           size="sm"
@@ -350,6 +389,6 @@ function AgentComputerRow({
           {nameOf(value)}
         </span>
       )}
-    </div>
+    </SettingRow>
   );
 }

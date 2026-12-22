@@ -1,0 +1,275 @@
+/* The model picker: the agent's AI and model in place (a DM's header, its profile card, its side panel). */
+
+/* The button: what it thinks with, its maker's mark first, a chevron. 32 tall on one line; a name that wraps (a narrow
+   card, the side panel) grows it, with the mark and the chevron on its first line. */
+.mp-trigger,
+.mp-label {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink2);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.mp-trigger > :not(.mp-label__text),
+.mp-label > :not(.mp-label__text) {
+  flex: none;
+  translate: 0 calc(10px - var(--cap-mid) - 50%);
+}
+.mp-trigger {
+  min-height: var(--control-h-sm);
+  padding: calc((var(--control-h-sm) - 20px) / 2) var(--space-2) calc((var(--control-h-sm) - 20px) / 2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+}
+.mp-trigger:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent);
+  color: var(--ink);
+}
+.mp-trigger[aria-expanded="true"] {
+  box-shadow: var(--chosen-shadow);
+  background: var(--chosen-bg);
+}
+.mp-trigger[data-size="row"] {
+  padding-inline: var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
+  background: transparent;
+  box-shadow: none;
+}
+.mp-trigger[data-size="row"]:hover {
+  background: var(--plate);
+}
+.mp-label__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.mp-trigger__chevron {
+  flex: none;
+  color: var(--muted);
+}
+/* No AI to think with: the plug in the waiting tone, as the "No AI" chip has it. */
+.mp-trigger__none {
+  color: var(--attention);
+}
+
+.mp__body {
+  display: flex;
+  flex-direction: column;
+}
+/* Over the scene's own fill-the-box height, whichever sheet comes first. */
+.team-scene.mp__sky {
+  flex: none;
+  height: 96px;
+}
+.mp__body > :not(.mp__sky) {
+  margin-inline: var(--space-3);
+}
+
+/* The AIs: the kit's segmented control of their bare marks (many scroll sideways in it), connecting another beside. */
+.mp__tiles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.mp__ais {
+  min-width: 0;
+}
+
+/* The AI and its account as one control, its use as one quiet line under it. */
+.mp__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: var(--space-3);
+}
+.mp__ai {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 12px;
+  color: var(--ink);
+  font-size: var(--control-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mp__account {
+  min-width: 0;
+  gap: 6px;
+}
+.mp__account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mp__usage {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.mp__usage[data-state="limited"] {
+  color: var(--danger, var(--ink2));
+}
+.mp__search {
+  margin-top: var(--space-3);
+}
+/* The kit's field is as wide as its box: here the box's margins come off that width. */
+.mp__body > .mp__search {
+  width: calc(100% - 2 * var(--space-3));
+}
+
+/* The models: the kit's menu rows (`.ac-menu__item`), Automático first, the one it runs checked, a
+   refused one dimmed. */
+.mp__models {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* A menu of its own in the dialog: its first row stands the menu's own pad under its top. */
+  margin-top: calc(var(--space-2) - var(--menu-pad, var(--space-1)));
+  padding-top: var(--menu-pad, var(--space-1));
+}
+/* Their names start on the line the AI's name does: the rows' own inset taken from the column's. */
+.mp__body > .mp__models {
+  margin-inline: calc(var(--space-3) - var(--menu-item-px));
+}
+.mp__model-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Why a model the plan has isn't in the list (the computer's app too old, the account's plan): one quiet line, on the
+   models' own left edge (the menu rows' inset). */
+.mp__missing {
+  margin: var(--space-2) 0 0;
+  padding-inline: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.mp__effort {
+  padding-top: var(--space-3);
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.mp__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--muted);
+}
+
+/* A header with no room for the AI's words (`form` "mark", DmPage's `DmHeadLine`): its mark alone, as one of the
+   header's glyphs (their 32 box, the plate under the pointer or while open), so the name and its line keep their room.
+   The words stay laid out, clipped rather than removed: the product's tip says them whole (`data-tip-whole`), and the
+   read-only label, with no name of its own, keeps them for screen readers. The button's name is its `aria-label`. */
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] {
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 0;
+  border-radius: var(--control-r-sm);
+  background: none;
+  box-shadow: none;
+}
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] > * {
+  translate: none;
+}
+.channel__acts .mp-trigger[data-form="mark"] > .mp-trigger__chevron {
+  display: none;
+}
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] > .mp-label__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.channel__acts .mp-trigger[data-form="mark"]:is(:hover, :active, [aria-expanded="true"]) {
+  background: var(--plate);
+  box-shadow: none;
+}
+/* A phone's header: the mark alone whatever its line measured. The forms above wait for the line to be measured
+   (`useLineFit`), and a layout without the app's script would draw the words there, three lines tall. */
+@media (max-width: 560px) {
+  .channel__acts :is(.mp-trigger, .mp-label) {
+    align-items: center;
+    justify-content: center;
+    width: var(--control-h-sm);
+    min-height: var(--control-h-sm);
+    padding: 0;
+    border-radius: var(--control-r-sm);
+    background: none;
+    box-shadow: none;
+  }
+  .channel__acts :is(.mp-trigger, .mp-label) > * {
+    translate: none;
+  }
+  .channel__acts .mp-trigger > .mp-trigger__chevron {
+    display: none;
+  }
+  .channel__acts :is(.mp-trigger, .mp-label) > .mp-label__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .channel__acts .mp-trigger:is(:hover, :active, [aria-expanded="true"]) {
+    background: var(--plate);
+    box-shadow: none;
+  }
+  /* The DM's line under the name (DmPage) keeps only what the agent is. */
+  .channel__topic-tail {
+    display: none;
+  }
+}
+/* A code session's status line (ADR 0215): quiet words under the composer, a plate only under the pointer or open. */
+.mp-trigger[data-size="status"],
+.mp-label[data-size="status"] {
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.mp-trigger[data-size="status"]:hover,
+.mp-trigger[data-size="status"][aria-expanded="true"] {
+  background: var(--plate-soft);
+  box-shadow: none;
+  color: var(--ink2);
+}
+/* One line, never wrapping: its marks centered on it (the 2-line rule above nudges them onto a first line). */
+.mp-trigger[data-size="status"],
+.mp-label[data-size="status"] {
+  align-items: center;
+}
+.mp-trigger[data-size="status"] > *,
+.mp-label[data-size="status"] > * {
+  translate: none;
+}
+.mp-trigger[data-size="status"] .mp-label__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

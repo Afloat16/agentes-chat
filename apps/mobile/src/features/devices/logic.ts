@@ -4,10 +4,13 @@ import type {
   DeviceAudience,
   DeviceStatus,
   DevicesList,
+  MachineTool,
   PhoneDevice,
 } from "@agenteschat/client";
-import { firstName, namesText } from "@agenteschat/client/lib/format";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { maintenanceLine, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
+import { offlineCauseText } from "@agenteschat/client/lib/devices";
+import { clockAt, firstName, namesText } from "@agenteschat/client/lib/format";
+import { computerKind, toolWords } from "@agenteschat/client/lib/machines";
 import type { TFunction } from "i18next";
 import type { ComputerState, PortraitKind } from "@/computer/cells";
 import type { IconName } from "@/ui";
@@ -43,7 +46,7 @@ export function reasonText(t: TFunction, reason: string | null | undefined, os?:
 export function statusView(
   t: TFunction,
   s: DeviceStatus,
-  when: { time: (iso: string) => string; short: (iso: string) => string },
+  when: { time: (iso: string) => string; short: (iso: string) => string; locale?: string },
   hostName?: string | null,
 ): StatusView {
   const view = (label: string, icon: StatusView["icon"], line: string | null = null): StatusView => ({
@@ -81,15 +84,22 @@ export function statusView(
         "pause",
         s.until ? t("mobile.devices.status.until", { time: when.time(s.until) }) : null,
       );
+    case "moving": {
+      return view(maintenanceShort(t, s.maintenance), "spin", maintenanceLine(t, s.maintenance));
+    }
     case "offline":
       return view(
         t("mobile.devices.status.offline"),
         null,
         s.withHost && hostName
           ? t("mobile.devices.status.withHost", { host: hostName })
-          : s.lastSeenAt
-            ? t("mobile.devices.status.seen", { when: when.short(s.lastSeenAt) })
-            : null,
+          : s.elsewhere
+            ? t("devices.detail.offlineElsewhere")
+            : s.cause && s.lastSeenAt
+              ? offlineCauseText(t, s.cause, clockAt(when.locale ?? "en", s.lastSeenAt), "detail")
+              : s.lastSeenAt
+                ? t("mobile.devices.status.seen", { when: when.short(s.lastSeenAt) })
+                : null,
       );
     case "unsupported":
       return view(t("mobile.devices.status.unsupported"), "x", reasonText(t, s.reason));
@@ -123,17 +133,6 @@ export function phoneFacts(t: TFunction, p: Pick<PhoneDevice, "platform" | "osVe
   return [os, hostName ? t("mobile.devices.onHost", { host: hostName }) : null].filter(Boolean).join(" · ");
 }
 
-/** "macOS · 10 CPUs · 32 GB". */
-export function computerFacts(t: TFunction, d: Pick<ComputerDevice, "os" | "cpus" | "memoryGb">) {
-  return [
-    t(`machines.os.${osOf(d.os)}`),
-    d.cpus ? t("mobile.devices.cpus", { count: d.cpus }) : null,
-    d.memoryGb ? t("mobile.devices.memory", { gb: Math.round(d.memoryGb) }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 /** A join request's facts: "Linux · 203.0.113.7 · Lisbon". */
 /** A computer asking to join (named by what the list holds: the shared type's name changes). */
 export type DeviceJoin = DevicesList["requests"][number];
@@ -142,9 +141,9 @@ export const joinFacts = (t: TFunction, r: Pick<DeviceJoin, "os" | "ip" | "locat
   [t(`machines.os.${osOf(r.os)}`), r.ip, r.location].filter(Boolean).join(" · ");
 
 /** "Conectar um dispositivo"'s `?kind=`: another computer through its app, or a one-line link for a server or one. */
-export type ConnectKind = "app" | "server" | "computer";
+export type ConnectKind = "app" | "server" | "computer" | "browser";
 export const connectKindOf = (kind: string | undefined): ConnectKind | null =>
-  kind === "app" || kind === "server" || kind === "computer" ? kind : null;
+  kind === "app" || kind === "server" || kind === "computer" || kind === "browser" ? kind : null;
 
 /** Who may point their agents at a device, said short: "Only me", "Only Sam", "Everyone", "Rui and Mobile team". */
 export function audienceText(
@@ -223,6 +222,7 @@ export function androidStage(phone: Pick<PhoneDevice, "status"> | null | undefin
 
 /** What the Mac reports while it sets up the test helper (the last step). */
 const HELPER_STEP = new Set([
+  "ios_behind_xcode",
   "helper_missing",
   "helper_expired",
   "helper_untrusted",
@@ -266,6 +266,10 @@ export const DEVICE_NOTICES = [
   "device.in_use",
   "device.access_request",
   "device.waiting",
+  "device.tool_request",
+  "device.cli_request",
+  "device.folder_request",
+  "device.internet_shared",
 ] as const;
 export type DeviceNoticeKind = (typeof DEVICE_NOTICES)[number];
 
@@ -287,6 +291,10 @@ export interface DeviceNotice {
   device: string;
   forUserId: string | null;
   doing: string | null;
+  /** `device.tool_request`: the tool to turn on (`latest.reason`); `device.cli_request`: the coding CLI to install. */
+  tool: MachineTool | null;
+  /** `device.folder_request`: the folder an agent waits for on this computer (`latest.title`). */
+  path: string | null;
 }
 
 export function deviceNoticeOf(
@@ -302,6 +310,11 @@ export function deviceNoticeOf(
     device: str(s.label) ?? n.latest?.title ?? "",
     forUserId: str(s.userId),
     doing: n.latest?.text ?? null,
+    tool:
+      n.kind === "device.tool_request" || n.kind === "device.cli_request"
+        ? (str(n.latest?.reason) as MachineTool | null)
+        : null,
+    path: n.kind === "device.folder_request" ? str(n.latest?.title) : null,
   };
 }
 
@@ -312,6 +325,15 @@ export function deviceNoticeOf(
  */
 export function deviceNoticeTitle(t: TFunction, d: DeviceNotice, names: string, person: string, org: string) {
   if (d.kind === "device.join_request") return t("mobile.devices.notice.join_request", { device: d.device, org });
+  if (d.kind === "device.folder_request")
+    return t("mobile.devices.notice.folder_request", { names, device: d.device, path: d.path ?? "" });
+  if (d.kind === "device.internet_shared") return t("mobile.devices.notice.internet_shared", { device: d.device });
+  if (d.kind === "device.tool_request" || d.kind === "device.cli_request")
+    return t(`mobile.devices.notice.${d.kind === "device.cli_request" ? "cli_request" : "tool_request"}`, {
+      names,
+      device: d.device,
+      tool: d.tool ? toolWords(t, d.tool) : "",
+    });
   const key = d.kind.slice("device.".length);
   return t(`mobile.devices.notice.${key}${person ? "For" : ""}`, { names, device: d.device, person });
 }

@@ -12,6 +12,11 @@ export interface PushStrings {
   questionBody: string;
   mentionTitle: (actor: string) => string;
   replyTitle: (actor: string) => string;
+  /** Someone started a call with the person (ADR 0298); the in-app ring is the main way it reaches them. */
+  callIncomingTitle: (actor: string) => string;
+  callIncomingBody: string;
+  callMissedTitle: (actor: string) => string;
+  callMissedBody: string;
   missionStoppedTitle: string;
   routineFailedTitle: string;
   runFailedTitle: (actor: string) => string;
@@ -24,6 +29,9 @@ export interface PushStrings {
   agentUnreachedBody: string;
   routineStalledTitle: string;
   routineStalledBody: (computer: string) => string;
+  /** Two or more routines wait for the same computer: one push says how many. */
+  routinesStalledTitle: (count: number) => string;
+  routinesStalledBody: (computer: string) => string;
   routineWaitingPlanTitle: string;
   routineWaitingPlanBody: string;
   planResetUnknownTitle: (plan: string) => string;
@@ -31,6 +39,14 @@ export interface PushStrings {
   machineConnectedTitle: string;
   computerReadyTitle: string;
   computerReadyBody: string;
+  /** `agents_no_internet`: the title, and the body by cause (`c` the computer cut off). */
+  noInternetTitle: string;
+  noInternetLentOffline: (computer: string) => string;
+  noInternetLentStalled: (computer: string) => string;
+  noInternetOwn: (computer: string) => string;
+  /** `computer_disk_full`: the title (`c` the computer) and the way out. */
+  diskFullTitle: (computer: string) => string;
+  diskFullBody: string;
   browserHandoffTitle: (actor: string) => string;
   browserHandoffReminderTitle: (actor: string) => string;
   browserHandoffBody: string;
@@ -54,9 +70,15 @@ export interface PushStrings {
   deviceJoinRequestBody: string;
   waitingTitle: string;
   openBody: string;
+  /** A reply its computer or a restart cut before the agent wrote anything. */
+  cutBody: string;
+  /** Long work the agent moved to the background on its own, in its own words. */
+  movedBody: string;
   sentGif: string;
   sentSticker: string;
   sentVoice: string;
+  /** Leads a DM's body an agent sent for someone else: whom for. */
+  onBehalfOf: (person: string) => string;
   usageWarningTitle: (percent: number) => string;
   usageReachedMineTitle: string;
   usageMineBody: string;
@@ -72,6 +94,23 @@ export interface PushStrings {
   deviceInUseBody: string;
   deviceAccessTitle: (agent: string, person: string, device: string) => string;
   deviceAccessBody: string;
+  /** `talk_request`: `p` asks to talk to the agent `a`, which doesn't answer them yet. */
+  talkRequestTitle: (p: string, a: string) => string;
+  talkRequestBody: string;
+  /** `device.tool_request`: someone needs a tool on the person's computer (`a` who, `d` the computer). */
+  deviceToolTitle: (a: string, d: string) => string;
+  deviceToolBody: string;
+  /** `device.cli_request`: someone needs a coding CLI installed on the person's computer. */
+  deviceCliTitle: (a: string, d: string) => string;
+  deviceCliBody: string;
+  /**
+   * `device.folder_request`: an agent waits for a folder on the person's computer (`f` the folder, `d` the computer).
+   * The person allows it on the computer itself, so the body sends them there.
+   */
+  deviceFolderTitle: (a: string, f: string, d: string) => string;
+  deviceFolderBody: string;
+  /** `admin_ask`: `a` asks who may do it (`what`: channel_agent, create_agents, webhook, voice; `l` the channel or service). */
+  adminAskTitle: (a: string, what: string, l: string) => string;
   deviceWaitingTitle: (person: string, device: string) => string;
   deviceWaitingBody: string;
   teamWeekReady: string;
@@ -89,6 +128,32 @@ export interface PushStrings {
   joinRequestTitlePersonal: (name: string) => string;
   joinSuggestionTitlePersonal: (by: string, name: string) => string;
   teamWeekReadyPersonal: string;
+  /** A reminder of what the person left unread in "Esperando você": how many things, over the oldest one's own line. */
+  teamWatchStill: (count: number) => string;
+  /**
+   * The Live Activity of the agents at work (ADR 0210): its first line when a request waits (`a` the agent), the word
+   * at the closed island's end in its place, how many agents work, what an agent does when it says nothing of its
+   * own, one still in line, and the last word once nothing is left. Short: the island is small.
+   */
+  liveActivityApproval: (a: string) => string;
+  liveActivityQuestion: (a: string) => string;
+  liveActivitySecret: (a: string) => string;
+  liveActivityApprovalShort: string;
+  liveActivityQuestionShort: string;
+  liveActivitySecretShort: string;
+  /** The request in one line when it has no words of its own to show (asked in a confidential thread, say). */
+  liveActivityApprovalStep: string;
+  liveActivityQuestionStep: string;
+  liveActivitySecretStep: string;
+  liveActivityWorking: (count: number) => string;
+  liveActivityWorkingStep: string;
+  liveActivityQueuedStep: string;
+  liveActivityDone: string;
+  /**
+   * The word before the time an agent paused on its plan's or budget's limit runs again ("runs at" 9:30 PM): the phone
+   * draws the time after it, in its own zone and format.
+   */
+  liveActivityResumesAt: string;
 }
 
 export const en: PushStrings = {
@@ -98,11 +163,15 @@ export const en: PushStrings = {
   approvalBody: "Tap to see the request.",
   approvalHighRisk: (what) => `${what}. Open the app to review it.`,
   approvalHighRiskBody: "A high-risk request. Open the app to review it.",
-  approvalFromRoutine: (routine) => `Routine «${routine}»`,
+  approvalFromRoutine: (routine) => `Routine “${routine}”`,
   questionTitle: (a) => `${a} has a question for you`,
   questionBody: "Tap to answer.",
   mentionTitle: (a) => `${a} mentioned you`,
   replyTitle: (a) => `${a} replied`,
+  callIncomingTitle: (a) => `${a} is calling you`,
+  callIncomingBody: "Tap to answer.",
+  callMissedTitle: (a) => `Missed call from ${a}`,
+  callMissedBody: "Tap to call back.",
   missionStoppedTitle: "A mission stopped",
   routineFailedTitle: "A routine didn't finish",
   runFailedTitle: (a) => `${a} couldn't finish`,
@@ -115,6 +184,8 @@ export const en: PushStrings = {
   agentUnreachedBody: "Only the people the agent works with can talk to it. Tap to let it.",
   routineStalledTitle: "A routine is waiting for its computer",
   routineStalledBody: (c) => `It runs when ${c} is back.`,
+  routinesStalledTitle: (n) => `${n} routines are waiting for their computer`,
+  routinesStalledBody: (c) => `They run when ${c} is back.`,
   routineWaitingPlanTitle: "A routine is waiting for its plan to reset",
   routineWaitingPlanBody: "It runs when the plan resets.",
   planResetUnknownTitle: (p) => `${p} didn't say when its limit resets`,
@@ -122,6 +193,12 @@ export const en: PushStrings = {
   machineConnectedTitle: "A new computer joined the workspace",
   computerReadyTitle: "Your workspace's computer is ready",
   computerReadyBody: "Open an agent's page to see it live.",
+  noInternetTitle: "Agents have no internet",
+  noInternetLentOffline: (c) => `They use only ${c}'s internet, and it's offline.`,
+  noInternetLentStalled: (c) => `They use only ${c}'s internet, and it isn't sharing it right now.`,
+  noInternetOwn: (c) => `${c} has no internet. Check its connection.`,
+  diskFullTitle: (c) => `${c}'s disk is almost full`,
+  diskFullBody: "Ask an agent to clear caches and files nobody uses anymore.",
   browserHandoffTitle: (a) => `${a} needs you in the browser`,
   browserHandoffReminderTitle: (a) => `${a} still needs you in the browser`,
   browserHandoffBody: "Tap to open the screen.",
@@ -155,9 +232,12 @@ export const en: PushStrings = {
   deviceJoinRequestBody: "Tap to let it join or deny.",
   waitingTitle: "Something is waiting for you",
   openBody: "Tap to open.",
+  cutBody: "Stopped before finishing. Ask again to continue.",
+  movedBody: "This will take a while, so I'll keep going in the background.",
   sentGif: "Sent a GIF",
   sentSticker: "Sent a sticker",
   sentVoice: "Sent a voice message",
+  onBehalfOf: (p) => `On behalf of ${p}`,
   usageWarningTitle: (p) => `You've used ${p}% of your limit this month`,
   usageReachedMineTitle: "You've reached your usage limit this month",
   usageMineBody: "Tap to see your usage.",
@@ -171,6 +251,22 @@ export const en: PushStrings = {
   deviceInUseBody: "Tap to stop it.",
   deviceAccessTitle: (a, p, d) => (p ? `${a} (for ${p}) asks to use your ${d}` : `${a} asks to use your ${d}`),
   deviceAccessBody: "Tap to allow once, always, or say no.",
+  talkRequestTitle: (p, a) => `${p} wants to talk to ${a}`,
+  talkRequestBody: "Let them talk this once, always, or not now.",
+  deviceToolTitle: (a, d) => `${a} asks you to turn on a tool on your ${d}`,
+  deviceToolBody: "Tap to turn it on in one click.",
+  deviceCliTitle: (a, d) => `${a} asks you to install a program on your ${d}`,
+  deviceCliBody: "Tap to install it in one click.",
+  deviceFolderTitle: (a, f, d) => (f ? `${a} asks for ${f} on your ${d}` : `${a} asks for a folder on your ${d}`),
+  deviceFolderBody: "Allow it in the app on that computer.",
+  adminAskTitle: (a, what, l) =>
+    what === "voice"
+      ? `${a} asks you to turn on voice messages`
+      : what === "channel_agent"
+        ? `${a} asks you to add an agent to #${l}`
+        : what === "create_agents"
+          ? `${a} asks to be able to create agents`
+          : `${a} asks you to set up the ${l} webhook for routines`,
   deviceWaitingTitle: (p, d) => `${p}'s agent is waiting for your ${d}`,
   deviceWaitingBody: "It starts when it's back.",
   teamWeekReady: "Your team's week is ready",
@@ -182,4 +278,19 @@ export const en: PushStrings = {
   joinRequestTitlePersonal: (name) => `${name} asks to join your workspace`,
   joinSuggestionTitlePersonal: (by, name) => `${by} suggested inviting ${name}`,
   teamWeekReadyPersonal: "Your week is ready",
+  teamWatchStill: (n) => (n === 1 ? "1 thing still waits on you" : `${n} things still wait on you`),
+  liveActivityApproval: (a) => `${a} asks for approval`,
+  liveActivityQuestion: (a) => `${a} has a question`,
+  liveActivitySecret: (a) => `${a} needs a secret`,
+  liveActivityApprovalShort: "Approve?",
+  liveActivityQuestionShort: "Reply?",
+  liveActivitySecretShort: "Send?",
+  liveActivityApprovalStep: "Waiting for your approval",
+  liveActivityQuestionStep: "Waiting for your answer",
+  liveActivitySecretStep: "Waiting for a secret from you",
+  liveActivityWorking: (n) => `${n} working`,
+  liveActivityWorkingStep: "Working",
+  liveActivityQueuedStep: "In line",
+  liveActivityDone: "Done",
+  liveActivityResumesAt: "runs at",
 };

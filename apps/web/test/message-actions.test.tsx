@@ -6,6 +6,7 @@ setupDom();
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@agenteschat/client";
+import { TIP_HOLD_MS } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { messageLink } from "@/components/MessageMore";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, NOW, ORG_ID, seedState } from "./fake-api";
@@ -14,6 +15,17 @@ import { renderApp, screen, settle } from "./render";
 afterEach(() => cleanup());
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
+/** A finger held on `el` until the message's menu opens, then lifted (a phone's click follows the lift). */
+const hold = (el: Element) =>
+  act(async () => {
+    const finger = { pointerType: "touch", pointerId: 1 };
+    fireEvent.pointerDown(el, finger);
+    fireEvent.mouseDown(el);
+    await new Promise((r) => setTimeout(r, TIP_HOLD_MS + 50));
+    fireEvent.pointerUp(el, finger);
+    fireEvent.mouseUp(el);
+    fireEvent.click(el);
+  });
 const openMenu = async (trigger: HTMLElement) => {
   trigger.focus();
   await act(async () => {
@@ -121,6 +133,28 @@ describe("message action bars", () => {
     expect(document.body.textContent).toContain("Link copiado.");
   });
 
+  test("a work report offers an in-place reply and an explicit thread, with separate composers", async () => {
+    const state = seedState();
+    const report = state.messages.find((m) => m.id === "m-2");
+    if (!report) throw new Error("missing report");
+    report.meta = { workEnd: { id: "job", status: "done" } };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const row = document.querySelector('[data-message-id="m-2"]') as HTMLElement;
+    await click(within(row).getByRole("button", { name: "Responder" }));
+    await settle(4);
+    expect(document.querySelector(".thread-panel")).toBeNull();
+    expect(document.querySelector(".composer-quote")).toBeTruthy();
+    await click(document.querySelector(".composer-reply__close") as HTMLElement);
+    const menu = await openMenu(within(row).getByRole("button", { name: "Mais ações da mensagem" }));
+    await click(within(menu).getByRole("menuitem", { name: "Responder na thread" }));
+    await settle(6);
+    const panel = screen().getByRole("complementary", { name: "Thread" });
+    expect(within(panel).getByRole("combobox", { name: "Responder na thread" })).toBeTruthy();
+    expect(panel.textContent).toContain("Achei a causa");
+    expect(document.querySelector(".composer-quote")).toBeNull();
+  });
+
   test("Responder opens the message's thread in the panel; the reply there takes the rest out of the channel", async () => {
     const state = seedState();
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
@@ -131,7 +165,7 @@ describe("message action bars", () => {
     // The thread beside the channel: João's message on top. Ada answered in the channel, so her
     // reply stays there and is not repeated in the new thread.
     const panel = screen().getByRole("complementary", { name: "Thread" });
-    expect(within(panel).getByRole("button", { name: "Fechar a thread" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Fechar painel" })).toBeTruthy();
     expect(panel.textContent).toContain("o login está devolvendo 401");
     expect(panel.textContent).not.toContain("Achei a causa");
     const box = within(panel).getByRole("combobox", { name: "Responder na thread" });
@@ -157,7 +191,7 @@ describe("message action bars", () => {
     ).toBe("true");
   });
 
-  test("a check ends the first line, words go under the text, and the bar keeps one place on every row", async () => {
+  test("incoming checks are available on demand, words stay under the text and the bar keeps its place", async () => {
     const state = withoutAi();
     const answered = {
       seenBy: [ADA_ID],
@@ -190,9 +224,10 @@ describe("message action bars", () => {
       expect(row(id).querySelector(".ac-msg__head .ac-receipt, .ac-msg__aside .ac-receipt")).toBeNull();
     }
     expect(row("w2").className).toContain("ac-msg--grouped");
-    // A check alone: at the end of the name's line, or of a grouped message's first line; nothing under the text.
-    expect(row("j1").querySelector(".ac-msg__head .ac-msg__aside .ac-receipt__check")).not.toBeNull();
-    expect(row("j2").querySelector(".ac-msg__aside--floating .ac-receipt__check")).not.toBeNull();
+    for (const id of ["j1", "j2"]) {
+      expect(row(id).querySelector(".ac-msg__in-time .ac-receipt__check")).not.toBeNull();
+      expect(row(id).querySelector(".ac-msg__stamp")).toBeNull();
+    }
     // The part a message doesn't use is left empty, which the kit hides: no row's bar moves for what ends its line.
     for (const id of ["j1", "j2"]) expect(row(id).querySelector(".ac-msg__foot")?.childNodes.length).toBe(0);
     for (const id of ["w1", "w2"]) expect(row(id).querySelector(".ac-msg__aside")?.childNodes.length ?? 0).toBe(0);
@@ -248,7 +283,7 @@ describe("message action bars", () => {
     expect(row.querySelector(".ac-msg__head .ac-receipt, .ac-msg__aside .ac-receipt")).toBeNull();
   });
 
-  test("on touch a tap on a message opens its bar's actions in a menu off its text, an agent's with its feedback", async () => {
+  test("on touch a long press on a message opens its bar's actions in a menu off its text, an agent's with its feedback", async () => {
     const restore = onTouch();
     try {
       const state = seedState();
@@ -267,7 +302,12 @@ describe("message action bars", () => {
       await settle(8);
       const tap = (id: string) =>
         click(document.querySelector(`article[data-message-id="${id}"] .ac-msg__text`) as HTMLElement);
+      const press = (id: string) =>
+        hold(document.querySelector(`article[data-message-id="${id}"] .ac-msg__text`) as HTMLElement);
+      // A plain tap does what a tap does anywhere: no menu.
       await tap("m-1");
+      expect(screen().queryByRole("menu")).toBeNull();
+      await press("m-1");
       const menu = screen().getByRole("menu", { name: "Ações da mensagem de João" });
       // The quick reactions, then every emoji, as the bar's Reagir has.
       const reactions = within(menu).getByRole("group", { name: "Reagir" });
@@ -298,7 +338,7 @@ describe("message action bars", () => {
       await settle(3);
       expect(state.calls.find((c) => c.method === "chat.react")?.args).toEqual([ORG_ID, "m-1", "🚀"]);
       expect(screen().queryByRole("dialog", { name: "Emojis" })).toBeNull();
-      await tap("m-file");
+      await press("m-file");
       // No words: nothing to copy or to save, as on the phone app.
       expect(items(screen().getByRole("menu", { name: "Ações da mensagem de João" }))).toEqual([
         "Responder",
@@ -307,7 +347,7 @@ describe("message action bars", () => {
       ]);
       await act(async () => fireEvent.keyDown(screen().getByRole("menu"), { key: "Escape" }));
       expect(screen().queryByRole("menu")).toBeNull();
-      await tap("m-2");
+      await press("m-2");
       const agent = screen().getByRole("menu", { name: "Ações da mensagem de Ada" });
       expect(items(agent)).toEqual([
         "Responder",
@@ -326,7 +366,7 @@ describe("message action bars", () => {
     }
   });
 
-  test("on touch the first tap on a message opens its actions while another row holds focus (Conectar's dialog closed, a link tapped)", async () => {
+  test("on touch the first long press on a message opens its actions while another row holds focus (Conectar's dialog closed, a link tapped)", async () => {
     const restore = onTouch();
     try {
       const state = withoutAi();
@@ -338,14 +378,16 @@ describe("message action bars", () => {
       await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
       await settle(8);
       const row = (id: string) => document.querySelector(`article[data-message-id="${id}"]`) as HTMLElement;
-      // As a phone sends a tap: the finger goes down (focus leaves the row that held it), lifts, then the click.
+      // As a phone sends a long press: the finger goes down (focus leaves the row that held it), stays, lifts, then the click.
       const tap = (id: string) =>
         act(async () => {
           const text = row(id).querySelector(".ac-msg__text") as HTMLElement;
-          fireEvent.pointerDown(text);
+          const finger = { pointerType: "touch", pointerId: 1 };
+          fireEvent.pointerDown(text, finger);
           fireEvent.mouseDown(text);
           (document.activeElement as HTMLElement | null)?.blur();
-          fireEvent.pointerUp(text);
+          await new Promise((r) => setTimeout(r, TIP_HOLD_MS + 50));
+          fireEvent.pointerUp(text, finger);
           fireEvent.mouseUp(text);
           fireEvent.click(text);
         });
@@ -400,7 +442,7 @@ describe("message action bars", () => {
     const panel = screen().getByRole("complementary", { name: "Thread" });
     expect(panel.textContent).toContain("vou olhar o refresh");
     expect(line.getAttribute("aria-pressed")).toBe("true");
-    await click(within(panel).getByRole("button", { name: "Fechar a thread" }));
+    await click(within(panel).getByRole("button", { name: "Fechar painel" }));
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
   });
 });
