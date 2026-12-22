@@ -450,12 +450,17 @@ describe("Criar agente → connector levels", () => {
 
   test("a connector left at Sem acesso isn't granted", async () => {
     const state = seedState();
-    await toTools(state);
+    const api = await toTools(state);
     await click(within(githubLevels()).getByRole("radio", { name: "Sem acesso" }));
     await proceed(3);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
     expect(state.calls.some((c) => c.method === "agents.create")).toBe(true);
-    expect(state.calls.some((c) => c.method === "access.set")).toBe(false);
+    // The server gives a new agent every connected app, so "none" is written over it.
+    const puts = state.calls.filter((c) => c.method === "access.set");
+    expect(puts).toHaveLength(1);
+    const agentId = puts[0]?.args[1] as string;
+    const saved = await api.access.get(ORG_ID, agentId);
+    expect(levelIn(saved, "connector:conn-gh")).toBe("none");
   });
 });
