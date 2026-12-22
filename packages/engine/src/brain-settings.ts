@@ -334,7 +334,31 @@ export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = (
     { value: "sonnet", modelId: "claude-sonnet-5-5", recommended: true },
     { value: "haiku", modelId: "claude-haiku-5-5" },
   ] as const
-).map((o) => ({ ...o, label: MODEL_CATALOG[o.modelId]?.label.replace(/^Claude /, "") ?? o.value }));
+).map((o) => ({ ...o, label: claudeLabel(o.modelId) ?? o.value }));
+
+/** A Claude model's name without the maker ("Opus 5.6"), as Claude Code's choices read; undefined off the catalog. */
+function claudeLabel(modelId: string): string | undefined {
+  return MODEL_CATALOG[modelId]?.label.replace(/^Claude /, "");
+}
+
+/**
+ * What a Claude Code release's aliases run when its computer lists none for them (a runner before protocol 110, or a
+ * list that failed): from 2.1.354 on, `opus` and `sonnet` run the 5.6 models (Claude Code's changelog). Its own list
+ * wins where it has one: an Enterprise plan can keep both on 5.5.
+ */
+const CLAUDE_CODE_ALIAS_MOVES = [
+  { version: "2.1.354", alias: "opus", model: "claude-opus-5-6" },
+  { version: "2.1.354", alias: "sonnet", model: "claude-sonnet-5-6" },
+] as const;
+
+/** What a computer's Claude Code lists, with what its version's aliases run where the list leaves them out. */
+function claudeListed(claude: schema.MachineExecutors["claude"] | undefined) {
+  const listed = claude?.models ?? [];
+  const moved = CLAUDE_CODE_ALIAS_MOVES.filter(
+    (m) => cliVersionAtLeast(claude?.version, m.version) === true && !listed.some((l) => l.id === m.alias),
+  ).map((m) => ({ id: m.alias, resolved: m.model }));
+  return [...moved, ...listed];
+}
 
 /** Codex's models: the OpenAI rows of the catalog (any other name is accepted as typed). */
 export const codexModels = (): BrainModelOption[] =>
@@ -370,7 +394,9 @@ export function withListed(
     }
     const { modelId: before, ...alias } = r;
     const now = catalogModelOf(resolved);
-    const label = listed.find((m) => m.id === r.value)?.label || r.label;
+    // Claude Code calls an alias by its family alone ("Opus"): named by the model it runs, never the bare alias.
+    const said = listed.find((m) => m.id === r.value)?.label;
+    const label = (now && claudeLabel(now)) || (said && said.toLowerCase() !== r.value ? said : resolved);
     out.push({ ...alias, label, ...(now ? { modelId: now } : {}) }, { value: before, label: r.label, modelId: before });
     runs.push(resolved, before);
   }
@@ -384,8 +410,11 @@ export function withListed(
     // A variant of a model (`claude-fable-5-2[1m]`, which Claude Code just calls "Fable") by its model's name and
     // the variant, so it isn't read as a second Fable.
     const variant = m.id.match(/\[(\w+)\]$/)?.[1];
-    const base = modelId && MODEL_CATALOG[modelId]?.label.replace(/^Claude /, "");
-    const label = variant && base ? `${base} · ${variant.toUpperCase()}` : m.label || m.id;
+    const base = modelId && claudeLabel(modelId);
+    // An alias it names by itself alone ("Zephyr" for `zephyr`) by the model it runs.
+    const bare = m.resolved && (!m.label || m.label.toLowerCase() === m.id);
+    const label =
+      variant && base ? `${base} · ${variant.toUpperCase()}` : bare ? base || m.resolved || m.id : m.label || m.id;
     out.push({ value: m.id, label, ...(modelId ? { modelId } : {}) });
   }
   return out;
@@ -415,7 +444,7 @@ function modelChoices(
   machine?: { executors?: schema.MachineExecutors | null } | null,
   current?: string | null,
 ) {
-  if (kind === "claude_code") return withListed(CLAUDE_CODE_MODELS, machine?.executors?.claude?.models, current);
+  if (kind === "claude_code") return withListed(CLAUDE_CODE_MODELS, claudeListed(machine?.executors?.claude), current);
   if (kind === "codex") return withListed(codexModels(), machine?.executors?.codex?.models, current);
   if (kind === "cursor") return cursorModels(machine?.executors?.cursor?.models);
   if (kind === "opencode") return opencodeModels(machine?.executors?.opencode?.models);
@@ -2291,7 +2320,9 @@ export function brainModelLabel(
   const value = kind === "claude_code" && !isAutoModel(stored) ? claudeCodeModel(undefined, stored) : stored;
   // By the name its computer's CLI gives it (`withListed`); a full id by its alias's name while the alias runs it.
   const options = brainModelOptions(kind, machine, value);
-  return (options.find((o) => o.value === value) ?? options.find((o) => o.modelId === value))?.label ?? value;
+  const option = options.find((o) => o.value === value) ?? options.find((o) => o.modelId === value);
+  // A full id its computer doesn't list (a model pinned on an older CLI) by the catalog's name.
+  return option?.label ?? claudeLabel(catalogModelOf(value) ?? value) ?? value;
 }
 
 /**

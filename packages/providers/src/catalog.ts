@@ -265,6 +265,19 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     thinkingUpdates: true,
     tier: "large",
   },
+  // Claude Sonnet 5.6 at Sonnet 5.5's prices and limits (platform.claude.com/docs/en/models/sonnet-5-6/overview,
+  // 2026-12-21). No tier yet, as Opus 5.6: "Automático" keeps Sonnet 5.5 and people choose 5.6. Its thinking can't be
+  // turned off, which no request here asks of a model without `leastThinking`.
+  "claude-sonnet-5-6": {
+    provider: "anthropic",
+    label: "Claude Sonnet 5.6",
+    prices: { input: 2000, output: 10000, cacheRead: 100, cacheWrite: 2500 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    efforts: CLAUDE_EFFORTS,
+    serverSideFallback: true,
+    thinkingUpdates: true,
+  },
   "claude-sonnet-5-5": {
     provider: "anthropic",
     label: "Claude Sonnet 5.5",

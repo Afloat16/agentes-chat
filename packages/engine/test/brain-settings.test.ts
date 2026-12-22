@@ -172,7 +172,7 @@ describe("brain settings", () => {
   test("Claude Code and Codex: what the computer's CLI lists joins their own list, so a newer model shows", () => {
     const executors = {
       claude: {
-        version: "2.1.400",
+        version: "2.1.325",
         models: [
           { id: "opus", label: "Opus 5.5", resolved: "claude-opus-5-5" },
           { id: "claude-opus-5-5", label: "Opus 5.5" },
@@ -294,6 +294,51 @@ describe("brain settings", () => {
     expect(
       withListed(CLAUDE_CODE_MODELS, [{ id: "opus", label: "Fable 5.2", resolved: "claude-fable-5-2" }])[1],
     ).toEqual({ value: "opus", label: "Fable 5.2", modelId: "claude-fable-5-2" });
+  });
+
+  test("Claude Code: an alias is named by the model it runs on that computer's CLI, never by the alias alone", () => {
+    const on = (version: string, models?: { id: string; label?: string; resolved?: string }[]) => ({
+      executors: { claude: { version, ...(models ? { models } : {}) }, detectedAt: "x" },
+    });
+    const shown = (machine: ReturnType<typeof on>) =>
+      brainModelOptions("claude_code", machine).map((o) => [o.value, o.label, o.modelId ?? null]);
+    const moved = [
+      ["fable", "Fable 5.2", "claude-fable-5-2"],
+      ["opus", "Opus 5.6", "claude-opus-5-6"],
+      ["claude-opus-5-5", "Opus 5.5", "claude-opus-5-5"],
+      ["sonnet", "Sonnet 5.6", "claude-sonnet-5-6"],
+      ["claude-sonnet-5-5", "Sonnet 5.5", "claude-sonnet-5-5"],
+      ["haiku", "Haiku 5.5", "claude-haiku-5-5"],
+    ];
+    // Its CLI calls the moved aliases "Opus" and "Sonnet": each shows once, by the model it runs.
+    const listing = on("2.1.354", [
+      { id: "fable", label: "Fable", resolved: "claude-fable-5-2" },
+      { id: "opus", label: "Opus", resolved: "claude-opus-5-6" },
+      { id: "sonnet", label: "Sonnet", resolved: "claude-sonnet-5-6" },
+      { id: "claude-opus-5-6", label: "Opus" },
+    ]);
+    expect(shown(listing)).toEqual(moved);
+    // A computer that listed nothing goes by its CLI's version.
+    expect(shown(on("2.1.354 (Claude Code)"))).toEqual(moved);
+    expect(shown(on("2.1.325"))).toEqual(CLAUDE_CODE_MODELS.map((o) => [o.value, o.label, o.modelId ?? null]));
+    // Its own list wins over the version (a plan that keeps the aliases on 5.5).
+    const kept = on("2.1.354", [
+      { id: "opus", label: "Opus", resolved: "claude-opus-5-5" },
+      { id: "sonnet", label: "Sonnet", resolved: "claude-sonnet-5-5" },
+    ]);
+    expect(shown(kept)).toEqual(CLAUDE_CODE_MODELS.map((o) => [o.value, o.label, o.modelId ?? null]));
+    // The chat header says the same, and a pinned 5.6 reads as such where the CLI doesn't list it.
+    expect(brainModelLabel("claude_code", "opus", null, listing)).toBe("Opus 5.6");
+    expect(brainModelLabel("claude_code", "opus", null, on("2.1.325"))).toBe("Opus 5.5");
+    expect(brainModelLabel("claude_code", "claude-opus-5-5", null, listing)).toBe("Opus 5.5");
+    expect(brainModelLabel("claude_code", "claude-opus-5-6", null, on("2.1.325"))).toBe("Opus 5.6");
+    expect(normalizeBrainModel("claude_code", "claude-opus-5-6", null, listing)).toBe("opus");
+    expect(normalizeBrainModel("claude_code", "claude-opus-5-5", null, listing)).toBe("claude-opus-5-5");
+    // A model with no catalog row yet: its CLI's name when it says more than the alias, else its id.
+    expect(withListed(CLAUDE_CODE_MODELS, [{ id: "opus", label: "Opus", resolved: "claude-opus-9" }])[1]).toEqual({
+      value: "opus",
+      label: "claude-opus-9",
+    });
   });
 
   test("options: on Windows, Codex needs a runner that runs its turns there", () => {

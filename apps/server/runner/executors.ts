@@ -889,7 +889,7 @@ async function detectVersion(run: Run, name: "claude" | "codex"): Promise<Probe>
   // The owner's own MCP servers, names only (`LOCAL_MCP_PROTOCOL`); a test's `run` reads none of this computer's.
   const servers = run === defaultRun ? localMcpServers() : [];
   const mcp = servers.length ? { mcpServers: servers } : {};
-  const listed = await claudeModels(run, `${version} ${JSON.stringify(auth)}`);
+  const listed = await claudeModels(run, version, JSON.stringify(auth));
   const models = listed.length ? { models: listed } : {};
   return auth
     ? { entry: { version, ...auth, ...mcp, ...models } }
@@ -917,17 +917,19 @@ export const CLAUDE_MODELS_ARGS = [
 const CLAUDE_MODELS_REQUEST = `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`;
 /** Its list changes with its version or sign-in, and now and then with what Anthropic rolls out: asked again this often. */
 const CLAUDE_MODELS_TTL_MS = 3 * 60 * 60_000;
-let claudeListed: { key: string; at: number; models: CursorModelInfo[] } | undefined;
+let claudeListed: { key: string; version: string; at: number; models: CursorModelInfo[] } | undefined;
 
-async function claudeModels(run: Run, key: string): Promise<CursorModelInfo[]> {
+async function claudeModels(run: Run, version: string, auth: string): Promise<CursorModelInfo[]> {
   const cache = run === defaultRun;
+  const key = `${version} ${auth}`;
   if (cache && claudeListed?.key === key && Date.now() - claudeListed.at < CLAUDE_MODELS_TTL_MS)
     return claudeListed.models;
   const r = await Promise.resolve(run("claude", CLAUDE_MODELS_ARGS, CLAUDE_MODELS_REQUEST)).catch(() => null);
   const models = r && !r.error ? parseClaudeModels(r.stdout) : [];
   // A failed ask is asked again at the next look.
-  if (cache && models.length) claudeListed = { key, at: Date.now(), models };
-  return models.length || !cache ? models : (claudeListed?.models ?? []);
+  if (cache && models.length) claudeListed = { key, version, at: Date.now(), models };
+  // Only its own version's: an update moves what the aliases run, and the server then goes by the version.
+  return models.length || !cache ? models : claudeListed?.version === version ? claudeListed.models : [];
 }
 
 /**
