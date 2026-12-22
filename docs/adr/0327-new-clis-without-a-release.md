@@ -109,4 +109,11 @@ What a computer is sent can go down: a release held after it went out, `CLI_RELE
 - Before: a CLI's turns ran the pins of the deployed code. Now the runs' CLI versions can move between deploys;
   `agent_runs.cli` records which one each run used.
 - The desktop app keeps the list bundled in it (ADR 0265 §3): moving it too needs signed pin lists.
+- An operator reads the releases at `GET /api/operator/v1/clis/releases` (each live canary with its turns) and holds
+  one or sends it to every computer at `PUT /api/operator/v1/clis/releases/{cli}/{version}/state` (`held`, `fleet`).
+  Every hub hears it at once. Holding one that already went to every computer stops it reaching more; computers that
+  have it keep it (§3). A release whose hash never held can't go to every computer (409 `unconfirmed`). The hourly job
+  changes a release only from the state it read, so a person's hold or promotion made while it runs stands.
+- `GET /api/machines/cli-pins`, public and rate limited, gives the pins every computer is sent (no canary's), from the
+  hub's cached rows: what a machine image installs before its runner connects, so a new computer starts on them.
 - Not built: a gradual ramp across the fleet, and rolling a release back.

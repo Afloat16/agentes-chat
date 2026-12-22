@@ -647,6 +647,8 @@ const PLAIN_LINE = new Set([
   "host.own",
   "host.too_many",
   "host.needs_https",
+  // Only the operator API moves a coding CLI's release (ADR 0327): no person in the apps meets its refusal.
+  "unconfirmed",
   // Only an agent names a project by a name that isn't one, and the pickers offer only projects that exist.
   "issue_project.unknown",
   "issue_project.not_found",

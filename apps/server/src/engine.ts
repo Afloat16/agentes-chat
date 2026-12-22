@@ -263,6 +263,14 @@ export interface EngineOptions {
   integrationFetch?: typeof fetch;
 }
 
+/** How this server follows the coding CLIs' vendor releases (ADR 0327), from its settings. */
+export const cliReleaseSettingsOf = (config: Config): CliReleaseSettings => ({
+  on: config.CLI_RELEASES,
+  channel: config.CLI_CHANNEL,
+  canaryOrgs: config.CLI_CANARY_ORGS,
+  soakHours: config.CLI_SOAK_HOURS,
+});
+
 /**
  * Wires the engine the same way for the server and the tests: Model Gateway
  * (budgets, embeddings), Tool Gateway (connectors + context tools + extra
@@ -401,12 +409,7 @@ export function buildEngine(o: EngineOptions) {
   };
   const artifacts: ArtifactDeps = { db, blobs: createBlobStoreResolver(storage), pubsub: adapters.pubsub };
   // The coding CLIs follow their vendors' releases behind a canary (ADR 0327).
-  const cliReleases: CliReleaseSettings = {
-    on: config.CLI_RELEASES,
-    channel: config.CLI_CHANNEL,
-    canaryOrgs: config.CLI_CANARY_ORGS,
-    soakHours: config.CLI_SOAK_HOURS,
-  };
+  const cliReleases = cliReleaseSettingsOf(config);
   // Agents' computers (ADR 0025): connected machines, through the hub that holds their sockets.
   const machineHub = createMachineHub({
     db,

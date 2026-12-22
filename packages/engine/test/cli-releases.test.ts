@@ -14,6 +14,7 @@ import {
   liveCanaries,
   MACHINE_CONTROL_TOPIC,
   type MachineHub,
+  setCliReleaseState,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
@@ -287,6 +288,45 @@ test("a build hashed here that downloads the same 30 minutes later goes to the c
   const rows = await f.db.select().from(schema.cliReleases);
   expect(effectivePins(rows, CANARY_ORG, settings()).pins.cursor.version).toBe(version);
   expect(effectivePins(rows, f.org.id, settings()).pins.cursor).toEqual(CLI_PINS.cursor);
+});
+
+test("a hold made while the job runs stands: the job changes, counts and tells nothing for that release", async () => {
+  f = await setup();
+  const { version, routes } = cursorSite();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await check(t0, {}, routes);
+  let land = () => {};
+  const pending = new Promise<void>((done) => {
+    land = done;
+  });
+  let downloading = () => {};
+  const started = new Promise<void>((done) => {
+    downloading = done;
+  });
+  const site = vendors(routes);
+  const told: unknown[] = [];
+  f.pubsub.subscribe(MACHINE_CONTROL_TOPIC, (m) => void told.push(m));
+  const job = checkCliReleases({
+    db: f.db,
+    pubsub: f.pubsub,
+    settings: settings(),
+    now: () => t0 + 31 * 60_000,
+    fetch: (async (input: string | URL) => {
+      if (String(input).includes("agent-cli-package")) {
+        downloading();
+        await pending;
+      }
+      return site(input);
+    }) as unknown as typeof fetch,
+  });
+  await started;
+  await setCliReleaseState({ db: f.db, pubsub: f.pubsub }, "cursor", version, "held");
+  told.length = 0;
+  land();
+  const out = await job;
+  expect(out).toEqual({ found: [], fleet: [], held: [] });
+  expect(await release("cursor", version)).toMatchObject({ state: "held", confirmedAt: null });
+  expect(told).toEqual([]);
 });
 
 test("each computer's pins: never below the code's; canary computers get the newest not held", async () => {

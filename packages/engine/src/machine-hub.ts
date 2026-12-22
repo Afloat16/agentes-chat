@@ -49,13 +49,14 @@ import {
 } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, lt, schema, sql } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
+import type { CliPins } from "@agenteschat/providers/cli-pins";
 import { proxyForMachine } from "./agent-proxies";
 import { getAgentCached } from "./agents";
 import { UUID } from "./authority";
 import { noteCaptchaSent } from "./browser/captcha-jobs";
 import { TtlCache } from "./cache";
 import { CLI_OF_KIND, storeCliFetch } from "./cli-fetch";
-import { CLI_RELEASES_EVENT, type CliReleaseSettings, cliReleaseRows, effectivePins } from "./cli-releases";
+import { CLI_RELEASES_EVENT, type CliReleaseSettings, cliReleaseRows, effectivePins, fleetPins } from "./cli-releases";
 import { noticeComputerBack, queueDownChecks } from "./computer-down";
 import { openSecret, type SealedSecret, sealSecret } from "./crypto";
 import { internetSharedGroup, type MachinePhoneRow, publishDevicesChanged, syncMachinePhones } from "./devices";
@@ -239,6 +240,8 @@ export interface MachineCaller {
   wake?(machineId: string, why: WakeWhy): Promise<void>;
   /** Who a workspace's computers serve changed (a new seat of the right hand): they are told before this resolves. */
   agentsChanged?(orgId: string): Promise<void>;
+  /** The coding CLIs' pins every computer is sent, no canary's (ADR 0327), from the hub's cached releases. */
+  fleetPins?(): Promise<CliPins>;
 }
 
 /** How long a run waits, still working, for a computer just gone: a runner dialing again is back within seconds. */
@@ -1901,6 +1904,11 @@ export function createMachineHub(deps: MachineHubDeps) {
 
   const hub = {
     replicaId,
+
+    /** The pins every computer is sent, no canary's, from the rows cached for the hellos (ADR 0327). */
+    async fleetPins() {
+      return fleetPins(deps.cliReleases?.on ? await releases.rows() : [], deps.cliReleases);
+    },
 
     /** Hellos turned away busy (`maxHellos`) since the last call, for the process's vitals. */
     takeBusyHellos() {
