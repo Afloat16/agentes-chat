@@ -764,7 +764,7 @@ export type InvokeResult =
  */
 /** A tool's answer carries text from outside the org (ADR 0117): an external or reading tool that said something. */
 const readsOutsideText = (tool: ToolDefinition, output: ToolOutput) =>
-  Boolean(tool.external || tool.readsOutside) && output.content.trim() !== "";
+  Boolean(tool.external || tool.readsOutside || output.outside) && output.content.trim() !== "";
 
 /**
  * Whether a run may be handed a confidential answer (ADR 0190): only one that thinks through the Model Gateway, which

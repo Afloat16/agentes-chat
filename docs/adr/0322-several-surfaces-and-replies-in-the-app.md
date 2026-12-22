@@ -73,7 +73,8 @@ A server that already bridges a chat must keep it, with no change to its environ
 
 ### 4. Outside context beside the person's words
 - `POST /messages` takes `context`: JSON, at most 3 posts `{ kind: "replied_to" | "quoted", author, name?, text
-  (≤ 4000), url? (https), createdAt? }`. Core keeps them as `meta.outsideContext`, cut to size, a key in them hidden.
+  (≤ 24,000, a long article's words), url? (https), createdAt? }`. Core keeps them as `meta.outsideContext`, cut to
+  size, a key in them hidden.
   `text` stays the sender's own words and keeps `meta.ownWords`.
 - The agent reads each post after the message, labeled as someone else's words and inside the `<external_data>`
   envelope (ADR 0117), on every later turn that has the message in its history too. So a message carrying
@@ -84,6 +85,10 @@ A server that already bridges a chat must keep it, with no change to its environ
   (its replies, its `tell_agent`, `hand_off` and `ask_agent` notes, which other agents read as relayed outside
   content), and a relay to the person's chat surface must be asked for by name. A narrower mark (the waking message
   alone) was rejected: those later runs still read the posts, and the marks exist for what a run reads.
+- A long post is read whole while its message is recent, and when the message reaches a run at work. In a message the
+  history cuts (past the last eight), a post over 1,500 characters reads as its start, and `expand` with
+  `<message id>#<n>` reopens the n-th whole; that answer marks the run as one that read outside content. A post that
+  fills the limit and ends with "…" was cut by its service (`cut`), and the agent is told it reads only the start.
 - The apps show each post as a quote line on the message (`@author` and an excerpt), with no message of ours to open.
   The phone shows the first one in the reply quote's place. Each line opens its post on the surface and its author's
   profile there when it has the post's address (§10).

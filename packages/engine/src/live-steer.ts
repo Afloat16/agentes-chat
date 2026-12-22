@@ -9,6 +9,7 @@ import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, 
 import { type RunRow, runColumns } from "./run-state";
 import { type AgentRun, addRunStep } from "./runs";
 import { sayNowApplies } from "./say-now";
+import { outsideContextNote } from "./surfaces/outside-posts";
 
 const { agentRuns, agentRunSteps, messages, users, agents } = schema;
 
@@ -201,12 +202,13 @@ export async function renderSteered(
       : options.beforeStart
         ? `[${name}]: ${m.body}`
         : `${NEW_MESSAGE_LEAD}${name}, while you were working]: ${m.body}`;
+    const posts = outsideContextNote(m.meta);
     return {
       id: m.id,
       // A background task that ended while it worked: the notice with its result, as news for a run already at work.
       text:
         taskNotice({ body: m.body, meta: m.meta }, true, false, true) ??
-        `${line}${attachedLine(m)}${passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : ""}`,
+        `${line}${attachedLine(m)}${posts ? `\n${posts}` : ""}${passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : ""}`,
     };
   });
 }

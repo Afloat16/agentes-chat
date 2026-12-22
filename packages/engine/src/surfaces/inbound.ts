@@ -22,6 +22,7 @@ import {
   switchLinkWorkspace,
   takeSurfaceCap,
 } from "./links";
+import { SURFACE_CONTEXT_CHARS } from "./outside-posts";
 import { routeSurfacePost } from "./place";
 
 /**
@@ -81,11 +82,12 @@ export interface SurfaceContextItem {
   text: string;
   url?: string | null;
   createdAt?: string | null;
+  /** Set by core (`contextItem`): `text` is only the start of the post. */
+  cut?: true;
 }
 
 /** At most this many posts beside a message, each cut to `SURFACE_CONTEXT_CHARS`. */
 export const SURFACE_CONTEXT_ITEMS = 3;
-export const SURFACE_CONTEXT_CHARS = 4000;
 
 export type SurfacePosted = {
   /** `queued`: a voice note, posted by its job when its words are ready. */
@@ -378,5 +380,8 @@ function contextItem(item: SurfaceContextItem): SurfaceContextItem {
     text: looksLikeApiKey(text) ? withoutApiKeys(text, HIDDEN_KEY) : text,
     ...(item.url ? { url: cut(item.url, 512) } : {}),
     ...(item.createdAt ? { createdAt: item.createdAt } : {}),
+    // Cut here or by the service, which may stop a character short to keep one whole. Told before a key is hidden,
+    // which shortens the text.
+    ...(text.length >= SURFACE_CONTEXT_CHARS - 1 && text.endsWith("…") ? { cut: true as const } : {}),
   };
 }

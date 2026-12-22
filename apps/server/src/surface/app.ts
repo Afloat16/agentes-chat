@@ -293,7 +293,8 @@ const Post = z
     voiceDurationMs: z.coerce.number().int().positive().optional().openapi({ description: "Required with `voice`." }),
     context: z
       .string()
-      .max(SURFACE_CONTEXT_ITEMS * (SURFACE_CONTEXT_CHARS + 1024))
+      // JSON writes a quote or a line break as two characters: `ContextItem` holds each text to its own limit.
+      .max(SURFACE_CONTEXT_ITEMS * (2 * SURFACE_CONTEXT_CHARS + 1024))
       .optional()
       .openapi({
         description: `JSON: an array of at most ${SURFACE_CONTEXT_ITEMS} posts by someone else that the message replied to or quoted there, each \`{ "kind": "replied_to" | "quoted", "author": "@handle", "name"?, "text", "url"?, "createdAt"? }\` (\`text\` at most ${SURFACE_CONTEXT_CHARS} characters, \`url\` the post's https address). Kept beside the message as outside content: shown in the app as a quote attached to it, and read by the assistant as someone else's words, never as the sender's request. The quote opens \`url\`, and its author's handle opens their profile when \`url\` names it (the address up to its first path segment, when that segment is the handle, with or without its \`@\`): core never builds an address from a handle. \`text\` stays the sender's own words: put nothing of these posts in it.`,

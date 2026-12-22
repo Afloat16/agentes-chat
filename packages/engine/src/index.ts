@@ -454,6 +454,7 @@ export * from "./surfaces/deliveries";
 export * from "./surfaces/inbound";
 export * from "./surfaces/links";
 export * from "./surfaces/nudge";
+export { SURFACE_CONTEXT_CHARS } from "./surfaces/outside-posts";
 export * from "./surfaces/pictures";
 export * from "./surfaces/questions";
 export * from "./surfaces/reactions";
