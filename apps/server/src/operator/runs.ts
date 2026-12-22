@@ -470,7 +470,10 @@ const Trace = z
                 runner: z
                   .record(z.string(), z.union([z.boolean(), z.number(), z.string(), z.null()]))
                   .nullable()
-                  .openapi({ description: "Its computer's measures, as in `computerTurns`." }),
+                  .openapi({
+                    description:
+                      "Its computer's measures, as in `computerTurns`, and `changed`: what made it start a new process, by name with commas between (`cwd`, `model` on warm_settings; a block of `system` on warm_mismatch).",
+                  }),
                 evidence: z.array(z.string()).openapi({
                   description:
                     "A slow or failed turn: what the CLI's debug log said during it, timed from the turn's start, scrubbed.",

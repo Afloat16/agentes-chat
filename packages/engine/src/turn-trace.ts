@@ -71,8 +71,14 @@ export function turnRecorder(brain: string, claimStartedAt: number, now = () => 
         }
       } else if ((event.type === "done" || event.type === "error") && event.timings) runner = event.timings;
     },
-    finish(end: string, also: { model?: string; system?: Record<string, string> } = {}): TurnTrace {
+    /** `partAt`: the block of the turn's system text that holds a character of it (`agentSystemPartAt`). */
+    finish(
+      end: string,
+      also: { model?: string; system?: Record<string, string>; partAt?: (at: number) => string } = {},
+    ): TurnTrace {
       phase(null);
+      if (runner?.warmMismatchAt !== undefined && also.partAt)
+        runner = { ...runner, changed: [also.partAt(runner.warmMismatchAt)] };
       return {
         brain,
         ...(also.model ? { model: also.model } : {}),

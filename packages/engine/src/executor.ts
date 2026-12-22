@@ -227,6 +227,7 @@ import {
   onConsultedRunFinished,
 } from "./consultations";
 import {
+  agentSystemPartAt,
   agentSystemParts,
   agentSystemText,
   buildRunContext,
@@ -7651,7 +7652,8 @@ async function executeRunInner(
         if (turnAbort) unregisterTurnAbort(run.id, turnAbort);
         if (trace) {
           const system = turnPlan.kind !== "model" ? agentSystemParts(transcript.system) : undefined;
-          prof.turns.push(trace.finish(traceEnd, { model: turnPlan.model, system }));
+          const partAt = (at: number) => agentSystemPartAt(transcript?.system ?? [], at);
+          prof.turns.push(trace.finish(traceEnd, { model: turnPlan.model, system, partAt }));
           trace = undefined;
         }
         // A turn ended on the computer and its memory is free: the next in its line asks now.

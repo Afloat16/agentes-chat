@@ -77,6 +77,13 @@ const SLOW_STAGES = ["context", "pre_turn", "init", "first_byte", "reply"] as co
 const EVIDENCE_LINES = 60;
 const EVIDENCE_LINE = 300;
 
+/** What made a turn start a process (`BrainTurnTimings.changed`), in words the code writes; null when not said. */
+const changedOf = (v: unknown) =>
+  (Array.isArray(v) ? v : [])
+    .filter((k) => typeof k === "string" && /^[A-Za-z]\w{0,63}$/.test(k))
+    .slice(0, 20)
+    .join(",") || null;
+
 /** A turn's trace as stored (`TurnTrace`), each field checked; null when it isn't one. */
 function turnOf(t: unknown) {
   if (!isJsonObject(t)) return null;
@@ -98,7 +105,7 @@ function turnOf(t: unknown) {
     firstEventMs: msOf(t.firstEventMs),
     firstTextMs: msOf(t.firstTextMs),
     tools: tools ? { count: msOf(tools.count) ?? 0, ms: msOf(tools.ms) ?? 0, maxMs: msOf(tools.maxMs) ?? 0 } : null,
-    runner: r ? { warm: r.warm as boolean, cold: coldOf(r), ...turnMeasures(r) } : null,
+    runner: r ? { warm: r.warm as boolean, cold: coldOf(r), changed: changedOf(r.changed), ...turnMeasures(r) } : null,
     evidence: (r && Array.isArray(r.evidence) ? r.evidence : [])
       .filter((l: unknown): l is string => typeof l === "string")
       .slice(0, EVIDENCE_LINES)

@@ -3066,6 +3066,12 @@ export interface BrainTurnTimings {
   warm: boolean;
   /** Not `warm`: why the turn started a new process (`BRAIN_COLD_CAUSES`). */
   cold?: BrainColdCause;
+  /**
+   * What differed, by name and never by value: the parts of its launch on `settings` and `warm_settings` (the keys of
+   * the runner's `signature`; `repo`: the repository's own agents and skills; `switch`: the open process took no other
+   * model or effort), and on `warm_mismatch` the block of its system text (the server's to name, by `warmMismatchAt`).
+   */
+  changed?: string[];
   initMs?: number;
   /**
    * Until the turn was handed to its CLI: on a process already open, the runner's own waits before it (the process's
@@ -5425,11 +5431,18 @@ function turnTimingsOf(v: unknown): BrainTurnTimings | undefined {
         .slice(0, BRAIN_LIMITS.evidenceLines)
         .map((line) => line.slice(0, BRAIN_LIMITS.evidenceLine))
     : [];
+  const changed = Array.isArray(v.changed)
+    ? v.changed
+        .filter(isString)
+        .filter((k) => /^[A-Za-z]{1,20}$/.test(k))
+        .slice(0, 20)
+    : [];
   return {
     warm: v.warm,
     ...(!v.warm && (BRAIN_COLD_CAUSES as readonly unknown[]).includes(v.cold)
       ? { cold: v.cold as BrainColdCause }
       : {}),
+    ...(!v.warm && changed.length > 0 ? { changed } : {}),
     ...Object.fromEntries(measures),
     ...(evidence.length > 0 ? { evidence } : {}),
   };

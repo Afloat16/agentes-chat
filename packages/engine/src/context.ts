@@ -551,19 +551,33 @@ export function agentSystemText(system: readonly SystemBlock[]): string {
 }
 
 /**
- * `agentSystemText` by its blocks, each a short hash under its heading's words (`your_folders`), else its place
- * (`block2`): two turns whose texts differ show which block did, with no word of either. A heading that names
- * anything (a computer, a person) holds a quote and goes by its place.
+ * `agentSystemText` by its blocks, each under its heading's words (`your_folders`), else its place (`block2`). A
+ * heading that names anything (a computer, a person) holds a quote and goes by its place.
  */
-export function agentSystemParts(system: readonly SystemBlock[]): Record<string, string> {
-  const parts: Record<string, string> = {};
+function namedAgentBlocks(system: readonly SystemBlock[]): Map<string, string> {
+  const parts = new Map<string, string>();
   agentBlocks(system).forEach((b, i) => {
     const text = withoutRunLines(b.text);
     const head = /^# ([A-Za-z][A-Za-z ]{0,38})$/.exec(headingOf(text))?.[1];
     const name = head ? head.trim().toLowerCase().replaceAll(" ", "_") : `block${i}`;
-    parts[name in parts ? `${name}_${i}` : name] = sha256(text).slice(0, 8);
+    parts.set(parts.has(name) ? `${name}_${i}` : name, text);
   });
   return parts;
+}
+
+/** `namedAgentBlocks`, each a short hash: two turns whose texts differ show which block did, with no word of either. */
+export const agentSystemParts = (system: readonly SystemBlock[]): Record<string, string> =>
+  Object.fromEntries([...namedAgentBlocks(system)].map(([name, text]) => [name, sha256(text).slice(0, 8)]));
+
+/** The block (`namedAgentBlocks`) that holds the character `at` of a turn's system text; `notes`: what follows them. */
+export function agentSystemPartAt(system: readonly SystemBlock[], at: number): string {
+  let end = 0;
+  for (const [name, text] of namedAgentBlocks(system)) {
+    end += text.length + "\n\n".length;
+    // The next block's first character too: no edit changes that one, so this block lost its last section.
+    if (at <= end) return name;
+  }
+  return "notes";
 }
 
 /** A block of the agent's as its computer session's system text holds it (`agentSystemText`). */

@@ -3978,7 +3978,32 @@ test.if(posix)(
     // Warmed for sonnet; the turn came with opus, whose `--fallback-model` only a start sets.
     expect(await warm(2, "sonnet")).toEqual({ open: true, started: true });
     const b = await turn(2, "there", { system: "S1", model: "opus", session: { id: SESSION(2), resume: false } });
-    expect(cold(b.final)).toMatchObject({ warm: false, cold: "warm_settings" });
+    expect(cold(b.final)).toMatchObject({ warm: false, cold: "warm_settings", changed: ["model"] });
+  },
+);
+
+test.if(posix)(
+  "a conversation's warm start opens in its own last folder, not in the one the agent's other conversation used since",
+  async () => {
+    const { m, ws, spawns, turn } = setup({ maxProcesses: 1 });
+    const ctx = { agent: AGENT, folder: await agentWorkspace(ws, AGENT), emit: () => {} };
+    for (const dir of ["site", "api"]) mkdirSync(path.join(ctx.folder, dir));
+    const on = (n: number, cwd: string, resume = true) => ({
+      system: "S1",
+      cwd,
+      session: { id: SESSION(n), resume },
+    });
+    await turn(1, "hi", on(1, "site", false));
+    // Another conversation, on another repository, takes the agent's only process.
+    await turn(2, "there", on(2, "api", false));
+    const warm = await m.prewarm({ kind: "claude_code", session: { id: SESSION(1), resume: true }, cwd: "" }, ctx);
+    expect(warm).toEqual({ open: true, started: true });
+    const back = await turn(3, "again", on(1, "site"));
+    expect(back.final).toMatchObject({ type: "done", timings: { warm: true } });
+    expect(spawns()).toHaveLength(3);
+    // A turn that does start elsewhere says which part of its launch that was, never what it held.
+    const moved = await turn(4, "elsewhere", on(1, "api"));
+    expect(moved.final).toMatchObject({ type: "done", timings: { warm: false, cold: "settings", changed: ["cwd"] } });
   },
 );
 

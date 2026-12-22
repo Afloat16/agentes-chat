@@ -6625,7 +6625,7 @@
                             }
                           ]
                         },
-                        "description": "Its computer's measures, as in `computerTurns`."
+                        "description": "Its computer's measures, as in `computerTurns`, and `changed`: what made it start a new process, by name with commas between (`cwd`, `model` on warm_settings; a block of `system` on warm_mismatch)."
                       },
                       "evidence": {
                         "type": "array",
