@@ -204,6 +204,8 @@ describe("through the gateway: a surface turn refuses a card and otherwise does 
   /** How each call ends on a turn that came from `from`: run at once, or asked of whom. */
   async function outcomes(from: "surface" | "app") {
     ran = [];
+    // The other turn's pending card for the same action would hold this one back: each turn asks on its own.
+    await f.db.delete(schema.approvals);
     const run = await runOn(await said("pode apagar a chave antiga e avisar a bea?", from));
     const gateway = createToolGateway({ sources: [fixture] });
     const out: Record<string, unknown> = {};
@@ -230,7 +232,7 @@ describe("through the gateway: a surface turn refuses a card and otherwise does 
     // A merge asks as the workspace's rules say, and names nobody the app wouldn't.
     expect(onSurface.github_merge_pull_request).toEqual({ asks: "whoever the app's rules name" });
     const asked = await f.db.select().from(approvals).where(eq(approvals.orgId, f.org.id));
-    expect(asked.map((a) => a.tool)).toEqual(["github_merge_pull_request", "github_merge_pull_request"]);
+    expect(asked.map((a) => a.tool)).toEqual(["github_merge_pull_request"]);
   });
 
   test("an agent asked or told by a surface turn shows no card either, and otherwise acts as usual", async () => {

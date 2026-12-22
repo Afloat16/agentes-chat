@@ -653,7 +653,7 @@ describe("code a customer's words could have written", () => {
     const asked = await f.tools?.invoke(await routineRun(routineId, true), {
       toolUseId: "tu_offers",
       name: RUN_CODE.name,
-      input: { id: "1", why: WHY },
+      input: { id: "2", why: WHY },
     });
     const offers = asked?.type === "approval" ? asked.offers : "";
     expect(offers).toContain('no "Aprovar sempre"');
