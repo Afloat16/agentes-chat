@@ -5920,6 +5920,7 @@
       "stoppedForF": "{{time}} 동안 멈춤",
       "stoppedForM": "{{time}} 동안 멈춤",
       "openThread": "대화 열기",
+      "whole": "메시지 전체 보기",
       "approval": "승인을 요청해요",
       "decide": "승인에서 결정하기",
       "wants": "<b>{{name}}</b>이(가) <b>{{action}}</b>하려고 해요",

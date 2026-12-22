@@ -6397,6 +6397,7 @@
       "stoppedForF": "Ferma da {{time}}",
       "stoppedForM": "Fermo da {{time}}",
       "openThread": "Apri la conversazione",
+      "whole": "Vedi il messaggio completo",
       "approval": "chiede l'approvazione",
       "decide": "Decidi in Approvazioni",
       "wants": "<b>{{name}}</b> vuole <b>{{action}}</b>",

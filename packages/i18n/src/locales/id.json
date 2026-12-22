@@ -5942,6 +5942,7 @@
       "stoppedForF": "Berhenti selama {{time}}",
       "stoppedForM": "Berhenti selama {{time}}",
       "openThread": "Buka percakapan",
+      "whole": "Lihat seluruh pesan",
       "approval": "meminta persetujuan",
       "decide": "Putuskan di Persetujuan",
       "wants": "<b>{{name}}</b> ingin <b>{{action}}</b>",

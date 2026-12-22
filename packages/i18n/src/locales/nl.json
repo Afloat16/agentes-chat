@@ -6181,6 +6181,7 @@
       "stoppedForF": "{{time}} gestopt",
       "stoppedForM": "{{time}} gestopt",
       "openThread": "Het gesprek openen",
+      "whole": "Het hele bericht bekijken",
       "approval": "vraagt om goedkeuring",
       "decide": "Beslissen bij Goedkeuringen",
       "wants": "<b>{{name}}</b> wil <b>{{action}}</b>",

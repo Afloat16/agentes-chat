@@ -557,6 +557,13 @@ html:not([data-pointer]) .rq__more:focus-visible {
   line-height: 20px;
   color: var(--ink2);
 }
+/* What a question refers to (the agent's message before it), in the preview: an email's padding and type. */
+.rq-said {
+  padding: 10px var(--rq-x) var(--space-3);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--ink2);
+}
 .rq-mail__subject {
   display: block;
   font-size: 14px;

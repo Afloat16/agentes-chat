@@ -5922,6 +5922,7 @@
       "stoppedForF": "{{time}}停止中",
       "stoppedForM": "{{time}}停止中",
       "openThread": "会話を開く",
+      "whole": "メッセージ全体を見る",
       "approval": "が承認を求めています",
       "decide": "承認で決定",
       "wants": "<b>{{name}}</b>が<b>{{action}}</b>しようとしています",

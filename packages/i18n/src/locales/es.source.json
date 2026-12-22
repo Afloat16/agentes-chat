@@ -15107,6 +15107,9 @@
   "notifications.wait.openThread": {
     "value": "Open the conversation"
   },
+  "notifications.wait.whole": {
+    "value": "See the whole message"
+  },
   "notifications.wait.approval": {
     "value": "asks for approval"
   },

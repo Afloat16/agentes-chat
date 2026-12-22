@@ -630,6 +630,55 @@ describe("Notificações", () => {
     expect(document.body.textContent).toContain("Ada recebeu sua resposta");
   });
 
+  test("an agent's short question shows the message it refers to, whole on demand, and opens its conversation", async () => {
+    const plan = "**Plano de lançamento:**\n\n1. Revisar o changelog.\n2. Gerar o build.\n3. Avisar o suporte.";
+    const { router } = await go(
+      seed([
+        notification({
+          id: "n-steps",
+          kind: "agent_question",
+          waiting: true,
+          actors: [{ type: "agent", id: ADA_ID }],
+          source: { channelId: ENG_ID, threadId: "m-1", messageId: "m-q", questionId: "q-1" },
+          latest: { text: "Posso publicar a versão nova?", context: plan },
+          createdAt: ago(60),
+          updatedAt: ago(60),
+        }),
+      ]),
+    );
+    const item = await open("n-steps");
+    const preview = item.querySelector(".rq__preview") as HTMLElement;
+    expect([...preview.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Revisar o changelog.",
+      "Gerar o build.",
+      "Avisar o suporte.",
+    ]);
+    // Short, it reads whole: nothing more to open.
+    expect(within(item).queryByRole("button", { name: "Ver a mensagem inteira" })).toBeNull();
+    await click(within(item).getByRole("button", { name: "Abrir a conversa" }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
+  test("a long message before a question opens whole from its preview", async () => {
+    const report = `**A migração terminou.**\n\n${"Um parágrafo sobre as tabelas copiadas e os índices refeitos. ".repeat(12)}\n\nFim do resumo.`;
+    await go(
+      seed([
+        notification({
+          id: "n-long",
+          kind: "agent_question",
+          waiting: true,
+          actors: [{ type: "agent", id: ADA_ID }],
+          source: { channelId: ENG_ID, questionId: "q-1" },
+          latest: { text: "Posso apagar as tabelas antigas?", context: report },
+        }),
+      ]),
+    );
+    const item = await open("n-long");
+    await click(within(item).getByRole("button", { name: "Ver a mensagem inteira" }));
+    expect(item.querySelector(".rq__details")?.textContent).toContain("Fim do resumo.");
+  });
+
   test("Atalhos, in the filters' menu: each row does what its key does, on the open item", async () => {
     const { state } = await go();
     // No destructive shortcut acts on the summary.
