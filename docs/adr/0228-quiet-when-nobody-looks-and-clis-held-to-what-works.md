@@ -162,7 +162,9 @@ The same for Claude Code, Codex, Cursor, OpenCode, Grok Build and the Antigravit
   in plain words with "Tentar de novo" (`POST …/machines/{machineId}/clis/{cli}/fetch`), which asks for the fetch now.
 - **Keeping up.** `scripts/cli-pins.ts` reads each vendor's latest stable release and rewrites the pins; the `cli-pins`
   workflow runs it daily and opens a pull request, never merged by itself. The Antigravity CLI's comes from the
-  manifest per platform its own installers read (`install.sh`, `install.ps1`), with Google's sha512.
+  manifest per platform its own installers read (`install.sh`, `install.ps1`), with Google's sha512. Amended by ADR
+  0327: the server itself follows each vendor's releases behind a canary, so a new CLI reaches computers with no
+  deploy; the code's pins stay the floor.
 
 ### 7. Windows, like the others
 

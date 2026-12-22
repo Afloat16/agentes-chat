@@ -162,6 +162,8 @@ export const LONG_JOB_KINDS = [
   "live.image",
   "captcha.advance",
   "captcha.poll",
+  // A coding CLI's new release without a vendor hash is downloaded whole to hash it.
+  "clis.releases",
 ];
 
 const longJobSql = inArray(outbox.kind, LONG_JOB_KINDS);
@@ -975,6 +977,8 @@ export const UNREPEATABLE_JOB_KINDS = [
   // Calls (ADR 0298): a recap is posted once per call, the sweep's keys name a minute.
   "call.recap",
   "call.sweep",
+  // The CLIs' releases (ADR 0327): its keys name an hour.
+  "clis.releases",
   // A recording's start watch and length limit, once per recording.
   "call.recording_watch",
   "call.recording_limit",

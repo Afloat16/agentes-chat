@@ -125,6 +125,8 @@ import {
   type CliCopiesOptions,
   holdCliSelfUpdates,
   isPinCli,
+  pinJitterMs,
+  systemCopy,
 } from "./cli-copies";
 import { CliInstaller, type CliInstallerOptions, gitBashPath } from "./cli-install";
 import { readCodexAccount } from "./codex-account";
@@ -805,20 +807,26 @@ export class RunnerDaemon implements RequestObserver {
       : null;
     // Every CLI the runner starts, the person's own or its copy, stays the version it was checked at (ADR 0228 §6).
     holdCliSelfUpdates();
-    // In system mode only where the agents reach no copy at all, whatever its version: the computer's setup installs
-    // theirs (the Cloud's image), and those update themselves.
+    // In system mode the computer's setup installs the agents' copies (the Cloud's image), root's, so they stay at the
+    // image's version. The runner fetches where the agents reach no copy at all, and past an
+    // older one only for a vendor release the server moved to (`clis.pins` `released`, ADR 0327): never below the
+    // image's own version, and nothing more until the server moves one.
     this.copies = opts.cliCopies
       ? new CliCopies({
           home: system ? SYSTEM_RUNNER_DIR : opts.home,
           ...(system
             ? {
                 shared: { bin: path.dirname(SYSTEM_LAUNCHER) },
-                own: async (cli: PinCli, pinned: string) =>
-                  (await agentsCopy(CLI_COMMAND[cli], opts.home, opts.agentsRun)) === null
-                    ? null
-                    : { file: CLI_COMMAND[cli], version: pinned },
+                own: async (cli: PinCli, pinned: string, released: boolean) =>
+                  systemCopy(
+                    await agentsCopy(CLI_COMMAND[cli], opts.home, opts.agentsRun),
+                    CLI_COMMAND[cli],
+                    pinned,
+                    released,
+                  ),
               }
             : {}),
+          jitterMs: () => pinJitterMs(this.config?.machineId),
           log: opts.log,
           // Git for Windows is wanted where Claude Code is, on Windows: its bash is Claude Code's shell there.
           inUse: (cli) =>
@@ -2111,7 +2119,7 @@ export class RunnerDaemon implements RequestObserver {
       log,
       observer: this,
       onAgents: (raw, deleted) => this.setAgents(raw, deleted),
-      onPins: (pins) => void this.copies?.setPins(pins),
+      onPins: (pins, released) => void this.copies?.setPins(pins, released),
       onBrowserHandoff: (frame) =>
         supervisor ? supervisor.handoff(frame) : browser.setHandoff(frame.agentId, frame.handoff),
       onState: (state) => {

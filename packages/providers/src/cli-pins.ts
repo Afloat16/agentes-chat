@@ -497,6 +497,10 @@ export function pinPlatformOf(platform: string, arch: string, musl: boolean): Pi
   return null;
 }
 
+/** Whether `version` is newer than `than` (`2.1.325` over `2.1.308`); two that read the same are not. */
+export const isNewerVersion = (version: string, than: string) =>
+  cliVersionAtLeast(version, than) === true && cliVersionAtLeast(than, version) === false;
+
 /** The person's own copy runs when it is at the pinned version or newer (a line with no version never does). */
 export const ownCopyServes = (pin: CliPin, versionLine: string | null | undefined) =>
   cliVersionAtLeast(versionLine, pin.version) === true;

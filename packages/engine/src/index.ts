@@ -97,6 +97,7 @@ export * from "./chat-prefs";
 export * from "./chat-tools";
 export * from "./claude-auth-policy";
 export * from "./cli-fetch";
+export * from "./cli-releases";
 export * from "./code-session-devices";
 export * from "./code-session-events";
 export * from "./code-session-terminals";
