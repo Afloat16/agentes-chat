@@ -148,8 +148,15 @@ export function closeIdleUnderPressure(
   return timer;
 }
 
-/** How long a turn without room may wait while idle warm CLIs close for it, before `no_slot`. */
+/** How long a turn without room may wait in all while idle warm CLIs close for it, before `no_slot`. */
 export const RECLAIM_MS = 5_000;
+/** What an idle CLI gives back when it closes (measured: 110 to 210 MB): far less than a turn asks for. */
+const IDLE_CLI_BYTES = 0.2e9;
+/**
+ * The most idle CLIs one turn closes at once: as many as the memory is short of, by `IDLE_CLI_BYTES`. One at a time,
+ * each waiting for its process to exit, held the turn's start for seconds on a computer several short.
+ */
+export const RECLAIM_AT_ONCE = 4;
 /**
  * After a `no_slot`, how often the memory is read again: once the agents' floor holds, `room.freed` tells the server's
  * line at once instead of at its next retry. Only while the last refusal is younger than `ROOM_WATCH_MS` (the line asks
@@ -398,12 +405,12 @@ export interface HandlerContext {
   /** System mode: the turns of Claude sign-ins several agents share, which never reach a worker. */
   accountBrains?: AccountBrains;
   /**
-   * A brain turn found no room: closes one idle warm CLI on this computer (any agent's in system mode), least
-   * recently used first, `spare` (the waiting turn's own session, `brainKey`) last, never one mid-turn or
+   * A brain turn found no room: closes idle warm CLIs on this computer (any agent's in system mode), `count` at once
+   * at most, least recently used first, `spare` (the waiting turn's own session, `brainKey`) last, never one mid-turn or
    * holding the agent's work; with none left, an agent's browser idle for `BROWSER_RECLAIM_IDLE_MS`; false when
    * nothing could close.
    */
-  reclaimBrains?: (spare: string) => Promise<boolean>;
+  reclaimBrains?: (spare: string, count: number) => Promise<boolean>;
   /** Whether the session `spare` (`brainKey`) has an open CLI: a turn on it takes no new process's memory. */
   warmBrain?: (spare: string) => Promise<boolean>;
   /**
@@ -2198,6 +2205,26 @@ export interface RequestObserver {
   finished(id: string, req: MachineRequest, outcome: RequestOutcome): void;
 }
 
+/**
+ * A turn's result with what passed before its own clock (`BrainTurnTimings`): that clock starts in the process that runs
+ * the CLI, once the computer had room and the agent's worker was up, so the wait showed in no measure. `beforeMs` is the
+ * turn's first event here, less when it came by its own clock.
+ */
+function withStartTimes(data: unknown, askedAt: number, firstEventAt: number | undefined, roomMs?: number): unknown {
+  const reply = data as MachineReplies["brain.turn"] | undefined;
+  const final = reply?.final;
+  if (!reply || (final?.type !== "done" && final?.type !== "error") || !final.timings) return data;
+  const { firstEventMs } = final.timings;
+  const before =
+    firstEventAt === undefined || firstEventMs === undefined ? undefined : firstEventAt - askedAt - firstEventMs;
+  const timings = {
+    ...final.timings,
+    ...(roomMs === undefined ? {} : { roomMs }),
+    ...(before === undefined ? {} : { beforeMs: Math.max(0, before) }),
+  };
+  return { ...reply, final: { ...final, timings } };
+}
+
 /** Tests: what admission reads. */
 export interface Admission {
   /** The memory available now (default: `freeMemoryNow`, Linux, macOS and Windows; null: not known). */
@@ -2435,21 +2462,31 @@ export class RequestRunner {
   }
 
   /**
-   * No room for a turn: idle warm CLIs, then idle browsers, close one at a time until there is, for up to `RECLAIM_MS`. Not where
-   * memory isn't known: room there is a count of turns, which closing idle CLIs doesn't change.
+   * No room for a turn: idle warm CLIs, then idle browsers, close until there is, as many at once as the memory is short
+   * of (`shortBy`), until `late` (a close still going then frees its memory for the turn's next ask). Not where memory
+   * isn't known: room there is a count of turns, which closing idle CLIs doesn't change.
    */
   private async reclaim(
-    close: () => Promise<boolean>,
+    close: (count: number) => Promise<boolean>,
     signal: AbortSignal,
+    late: Promise<"late">,
     locked: boolean,
     person: boolean,
   ): Promise<boolean> {
-    const until = Date.now() + (this.admission.reclaimMs ?? RECLAIM_MS);
-    while (!signal.aborted && Date.now() < until) {
-      if (!(await close())) return false;
+    while (!signal.aborted) {
+      const closed = await Promise.race([close(this.shortBy(locked)), late]);
+      if (!closed) return false;
       if (!signal.aborted && this.admit(locked, person)) return true;
+      if (closed === "late") return false;
     }
     return false;
+  }
+
+  /** How many idle CLIs to close at once for a turn: what the floor lacks, by `IDLE_CLI_BYTES` (1 to `RECLAIM_AT_ONCE`). */
+  private shortBy(locked: boolean) {
+    const floor = locked ? LOCKED_TURN_MIN_FREE_BYTES : MIN_FREE_BYTES;
+    const short = floor + this.admitted.length * TURN_BYTES - (this.memAvailable() ?? 0);
+    return Math.min(RECLAIM_AT_ONCE, Math.max(1, Math.ceil(short / IDLE_CLI_BYTES)));
   }
 
   get size() {
@@ -2509,19 +2546,25 @@ export class RequestRunner {
       const session = (req as { session?: { id?: unknown } }).session?.id;
       const spare = brainKey(req.agent?.id ?? "", String(session ?? ""));
       // The turns still settling don't count against a turn on its session's open CLI, its floor does.
+      const askedAt = Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"late">((resolve) => {
+        timer = setTimeout(() => resolve("late"), this.admission.reclaimMs ?? RECLAIM_MS);
+      });
       const warm = this.ctx.warmBrain ? this.ctx.warmBrain(spare).catch(() => false) : Promise.resolve(false);
-      return warm
+      return Promise.race([warm, late])
         .then(
           (open) =>
-            (open && this.warmFloorHolds(locked)) ||
-            this.reclaim(() => close(spare), controller.signal, locked, person),
+            (open === true && this.warmFloorHolds(locked)) ||
+            (open !== "late" && this.reclaim((count) => close(spare, count), controller.signal, late, locked, person)),
         )
+        .finally(() => clearTimeout(timer))
         .then((room) => {
           if (
             !this.closed &&
             (room || (!controller.signal.aborted && (this.reserve(id, person) || this.pastFloor(id, req.runId))))
           )
-            return this.run(id, req, controller);
+            return this.run(id, req, controller, undefined, askedAt);
           this.inflight.delete(id);
           if (controller.signal.aborted)
             this.reply(id, { ok: false, error: { code: "internal", message: "Canceled" } });
@@ -2600,6 +2643,8 @@ export class RequestRunner {
     req: MachineRequest,
     controller: AbortController,
     settled?: (outcome: RequestOutcome) => void,
+    /** A turn that waited for room: since when. */
+    askedAt?: number,
   ): Promise<void> {
     const turn = req.op === "brain.turn";
     if (turn) this.turns++;
@@ -2635,19 +2680,28 @@ export class RequestRunner {
     const startedAt = Date.now();
     if (!timed) this.log(describeRequest(req));
     this.observe(() => this.observer?.started(id, req));
+    const emit = (frame: RunnerFrame) => (held ? held.emit(frame) : this.emitFrame(frame));
+    let firstEventAt: number | undefined;
     const scope: RequestScope = {
       signal: controller.signal,
       output: (stream, chunk) => {
         if (!this.closed && chunk) this.send({ type: "output", id, stream, chunk });
       },
-      emit: (frame) => (held ? held.emit(frame) : this.emitFrame(frame)),
+      emit: (frame) => {
+        if (turn && frame.type === "brain.event" && frame.event.type !== "session_fresh") firstEventAt ??= Date.now();
+        emit(frame);
+      },
     };
     if (req.op === "brain.turn" && this.pastFloorTurn === id)
-      scope.emit?.({ type: "brain.event", runId: req.runId, event: { type: "note", text: PAST_FLOOR_NOTE } });
+      emit({ type: "brain.event", runId: req.runId, event: { type: "note", text: PAST_FLOOR_NOTE } });
     return this.handler(this.ctx, req, scope)
       .then((data): RequestOutcome => {
         if (controller.signal.aborted && req.op !== "exec") {
           return { ok: false, error: { code: "internal", message: "Canceled" } };
+        }
+        if (turn) {
+          const roomMs = askedAt === undefined ? undefined : startedAt - askedAt;
+          return { ok: true, data: withStartTimes(data, askedAt ?? startedAt, firstEventAt, roomMs) };
         }
         return { ok: true, data };
       })

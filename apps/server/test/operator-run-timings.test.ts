@@ -102,6 +102,8 @@ type Claim = {
 // A turn's measures past the three every runner gives, none of them said.
 const unsaid = {
   cold: null,
+  roomMs: null,
+  beforeMs: null,
   sentMs: null,
   firstRequestMs: null,
   toolsListMs: null,

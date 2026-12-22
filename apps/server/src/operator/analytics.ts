@@ -901,7 +901,7 @@ const BreakdownQuery = z.object({
 });
 const StageGroup = z.enum(STAGE_GROUPS).openapi("OperatorStageGroup", {
   description:
-    "Where a run's time went, in the order a turn reaches it: `waits` for a computer (room or any other), `context` (the router's pick, the claim, the context built), `pre_turn_sync` (the agent's checkouts updated before a computer turn), `cli_init` (a new CLI process until ready), `cli_first_byte` (ready to the model API's first streamed message), `model_write` (the model writing, and an API model's whole turn), `tools`, `finish` (the turn's checks, saving, events).",
+    "Where a run's time went, in the order a turn reaches it: `waits` for a computer (room or any other), `context` (the router's pick, the claim, the context built), `pre_turn_sync` (the agent's checkouts updated before a computer turn), `cli_init` (the computer's wait to begin the turn and a new CLI process until ready), `cli_first_byte` (ready to the model API's first streamed message), `model_write` (the model writing, and an API model's whole turn), `tools`, `finish` (the turn's checks, saving, events).",
 });
 const BreakdownQuantiles = z.object({ p50Ms: Ms, p90Ms: Ms });
 const BreakdownMeasures = z

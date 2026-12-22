@@ -431,3 +431,27 @@ test("short of memory: an idle Claude Code closes first, then a Codex app-server
   expect(await reclaimIdleCli(claude, codex)).toBe(false);
   expect(closed).toEqual(["claude", "codex", "claude"]);
 });
+
+test("short of memory for several: that many idle Claude Codes close at once, the waiting turn's own not among them", async () => {
+  let closing = 0;
+  let most = 0;
+  const idle: IdleCli[] = [
+    { since: 1, spare: false },
+    { since: 2, spare: false },
+    { since: 9, spare: true },
+  ];
+  const claude = {
+    idleCandidate: () => idle[0] ?? null,
+    reclaimIdle: async () => {
+      if (!idle.shift()) return false;
+      most = Math.max(most, ++closing);
+      await Bun.sleep(5);
+      closing--;
+      return true;
+    },
+  };
+  const none = { idleCandidate: () => null, reclaimIdle: async () => false };
+  expect(await reclaimIdleCli(claude, none, "a:s", 4)).toBe(true);
+  expect(most).toBe(2);
+  expect(idle).toEqual([{ since: 9, spare: true }]);
+});

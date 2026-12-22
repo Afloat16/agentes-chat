@@ -265,8 +265,12 @@ interface IdleClis {
  * Short of memory, one idle CLI closes: a Claude Code, else a Codex app-server, else the waiting turn's own Claude Code
  * (`spare`), which a turn would start again at once.
  */
-export async function reclaimIdleCli(claude: IdleClis, codex: IdleClis, spare?: string): Promise<boolean> {
-  if (claude.idleCandidate(spare)?.spare === false) return claude.reclaimIdle(spare);
+export async function reclaimIdleCli(claude: IdleClis, codex: IdleClis, spare?: string, count = 1): Promise<boolean> {
+  const closing: Promise<boolean>[] = [];
+  // `reclaimIdle` takes its CLI out before it waits for the exit, so the next look finds another (`count` at most).
+  while (closing.length < count && claude.idleCandidate(spare)?.spare === false)
+    closing.push(claude.reclaimIdle(spare));
+  if (closing.length > 0) return (await Promise.all(closing)).includes(true);
   return (await codex.reclaimIdle()) || claude.reclaimIdle(spare);
 }
 

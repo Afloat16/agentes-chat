@@ -124,6 +124,16 @@ export function slowMarks(
     const r = t.runner;
     if ((t.preTurnMs ?? 0) > b.preTurnMs)
       marks.push({ stage: "pre_turn", ms: t.preTurnMs ?? 0, budgetMs: b.preTurnMs, cause: "checkouts", turn });
+    // Before the turn's own clock on its computer: room made for it, or its agent's worker coming up.
+    const before = r?.beforeMs ?? r?.roomMs ?? 0;
+    if (before > b.preTurnMs)
+      marks.push({
+        stage: "pre_turn",
+        ms: before,
+        budgetMs: b.preTurnMs,
+        cause: (r?.roomMs ?? 0) * 2 > before ? "room" : "worker",
+        turn,
+      });
     // The runner's own waits before it handed the turn to its CLI (`sentMs`): ours, never the API's. Codex gets it once
     // its new process is ready, so that start is `init`'s, and only what came after it a wait.
     const sent = r?.sentMs ?? 0;

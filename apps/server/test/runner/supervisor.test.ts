@@ -760,6 +760,72 @@ test("a cancel reaches only the worker that runs that request", async () => {
   expect(await errorCode(() => pending)).toBe("internal");
 });
 
+test("room for a turn: once a worker has an idle CLI to close, one slow to answer holds it only briefly", async () => {
+  const t = setup({ reclaimMs: 5_000 });
+  t.sup.boot();
+  t.sup.attach();
+  const runs = [ANA, BIA].map((a) => handleRequest(t.ctx, exec(a, "sleep 100"), scope().scope));
+  await waitFor(() => t.workers.length === 2);
+  for (const w of t.workers) w.hello();
+  const ana = t.last(ANA.id);
+  const bia = t.last(BIA.id);
+  const asks = (w: FakeWorker) => w.of("brain.reclaim");
+  const from = Date.now();
+  const closed = t.sup.reclaimBrains();
+  await waitFor(() => asks(ana).length === 1 && asks(bia).length === 1);
+  ana.send({
+    type: "brain.reclaimed",
+    reclaimId: asks(ana)[0]?.reclaimId,
+    closed: false,
+    idle: { since: 1, spare: false },
+  });
+  await waitFor(() => asks(ana).length === 2);
+  ana.send({ type: "brain.reclaimed", reclaimId: asks(ana)[1]?.reclaimId, closed: true });
+  expect(await closed).toBe(true);
+  expect(Date.now() - from).toBeLessThan(2_000);
+
+  // Several to close: one of each worker's at the same time, the second asked before the first one answers.
+  const several = t.sup.reclaimBrains(undefined, 4);
+  await waitFor(() => asks(ana).length === 3 && asks(bia).length === 2);
+  for (const [w, n] of [
+    [ana, 2],
+    [bia, 1],
+  ] as const) {
+    const idle = { since: n, spare: false };
+    w.send({ type: "brain.reclaimed", reclaimId: asks(w)[n]?.reclaimId, closed: false, idle });
+  }
+  await waitFor(() => asks(ana).length === 4 && asks(bia).length === 3);
+  ana.send({ type: "brain.reclaimed", reclaimId: asks(ana)[3]?.reclaimId, closed: true });
+  bia.send({ type: "brain.reclaimed", reclaimId: asks(bia)[2]?.reclaimId, closed: true });
+  expect(await several).toBe(true);
+
+  // Beside another that closes, the waiting turn's own session stays open.
+  const own = t.sup.reclaimBrains("ana:s1", 4);
+  await waitFor(() => asks(ana).length === 5 && asks(bia).length === 4);
+  ana.send({
+    type: "brain.reclaimed",
+    reclaimId: asks(ana)[4]?.reclaimId,
+    closed: false,
+    idle: { since: 1, spare: true },
+  });
+  bia.send({
+    type: "brain.reclaimed",
+    reclaimId: asks(bia)[3]?.reclaimId,
+    closed: false,
+    idle: { since: 2, spare: false },
+  });
+  await waitFor(() => asks(bia).length === 5);
+  bia.send({ type: "brain.reclaimed", reclaimId: asks(bia)[4]?.reclaimId, closed: true });
+  expect(await own).toBe(true);
+  expect(asks(ana)).toHaveLength(5);
+  for (const [w, q] of [
+    [ana, await requestOn(ana)],
+    [bia, await requestOn(bia)],
+  ] as const)
+    w.send({ type: "result", id: q.id, ok: true, data: execDone });
+  await Promise.all(runs);
+});
+
 test("room for a turn: root closes one idle CLI, the least recently used across workers, the waiting session's last; a silent worker doesn't hold it", async () => {
   const t = setup({ reclaimMs: 200 });
   t.sup.boot();
