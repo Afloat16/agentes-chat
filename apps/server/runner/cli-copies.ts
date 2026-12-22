@@ -8,6 +8,7 @@ import {
   lstat,
   mkdir,
   readdir,
+  readFile,
   readlink,
   rename,
   rm,
@@ -82,6 +83,16 @@ export const RETRY_MS = 30 * 60_000;
 /** A fetch's progress is told at most this often, or when it moved this much (percent). */
 export const PROGRESS_MS = 1000;
 export const PROGRESS_STEP = 5;
+/**
+ * An earlier copy of a CLI is kept this long after it last ran as the pinned one: a turn started on it may start it
+ * again by its path (Claude Code re-executes itself), which open files alone don't survive. A turn's tool token lives
+ * a day at most (`RUN_TOOL_TOKEN_TTL_MS`), so no turn needs it longer.
+ */
+export const KEEP_COPY_MS = 24 * 3600_000;
+/** At most this many earlier copies of a CLI are kept for their age; one a process still runs is kept anyway. */
+export const KEEP_COPIES = 3;
+/** In a copy's folder: when it last was the one to run (ms), written as it moves in and again as it stops. */
+export const COPY_STAMP = ".agentes-current-at";
 
 /** Tells a fetch's progress only after `PROGRESS_MS`, or `PROGRESS_STEP` percent more, since the last one told. */
 export function progressGate(now: () => number = Date.now) {
@@ -345,7 +356,13 @@ export class CliCopies {
 
   private async use(cli: PinCli, file: string | undefined) {
     if (this.picked.has(cli) && this.picked.get(cli) === file) return;
+    const was = this.picked.get(cli);
     this.picked.set(cli, file);
+    // The copy that ran until now: its age to be kept by counts from here.
+    if (was && this.runnerLink(was)) {
+      const clis = path.join(this.opts.home, "clis");
+      await this.stamp(path.join(clis, path.relative(clis, was).split(path.sep)[0] ?? ""));
+    }
     // Its own files to start with, relative to the copy's folder (Cursor's Windows `index.js`).
     const prepared = file && this.preparedFolder(cli);
     const launch = file ? (this.buildOf(cli)?.launch ?? []).map((f) => path.join(prepared || this.folder(cli), f)) : [];
@@ -380,15 +397,24 @@ export class CliCopies {
     }
   }
 
-  /** Other versions of `cli` the runner fetched before: a turn that started one keeps its open files. */
+  /** The earlier copies of `cli` but those a turn may still start (`copiesToRemove`). */
   private async prune(cli: PinCli, keep: string) {
     const root = path.dirname(keep);
+    const earlier: { dir: string; at: number | null }[] = [];
     for (const name of await readdir(root).catch(() => [] as string[])) {
       const dir = path.join(root, name);
       if (name.startsWith(`${cli}-`) && !name.includes(".tmp") && dir !== keep) {
-        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        earlier.push({ dir, at: await stampOf(dir) });
       }
     }
+    const running = await copiesRunning(earlier.map((c) => c.dir));
+    for (const dir of copiesToRemove(earlier, running, this.now())) {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private stamp(dir: string) {
+    return writeFile(path.join(dir, COPY_STAMP), String(this.now()), { mode: 0o644 }).catch(() => undefined);
   }
 
   /** The pinned build for this system, refused unless its hash is the pinned one; unpacked aside, then moved in. */
@@ -451,6 +477,7 @@ export class CliCopies {
       if (this.opts.shared) await lockDown(staging);
       await rm(dir, { recursive: true, force: true });
       await rename(staging, dir);
+      await this.stamp(dir);
       return path.join(dir, build.executable);
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
@@ -500,6 +527,57 @@ async function lockDown(dir: string) {
     if (root) await lchown(file, 0, 0);
     if (!st.isSymbolicLink()) await chmod(file, st.mode & 0o755);
   }
+}
+
+/**
+ * Of a CLI's earlier copies (`at`: when each last ran as the pinned one, null where unknown), the folders to delete:
+ * one a process still runs stays, and of the rest the `KEEP_COPIES` that ran last, while younger than `KEEP_COPY_MS`.
+ * One of unknown age stays too, the first to go past the cap.
+ */
+export function copiesToRemove(
+  copies: readonly { dir: string; at: number | null }[],
+  running: ReadonlySet<string>,
+  now: number,
+): string[] {
+  const byLast = [...copies].sort((a, b) => (b.at ?? -1) - (a.at ?? -1) || a.dir.localeCompare(b.dir));
+  let kept = 0;
+  return byLast
+    .filter(({ dir, at }) => {
+      if (running.has(dir)) return false;
+      const young = at === null || now - at < KEEP_COPY_MS;
+      return !(young && kept++ < KEEP_COPIES);
+    })
+    .map((c) => c.dir);
+}
+
+/** When a copy last ran as the pinned one: its stamp, else (fetched before stamps) its folder's time; null: unknown. */
+export async function stampOf(dir: string): Promise<number | null> {
+  const stamped = Number(await readFile(path.join(dir, COPY_STAMP), "utf8").catch(() => ""));
+  if (stamped > 0) return stamped;
+  return lstat(dir).then(
+    (s) => s.mtimeMs,
+    () => null,
+  );
+}
+
+/**
+ * Which of `dirs` a process runs, by its program, its command line or a file it maps (Linux's `/proc`). Elsewhere
+ * none is known, and a copy's age alone keeps it.
+ */
+export async function copiesRunning(dirs: readonly string[], proc = "/proc"): Promise<Set<string>> {
+  const running = new Set<string>();
+  if (dirs.length === 0 || !existsSync(proc)) return running;
+  const inside = (text: string) => dirs.filter((d) => text.includes(d + path.sep));
+  for (const pid of await readdir(proc).catch(() => [] as string[])) {
+    if (!/^\d+$/.test(pid)) continue;
+    const at = path.join(proc, pid);
+    let found = inside(await readlink(path.join(at, "exe")).catch(() => ""));
+    if (!found.length) found = inside(await readFile(path.join(at, "cmdline"), "utf8").catch(() => ""));
+    if (!found.length) found = inside(await readFile(path.join(at, "maps"), "utf8").catch(() => ""));
+    for (const d of found) running.add(d);
+    if (running.size === dirs.length) break;
+  }
+  return running;
 }
 
 const safeVersion = (v: string) => v.replace(/[^\w.+-]/g, "_");
