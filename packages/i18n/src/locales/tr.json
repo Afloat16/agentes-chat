@@ -2395,7 +2395,10 @@
     "unreadThreads_one": "Konular: okunmamış yanıtı olan {{count}} konu",
     "unreadThreads_other": "Konular: okunmamış yanıtı olan {{count}} konu",
     "unreadNotifications_one": "{{count}} okunmamış bildirim",
-    "unreadNotifications_other": "{{count}} okunmamış bildirim"
+    "unreadNotifications_other": "{{count}} okunmamış bildirim",
+    "unreadHint": "Okunmamış",
+    "unreadHintNext": "Sonraki okunmamış sohbete git",
+    "unreadHintPrevious": "Önceki okunmamış sohbete git"
   },
   "aiChoice": {
     "autoEffort": "Seçtiğin modelde her görev için ne kadar düşüneceğini seçer."

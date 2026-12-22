@@ -2477,7 +2477,10 @@
     "unreadThreads_other": "Hilos: {{count}} con respuestas sin leer",
     "unreadNotifications_one": "{{count}} notificación sin leer",
     "unreadNotifications_many": "{{count}} notificaciones sin leer",
-    "unreadNotifications_other": "{{count}} notificaciones sin leer"
+    "unreadNotifications_other": "{{count}} notificaciones sin leer",
+    "unreadHint": "No leídas",
+    "unreadHintNext": "Ir a la siguiente conversación no leída",
+    "unreadHintPrevious": "Ir a la conversación no leída anterior"
   },
   "aiChoice": {
     "autoEffort": "Elige cuánto pensar en cada tarea, con el modelo que elegiste."

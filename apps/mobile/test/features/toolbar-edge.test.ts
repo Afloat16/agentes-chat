@@ -32,7 +32,7 @@ describe("a light fade under the iPhone's bottom toolbar (iOS 26)", () => {
     expect(drawn).toContain("return <LivePause paused={!focused && away}>{children}</LivePause>;");
     // What stands at the foot (the team past the end, the work line's capsule over the toolbar) is laid after it.
     expect(system.indexOf("</Animated.ScrollView>")).toBeLessThan(system.indexOf("{searching ? null : foot?.node}"));
-    expect(drawn.indexOf("</Animated.ScrollView>")).toBeLessThan(drawn.indexOf("{pastEnd?.(scroll.ref)}"));
+    expect(drawn.indexOf("</Animated.ScrollView>")).toBeLessThan(drawn.indexOf("{pastEnd?.(scroll.ref, {"));
     expect(drawn.indexOf("</Animated.ScrollView>")).toBeLessThan(drawn.indexOf("{searching ? null : foot?.node}"));
     // The search answers inside the same scroll view (`SearchSwap`, beside the root's own content), so the edge stays on
     // it while the search is on.
@@ -49,7 +49,7 @@ describe("a light fade under the iPhone's bottom toolbar (iOS 26)", () => {
     expect(shell.lastIndexOf(fade)).toBeLessThan(shell.lastIndexOf(foot));
     expect(shell.lastIndexOf("</Animated.ScrollView>")).toBeLessThan(shell.lastIndexOf(fade));
     // Chats: the team standing past the list's end is drawn over the fade, so the agents at the foot stay whole.
-    expect(shell.lastIndexOf(fade)).toBeLessThan(shell.indexOf("{pastEnd?.(scroll.ref)}"));
+    expect(shell.lastIndexOf(fade)).toBeLessThan(shell.indexOf("{pastEnd?.(scroll.ref, {"));
     const own = read("src/ui/ToolbarFade.tsx");
     // Never in the way of a touch, from the screen's foot up past the toolbar's glass, lighter at its top: 26 over the
     // glass's top, by the number everything at the toolbar stands on (`toolbar-glass`), from the screen's bottom edge

@@ -2559,7 +2559,10 @@
     "unreadNotifications_one": "{{count}} nieprzeczytane powiadomienie",
     "unreadNotifications_few": "{{count}} nieprzeczytane powiadomienia",
     "unreadNotifications_many": "{{count}} nieprzeczytanych powiadomień",
-    "unreadNotifications_other": "{{count}} nieprzeczytane powiadomienia"
+    "unreadNotifications_other": "{{count}} nieprzeczytane powiadomienia",
+    "unreadHint": "Nieprzeczytane",
+    "unreadHintNext": "Przejdź do następnej nieprzeczytanej rozmowy",
+    "unreadHintPrevious": "Przejdź do poprzedniej nieprzeczytanej rozmowy"
   },
   "aiChoice": {
     "autoEffort": "Wybiera, ile myśleć przy każdym zadaniu, na wybranym modelu."

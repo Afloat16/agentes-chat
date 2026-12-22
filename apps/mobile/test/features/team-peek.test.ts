@@ -207,7 +207,7 @@ describe("the wiring", () => {
   test("iOS only, never under the work-along accessory, and no archived link left at the list's end", () => {
     expect(home).toContain('const PEEK = Platform.OS === "ios";');
     expect(home).toContain("PEEK && !(ACCESSORY && along) && !list.loading && !failed");
-    expect(home).toContain("pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} />");
+    expect(home).toContain("{peekers ? <TeamPeek scroll={scroll} agents={peekers} /> : null}");
     expect(home).not.toContain("archivedCount");
   });
 
@@ -263,8 +263,8 @@ describe("the wiring", () => {
 
   test("the screen hands its list's scroll view over, drawn fixed under the bar's band", () => {
     const screen = src("ui/LargeTitleScreen.tsx");
-    expect(screen).toContain("{pastEnd?.(scroll.ref)}");
-    expect(screen.indexOf("{pastEnd?.(scroll.ref)}")).toBeLessThan(screen.indexOf("<CoverBarBackdrop y={y}"));
+    expect(screen).toContain("{pastEnd?.(scroll.ref, {");
+    expect(screen.indexOf("{pastEnd?.(scroll.ref, {")).toBeLessThan(screen.indexOf("<CoverBarBackdrop y={y}"));
     expect(src("ui/LargeTitleHead.tsx")).toContain("const ref = useAnimatedRef<Animated.ScrollView>();");
   });
 });

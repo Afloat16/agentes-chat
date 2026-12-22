@@ -2478,7 +2478,10 @@
     "unreadThreads_other": "Fils : {{count}} avec des réponses non lues",
     "unreadNotifications_one": "{{count}} notification non lue",
     "unreadNotifications_many": "{{count}} notifications non lues",
-    "unreadNotifications_other": "{{count}} notifications non lues"
+    "unreadNotifications_other": "{{count}} notifications non lues",
+    "unreadHint": "Non lus",
+    "unreadHintNext": "Aller à la conversation non lue suivante",
+    "unreadHintPrevious": "Aller à la conversation non lue précédente"
   },
   "aiChoice": {
     "autoEffort": "Choisit combien réfléchir pour chaque tâche, avec le modèle choisi."

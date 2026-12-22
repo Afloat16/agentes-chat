@@ -2556,7 +2556,10 @@
     "unreadNotifications_one": "{{count}} непрочитанное уведомление",
     "unreadNotifications_few": "{{count}} непрочитанных уведомления",
     "unreadNotifications_many": "{{count}} непрочитанных уведомлений",
-    "unreadNotifications_other": "{{count}} непрочитанного уведомления"
+    "unreadNotifications_other": "{{count}} непрочитанного уведомления",
+    "unreadHint": "Непрочитанные",
+    "unreadHintNext": "К следующему непрочитанному разговору",
+    "unreadHintPrevious": "К предыдущему непрочитанному разговору"
   },
   "aiChoice": {
     "autoEffort": "Выбирает, сколько думать над каждой задачей, на выбранной модели."

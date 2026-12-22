@@ -692,12 +692,14 @@ export function sectorSections(
   return parts.filter((s) => s.rows.length > 0);
 }
 
+/** The row shows an unread mark: something new, or a mention of me in a channel (muted too). */
+export const hasUnreadMark = (r: ConversationRow) => r.unread > 0 || (r.kind === "channel" && r.mentions > 0);
+
 /**
  * Closed, a section stays one line but keeps in sight what calls on the person (ADR 0260): its unread channels, an
  * agent at work or that wrote to them.
  */
-export const keptWhenClosed = (r: ConversationRow) =>
-  r.unread > 0 || (r.kind === "channel" && r.mentions > 0) || (r.kind === "dm" && r.working === true);
+export const keptWhenClosed = (r: ConversationRow) => hasUnreadMark(r) || (r.kind === "dm" && r.working === true);
 
 /** A closed section's one count: its rows' numbers added up (`rowBadge`). */
 export const closedUnread = (rows: readonly ConversationRow[]) => rows.reduce((n, r) => n + rowBadge(r).count, 0);

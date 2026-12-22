@@ -2545,6 +2545,9 @@ export const ptBR = {
     unreadThreads_other: "Threads: {{count}} com respostas não lidas",
     unreadNotifications_one: "{{count}} notificação não lida",
     unreadNotifications_other: "{{count}} notificações não lidas",
+    unreadHint: "Não lidas",
+    unreadHintNext: "Ir para a próxima conversa não lida",
+    unreadHintPrevious: "Ir para a conversa não lida anterior",
   },
   aiChoice: {
     autoEffort: "Escolhe quanto pensar em cada tarefa, no modelo que você escolheu.",

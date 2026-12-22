@@ -2315,7 +2315,10 @@
     "unreadMentions_other": "{{count}} 条提及你的消息",
     "unreadForYou_other": "{{count}} 条与你相关",
     "unreadThreads_other": "话题：{{count}} 个有未读回复",
-    "unreadNotifications_other": "{{count}} 条未读通知"
+    "unreadNotifications_other": "{{count}} 条未读通知",
+    "unreadHint": "未读",
+    "unreadHintNext": "前往下一个未读对话",
+    "unreadHintPrevious": "前往上一个未读对话"
   },
   "aiChoice": {
     "autoEffort": "在你选的模型上，为每个任务决定思考多少。"

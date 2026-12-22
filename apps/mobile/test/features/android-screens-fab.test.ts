@@ -57,7 +57,7 @@ describe("Android's tab roots", () => {
     expect(chats).toContain('const VIEW_ICON = Platform.OS === "android" ? "filter" : "list";');
     expect(chats).toContain("icon: VIEW_ICON,");
     // iOS keeps the team peeking past the list's end.
-    expect(chats).toContain("? { pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} /> }");
+    expect(chats).toContain("{peekers ? <TeamPeek scroll={scroll} agents={peekers} /> : null}");
   });
 
   test("Caixa's filters show Material's filter mark on Android", () => {

@@ -2477,7 +2477,10 @@
     "unreadThreads_other": "Thread: {{count}} con risposte non lette",
     "unreadNotifications_one": "{{count}} notifica non letta",
     "unreadNotifications_many": "{{count}} notifiche non lette",
-    "unreadNotifications_other": "{{count}} notifiche non lette"
+    "unreadNotifications_other": "{{count}} notifiche non lette",
+    "unreadHint": "Non letti",
+    "unreadHintNext": "Vai alla prossima conversazione non letta",
+    "unreadHintPrevious": "Vai alla conversazione non letta precedente"
   },
   "aiChoice": {
     "autoEffort": "Sceglie quanto ragionare per ogni attività, con il modello che hai scelto."

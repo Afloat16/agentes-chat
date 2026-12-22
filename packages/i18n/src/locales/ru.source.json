@@ -5910,6 +5910,15 @@
       "other": "{{count}} unread notifications"
     }
   },
+  "shell.unreadHint": {
+    "value": "Unread"
+  },
+  "shell.unreadHintNext": {
+    "value": "Go to the next unread conversation"
+  },
+  "shell.unreadHintPrevious": {
+    "value": "Go to the previous unread conversation"
+  },
   "aiChoice.autoEffort": {
     "value": "Picks how much to think for each task, on the model you picked."
   },

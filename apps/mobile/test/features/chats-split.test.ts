@@ -179,7 +179,7 @@ describe("Conversas in two panes (ADR 0212)", () => {
     );
     expect(src("new/useOpenDm.ts")).toContain("else if (opener) opener.open({ channelId, threadId: null });");
     expect(src("chats/ChatsScreen.tsx")).toContain(
-      "onPress={() => (opener ? opener.open({ channelId: o.id, threadId: null }) : router.push(chatHref(o.id)))}",
+      "opener ? opener.open({ channelId: o.id, threadId: null }) : router.push(chatHref(o.id))",
     );
     expect(src("me/useStart.ts")).toContain("if (opener && chat) opener.open(chat);");
     // Switching conversation from the pill swaps the pane, not the route's params.

@@ -3,7 +3,14 @@ import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../src/api/keys";
 import { applyUnreadEvent, readConversationListsNow, UNREAD_REFRESH_MS, UNREAD_SPREAD_MS } from "../src/api/queries";
 import type { ActivityLine, Channel, DirectMessage, ThreadInfo } from "../src/api/types";
-import { looksUnread, othersWroteLast, titledWithUnread, unreadTotal } from "../src/lib/unread";
+import {
+  looksUnread,
+  othersWroteLast,
+  scrollToReveal,
+  titledWithUnread,
+  unreadOutOfView,
+  unreadTotal,
+} from "../src/lib/unread";
 
 const channel = (id: string, extra: Partial<Channel> = {}) =>
   ({ id, name: id, isMember: true, unreadCount: 0, mentionCount: 0, muted: false, ...extra }) as Channel;
@@ -382,5 +389,26 @@ describe("place.visited (on my own topic)", () => {
     expect(qc.getQueryState(keys.recents("org-r"))?.isInvalidated).toBe(false);
     jest.advanceTimersByTime(UNREAD_REFRESH_MS + UNREAD_SPREAD_MS);
     expect(qc.getQueryState(keys.recents("org-r"))?.isInvalidated).toBe(true);
+  });
+});
+
+describe("unread rows out of a list's view", () => {
+  const view = { top: 100, bottom: 300 };
+  const row = (top: number) => ({ top, bottom: top + 32 });
+
+  test("the closest wholly out of view each way; a row with any part in view is in view", () => {
+    expect(unreadOutOfView([row(0), row(40), row(150), row(400), row(330)], view)).toEqual({
+      above: row(40),
+      below: row(330),
+    });
+    expect(unreadOutOfView([row(80), row(290)], view)).toEqual({ above: null, below: null });
+    expect(unreadOutOfView([row(68), row(300)], view)).toEqual({ above: row(68), below: row(300) });
+    expect(unreadOutOfView([], view)).toEqual({ above: null, below: null });
+  });
+
+  test("scrolls a row in until a row's height stands between it and the edge it comes through", () => {
+    expect(scrollToReveal(row(400), view)).toBe(400 + 32 + 32 - 300);
+    expect(scrollToReveal(row(0), view)).toBe(0 - 32 - 100);
+    expect(scrollToReveal(row(150), view)).toBe(0);
   });
 });

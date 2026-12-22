@@ -2399,7 +2399,10 @@
     "unreadThreads_one": "Threads: {{count}} mit ungelesenen Antworten",
     "unreadThreads_other": "Threads: {{count}} mit ungelesenen Antworten",
     "unreadNotifications_one": "{{count}} ungelesene Benachrichtigung",
-    "unreadNotifications_other": "{{count}} ungelesene Benachrichtigungen"
+    "unreadNotifications_other": "{{count}} ungelesene Benachrichtigungen",
+    "unreadHint": "Ungelesen",
+    "unreadHintNext": "Zur nächsten ungelesenen Unterhaltung",
+    "unreadHintPrevious": "Zur vorherigen ungelesenen Unterhaltung"
   },
   "aiChoice": {
     "autoEffort": "Wählt für jede Aufgabe, wie viel nachgedacht wird, mit dem gewählten Modell."

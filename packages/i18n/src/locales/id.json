@@ -2315,7 +2315,10 @@
     "unreadMentions_other": "{{count}} sebutan untuk Anda",
     "unreadForYou_other": "{{count}} untuk Anda",
     "unreadThreads_other": "Thread: {{count}} dengan balasan belum dibaca",
-    "unreadNotifications_other": "{{count}} notifikasi belum dibaca"
+    "unreadNotifications_other": "{{count}} notifikasi belum dibaca",
+    "unreadHint": "Belum dibaca",
+    "unreadHintNext": "Ke percakapan belum dibaca berikutnya",
+    "unreadHintPrevious": "Ke percakapan belum dibaca sebelumnya"
   },
   "aiChoice": {
     "autoEffort": "Memilih seberapa banyak berpikir untuk tiap tugas, dengan model yang kamu pilih."

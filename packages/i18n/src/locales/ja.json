@@ -2315,7 +2315,10 @@
     "unreadMentions_other": "あなたへのメンション {{count}} 件",
     "unreadForYou_other": "あなた宛て {{count}} 件",
     "unreadThreads_other": "スレッド: 未読の返信あり {{count}} 件",
-    "unreadNotifications_other": "{{count}}件の未読の通知"
+    "unreadNotifications_other": "{{count}}件の未読の通知",
+    "unreadHint": "未読",
+    "unreadHintNext": "次の未読の会話へ移動",
+    "unreadHintPrevious": "前の未読の会話へ移動"
   },
   "aiChoice": {
     "autoEffort": "選んだモデルで、タスクごとにどれだけ考えるかを選びます。"

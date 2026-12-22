@@ -10,6 +10,7 @@ import {
   buildConversations,
   closedUnread,
   favoritesFirst,
+  hasUnreadMark,
   hiddenAgentIds,
   homeViewChoiceOf,
   homeViewChoices,
@@ -817,6 +818,16 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
     // Plain unread has no number (the rows' bold says it), as on the web.
     expect(closedUnread(section?.rows ?? [])).toBe(1);
     expect(closedUnread([channel("muted", "1", { mentions: 1 })])).toBe(1);
+  });
+
+  test("the hint over the list's edges finds the rows with an unread mark: news, or a muted channel's mention", () => {
+    const rows = [
+      channel("seo", "2", { unread: 3 }),
+      channel("ads", "1"),
+      channel("muted", "1", { mentions: 1 }),
+      dm("clara", "agent", "3", { working: true }),
+    ];
+    expect(rows.filter(hasUnreadMark).map((r) => r.key)).toEqual(["ch:seo", "ch:muted"]);
   });
 
   test("with the agents apart, as the web's sidebar: Agentes, then each sector's agents, then the people", () => {
