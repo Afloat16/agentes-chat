@@ -27,7 +27,8 @@ This is S3's multipart upload, which every S3-compatible store has. A file of 8 
 2. **Parts**, each on its own: straight to the bucket by a signed link good for that part for an hour, or through the
    server (`PUT …/parts/{number}`), which holds one part in memory and never the file.
 3. **Finish** (`POST …/finish`): the store joins the parts and the file is made, once. A finish asked again answers the
-   same file.
+   same file. A finish cut short (a deploy, a crash) goes on from what the store has, and an upload is given up only when
+   the store says for certain that it has neither the parts nor the object: a store that can't answer leaves it as it is.
 
 The bytes go through the server where files live in a folder or in Postgres, where the bucket isn't on `https`, with
 `S3_PRESIGNED_URLS=false`, and whenever a browser can't reach the bucket (no CORS rule for the app's address, a network

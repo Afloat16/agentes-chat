@@ -1,5 +1,5 @@
 import { type PubSub, uploadTopic } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, type Database, desc, eq, inArray, schema } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
 import {
   ARTIFACT_LIMITS,
@@ -252,9 +252,14 @@ export async function completeUpload(
 
 const versionNote = (row: UploadRow) => row.note ?? `Uploaded from ${row.path}`;
 
-/** The parts of a computer's pending upload; null before `startMachineParts`. */
+/** The parts of a computer's pending upload, of its last start; null before `startMachineParts`. */
 async function partsOf(db: Database, uploadId: string) {
-  const [parts] = await db.select().from(fileUploads).where(eq(fileUploads.artifactUploadId, uploadId));
+  const [parts] = await db
+    .select()
+    .from(fileUploads)
+    .where(eq(fileUploads.artifactUploadId, uploadId))
+    .orderBy(desc(fileUploads.createdAt))
+    .limit(1);
   return parts ?? null;
 }
 

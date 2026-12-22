@@ -302,8 +302,11 @@ export function createS3BlobStore(
       if (res.ok && !text.includes("<Error>")) return;
       const error = s3Error(res.ok ? 500 : res.status, text);
       // An earlier try made it and its answer was lost: the upload is gone and the object is there.
-      if (error.code === "not_found" && (await send("HEAD", upload.key)).ok) return;
-      throw error;
+      if (error.code !== "not_found") throw error;
+      const made = await send("HEAD", upload.key);
+      if (made.ok) return;
+      // Gone only when the bucket says so: one that can't answer now may well hold the object.
+      throw made.status === 404 ? error : await fail(made);
     },
     async abort(upload) {
       const res = await send("DELETE", upload.key, { query: { uploadId: upload.id } });

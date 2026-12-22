@@ -141,6 +141,32 @@ test("s3: a signed link takes one part with no key of ours; an http or private b
   expect(await plain.parts.signedUrl(upload, 1, { expiresInSeconds: 60 })).toBeNull();
 });
 
+test("s3: a finish asked again is refused as gone only when the bucket says the object isn't there", async () => {
+  let head: number | null = null;
+  const fetch: typeof s3.fetch = async (url, init) =>
+    init.method === "HEAD" && head ? new Response(null, { status: head }) : s3.fetch(url, init);
+  const store = createS3BlobStore(settings, { fetch, retryMs: [] });
+  const upload = {
+    key: "again.mp4",
+    partSize: PART,
+    id: await store.parts.start("again.mp4", { contentType: "video/mp4" }),
+  };
+  await store.parts.put(upload, 1, part(1));
+  const list = await store.parts.list(upload);
+  await store.parts.complete(upload, list);
+  for (const [status, code] of [
+    [503, "other"],
+    [403, "permission"],
+  ] as const) {
+    head = status;
+    await expect(store.parts.complete(upload, list)).rejects.toMatchObject({ code });
+  }
+  head = null;
+  await store.parts.complete(upload, list);
+  await store.delete("again.mp4");
+  await expect(store.parts.complete(upload, list)).rejects.toMatchObject({ code: "not_found" });
+});
+
 test("s3: a finish the bucket fails inside a 200 is a failure", async () => {
   const store = createS3BlobStore(settings, { fetch: s3.fetch, retryMs: [] });
   const upload = {

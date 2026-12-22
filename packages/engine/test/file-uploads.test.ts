@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createFakeS3, createS3BlobStore, singleStoreResolver } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { UPLOAD_PART_BYTES, uploadPartBytes } from "@agenteschat/tokens/files";
@@ -243,12 +243,114 @@ describe("who and how much", () => {
   });
 });
 
-test("with a bucket, the parts go straight to it by signed links and never through the server", async () => {
-  f = await setup();
+/** Files in a bucket; while `down`, it answers 503 to whoever asks for an object. */
+function withBucket() {
   const account = { region: "auto", accessKeyId: "AK", secretAccessKey: "SK" };
   const s3 = createFakeS3({ host: "s3.example.com", buckets: ["files"], ...account });
   const settings = { endpoint: "https://s3.example.com", bucket: "files", pathStyle: false, ...account };
-  const d = { ...deps(), blobs: singleStoreResolver(createS3BlobStore(settings, { fetch: s3.fetch, retryMs: [] })) };
+  const state = { down: false };
+  const fetch: typeof s3.fetch = async (url, init) =>
+    state.down && !new URL(url).searchParams.has("uploadId") && init.method !== "DELETE"
+      ? new Response(null, { status: 503 })
+      : s3.fetch(url, init);
+  const store = createS3BlobStore(settings, { fetch, retryMs: [] });
+  return { s3, state, store, d: { ...deps(), blobs: singleStoreResolver(store) } };
+}
+
+describe("a bucket's finish cut short after the parts were joined", () => {
+  const joined = async () => {
+    f = await setup();
+    const bucket = withBucket();
+    const words = new TextEncoder().encode("inteiro");
+    const up = await start({ name: "nota.txt", size: words.length }, bucket.d);
+    await put(up.id, 1, words, bucket.d);
+    const [row] = await rows();
+    const key = row?.blobKey ?? "";
+    const at = { key, id: row?.storeUploadId ?? "", partSize: UPLOAD_PART_BYTES };
+    // The process ended here: the bucket has the object, and the row still says `open`.
+    await bucket.store.parts.complete(at, await bucket.store.parts.list(at));
+    return { ...bucket, id: up.id, key, objects: bucket.s3.buckets.get("files") };
+  };
+
+  test("goes on from the object, and a bucket that can't answer meanwhile costs nothing", async () => {
+    const { d, id, key, objects, state } = await joined();
+    state.down = true;
+    await expect(finish(id, d)).rejects.toMatchObject({ name: "StorageError" });
+    expect(objects?.has(key)).toBe(true);
+    expect(await rows()).toHaveLength(1);
+    state.down = false;
+    expect((await finish(id, d)).content).toMatchObject({ text: "inteiro" });
+  });
+
+  test("is given up only when the object isn't there either", async () => {
+    const { d, id, key, objects } = await joined();
+    objects?.delete(key);
+    expect(await codeOf(finish(id, d))).toBe("upload.not_found");
+    expect(await rows()).toEqual([]);
+  });
+
+  test("leaves no object behind when nobody comes back to it", async () => {
+    const { d, key, objects } = await joined();
+    await sweepFileUploads(d, new Date(Date.now() + 25 * 60 * 60_000));
+    expect(await rows()).toEqual([]);
+    expect(objects?.has(key)).toBe(false);
+  });
+});
+
+test("a finish refused after its file was made leaves the file's bytes", async () => {
+  f = await setup();
+  const words = new TextEncoder().encode("fica");
+  const up = await start({ name: "fica.txt", size: words.length });
+  await put(up.id, 1, words);
+  const file = await finish(up.id);
+  // The process ended before the row said so, and the file went to the trash meanwhile.
+  await f.db.update(schema.fileUploads).set({ status: "stored", version: null });
+  await f.db.update(schema.artifacts).set({ deletedAt: new Date() }).where(eq(schema.artifacts.id, file.id));
+  expect(await codeOf(finish(up.id))).toBe("not_found");
+  expect(await f.platformBlobs.get((await versionOf(file.id))?.blobKey ?? "")).not.toBeNull();
+});
+
+test("a finish that takes longer than its lease keeps it", async () => {
+  f = await setup();
+  const up = await start({ size: 1 });
+  await put(up.id, 1, new Uint8Array(1));
+  const { parts } = f.platformBlobs;
+  let joining = () => {};
+  let join = () => {};
+  const began = new Promise<void>((go) => {
+    joining = go;
+  });
+  const slow = new Promise<void>((go) => {
+    join = go;
+  });
+  const complete: typeof parts.complete = async (upload, list) => {
+    joining();
+    await slow;
+    await parts.complete(upload, list);
+  };
+  const d = { ...deps(), blobs: singleStoreResolver({ ...f.platformBlobs, parts: { ...parts, complete } }) };
+  const ticks: (() => void)[] = [];
+  const timer = spyOn(globalThis, "setInterval").mockImplementation(((go: () => void) => {
+    ticks.push(go);
+    return 0;
+  }) as unknown as typeof setInterval);
+  const first = finish(up.id, d);
+  try {
+    await began;
+  } finally {
+    timer.mockRestore();
+  }
+  // The bucket takes longer than the lease, and the finish renews it meanwhile.
+  await f.db.update(schema.fileUploads).set({ finishingAt: new Date(Date.now() - 10 * 60_000) });
+  for (const tick of ticks) tick();
+  expect(await codeOf(finish(up.id))).toBe("upload.finishing");
+  join();
+  expect((await first).shownVersion).toBe(1);
+});
+
+test("with a bucket, the parts go straight to it by signed links and never through the server", async () => {
+  f = await setup();
+  const { s3, d } = withBucket();
   const up = await start({}, d);
   expect(up.direct).toBe(true);
   const links = (await signFileParts(d, mine(), f.org.id, up.id, [1, 2])) ?? [];

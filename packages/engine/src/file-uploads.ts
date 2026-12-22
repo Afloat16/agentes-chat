@@ -1,5 +1,5 @@
 import { type BlobStore, type PartedUpload, StorageError, type StoredPart } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, isNull, lt, or, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, eq, inArray, isNotNull, isNull, lt, or, schema, sql } from "@agenteschat/db";
 import { uploadPartBytes } from "@agenteschat/tokens/files";
 import {
   ARTIFACT_LIMITS,
@@ -40,8 +40,10 @@ export const FILE_UPLOAD_TTL_MS = 24 * 60 * 60_000;
 export const PART_LINK_TTL_SECONDS = 60 * 60;
 /** The most links one request asks for. */
 export const PART_LINKS_MAX = 100;
-/** A finish still under way after this died with its process: another request takes it over. */
+/** A finish that hasn't renewed its hold for this long died with its process: another request takes it over. */
 const FINISH_LEASE_MS = 3 * 60_000;
+/** A finish under way renews its hold this often: a slow bucket may take longer than the lease. */
+const FINISH_RENEW_MS = 60_000;
 /** Uploads one person may have open in a workspace. */
 const OPEN_MAX = 200;
 /** What the picture's or font's own header is read from. */
@@ -289,7 +291,15 @@ export async function finishFileUpload(
     )
     .returning();
   if (!claimed) throw new ConflictError("This upload is being finished", "upload.finishing");
+  // Only while it is held: a renewal that lands after the end holds nothing again.
+  const renew = () =>
+    db
+      .update(fileUploads)
+      .set({ finishingAt: new Date() })
+      .where(and(eq(fileUploads.id, claimed.id), isNotNull(fileUploads.finishingAt)))
+      .catch(() => undefined);
   const store = await deps.blobs.forConfig(orgId, claimed.storageConfigId);
+  const renewing = setInterval(() => void renew(), FINISH_RENEW_MS);
   try {
     if (claimed.status === "open") await storeWhole(db, store, claimed);
     // Made by a request whose process ended before it said so.
@@ -311,13 +321,24 @@ export async function finishFileUpload(
   } catch (error) {
     if (refused(error)) {
       // It will never be a file (its place is gone, a font that can't be read): what was stored goes with it.
-      await store.delete(claimed.blobKey).catch(() => undefined);
+      if (!(await hasFile(db, claimed))) await store.delete(claimed.blobKey).catch(() => undefined);
       await db.delete(fileUploads).where(eq(fileUploads.id, claimed.id));
     } else {
       await db.update(fileUploads).set({ finishingAt: null }).where(eq(fileUploads.id, claimed.id));
     }
     throw error;
+  } finally {
+    clearInterval(renewing);
   }
+}
+
+/** Whether a file was made of the upload: the stored bytes are its own from then on. */
+async function hasFile(db: Database, row: FileUploadRow): Promise<boolean> {
+  const [version] = await db
+    .select({ id: artifactVersions.id })
+    .from(artifactVersions)
+    .where(and(eq(artifactVersions.artifactId, row.artifactId), eq(artifactVersions.blobKey, row.blobKey)));
+  return !!version;
 }
 
 /**
@@ -336,23 +357,30 @@ async function storeWhole(db: Database, store: BlobStore, row: FileUploadRow) {
     if (storeGone(error)) return null;
     throw error;
   });
-  const whole = parts?.filter((p) => p.size === partLength(row, p.number));
-  if (whole) {
-    const here = new Set(whole.map((p) => p.number));
-    const missing = partCount(row) - here.size;
+  if (parts) {
+    const whole = parts.filter((p) => p.size === partLength(row, p.number));
+    const missing = partCount(row) - new Set(whole.map((p) => p.number)).size;
     if (missing > 0) {
       throw new ConflictError("Some parts of this file didn't arrive", "upload.incomplete", {
         missing,
       });
     }
-  }
-  try {
-    await store.parts.complete(atStore(row), whole ?? []);
-  } catch (error) {
-    if (!parts || storeGone(error)) throw notFound();
-    throw error;
-  }
+    try {
+      await store.parts.complete(atStore(row), whole);
+    } catch (error) {
+      if (storeGone(error)) throw notFound();
+      throw error;
+    }
+  } else if (!(await isStored(store, row.blobKey))) throw notFound();
   await db.update(fileUploads).set({ status: "stored" }).where(eq(fileUploads.id, row.id));
+}
+
+/** Whether the store has the object. One that can't say now throws: `false` is what gives an upload up for good. */
+async function isStored(store: BlobStore, key: string): Promise<boolean> {
+  if (!store.stream) return (await store.get(key)) !== null;
+  const first = await store.stream(key, { start: 0, end: 0 });
+  await first?.cancel();
+  return first !== null;
 }
 
 /** Bytes `start` to `end` of a stored object, both included. */
@@ -437,12 +465,8 @@ async function dropUpload(deps: Pick<ArtifactDeps, "db" | "blobs">, row: FileUpl
   if (gone.status === "done") return true;
   const store = await deps.blobs.forConfig(gone.orgId, gone.storageConfigId);
   if (gone.status === "open") await store.parts.abort(atStore(gone));
-  // `stored` with a version of its own: the file was made, and only the mark is missing.
-  const [kept] = await deps.db
-    .select({ id: artifactVersions.id })
-    .from(artifactVersions)
-    .where(and(eq(artifactVersions.artifactId, gone.artifactId), eq(artifactVersions.blobKey, gone.blobKey)));
-  if (!kept && gone.status === "stored") await store.delete(gone.blobKey);
+  // The object may be there even while `open` (a finish cut short), and be a file's already, with only the mark missing.
+  if (!(await hasFile(deps.db, gone))) await store.delete(gone.blobKey);
   return true;
 }
 

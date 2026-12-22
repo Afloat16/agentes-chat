@@ -188,6 +188,9 @@ export function createFakeS3(options: {
       );
     }
     if (uploadId !== null) {
+      // As MinIO does: a finish that names no part is refused before the upload is looked for.
+      if (method === "POST" && !new TextDecoder().decode(body).includes("<Part>"))
+        return xmlError(400, "InvalidRequest", "You must specify at least one part");
       const upload = uploads.get(uploadId);
       if (!upload || upload.key !== target.key) return xmlError(404, "NoSuchUpload", "The upload does not exist.");
       return multipart(method, url, uploadId, upload, body, bucket);
