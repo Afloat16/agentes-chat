@@ -88,6 +88,7 @@ export function searchCatalog(t: TFunction, list: ConnectorDef[], query: string)
  */
 export function authKind(d: ConnectorDef): "oneClick" | "oauthOrKey" | "key" {
   if (d.via === "composio" || d.kind === "remote_mcp") return "oneClick";
+  if (!d.auth.includes("api_key")) return "oneClick";
   return d.oauthConfigured && d.auth.includes("oauth") ? "oauthOrKey" : "key";
 }
 

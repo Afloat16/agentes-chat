@@ -255,6 +255,8 @@ export interface ConnectorDeps {
    * the Connect cards waiting for it (`settleConnectCards`). Never awaited.
    */
   onConnected?: (connection: ConnectorConnection) => void;
+  /** Catalog connectors listed as coming soon here (`connectorsInReview`): no sign-in starts for them. */
+  inReview?: readonly string[];
 }
 
 const aadFor = (orgId: string, id: string) => `connector-connection|${orgId}|${id}`;
@@ -974,6 +976,8 @@ export async function startOAuth(
   const personal = options.personal === true;
   await requireConnect(deps.db, actorId, orgId, personal);
   const def = connectorDefinition(connector);
+  if (deps.inReview?.includes(connector))
+    throw new ValidationError(`${def.label} is coming soon on this server`, "connector.unavailable");
   const app = deps.oauthApps?.[connector];
   const serverUrl = checkServerUrl(def.serverUrl);
   if (!def.oauth || !app) {
