@@ -722,7 +722,7 @@ describe("unread marks, as on the web", () => {
     expect(unreadConversationCount({ channels, dms: [] })).toBe(1);
   });
 
-  test("a group conversation shows its number: mentions of me in red (even muted), else how many wait", () => {
+  test("only what is for me has a number, in red: a channel's mentions of me (even muted), a DM's unread", () => {
     const channels = [
       channel("c1", "geral", true, { unreadCount: 4, mentionCount: 1 }),
       channel("c2", "lojas", true, { unreadCount: 9, mentionCount: 0 }),
@@ -733,10 +733,10 @@ describe("unread marks, as on the web", () => {
     const byName = Object.fromEntries(rows.map((r) => [rowName(r), rowBadge(r)]));
     expect(byName).toEqual({
       geral: { count: 1, mention: true },
-      lojas: { count: 9, mention: false },
+      lojas: { count: 0, mention: false },
       ruido: { count: 2, mention: true },
       quieto: { count: 0, mention: false },
-      Atlas: { count: 3, mention: false },
+      Atlas: { count: 3, mention: true },
     });
   });
 
@@ -805,15 +805,17 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
     expect(homeViewOf("anything")).toBe("recent");
   });
 
-  test("closed, a section keeps its unread channels in sight and counts them as one", () => {
+  test("closed, a section keeps its unread channels in sight and counts what is for me as one", () => {
     const rows = [
-      channel("seo", "2", { unread: 3 }),
+      channel("seo", "2", { unread: 3, mentions: 1 }),
+      channel("blog", "2", { unread: 4 }),
       channel("ads", "1"),
       dm("clara", "agent", "3", { working: true }),
     ];
-    const [section] = sectorSections(rows, [{ id: "s1", name: "Marketing", channelIds: ["seo", "ads"] }]);
-    expect(section?.rows.filter(keptWhenClosed).map((r) => r.key)).toEqual(["ch:seo"]);
-    expect(closedUnread(section?.rows ?? [])).toBe(3);
+    const [section] = sectorSections(rows, [{ id: "s1", name: "Marketing", channelIds: ["seo", "blog", "ads"] }]);
+    expect(section?.rows.filter(keptWhenClosed).map((r) => r.key)).toEqual(["ch:seo", "ch:blog"]);
+    // Plain unread has no number (the rows' bold says it), as on the web.
+    expect(closedUnread(section?.rows ?? [])).toBe(1);
     expect(closedUnread([channel("muted", "1", { mentions: 1 })])).toBe(1);
   });
 

@@ -40,7 +40,9 @@ async function mentioned(state = seedState()) {
 
 /** Tarefas' tile in the tool column (ADR 0260): a count, red for mentions of me, ink for tasks with something unread. */
 const tasksRow = () => document.querySelector<HTMLElement>(".sidebar__tile[href$='/issues']") as HTMLElement;
-const mentionsIn = (el: Element | null) => el?.querySelector('[aria-label="1 menção a você"]')?.textContent ?? null;
+/** The task's card says a mention; the sidebar's red count says what is for me. */
+const mentionsIn = (el: Element | null) =>
+  el?.querySelector('[aria-label="1 menção a você"], [aria-label="1 para você"]')?.textContent ?? null;
 
 describe("mentions of me in a task's conversation (ADR 0145)", () => {
   test("Tarefas' tile carries the red count, the task's card and its row in the list too", async () => {

@@ -2313,6 +2313,7 @@
     "notifications": "Notifikasi",
     "unreadMark": "Belum dibaca",
     "unreadMentions_other": "{{count}} sebutan untuk Anda",
+    "unreadForYou_other": "{{count}} untuk Anda",
     "unreadThreads_other": "Thread: {{count}} dengan balasan belum dibaca",
     "unreadNotifications_other": "{{count}} notifikasi belum dibaca"
   },
@@ -10767,7 +10768,11 @@
       "archive": "Arsipkan",
       "unarchive": "Batalkan arsip",
       "move": "Keluarkan dari kanal",
-      "return": "Kembalikan ke kanal"
+      "return": "Kembalikan ke kanal",
+      "follow": "Ikuti utas",
+      "unfollow": "Berhenti mengikuti utas",
+      "followed": "Anda sekarang mengikuti utas ini",
+      "unfollowed": "Anda tidak lagi mengikuti utas ini"
     },
     "notes": {
       "archivedTitle": "Hanya baca.",

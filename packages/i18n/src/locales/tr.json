@@ -2390,6 +2390,8 @@
     "unreadMark": "Okunmadı",
     "unreadMentions_one": "Sizden {{count}} bahsetme",
     "unreadMentions_other": "Sizden {{count}} bahsetme",
+    "unreadForYou_one": "Sizin için {{count}}",
+    "unreadForYou_other": "Sizin için {{count}}",
     "unreadThreads_one": "Konular: okunmamış yanıtı olan {{count}} konu",
     "unreadThreads_other": "Konular: okunmamış yanıtı olan {{count}} konu",
     "unreadNotifications_one": "{{count}} okunmamış bildirim",
@@ -11091,7 +11093,11 @@
       "archive": "Arşivle",
       "unarchive": "Arşivden çıkar",
       "move": "Kanaldan çıkar",
-      "return": "Kanala geri döndür"
+      "return": "Kanala geri döndür",
+      "follow": "İleti dizisini takip et",
+      "unfollow": "İleti dizisini takip etmeyi bırak",
+      "followed": "Artık bu ileti dizisini takip ediyorsunuz",
+      "unfollowed": "Artık bu ileti dizisini takip etmiyorsunuz"
     },
     "notes": {
       "archivedTitle": "Salt okunur.",

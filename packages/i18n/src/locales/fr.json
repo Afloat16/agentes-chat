@@ -2470,6 +2470,9 @@
     "unreadMentions_one": "{{count}} mention de vous",
     "unreadMentions_many": "{{count}} mentions de vous",
     "unreadMentions_other": "{{count}} mentions de vous",
+    "unreadForYou_one": "{{count}} pour vous",
+    "unreadForYou_many": "{{count}} pour vous",
+    "unreadForYou_other": "{{count}} pour vous",
     "unreadThreads_one": "Fils : {{count}} avec des réponses non lues",
     "unreadThreads_many": "Fils : {{count}} avec des réponses non lues",
     "unreadThreads_other": "Fils : {{count}} avec des réponses non lues",
@@ -11545,7 +11548,11 @@
       "archive": "Archiver",
       "unarchive": "Désarchiver",
       "move": "Sortir du canal",
-      "return": "Remettre dans le canal"
+      "return": "Remettre dans le canal",
+      "follow": "Suivre le fil",
+      "unfollow": "Ne plus suivre le fil",
+      "followed": "Vous suivez maintenant ce fil",
+      "unfollowed": "Vous ne suivez plus ce fil"
     },
     "notes": {
       "archivedTitle": "Lecture seule.",

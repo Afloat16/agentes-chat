@@ -1541,8 +1541,9 @@ function useChannelSections({
   };
 
   const row = (c: Channel, opts: { top?: boolean; favorite?: HTMLAttributes<HTMLAnchorElement> } = {}) => {
-    // The usual marks: something new makes the row bold (a pill on its left edge) with no count; only a mention of me
-    // gets the red one. Muted, it rests dim whatever comes, but a mention still shows.
+    // The usual marks: something new makes the row bold (a pill on its left edge) with no count; only what is for me
+    // (a mention of me, a reply in a thread I follow: `mentionCount`) gets the red one. Muted, it rests dim whatever
+    // comes, but what is for me still shows.
     const unread = looksUnread(c);
     const mentions = c.mentionCount ?? 0;
     const outer = { "data-channel-row": c.id, ...arrivalProps(arrived, c.id) };
@@ -2401,8 +2402,8 @@ function useFaceCount(count: number) {
 }
 
 /**
- * The number on a row: in red what calls on me (a DM's unread messages, mentions of me in a channel), as Discord
- * counts; a channel's other unread messages in the kit's neutral count (`quiet`).
+ * The number on a row: in red what calls on me (a DM's unread messages; in a channel, mentions of me and replies in
+ * threads I follow), as Discord counts; elsewhere other unread in the kit's neutral count (`quiet`).
  */
 export function UnreadCount({
   count,
@@ -2416,7 +2417,7 @@ export function UnreadCount({
   const { t } = useTranslation();
   const props = {
     role: "img",
-    "aria-label": t(mentions ? "shell.unreadMentions" : "shell.unread", { count }),
+    "aria-label": t(mentions ? "shell.unreadForYou" : "shell.unread", { count }),
     children: badgeCount(count),
   };
   return quiet ? (

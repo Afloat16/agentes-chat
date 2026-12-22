@@ -2313,6 +2313,7 @@
     "notifications": "알림",
     "unreadMark": "읽지 않음",
     "unreadMentions_other": "나를 언급한 메시지 {{count}}개",
+    "unreadForYou_other": "나에게 온 메시지 {{count}}개",
     "unreadThreads_other": "스레드: 읽지 않은 답글이 있는 스레드 {{count}}개",
     "unreadNotifications_other": "읽지 않은 알림 {{count}}개"
   },
@@ -10708,7 +10709,11 @@
       "archive": "보관",
       "unarchive": "보관 해제",
       "move": "채널에서 꺼내기",
-      "return": "채널로 되돌리기"
+      "return": "채널로 되돌리기",
+      "follow": "스레드 팔로우",
+      "unfollow": "스레드 팔로우 취소",
+      "followed": "이제 이 스레드를 팔로우합니다",
+      "unfollowed": "더 이상 이 스레드를 팔로우하지 않습니다"
     },
     "notes": {
       "archivedTitle": "읽기 전용이에요.",

@@ -9919,7 +9919,8 @@ function patchConversationRow(
           : apply(c, (unread, top) => ({
               ...c,
               unreadCount: cap((c.unreadCount ?? 0) + (unread ? 1 : 0)),
-              mentionCount: cap((c.mentionCount ?? 0) + (unread && e.mentioned ? 1 : 0)),
+              // A reply reaches me only in a thread I follow or one that names me (`activityAudience`): it's for me.
+              mentionCount: cap((c.mentionCount ?? 0) + (unread && (e.mentioned || e.threadId !== null) ? 1 : 0)),
               ...(last && top
                 ? {
                     lastMessage: {

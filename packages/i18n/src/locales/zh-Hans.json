@@ -2313,6 +2313,7 @@
     "notifications": "通知",
     "unreadMark": "未读",
     "unreadMentions_other": "{{count}} 条提及你的消息",
+    "unreadForYou_other": "{{count}} 条与你相关",
     "unreadThreads_other": "话题：{{count}} 个有未读回复",
     "unreadNotifications_other": "{{count}} 条未读通知"
   },
@@ -10757,7 +10758,11 @@
       "archive": "归档",
       "unarchive": "取消归档",
       "move": "移出频道",
-      "return": "移回频道"
+      "return": "移回频道",
+      "follow": "关注话题",
+      "unfollow": "取消关注话题",
+      "followed": "你已关注这个话题",
+      "unfollowed": "你已取消关注这个话题"
     },
     "notes": {
       "archivedTitle": "只读。",

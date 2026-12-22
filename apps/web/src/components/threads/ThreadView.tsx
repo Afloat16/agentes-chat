@@ -29,7 +29,7 @@ import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
-import { useThreadControls, useThreadFlows, useThreadWork } from "./ThreadBits";
+import { useFollowToggle, useThreadControls, useThreadFlows, useThreadWork } from "./ThreadBits";
 import "./threads.css";
 
 /**
@@ -148,6 +148,7 @@ export function ThreadHeader({
   const toast = useToast();
   const controls = useThreadControls();
   const flows = useThreadFlows();
+  const setFollowing = useFollowToggle();
   const navigate = useNavigate();
   const channelParams = { orgId: org.id, channelId: thread.channelId };
   const where = useThreadWhere(thread);
@@ -222,7 +223,26 @@ export function ThreadHeader({
             )}
           </span>
         )}
+        {/* Following: its replies notify me and count red for me. On, the bell stays pushed in. A coding session's
+            bar has no room for it on a phone: there it is in the menu. */}
+        {!session && (
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            icon="bell"
+            aria-label={t("threads.actions.follow")}
+            aria-pressed={Boolean(thread.following)}
+            title={t(thread.following ? "threads.actions.unfollow" : "threads.actions.follow")}
+            onClick={() => setFollowing(thread.id, !thread.following)}
+          />
+        )}
         <MoreMenu label={more}>
+          {session && (
+            <MenuItem icon="bell" onSelect={() => setFollowing(thread.id, !thread.following)}>
+              {t(thread.following ? "threads.actions.unfollow" : "threads.actions.follow")}
+            </MenuItem>
+          )}
           <MenuItem
             icon={thread.channelKind === "dm" ? "message" : "channel"}
             onSelect={() => {

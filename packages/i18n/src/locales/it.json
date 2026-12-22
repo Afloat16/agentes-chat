@@ -2469,6 +2469,9 @@
     "unreadMentions_one": "{{count}} menzione a te",
     "unreadMentions_many": "{{count}} menzioni a te",
     "unreadMentions_other": "{{count}} menzioni a te",
+    "unreadForYou_one": "{{count}} per te",
+    "unreadForYou_many": "{{count}} per te",
+    "unreadForYou_other": "{{count}} per te",
     "unreadThreads_one": "Thread: {{count}} con risposte non lette",
     "unreadThreads_many": "Thread: {{count}} con risposte non lette",
     "unreadThreads_other": "Thread: {{count}} con risposte non lette",
@@ -11573,7 +11576,11 @@
       "archive": "Archivia",
       "unarchive": "Ripristina",
       "move": "Togli dal canale",
-      "return": "Riporta nel canale"
+      "return": "Riporta nel canale",
+      "follow": "Segui il thread",
+      "unfollow": "Smetti di seguire il thread",
+      "followed": "Ora segui questo thread",
+      "unfollowed": "Non segui più questo thread"
     },
     "notes": {
       "archivedTitle": "Sola lettura.",

@@ -2545,6 +2545,10 @@
     "unreadMentions_few": "{{count}} упоминания вас",
     "unreadMentions_many": "{{count}} упоминаний вас",
     "unreadMentions_other": "{{count}} упоминания вас",
+    "unreadForYou_one": "{{count}} для вас",
+    "unreadForYou_few": "{{count}} для вас",
+    "unreadForYou_many": "{{count}} для вас",
+    "unreadForYou_other": "{{count}} для вас",
     "unreadThreads_one": "Треды: {{count}} с непрочитанными ответами",
     "unreadThreads_few": "Треды: {{count}} с непрочитанными ответами",
     "unreadThreads_many": "Треды: {{count}} с непрочитанными ответами",
@@ -11906,7 +11910,11 @@
       "archive": "В архив",
       "unarchive": "Вернуть из архива",
       "move": "Вынести из канала",
-      "return": "Вернуть в канал"
+      "return": "Вернуть в канал",
+      "follow": "Следить за веткой",
+      "unfollow": "Не следить за веткой",
+      "followed": "Теперь вы следите за этой веткой",
+      "unfollowed": "Вы больше не следите за этой веткой"
     },
     "notes": {
       "archivedTitle": "Только чтение.",

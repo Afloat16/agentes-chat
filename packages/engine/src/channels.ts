@@ -371,7 +371,7 @@ export interface ChannelListItem {
    * `MAX_CHANNEL_UNREAD`; 0 when I'm not a member.
    */
   unreadCount: number;
-  /** Of those, the ones that mention me (the sidebar's number, even while muted). */
+  /** Of those, the ones for me: they mention me, or reply in a thread I follow (the red number, even while muted). */
   mentionCount: number;
   /** Where the unread starts: when I last read it (or joined); null when I'm not a member. */
   lastReadAt: Date | null;
@@ -498,9 +498,11 @@ export async function listChannels(db: Database, userId: string, orgId: string):
       left join lateral (
         select
           (select count(*)::int from (select 1 from ${schema.messages} u where ${unread} limit ${MAX_CHANNEL_UNREAD}) x) as n,
-          -- Mentions apart, capped on their own: a busy channel's first 100 unread may not hold the one that names me.
+          -- What is for me (the red count) apart, capped on its own: a busy channel's first 100 unread may not hold
+          -- it. A mention of me, or a reply the unread let in (only from a thread I follow or one that names me).
           (select count(*)::int from (select 1 from ${schema.messages} u
-            where ${unread} and ${userId} = any(u.mentioned_user_ids) limit ${MAX_CHANNEL_UNREAD}) y) as m
+            where ${unread} and (${userId} = any(u.mentioned_user_ids) or u.thread_id is not null)
+            limit ${MAX_CHANNEL_UNREAD}) y) as m
       ) un on true
       left join lateral (
         select

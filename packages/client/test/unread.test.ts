@@ -211,6 +211,16 @@ describe("a message's line patches its row instead of reading the list again", (
     expect(stale(qc, keys.channels(ORG))).toBe(false);
   });
 
+  test("a reply heard from a thread I follow is for me: red, and the row's last line stays the channel's", () => {
+    const qc = seeded();
+    // Past the list's read: a line that isn't its last can't tell whether that read held it.
+    jest.advanceTimersByTime(60_000);
+    applyUnreadEvent(qc, ORG, heard("c1", line("m1", at(5)), { threadId: "t1" }));
+    expect(row(qc)).toMatchObject({ unreadCount: 2, mentionCount: 1, lastMessage: { id: "m0" } });
+    applyUnreadEvent(qc, ORG, heard("c1", line("m2", at(6))));
+    expect(row(qc)).toMatchObject({ unreadCount: 3, mentionCount: 1 });
+  });
+
   test("a patched row keeps its list's age: what no event carries (a new channel, a name) still reads on schedule", () => {
     const qc = seeded();
     const read = qc.getQueryState(keys.channels(ORG))?.dataUpdatedAt;

@@ -269,10 +269,13 @@ export function rowPlace(
 export const rowName = (r: ConversationRow) =>
   r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title;
 
-/** A channel's or DM's number: mentions of me in a channel (red, as on the web, even while muted), else its unread. */
+/**
+ * A conversation's number, as the web's: red for what is for me (a DM's unread; in a channel, mentions of me and replies
+ * in threads I follow, even while muted). A channel's other unread has no number: the row's bold says it.
+ */
 export function rowBadge(r: ConversationRow): { count: number; mention: boolean } {
-  const mentions = r.kind === "channel" ? r.mentions : 0;
-  return mentions > 0 ? { count: mentions, mention: true } : { count: r.unread, mention: false };
+  if (r.kind === "channel") return { count: r.mentions, mention: r.mentions > 0 };
+  return { count: r.unread, mention: r.kind === "dm" && r.unread > 0 };
 }
 
 /** The "Não lidas" count: conversations with something unread. */
@@ -696,6 +699,5 @@ export function sectorSections(
 export const keptWhenClosed = (r: ConversationRow) =>
   r.unread > 0 || (r.kind === "channel" && r.mentions > 0) || (r.kind === "dm" && r.working === true);
 
-/** A closed section's one count: the unread across its conversations (a channel's mentions while muted). */
-export const closedUnread = (rows: readonly ConversationRow[]) =>
-  rows.reduce((n, r) => n + (r.unread > 0 ? r.unread : r.kind === "channel" ? r.mentions : 0), 0);
+/** A closed section's one count: its rows' numbers added up (`rowBadge`). */
+export const closedUnread = (rows: readonly ConversationRow[]) => rows.reduce((n, r) => n + rowBadge(r).count, 0);

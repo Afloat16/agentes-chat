@@ -2313,6 +2313,7 @@
     "notifications": "通知",
     "unreadMark": "未読",
     "unreadMentions_other": "あなたへのメンション {{count}} 件",
+    "unreadForYou_other": "あなた宛て {{count}} 件",
     "unreadThreads_other": "スレッド: 未読の返信あり {{count}} 件",
     "unreadNotifications_other": "{{count}}件の未読の通知"
   },
@@ -10714,7 +10715,11 @@
       "archive": "アーカイブ",
       "unarchive": "アーカイブを解除",
       "move": "チャンネルから切り出す",
-      "return": "チャンネルに戻す"
+      "return": "チャンネルに戻す",
+      "follow": "スレッドをフォロー",
+      "unfollow": "スレッドのフォローをやめる",
+      "followed": "このスレッドをフォローしました",
+      "unfollowed": "このスレッドのフォローをやめました"
     },
     "notes": {
       "archivedTitle": "閲覧のみ。",

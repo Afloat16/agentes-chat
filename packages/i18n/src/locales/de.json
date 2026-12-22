@@ -2394,6 +2394,8 @@
     "unreadMark": "Ungelesen",
     "unreadMentions_one": "{{count}} Erwähnung von dir",
     "unreadMentions_other": "{{count}} Erwähnungen von dir",
+    "unreadForYou_one": "{{count}} für dich",
+    "unreadForYou_other": "{{count}} für dich",
     "unreadThreads_one": "Threads: {{count}} mit ungelesenen Antworten",
     "unreadThreads_other": "Threads: {{count}} mit ungelesenen Antworten",
     "unreadNotifications_one": "{{count}} ungelesene Benachrichtigung",
@@ -11158,7 +11160,11 @@
       "archive": "Archivieren",
       "unarchive": "Aus dem Archiv holen",
       "move": "Aus dem Kanal herauslösen",
-      "return": "In den Kanal zurückholen"
+      "return": "In den Kanal zurückholen",
+      "follow": "Thread folgen",
+      "unfollow": "Thread nicht mehr folgen",
+      "followed": "Du folgst diesem Thread jetzt",
+      "unfollowed": "Du folgst diesem Thread nicht mehr"
     },
     "notes": {
       "archivedTitle": "Nur lesen.",
