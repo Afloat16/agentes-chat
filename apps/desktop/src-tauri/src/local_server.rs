@@ -50,7 +50,8 @@ const PORTS: std::ops::RangeInclusive<u16> = 4310..=4329;
 /// Starts in a row that don't answer `/api/health` in this long, all together, failed: no more tries (a first
 /// start migrates a new database).
 const ANSWER_WITHIN: Duration = Duration::from_secs(180);
-/// How long the server gets to drain on a stop before it is killed (it drains in 20 s itself).
+/// How long the server gets to drain on a stop before it is killed (as `INSTALL_MODE=desktop` it gives runs 2 s, then
+/// 5 s to checkpoint; a person's own `SHUTDOWN_RUN_DRAIN_MS` up to 20 s still fits).
 const STOP_GRACE: Duration = Duration::from_secs(25);
 /// Starts in a row that never answered before the app stops trying (and an update goes back).
 const MAX_FAILED_STARTS: u32 = 3;

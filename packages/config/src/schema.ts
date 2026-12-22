@@ -201,6 +201,13 @@ export const envVars = {
       "On SIGTERM, how long the server keeps serving while `/api/health` answers 503, before it stops taking requests. Behind a reverse proxy with an active health check (and a retry window), set it above the check's interval so the proxy stops sending requests here first and holds them for the next instance instead of failing them (2000 for a check every second). 0 (default): stop taking requests at once.",
     section: "Server",
   },
+  SHUTDOWN_RUN_DRAIN_MS: {
+    // At most 20 s: with the 5 s checkpoint grace after it the stop fits the desktop app's 25 s kill timeout, and with SHUTDOWN_DELAY_MS (5 s at most) too, docker-compose's 40 s stop grace.
+    schema: z.coerce.number().int().min(0).max(20_000).optional(),
+    description:
+      "On SIGTERM, how long agents' runs in progress get to finish before they are checkpointed and handed back (they resume from there when the server is up again, here or on another instance). At most 20000. Unset: 20000, or 2000 when `INSTALL_MODE` is `desktop`, where nothing serves meanwhile and the person waits for the app to open again.",
+    section: "Server",
+  },
   LOAD_SHED_EVENT_LOOP_MS: {
     schema: z.coerce.number().int().min(0).default(500),
     description:
