@@ -314,3 +314,20 @@ conversation showed only "in the background · N min" and the last update for as
 - The server flags a work run's events (`background: true`), its end too: a flagged `run.finished` or `run.canceled`
   of a run already aside still drops it.
 - The report still arrives whole, once, as a message (no streaming).
+
+## Addendum 2026-12-22: work whose card is further up still shows at the end
+
+The work's card stays where the work began. What the run posts after it (a draft, files, a question) and what people
+say push it up, so once the person answered the question the agent went on working with nothing at the end of the
+conversation saying so, while the list and the side panel said it worked.
+
+- **The conversation's last row speaks for it** (web `WorkingTail`, phone `WorkingLine`, both from `worksBelow`), as for
+  any run: the agent's face in its aura, what it does now in the live row's words (else "working…"),
+  the card's own time, and "Ver", which goes to the card. No stop there: the card has it. This narrows §6, where work
+  never drove that row.
+- **By the messages' order, not by what is on screen.** The row shows while a work at work has a message after its card,
+  and not while the card is the last message. A row that came and went as the card scrolled in and out would move the
+  conversation under the reader.
+- One per agent, its newest work. A run of the same agent answering here has the row first. A work that waits has its
+  request's card, one that is over has its report, and one that went on in a thread has the row in that thread.
+- The side panel's and the members column's "Working for 3 min" now counts on while it is open.

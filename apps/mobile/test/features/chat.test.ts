@@ -453,7 +453,7 @@ describe("working line", () => {
     // The agents' line holds agents alone: no dots, no person's face, nobody typing beside them.
     expect(line).not.toContain("TypingDots");
     expect(line).not.toContain("typing");
-    expect(line).toContain("const entries = workingEntries(runs, consults, agentName);");
+    expect(line).toContain("const entries = workingEntries(atIt, consults, agentName);");
     // People typing or recording are their own line above the composer: their mark and words, no faces.
     const typers = lines.slice(lines.indexOf("export function TypingLine("), lines.indexOf("// The phrase turns"));
     expect(typers).toContain("{someoneTypes(entries) && !bothAtIt(entries) ? <TypingDots color={c.muted} /> : null}");

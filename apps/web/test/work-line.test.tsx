@@ -392,3 +392,33 @@ test("a request started in a thread keeps its own title even when another job ru
     "As cores da campanha",
   ]);
 });
+
+describe("a job at work whose card is further up", () => {
+  const atWork = (over: Partial<WorkView> = {}) =>
+    work({
+      state: "working",
+      threadId: null,
+      question: null,
+      startedAt: new Date(Date.now() - 180_000).toISOString(),
+      ...over,
+    });
+
+  test("the conversation's last row says it works, and its Ver leads to the card", async () => {
+    await open(atWork());
+    const tail = document.querySelector(".working-tail") as HTMLElement;
+    expect(tail?.textContent).toContain("Ada");
+    expect(tail.textContent).toContain("trabalhando…");
+    await act(async () => fireEvent.click(within(tail).getByRole("button", { name: "Ver" })));
+    expect(document.querySelector("[data-message-focus]")?.getAttribute("data-message-id")).toBe("anchor");
+  });
+
+  test.each([
+    ["it waits on an answer", { state: "waiting_input" }],
+    ["it is over", { status: "done", state: null, finishedAt: new Date().toISOString() }],
+    ["it went on in its thread", { threadId: "anchor", homeThreadId: "anchor" }],
+  ] as [string, Partial<WorkView>][])("no row when %s", async (_why, over) => {
+    await open(atWork(over));
+    expect(document.querySelector(".work-card")).toBeTruthy();
+    expect(document.querySelector(".working-tail")).toBeNull();
+  });
+});

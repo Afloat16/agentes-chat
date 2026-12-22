@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentStatusLine, Message, WorkView } from "@agenteschat/client";
+import type { AgentStatusLine, LiveRun, Message, WorkView } from "@agenteschat/client";
 import {
   autoUpdateText,
   blockedText,
@@ -13,10 +13,12 @@ import {
   workLine,
   workRequester,
   workStatusText,
+  worksBelow,
   workThreadAction,
   workWaitsOnPerson,
 } from "@agenteschat/client/lib/long-work";
 import { serverBody } from "@agenteschat/client/lib/message-body";
+import { barStep } from "@agenteschat/client/lib/work";
 import { workingNow } from "@agenteschat/client/lib/working";
 import { replyTalkFile, workBubbleText } from "../../src/features/chat/logic";
 import { translator } from "./fixtures";
@@ -486,5 +488,58 @@ describe("a finished work's anchor (ADR 0121, owner decisions)", () => {
     expect(workContinuable(end({ errorCode: "run.budget_exceeded" }))).toBeNull();
     expect(workContinuable({ workEnd: { id: "w1", status: "done" } })).toBeNull();
     expect(workContinuable({})).toBeNull();
+  });
+});
+
+describe("the last row speaks for a work whose card is further up", async () => {
+  const t = await translator("pt-BR");
+  const card = (over: Partial<WorkView> = {}, id = "a1") => ({ id, longWork: work({ anchorMessageId: id, ...over }) });
+  const said = { id: "m2" };
+  const none = () => undefined;
+  const run = (over: Partial<LiveRun> = {}): LiveRun => ({
+    runId: "r1",
+    agentId: "ada",
+    channelId: "c1",
+    threadId: null,
+    status: "running",
+    ...over,
+  });
+  const below = (
+    rows: Parameters<typeof worksBelow>[1],
+    runs: LiveRun[] = [],
+    runOf: (id: string) => LiveRun | undefined = none,
+    threadId: string | null = null,
+  ) => worksBelow(t, rows, threadId, runs, runOf);
+
+  test("only once something came after the card", () => {
+    expect(below([card()])).toEqual([]);
+    const [w] = below([card(), said]);
+    expect(w).toMatchObject({ runId: "r1", agentId: "ada", anchorId: "a1", workingSince: Date.parse(ago(12)) });
+    expect(barStep(t, w as LiveRun, "pt-BR", NOW.getTime())).toBe("trabalhando…");
+  });
+
+  test("it says the run's own call, never that it writes", () => {
+    const calling = run({ work: [{ kind: "call", tool: "web_search", running: true, output: [] } as never] });
+    const [w] = below([card(), said], [], (id) => (id === "r1" ? calling : undefined));
+    expect(w?.status).toBe("thinking");
+    expect(barStep(t, w as LiveRun, "pt-BR", NOW.getTime())).not.toContain("trabalhando");
+    const [between] = below([card(), said], [], () => run());
+    expect(barStep(t, between as LiveRun, "pt-BR", NOW.getTime())).toBe("trabalhando…");
+  });
+
+  test("not while it waits, once it is over, nor where it no longer talks", () => {
+    expect(below([card({ state: "waiting_input" }), said])).toEqual([]);
+    expect(below([card({ state: "paused" }), said])).toEqual([]);
+    expect(below([card({ status: "done", state: null }), said])).toEqual([]);
+    const moved = card({ homeThreadId: "a1" });
+    expect(below([moved, said])).toEqual([]);
+    expect(below([moved, said], [], none, "a1")).toHaveLength(1);
+  });
+
+  test("one per agent, its newest, and none beside a run of its that has the row", () => {
+    const rows = [card(), card({ runId: "r2" }, "a2"), card({ runId: "r3", agentId: "bia" }, "a3"), said];
+    expect(below(rows).map((w) => w.runId)).toEqual(["r3", "r2"]);
+    expect(below(rows, [run({ runId: "r9" })]).map((w) => w.runId)).toEqual(["r3"]);
+    expect(below(rows, [run({ runId: "r9", status: "failed" })]).map((w) => w.runId)).toEqual(["r3", "r2"]);
   });
 });

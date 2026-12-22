@@ -1,6 +1,6 @@
 import { isMediaKind, type Message, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
 import { dockRequestsOf } from "@agenteschat/client/lib/chat-look";
-import { questionWorkTitle, workIsOver } from "@agenteschat/client/lib/long-work";
+import { questionWorkTitle, workIsOver, worksBelow } from "@agenteschat/client/lib/long-work";
 import { pinsIn } from "@agenteschat/client/lib/pins";
 import { CodeConversation } from "@agenteschat/client/lib/work-context";
 import type { LegendListRef } from "@legendapp/list/react-native";
@@ -747,11 +747,18 @@ function Chat({
     () => [{ paddingTop: rhythm.turn, marginBottom: -(LIST_END_AIR + DOCK_TOP) }, lineRest],
     [rhythm.turn, lineRest],
   );
+  // Long work whose card what came after pushed up (ADR 0121): the last line speaks for it, its "Ver" going there.
+  const works = useMemo(
+    () => worksBelow(t, shownMessages, threadId, runs, (id) => live.working[id]),
+    [t, shownMessages, threadId, runs, live.working],
+  );
   const workLine = useMemo<WorkLine | null>(
     () =>
       member && showList
         ? {
             runs,
+            works,
+            onSeeWork: jumpToMessage,
             consults: lineBase,
             consultData,
             onSeeConsult: seeConsult,
@@ -762,7 +769,20 @@ function Chat({
             style: lineDocked,
           }
         : null,
-    [member, showList, runs, lineBase, consultData, seeConsult, openBrowserLine, lineStop, listReturns, lineDocked],
+    [
+      member,
+      showList,
+      runs,
+      works,
+      jumpToMessage,
+      lineBase,
+      consultData,
+      seeConsult,
+      openBrowserLine,
+      lineStop,
+      listReturns,
+      lineDocked,
+    ],
   );
   // The conversation starts below the clear bar by our own padding, on both platforms (the pinned card, when there
   // is one, already holds that room). iOS's automatic inset made keyboard moves land short at the end.
