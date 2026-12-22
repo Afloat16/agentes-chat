@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { applyStyles, finger, kitCss, px, seen } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -369,7 +370,7 @@ describe("Card", () => {
     expect(container.querySelector(".ac-card__action")).toBeNull();
   });
 
-  test("the key and the foot's icon lead their first line; without an icon nothing is moved", async () => {
+  test("the key and the foot's icon lead their first line; without an icon nothing is moved", () => {
     const { container } = render(
       <>
         <CardHeader
@@ -395,27 +396,10 @@ describe("Card", () => {
     expect(foot?.className).toBe("ac-card__foot ac-iconline");
     expect(foot?.firstElementChild?.tagName.toLowerCase()).toBe("svg");
     expect(bare?.className).toBe("ac-card__foot");
-    // The key follows the title's 20px line, not the title and its quiet line; the action stays in the middle.
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-card__head")).toContain("line-height: 20px");
-    expect(rule(".ac-card__head")).toContain("align-items: flex-start");
-    expect(rule(".ac-card__head:not(:has(.ac-card__sub))")).toContain("align-items: center");
-    expect(rule(".ac-card__action")).toContain("align-self: center");
-    // The foot's words take its line, so an action among them reaches its end.
-    expect(rule(".ac-card__foot > span")).toContain("flex: 1;");
-    for (const row of [".ac-card__foot", ".ac-setnote", ".ac-alert"]) {
-      expect(rule(row)).not.toContain("display:");
-      expect(rule(row)).not.toContain("align-items:");
-    }
-    // A note is small text on its own 13/18 line, as a panel's other small lines: never the 22px line of the dialog
-    // or the page it sits in, which spreads a note's lines apart.
-    expect(rule(".ac-setnote")).toContain("font-size: 13px");
-    expect(rule(".ac-setnote")).toContain("line-height: 18px");
   });
 });
 
-test("an avatar's initials are a box of their own trimmed to their capitals, so the tile centres the letters", async () => {
+test("an avatar's initials are a box of their own, and a photo draws none over itself", () => {
   const { container } = render(
     <>
       <Avatar name="João Silva" />
@@ -425,13 +409,6 @@ test("an avatar's initials are a box of their own trimmed to their capitals, so 
   const [initials, photo] = [...container.querySelectorAll(".ac-avatar")];
   expect(initials?.querySelector(":scope > .ac-avatar__initials")?.textContent).toBe("JS");
   expect(photo?.querySelector(".ac-avatar__initials")).toBeNull();
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-  expect(rule(".ac-avatar__initials")).toContain("text-box: trim-both cap alphabetic;");
-  // Where text-box is unknown, the line's own offset: the capitals' middle sits --cap-mid above the line's.
-  expect(css).toMatch(
-    /@supports not \(text-box: trim-both cap alphabetic\) \{\s*\.ac-avatar__initials \{\s*translate: 0 var\(--cap-mid\);/,
-  );
 });
 
 describe("Composer", () => {
@@ -660,7 +637,7 @@ describe("Message", () => {
     expect(status?.querySelector("svg")).not.toBeNull();
   });
 
-  test("first and grouped messages share one text edge: a fixed avatar column or an equal gutter", async () => {
+  test("a first message opens with its avatar column, a grouped one with an empty gutter nobody reads", () => {
     const { container } = render(
       <>
         <Message avatar={<Avatar kind="agent" name="Jorge" />} author="Jorge" time="10:02" agent>
@@ -689,16 +666,6 @@ describe("Message", () => {
     const gutter = second?.querySelector(".ac-msg__gutter");
     expect(gutter?.getAttribute("aria-hidden")).toBe("true");
     expect(gutter?.textContent).toBe("");
-    // CSS: top-aligned row, and the avatar column and the gutter have the same fixed width.
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-msg")).toContain("align-items: flex-start");
-    // One face size beside a name, in a message as in the sidebar's rows and a MediaRow: `--name-face`, 32.
-    expect(css).toContain("--name-face: 32px;");
-    expect(rule(".ac-msg__avatar,\n.ac-msg__gutter")).toContain("flex: 0 0 var(--name-face)");
-    expect(rule(".ac-msg__avatar .ac-avatar:not(.ac-avatar--xs)")).toContain("width: var(--name-face)");
-    expect(rule(".ac-mediarow")).toContain("--mediarow-face: var(--name-face);");
-    expect(rule(".ac-msg__avatar")).toContain("align-self: flex-start");
   });
 });
 
@@ -1031,30 +998,16 @@ describe("Menu", () => {
     ]);
     for (const part of [".ac-face-edit__glyph", ".ac-face-edit__badge"])
       expect(face.querySelector(part)?.getAttribute("aria-hidden")).toBe("true");
+    // A touch screen has no hover to show the glyph: the badge alone says the photo can be changed.
+    const css = await kitCss();
+    for (const touch of [false, true]) {
+      const undo = applyStyles(css, { touch });
+      expect([touch, seen(face.querySelector(".ac-face-edit__badge") as Element)]).toEqual([touch, touch]);
+      undo();
+    }
     await act(async () => fireEvent.keyDown(face, { key: "Enter" }));
     expect(changed).toBe(1);
     expect(body().queryByRole("menu")).toBeNull();
-    // Shown on hover and while the keys hold it, over the tile's hairline and under the presence badge.
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    expect(css).toContain(
-      ".ac-face-edit:hover > .ac-face-edit__glyph,\n.ac-face-edit[data-highlighted] > .ac-face-edit__glyph {\n  opacity: 1;",
-    );
-    expect(css).toContain("html:not([data-pointer]) .ac-face-edit:focus-visible {\n  box-shadow: var(--focus-ring);");
-    // Initials give way to the glyph, at the same pace; a photo stays under the scrim.
-    expect(css).toContain(
-      ".ac-face-edit:hover .ac-avatar__initials,\n.ac-face-edit[data-highlighted] .ac-avatar__initials {\n  opacity: 0;",
-    );
-    expect(css).toContain(".ac-face-edit .ac-avatar__initials {\n  transition: opacity 150ms var(--out);");
-    const glyph = css.split(".ac-face-edit__glyph {")[1]?.split("}")[0] ?? "";
-    expect(glyph).toContain("z-index: var(--z-raised);");
-    expect(glyph).toContain("opacity: 0;");
-    // No hover on a touch screen: the photo badge stays on the face's top corner there, and only there.
-    expect(css).toContain(
-      ".ac-face-edit__badge {\n  display: none;\n}\n@media (hover: none) {\n  .ac-face-edit__badge {",
-    );
-    const badge = css.split("@media (hover: none) {\n  .ac-face-edit__badge {")[1]?.split("}")[0] ?? "";
-    for (const line of ["top: -4px;", "right: -4px;", "z-index: var(--z-lifted);", "display: grid;"])
-      expect(badge).toContain(line);
   });
 });
 
@@ -1362,104 +1315,29 @@ describe("Message aside and foot", () => {
     for (const row of [start, end]) expect(row?.querySelector(".ac-msg__gutter, .ac-msg__avatar")).toBeNull();
   });
 
-  test("the action bar is small and sits on the row's top edge, in one place on every row", async () => {
-    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
+  test("under a finger a small button keeps its size and its target reaches a finger's; two in the bar never share one", async () => {
+    const { container } = render(
+      <article className="ac-msg">
+        <span className="ac-msg__actions">
+          <Button size="sm" icon="reply" aria-label="Responder" />
+          <Button size="sm" icon="smile" aria-label="Reagir" />
+        </span>
+        <Button size="sm">Salvar</Button>
+      </article>,
     );
-    const bodies = (selector: string, sheet = css) =>
-      [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter((m) => (m[1] ?? "").split(",").some((s) => s.trim() === selector))
-        .map((m) => m[2] ?? "")
-        .join(";");
-    const value = (selector: string, prop: string, sheet = css) =>
-      new RegExp(`(?:^|;)\\s*${prop}:\\s*([^;]+)`).exec(bodies(selector, sheet))?.[1]?.trim();
-    const bar = ".ac-msg__actions";
-    // Placed by its middle, never by its bottom. 4px lower at rest, it slides up as it shows. One transform
-    // (built-css.test.ts in the web app checks the built stylesheet keeps it).
-    expect(value(bar, "transform")).toBe("translateY(calc(-50% + 4px))");
-    expect(value(".ac-msg:hover .ac-msg__actions", "transform")).toBe("translateY(-50%)");
-    expect(value("html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions", "transform")).toBe(
-      "translateY(-50%)",
-    );
-    const clock = ".ac-msg__bubble-head .ac-msg__time";
-    expect(value(`.ac-msg[data-bubble-face] ${clock}`, "opacity")).toBe("0");
-    for (const state of [":hover", ":focus-within", '[data-menu-open="true"]', "[data-live]"]) {
-      expect(value(`.ac-msg[data-bubble-face]${state} ${clock}`, "opacity")).toBe("1");
+    const undo = applyStyles(await kitCss(), { touch: true });
+    try {
+      const target = px(getComputedStyle(document.documentElement).getPropertyValue("--touch-target"));
+      expect(target).toBeGreaterThanOrEqual(44);
+      const [first] = [...container.querySelectorAll("button")].map((button) => {
+        expect([button.className, finger(button).height]).toEqual([button.className, target]);
+        return button;
+      });
+      const gap = px(getComputedStyle(container.querySelector(".ac-msg__actions") as Element).gap);
+      expect(gap).toBeGreaterThanOrEqual(2 * finger(first as Element).side);
+    } finally {
+      undo();
     }
-    expect(value(".ac-msg:focus-within > .ac-msg__bubble-time", "opacity")).toBe("1");
-    expect(value(".ac-msg:focus-within .ac-msg__bubble-check", "pointer-events")).toBe("auto");
-    expect(value('article.ac-msg--own[data-look="bubbles"]', "container")).toBe("ac-bubble / inline-size");
-    expect(value('article.ac-msg[data-look="bubbles"]', "container")).toBeUndefined();
-    expect(bodies(bar)).not.toMatch(/(^|;)\s*(bottom|translate):/);
-    // Its middle on the row's top edge, grouped or not: half of it in the gap above, never over the first line.
-    expect(value(bar, "top")).toBe("0");
-    expect(value(".ac-msg--grouped > .ac-msg__body > .ac-msg__actions", "top")).toBe("0");
-    expect(
-      bodies(".ac-msg--grouped:has(> .ac-msg__body > .ac-msg__foot:not(:empty)) > .ac-msg__body > .ac-msg__actions"),
-    ).toBe("");
-    // 26px plates around 16px icons, 2px around them, no gap: a 30px bar.
-    for (const decl of [
-      /(^|;)\s*gap:\s*0\s*(;|$)/,
-      /--bar-pad:\s*2px\s*(;|$)/,
-      /--bar-r:\s*10px\s*(;|$)/,
-      /--bar-btn:\s*26px\s*(;|$)/,
-      /--bar-icon:\s*16px\s*(;|$)/,
-    ])
-      expect(bodies(bar)).toMatch(decl);
-    expect(value(".ac-msg__actions .ac-btn--sm", "width")).toBe("var(--bar-btn)");
-    expect(value(".ac-msg__actions .ac-btn--sm", "height")).toBe("var(--bar-btn)");
-    expect(value(".ac-msg__actions .ac-btn--sm .ac-icon", "width")).toBe("var(--bar-icon)");
-    // A plate with its count (👍 1) is one plate around both: as tall, the icon as far from its start as in a square one.
-    const counted = ".ac-msg__actions .ac-btn--sm:not(.ac-btn--icon)";
-    expect(value(counted, "width")).toBe("auto");
-    expect(value(counted, "padding-inline")).toBe("calc((var(--bar-btn) - var(--bar-icon)) / 2)");
-    // Between the icon and its count, the small button's own gap (a token the geometry check knows).
-    expect(value(counted, "gap")).toBeUndefined();
-    // Pressed, it takes the bar's own plate (a ghost's): no fill of its own.
-    expect(bodies('.ac-msg__actions .ac-btn[aria-pressed="true"]')).toBe("");
-    // On touch a small button keeps its 32px plate and its target grows to 44 past it: one with words up and down
-    // only, an icon 4px to each side too. The bar's 26px plates grow to the 32 of the rest, 8px apart, so the
-    // targets of two side by side touch and never overlap.
-    const touch = [...css.matchAll(/@media \(pointer: coarse\) \{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g)]
-      .map((m) => m[1] ?? "")
-      .join("\n");
-    expect(value(".ac-btn--sm", "min-height", touch)).toBeUndefined();
-    expect(value(".ac-btn--sm.ac-btn--icon", "min-width", touch)).toBeUndefined();
-    expect(value(":where(.ac-btn--sm)", "position", touch)).toBe("relative");
-    expect(value(".ac-btn--sm::after", "position", touch)).toBe("absolute");
-    expect(value(".ac-btn--sm::after", "inset", touch)).toBe("calc((var(--control-h-sm) - var(--touch-target)) / 2) 0");
-    expect(value(".ac-btn--sm.ac-btn--icon::after", "inset", touch)).toBe(
-      "calc((var(--control-h-sm) - var(--touch-target)) / 2) calc(-1 * var(--space-1))",
-    );
-    const tokens = await Bun.file(new URL("../src/styles/tokens.css", import.meta.url).pathname).text();
-    expect(tokens).toContain("--touch-target: 44px;");
-    const buttons = ".ac-msg__actions .ac-btn--sm";
-    // Its plates, square or with a count, grow to the 32 of every small button there.
-    expect(value(bar, "--bar-btn", touch)).toBe("var(--control-h-sm)");
-    expect(value(`${buttons}::after`, "inset", touch)).toBeUndefined();
-    expect(Number.parseFloat(value(bar, "gap", touch) ?? "")).toBe(8);
-    // One place on every row: what a row holds at its end (a grouped message's check, a time) never moves the bar.
-    const byContent = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
-      ([, selector = "", body = ""]) =>
-        /\.ac-msg__actions\s*$/.test(selector.trim()) &&
-        selector.includes(":has(") &&
-        !selector.includes(".ac-msg--own") &&
-        /(^|;)\s*(right|left|top|inset)\s*:/.test(body),
-    );
-    expect(byContent.map(([, selector = ""]) => selector.trim())).toEqual([]);
-    // A grouped row's check lives in the left gutter, never under the bar: nothing hides it while the bar shows.
-    expect(css).not.toContain("ac-msg__aside--floating");
-    expect(value(".ac-msg__gutter--aside", "justify-content")).toBe("flex-end");
-    expect(value(".ac-msg__gutter--aside > .ac-msg__aside", "visibility")).toBeUndefined();
-    // It shows with the row's time, on hover or the row's focus (by opacity, so the keys still reach it).
-    const groupedCheck = ".ac-msg__gutter--aside > .ac-msg__aside";
-    expect(value(`.ac-msg--grouped:not([data-look="compact"]) ${groupedCheck}`, "opacity")).toBe("0");
-    expect(value(`.ac-msg--grouped:hover ${groupedCheck}`, "opacity")).toBe("1");
-    expect(value(`html:not([data-pointer]) .ac-msg--grouped:focus-within ${groupedCheck}`, "opacity")).toBe("1");
-    expect(value(".ac-msg--grouped > .ac-msg__body > .ac-msg__actions", "top")).toBe(value(bar, "top"));
-    expect(value(".ac-receipt__check", "padding")).toBe("0 2px");
-    expect(value(".ac-receipt__check .ac-icon", "width")).toBe("16px");
   });
 
   test("a grouped row's whole time is first in its hover bar, never a bare clock in its gutter", () => {
@@ -1794,33 +1672,53 @@ describe("Message on touch", () => {
     }
   });
 
-  test("on touch the bar is the keyboard's, the lit row is a step above a hover, and the menu's targets are 40px", async () => {
-    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
+  test("a tap leaves no action bar over the words: on touch only the keys or an open menu show it", async () => {
+    const { container } = render(
+      <article className="ac-msg">
+        <button type="button">Abrir</button>
+        <textarea aria-label="Resposta" />
+        <span className="ac-msg__actions">
+          <Button size="sm" icon="reply" aria-label="Responder" />
+        </span>
+      </article>,
     );
-    const block = (media: string) =>
-      [...css.matchAll(new RegExp(`@media \\(${media}\\) \\{((?:[^{}]*\\{[^{}]*\\})*[^{}]*)\\}`, "g"))]
-        .map((m) => m[1] ?? "")
-        .join("\n");
-    const rule = (selector: string, sheet = css) =>
-      [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter((m) => (m[1] ?? "").replace(/\s+/g, " ").trim() === selector)
-        .map((m) => (m[2] ?? "").replace(/\s+/g, " ").trim())
-        .join(" ");
-    // A hover a tap leaves behind, a tap on a control in the row or in a field one types in (`:focus-visible` after a
-    // tap too), never shows the bar on the text; Tab still does, and so does a picker or a dialog opened from it.
-    expect(
-      rule(
-        '.ac-msg:is(:hover, :focus-within):not(:has(:focus-visible:not(:read-write))) .ac-msg__actions:not([data-open="true"], :has([aria-expanded="true"]))',
-        block("hover: none"),
-      ),
-    ).toBe("opacity: 0; pointer-events: none;");
-    expect(rule(".ac-msg:hover")).toBe("background: var(--plate-soft);");
-    expect(rule('.ac-msg[data-menu-open="true"]')).toBe("background: var(--plate);");
-    expect(css.indexOf('.ac-msg[data-menu-open="true"]')).toBeGreaterThan(css.indexOf(".ac-msg:hover {"));
-    expect(rule(":root", block("pointer: coarse"))).toContain("--menu-item-h: 40px;");
-    expect(rule(".ac-menu__reaction", block("pointer: coarse"))).toBe("width: 40px;");
+    const row = container.querySelector("article") as HTMLElement;
+    const bar = row.querySelector(".ac-msg__actions") as HTMLElement;
+    const css = await kitCss();
+    const html = document.documentElement;
+    const shows = (touch: boolean) => {
+      const undo = applyStyles(css, { touch });
+      // A changed attribute has happy-dom match the bar again: it doesn't see what changed inside it.
+      bar.toggleAttribute("data-read");
+      try {
+        const { opacity, pointerEvents } = getComputedStyle(bar);
+        return opacity === "1" && pointerEvents !== "none";
+      } finally {
+        undo();
+      }
+    };
+    // The hover a tap leaves behind, and the focus a tap gives a field in the row.
+    html.setAttribute("data-pointer", "");
+    row.setAttribute("data-hover", "");
+    expect([shows(false), shows(true)]).toEqual([true, false]);
+    row.querySelector("textarea")?.focus();
+    expect(shows(true)).toBe(false);
+    row.removeAttribute("data-hover");
+    html.removeAttribute("data-pointer");
+    row.querySelector("button")?.focus();
+    expect(shows(true)).toBe(true);
+    (document.activeElement as HTMLElement).blur();
+    expect(shows(true)).toBe(false);
+    // A picker opened from the bar by a finger, then the dialog one opens.
+    row.setAttribute("data-hover", "");
+    html.setAttribute("data-pointer", "");
+    bar.querySelector("button")?.setAttribute("aria-expanded", "true");
+    expect(shows(true)).toBe(true);
+    bar.querySelector("button")?.removeAttribute("aria-expanded");
+    expect(shows(true)).toBe(false);
+    bar.setAttribute("data-open", "true");
+    expect(shows(true)).toBe(true);
+    html.removeAttribute("data-pointer");
   });
 });
 

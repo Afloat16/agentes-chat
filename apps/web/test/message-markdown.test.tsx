@@ -5,13 +5,15 @@ setupDom();
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { codeAndBold } from "@agenteschat/ui";
+import { codeAndBold, MessageText } from "@agenteschat/ui";
+import { applyStyles, px } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { Glob } from "bun";
 import { MessageBody } from "@/chat/MessageBody";
 import { setMermaidRenderer } from "@/components/artifacts/Mermaid";
 import { createI18n } from "@/i18n";
 import { inlineWords, Markdown, renderInline } from "@/lib/markdown";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -21,6 +23,25 @@ const body = (text: string, resolve?: (h: string) => string | null) =>
   render(<MessageBody body={text} resolveMention={resolve} />).container;
 
 describe("message Markdown", () => {
+  test("long code in a message scrolls inside its card, where the kit keeps a bare block from scrolling up and down", async () => {
+    const line = "const total = items.length;";
+    const text = `\`\`\`ts\n${`${line}\n`.repeat(60)}\`\`\``;
+    const { container } = render(
+      <MessageText>
+        <MessageBody body={text} />
+      </MessageText>,
+    );
+    const code = container.querySelector("pre") as HTMLElement;
+    const undo = applyStyles(await appCss());
+    try {
+      const { maxHeight, overflowY } = getComputedStyle(code);
+      expect(px(maxHeight)).toBeGreaterThan(0);
+      expect(overflowY).toBe("auto");
+    } finally {
+      undo();
+    }
+  });
+
   test("inline quotes keep the surrounding style and references inside the marks", () => {
     const plain = body('Falha "Sem resposta" e “Tente de novo”.').querySelector("p");
     expect(plain?.textContent).toBe("Falha “Sem resposta” e “Tente de novo”.");

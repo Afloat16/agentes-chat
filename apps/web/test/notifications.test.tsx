@@ -5,8 +5,10 @@ setupDom();
 
 import { type AgentQuestion, ApiError, type AppNotification } from "@agenteschat/client";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
+import { applyStyles, seen } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { dispatchPushOpen, pushOpenPath } from "../src/lib/push-open";
+import { appCss } from "./app-css";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { moreItems as entriesOf, renderApp, screen, settle } from "./render";
@@ -1446,26 +1448,31 @@ describe("Esperando você: what only points somewhere opens beside the list, wit
     }
   });
 
-  test("its geometry, from the stylesheet: the open item beside the list, one of the two at a time on a narrow screen", async () => {
-    const css = (await Bun.file(new URL("../src/pages/notifications.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const narrow = css.split("\n@media (max-width: 900px) {")[1]?.split("\n}")[0] ?? "";
-    /** The body of a rule written at the top level of `sheet` (two-space indented inside a media block). */
-    const rule = (selector: string, sheet = css) =>
-      new RegExp(`\\n *${selector.replace(/[.()>:*[\]]/g, "\\$&")} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? "";
-    const value = (selector: string, prop: string, sheet = css) =>
-      new RegExp(`(?:^|[;\\s])${prop}: ([^;]+);`).exec(rule(selector, sheet))?.[1];
-    // Side by side, the way back is not needed.
-    expect(value(".ib-read__back", "display")).toBe("none");
-    // The width the page itself reads (`NARROW`): the list alone, or the open item in its place with the way back.
-    expect(value(".ib-read", "display", narrow)).toBe("none");
-    expect(value(".ib--open > .ib-list", "display", narrow)).toBe("none");
-    expect(value(".ib--open > .ib-read", "display", narrow)).toBe("block");
-    expect(value(".ib-read__back", "display", narrow)).toBe("inline-flex");
-    // A row clips its lines: its focus ring goes inside.
-    expect(value("html:not([data-pointer]) .ib-row:focus-visible", "box-shadow")).toBe("var(--focus-ring-inset)");
+  test("side by side on a wide screen; on a narrow one the list alone, then the open item alone with the way back", async () => {
+    const css = await appCss("pages/notifications.css");
+    const ready = notification({ id: "n-ready", kind: "computer_ready", source: { machineId: "m-9" } });
+    const list = () => seen(document.querySelector(".ib-list") as Element);
+    const item = () => read() !== null && seen(read());
+    const back = () => item() && seen(read().querySelector(".ib-read__back") as Element);
+    const shown = async (width: number) => {
+      const undo = applyStyles(css, { width });
+      try {
+        await go(seed([ready]));
+        const before = { list: list(), item: item() };
+        await open("n-ready");
+        return { before, after: { list: list(), item: item(), back: back() } };
+      } finally {
+        cleanup();
+        undo();
+      }
+    };
+    // The page reads the width itself: both sides of its own breakpoint, and a phone.
+    expect((await shown(901)).after).toEqual({ list: true, item: true, back: false });
+    for (const width of [900, 390])
+      expect(await shown(width)).toEqual({
+        before: { list: true, item: false },
+        after: { list: false, item: true, back: true },
+      });
   });
 });
 

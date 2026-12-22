@@ -3,37 +3,57 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { Button } from "@agenteschat/ui";
+import { applyStyles, finger, px } from "@agenteschat/ui/testing";
 import { cleanup, render } from "@testing-library/react";
 import { RequestCard } from "../src/components/RequestCard";
-import { atRule, builtCss, declarations, topLevel } from "./built-css";
+import { appCss } from "./app-css";
+import { builtCss, declarations, topLevel } from "./built-css";
 
 afterEach(() => cleanup());
 
-const shipped = await builtCss("src/styles.css", "src/components/request-card.css");
-const top = topLevel(shipped);
-const last = (sheet: string, selector: string, property: string) =>
-  declarations(sheet, selector)
-    .filter(([p]) => p === property)
-    .at(-1)?.[1];
+const top = topLevel(await builtCss("src/styles.css", "src/components/request-card.css"));
 
 describe("a request card on the compact rhythm", () => {
-  test("the agent's words 8 under the first line, the decision on the card's own padding (no band), its buttons 32 tall and 8 apart, their targets 44 on touch", () => {
-    expect(last(top, ".rq__lead", "margin")).toBe("var(--space-2) 0 0");
-    expect(last(top, ".rq__foot", "margin")).toBe("14px 0 0");
-    expect(last(top, ".rq__foot", "padding")).toBeUndefined();
-    expect(last(top, ".rq__foot", "min-height")).toBeUndefined();
-    expect(last(top, ".rq:not(.rq--ask) .rq__foot > .ac-btn:not(.ac-btn--wrap)", "height")).toBe("32px");
-    expect(last(top, ".rq__foot", "column-gap")).toBe("var(--space-2)");
-    // An item's buttons are a kit `.ac-acts`: its gap and its plated pair's margin set them 8 apart, never the app.
-    expect(last(top, ".rq__item-acts", "column-gap")).toBeUndefined();
-    // A request's ⋯ beside the decision is never one of its halves; those two share what is left.
-    expect(last(top, ".rq--ask .rq__foot > .ap-more", "flex")).toBe("none");
-    expect(last(top, ".rq--ask .rq__foot:has(> .ap-more) > :not(.ap-more)", "flex-basis")).toBe("0");
-    // A ghost keeps its own padding: no reach into the gap, so its plate never meets the button before it.
-    expect(declarations(top, ".rq__foot > .ac-btn--ghost")).toEqual([]);
-    const touch = atRule(shipped, "@media (pointer: coarse)");
-    const target = last(touch, ":is(.rq__foot,.rq__item-acts) > .ac-btn::after", "inset")?.replace(/\s+/g, "");
-    expect(target).toBe("calc((var(--control-h-sm)-var(--touch-target))/2)0");
+  test("under a finger every decision reaches the touch target, on the card's foot and on an item of several", async () => {
+    const { container } = render(
+      <RequestCard
+        id="r0"
+        kind="approval"
+        agent={undefined}
+        label="Pedido de aprovação"
+        mine
+        actions={
+          <>
+            <Button variant="primary">Aprovar</Button>
+            <Button>Recusar</Button>
+          </>
+        }
+        body={
+          <div className="rq__item-acts ac-acts">
+            <Button size="sm">Aprovar este</Button>
+            <Button size="sm">Recusar este</Button>
+          </div>
+        }
+        what="Rodar comando"
+      />,
+    );
+    const undo = applyStyles(await appCss("components/request-card.css"), { touch: true, width: 390 });
+    try {
+      const target = px(getComputedStyle(document.documentElement).getPropertyValue("--touch-target"));
+      const decisions = [...container.querySelectorAll(".ac-btn")].map((b) => [
+        b.textContent,
+        finger(b).height >= target,
+      ]);
+      expect(decisions).toEqual([
+        ["Aprovar este", true],
+        ["Recusar este", true],
+        ["Aprovar", true],
+        ["Recusar", true],
+      ]);
+    } finally {
+      undo();
+    }
   });
 
   test("Ver … sits in the words' column, and the agent's words show code between backticks as code", () => {

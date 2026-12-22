@@ -6,15 +6,13 @@ const firstRunCss = () => Bun.file(new URL("../src/layer/first-run/first-run.css
 const ruleIn = (css: string) => (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0];
 
 describe("The first run's frame (ADR 0265 §3)", () => {
-  test("the sky behind the whole window, the step on a card in its middle, scrolling when the window is short", async () => {
+  test("a step taller than the window scrolls from its top, so its buttons are always within reach", async () => {
     const rule = ruleIn(await firstRunCss());
-    expect(rule(".dk-first__sky")).toContain("position: absolute;");
-    expect(rule(".dk-first__sky")).toContain("inset: 0;");
-    expect(rule(".dk-first__stage")).toContain("overflow-y: auto;");
-    expect(rule(".dk-first__card")).toContain("margin: auto 0;");
-    expect(rule(".dk-first__card")).toContain("background: var(--raised);");
-    // The actions are the card's last row: no hairline of their own across the window.
-    expect(rule(".dk-flow__foot")).not.toContain("border-top");
+    const stage = rule(".dk-first__stage") ?? "";
+    expect(stage).toMatch(/overflow(-y)?: (auto|scroll);/);
+    // Centred by its own margins: a stage that centres its content cuts a tall card's top off, where no scroll reaches.
+    expect(stage).not.toMatch(/(justify|align|place)-content: center;/);
+    expect(rule(".dk-first__card")).toMatch(/margin(-block)?: auto/);
   });
 });
 

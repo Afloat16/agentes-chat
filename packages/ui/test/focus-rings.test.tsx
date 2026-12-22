@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { applyStyles, kitCss } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
-import { fireEvent } from "@testing-library/react";
-import { movesByKeys, trackInput } from "../src";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { Button, Checkbox, movesByKeys, Segmented, Select, Switch, trackInput } from "../src";
 
 afterEach(() => {
+  cleanup();
   document.body.innerHTML = "";
 });
-
-const styles = (name: string) => Bun.file(new URL(`../src/styles/${name}`, import.meta.url).pathname).text();
 
 describe("focus rings only for the keys", () => {
   test("a key that moves the focus turns them on, one that moves nothing doesn't; a press turns them off", () => {
@@ -57,18 +57,51 @@ describe("focus rings only for the keys", () => {
     expect(mode()).toEqual(["keys", true]);
   });
 
-  test("the ring is a gray one a pixel off the control; while the pointer leads, not even the browser's own", async () => {
-    const tokens = await styles("tokens.css");
-    expect(tokens).toContain("--focus-color: var(--line-strong);");
-    expect(tokens).toContain("--focus-ring: 0 0 0 1px var(--raised), 0 0 0 3px var(--focus-color);");
-    const css = await styles("components.css");
-    expect(css).toContain("html[data-pointer] :focus-visible {\n  outline: none;\n}");
-    // Nothing focused by the keys keeps the browser's own ring.
-    expect(css).toContain(
-      ":where(html:not([data-pointer])) :where(:focus-visible) {\n  outline: 2px solid var(--focus-color);\n  outline-offset: 1px;\n}",
+  test("every control the keys reach draws a ring; while the pointer leads, not even the browser's own", async () => {
+    const { container } = render(
+      <>
+        <div style={{ display: "grid", justifyItems: "start", gap: 8 }}>
+          {(["default", "primary", "agent", "danger", "ghost", "quiet", "well", "link", "bare"] as const).map(
+            (variant) => (
+              <Button key={variant} variant={variant}>
+                Salvar
+              </Button>
+            ),
+          )}
+        </div>
+        <Button size="sm" icon="edit" aria-label="Editar" />
+        <Select aria-label="Cor" value="a" onValueChange={() => {}} options={[{ value: "a", label: "Azul" }]} />
+        <Checkbox aria-label="Avisar" checked={false} />
+        <Switch aria-label="Ligar" checked onCheckedChange={() => {}} />
+        <Segmented label="Vista" value="a" onValueChange={() => {}} options={[{ value: "a", label: "Lista" }]} />
+      </>,
     );
-    expect(css).toContain(
-      "html:not([data-pointer]) .ac-btn:focus-visible {\n  outline: none;\n  box-shadow: var(--focus-ring);",
-    );
+    const undo = applyStyles(await kitCss());
+    const html = document.documentElement;
+    /** What the control draws around itself; a changed attribute has happy-dom read its style again. */
+    const drawnRing = (el: HTMLElement) => {
+      el.toggleAttribute("data-read");
+      const { outline, boxShadow } = getComputedStyle(el);
+      return { outline: /^(none|$)/.test(outline) ? "" : outline, shadow: boxShadow === "none" ? "" : boxShadow };
+    };
+    try {
+      for (const el of container.querySelectorAll<HTMLElement>("button")) {
+        const what = el.className;
+        for (const pointer of [false, true]) {
+          html.toggleAttribute("data-pointer", pointer);
+          el.blur();
+          const rest = drawnRing(el);
+          el.focus();
+          const focused = drawnRing(el);
+          const ring = focused.outline !== "" || (focused.shadow !== "" && focused.shadow !== rest.shadow);
+          expect({ what, pointer, ring }).toEqual({ what, pointer, ring: !pointer });
+          // A browser draws its own ring unless a rule says none; happy-dom draws none and leaves this empty.
+          if (pointer) expect([what, getComputedStyle(el).outlineStyle]).toEqual([what, "none"]);
+        }
+      }
+    } finally {
+      html.removeAttribute("data-pointer");
+      undo();
+    }
   });
 });

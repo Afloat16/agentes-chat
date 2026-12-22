@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { applyStyles } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -270,21 +271,36 @@ describe("full screen", () => {
   });
 
   test("a chat tile keeps its fixed box only outside full screen, where the video then fills the screen whole", () => {
-    expect(rule(".ac-video--tile .ac-video__media")).toBe("");
-    const box = rule(".ac-video--tile:not([data-full]) .ac-video__media");
-    expect(box).toContain("width: 320px");
-    expect(box).toContain("height: 180px");
-    const media = rule(".ac-video__media");
-    expect(media).toContain("width: 100%");
-    expect(media).toContain("height: 100%");
-    expect(media).toContain("object-fit: contain");
-    // The tile's compact bar and its missing total time stay in the chat too.
-    expect(rule(".ac-video--tile .ac-video__bar")).toBe("");
-    expect(rule(".ac-video--tile .ac-video__total")).toBe("");
-    expect(rule(".ac-video--tile:not([data-full]) .ac-video__total")).toContain("display: none");
-    // The viewer and menus the corner opens would land behind the full screen.
-    expect(rule(".ac-video[data-full] .ac-video__acts")).toContain("display: none");
-    expect(rule(".ac-video[data-full]")).toContain("box-shadow: none");
+    const undo = applyStyles(css);
+    try {
+      // With the size the server read, and without.
+      for (const ratio of [undefined, 9 / 16]) {
+        player({ ratio, onOpen: () => undefined });
+        const root = document.querySelector(".ac-video") as HTMLElement;
+        const media = () => getComputedStyle(root.querySelector(".ac-video__media") as Element);
+        /** Out of the player; a changed attribute has happy-dom read its style again. */
+        const taken = (part: string) => {
+          const el = root.querySelector(part) as Element;
+          el.toggleAttribute("data-read");
+          return getComputedStyle(el).display === "none";
+        };
+        expect(media().width).not.toBe("100%");
+        expect([taken(".ac-video__acts"), taken(".ac-video__total")]).toEqual([false, true]);
+        root.setAttribute("data-full", "");
+        const { width, height, objectFit } = media();
+        expect({ ratio, width, height, objectFit }).toEqual({
+          ratio,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+        });
+        // The viewer and the menus the corner opens would land behind the full screen; the total time has its room.
+        expect([taken(".ac-video__acts"), taken(".ac-video__total")]).toEqual([true, false]);
+        cleanup();
+      }
+    } finally {
+      undo();
+    }
   });
 
   test("a tile whose size the server read has the video's shape from the first paint, an upright one upright", () => {

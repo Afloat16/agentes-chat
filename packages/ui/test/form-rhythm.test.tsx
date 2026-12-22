@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { applyStyles, px } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
 import { cleanup, render, screen } from "@testing-library/react";
+import { Dialog, DialogBody, DialogFooter } from "../src/components/Dialog";
 import { AffixInput, Field, FormActions, FormStack, Input, Locked } from "../src/components/Field";
 import { Segmented } from "../src/components/Segmented";
 
@@ -44,9 +46,35 @@ describe("a form's rhythm", () => {
     expect(uses).toEqual([]);
   });
 
-  test("a dialog's form has no box, so its body scrolls and its footer stays in a short window", () => {
-    expect(rule(".ac-dialog > form")).toContain("display: contents;");
-    expect(rule(".ac-dialog__body")).toContain("overflow-y: auto;");
+  test("a dialog's long form scrolls in its body, and nothing between the dialog and the body stops it shrinking", () => {
+    render(
+      <Dialog open onOpenChange={() => {}} title="Novo projeto" closeLabel="Fechar">
+        <form>
+          <Locked when={false}>
+            <DialogBody>
+              <Input aria-label="Nome" />
+            </DialogBody>
+          </Locked>
+          <DialogFooter>
+            <button type="submit">Salvar</button>
+          </DialogFooter>
+        </form>
+      </Dialog>,
+    );
+    const undo = applyStyles(kit);
+    try {
+      const body = document.querySelector(".ac-dialog__body") as HTMLElement;
+      expect(body.contains(screen.getByRole("button", { name: "Salvar" }))).toBe(false);
+      const bodyStyle = getComputedStyle(body);
+      expect([bodyStyle.overflowY, px(bodyStyle.minHeight)]).toEqual(["auto", 0]);
+      // A wrapper with a box of its own is as tall as its content, and pushes the footer out of a short window.
+      for (let el = body.parentElement; el && !el.matches(".ac-dialog"); el = el.parentElement) {
+        const { display, minHeight } = getComputedStyle(el);
+        expect([el.tagName, display === "contents" || px(minHeight) === 0]).toEqual([el.tagName, true]);
+      }
+    } finally {
+      undo();
+    }
   });
 
   test("Cancelar looks the same in every footer: the plain button, never a ghost", () => {

@@ -5,8 +5,9 @@ setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
+import { applyStyles } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import { builtCss, declarations, topLevel } from "./built-css";
+import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, settle } from "./render";
 
@@ -104,15 +105,23 @@ describe("mentions of me in a task's conversation (ADR 0145)", () => {
   });
 });
 
-test("an unread reply visibly changes Conversa: a ghost button is already 600 in the muted color", async () => {
-  const css = topLevel(await builtCss("src/styles.css", "src/pages/issues.css"));
-  const last = (selector: string, property: string) =>
-    declarations(css, selector)
-      .filter(([p]) => p === property)
-      .at(-1)?.[1];
-  expect(last(".ac-btn--ghost", "color")).toBe("var(--muted)");
-  expect(last(".task-talk__toggle[data-unread]", "color")).toBe("var(--ink)");
-  expect(Number(last(".task-talk__toggle[data-unread]", "font-weight"))).toBeGreaterThan(
-    Number(last(".ac-btn", "font-weight")),
-  );
+test("an unread reply visibly changes Conversa from what it is once read", async () => {
+  const { api } = await mentioned();
+  await renderApp(`/org/${ORG_ID}/issues/131`, { api });
+  await settle(8);
+  const toggle = document.querySelector(".task-talk__toggle") as HTMLElement;
+  const undo = applyStyles(await appCss("pages/issues.css"));
+  try {
+    const look = () => {
+      const { color, fontWeight } = getComputedStyle(toggle);
+      return { color, weight: Number(fontWeight) };
+    };
+    const unread = look();
+    toggle.removeAttribute("data-unread");
+    const read = look();
+    expect(unread.color).not.toBe(read.color);
+    expect(unread.weight).toBeGreaterThan(read.weight);
+  } finally {
+    undo();
+  }
 });
