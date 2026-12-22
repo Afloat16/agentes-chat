@@ -1496,6 +1496,10 @@ test("a bridge entry carries the tools, relays for its run, and rests between tu
   expect(idle).toMatchObject({ running: false, idle: true });
   expect(idle.runId).toBeUndefined();
   expect(idle.serverToken).toBeUndefined();
+  // The agent's last list covers a slow server for its turns, never for a background task.
+  expect(running.agentId).toBe(AGENT.id);
+  expect(idle.agentId).toBe(AGENT.id);
+  expect(delegatedTask({ ...bridge, task: "mission" }, tools, where).agentId).toBeUndefined();
 });
 
 test("the worker link hears root's frames and says its own", async () => {

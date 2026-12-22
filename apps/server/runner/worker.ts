@@ -666,6 +666,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     ]);
     const where = { folder, grants, runnerHome: home, ...(secrets ? { redact: secrets.redact } : {}) };
     delegatedRuns.set(bridge.process, delegatedTask({ ...bridge, token }, delegated, where));
+    mcp.prefetch(bridge.process);
     link.bridgeReady(bridge.process);
   };
   // In order: a turn's frame must not land after the next turn's, which would leave its tools with no run.
