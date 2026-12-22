@@ -304,9 +304,13 @@ describe("the frame mermaid draws in", () => {
     const asking = mermaidRunsApart();
     await answerProbe(true);
     expect(await asking).toBe(true);
-    const stuck = drawWithMermaid("stuck", FLOW, false, 30);
+    // Watched before anything else is awaited, as above: on a busy machine it fails before its frame is ready.
+    const failed = drawWithMermaid("stuck", FLOW, false, 30).then(
+      () => null,
+      (error: Error) => error,
+    );
     await readyFrame(1);
-    await expect(stuck).rejects.toThrow("didn't finish");
+    expect((await failed)?.message).toContain("didn't finish");
     expect(await mermaidRunsApart()).toBe(false);
     expect(frames).toHaveLength(2);
   });
@@ -394,7 +398,8 @@ describe("the frame mermaid draws in", () => {
   });
 
   test("after a drawing times out, the fences waiting behind it wait for the viewer, not for fresh frames", async () => {
-    setMermaidFrame(fakeFrame, 200);
+    // Long enough for the probe too, which has the same limit and takes over 100 ms here, more on a busy machine.
+    setMermaidFrame(fakeFrame, 1000);
     const sources = [FLOW, "flowchart LR\n  C --> D", "flowchart LR\n  E --> F"];
     const el = render(<Markdown source={sources.map(fence).join("\n\n")} />).container;
     await tick();
@@ -403,7 +408,7 @@ describe("the frame mermaid draws in", () => {
     await settle();
     // The first one's frame never answers.
     await readyFrame(1);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1050)));
     await settle();
     expect(frames).toHaveLength(2);
     expect(Array.from(el.querySelectorAll(".code-card__code"), (code) => code.textContent)).toEqual(sources);
