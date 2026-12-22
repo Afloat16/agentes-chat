@@ -18,8 +18,8 @@ name: CI
 #
 # A push to main whose commit already passed in the merge queue builds and publishes the images without repeating what
 # passed. Beside them runs only what the queue leaves out (the geometry, on the screens the web's tests save, and the
-# whole-history secret scan) and, when their inputs changed, the two jobs whose caches other runs restore (Rust,
-# isolation). Any other push to main runs everything it touches, and the images wait for it.
+# whole-history secret scan) and, when their inputs changed, the three jobs whose caches other runs restore (Rust,
+# isolation, the compiled web files). Any other push to main runs everything it touches, and the images wait for it.
 #
 # Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret; a merge queue
 # run may also cancel the runs of merge queue groups that no longer exist.
@@ -483,10 +483,11 @@ jobs:
         if: (success() || failure()) && needs.changes.outputs.capture == 'true'
         run: bun test scripts/catalog/capture.test.ts
 
-  # The built app in Chrome, against a local server (PGlite, the fakes), one check at one screen size per runner: they
-  # took 17 minutes one after the other (2026-12-21). Each builds the web app itself: that takes about as long as the
-  # Build job, so waiting for its artifact would only add the hand-over. Nothing the phone, the desktop app or the
-  # catalog hold is on these pages, so a change to those alone skips them.
+  # The built app in Chrome, against a local server (PGlite, the fakes), one check at one screen size per runner, and
+  # the shifts' pass with no scroll anchoring on one of its own: they took 17 minutes one after the other (2026-12-21).
+  # Each builds the web app itself, compiling only what changed since main last kept its compiled files (compiled-web);
+  # the Build job compiles every file, as a release does. Nothing the phone, the desktop app or the catalog hold is on
+  # these pages, so a change to those alone skips them.
   browser:
     name: Browser (${{ matrix.check }}, ${{ matrix.size }})
     needs: changes
@@ -498,12 +499,22 @@ jobs:
       matrix:
         check: [shifts, conversation, transfer]
         size: [desktop, phone]
+        include:
+          - { check: shifts, size: no-anchoring }
     env:
       SIZE: ${{ matrix.size }}
+      REACT_COMPILER_CACHE: /tmp/react-compiler
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
       - *install
+      # The newest one main kept (compiled-web).
+      - name: What the React Compiler made of the files main has
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/react-compiler
+          key: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-
+          restore-keys: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-
       - name: Build the web app
         run: bun run --filter '@agenteschat/web' build
       # Opens a channel, its thread, a DM and older messages, and fails when anything on screen moves by itself: a
@@ -512,7 +523,9 @@ jobs:
       - name: Layout shifts (conversations opening, cards loading)
         if: matrix.check == 'shifts'
         timeout-minutes: 12
-        run: bun run check:shifts --size "$SIZE" --report shifts-report.md --shots shifts-shots
+        run: |
+          if [ "$SIZE" = no-anchoring ]; then flags=(--no-anchoring); else flags=(--size "$SIZE"); fi
+          bun run check:shifts "${flags[@]}" --report shifts-report.md --shots shifts-shots
       # The actual chat API, WebSocket and workers: background work in a DM, a channel, threads and interactive replies,
       # and its move into a thread and back (`--transfer`). The four-minute wall-clock check is opt-in locally. CI also
       # covers its shorter clock cases in the engine tests.
@@ -544,6 +557,38 @@ jobs:
             try-*.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # The React Compiler takes most of a web build (133 of 135 s, 2026-12-22). What it made of each file is kept from main,
+  # the only branch whose caches every run can read, for the browser checks. At most two a day (18 MB each): a day's merges
+  # change a sixth of the files, and a run compiles what the newest one lacks. GitHub drops one nobody read for a week.
+  compiled-web:
+    name: Keep the compiled web files
+    needs: changes
+    if: >-
+      github.ref == 'refs/heads/main' && (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REACT_COMPILER_CACHE: /tmp/react-compiler
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: half-day
+        run: echo "now=$(LC_ALL=C date -u +%F-%p)" >> "$GITHUB_OUTPUT"
+      - id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/react-compiler
+          key: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-${{ steps.half-day.outputs.now }}
+          restore-keys: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-
+      - *setup-bun
+      - *install
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: bun run --filter '@agenteschat/web' build
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/react-compiler
+          key: ${{ steps.kept.outputs.cache-primary-key }}
 
   # The backend suite (PGlite, servers) on sixteen runners at once, each spreading its files over its cores. On twenty
   # the Test step took 2 to 4.5 minutes (62 over all of them, 2026-12-22) while the browser checks beside it took 7.5:
@@ -950,8 +995,8 @@ jobs:
   # then an upgrade's steps on the same volumes, the usage report the image prints (`agentes telemetry`),
   # and the backup profile: a dump and its restore, then continuous backups and restores to a point.
   # amd64 only, nothing pushed.
-  # Only pushes write the layer cache, which the image build below then reuses: entries scoped to a
-  # branch would crowd main's out of the repository's cache quota.
+  # It reads the layer cache the image build below writes on main, and writes none: that took as long as building the
+  # layers again (4 to 5 minutes, 2026-12-22), and the image build waited for it.
   compose:
     name: Image boots with docker compose
     needs: changes
@@ -964,26 +1009,24 @@ jobs:
       URL: http://localhost:3000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The machine is thrown away after the job: taking the builder down first took 17 s (2026-12-21).
+      # The runner's own Docker builds, straight into its image store: a builder in a container took 10 s to start and
+      # 40 s to send the image over (2026-12-22).
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          cleanup: false
+          driver: docker
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          # Into this machine's Docker, as `load: true` does, without compressing the layers first: that took 53 s of
-          # the build (2026-12-21), for an image that goes nowhere.
-          outputs: type=docker,compression=uncompressed
+          # Uncompressed: compressing the layers took 53 s (2026-12-21), for an image that goes nowhere.
+          outputs: type=image,compression=uncompressed
           tags: ${{ env.AGENTES_IMAGE }}
           cache-from: type=gha,scope=app-amd64
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=app-amd64,mode=max' || '' }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: deploy/backup
           load: true
           tags: ${{ env.AGENTES_BACKUP_IMAGE }}
           cache-from: type=gha,scope=backup-amd64
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=backup-amd64,mode=max' || '' }}
       - name: Boot and use it
         run: |
           docker image ls "$AGENTES_IMAGE"

@@ -5,12 +5,13 @@
  *
  *   bun run --filter @agenteschat/web build
  *   bun run check:shifts [--size desktop|phone] [--web <dist>] [--report <file>] [--shots <dir> [--frames <screen>]]
+ *   bun run check:shifts --no-anchoring   (just the fixture's twins and the pass with no scroll anchoring)
  *   bun run check:shifts --thread-approval [--shots <dir>]   (just the DM → thread → approval round trip)
  *   bun run check:shifts --self-test   (the fixture's twins alone: no build, no server)
  *
  * Each screen opens at a desktop and a phone size, every request answered `LATENCY_MS` late (data arrives in steps, as
- * on a real network). `--size` opens them at that size alone, so CI gives each its own machine: the desktop's also runs
- * the fixture's twins and the pass with no scroll anchoring. Two measures, summed per screen:
+ * on a real network). `--size` opens them at that size alone and leaves out what `--no-anchoring` runs, so CI gives each
+ * of the three its own machine. Two measures, summed per screen:
  * - Chromium's layout shifts (the Layout Instability API), input excluded.
  * - Jumps: rows of a conversation moving under the reader's eyes with no input. A scroller pinned to its end follows
  *   what changes size at its foot by scrolling, and the API counts no scroll at all (measured: a card shrinking at the
@@ -1232,7 +1233,7 @@ async function typing(tab: Tab, app: string, ids: Awaited<ReturnType<typeof seed
 }
 
 /**
- * What the desktop's screens leave in the browser, for the phone's alone: the app loaded, and its conversations saved.
+ * What the desktop's screens leave in the browser, for a run without them: the app loaded, and its conversations saved.
  * The phone's then open from the saved copy and take the server's over it, as after the desktop's: a DM's header moves
  * only that way.
  */
@@ -1292,14 +1293,15 @@ function report(results: Result[]) {
 }
 
 async function main() {
-  const sizes = sizesAsked(process.argv.slice(2));
-  const desktop = sizes.includes(SIZES[0]);
+  const noAnchoring = process.argv.includes("--no-anchoring");
+  const sizes = noAnchoring ? [] : sizesAsked(process.argv.slice(2));
+  const whole = sizes.length === SIZES.length;
   const out = mkdtempSync(join(tmpdir(), "shifts-"));
   const browser = await launch(findChrome(), join(out, "profile"));
   try {
-    // Once over the two sizes' machines: what it proves is the measure, the same for both.
+    // Once over CI's machines: what it proves is the measure, the same for all.
     const proveOnly = process.argv.includes("--self-test");
-    if (desktop || proveOnly) await selfTest(browser);
+    if (whole || noAnchoring || proveOnly) await selfTest(browser);
     if (proveOnly) {
       console.log("Self-test passed");
       return;
@@ -1344,9 +1346,9 @@ async function main() {
       }[] = [];
       const runs = [
         ...sizes.map((size) => ({ size, manualAnchor: false })),
-        ...(desktop ? [{ size: SIZES[0], manualAnchor: true }] : []),
+        ...(whole || noAnchoring ? [{ size: SIZES[0], manualAnchor: true }] : []),
       ];
-      if (!desktop) await visited(browser, "http://localhost:3999", ids);
+      if (!sizes.includes(SIZES[0])) await visited(browser, "http://localhost:3999", ids);
       for (const { size, manualAnchor } of runs) {
         const options = { cookies: ids.cookie, origin: "http://localhost:3999", manualAnchor };
         const tab = await openTab(browser, size, options);
