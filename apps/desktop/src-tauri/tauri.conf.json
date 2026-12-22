@@ -28,7 +28,8 @@
         "minimizable": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "focus": false
+        "focus": false,
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {
