@@ -19,7 +19,8 @@ The browser needs to reach the app over HTTPS or on this computer via HTTP on `l
    computer.
 3. Go back to the app and select **I’ve installed it**. Open **agentes.chat** from the extensions menu.
    Check the workspace and address and choose **Connect**.
-4. In the app, choose the agents allowed on this device and save. Every agent starts with access off.
+4. In the app, check the agents allowed on this device. Your agents start with access on; switch off any you
+   don't want here and save. They still act only on your own requests in your direct conversation.
 
 The toolbar shortcut is **Ctrl+Shift+Y** (**Command+Shift+Y** on macOS) when the browser has it available.
 Pin the icon for quicker access. With no side panel available, the extension tries to open a separate window.
@@ -43,7 +44,9 @@ extension and in the browser first.
 1. Open the page, invoke the extension there and select the agent if you allowed several. Check the site
    and choose **Share this tab**.
 2. Select **Ask in the app**. In your direct conversation, describe the task and mention your shared tab.
-3. Stay in the conversation or select **View tab** to watch. The agent can fill out forms and work through
+3. Stay in the conversation or select **View tab** to watch. The agent never brings a tab to the front or
+   focuses a window on its own, and tabs it opens stay in the background, so you keep working in yours. The
+   extension icon shows **...** while an agent acts. The agent can fill out forms and work through
    the steps without asking at each one. The cursor identifies the agent. If an action looks critical, review
    the control and site before allowing it once. Denying it stops the action.
 4. **Stop sharing** releases this tab. **Take over** on the page or **Pause** in the panel stops all
@@ -72,7 +75,7 @@ during installation or an update. Group names and colors follow the browser's ow
   needs access to `personal_browser` through its browser scope or a specific grant. Its site rules still apply.
   A group conversation or another workspace member cannot use the owner's browser.
 - A shared tab allows reading, scrolling, filling fields, clicking, pressing keys, selecting options, focusing,
-  navigating, capturing the visible area and closing the tab. When the agent's own click takes the tab to
+  navigating, capturing the visible area while the tab is in front and closing the tab. When the agent's own click takes the tab to
   another site its settings allow, the tab stays shared. When you go to another site, sharing ends. The usual
   agent approval settings and workspace restrictions still apply.
 - The extension can read and change every site from installation, so the browser shows that access. It acts

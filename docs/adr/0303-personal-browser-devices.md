@@ -4,7 +4,8 @@
 - Date: 2026-12-12
 - Builds on ADR 0025 (connected computers), ADR 0040 (the agent's browser), ADR 0110 (shared profiles) and ADR 0250 (who wrote a message)
 - Amended by: ADR 0304, addendum of 2026-12-14 (§5: every site is the installation's own, and local origin approval
-  only asks for a site the person keeps from the extension in the browser)
+  only asks for a site the person keeps from the extension in the browser); the addendum of 2026-12-22 below (§1: a new
+  browser starts with the owner's agents allowed)
 
 ## Context
 
@@ -46,3 +47,17 @@ The browser must be running and able to reach the server. A local install can us
 connections require HTTPS. The browser keeps the site's login. Content the person authorizes the agent to read
 may reach the workspace backend and its configured AI provider. A person who wants to keep a page private
 leaves that tab unshared.
+
+## Addendum 2026-12-22: on by default for the owner's agents
+
+A new browser had no agent grants, so a person who paired it and closed the dialog, or paired with a code from another
+device, had a browser no agent could use. This replaces "A new browser has no agent grants" in §1. Everything else is
+unchanged.
+
+- Pairing grants the browser to every agent its owner may give it (`eligible`: agents the owner can talk to, with
+  `browser:use` or a `personal_browser` grant and no `personal_browser` deny). The extension gets them in the pairing
+  answer, and the Devices dialog opens with them switched on. The owner switches any of them off there.
+- Who can drive it does not change (§2): only the owner's own request in their DM with the agent. Other people's
+  messages, shared channels, routines, webhooks and relayed messages still cannot. The agent's site list, the
+  critical-action checks, the tab group, the cursor, Take over and Pause still apply.
+- An agent created later is not added on its own: the owner switches it on in the browser's settings.

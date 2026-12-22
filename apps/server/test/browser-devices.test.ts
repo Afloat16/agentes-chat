@@ -62,7 +62,7 @@ async function setup() {
   return { owner, orgId, agentId, channelId, issue, redeem, pair, list, pairPath };
 }
 
-test("pair once, with no grants, and keep browser names and tokens private even inside the workspace", async () => {
+test("pair once, on for the owner's agents, and keep browser names and tokens private even inside the workspace", async () => {
   const { owner, orgId, agentId, pair, issue, redeem, list, pairPath } = await setup();
   const visitor = await joinByInvitation(t, owner, orgId, "kai@example.com");
   expect((await owner(pairPath, { json: {}, origin: "https://elsewhere.example.com" })).status).toBe(403);
@@ -70,17 +70,20 @@ test("pair once, with no grants, and keep browser names and tokens private even 
   const { browser: connected, token, code, extension, edit, url } = await pair();
   expect((await redeem(previous.code)).status).toBe(401);
   expect((await redeem(code)).status).toBe(401);
-  expect(connected.agents).toEqual([]);
+  expect(connected.agents).toContainEqual(expect.objectContaining({ id: agentId, name: "Dev" }));
   expect((await client(code)("status")).status).toBe(401);
   expect((await owner("/api/browser-devices/status")).status).toBe(401);
   expect((await extension("chat", { agentId })).status).toBe(404);
   const mine = await list();
-  expect(mine.browsers).toMatchObject([{ id: connected.id, name: "Work", online: true, paused: false, agentIds: [] }]);
+  expect(mine.browsers).toMatchObject([{ id: connected.id, name: "Work", online: true, paused: false }]);
+  expect(mine.browsers[0]?.agentIds.sort()).toEqual(connected.agents.map((a) => a.id).sort());
   expect(mine.browserAgents.some((a) => a.id === agentId)).toBe(true);
   expect((await list(visitor)).browsers).toEqual([]);
   expect([403, 404]).toContain((await edit([agentId], visitor)).status);
   expect((await visitor(url, { method: "DELETE" })).status).toBe(404);
   expect((await edit([crypto.randomUUID()])).status).toBe(403);
+  expect((await edit([])).status).toBe(204);
+  expect((await read<PairedBrowser>(await extension("status"))).agents).toEqual([]);
   expect((await edit([agentId])).status).toBe(204);
   const status = await read<PairedBrowser>(await extension("status"));
   expect(status.agents).toMatchObject([{ id: agentId, name: "Dev" }]);

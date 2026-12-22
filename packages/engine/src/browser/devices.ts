@@ -197,8 +197,15 @@ export async function pairBrowser(deps: BrowserDeviceDeps, code: string, name: s
       .returning();
     if (!device) throw new UnauthorizedError("The pairing code is invalid or expired");
     const member = await requireChangePermission(tx, device.ownerUserId, device.orgId, "pair_computers");
-    await audit(tx, device, "paired");
-    return { device, workspace: member.orgName };
+    // On by default for the owner's agents. Only the owner's own request in their DM still drives it (ADR 0303 §2).
+    const agents = await eligible(tx, member, device.ownerUserId);
+    if (agents.length)
+      await tx
+        .insert(grants)
+        .values(agents.map((a) => ({ orgId: device.orgId, deviceId: device.id, agentId: a.id })))
+        .onConflictDoNothing();
+    await audit(tx, device, "paired", { agentIds: agents.map((a) => a.id) });
+    return { device, workspace: member.orgName, agents };
   });
   await notifyBrowser(deps, result.device);
   return {
@@ -208,7 +215,7 @@ export async function pairBrowser(deps: BrowserDeviceDeps, code: string, name: s
       name: result.device.name,
       workspace: result.workspace,
       orgId: result.device.orgId,
-      agents: [],
+      agents: result.agents,
     } satisfies PairedBrowser,
   };
 }

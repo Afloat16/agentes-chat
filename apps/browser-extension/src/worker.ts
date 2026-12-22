@@ -38,15 +38,18 @@ function view(): View {
 }
 function publish() {
   const snapshot = view();
+  const acting = !snapshot.prompt && !snapshot.profile?.paused && !!current?.acting;
   const text = snapshot.prompt
     ? "!"
     : snapshot.profile?.paused
       ? "Ⅱ"
-      : snapshot.tabs.length
-        ? String(snapshot.tabs.length)
-        : "";
+      : acting
+        ? "..."
+        : snapshot.tabs.length
+          ? String(snapshot.tabs.length)
+          : "";
   void chrome.action.setBadgeText({ text });
-  void chrome.action.setBadgeBackgroundColor({ color: snapshot.prompt ? "#9a5b00" : "#0063d1" });
+  void chrome.action.setBadgeBackgroundColor({ color: snapshot.prompt ? "#9a5b00" : acting ? "#1a7f37" : "#0063d1" });
   // No messages, prompts, screenshots or credentials are stored with the cleanup list.
   void chrome.storage.session.set({ cleanup: current?.tabs.cleanup ?? [] });
   void chrome.runtime.sendMessage({ type: "state", value: snapshot }).catch(() => {});
@@ -63,6 +66,10 @@ class Session {
   private job?: { agentId: string; handle?: string; destination?: string };
   get workingTab() {
     return this.job?.handle;
+  }
+  /** An agent's command is running here. Its tabs can be in the background, so the toolbar shows it. */
+  get acting() {
+    return !!this.job;
   }
   private polling = false;
   private updatingPause = false;
