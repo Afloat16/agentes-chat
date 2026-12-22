@@ -7,8 +7,13 @@ name: CI
 # the pull requests ahead of it (`merge_group`), and merges it only once that run's "CI result" passes.
 #
 # The `changes` job narrows a run to the jobs its files touch: a pull request by the files it changes, a push
-# to main by what the push changed, a merge queue entry and a manual run on a branch by what they change since
-# they left main. A manual run on main, one started with `scope: all`, and a release tag check everything.
+# to main by what the push changed, a manual run on a branch by what it changes since it left main. A merge queue
+# entry, a manual run on main, one started with `scope: all`, and a release tag check everything.
+#
+# A pull request is narrowed by package: the backend packages only run the backend tests, the kit's components and
+# styles only the web's, and only the packages more than one side imports run everything. The merge queue then runs
+# every job on the pull request with main and the entries ahead of it, so what a pull request skipped is checked
+# before main has it, and a skipped job fails "CI result" there.
 #
 # Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret.
 #
@@ -57,9 +62,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      # Everything: a release tag, a manual run asked for all, a manual run on main (nothing to compare it with).
+      # Everything: a merge queue entry, a release tag, a manual run asked for all, a manual run on main (nothing to
+      # compare it with).
       ALL: >-
-        ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' &&
+        ${{ github.event_name == 'merge_group' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' &&
         (inputs.scope == 'all' || github.ref_name == github.event.repository.default_branch)) }}
     # pull-requests: on a pull request the filter asks the API for its files.
     permissions:
@@ -69,6 +75,7 @@ jobs:
       code: ${{ steps.groups.outputs.code }}
       shared: ${{ steps.groups.outputs.shared }}
       backend: ${{ steps.groups.outputs.backend }}
+      engine: ${{ steps.groups.outputs.engine }}
       web: ${{ steps.groups.outputs.web }}
       mobile: ${{ steps.groups.outputs.mobile }}
       desktop: ${{ steps.groups.outputs.desktop }}
@@ -77,9 +84,8 @@ jobs:
       docker: ${{ steps.groups.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A pull request: the files it changes. A push to main: what the push changed. A merge queue entry or a
-      # manual run on a branch: what it changed since it left main (the merge base); for a branch that is what its
-      # pull request would change, for a queue entry its pull request and the ones queued ahead of it.
+      # A pull request: the files it changes. A push to main: what the push changed. A manual run on a branch: what
+      # it changed since it left main (the merge base), which is what its pull request would change.
       - name: Changed files
         id: filter
         if: env.ALL != 'true'
@@ -93,14 +99,36 @@ jobs:
               - "!docs/**"
               - "!*.md"
               - "!**/README.md"
+            # What every side imports: on a pull request these alone run everything. The backend packages and the kit's
+            # components, styles and tests are left to their own groups below (the engine, the server, the phone and the
+            # client import only the kit's .ts and .js files). A package not named here counts as shared.
             shared:
               - "packages/**"
+              - "!packages/engine/**"
+              - "!packages/db/**"
+              - "!packages/modules/**"
+              - "!packages/setup/**"
+              - "!packages/ui/**/*.tsx"
+              - "!packages/ui/**/*.css"
+              - "!packages/ui/test/**"
+              - "!packages/ui/stories/**"
+              - "!**/*.md"
               - "package.json"
               - "bun.lock"
               - "bunfig.toml"
               - "tsconfig*.json"
               - ".env.example"
               - ".github/workflows/ci.yml"
+              - ".github/actions/**"
+            # Any package, as `shared` counts outside a pull request.
+            packages:
+              - "packages/**"
+            # What the backend shards test besides apps/server, and only they import.
+            engine:
+              - "packages/engine/**"
+              - "packages/db/**"
+              - "packages/modules/**"
+              - "packages/setup/**"
             backend:
               - "apps/server/**"
               - "install.sh"
@@ -108,6 +136,7 @@ jobs:
             web:
               - "apps/web/**"
               - "scripts/geometry/**"
+              - "packages/ui/**"
             mobile:
               - "apps/mobile/**"
             desktop:
@@ -121,8 +150,8 @@ jobs:
               - ".dockerignore"
               - "docker-compose*.yml"
               - "deploy/backup/**"
-      # A group counts only when code changed, not just docs or READMEs. The image holds the server
-      # and the web app.
+      # A group counts only when code changed, not just docs or READMEs. Outside a pull request any package counts
+      # as shared. The image holds the server and the web app.
       - name: What runs
         id: groups
         env:
@@ -130,10 +159,12 @@ jobs:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
         run: |
           changed() { [ "$ALL" = true ] || { [ "$CODE" = true ] && jq -e --arg g "$1" 'any(.[]; . == $g)' <<<"$CHANGES" >/dev/null; }; }
-          for g in code shared backend web mobile desktop catalog docker; do
+          shared() { changed shared || { [ "$GITHUB_EVENT_NAME" != pull_request ] && changed packages; }; }
+          if shared; then echo shared=true; else echo shared=false; fi >> "$GITHUB_OUTPUT"
+          for g in code backend engine web mobile desktop catalog docker; do
             if changed "$g"; then echo "$g=true"; else echo "$g=false"; fi >> "$GITHUB_OUTPUT"
           done
-          if changed shared || changed backend || changed web || changed docker; then echo image=true; else echo image=false; fi >> "$GITHUB_OUTPUT"
+          if shared || changed backend || changed engine || changed web || changed docker; then echo image=true; else echo image=false; fi >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   check:
@@ -370,7 +401,9 @@ jobs:
   test-backend:
     name: Test (backend ${{ matrix.shard }}/6)
     needs: changes
-    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true'
+    if: >-
+      needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -535,15 +568,18 @@ jobs:
         env:
           RUN_NEW_EVENT: "1"
         run: bun test --timeout 20000 apps/web/test/new-event.test.tsx 2>&1 | tee -a test.log
+      # The desktop's windows are drawn with the kit's components, which the web group covers.
       - name: Test (phone and desktop apps)
-        if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
+        if: >-
+          (success() || failure()) &&
+          (env.SHARED == 'true' || env.WEB == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
         timeout-minutes: 5
         run: |
           # Only the apps whose code changed (shared packages change both). The guard on what their tests may pin lives
           # with the web's tests, which a change to one app alone does not run: it runs here too.
           paths=(apps/web/test/text-pin-ratchet.test.ts)
           if [ "$SHARED" = true ] || [ "$MOBILE" = true ]; then paths+=(apps/mobile/test); fi
-          if [ "$SHARED" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
+          if [ "$SHARED" = true ] || [ "$WEB" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
           # Shared runners render the apps' windows far slower than a laptop: the web new-event step's limit, not bun's 5 s.
           bun test --timeout 20000 "${paths[@]}" 2>&1 | tee -a test.log
       - if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
@@ -1083,8 +1119,9 @@ jobs:
           cd "$RUNNER_TEMP/native"
           gh release upload "$TAG" agentes-native-*.tar.gz native.json native.json.sig --clobber --repo "$GITHUB_REPOSITORY"
 
-  # The one check to require once branch protection is on: red when any job failed or was
-  # cancelled; a skipped job is fine (nothing it covers changed).
+  # The one check main's rules require: red when any job failed or was cancelled. On a pull request a skipped job
+  # is fine (nothing it covers changed); a merge queue entry runs everything, so there every job but the push and
+  # tag ones must pass.
   done:
     name: CI result
     if: always()
@@ -1110,3 +1147,10 @@ jobs:
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      - if: github.event_name == 'merge_group'
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          missed=$(jq -r 'del(.build, .publish, ."release-install", ."release-native") | to_entries[] |
+            select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [ -n "$missed" ]; then echo "::error::A merge queue run must run every job:"; echo "$missed"; exit 1; fi
