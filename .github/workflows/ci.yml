@@ -712,14 +712,14 @@ jobs:
   # isn't in scripts/geometry/baseline.json: an action on its row's edge, uneven padding in a chip, a row wrapping word
   # by word. A screen with messages also at the smallest and largest Tamanho do texto. Each screen is laid out twice,
   # in the app's CSS order and the reverse one (cascadeorder). In slices of the same pick (`--shard`), so the
-  # baseline means what it meant on one runner; a test shard that failed still sends the screens it reached. Less than
-  # a minute of a slice is the same whatever their number (its browsers, reading 16,000 screens, picking 1,900); the
-  # rest, 32 minutes over all of them (2026-12-22), is shared.
+  # baseline means what it meant on one runner; a test shard that failed still sends the screens it reached. Some 20
+  # seconds of a slice are the same whatever their number (its browsers, reading 16,000 screens, picking 1,900); the
+  # rest, 10 minutes over all of them (2026-12-22), is shared. Eight end about when the slowest backend shard does.
   #
   # Not in the merge queue, where nearly every failure was an offender main or another branch already had: it runs on
   # the pull request and again on main, also after a commit the queue passed.
   geometry:
-    name: Geometry ${{ matrix.shard }}/14
+    name: Geometry ${{ matrix.shard }}/8
     needs: [changes, test-web]
     if: >-
       !cancelled() && github.event_name != 'merge_group' && needs.test-web.result != 'skipped' &&
@@ -729,7 +729,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
@@ -744,9 +744,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/geometry"
           for pack in "$RUNNER_TEMP"/packs/*/screens.tgz; do tar -xzf "$pack" -C "$RUNNER_TEMP/geometry"; done
       - name: Geometry (the layout rules on every screen the tests reach)
-        # Slices of 1.5 to 3.7 minutes (2026-12-22), and a slow runner takes up to 1.6 times as long as another.
+        # Slices of 1 to 2 minutes (2026-12-22), and a slow runner takes up to 1.6 times as long as another.
         timeout-minutes: 12
-        run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/14 --report geometry-report.md --text-size xs,xl
+        run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/8 --report geometry-report.md --text-size xs,xl
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
