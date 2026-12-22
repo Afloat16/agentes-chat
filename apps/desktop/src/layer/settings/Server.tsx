@@ -68,6 +68,7 @@ function headKind(local: LocalServerStatus, stuck: boolean): HeadKind {
     case "restarting":
       return "busy";
     case "failing":
+    case "foreign":
       return "failing";
     default:
       return "stopped";
@@ -94,8 +95,9 @@ function headTitle(t: ReturnType<typeof useTranslation>["t"], kind: HeadKind, lo
     case "stuck":
       return t("desktop.settings.server.headStuck");
     case "busy":
+      return t(`desktop.server.${local.phase as "starting" | "updating" | "restarting"}`);
     case "failing":
-      return t(`desktop.server.${local.phase as "starting" | "updating" | "restarting" | "failing"}`);
+      return t("desktop.server.failing");
     default:
       if (!local.held) return t("desktop.server.stopped");
       return local.heldUntil

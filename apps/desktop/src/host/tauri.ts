@@ -23,7 +23,7 @@ import { platformOf } from "../control/platform";
 import type { ServerList, ServerWorkspaces } from "../control/server";
 import type { ThisMacRequest } from "../control/this-mac";
 import type { TrayState } from "../control/tray";
-import type { ReportFacts } from "../report/report";
+import type { CoverParts, ReportFacts } from "../report/report";
 import {
   type AppInfo,
   type BadgeCounts,
@@ -170,6 +170,8 @@ export function createTauriHost(): Host {
     keepRunning: () => invoke<KeepRunning>("keep_running"),
     openSystemSettings: (page) => invoke<void>("open_system_settings", { page }),
     localDiagnostics: () => invoke<string>("local_server_diagnostics"),
+    localReportParts: () => invoke<CoverParts>("problem_report_parts"),
+    newLocalFolder: () => invoke<string>("local_server_new_folder"),
     syncLocalHomes: (rotate) => invoke<void>("local_server_sync", { rotate }),
     tailscale: () => invoke<Tailnet>("tailscale_status"),
     openTailscale: (page) => invoke<void>("tailscale_open", { page }),

@@ -167,6 +167,7 @@ export function hereState(local: LocalServerStatus): { key: string; tone: Tone; 
     case "updating":
       return { key: "desktop.server.updating", tone: "muted", busy: true };
     case "failing":
+    case "foreign":
       // Warn, as This Mac's settings say it: one colour for the same state in both places.
       return { key: "desktop.server.failing", tone: "warn", busy: false };
     default:

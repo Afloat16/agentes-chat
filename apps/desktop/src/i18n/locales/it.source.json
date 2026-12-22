@@ -1112,6 +1112,15 @@
   "here.copyDetails": {
     "value": "Copy details"
   },
+  "here.foreign": {
+    "value": "{{folder}} holds a database another app made. agentes.chat leaves it as it is."
+  },
+  "here.newDatabase": {
+    "value": "Start with a new database"
+  },
+  "here.help": {
+    "value": "Need help? <report>Send a report</report> or <issues>ask on GitHub</issues>."
+  },
   "here.slow": {
     "value": "Taking a little longer than expected"
   },

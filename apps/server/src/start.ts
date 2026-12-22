@@ -1033,9 +1033,15 @@ async function boot(
 }
 
 /**
+ * The exit code when the database's migrations don't match this build (another build, or another app on the same
+ * data folder, migrated it): the desktop app reads it to offer a new folder instead of starting again.
+ */
+export const MIGRATION_MISMATCH_EXIT = 6;
+
+/**
  * The database steps of boot, shared with `main.ts migrate`: pending
  * migrations (unless `migrate` is false), then the upcoming `messages`
- * partitions. Exits 1 when the database's migrations don't match this build.
+ * partitions. Exits `MIGRATION_MISMATCH_EXIT` when the database's migrations don't match this build.
  */
 export async function prepareDatabase(database: DatabaseHandle, log: Logger, migrate = true) {
   if (migrate) {
@@ -1050,7 +1056,7 @@ export async function prepareDatabase(database: DatabaseHandle, log: Logger, mig
           error,
         });
         await log.flush(EXIT_FLUSH_MS);
-        process.exit(1);
+        process.exit(MIGRATION_MISMATCH_EXIT);
       }
       throw error;
     }

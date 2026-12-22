@@ -12,6 +12,7 @@ import {
   helpInline,
   INSTALL_DOCS_URL,
   INSTALL_PAGE,
+  ISSUES_URL,
   isHelpSlug,
 } from "../src/help";
 import { en, ptBR, STRINGS, serverText } from "../src/index";
@@ -263,6 +264,10 @@ describe("the install page", () => {
       const text = readFileSync(join(REPO, file), "utf8");
       expect({ file, url: text.includes(INSTALL_DOCS_URL) }).toEqual({ file, url: true });
       expect({ file, github: text.includes("blob/main/SELF_HOSTING.md") }).toEqual({ file, github: false });
+    }
+    for (const file of ["packages/setup/src/lib.ts", "packages/db/src/migration-guard.ts"]) {
+      const text = readFileSync(join(REPO, file), "utf8");
+      expect({ file, issues: text.includes(ISSUES_URL) }).toEqual({ file, issues: true });
     }
   });
 });

@@ -68,7 +68,7 @@ import type { ThisMacRequest } from "../control/this-mac";
 import type { TrayState } from "../control/tray";
 import { acmeSeed, FAKE_LINKS, FAKE_SERVER, FakeRunner, horizonteSeed } from "../dev/fake-runner";
 import { createFakeSite, type FakeSite } from "../dev/fake-site";
-import type { ReportFacts } from "../report/report";
+import type { CoverParts, ReportFacts } from "../report/report";
 import { backupFileName, lastNightAt } from "../ui/time";
 import type {
   AppInfo,
@@ -98,7 +98,8 @@ export interface HereOptions {
   installed?: "terminal";
   claim?: boolean;
   serving?: boolean;
-  fail?: SetupStep;
+  /** The step that fails, or `foreign`: another app's database in the data folder (the database step). */
+  fail?: SetupStep | "foreign";
   /** Why reach didn't turn on (`?reason=`; HTTPS off by default). */
   reason?: ServeProblem["reason"];
   hold?: SetupStep;
@@ -867,6 +868,10 @@ export function createFakeHost(
           say({ step, state: "warn", reason });
           continue;
         }
+        if (here.fail === "foreign" && step === "database") {
+          say({ step, state: "failed" });
+          throw "foreign";
+        }
         if (here.fail === step) {
           say({ step, state: "failed" });
           throw new Error(step);
@@ -991,6 +996,24 @@ export function createFakeHost(
       console.info("[fake] open System Settings:", page);
     },
     localDiagnostics: async () => `agentes.chat app ${version} (macos aarch64)\nserver here: ${local.phase}`,
+    localReportParts: async (): Promise<CoverParts> => ({
+      appVersion: version,
+      os: "macos",
+      arch: "aarch64",
+      phase: local.phase,
+      installedVersion: local.installedVersion,
+      serverVersion: null,
+      reach: local.reach,
+      usage: local.usage,
+      steps: [],
+      serverLogTail: "",
+    }),
+    newLocalFolder: async () => {
+      here.fail = undefined;
+      const dir = "/Users/voce/Library/Application Support/chat.agentes.desktop/server";
+      setLocal({ ...NO_SERVER, bundled: true, dir, systemName: "Ana Souza" });
+      return dir;
+    },
     syncLocalHomes: async () => {},
     onLocalReach: (cb) => {
       reachListeners.add(cb);
