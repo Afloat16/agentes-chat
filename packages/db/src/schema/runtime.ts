@@ -440,6 +440,11 @@ export const agentRunSteps = pgTable(
     index("agent_run_steps_tool_calls_idx").on(t.orgId, t.createdAt).where(sql`${t.kind} = 'tool_call'`).concurrently(),
     // The task list's count of a run's tool calls and its latest one, without reading the run's other steps.
     index("agent_run_steps_tool_call_run_idx").on(t.runId, t.seq).where(sql`${t.kind} = 'tool_call'`),
+    // A computer brain's own calls by run (`cliWorkSql`), for the search of an agent's past work. Built concurrently.
+    index("agent_run_steps_cli_tool_run_idx")
+      .on(t.runId)
+      .where(sql`${t.kind} = 'context' and ${t.data} ? 'cliTool'`)
+      .concurrently(),
   ],
 );
 
