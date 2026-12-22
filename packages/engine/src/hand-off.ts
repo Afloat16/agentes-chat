@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, desc, type Executor, eq, gte, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import type { SystemBlock } from "@agenteschat/providers";
 import { filesOfRun, oncePerContent } from "./artifacts";
 import { routineBriefOfRun } from "./background";
 import { sameSentence } from "./context/items";
@@ -351,7 +352,12 @@ export async function handOffHolds(db: Executor, run: { id: string; orgId: strin
 }
 
 type RunRow = typeof agentRuns.$inferSelect;
-type RunTranscript = { continuation?: { count?: number }; request?: string; harnessTried?: string[] };
+type RunTranscript = {
+  continuation?: { count?: number };
+  request?: string;
+  harnessTried?: string[];
+  system?: SystemBlock[];
+};
 
 const agentForLock = async (db: Executor, orgId: string, agentId: string) =>
   (
@@ -406,7 +412,7 @@ async function runEvidence(deps: ResourcefulDeps, ctx: ToolContext, run: RunRow)
  */
 async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): Promise<string | null> {
   if (!deps.judge) return null;
-  const { CONTINUE, continuationVerdict, untriedNudge } = await import("./continuation");
+  const { CONTINUE, continuationVerdict, untriedNudge, withLanguageLine } = await import("./continuation");
   const [run] = await ctx.db
     .select()
     .from(agentRuns)
@@ -431,7 +437,10 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
     continuation: { outcome: "continue", rule: "untried", verdict, held: HAND_OFF_TOOL, count: used + 1 },
     nudged: "untried",
   });
-  return `Not posted yet. ${untriedNudge(means, tried, names)} Then call hand_off again: that one posts.`;
+  return withLanguageLine(
+    `Not posted yet. ${untriedNudge(means, tried, names)} Then call hand_off again: that one posts.`,
+    t.system ?? [],
+  );
 }
 
 /**

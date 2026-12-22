@@ -51,7 +51,10 @@ test("a reply claiming an image no call made is not posted; the run is told to d
   await drainOutbox(f.db, f.handlers);
 
   expect(f.provider.calls.length).toBe(2);
-  expect(lastUserText(f.provider.calls[1]?.request as ModelRequest)).toBe(UNBACKED_NUDGE);
+  // Ends with the turn's own language line: the nudge's English never sets the reply's language.
+  expect(lastUserText(f.provider.calls[1]?.request as ModelRequest)).toStartWith(
+    `${UNBACKED_NUDGE}\n\nThe person's app language: pt-BR, Portuguese (Brazil).`,
+  );
   const posted = (await f.db.select().from(schema.messages).orderBy(schema.messages.createdAt)).filter(
     (m) => m.authorType === "agent" && !m.meta.notice,
   );

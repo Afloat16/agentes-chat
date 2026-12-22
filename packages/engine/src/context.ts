@@ -517,6 +517,8 @@ export interface ContextBlock extends SystemBlock {
   teammates?: { id: string; handle: string }[];
   /** Where the agent's plan stands from 90% (ADR 0118): replaced on every claim of the run. */
   usage?: boolean;
+  /** The turn's language line (`personNotes`): every continuation nudge ends with it (`withLanguageLine`). */
+  language?: boolean;
   /**
    * Holds for the conversation, not for the agent (who asked, where the thread comes from, its brief): a computer
    * brain reads it once at the start of its session (`conversationText`), so its system text is the same in every
@@ -1195,7 +1197,7 @@ export async function buildRunContext(
     channel.kind === "dm" && !agentsDm && !background && !options.routine && trigger.authorUserId
       ? handedFor(db, run.orgId, agent.id, trigger.authorUserId).catch(() => [])
       : Promise.resolve([]);
-  const [names, members, zone, talks, { lines: personLines, locale: appLocale }, origins, handedRows, people] =
+  const [names, members, zone, talks, { blocks: personBlocks, locale: appLocale }, origins, handedRows, people] =
     await Promise.all([
       authorNames(db, history),
       caches.channelMembers.getOrLoad(`${run.orgId}:${run.channelId}`, () =>
@@ -1805,7 +1807,7 @@ export async function buildRunContext(
       now: nowFor,
     },
     ...(routine ? [{ turn: true, text: routine.timeLine }] : []),
-    ...personLines.map((text) => ({ turn: true, text })),
+    ...personBlocks,
     // Brought in without being named, by another agent or by a mention of everyone (reply-policy.ts): staying quiet
     // is an answer. Woken to go on with work that came back, or given the room as its responsible agent, it is told so.
     ...(options.mayPass
@@ -2413,10 +2415,10 @@ async function personNotes(
   run: AgentRun,
   authorUserId: string | null,
   want: { language: boolean; style: boolean },
-): Promise<{ lines: string[]; locale: AppLocale }> {
-  if (!want.language && !want.style) return { lines: [], locale: "en" };
+): Promise<{ blocks: ContextBlock[]; locale: AppLocale }> {
+  if (!want.language && !want.style) return { blocks: [], locale: "en" };
   const person = authorUserId ?? wikiPersonOf(await runAuthority(db, run));
-  if (!person) return { lines: [], locale: "en" };
+  if (!person) return { blocks: [], locale: "en" };
   const { organizationMembers } = schema;
   const [row] = await db
     .select({ locale: users.locale, style: organizationMembers.agentStyle })
@@ -2444,7 +2446,10 @@ async function personNotes(
         : null;
   const style = want.style ? agentStyleLine(isAgentStyle(row?.style) ? row.style : null) : null;
   return {
-    lines: [language, style].filter((l): l is string => !!l),
+    blocks: [
+      ...(language ? [{ turn: true, language: true, text: language }] : []),
+      ...(style ? [{ turn: true, text: style }] : []),
+    ],
     locale: isAppLocale(row?.locale) ? row.locale : "en",
   };
 }
