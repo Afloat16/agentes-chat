@@ -77,6 +77,7 @@ import {
 } from "@agenteschat/providers/plans";
 import { type Agent, getAgent, rememberAgentSetup, setupOfAgent } from "./agents";
 import { accountServes, accountsServing } from "./ai-accounts/serves";
+import type { AiStatusDeps } from "./ai-status";
 import {
   type AgentAudience,
   answersOthers,
@@ -958,6 +959,11 @@ async function brainAccounts(
 interface BrainDeps {
   db: Database;
   pubsub?: PubSub;
+  /**
+   * What the AI status reads besides the database (`ai-status.ts`): given, a person's right hand goes back to the
+   * workspace's AI only where that AI answers them (`setPersonalBrain`).
+   */
+  ai?: Omit<AiStatusDeps, "db">;
 }
 
 /**
@@ -1257,6 +1263,17 @@ async function setPersonalBrain(
       await db
         .delete(schema.rightHandBrains)
         .where(and(eq(schema.rightHandBrains.orgId, orgId), eq(schema.rightHandBrains.userId, userId)));
+      // Their DM thinks with the workspace's AI from now on: where none answers them (no key, no plan that serves
+      // them), the save would say it went through while every message of theirs fails with no AI. Refused, so they
+      // keep their own and the screen says why. Asked after the delete, as their DM will read it; not in one
+      // transaction, as the gateway reads keys on its own connection.
+      if (deps.ai) {
+        const refused = await refuseNoWorkspaceAi({ ...deps.ai, db }, agent, userId).catch((e: unknown) => e);
+        if (refused) {
+          await db.insert(schema.rightHandBrains).values(current).onConflictDoNothing();
+          throw refused;
+        }
+      }
       await audit(null);
     }
     return personalView(db, userId, orgId, agent);
@@ -1378,6 +1395,20 @@ async function setPersonalBrain(
     });
   }
   return personalView(db, userId, orgId, agent);
+}
+
+/** Throws `brain.workspace_no_ai` when the right hand, as `userId`'s DM sees it now, has no AI to answer them. */
+async function refuseNoWorkspaceAi(deps: AiStatusDeps, agent: Agent, userId: string) {
+  const { agentAiState } = await import("./ai-status");
+  const ai = await agentAiState(deps, agent, undefined, userId);
+  if (ai.state !== "no_ai") return null;
+  throw new ConflictError(
+    "The workspace's AI can't answer you: keep your own AI or add one first",
+    "brain.workspace_no_ai",
+    {
+      reason: ai.reason ?? null,
+    },
+  );
 }
 
 /**

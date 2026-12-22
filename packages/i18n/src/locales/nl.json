@@ -18413,7 +18413,8 @@
     "brain": {
       "invalidModel": "Deze AI kan dat model niet gebruiken. Kies een ander model uit de lijst.",
       "invalidEffort": "Dit model ondersteunt dat inspanningsniveau niet. Kies een ander.",
-      "invalid": "Die AI-keuze is niet beschikbaar. Kies opnieuw uit de lijst."
+      "invalid": "Die AI-keuze is niet beschikbaar. Kies opnieuw uit de lijst.",
+      "workspaceNoAi": "De AI van de werkruimte kan je nog niet antwoorden: er is geen API-sleutel en geen abonnement dat jou bedient. Houd je eigen AI, of voeg eerst een sleutel of abonnement toe."
     },
     "machine": {
       "forbidden": "Alleen een beheerder, of wie de computer heeft gekoppeld, kan dat doen.",

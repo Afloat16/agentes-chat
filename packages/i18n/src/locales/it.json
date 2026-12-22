@@ -18968,7 +18968,8 @@
     "brain": {
       "invalidModel": "Questa IA non può usare quel modello. Scegline un altro dall'elenco.",
       "invalidEffort": "Questo modello non accetta quel livello di impegno. Scegline un altro.",
-      "invalid": "Quella scelta di IA non è disponibile. Scegli di nuovo dall'elenco."
+      "invalid": "Quella scelta di IA non è disponibile. Scegli di nuovo dall'elenco.",
+      "workspaceNoAi": "L'IA dello spazio di lavoro non può ancora risponderti: non ha una chiave API né un piano che ti serva. Tieni la tua IA, oppure aggiungi prima una chiave o un piano."
     },
     "machine": {
       "forbidden": "Solo un admin, o chi ha collegato il computer, può farlo.",

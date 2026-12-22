@@ -18944,7 +18944,8 @@
     "brain": {
       "invalidModel": "Cette IA ne peut pas utiliser ce modèle. Choisis-en un autre dans la liste.",
       "invalidEffort": "Ce modèle n'accepte pas ce niveau d'effort. Choisis-en un autre.",
-      "invalid": "Ce choix d'IA n'est pas disponible. Choisis à nouveau dans la liste."
+      "invalid": "Ce choix d'IA n'est pas disponible. Choisis à nouveau dans la liste.",
+      "workspaceNoAi": "L'IA de l'espace de travail ne peut pas encore te répondre : elle n'a ni clé d'API ni forfait qui te serve. Garde ta propre IA, ou ajoute d'abord une clé ou un forfait."
     },
     "machine": {
       "forbidden": "Seul un admin, ou la personne qui a connecté l'ordinateur, peut faire cela.",

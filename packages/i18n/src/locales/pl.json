@@ -19576,7 +19576,8 @@
     "brain": {
       "invalidModel": "Ta AI nie może używać tego modelu. Wybierz inny z listy.",
       "invalidEffort": "Ten model nie obsługuje tego poziomu wysiłku. Wybierz inny.",
-      "invalid": "Ten wybór AI jest niedostępny. Wybierz ponownie z listy."
+      "invalid": "Ten wybór AI jest niedostępny. Wybierz ponownie z listy.",
+      "workspaceNoAi": "AI obszaru roboczego nie może Ci jeszcze odpowiedzieć: nie ma klucza API ani planu, który Cię obsługuje. Zostań przy własnej AI albo najpierw dodaj klucz lub plan."
     },
     "machine": {
       "forbidden": "Może to zrobić tylko administrator albo osoba, która podłączyła komputer.",

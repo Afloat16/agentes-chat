@@ -225,6 +225,7 @@ const KNOWN = {
   "brain.invalid_model": "errors.brain.invalidModel",
   "brain.invalid_effort": "errors.brain.invalidEffort",
   "brain.invalid": "errors.brain.invalid",
+  "brain.workspace_no_ai": "errors.brain.workspaceNoAi",
   "machine.pairing_invalid": "errors.machine.pairingInvalid",
   "machine.pairing_off": "errors.machine.pairingOff",
   "machine.target_offline": "errors.machine.targetOffline",

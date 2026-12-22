@@ -17748,7 +17748,8 @@
     "brain": {
       "invalidModel": "AI ini tidak bisa memakai model itu. Pilih model lain dari daftar.",
       "invalidEffort": "Model ini tidak menerima tingkat usaha itu. Pilih yang lain.",
-      "invalid": "Pilihan AI itu tidak tersedia. Pilih lagi dari daftar."
+      "invalid": "Pilihan AI itu tidak tersedia. Pilih lagi dari daftar.",
+      "workspaceNoAi": "AI workspace belum bisa menjawabmu: tidak ada kunci API maupun paket yang melayanimu. Tetap pakai AI milikmu, atau tambahkan kunci atau paket terlebih dahulu."
     },
     "machine": {
       "forbidden": "Hanya Admin, atau orang yang menghubungkan komputer, yang bisa melakukan itu.",

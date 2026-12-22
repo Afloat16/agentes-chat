@@ -18273,7 +18273,8 @@
     "brain": {
       "invalidModel": "Bu yapay zekâ o modeli kullanamaz. Listeden başka bir model seç.",
       "invalidEffort": "Bu model o efor seviyesini desteklemiyor. Başka birini seç.",
-      "invalid": "O yapay zekâ seçimi kullanılamıyor. Listeden yeniden seç."
+      "invalid": "O yapay zekâ seçimi kullanılamıyor. Listeden yeniden seç.",
+      "workspaceNoAi": "Çalışma alanının yapay zekâsı sana henüz yanıt veremiyor: API anahtarı da sana hizmet eden bir plan da yok. Kendi yapay zekânı koru ya da önce bir anahtar veya plan ekle."
     },
     "machine": {
       "forbidden": "Bunu yalnızca bir yönetici veya bilgisayarı bağlayan kişi yapabilir.",
