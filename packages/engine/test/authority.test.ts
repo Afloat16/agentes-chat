@@ -139,6 +139,32 @@ describe("who is behind a run", () => {
     expect(row && (await runAuthority(f.db, row))).toEqual({ kind: "person", personId: f.owner.id });
   });
 
+  test("from the run and its trigger in memory: the same answer as by id, and a person's costs no read", async () => {
+    f = await setup();
+    const asked = await byPerson("@dev olha os PRs");
+    const routine = await byPerson("Confira", { routineBrief: brief(), background: true });
+    const routineRun = await runFor(routine.id, { background: true });
+    const report = await byAgent("Achei um erro @dev", routineRun.id);
+    const runs = [
+      { trigger: asked, run: await runFor(asked.id) },
+      { trigger: routine, run: routineRun },
+      { trigger: report, run: await runFor(report.id) },
+    ];
+    for (const { trigger, run } of runs) {
+      expect(await runAuthority(f.db, run, trigger)).toEqual(await runAuthorityById(f.db, f.org.id, run.id));
+    }
+    // Someone wrote into the run the report woke: the claimed row says who, as a fresh read does.
+    const [woken] = await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { steeredBy: f.owner.id } })
+      .where(eq(schema.agentRuns.id, runs[2]?.run.id ?? ""))
+      .returning();
+    expect(woken && (await runAuthority(f.db, woken, report))).toEqual({ kind: "person", personId: f.owner.id });
+    expect(await runAuthorityById(f.db, f.org.id, woken?.id ?? "")).toEqual({ kind: "person", personId: f.owner.id });
+    const { queries } = await countQueries(() => runAuthority(f.db, runs[0]?.run as never, asked));
+    expect(queries).toBe(0);
+  });
+
   test("an answer, or a note's reply, continues the work of the run that sent it, for its person", async () => {
     f = await setup();
     const ask = await byPerson("@dev pergunta pro infra");

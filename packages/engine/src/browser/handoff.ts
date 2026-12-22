@@ -71,7 +71,7 @@ import { bodyCode, runWhere } from "../run-tools";
 import { SandboxUnavailableError } from "../sandbox";
 import { closedRefusal } from "../standing";
 import { grantedScopeKeys, isAllowed, toolAccess } from "../tools/scopes";
-import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import type { ListedFor, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { getBrowserProfile, runBrowserProfile } from "./profiles";
 import { agentBrowserStatus, browserUnavailableText } from "./status";
 import {
@@ -956,10 +956,10 @@ export function createBrowserHandoffToolSource(
   const hub = deps.machines?.hub;
   /** The computer a request goes to, or why it can't be asked there. */
   type Place = { machineId: string; name: string; online: boolean } | { unavailable: string };
-  const places: Record<ScreenKind, (ctx: ToolContext) => Promise<Place>> = {
+  const places: Record<ScreenKind, (ctx: ToolContext, run?: ListedFor) => Promise<Place>> = {
     // The same computer and checks as the other browser tools: the mission's in a mission thread, else the agent's.
-    async browser(ctx) {
-      const missionMachine = (await missionOfRun(ctx))?.machineId ?? null;
+    async browser(ctx, run) {
+      const missionMachine = (await (run?.mission?.() ?? missionOfRun(ctx)))?.machineId ?? null;
       const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine, ctx);
       return s.available
         ? { machineId: s.machineId, name: s.machineName, online: s.online }
@@ -1214,13 +1214,13 @@ export function createBrowserHandoffToolSource(
   return {
     name: "browser-handoff",
     // Offered with the screen's other tools: only when the agent may use it and its computer serves it.
-    async tools(ctx) {
+    async tools(ctx, run) {
       if (!hub) return [];
       const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
       const offered: ToolDefinition[] = [];
       for (const screen of SCREEN_KINDS) {
         const t = tools[screen];
-        if (isAllowed(toolAccess(granted, t)) && !("unavailable" in (await places[screen](ctx)))) offered.push(t);
+        if (isAllowed(toolAccess(granted, t)) && !("unavailable" in (await places[screen](ctx, run)))) offered.push(t);
       }
       return offered;
     },

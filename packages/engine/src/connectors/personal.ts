@@ -8,7 +8,7 @@ import { ForbiddenError, NotFoundError } from "../errors";
 import { can, type Membership, requirePermission } from "../organizations";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { ALL_TOOLS, grantedScopeKeys, grantKey, isAllowed, listAgentScopes, toolAccess } from "../tools/scopes";
-import type { ToolContext, ToolDefinition } from "../tools/types";
+import type { ListedFor, ToolContext, ToolDefinition } from "../tools/types";
 import { isOwnGitAccount } from "./own-github";
 import { activeService } from "./transport";
 
@@ -119,9 +119,9 @@ export async function connectionFor(db: Database, actorId: string, orgId: string
  * person is behind the run (`personalUseCheck` with `ownerOnly`): anyone else, or nobody, gets nothing of it. The
  * person and grants are read only when a personal connection is among them, so the usual run pays nothing.
  */
-export async function usableConnections(ctx: ToolContext, connections: ConnectorConnection[]) {
+export async function usableConnections(ctx: ToolContext, connections: ConnectorConnection[], run?: ListedFor) {
   if (!connections.some((c) => c.ownerUserId)) return { connections, ownGrants: null };
-  const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
+  const authority = await (run?.authority ?? (ctx.runId ? runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null));
   const [check, keys] = await Promise.all([
     personalUseCheck(ctx, authority, { ownerOnly: true }),
     grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId),

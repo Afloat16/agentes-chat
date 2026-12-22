@@ -926,8 +926,8 @@ export function createConnectorToolSource(
 
   return {
     name: "connectors",
-    async tools(ctx) {
-      const run = await usableConnections(ctx, await activeConnections(ctx.db, ctx.orgId));
+    async tools(ctx, listed) {
+      const run = await usableConnections(ctx, await activeConnections(ctx.db, ctx.orgId), listed);
       // Every connection lists at once; the result keeps the connections' order.
       const lists = await Promise.all(
         run.connections.map((connection) =>

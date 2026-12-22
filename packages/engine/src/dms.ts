@@ -4,6 +4,7 @@ import type { Agent } from "./agents";
 import { audienceError, canTalkTo, managesAgent, speakerOf } from "./audience";
 import { caches } from "./cache";
 import { wordsOf } from "./confidential";
+import { getChannelCached } from "./context";
 import { sha256 } from "./crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishPlaceVisited, publishUserEvent } from "./events";
@@ -280,10 +281,7 @@ export const isAgentOnlyDm = (channel: { kind: string; dmKey: string | null }) =
 
 /** The run's conversation is a DM between agents only (`isAgentOnlyDm`). */
 export async function inAgentOnlyDm(ctx: { db: Executor; orgId: string; channelId: string }) {
-  const [channel] = await ctx.db
-    .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
-    .from(schema.channels)
-    .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
+  const channel = await getChannelCached(ctx.db as Database, ctx.orgId, ctx.channelId);
   return Boolean(channel && isAgentOnlyDm(channel));
 }
 

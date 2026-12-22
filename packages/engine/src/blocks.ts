@@ -12,9 +12,10 @@ import {
   getArtifactsBatch,
   updateArtifact,
 } from "./artifacts";
-import { runAuthorityById, UUID } from "./authority";
+import { type RunAuthority, runAuthorityById, UUID } from "./authority";
 import { type BlockStateView, getBlockState } from "./block-state";
 import { requireChannelAccess } from "./channels";
+import { getChannelCached } from "./context";
 import { publishDelivery } from "./delivery";
 import { inAgentOnlyDm, isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -502,15 +503,15 @@ export async function answerChoices(
   return { choices, message };
 }
 
-/** Choices need someone to pick: a run a person is behind, where people read (ADR 0124). */
-export async function someoneAnswers(ctx: ToolContext) {
+/**
+ * Choices need someone to pick: a run a person is behind, where people read (ADR 0124). `behind`: who is, when the
+ * caller knows.
+ */
+export async function someoneAnswers(ctx: ToolContext, behind?: Promise<RunAuthority | null>) {
   if (ctx.background || !ctx.runId) return false;
-  const [channel] = await ctx.db
-    .select({ kind: channels.kind, dmKey: channels.dmKey })
-    .from(channels)
-    .where(and(eq(channels.id, ctx.channelId), eq(channels.orgId, ctx.orgId)));
+  const channel = await getChannelCached(ctx.db, ctx.orgId, ctx.channelId);
   if (!channel || isAgentOnlyDm(channel)) return false;
-  return (await runAuthorityById(ctx.db, ctx.orgId, ctx.runId)).kind === "person";
+  return (await (behind ?? runAuthorityById(ctx.db, ctx.orgId, ctx.runId)))?.kind === "person";
 }
 
 /**
@@ -716,13 +717,13 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
 
   return {
     name: "blocks",
-    tools: async (ctx) =>
+    tools: async (ctx, run) =>
       listsEveryTool(ctx)
         ? [showBlock, startPoll, choices]
         : // A block or a poll in a conversation between agents would show to nobody.
           ctx.runId && (await inAgentOnlyDm(ctx))
           ? []
-          : [showBlock, startPoll, ...((await someoneAnswers(ctx)) ? [askChoices] : [])],
+          : [showBlock, startPoll, ...((await someoneAnswers(ctx, run?.authority)) ? [askChoices] : [])],
   };
 }
 

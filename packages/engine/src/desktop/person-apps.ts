@@ -15,7 +15,7 @@ import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
 import { codeRunning, RUN_CODE_TOOL, SandboxUnavailableError } from "../sandbox";
 import type { JsonSchema } from "../tools/json-schema";
 import { accessWithNeeds, grantedScopeKeys, isAllowed } from "../tools/scopes";
-import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import type { ListedFor, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 
 /**
@@ -302,8 +302,12 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
     return e !== undefined && !costlyElement(e.name);
   };
 
-  async function gate(ctx: ToolContext, granted?: Set<string>): Promise<{ refused: string } | { approvals: boolean }> {
-    const running = await codeRunning(ctx.db, ctx.orgId, ctx.agentId, granted);
+  async function gate(
+    ctx: ToolContext,
+    granted?: Set<string>,
+    run?: ListedFor,
+  ): Promise<{ refused: string } | { approvals: boolean }> {
+    const running = await codeRunning(ctx.db, ctx.orgId, ctx.agentId, granted, run?.sandbox);
     if (running.refused !== null) {
       return {
         refused:
@@ -455,11 +459,11 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
 
   return {
     name: "apps",
-    async tools(ctx) {
+    async tools(ctx, run) {
       if (!hub) return [];
       const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
       if (!definitions.some((t) => isAllowed(accessWithNeeds(granted, t).state))) return definitions;
-      const g = await gate(ctx, granted);
+      const g = await gate(ctx, granted, run);
       if ("refused" in g) return [];
       if (!(await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx)).available) return [];
       // Where every command asks a person first, so does every action in an app.

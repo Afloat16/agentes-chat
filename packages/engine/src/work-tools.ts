@@ -3,7 +3,7 @@ import { and, eq, schema } from "@agenteschat/db";
 import { runAuthority } from "./authority";
 import { cancelRun } from "./cancel";
 import { andList } from "./format";
-import { runColumns } from "./run-state";
+import { type RunRow, runColumns } from "./run-state";
 import { listsEveryTool } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import {
@@ -66,20 +66,23 @@ const planSchema = {
   },
 } as const;
 
-async function runOf(ctx: ToolContext) {
+/** The run these tools act on, null for one they don't. `claimed`: its row, when its executor just claimed it. */
+async function runOf(ctx: ToolContext, claimed?: RunRow) {
   if (!ctx.runId || ctx.background || ctx.bridge?.taskId) return null;
-  const [run] = await ctx.db
-    .select(runColumns)
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.agentId, ctx.agentId)));
+  const [run] = claimed
+    ? [claimed]
+    : await ctx.db
+        .select(runColumns)
+        .from(agentRuns)
+        .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.agentId, ctx.agentId)));
   return run && !run.background ? run : null;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Whether the run may move to the background now (`work_in_background` would take it). */
-export async function workMayStart(ctx: ToolContext) {
-  const run = await runOf(ctx);
+export async function workMayStart(ctx: ToolContext, claimed: RunRow) {
+  const run = await runOf(ctx, claimed);
   return run !== null && !run.workId && (await workEligible(ctx.db, run));
 }
 
@@ -258,17 +261,19 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
   };
   return {
     name: "work",
-    async tools(ctx) {
+    async tools(ctx, listed) {
       // A run that lists every tool has both whatever the run is: each says why when it doesn't apply.
       const every = listsEveryTool(ctx);
-      const run = await runOf(ctx);
+      const run = await runOf(ctx, listed?.claimed);
       if (!run) return every ? [move, update] : [];
       const out: ToolDefinition[] = [];
       if (every) out.push(move, run.workId ? updateInWork : update);
       else if (run.workId) out.push(updateInWork);
       else if (await workEligible(ctx.db, run)) out.push(move, update);
-      if (!run.workId && (await liveWorksHere(ctx.db, run, (await runAuthority(ctx.db, run)).personId)).length > 0)
-        out.push(steer, stop);
+      if (!run.workId) {
+        const authority = await (listed?.authority ?? runAuthority(ctx.db, run));
+        if ((await liveWorksHere(ctx.db, run, authority?.personId)).length > 0) out.push(steer, stop);
+      }
       return out;
     },
   };

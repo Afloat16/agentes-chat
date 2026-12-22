@@ -936,7 +936,14 @@ export async function buildRunContext(
   // Independent lookups go out together (the database may be remote); org,
   // channel and members come from the per-process cache when enabled.
   const scope = and(eq(messages.orgId, run.orgId), eq(messages.channelId, run.channelId), isNull(messages.deletedAt));
-  const [org, channel, triggerRows, threadInfo, mode, teamMemory, notebook] = await Promise.all([
+  // What people asked every agent to keep (ADR 0167): with the org's context, in the cached prompt.
+  const teamMemory = teamMemoryForPrompt(db, run.orgId).catch(() => "");
+  // Its notebook (ADR 0167, addendum of 2026-12-02): the shared page, and in a person's own DM theirs.
+  const notebook = notebookPrompt(db, { orgId: run.orgId, agentId: agent.id, channelId: run.channelId }).catch(
+    () => null,
+  );
+  // Those two are only for the text, at the end: nothing below waits on them.
+  const [org, channel, triggerRows, threadInfo, mode] = await Promise.all([
     getOrgCached(db, run.orgId),
     getChannelCached(db, run.orgId, run.channelId),
     options.trigger
@@ -951,10 +958,6 @@ export async function buildRunContext(
     run.threadRootId === run.triggerMessageId ? null : threadRunInfo(db, run.orgId, run.threadRootId),
     // A personal workspace (ADR 0159): the rules and the workspace's block speak of one person and their agents.
     workspaceMode(db, run.orgId),
-    // What people asked every agent to keep (ADR 0167): with the org's context, in the cached prompt.
-    teamMemoryForPrompt(db, run.orgId).catch(() => ""),
-    // Its notebook (ADR 0167, addendum of 2026-12-02): the shared page, and in a person's own DM theirs.
-    notebookPrompt(db, { orgId: run.orgId, agentId: agent.id, channelId: run.channelId }).catch(() => null),
   ]);
   const personal = mode === "personal";
   // A range from another channel counts only while everyone here can still see it (re-checked, cached).
@@ -1254,10 +1257,26 @@ export async function buildRunContext(
           )
         : [],
     ]);
+  // What the other agents here can do, so this one never answers for them.
+  const requester = trigger.authorUserId;
+  const others = members.filter((m) => m.agentId && m.agentId !== agent.id);
+  const here = new Set(others.map((m) => m.agentId as string));
+  const teamRows = options.team ? await loadTeam(db, run.orgId) : [];
+  // Who "# Your team" names (past TEAM_IN_PROMPT, only how many).
+  const named = teammatesFor(teamRows, agent.id, requester, here, talks);
+  const listed = [
+    ...others.map((m) => ({ id: m.agentId as string, handle: m.agentHandle as string })),
+    ...(named.length > TEAM_IN_PROMPT ? [] : named.map((a) => ({ id: a.id, handle: a.handle }))),
+  ];
+  // Read beside the actions below.
+  const teammatesRead = Promise.all([
+    rosterScopeNames(db, options.machines, run.orgId, [...here]),
+    options.ai ? teammatesNowPrompt({ db, ...options.ai }, run.orgId, listed) : "",
+  ]);
+  teammatesRead.catch(() => {});
   // One statement, three parts: what agents already did in this thread (or DM, or code session, where the CLIs' own
   // calls of work count too, ADR 0215 §7), this agent's own work in other conversations the requester is in, and,
   // apart so it never crowds out the rest, the work its CLI did right in code sessions there.
-  const requester = trigger.authorUserId;
   // Another agent's request made for a person: this agent's work with that person elsewhere counts too.
   const workedFor = requester ?? samePerson?.personId ?? null;
   // A quote reply ("why did the clone hang?"): what the run behind the quoted message did counts as here.
@@ -1412,20 +1431,7 @@ export async function buildRunContext(
   );
   // Only where that person is the one reading: never into a DM with someone else in it.
   const handed = members.every((m) => !m.userId || m.userId === requester) ? handedRows.map(handedLine) : [];
-  // What the other agents here can do, so this one never answers for them.
-  const others = members.filter((m) => m.agentId && m.agentId !== agent.id);
-  const here = new Set(others.map((m) => m.agentId as string));
-  const teamRows = options.team ? await loadTeam(db, run.orgId) : [];
-  // Who "# Your team" names (past TEAM_IN_PROMPT, only how many).
-  const named = teammatesFor(teamRows, agent.id, requester, here, talks);
-  const listed = [
-    ...others.map((m) => ({ id: m.agentId as string, handle: m.agentHandle as string })),
-    ...(named.length > TEAM_IN_PROMPT ? [] : named.map((a) => ({ id: a.id, handle: a.handle }))),
-  ];
-  const [otherScopes, teammatesNow] = await Promise.all([
-    rosterScopeNames(db, options.machines, run.orgId, [...here]),
-    options.ai ? teammatesNowPrompt({ db, ...options.ai }, run.orgId, listed) : "",
-  ]);
+  const [otherScopes, teammatesNow] = await teammatesRead;
   const otherAgents = others
     .map((m) => {
       const scopes = otherScopes.filter((s) => s.agentId === m.agentId).map((s) => s.scope);
@@ -1627,7 +1633,7 @@ export async function buildRunContext(
           ? `You work in "${org.name}" on agentes.chat, a personal workspace: one person, and maybe their family, with the AI agents that help them with their life and work. The app shows its channels to them as group conversations. ${PRODUCT_TOUR}`
           : `You work in "${org.name}" on agentes.chat, a workspace where people and AI agents work together. ${PRODUCT_TOUR}`,
         org.context.trim() ? `# About ${personal ? "the person" : "the organization"}\n${org.context.trim()}` : "",
-        teamMemory,
+        await teamMemory,
         options.workspaceComputer ? workspaceComputerText(options.workspaceComputer) : "",
         options.voice ? voiceStatusText(options.voice) : "",
       ]
@@ -1646,7 +1652,7 @@ export async function buildRunContext(
           .join("\n\n"),
     },
     // Changes as the agent writes it: a computer brain reads it on each run's first turn, not in its cached prefix.
-    ...(notebook ? [{ found: true, text: notebook }] : []),
+    ...(await notebook.then((text) => (text ? [{ found: true, text }] : []))),
     // Follows the run's tools (the groups loaded for its message, what it may use there): for a computer brain, read
     // once per session.
     ...(capabilities ? [{ conversation: true, refresh: true, text: capabilities }] : []),

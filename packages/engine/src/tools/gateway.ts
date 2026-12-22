@@ -65,6 +65,7 @@ import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } fro
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { ownTyped } from "../message-origin";
+import { missionOfRun } from "../mission-context";
 import { WITHDRAW_REQUEST_TOOL } from "../open-requests";
 import { recordRead } from "../outbound";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
@@ -74,7 +75,9 @@ import { lineLocale, relayedRefusal, routineCreatorOf } from "../requester";
 import { isRightHand, RIGHT_HAND_NOT_OFFERED } from "../right-hand";
 import { type RoutineBrief, routineBriefOf } from "../routine-brief";
 import { keysOfCall, RUN_CODE_TOOL, routineKeysAllowed, routineKeysKind } from "../routine-keys";
+import type { RunRow } from "../run-state";
 import { addRunStep } from "../runs";
+import { getSandboxSettings } from "../sandbox";
 import { describeWhen } from "../schedule";
 import { REQUEST_SECRET_TOOL } from "../secrets";
 import { surfaceRefusal } from "../surfaces/turn";
@@ -818,11 +821,20 @@ export function createToolGateway(deps: {
 
   /**
    * Every source's tools, by name. `authority`: who is behind the run, as this listing or call reads it anyway, handed
-   * to the sources (`ListedFor`) so none reads the run again.
+   * to the sources (`ListedFor`) so none reads the run again. `claimed`: the run itself, when the caller just claimed it.
    */
-  async function allTools(ctx: ToolContext, authority?: Promise<RunAuthority | null>) {
+  async function allTools(ctx: ToolContext, authority?: Promise<RunAuthority | null>, claimed?: RunRow) {
     const byName = new Map<string, ToolDefinition>();
-    const run: ListedFor | undefined = authority ? { authority } : undefined;
+    let mission: ReturnType<typeof missionOfRun> | undefined;
+    let sandbox: ReturnType<typeof getSandboxSettings> | undefined;
+    const run: ListedFor | undefined = authority
+      ? {
+          authority,
+          claimed,
+          mission: () => (mission ??= missionOfRun(ctx)),
+          sandbox: () => (sandbox ??= getSandboxSettings(ctx.db, ctx.orgId)),
+        }
+      : undefined;
     // Sources are independent reads: all run at once, and the merge below keeps their order.
     const timed = async (source: ToolSource) => {
       const started = Date.now();
@@ -865,22 +877,31 @@ export function createToolGateway(deps: {
   /**
    * Every tool this agent may call now: every source, filtered by granted scopes and by the run's
    * policy (a refused tool isn't listed), by name. Tools that ask a person carry the required `why`.
-   * `heldBack` collects the names its scopes grant that the run's policy refused.
+   * `heldBack` collects the names its scopes grant that the run's policy refused. `claimed`: the run and who is
+   * behind it, from the executor that just claimed it, which nobody else writes to.
    */
-  async function granted(ctx: ToolContext, heldBack?: string[]): Promise<ToolDefinition[]> {
-    return grantedFor(ctx, await authorityOf(ctx), undefined, heldBack);
+  async function granted(
+    ctx: ToolContext,
+    heldBack?: string[],
+    claimed?: { run: RunRow; authority: Promise<RunAuthority> },
+  ): Promise<ToolDefinition[]> {
+    const behind = claimed?.authority ?? authorityOf(ctx);
+    const all = allTools(ctx, behind, claimed?.run);
+    // Awaited below, after the authority: its failure is told there.
+    all.catch(() => {});
+    return grantedFor(ctx, await behind, all, heldBack);
   }
 
-  /** `known`: this call's `allTools`, when already read. */
+  /** `known`: this call's `allTools`. */
   async function grantedFor(
     ctx: ToolContext,
     authority: RunAuthority | null,
-    known?: Map<string, ToolDefinition>,
+    known: Map<string, ToolDefinition> | Promise<Map<string, ToolDefinition>>,
     heldBack?: string[],
   ): Promise<ToolDefinition[]> {
     const [keys, all, [level, rules], decides] = await Promise.all([
       grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId),
-      known ?? allTools(ctx, Promise.resolve(authority)),
+      known,
       levelAndWholeToolRules(ctx, Boolean(authority)),
       creatorDecides(ctx, authority),
     ]);

@@ -1881,6 +1881,18 @@ export async function retrieveForRun(
   );
   // Fresh beats merely popular: relevance with a 30-day recency, so what was used most doesn't stay on top forever.
   const freshness = sql`0.7 * ${contextItems.relevance} + 0.3 * exp(-extract(epoch from now() - ${contextItems.updatedAt}) / 2592000.0)`;
+  // Beside the reads below: it needs nothing of theirs.
+  const search = input.text.trim()
+    ? searchVisible(deps, {
+        orgId: input.orgId,
+        text: input.text.slice(0, 500),
+        visibleChannelIds: allowed,
+        kinds: ["context_item"],
+        limit: 15,
+        match: "any",
+        queryEmbedding: input.queryEmbedding,
+      }).catch(() => [])
+    : null;
   const [pinned, holders, said, personal, often, team, own] = await Promise.all([
     db
       .select()
@@ -1951,16 +1963,8 @@ export async function retrieveForRun(
       : Promise.resolve([] as ContextItem[]),
   ]);
   let searched: ContextItem[] = [];
-  if (input.text.trim()) {
-    const hits = await searchVisible(deps, {
-      orgId: input.orgId,
-      text: input.text.slice(0, 500),
-      visibleChannelIds: allowed,
-      kinds: ["context_item"],
-      limit: 15,
-      match: "any",
-      queryEmbedding: input.queryEmbedding,
-    }).catch(() => []);
+  if (search) {
+    const hits = await search;
     const rank = new Map(hits.map((h, i) => [h.sourceId, i]));
     searched = (
       await getContextItems(

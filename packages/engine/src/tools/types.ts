@@ -4,7 +4,10 @@ import type { RunAuthority } from "../authority";
 import type { CodeSessionContext } from "../code-sessions";
 import type { CodingModelQuestion } from "../coding/provider";
 import type { OutcomeKind } from "../context/outcomes";
+import type { RunMission } from "../mission-context";
 import type { ScriptDelivery } from "../routine-scripts/guards";
+import type { RunRow } from "../run-state";
+import type { SandboxSettings } from "../sandbox";
 import type { JsonSchema } from "./json-schema";
 
 type ApprovalRow = typeof schema.approvals.$inferSelect;
@@ -354,6 +357,11 @@ export type CallCheck =
  */
 export interface ListedFor {
   authority: Promise<RunAuthority | null>;
+  /** The run as its claim returned it, only in the listing its executor starts it with. */
+  claimed?: RunRow;
+  /** `missionOfRun` and `getSandboxSettings`, read when a source first asks and once for all of them. */
+  mission?(): Promise<RunMission | null>;
+  sandbox?(): Promise<SandboxSettings>;
 }
 
 /** Supplies tools for a run. The gateway filters them by the agent's scopes. */
