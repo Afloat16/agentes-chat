@@ -158,11 +158,14 @@ describe("geometry check", () => {
       "toolheight",
       "factwrap",
       "undoinline",
+      "hintalone",
       "countfill",
     ])
       expect(SELF_TESTED).toContain(rule);
     // A calendar item never covers another: what meets sits beside it.
     expect(SELF_TESTED).toContain("calstack");
+    // An ⓘ follows its label's last word, never a line of its own under a label made a block.
+    for (const twin of ["bad-hintalone", "good-hintalone--wrap"]) expect(fixture).toContain(twin);
     // A count or a dot on an icon stands on its corner, a longer count too; on a plated button it stands on the plate.
     expect(SELF_TESTED).toContain("iconmark");
     for (const twin of ["bad-iconmark", "good-iconmark--long", "bad-iconmark--dot", "good-iconmark--plated"])

@@ -111,9 +111,9 @@ export function PrepareSheet({
                     {t("desktop.prepare.on")}
                   </span>
                 ) : grant ? (
-                  // Bordered: Continue is the sheet's one primary button.
+                  // The row's quiet action, its words alone: the plates are the footer's.
                   <Button
-                    size="sm"
+                    variant="link"
                     loading={pending === p}
                     disabled={pending !== null && pending !== p}
                     onClick={() => allow(p, grant)}

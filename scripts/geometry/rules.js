@@ -2974,6 +2974,20 @@
       }
     },
     /**
+     * An ⓘ follows its label's last word (`.ac-hintline`), never a line of its own under the label: a label a page's
+     * sheet makes a block or a flex box takes the line's whole width and leaves the ⓘ alone under it.
+     */
+    hintalone(out) {
+      for (const hint of document.querySelectorAll(".ac-hintline > .ac-hint")) {
+        const line = hint.parentElement;
+        const label = line.firstElementChild;
+        if (label === hint || !seen(hint) || !seen(label)) continue;
+        const h = hint.getBoundingClientRect();
+        if ((h.top + h.bottom) / 2 > label.getBoundingClientRect().bottom)
+          out.push({ rule: "hintalone", node: hint, el: sig(label), box: sig(line), text: words(label) });
+      }
+    },
+    /**
      * The working line's own controls (the globe, Ver, the stop) end it at its end from the first frame: one beside
      * words that grow nothing would jump to the end once the time comes in before it.
      */
