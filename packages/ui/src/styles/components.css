@@ -9388,6 +9388,41 @@ article.ac-msg[data-look="bubbles"]:has(> .ac-msg__body > :is(.ac-msgcard, .ac-e
     }
   }
 }
+/*
+ * Someone else's bubble, with a mouse: the bar stands just past its right edge, its middle on the capitals of the
+ * first line, as mine stands just past my bubble's left edge. Anchored to the words (the row is its containing block,
+ * so each bar finds its own row's bubble). The negative bottom margin keeps a short row from counting as overflow.
+ * Where a long bubble leaves no room beside it (a thread, a narrow window), the bar overflows the row and falls back
+ * to the row's top end. A receipt on the bubble's corner gets its 8px of room first. Without anchor positioning, the
+ * row's top end as before.
+ */
+@supports (anchor-name: --a) {
+  @media not ((hover: none) or (pointer: coarse)) {
+    .ac-msg[data-look="bubbles"]:not(.ac-msg--own) > .ac-msg__body > .ac-msg__text {
+      anchor-name: --msg-words;
+    }
+    .ac-msg[data-look="bubbles"]:not(.ac-msg--own):has(> .ac-msg__body > .ac-msg__text)
+      > .ac-msg__body
+      > .ac-msg__actions {
+      position-anchor: --msg-words;
+      top: calc(anchor(top) + var(--space-2) + var(--msg-line) / 2 - var(--cap-mid));
+      left: calc(anchor(right) + var(--space-1));
+      right: auto;
+      margin-bottom: calc(-1 * (var(--bar-btn) + 2 * var(--bar-pad)));
+      position-try-fallbacks: --msg-bar-row-end;
+    }
+    .ac-msg[data-look="bubbles"]:not(.ac-msg--own):has(> .ac-msg__body > .ac-msg__text > .ac-msg__bubble-check)
+      > .ac-msg__body
+      > .ac-msg__actions {
+      left: calc(anchor(right) + var(--space-3));
+    }
+  }
+}
+@position-try --msg-bar-row-end {
+  top: 0;
+  left: auto;
+  right: 12px;
+}
 
 /* A single face beside the last bubble. Every row starts at the same edge, even while a turn grows. */
 [data-look="bubbles"] {
