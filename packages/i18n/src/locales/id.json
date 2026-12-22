@@ -22437,7 +22437,7 @@
     "titleInSentence": "komputer {{org}}",
     "titleInSentencePersonal": "komputer agen-agenmu",
     "users": "Satu pengguna per agen: masing-masing punya folder sendiri.",
-    "specs": "{{cpus}} CPU · memori {{memoryGb}} GB · disk {{diskGb}} GB",
+    "specs": "{{cpus}} CPU · memori {{memoryGb}} GB · penyimpanan {{storage}}",
     "chip": {
       "preparing": "Sedang disiapkan",
       "capacity": "Dalam antrean",

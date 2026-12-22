@@ -23022,7 +23022,7 @@
     "titleInSentence": "{{org}} bilgisayarı",
     "titleInSentencePersonal": "ajanlarınızın bilgisayarı",
     "users": "Her ajan için bir kullanıcı: her birinin kendi klasörü var.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} GB bellek · {{diskGb}} GB disk",
+    "specs": "{{cpus}} CPU · {{memoryGb}} GB bellek · {{storage}} depolama",
     "chip": {
       "preparing": "Hazırlanıyor",
       "capacity": "Sırada",

@@ -303,7 +303,8 @@ export const MACHINE_STATS_PROTOCOL = 22;
 
 /**
  * Protocol 22: a computer's size (`hello.size`), rounded: the whole machine's, which its load is
- * measured against, and `limit` when the process may use less of it (a container's CPU or memory limit).
+ * measured against, and `limit` when the process may use less of it (a container's CPU or memory limit). `diskGb`: the
+ * disk that holds the agents' files (the runner's `agentsDisk`), which isn't the system's on a Cloud computer.
  */
 export interface MachineSize {
   cpus: number;
@@ -352,8 +353,8 @@ export interface MachineLoad {
    */
   oomKills?: number;
   /**
-   * Free space on the workspace's disk (GB) and the share of it in use (0 to 1), and the shared folder's size (GB,
-   * measured hourly), ADR 0115. Absent from an older runner: no protocol number, as `oomKills`.
+   * Free space on the agents' disk (GB, `MachineSize.diskGb`'s) and the share of it in use (0 to 1), and the shared
+   * folder's size (GB, measured hourly), ADR 0115. Absent from an older runner: no protocol number, as `oomKills`.
    */
   diskFreeGb?: number;
   diskUse?: number;

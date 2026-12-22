@@ -2379,7 +2379,7 @@
       "toolsHowOwner": "Açmak ya da kapatmak için bir araca dokunun.",
       "agents": "Ajanlar",
       "seeScreen": "Ekranı gör",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{diskGb}} GB disk",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} depolama",
       "folders": "Klasörler",
       "toolsOn_one": "{{count}} açık",
       "toolsOn_other": "{{count}} açık",

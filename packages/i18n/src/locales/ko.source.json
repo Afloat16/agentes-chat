@@ -56222,7 +56222,7 @@
     "value": "One user per agent: each one has its own folder."
   },
   "computerSetup.specs": {
-    "value": "{{cpus}} CPUs · {{memoryGb}} GB of memory · {{diskGb}} GB of disk"
+    "value": "{{cpus}} CPUs · {{memoryGb}} GB of memory · {{storage}} of storage"
   },
   "computerSetup.chip.preparing": {
     "value": "Being prepared"

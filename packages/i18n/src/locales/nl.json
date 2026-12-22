@@ -23223,7 +23223,7 @@
     "titleInSentence": "de computer van {{org}}",
     "titleInSentencePersonal": "de computer van je agents",
     "users": "Eén gebruiker per agent: elk heeft een eigen map.",
-    "specs": "{{cpus}} CPU's · {{memoryGb}} GB geheugen · {{diskGb}} GB schijfruimte",
+    "specs": "{{cpus}} CPU's · {{memoryGb}} GB geheugen · {{storage}} opslag",
     "chip": {
       "preparing": "Wordt voorbereid",
       "capacity": "In de wachtrij",

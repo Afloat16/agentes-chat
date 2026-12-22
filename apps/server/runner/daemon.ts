@@ -151,7 +151,7 @@ import {
 import { type ConnectionOutcome, type Dial, RunnerConnection } from "./connection";
 import { DesktopManager } from "./desktop";
 import { DesktopSessions, type DesktopUser, runnerUser, systemDesktopUser } from "./desktop-session";
-import { diskLayout, keepDiskParts, keptDiskParts, measureDiskParts } from "./disk-parts";
+import { agentsDisk, diskLayout, keepDiskParts, keptDiskParts, measureDiskParts } from "./disk-parts";
 import { EgressObservation, probeEgress } from "./egress";
 import {
   EGRESS_RELAY_SOCKET,
@@ -1169,7 +1169,8 @@ export class RunnerDaemon implements RequestObserver {
         .then((l) => {
           const oomKills = cgroupCounters(path.join(AGENTS_CGROUP, "memory.events"))?.oom_kill;
           const workspace = this.session?.workspaceReal;
-          return (workspace ? diskSpace(workspace) : Promise.resolve(null)).then((d) =>
+          const disk = workspace ? agentsDisk(workspace, this.stored?.mode === "system") : null;
+          return (disk ? diskSpace(disk) : Promise.resolve(null)).then((d) =>
             this.load.add(l && oomKills !== undefined ? { ...l, oomKills } : l, undefined, {
               ...diskFigures(d),
               ...(this.sharedGb === undefined ? {} : { sharedGb: this.sharedGb }),
@@ -2684,7 +2685,7 @@ export class RunnerDaemon implements RequestObserver {
       paused: this.pauseState(),
       access,
       size: {
-        ...machineSize(workspaceReal),
+        ...machineSize(agentsDisk(workspaceReal, this.stored?.mode === "system")),
         ...this.specs,
         maxTasks: this.taskLimit(this.stored),
         ...this.taskRoom(),

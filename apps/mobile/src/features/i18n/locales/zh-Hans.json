@@ -2267,7 +2267,7 @@
       "toolsHowOwner": "点按工具即可打开或关闭。",
       "agents": "智能体",
       "seeScreen": "查看屏幕",
-      "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB · {{diskGb}} GB 磁盘",
+      "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB · {{storage}} 存储空间",
       "folders": "文件夹",
       "toolsOn_other": "已开启 {{count}} 个",
       "toolsNone": "均未开启",
@@ -2292,7 +2292,7 @@
       "browserOnly": "仅 {{sites}}",
       "browserHelping": "有人正在控制",
       "version": "版本",
-      "disk": "磁盘"
+      "disk": "存储空间"
     },
     "import": {
       "preparing": "正在准备文件…",

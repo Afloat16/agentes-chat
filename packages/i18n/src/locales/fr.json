@@ -23824,7 +23824,7 @@
     "titleInSentence": "l'ordinateur de {{org}}",
     "titleInSentencePersonal": "l'ordinateur de vos agents",
     "users": "Un utilisateur par agent : chacun a son propre dossier.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} Go de mémoire · {{diskGb}} Go de disque",
+    "specs": "{{cpus}} CPU · {{memoryGb}} Go de mémoire · {{storage}} de stockage",
     "chip": {
       "preparing": "En préparation",
       "capacity": "En file d'attente",

@@ -5810,7 +5810,7 @@
     "value": "View screen"
   },
   "settings.machine.specs": {
-    "value": "{{cpus}} CPUs · {{memoryGb}} GB · {{diskGb}} GB disk"
+    "value": "{{cpus}} CPUs · {{memoryGb}} GB · {{storage}} storage"
   },
   "settings.machine.folders": {
     "value": "Folders"
@@ -5888,7 +5888,7 @@
     "value": "Version"
   },
   "settings.machine.disk": {
-    "value": "Disk"
+    "value": "Storage"
   },
   "settings.import.preparing": {
     "value": "Preparing the file…"

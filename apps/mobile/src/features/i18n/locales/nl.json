@@ -2379,7 +2379,7 @@
       "toolsHowOwner": "Tik op een tool om hem aan of uit te zetten.",
       "agents": "Agents",
       "seeScreen": "Scherm bekijken",
-      "specs": "{{cpus}} cpu's · {{memoryGb}} GB · {{diskGb}} GB schijf",
+      "specs": "{{cpus}} cpu's · {{memoryGb}} GB · {{storage}} opslag",
       "folders": "Mappen",
       "toolsOn_one": "{{count}} aan",
       "toolsOn_other": "{{count}} aan",
@@ -2405,7 +2405,7 @@
       "browserOnly": "Alleen {{sites}}",
       "browserHelping": "Een persoon heeft de controle",
       "version": "Versie",
-      "disk": "Schijf"
+      "disk": "Opslag"
     },
     "import": {
       "preparing": "Het bestand voorbereiden…",

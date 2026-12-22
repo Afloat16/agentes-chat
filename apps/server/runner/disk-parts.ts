@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES, SYSTEM_RUNNER_HOME } from "@agenteschat/adapters/command-policy";
 import { DISK_PARTS, type DiskPart, type DiskParts } from "@agenteschat/adapters/machine-protocol";
-import { ACCOUNT_STORES, GIT_CACHE_DIR } from "./agent-users";
+import { ACCOUNT_STORES, AGENT_HOMES, GIT_CACHE_DIR } from "./agent-users";
 import { readJson, writeJson } from "./json-file";
 import { AGENT_DISK_TMP_ROOT, AGENT_TMP_ROOT } from "./service";
 import { SHARED_ROOT } from "./shared-folder";
@@ -27,6 +27,8 @@ const REPO_DIRS_MAX = 5000;
 
 export interface DiskLayout {
   workspace: string;
+  /** A folder on the disk measured: the workspace's when absent. */
+  disk?: string;
   /** Every agent's and person's home on the computer. */
   homes: string[];
   /** Git checkouts in the workspace and the homes. */
@@ -81,11 +83,24 @@ export function findRepos(roots: string[]): string[] {
   return repos;
 }
 
-/** The computer's layout as `diskPartPaths` takes it. */
+/**
+ * A folder on the disk that holds the agents' files, the one the apps show as the computer's storage: in system mode on
+ * Linux each agent works in its home (on a Cloud computer, a data disk apart from the system's, which an upgrade
+ * grows), elsewhere in its folder in the workspace.
+ */
+export const agentsDisk = (workspace: string, systemMode: boolean) =>
+  systemMode && process.platform === "linux" ? AGENT_HOMES : workspace;
+
+/** The computer's layout as `diskPartPaths` takes it, in system mode on Linux (`agentsDisk`). */
 export function diskLayout(workspace: string): DiskLayout {
-  const homeRoots = [AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES, "/home"];
+  const homeRoots = [AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES, AGENT_HOMES];
   const homes = [...homeRoots.flatMap((r) => dirsIn(r).map((d) => path.join(r, d.name))), "/root"];
-  return { workspace, homes, repos: findRepos([...new Set([workspace, SHARED_ROOT, ...homeRoots])]) };
+  return {
+    workspace,
+    disk: agentsDisk(workspace, true),
+    homes,
+    repos: findRepos([...new Set([workspace, SHARED_ROOT, ...homeRoots])]),
+  };
 }
 
 const devOf = (p: string) => {
@@ -118,11 +133,11 @@ async function du(paths: string[]): Promise<string | null> {
 }
 
 /**
- * What takes the workspace's disk, by kind, in GB (one decimal): only paths on that disk count (an own host's VM keeps
- * the workspace on a data disk, the system on another). Null when nothing could be measured.
+ * What takes the agents' disk (`layout.disk`), by kind, in GB (one decimal): only paths on that disk count (a Cloud
+ * computer keeps the agents' homes on a data disk, the system on another). Null when nothing could be measured.
  */
 export async function measureDiskParts(layout: DiskLayout, run = du): Promise<DiskParts | null> {
-  const dev = devOf(layout.workspace);
+  const dev = devOf(layout.disk ?? layout.workspace);
   if (dev === null) return null;
   const owner = new Map<string, DiskPart>();
   for (const [part, p] of diskPartPaths(layout)) {

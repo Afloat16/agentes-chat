@@ -24396,7 +24396,7 @@
     "titleInSentence": "компьютер {{org}}",
     "titleInSentencePersonal": "компьютер ваших агентов",
     "users": "Один пользователь на агента: у каждого своя папка.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} ГБ памяти · {{diskGb}} ГБ на диске",
+    "specs": "{{cpus}} CPU · {{memoryGb}} ГБ памяти · хранилище {{storage}}",
     "chip": {
       "preparing": "Готовится",
       "capacity": "В очереди",

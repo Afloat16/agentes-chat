@@ -2487,7 +2487,7 @@
       "toolsHowOwner": "Toca una herramienta para activarla o desactivarla.",
       "agents": "Agentes",
       "seeScreen": "Ver pantalla",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{diskGb}} GB de disco",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} de almacenamiento",
       "folders": "Carpetas",
       "toolsOn_one": "{{count}} activa",
       "toolsOn_many": "{{count}} activas",
@@ -2514,7 +2514,7 @@
       "browserOnly": "Solo {{sites}}",
       "browserHelping": "Una persona tiene el control",
       "version": "Versión",
-      "disk": "Disco"
+      "disk": "Almacenamiento"
     },
     "import": {
       "preparing": "Preparando el archivo…",

@@ -23843,7 +23843,7 @@
     "titleInSentence": "il computer di {{org}}",
     "titleInSentencePersonal": "il computer dei tuoi agenti",
     "users": "Un utente per agente: ognuno ha la sua cartella.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} GB di memoria · {{diskGb}} GB di disco",
+    "specs": "{{cpus}} CPU · {{memoryGb}} GB di memoria · {{storage}} di archiviazione",
     "chip": {
       "preparing": "In preparazione",
       "capacity": "In coda",

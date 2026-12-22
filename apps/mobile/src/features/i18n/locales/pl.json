@@ -2603,7 +2603,7 @@
       "toolsHowOwner": "Dotknij narzędzia, żeby je włączyć lub wyłączyć.",
       "agents": "Agenci",
       "seeScreen": "Zobacz ekran",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · dysk {{diskGb}} GB",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} miejsca",
       "folders": "Foldery",
       "toolsOn_one": "{{count}} włączone",
       "toolsOn_few": "{{count}} włączone",
@@ -2631,7 +2631,7 @@
       "browserOnly": "Tylko {{sites}}",
       "browserHelping": "Osoba ma kontrolę",
       "version": "Wersja",
-      "disk": "Dysk"
+      "disk": "Miejsce na dane"
     },
     "import": {
       "preparing": "Przygotowywanie pliku…",

@@ -2672,8 +2672,8 @@ export const featureKeysEn = {
       agents: "Agents",
       /** An agent's row: opens its computer's screen, full screen. */
       seeScreen: "View screen",
-      /** The workspace's own computer under its portrait: its size, short enough for one line. */
-      specs: "{{cpus}} CPUs · {{memoryGb}} GB · {{diskGb}} GB disk",
+      /** The workspace's own computer under its portrait: its size, short enough for one line. {{storage}} comes with its unit ("1 TB"). */
+      specs: "{{cpus}} CPUs · {{memoryGb}} GB · {{storage}} storage",
       folders: "Folders",
       toolsOn_one: "{{count}} on",
       toolsOn_other: "{{count}} on",
@@ -2708,7 +2708,7 @@ export const featureKeysEn = {
       browserOnly: "Only {{sites}}",
       browserHelping: "A person is in control",
       version: "Version",
-      disk: "Disk",
+      disk: "Storage",
     },
     import: {
       preparing: "Preparing the file…",

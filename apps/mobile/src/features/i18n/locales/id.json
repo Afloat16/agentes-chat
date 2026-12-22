@@ -2267,7 +2267,7 @@
       "toolsHowOwner": "Ketuk alat untuk menyalakan atau mematikannya.",
       "agents": "Agen",
       "seeScreen": "Lihat layar",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · disk {{diskGb}} GB",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · penyimpanan {{storage}}",
       "folders": "Folder",
       "toolsOn_other": "{{count}} aktif",
       "toolsNone": "Tidak ada yang aktif",

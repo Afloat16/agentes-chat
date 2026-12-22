@@ -2506,7 +2506,7 @@ export const featureKeysPtBR = {
       toolsHowOwner: "Toque numa ferramenta para ligar ou desligar.",
       agents: "Agentes",
       seeScreen: "Ver tela",
-      specs: "{{cpus}} CPUs · {{memoryGb}} GB · {{diskGb}} GB de disco",
+      specs: "{{cpus}} CPUs · {{memoryGb}} GB · {{storage}} de armazenamento",
       folders: "Pastas",
       toolsOn_one: "{{count}} ligada",
       toolsOn_other: "{{count}} ligadas",
@@ -2532,7 +2532,7 @@ export const featureKeysPtBR = {
       browserOnly: "Só {{sites}}",
       browserHelping: "Com uma pessoa no controle",
       version: "Versão",
-      disk: "Disco",
+      disk: "Armazenamento",
     },
     import: {
       preparing: "Preparando o arquivo…",

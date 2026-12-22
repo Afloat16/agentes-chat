@@ -2267,7 +2267,7 @@
       "toolsHowOwner": "도구를 탭해서 켜거나 끄세요.",
       "agents": "에이전트",
       "seeScreen": "화면 보기",
-      "specs": "CPU {{cpus}}개 · {{memoryGb}}GB · 디스크 {{diskGb}}GB",
+      "specs": "CPU {{cpus}}개 · {{memoryGb}}GB · 저장 공간 {{storage}}",
       "folders": "폴더",
       "toolsOn_other": "{{count}}개 켜짐",
       "toolsNone": "켜진 것 없음",
@@ -2292,7 +2292,7 @@
       "browserOnly": "{{sites}}만 허용",
       "browserHelping": "사람이 제어 중",
       "version": "버전",
-      "disk": "디스크"
+      "disk": "저장 공간"
     },
     "import": {
       "preparing": "파일을 준비하는 중…",

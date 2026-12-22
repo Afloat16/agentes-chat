@@ -22372,7 +22372,7 @@
     "titleInSentence": "{{org}}의 컴퓨터",
     "titleInSentencePersonal": "내 에이전트의 컴퓨터",
     "users": "에이전트마다 사용자가 하나씩 있고, 각자 자기 폴더를 써요.",
-    "specs": "CPU {{cpus}}개 · 메모리 {{memoryGb}}GB · 디스크 {{diskGb}}GB",
+    "specs": "CPU {{cpus}}개 · 메모리 {{memoryGb}}GB · 저장 공간 {{storage}}",
     "chip": {
       "preparing": "준비 중",
       "capacity": "대기 중",

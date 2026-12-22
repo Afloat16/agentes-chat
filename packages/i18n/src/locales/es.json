@@ -23688,7 +23688,7 @@
     "titleInSentence": "la computadora de {{org}}",
     "titleInSentencePersonal": "la computadora de tus agentes",
     "users": "Un usuario por agente: cada uno tiene su propia carpeta.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} GB de memoria · {{diskGb}} GB de disco",
+    "specs": "{{cpus}} CPU · {{memoryGb}} GB de memoria · {{storage}} de almacenamiento",
     "chip": {
       "preparing": "En preparación",
       "capacity": "En espera",

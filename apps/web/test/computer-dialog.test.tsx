@@ -202,7 +202,9 @@ describe("the computer dialog, Cloud: the workspace's own computer", () => {
     expect(text).toContain("Faltam uns 6 min");
     expect(text).toContain("Avisamos\u00a0você\u00a0em walter@acme.com.br quando\u00a0ele\u00a0ficar\u00a0pronto.");
     expect(text).not.toContain("Pode fechar esta página");
-    expect(text).toContain("4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco");
+    expect(text).toContain(
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
+    );
     // The head already says whose computer this is: no line that Ada waits, no users line, no plans.
     expect(text).not.toMatch(/começa a usar|Um usuário para cada agente|plano de IA/);
     // Nothing to do but close: no screen opens, no take control.

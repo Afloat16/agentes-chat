@@ -412,7 +412,9 @@ const AGENT_SHELL = "/bin/bash";
 export const AGENT_PATH = "/usr/local/bin:/usr/bin:/bin";
 
 export const agentUserName = (agentId: string) => `ag-${agentId8(agentId)}`;
-export const agentHome = (user: string) => `/home/${user}`;
+/** Where each agent's user has its home, and in it its folder: what the agents keep is on this folder's disk. */
+export const AGENT_HOMES = "/home";
+export const agentHome = (user: string) => `${AGENT_HOMES}/${user}`;
 
 /** passwd's comment field: useradd refuses `:` (its separator) and newlines, and breaks on other control characters. */
 const passwdComment = (name: string | undefined) =>

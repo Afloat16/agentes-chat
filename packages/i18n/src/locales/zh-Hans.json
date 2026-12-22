@@ -22504,7 +22504,7 @@
     "titleInSentence": "{{org}} 的电脑",
     "titleInSentencePersonal": "你的智能体的电脑",
     "users": "每个智能体一个用户，各有自己的文件夹。",
-    "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB 内存 · {{diskGb}} GB 磁盘",
+    "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB 内存 · {{storage}} 存储空间",
     "chip": {
       "preparing": "准备中",
       "capacity": "排队中",

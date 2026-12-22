@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { AGENT_WORKER_HOMES } from "@agenteschat/adapters/command-policy";
-import { diskPartPaths, findRepos, keepDiskParts, keptDiskParts, measureDiskParts } from "../../runner/disk-parts";
+import { AGENT_HOMES } from "../../runner/agent-users";
+import {
+  agentsDisk,
+  diskPartPaths,
+  findRepos,
+  keepDiskParts,
+  keptDiskParts,
+  measureDiskParts,
+} from "../../runner/disk-parts";
 
 const tmp = () => realpathSync(mkdtempSync(path.join(tmpdir(), "disk-parts-")));
 
@@ -55,6 +63,28 @@ describe("disk parts", () => {
     expect(parts).toMatchObject({ projects: 3, agents: 0.5 });
     expect(await measureDiskParts({ workspace, homes: [], repos: [] }, () => Promise.resolve(null))).toBeNull();
     expect(await measureDiskParts({ workspace: path.join(workspace, "nope"), homes: [], repos: [] })).toBeNull();
+  });
+
+  test("the agents' disk: their homes in system mode on Linux, where a Cloud computer's data disk is; else the workspace", () => {
+    expect(agentsDisk("/root/agentes/acme", false)).toBe("/root/agentes/acme");
+    expect(agentsDisk("/root/agentes/acme", true)).toBe(
+      process.platform === "linux" ? AGENT_HOMES : "/root/agentes/acme",
+    );
+  });
+
+  test("only paths on the disk measured count, which needn't be the workspace's", async () => {
+    const workspace = tmp();
+    let asked: string[] = [];
+    const run = (p: string[]) => {
+      asked = p;
+      return Promise.resolve("");
+    };
+    await measureDiskParts({ workspace, disk: workspace, homes: [], repos: [] }, run);
+    expect(asked).toContain(workspace);
+    // A folder that isn't there: nothing to measure on it.
+    expect(
+      await measureDiskParts({ workspace, disk: path.join(workspace, "nope"), homes: [], repos: [] }, run),
+    ).toBeNull();
   });
 
   test("a measure kept in the runner's home stands until it is older than asked", () => {

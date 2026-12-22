@@ -325,7 +325,7 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(card().textContent?.split("Sendo preparado")).toHaveLength(2);
     expect(card().textContent).toContain("Passo 2 de 4 · Iniciando");
     expect(card().textContent).toContain(
-      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco",
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
     );
     // One user per agent is the name's ⓘ, not a line of the card.
     const users = "Um usuário para cada agente: cada um tem a própria pasta.";
@@ -364,7 +364,9 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(shownText(document.body)).not.toContain("Só a própria pasta");
     expect(screen().getByRole("button", { name: "Abrir: Computador da Ada" })).toBeTruthy();
     const page = document.body.textContent ?? "";
-    expect(page).toContain("4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco");
+    expect(page).toContain(
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
+    );
     expect(page).not.toMatch(TECHNICAL);
     expect(page).not.toContain("Pasta:");
     expect(page).not.toContain("Para liberar mais");
@@ -717,6 +719,6 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     await open(`/org/${ORG_ID}/settings/computers`, preparing);
     const card = screen().getByRole("region", { name: "Computador da Acme" });
     expect(card.lastElementChild?.matches("p.setup-line")).toBe(true);
-    expect(card.lastElementChild?.textContent).toContain("100 GB de disco");
+    expect(card.lastElementChild?.textContent).toContain("100 GB de armazenamento");
   });
 });
